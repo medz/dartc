@@ -403,14 +403,12 @@ extension on _Builder {
   };
 
   ValueId _expressionBody(Expression node) => switch (node) {
-    DoubleLiteral(:final value) when _inspects => _double(value),
-    IntegerLiteral(value: final n?)
-        when _inspects && _kind(node) == _Value.floating =>
+    // An unboxed binary64 word needs no knowledge of a caller's heap.
+    DoubleLiteral(:final value) => _double(value),
+    IntegerLiteral(value: final n?) when _kind(node) == _Value.floating =>
       _double(n.toDouble()),
     PrefixExpression(:final operator, :final operand)
-        when _inspects &&
-            operator.lexeme == '-' &&
-            _kind(operand) == _Value.floating =>
+        when operator.lexeme == '-' && _kind(operand) == _Value.floating =>
       _define(
         IntAdd(_expression(operand), _define(IntLiteral(-0x8000000000000000))),
       ),

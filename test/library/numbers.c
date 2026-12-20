@@ -22,7 +22,9 @@ int main(void) {
   if (bits(residue(-4, 2)) != bits(-0.0) || bits(modulo(-4, 2)) != 0 ||
       residue(-5.5, -2) != -1.5 || modulo(-5.5, -2) != 0.5 ||
       residue(DBL_MAX, 3) != 2 || bits(residue(0x1.4p-1072, 0x1p-1073)) != 1 ||
-      !invalid(residue(1, 0))) return 1;
+      !invalid(residue(1, 0)) || bits(signedInterval(0)) != bits(-0.0) ||
+      bits(wrappedInterval(0)) != 0 || signedInterval(257) != -2.5 ||
+      wrappedInterval(257) != 1 || signedInterval(-128) != 2) return 1;
 
   // Values at 1/2 and at the largest finite double, rounded from
   // high-precision series after reduction by integer multiples of pi/2.

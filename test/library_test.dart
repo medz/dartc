@@ -80,6 +80,8 @@ void main() {
           'power',
           'residue',
           'modulo',
+          'signedInterval',
+          'wrappedInterval',
           'root',
         ],
         false,

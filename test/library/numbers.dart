@@ -39,5 +39,11 @@ double residue(double x, double y) => x.remainder(y);
 @Export<Double Function(Double, Double)>(symbol: 'modulo')
 double modulo(double x, double y) => x % y;
 
+@Export<Double Function(Int64)>(symbol: 'signedInterval')
+double signedInterval(int x) => ((x & 255) - 126).remainder(3.5);
+
+@Export<Double Function(Int64)>(symbol: 'wrappedInterval')
+double wrappedInterval(int x) => ((x & 255) - 126) % 3.5;
+
 @Export<Double Function(Double)>(symbol: 'root')
 double root(double x) => sqrt(x);

@@ -47,6 +47,13 @@ extension on _Lowering {
   // num.== accepts both signs of zero and rejects every NaN, even
   // when its complete word equals that of the other operand.
   WordOp _equalDoubles(ValueId a, ValueId b) {
+    // Every nonzero, non-NaN double has a unique representation.
+    final constant = switch ((_sources[a], _sources[b])) {
+      (IntLiteral(:final value), _) ||
+      (_, IntLiteral(:final value)) => value & 0x7fffffffffffffff,
+      _ => 0,
+    };
+    if (constant != 0 && constant <= 0x7ff0000000000000) return EqualI64(a, b);
     final magnitude = _number(0x7fffffffffffffff);
     final absolute = _add(AndI64(a, magnitude));
     final bothZero = _add(
@@ -208,9 +215,3 @@ extension on _Lowering {
     }
   }
 }
-
-CallDirect _numericCall(NumericCall call) => CallDirect(
-  call.function.declaration,
-  call.arguments,
-  signature: call.function.signature,
-);
