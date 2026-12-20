@@ -1,4 +1,4 @@
-name: Native baseline ordinary for issue 246
+name: Native baseline identity for issue 246
 
 on:
   push:
@@ -9,17 +9,18 @@ permissions:
   contents: read
 
 jobs:
-  ordinary:
+  identity:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04-arm]
+        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 340
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197
+          ref: ${{ github.run_attempt == '1' && '1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197' || 'test/native-baseline-246' }}
+          fetch-depth: 0
           path: fixed
           persist-credentials: false
       - uses: actions/checkout@v6
@@ -30,7 +31,7 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
-      - name: Bootstrap the pinned compiler on this runner
+      - name: Check inputs and bootstrap the compiler on this runner
         working-directory: fixed
         shell: bash
         run: |
@@ -38,7 +39,7 @@ jobs:
           cp -R ../controls/.github/issue-246 build/control
           {
             set -euxo pipefail
-            test "$(git rev-parse HEAD)" = 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197
+            git diff --exit-code 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197 HEAD -- . ':(exclude)bench/native/baseline/**' ':(exclude)bench/README.md'
             git rev-parse HEAD 'HEAD^{tree}' HEAD:src/sdk/std HEAD:pub HEAD:third_party/language HEAD:third_party/co19
             date -u
             uname -smr
@@ -96,15 +97,30 @@ jobs:
             wc -c build/seed/dartc build/dartc-build build/dartc "$entry"
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Measure ordinary at the pinned revision
+      - name: Reproduce artifacts and check native calls at this checkout
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
-          dart run build/control/ordinary.dart | tee build/results/ordinary.log
+          git rev-parse HEAD | tee build/results/revision
+          git diff --name-status 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197 HEAD | tee build/results/changes.txt
+          loader=()
+          if [[ $(uname) == Linux ]]; then loader=(-ldl); fi
+          cc -Wall -Werror test/library/loader.c ${loader[@]+"${loader[@]}"} -o build/loader
+          dart run build/control/matrix.dart | tee build/results/matrix.log
+          dart run build/control/owners.dart | tee build/results/owners.log
+          file build/results/default-target.o
+          dart test build/control/identity_test.dart -r expanded | tee build/results/app-owners.log
+          dart test build/control/mixed_test.dart -r expanded | tee build/results/mixed-bodies.log
+          dart run bench/mixed_calls.dart "$(git rev-parse HEAD)" "$PWD/build/dartc" "$PWD/build/dartc" check | tee build/results/check.log
+          for kind in programs recheck abi parallel crossover; do
+            dart run "build/control/$kind.dart" check | tee "build/results/$kind.log"
+            mv build/results/native.jsonl "build/results/$kind.images.jsonl"
+          done
+          git diff --exit-code --stat
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ordinary-${{ matrix.runner }}
+          name: identity-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error

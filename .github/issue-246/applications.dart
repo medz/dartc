@@ -53,27 +53,35 @@ String identify(BenchmarkProgram p) {
   return source;
 }
 
-String? fresh(BenchmarkProgram p, String arm, int round, Directory root) {
+List<String> compile(BenchmarkProgram p, String arm, String path) => [
+  if (arm == 'SDK') ...[
+    Platform.resolvedExecutable,
+    'compile',
+    'exe',
+    p.entry.path,
+  ] else ...[
+    compiler,
+    p.entry.path,
+    if (arm == 'strict') '--only-ssa',
+    '--report-backend',
+  ],
+  '-o',
+  path,
+];
+
+String? fresh(
+  BenchmarkProgram p,
+  String arm,
+  int round,
+  Directory root, {
+  String? retain,
+}) {
   final sdk = arm == 'SDK', strict = arm == 'strict';
   final path = '${root.path}/$round-$arm/app';
   final out = File(path);
   check(!out.parent.existsSync(), path);
   out.parent.createSync();
-  final command = [
-    if (sdk) ...[
-      Platform.resolvedExecutable,
-      'compile',
-      'exe',
-      p.entry.path,
-    ] else ...[
-      compiler,
-      p.entry.path,
-      if (strict) '--only-ssa',
-      '--report-backend',
-    ],
-    '-o',
-    path,
-  ];
+  final command = compile(p, arm, path);
   final build = observe(command);
   final row = <String, Object>{
     'name': p.name,
@@ -127,6 +135,7 @@ String? fresh(BenchmarkProgram p, String arm, int round, Directory root) {
   print(
     '${p.name} $arm $round ${build.cost} ${build.out.split("\n").first} -> ${run.code} $output',
   );
+  if (retain != null) out.copySync(retain);
   out.parent.deleteSync(recursive: true);
   return details['sha256']! as String;
 }

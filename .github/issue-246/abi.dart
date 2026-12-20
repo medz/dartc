@@ -169,12 +169,13 @@ void exercise(String name, String kind, Arms arms, bool timed) {
     final args = ['$x', '$y', '$count', '$mode'];
     final expected = '1\n$want\n';
     verify(arms, args, expected);
+    if (!timed) continue;
     for (final hot in [false, if (input != 'single') true]) {
       final id = '$name-$kind-$input-${hot ? "hot" : "whole"}';
       print(id);
       if (input == 'single' || input == 'short') {
         shortRun(id, arms, args, expected, hot, work: count);
-      } else if (timed) {
+      } else {
         compare(id, arms, args, expected, options(kind), count, hot);
       }
     }
