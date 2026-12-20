@@ -5,6 +5,24 @@ import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a native name and the same Dart text have distinct bases', () {
+    String symbol(MirOp source) {
+      const v = ValueId.new;
+      final body = MirFunction(
+        (library: 'test', name: 'address'),
+        [
+          BasicBlock(BlockId(0), [], [(v(0), source)], Return(v(0))),
+        ],
+      ).lower(literal: (s) => s.cString ? 'bytes-${s.text}' : 'text-${s.text}');
+      final (_, op) = body.blocks.single.definitions.single;
+      return (op as DataAddress).symbol;
+    }
+
+    expect(symbol(ForeignName('é')), 'bytes-é');
+    expect(symbol(StringLiteral('é')), 'text-é');
+    expect(symbol(StringLiteral('é\x00')), 'text-é\x00');
+  });
+
   test('a carried library keeps its address when the next one opens', () {
     const v = ValueId.new;
     final cells = mapMirInputs(NewCells(2, [v(3)]), (_) => v(0));

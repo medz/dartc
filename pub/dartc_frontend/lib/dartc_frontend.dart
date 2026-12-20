@@ -29,7 +29,6 @@ part 'src/objects.dart';
 part 'src/weak.dart';
 part 'src/native.dart';
 part 'src/foreign.dart';
-part 'src/assets.dart';
 part 'src/signatures.dart';
 part 'src/invocations.dart';
 part 'src/closures.dart';

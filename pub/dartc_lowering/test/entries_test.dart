@@ -56,22 +56,4 @@ void main() {
       everyElement(isNot(isA<LoadWord>())),
     );
   });
-
-  test('a native name and the same Dart text have distinct bases', () {
-    String symbol(MirOp source) {
-      const v = ValueId.new;
-      final body = MirFunction(
-        (library: 'test', name: 'address'),
-        [
-          BasicBlock(BlockId(0), [], [(v(0), source)], Return(v(0))),
-        ],
-      ).lower(literal: (s) => s.cString ? 'bytes-${s.text}' : 'text-${s.text}');
-      final (_, op) = body.blocks.single.definitions.single;
-      return (op as DataAddress).symbol;
-    }
-
-    expect(symbol(ForeignName('é')), 'bytes-é');
-    expect(symbol(StringLiteral('é')), 'text-é');
-    expect(symbol(StringLiteral('é\x00')), 'text-é\x00');
-  });
 }
