@@ -382,8 +382,8 @@ base class RegisterAllocation(
     for (final block in function.blocks) {
       if (registers.memoryArithmetic) _memoryOperands(block.definitions);
       for (final (id, operation) in block.definitions) {
-        if (operation is CopyI64) {
-          (_partners[id] ??= []).add(operation.value);
+        if (registers._partner(operation) case final value?) {
+          (_partners[id] ??= []).add(value);
         }
         if (operation
             case CallDirect(:final arguments, :final signature) ||

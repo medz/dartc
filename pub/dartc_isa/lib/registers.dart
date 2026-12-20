@@ -92,7 +92,16 @@ final class RegisterFile({
 
   /// Addition and multiplication can read one source directly from memory.
   final bool memoryArithmetic = false,
+
+  /// A scalar floating-point operation overwrites its left operand.
+  final bool destructiveFloat = false,
 }) {
+  ValueId? _partner(WordOp op) => switch (op) {
+    CopyI64(:final value) => value,
+    BinaryF64(:final left) when destructiveFloat => left,
+    _ => null,
+  };
+
   /// Independent result banks are consumed in memory order.
   List<int> results(CallSignature signature) {
     var word = 0, fp = 0;

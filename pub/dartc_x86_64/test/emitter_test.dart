@@ -22,6 +22,8 @@ void main() {
     expect(fn.code.take(4), [0x0f, 0xb6, 0x47, 4]);
   });
 
+  test('a dying left operand stays in the SSE2 destination', _difference);
+
   test('a polynomial step uses baseline SSE2', () {
     const id = (library: 'test', name: 'polynomial');
     final f = WordBuilder(id);
@@ -527,4 +529,19 @@ void _reversedImmediate() {
     ..ret();
   // XOR EAX, EAX clears the result before the flags are set.
   expect(code.code, [0x31, 0xc0, ...expected.finish().text.bytes]);
+}
+
+void _difference() {
+  const id = (library: 'test', name: 'ratio');
+  final f = WordBuilder(id);
+  final b = f.block(3);
+  final [x, y, z] = b.parameters;
+  final difference = b.add(BinaryF64(.subtract, z, y));
+  b.end = Return(b.add(BinaryF64(.divide, x, difference)));
+  final body = f.finish(
+    signature: const CallSignature(doubles: {0, 1, 2}, returnsDouble: true),
+  );
+  // SUBSD XMM2,XMM1 and DIVSD XMM0,XMM2. XMM0 stays live through SUBSD.
+  final code = compileFunction(body, id.name, (d) => d.name).code;
+  expect(code, [0xf2, 0xf, 0x5c, 0xd1, 0xf2, 0xf, 0x5e, 0xc2, 0xc3]);
 }
