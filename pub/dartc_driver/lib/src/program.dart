@@ -19,8 +19,7 @@ List<LirFunction> _helpers(
     writeDecimalLine(linux: target.system == .linux),
   if (called.contains(_serviceSymbol(errorNumber)))
     writeDecimalLine(linux: target.system == .linux, error: true),
-  if (called.contains(_serviceSymbol(monotonicTime)))
-    sampleClock(linux: target.system == .linux),
+  if (called.contains(_serviceSymbol(monotonicTime))) sampleClock(),
   if (called.contains(_serviceSymbol(parseArgument))) parseCommandInteger(),
   if (called.contains(_serviceSymbol(commandError)))
     failCommand(

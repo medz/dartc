@@ -83,7 +83,7 @@ final _commandServiceFrames = <Declaration, int>{
   errorNumber: wordServiceFrameBound(
     writeDecimalLine(linux: true, error: true),
   ),
-  monotonicTime: wordServiceFrameBound(sampleClock(linux: true)),
+  monotonicTime: wordServiceFrameBound(sampleClock()),
   decimalText: integerFrameBound(formatDecimal()),
   stringEquals: wordServiceFrameBound(stringEqualsService()),
   copyString: wordServiceFrameBound(copyStringService(_anyTags)),
