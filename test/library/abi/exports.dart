@@ -91,9 +91,7 @@ int overflow(
 int increment(int value) => value + 1;
 
 @Export<Void Function(Pointer<Int64>, Uint32)>()
-void store(Pointer<Int64> p, int value) {
-  p.value = increment(value);
-}
+int store(Pointer<Int64> p, int value) => p.value = increment(value);
 
 @Export<Int64 Function(Pointer<Uint32>, Int8)>()
 int narrow(Pointer<Uint32> p, int n) {

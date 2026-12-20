@@ -9,6 +9,9 @@ AccessWidth _width(int bytes) => switch (bytes) {
 };
 
 extension on _Lowering {
+  WordOp _view(ValueId base, int offset) =>
+      offset == 0 ? CopyI64(base) : AddI64(base, _number(offset));
+
   /// Reconstruct the incoming C values. Aggregate parameters are private
   /// copies, even when the ABI lets the caller supply their storage.
   void _receive(ForeignPrototype abi) {
@@ -28,7 +31,7 @@ extension on _Lowering {
         if (p.indirect) {
           _definitions.add((id, LoadWord(area, .word, at)));
         } else if (type.format == .aggregate) {
-          _definitions.add((id, AddI64(area, _number(at))));
+          _definitions.add((id, _view(area, at)));
         } else {
           final raw = _add(LoadWord(area, _width(type.bytes), at));
           _definitions.add((id, _fromC(raw, type)));
@@ -79,7 +82,7 @@ extension on _Lowering {
 
   Return _send(ForeignValue result, Return end) {
     final type = result.storage;
-    if (type.format == .none) return end;
+    if (type.format == .none) return Return(_number(0));
     if (type.format != .aggregate) return Return(_toC(end.value, type));
     if (result.indirect) {
       _copyNative(_resultArea!, 0, end.value, type.bytes);
@@ -152,7 +155,7 @@ extension on _Lowering {
         return AddI64(data, _number(8));
       case ForeignRead(:final base, :final offset, :final storage):
         if (_lanes[base] case final words?) return CopyI64(words[offset ~/ 8]);
-        if (storage.format == .aggregate) return AddI64(base, _number(offset));
+        if (storage.format == .aggregate) return _view(base, offset);
         final load = LoadWord(base, _width(storage.bytes), offset);
         return storage.bytes == 8 || storage.format == .unsigned
             ? load

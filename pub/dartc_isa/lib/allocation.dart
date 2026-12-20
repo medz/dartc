@@ -372,7 +372,9 @@ base class RegisterAllocation(
         if (operation is CopyI64) {
           (_partners[id] ??= []).add(operation.value);
         }
-        if (operation case CallDirect(:final arguments, :final signature)) {
+        if (operation
+            case CallDirect(:final arguments, :final signature) ||
+                CallAddress(:final arguments, abi: final signature?)) {
           _hints[id] = registers.result(signature);
           for (final (argument, register) in registers.arguments(
             arguments,

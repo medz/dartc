@@ -81,7 +81,10 @@ List<CExport<T>> readCExports<T>(
         }
         reject('exporting a parameter of type ${parameter.type}');
       }
-      if (!_fits(signature.result, native.returnType, function.returnType)) {
+      // A C void entry discards the Dart result. In the opposite direction
+      // a lookup must never manufacture a Dart result from a void call.
+      if (signature.result is! NativeVoid &&
+          !_fits(signature.result, native.returnType, function.returnType)) {
         reject('exporting a result of type ${function.returnType}');
       }
       if (!_isName(name)) reject("exporting what is called '$name'");

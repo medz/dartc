@@ -298,7 +298,7 @@ final class ObjectPlan(
         throw _reason('a C entry outside the SSA subset', id, export.element);
       }
       final abi = _foreign.classify(export.signature);
-      if (abi == null) {
+      if (abi == null || _functions[id]!.signature.carriesRecords) {
         throw _reason('an unsupported C signature', id, export.element);
       }
       exports[id] = export.name;

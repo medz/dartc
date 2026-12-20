@@ -101,7 +101,12 @@ int loadSized(int d, int n, int bytes, int scaled, {bool signed = false}) =>
     storeSized(d, n, bytes, scaled) | (signed ? 2 : 1) << 22;
 
 int storeSized(int t, int n, int bytes, int scaled) =>
-    0x39000000 | (bytes.bitLength - 1) << 30 | scaled << 10 | n << 5 | t;
+    0x39000000 |
+    (bytes.bitLength - 1) << 30 |
+    (t >= d0 ? 1 << 26 : 0) |
+    scaled << 10 |
+    n << 5 |
+    (t & 31);
 
 /// Sets the S bit of a register or immediate ADD, recording NZCV.
 int settingAddFlags(int add) => add | 1 << 29;
@@ -196,11 +201,9 @@ int moveKeep(int d, int value, int shift) =>
     0xf2800000 | shift ~/ 16 << 21 | value << 5 | d;
 
 /// Loads the word at [n] plus eight times [index].
-int loadWord(int t, int n, int index) =>
-    (t < d0 ? 0xf9400000 : 0xfd400000) | index << 10 | n << 5 | (t & 31);
+int loadWord(int t, int n, int index) => loadSized(t, n, 8, index);
 
-int store(int t, int n, int index) =>
-    (t < d0 ? 0xf9000000 : 0xfd000000) | index << 10 | n << 5 | (t & 31);
+int store(int t, int n, int index) => storeSized(t, n, 8, index);
 
 /// How a pair or indexed access moves its base: not, before or after.
 enum Writeback(final int pairBits) {
