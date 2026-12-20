@@ -37,6 +37,8 @@ final class ForeignName(final String text) extends ForeignOp;
 
 /// Storage for a successfully bound native function. A zero word means
 /// the call still has to resolve its symbol on the calling thread.
+/// This cell is private to the binding. A successful, nonzero address
+/// and its library stay valid for the lifetime of the command.
 final class ForeignSlot(final String symbol) extends ForeignOp;
 
 final class ForeignRead(

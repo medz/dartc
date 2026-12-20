@@ -30,6 +30,15 @@ final class _CountIndex(final MirFunction f) {
   late final blocks = f.indexBlocks();
   late final ops = f.indexDefinitions();
   late final uses = _useCounts(f);
+  late final incoming = () {
+    final parents = <BlockId, List<BasicBlock<MirOp>>>{};
+    for (final b in f.blocks) {
+      for (final e in b.end.edges) {
+        (parents[e.block] ??= []).add(b);
+      }
+    }
+    return parents;
+  }();
 }
 
 MirFunction? _countDown(MirFunction f, _CountIndex index, BlockId id) {
@@ -58,7 +67,8 @@ MirFunction? _countDown(MirFunction f, _CountIndex index, BlockId id) {
       )) {
         return null;
       }
-      return _countingDown(f, header, at, n, step.id, condition);
+      return _countCalls(index, header, at, n, stepping) ??
+          _countingDown(f, header, at, n, step.id, condition);
     }
   }
   return null;
