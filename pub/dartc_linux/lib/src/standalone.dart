@@ -10,7 +10,7 @@ const _sealTo = '.linux.sealTo';
 /// The kernel enters with a 16-byte aligned stack. Every pair is the offset
 /// of a pointer slot and the offset of its referent from the load address.
 /// Seal the relocated constants before exposing any of them to Dart.
-TextSection _armEntry(String main, int count, bool seal) {
+TextSection _armEntry(String main, int count, bool seal, String? finalizer) {
   const sp = Arm64Assembler.stack;
   final a = Arm64Assembler();
   if (count != 0) {
@@ -44,14 +44,22 @@ TextSection _armEntry(String main, int count, bool seal) {
     ..constant(Arm64Assembler.frame, 0)
     ..load(0, sp, 0)
     ..addSigned(1, sp, 8)
-    ..call(main)
+    ..call(main);
+  if (finalizer != null) {
+    // There is no loader to run DT_FINI. x19 survives the final call.
+    a
+      ..mov(19, 0)
+      ..call(finalizer)
+      ..mov(0, 19);
+  }
+  a
     ..constant(8, _exitGroup.arm64)
     ..supervisorCall()
     ..breakpoint();
   return a.finish().text;
 }
 
-TextSection _x64Entry(String main, int count, bool seal) {
+TextSection _x64Entry(String main, int count, bool seal, String? finalizer) {
   const ax = X64Assembler.rax, cx = X64Assembler.rcx, dx = X64Assembler.rdx;
   const sp = X64Assembler.rsp, fp = X64Assembler.rbp;
   const di = X64Assembler.rdi, si = X64Assembler.rsi;
@@ -89,8 +97,15 @@ TextSection _x64Entry(String main, int count, bool seal) {
     ..binary(.xor, fp, fp)
     ..load(di, Memory(sp))
     ..lea(si, Memory(sp, offset: 8))
-    ..call(main)
-    ..mov(di, ax)
+    ..call(main);
+  if (finalizer != null) {
+    // Preserve the status in a System V callee-saved register.
+    a
+      ..mov(X64Assembler.rbx, ax)
+      ..call(finalizer);
+  }
+  a
+    ..mov(di, finalizer == null ? ax : X64Assembler.rbx)
     ..constant(ax, _exitGroup.x64)
     ..syscall()
     ..breakpoint();

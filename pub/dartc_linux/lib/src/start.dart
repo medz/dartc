@@ -22,8 +22,8 @@ ByteImage linkLinuxCommand(
     final count = code.readOnly.pointers.length + code.data.pointers.length;
     final seal = code.readOnly.bytes.isNotEmpty;
     final entry = switch (machine) {
-      .arm64 => _armEntry(main, count, seal),
-      .x64 => _x64Entry(main, count, seal),
+      .arm64 => _armEntry(main, count, seal, code.finalizer),
+      .x64 => _x64Entry(main, count, seal, code.finalizer),
     };
     return linkElf(
       code.including([Fragment.assembled(start, entry)]),

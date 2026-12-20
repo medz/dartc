@@ -763,8 +763,10 @@ mapped even on a kernel using smaller pages. With no pointers or no
 constants the corresponding work is absent.
 
 The entry reads `argc` and the start of `argv` on the initial stack and
-calls the program with the platform C calling convention. On return it
-passes the status to `exit_group`. Shared libraries keep dynamic tables
+calls the program with the platform C calling convention. When the object
+specifies an ELF finalizer, the entry runs it once on normal return and
+keeps the status in a callee-saved register. It then passes that status to
+`exit_group`. Shared libraries keep dynamic tables
 for the loading host and have no `DT_NEEDED` entry when closed. A C
 caller may bring its own dependencies. A program that opens a library
 or looks up arbitrary process symbols still needs a host with dynamic
