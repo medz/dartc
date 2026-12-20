@@ -1,4 +1,4 @@
-name: Linux standalone callback callers and prior controls
+name: Linux standalone verify local service calls in placed text
 
 on:
   push:
@@ -13,22 +13,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 340
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 092fc24582b20e779477a8b57b3a041e4c2cb498
-          fetch-depth: 0
+          ref: ${{ github.sha }}
+          fetch-depth: 64
           path: fixed
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          ref: de9f6184d1ed532b771a0c02f069c9aecf6ec3cb
-          path: fixtures
+          ref: 8c95079106d8f133f20548ef1490724972584d97
+          path: controls
           persist-credentials: false
-          sparse-checkout: measure270/control
+          sparse-checkout: .github/issue-246
+      - uses: actions/checkout@v6
+        with:
+          ref: b16951baec848e1c8e448a914a41462ae40f16f3
+          path: base
+          persist-credentials: false
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
@@ -37,10 +42,15 @@ jobs:
         shell: bash
         run: |
           mkdir -p build/results
+          git diff --exit-code ce666876b197bd32e45cc4300a91de9ba5c08ee1 HEAD -- pub test bench tool
+          cp -R ../controls/.github/issue-246 build/control
           {
             set -euxo pipefail
-            test "$(git rev-parse HEAD)" = 092fc24582b20e779477a8b57b3a041e4c2cb498
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            git rev-parse --verify b16951baec848e1c8e448a914a41462ae40f16f3^{commit}
             git submodule update --init --depth=1 third_party/language
+            patch -d build/control -p1 < .github/standalone-witness/observe-linux.patch
+            shasum -a 256 .github/standalone-witness/observe-linux.patch build/control/{native,budget,crossover,parallel}.dart
             git rev-parse HEAD 'HEAD^{tree}' HEAD:src/sdk/std HEAD:pub HEAD:third_party/language HEAD:third_party/co19
             date -u
             uname -smr
@@ -81,6 +91,7 @@ jobs:
             if [[ $(uname) == Darwin ]]; then
               clang -O2 -dynamiclib test/parallel/observe.c -o build/observe
             else
+              clang -O2 -Wall -Werror test/parallel/linux.c -o build/trace
               clang -O2 -fPIC -shared test/parallel/observe.c -ldl -pthread -o build/observe
             fi
             mkdir -p build/seed
@@ -104,196 +115,168 @@ jobs:
             fi
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Run the five native callers and the wrong thread
+      - name: Prepare the baseline and both input hashes
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
-          out=build/results/callbacks
-          mkdir -p "$out"
-          case "$(uname -sm)" in
-            'Linux aarch64')  platform=linux-arm64;shared=-shared;;
-            'Linux x86_64')   platform=linux-x64;shared=-shared;;
-            'Darwin arm64')   platform=macos-arm64;shared=-dynamiclib;;
-            *) exit 1;;
-          esac
-          compiler="$PWD/build/dartc"
-          cc -O2 -Wall -Werror -fPIC "$shared" -pthread test/callbacks/host.c -o "$out/host"
-          shasum -a256 test/callbacks/{host.c,*.dart} "$out/host"
-          for name in local listener batch sequence resources;do
-            case "$name" in
-              local)     expected='4193\n256\n';;
-              listener)  expected='0\n1\n13\n42\n';;
-              batch)     expected='0\n8192\n8193\n';;
-              sequence)  expected='1\n63\n';;
-              resources) expected='1\nreleased 2048\n';;
-            esac
-            for mode in default strict plain;do
-              p="$name-$mode"
-              flags=(--report-backend)
-              if test "$mode" != default; then flags+=(--only-ssa);fi
-              if test "$mode" = plain;then flags+=(--no-simplify-mir --symbols);fi
-              "$compiler" test/callbacks/"$name".dart "${flags[@]}" -o "$out/$p" | tee "$out/$p.build"
-              grep -Fx "backend=ssa target=$platform" "$out/$p.build"
-              (
-                cd "$out"
-                if test "$(uname)" = Linux;then
-                  readelf -Whrlds "$p" > "$p.elf"
-                  grep -E 'Requesting|NEEDED| UND [^ ]+' "$p.elf" || true
-                else
-                  otool -L "$p" > "$p.macho"
-                fi
-                "./$p" > "$p.out" 2> "$p.err"
-                printf "$expected" | cmp - "$p.out"
-                test ! -s "$p.err"
-                if test "$name" = local; then
-                  code=0
-                  "./$p" wrong > "$p.wrong" 2>&1 || code=$?
-                  test "$code" = 73
-                  printf '%s\n' "$code" > "$p.wrong.exit"
-                fi
-                wc -c "$p"
-                shasum -a 256 "$p"
-                if test "$mode" = strict && test "$shared" = -shared;then cmp "$p" "$name-default";fi
-              )
+          {
+            set -euxo pipefail
+            cmp ../base/tool/build.dart tool/build.dart
+            cd ../base
+            test "$(git rev-parse HEAD)" = b16951baec848e1c8e448a914a41462ae40f16f3
+            dart pub get
+            dart run patchwork apply analyzer
+            cmp pubspec.lock ../fixed/pubspec.lock
+            mkdir -p build
+            ../fixed/build/clock ../fixed/build/dartc-build --with="$PWD/../fixed/build/seed/dartc" --checkout="$PWD" 2>&1 | tee ../fixed/build/results/before.txt
+            shasum -a 256 build/dartc ../fixed/build/dartc
+            wc -c build/dartc ../fixed/build/dartc
+          } 2>&1 | tee build/results/parent-bootstrap.log
+      - name: Check all callers before and after local binding
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          for role in parent bound;do
+            compiler=build/dartc
+            if [[ "$role" == parent ]];then compiler=../base/build/dartc;fi
+            root=build/results/reloc-$role
+            mkdir -p "$root"
+            shasum -a 256 "$compiler" | tee "$root/hash"
+            p="$root/libraries"
+            mkdir -p "$p"
+            cc -O2 -Wall -Werror test/parallel/linux.c -o "$p/watch"
+            cc -O2 -Wall -Werror test/library/loader.c -ldl -o "$p/load"
+            case "$(uname -m)" in aarch64) platform=linux-arm64;; x86_64) platform=linux-x64;; esac
+            for mode in default strict; do
+              flags=()
+              if [[ $mode == strict ]];then flags+=(--only-ssa);fi
+              for kind in object static shared;do
+                case "$kind" in
+                  object) ext=o;;
+                  static) ext=a;;
+                  shared) ext=so;;
+                esac
+                work="$p/$mode/$kind"
+                mkdir -p "$work"
+                for name in roots steps pairs bindings exports;do
+                  file="test/library/$name.dart"
+                  host="test/library/$name.c"
+                  case "$name" in
+                    roots) file=test/parallel/roots.dart; host=test/parallel/roots.c;;
+                    steps) host=test/library/caller.c;;
+                    pairs) host=test/library/threads.c;;
+                    exports) file=test/library/abi/exports.dart; host=test/library/abi/caller.c;;
+                  esac
+                  out="$work/$name"
+                  "$compiler" "$file" --kind "$kind" --report-backend --parallel=1,none --symbols "${flags[@]}" --header "$out.h" -o "$out.$ext" >"$out.build" 2>&1 || { cat "$out.build"; exit 1; }
+                  grep -Fx "backend=ssa target=$platform" "$out.build"
+                  readelf -Whrlds "$out.$ext" > "$out.elf"
+                  nm -g "$out.$ext" > "$out.global"
+                  if grep -E 'INTERP|NEEDED| UND [^ ]' "$out.elf"; then exit 1; fi
+                  if grep -E ' (mmap|malloc|free|pthread_[^ ]+|linux\.[^ ]+|abort|memcpy|memset|__cxa_atexit)$' "$out.global";then exit 1;fi
+                  if [[ "$mode" == strict ]];then cmp "$out.$ext" "$p/default/$kind/$name.$ext";fi
+                  cc -std=gnu17 -O2 -Wall -Werror -iquote "$work" "$host" "$out.$ext" -Wl,-rpath,"$PWD/$work" -pthread -o "$out-host"
+                  readelf -Wld "$out-host" > "$out-host.elf"
+                  "$out-host" > "$out.out"
+                  objcopy -O binary --only-section=.text "$out-host" "$out-host.text"
+                  cat "$out.out"
+                  case "$name" in
+                    pairs) test "$(cat "$out.out")" = 40000000000;;
+                    bindings) test "$(cat "$out.out")" = '11 15';;
+                    roots)
+                      test "$(cat "$out.out")" = '16 9 5850080104682465642'
+                      for i in 0 1 2;do
+                        FAIL_CREATE="$i" "$p/watch" "$out-host" > "$out.$i.out" 2>"$out.$i.obs"
+                        cmp "$out.out" "$out.$i.out"
+                        need=1; if [[ "$i" == 0 ]]; then need=2;else grep -q 'create failed' "$out.$i.obs";fi
+                        test "$(grep -c '^joined ' "$out.$i.obs")" = "$need"
+                      done
+                      if [[ "$kind" != shared ]];then
+                        dir="$work/empty"
+                        mkdir "$dir"
+                        cc -O2 -Wall -Werror -iquote "$work" -ffreestanding -fno-stack-protector -nostdlib -static -no-pie .github/standalone-witness/bare_host.c "$out.$ext" -o "$dir/caller"
+                        readelf -Wlds "$dir/caller" > "$out-bare.elf"
+                        if grep -E 'INTERP|NEEDED| UND [^ ]' "$out-bare.elf";then exit 1;fi
+                        "$p/watch" "$dir/caller" 2>"$out-bare.obs"
+                        test "$(grep -c '^joined ' "$out-bare.obs")" = 2
+                        strace -f -o "$out-bare.trace" "$dir/caller"
+                        grep -Eq 'munmap\(.*, [0-9]{9,}\).* = 0' "$out-bare.trace"
+                        sudo chroot --userspec=65534:65534 "$dir" /caller
+                      fi
+                      ;;
+                    steps)
+                      test "$(cat "$out.out")" = '5 1 -2147483648 1333333000 10201'
+                      if [[ "$kind" == shared ]];then
+                        strace -f -o "$out-load.trace" "$p/load" "$out.so" > "$out-load.out"
+                        test "$(cat "$out-load.out")" = '5 1333333000'
+                        test "$(grep -Ec 'munmap\(.*, [0-9]{9,}\).* = 0' "$out-load.trace")" = 3
+                      fi
+                      ;;
+                    exports)
+                      test "$(cat "$out.out")" = 49
+                      if [[ "$kind" == shared ]];then
+                        cc -std=gnu17 -O2 -Wall -Werror -DLOAD -iquote "$work" test/library/abi/caller.c -ldl -o "$p/abi-load"
+                        "$p/abi-load" "$out.so" > "$out-load.out"
+                        cmp "$out.out" "$out-load.out"
+                      fi
+                      ;;
+                  esac
+                done
+              done
             done
           done
-      - name: Observe local and listener startup without opening a library
+      - name: Compare linked hosts under identical paths
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
-          p=build/results/callbacks/isolated
-          mkdir -p "$p"
-          cat > "$p/local.dart" <<'PROGRAM'
-          import 'dart:ffi';
-
-          typedef Unary = Int64 Function(Int64);
-
-          int next(int n) => n + 1;
-
-          void main(List<String> args) {
-            final local = NativeCallable<Unary>.isolateLocal(next, exceptionalReturn: -1);
-            local.nativeFunction;
-            if (!local.keepIsolateAlive) throw 1;
-            if (args.length == 0) {
-              local.close();
-              local.close();
-            } else if (args.length == 2) {
-              local.keepIsolateAlive = false;
-            }
-            print(17);
-          }
-          PROGRAM
-          cat > "$p/listener.dart" <<'PROGRAM'
-          import 'dart:ffi';
-
-          typedef Notice = Void Function(Int64);
-
-          void receive(int word) {
-            print(word);
-          }
-
-          void main(List<String> args) {
-            final listener = NativeCallable<Notice>.listener(receive);
-            listener.nativeFunction;
-            if (!listener.keepIsolateAlive) throw 1;
-            if (args.length == 0) {
-              listener.close();
-              listener.close();
-            } else if (args.length == 2) {
-              listener.keepIsolateAlive = false;
-            }
-            print(23);
-          }
-          PROGRAM
-          case "$(uname -sm)" in
-            'Linux aarch64') target=linux-arm64;;
-            'Linux x86_64') target=linux-x64;;
-            'Darwin arm64') target=macos-arm64;;
-          esac
-          for name in local listener;do
-            expected=17
-            if test "$name" = listener;then expected=23;fi
-            for mode in default strict plain;do
-              f="$p/$name-$mode"
-              flags=(--report-backend --symbols)
-              if [[ "$mode" != default ]];then flags+=(--only-ssa);fi
-              if [[ "$mode" = plain ]];then flags+=(--no-simplify-mir);fi
-              build/dartc "$p/$name.dart" "${flags[@]}" -o "$f" | tee "$f.report"
-              grep -Fx "backend=ssa target=$target" "$f.report"
-              if test "$(uname)" = Linux;then
-                readelf -Whlds "$f" > "$f.elf"
-                objdump -d "$f" > "$f.list"
-                nm -D -u "$f" > "$f.imports"
-              else
-                otool -L "$f" > "$f.imports"
-                otool -tvV "$f" > "$f.list"
-              fi
-              if [[ "$mode" = plain ]];then grep 'native0' "$f.list" | head -4;fi
-              "$f" > "$f.closed"
-              "$f" first second > "$f.quiet"
-              printf '%s\n' "$expected"|cmp - "$f.closed"
-              cmp "$f.closed" "$f.quiet"
+          for mode in default strict; do
+            for kind in object static shared; do
+              case "$kind" in object) ext=o;;static) ext=a;;shared) ext=so;;esac
+              for name in roots steps pairs bindings exports; do
+                src=test/library/$name.c
+                case "$name" in
+                  roots) src=test/parallel/roots.c;;
+                  steps) src=test/library/caller.c;;
+                  pairs) src=test/library/threads.c;;
+                  exports) src=test/library/abi/caller.c;;
+                esac
+                src="$PWD/$src"
+                for rev in reloc-parent reloc-bound;do
+                  path="build/results/$rev/libraries/$mode/$kind"
+                  (
+                    cd "$path"
+                    cc -std=gnu17 -O2 -Wall -Werror -iquote . "$src" "./$name.$ext" '-Wl,-rpath,$ORIGIN' -pthread -o "$name-fixed"
+                    objcopy -O binary --only-section=.text "$name-fixed" "$name-fixed.text"
+                    ./"$name-fixed" > "$name.fixed"
+                    cmp "$name.fixed" "$name.out"
+                  )
+                done
+                sub=libraries/$mode/$kind/$name-fixed
+                cmp "build/results/reloc-parent/$sub" "build/results/reloc-bound/$sub"
+                cmp "build/results/reloc-parent/$sub.text" "build/results/reloc-bound/$sub.text"
+                cmp "build/results/reloc-parent/${sub%-fixed}.h" "build/results/reloc-bound/${sub%-fixed}.h"
+                echo "$mode $kind $name identical binary"
+                for rev in reloc-parent reloc-bound;do
+                  out="build/results/$rev/${sub%-fixed}"
+                  wc -c "$out.$ext" "$out-fixed.text" "$out-fixed"
+                  sha256sum "$out.$ext" "$out-fixed"
+                done
+                if [[ "$ext" == so ]]; then cmp "build/results/reloc-parent/${sub%-fixed}.so" "build/results/reloc-bound/${sub%-fixed}.so";fi
+              done
             done
           done
-      - name: Check SSA bodies and the parallel callback owner
+      - name: Check external symbols and unencodable displacements
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
-          dart test test/native_callbacks_test.dart test/parallel_test.dart test/library_test.dart -r expanded | tee build/results/callbacks/callers.log
-      - name: Verify and prepare the independent callback controls
-        working-directory: fixed
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p build/callbacks build/results/callbacks
-          test "$(git -C ../fixtures rev-parse HEAD)" = de9f6184d1ed532b771a0c02f069c9aecf6ec3cb
-          cp -R ../fixtures/measure270/control build/callbacks/
-          c=build/callbacks/control
-          (
-            cd ../fixtures
-            git rev-parse HEAD 'HEAD:measure270/control'
-            grep -E '  (\./)?control/' measure270/SHA256SUMS > "$OLDPWD/build/results/callbacks/input-hashes"
-            cd measure270
-            shasum -a 256 -c ../../fixed/build/results/callbacks/input-hashes
-          )
-          git show 092fc24582b20e779477a8b57b3a041e4c2cb498:bench/native/heap_calls/clock.c | sed -e '/if (setenv("LD_PRELOAD"/d' -e '/if (setenv("DYLD_INSERT_LIBRARIES"/d' > "$c/clock.c"
-          sed 's/if (getenv("DARTC_HOT_INTERVAL") \&\&/if (getenv("DARTC_HOT_INTERVAL")) {/; /getenv("DYLD_INSERT_LIBRARIES") || getenv("LD_PRELOAD")/d' ../fixtures/measure270/control/probe.c > "$c/probe.c"
-          grep -F 'if (getenv("DARTC_HOT_INTERVAL")) {' "$c/probe.c"
-          sed -e "s|timer=root/'bench/native/heap_calls/clock.c'|timer=src/'clock.c'|" ../fixtures/measure270/control/measure.py > "$c/measure.py"
-          grep "timer=src/" "$c/measure.py"
-          cp "$c"/{clock.c,probe.c,measure.py} build/results/callbacks/
-          cd build/callbacks
-          mkdir -p out
-          cp ../dartc out/dartc
-          git rev-parse HEAD > out/revision
-          shasum -a 256 out/dartc control/{clock.c,probe.c,measure.py}
-      - name: Record matched command, hot, startup and lifetime timings
-        working-directory: fixed
-        shell: bash
-        run: |
-          set -euo pipefail
-          c=build/callbacks/control
-          out=build/callbacks/out
-          export INPUT_OFFSET=209872143
-          python3 -B "$c/measure.py" "$out" build 2>&1 | tee build/results/callbacks/controls.log
-          python3 -B "$c/measure.py" "$out" native lifetime 2>&1 | tee build/results/callbacks/native.log
-          python3 -B "$c/measure.py" "$out" batches 2>&1 | tee build/results/callbacks/batches.log
-      - name: Preserve the inputs, reports and listings
-        working-directory: fixed
-        if: always()
-        shell: bash
-        run: |
-          set -eu
-          p=build/results/callbacks
-          mkdir -p "$p"
-          if test -d build/callbacks/out/metrics;then cp -R build/callbacks/out/metrics "$p/";fi
-          if test -f build/callbacks/out/probe;then cp build/callbacks/out/{probe,async-c,async-asm,sync-c,sync-asm} "$p/";fi
+          dart test pub/dartc_object/test pub/dartc_linker/test test/linux_test.dart test/library_test.dart -r expanded | tee build/results/tests.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: callbacks-base-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: bound-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error
