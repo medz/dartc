@@ -175,7 +175,7 @@ NativeObject _libraryObject(
     contract: contract,
     hostLinked: true,
   );
-  return NativeObject(
+  final object = NativeObject(
     image.text,
     exports: {for (final name in names) name: entries.names[name]!},
     finalizer: heap != null && entries.platform.system == .linux
@@ -187,7 +187,9 @@ NativeObject _libraryObject(
       if (bindings.bytes.isNotEmpty) bindingData: bindings.storage(),
       if (entries.plan.serialized)
         exportMutex: DataFragment(
-          mutexFor(entries.platform),
+          entries.platform.system == .linux
+              ? Uint8List(4)
+              : mutexFor(entries.platform),
           const {},
           alignment: 8,
           writable: true,
@@ -201,4 +203,5 @@ NativeObject _libraryObject(
     }.toList(),
     alignment: heap == null ? 4 : 8,
   );
+  return _closedObject(object, entries.platform);
 }

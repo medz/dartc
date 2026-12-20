@@ -93,6 +93,9 @@ abstract base class Assembler([final NativeCalls? calls]) {
   int? registerForLiteral(int value) =>
       _at == offset && _literal == value ? _register : null;
 
+  /// A branch target for clients assembling code through a target package.
+  CodeLabel label() => CodeLabel();
+
   void bind(CodeLabel label) {
     _at = -1;
     _pending = null;

@@ -24,6 +24,19 @@ Uint8List recursiveMutexFor(Target target) => switch (elfMachineFor(target)) {
   null => macosRecursiveMutex(),
 };
 
+/// Only closed SSA images own their services. Code with a host prefix has
+/// the prefix's ABI, including its allocation and thread conventions.
+NativeObject closedObject(NativeObject code, Target target) =>
+    switch (elfMachineFor(target)) {
+      final machine? => bindLinuxServices(code, machine),
+      null => code,
+    };
+
+Fragment? transferFor(Target target) => switch (elfMachineFor(target)) {
+  final machine? => linuxByteTransfer(machine, 'linux.move'),
+  null => null,
+};
+
 /// A linked command can be streamed to a file or read as a single buffer.
 final class CommandImage._(final ByteImage _file, final int functions) {
   Stream<Uint8List> get stream => _file.stream;

@@ -131,10 +131,15 @@ final class _Measurements(
       ]);
     }
 
-    if (hot) probe('hot', '$_heap/hot.c');
-    build('clock', [if (hot) '-DHOT_PROBE="${path('hot')}"', '$_heap/clock.c']);
+    final insert = hot && Platform.isMacOS;
+    if (insert) probe('hot', '$_heap/hot.c');
+    build('clock', [
+      if (insert) '-DHOT_PROBE="${path('hot')}"',
+      '$_heap/clock.c',
+    ]);
     if (mode == 'check' || mode == 'crossover' || hot || mode == 'whole') {
       probe('observe', 'test/parallel/observe.c');
+      if (Platform.isLinux) build('trace', ['test/parallel/linux.c']);
       if (mode == 'crossover') {
         _crossover();
         return;
@@ -240,7 +245,7 @@ final class _Measurements(
       if (backend == 'mixed') _requireBodies(name, build);
       if (parallel && (mode == 'check' || hot || mode == 'whole')) {
         final trips = input.length + input.args.length;
-        _observe(id, input.args, input.answer, policy, trips);
+        _observe(id, input.args, input.answer, policy, trips, backend == 'ssa');
       }
       final hash = sha256.convert(File(app).readAsBytesSync()).toString();
       print('$format, sha256=$hash');
@@ -354,12 +359,14 @@ final class _Measurements(
     String answer,
     String policy,
     int trips,
+    bool closed,
   ) {
     final key = Platform.isMacOS ? 'DYLD_INSERT_LIBRARIES' : 'LD_PRELOAD';
+    final kernel = Platform.isLinux && closed;
     final probe = Process.runSync(
-      path(id),
-      args,
-      environment: {key: path('observe')},
+      path(kernel ? 'trace' : id),
+      [if (kernel) path(id), ...args],
+      environment: {if (!kernel) key: path('observe')},
     );
     final lines = (probe.stderr as String).trim();
     final joined = lines.isNotEmpty;
@@ -416,7 +423,7 @@ final class _Measurements(
               throw StateError('Unexpected selection for $label $policy');
             }
             if (!strict) _requireBodies('workers', build);
-            _observe(id, [], answer, policy, n);
+            _observe(id, [], answer, policy, n, strict);
             if (policy == '0') {
               if (omitted != sha256.convert(File(serial).readAsBytesSync())) {
                 throw StateError(

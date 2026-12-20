@@ -5,31 +5,50 @@ const _serial = (library: 'dartc:runtime', name: 'serialBatch');
 const _submit = (library: 'dartc:runtime', name: 'submit');
 const _drain = (library: 'dartc:runtime', name: 'drain');
 
+/// Only a closed Linux image can give workers an independent stack with
+/// no host TLS. A worker in an open group keeps its host thread ABI.
+enum WorkerHost() {
+  darwin,
+  linux,
+  kernel,
+}
+
+const _synchronization = {
+  _abortProcess: 0,
+  _mutexLock: 1,
+  _mutexUnlock: 1,
+  _wake: 1,
+  _signal: 1,
+  _wait: 2,
+};
+
 const _teamImports = {
+  ..._synchronization,
   _create: 4,
   _join: 2,
-  _abortProcess: 0,
   nativeAllocate: 1,
   nativeFree: 1,
   _mutexInit: 2,
   _mutexDestroy: 1,
-  _mutexLock: 1,
-  _mutexUnlock: 1,
   _condInit: 2,
   _condDestroy: 1,
-  _wake: 1,
-  _signal: 1,
-  _wait: 2,
 };
 const _adaptiveImports = {..._teamImports, _sysconf: 1, _clock: 2};
 
 /// The same declarations name the imports and check calls in a team.
 Map<Declaration, int> threadImports({
-  required bool linux,
+  required WorkerHost host,
   required bool adaptive,
 }) {
+  if (host == .kernel) {
+    return {
+      ..._synchronization,
+      ..._stackCalls,
+      if (adaptive) ...{_clock: 2, _affinity: 3, _sysinfo: 1},
+    };
+  }
   if (!adaptive) return _teamImports;
-  return linux
+  return host == .linux
       ? const {..._adaptiveImports, _affinity: 3, _cpuCount: 2, _sysinfo: 1}
       : const {..._adaptiveImports, _sysctl: 6};
 }
@@ -42,27 +61,27 @@ const _context = 0, _first = 8, _past = 16, _recordSize = 24;
 /// [resident] and [maximum] count extra threads. Fixed teams need neither
 /// pressure sampling nor clock queries.
 List<LirFunction> threadServices({
-  required bool linux,
+  required WorkerHost host,
   required String Function(Declaration) symbol,
   required int launchNanos,
   required bool persistent,
   required int resident,
   required int? maximum,
 }) => [
-  _openPool(),
-  _closePool(persistent),
+  _openPool(host),
+  _closePool(persistent, host),
   _growPool(
     symbol(_serve),
-    linux,
+    host,
     resident,
     maximum == resident ? null : launchNanos,
   ),
-  _trimPool(),
+  _trimPool(host),
   _workerLoop(),
-  if (maximum != resident) _capacityOf(linux: linux),
+  if (maximum != resident) _capacityOf(host),
   _dispatch(persistent),
   _serialBatch(),
-  _submitBatch(resident, maximum, persistent, linux),
+  _submitBatch(resident, maximum, persistent, host != .darwin),
   _drainBatch(),
 ];
 

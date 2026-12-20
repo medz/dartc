@@ -9,8 +9,8 @@ Uint8List linuxMutex(ElfMachine machine) =>
 Uint8List linuxRecursiveMutex(ElfMachine machine) =>
     Uint8List(machine == .arm64 ? 48 : 40)..[16] = 1;
 
-/// Runs [main] as a C main. The dynamic loader supplies its finalizer and
-/// the initial stack holds argc followed by argv.
+/// Both entries pass the kernel's argc and argv to [main]. Only a hosted
+/// command takes a finalizer from the dynamic loader.
 ByteImage linkLinuxCommand(
   NativeObject code,
   ElfMachine machine, {
@@ -18,6 +18,20 @@ ByteImage linkLinuxCommand(
   required bool namesFunctions,
 }) {
   const start = '.linuxEntry';
+  if (code.externals.isEmpty) {
+    final count = code.readOnly.pointers.length + code.data.pointers.length;
+    final seal = code.readOnly.bytes.isNotEmpty;
+    final entry = switch (machine) {
+      .arm64 => _armEntry(main, count, seal),
+      .x64 => _x64Entry(main, count, seal),
+    };
+    return linkElf(
+      code.including([Fragment.assembled(start, entry)]),
+      machine,
+      entry: start,
+      namesFunctions: namesFunctions,
+    );
+  }
   final text = switch (machine) {
     .arm64 => _armStart(main),
     .x64 => _x64Start(main),

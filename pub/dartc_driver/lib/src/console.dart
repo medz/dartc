@@ -10,12 +10,18 @@ const _writev = (library: 'libc', name: 'writev');
 const _copy = (library: 'libc', name: 'memcpy');
 const _poll = (library: 'libc', name: 'poll');
 const _errc = (library: 'libc', name: 'errc');
+const _errno = (library: 'libc', name: '__error');
+const _ioctl = (library: 'libc', name: 'ioctl');
+const _waitForFd = (library: 'libc', name: 'ppoll');
+const _sigaction = (library: 'libc', name: 'rt_sigaction');
 
-/// Bounds either generated console frame. The system calls cannot reenter Dart.
+/// Include the nested reporter on a Linux output failure. Kernel calls
+/// themselves need no user stack beyond the return address.
 int consoleFrameBound() {
   final general = integerFrameBound(writeConsoleLine(null, linux: true));
   final short = integerFrameBound(_boundedLine(_pipeBuffer - 1, linux: true));
-  return general > short ? general : short;
+  return (general > short ? general : short) +
+      integerFrameBound(diagnosticWriter());
 }
 
 /// A short line fits in one contiguous write, even when it contains zeroes.
@@ -161,15 +167,31 @@ LirFunction writeDecimalLine({required bool linux}) {
 }
 
 Map<Declaration, int> lineArities(bool linux) => {
-  _terminal: 1,
-  (library: 'libc', name: 'signal'): 2,
   _write: 3,
-  _poll: 3,
-  _errc: 3,
-  (library: 'libc', name: linux ? '__errno_location' : '__error'): 0,
-  (library: 'libc', name: 'perror'): 1,
-  (library: 'libc', name: 'exit'): 1,
+  if (linux) ...{
+    _ioctl: 3,
+    _sigaction: 4,
+    _waitForFd: 5,
+    writeDiagnostic: 2,
+  } else ...{
+    _terminal: 1,
+    _poll: 3,
+    _errc: 3,
+    _errno: 0,
+  },
 };
+
+/// Linux rt_sigaction takes a kernel sigset of eight bytes. SIG_IGN needs
+/// neither a restorer nor a user signal frame.
+void ignorePipe(WordBlock b) {
+  const sigpipe = 13, ignore = 1;
+  final action = b.add(StackSpace(32)), zero = b.number(0);
+  b.add(StoreWord(action, b.number(ignore), .word));
+  for (final at in [8, 16, 24]) {
+    b.add(StoreWord(action, zero, .word, at));
+  }
+  b.add(CallDirect(_sigaction, [b.number(sigpipe), action, zero, b.number(8)]));
+}
 
 /// Builds identical lines backwards, without a second copy. Terminal
 /// output still reaches the descriptor after each individual line.
@@ -188,11 +210,18 @@ void emitLineRun(
   const limit = 4096 - 128;
   const size = 11;
   final capacity = count <= limit ~/ size ? count * size : limit;
-  final buffer = first.add(StackSpace(capacity));
+  // TCGETS can use the start of the as yet empty line buffer for termios.
+  final buffer = first.add(StackSpace(linux && capacity < 64 ? 64 : capacity));
   final end = first.offset(buffer, capacity);
-  final terminal = first.add(
-    ZeroExtendI32(first.add(CallDirect(_terminal, [first.number(1)]))),
-  );
+  final fd = first.number(1);
+  final terminal = linux
+      ? first.add(
+          EqualI64(
+            first.add(CallDirect(_ioctl, [fd, first.number(0x5401), buffer])),
+            first.number(0),
+          ),
+        )
+      : first.add(ZeroExtendI32(first.add(CallDirect(_terminal, [fd]))));
   final fence = first.add(SelectI64(terminal, end, first.offset(buffer, size)));
   first.end = Jump(line.edge([first.number(count), end, first.number(0)]));
 
@@ -254,13 +283,15 @@ WordBlock _sendBytes(
   ValueId length,
   bool linux, {
   bool owner = false,
+  bool diagnostic = false,
 }) {
   final send = f.block(2), incomplete = f.block(), stalled = f.block();
   final done = f.block();
   final one = ready.number(1);
   ready.end = Jump(send.edge([buffer, length]));
   final [at, left] = send.parameters;
-  final wrote = send.add(CallDirect(_write, [one, at, left]));
+  final fd = diagnostic ? send.number(2) : one;
+  final wrote = send.add(CallDirect(_write, [fd, at, left]));
   final remainder = send.add(SubI64(left, wrote));
   send.end = Branch(remainder, incomplete.edge(), done.edge());
   incomplete.end = Branch(
@@ -276,8 +307,18 @@ WordBlock _sendBytes(
     done,
     linux: linux,
     owner: owner,
+    diagnostic: diagnostic,
   );
   return done;
+}
+
+LirFunction diagnosticWriter() {
+  final f = WordBuilder(writeDiagnostic);
+  final begin = f.block(2);
+  final [buffer, length] = begin.parameters;
+  final done = _sendBytes(f, begin, buffer, length, true, diagnostic: true);
+  done.end = Return(done.number(0));
+  return f.finish();
 }
 
 /// Resumes the same remaining bytes after an interruption or when stdout
@@ -290,20 +331,22 @@ void _resumeWrite(
   WordBlock done, {
   required bool linux,
   bool owner = false,
+  bool diagnostic = false,
 }) {
   const eintr = 4, eio = 5, pollout = 4;
   final eagain = linux ? 11 : 35;
-  final errno = (library: 'libc', name: linux ? '__errno_location' : '__error');
-  final readError = f.block(), check = f.block(), wait = f.block();
+  final readError = f.block(linux ? 1 : 0), check = f.block(), wait = f.block();
+  Edge errorOf(ValueId value) => readError.edge([if (linux) value]);
   final fail = f.block(1);
   stalled.end = Branch(
     written,
-    readError.edge(),
+    errorOf(written),
     fail.edge([stalled.number(eio)]),
   );
-  final error = readError.add(
-    LoadWord(readError.add(CallDirect(errno, [])), .word32),
-  );
+  // Linux returns -errno in the result register. There is no TLS to query.
+  final error = linux
+      ? readError.add(SubI64(readError.number(0), readError.parameters.single))
+      : readError.add(LoadWord(readError.add(CallDirect(_errno, [])), .word32));
   readError.end = Branch(readError.offset(error, -eintr), check.edge(), retry);
   check.end = Branch(
     check.offset(error, -eagain),
@@ -313,31 +356,35 @@ void _resumeWrite(
 
   // pollfd holds a 32-bit fd, 16-bit events and 16-bit revents.
   final fd = wait.add(StackSpace(8));
-  wait.add(StoreWord(fd, wait.number(1 | (pollout << 32)), .word));
-  final ready = wait.add(
-    CallDirect(_poll, [fd, wait.number(1), wait.number(-1)]),
-  );
+  final descriptor = diagnostic ? 2 : 1;
+  wait.add(StoreWord(fd, wait.number(descriptor | (pollout << 32)), .word));
+  final ready = linux
+      ? wait.add(
+          CallDirect(_waitForFd, [
+            fd,
+            wait.number(1),
+            wait.number(0),
+            wait.number(0),
+            wait.number(8),
+          ]),
+        )
+      : wait.add(CallDirect(_poll, [fd, wait.number(1), wait.number(-1)]));
   wait.end = Branch(
-    wait.offset(wait.add(ZeroExtendI32(ready)), -1),
-    readError.edge(),
+    linux
+        ? wait.add(SignedLessI64(ready, wait.number(0)))
+        : wait.offset(wait.add(ZeroExtendI32(ready)), -1),
+    errorOf(ready),
     retry,
   );
+  if (diagnostic) {
+    fail.end = Jump(done.edge());
+    return;
+  }
   if (linux) {
     const epipe = 32;
     final report = f.block(), code = fail.parameters.single;
     fail.end = Branch(fail.offset(code, -epipe), report.edge(), done.edge());
-    final address = report.add(CallDirect(errno, []));
-    report.add(StoreWord(address, code, .word32));
-    report.add(
-      CallDirect((library: 'libc', name: 'perror'), [report.number(0)]),
-    );
-    report.end = owner
-        ? Return(report.number(1))
-        : Return(
-            report.add(
-              CallDirect((library: 'libc', name: 'exit'), [report.number(1)]),
-            ),
-          );
+    _reportError(f, report, code, owner);
     return;
   }
   fail.end = Return(
@@ -348,5 +395,25 @@ void _resumeWrite(
         fail.number(0),
       ]),
     ),
+  );
+}
+
+/// Preserve the precise kernel error, even in a process without a locale.
+void _reportError(WordBuilder f, WordBlock report, ValueId code, bool owner) {
+  // Linux errors are in 1..4095. Allow eight prefix bytes, digits and LF.
+  final end = report.offset(report.add(StackSpace(16)), 15);
+  report.add(StoreWord(end, report.number(10), .byte));
+  final ready = decimalDigits(f, report, code, end, narrow: true);
+  final start = ready.offset(ready.parameters.single, -8);
+  ready.add(
+    StoreWord(start, ready.number(0x203d206f6e727265), .word),
+  ); // "errno = "
+  final length = ready.offset(ready.add(SubI64(end, start)), 1);
+  ready.add(CallDirect(writeDiagnostic, [start, length]));
+  final status = ready.number(1);
+  ready.end = Return(
+    owner
+        ? status
+        : ready.add(CallDirect((library: 'libc', name: 'exit'), [status])),
   );
 }

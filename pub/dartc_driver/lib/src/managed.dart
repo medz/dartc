@@ -159,7 +159,7 @@ assembleProgram(
       ),
     );
   }
-  final wrapper = entry == null ? null : _startup(target, entry, fragments);
+  final wrapper = _startup(target, entry, fragments, hosted: prefix != null);
   if (wrapper != null) fragments.add(wrapper);
   late final frames = FrameTable(
     target.architecture == .arm64 ? 4 : 1,

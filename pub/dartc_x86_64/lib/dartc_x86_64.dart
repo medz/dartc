@@ -518,6 +518,28 @@ final class X64Assembler([super.calls]) extends Assembler {
   @override
   void breakpoint() => _byte(0xcc);
   void nop() => _byte(0x90);
+  void syscall() {
+    _byte(0x0f);
+    _byte(0x05);
+  }
+
+  /// CMPXCHG compares EAX with the word at [address]. XCHG with memory
+  /// is already atomic without the explicit LOCK prefix.
+  void compareExchange32(Memory address, int replacement) {
+    _byte(0xf0);
+    _memory(0x0fb1, replacement, address, wide: false);
+  }
+
+  void exchange32(Memory address, int value) =>
+      _memory(0x87, value, address, wide: false);
+
+  /// REP MOVSB or REP STOSB. Restore the ABI direction before returning.
+  void repeatBytes({required bool fill, bool backwards = false}) {
+    if (backwards) _byte(0xfd);
+    _byte(0xf3);
+    _byte(fill ? 0xaa : 0xa4);
+    if (backwards) _byte(0xfc);
+  }
 
   @override
   void call(String symbol) {

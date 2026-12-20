@@ -8,8 +8,14 @@ const _threadCost = _launchNanos * 5;
 const _transferBytes = 2 * 1024 * 1024;
 
 extension _NativeThreads on _Codegen {
-  Map<Declaration, int> get _threadImports => threadImports(
-    linux: target.system == .linux,
+  WorkerHost _host(bool open) => target.system != .linux
+      ? .darwin
+      : open
+      ? .linux
+      : .kernel;
+
+  Map<Declaration, int> _threadImports(WorkerHost host) => threadImports(
+    host: host,
     adaptive: parallel.maximum != parallel.resident,
   );
 
@@ -55,7 +61,7 @@ extension _NativeThreads on _Codegen {
 
     if (entries.isEmpty && !transfers) return (bodies, const []);
     final runtime = threadServices(
-      linux: target.system == .linux,
+      host: _host(open),
       symbol: _serviceSymbol,
       persistent: persistent,
       resident: parallel.resident,
@@ -81,15 +87,25 @@ extension _NativeThreads on _Codegen {
       );
       scheduled.removeWhere((id, _) => !live.contains(id));
     }
-    final helpers = _threadCode(entries, ranges, transfers, runtime);
+    final helpers = _threadCode(
+      entries,
+      ranges,
+      transfers,
+      runtime,
+      _host(open),
+    );
     _verifyPrepared(scheduled.values);
     return (scheduled, helpers);
   }
 
-  Set<String> _workerImports(bool transfers, bool persistent) => {
-    for (final id in _threadImports.keys) id.name,
-    if (transfers) moveBytes.name,
-    if (persistent) onProcessExit.name,
+  Set<String> _workerImports(
+    bool transfers,
+    bool persistent,
+    WorkerHost host,
+  ) => {
+    for (final id in _threadImports(host).keys) _serviceSymbol(id),
+    if (transfers && host == .darwin) moveBytes.name,
+    if (persistent && host != .kernel) onProcessExit.name,
   };
 
   /// A public entry was admitted on the original call tree. Charge the
@@ -133,6 +149,7 @@ extension _NativeThreads on _Codegen {
     Map<Declaration, SumRange> ranges,
     bool transfers,
     List<LirFunction> runtime,
+    WorkerHost host,
   ) {
     if (entries.isEmpty && !transfers) return const [];
     final reductions = [for (final id in entries.keys) ?ranges[id]?.body];
@@ -147,7 +164,7 @@ extension _NativeThreads on _Codegen {
       ...runtime,
     ];
     if (_signatures case final signatures?) {
-      signatures.addAll(_threadImports);
+      signatures.addAll(_threadImports(host));
       if (transfers) signatures[moveBytes] = 3;
       for (final fn in services) {
         signatures[fn.declaration] = fn.parameters.length;
@@ -156,13 +173,17 @@ extension _NativeThreads on _Codegen {
         verifyLir(fn, signatures);
       }
     }
+    final move = transfers ? transferFor(target) : null;
     return [
+      ?move,
       for (final fn in services)
         _compileFunction(
           target,
           fn,
           _serviceSymbol(fn.declaration),
-          (id) => symbols[id] ?? _serviceSymbol(id),
+          (id) => id == moveBytes && move != null
+              ? move.symbol
+              : symbols[id] ?? _serviceSymbol(id),
         ),
     ];
   }
@@ -170,14 +191,19 @@ extension _NativeThreads on _Codegen {
 
 /// Include process startup in the same assembly as the generated functions.
 /// A mixed build can have megabytes of text and relocations in its prefix.
-Fragment? _startup(Target target, String entry, List<Fragment> functions) {
+Fragment? _startup(
+  Target target,
+  String? entry,
+  List<Fragment> functions, {
+  required bool hosted,
+}) {
   final dispatch = _serviceSymbol(runRanges);
-  if (!functions.any((f) => f.symbol == dispatch)) {
+  if (entry == null || !functions.any((f) => f.symbol == dispatch)) {
     return null;
   }
   return _compileFunction(
     target,
-    threadEntry(_serviceSymbol),
+    threadEntry(_serviceSymbol, kernel: target.system == .linux && !hosted),
     _serviceSymbol(threadMain),
     (id) => id == threadBody ? entry : _serviceSymbol(id),
   );

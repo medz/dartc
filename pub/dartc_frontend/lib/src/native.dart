@@ -33,8 +33,8 @@ Declaration? _resourceFunction(DartType? type) {
 }
 
 extension on _Builder {
-  // The C library supplies these process symbols on every supported host.
-  // Only the call is observable. No address escapes to a pointer operation.
+  // These exact process signatures pair allocation with release. A closed
+  // command can provide the pair itself. Neither function address escapes.
   Declaration? _processSymbol(MethodInvocation call) {
     if (call.target case InstanceCreationExpression(:final constructorName)
         when _directConstructor(constructorName) &&

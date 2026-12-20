@@ -17,6 +17,8 @@ part 'src/heap.dart';
 part 'src/initial.dart';
 part 'src/layout.dart';
 part 'src/lifetime.dart';
+part 'src/linux.dart';
+part 'src/linux_workers.dart';
 part 'src/pool.dart';
 part 'src/spans.dart';
 part 'src/strings.dart';

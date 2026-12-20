@@ -33,10 +33,17 @@ const _capacity = (library: 'dartc:runtime', name: 'capacity');
 
 /// Estimate extra workers separately from the running caller. Scale the
 /// CPU set by the host's share of runnable work under contention.
-LirFunction _capacityOf({required bool linux}) {
+LirFunction _capacityOf(WorkerHost host) {
   final f = WordBuilder(_capacity);
-  final begin = f.block(), serial = f.block(), query = f.block();
+  final begin = f.block(), serial = f.block();
   final zero = begin.number(0);
+  serial.end = Return(zero);
+  if (host == .kernel) {
+    final load = _permittedCpus(f, begin, serial);
+    return _scaleCapacity(f, load, load.parameters.single, zero, true);
+  }
+  final linux = host == .linux;
+  final query = f.block();
   final online = begin.add(
     CallDirect(_sysconf, [begin.number(linux ? 84 : 58)]),
   );
@@ -45,9 +52,8 @@ LirFunction _capacityOf({required bool linux}) {
     query.edge(),
     serial.edge(),
   );
-  serial.end = Return(zero);
   final count = linux ? f.block() : null;
-  final load = f.block(1), adjust = f.block(), skip = f.block();
+  final load = f.block(1);
   if (count != null) {
     // CPU_COUNT_S, including non-contiguous sets. A failed query gives
     // no license to assume the caller can use every online processor.
@@ -65,6 +71,47 @@ LirFunction _capacityOf({required bool linux}) {
   } else {
     query.end = Jump(load.edge([online]));
   }
+  return _scaleCapacity(f, load, online, zero, linux);
+}
+
+/// The kernel returns the number of bytes it actually initialized. Count
+/// exactly those words, including sparse sets. Every inner iteration clears
+/// one set bit and each outer iteration advances by one native mask word.
+WordBlock _permittedCpus(WordBuilder f, WordBlock start, WordBlock serial) {
+  const bytes = 1024;
+  final next = f.block(2), bits = f.block(2), clear = f.block();
+  final advance = f.block(), load = f.block(1);
+  final mask = start.add(StackSpace(bytes)), zero = start.number(0);
+  final size = start.call(_affinity, [zero, start.number(bytes), mask]);
+  final end = start.add(AddI64(mask, size));
+  start.end = Branch(
+    start.add(SignedLessI64(zero, size)),
+    next.edge([mask, zero]),
+    serial.edge(),
+  );
+  final [at, total] = next.parameters;
+  next.end = Jump(bits.edge([next.read(at, 0), total]));
+  final [word, count] = bits.parameters;
+  bits.end = Branch(word, clear.edge(), advance.edge());
+  final rest = clear.add(AndI64(word, clear.offset(word, -1)));
+  clear.end = Jump(bits.edge([rest, clear.offset(count, 1)]));
+  final after = advance.offset(at, 8);
+  advance.end = Branch(
+    advance.add(SignedLessI64(after, end)),
+    next.edge([after, count]),
+    load.edge([count]),
+  );
+  return load;
+}
+
+LirFunction _scaleCapacity(
+  WordBuilder f,
+  WordBlock load,
+  ValueId online,
+  ValueId zero,
+  bool linux,
+) {
+  final adjust = f.block(), skip = f.block();
   final allowed = load.parameters.single;
   final sample = load.add(StackSpace(linux ? 112 : 24));
   final ValueId status;

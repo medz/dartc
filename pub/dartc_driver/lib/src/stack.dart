@@ -60,7 +60,9 @@ final _commandServiceFrames = <Declaration, int>{
   findSymbol: 0,
   closeLibrary: 0,
   parseArgument: wordServiceFrameBound(parseCommandInteger()),
-  commandError: wordServiceFrameBound(failCommand(resources: false)),
+  commandError:
+      wordServiceFrameBound(failCommand(resources: false, linux: true)) +
+      wordServiceFrameBound(diagnosticWriter()),
   readProperty: wordServiceFrameBound(propertyAccess(write: false)),
   updateProperty:
       wordServiceFrameBound(propertyAccess(write: true)) +

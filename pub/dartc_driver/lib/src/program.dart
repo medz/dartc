@@ -3,6 +3,37 @@ part of '../dartc_driver.dart';
 String _serviceSymbol(Declaration d) =>
     d.library == 'libc' ? d.name : '${d.library}.${d.name}';
 
+/// Follow calls from the actual object. A C export needing only a mutex
+/// has no worker pool, stack or condition-variable code.
+NativeObject _closedObject(NativeObject object, Target target) {
+  if (target.system != .linux) return object;
+  final services = {
+    for (final entry in linuxServices.entries)
+      _serviceSymbol(entry.key): entry.value,
+  };
+  final imports = object.externals.toSet();
+  final pending = imports.toList();
+  final functions = <Fragment>[];
+  String symbol(Declaration id) {
+    final name = _serviceSymbol(id);
+    if (imports.add(name)) pending.add(name);
+    return name;
+  }
+
+  while (pending.isNotEmpty) {
+    final name = pending.removeLast();
+    final build = services[name];
+    if (build == null) continue;
+    final body = build();
+    assert(() {
+      verifyLir(body, linuxServiceCalls);
+      return true;
+    }());
+    functions.add(_compileFunction(target, body, name, symbol));
+  }
+  return closedObject(object.including(functions, imports: imports), target);
+}
+
 const _start = (library: 'dartc', name: 'start');
 
 List<LirFunction> _helpers(
@@ -22,6 +53,7 @@ List<LirFunction> _helpers(
     failCommand(
       returnToOwner: direct,
       resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
+      linux: target.system == .linux,
     ),
   if (called.contains(_serviceSymbol(readProperty)))
     propertyAccess(write: false),
@@ -30,6 +62,14 @@ List<LirFunction> _helpers(
   if (called.contains(_serviceSymbol(detachEvents))) eventRemoval(local: local),
   if (called.contains(_serviceSymbol(consoleLine)))
     writeConsoleLine(lineBytes, linux: target.system == .linux),
+  if (target.system == .linux &&
+      [
+        commandError,
+        consoleLine,
+        decimalLine,
+        writeDiagnostic,
+      ].any((id) => called.contains(_serviceSymbol(id))))
+    diagnosticWriter(),
 ];
 
 Iterable<LirFunction> _stringServices(
@@ -251,7 +291,7 @@ CommandImage _linkCommand(
     },
   );
   return linkNativeExecutable(
-    object,
+    _closedObject(object, target),
     target,
     identifier: identifier,
     namesFunctions: namesFunctions,
@@ -273,7 +313,8 @@ LirFunction? _commandEntry(
   final ignoreBrokenPipes =
       target.system == .linux &&
       (called.contains(_serviceSymbol(consoleLine)) ||
-          called.contains(_serviceSymbol(decimalLine)));
+          called.contains(_serviceSymbol(decimalLine)) ||
+          called.contains(_serviceSymbol(commandError)));
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
   if (mode == .unused &&
       !ignoreBrokenPipes &&
@@ -307,11 +348,7 @@ List<ValueId> _commandArguments(
   bool ignoreBrokenPipes,
 ) {
   if (ignoreBrokenPipes) {
-    const signal = (library: 'libc', name: 'signal');
-    const sigpipe = 13, ignore = 1;
-    block.add(
-      CallDirect(signal, [block.number(sigpipe), block.number(ignore)]),
-    );
+    ignorePipe(block);
   }
   final zero = block.number(0);
   final arguments = <ValueId>[];
