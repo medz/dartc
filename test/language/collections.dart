@@ -3,13 +3,20 @@ import 'dart:collection';
 // Distinct keys 1 and 3 collide. Equal keys always hash alike.
 int hash(int key) => key & 1;
 
-void main() {
+int distinct(int key) {
   final set = HashSet<int>(hashCode: hash);
-  set.addAll([3, 1, 2, 1]);
+  set.addAll([3, key, 2, key]);
   print(set.contains(1) && set.contains(2) && set.contains(3));
   print(set.contains(4));
   print(set.join(','));
   print(set.join(','));
+  return set.length;
+}
+
+int duplicates(int seed) => 4 - distinct(hash(seed));
+
+void main() {
+  print(duplicates(3));
 
   final linked = LinkedHashSet<int>(hashCode: hash)..addAll([3, 1, 2, 1]);
   final map = LinkedHashMap<int, int>(hashCode: hash)

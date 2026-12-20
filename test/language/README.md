@@ -23,7 +23,7 @@ and remaining body owners separately. A pure test change claims no speedup.
 
 The [language scope](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L488-L509) leaves most library behavior to the public
 interfaces. The rules below use the pinned specification plus the adopted
-Dart 2.12, 2.15 and 3.0 features applicable to Dart 3.14. Examples and
+Dart 2.12, 2.13, 2.15 and 3.0 features applicable to Dart 3.14. Examples and
 rationale supply no extra requirements. On these native hosts [print](../../src/sdk/std/lib/core/print.dart#L7-L18)
 writes the converted value followed by LF. [Booleans](../../src/sdk/std/lib/core/bool.dart#L209-L210)
 print `true` or `false` and [integers](../../src/sdk/std/lib/core/num.dart#L500-L511)
@@ -88,8 +88,10 @@ For a longer executable input use [sum](../../bench/programs/sum.dart) and
 
 ### Public collection contracts
 
-[collections.dart](collections.dart) uses a named SSA hash callback returning
-the [low bit](../../src/sdk/std/lib/core/int.dart#L86-L98). Keys 1 and 3 collide.
+[collections.dart](collections.dart) calls SSA `duplicates`, which passes the
+[low bit](../../src/sdk/std/lib/core/int.dart#L86-L98) of 3 to `distinct`.
+That function uses the same SSA `hash` as a callback. Keys 1 and 3 collide.
+Of the four inputs `3,1,2,1`, one is a duplicate.
 [Set](../../src/sdk/std/lib/core/set.dart#L155-L205) contains 1, 2 and 3 once
 each and excludes 4. Two [joins](../../src/sdk/std/lib/core/iterable.dart#L451-L464)
 of the same unchanged [HashSet](../../src/sdk/std/lib/collection/hash_set.dart#L7-L34)
@@ -123,7 +125,10 @@ No particular hash, width or evaluation order is required.
 - The [exploratory programs](../programs) keep explicit decisions. #58
   compares [exact numeric values](../../src/sdk/std/lib/core/num.dart#L18-L34)
   and [order](../../src/sdk/std/lib/core/num.dart#L212-L238) around 2^53 and
-  ±2^63. It renders individual booleans. #63 tests both [setter checks](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15922-L15934)
+  ±2^63. Equal integers and doubles have [equal hashes](../../src/sdk/std/lib/core/num.dart#L46-L53).
+  For 2^53 as a double and 2^53 + 1 as an integer,
+  [compareTo](../../src/sdk/std/lib/core/num.dart#L55-L79) may return any
+  negative integer. Test its sign. #63 tests both [setter checks](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15922-L15934)
   before a store and a [second late final write](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1592-L1598) by
   observing the original value after failure.
 - #60 compares [function types](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L23543-L23559) and their
@@ -131,11 +136,27 @@ No particular hash, width or evaluation order is required.
   Names, types, requiredness and bounds matter. Declaration order and
   bound variable spelling are free. [Type](../../src/sdk/std/lib/core/type.dart#L21-L49)
   promises compatible hashes and leaves spelling open. #33 separately
-  specifies dartc's display of `ba`. #57 owns null shorting through type
-  arguments. Its non-null control checks the instantiated type.
+  specifies dartc's display of `ba`. Shorting through type arguments is
+  a dartc decision under #57. Its non-null control checks the instantiated
+  type. Leave the nullable path out of language conformance.
+- For #61, [omitted arguments](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13341-L13345)
+  take the invoked function's default, so both calls use 1. For #64,
+  the [alias](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.13/nonfunction-type-aliases/feature-specification.md#L73-L76)
+  names `int?`, and [Null](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L471-L477)
+  satisfies that bound in either spelling.
+- Keep a dynamic operand that evaluates to null separate from the
+  non-null marker. [Throw](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11773-L11777)
+  names `NullThrownError`. Dart 2.12 requires
+  [assignability to Object](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L610-L611)
+  and [allows dynamic](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L923-L928).
+  The pinned [co19 case](https://github.com/dart-lang/co19/blob/cc7dba79dcc0d4fd08b18def0bbb43c7de7f6003/Language/Expressions/Throw/evaluation_t04.dart#L18-L24)
+  expects `TypeError`. Resolve where the dynamic check happens under
+  #235 and #257 before adding a separate expectation.
 - Track general catch binding and traces under #235, error fields and
   rendering under #257, generic runtime type tests under #249 and calls
-  through tear-offs under #250. #236 owns numeric keys, #251 literals,
-  #253 lookup, mutation and traversal, and #269 native argument passing.
+  through tear-offs under #250. #236 owns numeric keys and the
+  [NaN bit patterns](../../src/sdk/std/lib/core/double.dart#L25-L41)
+  in [words.dart](../values/words.dart), #251 literals, #253 lookup,
+  mutation and traversal, #254 UTF-16 and #269 native argument passing.
   A named hash callback or throw body proves only that crossing. Neither
   verifies a complete SSA collection or handler implementation.

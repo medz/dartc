@@ -1,7 +1,6 @@
 @Tags(['native'])
 library;
 
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -62,17 +61,19 @@ void main() {
       test('hash membership, stable iteration and linked order', () async {
         final exe = await buildMixed(
           'test/language/collections.dart',
-          {'hash'},
-          calledFromLegacy: {'hash'},
+          {'duplicates', 'hash'},
+          calledFromLegacy: {'duplicates', 'hash'},
+          callsToLegacy: {('duplicates', 'distinct')},
           options: options,
         );
         final run = (await runTestProgram(exe))!;
         expect((run.exitCode, run.stderr), (0, ''));
-        final lines = const LineSplitter().convert(run.stdout);
+        final lines = run.stdout.split('\n');
         expect(lines.take(2), ['true', 'false']);
         expect(lines[2].split(','), unorderedEquals(['1', '2', '3']));
         expect(lines[3], lines[2]);
         expect(lines.skip(4), [
+          '1',
           '3,1,2',
           '3,1,2',
           '30,11,20',
@@ -80,6 +81,7 @@ void main() {
           '1,2,3',
           '11,20,31',
           'true',
+          '',
         ]);
       });
     });

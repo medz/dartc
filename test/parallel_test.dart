@@ -108,7 +108,7 @@ void main() {
         // and the rendering of a stack trace are not language requirements.
         final run = (await runTestProgram(program, arguments: args))!;
         expect((run.exitCode, run.stdout), (1, ''));
-        expect(run.stderr, contains(error));
+        expect(run.stderr, matches(RegExp('\\b$error\\b')));
       }
     }
   });
