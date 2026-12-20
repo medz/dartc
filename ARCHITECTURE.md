@@ -902,25 +902,32 @@ first goes to any matching Dart handler. An exception reaching the native
 boundary returns the registered exceptional value.
 
 A [listener](src/sdk/std/lib/ffi/ffi.dart#L431-L450) has two entries.
-The native sender appends a word and its destination to a FIFO in
-256-byte blocks. A sender first tries to acquire the gate with a
-compare-and-exchange. A contender takes a mutex and exchanges the gate
-for a marked state. That either acquires the gate or requests a wake
-before the contender sleeps. A publisher exchanges the gate for zero
-and uses the old state to decide whether to broadcast under the mutex.
-An empty-to-nonempty transition always wakes the owner. The owner checks
-for work under the mutex before sleeping and releases both locks before
-delivery. Linux keeps the process-lifetime mutex and condition variable
+The native sender appends a word and its destination to a FIFO of
+256-byte blocks. An atomic exchange claims the queue. A sender with
+room in the last block appends and publishes with a release store.
+On contention or a full or missing block, the sender takes the mutex
+without holding the queue, then claims it and checks the tail again.
+Only the mutex holder retries a busy claim. Each competing append uses
+one of the remaining slots and cannot allocate, wait or call Dart.
+
+Adding the first message and detaching the queue both require the mutex.
+The owner can therefore check for an empty queue and wait on the
+condition variable without missing a signal. It releases the queue and
+mutex before invoking any Dart code. Only the owner waits for messages.
+Linux keeps the process-lifetime mutex and condition variable
 in zero-filled storage, their [glibc static initializers](https://codebrowser.dev/glibc/glibc/sysdeps/nptl/pthread.h.html#155)
 on both targets. On Linux ARM64 the entry reads
 [`AT_HWCAP`](https://docs.kernel.org/arch/arm64/elf_hwcaps.html) once before
-`main`. The exchanges use CASAL and SWPAL when the kernel advertises
+`main`. The exchanges use SWPAL when the kernel advertises
 [`HWCAP_ATOMICS`](https://github.com/torvalds/linux/blob/master/arch/arm64/include/uapi/asm/hwcap.h#L32)
 and exclusive loads and stores otherwise.
 
 A [single destination](test/callbacks/batch.dart) without a traced context
 consumes a block of 30 payloads without storing a code address in every
-message. A pointer in the payload still belongs to the
+message. When only the command entry and its listener can reach the
+scalar captures, the owner can keep updates in registers through a
+detached block. The next block sees the values written at its exit.
+A pointer in the payload still belongs to the
 caller until delivery completes. The [example](test/callbacks/listener.dart)
 arranges to free it in the receiving callback. The sender never reads the
 Dart heap.
