@@ -58,7 +58,12 @@ void describe(String kind, String arm, String library) {
   final obj = kind == 'static'
       ? '${File(library).parent.path}/member.o'
       : library;
-  final symbols = tool(['nm', '-g', obj]);
+  final symbols = tool([
+    'nm',
+    '-g',
+    if (!mac && kind == 'shared') ...['-D', '--defined-only'],
+    obj,
+  ]);
   for (final name in [
     'step',
     'direct_sum',
@@ -68,7 +73,11 @@ void describe(String kind, String arm, String library) {
     'list_sums',
     'narrow_step',
   ]) {
-    check(symbols.contains(' ${mac ? "_" : ""}$name\n'), [name, library]);
+    check(symbols.contains(' T ${mac ? "_" : ""}$name\n'), [
+      name,
+      library,
+      symbols,
+    ]);
   }
   note({
     'seven': kind,
