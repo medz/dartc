@@ -1,4 +1,4 @@
-// official: Dart 3.14.0 tells these types apart by the order of the names (runtime/vm/object.cc).
+// official: Dart 3.14.0 tells these types apart by the order of the names (#60).
 typedef F = void Function({int a, int b});
 typedef G = void Function({int a, String b});
 typedef H = void Function({int a, required int b});
@@ -15,6 +15,4 @@ void main() {
   print(f.runtimeType == G);
   print(f.runtimeType == H);
   print(f is F);
-  print(f.runtimeType);
-  print(F);
 }

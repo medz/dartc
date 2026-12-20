@@ -11,8 +11,7 @@ class Comparison {
       greater = left > right,
       atLeast = left >= right;
 
-  (bool, bool, bool, bool, bool, bool) get result =>
-      (equal, unequal, less, atMost, greater, atLeast);
+  String get result => '$equal|$unequal|$less|$atMost|$greater|$atLeast';
 }
 
 void main() {
@@ -28,5 +27,5 @@ void main() {
   const min = -9223372036854775808;
   const minDouble = -9223372036854775808.0;
   const bounds = [max < pastMax, max == pastMax, minDouble < min + 1];
-  print(bounds);
+  print(bounds.join('|'));
 }

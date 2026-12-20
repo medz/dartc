@@ -9,6 +9,18 @@ int step(int x, int y) {
   return z < 0 ? y : z;
 }
 
+@Export<Int64 Function(Int64, Int64)>(symbol: 'call_step')
+int callStep(int x, int y) => step(x, y);
+
+@Export<Int64 Function(Int64, Int64)>(symbol: 'direct_sum')
+int directSum(int x, int y) => x + y;
+
+@Export<Int64 Function(Int64, Int64)>(symbol: 'record_sum')
+int recordSum(int x, int y) {
+  final pair = (x, y);
+  return pair.$1 + pair.$2;
+}
+
 @Export<Int32 Function(Int32, Int32)>(symbol: 'narrow_step')
 int narrowStep(int x, int y) => x + y;
 

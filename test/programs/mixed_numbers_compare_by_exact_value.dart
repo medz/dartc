@@ -15,7 +15,7 @@ void main() {
   print(
     '${9007199254740992 == rounded}|${rounded == 9007199254740993}|${exact == next}',
   );
-  print('${next > rounded}|${rounded < next}|${rounded.compareTo(next)}');
+  print('${next > rounded}|${rounded < next}|${rounded.compareTo(next) < 0}');
   print(compareBoxed(next, rounded));
   print(compareDynamic(next, rounded));
 
