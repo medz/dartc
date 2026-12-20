@@ -7,7 +7,6 @@ import 'package:dartc_runtime/dartc_runtime.dart';
 
 part 'src/areas.dart';
 part 'src/integers.dart';
-part 'src/residues.dart';
 part 'src/layers.dart';
 part 'src/negations.dart';
 part 'src/loads.dart';
