@@ -46,8 +46,11 @@ Future<void> _call(String work, String library, LibraryKind kind) async {
     '-o',
     caller,
   ]);
-  final run = await Process.run(caller, [if (loads) library]);
-  expect((run.exitCode, run.stdout), (0, '49\n'), reason: '${run.stderr}');
+  expect(await runTestProgram(caller, arguments: [if (loads) library]), (
+    exitCode: 0,
+    stdout: '49\n',
+    stderr: '',
+  ));
 }
 
 void main() {
@@ -137,12 +140,11 @@ void main() {
       for (final strict in [false, true]) {
         final exe = '$work/missing-$strict';
         await _compile(['$_suite/missing.dart', '-o', exe], strict: strict);
-        final run = await Process.run(exe, const [], workingDirectory: work);
-        expect(
-          (run.exitCode, run.stdout),
-          (0, '1\n2\n3\n4\n5\n'),
-          reason: run.stderr.toString(),
-        );
+        expect(await runTestProgram(exe, workingDirectory: work), (
+          exitCode: 0,
+          stdout: '1\n2\n3\n4\n5\n',
+          stderr: '',
+        ));
       }
     },
   );
@@ -160,12 +162,11 @@ void main() {
             '-o',
             exe,
           ], strict: strict);
-          final run = await Process.run(exe, const [], workingDirectory: work);
-          expect(
-            (run.exitCode, run.stdout),
-            (0, '41\n44\n-89\n-769\n14\n'),
-            reason: '${run.stderr}',
-          );
+          expect(await runTestProgram(exe, workingDirectory: work), (
+            exitCode: 0,
+            stdout: '41\n44\n-89\n-769\n14\n',
+            stderr: '',
+          ));
         }
       },
     );
