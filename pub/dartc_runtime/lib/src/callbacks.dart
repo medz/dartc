@@ -37,36 +37,35 @@ const _pause = (library: 'libc', name: 'pause');
 WordOp threadIdentity({required bool systemV}) =>
     systemV ? ThreadPointer() : CallDirect(currentThread, []);
 
-// The low bit of each registration contributes to the active count. A
-// quiet registration (2) still owns its context, a closed one (0) does not.
-// Only the owner changes registrations or follows a managed reference.
-const _thread = 0, _active = 8, _flags = 16;
-int callbackBytes(int count) => _flags + 8 * count;
+// The low bit of each registration contributes to the active count.
+// Quiet (2) and closed (0) handles contribute nothing. Only the owner
+// changes registrations or follows a managed reference.
+const _thread = 0, _active = 8;
+// With one site the low bit is already the entire active count.
+int _flags(int sites) => sites == 1 ? _active : _active + 8;
+int callbackBytes(int sites) => _flags(sites) + 8 * sites;
 
 ValueId _root(WordBlock b, ValueId index) =>
     b.advance(b.add(DataAddress(callbackRoots)), index, 8);
 
-LirFunction _registration(
-  Declaration op, {
-  required bool captures,
-  required bool listeners,
-}) {
+LirFunction _registration(Declaration op, int sites, {required bool captures}) {
   final f = WordBuilder(op);
   final b = f.block(libraryServices[op]!);
   final index = b.parameters.first;
   final data = b.add(DataAddress(callbackState));
-  final slot = b.advance(data, index, 8);
+  final slot = sites == 1 ? data : b.advance(data, index, 8);
+  final flags = _flags(sites);
   final zero = b.number(0), one = b.number(1);
   final count = b.read(data, _active);
   if (op == openCallback) {
-    b.write(data, _active, b.add(AddI64(count, one)));
-    b.write(slot, _flags, one);
+    if (sites > 1) b.write(data, _active, b.add(AddI64(count, one)));
+    b.write(slot, flags, one);
     if (captures) b.write(_root(b, index), 0, b.parameters.last);
     b.end = Return(zero);
     return f.finish(signature: const CallSignature(references: {1}));
   }
 
-  final previous = b.read(slot, _flags);
+  final previous = b.read(slot, flags);
   final held = b.add(AndI64(previous, one));
   if (op == callbackKeepsAlive) {
     b.end = Return(held);
@@ -76,23 +75,16 @@ LirFunction _registration(
   if (op == keepCallbackAlive) {
     final keep = b.add(SelectI64(previous, b.parameters.last, zero));
     final flag = b.add(SelectI64(keep, one, b.number(2)));
-    b.write(slot, _flags, b.add(SelectI64(previous, flag, zero)));
+    b.write(slot, flags, b.add(SelectI64(previous, flag, zero)));
     remaining = b.add(AddI64(remaining, keep));
   } else {
-    b.write(slot, _flags, zero);
-    if (captures && listeners && op == closeListener) {
-      // Enqueue the release after all accepted calls, including the
-      // remainder of a batch already taken by the owner.
-      final release = f.block(), done = f.block();
-      b.write(data, _active, remaining);
-      b.end = Branch(previous, release.edge(), done.edge());
-      release.end = Return(release.call(postCallback, [index, zero]));
-      done.end = Return(zero);
-      return f.finish();
-    }
-    if (captures) b.write(_root(b, index), 0, zero);
+    b.write(slot, flags, zero);
+    // A local registration may reuse its slot. Each listener site opens
+    // once in main. Its environment belongs to the consumer until the
+    // last drain, even if a producer is preempted before its first ticket.
+    if (captures && op == closeCallback) b.write(_root(b, index), 0, zero);
   }
-  b.write(data, _active, remaining);
+  if (sites > 1) b.write(data, _active, remaining);
   b.end = Return(zero);
   return f.finish();
 }
@@ -109,7 +101,7 @@ const _front = 112, _back = 120, _issued = 128, _serving = 136;
 const callbackInboxBytes = _serving + 8;
 const _batchBytes = 256, _messages = 16;
 
-/// Order admission, including the owner's release records and final drain.
+/// Order publishers and the owner's final drain.
 /// A publisher keeps its place across contention and queue growth. Only
 /// earlier tickets can delay this one. Every holder hands off before
 /// acquiring the condition mutex or running Dart.
@@ -180,8 +172,8 @@ LirFunction postMessage({Declaration? sender}) {
   return f.finish();
 }
 
-List<LirFunction> callbackServices(bool Function(Declaration) used) {
-  final captures = used(callbackContext), listeners = used(postCallback);
+List<LirFunction> callbackServices(int sites, bool Function(Declaration) used) {
+  final captures = used(callbackContext);
   return [
     for (final op in [
       openCallback,
@@ -190,9 +182,9 @@ List<LirFunction> callbackServices(bool Function(Declaration) used) {
       callbackKeepsAlive,
       keepCallbackAlive,
     ])
-      if (used(op)) _registration(op, captures: captures, listeners: listeners),
+      if (used(op)) _registration(op, sites, captures: captures),
     if (captures) _environment(),
-    if (listeners) postMessage(),
+    if (used(postCallback)) postMessage(),
   ];
 }
 
@@ -286,15 +278,20 @@ MirFunction deliverBatch(MirFunction action) {
 WordBlock receiveCallbacks(
   WordBuilder f,
   WordBlock b, {
+  required int sites,
   required bool listeners,
-  required bool captures,
   required Declaration? single,
 }) {
   final data = b.add(DataAddress(callbackState));
+  ValueId active(WordBlock at) {
+    final state = at.read(data, _active);
+    return sites == 1 ? at.add(AndI64(state, at.number(1))) : state;
+  }
+
   if (!listeners) {
     final poll = f.block(), wait = f.block(), done = f.block();
     b.end = Jump(poll.edge());
-    poll.end = Branch(poll.read(data, _active), wait.edge(), done.edge());
+    poll.end = Branch(active(poll), wait.edge(), done.edge());
     wait
       ..call(_pause, [])
       ..end = Jump(poll.edge());
@@ -318,7 +315,16 @@ WordBlock receiveCallbacks(
     ..write(inbox, _back, zero)
     ..add(release)
     ..end = Branch(head, batch.edge([head]), empty.edge());
-  empty.end = Branch(empty.read(data, _active), wait.edge(), done.edge());
+  final last = f.block();
+  empty.end = Branch(active(empty), wait.edge(), last.edge());
+  // An empty turn can itself have a publisher waiting behind it. Only
+  // a stable issued count lets the owner stop without another drain.
+  final issued = last.add(AcquireWord(last.offset(inbox, _issued)));
+  last.end = Branch(
+    last.add(EqualI64(issued, release.value)),
+    done.edge(),
+    poll.edge(),
+  );
   wait
     ..wait(inbox, _ready)
     ..end = Jump(poll.edge());
@@ -335,7 +341,7 @@ WordBlock receiveCallbacks(
       ..add(CallDirect(single, [block], collects: true))
       ..end = Jump(finish.edge());
   } else {
-    _deliver(f, take, block, captures, finish);
+    _deliver(f, take, block, finish);
   }
   finish
     ..call(nativeFree, [block])
@@ -343,34 +349,17 @@ WordBlock receiveCallbacks(
   return done;
 }
 
-void _deliver(
-  WordBuilder f,
-  WordBlock take,
-  ValueId block,
-  bool captures,
-  WordBlock finish,
-) {
+void _deliver(WordBuilder f, WordBlock take, ValueId block, WordBlock finish) {
   final item = f.block(1);
   final end = take.read(block, 8);
   take.end = Jump(item.edge([take.offset(block, _messages)]));
   final cursor = item.parameters.single;
   final argument = item.read(cursor, 0);
   final action = item.read(cursor, 8);
-  var run = item, advance = item;
-  if (captures) {
-    run = f.block();
-    advance = f.block();
-    final release = f.block();
-    item.end = Branch(action, run.edge(), release.edge());
-    run.end = Jump(advance.edge());
-    release
-      ..write(_root(release, argument), 0, release.number(0))
-      ..end = Jump(advance.edge());
-  }
-  run.add(CallAddress(action, [argument], collects: true));
-  final next = advance.offset(cursor, 16);
-  advance.end = Branch(
-    advance.add(UnsignedLessI64(next, end)),
+  item.add(CallAddress(action, [argument], collects: true));
+  final next = item.offset(cursor, 16);
+  item.end = Branch(
+    item.add(UnsignedLessI64(next, end)),
     item.edge([next]),
     finish.edge(),
   );

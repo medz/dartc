@@ -214,13 +214,10 @@ final class ObjectPlan(
     if (heap.isNotEmpty && reached.contains(checkCallbackThread)) {
       _nativeExits(selected);
     }
-    // Without a traced context the queue never needs a release record.
-    // A unique destination can then be carried by the consumer alone.
+    // The consumer owns the environment. A unique destination therefore
+    // needs only the payloads in its queue, including for traced captures.
     final listener = _mir.singleListener;
-    final single =
-        listener != null &&
-        selected.containsKey(listener.sender) &&
-        !reached.contains(callbackContext);
+    final single = listener != null && selected.containsKey(listener.sender);
     return _code._command(
       root,
       selected,

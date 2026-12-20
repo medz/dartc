@@ -909,13 +909,11 @@ boundary returns the registered exceptional value.
 
 A [listener](src/sdk/std/lib/ffi/ffi.dart#L431-L450) has two entries.
 The native sender appends a word and its destination to a FIFO of
-256-byte blocks. An atomic fetch-add gives each sender, context release
-and owner drain a ticket at admission. Each waits for its turn with an
-acquire load, appends or detaches, then publishes the next turn with a
-release store. A sender keeps its turn through block allocation. A close
-therefore cannot overtake an admitted sender even when that sender is
-still waiting. Each participating thread holds at most one ticket, so
-two outstanding tickets cannot coincide on wraparound.
+256-byte blocks. An atomic fetch-add gives each sender and owner drain a
+ticket. Each waits for its turn with an acquire load, appends or detaches,
+then publishes the next turn with a release store. A sender keeps its
+turn through block allocation. Each participating thread holds at most
+one ticket, so two outstanding tickets cannot coincide on wraparound.
 
 The owner holds the condition mutex from the empty check through the
 wait. After handing off its turn, the first sender into an empty queue
@@ -930,9 +928,9 @@ on both targets. On Linux ARM64 the entry reads
 [`HWCAP_ATOMICS`](https://github.com/torvalds/linux/blob/master/arch/arm64/include/uapi/asm/hwcap.h#L32)
 and exclusive loads and stores otherwise.
 
-A [single destination](test/callbacks/batch.dart) without a traced context
-consumes a block of 30 payloads without storing a code address in every
-message. When only the command entry and its listener can reach the
+A [single destination](test/callbacks/batch.dart) consumes a block of
+30 payloads without storing a code address in every message. When only
+the command entry and its listener can reach the
 scalar captures, the owner can keep updates in registers through a
 detached block. The next block sees the values written at its exit.
 A pointer in the payload still belongs to the
@@ -941,16 +939,22 @@ arranges to free it in the receiving callback. The sender never reads the
 Dart heap. A command with only listeners needs no suspended Dart frame
 across a C call. Its owner can drain the queue only after returning from C.
 
-The [registration](pub/dartc_runtime/lib/src/callbacks.dart) owns a traced
-closure context while open or while a delivery is outstanding.
 [`close`](src/sdk/std/lib/ffi/ffi.dart#L502-L530) removes the keep-alive
-contribution once, including inside the callback. A queued message keeps
-its context through delivery. For a traced listener the owner publishes
-the release after all accepted messages, even when closing from the middle
-of a detached batch. Scalar captures need storage only for the lifetime of
-the command. Commands use one static entry per site in
-`main` with a single live registration. A synchronous site in a loop
-must close before the next iteration. The admitted signatures take a
+contribution once, including inside the callback. With one registration
+site, its low flag bit is the entire keep-alive count. The [owner](pub/dartc_runtime/lib/src/callbacks.dart)
+keeps the listener environment of the single activation of `main` through
+the last drain. Closing a handle cannot clear a context needed by a
+detached batch or a sender paused at entry.
+
+The first observable queue action of a sender is its ticket. An empty
+drain with no keep-alive hands off its turn and reads the issued count
+with acquire ordering. A ticket issued behind that drain makes the owner
+drain again. The last unchanged count marks shutdown. A thread paused
+before any shared action cannot keep an otherwise finished owner alive.
+
+Commands use one static entry per site in `main`. Each listener site
+can open only once. A synchronous site clears its root at close and must
+close before the next loop iteration. The admitted signatures take a
 word-sized integer or pointer and return a word-sized integer or void.
 Listeners return void. No writable executable storage is needed.
 

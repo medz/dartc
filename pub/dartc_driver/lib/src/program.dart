@@ -13,10 +13,11 @@ List<LirFunction> _helpers(
   int? lineBytes, {
   required bool direct,
   required bool local,
+  required int sites,
   GeneralTags? general,
 }) => [
   if (called.contains(_serviceSymbol(openCallback)))
-    ...callbackServices((id) => called.contains(_serviceSymbol(id))),
+    ...callbackServices(sites, (id) => called.contains(_serviceSymbol(id))),
   if (general != null) ..._stringServices(called, general),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
@@ -78,7 +79,7 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   ByteData? initial,
   Fragment Function(LirFunction) compile,
   GeneralTags? general,
-  Declaration? listener,
+  _Callbacks callbacks,
 ) {
   final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
   final called = {
@@ -98,7 +99,8 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     called,
     mode: mode,
     events: events,
-    single: listener,
+    sites: callbacks.count,
+    single: callbacks.single?.body,
     initial: initial,
   );
   // The command is public and the first private body has no predecessor
@@ -115,6 +117,7 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     lineBytes,
     direct: mode == .direct,
     local: layouts == null,
+    sites: callbacks.count,
     general: general,
   );
   void addService(Fragment f) {
@@ -241,7 +244,7 @@ CommandImage _linkCommand(
     initial,
     (fn) => _compileService(target, fn, imports, symbolOf),
     general,
-    callbacks.single?.body,
+    callbacks,
   );
   final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
   final start = entry?.symbol ?? symbolOf(main);
@@ -294,6 +297,7 @@ LirFunction? _commandEntry(
   Set<String> called, {
   required _Arguments mode,
   required bool events,
+  required int sites,
   required Declaration? single,
   required ByteData? initial,
 }) {
@@ -347,8 +351,8 @@ LirFunction? _commandEntry(
       ? receiveCallbacks(
           builder,
           invoke,
+          sites: sites,
           listeners: listeners,
-          captures: called.contains(_serviceSymbol(callbackContext)),
           single: single,
         )
       : invoke;
