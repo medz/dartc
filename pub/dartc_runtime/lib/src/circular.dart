@@ -96,7 +96,12 @@ extension on _Numbers {
       not(earlier(a.bits, literal(double.infinity).bits)),
       () => literal(double.nan),
     );
-    returnIf(not(a.bits), () => select(equal(mode, word(1)), literal(1.0), x));
+    // Below 2^-27, 1-cos(x) < 2^-55. The sine and tangent change
+    // x by less than 2^-55 of its magnitude. This also preserves -0.
+    returnIf(
+      earlier(a.bits, word(996 << 52)),
+      () => select(equal(mode, word(1)), literal(1.0), x),
+    );
     final (q, h, l) = _angle(a);
     final tangent = equal(mode, word(2));
     final phase = add(AddI64(q, mode));

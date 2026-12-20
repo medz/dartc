@@ -33,6 +33,25 @@ final class BinaryF64(
   final ValueId right,
 ) extends WordOp;
 
+/// Internal arithmetic with an explicit rounding contract. Ordinary
+/// Dart operations continue to use [BinaryF64] for each step.
+enum ProductMode() {
+  /// term + left * right. An approximation polynomial may permit
+  /// either a fused operation or the two separately rounded operations.
+  accumulate,
+
+  /// left * right - term, where term is the rounded product. The
+  /// factors are reduced so that their split products stay in range.
+  residual,
+}
+
+final class ProductF64(
+  final ProductMode mode,
+  final ValueId left,
+  final ValueId right,
+  final ValueId term,
+) extends WordOp;
+
 /// Rotate the bits of a word by a constant distance in [0, 63].
 final class RotateRightI64(final ValueId value, final int bits) extends WordOp {
   this : assert(bits >= 0 && bits < 64);
@@ -214,6 +233,7 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   MulI64(:final left, :final right) ||
   UnsignedDivideI64(:final left, :final right) ||
   CompareI64(:final left, :final right) => [left, right],
+  ProductF64(:final left, :final right, :final term) => [left, right, term],
   SubProductI64(:final from, :final left, :final right) => [from, left, right],
   LoadWord(:final address) ||
   LoadF64(:final address) ||

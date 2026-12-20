@@ -4,6 +4,7 @@ import 'package:dartc_object/dartc_object.dart' show Safepoint;
 
 part 'frame_bounds.dart';
 part 'loop_order.dart';
+part 'products.dart';
 part 'updates.dart';
 part 'registers.dart';
 

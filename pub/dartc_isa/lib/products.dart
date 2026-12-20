@@ -1,0 +1,63 @@
+part of 'allocation.dart';
+
+bool usesProducts(LirFunction function) {
+  for (final block in function.blocks) {
+    for (final (_, op) in block.definitions) {
+      if (op is ProductF64) return true;
+    }
+  }
+  return false;
+}
+
+/// A baseline without fused operations uses two roundings for an
+/// accumulation. The residual of a product needs the split operands.
+/// Expand before allocation, so that all temporary intervals, including
+/// any spilled values, take part in the ordinary frame calculation.
+LirFunction separateProducts(LirFunction function) {
+  if (!usesProducts(function)) return function;
+  var next = function.valueLimit;
+  BasicBlock<WordOp> expand(BasicBlock<WordOp> block) {
+    final ops = <(ValueId, WordOp)>[];
+    ValueId emit(WordOp op) {
+      final id = ValueId(next++);
+      ops.add((id, op));
+      return id;
+    }
+
+    ValueId mul(ValueId a, ValueId b) => emit(BinaryF64(.multiply, a, b));
+    ValueId sub(ValueId a, ValueId b) => emit(BinaryF64(.subtract, a, b));
+    ValueId sum(ValueId a, ValueId b) => emit(BinaryF64(.add, a, b));
+    // Round each factor to 26 bits, giving exact products of the high
+    // halves. The low parts are differences of nearby values.
+    (ValueId, ValueId) split(ValueId x) {
+      final rounded = emit(AddI64(x, emit(ConstI64(1 << 26))));
+      final high = emit(AndI64(rounded, emit(ConstI64(-(1 << 27)))));
+      return (high, sub(x, high));
+    }
+
+    WordOp product(ProductF64 op) {
+      final x = op.left, y = op.right;
+      if (op.mode == .accumulate) return BinaryF64(.add, op.term, mul(x, y));
+      final (a, u) = split(x);
+      final (b, v) = x == y ? (a, u) : split(y);
+      final d = sub(mul(a, b), op.term);
+      final cross = mul(u, b);
+      final e = sum(sum(d, cross), x == y ? cross : mul(v, a));
+      return BinaryF64(.add, e, mul(u, v));
+    }
+
+    for (final (id, op) in block.definitions) {
+      final value = op is ProductF64 ? product(op) : op;
+      ops.add((id, value));
+    }
+    return BasicBlock(
+      block.id,
+      block.parameters,
+      ops,
+      block.end,
+      cold: block.cold,
+    );
+  }
+
+  return function.withBlocks(function.blocks.map(expand));
+}

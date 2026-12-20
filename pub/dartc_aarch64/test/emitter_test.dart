@@ -12,6 +12,10 @@ List<int> _words(LirFunction fn) {
 }
 
 void main() {
+  test(
+    'explicit fused products preserve the sign of the third term',
+    _products,
+  );
   test('binary64 loads pair in the floating register bank', _floatingPair);
   test('FMOV immediate requires the exact exponent and fraction', _immediate);
   test('an indirect call protects the address from argument moves', _indirect);
@@ -251,4 +255,27 @@ void _immediate() {
   expect(load(0x3ff0000000000001).length, greaterThan(2));
   expect(load(0), [0x9e6703e0, 0xd65f03c0]);
   expect(load(1 << 63).length, greaterThan(2));
+}
+
+void _products() {
+  const v = ValueId.new;
+  for (final mode in ProductMode.values) {
+    final f = LirFunction(
+      (library: 'test', name: mode.name),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1), v(2)],
+          [(v(3), ProductF64(mode, v(0), v(1), v(2)))],
+          Return(v(3)),
+        ),
+      ],
+      signature: const CallSignature(doubles: {0, 1, 2}, returnsDouble: true),
+    );
+    // FMADD or FNMSUB D0,D0,D1,D2.
+    expect(_words(f), [
+      mode == .accumulate ? 0x1f410800 : 0x1f618800,
+      0xd65f03c0,
+    ]);
+  }
 }

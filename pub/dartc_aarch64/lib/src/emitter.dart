@@ -370,6 +370,13 @@ final class FunctionEmitter(
         final d = _target(id);
         _words.add(sqrtDouble(d, _read(value, _doubleScratch)));
         _write(id, d);
+      case ProductF64(:final mode, :final left, :final right, :final term):
+        final d = _target(id);
+        final n = _read(left, _doubleScratch);
+        final m = _read(right, d0 + 30);
+        final a = _read(term, d0 + 29);
+        _words.add(productDouble(mode, d, n, m, a));
+        _write(id, d);
       case BinaryF64(:final operation, :final left, :final right):
         final d = _target(id);
         final n = _read(left, _doubleScratch);

@@ -27,24 +27,13 @@ final class _Real(final _Numbers owner, final ValueId bits) {
       owner.real(owner.add(AndI64(bits, owner.word(0x7fffffffffffffff))));
   _Real get root => owner.real(owner.add(SqrtF64(bits)));
 
-  // Round to 26 significant bits. Both halves have at most 27 bits,
-  // and the product of the high halves is exactly representable.
-  _Real get _high => owner.real(
-    owner.add(
-      AndI64(owner.block.offset(bits, 1 << 26), owner.word(-(1 << 27))),
-    ),
-  );
-
   /// Error of a product of reduced arguments, with normal partial products.
-  _Real productError(_Real y, _Real product) {
-    final a = _high, u = this - a;
-    if (bits == y.bits) {
-      final cross = u * a;
-      return ((a * a - product) + cross + cross) + u * u;
-    }
-    final b = y._high, v = y - b;
-    return ((a * b - product) + u * b + v * a) + u * v;
-  }
+  _Real productError(_Real y, _Real product) =>
+      owner.real(owner.add(ProductF64(.residual, bits, y.bits, product.bits)));
+
+  /// Accumulate a polynomial term where either rounding is admissible.
+  _Real plusProduct(_Real x, _Real y) =>
+      owner.real(owner.add(ProductF64(.accumulate, x.bits, y.bits, bits)));
 
   /// An exact two-term sum when |this| >= |y| or the first term is zero.
   (_Real, _Real) leadingSum(_Real y) {
@@ -73,7 +62,7 @@ final class _Real(final _Numbers owner, final ValueId bits) {
     var n = coefficients.values.length;
     var x = this;
     List<_Real> pairs(_Real Function(int) read) => [
-      for (var i = 0; i + 1 < n; i += 2) read(i) + x * read(i + 1),
+      for (var i = 0; i + 1 < n; i += 2) read(i).plusProduct(read(i + 1), x),
       if (n.isOdd) read(n - 1),
     ];
     var terms = pairs(element);

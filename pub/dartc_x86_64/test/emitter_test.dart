@@ -22,6 +22,21 @@ void main() {
     expect(fn.code.take(4), [0x0f, 0xb6, 0x47, 4]);
   });
 
+  test('a polynomial step uses baseline SSE2', () {
+    const id = (library: 'test', name: 'polynomial');
+    final f = WordBuilder(id);
+    final b = f.block(3);
+    final [a, x, c] = b.parameters;
+    b.end = Return(b.add(ProductF64(.accumulate, a, x, c)));
+    final body = f.finish(
+      signature: const CallSignature(doubles: {0, 1, 2}, returnsDouble: true),
+    );
+    final code = compileFunction(body, id.name, (d) => d.name).code;
+    // MULSD XMM0,XMM1 and ADDSD XMM0,XMM14 after preserving the product.
+    expect(code.take(4), [0xf2, 0xf, 0x59, 0xc1]);
+    expect(code.skip(code.length - 6), [0xf2, 0x41, 0xf, 0x58, 0xc6, 0xc3]);
+  });
+
   test('a double stored as a word can feed a square root', () {
     const fn = (library: 'test', name: 'root');
     final builder = WordBuilder(fn), block = builder.block(2);

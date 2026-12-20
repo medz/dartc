@@ -4,6 +4,7 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('portable product temporaries count toward the frame', _products);
   test('only exclusively floating joins use the floating bank', _joins);
   test('a call borrows a register only on a disjoint arm', _disjoint);
   test(
@@ -141,4 +142,28 @@ void _joins() {
   );
   final plan = RegisterAllocation(f, _bank);
   expect(plan.doubles, {v(2), v(4)});
+}
+
+void _products() {
+  const v = ValueId.new;
+  final body = LirFunction(
+    (library: 'test', name: 'error'),
+    [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1)],
+        [
+          (v(2), BinaryF64(.multiply, v(0), v(1))),
+          (v(3), ProductF64(.residual, v(0), v(1), v(2))),
+        ],
+        Return(v(3)),
+      ),
+    ],
+    signature: const CallSignature(doubles: {0, 1}, returnsDouble: true),
+  );
+  final split = separateProducts(body);
+  expect(usesProducts(split), isFalse);
+  expect(split.valueLimit, greaterThan(body.valueLimit));
+  expect(wordServiceFrameBound(body), integerFrameBound(split));
+  expect(split.blocks.single.end, same(body.blocks.single.end));
 }

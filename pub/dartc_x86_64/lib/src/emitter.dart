@@ -11,12 +11,12 @@ Fragment compileFunction(
   String symbol,
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
-}) => _Emitter(function, symbolOf, isolated).emit(symbol);
+}) => _Emitter(separateProducts(function), symbolOf, isolated).emit(symbol);
 
 /// Supply the ordinary System V result without establishing a call frame.
 Fragment? inlineFragment(LirFunction function, Map<String, int> isolated) {
   final emitter = _Emitter(
-    function,
+    separateProducts(function),
     (d) => d.name,
     isolated,
     fallThrough: true,
@@ -449,6 +449,7 @@ final class _Emitter(
       case LoadReference(:final address, :final offset):
         a.load(d, _access(address, offset));
       case LoadWord() ||
+          ProductF64() ||
           CallAddress() ||
           CallDirect() ||
           StoreWord() ||

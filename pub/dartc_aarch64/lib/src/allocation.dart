@@ -40,9 +40,17 @@ Iterable<(ValueId, int)> argumentRegisters(
 
 int resultRegister(CallSignature signature) => signature.returnsDouble ? d0 : 0;
 
-final _registers = RegisterFile(
+// Reserve a third scratch lane only for bodies that may need three
+// floating operands at once, all of which could have been spilled.
+final _registers = _bank(_doubleRegisters);
+final _products = _bank([
+  for (final r in _doubleRegisters)
+    if (r != d0 + 29) r,
+]);
+
+RegisterFile _bank(List<int> doubles) => RegisterFile(
   words: _wordRegisters,
-  doubles: _doubleRegisters,
+  doubles: doubles,
   preserved: preservedWords,
   preservedDoubles: _preservedDoubles,
   arguments: argumentRegisters,
@@ -56,7 +64,13 @@ final class Allocation(
   Set<String> pageStarts = const {},
   super.isolated,
 }) extends RegisterAllocation {
-  this : super(function, _registers, isolate: 28, direct: fitsOffset) {
+  this
+    : super(
+        function,
+        usesProducts(function) ? _products : _registers,
+        isolate: 28,
+        direct: fitsOffset,
+      ) {
     // The linker adds a word-aligned symbol's low bits without carry.
     pageBases = directBases(
       function,

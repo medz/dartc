@@ -296,7 +296,13 @@ final class X64Assembler([super.calls]) extends Assembler {
     final short = value.bitLength < 8;
     // A nonnegative sign-extended mask already clears the high word.
     // A 32-bit AND has the same result and sign and zero flags.
-    _reg(short ? 0x83 : 0x81, op.bits, d, wide: op != .and || value < 0);
+    final wide = op != .and || value < 0;
+    if (d == rax && !short) {
+      // The accumulator has its own imm32 opcode, without a ModR/M.
+      _opcode(op.bits << 3 | 5, 0, 0, wide: wide);
+    } else {
+      _reg(short ? 0x83 : 0x81, op.bits, d, wide: wide);
+    }
     short ? _byte(value) : _int32(value);
     if (op == .cmp && keepLiteral(at) && value == -1 && literalOf(d) != null) {
       _overflowTest = offset;
