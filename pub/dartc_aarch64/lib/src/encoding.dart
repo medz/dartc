@@ -191,6 +191,19 @@ int negateIf(int d, int n, Condition condition) =>
 int setIf(int d, Condition condition) =>
     0x9a800400 | zero << 16 | condition.inverse.bits << 12 | zero << 5 | d;
 
+/// FMOV Dd, #imm encodes a sign, exponent -3..4 and four fraction
+/// bits. Within that range the low three biased exponent bits already
+/// have the instruction's required order. Only positive zero uses XZR.
+int? immediateDouble(int d, int bits) {
+  if (bits == 0) return move(d, zero);
+  final exponent = (bits >>> 52) & 2047;
+  if (exponent < 1020 || exponent > 1027 || bits & ((1 << 48) - 1) != 0) {
+    return null;
+  }
+  final immediate = (bits >>> 56 & 128) | (bits >>> 48 & 127);
+  return 0x1e601000 | immediate << 13 | (d - d0);
+}
+
 int move(int d, int m) => switch ((d >= d0, m >= d0)) {
   (false, false) => 0xaa0003e0 | m << 16 | d,
   (true, false) => 0x9e670000 | m << 5 | (d - d0),

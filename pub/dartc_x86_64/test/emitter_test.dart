@@ -346,6 +346,29 @@ void _scaled() {
 }
 
 void _memoryTests() {
+  test('binary64 reads go directly into SSE registers', () {
+    const id = (library: 'test', name: 'difference');
+    final f = WordBuilder(id), b = f.block(1);
+    final x = b.add(LoadF64(b.parameters.single, 16));
+    final y = b.add(LoadF64(b.parameters.single, 24));
+    b.end = Return(b.add(BinaryF64(.subtract, x, y)));
+    final body = f.finish(signature: const CallSignature(returnsDouble: true));
+    final code = compileFunction(body, id.name, (d) => d.name).code;
+    // MOVSD XMM0,[RDI+16] and MOVSD XMM1,[RDI+24].
+    expect(code.take(10), [
+      0xf2,
+      0x0f,
+      0x10,
+      0x47,
+      16,
+      0xf2,
+      0x0f,
+      0x10,
+      0x4f,
+      24,
+    ]);
+  });
+
   test('an in-place update can consume the source word in the add', () {
     const id = (library: 'test', name: 'advance');
     final builder = WordBuilder(id), block = builder.block(2);

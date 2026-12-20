@@ -196,6 +196,7 @@ base class RegisterAllocation(
   void _count(bool immediateCopies) {
     void use(ValueId value) => _uses[value] = uses(value) + 1;
     final tests = <ValueId, int>{};
+    late final floating = <ValueId, int>{};
     void test(ValueId v) => tests[v] = (tests[v] ?? 0) + 1;
     for (final block in function.blocks) {
       if ((block.definitions.lastOrNull, block.end)
@@ -214,7 +215,11 @@ base class RegisterAllocation(
           outgoingBytes = operation.outgoing;
         }
         if (operation is SelectI64) test(operation.condition);
-        operandsOf(operation).forEach(use);
+        final fp = _readsDoubles(operation);
+        for (final v in operandsOf(operation)) {
+          use(v);
+          if (fp) floating[v] = (floating[v] ?? 0) + 1;
+        }
       }
       switch (block.end) {
         case Return(:final inputs):
@@ -232,6 +237,12 @@ base class RegisterAllocation(
     // A sign test needs only the original word. Keep that word live in
     // place of a boolean when every observer can test its sign directly.
     for (final block in function.blocks) {
+      // At a join only, all floating uses can share the same bank.
+      if (doubles.isNotEmpty && block != function.blocks.first) {
+        for (final p in block.parameters) {
+          if (floating[p] == uses(p)) doubles.add(p);
+        }
+      }
       final tested = {
         for (final (_, operation) in block.definitions)
           if (operation case SelectI64(:final condition)) condition,

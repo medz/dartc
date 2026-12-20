@@ -12,6 +12,8 @@ List<int> _words(LirFunction fn) {
 }
 
 void main() {
+  test('binary64 loads pair in the floating register bank', _floatingPair);
+  test('FMOV immediate requires the exact exponent and fraction', _immediate);
   test('an indirect call protects the address from argument moves', _indirect);
 
   test('a live sign can choose the magnitude and decide the exit', _sign);
@@ -206,4 +208,47 @@ void _indirect() {
   expect(call(1), contains(0xd63f0020)); // BLR X1
   // MOV X8, X0 before MOV X0, X1, then BLR X8.
   expect(call(0), containsAllInOrder([0xaa0003e8, 0xaa0103e0, 0xd63f0100]));
+}
+
+void _floatingPair() {
+  const v = ValueId.new;
+  final f = LirFunction(
+    (library: 'test', name: 'difference'),
+    [
+      BasicBlock(
+        const BlockId(0),
+        [v(0)],
+        [
+          (v(1), LoadF64(v(0), 16)),
+          (v(2), LoadF64(v(0), 24)),
+          (v(3), BinaryF64(.subtract, v(1), v(2))),
+        ],
+        Return(v(3)),
+      ),
+    ],
+    signature: const CallSignature(returnsDouble: true),
+  );
+  // LDP D0,D1,[X0,#16] and FSUB D0,D0,D1.
+  expect(_words(f).take(2), [0x6d410400, 0x1e613800]);
+}
+
+void _immediate() {
+  const v = ValueId(0);
+  List<int> load(int bits) => _words(
+    LirFunction(
+      (library: 'test', name: 'literal'),
+      [
+        BasicBlock(const BlockId(0), [], [(v, ConstI64(bits))], Return(v)),
+      ],
+      signature: const CallSignature(returnsDouble: true),
+    ),
+  );
+
+  // The encodable range includes 1/8 and -31 but excludes 32.
+  expect(load(0x3fc0000000000000), [0x1e681000, 0xd65f03c0]);
+  expect(load(0xc03f000000000000), [0x1e77f000, 0xd65f03c0]);
+  expect(load(0x4040000000000000).length, greaterThan(2));
+  expect(load(0x3ff0000000000001).length, greaterThan(2));
+  expect(load(0), [0x9e6703e0, 0xd65f03c0]);
+  expect(load(1 << 63).length, greaterThan(2));
 }

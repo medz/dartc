@@ -1,5 +1,16 @@
 part of '../dartc_runtime.dart';
 
+/// A read-only array emitted only if its owning operation is used.
+final class const _Table(final String symbol, final List<double> values) {
+  Uint8List bytes() {
+    final data = ByteData(8 * values.length);
+    for (final (i, x) in values.indexed) {
+      data.setFloat64(i * 8, x, Endian.little);
+    }
+    return data.buffer.asUint8List();
+  }
+}
+
 /// Arithmetic on binary64 values in a target function. Each operator is
 /// a separate IEEE operation, including during compensated evaluation.
 final class _Real(final _Numbers owner, final ValueId bits) {
@@ -31,6 +42,12 @@ final class _Real(final _Numbers owner, final ValueId bits) {
     return ((a * b - product) + u * b + v * a) + u * v;
   }
 
+  /// An exact two-term sum when |this| >= |y| or the first term is zero.
+  (_Real, _Real) leadingSum(_Real y) {
+    final h = this + y;
+    return (h, y - (h - this));
+  }
+
   (_Real, _Real) sum(_Real y) {
     final hi = this + y;
     final x = hi - this;
@@ -43,6 +60,25 @@ final class _Real(final _Numbers owner, final ValueId bits) {
     final bias = owner.literal(6755399441055744.0);
     final value = this + bias;
     return (value - bias, owner.add(SubI64(value.bits, bias.bits)));
+  }
+
+  /// Estrin evaluation leaves independent pairs available to the CPU.
+  _Real balanced(_Table coefficients) {
+    final base = owner.add(DataAddress(coefficients.symbol));
+    _Real element(int i) => owner.real(owner.add(LoadF64(base, 8 * i)));
+    var n = coefficients.values.length;
+    var x = this;
+    List<_Real> pairs(_Real Function(int) read) => [
+      for (var i = 0; i + 1 < n; i += 2) read(i) + x * read(i + 1),
+      if (n.isOdd) read(n - 1),
+    ];
+    var terms = pairs(element);
+    while (terms.length > 1) {
+      n = terms.length;
+      x = x * x;
+      terms = pairs(terms.elementAt);
+    }
+    return terms.single;
   }
 
   _Real polynomial(List<double> coefficients) {

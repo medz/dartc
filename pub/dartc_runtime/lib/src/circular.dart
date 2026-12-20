@@ -67,12 +67,16 @@ Uint8List _reciprocalTable() {
   return data.buffer.asUint8List();
 }
 
-LirFunction _circular(NumericFunction function, int mode) {
+LirFunction _trigonometric(
+  NumericFunction function,
+  Declaration target,
+  int mode,
+) {
   final f = WordBuilder(function.declaration);
   final b = f.block(1);
   b.end = Return(
     b.add(
-      CallDirect(_trig, [
+      CallDirect(target, [
         b.parameters.single,
         b.number(mode),
       ], signature: _trigCall),

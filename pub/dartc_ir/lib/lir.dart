@@ -126,6 +126,10 @@ final class LoadWord(
   final int offset = 0,
 ]) extends WordOp;
 
+/// Read all eight binary64 bytes into the floating-point register bank.
+final class LoadF64(final ValueId address, [final int offset = 0])
+    extends WordOp;
+
 /// Loads a word that holds a heap reference or null.
 final class LoadReference(final ValueId address, [final int offset = 0])
     extends WordOp;
@@ -211,7 +215,9 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   UnsignedDivideI64(:final left, :final right) ||
   CompareI64(:final left, :final right) => [left, right],
   SubProductI64(:final from, :final left, :final right) => [from, left, right],
-  LoadWord(:final address) || LoadReference(:final address) => [address],
+  LoadWord(:final address) ||
+  LoadF64(:final address) ||
+  LoadReference(:final address) => [address],
   StoreWord(:final address, :final value) => [address, value],
   CallAddress(:final address, :final arguments, :final destination) => [
     address,

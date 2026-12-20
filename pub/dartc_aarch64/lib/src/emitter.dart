@@ -288,6 +288,12 @@ final class FunctionEmitter(
   }
 
   void _constant(int register, int bits) {
+    if (register >= d0) {
+      if (immediateDouble(register, bits) case final instruction?) {
+        _words.add(instruction);
+        return;
+      }
+    }
     final word = register < d0 ? register : _left;
     final mask = bits.bitLength > 16 ? Arm64Assembler.maskOf(bits) : null;
     if (mask != null) {
@@ -471,6 +477,7 @@ final class FunctionEmitter(
       case LoadWord(:final address, :final width, :final offset):
         final (base, scaled) = _memory(address, offset, width);
         _emitAccess(address, loadSized(d, base, width.bytes, scaled));
+      case LoadF64(:final address, :final offset):
       case LoadReference(:final address, :final offset):
         final (base, scaled) = _memory(address, offset, .word);
         _emitAccess(address, loadSized(d, base, 8, scaled));

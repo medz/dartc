@@ -4,6 +4,7 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('only exclusively floating joins use the floating bank', _joins);
   test('a call borrows a register only on a disjoint arm', _disjoint);
   test(
     'a loop value takes the saved register its exit keeps across a call',
@@ -122,4 +123,22 @@ void _disjoint() {
   expect(exclusive.locations[v(4)], exclusive.locations[v(0)]);
   // Reading the input past the second call makes all four overlap.
   expect(allocate(true).slots, 1);
+}
+
+void _joins() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = LirFunction(
+    (library: 'test', name: 'join'),
+    [
+      BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0), v(1)]))),
+      BasicBlock(
+        b(1),
+        [v(2), v(3)],
+        [(v(4), BinaryF64(.multiply, v(2), v(3))), (v(5), AndI64(v(4), v(3)))],
+        Return(v(5)),
+      ),
+    ],
+  );
+  final plan = RegisterAllocation(f, _bank);
+  expect(plan.doubles, {v(2), v(4)});
 }

@@ -444,6 +444,8 @@ final class _Emitter(
         }
       case FrameAddress():
         a.mov(d, _fp);
+      case LoadF64(:final address, :final offset):
+        a.load(d - _xmm, _access(address, offset), float: true);
       case LoadReference(:final address, :final offset):
         a.load(d, _access(address, offset));
       case LoadWord() ||

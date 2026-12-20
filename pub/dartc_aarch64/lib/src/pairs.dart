@@ -249,6 +249,12 @@ extension on FunctionEmitter {
           when after == offset + 8 =>
         (address, offset, other, false),
       (
+        LoadF64(:final address, :final offset),
+        LoadF64(address: final other, offset: final after),
+      )
+          when after == offset + 8 || after == offset - 8 =>
+        (address, after < offset ? after : offset, other, after < offset),
+      (
         LoadWord(:final address, width: .word, :final offset) ||
             LoadReference(:final address, :final offset),
         LoadWord(address: final other, width: .word, offset: final after) ||
