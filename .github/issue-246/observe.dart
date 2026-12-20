@@ -26,8 +26,12 @@ typedef Observation = ({
 });
 
 /// Use the repository's wait4 clock unchanged for single-process observations.
-Observation observe(List<String> args, {Map<String, String>? env}) {
-  final r = Process.runSync('build/clock', args, environment: env);
+Observation observe(
+  List<String> args, {
+  Map<String, String>? env,
+  String timer = 'build/clock',
+}) {
+  final r = Process.runSync(timer, args, environment: env);
   final message = r.stderr as String;
   final i = message.lastIndexOf('\ndartc-time ');
   check(i >= 0, [args, r.exitCode, message]);
