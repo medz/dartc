@@ -456,6 +456,22 @@ void _integerTests() {
 
   test('the base and scaled index can name the same factor', _scaled);
 
+  test('a known shift count leaves the fourth argument in RCX', () {
+    const id = (library: 'test', name: 'shift');
+    final f = WordBuilder(id), b = f.block(4);
+    final shifted = b.add(ShiftLeftI64(b.parameters.first, b.number(66)));
+    b.end = Return(b.add(XorI64(shifted, b.parameters.last)));
+    final expected = X64Assembler()
+      ..mov(X64Assembler.rax, X64Assembler.rdi)
+      ..shiftImmediate(.shl, X64Assembler.rax, 2)
+      ..binary(.xor, X64Assembler.rax, X64Assembler.rcx)
+      ..ret();
+    expect(
+      compileFunction(f.finish(), id.name, (d) => d.name).code,
+      expected.finish().text.bytes,
+    );
+  });
+
   test('a shared multiplicand and addend need only the shift', () {
     const id = (library: 'test', name: 'scaled');
     final f = WordBuilder(id), b = f.block(1);

@@ -311,8 +311,8 @@ final class X64Assembler([super.calls]) extends Assembler {
 
   void shiftByCl(Shift op, int d) => _reg(0xd3, op.bits, d);
   void shiftImmediate(Shift op, int d, int count) {
-    _reg(0xc1, op.bits, d);
-    _byte(count);
+    _reg(count == 1 ? 0xd1 : 0xc1, op.bits, d);
+    if (count != 1) _byte(count);
   }
 
   void setBit(int d, int index) => _reg(0x0fab, index, d);

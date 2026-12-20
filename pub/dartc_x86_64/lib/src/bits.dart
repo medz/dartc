@@ -491,9 +491,19 @@ extension on _Emitter {
   }
 
   void _shiftLeft(int d, ValueId left, ValueId right) {
+    final bits = alloc.constants[left];
+    if (alloc.constants[right] case final count?) {
+      final n = count & 63;
+      if (bits != null) {
+        _constant(d, bits << n);
+      } else {
+        _into(d, left);
+        if (n != 0) a.shiftImmediate(.shl, d, n);
+      }
+      return;
+    }
     // A single bit needs no fixed count register. Negating it gives
     // a high mask with the same number of low zeros.
-    final bits = alloc.constants[left];
     if (bits == 1 || bits == -1) {
       final index = _read(right, _other);
       final target = index == d ? _tmp : d;
