@@ -16,13 +16,13 @@ const _synchronization = {
   _abortProcess: 0,
   _mutexLock: 1,
   _mutexUnlock: 1,
-  _wake: 1,
-  _signal: 1,
   _wait: 2,
 };
 
 const _teamImports = {
   ..._synchronization,
+  _wake: 1,
+  _signal: 1,
   _create: 4,
   _join: 2,
   nativeAllocate: 1,
@@ -42,6 +42,7 @@ Map<Declaration, int> threadImports({
   if (host == .linux) {
     return {
       ..._synchronization,
+      _notify: 2,
       ..._stackCalls,
       if (adaptive) ...{
         _clock: 2,
@@ -87,7 +88,7 @@ List<LirFunction> threadServices({
   _dispatch(persistent),
   _serialBatch(),
   _submitBatch(resident, maximum, persistent, host != .darwin),
-  _drainBatch(),
+  _drainBatch(linux: host == .linux),
 ];
 
 /// Size each job by complete grains of work. An ordinary call is one
@@ -215,17 +216,7 @@ LirFunction _submitBatch(
   publish.write(pool, _batch, table);
   publish.write(pool, _unclaimed, count);
   publish.write(pool, _outstanding, zero);
-  final all = f.block(), some = f.block(1), caller = f.block();
-  publish.end = Branch(
-    publish.add(EqualI64(helpers, live)),
-    all.edge(),
-    some.edge([helpers]),
-  );
-  all.wake(pool, _ready);
-  all.end = Jump(caller.edge());
-  some.call(_signal, [some.offset(pool, _ready)]);
-  final left = some.offset(some.parameters.single, -1);
-  some.end = Branch(left, some.edge([left]), caller.edge());
+  final caller = _publish(f, publish, pool, helpers, live, linux);
   // The caller reserves the first slice before releasing the mutex.
   caller.call(_drain, [pool]);
   caller.end = Jump(check.edge());
@@ -242,10 +233,36 @@ LirFunction _submitBatch(
   return f.finish();
 }
 
+WordBlock _publish(
+  WordBuilder f,
+  WordBlock publish,
+  ValueId pool,
+  ValueId helpers,
+  ValueId live,
+  bool linux,
+) {
+  if (linux) {
+    publish.wake(pool, _ready, limit: helpers);
+    return publish;
+  }
+  final all = f.block(), some = f.block(1), caller = f.block();
+  publish.end = Branch(
+    publish.add(EqualI64(helpers, live)),
+    all.edge(),
+    some.edge([helpers]),
+  );
+  all.wake(pool, _ready);
+  all.end = Jump(caller.edge());
+  some.call(_signal, [some.offset(pool, _ready)]);
+  final left = some.offset(some.parameters.single, -1);
+  some.end = Branch(left, some.edge([left]), caller.edge());
+  return caller;
+}
+
 /// Claim a suffix under the mutex. The quotient leaves at least one item
 /// per remaining slice. A final claim consumes even an indivisible job.
 /// Only the worker's private slice and immutable arguments leave the lock.
-LirFunction _drainBatch() {
+LirFunction _drainBatch({required bool linux}) {
   final f = WordBuilder(_drain), start = f.block(1);
   final claim = f.block(), advance = f.block(), run = f.block();
   final check = f.block(), signal = f.block(), exit = f.block();
@@ -286,7 +303,11 @@ LirFunction _drainBatch() {
   run.write(pool, _outstanding, left);
   run.end = Branch(run.read(pool, _unclaimed), claim.edge(), check.edge());
   check.end = Branch(left, exit.edge(), signal.edge());
-  signal.call(_signal, [signal.offset(pool, _done)]);
+  if (linux) {
+    signal.wake(pool, _done, limit: signal.number(1));
+  } else {
+    signal.call(_signal, [signal.offset(pool, _done)]);
+  }
   signal.end = Jump(exit.edge());
   exit.end = Return(exit.number(0));
   return f.finish();

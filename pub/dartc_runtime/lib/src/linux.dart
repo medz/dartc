@@ -4,6 +4,7 @@ const _tryLock = (library: 'libc', name: 'pthread_mutex_trylock');
 const _exchange = (library: 'linux', name: 'exchange');
 const _acquire = (library: 'linux', name: 'acquire');
 const _futex = (library: 'linux', name: 'futex');
+const _notify = (library: 'linux', name: 'notify');
 
 /// Only these services can extend the worker dispatcher's call stack.
 /// All their other calls are frameless leaves.
@@ -11,8 +12,7 @@ const linuxWorkerServices = {
   _mutexLock: _lockWord,
   _mutexUnlock: _unlockWord,
   _wait: _waitOnQueue,
-  _wake: _broadcast,
-  _signal: _notifyOne,
+  _notify: _notifyWaiters,
   _mapWorker: _reserveWorker,
   _unmapWorker: _releaseWorker,
   _startWorker: _launchWorker,
@@ -96,6 +96,7 @@ const linuxServiceCalls = {
   _close: 1,
   closeResourcesAtExit: 0,
   ..._synchronization,
+  _notify: 2,
   _tryLock: 1,
   _exchange: 2,
   _acquire: 1,
@@ -198,19 +199,24 @@ LirFunction _waitOnQueue() {
   return f.finish();
 }
 
-LirFunction _broadcast() => _notify(_wake, all: true);
-LirFunction _notifyOne() => _notify(_signal, all: false);
-
-LirFunction _notify(Declaration id, {required bool all}) {
-  final f = WordBuilder(id), start = f.block(1);
-  final check = f.block(), wake = f.block(), done = f.block();
-  final queue = start.parameters.single;
-  start.end = Jump(check.edge());
-  final node = check.read(queue, 0);
-  check.end = Branch(node, wake.edge(), done.edge());
+/// The owner publishes the number of helpers it can admit. During trimming
+/// every worker is eligible for a wake, including the ones about to exit.
+/// No new frame can enter this list until the caller releases the mutex.
+LirFunction _notifyWaiters() {
+  final f = WordBuilder(_notify), start = f.block(2);
+  final check = f.block(1),
+      take = f.block(),
+      wake = f.block(),
+      done = f.block();
+  final [queue, limit] = start.parameters;
+  start.end = Jump(check.edge([limit]));
+  final left = check.parameters.single;
+  check.end = Branch(left, take.edge(), done.edge());
+  final node = take.read(queue, 0);
+  take.end = Branch(node, wake.edge(), done.edge());
   wake.write(queue, 0, wake.read(node, 8));
   wake.call(_exchange, [node, wake.number(1)]);
-  _wakeOne(f, wake, node, all ? check.edge() : done.edge());
+  _wakeOne(f, wake, node, check.edge([wake.offset(left, -1)]));
   done.end = Return(done.number(0));
   return f.finish();
 }

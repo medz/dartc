@@ -54,8 +54,8 @@ extension _PoolCode on WordBlock {
   void unlock(ValueId pool) => call(_mutexUnlock, [pool]);
   void wait(ValueId pool, int condition) =>
       call(_wait, [offset(pool, condition), pool]);
-  void wake(ValueId pool, int condition) =>
-      call(_wake, [offset(pool, condition)]);
+  void wake(ValueId pool, int condition, {ValueId? limit}) =>
+      call(limit == null ? _wake : _notify, [offset(pool, condition), ?limit]);
 }
 
 /// A closed Linux command owns the entire lifetime. A hosted process can
@@ -256,7 +256,7 @@ LirFunction _trimPool(WorkerHost host) {
   stop.end = Jump(mark.edge([stop.read(node, _link), stop.offset(count, -1)]));
   signal.write(pool, _head, node);
   signal.write(pool, _live, count);
-  signal.wake(pool, _ready);
+  signal.wake(pool, _ready, limit: host == .linux ? live : null);
   signal.unlock(pool);
   signal.end = Jump(join.edge([head]));
   final worker = join.parameters.single;
