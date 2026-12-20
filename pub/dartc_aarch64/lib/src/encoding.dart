@@ -46,8 +46,11 @@ int sqrtDouble(int d, int n) => 0x1e61c000 | (n - d0) << 5 | (d - d0);
 int signedToDouble(int d, int n) => 0x9e620000 | n << 5 | (d - d0);
 
 int productDouble(ProductMode mode, int d, int n, int m, int a) {
-  // FMADD adds the product to a. FNMSUB subtracts a from the product.
-  final opcode = mode == .accumulate ? 0x1f400000 : 0x1f608000;
+  final opcode = switch (mode) {
+    .accumulate => 0x1f400000, // FMADD: a + n*m
+    .residual => 0x1f608000, // FNMSUB: n*m - a
+    .correction => 0x1f408000, // FMSUB: a - n*m
+  };
   return opcode | (m - d0) << 16 | (a - d0) << 10 | (n - d0) << 5 | (d - d0);
 }
 

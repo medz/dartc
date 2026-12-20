@@ -272,9 +272,13 @@ void _products() {
       ],
       signature: const CallSignature(doubles: {0, 1, 2}, returnsDouble: true),
     );
-    // FMADD or FNMSUB D0,D0,D1,D2.
+    // FMADD, FNMSUB and FMSUB D0,D0,D1,D2.
     expect(_words(f), [
-      mode == .accumulate ? 0x1f410800 : 0x1f618800,
+      switch (mode) {
+        .accumulate => 0x1f410800,
+        .residual => 0x1f618800,
+        .correction => 0x1f418800,
+      },
       0xd65f03c0,
     ]);
   }

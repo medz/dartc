@@ -31,6 +31,10 @@ final class _Real(final _Numbers owner, final ValueId bits) {
   _Real productError(_Real y, _Real product) =>
       owner.real(owner.add(ProductF64(.residual, bits, y.bits, product.bits)));
 
+  /// Remainder after a rounded square root or quotient.
+  _Real minusProduct(_Real x, _Real y) =>
+      owner.real(owner.add(ProductF64(.correction, x.bits, y.bits, bits)));
+
   /// Accumulate a polynomial term where either rounding is admissible.
   _Real plusProduct(_Real x, _Real y) =>
       owner.real(owner.add(ProductF64(.accumulate, x.bits, y.bits, bits)));

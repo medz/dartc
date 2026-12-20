@@ -193,9 +193,7 @@ extension on _Numbers {
     final (d, dl) = rotate(v, dv, -u, -du);
     final inverse = literal(1.0) / d;
     final quotient = n * inverse;
-    final p = quotient * d;
-    final error =
-        ((n - p) - quotient.productError(d, p)) + (nl - quotient * dl);
+    final error = n.minusProduct(quotient, d) + (nl - quotient * dl);
     return finish(signed(quotient.plusProduct(error, inverse)));
   }
 

@@ -106,11 +106,11 @@ extension on _Numbers {
     );
     block = reduce;
     final s = half * (one - t);
-    final a = s.root, q = a * a;
+    final a = s.root;
     // 2*(sqrt(s)-a) has first order term (s-a²)/a. At the
     // endpoints a and its correction are both exactly zero.
     final divisor = select(equal(t.bits, one.bits), one, a);
-    final tail = ((s - q) - a.productError(a, q)) / divisor;
+    final tail = s.minusProduct(a, a) / divisor;
     block.end = Jump(evaluate.edge([(a + a).bits, s.bits, tail.bits]));
 
     block = evaluate;
@@ -217,8 +217,8 @@ extension on _Numbers {
     final n = y - a * x, ay = a * y;
     final d = x + ay, dl = ay - (d - x);
     final inverse = literal(1.0) / d;
-    final z = n * inverse, p = z * d;
-    return (z, ((n - p) - z.productError(d, p) - z * dl) * inverse);
+    final z = n * inverse;
+    return (z, (n.minusProduct(z, d) - z * dl) * inverse);
   }
 
   /// |z| <= 1/5. Interpolate (atan(z)-z)/z^3 in s=z^2 at the roots of
