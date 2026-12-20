@@ -182,8 +182,22 @@ extension on _Builder {
     if (_inspects) {
       if (node == _tested?.source) return _tested!.kind;
       if (_firstGuard(node) != null) return _Value.managed;
-      // A shortened access has a nullable result, but on this edge
-      // the field still supplies its own unboxed word.
+      // Shortening adds null to the result. On the present edge the
+      // member still supplies its declared word, including a raw unit.
+      if (node == _tested?.terminal) {
+        if (node
+            case MethodInvocation(
+              target: final source?,
+              methodName: SimpleIdentifier(element: final MethodElement method),
+            )
+            when _stringMember(source, method)) {
+          return _precise(method.returnType);
+        }
+        if (node case IndexExpression(element: final method?)
+            when method.library.isDartCore) {
+          return _precise(method.returnType);
+        }
+      }
       if (node
           case PropertyAccess(
                 propertyName: SimpleIdentifier(

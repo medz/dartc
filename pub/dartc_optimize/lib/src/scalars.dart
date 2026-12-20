@@ -57,6 +57,7 @@ bool _arithmetic(MirOp op) => switch (op) {
   IntModulo() ||
   IntQuotient() ||
   IntLess() ||
+  IntBelow() ||
   DoubleEquals() ||
   NumericCall() ||
   IntDoubleEquals() ||

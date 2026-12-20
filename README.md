@@ -238,7 +238,7 @@ output. For a program that must use SSA throughout, combine it with
 
 ## Know what to expect
 
-dartc follows the Dart language specification and the documented behavior of the core libraries. Where they define what happens, programs are checked against the official Dart SDK. The [benchmarks](bench/README.md) give time, memory use and executable size for specific programs.
+dartc follows the Dart language specification and the documented behavior of the core libraries. Tests take their expected results from those rules and from the official co19 conformance suite, not from what another implementation prints. The [benchmarks](bench/README.md) give time, memory use and executable size for specific programs.
 
 These checks used the [published 0.6.0 compiler](https://github.com/medz/dartc/releases/tag/v0.6.0), not a build from the current checkout.
 

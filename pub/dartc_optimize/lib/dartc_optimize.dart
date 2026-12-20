@@ -13,11 +13,12 @@ part 'src/scans.dart';
 part 'src/counts.dart';
 part 'src/multiples.dart';
 part 'src/strides.dart';
+part 'src/string_lengths.dart';
 part 'src/string_outputs.dart';
+part 'src/string_slices.dart';
 part 'src/leaf_calls.dart';
 part 'src/members.dart';
 part 'src/parallel.dart';
-part 'src/idle_trips.dart';
 part 'src/projections.dart';
 part 'src/reductions.dart';
 part 'src/scalars.dart';
@@ -28,14 +29,14 @@ extension MirOptimization on MirFunction {
   /// made around them into loops, and bypasses empty arms of conditionals.
   /// [addShift] is the largest left shift a register add can absorb.
   MirFunction optimize({int addShift = 0}) {
-    final locals = _nonNullPaths(_foldLocalValues(this));
+    final locals = _nonNullPaths(_foldLocalValues(_shareLengths(this)));
     final branches = _foldBooleanReturns(_byteLoops(locals));
     final loops = constructInLoops(chainLoops(accumulateSums(branches)));
     final folded = foldIntegerLoops(loops, addShift);
     final live = identical(folded, loops)
         ? loops
         : folded.withBlocks(pruneUnusedTests(folded.blocks));
-    return _walkTails(exitIdleTrips(live).shortcutTransfers());
+    return _walkTails(live.shortcutTransfers());
   }
 
   /// Bypass empty arms and expose tail returns behind identity joins.

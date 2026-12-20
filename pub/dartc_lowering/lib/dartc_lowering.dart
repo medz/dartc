@@ -11,7 +11,6 @@ part 'src/layers.dart';
 part 'src/negations.dart';
 part 'src/loads.dart';
 part 'src/count_down.dart';
-part 'src/repeated_headers.dart';
 part 'src/layer_sums.dart';
 part 'src/chains.dart';
 part 'src/regions.dart';
@@ -48,7 +47,7 @@ extension MirLowering on MirFunction {
     LoweringPlan? inputs,
     CEntry? entry,
   }) => _Lowering(
-    _repeatHeaders(_countDownLoops(this)),
+    _countDownLoops(this),
     literal,
     symbol,
     bindings,
@@ -103,6 +102,14 @@ final class _Lowering(
       for (final exit in loop.exits) exit: loop,
   };
   late final _strings = _stringParts(function);
+
+  /// The first read of a String's header serves every block it dominates.
+  final _stringViews =
+      <ValueId, ({BlockId block, ValueId wide, ValueId? payload})>{};
+  late final _dominators = Dominators(function.blocks);
+  late final _indexedStrings = {
+    for (final op in _sources.values.whereType<StringUnit>()) op.value,
+  };
   late final _packed = _bitArrays(function);
   late final _lastFields = _lastReads(function);
   late List<(ValueId, WordOp)> _definitions;
@@ -353,6 +360,7 @@ final class _Lowering(
     DoubleEquals() => _equalDoubles(left, right),
     IntDoubleEquals() => _equalIntDouble(left, right),
     IntLess() => SignedLessI64(left, right),
+    IntBelow() => UnsignedLessI64(left, right),
   };
 
   WordOp? _operation(ValueId id, MirOp operation) => switch (operation) {

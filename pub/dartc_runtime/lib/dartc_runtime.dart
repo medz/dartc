@@ -80,6 +80,7 @@ const libraryServices = {
   integerString: 1,
   floatingString: 1,
   copyString: 3,
+  sliceString: 3,
   stringUtf8: 1,
 
   parseArgument: 2,

@@ -32,19 +32,27 @@ final class IndexRanges._(
 
   static Iterable<IndexRanges> analyze(MirFunction f) sync* {
     final entry = f.blocks.first;
-    final lengths = {
-      for (final b in f.blocks)
-        for (final (_, op) in b.definitions)
-          if (op is NewByteList) op.length,
-    };
+    final lengths = <ValueId>{}, limits = <ValueId>{}, checks = <ValueId>{};
+    final strings = <ValueId, ValueId>{};
+    for (final b in f.blocks) {
+      for (final (id, op) in b.definitions) {
+        if (op is NewByteList) lengths.add(op.length);
+        if (op is IntLess) limits.add(op.right);
+        if (op is IntBelow) checks.add(op.right);
+        if (op is StringLength) strings[id] = op.value;
+      }
+    }
+    // Reading a String again gives the same length. A check can only
+    // repeat a test when both name that length.
+    lengths.addAll(
+      strings.keys.where((n) => limits.contains(n) && checks.contains(n)),
+    );
     if (lengths.isEmpty) return;
     final graph = _LoopGraph(f);
     final ops = graph.ops;
+    final fixed = {...entry.parameters, ...entry.definitions.map((d) => d.$1)};
     for (final length in lengths) {
-      if (!entry.parameters.contains(length) &&
-          !entry.definitions.any((d) => d.$1 == length)) {
-        continue;
-      }
+      if (!fixed.contains(strings[length] ?? length)) continue;
       final last = switch (ops[length]) {
         IntAdd(:final left, :final right) when _literalIs(ops[right], 1) =>
           left,
@@ -108,6 +116,8 @@ final class IndexRanges._(
         return facts[left.index] & facts[right.index] & safe == safe
             ? _positive
             : 0;
+      case StringLength():
+        return _positive | _small;
       case NewByteList() when op.length == length:
         facts[length.index] |= _small | _positive;
         if (last case final stop?) facts[stop.index] |= _small;
@@ -130,7 +140,12 @@ final class IndexRanges._(
   }
 
   void _assume(List<int> facts, Branch end, bool yes) {
-    if (_graph.ops[end.condition] case IntLess(:final left, :final right)) {
+    final test = _graph.ops[end.condition];
+    if (test is IntBelow && yes && test.right == length) {
+      facts[test.left.index] |=
+          _positive | _below | (facts[length.index] & _small);
+    }
+    if (test case IntLess(:final left, :final right)) {
       if (yes && right == length) {
         facts[left.index] |= _below | (facts[right.index] & _small);
       }
@@ -145,7 +160,12 @@ final class IndexRanges._(
 
   Transfer _simplify(List<int> facts, Transfer end) {
     if (end is! Branch) return end;
-    if (_graph.ops[end.condition] case IntLess(:final left, :final right)) {
+    final test = _graph.ops[end.condition];
+    if (test is IntBelow && test.right == length) {
+      const inside = _positive | _below;
+      return facts[test.left.index] & inside == inside ? Jump(end.yes) : end;
+    }
+    if (test case IntLess(:final left, :final right)) {
       final known = facts[left.index];
       if (known & _positive != 0 && _literalIs(_graph.ops[right], 0)) {
         return Jump(end.no);
@@ -183,7 +203,10 @@ List<BasicBlock<MirOp>> pruneUnusedTests(List<BasicBlock<MirOp>> blocks) {
   final tests = <ValueId, MirOp>{}, pending = <ValueId>[];
   for (final b in blocks) {
     for (final (v, op) in b.definitions) {
-      if (op is IntLiteral || op is WordEquals || op is IntLess) {
+      if (op is IntLiteral ||
+          op is WordEquals ||
+          op is IntLess ||
+          op is IntBelow) {
         tests[v] = op;
       } else {
         pending.addAll(mirInputs(op));

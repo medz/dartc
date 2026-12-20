@@ -282,6 +282,9 @@ int wordAtIndex(int t, int n, int m, {required bool words, bool load = true}) =>
 int byteAtIndex(int t, int n, int m, {required bool load}) =>
     0x38206800 | (load ? 1 << 22 : 0) | m << 16 | n << 5 | t;
 
+/// `ldrh Wt, [Xn, Xm, lsl #1]` zero extends one halfword.
+int halfAtIndex(int t, int n, int m) => 0x78607800 | m << 16 | n << 5 | t;
+
 /// `str` or `ldr` of one register that moves [n] by [bytes] before or after.
 int indexed(
   int t,

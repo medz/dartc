@@ -16,6 +16,7 @@ enum HeapEntry(
 ]) {
   reserve(allocateInitialized, 2, .reference),
   storage(allocateObject, 2, .reference),
+  reserveString(allocateString, 2, .reference),
   reserveBytes(allocateBytes, 2, .reference),
   reserveReferences(allocateReferences, 2, .reference),
   clonePayload(copyPayload, 2, .reference),

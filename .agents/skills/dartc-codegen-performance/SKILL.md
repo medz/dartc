@@ -120,8 +120,9 @@ Build the same programs at the candidate commit. Time them on inputs that were n
 - Run the baseline against itself the same way, as a control.
 - A gain counts only if it exceeds the control's apparent gain by twice the run-to-run spread. Anything less is inconclusive.
 
-Meet or beat optimized C per workload and target. Compare text against both
-references and remove avoidable excess. Speed work may not grow program
+Match optimized C in speed and size per workload and target. Beating it is
+not a goal, so stop once level. Compare text against both references and
+remove avoidable excess. Speed work may not grow program
 bytes. Recheck noisy results with longer runs. Missing data, an inconclusive
 speed claim and a reproducible loss stay open. Never offset a loss with a
 win on another workload or host. Report both the program and its controls.

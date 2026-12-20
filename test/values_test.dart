@@ -16,6 +16,14 @@ void main() {
       ['45\n45\n45\n210\n45\n', '55\n55\n55\n231\n55\n'],
     ),
     (
+      'slices',
+      {'main', 'keep<integer,managed>', 'ranges'},
+      [
+        'null\n48\n-1\n2\n1\n2\n3\n4\n5\n6\n',
+        '0\n55296\n49\n-1\n2\n1\n2\n3\n4\n5\n6\n',
+      ],
+    ),
+    (
       'words',
       {'effects', 'identity', 'shorted', 'main'},
       [

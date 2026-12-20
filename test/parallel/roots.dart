@@ -35,11 +35,9 @@ int chain(int n) {
   }
   var sum = 0;
   var cell = head;
-  for (var i = 0; i < n; i++) {
-    if (cell != null) {
-      sum += cell.value;
-      cell = cell.next;
-    }
+  while (cell != null) {
+    sum += cell.value;
+    cell = cell.next;
   }
   return sum;
 }

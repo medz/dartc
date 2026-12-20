@@ -294,9 +294,10 @@ final class _Emitter(
 
   Memory? _indexed(ValueId id, SubProductI64 op, (ValueId, WordOp) next) {
     if (next
-        case (final out, LoadWord(:final address, width: .word, :final offset))
+        case (final out, LoadWord(:final address, :final width, :final offset))
         when address == id && alloc.uses(id) == 1 && alloc.uses(out) != 0) {
       final factor = alloc.constants[op.right];
+      if (width != .word && (width != .half || factor != -2)) return null;
       final shift = _shift(factor?.abs());
       if (shift == null || shift > 3) return null;
       final place = alloc.locations[out]!;

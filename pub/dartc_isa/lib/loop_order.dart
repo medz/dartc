@@ -146,8 +146,22 @@ List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
           end.no.block == next.id && end.yes.block == exit)) {
         continue;
       }
-      // Prefer the header position if an inner branch can resume the loop.
-      groups[resumes.contains(step.id) ? test.id : step.id] = [step, test];
+      // A branch selecting the load for this iteration can also serve as
+      // the back edge. Fall through from the load to the step and test.
+      final arm = blocks[i - 1];
+      if (arm.end case Jump(:final edge)
+          when edge.block == step.id &&
+              i - 1 > j + 1 &&
+              !arm.cold &&
+              !placed.contains(arm.id) &&
+              resumes.contains(arm.id) &&
+              arm.definitions.lastOrNull?.$2 is LoadWord) {
+        groups[test.id] = [arm, step, test];
+        placed.add(arm.id);
+      } else {
+        // Prefer the header position if an inner branch can resume the loop.
+        groups[resumes.contains(step.id) ? test.id : step.id] = [step, test];
+      }
     }
     placed.add(step.id);
     placed.add(test.id);

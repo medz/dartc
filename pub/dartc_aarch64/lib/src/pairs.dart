@@ -298,16 +298,21 @@ extension on FunctionEmitter {
     if ((first, op)
         case (
           SubProductI64(:final from, :final left, :final right),
-          LoadWord(:final address, width: .word, offset: 0),
+          LoadWord(:final address, :final width, offset: 0),
         )
         when firstId == address &&
             _allocation.uses(firstId) == 1 &&
             _allocation.uses(second) > 0) {
       final scale = _allocation.constants[right];
-      if (scale != -8 && scale != -1) return false;
+      final half = width == .half && scale == -2;
+      if (!half && (width != .word || scale != -8 && scale != -1)) return false;
       final d = _target(second);
       final base = _read(from, _left), index = _read(left, _right);
-      _words.add(wordAtIndex(d, base, index, words: scale == -8));
+      _words.add(
+        half
+            ? halfAtIndex(d, base, index)
+            : wordAtIndex(d, base, index, words: scale == -8),
+      );
       _write(second, d);
       return true;
     }
