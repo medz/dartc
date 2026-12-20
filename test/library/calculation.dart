@@ -21,4 +21,11 @@ void main(List<String> args) {
   print(pow(x, 3) % 3);
   print(cos(sin(0)));
   print(guarded(x));
+
+  // A unit base wins even when the exponent is NaN.
+  final level = sqrt(log(pow((n + 1) % 3.0, exp(sqrt(-1.0)))));
+  print(level == level);
+  // At x = 2, the quotient ties to -0. At x = 0 the angle is -pi/2.
+  final angle = sqrt(tan(atan2(asin(-double.minPositive), x % 3.0)));
+  print(angle == angle);
 }
