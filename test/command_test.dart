@@ -274,7 +274,9 @@ void main(List<String> args) => print(odds(args));
             ]);
             File(library).deleteSync();
             final moved = out.renameSync('${work.path}/a path with spaces');
-            final program = '${moved.path}/program';
+            // A launcher outside the bundle must not change its library root.
+            final program = '${work.path}/launcher';
+            Link(program).createSync('${moved.path}/program');
             final run = await Process.run(program, const []);
             expect(
               (run.exitCode, run.stdout),

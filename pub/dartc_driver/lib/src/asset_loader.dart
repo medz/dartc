@@ -1,9 +1,9 @@
 part of '../dartc_driver.dart';
 
 const _assetPath = (library: 'dartc:asset', name: 'path');
-const _executablePath = (library: 'libc', name: '_NSGetExecutablePath');
+const _darwinPath = (library: 'dartc:asset', name: 'directory');
+const _imageInfo = (library: 'libc', name: 'dladdr');
 const _readLink = (library: 'libc', name: 'readlink');
-const _canonical = (library: 'libc', name: 'realpath');
 const _lastSlash = (library: 'libc', name: 'strrchr');
 const _resizePath = (library: 'libc', name: 'realloc');
 const _copyPath = (library: 'libc', name: 'memcpy');
@@ -11,7 +11,6 @@ const _compareId = (library: 'libc', name: 'strcmp');
 const _textLength = (library: 'libc', name: 'strlen');
 const _loadError = (library: 'libc', name: 'dlerror');
 const _writeError = (library: 'libc', name: 'write');
-const _darwinErrno = (library: 'libc', name: '__error');
 const _linuxErrno = (library: 'libc', name: '__errno_location');
 const _systemError = (library: 'libc', name: 'strerror');
 
@@ -28,9 +27,9 @@ String _loadMessage(String id, CodeSupply supply) =>
 
 const _loaderCalls = {
   _assetPath: 3,
-  _executablePath: 2,
+  _darwinPath: 2,
+  _imageInfo: 2,
   _readLink: 3,
-  _canonical: 2,
   _lastSlash: 2,
   _resizePath: 2,
   _copyPath: 3,
@@ -38,7 +37,6 @@ const _loaderCalls = {
   _textLength: 1,
   _loadError: 0,
   _writeError: 3,
-  _darwinErrno: 0,
   _linuxErrno: 0,
   _systemError: 1,
 };
@@ -52,9 +50,14 @@ final class _AssetLoader(
   final storage = <String, int>{};
   final paths = <String, String>{};
   Uint8List? index;
+  LirFunction? directoryWriter;
 
   ValueId _name(WordBlock b, String text) =>
       b.offset(b.add(DataAddress(literal('$text\x00'))), 8);
+
+  // dyld expands this token against the main executable, even when
+  // a symlink was used to launch it.
+  String get _root => macos ? '@executable_path/' : '';
 
   ValueId _pathSlot(WordBlock b, String name) {
     final slot = paths.putIfAbsent(name, () => 'dartc.path.${paths.length}');
@@ -105,6 +108,10 @@ final class _AssetLoader(
     // A file has already been located and opened on this edge. Report
     // the path actually used, even if the program has moved since then.
     final path = switch (supply) {
+      LibraryFile(:final name) when macos => _name(
+        missing,
+        '${_root}lib/$name',
+      ),
       LibraryFile(:final name) => missing.add(
         LoadWord(_pathSlot(missing, name), .word),
       ),
@@ -120,6 +127,7 @@ final class _AssetLoader(
       report,
       (b, end) => _text(b, '$message$end'),
       path: path,
+      bundleFlag: macos && supply is LibraryFile ? missing.number(1) : null,
     );
     failed.end = Return(zero);
     done.end = Return(done.parameters.single);
@@ -140,6 +148,8 @@ final class _AssetLoader(
     final message = _loadMessage(id, supply);
     void describe(WordBlock b, String end) => _text(b, '$message$end');
     switch (supply) {
+      case LibraryFile(:final name) when macos:
+        path = _name(start, '${_root}lib/$name');
       case LibraryFile(:final name):
         final file = 'lib/$name';
         final location = _pathSlot(start, name);
@@ -158,7 +168,15 @@ final class _AssetLoader(
       case InProcess():
         path = null;
     }
-    return _load(f, load, failed, report, path, describe);
+    return _load(
+      f,
+      load,
+      failed,
+      report,
+      path,
+      describe,
+      bundleFlag: macos && supply is LibraryFile ? start.number(1) : null,
+    );
   }
 
   WordBlock _bundled(
@@ -190,6 +208,7 @@ final class _AssetLoader(
     ValueId? path,
     _Description describe, {
     bool mayBeProcess = false,
+    ValueId? bundleFlag,
   }) {
     // RTLD_LAZY | RTLD_LOCAL. The native loader owns reference counts.
     final handle = load.add(
@@ -207,6 +226,7 @@ final class _AssetLoader(
       failed,
       report,
       describe,
+      bundleFlag: bundleFlag,
       path: mayBeProcess && path != null
           ? error.add(SelectI64(path, path, _name(error, 'process')))
           : path,
@@ -232,13 +252,14 @@ final class _AssetLoader(
     ValueId report,
     _Description describe, {
     ValueId? path,
+    ValueId? bundleFlag,
     bool directory = false,
   }) {
     final b = f.block()..cold = true;
     start.end = Branch(report, b.edge(), failed.edge());
     final ValueId cause;
     if (directory) {
-      final errno = b.add(CallDirect(macos ? _darwinErrno : _linuxErrno, []));
+      final errno = b.add(CallDirect(_linuxErrno, []));
       cause = b.add(
         CallDirect(_systemError, [b.add(LoadWord(errno, .word32))]),
       );
@@ -247,6 +268,10 @@ final class _AssetLoader(
     }
     describe(b, path == null ? ': ' : ' (');
     if (path != null) {
+      if (bundleFlag != null) {
+        directoryWriter ??= _directory();
+        path = b.add(CallDirect(_darwinPath, [path, bundleFlag]));
+      }
       _write(b, path);
       _text(b, '): ');
     }
@@ -263,8 +288,25 @@ final class _AssetLoader(
     b.add(CallDirect(_writeError, [b.number(2), text, n]));
   }
 
-  /// Resolve links before replacing the executable name. Both paths give
-  /// us an owned, absolute name independent of the working directory.
+  /// Print the directory only on failure and return the remaining name.
+  /// All bundle tokens are constants in the executable. Darwin's Dl_info
+  /// (dlfcn.h) has four pointer fields, the image path comes first.
+  LirFunction _directory() {
+    final f = WordBuilder(_darwinPath), start = f.block(2);
+    final [path, bundled] = start.parameters;
+    final file = f.block(), other = f.block();
+    start.end = Branch(bundled, file.edge(), other.edge());
+    other.end = Return(path);
+    final info = file.add(StackSpace(32));
+    file.add(CallDirect(_imageInfo, [path, info]));
+    final image = file.add(LoadWord(info, .word));
+    final slash = file.add(CallDirect(_lastSlash, [image, file.number(47)]));
+    _write(file, image, file.offset(file.add(SubI64(slash, image)), 1));
+    file.end = Return(file.offset(path, _root.length));
+    return f.finish();
+  }
+
+  /// Linux resolves the executable name before loading the library.
   /// Store the path only after all bytes, including the NUL, are in place.
   LirFunction locate() {
     final f = WordBuilder(_assetPath), start = f.block(3);
@@ -272,11 +314,7 @@ final class _AssetLoader(
     final failed = f.block()..cold = true;
     final zero = start.number(0);
     failed.end = Return(zero);
-    final (b, real) = macos
-        ? _darwinExecutable(f, start, failed)
-        : _linuxExecutable(f, start, failed);
-    final join = f.block();
-    b.end = Branch(real, join.edge(), failed.edge());
+    final (join, real) = _linuxExecutable(f, start, failed);
     final slash = join.add(CallDirect(_lastSlash, [real, join.number(47)]));
     final prefix = join.offset(join.add(SubI64(slash, real)), 1);
     final bytes = join.add(AddI64(prefix, size));
@@ -290,34 +328,6 @@ final class _AssetLoader(
     copy.add(StoreWord(slot, result, .word));
     copy.end = Return(result);
     return f.finish();
-  }
-
-  (WordBlock, ValueId) _darwinExecutable(
-    WordBuilder f,
-    WordBlock start,
-    WordBlock failed,
-  ) {
-    final size = start.add(StackSpace(4));
-    final zero = start.number(0);
-    start.add(StoreWord(size, zero, .word32));
-    start.add(CallDirect(_executablePath, [zero, size]));
-    final length = start.add(LoadWord(size, .word32));
-    final path = start.add(CallDirect(nativeAllocate, [length]));
-    final read = f.block();
-    start.end = Branch(path, read.edge(), failed.edge());
-    final status = read.add(CallDirect(_executablePath, [path, size]));
-    final release = f.block()..cold = true;
-    final ready = f.block();
-    read.end = Branch(
-      read.add(ZeroExtendI32(status)),
-      release.edge(),
-      ready.edge(),
-    );
-    release.add(CallDirect(nativeFree, [path]));
-    release.end = Jump(failed.edge());
-    final real = ready.add(CallDirect(_canonical, [path, zero]));
-    ready.add(CallDirect(nativeFree, [path]));
-    return (ready, real);
   }
 
   /// /proc/self/exe already names the actual executable. readlink does

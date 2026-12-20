@@ -95,6 +95,7 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     if (loader.paths.isNotEmpty || loader.storage.containsKey(_assetPaths)) {
       helpers.add(loader.locate());
     }
+    if (loader.directoryWriter case final directory?) helpers.add(directory);
     return helpers;
   }
 }

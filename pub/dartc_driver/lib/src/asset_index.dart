@@ -7,9 +7,11 @@ const _rowShift = 5;
 
 /// Four words per row. The key, description and non-process name point
 /// into the following byte strings by offset, with no loader relocations.
-/// Only bundled files need writable path slots, numbered from one.
+/// The last word identifies a bundled file. On Linux it also locates
+/// the writable path slot, numbered from one.
 ({Uint8List bytes, int pathBytes, bool process}) _indexAssets(
   Map<String, CodeSupply> choices,
+  String root,
 ) {
   final sorted = [
     for (final entry in choices.entries) (entry, utf8.encode(entry.key)),
@@ -35,7 +37,11 @@ const _rowShift = 5;
     switch (supply) {
       case LibraryFile(:final name):
         final slot = slots.putIfAbsent(name, () => 8 * (slots.length + 1));
-        rows.setUint64(at + 16, append(utf8.encode('lib/$name')), .little);
+        rows.setUint64(
+          at + 16,
+          append(utf8.encode('${root}lib/$name')),
+          .little,
+        );
         rows.setUint64(at + 24, slot, .little);
       case SystemLibrary(:final name):
         rows.setUint64(at + 16, append(utf8.encode(name)), .little);
@@ -90,7 +96,7 @@ extension on _AssetLoader {
       match.end = Return(match.add(CallDirect(open(key), [report])));
       return f.finish();
     }
-    final table = _indexAssets(choices);
+    final table = _indexAssets(choices, _root);
     index = table.bytes;
     final base = start.add(DataAddress(_assetIndex));
     final (found, row) = _search(f, start, missing, id, base, choices.length);
@@ -109,7 +115,7 @@ extension on _AssetLoader {
     final path = table.process
         ? found.add(SelectI64(offset, name, zero))
         : name;
-    if (table.pathBytes == 0) {
+    if (table.pathBytes == 0 || macos) {
       return _load(
         f,
         found,
@@ -117,6 +123,7 @@ extension on _AssetLoader {
         report,
         path,
         describe,
+        bundleFlag: table.pathBytes == 0 ? null : word(found, 24),
         mayBeProcess: table.process,
       );
     }
