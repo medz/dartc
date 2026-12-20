@@ -7,7 +7,11 @@ const _futex = (library: 'linux', name: 'futex');
 
 /// Private implementations for callers inside a closed Linux image. The
 /// containing C process owns any pthread objects it uses independently.
-const linuxServices = <Declaration, LirFunction Function()>{
+Map<Declaration, LirFunction Function()> linuxServices({
+  required bool foreign,
+  required bool workers,
+  required bool resources,
+}) => {
   _mutexLock: _lockWord,
   _mutexUnlock: _unlockWord,
   _wait: _waitOnQueue,
@@ -17,9 +21,26 @@ const linuxServices = <Declaration, LirFunction Function()>{
   _unmapWorker: _releaseWorker,
   _startWorker: _launchWorker,
   _joinWorker: _awaitWorker,
-  nativeAllocate: _reserveNative,
-  nativeFree: _releaseNative,
+  // A foreign library can return a pointer for a process free or consume
+  // one from a process malloc. Never cross allocator families.
+  if (!foreign) ...{nativeAllocate: _reserveNative, nativeFree: _releaseNative},
+  if (workers || resources || foreign)
+    terminateCommand: () => _terminate(workers, resources, foreign),
 };
+
+const _exitGroup = (library: 'linux', name: 'exitGroup');
+const _exit = (library: 'libc', name: 'exit');
+
+/// A fatal command error and a failed print can both bypass threadMain's
+/// return. The owner has joined the current batch before either effect.
+/// A hosted process also owes its native libraries their exit handlers.
+LirFunction _terminate(bool workers, bool resources, bool foreign) {
+  final f = WordBuilder(terminateCommand), b = f.block(1);
+  if (resources) b.call(closeResourcesAtExit, []);
+  if (workers) b.call(_close, [b.add(DataAddress(threadPool))]);
+  b.end = Return(b.call(foreign ? _exit : _exitGroup, b.parameters));
+  return f.finish();
+}
 
 // The only direct process allocator pair admitted by the front end has
 // private tokens. Keep the complete extent immediately before the aligned
@@ -64,6 +85,10 @@ LirFunction _releaseNative() {
 }
 
 const linuxServiceCalls = {
+  _exit: 1,
+  _exitGroup: 1,
+  _close: 1,
+  closeResourcesAtExit: 0,
   ..._teamImports,
   _tryLock: 1,
   _exchange: 2,

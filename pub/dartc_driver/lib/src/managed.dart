@@ -113,6 +113,7 @@ final class ManagedHeap(
 final _requests = {
   for (final e in HeapEntry.values) e.symbol,
   linuxMainStack,
+  linuxOnlineFile,
   heapState,
 };
 
@@ -175,6 +176,7 @@ assembleProgram(
   fragments.clear();
   final constants = {
     ...?stack?.data,
+    if (used.contains(linuxOnlineFile)) linuxOnlineFile: linuxOnlinePath(),
     if (heap != null) ...heap._constants(text, frames),
   };
   final embedded = isolated.containsKey(heapState);

@@ -50,6 +50,7 @@ void main() {
     bool fail = false,
     bool serial = false,
     int cpus = 2,
+    String? online,
     int? joins,
     int? failsAt,
     Object? load,
@@ -70,6 +71,7 @@ void main() {
         else if (foreign)
           'TEST_LIBRARY': probe,
         'TEST_CPUS': '$cpus',
+        'TEST_ONLINE': ?online,
         if (load != null) 'TEST_LOAD': '$load',
         if (lag) 'TEST_LAG': '1',
         if (fail) 'FAIL_CREATE': '1',
@@ -111,6 +113,30 @@ void main() {
       ),
   ];
   final parallel = CompileOptions(target: target, parallel: .auto);
+
+  if (Platform.isLinux) {
+    test(
+      'a failed command reaps the worker before leaving the process',
+      () async {
+        final program = await build(
+          'test/parallel/shutdown.dart',
+          options: parallel,
+        );
+        final result = (await runTestProgram(
+          trace,
+          arguments: [program, '24000000', '24000001', 'bad'],
+          environment: {'TEST_CPUS': '2'},
+        ))!;
+        expect((result.exitCode, result.stdout), (1, '1954913424\n'));
+        expect(result.stderr, contains('FormatException'));
+        expect(
+          LineSplitter.split(result.stderr)
+              .where((s) => s.startsWith('joined ')),
+          hasLength(1),
+        );
+      },
+    );
+  }
 
   test('the owner sends repeated lines and reports the first error', () async {
     for (final (options, _) in policies) {
@@ -225,6 +251,18 @@ void main() {
     await observe(program, output, args: args, cpus: 1, load: 1, serial: true);
     await observe(program, output, args: args, cpus: 3, joins: 3);
     await observe(program, output, args: args, cpus: 8, load: 15, joins: 4);
+    if (Platform.isLinux) {
+      // Three allowed CPUs on an eight-CPU host. The load is host-wide.
+      await observe(
+        program,
+        output,
+        args: args,
+        cpus: 3,
+        online: '0,3-5,8-11',
+        load: 11,
+        joins: 2,
+      );
+    }
     await observe(program, output, args: args, cpus: 8, lag: true);
     await observe(program, output, args: args, cpus: 3, failsAt: 3, joins: 2);
     await observe(program, output, args: args, cpus: 20, joins: 13);

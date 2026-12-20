@@ -44,7 +44,14 @@ Map<Declaration, int> threadImports({
     return {
       ..._synchronization,
       ..._stackCalls,
-      if (adaptive) ...{_clock: 2, _affinity: 3, _sysinfo: 1},
+      if (adaptive) ...{
+        _clock: 2,
+        _affinity: 3,
+        _sysinfo: 1,
+        _openAt: 4,
+        _readFile: 3,
+        _closeFile: 1,
+      },
     };
   }
   if (!adaptive) return _teamImports;
@@ -79,6 +86,7 @@ List<LirFunction> threadServices({
   _trimPool(host),
   _workerLoop(),
   if (maximum != resident) _capacityOf(host),
+  if (maximum != resident && host == .kernel) _onlineCpus(),
   _dispatch(persistent),
   _serialBatch(),
   _submitBatch(resident, maximum, persistent, host != .darwin),

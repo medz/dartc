@@ -1,4 +1,4 @@
-name: Linux standalone kernel correctness
+name: Linux standalone teardown and CPU budget
 
 on:
   push:
@@ -95,7 +95,7 @@ jobs:
           for mode in default strict; do
             flags=()
             if [[ "$mode" = strict ]]; then flags+=(--only-ssa); fi
-            for input in bench/programs/record_sum test/parallel/loops test/collection/anchors; do
+            for input in bench/programs/record_sum test/parallel/loops test/parallel/shutdown test/collection/anchors; do
               name=$(basename "$input")
               out=build/results/$mode/$name
               mkdir -p "$out"
@@ -106,6 +106,29 @@ jobs:
               case "$name" in
                 record_sum) expected=1504830629; args=(37);;
                 anchors) expected=202; args=();;
+                shutdown) expected=
+                loops) expected=$(dart "$input.dart" 24000000 24000001); args=(24000000 24000001);;
+              esac
+              mkdir "$out/empty"
+              cp "$out/app" "$out/empty/app"
+              sudo chroot --userspec="$(id -u):$(id -g)" "$out/empty" /app "${args[@]}" | tee "$out/result"
+              test "$(cat "$out/result")" = "$expected"
+            done
+          done
+      - name: Check repository and native contracts
+        if: always()
+        shell: bash
+        run: |
+          set -eo pipefail
+          dart test test/code_rules_test.dart -r expanded 2>&1 | tee build/results/rules.log
+          dart test --tags native -r expanded 2>&1 | tee build/results/native.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: lifecycle-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: build/results/
+          if-no-files-found: error
+1954913424\n7'; args=(24000000 24000001 7);;
                 loops) expected=$(dart "$input.dart" 24000000 24000001); args=(24000000 24000001);;
               esac
               mkdir "$out/empty"

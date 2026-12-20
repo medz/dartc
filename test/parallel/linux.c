@@ -98,27 +98,62 @@ static void release(int completed) {
   }
 }
 
-// Ask the kernel to reject this particular creation: CLONE_THREAD requires
-// CLONE_SIGHAND. The caller must observe a genuine failed clone and recover.
-static void reject(void) {
+// At clone entry, omitting CLONE_SIGHAND makes the kernel reject
+// CLONE_THREAD. At read exit, report the exact size of a test CPU list.
+static void adjust(int reject, size_t bytes) {
 #ifdef __aarch64__
   struct user_pt_regs r;
 #else
   struct user_regs_struct r;
 #endif
   struct iovec view = {&r, sizeof r};
-  if (ptrace(PTRACE_GETREGSET, owner, NT_PRSTATUS, &view)) fail("get clone");
+  if (ptrace(PTRACE_GETREGSET, owner, NT_PRSTATUS, &view)) fail("get registers");
 #ifdef __aarch64__
-  r.regs[0] &= ~(uint64_t)CLONE_SIGHAND;
+  if (reject) r.regs[0] &= ~(uint64_t)CLONE_SIGHAND;
+  else r.regs[0] = bytes;
 #else
-  r.rdi &= ~(uint64_t)CLONE_SIGHAND;
+  if (reject) r.rdi &= ~(uint64_t)CLONE_SIGHAND;
+  else r.rax = bytes;
 #endif
-  if (ptrace(PTRACE_SETREGSET, owner, NT_PRSTATUS, &view)) fail("reject clone");
-  refused = 1;
+  if (ptrace(PTRACE_SETREGSET, owner, NT_PRSTATUS, &view)) fail("set registers");
+  refused = reject;
 }
 
 static void store(uint64_t address, uint64_t value) {
   if (ptrace(PTRACE_POKEDATA, owner, address, value)) fail("sample");
+}
+
+// Supply only the online list. The loader and any C fixture retain their
+// own file contents. Split the sample after three bytes to exercise ranges
+// that cross reads, even when the host list fits in one read.
+static void online(int64_t result, unsigned cpus) {
+  static int fd = -1;
+  static char list[64];
+  static unsigned at;
+  if (call.entry.nr == SYS_openat) {
+    const char path[] = "/sys/devices/system/cpu/online";
+    char name[sizeof path];
+    struct iovec local = {name, sizeof name};
+    struct iovec remote = {(void *)call.entry.args[1], sizeof name};
+    if (process_vm_readv(owner, &local, 1, &remote, 1, 0) != sizeof name ||
+        memcmp(name, path, sizeof name)) return;
+    fd = result;
+    at = 0;
+    const char *sample = getenv("TEST_ONLINE");
+    if (sample) snprintf(list, sizeof list, "%s\n", sample);
+    else snprintf(list, sizeof list, "0-%u\n", cpus - 1);
+  } else if (fd >= 0 && call.entry.args[0] == (unsigned)fd) {
+    if (call.entry.nr == SYS_close) fd = -1;
+    if (call.entry.nr != SYS_read) return;
+    size_t n = strlen(list + at);
+    if (n > 3) n = 3;
+    uint64_t word = 0;
+    if (call.entry.args[2] < sizeof word) fail("short CPU list buffer");
+    memcpy(&word, list + at, n);
+    store(call.entry.args[1], word);
+    adjust(0, n);
+    at += n;
+  }
 }
 
 // Supply deterministic successful kernel samples for the capacity tests.
@@ -127,6 +162,7 @@ static void sample(int64_t result) {
   const char *limit = getenv("TEST_CPUS");
   if (!limit || result < 0) return;
   const unsigned cpus = atoi(limit);
+  online(result, cpus);
   if (call.entry.nr == SYS_sched_getaffinity) {
     // Return sparse sets, including bits beyond the low 32.
     if (2 * cpus > 8 * result) fail("short affinity mask");
@@ -164,7 +200,7 @@ static void stop(void) {
     if (call.entry.nr == SYS_munmap) release(0);
     if (call.entry.nr == SYS_clone) {
       const char *failure = getenv("FAIL_CREATE");
-      if (failure && ++attempts == atoi(failure)) reject();
+      if (failure && ++attempts == atoi(failure)) adjust(1, 0);
     }
   } else if (info.op == PTRACE_SYSCALL_INFO_EXIT) {
     if (call.entry.nr == SYS_munmap && !info.exit.rval) release(1);

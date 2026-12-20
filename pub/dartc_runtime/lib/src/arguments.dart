@@ -114,6 +114,7 @@ WordBlock _radix(
 }
 
 const writeDiagnostic = (library: 'dartc:runtime', name: 'writeDiagnostic');
+const terminateCommand = (library: 'linux', name: 'terminate');
 
 /// An uncaught command error reports the exception and terminates the owner.
 LirFunction failCommand({
@@ -131,13 +132,16 @@ LirFunction failCommand({
       b.add(LoadWord(message, .word)),
     ]),
   );
-  if (resources) b.add(CallDirect(closeResourcesAtExit, []));
+  if (resources && (!linux || returnToOwner)) {
+    b.add(CallDirect(closeResourcesAtExit, []));
+  }
   if (returnToOwner) {
     b.end = Return(b.number(-1));
     return f.finish();
   }
   final status = b.number(1);
-  b.add(CallDirect((library: 'libc', name: 'exit'), [status]));
+  final exit = linux ? terminateCommand : (library: 'libc', name: 'exit');
+  b.add(CallDirect(exit, [status]));
   b.end = Return(status);
   return f.finish();
 }

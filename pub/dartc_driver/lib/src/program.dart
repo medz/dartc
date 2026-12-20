@@ -7,16 +7,22 @@ String _serviceSymbol(Declaration d) =>
 /// has no worker pool, stack or condition-variable code.
 NativeObject _closedObject(NativeObject object, Target target) {
   if (target.system != .linux) return object;
+  final imports = object.externals.toSet();
+  bool defines(Declaration id) =>
+      object.text.symbols.containsKey(_serviceSymbol(id));
   final services = {
-    for (final entry in linuxServices.entries)
+    for (final entry in linuxServices(
+      foreign: imports.contains(openLibrary.name),
+      workers: defines(threadMain),
+      resources: defines(closeResourcesAtExit),
+    ).entries)
       _serviceSymbol(entry.key): entry.value,
   };
-  final imports = object.externals.toSet();
   final pending = imports.toList();
   final functions = <Fragment>[];
   String symbol(Declaration id) {
     final name = _serviceSymbol(id);
-    if (imports.add(name)) pending.add(name);
+    if (!defines(id) && imports.add(name)) pending.add(name);
     return name;
   }
 
@@ -172,6 +178,7 @@ Fragment _compileService(
   _serviceSymbol(fn.declaration),
   (id) {
     if (id.library == 'libc') imports.add(id.name);
+    if (id.library == 'linux') imports.add(_serviceSymbol(id));
     return symbolOf(id);
   },
   isolated: isolated,

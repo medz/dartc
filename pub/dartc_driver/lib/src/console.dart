@@ -412,8 +412,6 @@ void _reportError(WordBuilder f, WordBlock report, ValueId code, bool owner) {
   ready.add(CallDirect(writeDiagnostic, [start, length]));
   final status = ready.number(1);
   ready.end = Return(
-    owner
-        ? status
-        : ready.add(CallDirect((library: 'libc', name: 'exit'), [status])),
+    owner ? status : ready.add(CallDirect(terminateCommand, [status])),
   );
 }

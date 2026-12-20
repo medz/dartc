@@ -40,7 +40,7 @@ LirFunction _capacityOf(WorkerHost host) {
   serial.end = Return(zero);
   if (host == .kernel) {
     final load = _permittedCpus(f, begin, serial);
-    return _scaleCapacity(f, load, load.parameters.single, zero, true);
+    return _scaleCapacity(f, load, null, zero, true);
   }
   final linux = host == .linux;
   final query = f.block();
@@ -107,7 +107,7 @@ WordBlock _permittedCpus(WordBuilder f, WordBlock start, WordBlock serial) {
 LirFunction _scaleCapacity(
   WordBuilder f,
   WordBlock load,
-  ValueId online,
+  ValueId? online,
   ValueId zero,
   bool linux,
 ) {
@@ -145,15 +145,149 @@ LirFunction _scaleCapacity(
     adjust.add(UnsignedDivideI64(average, scale)),
     1,
   );
-  final share = adjust.add(
-    UnsignedDivideI64(adjust.add(MulI64(allowed, online)), demand),
+  // A <= P. When demand <= A, the result is A without a sysfs query.
+  final scaleByHost = online == null ? f.block() : adjust;
+  if (online == null) {
+    adjust.end = Branch(
+      adjust.add(SignedLessI64(allowed, demand)),
+      scaleByHost.edge(),
+      skip.edge(),
+    );
+    online = scaleByHost.call(_online, [allowed]);
+  }
+  final share = scaleByHost.add(
+    UnsignedDivideI64(scaleByHost.add(MulI64(allowed, online)), demand),
   );
-  adjust.end = Return(
-    adjust.add(
-      SelectI64(adjust.add(SignedLessI64(online, demand)), share, allowed),
+  scaleByHost.end = Return(
+    scaleByHost.add(
+      SelectI64(scaleByHost.add(SignedLessI64(online, demand)), share, allowed),
     ),
   );
   return f.finish();
+}
+
+const _openAt = (library: 'linux', name: 'openAt');
+const _readFile = (library: 'linux', name: 'read');
+const _closeFile = (library: 'linux', name: 'close');
+const _online = (library: 'linux', name: 'online');
+const linuxOnlineFile = 'linux.onlineFile';
+Uint8List linuxOnlinePath() =>
+    Uint8List.fromList('/sys/devices/system/cpu/online\x00'.codeUnits);
+
+/// The load average belongs to the whole host, even in a smaller cpuset.
+/// Read its online list only when this can change the budget. Without sysfs
+/// the affinity count remains a lower bound on the number online.
+LirFunction _onlineCpus() {
+  final f = WordBuilder(_online), start = f.block(1);
+  final read = f.block(3),
+      error = f.block(),
+      close = f.block(1),
+      done = f.block(1);
+  final scan = f.block(5);
+  final allowed = start.parameters.single, zero = start.number(0);
+  const bytes = 128, closeOnExec = 0x80000, nonblock = 0x800;
+  final buffer = start.add(StackSpace(bytes));
+  final fd = start.call(_openAt, [
+    start.number(-100),
+    start.add(DataAddress(linuxOnlineFile)),
+    start.number(closeOnExec | nonblock),
+    zero,
+  ]);
+  final none = start.number(-1);
+  start.end = Branch(
+    start.add(SignedLessI64(fd, zero)),
+    done.edge([allowed]),
+    read.edge([zero, none, none]),
+  );
+  final n = read.call(_readFile, [fd, buffer, read.number(bytes)]);
+  read.end = Branch(
+    read.add(SignedLessI64(zero, n)),
+    scan.edge([buffer, read.add(AddI64(buffer, n)), ...read.parameters]),
+    error.edge(),
+  );
+  error.end = Branch(
+    error.offset(n, 4),
+    close.edge([allowed]),
+    read.edge(read.parameters),
+  );
+  _cpuList(f, scan, read, close, allowed);
+  close.call(_closeFile, [fd]);
+  close.end = Jump(done.edge([_max(close, allowed, close.parameters.single)]));
+  done.end = Return(done.parameters.single);
+  return f.finish();
+}
+
+/// CPU lists contain singleton numbers and inclusive ranges. Carry an
+/// unfinished field across short reads. A missing or truncated range cannot
+/// grant extra workers. The affinity query admits at most 8192 processors.
+void _cpuList(
+  WordBuilder f,
+  WordBlock scan,
+  WordBlock read,
+  WordBlock close,
+  ValueId allowed,
+) {
+  final digit = f.block(),
+      separator = f.block(),
+      range = f.block(),
+      count = f.block();
+  final delimiter = f.block(), comma = f.block(), next = f.block(3);
+  final [at, end, total, first, number] = scan.parameters;
+  final byte = scan.add(LoadWord(at, .byte));
+  final zero = scan.number(0),
+      none = scan.number(-1),
+      value = scan.offset(byte, -48);
+  final invalid = close.edge([allowed]);
+  final other = scan.add(
+    OrI64(
+      scan.add(SignedLessI64(value, zero)),
+      scan.add(SignedLessI64(scan.number(9), value)),
+    ),
+  );
+  scan.end = Branch(other, separator.edge(), digit.edge());
+  final timesTen = digit.add(
+    MulI64(_max(digit, number, zero), digit.number(10)),
+  );
+  final parsed = digit.add(AddI64(timesTen, value));
+  digit.end = Branch(
+    digit.add(SignedLessI64(parsed, digit.number(8192))),
+    next.edge([total, first, parsed]),
+    invalid,
+  );
+  separator.end = Branch(
+    separator.offset(byte, -45),
+    count.edge(),
+    range.edge(),
+  );
+  final bad = range.add(
+    OrI64(range.add(SignedLessI64(number, zero)), range.offset(first, 1)),
+  );
+  range.end = Branch(bad, invalid, next.edge([total, number, none]));
+  final from = count.add(SelectI64(count.offset(first, 1), first, number));
+  final last = count.add(SubI64(number, from));
+  final size = count.offset(count.add(AddI64(total, last)), 1);
+  final negative = count.add(OrI64(number, last));
+  count.end = Branch(
+    count.add(SignedLessI64(negative, zero)),
+    invalid,
+    delimiter.edge(),
+  );
+  delimiter.end = Branch(
+    delimiter.offset(byte, -10),
+    comma.edge(),
+    close.edge([size]),
+  );
+  comma.end = Branch(
+    comma.offset(byte, -44),
+    invalid,
+    next.edge([size, none, none]),
+  );
+  final after = next.offset(at, 1);
+  next.end = Branch(
+    next.add(SubI64(end, after)),
+    scan.edge([after, end, ...next.parameters]),
+    read.edge(next.parameters),
+  );
 }
 
 /// The time the OS took to schedule a new branch matters sooner than the
