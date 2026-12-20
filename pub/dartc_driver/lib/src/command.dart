@@ -1,5 +1,11 @@
 part of '../dartc_driver.dart';
 
+typedef _Callbacks = ({
+  int count,
+  int words,
+  ({Declaration sender, Declaration body})? single,
+});
+
 /// Consumes the selected bodies once, without retaining source units.
 typedef EmitCommand = Future<CommandImage> Function();
 
@@ -13,7 +19,7 @@ extension on _Codegen {
     Declaration root,
     Map<Declaration, MirFunction> bodies,
     Map<int, HeapLayout> heap, {
-    required int callbacks,
+    required _Callbacks callbacks,
     required _Bindings bindings,
     required bool needsCount,
     required String identifier,
@@ -39,6 +45,7 @@ extension on _Codegen {
       bindings: bindings.offsets,
       usesHeap: heap.isNotEmpty,
       grant: grant,
+      listener: callbacks.single,
     );
     contract?._checkBodies(symbols, code.fragments, aliases);
     return _linkCommand(

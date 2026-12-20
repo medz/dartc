@@ -163,7 +163,7 @@ final class _Lowering(
     }
     return LirFunction(
       function.declaration,
-      _adjacentLoads(_branchesOnComparisons(_carriedChoices())),
+      _adjacentLoads(_branchesOnComparisons(_selectReturns(_carriedChoices()))),
       signature: entry?.prototype?.registers ?? function.signature,
     );
   }
@@ -422,6 +422,7 @@ final class _Lowering(
       argumentVector ? LoadWord(list, .word) : CopyI64(list),
     ArgumentAt(:final list, :final index) => _argument(list, index),
     StaticCall(target: checkCallbackThread) => _checkOwner(),
+    StaticCall(target: callbackStorage) => DataAddress(callbackScalars),
     StaticCall() => _call(id, operation),
     ConstructRecord(:final fields) => _construct(id, fields),
   };

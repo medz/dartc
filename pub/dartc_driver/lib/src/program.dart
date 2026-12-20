@@ -76,6 +76,7 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   ByteData? initial,
   Fragment Function(LirFunction) compile,
   GeneralTags? general,
+  Declaration? listener,
 ) {
   final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
   final called = {
@@ -95,6 +96,7 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     called,
     mode: mode,
     events: events,
+    single: listener,
     initial: initial,
   );
   // The command is public and the first private body has no predecessor
@@ -193,7 +195,7 @@ CommandImage _linkCommand(
   required InitialGrant? grant,
   required Map<String, String> literals,
   required Map<String, ConstantData> constants,
-  required int callbacks,
+  required _Callbacks callbacks,
   required GeneralTags? general,
   required _Bindings bindings,
   SsaCodeContract? contract,
@@ -214,6 +216,7 @@ CommandImage _linkCommand(
     initial,
     (fn) => _compileService(target, fn, imports, symbolOf),
     general,
+    callbacks.single?.body,
   );
   final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
   final suspended = called.contains(suspendedFrames);
@@ -234,7 +237,7 @@ CommandImage _linkCommand(
             roots: HeapRoots(
               suspended: suspended ? suspendedFrames : null,
               globals: captures ? callbackRoots : null,
-              count: captures ? callbacks : 0,
+              count: captures ? callbacks.count : 0,
             ),
           ),
     grant: grant,
@@ -257,13 +260,14 @@ CommandImage _linkCommand(
     zeroFill: {
       ...image.zeroFill,
       if (suspended) suspendedFrames: 8,
-      if (captures) callbackRoots: callbacks * 8,
+      if (captures) callbackRoots: callbacks.count * 8,
+      if (called.contains(callbackScalars))
+        callbackScalars: callbacks.words * 8,
       if (called.contains(_serviceSymbol(openCallback)))
-        callbackState: callbackBytes(callbacks)
+        callbackState: callbackBytes(callbacks.count)
       else if (called.contains(callbackState))
         callbackState: 8,
-      if (called.contains(_serviceSymbol(postCallback)))
-        callbackInbox: callbackInboxBytes(captures ? callbacks : 0),
+      if (called.contains(callbackInbox)) callbackInbox: callbackInboxBytes,
       if (backed == null && bindings.bytes.isNotEmpty)
         bindingData: bindings.bytes.length,
     },
@@ -285,6 +289,7 @@ LirFunction? _commandEntry(
   Set<String> called, {
   required _Arguments mode,
   required bool events,
+  required Declaration? single,
   required ByteData? initial,
 }) {
   if (mode == .direct) return null;
@@ -295,7 +300,8 @@ LirFunction? _commandEntry(
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
   final callbacks = called.contains(_serviceSymbol(openCallback));
   final local = called.contains(currentThread.name);
-  final listeners = called.contains(_serviceSymbol(postCallback));
+  final listeners =
+      single != null || called.contains(_serviceSymbol(postCallback));
   if (mode == .unused &&
       !ignoreBrokenPipes &&
       !events &&
@@ -327,6 +333,7 @@ LirFunction? _commandEntry(
           invoke,
           listeners: listeners,
           captures: called.contains(_serviceSymbol(callbackContext)),
+          single: single,
         )
       : invoke;
   final end = events ? deliverEvents(builder, owner) : owner;

@@ -17,6 +17,7 @@ T? _normal<T>(T Function() emit) {
 
 final class _Block(final BlockId id, final List<ValueId> parameters) {
   final definitions = <(ValueId, MirOp)>[];
+  bool cold = false;
   late Transfer end;
 }
 
@@ -135,18 +136,23 @@ final class _Builder(
     }
   }
 
-  MirFunction _finish(
-    Declaration declaration, {
-    CallSignature? signature,
-  }) => MirFunction(
-    declaration,
-    [
-      for (final block in _blocks)
-        BasicBlock(block.id, block.parameters, block.definitions, block.end),
-    ],
-    signature:
-        signature ?? _callSignature(element, _types, closed: sources._closed),
-  );
+  MirFunction _finish(Declaration declaration, {CallSignature? signature}) =>
+      MirFunction(
+        declaration,
+        [
+          for (final block in _blocks)
+            BasicBlock(
+              block.id,
+              block.parameters,
+              block.definitions,
+              block.end,
+              cold: block.cold,
+            ),
+        ],
+        signature:
+            signature ??
+            _callSignature(element, _types, closed: sources._closed),
+      );
 
   void _return(Expression expression) {
     if (_neverCompletes(expression)) {

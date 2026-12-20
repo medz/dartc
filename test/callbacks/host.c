@@ -14,28 +14,44 @@ int64_t invoke(Local local, int64_t n) {
   return 100 * answer + local(-1);
 }
 
-int64_t consume(int64_t *p) {
-  int64_t result = pthread_equal(owner, pthread_self()) ? *p : -1;
-  free(p);
-  return result;
+static Listener notice;
+static pthread_t producer;
+
+static void offer(int64_t value) {
+  int64_t *p = malloc(sizeof *p);
+  if (!p) abort();
+  *p = value;
+  notice(p);
 }
 
 static void *send(void *data) {
-  Listener listener = *(Listener *)data;
   if (pthread_equal(owner, pthread_self())) abort();
-  for (int n = 12; n <= 30; n += 18) {
-    int64_t *p = malloc(sizeof *p);
-    if (!p) abort();
-    *p = n;
-    listener(p);
-  }
+  offer(12);
+  offer(29);
   return NULL;
 }
 
 void post(Listener listener) {
   owner = pthread_self();
-  pthread_t t;
-  if (pthread_create(&t, NULL, send, &listener) || pthread_join(t, NULL)) abort();
+  notice = listener;
+  offer(1);
+}
+
+void batch(void (*send)(int64_t)) {
+  send(33);
+  send(-6);
+  send(11);
+}
+
+int64_t consume(int64_t *p) {
+  if (!pthread_equal(owner, pthread_self())) abort();
+  int64_t result = *p;
+  free(p);
+  // The first delivery starts the producer after main returns. By the
+  // second delivery, join before close so no later invocation is possible.
+  if (result == 1 && pthread_create(&producer, NULL, send, NULL)) abort();
+  if (result == 12 && pthread_join(producer, NULL)) abort();
+  return result;
 }
 
 static void aborted(int signal) { _Exit(73); }

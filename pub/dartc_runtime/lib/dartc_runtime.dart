@@ -51,11 +51,13 @@ const libraryServices = {
   closeLibrary: 1,
   openCallback: 2,
   closeCallback: 1,
+  closeListener: 1,
   callbackKeepsAlive: 1,
   keepCallbackAlive: 2,
   callbackContext: 1,
+  callbackStorage: 0,
   checkCallbackThread: 0,
-  postCallback: 3,
+  postCallback: 2,
 };
 const decimalLine = (library: 'dartc:runtime', name: 'decimalLine');
 const decimalText = (library: 'dartc:runtime', name: 'decimalText');

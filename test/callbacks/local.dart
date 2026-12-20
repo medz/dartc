@@ -6,8 +6,13 @@ typedef Address = Pointer<NativeFunction<Local>>;
 final class Cell(final int value);
 
 int respond(int n) {
-  if (n < 0) throw n;
+  if (n < 0) throw 'negative';
   return n + 1;
+}
+
+int checked(int n) {
+  if (n < 0) throw n;
+  return n;
 }
 
 void main(List<String> args) {
@@ -34,8 +39,7 @@ void main(List<String> args) {
   var state = Cell(0);
   for (var i = 0; i < 128; i++) {
     final captured = NativeCallable<Local>.isolateLocal((int n) {
-      if (n < 0) throw n;
-      state = Cell(state.value + n);
+      state = Cell(state.value + checked(n));
       return state.value;
     }, exceptionalReturn: -13);
     final result = invoke(captured.nativeFunction, 2);

@@ -135,6 +135,12 @@ final class LibraryMir(
   final _pending = Queue<(Declaration, List<_Kind>)>();
   final _callbacks = <Declaration, _Callback>{};
   int get callbackCount => _callbacks.length;
+  int get callbackWords => _closures.plan(entry!).slots.length;
+  ({Declaration sender, Declaration body})? get singleListener {
+    final action = _callbacks.values.where((c) => c.listener).singleOrNull;
+    return action == null ? null : (sender: action.pointer, body: action.body);
+  }
+
   final _constants = _Constants();
   Map<String, ConstantData> get constants => _constants.data;
   final declarations = <Declaration, ExecutableElement>{};

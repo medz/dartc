@@ -3,6 +3,79 @@ part of '../dartc_lowering.dart';
 typedef _Fold = ({Edge to, (ValueId, WordOp) select});
 
 extension on _Lowering {
+  /// An exceptional constant and a total integer expression can share a
+  /// single return. Never speculate an operation that observes memory, can
+  /// fail, or changes the order of calls.
+  Iterable<BasicBlock<WordOp>> _selectReturns(
+    Iterable<BasicBlock<WordOp>> blocks,
+  ) {
+    bool constant(BasicBlock<WordOp> b) =>
+        b.cold && b.end is Return && b.definitions.singleOrNull?.$2 is ConstI64;
+    if (function.signature.returnsDouble ||
+        function.signature.returnsReference ||
+        !_blocks.any(constant)) {
+      return blocks;
+    }
+    final parents = <BlockId, int>{};
+    final arms = <BlockId, BasicBlock<WordOp>>{};
+    for (final b in blocks) {
+      for (final e in b.end.edges) {
+        parents[e.block] = (parents[e.block] ?? 0) + 1;
+      }
+      if (b.parameters.isEmpty &&
+          b.end is Return &&
+          (b.end as Return).rest.isEmpty &&
+          b.definitions.every(
+            (d) => switch (d.$2) {
+              ConstI64() ||
+              AddI64() ||
+              SubI64() ||
+              MulI64() ||
+              AndI64() => true,
+              _ => false,
+            },
+          )) {
+        arms[b.id] = b;
+      }
+    }
+    final skip = <BlockId>{};
+    final result = <BasicBlock<WordOp>>[];
+    for (final b in blocks) {
+      if (b.end case Branch(:final condition, :final yes, :final no)
+          when parents[yes.block] == 1 && parents[no.block] == 1) {
+        final a = arms[yes.block], c = arms[no.block];
+        if (a != null && c != null && (constant(a) || constant(c))) {
+          skip.addAll([a.id, c.id]);
+          final id = _fresh();
+          result.add(
+            BasicBlock(
+              b.id,
+              b.parameters,
+              [
+                ...b.definitions,
+                ...a.definitions,
+                ...c.definitions,
+                (
+                  id,
+                  SelectI64(
+                    condition,
+                    (a.end as Return).value,
+                    (c.end as Return).value,
+                  ),
+                ),
+              ],
+              Return(id),
+              cold: b.cold,
+            ),
+          );
+          continue;
+        }
+      }
+      result.add(b);
+    }
+    return result.where((b) => !skip.contains(b.id));
+  }
+
   // A dense chain of equality tests enumerates all but one combination
   // of the masked bits. Test one bit per level instead. Siblings then
   // run independently, with the same number of selects and no table.

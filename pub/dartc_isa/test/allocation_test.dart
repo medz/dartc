@@ -4,6 +4,33 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a counted native call falls through to its next test', () {
+    const v = ValueId.new, b = BlockId.new;
+    final f = LirFunction(
+      (library: 'test', name: 'repeat'),
+      [
+        BasicBlock(
+          b(0),
+          [v(0), v(1)],
+          [(v(2), ConstI64(0)), (v(3), ConstI64(1))],
+          Jump(Edge(b(1), [v(1)])),
+        ),
+        BasicBlock(
+          b(1),
+          [v(4)],
+          [(v(5), SubI64(v(4), v(3))), (v(6), EqualI64(v(5), v(2)))],
+          Branch(v(6), Edge(b(3)), Edge(b(2))),
+        ),
+        BasicBlock(b(2), [], [
+          (v(7), CallAddress(v(0), [v(5)])),
+        ], Jump(Edge(b(1), [v(5)]))),
+        BasicBlock(b(3), [], [], Return(v(5))),
+      ],
+    );
+    final order = RegisterAllocation(f, _bank).layout();
+    expect(order.map((block) => block.id), [b(0), b(2), b(1), b(3)]);
+  });
+
   test(
     'a loop value takes the saved register its exit keeps across a call',
     () {

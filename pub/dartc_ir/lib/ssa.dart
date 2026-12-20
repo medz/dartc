@@ -309,12 +309,14 @@ const closeLibrary = (library: 'libc', name: 'dlclose');
 /// The C entry has no hidden Dart arguments. Its registration owns the
 /// environment until the last call can return.
 const openCallback = (library: 'dartc:runtime', name: 'openCallback');
+const closeListener = (library: 'dartc:runtime', name: 'closeListener');
 const closeCallback = (library: 'dartc:runtime', name: 'closeCallback');
 const callbackKeepsAlive = (
   library: 'dartc:runtime',
   name: 'callbackKeepsAlive',
 );
 const keepCallbackAlive = (library: 'dartc:runtime', name: 'keepCallbackAlive');
+const callbackStorage = (library: 'dartc:runtime', name: 'callbackStorage');
 const callbackContext = (library: 'dartc:runtime', name: 'callbackContext');
 const checkCallbackThread = (
   library: 'dartc:runtime',

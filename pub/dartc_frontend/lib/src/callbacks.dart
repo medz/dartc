@@ -13,18 +13,14 @@ final class _Callback(
       listener ? (library: 'dartc:post', name: 'send$slot') : body;
 
   MirFunction sender() {
-    const arg = ValueId(0),
-        target = ValueId(1),
-        index = ValueId(2),
-        result = ValueId(3);
+    const arg = ValueId(0), target = ValueId(1), result = ValueId(2);
     return MirFunction(pointer, [
       BasicBlock(
         const BlockId(0),
         [arg],
         [
           (target, FunctionReference(body)),
-          (index, IntLiteral(slot)),
-          (result, StaticCall(postCallback, [target, arg, index])),
+          (result, StaticCall(postCallback, [arg, target])),
         ],
         Return(result),
       ),
@@ -83,6 +79,9 @@ extension on _Builder {
     final callback = args.first.argumentExpression.unParenthesized;
     final target = switch (callback) {
       SimpleIdentifier(element: final TopLevelFunctionElement e) => e,
+      SimpleIdentifier(element: final LocalFunctionElement e)
+          when _localOwner(e) == element && closures.literals.containsKey(e) =>
+        e,
       FunctionExpression(declaredFragment: final fragment?)
           when fragment.element is LocalFunctionElement =>
         fragment.element,
@@ -142,7 +141,10 @@ extension on _Builder {
     sources.signatures?[id] = 1;
     sources.signatures?[action.pointer] = 1;
     sources._pending.add((id, [argument!]));
-    final context = target is LocalFunctionElement ? _context : null;
+    final context =
+        target is LocalFunctionElement && closures.plan(element).traced
+        ? _context
+        : null;
     return _define(
       StaticCall(openCallback, [
         _define(IntLiteral(slot)),
@@ -228,7 +230,9 @@ extension on _Builder {
       final action = _handles[element];
       if (action != null) {
         return _define(
-          StaticCall(closeCallback, [_define(IntLiteral(action.slot))]),
+          StaticCall(action.listener ? closeListener : closeCallback, [
+            _define(IntLiteral(action.slot)),
+          ]),
         );
       }
     }

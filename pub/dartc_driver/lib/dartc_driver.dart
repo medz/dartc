@@ -187,6 +187,10 @@ final class ObjectPlan(
         root,
       );
     }
+    if (_mir.callbackCount != 0 &&
+        _functions.values.any((body) => body.callees.contains(root))) {
+      throw _reason('recursive registration of a native callback', root);
+    }
     final selected = _select([
       root,
     ], scope: _code.simplifies && !collectsAlways);
@@ -204,17 +208,23 @@ final class ObjectPlan(
     _code.general = _mir.generalTags;
     _code.constants = _mir.constants;
     final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
-    if (_mir.callbackCount != 0) {
-      if (selected.values.any((body) => body.callees.contains(root))) {
-        throw _reason('recursive registration of a native callback', root);
-      }
-      if (heap.isNotEmpty) _nativeExits(selected);
-    }
+    if (_mir.callbackCount != 0 && heap.isNotEmpty) _nativeExits(selected);
+    // Without a traced context the queue never needs a release record.
+    // A unique destination can then be carried by the consumer alone.
+    final listener = _mir.singleListener;
+    final single =
+        listener != null &&
+        selected.containsKey(listener.sender) &&
+        !reached.contains(callbackContext);
     return _code._command(
       root,
       selected,
       heap,
-      callbacks: _mir.callbackCount,
+      callbacks: (
+        count: _mir.callbackCount,
+        words: _mir.callbackWords,
+        single: single ? listener : null,
+      ),
       bindings: _bindingLayout(selected.values),
       needsCount: needsCount,
       identifier: identifier,

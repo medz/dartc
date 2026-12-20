@@ -89,7 +89,13 @@ final class _Codegen(
     Map<String, int> isolated = const {},
     bool hostLinked = false,
     Map<Declaration, CEntry> entries = const {},
+    ({Declaration sender, Declaration body})? listener,
   }) async {
+    if (listener != null) {
+      _signatures?.addAll(
+        threadImports(linux: target.system == .linux, adaptive: false),
+      );
+    }
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap
         ? _heapCalls(prepared, imports: imports.keys)
@@ -134,17 +140,23 @@ final class _Codegen(
       );
     }
 
-    LirFunction lower(MirFunction body) => body.lower(
-      literal: _literal,
-      symbol: symbol,
-      bindings: bindings,
-      needsClassTags: needsClassTags,
-      argumentVector: mode == .vector,
-      everyAllocation: everyAllocation,
-      heapCalls: heapCalls,
-      inputs: inputs,
-      entry: entries[body.declaration],
-    );
+    LirFunction lower(MirFunction body) {
+      if (body.declaration == listener?.sender) {
+        return postMessage(sender: body.declaration);
+      }
+      final fn = body.lower(
+        literal: _literal,
+        symbol: symbol,
+        bindings: bindings,
+        needsClassTags: needsClassTags,
+        argumentVector: mode == .vector,
+        everyAllocation: everyAllocation,
+        heapCalls: heapCalls,
+        inputs: inputs,
+        entry: entries[body.declaration],
+      );
+      return body.declaration == listener?.body ? deliverBatch(fn) : fn;
+    }
 
     final fragments = <Fragment>[if (entry != null) emit(entry)];
     await _drain(functions).map(lower).map(emit).forEach(fragments.add);

@@ -41,6 +41,7 @@ List<LirFunction> nativeExit(Declaration exit, int arity) {
 
 const callbackState = 'dartc.callbacks';
 const callbackRoots = 'dartc.callbackRoots';
+const callbackScalars = 'dartc.callbackScalars';
 const callbackInbox = 'dartc.inbox';
 const currentThread = (library: 'libc', name: 'pthread_self');
 const sameThread = (library: 'libc', name: 'pthread_equal');
@@ -89,19 +90,17 @@ LirFunction _registration(
     remaining = b.add(AddI64(remaining, keep));
   } else {
     b.write(slot, _flags, zero);
-    if (captures) {
-      final root = _root(b, index);
-      if (listeners) {
-        // Keep the environment through every already accepted delivery.
-        final inbox = b.add(DataAddress(callbackInbox));
-        b.lock(inbox);
-        final pending = b.read(b.advance(inbox, index, 8), _inFlight);
-        b.write(root, 0, b.add(SelectI64(pending, b.read(root, 0), zero)));
-        b.unlock(inbox);
-      } else {
-        b.write(root, 0, zero);
-      }
+    if (captures && listeners && op == closeListener) {
+      // Enqueue the release after all accepted calls, including the
+      // remainder of a batch already taken by the owner.
+      final release = f.block(), done = f.block();
+      b.write(data, _active, remaining);
+      b.end = Branch(previous, release.edge(), done.edge());
+      release.end = Return(release.call(postCallback, [index, zero]));
+      done.end = Return(zero);
+      return f.finish();
     }
+    if (captures) b.write(_root(b, index), 0, zero);
   }
   b.write(data, _active, remaining);
   b.end = Return(zero);
@@ -117,47 +116,37 @@ LirFunction _environment() {
 // Writers publish only a code address and one native word. The owner pops
 // in FIFO order and releases the mutex before invoking any Dart code.
 const _pending = 112, _tail = 120;
-const _inFlight = 128;
-int callbackInboxBytes(int captures) => _inFlight + 8 * captures;
+const callbackInboxBytes = 128;
 
-LirFunction _postMessage(bool captures) {
-  final f = WordBuilder(postCallback);
-  final b = f.block(3), add = f.block(), failed = f.block();
-  final first = f.block(), append = f.block(), done = f.block();
-  final [action, argument, index] = b.parameters;
-  final node = b.call(nativeAllocate, [b.number(captures ? 32 : 24)]);
+/// A sender dedicated to a single destination needs only the payload.
+LirFunction postMessage({Declaration? sender}) {
+  final single = sender != null;
+  final f = WordBuilder(sender ?? postCallback);
+  final b = f.block(single ? 1 : 2), add = f.block(), failed = f.block();
+  final append = f.block(), done = f.block(), first = f.block();
+  final node = b.call(nativeAllocate, [b.number(single ? 16 : 24)]);
   b.end = Branch(node, add.edge(), failed.edge());
   failed
     ..cold = true
     ..end = Return(failed.call(abortProcess, []));
-  final inbox = add.add(DataAddress(callbackInbox));
   add
     ..write(node, 0, add.number(0))
-    ..write(node, 8, action)
-    ..write(node, 16, argument)
-    ..lock(inbox);
-  if (captures) {
-    add.write(node, 24, index);
-    final counter = add.advance(inbox, index, 8);
-    add.write(
-      counter,
-      _inFlight,
-      add.add(AddI64(add.read(counter, _inFlight), add.number(1))),
-    );
-  }
+    ..write(node, 8, b.parameters.first);
+  if (!single) add.write(node, 16, b.parameters.last);
+  final inbox = add.add(DataAddress(callbackInbox));
+  add.lock(inbox);
   final tail = add.read(inbox, _tail);
   add.end = Branch(tail, append.edge(), first.edge());
   first
     ..write(inbox, _pending, node)
+    ..call(_signal, [first.offset(inbox, _ready)])
     ..end = Jump(done.edge());
   append
     ..write(tail, 0, node)
     ..end = Jump(done.edge());
   done
     ..write(inbox, _tail, node)
-    ..call(_signal, [done.offset(inbox, _ready)])
-    ..unlock(inbox)
-    ..end = Return(done.number(0));
+    ..end = Return(done.call(_mutexUnlock, [inbox]));
   return f.finish();
 }
 
@@ -167,12 +156,13 @@ List<LirFunction> callbackServices(bool Function(Declaration) used) {
     for (final op in [
       openCallback,
       closeCallback,
+      closeListener,
       callbackKeepsAlive,
       keepCallbackAlive,
     ])
       if (used(op)) _registration(op, captures: captures, listeners: listeners),
     if (captures) _environment(),
-    if (listeners) _postMessage(captures),
+    if (listeners) postMessage(),
   ];
 }
 
@@ -209,11 +199,44 @@ WordBlock startCallbacks(
   return ready;
 }
 
+/// Only the owner calls this private listener entry. A detached FIFO is
+/// nonempty and every node has the same destination. Consume a node before
+/// entering the original body and continue from each normal void return.
+LirFunction deliverBatch(LirFunction action) {
+  var id = action.valueLimit;
+  final head = ValueId(id++), node = ValueId(id++), next = ValueId(id++);
+  final arg = ValueId(id++), freed = ValueId(id++), zero = ValueId(id++);
+  final entry = BlockId(action.blockLimit);
+  final item = BlockId(entry.index + 1), done = BlockId(entry.index + 2);
+  final advance = Branch(next, Edge(item, [next]), Edge(done));
+  return action.withBlocks([
+    BasicBlock(entry, [head], [], Jump(Edge(item, [head]))),
+    BasicBlock(
+      item,
+      [node],
+      [
+        (next, LoadWord(node, .word)),
+        (arg, LoadWord(node, .word, 8)),
+        (freed, CallDirect(nativeFree, [node])),
+      ],
+      Jump(Edge(action.blocks.first.id, [arg])),
+    ),
+    for (final b in action.blocks)
+      if (b.end is Return)
+        BasicBlock(b.id, b.parameters, b.definitions, advance, cold: b.cold)
+      else
+        b,
+    if (action.blocks.any((b) => b.end is Return))
+      BasicBlock(done, [], [(zero, ConstI64(0))], Return(zero)),
+  ]);
+}
+
 WordBlock receiveCallbacks(
   WordBuilder f,
   WordBlock b, {
   required bool listeners,
   required bool captures,
+  required Declaration? single,
 }) {
   final data = b.add(DataAddress(callbackState));
   final poll = f.block(), wait = f.block(), done = f.block();
@@ -226,47 +249,52 @@ WordBlock receiveCallbacks(
     return done;
   }
   final inbox = b.add(DataAddress(callbackInbox));
-  final empty = f.block(), take = f.block(), last = f.block(), run = f.block();
-  b
+  // Detach the complete FIFO. Other senders can fill a new queue during
+  // delivery. The owner finishes the detached batch before polling again.
+  final lock = f.block(), empty = f.block(), take = f.block();
+  b.end = Jump(lock.edge());
+  lock
     ..lock(inbox)
     ..end = Jump(poll.edge());
-  final node = poll.read(inbox, _pending);
-  poll.end = Branch(node, take.edge(), empty.edge());
+  final head = poll.read(inbox, _pending);
+  poll.end = Branch(head, take.edge(), empty.edge());
   empty.end = Branch(empty.read(data, _active), wait.edge(), done.edge());
   wait
     ..wait(inbox, _ready)
     ..end = Jump(poll.edge());
-  final next = take.read(node, 0);
+  final zero = take.number(0);
   take
-    ..write(inbox, _pending, next)
-    ..end = Branch(next, run.edge(), last.edge());
-  last
-    ..write(inbox, _tail, next)
-    ..end = Jump(run.edge());
-  run.unlock(inbox);
-  final action = run.read(node, 8), argument = run.read(node, 16);
-  final index = captures ? run.read(node, 24) : null;
-  run
-    ..call(nativeFree, [node])
-    ..add(CallAddress(action, [argument], collects: true))
-    ..lock(inbox);
-  if (index != null) {
-    final counter = run.advance(inbox, index, 8);
-    final left = run.add(SubI64(run.read(counter, _inFlight), run.number(1)));
-    run.write(counter, _inFlight, left);
-    final open = run.read(run.advance(data, index, 8), _flags);
-    final root = _root(run, index);
-    run.write(
-      root,
-      0,
-      run.add(
-        SelectI64(run.add(OrI64(left, open)), run.read(root, 0), run.number(0)),
-      ),
-    );
-  }
-  run.end = Jump(poll.edge());
+    ..write(inbox, _pending, zero)
+    ..write(inbox, _tail, zero)
+    ..unlock(inbox);
   // A non-keeping listener can outlive main. Its static synchronization
   // objects remain valid until process exit.
   done.unlock(inbox);
+  if (single != null) {
+    take
+      ..add(CallDirect(single, [head], collects: true))
+      ..end = Jump(lock.edge());
+    return done;
+  }
+  final item = f.block(1);
+  take.end = Jump(item.edge([head]));
+  final node = item.parameters.single;
+  final next = item.read(node, 0);
+  final argument = item.read(node, 8);
+  final action = item.read(node, 16);
+  item.call(nativeFree, [node]);
+  var run = item, advance = item;
+  if (captures) {
+    run = f.block();
+    advance = f.block();
+    final release = f.block();
+    item.end = Branch(action, run.edge(), release.edge());
+    run.end = Jump(advance.edge());
+    release
+      ..write(_root(release, argument), 0, zero)
+      ..end = Jump(advance.edge());
+  }
+  run.add(CallAddress(action, [argument], collects: true));
+  advance.end = Branch(next, item.edge([next]), lock.edge());
   return done;
 }

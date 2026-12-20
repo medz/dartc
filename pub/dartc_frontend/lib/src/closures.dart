@@ -122,7 +122,7 @@ final class _CapturePlan(
 ) extends _ReachableVisitor {
   final slots = <VariableElement, int>{};
   bool native = false;
-  late final traced = native || slots.keys.any((v) => _rawCell(v) == null);
+  late final traced = slots.keys.any((v) => _rawCell(v) == null);
 
   final writes = <VariableElement, List<int>>{};
 
@@ -250,15 +250,23 @@ final class _FreeVariables(
 extension on _Builder {
   _Closures get closures => sources._closures;
 
-  ValueId _newContext(_CapturePlan plan) => _define(
-    _inspects && plan.traced
-        ? NewInstance(
-            closures.environment(plan),
-            plan.slots.length,
-            storage: .heap,
-          )
-        : NewCells(plan.slots.length),
-  );
+  ValueId _newContext(_CapturePlan plan) {
+    if (_inspects && plan.traced) {
+      return _define(
+        NewInstance(
+          closures.environment(plan),
+          plan.slots.length,
+          storage: .heap,
+        ),
+      );
+    }
+    // One activation of main owns the scalar slots. A native listener
+    // may still need them when main's stack frame has gone away.
+    if (_inspects && plan.owner == sources.entry && plan.native) {
+      return _define(StaticCall(callbackStorage, []));
+    }
+    return _define(NewCells(plan.slots.length));
+  }
 
   void _contexts() {
     final count = element.formalParameters.length;
@@ -268,6 +276,8 @@ extension on _Builder {
       if (plan.slots.isNotEmpty) {
         final area = _callback == null
             ? _current.parameters.first
+            : !plan.traced
+            ? _define(StaticCall(callbackStorage, []))
             : _define(
                 StaticCall(callbackContext, [
                   _define(IntLiteral(_callback!.slot)),
