@@ -1,0 +1,74 @@
+[
+  {
+    "name": "seven",
+    "fixed": "1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197",
+    "jobs": [
+      {
+        "job": 156254830457,
+        "label": "seven (ubuntu-24.04-arm)",
+        "completion": "failure",
+        "status": "completed",
+        "control": "d24790dbf7f7d2f25f9f3e2c266b0c76362e150b",
+        "run": 50639049771
+      },
+      {
+        "job": 156254830474,
+        "label": "seven (ubuntu-24.04)",
+        "completion": "failure",
+        "status": "completed",
+        "control": "d24790dbf7f7d2f25f9f3e2c266b0c76362e150b",
+        "run": 50639049771
+      }
+    ],
+    "artifacts": [
+      {
+        "id": 17371874440,
+        "name": "seven-ubuntu-24.04",
+        "size_in_bytes": 1101618,
+        "digest": "sha256:d83bcf493c3931e28b380dc7d5ca9ddf181260fd35dbf0203279097a53bbc58c"
+      },
+      {
+        "id": 17371839253,
+        "name": "seven-ubuntu-24.04-arm",
+        "size_in_bytes": 676762,
+        "digest": "sha256:6bdd8e67750a1de59505b7a68dc605030448401ba8ea2b2b3048b4e72a7943a4"
+      }
+    ]
+  },
+  {
+    "name": "sums",
+    "fixed": "1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197",
+    "jobs": [
+      {
+        "job": 156261227051,
+        "label": "sums (ubuntu-24.04-arm)",
+        "completion": "failure",
+        "status": "completed",
+        "control": "66e6f69aa3dd66cc205aef4d59d34922b1f6b80a",
+        "run": 50641093999
+      },
+      {
+        "job": 156261227381,
+        "label": "sums (ubuntu-24.04)",
+        "completion": "failure",
+        "status": "completed",
+        "control": "66e6f69aa3dd66cc205aef4d59d34922b1f6b80a",
+        "run": 50641093999
+      }
+    ],
+    "artifacts": [
+      {
+        "id": 17373020879,
+        "name": "sums-ubuntu-24.04",
+        "size_in_bytes": 1160625,
+        "digest": "sha256:b820375a080ef407b3a5a9e457affbada225298ea9d040cd7b25da044648508a"
+      },
+      {
+        "id": 17372860055,
+        "name": "sums-ubuntu-24.04-arm",
+        "size_in_bytes": 263180,
+        "digest": "sha256:c2e2c14e4d66c160bbc3d8a08dd3a70123ccbf3a0e1730e779d977f74057afca"
+      }
+    ]
+  }
+]

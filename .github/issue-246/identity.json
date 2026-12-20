@@ -1,0 +1,24 @@
+{
+  "control": "1fa11992f3c140f69caf3ce46f9acb383b6d92c5",
+  "run": 50634245002,
+  "artifacts": [
+    {
+      "id": 17370470249,
+      "name": "identity-ubuntu-24.04-arm-1",
+      "size_in_bytes": 8711515,
+      "digest": "sha256:9d65a19731bbdd328ad138ced1f9f616efdeb1bd661c75237735889291eed28c"
+    },
+    {
+      "id": 17370055394,
+      "name": "identity-ubuntu-24.04-1",
+      "size_in_bytes": 9122436,
+      "digest": "sha256:ab02197e9c97093cd8f5e7b92ff02f2dcf10ff086abd6cd31202bac59f64d3d2"
+    },
+    {
+      "id": 17369637886,
+      "name": "identity-macos-latest-1",
+      "size_in_bytes": 8152615,
+      "digest": "sha256:75998ba272c5de623ec7049bf000fdd97c362541333dbd95dad8e660cbfd6019"
+    }
+  ]
+}
