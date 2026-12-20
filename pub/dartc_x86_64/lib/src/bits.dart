@@ -243,17 +243,22 @@ extension on _Emitter {
         return i + 2;
       }
     }
-    if ((op is MulI64 ||
-            op is AndI64 ||
-            op is AddI64 ||
-            op is StackSpace ||
-            op is CompareI64 && alloc.needed(id, op)) &&
-        alloc.uses(id) == 1) {
+    final sign = op is AddI64 && alloc.uses(id) == 2;
+    if (sign ||
+        (op is MulI64 ||
+                op is AndI64 ||
+                op is AddI64 ||
+                op is StackSpace ||
+                op is CompareI64 && alloc.needed(id, op)) &&
+            alloc.uses(id) == 1) {
       var j = i + 1;
       while (j < ops.length && !alloc.needed(ops[j].$1, ops[j].$2)) {
         j++;
       }
-      if (j < ops.length && _pair(id, op, ops[j])) return j + 1;
+      if (j < ops.length &&
+          (sign ? _signChoice(id, op, ops[j]) : _pair(id, op, ops[j]))) {
+        return j + 1;
+      }
     }
     if (alloc.indexedUpdate(ops, i) case final update?) {
       final at = Memory(
@@ -267,6 +272,34 @@ extension on _Emitter {
     return op is InitializeWord && !relative.containsKey(op.address)
         ? _clear(ops, i, op)
         : i;
+  }
+
+  // A wrapped sum and the selected word share a register. ADD, unlike
+  // LEA, reports bit 63 in SF. CMOVL would also read OF, which describes
+  // the unwrapped addition and can be set on either sign of overflow.
+  bool _signChoice(ValueId id, AddI64 sum, (ValueId, WordOp) next) {
+    final (result, choice) = next;
+    if (choice is! SelectI64 || choice.ifTrue != id && choice.ifFalse != id) {
+      return false;
+    }
+    final test = alloc.comparisons[choice.condition];
+    final at = alloc.locations[id];
+    if (test is! SignedLessI64 ||
+        test.left != id ||
+        _immediate(test.right) != 0 ||
+        at == null ||
+        !at.isRegister ||
+        at != alloc.locations[result] ||
+        _immediate(sum.left) != null ||
+        _immediate(sum.right) != null) {
+      return false;
+    }
+    final d = at.register;
+    final left = _read(sum.left, _tmp), right = _read(sum.right, _other);
+    if (d != right) _copy(d, left);
+    a.binary(.add, d, d == right ? left : right);
+    _select(d, choice.ifTrue, choice.ifFalse, .negative);
+    return true;
   }
 
   // Only non-emitting definitions separate these uses. The single

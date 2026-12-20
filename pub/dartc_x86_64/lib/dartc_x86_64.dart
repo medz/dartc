@@ -21,6 +21,8 @@ enum X64Condition(final int bits) {
   notEqual(5),
   belowOrEqual(6),
   above(7),
+  negative(8),
+  nonNegative(9),
   parity(10),
   noParity(11),
   less(12),

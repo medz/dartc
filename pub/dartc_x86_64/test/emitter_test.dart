@@ -457,7 +457,31 @@ void _memoryTests() {
   });
 }
 
+void _signChoice() {
+  List<int> body({bool reverse = false, bool invert = false}) {
+    const id = (library: 'test', name: 'choose');
+    final f = WordBuilder(id);
+    final b = f.block(2);
+    final [x, y] = b.parameters;
+    final z = b.add(AddI64(x, y)), zero = b.number(0);
+    final negative = b.add(
+      reverse ? SignedLessI64(zero, z) : SignedLessI64(z, zero),
+    );
+    b.end = Return(b.add(SelectI64(negative, invert ? z : y, invert ? y : z)));
+    return compileFunction(f.finish(), id.name, (d) => d.name).code;
+  }
+
+  // MAX + 1 is negative despite OF. MIN + (-1) is positive despite OF.
+  const add = [0x48, 0x89, 0xf8, 0x48, 0x01, 0xf0];
+  expect(body(), [...add, 0x48, 0x0f, 0x48, 0xc6, 0xc3]); // CMOVS
+  expect(body(invert: true), [...add, 0x48, 0x0f, 0x49, 0xc6, 0xc3]); // CMOVNS
+  // The opposite ordering must also distinguish equality.
+  final reversed = body(reverse: true);
+  expect(reversed.skip(reversed.length - 4), [0x0f, 0x4f, 0xc6, 0xc3]); // CMOVG
+}
+
 void _integerTests() {
+  test('selection can use the sign of a wrapped addition', _signChoice);
   test(
     'an immediate left operand compares in reversed order',
     _reversedImmediate,
