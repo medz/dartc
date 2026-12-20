@@ -1,4 +1,4 @@
-name: Native baseline latency for issue 246
+name: Native baseline crossing for issue 246
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  latency:
+  crossing:
     strategy:
       fail-fast: false
       matrix:
@@ -96,20 +96,16 @@ jobs:
             wc -c build/seed/dartc build/dartc-build build/dartc "$entry"
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Measure latency at the pinned revision
+      - name: Measure crossing at the pinned revision
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
-          export DARTC_BENCH_LOG="$PWD/build/results/latency.jsonl"
-          dart run build/control/latency.dart 2>&1 | tee build/results/latency.log
-          for mode in crossover sdk; do
-            export DARTC_BENCH_LOG="$PWD/build/results/$mode.jsonl"
-            dart run bench/mixed_calls.dart "$(git rev-parse HEAD)" "$PWD/build/dartc" "$PWD/build/dartc" "$mode" 2>&1 | tee "build/results/$mode.log"
-          done
+          dart test build/control/crossing_test.dart -r expanded | tee build/results/owners.log
+          dart run build/control/clean.dart 2>&1 | tee build/results/clean.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: latency-${{ matrix.runner }}
+          name: crossing-${{ matrix.runner }}
           path: fixed/build/results/
           if-no-files-found: error

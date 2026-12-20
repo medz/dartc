@@ -53,7 +53,14 @@ String identify(BenchmarkProgram p) {
   return source;
 }
 
-List<String> compile(BenchmarkProgram p, String arm, String path) => [
+typedef Variant = ({String owner, List<String> options, ExpectedOutput answer});
+
+List<String> compile(
+  BenchmarkProgram p,
+  String arm,
+  String path,
+  Variant? variant,
+) => [
   if (arm == 'SDK') ...[
     Platform.resolvedExecutable,
     'compile',
@@ -62,8 +69,11 @@ List<String> compile(BenchmarkProgram p, String arm, String path) => [
   ] else ...[
     compiler,
     p.entry.path,
-    if (arm == 'strict') '--only-ssa',
-    '--report-backend',
+    if (variant == null) ...[
+      if (arm == 'strict') '--only-ssa',
+      '--report-backend',
+    ] else
+      ...variant.options,
   ],
   '-o',
   path,
@@ -75,13 +85,14 @@ String? fresh(
   int round,
   Directory root, {
   String? retain,
+  Variant? variant,
 }) {
   final sdk = arm == 'SDK', strict = arm == 'strict';
   final path = '${root.path}/$round-$arm/app';
   final out = File(path);
   check(!out.parent.existsSync(), path);
   out.parent.createSync();
-  final command = compile(p, arm, path);
+  final command = compile(p, arm, path, variant);
   final build = observe(command);
   final row = <String, Object>{
     'name': p.name,
@@ -106,7 +117,9 @@ String? fresh(
     return null;
   }
   if (!sdk) {
-    final owner = {'dart_style', 'markdown'}.contains(p.name) ? 'mixed' : 'ssa';
+    final owner =
+        variant?.owner ??
+        ({'dart_style', 'markdown'}.contains(p.name) ? 'mixed' : 'ssa');
     check(
       (!strict || owner == 'ssa') &&
           build.out.startsWith('backend=$owner target=$host\n'),
@@ -127,7 +140,8 @@ String? fresh(
       if (round == 0) 'diagnostic': run.err,
     },
   });
-  check(run.code == 0 && contract(p).accepts(run.out), [
+  final expected = variant?.answer ?? contract(p);
+  check(run.code == 0 && expected.accepts(run.out), [
     command,
     run.code,
     output,
