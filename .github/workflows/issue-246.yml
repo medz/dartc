@@ -1,4 +1,4 @@
-name: Native baseline mixed for issue 246
+name: Native baseline ordinary for issue 246
 
 on:
   push:
@@ -9,11 +9,11 @@ permissions:
   contents: read
 
 jobs:
-  mixed:
+  ordinary:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
+        runner: [ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 340
     steps:
@@ -96,24 +96,15 @@ jobs:
             wc -c build/seed/dartc build/dartc-build build/dartc "$entry"
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Measure mixed at the pinned revision
+      - name: Measure ordinary at the pinned revision
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
-          base=$(git rev-parse HEAD)
-          dart test build/control/mixed_test.dart -r expanded 2>&1 | tee build/results/mixed-bodies.log
-          export DARTC_BENCH_LOG="$PWD/build/results/startup.jsonl"
-          dart run build/control/startup.dart 2>&1 | tee build/results/startup.log
-          export DARTC_BENCH_LOG="$PWD/build/results/recheck.jsonl"
-          dart run build/control/recheck.dart 2>&1 | tee build/results/recheck.log
-          for mode in check small whole hot; do
-            export DARTC_BENCH_LOG="$PWD/build/results/$mode.jsonl"
-            dart run bench/mixed_calls.dart "$base" "$PWD/build/dartc" "$PWD/build/dartc" "$mode" 2>&1 | tee "build/results/$mode.log"
-          done
+          dart run build/control/ordinary.dart | tee build/results/ordinary.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: mixed-${{ matrix.runner }}
+          name: ordinary-${{ matrix.runner }}
           path: fixed/build/results/
           if-no-files-found: error
