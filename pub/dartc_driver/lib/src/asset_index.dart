@@ -2,6 +2,7 @@ part of '../dartc_driver.dart';
 
 const _assetIndex = 'dartc.asset.index';
 const _assetPaths = 'dartc.asset.paths';
+const _lastAsset = 'dartc.asset.last';
 const _rowShift = 5;
 
 /// Four words per row. The key, description and non-process name point
@@ -150,15 +151,17 @@ extension on _AssetLoader {
     ValueId base,
     int length,
   ) {
-    final test = f.block(2), compare = f.block(), narrow = f.block();
-    final found = f.block();
+    // Try the last match first. A zero-initialized displacement starts
+    // at the middle. Only equal keys update it. Always compare the bytes
+    // again and acquire a separate loader reference after a hit.
+    final middle = length ~/ 2;
+    storage[_lastAsset] = 8;
+    final slot = start.add(DataAddress(_lastAsset));
+    final first = start.offset(start.add(LoadWord(slot, .word)), middle);
     final zero = start.number(0);
-    start.end = Jump(test.edge([zero, start.number(length)]));
-    final [lo, hi] = test.parameters;
-    final width = test.add(SubI64(hi, lo));
-    test.end = Branch(width, compare.edge(), missing.edge());
-    final half = compare.add(ShiftRightI64(width, 1));
-    final mid = compare.add(AddI64(lo, half));
+    final compare = f.block(3), narrow = f.block(), found = f.block();
+    start.end = Jump(compare.edge([zero, start.number(length), first]));
+    final [lo, hi, mid] = compare.parameters;
     final offset = compare.add(ShiftLeftI64(mid, compare.number(_rowShift)));
     final row = compare.add(AddI64(base, offset));
     final key = compare.add(AddI64(base, compare.add(LoadWord(row, .word))));
@@ -166,11 +169,17 @@ extension on _AssetLoader {
     final delta = compare.add(SignExtendI32(result));
     compare.end = Branch(delta, narrow.edge(), found.edge());
     final less = narrow.add(SignedLessI64(delta, zero));
+    final lower = narrow.add(SelectI64(less, lo, narrow.offset(mid, 1)));
+    final upper = narrow.add(SelectI64(less, mid, hi));
+    final width = narrow.add(SubI64(upper, lower));
+    final half = narrow.add(ShiftRightI64(width, 1));
+    final next = narrow.add(AddI64(lower, half));
     narrow.end = Branch(
-      less,
-      test.edge([lo, mid]),
-      test.edge([narrow.offset(mid, 1), hi]),
+      width,
+      compare.edge([lower, upper, next]),
+      missing.edge(),
     );
+    found.add(StoreWord(slot, found.offset(mid, -middle), .word));
     return (found, row);
   }
 }

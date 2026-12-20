@@ -8,10 +8,10 @@ int call(DynamicLibrary library) {
 }
 
 void main(List<String> args) {
-  final id = args.single;
+  final id = args.first;
   final first = DynamicLibrary.codeAsset(id);
   print(call(first));
-  useBoth(first, DynamicLibrary.codeAsset(args.single));
+  useBoth(first, DynamicLibrary.codeAsset(args[args.length - 1]));
 }
 
 void useBoth(DynamicLibrary first, DynamicLibrary second) {

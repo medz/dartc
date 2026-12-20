@@ -322,15 +322,20 @@ void main(List<String> args) => print(odds(args));
             Directory('${work.path}/out/lib').listSync().map((f) => f.path),
             ['${work.path}/out/lib/$name'],
           );
-          for (final id in ['bundle', 'libc', 'c', bmp, supplementary]) {
-            final result = await runTestProgram(output, arguments: [id]);
+          for (final (ids, expected) in [
+            for (final id in ['bundle', supplementary])
+              ([id], '142\ntrue\n242\n'),
+            for (final id in ['libc', 'c', bmp]) ([id], '42\ntrue\n42\n'),
+            (['bundle', bmp], '142\nfalse\n42\n'),
+            ([supplementary, 'bundle'], '142\ntrue\n242\n'),
+            (['c', supplementary], '42\nfalse\n142\n'),
+          ]) {
+            final result = await runTestProgram(output, arguments: ids);
             expect(result, (
               exitCode: 0,
-              stdout: id == 'bundle' || id == supplementary
-                  ? '142\ntrue\n242\n'
-                  : '42\ntrue\n42\n',
+              stdout: expected,
               stderr: '',
-            ), reason: id);
+            ), reason: ids.join(' then '));
           }
           final placed = File('${work.path}/out/lib/$name');
           final real = placed.resolveSymbolicLinksSync();
