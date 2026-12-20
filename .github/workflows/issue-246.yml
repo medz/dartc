@@ -1,4 +1,4 @@
-name: Native baseline budget for issue 246
+name: Native baseline seven for issue 246
 
 on:
   push:
@@ -9,11 +9,11 @@ permissions:
   contents: read
 
 jobs:
-  budget:
+  seven:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest]
+        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 340
     steps:
@@ -96,16 +96,20 @@ jobs:
             wc -c build/seed/dartc build/dartc-build build/dartc "$entry"
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Measure budget at the pinned revision
+      - name: Measure seven at the pinned revision
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
-          export DARTC_BENCH_LOG="$PWD/build/results/budget.jsonl"
-          dart run build/control/budget.dart | tee build/results/budget.log
+          loader=()
+          if [[ $(uname) == Linux ]]; then loader=(-ldl); fi
+          cc -Wall -Werror test/library/loader.c ${loader[@]+"${loader[@]}"} -o build/loader
+          shasum -a 256 test/library/{caller.c,steps.dart} build/control/{seven.dart,seven.c,seven_caller.c,gate.c,seven.arm64.S,seven.x64.S}
+          export DARTC_BENCH_LOG="$PWD/build/results/seven.jsonl"
+          dart run build/control/seven.dart | tee build/results/seven.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: budget-${{ matrix.runner }}
+          name: seven-${{ matrix.runner }}
           path: fixed/build/results/
           if-no-files-found: error
