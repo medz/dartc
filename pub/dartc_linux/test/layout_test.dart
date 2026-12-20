@@ -6,6 +6,22 @@ import 'package:dartc_object/elf.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('shared images depend on libm only for direct imports', () {
+    final text = TextSection(Uint8List(4), const {'entry': 0}, const []);
+    for (final target in ElfMachine.values) {
+      for (final direct in [false, true]) {
+        final code = NativeObject(
+          text,
+          externals: ['dlopen', 'dlsym', 'readlink', if (direct) 'fmod'],
+        );
+        final bytes = linkElfLibrary(code, target, name: 'lookup.so');
+        final image = String.fromCharCodes(bytes);
+        expect(image, contains('libc.so.6\x00'));
+        expect(image.contains('libm.so.6\x00'), direct);
+      }
+    }
+  });
+
   test('only the file page already containing text can share its mapping', () {
     final text = TextSection(Uint8List(4), const {'entry': 0}, const []);
     for (final target in ElfMachine.values) {

@@ -1,19 +1,5 @@
 part of '../dartc_driver.dart';
 
-/// A named handle searches the requested library and its dependencies.
-/// Only a process lookup can observe the command's other libraries.
-bool _opensProcess(MirFunction body) {
-  if (!body.callees.contains(openLibrary)) return false;
-  final ops = body.indexDefinitions();
-  for (final op in ops.values) {
-    if (op case StaticCall(target: openLibrary, :final arguments)
-        when ops[arguments.first] is! ForeignName) {
-      return true;
-    }
-  }
-  return false;
-}
-
 extension on ObjectPlan {
   /// A native function can call back through any pointer it already holds.
   /// Classify the whole closed image before identifying collecting callers.

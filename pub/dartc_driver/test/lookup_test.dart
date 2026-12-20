@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 
 void main() {
   test(
-    'ELF retains the process symbol set only for open-ended lookups',
+    'named and process lookups leave the ELF symbol scope unchanged',
     () async {
       final work = Directory.systemTemp.createTempSync('dartc-lookup-');
       addTearDown(() => work.deleteSync(recursive: true));
@@ -40,7 +40,8 @@ void main() {
           );
           final image = String.fromCharCodes((await emit()).bytes);
           expect(image, contains('dlsym\x00'));
-          expect(image.contains('libm.so.6\x00'), process);
+          expect(image, contains('libc.so.6\x00'));
+          expect(image, isNot(contains('libm.so.6\x00')));
         }
       }
     },

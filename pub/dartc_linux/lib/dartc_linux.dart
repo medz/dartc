@@ -19,20 +19,17 @@ part 'src/elf_machine.dart';
 ///
 /// [entry] is where the system starts it. External functions are bound to the
 /// system libraries then. With [namesFunctions], tools like profilers find the
-/// name of every function. [namedOnly] means every dynamic symbol lookup
-/// uses an explicitly opened library.
+/// name of every function.
 ByteImage linkElf(
   NativeObject code,
   ElfMachine machine, {
   required String entry,
   bool namesFunctions = false,
-  bool namedOnly = false,
 }) => _ElfImage(
   code.forEntry(entry),
   machine,
   entry: entry,
   namesFunctions: namesFunctions,
-  namedOnly: namedOnly,
 ).build();
 
 /// Builds a Linux library that programs load as [name].
@@ -54,7 +51,6 @@ final class _ElfImage(
   final String? entry,
   final String? name,
   final bool namesFunctions = false,
-  final bool namedOnly = false,
 }) {
   final names = ElfNames();
 
@@ -73,50 +69,26 @@ final class _ElfImage(
     return bytes - extent >= overhead ? extent : bytes;
   }();
 
-  // The executable can omit libm when libc supplies every service.
-  // glibc 2.34 includes libdl. Preserve the process symbol set when the
-  // program searches it, for unknown imports and in shared libraries.
-  static const _libc = {
-    _libcStart,
-    '__errno_location',
-    '__sched_cpucount',
-    'abort',
-    'calloc',
-    'clock_gettime',
-    'close',
-    'dlclose',
-    'dlopen',
-    'exit',
-    'free',
-    'getauxval',
-    'getrlimit',
-    'ioctl',
-    'isatty',
-    'malloc',
-    'memcpy',
-    'memmove',
-    'memset',
-    'mmap',
-    'munmap',
-    'open',
-    'pause',
-    'perror',
-    'poll',
-    'sched_getaffinity',
-    'signal',
-    'sysconf',
-    'sysinfo',
-    'write',
-    'writev',
+  // Only unresolved C references can require the math library. A name
+  // passed to dlsym is data. Neither its value nor the choice of handle
+  // can add anything to the process symbol table.
+  static const _mathImports = {
+    'acos',
+    'asin',
+    'atan',
+    'atan2',
+    'cos',
+    'exp',
+    'fmod',
+    'log',
+    'pow',
+    'sin',
+    'tan',
   };
-  bool _fromLibc(String symbol) =>
-      _libc.contains(symbol) ||
-      symbol.startsWith('pthread_') ||
-      namedOnly && symbol == 'dlsym';
 
   late final _libraries = [
-    'libc.so.6',
-    if (entry == null || !_imported.every(_fromLibc)) 'libm.so.6',
+    if (_imported.any((name) => !_mathImports.contains(name))) 'libc.so.6',
+    if (_imported.any(_mathImports.contains)) 'libm.so.6',
   ];
   late final _imported = code.externals;
   late final _exported = code.exports.keys.toList();

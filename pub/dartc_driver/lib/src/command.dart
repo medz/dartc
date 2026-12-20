@@ -48,8 +48,6 @@ extension on _Codegen {
     required SsaCodeContract? contract,
     required Map<Declaration, String> aliases,
   }) => () async {
-    final namedOnly =
-        target.system == .linux && !bodies.values.any(_opensProcess);
     final lineBytes =
         simplifies && bodies.values.any((f) => f.callees.contains(consoleLine))
         ? maxUtf8Argument(bodies.values, consoleLine, 0)
@@ -90,7 +88,6 @@ extension on _Codegen {
       mode: mode,
       grant: grant,
       lineBytes: lineBytes,
-      namedOnly: namedOnly,
       identifier: identifier,
       namesFunctions: namesFunctions,
       literals: _literals,

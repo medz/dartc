@@ -215,7 +215,6 @@ CommandImage _linkCommand(
   String Function(Declaration) symbolOf, {
   required String identifier,
   required bool namesFunctions,
-  required bool namedOnly,
   required _Arguments mode,
   required int? lineBytes,
   required InitialGrant? grant,
@@ -284,7 +283,6 @@ CommandImage _linkCommand(
     identifier: identifier,
     namesFunctions: namesFunctions,
     entry: image.entry!,
-    namedOnly: namedOnly,
   );
 }
 
