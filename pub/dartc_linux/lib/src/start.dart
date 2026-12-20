@@ -43,37 +43,24 @@ ByteImage _executable(
   bool namesFunctions, {
   required bool raw,
 }) {
-  ByteImage build(NativeObject image, String start) => _ElfImage(
+  final init = _Entry(code, target, raw);
+  // An interpreter performs relocation before a caller's own entry. The
+  // kernel can enter it directly if the image needs no initialization.
+  final start = init.direct ? target : init.start;
+  final image = init.direct
+      ? code
+      : code
+            .including([
+              Fragment.assembled(start, init.assemble(machine)),
+            ], imports: init.hosted ? const [_libcStart] : const [])
+            .forEntry(start);
+  return _ElfImage(
     image,
     machine,
     entry: start,
+    initialization: init.direct || init.hosted ? null : init,
     namesFunctions: namesFunctions,
   ).build();
-
-  final hosted = code.externals.isNotEmpty;
-  final count = code.readOnly.pointers.length + code.data.pointers.length;
-  final seal = code.readOnly.bytes.isNotEmpty;
-  final finalizer = code.finalizer;
-  // An interpreter performs this work before a caller's own entry. The
-  // kernel can also enter it directly if the image needs no initialization.
-  if (raw && (hosted || (count == 0 && !seal && finalizer == null))) {
-    return build(code, target);
-  }
-  final text = switch ((hosted, machine)) {
-    (true, .arm64) => _armStart(target),
-    (true, .x64) => _x64Start(target),
-    (false, .arm64) => _armEntry(target, count, seal, finalizer, raw: raw),
-    (false, .x64) => _x64Entry(target, count, seal, finalizer, raw: raw),
-  };
-  final start = raw ? '.linuxInit' : '.linuxEntry';
-  return build(
-    code
-        .including([
-          Fragment.assembled(start, text),
-        ], imports: hosted ? const [_libcStart] : const [])
-        .forEntry(start),
-    start,
-  );
 }
 
 const _libcStart = '__libc_start_main';

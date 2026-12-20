@@ -11,11 +11,13 @@ import 'package:test/test.dart';
 
 // Follow one read-only pointer and a slot in the zero-filled data tail.
 // A caller supplying its own entry owns the stack and the exit callback.
+// Its symbols may also match the linker's preferred names for the entry
+// and relocation table. They must still resolve to the caller's data.
 Fragment _rawEntry(ElfMachine machine) {
   if (machine == .arm64) {
     final a = Arm64Assembler()
       ..mov(19, 0)
-      ..address(1, 'descriptor')
+      ..address(1, '.linux.relative')
       ..load(1, 1, 0)
       ..load(1, 1, 120)
       ..callRegister(1)
@@ -24,12 +26,12 @@ Fragment _rawEntry(ElfMachine machine) {
       ..constant(8, 94)
       ..supervisorCall()
       ..breakpoint();
-    return Fragment.assembled('raw', a.finish().text);
+    return Fragment.assembled('.linuxInit', a.finish().text);
   }
   const ax = X64Assembler.rax, bx = X64Assembler.rbx;
   final a = X64Assembler()
     ..mov(bx, X64Assembler.rdx)
-    ..load(ax, Memory.relative('descriptor'))
+    ..load(ax, Memory.relative('.linux.relative'))
     ..load(ax, Memory(ax, offset: 120))
     ..callRegister(ax)
     ..callRegister(bx)
@@ -37,7 +39,7 @@ Fragment _rawEntry(ElfMachine machine) {
     ..constant(ax, 231)
     ..syscall()
     ..breakpoint();
-  return Fragment.assembled('raw', a.finish().text);
+  return Fragment.assembled('.linuxInit', a.finish().text);
 }
 
 Uint8List _command(ElfMachine machine, {bool raw = false}) {
@@ -69,29 +71,29 @@ Uint8List _command(ElfMachine machine, {bool raw = false}) {
   final object = NativeObject(
     TextSection.assemble([
       if (raw) _rawEntry(machine),
-      body('main', 'first', 23),
-      body('finish', 'last', 42),
+      body('.linuxEntry', '.linux.base', 23),
+      body('finish', '.linux.sealTo', 42),
     ], finalizer: 'finish'),
     objects: {
       if (raw) ...{
-        'descriptor': DataFragment(Uint8List(8), const {
-          0: 'slot',
+        '.linux.relative': DataFragment(Uint8List(8), const {
+          0: '.linux.sealFrom',
         }, writable: false),
-        'slot': DataFragment(Uint8List(128), const {
-          120: 'main',
+        '.linux.sealFrom': DataFragment(Uint8List(128), const {
+          120: '.linuxEntry',
         }, writable: true),
       },
     },
     constants: {
-      'first': Uint8List.fromList([65]),
-      'last': Uint8List.fromList([66]),
+      '.linux.base': Uint8List.fromList([65]),
+      '.linux.sealTo': Uint8List.fromList([66]),
     },
   );
-  if (raw) return linkElf(object, machine, entry: 'raw').bytes;
+  if (raw) return linkElf(object, machine, entry: '.linuxInit').bytes;
   return linkLinuxCommand(
     object,
     machine,
-    main: 'main',
+    main: '.linuxEntry',
     namesFunctions: false,
   ).bytes;
 }

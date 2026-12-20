@@ -35,6 +35,7 @@ final class _ElfImage(
   final NativeObject code,
   final ElfMachine machine, {
   final String? entry,
+  final _Entry? initialization,
   final String? name,
   final bool namesFunctions = false,
 }) {
@@ -269,11 +270,15 @@ final class _ElfImage(
       objectsAt: layout['constObjects'].address,
       dataAt: layout['data'].address,
     );
-    if (_standalone) {
-      symbols[_imageBase] = 0;
-      symbols[_relative] = layout['relative'].address;
-      symbols[_sealFrom] = _constantSegment.address;
-      symbols[_sealTo] = layout.constantEnd;
+    if (initialization case final init?) {
+      if (init.count != 0) {
+        symbols[init.base] = 0;
+        symbols[init.relative] = layout['relative'].address;
+      }
+      if (init.seal) {
+        symbols[init.sealFrom] = _constantSegment.address;
+        symbols[init.sealTo] = layout.constantEnd;
+      }
     }
     return symbols;
   }();

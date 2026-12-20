@@ -67,6 +67,49 @@ Map<String, List<Call>> collections() => {
     Call(['3', '4097'], '1\n12\n'),
   ],
 };
+Map<String, List<Call>> parallel() => {
+  'test/parallel/loops': [
+    Call(['24000000', '24000001'], '1954913424\n'),
+    Call(['24000000', 'then', '24000001'], '1910840427\n'),
+    Call(['-1', '0'], '90\n'),
+  ],
+  'test/parallel/shutdown': [
+    Call(['24000000', '24000001', '7'], '1954913424\n7\n'),
+    Call(
+      ['24000000', '24000001', 'bad'],
+      '1954913424\n',
+      status: 1,
+      error: 'FormatException',
+    ),
+  ],
+  'test/parallel/output': [
+    named('-1', '4294967294\n' * 403),
+    Call(['x'], '', status: 1, error: 'FormatException'),
+    Call([], '', status: 1, error: 'StateError'),
+  ],
+  'test/parallel/pair': [
+    plain('4722960623380085505\n'),
+    named('one', '2359680311630391303\n'),
+    Call(['one', 'two'], '686901\n'),
+  ],
+  'test/parallel/group': [named('250000', '-5212853922793383641\n')],
+  'test/parallel/batches': [plain('-7041138326721916728\n')],
+  'test/parallel/private': [
+    plain('1783104163300195777\n'),
+    named('sum', '1000004500006500033\n'),
+    Call(['seed', 'bias'], '1500014500040\n'),
+    Call(['fixed', 'and', 'variable'], '-4447067815576295392\n'),
+  ],
+  'test/parallel/products': [plain('2000002\n')],
+  'test/parallel/serial': [
+    plain(
+      '1000003\n2000000\n12\n2000000\n2000012\n2000002\n3\n2000000\n4000012\n5208364583375000\n500000500000\n',
+    ),
+  ],
+  'test/parallel/throws': [plain('17\n')],
+  'test/parallel/words': [plain('75\n0\n'), named('effects', '76\n12\n')],
+};
+
 Map<String, List<Call>> cases() {
   final cases = <String, List<Call>>{
     ...collections(),
@@ -97,46 +140,7 @@ Map<String, List<Call>> cases() {
     'test/language/uncaught': [
       Call(['x'], '', status: 1, error: 'marker(1)'),
     ],
-    'test/parallel/loops': [
-      Call(['24000000', '24000001'], '1954913424\n'),
-      Call(['24000000', 'then', '24000001'], '1910840427\n'),
-      Call(['-1', '0'], '90\n'),
-    ],
-    'test/parallel/shutdown': [
-      Call(['24000000', '24000001', '7'], '1954913424\n7\n'),
-      Call(
-        ['24000000', '24000001', 'bad'],
-        '1954913424\n',
-        status: 1,
-        error: 'FormatException',
-      ),
-    ],
-    'test/parallel/output': [
-      named('-1', '4294967294\n' * 403),
-      Call(['x'], '', status: 1, error: 'FormatException'),
-      Call([], '', status: 1, error: 'StateError'),
-    ],
-    'test/parallel/pair': [
-      plain('4722960623380085505\n'),
-      named('one', '2359680311630391303\n'),
-      Call(['one', 'two'], '686901\n'),
-    ],
-    'test/parallel/group': [named('250000', '-5212853922793383641\n')],
-    'test/parallel/batches': [plain('-7041138326721916728\n')],
-    'test/parallel/private': [
-      plain('1783104163300195777\n'),
-      named('sum', '1000004500006500033\n'),
-      Call(['seed', 'bias'], '1500014500040\n'),
-      Call(['fixed', 'and', 'variable'], '-4447067815576295392\n'),
-    ],
-    'test/parallel/products': [plain('2000002\n')],
-    'test/parallel/serial': [
-      plain(
-        '1000003\n2000000\n12\n2000000\n2000012\n2000002\n3\n2000000\n4000012\n5208364583375000\n500000500000\n',
-      ),
-    ],
-    'test/parallel/throws': [plain('17\n')],
-    'test/parallel/words': [plain('75\n0\n'), named('effects', '76\n12\n')],
+    ...parallel(),
     for (final name in ['lists', 'kept', 'trees', 'sieve'])
       'bench/programs/$name': [plain(benchAnswer(name, []).value)],
     for (final name in ['sum', 'record_sum'])
