@@ -125,19 +125,15 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   for (final helper in helpers) {
     addService(compile(helper));
   }
-  if (target == .linuxArm64) {
-    for (final op in [compareExchangeWord, exchangeWord]) {
-      if (called.contains(_serviceSymbol(op))) {
-        addService(
-          arm64Exchange(
-            _serviceSymbol(op),
-            capabilities: _hwcap,
-            lseMask: 1 << 8, // HWCAP_ATOMICS
-            conditional: op == compareExchangeWord,
-          ),
-        );
-      }
-    }
+  final claim = _serviceSymbol(claimWord);
+  if (target == .linuxArm64 && called.contains(claim)) {
+    addService(
+      arm64Claim(
+        claim,
+        capabilities: _hwcap,
+        lseMask: 1 << 8, // HWCAP_ATOMICS
+      ),
+    );
   }
   return (entry, called);
 }

@@ -177,6 +177,8 @@ base class RegisterAllocation(
       op is CallDirect ||
       op is CallAddress ||
       op is StoreWord ||
+      op is ReleaseWord ||
+      op is SpinHint ||
       op is RetainReference ||
       uses(id) != 0 &&
           !constants.containsKey(id) &&
@@ -410,7 +412,7 @@ base class RegisterAllocation(
               when !_preserve.contains(parameter)) {
             _hints.putIfAbsent(argument, () => hint);
           } else if (_start[edge.block]! <= _start[block.id]!) {
-            back[argument] = parameter;
+            if (_preserve.contains(parameter)) back[argument] = parameter;
             if (_hints[argument] case final hint?) _hints[parameter] = hint;
             if (_preserve.contains(argument)) _loopUpdates.add(parameter);
           }

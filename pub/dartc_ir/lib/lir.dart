@@ -101,6 +101,12 @@ final class FrameAddress() extends WordOp;
 /// The System V thread pointer. Distinct for concurrently live threads.
 final class ThreadPointer() extends WordOp;
 
+/// Store zero with release ordering to a naturally aligned native word.
+final class ReleaseWord(final ValueId address) extends WordOp;
+
+/// Hint that the processor is retrying a short synchronization operation.
+final class SpinHint() extends WordOp;
+
 enum AccessWidth(final int bytes) {
   byte(1),
   half(2),
@@ -176,6 +182,7 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   StackSpace() ||
   StackArguments() ||
   DataAddress() ||
+  SpinHint() ||
   ThreadPointer() ||
   FrameAddress() => const [],
   RetainReference(:final value) ||
@@ -199,7 +206,9 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   UnsignedDivideI64(:final left, :final right) ||
   CompareI64(:final left, :final right) => [left, right],
   SubProductI64(:final from, :final left, :final right) => [from, left, right],
-  LoadWord(:final address) || LoadReference(:final address) => [address],
+  ReleaseWord(:final address) ||
+  LoadWord(:final address) ||
+  LoadReference(:final address) => [address],
   StoreWord(:final address, :final value) => [address, value],
   CallAddress(:final address, :final arguments, :final destination) => [
     address,

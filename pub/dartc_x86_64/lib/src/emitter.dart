@@ -320,6 +320,13 @@ final class _Emitter(
 
   void _operation(ValueId id, WordOp op) {
     switch (op) {
+      case SpinHint():
+        a._pause();
+        return;
+      case ReleaseWord(:final address):
+        // An aligned store is a release on x86-64.
+        a._storeImmediate(.word, 0, Memory(_read(address, _tmp)));
+        return;
       case RetainReference():
         return;
       case StoreWord(:final address, :final value, :final width, :final offset):
@@ -331,27 +338,21 @@ final class _Emitter(
         :final signature,
         :final variadic,
       ):
-        _moveAll([
-          for (final (value, r) in _arguments(arguments, signature))
-            alloc.moveOf(value, .inRegister(r)),
-        ]);
-        if (variadic) a.constant(_ax, signature.doubles.length);
-        if (target == compareExchangeWord || target == exchangeWord) {
-          a.exchange(conditional: target == compareExchangeWord);
+        if (target == claimWord) {
+          a._claim(_read(arguments.single, _tmp));
           if (alloc.tailCalls.contains(id)) {
             _leave();
             a.ret();
           } else {
             _write(id, _ax);
-            // CMPXCHG sets ZF when the old word matched the expected
-            // value. With zero expected this is the result's zero test.
-            if (target == compareExchangeWord &&
-                alloc.constants[arguments[1]] == 0) {
-              _zero = (id, a.offset);
-            }
           }
           return;
         }
+        _moveAll([
+          for (final (value, r) in _arguments(arguments, signature))
+            alloc.moveOf(value, .inRegister(r)),
+        ]);
+        if (variadic) a.constant(_ax, signature.doubles.length);
         if (alloc.tailCalls.contains(id)) {
           _leave();
           a.tailCall(symbolOf(target));
@@ -462,7 +463,9 @@ final class _Emitter(
         a.threadPointer(d);
       case LoadReference(:final address, :final offset):
         a.load(d, _access(address, offset));
-      case LoadWord() ||
+      case SpinHint() ||
+          ReleaseWord() ||
+          LoadWord() ||
           CallAddress() ||
           CallDirect() ||
           StoreWord() ||

@@ -277,25 +277,6 @@ List<int> exchange({required bool lse}) => lse
         move(0, 2),
       ];
 
-/// x0 holds the address, x1 the expected word and x2 the replacement.
-/// Only a failed store retries on Armv8.0. With the Large System
-/// Extensions the expected register receives the old value directly.
-List<int> compareExchange({required bool lse}) => lse
-    ? [
-        0xc8e1fc02, // CASAL x1, x2, [x0]
-        move(0, 1),
-      ]
-    : [
-        0xc85ffc03, // LDAXR x3, [x0]
-        compareRegisters(3, 1),
-        branchIf(.ne, 4),
-        0xc804fc02, // STLXR w4, x2, [x0]
-        branchIfZero(4, -4, ifNonzero: true),
-        branch(2),
-        0xd5033f5f, // CLREX
-        move(0, 3),
-      ];
-
 /// A branch, a call or a conditional branch to [distance] words ahead.
 int branch(int distance) => 0x14000000 | distance & 0x3ffffff;
 

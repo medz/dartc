@@ -348,6 +348,11 @@ final class FunctionEmitter(
   void _operation(ValueId id, WordOp operation) {
     if (!_allocation.needed(id, operation)) return;
     switch (operation) {
+      case SpinHint():
+        _words.add(0xd503203f); // YIELD
+      case ReleaseWord(:final address):
+        final base = _read(address, _left);
+        _words.add(0xc89ffc1f | (base << 5)); // STLR XZR, [Xn]
       case RetainReference():
         return;
       case CopyI64(:final value):

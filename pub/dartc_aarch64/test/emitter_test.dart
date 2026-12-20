@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:dartc_aarch64/assembler.dart' show arm64Exchange;
+import 'package:dartc_aarch64/assembler.dart' show arm64Claim;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -103,61 +103,52 @@ void main() {
 }
 
 void _exchange() {
-  LirFunction operation(Declaration op, int count) {
-    final args = List.generate(count, ValueId.new);
-    final result = ValueId(count);
-    return LirFunction(
-      (library: 'test', name: 'exchange'),
-      [
-        BasicBlock(const BlockId(0), args, [
-          (result, CallDirect(op, args)),
-        ], Return(result)),
-      ],
-    );
-  }
-
-  void check(Declaration op, List<int> lse, List<int> exclusive) {
-    final conditional = op == compareExchangeWord;
-    final fn = operation(op, conditional ? 3 : 2);
-    expect(_words(fn, lse: true), lse);
-    final call = compileFunction(fn, 'caller', (d) => d.name);
-    expect(call.relocations.single.symbol, op.name);
-    final service = arm64Exchange(
-      op.name,
-      capabilities: 'features',
-      lseMask: 1 << 8,
-      conditional: conditional,
-    );
-    // LDR x3, [x3], AND x3, x3, #256, CBZ x3 past the LSE return.
-    expect(_decode(service.code).skip(2), [
-      0xf9400063,
-      0x92780063,
-      conditional ? 0xb4000083 : 0xb4000063,
-      ...lse,
-      ...exclusive,
-    ]);
-  }
-
-  check(
-    compareExchangeWord,
-    [0xc8e1fc02, 0xaa0103e0, 0xd65f03c0],
+  const v = ValueId.new;
+  final args = [v(0)];
+  final fn = LirFunction(
+    (library: 'test', name: 'claim'),
     [
-      0xc85ffc03,
-      0xeb01007f,
-      0x54000081,
-      0xc804fc02,
-      0xb5ffff84,
-      0x14000002,
-      0xd5033f5f,
-      0xaa0303e0,
-      0xd65f03c0,
+      BasicBlock(const BlockId(0), args, [
+        (v(1), CallDirect(claimWord, args)),
+      ], Return(v(1))),
     ],
   );
-  check(
-    exchangeWord,
-    [0xf8e18000, 0xd65f03c0],
-    [0xc85ffc02, 0xc803fc01, 0xb5ffffc3, 0xaa0203e0, 0xd65f03c0],
+  const lse = [0xf8e18000, 0xd65f03c0];
+  expect(_words(fn, lse: true), [0xd2800021, ...lse]);
+  final call = compileFunction(fn, 'caller', (d) => d.name);
+  expect(call.relocations.single.symbol, claimWord.name);
+  final service = arm64Claim(
+    claimWord.name,
+    capabilities: 'features',
+    lseMask: 1 << 8,
   );
+  // LDR x3, [x3], AND x3, x3, #256, CBZ x3 past the LSE return.
+  expect(_decode(service.code).skip(2), [
+    0xd2800021,
+    0xf9400063,
+    0x92780063,
+    0xb4000063,
+    ...lse,
+    0xc85ffc02,
+    0xc803fc01,
+    0xb5ffffc3,
+    0xaa0203e0,
+    0xd65f03c0,
+  ]);
+
+  final release = LirFunction(
+    (library: 'test', name: 'release'),
+    [
+      BasicBlock(
+        const BlockId(0),
+        [v(0)],
+        [(v(1), SpinHint()), (v(2), ReleaseWord(v(0)))],
+        Return(v(0)),
+      ),
+    ],
+  );
+  // YIELD, STLR xzr, [x0], RET
+  expect(_words(release), [0xd503203f, 0xc89ffc1f, 0xd65f03c0]);
 }
 
 void _shifts() {

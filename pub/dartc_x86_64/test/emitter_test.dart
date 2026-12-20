@@ -14,17 +14,23 @@ void main() {
     expect(code, [0x64, 0x48, 0x8b, 4, 0x25, 0, 0, 0, 0, 0xc3]);
   });
 
-  test('locked exchanges return the previous word through RAX', () {
-    List<int> code(Declaration op, int count) {
-      final f = WordBuilder((library: 'test', name: 'exchange'));
-      final b = f.block(count);
-      b.end = Return(b.add(CallDirect(op, b.parameters)));
-      return compileFunction(f.finish(), 'exchange', (d) => d.name).code;
-    }
+  test('claim with a locked exchange and release with an aligned store', () {
+    final f = WordBuilder((library: 'test', name: 'claim'));
+    final b = f.block(1);
+    b.end = Return(b.add(CallDirect(claimWord, b.parameters)));
+    final code = compileFunction(f.finish(), 'claim', (d) => d.name).code;
+    expect(code, [0xb8, 1, 0, 0, 0, 0x48, 0x87, 7, 0xc3]);
 
-    const move = [0x48, 0x89, 0xf0], cas = [0xf0, 0x48, 0x0f, 0xb1, 0x17];
-    expect(code(compareExchangeWord, 3), [...move, ...cas, 0xc3]);
-    expect(code(exchangeWord, 2), [...move, 0x48, 0x87, 7, 0xc3]);
+    final release = WordBuilder((library: 'test', name: 'release'));
+    final p = release.block(1);
+    p
+      ..add(SpinHint())
+      ..add(ReleaseWord(p.parameters.single))
+      ..end = Return(p.parameters.single);
+    final body = compileFunction(release.finish(), 'release', (d) => d.name);
+    // MOV rax, rdi, PAUSE, MOV qword [rax], 0, RET
+    const store = [0x48, 0xc7, 0, 0, 0, 0, 0];
+    expect(body.code, [0x48, 0x89, 0xf8, 0xf3, 0x90, ...store, 0xc3]);
   });
 
   _integerTests();

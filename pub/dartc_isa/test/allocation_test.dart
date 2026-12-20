@@ -5,6 +5,7 @@ import 'package:test/test.dart';
 
 void main() {
   test('a counted native call falls through to its next test', _nativeLoop);
+  test('the updated arm reuses a loop value kept across a call', _loopJoin);
 
   test(
     'a loop value takes the saved register its exit keeps across a call',
@@ -52,6 +53,42 @@ void main() {
     'a value read again sooner takes the register of one read once',
     _preferNextRead,
   );
+}
+
+void _loopJoin() {
+  const v = ValueId.new, b = BlockId.new;
+  const notify = (library: 'example', name: 'notify');
+  final f = LirFunction(
+    (library: 'test', name: 'sum'),
+    [
+      BasicBlock(b(0), [v(0)], [(v(1), ConstI64(0))], Jump(Edge(b(1), [v(1)]))),
+      BasicBlock(
+        b(1),
+        [v(2)],
+        [(v(3), LoadWord(v(0), .word))],
+        Branch(v(3), Edge(b(3)), Edge(b(2))),
+      ),
+      BasicBlock(b(2), [], [
+        (v(4), CallDirect(notify, [])),
+      ], Jump(Edge(b(4), [v(2)]))),
+      BasicBlock(b(3), [], [
+        (v(5), AddI64(v(2), v(3))),
+      ], Jump(Edge(b(4), [v(5)]))),
+      BasicBlock(
+        b(4),
+        [v(6)],
+        [(v(7), LoadWord(v(0), .word, 8))],
+        Branch(v(7), Edge(b(1), [v(6)]), Edge(b(5))),
+      ),
+      BasicBlock(b(5), [], [
+        (v(8), StoreWord(v(0), v(6), .word)),
+      ], Return(v(7))),
+    ],
+  );
+  final locations = RegisterAllocation(f, _bank).locations;
+  expect(locations[v(2)]!.isRegister, isTrue);
+  expect(locations[v(5)], locations[v(2)]);
+  expect(locations[v(6)], locations[v(2)]);
 }
 
 void _nativeLoop() {

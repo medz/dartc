@@ -125,57 +125,53 @@ const _front = 112, _back = 120, _gate = 128;
 const callbackInboxBytes = _gate + 8;
 const _batchBytes = 256, _messages = 16;
 
-/// Under the mutex an exchange either acquires the free gate or marks
-/// the current holder. The marked publisher has to take this mutex to
-/// broadcast, so it cannot miss a thread about to wait.
-void _claimInbox(
-  WordBuilder f,
-  WordBlock retry,
-  ValueId gate,
-  ValueId inbox,
-  WordBlock held,
-) {
+/// Only the mutex holder retries. A competing fast append cannot allocate,
+/// block or enter Dart. Each such append takes a slot until the block is
+/// full. Only the mutex holder can detach a block or add another one.
+void _claimInbox(WordBuilder f, WordBlock retry, ValueId gate, Edge held) {
   final wait = f.block();
-  final previous = retry.call(exchangeWord, [gate, retry.number(2)]);
-  retry.end = Branch(previous, wait.edge(), held.edge());
+  final busy = retry.call(claimWord, [gate]);
+  retry.end = Branch(busy, wait.edge(), held);
   wait
-    ..wait(inbox, _ready)
+    ..cold = true
+    ..add(SpinHint())
     ..end = Jump(retry.edge());
 }
 
-/// Only the owner of the gate follows message pointers. Allocation is
-/// amortized across a block. No writer retains a pointer after release.
+/// A producer that can append without growing needs only a word exchange
+/// and a release store. On contention or growth take the mutex first and
+/// recheck both pointers, since the owner may already have detached them.
 LirFunction postMessage({Declaration? sender}) {
   final single = sender != null;
   final f = WordBuilder(sender ?? postCallback);
   final b = f.block(single ? 1 : 2);
   final inbox = b.add(DataAddress(callbackInbox));
   final gate = b.offset(inbox, _gate);
-  final begin = f.block(), check = f.block(), grow = f.block();
-  final link = f.block(), failed = f.block(), write = f.block(2);
-  final acquire = f.block(), retry = f.block(), held = f.block();
-  final busy = b.call(compareExchangeWord, [gate, b.number(0), b.number(1)]);
-  b.end = Branch(busy, acquire.edge(), begin.edge());
-  acquire
-    ..cold = true
+  final begin = f.block(1), check = f.block(), write = f.block(2);
+  final grow = f.block(), link = f.block(), failed = f.block();
+  final full = f.block(), drop = f.block(), lock = f.block(), retry = f.block();
+  for (final block in [grow, link, failed, full, drop, lock, retry]) {
+    block.cold = true;
+  }
+  final busy = b.call(claimWord, [gate]);
+  b.end = Branch(busy, lock.edge(), begin.edge([b.number(0)]));
+  final locked = begin.parameters.single;
+  final last = begin.read(inbox, _back);
+  begin.end = Branch(last, check.edge(), full.edge());
+  final cursor = check.read(last, 8);
+  final limit = check.add(EqualI64(cursor, check.offset(last, _batchBytes)));
+  check.end = Branch(limit, full.edge(), write.edge([last, cursor]));
+  full.end = Branch(locked, grow.edge(), drop.edge());
+  drop
+    ..add(ReleaseWord(gate))
+    ..end = Jump(lock.edge());
+  lock
     ..lock(inbox)
     ..end = Jump(retry.edge());
-  _claimInbox(f, retry, gate, inbox, held);
-  held
-    ..unlock(inbox)
-    ..end = Jump(begin.edge());
-  final last = begin.read(inbox, _back);
-  begin.end = Branch(last, check.edge(), grow.edge());
-  final cursor = check.read(last, 8);
-  final full = check.add(EqualI64(cursor, check.offset(last, _batchBytes)));
-  check.end = Branch(full, grow.edge(), write.edge([last, cursor]));
-  grow.cold = true;
-  link.cold = true;
+  _claimInbox(f, retry, gate, begin.edge([retry.number(1)]));
   final fresh = grow.call(nativeAllocate, [grow.number(_batchBytes)]);
   grow.end = Branch(fresh, link.edge(), failed.edge());
-  failed
-    ..cold = true
-    ..end = Return(failed.call(abortProcess, []));
+  failed.end = Return(failed.call(abortProcess, []));
   final target = link.add(SelectI64(last, last, link.offset(inbox, _front)));
   link
     ..write(fresh, 0, link.number(0))
@@ -186,31 +182,22 @@ LirFunction postMessage({Declaration? sender}) {
   write.write(at, 0, b.parameters.first);
   if (!single) write.write(at, 8, b.parameters.last);
   write.write(block, 8, write.offset(at, single ? 8 : 16));
-  _publish(f, write, inbox, gate, last);
-  return f.finish();
-}
+  write.add(ReleaseWord(gate));
 
-void _publish(
-  WordBuilder f,
-  WordBlock write,
-  ValueId inbox,
-  ValueId gate,
-  ValueId last,
-) {
-  // Release the complete batch before notifying. A contended gate (2)
-  // requires a broadcast even if another sender has already acquired it.
-  // A first message must also wake the owner waiting for an empty FIFO.
-  final released = f.block(), done = f.block(), signal = f.block();
-  final previous = write.call(exchangeWord, [gate, write.number(0)]);
-  final quiet = write.add(EqualI64(previous, write.number(1)));
-  write.end = Branch(quiet, released.edge(), signal.edge());
-  released.end = Branch(last, done.edge(), signal.edge());
+  // Only the owner waits on the condition. Adding the first message
+  // always needs the mutex, so its signal cannot miss the empty check.
+  final done = f.block(),
+      notify = f.block(),
+      signal = f.block(),
+      unlock = f.block();
+  write.end = Branch(locked, notify.edge(), done.edge());
   done.end = Return(done.number(0));
+  notify.end = Branch(last, unlock.edge(), signal.edge());
   signal
-    ..cold = true
-    ..lock(inbox)
-    ..wake(inbox, _ready)
-    ..end = Return(signal.call(_mutexUnlock, [inbox]));
+    ..call(_signal, [signal.offset(inbox, _ready)])
+    ..end = Jump(unlock.edge());
+  unlock.end = Return(unlock.call(_mutexUnlock, [inbox]));
+  return f.finish();
 }
 
 List<LirFunction> callbackServices(bool Function(Declaration) used) {
@@ -341,15 +328,15 @@ WordBlock receiveCallbacks(
   lock
     ..lock(inbox)
     ..end = Jump(poll.edge());
-  _claimInbox(f, poll, gate, inbox, detach);
+  _claimInbox(f, poll, gate, detach.edge());
   final head = detach.read(inbox, _front);
-  // Only a thread under this mutex can mark the gate contended. Release
-  // it before going to sleep or invoking any Dart code.
+  // Return a complete block chain to its sole reader. No allocation,
+  // wait for a message or Dart call keeps the publishing gate held here.
   final batch = f.block(1);
   detach
     ..write(inbox, _front, zero)
     ..write(inbox, _back, zero)
-    ..call(exchangeWord, [gate, zero])
+    ..add(ReleaseWord(gate))
     ..end = Branch(head, batch.edge([head]), empty.edge());
   empty.end = Branch(empty.read(data, _active), wait.edge(), done.edge());
   wait

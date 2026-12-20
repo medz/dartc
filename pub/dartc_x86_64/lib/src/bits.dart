@@ -27,7 +27,6 @@ extension on _Emitter {
 
   X64Condition _condition(ValueId id) {
     if (alloc.comparisons[id] case final op?) return _compare(op);
-    if (_zero == (id, a.offset)) return .notEqual;
     final r = _read(id, _tmp);
     a.test(r, r);
     return .notEqual;
