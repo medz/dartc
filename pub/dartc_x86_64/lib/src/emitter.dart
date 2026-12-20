@@ -450,13 +450,7 @@ final class _Emitter(
       case StackSpace():
         a.lea(d, Memory(_sp, offset: alloc.buffers[id]!));
       case DataAddress(:final symbol):
-        final at = isolated[symbol];
-        if (at != 0 && !relative.containsKey(id)) {
-          a.lea(
-            d,
-            at == null ? Memory.relative(symbol) : Memory(15, offset: at),
-          );
-        }
+        _dataAddress(d, id, symbol);
       case FrameAddress():
         a.mov(d, _fp);
       case ThreadPointer():

@@ -16,6 +16,32 @@ const exportUnlock = (library: 'libc', name: 'pthread_mutex_unlock');
 typedef _Entered = ({String? mutex, ValueId? cursor, ValueId? grant});
 
 extension on _Lowering {
+  WordOp? _call(ValueId id, StaticCall call) {
+    switch (call.target) {
+      case checkCallbackThread:
+        return _checkOwner();
+      case callbackStorage:
+        return DataAddress(callbackScalars);
+      case resumeNative:
+        return StoreWord(
+          _add(DataAddress(suspendedFrames)),
+          call.arguments.single,
+          .word,
+        );
+    }
+    if (_area case final area? when area.target == call.target) {
+      return _constructIn(id, call, area);
+    }
+    final bytes = _frames?[call.target] ?? 8 * call.signature.recordResult;
+    return CallDirect(
+      call.target,
+      bytes == 0 ? call.arguments : [...call.arguments, _add(_space(bytes))],
+      signature: call.signature,
+      collects: heapCalls.collecting.contains(call.target),
+      capture: call.target == suspendNative ? null : const {},
+    );
+  }
+
   /// Takes the lock before anything reads heap state, then notes where
   /// young memory stands.
   void _enter(CEntry entry) {

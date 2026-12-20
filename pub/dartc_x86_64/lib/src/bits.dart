@@ -25,6 +25,12 @@ extension on _Emitter {
     };
   }
 
+  void _dataAddress(int d, ValueId id, String symbol) {
+    final at = isolated[symbol];
+    if (at == 0 || relative.containsKey(id)) return;
+    a.lea(d, at == null ? Memory.relative(symbol) : Memory(15, offset: at));
+  }
+
   X64Condition _condition(ValueId id) {
     if (alloc.comparisons[id] case final op?) return _compare(op);
     final r = _read(id, _tmp);

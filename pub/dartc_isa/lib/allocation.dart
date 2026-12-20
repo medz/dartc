@@ -7,17 +7,6 @@ part 'loop_order.dart';
 part 'updates.dart';
 part 'registers.dart';
 
-/// Where a value is kept for all of its life: a register, or a slot of the
-/// frame.
-extension type const Location._(int _code) {
-  const factory inRegister(int number) = Location._;
-  factory inSlot(int index) => Location._(-1 - index);
-
-  bool get isRegister => _code >= 0;
-  int get register => _code;
-  int get slot => -1 - _code;
-}
-
 /// Where each value of [function] is kept. Constants are made where they are
 /// used, and a comparison used only by the next selection or branch is made
 /// there, so neither has a place.

@@ -424,19 +424,6 @@ final class _Lowering(
     ListLength(:final list) =>
       argumentVector ? LoadWord(list, .word) : CopyI64(list),
     ArgumentAt(:final list, :final index) => _argument(list, index),
-    StaticCall(target: checkCallbackThread) => _checkOwner(),
-    StaticCall(target: callbackStorage) => DataAddress(callbackScalars),
-    StaticCall(target: suspendNative, :final arguments) => CallDirect(
-      suspendNative,
-      arguments,
-      collects: true,
-      capture: null,
-    ),
-    StaticCall(target: resumeNative, :final arguments) => StoreWord(
-      _add(DataAddress(suspendedFrames)),
-      arguments.single,
-      .word,
-    ),
     StaticCall() => _call(id, operation),
     ConstructRecord(:final fields) => _construct(id, fields),
   };
@@ -456,19 +443,6 @@ final class _Lowering(
     final offset = _consumed;
     _consumed += bytes;
     return ObjectAddress(_result, _number(offset));
-  }
-
-  CallDirect _call(ValueId id, StaticCall call) {
-    if (_area case final area? when area.target == call.target) {
-      return _constructIn(id, call, area);
-    }
-    final bytes = _frames?[call.target] ?? 8 * call.signature.recordResult;
-    return CallDirect(
-      call.target,
-      bytes == 0 ? call.arguments : [...call.arguments, _add(_space(bytes))],
-      signature: call.signature,
-      collects: heapCalls.collecting.contains(call.target),
-    );
   }
 
   Null _writeField(

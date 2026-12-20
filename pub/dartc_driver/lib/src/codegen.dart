@@ -86,7 +86,7 @@ final class _Codegen(
     return _compileFunction(
       target,
       lir,
-      symbols[lir.declaration]!,
+      symbol(lir.declaration),
       symbol,
       isolated: isolated,
       hostLinked: hostLinked,
@@ -164,17 +164,7 @@ final class _Codegen(
     final fragments = <Fragment>[if (entry != null) emit(entry)];
     await _drain(functions).map(lower).map(emit).forEach(fragments.add);
     if (heapCalls.collecting.contains(suspendNative)) {
-      final exit = nativeExit();
-      if (legal != null) verifyLir(exit, legal);
-      fragments.add(
-        _compileService(
-          target,
-          exit,
-          libraries,
-          symbol,
-          hostLinked: hostLinked,
-        ),
-      );
+      fragments.add(emit(nativeExit()));
     }
     return (
       (fragments: fragments..addAll(helpers), imports: libraries),
