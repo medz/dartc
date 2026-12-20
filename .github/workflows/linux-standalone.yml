@@ -1,4 +1,4 @@
-name: Linux standalone byte transfer controls
+name: Linux standalone native revision and callers
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 340
     steps:
@@ -33,6 +33,7 @@ jobs:
         with:
           sdk: '3.14.0'
       - name: Bootstrap the pinned compiler on this runner
+        id: bootstrap
         working-directory: fixed
         shell: bash
         run: |
@@ -109,66 +110,67 @@ jobs:
             fi
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Compare overlap and disjoint transfers
+      - name: Trace the imported symbols back to compiled call sites
+        if: runner.os == 'Linux'
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
           {
-            set -euxo pipefail
-            dir=build/results/move
-            mkdir -p "$dir"
-            cp .github/standalone-witness/move/* "$dir/"
-            case "$(uname -m)" in aarch64) arch=arm64;; x86_64) arch=x64;; esac
-            cflags=(-O2 -g0 -Wall -Werror -fwrapv -Ibench/native/heap_calls)
-            clang "${cflags[@]}" test/parallel/linux.c -o "$dir/watch"
-            dart --enable-asserts "$dir/emit_move.dart" "$dir/leaf.o"
-            clang "${cflags[@]}" -c "$dir/move.c" -o "$dir/c.o"
-            clang "${cflags[@]}" -c "$dir/move.$arch.S" -o "$dir/asm.o"
-            for arm in c asm leaf; do
-              objdump -dr "$dir/$arm.o" > "$dir/$arm.S"
-              for n in 0 1;do
-                clang "${cflags[@]}" -DEXTRA=$n "$dir/caller.c" "$dir/$arm.o" -pthread -o "$dir/$arm-$n"
-              done
-            done
-            for policy in 0 auto 1,none;do
-              out="$dir/app-$policy"
-              build/dartc "$dir/program.dart" --parallel="$policy" --report-backend --symbols -o "$out" >"$out.build" 2>&1 || { head -n 16 "$out.build";exit 1; }
-              head -n 2 "$out.build"
-              grep -F "target=linux-$arch" "$out.build"
-              rc=0
-              build/dartc "$dir/program.dart" --parallel="$policy" --only-ssa --report-backend --symbols -o "$out-strict" > "$out.strict" 2>&1 || rc=$?
-              if [[ "$rc" != 0 ]];then
-                test "$rc" = 1 && test ! -e "$out-strict" || exit 1
-                grep -F 'Not supported yet:' "$out.strict"
-              else
-                cmp "$out" "$out-strict"
-              fi
-              nm -n "$out" > "$out.symbols"
-              readelf -WlSd "$out" >"$out.elf"
-              objdump -d "$out" >"$out.S"
-              if test "$policy" = 0;then
-                if grep -F 'linux.move' "$out.symbols";then exit 1;fi
-              else
-                for symbol in 'linux.move' 'dartc:runtime.moveMemory' 'dartc:runtime.runRanges' 'dartc:runtime.copyRange';do grep -F " $symbol" "$out.symbols";done
-                grep -E 'linux\.move$|dartc:runtime\.(copyRange|moveMemory|runRanges)$' "$out.symbols"
-                addr=$(awk '$3=="linux.move" {print $1}' "$out.symbols")
-                test -n "$addr"
-                start=$(objdump -h "$out"|awk '$2==".text"{print $4}')
-                at=$(objdump -h "$out"|awk '$2==".text"{print $6}')
-                n=$(wc -c < "$dir/leaf.o.bin")
-                dd if="$out" of="$out.move" bs=1 skip=$((16#$addr - 16#$start + 16#$at)) count="$n" status=none
-                cmp "$out.move" "$dir/leaf.o.bin"
-              fi
-            done
-            sha256sum "$dir/"{*.c,*.dart,*.o,*.bin,move.*.S,*.move} > "$dir/inputs.sha256"
-          } 2>&1 | tee build/results/commands.log
-          export DARTC_BENCH_LOG="$PWD/build/results/transfers.jsonl"
-          dart run build/results/move/run.dart 2>&1 | tee build/results/move.log
+            set -eu
+            p=build/results
+            out="$p/callers"
+            mkdir -p "$out"
+            entry=$(sed -n 's/^Compiler entry //p' "$p/build.txt")
+            test -f "$entry"
+            sha256sum "$entry" build/dartc > "$out/images.sha256"
+            build/dartc "$entry" --parallel --symbols --report-backend -o "$out/dartc" > "$out/ownership" 2>&1
+            head -n 2 "$out/ownership"
+            sha256sum "$out/dartc" >> "$out/images.sha256"
+            readelf -hWldS "$out/dartc" > "$out/headers"
+            nm -n --defined-only "$out/dartc" > "$out/symbols"
+            nm -D --undefined-only "$out/dartc" > "$out/undefined"
+            nm -D --undefined-only build/dartc > "$out/release.undefined"
+            cmp "$out/undefined" "$out/release.undefined"
+            readelf -Wr "$out/dartc" | grep 'R_.*_GLOB_DAT' > "$out/imports"
+            objcopy --only-section=.text -O binary "$out/dartc" "$out/debug.bin"
+            objcopy --only-section=.text -O binary build/dartc "$out/plain.bin"
+            cmp "$out/plain.bin" "$out/debug.bin"
+            sha256sum "$out/"*.bin >> "$out/images.sha256"
+            rc=0
+            build/dartc "$entry" --parallel --only-ssa --report-backend -o "$out/strict" > "$out/strict.log" 2>&1 || rc=$?
+            echo "$rc" > "$out/strict.status"
+            if test "$rc" != 0; then
+               test "$rc" = 1 && test ! -e "$out/strict" && grep -F 'Not supported yet:' "$out/strict.log" || exit 1
+            else
+               cmp build/dartc "$out/strict"
+            fi
+            "$out/dartc" test/parallel/shutdown.dart --only-ssa --parallel --report-backend -o "$out/shutdown" > "$out/child.log" 2>&1
+            "$out/shutdown" 24000000 24000001 7 > "$out/answer"
+            printf '1954913424\n7\n' | cmp - "$out/answer"
+            wc -l "$out/"{symbols,undefined,imports}
+            dart .github/standalone-witness/call_sites.dart "$out"
+            awk -F '\t' 'NR>1{print $1, $4, $5}' "$out/calls.tsv" | grep -v ' dart\.' || true
+            awk -F '\t' 'NR>1 && NF<3 || NR>1 && $3==""{print; miss++} END{exit (miss>0)}' "$out/owners.tsv"
+          } 2>&1 | tee build/results/owners.log
+      - name: Measure revisions with default, strict and adaptive policies
+        if: ${{ !cancelled() && steps.bootstrap.outcome == 'success' }}
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          for build in default strict adaptive strict-adaptive; do
+            options=(--report-backend)
+            case "$build" in strict*) options+=(--only-ssa);; esac
+            case "$build" in *adaptive) options+=(--parallel=auto);; esac
+            export DARTC_BENCH_LOG="$PWD/build/results/revision-$build.jsonl"
+            dart run bench/compare.dart --with="$PWD/build/seed/dartc" 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197 HEAD -- "${options[@]}" 2>&1 | tee "build/results/revision-$build.log"
+          done
           git diff --exit-code --stat
+          find .dart_tool/compare -type f -name 'dartc-*' -path '*/build/*' -exec shasum -a 256 {} \; | tee build/results/compilers.sha256
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: move-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: revision-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error
