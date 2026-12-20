@@ -4,24 +4,35 @@ const _arc = (library: 'dartc:math', name: 'principalArc');
 const _pi = 3.141592653589793;
 const _piLow = 1.2246467991473532e-16;
 
-// Each row is a power of two (or zero), atan(a) and its residual.
-// Evaluate the alternating series at 1/8, 1/4 and 1/2.
+// Evaluate atan(a) at 0, 1/8, 1/4, 1/2 and 1 by the alternating
+// series and pi/4. Truncate its high part and each quadrant offset
+// to 48 significant bits. Their sum is exact (lowest bit 2^-51).
 const _angles = _Table('dartc:math.angles', [
-  0.0,
-  0.0,
-  0.0,
+  0,
+  0,
+  0,
   0.125,
-  0.12435499454676144,
-  -3.1253241424539383e-18,
+  0.12435499454676124,
+  1.9116370516694847e-16,
   0.25,
-  0.24497866312686414,
-  1.0698755618734451e-17,
+  0.24497866312686334,
+  8.156104484719729e-16,
   0.5,
-  0.4636476090008061,
-  2.2698777452961687e-17,
-  1.0,
-  _pi / 4,
-  _piLow / 4,
+  0.46364760900080526,
+  8.553660459218291e-16,
+  1,
+  0.7853981633974456,
+  2.6951514290790595e-15,
+]);
+const _offsets = _Table('dartc:math.offsets', [
+  0,
+  0,
+  -1.5707963267948912,
+  -5.390302858158119e-15,
+  -3.1415926535897825,
+  -1.0780605716316238e-14,
+  1.5707963267948912,
+  5.390302858158119e-15,
 ]);
 const _arcCoefficients = _Table('dartc:math.asin', [
   0.16666666666666666,
@@ -76,15 +87,17 @@ extension on _Numbers {
     final left = negative(input);
     final sign = both(input, word(0x8000000000000000));
     returnIf(earlier(one.bits, t.bits), () => literal(double.nan));
-    returnIf(
-      equal(t.bits, one.bits),
-      () => select(
-        cosine,
-        select(left, literal(_pi), literal(0.0)),
-        real(either(sign, literal(_pi / 2).bits)),
+    final outer = earlier(half.bits, t.bits);
+    // The outer interval contributes twice the reduced angle. Use the
+    // same four offsets as atan2. The low index bit selects a quarter
+    // turn, the high bit the negative half of the cosine domain.
+    final index = add(
+      AddI64(
+        add(XorI64(outer, cosine)),
+        add(ShiftLeftI64(both(cosine, left), word(1))),
       ),
     );
-    final outer = earlier(half.bits, t.bits);
+    final (base, low) = _offset(index);
     final reduce = program.block(), evaluate = program.block(3);
     block.end = Branch(
       outer,
@@ -94,27 +107,20 @@ extension on _Numbers {
     block = reduce;
     final s = half * (one - t);
     final a = s.root, q = a * a;
-    final tail = ((s - q) - a.productError(a, q)) / (a + a);
-    block.end = Jump(evaluate.edge([a.bits, s.bits, tail.bits]));
+    // 2*(sqrt(s)-a) has first order term (s-a²)/a. At the
+    // endpoints a and its correction are both exactly zero.
+    final divisor = select(equal(t.bits, one.bits), one, a);
+    final tail = ((s - q) - a.productError(a, q)) / divisor;
+    block.end = Jump(evaluate.edge([(a + a).bits, s.bits, tail.bits]));
 
     block = evaluate;
     final [root, square, residual] = evaluate.parameters;
-    final v = _arcTail(real(square));
-    final r = real(residual);
-    final c = real(root) * v + (r + r * v);
-    final scale = select(outer, literal(2.0), one);
-    final opposite = both(cosine, left);
-    final direct = both(equal(outer, cosine), not(opposite));
-    returnIf(direct, () => real(either(sign, (scale * (real(root) + c)).bits)));
-
-    final across = both(outer, cosine);
-    final base = select(across, literal(_pi), literal(_pi / 2));
-    final small = select(across, literal(_piLow), literal(_piLow / 2));
-    final factor = select(both(not(outer), left), one, -scale);
-    final (h, l) = base.leadingSum(factor * real(root));
-    final result = h + (l + (small + factor * c));
+    final v = _arcTail(real(square)), r = real(residual);
+    final c = r.plusProduct(r, v).plusProduct(real(root), v);
+    final (h, l) = base.leadingSum(real(root));
+    final result = h + (l + (low + c));
     return finish(
-      real(either(add(SelectI64(cosine, word(0), sign)), result.bits)),
+      real(either(add(SelectI64(cosine, word(0), sign)), result.absolute.bits)),
     );
   }
 
@@ -124,14 +130,23 @@ extension on _Numbers {
   /// 2*(1/16)^16*C(34,17)/(4^17*35*(3/4)^17) before rounding.
   _Real _arcTail(_Real s) => s * s.balanced(_arcCoefficients);
 
+  (_Real, _Real) _offset(ValueId index) {
+    final at = add(
+      AddI64(
+        add(DataAddress(_offsets.symbol)),
+        add(ShiftLeftI64(index, word(4))),
+      ),
+    );
+    return (real(add(LoadF64(at))), real(add(LoadF64(at, 8))));
+  }
+
   LirFunction _direction() {
     final [u, v] = entry.parameters;
     final a = real(u).absolute, b = real(v).absolute;
+    final swap = earlier(b.bits, a.bits);
+    final x = select(swap, a, b), y = select(swap, b, a);
     final inf = literal(double.infinity).bits;
-    returnIf(
-      either(earlier(inf, a.bits), earlier(inf, b.bits)),
-      () => literal(double.nan),
-    );
+    returnIf(earlier(inf, x.bits), () => literal(double.nan));
     final left = negative(v);
     final sign = both(u, word(0x8000000000000000));
     returnIf(
@@ -140,57 +155,47 @@ extension on _Numbers {
           real(either(sign, add(SelectI64(left, literal(_pi).bits, word(0))))),
     );
 
-    final swap = earlier(b.bits, a.bits);
-    final y = select(swap, b, a), x = select(swap, a, b);
-    final (h, l) = _acute(y, x);
-    returnIf(not(either(swap, left)), () => real(either(sign, (h + l).bits)));
-    final base = select(swap, literal(_pi / 2), literal(_pi));
-    final low = select(swap, literal(_piLow / 2), literal(_piLow));
-    final minus = add(XorI64(left, swap));
-    final (s, e) = base.leadingSum(select(minus, -h, h));
-    final angle = s + (e + (select(minus, -l, l) + low));
-    return finish(real(either(sign, angle.bits)));
+    // A signed offset folds all four quadrants onto the same addition:
+    // |theta| = |atan(y/x) + [0,-pi/2,-pi,pi/2][swap+2*left]|.
+    final index = add(AddI64(swap, add(ShiftLeftI64(left, word(1)))));
+    final (base, low) = _offset(index);
+    _Real oriented(_Real t) => real(either(sign, t.absolute.bits));
+    final gap = add(SubI64(x.bits, y.bits));
+    // With a gap of 31 exponent units the cubic term is less than
+    // 2^-60 of y/x. Equal infinities reduce to the pair (1,1) below.
+    final tiny = not(earlier(gap, word(31 << 52)));
+    final axis = either(
+      not(y.bits),
+      both(equal(x.bits, inf), not(equal(x.bits, y.bits))),
+    );
+    returnIf(either(tiny, axis), () => oriented(base + (low + y / x)));
+    final (xs, ys, delta) = _normalized(x, y, gap);
+    return finish(oriented(_acute(ys, xs, delta, base, low)));
+  }
+
+  /// Scale a subnormal pair together before normalizing. In the ordinary
+  /// case changing the larger exponent to zero preserves the gap.
+  (_Real, _Real, ValueId) _normalized(_Real x, _Real y, ValueId gap) {
+    final adjust = program.block(), done = program.block(2);
+    block.end = Branch(
+      earlier(y.bits, word(1 << 52)),
+      adjust.edge(),
+      done.edge([x.bits, gap]),
+    );
+    block = adjust;
+    final scale = literal(18446744073709551616.0);
+    final a = (x * scale).bits, b = (y * scale).bits;
+    block.end = Jump(done.edge([a, add(SubI64(a, b))]));
+    block = done;
+    final [w, delta] = done.parameters;
+    final xs = real(either(fraction(w), word(1023 << 52)));
+    return (xs, real(add(SubI64(xs.bits, delta))), delta);
   }
 
   /// Fold y/x onto an axis at 0, 1/8, 1/4, 1/2 or 1. Rounding the
-  /// difference between the encodings to units of 2^52 keeps y/x
-  /// within a factor 3/2 of any nonzero axis. In each exponent bin the
-  /// significands differ by at most 1/2 after adjusting for the carry.
-  (_Real, _Real) _acute(_Real y, _Real x) {
-    final unequal = program.block(), small = program.block();
-    final compute = program.block(), done = program.block(2);
-    block.end = Branch(
-      equal(x.bits, y.bits),
-      done.edge([literal(_pi / 4).bits, literal(_piLow / 4).bits]),
-      unequal.edge(),
-    );
-    block = unequal;
-    // A gap of 31 exponents implies y/x < 2^-30. The cubic term
-    // changes the ratio by less than 2^-60 of its magnitude.
-    final gap = add(SubI64(x.bits, y.bits));
-    final extreme = either(
-      not(y.bits),
-      equal(x.bits, literal(double.infinity).bits),
-    );
-    block.end = Branch(
-      either(extreme, not(earlier(gap, word(31 << 52)))),
-      small.edge(),
-      compute.edge(),
-    );
-    block = small;
-    block.end = Jump(done.edge([(y / x).bits, word(0)]));
-    block = compute;
-    // Scale subnormals together before setting the larger exponent
-    // to zero. Neither product can overflow on this edge.
-    final factor = select(
-      earlier(y.bits, word(1 << 52)),
-      scale(word(1087)),
-      literal(1.0),
-    );
-    final a = (x * factor).bits, b = (y * factor).bits;
-    final delta = add(SubI64(a, b));
-    final xs = real(either(fraction(a), word(1023 << 52)));
-    final ys = real(add(SubI64(xs.bits, delta)));
+  /// encoding gap to units of 2^52 keeps y/x within a factor of 3/2
+  /// of any nonzero axis.
+  _Real _acute(_Real y, _Real x, ValueId delta, _Real base, _Real low) {
     final units = exponent(block.offset(delta, 1 << 51));
     final index = add(
       SelectI64(earlier(units, word(4)), add(SubI64(word(4), units)), word(0)),
@@ -199,13 +204,10 @@ extension on _Numbers {
       AddI64(add(DataAddress(_angles.symbol)), add(MulI64(index, word(24)))),
     );
     _Real read(int offset) => real(add(LoadF64(at, offset)));
-    final (z, error) = _difference(ys, xs, read(0));
-    final (h, l) = read(8).leadingSum(z);
-    block.end = Jump(
-      done.edge([h.bits, (l + _seriesTail(z, read(16), error)).bits]),
-    );
-    block = done;
-    return (real(done.parameters.first), real(done.parameters.last));
+    final axis = read(0), head = read(8), tail = read(16);
+    final (z, error) = _difference(y, x, axis);
+    final (h, l) = (base + head).leadingSum(z);
+    return h + (l + _seriesTail(z, low + tail, error));
   }
 
   /// tan(atan(y/x) - atan(a)). Only one division is needed. Multiplying

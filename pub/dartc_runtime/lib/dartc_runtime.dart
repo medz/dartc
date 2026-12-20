@@ -41,7 +41,11 @@ final numericServices = {
 
 final numericTables = {
   for (final t in [
+    _lattice,
+    _sines,
+    _cosines,
     _angles,
+    _offsets,
     _arcCoefficients,
     _atanCoefficients,
     _expGrid,
@@ -49,6 +53,7 @@ final numericTables = {
     _expTerms,
   ])
     t.symbol: t.bytes,
+  _circle: _circleTable,
   _reciprocal: _reciprocalTable,
   _logGrid: _logarithms,
 };

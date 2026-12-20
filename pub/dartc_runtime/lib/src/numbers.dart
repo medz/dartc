@@ -35,7 +35,8 @@ final class _Real(final _Numbers owner, final ValueId bits) {
   _Real plusProduct(_Real x, _Real y) =>
       owner.real(owner.add(ProductF64(.accumulate, x.bits, y.bits, bits)));
 
-  /// An exact two-term sum when |this| >= |y| or the first term is zero.
+  /// An exact two-term sum when |this| >= |y| or the first term is
+  /// a multiple of the spacing at y (including a zero first term).
   (_Real, _Real) leadingSum(_Real y) {
     final h = this + y;
     return (h, y - (h - this));
@@ -72,14 +73,6 @@ final class _Real(final _Numbers owner, final ValueId bits) {
       terms = pairs(terms.elementAt);
     }
     return terms.single;
-  }
-
-  _Real polynomial(List<double> coefficients) {
-    var p = owner.literal(coefficients.last);
-    for (var i = coefficients.length - 2; i >= 0; i--) {
-      p = owner.literal(coefficients[i]) + this * p;
-    }
-    return p;
   }
 }
 

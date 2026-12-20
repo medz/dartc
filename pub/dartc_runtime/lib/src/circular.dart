@@ -67,6 +67,62 @@ Uint8List _reciprocalTable() {
   return data.buffer.asUint8List();
 }
 
+// The lattice frequency, integer rounding bias and the negative
+// step in three terms. The first 33 bits leave room for a 20-bit
+// integer multiplier. The remaining two pieces round the residuals.
+const _lattice = _Table('dartc:math.lattice', [
+  5.092958178940651,
+  6755399441055744.0,
+  -0.1963495408417657,
+  -7.59637563313274e-12,
+  -4.401949831479e-28,
+]);
+
+// The nine sines of k*pi/16 in the first quadrant and their residuals.
+// Compute with repeated half-angle square roots to 135 decimal places.
+// Store half a turn and one more quadrant for the cosine.
+// The high phase bit flips both signs and cancels in their ratio.
+const _circle = 'dartc:math.circle';
+Uint8List _circleTable() {
+  const quadrant = [
+    (0.0, 0.0),
+    (0.19509032201612828, -7.991079068461731e-18),
+    (0.3826834323650898, -1.0050772696461588e-17),
+    (0.5555702330196022, 4.709410940561677e-17),
+    (0.7071067811865476, -4.833646656726457e-17),
+    (0.8314696123025452, 1.4073856984728024e-18),
+    (0.9238795325112867, 1.7645047084336677e-17),
+    (0.9807852804032304, 1.8546939997825006e-17),
+    (1.0, 0.0),
+  ];
+  final data = ByteData(24 * 16);
+  for (var i = 0; i < 24; i++) {
+    final k = i & 15;
+    final (h, l) = quadrant[k <= 8 ? k : 16 - k];
+    final negative = i & 16 != 0;
+    data
+      ..setFloat64(16 * i, negative ? -h : h, Endian.little)
+      ..setFloat64(16 * i + 8, negative ? -l : l, Endian.little);
+  }
+  return data.buffer.asUint8List();
+}
+
+// Interpolate (sin(r)/r-1)/s and (cos(r)-1)/s in s=r² at the four
+// roots of T4 on [0,.01]. The series alternate with decreasing terms,
+// giving error bounds of 2*(.01/4)^4 divided by 11! and by 10!.
+const _sines = _Table('dartc:math.sines', [
+  -0.16666666666666666,
+  0.00833333333332707,
+  -0.00019841269528154617,
+  0.0000027552309243907654,
+]);
+const _cosines = _Table('dartc:math.cosines', [
+  -0.5,
+  0.04166666666659778,
+  -0.0013888888544469368,
+  0.000024796076411816044,
+]);
+
 LirFunction _trigonometric(
   NumericFunction function,
   Declaration target,
@@ -102,114 +158,97 @@ extension on _Numbers {
       earlier(a.bits, word(996 << 52)),
       () => select(equal(mode, word(1)), literal(1.0), x),
     );
-    final (q, h, l) = _angle(a);
-    final tangent = equal(mode, word(2));
-    final phase = add(AddI64(q, mode));
-    final odd = both(phase, word(1));
-    final bit = add(ShiftRightI64(phase, 1));
-    final invert = add(
-      XorI64(both(bit, word(1)), both(not(mode), negative(input))),
-    );
-    _Real signed(_Real value) =>
-        real(add(XorI64(value.bits, add(ShiftLeftI64(invert, word(63))))));
+    final (k, h, l) = _angle(a);
+    final cosine = equal(mode, word(1));
+    final phase = add(AddI64(k, add(ShiftLeftI64(cosine, word(3)))));
+    final index = add(ShiftLeftI64(both(phase, word(15)), word(4)));
+    final row = add(AddI64(add(DataAddress(_circle)), index));
+    _Real read(int offset) => real(add(LoadF64(row, offset)));
+    final u = read(0), du = read(8), v = read(128), dv = read(136);
 
     final t = h * h;
-    final sine = program.block(), cosine = program.block(2);
-    // One series suffices except for tangent. Only the tangent path
-    // uses the sine and its residual after evaluating the cosine.
-    block.end = Branch(
-      either(tangent, not(odd)),
-      sine.edge(),
-      cosine.edge([word(0), word(0)]),
-    );
-    block = sine;
-    final ss = t.polynomial(_series(3, 17));
-    final (s, sl) = h.sum(h * t * ss + l * (literal(1.0) - t * literal(0.5)));
-    returnIf(not(tangent), () => signed(s));
-    block.end = Jump(cosine.edge([s.bits, sl.bits]));
-
-    block = cosine;
-    final half = literal(0.5);
-    final (u, v) = literal(1.0).sum(-(half * t));
-    final cc = t.polynomial(_series(4, 18));
-    final (c, cl) = u.sum(
-      (v - (h * l + half * h.productError(h, t))) + t * t * cc,
-    );
-    returnIf(not(tangent), () => signed(c));
-
-    final sin = real(cosine.parameters.first),
-        low = real(cosine.parameters.last);
-    final n = select(odd, -c, sin), nl = select(odd, -cl, low);
-    final d = select(odd, sin, c), dl = select(odd, low, cl);
-    final quotient = n / d;
-    final p = quotient * d;
-    final y =
-        quotient +
-        (((n - p) - quotient.productError(d, p)) + (nl - quotient * dl)) / d;
-    return finish(select(negative(input), -y, y));
-  }
-
-  /// Factorial coefficients of like parity. In [-pi/4,pi/4] the
-  /// first omitted terms are bounded by (pi/4)^19/19! and (pi/4)^20/20!.
-  List<double> _series(int start, int end) {
-    var factorial = 1;
-    final values = <double>[];
-    for (var i = 1; i <= end; i++) {
-      factorial *= i;
-      if (i >= start && (i - start).isEven) {
-        values.add((i & 2 == 0 ? 1.0 : -1.0) / factorial);
-      }
+    final ds = l.plusProduct(h * t, t.balanced(_sines));
+    final dc = t * t.balanced(_cosines);
+    (_Real, _Real) rotate(_Real a, _Real al, _Real b, _Real bl) {
+      final p = b * h;
+      final error = b.productError(h, p).plusProduct(bl, h);
+      final correction = (al + error).plusProduct(b, ds).plusProduct(a, dc);
+      final (main, low) = a.leadingSum(p);
+      return main.leadingSum(low + correction);
     }
-    return values;
+
+    final (n, nl) = rotate(u, du, v, dv);
+    _Real signed(_Real y) {
+      final sign = both(input, word(0x8000000000000000));
+      return real(add(XorI64(y.bits, sign)));
+    }
+
+    returnIf(not(equal(mode, word(2))), () {
+      final y = select(cosine, n, signed(n));
+      final flip = add(ShiftLeftI64(both(phase, word(16)), word(59)));
+      return real(add(XorI64(y.bits, flip)));
+    });
+
+    // The tangent uses both rotated coordinates and their residuals.
+    final (d, dl) = rotate(v, dv, -u, -du);
+    final inverse = literal(1.0) / d;
+    final quotient = n * inverse;
+    final p = quotient * d;
+    final error =
+        ((n - p) - quotient.productError(d, p)) + (nl - quotient * dl);
+    return finish(signed(quotient.plusProduct(error, inverse)));
   }
 
-  /// Return a quadrant and two terms of the distance to its axis.
+  /// Return a grid index modulo 32 and the two terms of the distance
+  /// from it. For x < 2^17, round(16*x/pi) fits in 20 bits. Either
+  /// neighbour of a rounded tie leaves |r| < 0.1.
   (ValueId, _Real, _Real) _angle(_Real x) {
-    final reduce = program.block(),
-        medium = program.block(),
-        large = program.block();
-    final done = program.block(3);
+    final medium = program.block(),
+        large = program.block(),
+        done = program.block(3);
     block.end = Branch(
-      earlier(literal(_pi / 4).bits, x.bits),
-      reduce.edge(),
-      done.edge([word(0), x.bits, word(0)]),
-    );
-    block = reduce;
-    block.end = Branch(
-      earlier(x.bits, word(1043 << 52)),
+      earlier(x.bits, word(1040 << 52)),
       medium.edge(),
       large.edge(),
     );
     block = medium;
-    // The significant bits of q and of the first term of pi/2 fit
-    // together in the significand. Subtract before combining lower terms.
-    final (q, n) = (x * literal(0.6366197723675814)).rounded();
-    final p = x - q * literal(1.570796325802803);
-    final mid = literal(9.920935796805404e-10);
+    final table = add(DataAddress(_lattice.symbol));
+    _Real read(int i) => real(add(LoadF64(table, i)));
+    final frequency = read(0),
+        bias = read(8),
+        step = read(16),
+        mid = read(24),
+        low = read(32);
+    // The biased value already contains the five phase bits.
+    final biased = x * frequency + bias;
+    final q = biased - bias;
+    final p = x.plusProduct(q, step);
     final product = q * mid;
-    final (h, l) = p.sum(-product);
-    final error =
-        q.productError(mid, product) + q * literal(1.6446256936324258e-26);
-    final (r, s) = h.sum(l - error);
-    block.end = Jump(done.edge([both(n, word(3)), r.bits, s.bits]));
+    // Even if |p| < |product|, p is a multiple of ulp(product):
+    // x and q*step are both many binades above the correction.
+    // Cancellation is then exact and addition can lose only a low bit.
+    final (h, l) = p.leadingSum(product);
+    final error = q.productError(mid, product).plusProduct(q, low);
+    final (r, s) = h.leadingSum(l + error);
+    block.end = Jump(done.edge([biased.bits, r.bits, s.bits]));
 
     block = large;
     _wideAngle(x, done);
     block = done;
-    final [quadrant, hi, lo] = done.parameters;
-    return (quadrant, real(hi), real(lo));
+    final [phase, hi, lo] = done.parameters;
+    return (phase, real(hi), real(lo));
   }
 
   /// Multiply the 53-bit significand by a window of 2/pi. Write
   /// x = m * 2^(e-52), B = 2^27. With k = floor(e/27) - 2, the
-  /// remaining shift e - 52 - 27*k lies in [2,28]. Earlier digits
-  /// contribute multiples of four. Eleven digits leave at least
-  /// 11*27 - 54 - 28 = 215 places beyond the binary point.
+  /// shift for 16*x/pi is e + 3 - 52 - 27*k in [5,31]. Earlier digits
+  /// contribute multiples of 32. Eleven digits leave at least
+  /// 11*27 - 54 - 31 = 212 places beyond the binary point.
   void _wideAngle(_Real x, WordBlock done) {
     const mask = (1 << 27) - 1;
     final e = block.offset(exponent(x.bits), -1023);
     final index = add(UnsignedDivideI64(e, word(27)));
-    final shift = add(SubProductI64(block.offset(e, 2), index, word(27)));
+    final shift = add(SubProductI64(block.offset(e, 5), index, word(27)));
     final m = either(fraction(x.bits), word(1 << 52));
     final a = both(m, word(mask)), b = add(ShiftRightI64(m, 27));
     final base = add(
@@ -260,11 +299,10 @@ extension on _Numbers {
     final (r, delta) = convert(integral).sum(u);
     final factor = scale(add(SubI64(word(1023), bits)));
     final (h, l) = (r * factor).sum((delta + v) * factor);
-    final halfPi = literal(_pi / 2);
-    final p = h * halfPi;
-    final err =
-        h.productError(halfPi, p) + l * halfPi + h * literal(_piLow / 2);
+    final step = literal(_pi / 16);
+    final p = h * step;
+    final err = h.productError(step, p) + l * step + h * literal(_piLow / 16);
     final (y, z) = p.sum(err);
-    block.end = Jump(done.edge([both(n, word(3)), y.bits, z.bits]));
+    block.end = Jump(done.edge([n, y.bits, z.bits]));
   }
 }

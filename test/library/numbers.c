@@ -36,7 +36,11 @@ int main(void) {
       !near(tangent(DBL_MAX), -0x1.4530cfe729484p-8)) return 2;
 
   const double pi = 0x1.921fb54442d18p+1;
-  if (!near(arcSine(0.5), pi / 6) || !near(arcCosine(0.5), pi / 3) ||
+  // At the rounded value of pi/2 the tangent is large but finite.
+  if (!near(tangent(pi / 2), 0x1.d02967c31cdb5p+53) ||
+      bits(arcSine(-0.0)) != bits(-0.0) || bits(arcCosine(1)) != 0 ||
+      arcCosine(-1) != pi || arcSine(-1) != -pi / 2 ||
+      !near(arcSine(0.5), pi / 6) || !near(arcCosine(0.5), pi / 3) ||
       !near(arcTangent(0.5), 0x1.dac670561bb4fp-2) ||
       !near(angle(0.5, -1), 0x1.56c6e7397f5aep+1) ||
       !invalid(arcSine(2)) || !invalid(arcCosine(-2)) ||
