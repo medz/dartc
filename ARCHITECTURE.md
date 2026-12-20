@@ -744,7 +744,11 @@ For [process handles](src/sdk/std/lib/ffi/dynamic_library.dart#L12-L16)
 the front end records the native declaration as well as the symbol name.
 If every open denotes the process and every lookup names the matching
 allocator or deallocator, the [driver](pub/dartc_driver/lib/src/foreign.dart)
-can bind the addresses locally. Each handle keeps its own open bit, shared
+can bind the addresses locally. A checked `lookupFunction` can give the
+address a [pointee type](src/sdk/std/lib/ffi/ffi.dart#L40-L43). The native
+and Dart signatures must agree, and the allocation still takes
+[`Size`](src/sdk/std/lib/ffi/c_type.dart#L539-L575). The finalizer has its
+own `Pointer<Void>` contract. Each handle keeps its own open bit, shared
 by its aliases. A private allocation owns one mapping with its extent
 immediately before the aligned result. A named library may supply its own
 functions with those same names. Any named open or arbitrary lookup keeps

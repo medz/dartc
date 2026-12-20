@@ -67,7 +67,10 @@ extension on _Builder {
         ),
         _ => throw const _OutsideSlice(),
       };
-      final service = _resourceFunction(native);
+      // lookup has checked the Dart and native pointer types agree. The
+      // allocator passes the address unchanged for every pointee type.
+      // Finalizer declarations still require their exact Pointer<Void>.
+      final service = _resourceFunction(native, typedPointers: true);
       final symbol = _cString(
         name,
         service: service?.name == name ? service : null,

@@ -18,7 +18,7 @@ bool _nativeCallback(DartType type) =>
 
 // Both platform ABIs put a size_t or a pointer in the first integer
 // argument register. Only the allocating call has a result word.
-Declaration? _resourceFunction(DartType? type) {
+Declaration? _resourceFunction(DartType? type, {bool typedPointers = false}) {
   if (type is! FunctionType ||
       type.nullabilitySuffix != .none ||
       type.typeParameters.isNotEmpty ||
@@ -26,9 +26,11 @@ Declaration? _resourceFunction(DartType? type) {
       !type.formalParameters.single.isRequiredPositional) {
     return null;
   }
+  bool pointer(DartType t) =>
+      typedPointers ? _ffi(t, 'Pointer') : _voidPointer(t);
   final arg = type.formalParameters.single.type;
-  if (_voidPointer(type.returnType) && _ffi(arg, 'Size')) return nativeAllocate;
-  if (_ffi(type.returnType, 'Void') && _voidPointer(arg)) return nativeFree;
+  if (pointer(type.returnType) && _ffi(arg, 'Size')) return nativeAllocate;
+  if (_ffi(type.returnType, 'Void') && pointer(arg)) return nativeFree;
   return null;
 }
 

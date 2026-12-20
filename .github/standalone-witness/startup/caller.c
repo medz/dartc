@@ -70,8 +70,14 @@ int main(int argc, char **argv) {
 #endif
   if (line(1)) return 1;
   if (argc < 2) return line(-2);
-  uint64_t rounds, sum=0;
+  uint64_t rounds;
   if (!parse((const unsigned char*)argv[1],&rounds)) return line(-1);
+#ifdef PAIR
+  int exercise(int64_t);
+  if (exercise((int64_t)rounds)) return 1;
+  return line(rounds >> 63 ? 0 : rounds);
+#else
+  uint64_t sum=0;
   if (!(rounds >> 63)) {
     for(uint64_t j=0; j<rounds; ++j) {
       for(int i=2; i<argc; ++i) {
@@ -82,4 +88,5 @@ int main(int argc, char **argv) {
     }
   }
   return line(sum);
+#endif
 }

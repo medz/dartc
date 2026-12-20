@@ -9,24 +9,25 @@ void main() {
   alias.close();
   final allocate = other
       .lookupFunction<
-        Pointer<Void> Function(Size),
-        Pointer<Void> Function(int)
+        Pointer<Uint8> Function(Size),
+        Pointer<Uint8> Function(int)
       >('malloc');
   final bytes = allocate(32);
   try {
     final drop = first
         .lookupFunction<
-          Void Function(Pointer<Void>),
-          void Function(Pointer<Void>)
+          Void Function(Pointer<Uint8>),
+          void Function(Pointer<Uint8>)
         >('free');
     drop(bytes);
     print(0);
   } on StateError {
-    print(1);
+    bytes[31] = 1;
+    print(bytes[31]);
     final release = other
         .lookupFunction<
-          Void Function(Pointer<Void>),
-          void Function(Pointer<Void>)
+          Void Function(Pointer<Uint8>),
+          void Function(Pointer<Uint8>)
         >('free');
     release(bytes);
   }
