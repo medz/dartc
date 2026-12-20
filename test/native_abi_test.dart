@@ -123,14 +123,16 @@ void main() {
     );
   }
   test('a later invocation cannot overwrite a retained native value', () async {
+    final output = '$work/retained';
     final result = await command([
       '$_suite/retained.dart',
       '--only-ssa',
       '-o',
-      '$work/retained',
+      output,
     ]);
-    expect(result.code, isNot(0));
-    expect(result.errors, contains('Not supported yet: `origin(i, i + 1)`'));
+    expect(result.code, 1);
+    expect(result.errors, contains('retained.dart:15:21: Not supported yet: '));
+    expect(File(output).existsSync(), isFalse);
   });
 
   test(
