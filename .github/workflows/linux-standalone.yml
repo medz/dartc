@@ -1,4 +1,4 @@
-name: Linux standalone mixed and kernel boundaries
+name: Linux standalone stack limits and C host boundaries
 
 on:
   push:
@@ -366,6 +366,138 @@ jobs:
           for k in 512 1536;do (ulimit -Ss "$k"; "$p/stack") | tee "$p/depth.$k";done
           test "$(cat "$p/depth.512")" -gt 0
           test "$(cat "$p/depth.1536")" -gt "$(cat "$p/depth.512")"
+      - name: Exercise stack discovery with short reads and interrupts
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=build/results/stack
+          mkdir -p "$p"
+          ulimit -c 0
+          cc -O2 -Wall -Werror .github/standalone-witness/map_reads.c -o "$p/short"
+          build/dartc test/crossing/stack.dart --report-backend --symbols -o "$p/stack" > "$p/stack.build" 2>&1
+          grep -F "backend=mixed " "$p/stack.build"
+          readelf -Wlds "$p/stack" >"$p/stack.elf"
+          nm -D --undefined-only "$p/stack" >"$p/stack.undefined"
+          cat "$p/stack.undefined"
+          if grep -E 'pthread_|prlimit|getrlimit| (ioctl|open|read|close)$' "$p/stack.undefined"; then exit 1; fi
+          for k in 512 1536;do
+            (
+              ulimit -Ss "$k"
+              strace -s64 -o "$p/natural.$k.trace" "$p/stack" | tee "$p/natural.$k"
+              strace -s64 -o "$p/compat.$k.trace" -e inject=ioctl:error=ENOTTY "$p/stack" | tee "$p/compat.$k"
+              grep -Fq 'ENOTTY' "$p/compat.$k.trace"
+              nth=$(awk '/^read\(/{++n;if ($0~/, 1024\) +=/) {print n;exit}}' "$p/compat.$k.trace")
+              test -n "$nth"
+              strace -s64 -o "$p/retry.$k.trace" -e inject=ioctl:error=ENOTTY -e inject=read:error=EINTR:when="$nth" "$p/stack" |tee "$p/retry.$k"
+              grep -Fq EINTR "$p/retry.$k.trace"
+              "$p/short" "$p/stack" >"$p/short.$k" 2>"$p/short.$k.log"
+              cat "$p/short.$k" "$p/short.$k.log"
+            )
+          done
+          for mode in natural compat retry short; do
+            test "$(cat "$p/$mode.512")" -gt 0
+            test "$(cat "$p/$mode.1536")" -gt "$(cat "$p/$mode.512")"
+          done
+          (ulimit -Ss unlimited; strace -o "$p/infinite.trace" "$p/stack" >"$p/infinite")
+          test ! -s "$p/infinite"
+      - name: Check five native callers and a freestanding host
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=build/results/libraries
+          mkdir -p "$p"
+          cc -O2 -Wall -Werror test/parallel/linux.c -o "$p/watch"
+          cc -O2 -Wall -Werror test/library/loader.c -ldl -o "$p/load"
+          case "$(uname -m)" in aarch64) platform=linux-arm64;; x86_64) platform=linux-x64;; esac
+          for mode in default strict; do
+            flags=()
+            if [[ $mode == strict ]];then flags+=(--only-ssa);fi
+            for kind in object static shared;do
+              case "$kind" in
+                object) ext=o;;
+                static) ext=a;;
+                shared) ext=so;;
+              esac
+              work="$p/$mode/$kind"
+              mkdir -p "$work"
+              for name in roots steps pairs bindings exports;do
+                file="test/library/$name.dart"
+                host="test/library/$name.c"
+                case "$name" in
+                  roots) file=test/parallel/roots.dart; host=test/parallel/roots.c;;
+                  steps) host=test/library/caller.c;;
+                  pairs) host=test/library/threads.c;;
+                  exports) file=test/library/abi/exports.dart; host=test/library/abi/caller.c;;
+                esac
+                out="$work/$name"
+                build/dartc "$file" --kind "$kind" --report-backend --parallel=1,none --symbols "${flags[@]}" --header "$out.h" -o "$out.$ext" >"$out.build" 2>&1 || { cat "$out.build"; exit 1; }
+                grep -Fx "backend=ssa target=$platform" "$out.build"
+                readelf -Wlds "$out.$ext" > "$out.elf"
+                nm -g "$out.$ext" > "$out.global"
+                if grep -E 'INTERP|NEEDED| UND [^ ]' "$out.elf"; then exit 1; fi
+                if grep -E ' (mmap|malloc|free|pthread_[^ ]+|linux\.[^ ]+|abort|memcpy|memset|__cxa_atexit)$' "$out.global";then exit 1;fi
+                if [[ "$mode" == strict ]];then cmp "$out.$ext" "$p/default/$kind/$name.$ext";fi
+                cc -std=gnu17 -O2 -Wall -Werror -iquote "$work" "$host" "$out.$ext" -Wl,-rpath,"$PWD/$work" -pthread -o "$out-host"
+                readelf -Wld "$out-host" > "$out-host.elf"
+                "$out-host" > "$out.out"
+                cat "$out.out"
+                case "$name" in
+                  pairs) test "$(cat "$out.out")" = 40000000000;;
+                  bindings) test "$(cat "$out.out")" = '11 15';;
+                  roots)
+                    test "$(cat "$out.out")" = '16 9 5850080104682465642'
+                    for i in 0 1 2;do
+                      FAIL_CREATE="$i" "$p/watch" "$out-host" > "$out.$i.out" 2>"$out.$i.obs"
+                      cmp "$out.out" "$out.$i.out"
+                      need=1; if [[ "$i" == 0 ]]; then need=2;else grep -q 'create failed' "$out.$i.obs";fi
+                      test "$(grep -c '^joined ' "$out.$i.obs")" = "$need"
+                    done
+                    if [[ "$kind" != shared ]];then
+                      dir="$work/empty"
+                      mkdir "$dir"
+                      cc -O2 -Wall -Werror -iquote "$work" -ffreestanding -fno-stack-protector -nostdlib -static -no-pie .github/standalone-witness/bare_host.c "$out.$ext" -o "$dir/caller"
+                      readelf -Wlds "$dir/caller" > "$out-bare.elf"
+                      if grep -E 'INTERP|NEEDED| UND [^ ]' "$out-bare.elf";then exit 1;fi
+                      "$p/watch" "$dir/caller" 2>"$out-bare.obs"
+                      test "$(grep -c '^joined ' "$out-bare.obs")" = 2
+                      strace -f -o "$out-bare.trace" "$dir/caller"
+                      grep -Eq 'munmap\(.*, [0-9]{9,}\).* = 0' "$out-bare.trace"
+                      sudo chroot --userspec="$(id -u):$(id -g)" "$dir" /caller
+                    fi
+                    ;;
+                  steps)
+                    test "$(cat "$out.out")" = '5 1 -2147483648 1333333000 10201'
+                    if [[ "$kind" == shared ]];then
+                      strace -f -o "$out-load.trace" "$p/load" "$out.so" > "$out-load.out"
+                      test "$(cat "$out-load.out")" = '5 1333333000'
+                      test "$(grep -Ec 'munmap\(.*, [0-9]{9,}\).* = 0' "$out-load.trace")" = 3
+                    fi
+                    ;;
+                  exports)
+                    test "$(cat "$out.out")" = 49
+                    if [[ "$kind" == shared ]];then
+                      cc -std=gnu17 -O2 -Wall -Werror -DLOAD -iquote "$work" test/library/abi/caller.c -ldl -o "$p/abi-load"
+                      "$p/abi-load" "$out.so" > "$out-load.out"
+                      cmp "$out.out" "$out-load.out"
+                    fi
+                    ;;
+                esac
+              done
+            done
+          done
+      - name: Check signal masks while C and generated workers overlap
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=build/results/libraries
+          for mode in default strict;do
+            for kind in object static shared;do
+              case $kind in object) ext=o;; static) ext=a;; shared) ext=so;; esac
+              work="$p/$mode/$kind"
+              cc -O2 -Wall -Werror -iquote "$work" .github/standalone-witness/signal_owner.c "$work/roots.$ext" -Wl,-rpath,"$PWD/$work" -o "$work/signals"
+              "$work/signals" | tee "$work/signals.log"
+            done
+          done
       - name: Check repository and native contracts
         if: always()
         shell: bash

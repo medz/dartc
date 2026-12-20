@@ -35,6 +35,7 @@ const _syscalls = {
   'linux.openAt': _Call(56, 257, fourth: true),
   'linux.read': _Call(63, 0),
   'linux.close': _Call(57, 3),
+  'linux.prlimit64': _Call(261, 302, fourth: true),
   'sysinfo': _Call(179, 99),
   'sched_getaffinity': _Call(123, 204),
   'clock_gettime': _Call(113, 228),

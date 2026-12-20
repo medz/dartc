@@ -468,6 +468,7 @@ void main() {
 
   for (final (kind, extension) in [
     (LibraryKind.object, 'o'),
+    (LibraryKind.static, 'a'),
     (LibraryKind.shared, target == .macosArm64 ? 'dylib' : 'so'),
   ]) {
     test('only independent scalar calls start a worker in a C export '

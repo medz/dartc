@@ -19,11 +19,20 @@ NativeObject _closedObject(NativeObject object, Target target) {
   return object.including(functions, imports: imports);
 }
 
-String _workerService(String name) => 'linux.worker.$name';
+String _localLinux(String name) => 'linux.local.$name';
 
-/// A worker can only call kernel services and other admitted scalar bodies.
-/// Give the former local names in an open program. The enclosing code keeps
-/// its own ABI, including any references to pthread objects or C allocation.
+bool _isService(Declaration id) =>
+    id.library == 'libc' || id.library == 'linux';
+
+String _privateService(Declaration id, Set<String> local) {
+  final name = _serviceSymbol(id);
+  local.add(name);
+  return _localLinux(name);
+}
+
+/// Give compiler services local names in an open program. The enclosing
+/// code keeps its own ABI, including any references to host pthread objects,
+/// the process allocator, or the C library's errno.
 List<Fragment> _linuxFunctions(
   Target target,
   Set<String> imports, {
@@ -41,10 +50,10 @@ List<Fragment> _linuxFunctions(
   };
   final pending = imports.toList();
   final functions = <Fragment>[];
-  String label(String name) => isolated ? _workerService(name) : name;
+  String label(String name) => isolated ? _localLinux(name) : name;
   String symbol(Declaration id) {
     final name = _serviceSymbol(id);
-    if (id.library != 'libc' && id.library != 'linux') return name;
+    if (!_isService(id)) return name;
     if (imports.add(name)) pending.add(name);
     return label(name);
   }
@@ -57,7 +66,7 @@ List<Fragment> _linuxFunctions(
       if (leaf != null) {
         functions.add(leaf);
       } else if (isolated) {
-        throw StateError('Unbound Linux worker service $name');
+        throw StateError('Unbound Linux service $name');
       }
       continue;
     }
@@ -203,13 +212,16 @@ Fragment _compileService(
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool hostLinked = false,
+  Set<String>? local,
 }) => _compileFunction(
   target,
   fn,
   _serviceSymbol(fn.declaration),
   (id) {
-    if (id.library == 'libc') imports.add(id.name);
-    if (id.library == 'linux') imports.add(_serviceSymbol(id));
+    if (_isService(id)) {
+      if (local != null) return _privateService(id, local);
+      imports.add(_serviceSymbol(id));
+    }
     return symbolOf(id);
   },
   isolated: isolated,

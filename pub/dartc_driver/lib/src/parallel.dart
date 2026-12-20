@@ -169,12 +169,8 @@ extension _NativeThreads on _Codegen {
     final private = <String>{};
     String symbol(Declaration id) {
       if (id == moveBytes && move != null) return move.symbol;
-      if (open &&
-          _host == .linux &&
-          (id.library == 'libc' || id.library == 'linux')) {
-        final name = _serviceSymbol(id);
-        private.add(name);
-        return _workerService(name);
+      if (open && _host == .linux && _isService(id)) {
+        return _privateService(id, private);
       }
       return symbols[id] ?? _serviceSymbol(id);
     }
