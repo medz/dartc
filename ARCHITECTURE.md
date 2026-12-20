@@ -846,6 +846,10 @@ evaluate the receiver and index once, before the right operand.
 [Library lookup and close](src/sdk/std/lib/ffi/dynamic_library.dart#L50-L130)
 and native memory operations stay in source order on the caller thread.
 Local lookups with literal names are supported in closed executables.
+On Linux [glibc 2.34](https://sourceware.org/pipermail/libc-alpha/2021-July/129356.html)
+supplies the loader functions in libc. A command that opens only named
+libraries can omit libm when all its imports come from libc. A process
+lookup retains the same global symbol set as before.
 [Two opens of one file](src/sdk/std/lib/ffi/dynamic_library.dart#L25-L35)
 may share an OS handle. Each bound library has its own frame slot.
 Closing it clears the slot for all its aliases before calling the loader.

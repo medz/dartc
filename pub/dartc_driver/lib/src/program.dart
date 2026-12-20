@@ -200,6 +200,7 @@ CommandImage _linkCommand(
   String Function(Declaration) symbolOf, {
   required String identifier,
   required bool namesFunctions,
+  required bool namedOnly,
   required _Arguments mode,
   required int? lineBytes,
   required InitialGrant? grant,
@@ -229,12 +230,11 @@ CommandImage _linkCommand(
     callbacks.single?.body,
   );
   final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
-  final anchor = (mapsEntry ? entry : first).symbol;
   final start = entry?.symbol ?? symbolOf(main);
   final image = assembleProgram(
     target,
     code,
-    anchor: anchor,
+    anchor: (mapsEntry ? entry : first).symbol,
     entry: start,
     heap: layouts == null
         ? null
@@ -269,6 +269,7 @@ CommandImage _linkCommand(
     identifier: identifier,
     namesFunctions: namesFunctions,
     entry: image.entry!,
+    namedOnly: namedOnly,
   );
 }
 

@@ -16,6 +16,7 @@ ByteImage linkLinuxCommand(
   ElfMachine machine, {
   required String main,
   required bool namesFunctions,
+  bool namedOnly = false,
 }) {
   const start = '.linuxEntry';
   final text = switch (machine) {
@@ -30,6 +31,7 @@ ByteImage linkLinuxCommand(
     machine,
     entry: start,
     namesFunctions: namesFunctions,
+    namedOnly: namedOnly,
   );
 }
 

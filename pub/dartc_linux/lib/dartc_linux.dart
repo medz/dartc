@@ -19,17 +19,20 @@ part 'src/elf_machine.dart';
 ///
 /// [entry] is where the system starts it. External functions are bound to the
 /// system libraries then. With [namesFunctions], tools like profilers find the
-/// name of every function.
+/// name of every function. [namedOnly] means every dynamic symbol lookup
+/// uses an explicitly opened library.
 ByteImage linkElf(
   NativeObject code,
   ElfMachine machine, {
   required String entry,
   bool namesFunctions = false,
+  bool namedOnly = false,
 }) => _ElfImage(
   code.forEntry(entry),
   machine,
   entry: entry,
   namesFunctions: namesFunctions,
+  namedOnly: namedOnly,
 ).build();
 
 /// Builds a Linux library that programs load as [name].
@@ -51,6 +54,7 @@ final class _ElfImage(
   final String? entry,
   final String? name,
   final bool namesFunctions = false,
+  final bool namedOnly = false,
 }) {
   final names = ElfNames();
 
@@ -70,7 +74,8 @@ final class _ElfImage(
   }();
 
   // The executable can omit libm when libc supplies every service.
-  // Keep both for dynamic lookup, foreign imports and shared libraries.
+  // glibc 2.34 includes libdl. Preserve the process symbol set when the
+  // program searches it, for unknown imports and in shared libraries.
   static const _libc = {
     _libcStart,
     '__errno_location',
@@ -79,6 +84,8 @@ final class _ElfImage(
     'calloc',
     'clock_gettime',
     'close',
+    'dlclose',
+    'dlopen',
     'exit',
     'free',
     'getrlimit',
@@ -91,6 +98,7 @@ final class _ElfImage(
     'mmap',
     'munmap',
     'open',
+    'pause',
     'perror',
     'poll',
     'sched_getaffinity',
@@ -100,8 +108,10 @@ final class _ElfImage(
     'write',
     'writev',
   };
-  static bool _fromLibc(String symbol) =>
-      _libc.contains(symbol) || symbol.startsWith('pthread_');
+  bool _fromLibc(String symbol) =>
+      _libc.contains(symbol) ||
+      symbol.startsWith('pthread_') ||
+      namedOnly && symbol == 'dlsym';
 
   late final _libraries = [
     'libc.so.6',
