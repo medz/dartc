@@ -1,6 +1,25 @@
 part of 'allocation.dart';
 
 extension on RegisterAllocation {
+  /// A single-use word load can disappear if the following operation
+  /// reuses the other input's register. The scan still checks interference.
+  void _memoryOperands(List<(ValueId, WordOp)> ops) {
+    for (var i = 1; i < ops.length; i++) {
+      if (ops[i - 1] case (final field, LoadWord(width: .word))
+          when uses(field) == 1) {
+        if (ops[i]
+            case (
+              final out,
+              AddI64(:final left, :final right) ||
+                  MulI64(:final left, :final right),
+            )
+            when left == field || right == field) {
+          (_partners[out] ??= []).add(left == field ? right : left);
+        }
+      }
+    }
+  }
+
   // The linear interval includes other arms of a branch. Before spilling
   // a word carried through a call, check the actual set of occupied blocks.
   // _lastRead includes live-through blocks, even on a back edge.

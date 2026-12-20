@@ -4,8 +4,7 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('portable product temporaries count toward the frame', _products);
-  test('only exclusively floating joins use the floating bank', _joins);
+  _floatingTests();
   test('a call borrows a register only on a disjoint arm', _disjoint);
   test(
     'a loop value takes the saved register its exit keeps across a call',
@@ -126,6 +125,12 @@ void _disjoint() {
   expect(allocate(true).slots, 1);
 }
 
+void _floatingTests() {
+  test('only scalar arithmetic may move a copy to the floating bank', _copies);
+  test('portable product temporaries count toward the frame', _products);
+  test('only exclusively floating joins use the floating bank', _joins);
+}
+
 void _joins() {
   const v = ValueId.new, b = BlockId.new;
   final f = LirFunction(
@@ -166,4 +171,30 @@ void _products() {
   expect(split.valueLimit, greaterThan(body.valueLimit));
   expect(wordServiceFrameBound(body), integerFrameBound(split));
   expect(split.blocks.single.end, same(body.blocks.single.end));
+}
+
+void _copies() {
+  const v = ValueId.new;
+  final f = LirFunction(
+    (library: 'test', name: 'bank'),
+    [
+      BasicBlock(
+        BlockId(0),
+        [v(0), v(1)],
+        [
+          (v(2), CopyI64(v(0))),
+          (v(3), CopyI64(v(0))),
+          (v(4), CopyI64(v(1))),
+          (v(5), BinaryF64(.multiply, v(2), v(3))),
+          (v(6), BinaryF64(.add, v(4), v(5))),
+          (v(7), XorI64(v(6), v(3))),
+        ],
+        Return(v(7)),
+      ),
+    ],
+    signature: const CallSignature(references: {1}),
+  );
+  final plan = RegisterAllocation(f, _bank);
+  expect(plan.doubles, unorderedEquals([v(2), v(5), v(6)]));
+  expect(plan.references, contains(v(4)));
 }

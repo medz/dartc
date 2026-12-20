@@ -76,6 +76,7 @@ base class RegisterAllocation(
   final _loopUpdates = <ValueId>{};
 
   this {
+    _references();
     _count(immediateCopies);
     bufferBytes = outgoingBytes;
     displacements = direct == null || isolated.isEmpty
@@ -95,7 +96,6 @@ base class RegisterAllocation(
     }
     // A callee can read storage borrowed from this frame until it returns.
     if (buffers.isNotEmpty) tailCalls.clear();
-    _references();
     _live();
     final roots = _liveAtCalls();
     _hint();
@@ -198,6 +198,8 @@ base class RegisterAllocation(
     void use(ValueId value) => _uses[value] = uses(value) + 1;
     final tests = <ValueId, int>{};
     late final floating = <ValueId, int>{};
+    bool floatingOnly(ValueId id) =>
+        floating[id] == uses(id) && !references.contains(id);
     void test(ValueId v) => tests[v] = (tests[v] ?? 0) + 1;
     for (final block in function.blocks) {
       if ((block.definitions.lastOrNull, block.end)
@@ -238,10 +240,11 @@ base class RegisterAllocation(
     // A sign test needs only the original word. Keep that word live in
     // place of a boolean when every observer can test its sign directly.
     for (final block in function.blocks) {
-      // At a join only, all floating uses can share the same bank.
+      // Internal values used only by scalar arithmetic can stay in
+      // floating registers. Entry parameters must retain their ABI.
       if (doubles.isNotEmpty && block != function.blocks.first) {
         for (final p in block.parameters) {
-          if (floating[p] == uses(p)) doubles.add(p);
+          if (floatingOnly(p)) doubles.add(p);
         }
       }
       final tested = {
@@ -251,10 +254,14 @@ base class RegisterAllocation(
       };
       for (final (id, operation) in block.definitions) {
         if (operation case ConstI64(:final bits)) constants[id] = bits;
-        // Some targets can store a literal directly or synthesize a
-        // single-bit mask with the index alone.
-        if (immediateCopies && operation is CopyI64) {
-          if (constants[operation.value] case final bits?) constants[id] = bits;
+        if (operation is CopyI64) {
+          if (floatingOnly(id)) doubles.add(id);
+          // Some targets can store a literal directly or synthesize a
+          // single-bit mask with the index alone.
+          if (constants[operation.value] case final bits?
+              when immediateCopies) {
+            constants[id] = bits;
+          }
         }
         if (operation is CompareI64 &&
             (uses(id) == 1 && tested.contains(id) ||
@@ -421,25 +428,6 @@ base class RegisterAllocation(
             if (_hints[argument] case final hint?) _hints[parameter] = hint;
             if (_preserve.contains(argument)) _loopUpdates.add(parameter);
           }
-        }
-      }
-    }
-  }
-
-  /// A single-use word load can disappear if the following operation
-  /// reuses the other input's register. The scan still checks interference.
-  void _memoryOperands(List<(ValueId, WordOp)> ops) {
-    for (var i = 1; i < ops.length; i++) {
-      if (ops[i - 1] case (final field, LoadWord(width: .word))
-          when uses(field) == 1) {
-        if (ops[i]
-            case (
-              final out,
-              AddI64(:final left, :final right) ||
-                  MulI64(:final left, :final right),
-            )
-            when left == field || right == field) {
-          (_partners[out] ??= []).add(left == field ? right : left);
         }
       }
     }

@@ -31,7 +31,10 @@ LirFunction separateProducts(LirFunction function) {
     // halves. The low parts are differences of nearby values.
     (ValueId, ValueId) split(ValueId x) {
       final rounded = emit(AddI64(x, emit(ConstI64(1 << 26))));
-      final high = emit(AndI64(rounded, emit(ConstI64(-(1 << 27)))));
+      final bits = emit(AndI64(rounded, emit(ConstI64(-(1 << 27)))));
+      // The mask uses a word register. Copy the resulting double
+      // once for the subtraction and both high-part products.
+      final high = emit(CopyI64(bits));
       return (high, sub(x, high));
     }
 
@@ -41,9 +44,11 @@ LirFunction separateProducts(LirFunction function) {
       final (a, u) = split(x);
       final (b, v) = x == y ? (a, u) : split(y);
       final d = sub(mul(a, b), op.term);
-      final cross = mul(u, b);
-      final e = sum(sum(d, cross), x == y ? cross : mul(v, a));
-      return BinaryF64(.add, e, mul(u, v));
+      // Consume the high halves first. All partial products are
+      // finite, so swapping factors here also preserves signed zeros.
+      final cross = mul(b, u);
+      final e = sum(sum(d, cross), x == y ? cross : mul(a, v));
+      return BinaryF64(.add, mul(u, v), e);
     }
 
     for (final (id, op) in block.definitions) {
