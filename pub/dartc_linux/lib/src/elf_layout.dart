@@ -33,9 +33,7 @@ final class ElfLayout({
   late final ElfPart headers = ElfPart(0, 0, parts['constants']!.end);
   late final ElfPart code = _segment('text', 'fixupCode');
   late final ElfPart constant = _segment('dynamic', 'constObjects');
-  late final ElfPart data =
-      parts['data'] ??
-      ElfPart(aligned(constant.end, dataAlignment), constantEnd, 0);
+  late final ElfPart data = parts['data']!;
 
   ElfPart operator [](String name) => parts[name]!;
 
@@ -68,7 +66,13 @@ final class ElfLayout({
     part('dynamic', dynamicBytes);
     part('slots', importCount * 8);
     part('constObjects', constObjectBytes, objectAlignment);
-    if (dataBytes != 0) {
+    if (dataBytes == 0) {
+      result['data'] = ElfPart(
+        aligned(offset, dataAlignment),
+        aligned(result['constObjects']!.addressEnd, pageBytes),
+        0,
+      );
+    } else {
       segment++;
       part('data', dataBytes, dataAlignment);
     }
@@ -76,6 +80,5 @@ final class ElfLayout({
   }
 
   /// Where the memory that only relocations change ends.
-  int get constantEnd =>
-      (constant.addressEnd + pageBytes - 1) ~/ pageBytes * pageBytes;
+  int get constantEnd => aligned(constant.addressEnd, pageBytes);
 }
