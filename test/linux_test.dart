@@ -14,9 +14,18 @@ void main() {
   // its own libc, loader or thread library. The library suite also enters
   // these exports from C through the host linker and through dlopen.
   const constants = 'test/collection/relocated.dart';
+  const programs = <String, List<(List<String>, String)>>{
+    'test/parallel/shutdown.dart': [
+      (['24000000', '24000001', '7'], '1954913424\n7\n'),
+    ],
+    constants: [
+      ([], '105\n'),
+      (['leaf'], '72\n'),
+    ],
+    'test/collection/handles.dart': [([], '1\n2\n')],
+  };
   for (final (kind, source) in [
-    ('exe', 'test/parallel/shutdown.dart'),
-    ('exe', constants),
+    for (final source in programs.keys) ('exe', source),
     for (final kind in ['object', 'static', 'shared'])
       (kind, 'test/library/steps.dart'),
   ]) {
@@ -53,24 +62,10 @@ void main() {
         expect(headers, isNot(matches(RegExp(r'\bUND[ \t]+\S'))));
         if (!executable) continue;
         expect(headers, matches(RegExp(r'GNU_STACK[^\n]+\bRW\b')));
-        if (source == constants) {
-          expect(headers, contains('GNU_RELRO'));
-          expect(await runTestProgram(file), (
-            exitCode: 0,
-            stdout: '105\n',
-            stderr: '',
-          ));
-          expect(await runTestProgram(file, arguments: ['leaf']), (
-            exitCode: 0,
-            stdout: '72\n',
-            stderr: '',
-          ));
-        } else {
-          final result = (await runTestProgram(
-            file,
-            arguments: ['24000000', '24000001', '7'],
-          ))!;
-          expect(result, (exitCode: 0, stdout: '1954913424\n7\n', stderr: ''));
+        if (source == constants) expect(headers, contains('GNU_RELRO'));
+        for (final (args, output) in programs[source]!) {
+          final result = await runTestProgram(file, arguments: args);
+          expect(result, (exitCode: 0, stdout: output, stderr: ''));
         }
       }
     });

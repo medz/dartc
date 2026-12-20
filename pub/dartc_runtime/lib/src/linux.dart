@@ -40,9 +40,10 @@ const _exit = (library: 'libc', name: 'exit');
 /// The longest fatal exit path can include both resource finalization
 /// and retiring a persistent pool. Only a private free can add a generated
 /// frame through an indirect native finalizer call.
-({LirFunction release, List<LirFunction> services}) linuxExitFrames() => (
+({LirFunction release, List<LirFunction> services}) linuxCommandFrames() => (
   release: _releaseNative(),
   services: [
+    _reserveNative(),
     _terminate(true, true, false),
     _closePool(true, .linux),
     _trimPool(.linux),

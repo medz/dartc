@@ -1,5 +1,59 @@
 part of '../dartc_driver.dart';
 
+extension _ProcessImports on _Codegen {
+  /// A process handle has an identity and an open bit even when every
+  /// requested address belongs to this command. Keep the cells, reads,
+  /// writes and closed-handle errors. Only the loader calls disappear.
+  ///
+  /// A single named open or arbitrary symbol keeps the entire command in
+  /// the host's namespace, including both sides of any allocation pair.
+  void _bindProcess(Map<Declaration, MirFunction> bodies) {
+    final edits = <Declaration, Map<ValueId, MirOp>>{};
+    for (final body in bodies.values) {
+      late final definitions = body.indexDefinitions();
+      for (final block in body.blocks) {
+        for (final (id, op) in block.definitions) {
+          if (op is! StaticCall) continue;
+          final MirOp replacement;
+          switch (op.target) {
+            case openLibrary:
+              final path = definitions[op.arguments.first];
+              if (path is! IntLiteral || path.value != 0) return;
+              replacement = IntLiteral(1);
+            case findSymbol:
+              final name = definitions[op.arguments.last];
+              if (name case ForeignName(service: final service?)) {
+                replacement = FunctionReference(service);
+              } else {
+                return;
+              }
+            case closeLibrary:
+              replacement = IntLiteral(0);
+            default:
+              continue;
+          }
+          (edits[body.declaration] ??= {})[id] = replacement;
+        }
+      }
+    }
+    edits.forEach((id, values) {
+      final original = bodies[id]!;
+      final body = original.withBlocks([
+        for (final b in original.blocks)
+          BasicBlock(
+            b.id,
+            b.parameters,
+            [for (final (v, op) in b.definitions) (v, values[v] ?? op)],
+            b.end,
+            cold: b.cold,
+          ),
+      ]);
+      _verifyMir(body, .bindingAnalysis, structured: true);
+      bodies[id] = body;
+    });
+  }
+}
+
 /// Resolve target-dependent facts while the analyzer session is alive.
 /// MIR keeps only offsets, widths and the value convention at each call.
 final class _ForeignTypes(Target target) implements ForeignTypes {

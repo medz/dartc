@@ -67,7 +67,12 @@ extension on _Builder {
         ),
         _ => throw const _OutsideSlice(),
       };
-      final address = _resolve(findSymbol, handle, _cString(name));
+      final service = _resourceFunction(native);
+      final symbol = _cString(
+        name,
+        service: service?.name == name ? service : null,
+      );
+      final address = _resolve(findSymbol, handle, symbol);
       _foreignFunctions[variable] = prototype;
       _bind(variable, _Value.foreignFunction, address);
       return true;
@@ -99,9 +104,9 @@ extension on _Builder {
     return handle;
   }
 
-  ValueId _cString(String name) {
+  ValueId _cString(String name, {Declaration? service}) {
     if (name.contains('\x00')) throw const _OutsideSlice();
-    return _define(ForeignName(name));
+    return _define(ForeignName(name, service: service));
   }
 
   ValueId _resolve(Declaration target, ValueId first, ValueId second) {

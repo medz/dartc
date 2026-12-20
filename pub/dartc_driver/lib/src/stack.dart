@@ -66,6 +66,10 @@ final _commandServiceFrames = <Declaration, int>{
   openLibrary: 0,
   findSymbol: 0,
   closeLibrary: 0,
+  // The front end confines each lookupFunction result to its declaring
+  // function. Charge that function for its private native calls.
+  nativeAllocate: _heapFrames[nativeAllocate]!,
+  nativeFree: _heapFrames[nativeFree]!,
   parseArgument: wordServiceFrameBound(parseCommandInteger()),
   commandError:
       wordServiceFrameBound(failCommand(resources: false, linux: true)) +
@@ -133,9 +137,9 @@ Map<Declaration, int> _heapFrameBounds() {
           allocateBytes,
         },
       );
-  final (:release, :services) = linuxExitFrames();
+  final (:release, :services) = linuxCommandFrames();
   return callFrameBounds(
-    [...heap, ...services],
+    [...heap, release, ...services],
     indirectBytes: wordServiceFrameBound(release),
     frameBytes: wordServiceFrameBound,
   );

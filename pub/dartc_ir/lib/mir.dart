@@ -33,7 +33,10 @@ sealed class MirOp();
 /// memory may alias. Keep each access ordered with respect to calls.
 sealed class ForeignOp() extends MirOp;
 
-final class ForeignName(final String text) extends ForeignOp;
+/// A process may itself provide [service] with the declared native ABI.
+/// The spelling alone says nothing about a named library's definition.
+final class ForeignName(final String text, {final Declaration? service})
+    extends ForeignOp;
 
 final class ForeignRead(
   final ValueId base,

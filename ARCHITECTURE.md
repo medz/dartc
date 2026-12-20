@@ -738,10 +738,17 @@ called by a service. On Linux it supplies only those
 For example, a scalar C export needs no allocator. An export with a heap
 maps its pages directly and uses its own lock. An open program gives the
 compiler's private calls distinct names, so a surrounding caller can still
-use its own allocator, thread library and errno. Direct process allocation
-and release with private tokens can use a single mapping per allocation.
-A caller that can exchange pointers with a native library must keep both
-operations in the same process allocator.
+use its own allocator, thread library and errno.
+
+For [process handles](src/sdk/std/lib/ffi/dynamic_library.dart#L12-L16)
+the front end records the native declaration as well as the symbol name.
+If every open denotes the process and every lookup names the matching
+allocator or deallocator, the [driver](pub/dartc_driver/lib/src/foreign.dart)
+can bind the addresses locally. Each handle keeps its own open bit, shared
+by its aliases. A private allocation owns one mapping with its extent
+immediately before the aligned result. A named library may supply its own
+functions with those same names. Any named open or arbitrary lookup keeps
+the host's symbol resolution and allocator pair together.
 
 An executable without imports is a position-independent ELF image with
 neither `PT_INTERP` nor a dynamic table. The
@@ -891,7 +898,7 @@ and native memory operations stay in source order on the caller thread.
 Local lookups with literal names are supported in closed executables.
 [Two opens of one file](src/sdk/std/lib/ffi/dynamic_library.dart#L25-L35)
 may share an OS handle. Each bound library has its own frame slot.
-Closing it clears the slot for all its aliases before calling the loader.
+Closing it clears the slot for all its aliases before any loader call.
 A later lookup through that object fails even if another open keeps the
 image resident. Previously returned addresses still depend on the OS.
 An exported library cannot depend on the command's loader and error

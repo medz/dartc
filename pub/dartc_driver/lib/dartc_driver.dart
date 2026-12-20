@@ -187,6 +187,7 @@ final class ObjectPlan(
         root,
       );
     }
+    if (_code.target.system == .linux) _code._bindProcess(_functions);
     final selected = _select([
       root,
     ], scope: _code.simplifies && !collectsAlways);
