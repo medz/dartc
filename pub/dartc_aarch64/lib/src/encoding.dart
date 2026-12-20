@@ -4,6 +4,8 @@ library;
 
 import 'dart:typed_data';
 
+import 'package:dartc_ir/lir.dart' show FloatArithmetic;
+
 /// Both emitters write instruction words in little-endian order.
 Uint8List instructionBytes(List<int> words) {
   final code = ByteData(words.length * 4);
@@ -42,6 +44,16 @@ int convertFloat(int d, int n, {required bool narrow}) =>
 
 int sqrtDouble(int d, int n) => 0x1e61c000 | (n - d0) << 5 | (d - d0);
 int signedToDouble(int d, int n) => 0x9e620000 | n << 5 | (d - d0);
+
+int binaryDouble(FloatArithmetic operation, int d, int n, int m) {
+  final opcode = switch (operation) {
+    .add => 0x1e602800,
+    .subtract => 0x1e603800,
+    .multiply => 0x1e600800,
+    .divide => 0x1e601800,
+  };
+  return opcode | (m - d0) << 16 | (n - d0) << 5 | (d - d0);
+}
 
 /// Conditions of `b.cond` and `csel` by their numbers.
 enum Condition(final int bits) {

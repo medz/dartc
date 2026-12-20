@@ -208,3 +208,9 @@ extension on _Lowering {
     }
   }
 }
+
+CallDirect _numericCall(NumericCall call) => CallDirect(
+  call.function.declaration,
+  call.arguments,
+  signature: call.function.signature,
+);

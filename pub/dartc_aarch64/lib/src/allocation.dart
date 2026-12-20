@@ -11,10 +11,11 @@ const _volatile = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15];
 /// Registers that a call keeps. x28 is kept as well, by not using it.
 const preservedWords = [19, 20, 21, 22, 23, 24, 25, 26, 27];
 
-// d8 through d15 preserve their low 64 bits. d31 is scratch for spills.
+// d8 through d15 preserve their low 64 bits. Both inputs to a binary
+// operation may need to be recovered from spills at once.
 final _preservedDoubles = [for (var i = 8; i < 16; i++) d0 + i];
 final _volatileDoubles = [
-  for (var i = 0; i < 31; i++)
+  for (var i = 0; i < 30; i++)
     if (i < 8 || i >= 16) d0 + i,
 ];
 final _wordRegisters = [..._volatile, ...preservedWords];

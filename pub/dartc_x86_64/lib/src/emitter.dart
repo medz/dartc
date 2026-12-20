@@ -394,6 +394,8 @@ final class _Emitter(
         );
       case SqrtF64(:final value):
         a.sse(.sqrtsd, d - _xmm, _read(value, _floatTemp) - _xmm);
+      case BinaryF64():
+        _floating(d, op);
       case RotateRightI64(:final value, :final bits):
         _into(d, value);
         a.shiftImmediate(.ror, d, bits);

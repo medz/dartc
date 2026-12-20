@@ -30,6 +30,7 @@ int integerFrameBound(LirFunction function) {
 }
 
 bool _producesDouble(WordOp op) =>
+    op is BinaryF64 ||
     op is ConvertFloat ||
     (op is CallAddress && (op.abi?.returnsDouble ?? false)) ||
     op is SqrtF64 ||

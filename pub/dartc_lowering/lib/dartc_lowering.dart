@@ -387,6 +387,7 @@ final class _Lowering(
     IntLiteral(:final value) => ConstI64(value),
     IntToDouble(:final value) => SignedI64ToF64(value),
     DoubleSqrt(:final value) => SqrtF64(value),
+    NumericCall() => _numericCall(operation),
     ConstantReference(:final symbol) => DataAddress(symbol),
     StringLiteral(:final text) => DataAddress(literal!(text)),
     final IntegerText text => _integerText(text),

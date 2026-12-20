@@ -2,11 +2,84 @@ import 'dart:io' show File;
 import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart' show LibraryKind, Target;
+import 'package:dartc_aarch64/dartc_aarch64.dart';
+import 'package:dartc_ir/lir.dart';
+import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_ir/verify.dart' show verifyLir;
 import 'package:dartc_linux/dartc_linux.dart';
 import 'package:dartc_macos/dartc_macos.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/elf.dart';
 import 'package:dartc_object/macho_archive.dart';
+import 'package:dartc_runtime/dartc_runtime.dart';
+import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
+
+final numericArities = {
+  for (final e in numericServices.entries) e.key: e.value.arity,
+};
+
+String _numericSymbol(Declaration id) => '${id.library}.${id.name}';
+
+final _math = {for (final id in numericServices.keys) _numericSymbol(id): id};
+
+/// Both native entry paths use the same private arithmetic symbols. Follow
+/// their ordinary relocations before choosing a final file format, so an
+/// object or archive is as self-contained as a command or a shared library.
+NativeObject _withNumbers(NativeObject code, Target target) {
+  final needed = <Declaration>{};
+  final queue = <Declaration>[];
+  final constants = <String, Uint8List>{};
+  void visit(String symbol) {
+    final id = _math[symbol];
+    if (id != null && needed.add(id)) queue.add(id);
+  }
+
+  for (final r in code.text.relocations) {
+    visit(r.symbol);
+  }
+  final functions = <Fragment>[];
+  while (queue.isNotEmpty) {
+    final id = queue.removeLast();
+    final body = numericServices[id]!.build();
+    verifyLir(body, numericArities);
+    final f = emitNativeFunction(
+      target,
+      body,
+      _numericSymbol(id),
+      _numericSymbol,
+    );
+    functions.add(f);
+    for (final r in f.relocations) {
+      visit(r.symbol);
+      if (numericTables[r.symbol] case final table?) {
+        constants.putIfAbsent(r.symbol, table);
+      }
+    }
+  }
+  return code.including(functions, constants: constants);
+}
+
+Fragment emitNativeFunction(
+  Target target,
+  LirFunction function,
+  String symbol,
+  String Function(Declaration) symbolOf, {
+  Map<String, int> isolated = const {},
+  bool hostLinked = false,
+}) => switch (target.architecture) {
+  .x64 => x64.compileFunction(function, symbol, symbolOf, isolated: isolated),
+  .arm64 => compileFunction(
+    function,
+    symbol,
+    symbolOf,
+    isolated: isolated,
+    // Only dartc's Mach-O layout starts the heap state on a page. A host
+    // linker places it anywhere, so each access names its low bits.
+    pageStarts: target == .macosArm64 && !hostLinked
+        ? const {heapState}
+        : const {},
+  ),
+};
 
 ElfMachine? elfMachineFor(Target target) => switch (target) {
   .macosArm64 => null,
@@ -38,6 +111,7 @@ CommandImage linkNativeExecutable(
   required String identifier,
   required bool namesFunctions,
 }) {
+  code = _withNumbers(code, target);
   final file = switch (elfMachineFor(target)) {
     final machine? => linkLinuxCommand(
       code,
@@ -68,6 +142,7 @@ Uint8List writeNativeLibrary(
   required bool namesFunctions,
   String? installName,
 }) {
+  code = _withNumbers(code, target);
   final file = Uri.file(name).pathSegments.last;
   final machine = elfMachineFor(target);
   if (kind == .shared) {

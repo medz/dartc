@@ -22,7 +22,7 @@ Fragment _releaseHeap(Target target) {
     ..add(CallDirect(disposeHeap, []))
     ..end = Jump(Edge(done.id));
   done.end = Return(done.add(ConstI64(0)));
-  return _compileFunction(
+  return emitNativeFunction(
     target,
     builder.finish(),
     _releaseSymbol,
@@ -127,7 +127,7 @@ final class _CEntries(
       final lir = body.lower(entry: entry);
       assert(_verifyEntry(lir, target, count));
       wrappers.add(
-        _compileFunction(
+        emitNativeFunction(
           platform,
           lir,
           symbol,

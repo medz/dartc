@@ -18,6 +18,21 @@ final class ConvertFloat(final ValueId value, {required final bool narrow})
 
 final class SqrtF64(final ValueId value) extends WordOp;
 
+/// Scalar binary64 arithmetic. Each operation rounds separately, including
+/// a product whose result is added to another value.
+enum FloatArithmetic() {
+  add,
+  subtract,
+  multiply,
+  divide,
+}
+
+final class BinaryF64(
+  final FloatArithmetic operation,
+  final ValueId left,
+  final ValueId right,
+) extends WordOp;
+
 /// Rotate the bits of a word by a constant distance in [0, 63].
 final class RotateRightI64(final ValueId value, final int bits) extends WordOp {
   this : assert(bits >= 0 && bits < 64);
@@ -185,6 +200,7 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   CountZerosI64(:final value) ||
   ZeroExtendI32(:final value) ||
   SignExtendI32(:final value) => [value],
+  BinaryF64(:final left, :final right) ||
   AddI64(:final left, :final right) ||
   ShiftLeftI64(:final left, :final right) ||
   OrI64(:final left, :final right) ||

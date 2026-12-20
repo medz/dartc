@@ -1,6 +1,25 @@
 part of '../dartc_x86_64.dart';
 
 extension on _Emitter {
+  void _floating(int d, BinaryF64 op) {
+    final BinaryF64(:operation, :left, :right) = op;
+    // SSE2 overwrites the first operand. Preserve a dying right
+    // operand when its register was assigned to this result.
+    var r = _read(right, _floatRight);
+    if (r == d && left != right) {
+      _copy(_floatRight, r);
+      r = _floatRight;
+    }
+    _into(d, left);
+    final code = switch (operation) {
+      .add => Sse.addsd,
+      .subtract => Sse.subsd,
+      .multiply => Sse.mulsd,
+      .divide => Sse.divsd,
+    };
+    a.sse(code, d - _xmm, r - _xmm);
+  }
+
   // Keep a shared base for repeated accesses on the hot path. A single
   // access can use RIP directly even if a cold arm also uses the base.
   Map<ValueId, String> _relativeBases() {

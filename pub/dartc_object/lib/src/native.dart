@@ -135,14 +135,30 @@ final class NativeObject._(
     Iterable<Fragment> functions, {
     Iterable<String> imports = const [],
     Map<String, int> zeroFill = const {},
+    Map<String, Uint8List> constants = const {},
   }) {
-    if (functions.isEmpty && imports.isEmpty && zeroFill.isEmpty) return this;
+    if (functions.isEmpty &&
+        imports.isEmpty &&
+        zeroFill.isEmpty &&
+        constants.isEmpty) {
+      return this;
+    }
     final section = functions.isEmpty
         ? text
         : TextSection.assemble(functions, prefix: text);
     return _withText(
       section,
       imports: imports.isEmpty ? externals : {...externals, ...imports},
+      constants: constants.isEmpty
+          ? null
+          : DataSection._constants(
+              constants,
+              const {},
+              alignment,
+              null,
+              section._pages.alignments,
+              prefix: _constants,
+            ),
       storage: zeroFill.isEmpty
           ? null
           : data._extend(zeroFill, section._pages.alignments),
@@ -160,9 +176,10 @@ final class NativeObject._(
     int? entry,
     Iterable<String>? imports,
     DataSection? storage,
+    DataSection? constants,
   }) => NativeObject._(
     section,
-    _constants,
+    constants ?? _constants,
     readOnly,
     storage ?? data,
     imports ?? externals,

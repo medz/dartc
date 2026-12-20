@@ -365,6 +365,12 @@ final class FunctionEmitter(
         final d = _target(id);
         _words.add(sqrtDouble(d, _read(value, _doubleScratch)));
         _write(id, d);
+      case BinaryF64(:final operation, :final left, :final right):
+        final d = _target(id);
+        final n = _read(left, _doubleScratch);
+        final m = _read(right, d0 + 30);
+        _words.add(binaryDouble(operation, d, n, m));
+        _write(id, d);
       case AddI64(:final left, :final right):
         final d = _target(id);
         if (_immediate(right) case final immediate?) {

@@ -7,6 +7,15 @@ import 'package:test/test.dart';
 
 void main() {
   for (final machine in ElfMachine.values) {
+    test('${machine.name} leaves a self-contained library independent', () {
+      final code = NativeObject(
+        TextSection(Uint8List(4), const {'f': 0}, const []),
+        alignment: 4,
+      );
+      final library = linkElfLibrary(code, machine, name: 'libf.so');
+      expect(_libraries(library), isEmpty);
+    });
+
     test('${machine.name} loads assets without extra dependencies', () {
       final code = NativeObject(
         TextSection(Uint8List(4), const {'main': 0}, const []),

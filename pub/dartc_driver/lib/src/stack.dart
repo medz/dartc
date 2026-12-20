@@ -22,11 +22,24 @@ _Frame _nativeFrame(MirFunction body, HeapCalls calls) {
       direct: (id) => switch (id) {
         allocateObject || allocateBytes || rememberStore => _heapFrames[id]!,
         copyString => _commandServiceFrames[id]!,
+        _ when numericServices.containsKey(id) => _numericFrames[id]!,
         _ => 0,
       },
     ),
   );
 }
+
+final _numericFrames = callFrameBounds(
+  [for (final service in numericServices.values) service.build()],
+  indirectBytes: 0,
+  frameBytes: wordServiceFrameBound,
+);
+
+int _numericFrameBound(LirFunction code) => calleeFrameBound(
+  code,
+  indirectBytes: 0,
+  direct: (id) => numericServices.containsKey(id) ? _numericFrames[id]! : 0,
+);
 
 final class _IntegerFrames(final Map<Declaration, MirFunction> bodies) {
   final _frames = <Declaration, _Frame>{};

@@ -25,6 +25,7 @@ final class _Codegen(
     _signatures = verifies
         ? {
             ...libraryServices,
+            ...numericArities,
             exportLock: 1,
             exportUnlock: 1,
             decimalLine: 1,
@@ -121,7 +122,7 @@ final class _Codegen(
     Fragment emit(LirFunction lir) {
       if (legal != null) verifyLir(lir, legal);
       grant?.inspect(lir);
-      return _compileFunction(
+      return emitNativeFunction(
         target,
         lir,
         symbols[lir.declaration]!,
@@ -250,28 +251,6 @@ Stream<MirFunction> _drain(Map<Declaration, MirFunction> bodies) async* {
     yield bodies.remove(id)!;
   }
 }
-
-Fragment _compileFunction(
-  Target target,
-  LirFunction function,
-  String symbol,
-  String Function(Declaration) symbolOf, {
-  Map<String, int> isolated = const {},
-  bool hostLinked = false,
-}) => switch (target.architecture) {
-  .x64 => x64.compileFunction(function, symbol, symbolOf, isolated: isolated),
-  .arm64 => compileFunction(
-    function,
-    symbol,
-    symbolOf,
-    isolated: isolated,
-    // Only dartc's Mach-O layout starts the heap state on a page. A host
-    // linker places it anywhere, so each access names its low bits.
-    pageStarts: target == .macosArm64 && !hostLinked
-        ? const {heapState}
-        : const {},
-  ),
-};
 
 /// Inlining can leave the caller as the only reachable user of a tag.
 bool _readsTags(MirFunction body) => body.blocks.any(

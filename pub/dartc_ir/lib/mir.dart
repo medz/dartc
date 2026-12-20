@@ -83,6 +83,12 @@ final class IntegerText(Iterable<String> literals, Iterable<ValueId> values)
 
 final class IntToDouble(final ValueId value) extends MirOp;
 
+final class NumericCall(final NumericFunction function, Iterable<ValueId> args)
+    extends MirOp {
+  final List<ValueId> arguments = .unmodifiable(args);
+  this : assert(args.length == function.arity);
+}
+
 /// The square root of a double under the dart:math contract.
 final class DoubleSqrt(final ValueId value) extends MirOp;
 
@@ -373,6 +379,7 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   IntModulo() ||
   IntQuotient() ||
   DoubleEquals() ||
+  NumericCall() ||
   IntDoubleEquals() ||
   WordEquals() ||
   IntLess() ||
@@ -398,6 +405,7 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
 
 /// The SSA values read by an operation, in order.
 Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
+  NumericCall(:final arguments) => arguments,
   ForeignRead(:final base) => [base],
   ForeignWrite(:final base, :final source) => [base, source],
   ForeignCall(:final address, :final arguments) => [address, ...arguments],
@@ -497,17 +505,12 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     WriteField(value(receiver), field, value(id), reference: reference),
   WriteBinding(:final word, value: final id) => WriteBinding(word, value(id)),
   IntToString(value: final arg) => IntToString(value(arg)),
-  IntegerText(:final literals, :final values) => IntegerText(
-    literals,
-    values.map(value),
-  ),
+  IntegerText() => IntegerText(op.literals, op.values.map(value)),
+  NumericCall() => NumericCall(op.function, op.arguments.map(value)),
   IntToDouble(value: final arg) => IntToDouble(value(arg)),
   DoubleSqrt(value: final arg) => DoubleSqrt(value(arg)),
   IsNull(value: final arg) => IsNull(value(arg)),
-  Invoke(:final function, :final arguments) => Invoke(
-    value(function),
-    arguments.map(value),
-  ),
+  Invoke() => Invoke(value(op.function), op.arguments.map(value)),
   BinaryWord(:final left, :final right) => _binary(
     op,
     value(left),

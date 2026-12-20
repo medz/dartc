@@ -69,27 +69,8 @@ final class _ElfImage(
     return bytes - extent >= overhead ? extent : bytes;
   }();
 
-  // Only a direct reference to a math routine requires its provider.
-  // Loader calls, process lookups and thread services introduce none.
-  static const _mathImports = {
-    'acos',
-    'asin',
-    'atan',
-    'atan2',
-    'cos',
-    'exp',
-    'fmod',
-    'log',
-    'pow',
-    'sin',
-    'sqrt',
-    'tan',
-  };
-
-  late final _libraries = [
-    'libc.so.6',
-    if (_imported.any(_mathImports.contains)) 'libm.so.6',
-  ];
+  // A library of self-contained arithmetic has no host calls at all.
+  late final _libraries = [if (_imported.isNotEmpty) 'libc.so.6'];
   late final _imported = code.externals;
   late final _exported = code.exports.keys.toList();
   late final _fixups = [

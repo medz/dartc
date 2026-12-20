@@ -130,7 +130,7 @@ Fragment _compileService(
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool hostLinked = false,
-}) => _compileFunction(
+}) => emitNativeFunction(
   target,
   fn,
   _serviceSymbol(fn.declaration),
@@ -260,7 +260,7 @@ Fragment _compileService(
     externals: imports,
     constants: plain,
     objects: {bindingData: ?backed, ...pointers},
-    // Keep the Mach-O heap first for _compileFunction's single ADRP.
+    // Keep the Mach-O heap first for the single ADRP in emitNativeFunction.
     zeroFill: {
       ...image.zeroFill,
       if (backed == null && bindings.bytes.isNotEmpty)

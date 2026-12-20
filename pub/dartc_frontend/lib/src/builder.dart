@@ -350,6 +350,7 @@ final class _Builder(
         }
         if (_foreignExpression(node) case final value?) return value;
       }
+      if (_remainder(node) case final result?) return result;
       return _expressionBody(node);
     });
   }

@@ -409,6 +409,61 @@ extension on _Builder {
     throw const _OutsideSlice();
   }
 
+  ValueId _asDouble(Expression arg) {
+    final value = _expression(arg);
+    return switch (_kind(arg)) {
+      _Value.floating => value,
+      _Value.integer => _define(IntToDouble(value)),
+      _ => throw const _OutsideSlice(),
+    };
+  }
+
+  _Value _powerKind(ArgumentList list) {
+    final [x, y] = list.arguments;
+    if (_kind(x.argumentExpression) == _Value.floating ||
+        _kind(y.argumentExpression) == _Value.floating) {
+      return .floating;
+    }
+    if (y.argumentExpression case IntegerLiteral(value: final exponent?)
+        when exponent >= 0 && _kind(x.argumentExpression) == _Value.integer) {
+      return .integer;
+    }
+    return .managed;
+  }
+
+  /// The public result is num. An integral base and exponent still
+  /// require a double when the exponent turns out to be negative.
+  ValueId _power(ArgumentList list) {
+    final base = list.arguments.first.argumentExpression;
+    final exponent = list.arguments.last.argumentExpression;
+    final kind = _powerKind(list);
+    if (kind == .floating) {
+      return _define(
+        NumericCall(.power, [_asDouble(base), _asDouble(exponent)]),
+      );
+    }
+    if (_kind(base) != _Value.integer || _kind(exponent) != _Value.integer) {
+      throw const _OutsideSlice();
+    }
+    final x = _expression(base), y = _expression(exponent);
+    ValueId integer() => _define(NumericCall(.integerPower, [x, y]));
+    if (kind == .integer) return integer();
+    if (!_inspects) throw const _OutsideSlice();
+    return _choose(
+      _define(IntLess(y, _define(IntLiteral(0)))),
+      () => _toGeneral(
+        _define(
+          NumericCall(.power, [
+            _define(IntToDouble(x)),
+            _define(IntToDouble(y)),
+          ]),
+        ),
+        _Value.floating,
+      ),
+      () => _toGeneral(integer(), _Value.integer),
+    );
+  }
+
   ValueId _call(ExecutableElement target, ArgumentList list) {
     if (_inspects && executable && target.isExternal) {
       if (sources.foreign?.binding(target) case final binding?) {
@@ -421,16 +476,32 @@ extension on _Builder {
     if (target.name == 'identical' && target.library.isDartCore) {
       return _identical(list);
     }
-    if (target.name == 'sqrt' && target.library.uri.toString() == 'dart:math') {
-      final arg = list.arguments.single as Expression;
-      final value = _expression(arg);
-      return _define(
-        DoubleSqrt(switch (_kind(arg)) {
-          _Value.floating => value,
-          _Value.integer => _define(IntToDouble(value)),
-          _ => throw const _OutsideSlice(),
-        }),
-      );
+    if (target.library.uri.toString() == 'dart:math') {
+      if (target.name == 'sqrt') {
+        return _define(
+          DoubleSqrt(_asDouble(list.arguments.single.argumentExpression)),
+        );
+      }
+      if (target.name == 'pow') return _power(list);
+      final function = switch (target.name) {
+        'sin' => NumericFunction.sine,
+        'cos' => NumericFunction.cosine,
+        'tan' => NumericFunction.tangent,
+        'exp' => NumericFunction.exponential,
+        'log' => NumericFunction.logarithm,
+        'asin' => NumericFunction.arcSine,
+        'acos' => NumericFunction.arcCosine,
+        'atan' => NumericFunction.arcTangent,
+        'atan2' => NumericFunction.arcTangent2,
+        _ => null,
+      };
+      if (function != null) {
+        return _define(
+          NumericCall(function, [
+            for (final arg in list.arguments) _asDouble(arg.argumentExpression),
+          ]),
+        );
+      }
     }
     if ((_managed ? _referenceEntry(target, null) : null) case final kinds?) {
       return _managedCall(target, list, kinds);

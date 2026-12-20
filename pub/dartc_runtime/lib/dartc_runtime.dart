@@ -10,14 +10,19 @@ part 'src/access.dart';
 part 'src/arguments.dart';
 part 'src/barrier.dart';
 part 'src/capacity.dart';
+part 'src/circular.dart';
 part 'src/collector.dart';
+part 'src/exponent.dart';
 part 'src/floating.dart';
 part 'src/frames.dart';
 part 'src/heap.dart';
 part 'src/initial.dart';
+part 'src/inverse.dart';
 part 'src/layout.dart';
 part 'src/lifetime.dart';
+part 'src/numbers.dart';
 part 'src/pool.dart';
+part 'src/remainder.dart';
 part 'src/spans.dart';
 part 'src/strings.dart';
 part 'src/threads.dart';
@@ -25,6 +30,27 @@ part 'src/transfers.dart';
 
 /// A closed program owns one zero-filled block for its root isolate.
 const bindingData = 'dartc.bindings';
+
+/// The numeric services have no native imports or mutable storage.
+final numericServices = {
+  _trig: (arity: 2, build: _circularService),
+  _polar: (arity: 3, build: _polarService),
+  for (final fn in NumericFunction.values)
+    fn.declaration: (arity: fn.arity, build: () => _numberFunction(fn)),
+};
+
+const numericTables = {_angles: _angleTable, _reciprocal: _reciprocalTable};
+
+LirFunction _numberFunction(NumericFunction fn) => switch (fn) {
+  .remainder => _remainder(),
+  .modulo => _modulo(),
+  .integerPower => _integerPower(),
+  .sine => _circular(fn, 0),
+  .cosine => _circular(fn, 1),
+  .tangent => _circular(fn, 2),
+  .arcTangent || .arcTangent2 || .arcSine || .arcCosine => _Inverse(fn).build(),
+  .power || .exponential || .logarithm => _Exponent(fn).build(),
+};
 
 /// Word counts of calls implemented by the runtime at the library boundary.
 const libraryServices = {

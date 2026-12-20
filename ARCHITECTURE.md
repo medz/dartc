@@ -354,6 +354,23 @@ travel with function bodies and calls, so the allocator can pass a double in
 an FP register and preserve a live double across another call. The AArch64
 `root` object contains just `fsqrt d0, d0` and `ret`. [Native measurements](https://github.com/medz/dartc/pull/327)
 
+The other [elementary functions](src/sdk/std/lib/math/math.dart#L136)
+and floating [remainders](src/sdk/std/lib/core/num.dart#L126) have
+[Dart definitions](pub/dartc_runtime/lib/src/numbers.dart) that build scalar
+IR. The driver follows calls to these private functions, appending each
+reachable body and its read-only data once before writing the image. Both
+entry paths use the same definitions. No math library is linked or looked
+up. An integer power with a nonnegative integer exponent keeps its integer
+result. The runtime decides the sign of a variable integer exponent before
+boxing the result.
+
+Truncating division reduces the significands as integers. The Euclidean
+operation applies its sign and zero rules to that residue. Large angles
+use just the digits of 2/π that can affect the quadrant and reduced angle.
+The elementary functions use separate binary64 operations to preserve
+low terms during reduction and polynomial evaluation. They do not assume
+fused multiply-add or reassociation. [C boundary cases](test/library/numbers.c)
+
 The [driver](pub/dartc_driver/lib/src/codegen.dart) optimizes reachable
 MIR before [selecting native work](#native-parallelism). It emits fragments
 in declaration order. The analyzer, its AST and mutable compiler state stay

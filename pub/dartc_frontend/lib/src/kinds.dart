@@ -221,6 +221,15 @@ extension on _Builder {
 
   _Kind? _ordinaryKind(Expression node) => switch (node) {
     MethodInvocation(
+      methodName: SimpleIdentifier(
+        element: final TopLevelFunctionElement method,
+      ),
+      :final argumentList,
+    )
+        when method.name == 'pow' &&
+            method.library.uri.toString() == 'dart:math' =>
+      _powerKind(argumentList),
+    MethodInvocation(
       target: final source?,
       methodName: SimpleIdentifier(name: 'toString'),
       argumentList: ArgumentList(arguments: []),

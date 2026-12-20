@@ -186,9 +186,14 @@ extension on _Builder {
     _ => throw const _OutsideSlice(),
   };
 
-  ValueId _decimal(Declaration service, ValueId value) => _define(
-    StaticCall(service, [value], signature: stringSignatures[service]!),
-  );
+  ValueId _decimal(Declaration service, ValueId value) {
+    // Conversion allocates a narrow string even in a program without
+    // string constants or boxed arguments.
+    sources._generalTags;
+    return _define(
+      StaticCall(service, [value], signature: stringSignatures[service]!),
+    );
+  }
 
   ValueId _stringConstant(String text) => _define(sources._string(text));
 
@@ -369,6 +374,37 @@ bool _representable(_Kind? kind) =>
     }.contains(kind);
 
 extension on _Builder {
+  ValueId? _remainder(Expression node) => switch (node) {
+    BinaryExpression(:final leftOperand, :final rightOperand, :final operator)
+        when operator.lexeme == '%' &&
+            node.element?.library.isDartCore == true &&
+            (_kind(leftOperand) == _Value.floating ||
+                _kind(rightOperand) == _Value.floating) =>
+      _define(
+        NumericCall(.modulo, [_asDouble(leftOperand), _asDouble(rightOperand)]),
+      ),
+    MethodInvocation(
+      target: final receiver?,
+      methodName: SimpleIdentifier(
+        name: 'remainder',
+        element: final MethodElement method,
+      ),
+      argumentList: ArgumentList(arguments: [final argument]),
+    )
+        when !node.isNullAware &&
+            !node.isCascaded &&
+            method.library.isDartCore &&
+            (_kind(receiver) == _Value.floating ||
+                _kind(argument.argumentExpression) == _Value.floating) =>
+      _define(
+        NumericCall(.remainder, [
+          _asDouble(receiver),
+          _asDouble(argument.argumentExpression),
+        ]),
+      ),
+    _ => null,
+  };
+
   ValueId _expressionBody(Expression node) => switch (node) {
     DoubleLiteral(:final value) when _inspects => _double(value),
     IntegerLiteral(value: final n?)
@@ -427,6 +463,10 @@ extension on _Builder {
                   _Value.floating,
                 }.contains(_kind(expression)) =>
       _testGeneral(expression, type.type!, inverted: notOperator != null),
+    AsExpression(:final expression, :final type)
+        when type.type?.isDartCoreDouble == true &&
+            _kind(expression) == _Value.floating =>
+      _expression(expression),
     AsExpression(:final expression, :final type)
         when _inspects && _representable(_kind(expression)) =>
       _castGeneral(expression, type.type!),

@@ -69,12 +69,15 @@ final class DataSection._(
     Map<String, List<String>> tables,
     int alignment,
     String? id,
-    Map<String, int> alignments,
-  ) {
+    Map<String, int> alignments, {
+    DataSection? prefix,
+  }) {
     _checkAlignment(alignment);
-    final out = BytesBuilder(copy: false), offsets = <String, int>{};
-    final differences = <SymbolDifference>[];
-    var boundary = alignment;
+    final out = BytesBuilder(copy: false);
+    if (prefix != null) out.add(prefix.bytes);
+    final offsets = <String, int>{...?prefix?.offsets};
+    final differences = <SymbolDifference>[...?prefix?.differences];
+    var boundary = prefix?.alignment ?? alignment;
     void start(String name) {
       final required = max(alignment, alignments[name] ?? 1);
       boundary = max(boundary, required);

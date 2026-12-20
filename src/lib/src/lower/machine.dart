@@ -108,18 +108,17 @@ final class MachineLowering(
     .storeDouble: .f64,
   };
 
-  /// The functions of the C library that do the work of some.
-  static const _functions = <HirMachineOp, String>{
-    .sine: 'sin',
-    .cosine: 'cos',
-    .tangent: 'tan',
-    .arcSine: 'asin',
-    .arcCosine: 'acos',
-    .arcTangent: 'atan',
-    .exponential: 'exp',
-    .logarithm: 'log',
-    .arcTangent2: 'atan2',
-    .power: 'pow',
+  static const _math = <HirMachineOp>{
+    .sine,
+    .cosine,
+    .tangent,
+    .arcSine,
+    .arcCosine,
+    .arcTangent,
+    .arcTangent2,
+    .power,
+    .exponential,
+    .logarithm,
   };
 
   /// Adds [op] to [block], returning its result if it has one.
@@ -134,13 +133,13 @@ final class MachineLowering(
       return block.add(callSystem(service.symbol, arguments));
     }
     if (_symbols[op] case final name?) return symbol(name);
-    if (_functions[op] case final name?) {
-      return block.add(callSystem(name, arguments));
-    }
     if (_loads[op] case final width?) return load(width);
     if (_stores[op] case final width?) {
       block.add(Store(width, address(), arguments[1]));
       return null;
+    }
+    if (_math.contains(op)) {
+      return block.add(callSystem('dartc:math.${op.name}', arguments));
     }
     switch (op) {
       case .newIsolate:
