@@ -17,7 +17,7 @@ void main() {
       ],
     ).lower(entry: entry);
 
-    final f = lowered((mutex: 'mutex', rewinds: true));
+    final f = lowered((prototype: null, mutex: 'mutex', rewinds: true));
     final [(_, address), (_, lock), ...] = f.blocks.first.definitions;
     expect(
       address,
@@ -50,7 +50,7 @@ void main() {
     expect(rewinds, hasLength(2));
 
     // An entry that only locks reads no heap state.
-    final locked = lowered((mutex: 'mutex', rewinds: false));
+    final locked = lowered((prototype: null, mutex: 'mutex', rewinds: false));
     expect(
       locked.blocks.expand((block) => block.definitions).map((d) => d.$2),
       everyElement(isNot(isA<LoadWord>())),

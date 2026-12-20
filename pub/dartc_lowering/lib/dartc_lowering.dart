@@ -23,6 +23,7 @@ part 'src/text.dart';
 part 'src/general.dart';
 part 'src/choices.dart';
 part 'src/entries.dart';
+part 'src/foreign.dart';
 
 /// Calls that may collect and calls that cannot publish their allocations.
 typedef HeapCalls = ({
@@ -104,6 +105,8 @@ final class _Lowering(
   late List<(ValueId, WordOp)> _definitions;
   ValueId? _bindingBase, _heapBase;
   _Entered? _entered;
+  ValueId? _resultArea;
+  late final _lanes = <ValueId, List<ValueId>>{};
 
   /// A young receiver or one already recorded needs no further barrier
   /// until the next operation that can collect.
@@ -161,7 +164,7 @@ final class _Lowering(
     return LirFunction(
       function.declaration,
       _adjacentLoads(_branchesOnComparisons(_carriedChoices())),
-      signature: function.signature,
+      signature: entry?.prototype?.registers ?? function.signature,
     );
   }
 
@@ -205,6 +208,7 @@ final class _Lowering(
     _bindingBase = null;
     _heapBase = null;
     if (entry case final entry? when block.id == function.blocks.first.id) {
+      if (entry.prototype case final abi?) _receive(abi);
       _enter(entry);
     }
     _carryCursorInto(block.id);
@@ -256,6 +260,9 @@ final class _Lowering(
     end = _walk(end);
     if ((_entered, end) case (final entered?, final Return exit)) {
       end = _leave(entered, exit);
+      if (entry?.prototype case final abi?) {
+        end = _send(abi.result, end as Return);
+      }
     }
     if (_result case final result?
         when end is Return && function.signature.recordResult != 0) {
@@ -345,6 +352,7 @@ final class _Lowering(
   };
 
   WordOp? _operation(ValueId id, MirOp operation) => switch (operation) {
+    ForeignOp() => _foreign(id, operation),
     KeepAlive(:final value) => RetainReference(value),
     NewChain() => _chain(id, operation),
     NewInstance(:final classTag, :final fields, :final storage) => _newInstance(

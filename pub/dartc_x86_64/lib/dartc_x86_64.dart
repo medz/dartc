@@ -9,6 +9,7 @@ import 'package:dartc_isa/moves.dart' as moves show left, right;
 import 'package:dartc_object/dartc_object.dart';
 
 part 'src/bits.dart';
+part 'src/calls.dart';
 part 'src/branches.dart';
 part 'src/emitter.dart';
 part 'src/registers.dart';

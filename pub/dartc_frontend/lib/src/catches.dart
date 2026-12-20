@@ -6,7 +6,8 @@ enum _ExceptionKind() {
   typeError,
   state,
   format,
-  range;
+  range,
+  argument;
 
   int get tag => index + 1;
   int get bit => 1 << index;

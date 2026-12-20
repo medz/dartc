@@ -57,6 +57,18 @@ extension ValueMoves on RegisterAllocation {
   Move moveOf(ValueId value, Location to) =>
       (from: locations[value], bits: constants[value], to: to);
 
+  List<Move> returnMoves(Return end) {
+    final signature = function.signature;
+    if (end.rest.isEmpty) {
+      return [moveOf(end.value, .inRegister(registers.result(signature)))];
+    }
+    final results = registers.results(signature);
+    return [
+      for (final (i, v) in end.inputs.indexed)
+        moveOf(v, .inRegister(results[i])),
+    ];
+  }
+
   /// The moves an edge needs: a value already where its parameter lives
   /// needs none, which lets the branch fall through to that block.
   List<Move> edgeMoves(Edge edge) {

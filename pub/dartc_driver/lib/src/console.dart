@@ -1,5 +1,4 @@
 import 'package:dartc_ir/lir.dart';
-import 'package:dartc_ir/mir.dart' show consoleLine;
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_isa/allocation.dart' show integerFrameBound;

@@ -45,6 +45,9 @@ const libraryServices = {
   settleResources: 3,
   nativeAllocate: 1,
   nativeFree: 1,
+  openLibrary: 2,
+  findSymbol: 2,
+  closeLibrary: 1,
 };
 const decimalLine = (library: 'dartc:runtime', name: 'decimalLine');
 const decimalText = (library: 'dartc:runtime', name: 'decimalText');

@@ -3,7 +3,7 @@ part of '../dartc_lowering.dart';
 /// How C enters a function directly: under the export mutex at `mutex`,
 /// and with `rewinds`, reusing the young memory a call allocated once it
 /// returns, unless a refill replaced the grant meanwhile.
-typedef CEntry = ({String? mutex, bool rewinds});
+typedef CEntry = ({String? mutex, bool rewinds, ForeignPrototype? prototype});
 
 const exportLock = (library: 'libc', name: 'pthread_mutex_lock');
 const exportUnlock = (library: 'libc', name: 'pthread_mutex_unlock');

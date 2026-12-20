@@ -37,6 +37,9 @@ List<int> population(int d, int n, int scratch) {
   ];
 }
 
+int convertFloat(int d, int n, {required bool narrow}) =>
+    (narrow ? 0x1e624000 : 0x1e22c000) | (n - d0) << 5 | (d - d0);
+
 int sqrtDouble(int d, int n) => 0x1e61c000 | (n - d0) << 5 | (d - d0);
 int signedToDouble(int d, int n) => 0x9e620000 | n << 5 | (d - d0);
 

@@ -20,14 +20,21 @@ extension on LibraryMir {
     return id;
   }
 
-  Iterable<List<_Kind>> _entries(ExecutableElement e, bool executable) sync* {
+  Iterable<List<_Kind>> _entries(
+    ExecutableElement e,
+    bool executable,
+    bool exported,
+  ) sync* {
     if (!_declaration(e)) return;
-    final kinds = _canBuild(e, executable) ? _declaredKinds(e, _objects) : null;
+    final kinds = exported || _canBuild(e, executable)
+        ? _declaredKinds(e, _objects)
+        : null;
     final receiver = _hasReceiver(e)
         ? _objects.closed((e.enclosingElement as InterfaceElement).thisType)
         : null;
     if (_hasReceiver(e) && receiver == null) return;
     if (kinds != null) yield [?receiver, ...kinds];
+    if (exported) return;
     if (_referenceEntry(e, kinds) case final shared?) {
       yield [?receiver, ...shared];
     }

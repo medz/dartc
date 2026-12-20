@@ -7,6 +7,7 @@ extension on FunctionEmitter {
   /// arguments where they arrive, and the entry's other successor follows
   /// the frame's setup. The block, the constant and that successor.
   ({BlockId exit, ValueId value, BlockId rest})? _earlyReturn() {
+    if (function.signature.resultBanks.length > 1) return null;
     if (!_framed && !_smallFrame) return null;
     final blocks = function.blocks, entry = blocks.first;
     final constants = _allocation.constants;

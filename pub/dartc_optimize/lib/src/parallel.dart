@@ -37,15 +37,18 @@ final class ParallelCalls({
 
   MirFunction _schedule(MirFunction body, Map<Declaration, ScalarWork> work) {
     // A borrowed record makes the frame ineligible for tail calls. Preserve
-    // transfers whose stack use would then no longer be bounded.
+    // transfers whose stack use would then no longer be bounded. A
+    // terminating error exit cannot recurse through this frame.
     for (final block in body.blocks) {
       if ((block.definitions.lastOrNull, block.end)
           case ((final id, StaticCall(:final target)), Return(:final value))
-          when id == value && !work.containsKey(target)) {
+          when id == value &&
+              target != commandError &&
+              !work.containsKey(target)) {
         return body;
       }
     }
-    final plan = _Groups(this, body.valueLimit, work, body.parameters.toSet());
+    final plan = _Groups(this, body.valueLimit, work);
     final blocks = body.blocks.map(plan.block).toList();
     return plan.next == body.valueLimit ? body : body.withBlocks(blocks);
   }
@@ -91,7 +94,6 @@ final class _Groups(
   final ParallelCalls calls,
   int first,
   final Map<Declaration, ScalarWork> work,
-  final Set<ValueId> safe,
 ) {
   final _literals = <ValueId, int>{};
   int next = first;
@@ -99,7 +101,9 @@ final class _Groups(
   BasicBlock<MirOp> block(BasicBlock<MirOp> block) {
     final definitions = <(ValueId, MirOp)>[];
     _Group? pending;
-    safe.addAll(block.parameters);
+    // Uses from dominating blocks already hold their values. In this
+    // block an effect and everything that depends on it stay in order.
+    final ordered = <ValueId>{};
 
     void flush() {
       final group = pending;
@@ -128,8 +132,7 @@ final class _Groups(
       final bounds = op is StaticCall ? work[op.target] : null;
       final inputs = mirInputs(op);
       if ((_arithmetic(op) || op is ListLength || bounds != null) &&
-          inputs.every(safe.contains)) {
-        safe.add(id);
+          !inputs.any(ordered.contains)) {
         if (pending case final group?
             when inputs.any(group.dependent.contains)) {
           if (op is StaticCall) {
@@ -162,6 +165,7 @@ final class _Groups(
         }
       } else {
         flush();
+        ordered.add(id);
       }
       definitions.add((id, op));
     }

@@ -98,12 +98,22 @@ void verifyMir(
         );
       case FunctionReference(:final target):
         verifier.call(block, value, target, 1, signatures, closed);
+      case ForeignCall(:final prototype, :final arguments):
+        verifier.prototype(block, value, prototype, arguments.length);
       case Invoke(:final arguments):
         verifier.callback(block, value, arguments.length);
       default:
         break;
     }
   });
+  _verifyRecordResults(body, records, verifier);
+}
+
+void _verifyRecordResults(
+  MirFunction body,
+  Map<ValueId, int> records,
+  _Verifier<MirOp> verifier,
+) {
   if (records.isEmpty && body.signature.recordResult == 0) return;
   for (final block in body.blocks) {
     final end = block.end;
@@ -124,6 +134,7 @@ void verifyMir(
 void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
   final verifier = _Verifier(body, SsaPhase.lowering);
   final arity = signatures[body.declaration];
+  late final definitions = body.indexDefinitions();
   verifier.verify(
     operandsOf,
     false,
@@ -139,8 +150,23 @@ void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
             signatures,
             true,
           );
-        case CallAddress(:final arguments):
+        case CallAddress(:final arguments, abi: null):
           verifier.callback(block, value, arguments.length);
+        case CallAddress(:final arguments, abi: final abi?, :final destination):
+          final ordinary = arguments.length - (abi.indirectResult ? 1 : 0);
+          if (ordinary < 0 || abi.doubles.any((i) => i < 0 || i >= ordinary)) {
+            verifier.fail('invalid foreign argument index', block, value);
+          }
+          if ((destination == null) != abi.resultBanks.isEmpty) {
+            verifier.fail('missing or unexpected result storage', block, value);
+          }
+          if (destination != null) {
+            final space = definitions[destination];
+            final bytes = abi.resultBanks.length * abi.resultStride;
+            if (space is! StackSpace || bytes > ((space.bytes + 7) & -8)) {
+              verifier.fail('invalid native result area', block, value);
+            }
+          }
         default:
           break;
       }
@@ -216,14 +242,14 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
         }
         checkOperation(id, value, operation);
       }
-      final end = block.definitions.length;
-      switch (block.end) {
-        case Return(:final value):
-          _use(value, id, end);
-        case Branch(:final condition):
-          _use(condition, id, end);
-        case Jump():
-          break;
+      if (block.end case Return(:final value, :final rest)) {
+        final results = body.signature.resultBanks;
+        if (rest.length != (results.isEmpty ? 0 : results.length - 1)) {
+          fail('wrong number of native result words', id, value);
+        }
+      }
+      for (final input in block.end.inputs) {
+        _use(input, id, block.definitions.length);
       }
       for (final edge in block.end.edges) {
         if (structured &&
@@ -231,9 +257,27 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
             !_dominates(edge.block, id)) {
           fail('back edge skips loop header ${edge.block.index}', id);
         }
-        for (final argument in edge.arguments) {
-          _use(argument, id, end);
+      }
+    }
+  }
+
+  void prototype(
+    BlockId block,
+    ValueId value,
+    ForeignPrototype prototype,
+    int count,
+  ) {
+    if (count != prototype.arguments.length) {
+      fail('foreign argument count', block, value);
+    }
+    for (final p in prototype.arguments) {
+      if (p.stack case final at?) {
+        final end = at + (p.indirect ? 8 : p.storage.bytes);
+        if (at < 0 || end > prototype.stackBytes || p.banks.isNotEmpty) {
+          fail('invalid foreign stack argument', block, value);
         }
+      } else if (p.banks.isEmpty) {
+        fail('missing foreign argument register', block, value);
       }
     }
   }
@@ -250,6 +294,7 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
 
   // These operations have identities for scheduling but no result.
   bool _hasResult(O op) => switch (op) {
+    ForeignWrite() ||
     WriteField() ||
     WriteCell() ||
     WriteByte() ||

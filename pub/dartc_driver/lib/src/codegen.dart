@@ -59,6 +59,17 @@ final class _Codegen(
   String _literal(String s) =>
       _literals.putIfAbsent(s, () => 'dartc.string.${_literals.length}');
 
+  Map<Declaration, int>? _entryArities(
+    Map<Declaration, int>? base,
+    Map<Declaration, CEntry> entries,
+  ) => base == null || entries.isEmpty
+      ? base
+      : {
+          ...base,
+          for (final MapEntry(:key, :value) in entries.entries)
+            if (value.prototype case final p?) key: p.arity,
+        };
+
   Future<(CompiledCode, _Arguments, bool)> _compile(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> prepared, {
@@ -97,16 +108,17 @@ final class _Codegen(
       batch: !usesHeap && helpers.isEmpty,
       mode: mode,
     );
-    final libraries = helpers.isEmpty
-        ? <String>{}
-        : _workerImports(transfers, persistent);
+    final legal = _entryArities(arities, entries);
+    final libraries = <String>{
+      if (helpers.isNotEmpty) ..._workerImports(transfers, persistent),
+    };
     String symbol(Declaration id) {
       if (id.library == 'libc') libraries.add(id.name);
       return symbols[id] ?? imports[id] ?? _serviceSymbol(id);
     }
 
     Fragment emit(LirFunction lir) {
-      if (arities != null) verifyLir(lir, arities);
+      if (legal != null) verifyLir(lir, legal);
       grant?.inspect(lir);
       return _compileFunction(
         target,
@@ -132,9 +144,8 @@ final class _Codegen(
 
     final fragments = <Fragment>[if (entry != null) emit(entry)];
     await _drain(functions).map(lower).map(emit).forEach(fragments.add);
-    fragments.addAll(helpers);
     return (
-      (fragments: fragments, imports: libraries),
+      (fragments: fragments..addAll(helpers), imports: libraries),
       entry == null ? mode : _Arguments.direct,
       inputs?.frameOnly ?? false,
     );

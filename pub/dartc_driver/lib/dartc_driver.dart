@@ -9,10 +9,10 @@ import 'package:analyzer/dart/element/element.dart'
         InterfaceElement,
         TopLevelFunctionElement,
         TopLevelVariableElement;
+import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart' show Target;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
-import 'package:dartc_ffi/dartc_ffi.dart'
-    show CExport, NativeSignature, NativeFloating, NativeInteger, NativeType;
+import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
@@ -78,6 +78,7 @@ part 'src/initializer_summary.dart';
 part 'src/library_object.dart';
 part 'src/parallel.dart';
 part 'src/program.dart';
+part 'src/foreign.dart';
 part 'src/returns.dart';
 part 'src/stack.dart';
 part 'src/codegen.dart';
@@ -105,6 +106,7 @@ final class ObjectPlan(
   final _functions = <Declaration, MirFunction>{};
   late final _Codegen _code;
   late final LibraryMir _mir;
+  late final _ForeignTypes _foreign;
 
   this {
     _code = _Codegen(
@@ -113,8 +115,10 @@ final class ObjectPlan(
       simplifies: simplifies,
       verifiesSsa: verifiesSsa,
     );
+    _foreign = _ForeignTypes(target);
     _mir = LibraryMir(
       units,
+      foreign: _foreign,
       entry: entry,
       signatures: _code._signatures,
       scalarFunctions: _code._scalars,
@@ -128,9 +132,10 @@ final class ObjectPlan(
       };
 
   Future<bool> _accept(
-    Stream<MirFunction> functions, [
+    Stream<MirFunction> functions, {
     Declaration? root,
-  ]) async {
+    Set<Declaration> exports = const {},
+  }) async {
     var needsCount = false;
     await for (final candidate in functions) {
       _code._verifyMir(candidate, .frontend, structured: true);
@@ -138,7 +143,8 @@ final class ObjectPlan(
       if (!identical(body, candidate)) {
         _code._verifyMir(body, .bindingPruning, structured: true);
       }
-      if (!_fits(body.parameters.length, body.signature) ||
+      if (!exports.contains(body.declaration) &&
+              !_fits(body.parameters.length, body.signature) ||
           body.valueLimit > _maxMirValues) {
         continue;
       }
@@ -174,7 +180,7 @@ final class ObjectPlan(
     final entry = _mir.entry;
     if (entry == null) throw SsaRefusal('no entry point');
     final root = declarationOf(entry);
-    final needsCount = await _accept(_mir.command(), root);
+    final needsCount = await _accept(_mir.command(), root: root);
     if (!_functions.containsKey(root)) {
       throw _reason(
         'the entry point falls outside the SSA executable subset',
@@ -247,10 +253,31 @@ final class ObjectPlan(
     ));
   }
 
+  void _checkLibrary(
+    Map<Declaration, MirFunction> bodies,
+    Map<Declaration, String> exports,
+  ) {
+    for (final body in bodies.values) {
+      for (final id in body.callees.where(exports.containsKey)) {
+        final target = bodies[id]!;
+        if (!_fits(target.parameters.length, target.signature)) {
+          throw _reason('an internal call outside the register ABI', id);
+        }
+      }
+    }
+    final missing = _references(
+      bodies,
+      exports.keys,
+    ).where((id) => !bodies.containsKey(id)).firstOrNull;
+    if (missing != null) {
+      throw _reason('SSA cannot emit ${missing.name}', missing);
+    }
+  }
+
   /// Builds a native object when this compiler owns all of its C entries,
   /// or throws [SsaRefusal] at the first one it does not.
   ///
-  /// C receives and passes only scalars, so no Dart object outlives an
+  /// C passes native values and borrows no Dart objects across an
   /// export call. The collector walks Dart frames up to the first return
   /// address outside this object's frame table, which is the C caller.
   /// The library owns one heap, and its export lock orders every entry.
@@ -258,34 +285,28 @@ final class ObjectPlan(
     List<CExport<Object?>> entries, {
     SsaObjectContract? contract,
   }) async {
-    await _accept(_mir.library());
+    await _accept(
+      _mir.library(exports: {for (final e in entries) e.element}),
+      exports: {for (final e in entries) declarationOf(e.element)},
+    );
     if (entries.isEmpty) throw SsaRefusal('a library without C entries');
     final exports = <Declaration, String>{};
-    final abis = <Declaration, NativeSignature>{};
+    final abis = <Declaration, ForeignPrototype>{};
     for (final export in entries) {
       final id = declarationOf(export.element);
       if (!_functions.containsKey(id)) {
         throw _reason('a C entry outside the SSA subset', id, export.element);
       }
-      if (!_ScalarEntries.supports(export.signature)) {
-        throw _reason(
-          'a C entry with non-scalar parameters or result',
-          id,
-          export.element,
-        );
+      final abi = _foreign.classify(export.signature);
+      if (abi == null) {
+        throw _reason('an unsupported C signature', id, export.element);
       }
       exports[id] = export.name;
-      abis[id] = export.signature;
+      abis[id] = abi;
     }
     final roots = exports.keys;
     final bodies = _select(roots);
-    final missing = _references(
-      bodies,
-      roots,
-    ).where((id) => !bodies.containsKey(id)).firstOrNull;
-    if (missing != null) {
-      throw _reason('SSA cannot emit ${missing.name}', missing);
-    }
+    _checkLibrary(bodies, exports);
     _functions.clear();
     final layout = _bindingLayout(bodies.values);
     final (:total, :pure, boundedStack: _) = _integerReturns(bodies.values);
@@ -315,7 +336,7 @@ final class ObjectPlan(
     contract?._checkBodies(_code.symbols, code.fragments, aliases);
     return _libraryObject(
       code,
-      _ScalarEntries(_code.target, exports, _code.symbols, abis, plan),
+      _CEntries(_code.target, exports, _code.symbols, abis, plan),
       bindings: layout,
       layouts: heap,
       collectsAlways: collectsAlways,

@@ -18,6 +18,7 @@ int integerFrameBound(LirFunction function) {
   var captures = false;
   for (final block in function.blocks) {
     for (final (_, op) in block.definitions) {
+      if (op is StackArguments) bytes += op.outgoing;
       if (op is StackSpace) bytes += (op.bytes + 7) & -8;
       if (op is CallDirect && (op.capture?.isNotEmpty ?? true)) captures = true;
     }
@@ -29,6 +30,8 @@ int integerFrameBound(LirFunction function) {
 }
 
 bool _producesDouble(WordOp op) =>
+    op is ConvertFloat ||
+    (op is CallAddress && (op.abi?.returnsDouble ?? false)) ||
     op is SqrtF64 ||
     op is SignedI64ToF64 ||
     (op is CallDirect && op.signature.returnsDouble);
@@ -50,6 +53,7 @@ int wordServiceFrameBound(LirFunction body) {
       if (_producesDouble(op)) return integerFrameBound(body);
       if (op is ConstI64) literals.add(id);
       if (op is CompareI64) comparisons[id] = op;
+      if (op is StackArguments) buffers += op.outgoing;
       if (op is StackSpace) buffers += (op.bytes + 7) & -8;
     }
   }
@@ -67,7 +71,7 @@ int wordServiceFrameBound(LirFunction body) {
     }
 
     if (block.end case Branch(:final condition)) read(condition);
-    if (block.end case Return(:final value)) read(value);
+    if (block.end case Return(:final inputs)) inputs.forEach(read);
     for (final edge in block.end.edges) {
       edge.arguments.forEach(read);
     }

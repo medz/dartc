@@ -3,6 +3,7 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc/compiler_api.dart' show Target;
 
+import 'convention.dart';
 import 'types.dart';
 
 /// The field of a struct or union, or a variable of C: how it is declared, where
@@ -18,6 +19,12 @@ typedef NativeField = ({
 
 /// What the types of `dart:ffi` are in C.
 final class NativeTypes(final Target target) {
+  CAbi get abi => switch (target) {
+    .macosArm64 => .darwin,
+    .linuxArm64 => .aapcs64,
+    .linuxX64 => .systemV,
+  };
+
   final _compounds = <InterfaceElement, NativeCompound>{};
   final _fields = <InterfaceElement, List<NativeField>>{};
 

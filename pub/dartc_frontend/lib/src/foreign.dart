@@ -1,0 +1,237 @@
+part of '../dartc_frontend.dart';
+
+/// Native declaration facts supplied by the driver. AST nodes and elements
+/// are used only while resolving the original source, never during emission.
+abstract interface class ForeignTypes() {
+  ForeignStorage? storage(DartType type);
+  (int, ForeignStorage)? field(FieldElement field);
+  ForeignPrototype? lookup(FunctionType native, FunctionType dart);
+  int get localBinding;
+}
+
+typedef _Place = ({ValueId base, int offset, ForeignStorage type});
+
+extension on _Builder {
+  /// Resolve each library and symbol at the point the Dart program requests
+  /// it. A borrowed function address cannot become a Dart closure.
+  bool _linkLocal(VariableElement variable, Expression init) {
+    if (variable.isLate || _cells.containsKey(variable)) return false;
+    if (init
+        case InstanceCreationExpression(
+          :final constructorName,
+          :final argumentList,
+        )
+        when _ffi(init.staticType, 'DynamicLibrary') &&
+            _directConstructor(constructorName) &&
+            _ffi(variable.type, 'DynamicLibrary')) {
+      final path = switch ((
+        constructorName.element?.name,
+        argumentList.arguments,
+      )) {
+        ('open', [SimpleStringLiteral(:final value)]) => _cString(value),
+        ('process', []) => _define(IntLiteral(0)),
+        _ => throw const _OutsideSlice(),
+      };
+      final mode = _define(IntLiteral(sources.foreign!.localBinding));
+      _bind(variable, _Value.nativeLibrary, _resolve(openLibrary, path, mode));
+      return true;
+    }
+    if (init
+        case MethodInvocation(
+          target: final target?,
+          methodName: SimpleIdentifier(
+            name: 'lookupFunction',
+            element: final method,
+          ),
+          typeArguments: TypeArgumentList(
+            arguments: [
+              TypeAnnotation(type: final FunctionType native),
+              TypeAnnotation(type: final FunctionType dart),
+            ],
+          ),
+        )
+        when _ffi(target.staticType, 'DynamicLibrary') &&
+            method?.library?.uri.toString() == 'dart:ffi' &&
+            _kind(target) == _Value.nativeLibrary) {
+      if (variable.type != dart ||
+          init.isCascaded ||
+          init.isNullAware ||
+          closures.plan(element).writes.containsKey(variable)) {
+        throw const _OutsideSlice();
+      }
+      final prototype = sources.foreign!.lookup(native, dart);
+      if (prototype == null) throw const _OutsideSlice();
+      final name = switch (init.argumentList.arguments) {
+        [SimpleStringLiteral(:final value)] ||
+        [
+          SimpleStringLiteral(:final value),
+          NamedArgument(argumentExpression: BooleanLiteral()),
+        ] => value,
+        _ => throw const _OutsideSlice(),
+      };
+      final address = _resolve(findSymbol, _expression(target), _cString(name));
+      _foreignFunctions[variable] = prototype;
+      _bind(variable, _Value.nativeCallback, address);
+      return true;
+    }
+    return false;
+  }
+
+  ValueId _cString(String name) {
+    if (name.contains('\x00')) throw const _OutsideSlice();
+    return _define(ForeignName(name));
+  }
+
+  ValueId _resolve(Declaration target, ValueId first, ValueId second) {
+    final address = _define(StaticCall(target, [first, second]));
+    final absent = _define(IsNull(address));
+    _require(
+      _define(WordEquals(absent, _define(IntLiteral(0)))),
+      .argument,
+      'ArgumentError',
+    );
+    return address;
+  }
+
+  ValueId? _foreignExpression(Expression node) {
+    if (node
+        case FunctionExpressionInvocation(
+          function: final SimpleIdentifier fn,
+          :final argumentList,
+        )
+        when _foreignFunctions.containsKey(fn.element)) {
+      final prototype = _foreignFunctions[fn.element]!;
+      if (node.typeArguments != null ||
+          argumentList.arguments.length != prototype.arguments.length) {
+        throw const _OutsideSlice();
+      }
+      final address = _expression(fn);
+      final arguments = <ValueId>[];
+      final parameters = (fn.staticType as FunctionType).formalParameters;
+      for (final (i, arg) in argumentList.arguments.indexed) {
+        if (arg is! Expression ||
+            _kind(arg) != _valueType(parameters[i].type) ||
+            !element.library.typeSystem.isSubtypeOf(
+              arg.staticType!,
+              parameters[i].type,
+            )) {
+          throw const _OutsideSlice();
+        }
+        arguments.add(_expression(arg));
+      }
+      return _define(ForeignCall(address, prototype, arguments));
+    }
+    if (node
+        case MethodInvocation(
+          target: final target?,
+          methodName: SimpleIdentifier(name: 'close', element: final method),
+        )
+        when _ffi(target.staticType, 'DynamicLibrary') &&
+            method?.library?.uri.toString() == 'dart:ffi' &&
+            _kind(target) == _Value.nativeLibrary &&
+            !node.isCascaded &&
+            !node.isNullAware) {
+      return _define(StaticCall(closeLibrary, [_expression(target)]));
+    }
+    if (node is AssignmentExpression) {
+      final place = _place(node.leftHandSide, node.writeElement);
+      if (place == null) return null;
+      final op = node.operator.lexeme;
+      final rhs = node.rightHandSide;
+      final old = op == '=' ? null : _loadNative(place);
+      if (node.writeType == null ||
+          _kind(rhs) != _valueType(node.writeType) ||
+          !element.library.typeSystem.isSubtypeOf(
+            rhs.staticType!,
+            node.writeType!,
+          ) ||
+          place.type.format == .aggregate) {
+        throw const _OutsideSlice();
+      }
+      final right = _expression(rhs);
+      var value = right;
+      if (old != null) {
+        if (!_int(node.readType) || !_int(rhs.staticType) || op == '??=') {
+          throw const _OutsideSlice();
+        }
+        value = _integerOp(op.substring(0, op.length - 1), old, right);
+      }
+      _define(ForeignWrite(place.base, place.offset, place.type, value));
+      return value;
+    }
+    final place = _place(node, null);
+    return place == null ? null : _loadNative(place);
+  }
+
+  ValueId _loadNative(_Place place) =>
+      _define(ForeignRead(place.base, place.offset, place.type));
+
+  /// Evaluate the receiver and index once before the right operand.
+  /// Nested field selections keep viewing the enclosing storage.
+  _Place? _place(Expression node, Element? setter) {
+    final (receiver, member, index) = switch (node) {
+      PrefixedIdentifier(:final prefix, :final identifier) => (
+        prefix,
+        identifier.element,
+        null,
+      ),
+      PropertyAccess(
+        target: final target?,
+        :final propertyName,
+        isNullAware: false,
+      ) =>
+        (target, propertyName.element, null),
+      IndexExpression(
+        target: final target?,
+        :final index,
+        isNullAware: false,
+      ) =>
+        (target, node.element, index),
+      _ => (null, null, null),
+    };
+    if (receiver == null) return null;
+    final access = setter ?? member;
+    final type = receiver.staticType;
+    if (type is! InterfaceType) return null;
+    if (_ffi(type, 'Pointer') &&
+        access?.library?.uri.toString() == 'dart:ffi') {
+      final storage = sources.foreign!.storage(type.typeArguments.single);
+      if (storage == null || _kind(receiver) != _Value.nativeAddress) {
+        throw const _OutsideSlice();
+      }
+      var ptr = _expression(receiver);
+      if (index == null) {
+        if (!const {'value', 'ref'}.contains(access?.displayName)) {
+          throw const _OutsideSlice();
+        }
+      } else {
+        if (!_int(index.staticType)) throw const _OutsideSlice();
+        if (index case IntegerLiteral(value: final i?)
+            when i >= 0 && i <= 0x7fffffff ~/ storage.bytes) {
+          return (base: ptr, offset: i * storage.bytes, type: storage);
+        }
+        final i = _expression(index);
+        final offset = _define(
+          IntMultiply(i, _define(IntLiteral(storage.bytes))),
+        );
+        ptr = _define(IntAdd(ptr, offset));
+      }
+      return (base: ptr, offset: 0, type: storage);
+    }
+    if (access is! PropertyAccessorElement ||
+        access.variable is! FieldElement ||
+        _valueType(type) != _Value.aggregate) {
+      return null;
+    }
+    final field = sources.foreign!.field(access.variable as FieldElement);
+    if (field == null || _kind(receiver) != _Value.aggregate) {
+      throw const _OutsideSlice();
+    }
+    final parent = _place(receiver, null);
+    return (
+      base: parent?.base ?? _expression(receiver),
+      offset: (parent?.offset ?? 0) + field.$1,
+      type: field.$2,
+    );
+  }
+}

@@ -11,6 +11,11 @@ final class CopyI64(final ValueId value) extends WordOp;
 
 final class SignedI64ToF64(final ValueId value) extends WordOp;
 
+/// Convert between Dart double and native single precision, rounding only
+/// when writing a float. A single occupies the low 32 bits of a SIMD lane.
+final class ConvertFloat(final ValueId value, {required final bool narrow})
+    extends WordOp;
+
 final class SqrtF64(final ValueId value) extends WordOp;
 
 /// Rotate the bits of a word by a constant distance in [0, 63].
@@ -83,6 +88,9 @@ final class UnsignedLessI64(super.left, super.right) extends CompareI64;
 /// The address of [bytes] bytes in this invocation's frame.
 final class StackSpace(final int bytes) extends WordOp;
 
+/// The first stack argument in the caller's or this frame's outgoing area.
+final class StackArguments({final int outgoing = 0}) extends WordOp;
+
 /// The address of [symbol].
 final class DataAddress(final String symbol) extends WordOp;
 
@@ -129,6 +137,8 @@ final class InitializeWord(ValueId address, ValueId value, [int offset = 0])
 final class CallAddress(
   final ValueId address,
   Iterable<ValueId> arguments, {
+  final CallSignature? abi,
+  final ValueId? destination,
   final bool collects = false,
 }) extends WordOp {
   final List<ValueId> arguments = .unmodifiable(arguments);
@@ -159,10 +169,15 @@ final class CallDirect(
 
 /// The operands of [operation], in order.
 List<ValueId> operandsOf(WordOp operation) => switch (operation) {
-  ConstI64() || StackSpace() || DataAddress() || FrameAddress() => const [],
+  ConstI64() ||
+  StackSpace() ||
+  StackArguments() ||
+  DataAddress() ||
+  FrameAddress() => const [],
   RetainReference(:final value) ||
   CopyI64(:final value) ||
   SignedI64ToF64(:final value) ||
+  ConvertFloat(:final value) ||
   SqrtF64(:final value) ||
   RotateRightI64(:final value) ||
   ShiftRightI64(:final value) ||
@@ -182,7 +197,11 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   SubProductI64(:final from, :final left, :final right) => [from, left, right],
   LoadWord(:final address) || LoadReference(:final address) => [address],
   StoreWord(:final address, :final value) => [address, value],
-  CallAddress(:final address, :final arguments) => [address, ...arguments],
+  CallAddress(:final address, :final arguments, :final destination) => [
+    address,
+    ...arguments,
+    ?destination,
+  ],
   SelectI64(:final condition, :final ifTrue, :final ifFalse) => [
     condition,
     ifTrue,

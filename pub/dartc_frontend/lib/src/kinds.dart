@@ -20,6 +20,8 @@ enum _Value() implements _Kind {
   instance,
   weakHandle,
   nativeAddress,
+  aggregate,
+  nativeLibrary,
   nativeCallback,
   allocate,
   free,
@@ -56,6 +58,15 @@ _Value? _valueType(DartType? type) {
   if (type.isDartCoreObject) return .object;
   if (type is FunctionType) return _functionType(type);
   if (type is InterfaceType &&
+      type.nullabilitySuffix == .none &&
+      type.element is ClassElement &&
+      !type.element.library.isInSdk &&
+      type.element.allSupertypes.any(
+        (t) => _ffi(t, 'Struct') || _ffi(t, 'Union'),
+      )) {
+    return .aggregate;
+  }
+  if (type is InterfaceType &&
       (type.element is ClassElement || type.element is EnumElement) &&
       !type.element.library.isInSdk &&
       type.typeArguments.isEmpty) {
@@ -77,6 +88,8 @@ _Value? _valueType(DartType? type) {
       _nativeCallback(type.typeArguments.single)) {
     return .nativeCallback;
   }
+  if (_ffi(type, 'Pointer')) return .nativeAddress;
+  if (_ffi(type, 'DynamicLibrary')) return .nativeLibrary;
   if (type is InterfaceType &&
       type.element.library.isDartCore &&
       const {

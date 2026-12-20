@@ -43,6 +43,7 @@ final class _Builder(
   _TestedReceiver? _tested;
   final _locals = <Element, ValueId>{};
   final _byteLists = <Element, _ByteList>{};
+  final _foreignFunctions = <Element, ForeignPrototype>{};
   final _kinds = <Element, _Kind>{};
   // A scope retains bindings, not their initial values. The receiver has
   // no variable element and never changes.
@@ -331,6 +332,9 @@ final class _Builder(
       if (_parsedArgument(node) case final text?) return _parseArgument(text);
       if (_byteLists.isNotEmpty && node is! SimpleIdentifier) {
         if (_byteExpression(node) case final value?) return value;
+      }
+      if (sources.foreign != null) {
+        if (_foreignExpression(node) case final value?) return value;
       }
       return _expressionBody(node);
     });
