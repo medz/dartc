@@ -1,4 +1,4 @@
-name: Linux standalone export synchronization before refining locks
+name: Linux standalone export synchronization with ordered integer results
 
 on:
   push:
@@ -109,6 +109,54 @@ jobs:
             fi
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
+      - name: Check waiting peers and deliberately unlocked callers on Linux
+        working-directory: fixed
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          compiler=build/dartc
+          set -euo pipefail
+          w=test/library
+          root=build/results/contended
+          mkdir -p "$root"
+          for mode in default strict plain; do
+            flags=(--report-backend)
+            if [[ "$mode" != default ]]; then flags+=(--only-ssa); fi
+            if [[ "$mode" == plain ]]; then flags+=(--no-simplify-mir); fi
+            for kind in object static shared; do
+              case "$kind" in
+                object) ext=o;;
+                static) ext=a;;
+                shared) ext=so;;
+              esac
+              p="$root/$mode-$kind"
+              mkdir -p "$p"
+              file="$p/steps.$ext"
+              "$compiler" test/library/steps.dart "${flags[@]}" --kind "$kind" --header "$p/steps.h" -o "$file" > "$p/backend"
+              grep -F 'backend=ssa target=linux-' "$p/backend"
+              cc -O2 -Wall -Wextra -Werror -I"$p" "$w/order.c" "$file" -Wl,-rpath,"$PWD/$p" -pthread -o "$p/test"
+              export LD_LIBRARY_PATH="$PWD/$p"
+              for entry in unlocked direct record step called narrow; do
+                result=0
+                "$p/test" "$entry" > "$p/$entry.out" 2> "$p/$entry.log" || result=$?
+                if [[ "$entry" == unlocked ]]; then
+                  test "$result" = 86
+                  grep -F 'returned with owner suspended' "$p/$entry.log"
+                else
+                  if test "$result" != 0; then cat "$p/$entry.log"; exit "$result"; fi
+                  grep -Fx "$entry 5151 5" "$p/$entry.out"
+                fi
+              done
+              unset LD_LIBRARY_PATH
+            done
+          done
+      - name: Confirm the C boundary and driver contracts
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          dart test test/code_rules_test.dart pub/dartc_driver/test -r expanded 2>&1 | tee build/results/rules.log
+          dart test --tags native -r expanded 2>&1 | tee build/results/native.log
       - name: Exercise all seven C entries and keep the original controls
         working-directory: fixed
         shell: bash
@@ -163,6 +211,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: gate-base-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: gate-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error

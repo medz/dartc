@@ -44,11 +44,13 @@ final class _ExportPlan(
   required bool heap,
   required bool bindings,
   required bool allReturn,
+  required bool linux,
   required Set<Declaration> pure,
 }) {
   /// A call that never returns can keep subsequent host calls from
   /// returning, even in a library with no mutable bindings.
   late final bool serialized;
+  late final Set<Declaration> ordered;
 
   /// C can enter a body no Dart code calls directly in one frame.
   final entered = <Declaration, CEntry>{};
@@ -56,6 +58,12 @@ final class _ExportPlan(
   /// Only a body with an internal caller and a different external
   /// convention (including a lock) needs a separate C entry.
   final adapters = <Declaration, (CEntry, CallSignature)>{};
+
+  LirFunction order(LirFunction f, {Declaration? adapter}) {
+    final id = adapter ?? f.declaration;
+    final boundary = adapter != null || entered.containsKey(id);
+    return boundary && ordered.contains(id) ? _publishResult(f) : f;
+  }
 
   this {
     final roots = abis.keys;
@@ -68,19 +76,23 @@ final class _ExportPlan(
         ).entries)
           if (stored.isEmpty && abis.containsKey(id) && shared.contains(id)) id,
     };
-    final locks = {
-      for (final id in roots)
-        if (serialized && !(allReturn && pure.difference(shared).contains(id)))
-          id,
-    };
+    final independent = pure.difference(shared);
+    ordered = linux && !allReturn && roots.any(independent.contains)
+        ? _wordResults(bodies, abis, independent)
+        : const {};
     final called = {for (final body in bodies.values) ...body.callees};
     for (final MapEntry(key: id, value: abi) in abis.entries) {
+      final observe = ordered.contains(id);
+      final exclusive = serialized && !(allReturn && independent.contains(id));
       final CEntry entry = (
         prototype: _direct(abi) ? null : abi,
-        mutex: locks.contains(id) ? exportMutex : null,
+        mutex: exclusive && !observe ? exportMutex : null,
         rewinds: rewinds.contains(id),
       );
-      if (entry.prototype == null && entry.mutex == null && !entry.rewinds) {
+      if (entry.prototype == null &&
+          entry.mutex == null &&
+          !entry.rewinds &&
+          !observe) {
         continue;
       }
       if (called.contains(id)) {
@@ -105,6 +117,17 @@ final class _CEntries(
   final wrappers = <Fragment>[];
 
   void standalone() {
+    if (plan.ordered.isNotEmpty) {
+      wrappers.add(
+        linuxPublishWord(
+          elfMachineFor(platform)!,
+          name: _serviceSymbol(_publish),
+          lock: exportMutex,
+          wait: _serviceSymbol(_waitToPublish),
+        ),
+      );
+      wrappers.add(_waitForOrder(platform));
+    }
     for (final MapEntry(key: target, value: name) in exports.entries) {
       final adapter = plan.adapters[target];
       if (adapter == null) {
@@ -124,14 +147,14 @@ final class _CEntries(
         ],
         signature: signature,
       );
-      final lir = body.lower(entry: entry);
+      final lir = plan.order(body.lower(entry: entry), adapter: target);
       assert(_verifyEntry(lir, target, count));
       wrappers.add(
         _compileFunction(
           platform,
           lir,
           symbol,
-          (d) => symbols[d] ?? d.name,
+          (d) => symbols[d] ?? _serviceSymbol(d),
           hostLinked: true,
         ),
       );
@@ -140,7 +163,12 @@ final class _CEntries(
   }
 
   bool _verifyEntry(LirFunction lir, Declaration target, int count) {
-    verifyLir(lir, {target: count, exportLock: 1, exportUnlock: 1});
+    verifyLir(lir, {
+      target: count,
+      exportLock: 1,
+      exportUnlock: 1,
+      _publish: 1,
+    });
     return true;
   }
 }

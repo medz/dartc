@@ -44,7 +44,12 @@ void main() {
           source,
           '--kind',
           kind,
-          if (executable) '--parallel=auto',
+          if (executable)
+            '--parallel=auto'
+          else ...[
+            '--header',
+            '${work.path}/steps.h',
+          ],
           if (strict) '--only-ssa',
           '--report-backend',
           '--symbols',
@@ -65,7 +70,10 @@ void main() {
         expect(headers, isNot(contains('(NEEDED)')));
         // The unnamed null entry is mandatory in every ELF symbol table.
         expect(headers, isNot(matches(RegExp(r'\bUND[ \t]+\S'))));
-        if (!executable) continue;
+        if (!executable) {
+          await _order(work.path, file);
+          continue;
+        }
         expect(headers, matches(RegExp(r'GNU_STACK[^\n]+\bRW\b')));
         if (source == constants) expect(headers, contains('GNU_RELRO'));
         for (final (args, output) in programs[source]!) {
@@ -74,5 +82,43 @@ void main() {
         }
       }
     });
+  }
+}
+
+Future<void> _order(String directory, String file) async {
+  final caller = '$directory/check';
+  final cc = await Process.run('cc', [
+    '-O2',
+    '-Wall',
+    '-Werror',
+    '-iquote',
+    directory,
+    'test/library/order.c',
+    file,
+    '-Wl,-rpath,$directory',
+    '-pthread',
+    '-o',
+    caller,
+  ]);
+  expect(cc.exitCode, 0, reason: '${cc.stderr}');
+  for (final name in [
+    'unlocked',
+    'direct',
+    'record',
+    'called',
+    'step',
+    'narrow',
+  ]) {
+    final result = await Process.run(caller, [name]);
+    if (name == 'unlocked') {
+      expect(result.exitCode, 86, reason: '${result.stderr}');
+      expect(result.stderr, contains('returned with owner suspended'));
+    } else {
+      expect(
+        (result.exitCode, result.stdout),
+        (0, '$name 5151 5\n'),
+        reason: '${result.stderr}',
+      );
+    }
   }
 }

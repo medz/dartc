@@ -27,6 +27,7 @@ import 'package:dartc_isa/allocation.dart'
         integerFrameBound,
         ownerCallBound,
         wordServiceFrameBound;
+import 'package:dartc_linux/dartc_linux.dart' show linuxPublishWord;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_macos/dartc_macos.dart' as macho show pageBytes;
 import 'package:dartc_object/dartc_object.dart';
@@ -76,6 +77,7 @@ part 'src/heap.dart';
 part 'src/managed.dart';
 part 'src/initializer_summary.dart';
 part 'src/library_object.dart';
+part 'src/export_order.dart';
 part 'src/parallel.dart';
 part 'src/program.dart';
 part 'src/foreign.dart';
@@ -322,6 +324,7 @@ final class ObjectPlan(
       heap: heap.isNotEmpty,
       bindings: layout.bytes.isNotEmpty,
       allReturn: roots.every(total.contains),
+      linux: _code.target.system == .linux,
       pure: pure,
     );
     final (code, _, _) = await _code._compile(
@@ -332,7 +335,7 @@ final class ObjectPlan(
       usesHeap: heap.isNotEmpty,
       everyAllocation: collectsAlways,
       hostLinked: true,
-      entries: plan.entered,
+      exports: plan,
     );
     contract?._checkBodies(_code.symbols, code.fragments, aliases);
     return _libraryObject(

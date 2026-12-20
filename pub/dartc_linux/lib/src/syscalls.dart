@@ -138,6 +138,42 @@ TextSection _atomic(ElfMachine machine, {required bool tryLock}) {
   return a.finish().text;
 }
 
+/// Return the first integer argument when the export lock is free. The
+/// acquire load is the entire ordering point for this read-only operation.
+/// Otherwise tail-call [wait] with the same argument and return address.
+Fragment linuxPublishWord(
+  ElfMachine machine, {
+  required String name,
+  required String lock,
+  required String wait,
+}) {
+  if (machine == .arm64) {
+    final a = Arm64Assembler();
+    final busy = a.label();
+    a
+      ..address(16, lock)
+      ..loadAcquire32(17, 16)
+      ..jumpIfZero(17, busy, isZero: false)
+      ..ret()
+      ..bind(busy)
+      ..tailCall(wait);
+    return Fragment.assembled(name, a.finish().text);
+  }
+  // An aligned 32-bit load has acquire ordering on x86-64.
+  const ax = X64Assembler.rax;
+  final a = X64Assembler();
+  final busy = a.label();
+  a
+    ..loadWidth(.u32, ax, Memory.relative(lock))
+    ..test(ax, ax)
+    ..jumpIf(.notEqual, busy)
+    ..mov(ax, X64Assembler.rdi)
+    ..ret()
+    ..bind(busy)
+    ..tailCall(wait);
+  return Fragment.assembled(name, a.finish().text);
+}
+
 TextSection _acquire(ElfMachine machine) {
   if (machine == .arm64) {
     final a = Arm64Assembler()

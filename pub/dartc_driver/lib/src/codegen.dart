@@ -26,6 +26,7 @@ final class _Codegen(
             ...libraryServices,
             exportLock: 1,
             exportUnlock: 1,
+            _publish: 1,
             decimalLine: 1,
             decimalText: 2,
             for (final e in HeapEntry.values) e.declaration: e.words,
@@ -61,14 +62,19 @@ final class _Codegen(
 
   Map<Declaration, int>? _entryArities(
     Map<Declaration, int>? base,
-    Map<Declaration, CEntry> entries,
-  ) => base == null || entries.isEmpty
+    _ExportPlan? exports,
+  ) => base == null || exports == null || exports.entered.isEmpty
       ? base
       : {
           ...base,
-          for (final MapEntry(:key, :value) in entries.entries)
+          for (final MapEntry(:key, :value) in exports.entered.entries)
             if (value.prototype case final p?) key: p.arity,
         };
+
+  String Function(Declaration) _resolver(Set<String> libraries) => (id) {
+    if (id.library == 'libc') libraries.add(id.name);
+    return symbols[id] ?? imports[id] ?? _serviceSymbol(id);
+  };
 
   Future<(CompiledCode, _Arguments, bool)> _compile(
     Iterable<Declaration> roots,
@@ -84,7 +90,7 @@ final class _Codegen(
     bool transfers = false,
     Map<String, int> isolated = const {},
     bool hostLinked = false,
-    Map<Declaration, CEntry> entries = const {},
+    _ExportPlan? exports,
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap
@@ -108,16 +114,14 @@ final class _Codegen(
       batch: !usesHeap && helpers.isEmpty,
       mode: mode,
     );
-    final legal = _entryArities(arities, entries);
+    final legal = _entryArities(arities, exports);
     final libraries = helpers.isEmpty
         ? <String>{}
         : _workerImports(transfers, persistent, open);
-    String symbol(Declaration id) {
-      if (id.library == 'libc') libraries.add(id.name);
-      return symbols[id] ?? imports[id] ?? _serviceSymbol(id);
-    }
+    final symbol = _resolver(libraries);
 
-    Fragment emit(LirFunction lir) {
+    Fragment emit(LirFunction body) {
+      final lir = exports?.order(body) ?? body;
       if (legal != null) verifyLir(lir, legal);
       grant?.inspect(lir);
       return _compileFunction(
@@ -139,7 +143,7 @@ final class _Codegen(
       everyAllocation: everyAllocation,
       heapCalls: heapCalls,
       inputs: inputs,
-      entry: entries[body.declaration],
+      entry: exports?.entered[body.declaration],
     );
 
     final fragments = <Fragment>[if (entry != null) emit(entry)];
