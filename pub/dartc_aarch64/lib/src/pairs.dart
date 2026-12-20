@@ -191,6 +191,13 @@ extension on FunctionEmitter {
         ..add(subRegisters(_right, b, a))
         ..add(addRegisters(d, _right, a, bits));
     } else {
+      // LSL and ADD immediate use no extra register for the addend.
+      if (scale is MulI64 &&
+          op is AddI64 &&
+          _immediate(other) != null &&
+          _allocation.constants[other] != 0) {
+        return false;
+      }
       final combine = op is SubI64 ? subRegisters : addRegisters;
       final a = _wordRegister(other, _left), b = _read(factor.$1, _right);
       final word = combine(d, a, b, shift);

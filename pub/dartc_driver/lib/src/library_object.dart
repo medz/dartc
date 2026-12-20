@@ -14,8 +14,12 @@ Fragment _releaseHeap(Target target, {required bool reentrant}) {
   final entry = builder.block(), acquired = builder.block();
   final done = builder.block();
   final lock = entry.add(DataAddress(exportMutex));
-  final busy = entry.add(CallDirect(_tryLock, [lock]));
-  entry.end = Branch(busy, done.edge(), acquired.edge());
+  final status = entry.add(CallDirect(_tryLock, [lock]));
+  entry.end = Branch(
+    entry.add(ZeroExtendI32(status)),
+    done.edge(),
+    acquired.edge(),
+  );
   var release = acquired;
   if (reentrant) {
     final active = builder.block();
