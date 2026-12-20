@@ -5,6 +5,7 @@ part 'src/accumulators.dart';
 part 'src/affine.dart';
 part 'src/checked_updates.dart';
 part 'src/cells.dart';
+part 'src/domains.dart';
 part 'src/chain_loops.dart';
 part 'src/constructions.dart';
 part 'src/boolean_returns.dart';
@@ -29,7 +30,7 @@ extension MirOptimization on MirFunction {
   /// [addShift] is the largest left shift a register add can absorb.
   MirFunction optimize({int addShift = 0}) {
     final locals = _nonNullPaths(_foldLocalValues(this));
-    final branches = _foldBooleanReturns(_byteLoops(locals));
+    final branches = _foldBooleanReturns(_byteLoops(_domains(locals)));
     final loops = constructInLoops(chainLoops(accumulateSums(branches)));
     final folded = foldIntegerLoops(loops, addShift);
     final live = identical(folded, loops)
