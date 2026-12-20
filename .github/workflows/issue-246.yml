@@ -1,4 +1,4 @@
-name: Native baseline abi for issue 246
+name: Native baseline parallel for issue 246
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  abi:
+  parallel:
     strategy:
       fail-fast: false
       matrix:
@@ -96,15 +96,15 @@ jobs:
             wc -c build/seed/dartc build/dartc-build build/dartc "$entry"
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Measure abi at the pinned revision
+      - name: Measure parallel at the pinned revision
         working-directory: fixed
         shell: bash
         run: |
-          export DARTC_BENCH_LOG="$PWD/build/results/abi.jsonl"
-          dart run build/control/abi.dart | tee build/results/abi.log
+          export DARTC_BENCH_LOG="$PWD/build/results/parallel.jsonl"
+          dart run build/control/parallel.dart | tee build/results/parallel.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: abi-${{ matrix.runner }}
+          name: parallel-${{ matrix.runner }}
           path: fixed/build/results/
           if-no-files-found: error
