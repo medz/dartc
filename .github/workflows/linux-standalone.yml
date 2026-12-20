@@ -1,4 +1,4 @@
-name: Linux standalone kernel and caller entry contracts
+name: Linux standalone caller stack and teardown contracts
 
 on:
   push:
@@ -175,12 +175,15 @@ jobs:
             grep -q INJECTED "$log"
             cmp recovered strict.shutdown
           done
+          # Keep resumed syscalls with their own task, even if a worker exits mid-call.
           for stop in bad full;do
             code=0
             out=bad.out
             if test "$stop" = full;then out=/dev/full;fi
-            strace -f -o "$stop.trace" ./shutdown-strict 24000000 24000001 bad >"$out" 2>"$stop.err" || code=$?
+            strace -ff -o "$stop.task" ./shutdown-strict 24000000 24000001 bad >"$out" 2>"$stop.err" || code=$?
             test "$code" = 1
+            owner=$(grep -l '^execve(' "$stop.task."*)
+            cp "$owner" "$stop.trace"
             grep -q 'munmap(.*, 64).* = 0' "$stop.trace"
             grep -q 'munmap(.*, 131072).* = 0' "$stop.trace"
             grep -q 'exit_group(1)' "$stop.trace"

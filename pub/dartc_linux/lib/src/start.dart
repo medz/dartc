@@ -9,6 +9,24 @@ Uint8List linuxMutex(ElfMachine machine) =>
 Uint8List linuxRecursiveMutex(ElfMachine machine) =>
     Uint8List(machine == .arm64 ? 48 : 40)..[16] = 1;
 
+/// Builds a Linux executable.
+///
+/// [entry] receives the initial stack and optional exit callback after
+/// relocation. Use [linkLinuxCommand] for a returning main function.
+/// With [namesFunctions], profilers find the name of every function.
+ByteImage linkElf(
+  NativeObject code,
+  ElfMachine machine, {
+  required String entry,
+  bool namesFunctions = false,
+}) => _executable(
+  code.forEntry(entry),
+  machine,
+  entry,
+  namesFunctions,
+  raw: true,
+);
+
 /// Both entries pass the kernel's argc and argv to [main]. Only a hosted
 /// command takes a finalizer from the dynamic loader.
 ByteImage linkLinuxCommand(

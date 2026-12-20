@@ -18,24 +18,6 @@ part 'src/memory.dart';
 part 'src/standalone.dart';
 part 'src/syscalls.dart';
 
-/// Builds a Linux executable.
-///
-/// [entry] receives the initial stack and optional exit callback after
-/// relocation. Use [linkLinuxCommand] for a returning main function.
-/// With [namesFunctions], profilers find the name of every function.
-ByteImage linkElf(
-  NativeObject code,
-  ElfMachine machine, {
-  required String entry,
-  bool namesFunctions = false,
-}) => _executable(
-  code.forEntry(entry),
-  machine,
-  entry,
-  namesFunctions,
-  raw: true,
-);
-
 /// Builds a Linux library that programs load as [name].
 Uint8List linkElfLibrary(
   NativeObject code,
