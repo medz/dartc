@@ -220,6 +220,13 @@ extension on _Builder {
   };
 
   _Kind? _ordinaryKind(Expression node) => switch (node) {
+    // num.unary- preserves the receiver's numeric kind, including
+    // when a call with a num return type produced a scalar.
+    PrefixExpression(:final operand, :final operator)
+        when operator.lexeme == '-' && _kind(operand) == _Value.floating =>
+      _Value.floating,
+    BinaryExpression() ||
+    MethodInvocation() when _floatingRemainder(node) != null => _Value.floating,
     MethodInvocation(
       methodName: SimpleIdentifier(
         element: final TopLevelFunctionElement method,

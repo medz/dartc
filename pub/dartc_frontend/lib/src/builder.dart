@@ -350,7 +350,9 @@ final class _Builder(
         }
         if (_foreignExpression(node) case final value?) return value;
       }
-      if (_remainder(node) case final result?) return result;
+      if (_floatingRemainder(node) case (final fn, final x, final y)) {
+        return _define(NumericCall(fn, [_asDouble(x), _asDouble(y)]));
+      }
       return _expressionBody(node);
     });
   }

@@ -374,15 +374,17 @@ bool _representable(_Kind? kind) =>
     }.contains(kind);
 
 extension on _Builder {
-  ValueId? _remainder(Expression node) => switch (node) {
+  /// num.% and num.remainder both produce a double if either operand
+  /// is a double, even when the static result of the expression is num.
+  (NumericFunction, Expression, Expression)? _floatingRemainder(
+    Expression node,
+  ) => switch (node) {
     BinaryExpression(:final leftOperand, :final rightOperand, :final operator)
         when operator.lexeme == '%' &&
             node.element?.library.isDartCore == true &&
             (_kind(leftOperand) == _Value.floating ||
                 _kind(rightOperand) == _Value.floating) =>
-      _define(
-        NumericCall(.modulo, [_asDouble(leftOperand), _asDouble(rightOperand)]),
-      ),
+      (NumericFunction.modulo, leftOperand, rightOperand),
     MethodInvocation(
       target: final receiver?,
       methodName: SimpleIdentifier(
@@ -396,12 +398,7 @@ extension on _Builder {
             method.library.isDartCore &&
             (_kind(receiver) == _Value.floating ||
                 _kind(argument.argumentExpression) == _Value.floating) =>
-      _define(
-        NumericCall(.remainder, [
-          _asDouble(receiver),
-          _asDouble(argument.argumentExpression),
-        ]),
-      ),
+      (NumericFunction.remainder, receiver, argument.argumentExpression),
     _ => null,
   };
 
@@ -464,7 +461,7 @@ extension on _Builder {
                 }.contains(_kind(expression)) =>
       _testGeneral(expression, type.type!, inverted: notOperator != null),
     AsExpression(:final expression, :final type)
-        when type.type?.isDartCoreDouble == true &&
+        when _valueType(type.type) == _Value.floating &&
             _kind(expression) == _Value.floating =>
       _expression(expression),
     AsExpression(:final expression, :final type)

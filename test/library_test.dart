@@ -162,7 +162,7 @@ void main() {
     }
   });
 
-  test('a power returns an integer only for a nonnegative integer exponent on an integer base', () async {
+  test('powers preserve the result kind through numeric operators', () async {
     final work = Directory.systemTemp.createTempSync('dartc-numbers-');
     addTearDown(() => work.deleteSync(recursive: true));
     final executable = '${work.path}/calculation';
@@ -180,8 +180,8 @@ void main() {
         errors: '',
       ));
       for (final (count, output) in [
-        (0, 'Infinity\n0\n1.0\n0.0\n0.0\n1.0\n'),
-        (4, '16\n64\n16.0\n1.0\n0.5\n1.0\n'),
+        (0, 'Infinity\n0\n1.0\n0.0\n0.0\n-0.0\n0.0\n0.0\n0.0\n1.0\n'),
+        (4, '16\n64\n16.0\n1.0\n0.5\n-8.0\n8.0\n0.5\n2.0\n1.0\n'),
       ]) {
         final run = await Process.run(executable, List.filled(count, 'x'));
         expect(
