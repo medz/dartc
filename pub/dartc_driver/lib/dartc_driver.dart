@@ -27,7 +27,6 @@ import 'package:dartc_isa/allocation.dart'
         integerFrameBound,
         ownerCallBound,
         wordServiceFrameBound;
-import 'package:dartc_linux/dartc_linux.dart' show linuxPublishWord;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_macos/dartc_macos.dart' as macho show pageBytes;
 import 'package:dartc_object/dartc_object.dart';
@@ -316,15 +315,21 @@ final class ObjectPlan(
     final aliases = contract == null
         ? const <Declaration, String>{}
         : _aliases(bodies.keys);
-    _code._prepare(roots, bodies);
+    final allReturn = roots.every(total.contains);
+    final linux = _code.target.system == .linux;
+    _code._prepare(
+      roots,
+      bodies,
+      returningEntries: linux && !allReturn ? roots.toSet() : const {},
+    );
     final heap = _heapLayouts(bodies.values, _mir.layouts);
     final plan = _ExportPlan(
       bodies,
       abis,
       heap: heap.isNotEmpty,
       bindings: layout.bytes.isNotEmpty,
-      allReturn: roots.every(total.contains),
-      linux: _code.target.system == .linux,
+      allReturn: allReturn,
+      linux: linux,
       pure: pure,
     );
     final (code, _, _) = await _code._compile(

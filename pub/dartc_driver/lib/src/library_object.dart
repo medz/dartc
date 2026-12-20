@@ -117,17 +117,7 @@ final class _CEntries(
   final wrappers = <Fragment>[];
 
   void standalone() {
-    if (plan.ordered.isNotEmpty) {
-      wrappers.add(
-        linuxPublishWord(
-          elfMachineFor(platform)!,
-          name: _serviceSymbol(_publish),
-          lock: exportMutex,
-          wait: _serviceSymbol(_waitToPublish),
-        ),
-      );
-      wrappers.add(_waitForOrder(platform));
-    }
+    if (plan.ordered.isNotEmpty) wrappers.add(_waitForOrder(platform));
     for (final MapEntry(key: target, value: name) in exports.entries) {
       final adapter = plan.adapters[target];
       if (adapter == null) {
@@ -167,7 +157,7 @@ final class _CEntries(
       target: count,
       exportLock: 1,
       exportUnlock: 1,
-      _publish: 1,
+      _waitToPublish: 1,
     });
     return true;
   }

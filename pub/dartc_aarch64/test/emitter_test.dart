@@ -12,6 +12,11 @@ List<int> _words(LirFunction fn) {
 }
 
 void main() {
+  test(
+    'an acquire needs the exact address, even for a discarded word',
+    _acquire,
+  );
+
   test('an indirect call protects the address from argument moves', _indirect);
 
   test('a live sign can choose the magnitude and decide the exit', _sign);
@@ -206,4 +211,23 @@ void _indirect() {
   expect(call(1), contains(0xd63f0020)); // BLR X1
   // MOV X8, X0 before MOV X0, X1, then BLR X8.
   expect(call(0), containsAllInOrder([0xaa0003e8, 0xaa0103e0, 0xd63f0100]));
+}
+
+void _acquire() {
+  const v = ValueId.new;
+  final words = _words(
+    LirFunction(
+      (library: 'test', name: 'read'),
+      [
+        BasicBlock(const BlockId(0), [], [
+          (v(0), DataAddress('state')),
+          (v(1), LoadAcquire32(v(0))),
+          (v(2), LoadAcquire32(v(0))),
+        ], Return(v(2))),
+      ],
+    ),
+  );
+  // LDAR Wt, [Xn] has no displacement. Relocate the ADD after ADRP.
+  expect(words[1] & 0xffc00000, 0x91000000);
+  expect(words.where((w) => w & 0xfffffc00 == 0x88dffc00), hasLength(2));
 }

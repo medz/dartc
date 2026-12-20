@@ -1,7 +1,12 @@
 part of '../dartc_optimize.dart';
 
 /// Inlines calls using the original MIR bodies available during library optimization.
-final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
+final class LeafInliner(
+  final Map<Declaration, MirFunction> _bodies, {
+
+  /// Entries that must regain control after their last call.
+  final Set<Declaration> returningEntries = const {},
+}) {
   final _leaves = <Declaration, _Leaf?>{};
 
   late final _uses = _callCounts();
@@ -188,7 +193,7 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
           nextValue += callee.body.valueLimit;
         } else if (!expose &&
             id == tail &&
-            callee.cost <= saved + _tailCost(op, function.parameters)) {
+            callee.cost <= saved + _tailCost(op, function)) {
           tails[id] = callee.body;
           tailValues += callee.body.valueLimit;
         }
@@ -202,6 +207,24 @@ final class LeafInliner(final Map<Declaration, MirFunction> _bodies) {
       aliases: aliases,
       tails: tails,
     );
+  }
+
+  int _tailCost(StaticCall call, MirFunction caller) {
+    // A last call between two such entries costs two ordinary calls
+    // when this is the only internal edge to either. Expansion removes
+    // the caller's call and folds the target's adapter into its body.
+    if (returningEntries.contains(caller.declaration) &&
+        returningEntries.contains(call.target) &&
+        _uses[caller.declaration] == null &&
+        _uses[call.target] == 1) {
+      return 2 * (2 + call.arguments.length);
+    }
+    // One tail transfer plus arguments moved from their incoming slots.
+    final parameters = caller.parameters;
+    return 1 +
+        call.arguments.indexed
+            .where((arg) => arg.$2 != parameters.elementAtOrNull(arg.$1))
+            .length;
   }
 }
 
@@ -323,10 +346,3 @@ final class _Leaf(final MirFunction body) {
     (sum, b) => sum + b.definitions.length + 1,
   );
 }
-
-/// One tail transfer plus arguments that differ from their incoming slots.
-int _tailCost(StaticCall call, List<ValueId> parameters) =>
-    1 +
-    call.arguments.indexed
-        .where((arg) => arg.$2 != parameters.elementAtOrNull(arg.$1))
-        .length;

@@ -8,6 +8,7 @@ extension on _Emitter {
       function,
       (s) => isolated.containsKey(s) ? null : 0,
       (offset, width) => X64Assembler.isImmediate(offset),
+      acquireDisplacement: true,
     );
     if (bases.isEmpty) return const {};
     final cold = {
@@ -90,7 +91,7 @@ extension on _Emitter {
     int i,
   ) {
     if (width == .byte && i + 1 == ops.length && condition == id) {
-      a._compareByteToZero(source);
+      a._compareToZero(source, byte: true);
       return .notEqual;
     }
     if (width != .word ||
@@ -345,6 +346,10 @@ extension on _Emitter {
 
   // The zero test of a difference can branch directly on CMP.
   X64Condition? _branchOnArithmetic(WordOp op) {
+    if (op is LoadAcquire32) {
+      a._compareToZero(_access(op.address, 0), byte: false);
+      return .notEqual;
+    }
     if (op is SubI64) return _compare(EqualI64(op.left, op.right)).inverse;
     if (op is AddI64) {
       final offset = _immediate(op.right);

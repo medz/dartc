@@ -6,8 +6,9 @@ part of 'allocation.dart';
 Map<ValueId, int> directBases(
   LirFunction function,
   int? Function(String) resolve,
-  bool Function(int, AccessWidth) fits,
-) {
+  bool Function(int, AccessWidth) fits, {
+  bool acquireDisplacement = false,
+}) {
   final bases = {
     for (final block in function.blocks)
       for (final (id, op) in block.definitions)
@@ -17,6 +18,13 @@ Map<ValueId, int> directBases(
     if (bases.isEmpty) break;
     for (final (_, op) in block.definitions) {
       final access = switch (op) {
+        // LDAR needs an exact register address. An x64 acquire can
+        // absorb a RIP-relative displacement in the same instruction.
+        LoadAcquire32(:final address) when acquireDisplacement => (
+          address,
+          0,
+          AccessWidth.word32,
+        ),
         LoadWord(:final address, :final offset, :final width) => (
           address,
           offset,

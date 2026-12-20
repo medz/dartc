@@ -97,6 +97,8 @@ int subtractProduct(int d, int n, int m, int a) =>
 int callRegister(int n) => 0xd63f0000 | n << 5;
 int pageAddress(int d) => 0x90000000 | d;
 
+int loadAcquire32(int t, int n) => 0x88dffc00 | n << 5 | t;
+
 int loadSized(int d, int n, int bytes, int scaled, {bool signed = false}) =>
     storeSized(d, n, bytes, scaled) | (signed ? 2 : 1) << 22;
 

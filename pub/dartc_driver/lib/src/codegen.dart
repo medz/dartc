@@ -26,7 +26,7 @@ final class _Codegen(
             ...libraryServices,
             exportLock: 1,
             exportUnlock: 1,
-            _publish: 1,
+            _waitToPublish: 1,
             decimalLine: 1,
             decimalText: 2,
             for (final e in HeapEntry.values) e.declaration: e.words,
@@ -212,9 +212,12 @@ final class _Codegen(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
     bool closed = true,
+    Set<Declaration> returningEntries = const {},
   }) {
     final pending = roots.toList();
-    final leaves = simplifies ? LeafInliner(bodies) : null;
+    final leaves = simplifies
+        ? LeafInliner(bodies, returningEntries: returningEntries)
+        : null;
     final reached = <Declaration, MirFunction>{};
     while (pending.isNotEmpty) {
       final declaration = pending.removeLast();

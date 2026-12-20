@@ -322,6 +322,13 @@ final class _Emitter(
     switch (op) {
       case RetainReference():
         return;
+      case LoadAcquire32(:final address):
+        // Aligned loads have acquire ordering under x86 TSO.
+        final at = alloc.locations[id];
+        final result = at != null && at.isRegister ? at.register : _tmp;
+        a.loadWidth(.u32, result, _access(address, 0));
+        _write(id, result);
+        return;
       case StoreWord(:final address, :final value, :final width, :final offset):
         _storeAt(value, width, _access(address, offset));
         return;
@@ -445,6 +452,7 @@ final class _Emitter(
       case LoadReference(:final address, :final offset):
         a.load(d, _access(address, offset));
       case LoadWord() ||
+          LoadAcquire32() ||
           CallAddress() ||
           CallDirect() ||
           StoreWord() ||

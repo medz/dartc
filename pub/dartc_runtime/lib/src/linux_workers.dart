@@ -100,7 +100,7 @@ LirFunction _awaitWorker() {
   final check = f.block(), wait = f.block(), done = f.block();
   final address = start.offset(start.parameters.single, _handle);
   start.end = Jump(check.edge());
-  final tid = check.call(_acquire, [address]);
+  final tid = check.add(LoadAcquire32(address));
   check.end = Branch(tid, wait.edge(), done.edge());
   _sleepOn(f, wait, address, tid, check.edge(), shared: true);
   done.end = Return(done.number(0));

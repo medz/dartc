@@ -361,8 +361,7 @@ final class Arm64Assembler([super.calls]) extends Assembler {
   void supervisorCall() => _emit(0xd4000001); // svc #0
 
   /// The Linux synchronization word is 32 bits on both target ABIs.
-  void loadAcquire32(int t, int n, {bool exclusive = false}) =>
-      _registers(exclusive ? 0x885ffc00 : 0x88dffc00, t, n);
+  void loadAcquireExclusive32(int t, int n) => _registers(0x885ffc00, t, n);
 
   void storeReleaseExclusive32(int status, int t, int n) =>
       _registers(0x8800fc00, t, n, status);

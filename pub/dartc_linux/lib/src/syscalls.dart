@@ -7,7 +7,6 @@ Fragment? linuxLeaf(ElfMachine machine, String name, String label) {
     'abort' => _abort(machine),
     'pthread_mutex_trylock' => _atomic(machine, tryLock: true),
     'linux.exchange' => _atomic(machine, tryLock: false),
-    'linux.acquire' => _acquire(machine),
     'linux.clone' => _clone(machine),
     'memcpy' => _bytes(machine, fill: false),
     'memset' => _bytes(machine, fill: true),
@@ -105,7 +104,7 @@ TextSection _atomic(ElfMachine machine, {required bool tryLock}) {
     if (tryLock) a.constant(1, 1);
     a
       ..bind(again)
-      ..loadAcquire32(2, 0, exclusive: true);
+      ..loadAcquireExclusive32(2, 0);
     if (tryLock) a.jumpIfZero(2, busy, isZero: false);
     a
       ..storeReleaseExclusive32(3, 1, 0)
@@ -135,55 +134,6 @@ TextSection _atomic(ElfMachine machine, {required bool tryLock}) {
       ..exchange32(address, ax);
   }
   a.ret();
-  return a.finish().text;
-}
-
-/// Return the first integer argument when the export lock is free. The
-/// acquire load is the entire ordering point for this read-only operation.
-/// Otherwise tail-call [wait] with the same argument and return address.
-Fragment linuxPublishWord(
-  ElfMachine machine, {
-  required String name,
-  required String lock,
-  required String wait,
-}) {
-  if (machine == .arm64) {
-    final a = Arm64Assembler();
-    final busy = a.label();
-    a
-      ..address(16, lock)
-      ..loadAcquire32(17, 16)
-      ..jumpIfZero(17, busy, isZero: false)
-      ..ret()
-      ..bind(busy)
-      ..tailCall(wait);
-    return Fragment.assembled(name, a.finish().text);
-  }
-  // An aligned 32-bit load has acquire ordering on x86-64.
-  const ax = X64Assembler.rax;
-  final a = X64Assembler();
-  final busy = a.label();
-  a
-    ..loadWidth(.u32, ax, Memory.relative(lock))
-    ..test(ax, ax)
-    ..jumpIf(.notEqual, busy)
-    ..mov(ax, X64Assembler.rdi)
-    ..ret()
-    ..bind(busy)
-    ..tailCall(wait);
-  return Fragment.assembled(name, a.finish().text);
-}
-
-TextSection _acquire(ElfMachine machine) {
-  if (machine == .arm64) {
-    final a = Arm64Assembler()
-      ..loadAcquire32(0, 0)
-      ..ret();
-    return a.finish().text;
-  }
-  final a = X64Assembler()
-    ..loadWidth(.u32, X64Assembler.rax, Memory(X64Assembler.rdi))
-    ..ret();
   return a.finish().text;
 }
 

@@ -2,7 +2,6 @@ part of '../dartc_runtime.dart';
 
 const _tryLock = (library: 'libc', name: 'pthread_mutex_trylock');
 const _exchange = (library: 'linux', name: 'exchange');
-const _acquire = (library: 'linux', name: 'acquire');
 const _futex = (library: 'linux', name: 'futex');
 const _notify = (library: 'linux', name: 'notify');
 
@@ -172,7 +171,6 @@ const linuxServiceCalls = {
   _notify: 2,
   _tryLock: 1,
   _exchange: 2,
-  _acquire: 1,
   _futex: 4,
   ..._stackCalls,
   _mapAllocation: 1,

@@ -9,6 +9,25 @@ void main() {
   _integerTests();
   _memoryTests();
 
+  test('an acquire used as a branch compares the whole 32-bit word', () {
+    const id = (library: 'test', name: 'read');
+    final f = WordBuilder(id);
+    final b = f.block(), busy = f.block(), ready = f.block();
+    b.add(LoadAcquire32(b.add(DataAddress('first'))));
+    final flag = b.add(LoadAcquire32(b.add(DataAddress('second'))));
+    b.end = Branch(flag, busy.edge(), ready.edge());
+    busy.end = Return(busy.number(1));
+    ready.end = Return(ready.number(0));
+    final code = compileFunction(f.finish(), id.name, (d) => d.name);
+    // The discarded read still occurs. CMP uses RIP after its immediate.
+    expect(code.relocations.map((r) => (r.symbol, r.addend)), [
+      ('first', 0),
+      ('second', -1),
+    ]);
+    final at = code.relocations.last.offset;
+    expect(code.code.sublist(at - 2, at), [0x83, 0x3d]);
+  });
+
   test('a branch that returns the loaded byte must retain its value', () {
     const id = (library: 'test', name: 'flag');
     final f = WordBuilder(id);

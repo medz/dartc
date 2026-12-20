@@ -349,6 +349,10 @@ final class FunctionEmitter(
     switch (operation) {
       case RetainReference():
         return;
+      case LoadAcquire32(:final address):
+        final result = _allocation.uses(id) == 0 ? _left : _target(id);
+        _words.add(loadAcquire32(result, _read(address, _left)));
+        _write(id, result);
       case CopyI64(:final value):
         _write(id, _read(value, _target(id)));
       case SignedI64ToF64(:final value):

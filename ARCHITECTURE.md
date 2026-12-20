@@ -566,14 +566,20 @@ borrowed records and the longest chain of generated native services. A
 call tree that would exceed the allowance keeps its original bodies.
 
 C entries share a mutex when binding state, a managed heap or
-unproven termination makes concurrent entry observable. A library built by
-`pub/` calls only its own bodies and the C library, which never calls an
-export back, so a thread never enters it twice and the mutex is not
-recursive. In a closed integer library whose exports
-are all known to return, an entry that depends only on its arguments can be
-ordered without that lock. Internal Dart calls do not enter it. Mixed C exports
-keep the existing host admission and event handling. The platform supplies
-the recursive mutex initializer for those.
+unproven termination makes concurrent entry observable. In a closed
+integer library whose exports are all known to return, an entry that
+depends only on its arguments can be ordered without that lock.
+Internal Dart calls do not enter it. Mixed C exports keep the existing
+host admission and event handling. The platform supplies the recursive
+mutex initializer for those.
+
+On Linux another entry may hold the lock forever. A
+[bounded, total integer computation](pub/dartc_driver/lib/src/export_order.dart)
+can still run independently. Its result takes its place in the call
+order at an aligned acquire read of the free lock after C conversion.
+A busy lock sends it through the same wait queue as an exclusive call.
+Other calls retain exclusive access throughout their observable work.
+See the [concurrent caller and counterexample](bench/linux-standalone.md#concurrent-calls-from-c).
 [Host contract](https://github.com/medz/dartc/issues/223) · [Darwin mutex initializers](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h)
 
 ### Whole-library MIR optimization

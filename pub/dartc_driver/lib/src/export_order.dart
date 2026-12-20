@@ -1,6 +1,5 @@
 part of '../dartc_driver.dart';
 
-const _publish = (library: 'dartc', name: 'publish');
 const _waitToPublish = (library: 'dartc', name: 'waitToPublish');
 
 /// A total call tree doing only integer arithmetic and record projections
@@ -55,25 +54,39 @@ Set<Declaration> _wordResults(
 /// Insert the check only at the C boundary, after ABI result conversion.
 /// An internal call, even to another export, must not wait on its owner.
 LirFunction _publishResult(LirFunction f) {
-  var next = f.valueLimit;
-  return f.withBlocks(
-    f.blocks.map((b) {
-      if (b.end case Return(:final value, rest: [])) {
-        final v = ValueId(next++);
-        return BasicBlock<WordOp>(
+  final check = BlockId(f.blockLimit);
+  final done = BlockId(check.index + 1), wait = BlockId(check.index + 2);
+  final word = ValueId(f.valueLimit), gate = ValueId(word.index + 1);
+  final busy = ValueId(word.index + 2), ready = ValueId(word.index + 3);
+  return f.withBlocks([
+    for (final b in f.blocks)
+      if (b.end case Return(:final value, rest: []))
+        BasicBlock(
           b.id,
           b.parameters,
-          [
-            ...b.definitions,
-            (v, CallDirect(_publish, [value])),
-          ],
-          Return(v),
+          b.definitions,
+          Jump(Edge(check, [value])),
           cold: b.cold,
-        );
-      }
-      return b;
-    }),
-  );
+        )
+      else
+        b,
+    BasicBlock(
+      check,
+      [word],
+      [(gate, DataAddress(exportMutex)), (busy, LoadAcquire32(gate))],
+      Branch(busy, Edge(wait), Edge(done)),
+    ),
+    BasicBlock(done, [], [], Return(word)),
+    BasicBlock(
+      wait,
+      [],
+      [
+        (ready, CallDirect(_waitToPublish, [word])),
+      ],
+      Return(ready),
+      cold: true,
+    ),
+  ]);
 }
 
 /// Contention includes an active nonreturning call or a completed heap

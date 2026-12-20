@@ -177,6 +177,7 @@ base class RegisterAllocation(
       op is CallDirect ||
       op is CallAddress ||
       op is StoreWord ||
+      op is LoadAcquire32 ||
       op is RetainReference ||
       uses(id) != 0 &&
           !constants.containsKey(id) &&

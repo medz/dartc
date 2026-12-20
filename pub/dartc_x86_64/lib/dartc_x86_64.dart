@@ -429,8 +429,8 @@ final class X64Assembler([super.calls]) extends Assembler {
 
   void compare(int n, Memory at) => _memory(0x3b, n, at);
 
-  void _compareByteToZero(Memory at) {
-    _memory(0x80, 7, at, wide: false, trailing: 1);
+  void _compareToZero(Memory at, {required bool byte}) {
+    _memory(byte ? 0x80 : 0x83, 7, at, wide: false, trailing: 1);
     _byte(0);
   }
 
