@@ -363,7 +363,7 @@ final class _Lowering(
       fields,
       storage,
     ),
-    NewCells(:final count) => StackSpace(8 * (count == 0 ? 1 : count)),
+    NewCells(:final count, :final live) => _cells(count, live),
     ReadCell(:final area, :final slot) => LoadWord(area, .word, 8 * slot),
     WriteCell(:final area, :final slot, :final value) => StoreWord(
       area,

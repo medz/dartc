@@ -35,10 +35,8 @@ sealed class ForeignOp() extends MirOp;
 
 final class ForeignName(final String text) extends ForeignOp;
 
-/// Storage for a successfully bound native function. A zero word means
-/// the call still has to resolve its symbol on the calling thread.
-/// This cell is private to the binding. A successful, nonzero address
-/// and its library stay valid for the lifetime of the command.
+/// A private zero word until first resolution. A successful address and
+/// its library then remain valid for the lifetime of the command.
 final class ForeignSlot(final String symbol) extends ForeignOp;
 
 final class ForeignRead(
@@ -255,8 +253,11 @@ extension AllocationSite on MirOp {
   };
 }
 
-/// Scalar cells owned by this activation. The address may be lent to a callee.
-final class NewCells(final int count) extends MirOp;
+/// Frame cells disjoint from [live] areas borrowed across this allocation.
+final class NewCells(final int count, [Iterable<ValueId> live = const []])
+    extends MirOp {
+  final List<ValueId> live = live.isEmpty ? const [] : .unmodifiable(live);
+}
 
 final class ReadCell(final ValueId area, final int slot) extends MirOp;
 
@@ -400,6 +401,7 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   ForeignRead(:final base) => [base],
   ForeignWrite(:final base, :final source) => [base, source],
   ForeignCall(:final address, :final arguments) => [address, ...arguments],
+  NewCells(:final live) => live,
   ForeignSlot() ||
   ForeignName() ||
   IntLiteral() ||
@@ -408,7 +410,6 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   ConstantReference() ||
   FunctionReference() ||
   NewInstance() ||
-  NewCells() ||
   ReadBinding() => const [],
   ToGeneral(:final value) ||
   FromGeneral(:final value) ||
@@ -453,15 +454,13 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
 
 /// Rewrites SSA inputs while preserving the operation and its effects.
 MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
-  ForeignRead(:final base, :final offset, :final storage) => ForeignRead(
-    value(base),
-    offset,
-    storage,
-  ),
+  ForeignRead(:final base) => ForeignRead(value(base), op.offset, op.storage),
   ForeignWrite(:final base, :final offset, :final storage, :final source) =>
     ForeignWrite(value(base), offset, storage, value(source)),
   ForeignCall(:final address, :final prototype, :final arguments) =>
     ForeignCall(value(address), prototype, arguments.map(value)),
+  NewCells(:final count, :final live) =>
+    live.isEmpty ? op : NewCells(count, live.map(value)),
   ForeignSlot() ||
   ForeignName() ||
   IntLiteral() ||
@@ -470,7 +469,6 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   ConstantReference() ||
   FunctionReference() ||
   NewInstance() ||
-  NewCells() ||
   ReadBinding() => op,
   KeepAlive(value: final id) => KeepAlive(value(id)),
   NewChain(:final length, :final classTag, :final link, :final values) =>

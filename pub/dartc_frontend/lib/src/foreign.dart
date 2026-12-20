@@ -21,18 +21,6 @@ extension on _Builder {
   /// it. A borrowed function address cannot become a Dart closure.
   bool _linkLocal(VariableElement variable, Expression init) {
     if (variable.isLate || _cells.containsKey(variable)) return false;
-    if (init is InstanceCreationExpression &&
-        _ffi(variable.type, 'DynamicLibrary')) {
-      // An OS handle may be shared by distinct opens. Only aliases of
-      // this Dart object share its slot. Zero denotes a closed library.
-      final handle = _open(init);
-      final library = _define(NewCells(2));
-      _define(WriteCell(library, 0, handle));
-      // Equality observes the loaded library, even after a close.
-      _define(WriteCell(library, 1, handle));
-      _bind(variable, _Value.nativeLibrary, library);
-      return true;
-    }
     if (init
         case MethodInvocation(
           target: final target?,
@@ -82,9 +70,22 @@ extension on _Builder {
     return false;
   }
 
+  /// Each open owns its close state, whether it initializes a variable
+  /// or is passed directly to a caller. Aliases refer to the same cells.
+  ValueId _newLibrary(InstanceCreationExpression init) {
+    final handle = _open(init);
+    final library = _define(NewCells(2));
+    _define(WriteCell(library, 0, handle));
+    // Equality still observes the loaded image after close clears slot 0.
+    _define(WriteCell(library, 1, handle));
+    (_nativeResults ??= {})[library] = init;
+    return library;
+  }
+
   ValueId _open(InstanceCreationExpression init) {
     final constructor = init.constructorName;
-    if (!_ffi(init.staticType, 'DynamicLibrary') ||
+    if (sources.foreign == null ||
+        !_ffi(init.staticType, 'DynamicLibrary') ||
         !_directConstructor(constructor)) {
       throw const _OutsideSlice();
     }
@@ -254,12 +255,16 @@ extension on _Builder {
   }
 }
 
-/// Each aggregate-producing call has a private result area in its frame.
-/// A subsequent iteration may reuse it after reading its arguments, only
-/// if no view of the earlier result can still be observed. Propagate views
-/// through fields and block parameters, then intersect them with live words.
+/// An aggregate return area cannot overwrite a live view. An open can
+/// instead choose fresh cells away from the still observable libraries.
+/// Propagate views through fields and block parameters, then intersect
+/// them with live words. These words already dominate the allocation.
 /// The two sets grow by at most one pair per site or block and SSA value.
-ValueId? _overwrittenView(MirFunction body, Iterable<ValueId> sites) {
+ValueId? _overwrittenView(
+  MirFunction body,
+  Iterable<ValueId> sites,
+  Map<ValueId, NewCells> areas,
+) {
   final blocks = body.indexBlocks();
   final views = <ValueId, List<ValueId>>{};
   for (final block in body.blocks) {
@@ -298,11 +303,17 @@ ValueId? _overwrittenView(MirFunction body, Iterable<ValueId> sites) {
       };
       for (final (id, op) in b.definitions.reversed) {
         live.remove(id);
-        if (op is ForeignCall && live.any((v) => origins[v]!.contains(id))) {
-          return id;
+        if (sites.contains(id)) {
+          final aliases = live.where((v) => origins[v]!.contains(id));
+          if (aliases.isNotEmpty) {
+            if (op is! NewCells) return id;
+            areas[id] = NewCells(op.count, aliases);
+          }
         }
         for (final v in mirInputs(op).where(origins.containsKey)) {
-          if (op is WriteCell || op is WriteField) return origins[v]!.first;
+          if (op is WriteCell && op.value == v || op is WriteField) {
+            return origins[v]!.first;
+          }
           live.add(v);
         }
       }
@@ -316,3 +327,15 @@ ValueId? _overwrittenView(MirFunction body, Iterable<ValueId> sites) {
   }
   return null;
 }
+
+MirFunction _reserveAreas(MirFunction body, Map<ValueId, NewCells> areas) =>
+    body.withBlocks([
+      for (final b in body.blocks)
+        BasicBlock(
+          b.id,
+          b.parameters,
+          [for (final (id, op) in b.definitions) (id, areas[id] ?? op)],
+          b.end,
+          cold: b.cold,
+        ),
+    ]);

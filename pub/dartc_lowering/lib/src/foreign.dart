@@ -9,6 +9,42 @@ AccessWidth _width(int bytes) => switch (bytes) {
 };
 
 extension on _Lowering {
+  /// At most n earlier areas can be in use. With one live address, either
+  /// the first slot or its neighbour is free. For more, give each slot a
+  /// private mark after its data. This keeps both code and space linear.
+  WordOp _cells(int count, List<ValueId> live) {
+    final bytes = count == 0 ? 8 : 8 * count;
+    if (live.isEmpty) return StackSpace(bytes);
+    if (live.length == 1) {
+      final first = _add(StackSpace(2 * bytes));
+      final held = _add(EqualI64(live.single, first));
+      return SelectI64(held, _offset(first, bytes), first);
+    }
+    final stride = bytes + 8;
+    final base = _add(StackSpace(stride * (live.length + 1)));
+    final last = _number(stride * live.length);
+    final spare = _add(AddI64(base, last));
+    final zero = _number(0), one = _number(1);
+    for (var i = 0; i < live.length; ++i) {
+      _add(StoreWord(base, zero, .word, i * stride + bytes));
+    }
+    // A phi may carry a pointer from a different site. Only addresses of
+    // our own slots lie inside this range. Direct other marks to the spare
+    // slot, whose mark is never read.
+    for (final old in live) {
+      final inside = _add(UnsignedLessI64(_add(SubI64(old, base)), last));
+      final slot = _add(SelectI64(inside, old, spare));
+      _add(StoreWord(slot, one, .word, bytes));
+    }
+    // If all the first n slots are marked, none can also hold the spare.
+    var free = spare;
+    for (var i = live.length - 1; i > 0; --i) {
+      final used = _add(LoadWord(base, .word, i * stride + bytes));
+      free = _add(SelectI64(used, free, _offset(base, i * stride)));
+    }
+    return SelectI64(_add(LoadWord(base, .word, bytes)), free, base);
+  }
+
   WordOp _view(ValueId base, int offset) =>
       offset == 0 ? CopyI64(base) : AddI64(base, _number(offset));
 

@@ -5,6 +5,27 @@ import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a carried library keeps its address when the next one opens', () {
+    const v = ValueId.new;
+    final cells = mapMirInputs(NewCells(2, [v(3)]), (_) => v(0));
+    expect(mirInputs(cells), [v(0)]);
+    final f = MirFunction(
+      (library: 'test', name: 'borrow'),
+      [
+        BasicBlock(BlockId(0), [v(0)], [(v(1), cells)], Return(v(1))),
+      ],
+    ).lower();
+    final ops = f.indexDefinitions();
+    final choice = ops[v(1)]! as SelectI64;
+    final held = ops[choice.condition]! as EqualI64;
+    expect(held.left, v(0));
+    expect(held.right, choice.ifFalse);
+    final next = ops[choice.ifTrue]! as AddI64;
+    expect(next.left, choice.ifFalse);
+    expect((ops[next.right]! as ConstI64).bits, 16);
+    expect((ops[choice.ifFalse]! as StackSpace).bytes, 32);
+  });
+
   test('only a stable binding may leave the repeated call', () {
     bool revisitsSlot({bool effect = false, bool handler = false}) {
       final f = _program(effect, handler).lower();

@@ -132,7 +132,9 @@ extension on _Builder {
   /// itself uses the representation common to all the variable's writes.
   ValueId _assignLocal(VariableElement v, Expression rhs) {
     final stored = _kinds[v]!;
-    if (stored == _Value.aggregate || stored == _Value.nativeAddress) {
+    if (stored == _Value.aggregate ||
+        stored == _Value.nativeAddress ||
+        stored == _Value.nativeLibrary) {
       if (_cells.containsKey(v) ||
           _kind(rhs) != stored ||
           !element.library.typeSystem.isSubtypeOf(rhs.staticType!, v.type)) {

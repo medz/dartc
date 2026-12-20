@@ -30,20 +30,26 @@ void main(List<String> args) {
   }
   clock.stop();
   print(result);
-  final times = args.length + 1;
-  for (var i = 0; i < times; i++) {
-    final library = DynamicLibrary.codeAsset(image);
-    final call = library
-        .lookupFunction<Int32 Function(Int32), int Function(int)>('abs');
+  // Two earlier opens are still live when the loop opens the next library.
+  var first = DynamicLibrary.codeAsset(image);
+  var second = DynamicLibrary.codeAsset(image);
+  for (var i = 0; i < args.length + 4; i++) {
+    final fresh = DynamicLibrary.codeAsset(image);
+    final call = first.lookupFunction<Int32 Function(Int32), int Function(int)>(
+      'abs',
+    );
     print(call(-7));
-    library.close();
+    first.close();
+    first = second;
+    second = fresh;
   }
+  first.close();
+  second.close();
   print(next(-9));
   clock.reset();
   stderr.writeln(clock.elapsedTicks ~/ clock.frequency);
   try {
-    final absent = DynamicLibrary.codeAsset('absent');
-    absent.close();
+    DynamicLibrary.codeAsset('absent').close();
   } on ArgumentError {
     print(1);
   }

@@ -8,9 +8,11 @@ extension on _Builder {
         !_directConstructor(node.constructorName)) {
       throw const _OutsideSlice();
     }
-    if (executable && _valueType(node.staticType) == _Value.weakHandle) {
+    final type = _valueType(node.staticType);
+    if (executable && type == _Value.weakHandle) {
       return _weakKind(node.staticType);
     }
+    if (_inspects && type == _Value.nativeLibrary) return _Value.nativeLibrary;
     if (!c.isGenerative) throw const _OutsideSlice();
     return objects.of(c.enclosingElement).type;
   }
@@ -28,6 +30,7 @@ extension on _Builder {
       return _constant(node.computeConstantValue()?.value, kind);
     }
     if (kind is _WeakHandle) return _createHandle(kind, node.argumentList);
+    if (kind == _Value.nativeLibrary) return _newLibrary(node);
     final args = _bindArguments(c, _arguments(node.argumentList));
     return _instantiate(c, (kind as _Instances).classes.single, args);
   }
