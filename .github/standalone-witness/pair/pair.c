@@ -6,25 +6,8 @@
 typedef void *(*allocation)(size_t);
 typedef void (*release)(void *);
 #else
-void *map_region(void *, size_t, int, int, int, size_t);
-long unmap_region(void *, size_t);
-
-// Each live pointer has an independent kernel mapping. The size held
-// immediately below the result lets give() reclaim it without a size.
-static void *take(size_t n) {
-  if (n > INTPTR_MAX - 16) return NULL;
-  size_t *p = map_region(NULL,n+16,3,0x22,-1,0);
-  if ((uintptr_t)p >= (uintptr_t)-4095) return NULL;
-  *p = n+16;
-  return p+2;
-}
-
-static void give(void *p) {
-  if (p) {
-    size_t *base = (size_t *)p - 2;
-    unmap_region(base,*base);
-  }
-}
+void *take(size_t);
+void give(void *);
 #endif
 
 int exercise(int64_t n) {

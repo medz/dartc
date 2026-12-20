@@ -23,6 +23,11 @@ void main() {
       (['leaf'], '72\n'),
     ],
     'test/collection/handles.dart': [([], '1\n2\n')],
+    'test/collection/slots.dart': [
+      // Two bytes per activation give n * (n + 1) on return.
+      (['66', '64'], '1\n4422\n'),
+      (['3', '4097'], '1\n12\n'),
+    ],
   };
   for (final (kind, source) in [
     for (final source in programs.keys) ('exe', source),

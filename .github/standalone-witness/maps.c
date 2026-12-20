@@ -1,6 +1,7 @@
 // Inspect only the fixture launched here, at exec, writes and process exit.
 #define _GNU_SOURCE
 #include <errno.h>
+#include <elf.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/ptrace.h>
@@ -9,7 +10,38 @@
 #include <sys/wait.h>
 #include <unistd.h>
 static void fail(const char *why) {perror(why);_exit(125);}
+// The final zero-filled extent in the command is the native slot table.
+// Derive its actual address independently of section or debugger names.
+static void slots(pid_t pid, const char *why) {
+  char path[64];
+  snprintf(path,sizeof path,"/proc/%d/auxv",pid);
+  FILE *f=fopen(path,"rb"); if(!f) fail("auxv");
+  Elf64_auxv_t item;
+  unsigned long entry=0;
+  while(fread(&item,sizeof item,1,f))
+    if(item.a_type==AT_ENTRY) entry=item.a_un.a_val;
+  if(!entry||ferror(f)||fclose(f)) fail("entry");
+  snprintf(path,sizeof path,"/proc/%d/exe",pid);
+  f=fopen(path,"rb"); if(!f) fail("exe");
+  Elf64_Ehdr h;
+  if(!fread(&h,sizeof h,1,f)||fseek(f,h.e_phoff,SEEK_SET)) fail("header");
+  unsigned long end=0;
+  for(unsigned i=0; i<h.e_phnum; ++i){
+    Elf64_Phdr p;
+    if(!fread(&p,sizeof p,1,f)) fail("segment");
+    if(p.p_type==PT_LOAD && (p.p_flags&PF_W) && p.p_memsz>=p.p_filesz+4112)
+      end=p.p_vaddr+p.p_memsz;
+  }
+  if(!end||fclose(f)) fail("no slot table");
+  unsigned long address=entry-h.e_entry+end-4112;
+  errno=0;
+  unsigned long mask=ptrace(PTRACE_PEEKDATA,pid,address,0);
+  if(errno) fail("slots");
+  fprintf(stderr,"slots %s %#lx %016lx\n",why,address,mask);
+}
+
 static void snapshot(pid_t pid,const char *why) {
+  if (getenv("OBSERVE_SLOTS")) slots(pid,why);
   char path[64],line[4096];
   snprintf(path,sizeof path,"/proc/%d/maps",pid);
   FILE *f=fopen(path,"r"); if (!f) fail("maps");

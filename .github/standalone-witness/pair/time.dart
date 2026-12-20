@@ -28,7 +28,13 @@ void main(List<String> arguments) {
   verifyCalls(all);
   for (final n in [
     1,
-    if (smoke) 79 else ...[mac ? 600011 : 2053, mac ? 7100017 : 32771],
+    if (smoke)
+      79
+    else ...[
+      if (!mac) ...[2053, 32771],
+      600011,
+      7100017,
+    ],
   ]) {
     final args = ['$n'], expected = '1\n$n\n';
     verify(arms, args, expected);
@@ -69,6 +75,27 @@ void main(List<String> arguments) {
         shortRun(id, arms, args, expected, hot, work: 2 * n, rounds: 88);
       } else {
         compare(id, arms, args, expected, options, 2 * n, hot);
+      }
+    }
+  }
+  if (!smoke && !mac) outside();
+}
+
+void outside() {
+  final large = (
+    dartc: '$dir/large-strict',
+    c: '$dir/large-c',
+    assembly: '$dir/large-asm',
+  );
+  for (final n in [1, 2053, 32771]) {
+    final args = ['$n'], expected = '1\n$n\n';
+    verify(large, args, expected);
+    for (final hot in [false, true]) {
+      final id = 'large-$n-${hot ? 'hot' : 'whole'}';
+      if (n == 1) {
+        shortRun(id, large, args, expected, hot, work: 2 * n, rounds: 88);
+      } else {
+        compare(id, large, args, expected, options, 2 * n, hot);
       }
     }
   }

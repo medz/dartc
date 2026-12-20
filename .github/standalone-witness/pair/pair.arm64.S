@@ -70,15 +70,15 @@ exercise:
   b.le .Ldone
 .Lnext:
   mov x0,#32
-  bl .Ltake
+  bl take
   mov x20,x0
   mov x0,#48
-  bl .Ltake
+  bl take
   mov x21,x0
   mov x0,x20
-  bl .Lgive
+  bl give
   mov x0,x21
-  bl .Lgive
+  bl give
   subs x19,x19,#1
   b.ne .Lnext
 .Ldone:
@@ -86,33 +86,6 @@ exercise:
   ldr x21,[sp,#32]
   ldp x19,x20,[sp,#16]
   ldp x29,x30,[sp],#48
-  ret
-
-.Ltake:
-  adds x1,x0,#16
-  b.cs .Lnull
-  b.mi .Lnull
-  mov x0,#0
-  mov x2,#3
-  mov x3,#34
-  mov x4,#-1
-  mov x5,#0
-  mov x8,#222
-  svc #0
-  cmn x0,#4095
-  b.cs .Lnull
-  str x1,[x0]
-  add x0,x0,#16
-  ret
-.Lnull:
-  mov x0,#0
-  ret
-.Lgive:
-  cbz x0,.Lreturn
-  ldr x1,[x0,#-16]!
-  mov x8,#215
-  svc #0
-.Lreturn:
   ret
 .section .note.GNU-stack,"",%progbits
 #endif

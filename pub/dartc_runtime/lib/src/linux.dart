@@ -25,11 +25,15 @@ Map<Declaration, LirFunction Function()> linuxServices({
   required bool foreign,
   required bool workers,
   required bool resources,
+  bool slots = false,
 }) => {
   ...linuxWorkerServices,
   // A foreign library can return a pointer for a process free or consume
   // one from a process malloc. Never cross allocator families.
-  if (!foreign) ...{nativeAllocate: _reserveNative, nativeFree: _releaseNative},
+  if (!foreign) ...{
+    nativeAllocate: () => _reserveNative(slots),
+    nativeFree: () => _releaseNative(slots),
+  },
   if (workers || resources || foreign)
     terminateCommand: () => _terminate(workers, resources, foreign),
 };
@@ -41,9 +45,9 @@ const _exit = (library: 'libc', name: 'exit');
 /// and retiring a persistent pool. Only a private free can add a generated
 /// frame through an indirect native finalizer call.
 ({LirFunction release, List<LirFunction> services}) linuxCommandFrames() => (
-  release: _releaseNative(),
+  release: _releaseNative(true),
   services: [
-    _reserveNative(),
+    _reserveNative(true),
     _terminate(true, true, false),
     _closePool(true, .linux),
     _trimPool(.linux),
@@ -62,18 +66,49 @@ LirFunction _terminate(bool workers, bool resources, bool foreign) {
   return f.finish();
 }
 
-// The only direct process allocator pair admitted by the front end has
-// private tokens. Keep the complete extent immediately before the aligned
-// result. A zero request still has a unique releasable mapping.
+// A word tracks one minimum Linux page of small allocations. A set bit
+// denotes a live slot. Only the owner allocates, releases and runs native
+// finalizers here. The parallel scalar workers never use these addresses.
+const linuxNativeSlots = 'linux.nativeSlots';
+const _slotShift = 6, _slotBytes = 1 << _slotShift;
+const _payload = 64 * _slotBytes;
 const _header = 16;
+const linuxNativeBytes = _header + _payload;
 
-LirFunction _reserveNative() {
-  final f = WordBuilder(nativeAllocate), start = f.block(1);
-  final map = f.block(), done = f.block(), fail = f.block();
-  final bytes = start.offset(start.parameters.single, _header);
-  final zero = start.number(0);
+// Storage is word-aligned. Leave the first word for the bitmap, rounding
+// the payload up to the alignment required by both malloc ABIs.
+ValueId _firstSlot(WordBlock b, ValueId slots) =>
+    b.add(AndI64(b.offset(slots, _header), b.number(-_header)));
+
+WordBlock _takeSlot(WordBuilder f, WordBlock start, ValueId size) {
+  final search = f.block(), take = f.block(), map = f.block();
   start.end = Branch(
-    start.add(SignedLessI64(bytes, start.number(_header))),
+    start.add(UnsignedLessI64(size, start.number(_slotBytes + 1))),
+    search.edge(),
+    map.edge(),
+  );
+  final slots = search.add(DataAddress(linuxNativeSlots));
+  final used = search.read(slots, 0);
+  final free = search.add(XorI64(used, search.number(-1)));
+  search.end = Branch(free, take.edge(), map.edge());
+  // OR with the successor sets just the first clear bit, including bit 63.
+  take.write(slots, 0, take.add(OrI64(used, take.offset(used, 1))));
+  final index = take.add(CountZerosI64(free, trailing: true));
+  take.end = Return(take.advance(_firstSlot(take, slots), index, _slotBytes));
+  return map;
+}
+
+// Larger or simultaneous excess requests own a mapping. Keep the complete
+// extent immediately before the result. Even a zero request is releasable.
+LirFunction _reserveNative(bool slots) {
+  final f = WordBuilder(nativeAllocate), start = f.block(1);
+  final size = start.parameters.single;
+  final check = slots ? _takeSlot(f, start, size) : start;
+  final map = f.block(), done = f.block(), fail = f.block();
+  final bytes = check.offset(size, _header);
+  final zero = check.number(0);
+  check.end = Branch(
+    check.add(SignedLessI64(bytes, check.number(_header))),
     fail.edge(),
     map.edge(),
   );
@@ -92,11 +127,26 @@ LirFunction _reserveNative() {
   return f.finish();
 }
 
-LirFunction _releaseNative() {
+LirFunction _releaseNative(bool slots) {
   final f = WordBuilder(nativeFree), start = f.block(1);
-  final release = f.block(), done = f.block();
+  final live = f.block(), done = f.block();
   final address = start.parameters.single;
-  start.end = Branch(address, release.edge(), done.edge());
+  start.end = Branch(address, live.edge(), done.edge());
+  final release = slots ? f.block() : live;
+  if (slots) {
+    final drop = f.block();
+    final base = live.add(DataAddress(linuxNativeSlots));
+    final offset = live.distance(_firstSlot(live, base), address);
+    live.end = Branch(
+      live.add(UnsignedLessI64(offset, live.number(_payload))),
+      drop.edge(),
+      release.edge(),
+    );
+    final index = drop.add(ShiftRightI64(offset, _slotShift));
+    final bit = drop.add(ShiftLeftI64(drop.number(1), index));
+    drop.write(base, 0, drop.add(XorI64(drop.read(base, 0), bit)));
+    drop.end = Jump(done.edge());
+  }
   final base = release.offset(address, -_header);
   release.call(_unmap, [base, release.read(base, 0)]);
   release.end = Jump(done.edge());

@@ -38,12 +38,29 @@ extension _ProcessImports on _Codegen {
     }
     edits.forEach((id, values) {
       final original = bodies[id]!;
+      // The native declaration was checked at lookup. Both signatures
+      // take one integer register and return a pointer or void. Keep the
+      // handle checks where they were, even for an unused function.
+      MirOp bind(ValueId v, MirOp op) {
+        if (op is ForeignCall) {
+          final callee = values[op.address];
+          if (callee is FunctionReference) {
+            return StaticCall(callee.target, op.arguments);
+          }
+        }
+        return values[v] ?? op;
+      }
+
       final body = original.withBlocks([
         for (final b in original.blocks)
           BasicBlock(
             b.id,
             b.parameters,
-            [for (final (v, op) in b.definitions) (v, values[v] ?? op)],
+            [
+              // Only the eliminated loader calls consumed the C strings.
+              for (final (v, op) in b.definitions)
+                if (op is! ForeignName) (v, bind(v, op)),
+            ],
             b.end,
             cold: b.cold,
           ),

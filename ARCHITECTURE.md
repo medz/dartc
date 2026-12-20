@@ -749,10 +749,22 @@ address a [pointee type](src/sdk/std/lib/ffi/ffi.dart#L40-L43). The native
 and Dart signatures must agree, and the allocation still takes
 [`Size`](src/sdk/std/lib/ffi/c_type.dart#L539-L575). The finalizer has its
 own `Pointer<Void>` contract. Each handle keeps its own open bit, shared
-by its aliases. A private allocation owns one mapping with its extent
-immediately before the aligned result. A named library may supply its own
-functions with those same names. Any named open or arbitrary lookup keeps
-the host's symbol resolution and allocator pair together.
+by its aliases. Once a lookup has a local definition, calls to that
+address use the same word ABI directly. A named library may supply its
+own functions with those same names. Any named open or arbitrary lookup
+keeps the host's symbol resolution and allocator pair together.
+
+When a closed command uses both allocation and release, one 64-bit
+occupancy word can describe a minimum Linux page of storage in 64-byte
+slots. Only the owner can reach them, including through a native
+finalizer. A set bit means the slot is live. For a non-full word `w`,
+`w | (w + 1)` sets just its lowest clear bit. The trailing zero count of
+`~w` gives the slot index. Release clears that bit. The storage is
+zero-filled by the kernel and carries no bytes in the file. Align its
+start to 16 bytes after the word. A larger request or a full word uses
+a separate mapping with its extent immediately before the result.
+The [recursive caller](test/collection/slots.dart) keeps both kinds
+live at once and reads the first and last byte of each before release.
 
 An executable without imports is a position-independent ELF image with
 neither `PT_INTERP` nor a dynamic table. The

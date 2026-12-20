@@ -5,9 +5,20 @@ String _serviceSymbol(Declaration d) =>
 
 /// Follow calls from the actual object. A C export needing only a mutex
 /// has no worker pool, stack or condition-variable code.
-NativeObject _closedObject(NativeObject object, Target target) {
+NativeObject _closedObject(
+  NativeObject object,
+  Target target, {
+  bool command = false,
+}) {
   if (target.system != .linux) return object;
   final imports = object.externals.toSet();
+  // Only the command's owner can reach a closed pair. Host callers may
+  // enter concurrently, and an arbitrary lookup can cross allocator ABIs.
+  final slots =
+      command &&
+      !imports.contains(openLibrary.name) &&
+      imports.contains(nativeAllocate.name) &&
+      imports.contains(nativeFree.name);
   bool defines(Declaration id) =>
       object.text.symbols.containsKey(_serviceSymbol(id));
   final functions = _linuxFunctions(
@@ -15,8 +26,13 @@ NativeObject _closedObject(NativeObject object, Target target) {
     imports,
     workers: defines(threadMain),
     resources: defines(closeResourcesAtExit),
+    slots: slots,
   );
-  return object.including(functions, imports: imports);
+  return object.including(
+    functions,
+    imports: imports,
+    zeroFill: {if (slots) linuxNativeSlots: linuxNativeBytes},
+  );
 }
 
 String _localLinux(String name) => 'linux.local.$name';
@@ -39,12 +55,14 @@ List<Fragment> _linuxFunctions(
   bool isolated = false,
   bool workers = false,
   bool resources = false,
+  bool slots = false,
 }) {
   final services = {
     for (final entry in linuxServices(
       foreign: imports.contains(openLibrary.name),
       workers: workers,
       resources: resources,
+      slots: slots,
     ).entries)
       _serviceSymbol(entry.key): entry.value,
   };
@@ -341,7 +359,7 @@ CommandImage _linkCommand(
     },
   );
   return linkNativeExecutable(
-    _closedObject(object, target),
+    _closedObject(object, target, command: true),
     target,
     identifier: identifier,
     namesFunctions: namesFunctions,
