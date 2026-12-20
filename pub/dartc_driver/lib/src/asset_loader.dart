@@ -52,7 +52,6 @@ final class _AssetLoader(
   final storage = <String, int>{};
   final paths = <String, String>{};
   Uint8List? index;
-  bool opensProcess = false;
 
   ValueId _name(WordBlock b, String text) =>
       b.offset(b.add(DataAddress(literal('$text\x00'))), 8);
@@ -98,9 +97,8 @@ final class _AssetLoader(
       start.end = Jump(process.edge());
     }
     // Native documents process resolution after a symbol miss. Failure
-    // to load an explicit placement never takes this edge. Even an
-    // exclusively named supply can therefore observe the global symbols.
-    opensProcess = true;
+    // to load an explicit placement never takes this edge. Look only in
+    // the current global scope, without adding any libraries to it.
     final global = process.number(macos ? -2 : 0); // RTLD_DEFAULT
     final address = process.add(CallDirect(findSymbol, [global, name]));
     process.end = Branch(address, done.edge([address]), missing.edge());
@@ -158,7 +156,6 @@ final class _AssetLoader(
       case SystemLibrary(:final name):
         path = _name(start, name);
       case InProcess():
-        opensProcess = true;
         path = null;
     }
     return _load(f, load, failed, report, path, describe);

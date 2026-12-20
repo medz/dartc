@@ -72,9 +72,6 @@ extension on _Codegen {
       entry: entry,
       identifier: identifier,
       namesFunctions: namesFunctions,
-      opensProcess:
-          !assets.namedOnly ||
-          bodies.values.any((f) => f.callees.contains(openLibrary)),
     );
   };
 }

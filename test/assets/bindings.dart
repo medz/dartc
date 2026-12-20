@@ -1,13 +1,15 @@
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math';
 
 const image = 'counter';
 
 @Native<Int32 Function(Int32)>(assetId: image, symbol: 'abs')
 external int next(int argument);
 
-@Native<Double Function(Double)>(assetId: 'global', symbol: 'sqrt')
-external double root(double number);
+// time_t is a signed 64-bit integer on the supported targets.
+@Native<Double Function(Int64, Int64)>(assetId: 'global')
+external double difftime(int end, int start);
 
 @Native<Int32 Function()>(assetId: image)
 external int missingCounterSymbol();
@@ -19,7 +21,7 @@ void main(List<String> args) {
   }
   // A known ID must not be loaded on a path that skips the call.
   if (args.length != 1) {
-    print(root(9.0) == 3.0);
+    print(sqrt(difftime(10, 1)) == 3.0);
     return;
   }
   late final clock = Stopwatch();

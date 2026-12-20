@@ -7,27 +7,21 @@ import 'package:test/test.dart';
 
 void main() {
   for (final machine in ElfMachine.values) {
-    test('${machine.name} keeps process symbols and direct imports', () {
-      List<String> needed(bool process, {bool math = false}) {
-        final code = NativeObject(
-          TextSection(Uint8List(4), const {'main': 0}, const []),
-          externals: ['dlopen', 'dlsym', 'dlclose', if (math) 'sqrt'],
-          alignment: 4,
-        );
-        return _libraries(
-          linkLinuxCommand(
-            code,
-            machine,
-            main: 'main',
-            opensProcess: process,
-            namesFunctions: false,
-          ).bytes,
-        );
-      }
-
-      expect(needed(false), ['libc.so.6']);
-      expect(needed(true), ['libc.so.6', 'libm.so.6']);
-      expect(needed(false, math: true), ['libc.so.6', 'libm.so.6']);
+    test('${machine.name} loads assets without extra dependencies', () {
+      final code = NativeObject(
+        TextSection(Uint8List(4), const {'main': 0}, const []),
+        externals: ['dlopen', 'dlsym', 'dlclose', 'dlerror', 'readlink'],
+        alignment: 4,
+      );
+      final command = linkLinuxCommand(
+        code,
+        machine,
+        main: 'main',
+        namesFunctions: false,
+      );
+      final library = linkElfLibrary(code, machine, name: 'libasset.so');
+      expect(_libraries(command.bytes), ['libc.so.6']);
+      expect(_libraries(library), ['libc.so.6']);
     });
   }
 }

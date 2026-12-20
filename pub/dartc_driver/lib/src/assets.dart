@@ -1,11 +1,7 @@
 part of '../dartc_driver.dart';
 
 typedef _Request = ({String? id, String? symbol});
-typedef _AssetImage = ({
-  Map<String, int> storage,
-  Uint8List? index,
-  bool namedOnly,
-});
+typedef _AssetImage = ({Map<String, int> storage, Uint8List? index});
 
 String _slot(Declaration resolver) => '${_serviceSymbol(resolver)}.address';
 
@@ -45,7 +41,7 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     String Function(String) literal,
     Fragment Function(LirFunction) compile,
   ) {
-    const none = (storage: <String, int>{}, index: null, namedOnly: true);
+    const none = (storage: <String, int>{}, index: null);
     if (_resolvers.isEmpty) return none;
     final called = {
       for (final f in code.fragments)
@@ -67,11 +63,7 @@ final class _Assets(final Map<Declaration, int>? signatures) {
       if (arities != null) verifyLir(body, arities);
       code.fragments.add(compile(body));
     }
-    return (
-      storage: loader.storage,
-      index: loader.index,
-      namedOnly: !loader.opensProcess,
-    );
+    return (storage: loader.storage, index: loader.index);
   }
 
   List<LirFunction> _helpers(

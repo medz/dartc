@@ -37,14 +37,12 @@ CommandImage linkNativeExecutable(
   required String entry,
   required String identifier,
   required bool namesFunctions,
-  bool opensProcess = true,
 }) {
   final file = switch (elfMachineFor(target)) {
     final machine? => linkLinuxCommand(
       code,
       machine,
       main: entry,
-      opensProcess: opensProcess,
       namesFunctions: namesFunctions,
     ),
     null => linkMacho(

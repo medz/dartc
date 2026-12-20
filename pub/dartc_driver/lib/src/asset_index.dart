@@ -91,7 +91,6 @@ extension on _AssetLoader {
     }
     final table = _indexAssets(choices);
     index = table.bytes;
-    opensProcess |= table.process;
     final base = start.add(DataAddress(_assetIndex));
     final (found, row) = _search(f, start, missing, id, base, choices.length);
     ValueId word(WordBlock b, int at) =>

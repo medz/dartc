@@ -355,9 +355,7 @@ void main(List<String> args) => print(odds(args));
           }
         }, tags: 'native');
 
-        test('a named supply still allows Native symbol fallback', () async {
-          // On Linux libc itself does not export sqrt. Even when every
-          // supply is named, the process must still provide libm.
+        test('a named supply returns a double to Dart math', () async {
           final output = '${work.path}/out/program';
           await buildProgram('bindings', output, [
             'counter=system:$system',
