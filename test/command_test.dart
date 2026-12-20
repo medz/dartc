@@ -340,6 +340,17 @@ void main(List<String> args) => print(odds(args));
           }
         }, tags: 'native');
 
+        test('a named supply still allows Native symbol fallback', () async {
+          // On Linux libc itself does not export sqrt. Even when every
+          // supply is named, the process must still provide libm.
+          final output = '${work.path}/out/program';
+          await buildProgram('bindings', output, [
+            'counter=system:$system',
+            'global=system:$system',
+          ], strict: strict);
+          await expectRuns(output, output: 'true\n');
+        }, tags: 'native');
+
         test('binds on first use and places only known requests', () async {
           final library = await buildAsset(strict: strict);
           final output = '${work.path}/out/program';

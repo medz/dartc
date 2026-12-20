@@ -40,7 +40,7 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     String Function(String) literal,
     Fragment Function(LirFunction) compile,
   ) {
-    const none = (storage: <String, int>{}, namedOnly: false);
+    const none = (storage: <String, int>{}, namedOnly: true);
     if (_resolvers.isEmpty) return none;
     final called = {
       for (final f in code.fragments)

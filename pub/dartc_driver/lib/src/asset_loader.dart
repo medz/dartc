@@ -71,11 +71,12 @@ final class _AssetLoader(
       );
       ready.end = Branch(address, done.edge([address]), process.edge());
     } else {
-      opensProcess = true;
       start.end = Jump(process.edge());
     }
     // Native documents process resolution after a symbol miss. Failure
-    // to load an explicit placement never takes this edge.
+    // to load an explicit placement never takes this edge. Even an
+    // exclusively named supply can therefore observe the global symbols.
+    opensProcess = true;
     final global = process.number(macos ? -2 : 0); // RTLD_DEFAULT
     final address = process.add(CallDirect(findSymbol, [global, name]));
     process.end = Branch(address, done.edge([address]), missing.edge());
