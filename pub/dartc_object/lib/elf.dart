@@ -44,5 +44,27 @@ enum ElfMachine(
     jump: [0xe9, 0, 0, 0, 0],
     jumpOffset: 1,
     jumpRelocation: 4,
-  ),
+  );
+
+  /// Pack whole, independently callable functions before assigning PCs.
+  /// When the next function exactly fills this block, exchanging it with
+  /// a different-sized neighbor removes one split without adding padding.
+  /// The end of the pair stays at the same address in either order.
+  void packFunctions(List<Fragment> functions) {
+    var offset = 0;
+    for (var i = 0; i + 1 < functions.length; i++) {
+      final first = functions[i], second = functions[i + 1];
+      final size = first.code.length;
+      final remaining = -offset % textAlignment;
+      if (remaining != 0 &&
+          second.code.length == remaining &&
+          size != remaining &&
+          size > 0 &&
+          size <= textAlignment) {
+        functions[i] = second;
+        functions[i + 1] = first;
+      }
+      offset += functions[i].code.length;
+    }
+  }
 }

@@ -811,7 +811,12 @@ argument and reserves the first integer argument register for an indirect
 result. The [ELF writer](pub/dartc_object/lib/src/elf_object.dart)
 requests at least 16-byte alignment for x64 text. This gives the host
 linker a consistent starting boundary for the section without padding
-each function. The [AMD EPYC 7003 optimization guide, §2.6.1](https://lsferreira.net/public/knowledge-base/x86/upos/amd_zen3.pdf#page=20)
+each function. For a library, the [ELF layout](pub/dartc_object/lib/elf.dart)
+can exchange adjacent complete functions before assigning addresses.
+If the second fills the rest of the block and the first fits in a fresh
+block, an exchange removes one split unless they have equal length.
+The pair occupies the same bytes. All later addresses stay fixed.
+Relocations and caller maps are assigned after placement. The [AMD EPYC 7003 optimization guide, §2.6.1](https://lsferreira.net/public/knowledge-base/x86/upos/amd_zen3.pdf#page=20)
 describes instruction fetch in aligned 16-byte blocks.
 
 For a new target, [NativeTypes](pub/dartc_ffi/lib/src/native_types.dart)

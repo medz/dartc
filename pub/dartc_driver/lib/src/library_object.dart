@@ -166,6 +166,7 @@ NativeObject _libraryObject(
   final imports = code.imports;
   code.fragments.addAll(entries.wrappers);
   if (heap != null) code.fragments.add(_releaseHeap(entries.platform));
+  elfMachineFor(entries.platform)?.packFunctions(code.fragments);
   final image = assembleProgram(
     entries.platform,
     code,

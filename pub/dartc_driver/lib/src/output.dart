@@ -8,18 +8,18 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/elf.dart';
 import 'package:dartc_object/macho_archive.dart';
 
-ElfMachine? _elf(Target target) => switch (target) {
+ElfMachine? elfMachineFor(Target target) => switch (target) {
   .macosArm64 => null,
   .linuxArm64 => .arm64,
   .linuxX64 => .x64,
 };
 
-Uint8List mutexFor(Target target) => switch (_elf(target)) {
+Uint8List mutexFor(Target target) => switch (elfMachineFor(target)) {
   final machine? => linuxMutex(machine),
   null => macosMutex(),
 };
 
-Uint8List recursiveMutexFor(Target target) => switch (_elf(target)) {
+Uint8List recursiveMutexFor(Target target) => switch (elfMachineFor(target)) {
   final machine? => linuxRecursiveMutex(machine),
   null => macosRecursiveMutex(),
 };
@@ -38,7 +38,7 @@ CommandImage linkNativeExecutable(
   required String identifier,
   required bool namesFunctions,
 }) {
-  final file = switch (_elf(target)) {
+  final file = switch (elfMachineFor(target)) {
     final machine? => linkLinuxCommand(
       code,
       machine,
@@ -69,7 +69,7 @@ Uint8List writeNativeLibrary(
   String? installName,
 }) {
   final file = Uri.file(name).pathSegments.last;
-  final machine = _elf(target);
+  final machine = elfMachineFor(target);
   if (kind == .shared) {
     return machine == null
         ? linkMachoLibrary(
