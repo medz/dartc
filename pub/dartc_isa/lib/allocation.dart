@@ -93,10 +93,15 @@ base class RegisterAllocation(
     if (buffers.isNotEmpty) tailCalls.clear();
     _references();
     _live();
-    final roots = _liveAtCalls();
+    final inFrame = frameRoots && calls && references.isNotEmpty
+        ? <ValueId>{}
+        : null;
+    final roots = _liveAtCalls(inFrame);
     _hint();
-    _scan(frameRoots ? {for (final at in roots.values) ...at} : null);
-    _mapSafepoints(roots);
+    _scan(inFrame);
+    for (final MapEntry(key: id, value: values) in roots.entries) {
+      safepoints[id] = [for (final value in values) locations[value]!];
+    }
   }
 
   /// A block parameter holds a reference when any edge supplies one.
@@ -134,7 +139,7 @@ base class RegisterAllocation(
   /// The same backwards walk identifies words to preserve at every call
   /// and reference roots at collecting calls. An interval can span an
   /// unrelated branch in which the value is never live.
-  Map<ValueId, List<ValueId>> _liveAtCalls() {
+  Map<ValueId, List<ValueId>> _liveAtCalls(Set<ValueId>? inFrame) {
     final roots = <ValueId, List<ValueId>>{};
     if (!calls) return roots;
     for (final block in function.blocks) {
@@ -148,7 +153,9 @@ base class RegisterAllocation(
           _preserve.addAll(live);
           if (operation
               case CallDirect(collects: true) || CallAddress(collects: true)) {
-            roots[id] = live.where(references.contains).toList();
+            final at = live.where(references.contains).toList();
+            roots[id] = at;
+            inFrame?.addAll(at);
           }
         }
         if (needed(id, operation)) {
@@ -157,12 +164,6 @@ base class RegisterAllocation(
       }
     }
     return roots;
-  }
-
-  void _mapSafepoints(Map<ValueId, List<ValueId>> roots) {
-    for (final MapEntry(key: id, value: values) in roots.entries) {
-      safepoints[id] = [for (final value in values) locations[value]!];
-    }
   }
 
   /// How often [value] is used.
@@ -510,6 +511,11 @@ base class RegisterAllocation(
       if (locations.containsKey(value)) continue;
       final (start, end) = _intervals[value]!;
       active.removeWhere((other) => _intervals[other]!.$2 < start);
+      if (slotRoots?.contains(value) == true) {
+        locations[value] = .inSlot(_slotFor(value, active));
+        active.add(value);
+        continue;
+      }
       // Other arms can keep an incoming value live past this block.
       // A local definition may reuse it after the last read on this path.
       // Values flowing to a successor are live through the transfer.
@@ -538,9 +544,7 @@ base class RegisterAllocation(
       final preserved = floating
           ? registers.preservedDoubles
           : registers.preserved;
-      final pool = slotRoots?.contains(value) == true
-          ? const <int>[]
-          : crosses
+      final pool = crosses
           ? preserved
           : (floating ? registers.doubles : registers.words);
       final register =
