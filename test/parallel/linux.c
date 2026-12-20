@@ -24,7 +24,7 @@
 #include <sys/user.h>
 #endif
 
-static void fail(const char *what) {
+static _Noreturn void fail(const char *what) {
   perror(what);
   exit(125);
 }
