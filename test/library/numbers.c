@@ -50,6 +50,7 @@ int main(void) {
       exponential(-infinity) != 0 || power(nan, -0.0) != 1 ||
       power(1, nan) != 1 || power(-0.0, -3) != -infinity ||
       power(-1, infinity) != 1 || !invalid(power(-2, 0.5)) ||
+      power(2, 1024) != infinity || bits(power(2, -1075)) != 0 ||
       bits(power(2, -1074)) != 1 || power(-2, 3) != -8 ||
       !near(power(1.430950446709006, 914.8635030842345),
             0x1.f221975c99b0cp+472)) return 4;

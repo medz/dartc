@@ -40,9 +40,17 @@ final numericServices = {
 };
 
 final numericTables = {
-  for (final t in [_angles, _arcCoefficients, _atanCoefficients])
+  for (final t in [
+    _angles,
+    _arcCoefficients,
+    _atanCoefficients,
+    _expGrid,
+    _logTerms,
+    _expTerms,
+  ])
     t.symbol: t.bytes,
   _reciprocal: _reciprocalTable,
+  _logGrid: _logarithms,
 };
 
 LirFunction _numberFunction(NumericFunction fn) => switch (fn) {

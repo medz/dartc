@@ -37,8 +37,12 @@ final class _Real(final _Numbers owner, final ValueId bits) {
 
   /// Error of a product of reduced arguments, with normal partial products.
   _Real productError(_Real y, _Real product) {
-    final a = _high, b = y._high;
-    final u = this - a, v = y - b;
+    final a = _high, u = this - a;
+    if (bits == y.bits) {
+      final cross = u * a;
+      return ((a * a - product) + cross + cross) + u * u;
+    }
+    final b = y._high, v = y - b;
     return ((a * b - product) + u * b + v * a) + u * v;
   }
 
