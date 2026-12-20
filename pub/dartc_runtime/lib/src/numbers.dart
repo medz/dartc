@@ -52,16 +52,8 @@ final class _Real(final _Numbers owner, final ValueId bits) {
     return (hi, (this - (hi - x)) + (y - x));
   }
 
-  /// The argument lies within 2^51 of zero. The addition rounds to
-  /// integer units and the biased encoding gives the same integer.
-  (_Real, ValueId) rounded() {
-    final bias = owner.literal(6755399441055744.0);
-    final value = this + bias;
-    return (value - bias, owner.add(SubI64(value.bits, bias.bits)));
-  }
-
   /// Estrin evaluation leaves independent pairs available to the CPU.
-  _Real balanced(_Table coefficients) {
+  _Real balanced(_Table coefficients, {_Real? square}) {
     final base = owner.add(DataAddress(coefficients.symbol));
     _Real element(int i) => owner.real(owner.add(LoadF64(base, 8 * i)));
     var n = coefficients.values.length;
@@ -73,7 +65,8 @@ final class _Real(final _Numbers owner, final ValueId bits) {
     var terms = pairs(element);
     while (terms.length > 1) {
       n = terms.length;
-      x = x * x;
+      x = square ?? x * x;
+      square = null;
       terms = pairs(terms.elementAt);
     }
     return terms.single;

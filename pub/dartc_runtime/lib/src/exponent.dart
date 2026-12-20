@@ -165,12 +165,20 @@ const _expTerms = _Table('dartc:math.expTerms', [
   1 / 362880,
 ]);
 
+const _ln2High = 0.6931471803691238;
+const _ln2Tail = 1.9082149292705877e-10;
+const _logStep = _Table('dartc:math.logStep', [_ln2High, _ln2Tail]);
+const _expStep = _Table('dartc:math.expStep', [
+  32 * 1.4426950408889634,
+  6755399441055744.0,
+  -_ln2High / 32,
+  -_ln2Tail / 32,
+]);
+
 /// log and exp share the decomposition of ln(2). The high 32 bits
 /// multiply exactly by every exponent used in binary64 range reduction.
 final class _Exponent(final NumericFunction function) extends _Numbers {
   this : super(function.declaration, function.signature);
-  static const _ln2High = 0.6931471803691238;
-  static const _ln2Tail = 1.9082149292705877e-10;
   _Real get _one => literal(1.0);
   _Real get _inf => literal(double.infinity);
 
@@ -221,15 +229,16 @@ final class _Exponent(final NumericFunction function) extends _Numbers {
     final z =
         convert(block.offset(product, -(1 << 58))) * literal(1.0 / (1 << 58));
     final s = z * z;
-    final cubic = z * s * z.balanced(_logTerms);
-    final base = scale * literal(_ln2High) + high;
-    final delta = scale * literal(_ln2Tail) + low;
+    final cubic = z * s * z.balanced(_logTerms, square: s);
+    final step = add(DataAddress(_logStep.symbol));
+    final base = high.plusProduct(scale, real(add(LoadF64(step))));
+    final delta = low.plusProduct(scale, real(add(LoadF64(step, 8))));
     final (h, l) = base.leadingSum(z);
     final half = literal(-0.5);
     final (p, v) = h.leadingSum(half * s);
     // Keep both residuals through the final addition. In pow the
     // exponent can also amplify errors in the quadratic term.
-    final tail = cubic + half * z.productError(z, s);
+    final tail = cubic.plusProduct(half, z.productError(z, s));
     return p.leadingSum((l + v) + (delta + tail));
   }
 
@@ -244,16 +253,27 @@ final class _Exponent(final NumericFunction function) extends _Numbers {
       earlier(bound.bits, x.absolute.bits),
       () => signed(select(minus, literal(0.0), _inf)),
     );
-    final (q, count) = (x * literal(32 * 1.4426950408889634)).rounded();
-    final n = add(ShiftRightI64(count, 5, signed: true));
+    final step = add(DataAddress(_expStep.symbol));
+    _Real read(int offset) => real(add(LoadF64(step, offset)));
+    final frequency = read(0), bias = read(8), head = read(16), rest = read(24);
+    final rounded = x * frequency + bias;
+    final q = rounded - bias;
+    // |x| <= 746 gives |q| < 2^16. The biased encoding contains the
+    // signed 17-bit integer. Split it into a row and an exponent.
+    final count = rounded.bits;
+    final n = add(
+      ShiftRightI64(add(ShiftLeftI64(count, word(47))), 52, signed: true),
+    );
     final offset = add(ShiftLeftI64(both(count, word(31)), word(4)));
     final row = add(AddI64(add(DataAddress(_expGrid.symbol)), offset));
     final h = real(add(LoadF64(row))), l = real(add(LoadF64(row, 8)));
-    final h0 = x - q * literal(_ln2High / 32);
-    final h1 = q * literal(_ln2Tail / 32);
-    final r = tail == null ? h0 - h1 : h0 + (tail - h1);
-    final z = r * r * r.balanced(_expTerms);
-    final t = h + (h * r + (l + h * z));
+    final central = x.plusProduct(q, head);
+    final r = tail == null
+        ? central.plusProduct(q, rest)
+        : central + tail.plusProduct(q, rest);
+    final square = r * r;
+    final z = square * r.balanced(_expTerms, square: square);
+    final t = h + l.plusProduct(h, z).plusProduct(h, r);
     returnIf(
       add(SignedLessI64(word(1023), n)),
       () => signed((t + t) * scale(word(2046))),
@@ -338,6 +358,10 @@ final class _Exponent(final NumericFunction function) extends _Numbers {
     final [magnitude, signBit] = compute.parameters;
     final (hi, lo) = _log(real(magnitude));
     final product = hi * y;
-    return _exp(product, hi.productError(y, product) + lo * y, signBit);
+    return _exp(
+      product,
+      hi.productError(y, product).plusProduct(lo, y),
+      signBit,
+    );
   }
 }

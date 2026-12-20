@@ -49,6 +49,8 @@ final numericTables = {
     _arcCoefficients,
     _atanCoefficients,
     _expGrid,
+    _logStep,
+    _expStep,
     _logTerms,
     _expTerms,
   ])
