@@ -1,0 +1,439 @@
+# Linux command and library dependencies
+
+## Which file owns a dependency?
+
+Inspect the file produced by the compiler before inspecting the host
+that consumes it. A loader in the host's program headers or a C library
+on its link line does not tell us what a Dart object needs. Keep the
+process running the compiler separate from the program it builds too.
+
+The starting tree is
+[`1d1636be`](https://github.com/medz/dartc/commit/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197).
+All measurements below identify their own compiler builds. The
+[entry design](../ARCHITECTURE.md#linux-programs-without-imports) and
+[parallel execution](../ARCHITECTURE.md#native-parallelism) explain the
+contracts. These are the tests that can disprove them.
+
+### Inputs and execution
+
+The [Linux probes](https://github.com/medz/dartc/blob/cfc898cb79bf19780c71164f50c421162039d820/.github/workflows/linux-standalone.yml) at
+[`cfc898cb`](https://github.com/medz/dartc/commit/cfc898cb79bf19780c71164f50c421162039d820) ran on a Neoverse N2 and an AMD EPYC
+9V74. Both ran Linux 7.0.0-1020-azure, Dart 3.14.0 and Clang 18.1.3.
+The [recordings](https://github.com/medz/dartc/actions/runs/50675081646) contain the native compiler identity,
+kernel and CPU details, commands, complete ELF reports, programs, host
+sources by revision, stdout, stderr and syscall traces. Both machines
+ran 135 native tests, six repository checks and two Linux package tests.
+Run the repository checks with the pinned language submodule present.
+
+To reproduce one command with a native v0.6.2 seed from the release,
+set `seed` to the absolute path of the verified executable. The workflow
+pins the SHA-256 of each archive. Start in the selected checkout.
+
+```sh
+git submodule update --init third_party/language
+dart pub get
+dart run patchwork apply analyzer
+mkdir -p build/linux-proof/empty
+"$seed" tool/build.dart -o build/dartc-build
+build/dartc-build --checkout="$PWD" --with="$seed"
+dart test --tags native
+dart test pub/dartc_linux/test
+
+work=build/linux-proof
+build/dartc test/parallel/shutdown.dart --report-backend --parallel=auto -o "$work/default"
+build/dartc test/parallel/shutdown.dart --only-ssa --report-backend --parallel=auto -o "$work/empty/app"
+cmp "$work/default" "$work/empty/app"
+readelf -Wldhs "$work/empty/app"
+sudo chroot --userspec="$(id -u):$(id -g)" "$work/empty" /app 24000000 24000001 7
+```
+
+The command omits `--target`. Check the reported native target, the
+ELF machine and `backend=ssa` on both invocations. Each row ran in
+a root containing only the executable. Both modes gave identical bytes
+for each input on its host. Commas separate output lines. Each exit was
+zero. The ELF files have no interpreter, dynamic dependency or unresolved
+service. The byte counts include the headers.
+
+| Input at this revision | Arguments | ARM64 B | x64 B | Output |
+| --- | --- | ---: | ---: | --- |
+| `bench/programs/record_sum.dart` | 37 | 2,016 | 1,904 | 1504830629 |
+| `test/parallel/loops.dart` | 24000000 24000001 | 5,976 | 5,768 | 1954913424 |
+| `test/parallel/shutdown.dart` | 24000000 24000001 7 | 8,952 | 8,952 | 1954913424, 7 |
+| `test/collection/anchors.dart` | | 5,816 | 5,496 | 202 |
+| `test/collection/handles.dart` with `Pointer<Void>` | | 2,080 | 1,952 | 1, 2 |
+| `test/collection/relocated.dart` | | 1,936 | 1,856 | 105 |
+
+For the loop answer, iterate `h = (31*h+i) mod 2^31` for
+`0 <= i < n`. The two runs with seeds 37 and 53 give 86,727,461 and
+1,868,185,963. The second output of `shutdown` comes from its third
+argument. The finalizer probe writes A in main and B on return. The
+second routine returns 42, but the process must still exit with 23.
+Omitting the hook produces only A. A command without a hook pays for
+neither a saved status nor a call.
+
+### Inspect the mapping as well as the ELF file
+
+The [child observer](https://github.com/medz/dartc/blob/cfc898cb79bf19780c71164f50c421162039d820/.github/standalone-witness/maps.c) records the executable
+mappings at entry and at later system calls. Inspect
+`maps/strict.constants.maps` and `maps/strict.shutdown.maps`. The only
+file-backed user mapping is the program. Read-only pointer slots must
+first be writable for relocation and become read-only before user code.
+Their addresses are image base plus link-time offsets. The loop uses a
+count and advances one 16-byte pair at a time. It never modifies text.
+A failed protection change cannot expose mutable constants to the caller.
+The independently tested stack and data segments have no execute bit.
+
+The [library commands](https://github.com/medz/dartc/blob/cfc898cb79bf19780c71164f50c421162039d820/.github/workflows/linux-standalone.yml) cover `steps`, `pairs`,
+`bindings`, `roots` and `abi/exports` with a generated C header in both
+modes. The three products give 30 separate compile and call combinations
+per host. See `results/libraries/{default,strict}/{object,static,shared}`.
+Inspect the undefined symbols in each object, archive member and shared
+image. The shared image still needs dynamic exports and relocation
+tables. Its dependency list is empty. The C caller has its own link
+line and dependencies. The `roots` object and archive also link with an
+[independent freestanding C host](https://github.com/medz/dartc/blob/cfc898cb79bf19780c71164f50c421162039d820/.github/standalone-witness/bare_host.c) and
+run without a user library or loader. The probes include repeated
+`dlopen`, entry through real exports and `dlclose` by a hosted caller.
+
+### Kernel services and negative cases
+
+* The [guard-page checks](https://github.com/medz/dartc/blob/cfc898cb79bf19780c71164f50c421162039d820/.github/standalone-witness/abi_linux.c) exercise
+  153,900 intervals on each architecture, including zero length, misaligned
+  starts, overlap by one byte, a boundary next to an inaccessible page
+  and the return address of the destination buffer. Each copy reads a
+  whole group before the first store. Copy backwards exactly when
+  `0 < dst - src < n` for the unsigned address difference. Earlier stores
+  cannot then touch any unprocessed source byte. Both x64 return paths
+  leave the direction flag clear. The lock probe checks 200,000 updates.
+* The [pipe caller](https://github.com/medz/dartc/blob/cfc898cb79bf19780c71164f50c421162039d820/.github/standalone-witness/pipe.c) forces short writes.
+  Advance by the byte count reported by the kernel, including when that
+  crosses an iovec boundary. A negative `EINTR` changes no offset.
+  On `EAGAIN`, poll for writable output and retry after interruption.
+  The transcripts in `io/` include an interrupted poll, nonblocking
+  writes, a closed reader and a full device. A broken pipe ends the
+  command cleanly. A full device gives exit 1 and `errno = 28` on stderr.
+* A worker starts with blockable signals masked. The owner restores its
+  mask after the attempt, including a failed clone. Across six C hosts,
+  [signal delivery](https://github.com/medz/dartc/blob/cfc898cb79bf19780c71164f50c421162039d820/.github/standalone-witness/signal_owner.c) reached the owner 1,394 times
+  on ARM64 and 1,203 times on x64, with zero misdeliveries. The worker
+  cannot call into host TLS. The kernel's clear-TID wake uses a shared
+  futex. The parent waits for the zero word before unmapping the stack.
+  A failed clone, stack mapping, stack protection or mask change before
+  launch leaves the work with the owner. See the separate failure and
+  recovery traces in `maps/`.
+* The pool lock orders enrollment and removal of each private waiter.
+  The notifier saves the successor before marking the node and never
+  uses a node after unlocking. A waiter links its frame before releasing
+  the lock, retests after reacquiring it and can return only after removal.
+  A notification before the sleep changes the expected futex word, so
+  the kernel cannot put that thread to sleep on the old value. Each
+  enrollment uses a fresh frame lifetime. A wrapped sequence number
+  cannot make an old wait indistinguishable from a new one.
+
+The [caller entry test](https://github.com/medz/dartc/blob/ae5c8d82103c18e6613ef35c64d704f93b33c7ec/.github/workflows/linux-standalone.yml) follows a read-only pointer to
+a writable descriptor and a second pointer at byte 120 in the zero-filled
+tail. Omitting the caller's relocation step produced `SIGSEGV` on ARM64
+before either call. The [native rerun](https://github.com/medz/dartc/actions/runs/50679931134) requires `AB`, two arguments and status
+3, the initial `argc` including the executable. Changing the raw branch
+to a call with a return address on the stack would break that contract
+on x64. The callback belongs to the caller. Running it in the wrapper
+too would produce an extra byte.
+
+### Worker lifetime and stack limits
+
+[Observe a Linux child](../test/parallel/linux.c) at clone, exit and
+stack release. Read each TID's scheduled CPU time and check that the
+kernel has cleared the TID before releasing the stack. The wall interval
+starts **before** clone and ends after release. The owner's CPU interval
+starts later, at the clone event. If the sum exceeds the enclosing wall
+interval, at least some execution must overlap. The observer can supply
+a sparse affinity mask and load samples to test policy decisions. Its
+timings serve as overlap witnesses only.
+
+For the [mixed caller logs](https://github.com/medz/dartc/actions/runs/50675081646), see
+`results/mixed/*.joins`. With an eight-CPU policy sample,
+`test/parallel/mixed.dart` produced 3360142687732073475 on both hosts.
+
+| Host | Owner CPU ns | Worker CPU ns | Wall ns | Minimum overlap ns |
+| --- | ---: | ---: | ---: | ---: |
+| Linux ARM64 | 21,505,592 | 21,309,544 | 21,885,258 | 20,929,878 |
+| Linux x64 | 20,014,358 | 19,770,240 | 20,430,398 | 19,354,200 |
+
+`transfer.dart` joined three workers for disjoint bytes. Its overlapping
+case joined none. Both printed 4. An externally owned destination or
+source in `outside.dart` kept the work serial and printed 130. These are
+mixed commands. In particular, the strict compiler declines
+`mixed.dart:10:11` at the radix conversion. Count the selected SSA
+functions separately from the surrounding command. The
+[parallel tests](../test/parallel_test.dart) also check the native
+boundary between scalar calls, minimum and maximum budgets, startup
+failures and idle pool shutdown.
+
+A mixed entry can use the caller's stack. In `results/stack/`,
+`test/crossing/stack.dart` caught the overflow and printed the number of
+entries before unwinding. Raising the soft limit from 512 to 1,536 KiB
+changed the observed depth from 12,035 to 44,743 on ARM64 and from
+11,864 to 44,759 on x64. The checks require a positive depth and an
+increase, leaving room for the initial stack contents. The same
+ordering held after denying the mapping query, interrupting the first
+read, and making the [reader](https://github.com/medz/dartc/blob/cfc898cb79bf19780c71164f50c421162039d820/.github/standalone-witness/map_reads.c) return
+one byte at a time (1,704 and 2,130 reads respectively). An unlimited
+soft limit let all 100,000 invocations finish without that exception.
+See the [stack contract](../ARCHITECTURE.md#main-stack-on-linux).
+
+### Compiler ownership and a depth limit
+
+The [source sweep](https://github.com/medz/dartc/blob/8b2e544b7213c8c64ab6426340bec28557120778/.github/standalone-witness/sweep.dart) uses 54 source files and
+checks both the emitted image and the running process. See
+[the two Linux logs](https://github.com/medz/dartc/actions/runs/50683059962) under `sweep/execution.jsonl`.
+On **each** Linux host the ordinary build selected SSA for 45 files, a
+mixed build for three and the previous compiler for six. The nine
+programs in the latter two groups ran in a hosted environment. Strict
+compilation rejected all nine. The 45 SSA programs produced 180 images
+across the four builds. All 180 passed the structural checks.
+
+| Mode | Inputs with the expected answer and mappings | Failed inputs |
+| --- | ---: | ---: |
+| Default | 70 | 0 |
+| Strict | 70 | 0 |
+| Strict with automatic parallelism and symbols | 70 | 0 |
+| Strict with MIR simplification disabled and symbols | 62 | 8 |
+
+The last row is a **failure**. To eliminate differences in the stack
+limit and filesystem, the [next run](https://github.com/medz/dartc/actions/runs/50688723341) used an 8 MiB hard and soft
+limit for both invocations. The [observer](https://github.com/medz/dartc/blob/b08673c71830614bb84cffaf96bce56e5a79c6fa/.github/standalone-witness/maps.c) retains
+a read-only directory descriptor for procfs and drops privileges before
+forking. The child closes that descriptor before starting `/app`. A fifth
+build adds `--only-ssa --parallel=1,none --symbols`. On each Linux host
+all 225 SSA images passed structural inspection, and the fixed schedule
+passed 70 inputs. Only the same eight unsimplified runs failed, both in
+the isolated executions and under observation. The workflow intentionally
+reports failure for these results.
+
+See `results/depth/observed.tsv` in the earlier run for the separate
+comparison with explicit limits. Both `1d1636be` and `8b2e544b` failed on the same inputs on
+macOS ARM64, Linux ARM64 and Linux x64. With an 8 MiB stack the
+unoptimized recursive calls in `test/parallel/{pair,batches,private,serial}.dart`
+hit unmapped memory on two, one, four and one inputs respectively.
+With optimization enabled all eight inputs passed. The Linux fault
+records put the access just below the accessible stack on both CPUs.
+
+Reproduce a smaller case with
+[this recursive function](https://github.com/medz/dartc/blob/8b2e544b7213c8c64ab6426340bec28557120778/.github/standalone-witness/depth.dart).
+
+```sh
+build/dartc depth.dart --report-backend --only-ssa --no-simplify-mir --symbols -o build/depth
+(ulimit -s 512 && build/depth 100)
+(ulimit -s 512 && build/depth 32768)
+(ulimit -s 2048 && build/depth 32768)
+```
+
+The first call prints 338350. The second dies with `SIGSEGV` and the
+last prints 11728660905984. The sum is `n(n+1)(2n+1)/6`.
+The stack check used at a mixed boundary does not establish safe
+unwinding in an independent SSA command.
+
+The [caller label tests](https://github.com/medz/dartc/actions/runs/50683936784) cover caller-owned
+text and data symbols with the same names as private entry and
+relocation labels. Reusing a private name could previously replace a
+pointer or branch target. Reserving fresh labels keeps the caller's
+addresses intact even when it defines several such symbols together.
+
+### Process handles and storage ownership
+
+`DynamicLibrary.process` and `lookupFunction` are specified in
+[dynamic_library.dart](../src/sdk/std/lib/ffi/dynamic_library.dart).
+After `close` the object can no longer be used for lookups. Dartc
+reports `StateError` for a lookup through that closed object or an
+alias. An independent open handle must still work. In
+[handles.dart](../test/collection/handles.dart) the successful path
+writes byte 31, reads 1 through a typed pointer and releases the memory
+before printing 2. A lookup that fails to check the alias would print
+0. Signature recognition requires the actual C ABI for the service.
+For instance, a lookup named `malloc` with the wrong size parameter
+does not authorize a direct allocation.
+
+The [earlier build](https://github.com/medz/dartc/actions/runs/50676739194) supported only `Pointer<Void>`
+for local allocation. The [typed caller](https://github.com/medz/dartc/actions/runs/50678022305) also works with
+a byte pointer. Its 32 and 48 byte allocations have overlapping
+lifetimes. Mapping and unmapping on every call cost about 315 ms on
+ARM64 and 144 ms on x64 for 32,771 pairs. A private command that needs
+both operations now reserves 4,112 zero-filled bytes. The fast
+path belongs to the owner. Workers have no pointer to this storage.
+Hosted exports and a process that can exchange pointers with a named
+library must not mix allocators.
+
+* Let `w` be the occupancy word. Unless it is full, `w | (w+1)`
+  changes just its first zero bit. Adding one clears only the trailing
+  ones and sets that zero. This also works for 63 trailing ones.
+  The trailing zero count of the complement gives its index `i`.
+  The address is `alignDown(wordAddress + 16, 16) + 64*i`. Word
+  alignment gives a gap of 8 or 16 bytes. No slot overlaps the mask
+  and even slot 63 ends within the reservation. Releasing a live
+  pointer toggles just its own bit. A null pointer has no effect.
+* A full mask or a request above 64 bytes takes the mapping path.
+  Reject addition overflow and signed lengths below the 16-byte
+  header. On success save the total extent in the header. Unsigned
+  address subtraction distinguishes a pointer inside the payload
+  from any mapping outside it, even below the payload address. A
+  zero-sized allocation remains releasable.
+* The [bounds probe](https://github.com/medz/dartc/blob/0b02a1baeaa19f7d7a908bc1e74284c15afc9155/.github/standalone-witness/pair/bounds.c) tests both
+  placements of the word. It writes all bytes, checks disjointness
+  and alignment, releases slots in a permutation, tests every size
+  from zero through 64 at each position and keeps multiple mappings
+  live. The [traces](https://github.com/medz/dartc/actions/runs/50681311945) include
+  `pair/strict-limit.live` for 66 concurrent allocations. The mask
+  goes from empty to full and back to empty. The checksum is
+  `66*67 = 4422`. Three 4,097-byte requests give 12. For two sizes
+  above one page, injecting failure in either position left five
+  successful releases in three iterations.
+* In `pair/strict-exit.live` the mask reads 0 at entry, 1 at both
+  writes and 0 at process exit. A finalizer that never ran would
+  leave the bit set. See the
+  [public finalizer contract](../src/sdk/std/lib/ffi/native_finalizer.dart)
+  for the distinction between a live resource and a detached one.
+
+### Explicit dynamic lookup is still a dependency
+
+An unqualified `process()` lookup can refer to a symbol supplied by
+the user's loader. The [weak symbol probe](https://github.com/medz/dartc/blob/cfc898cb79bf19780c71164f50c421162039d820/.github/standalone-witness/optional.S)
+records a bit for each of `sample`, `dlsym`, `dlopen`, `dlclose`,
+`__libc_start_main` and a loader-provided finalizer, in that order.
+The [results](https://github.com/medz/dartc/actions/runs/50675081646) in `optional-start.log` match on both CPUs.
+
+| ELF startup | No preload | Library without libc | Library using libc |
+| --- | ---: | ---: | ---: |
+| No interpreter or dependency | 0 | 0 | 0 |
+| Interpreter alone | 32 | 33 | 63 |
+| Interpreter and libc | 62 | 63 | 63 |
+
+For example, `test/parallel/foreign.dart` calls a preloaded
+`dartc_test_mark`. Dropping the interpreter silently loses that
+user symbol. Leaving the interpreter alone sees the symbol but does
+not supply a public loader API. The
+[Dart lookup](https://github.com/medz/dartc/blob/cfc898cb79bf19780c71164f50c421162039d820/.github/standalone-witness/process.dart) prints 1, 2, 5
+without a preload and 42, 2, 5 with the independent library.
+This covers absence, presence and a lookup after close.
+The middle 2 exposes `cos` from an implicit math dependency at
+this revision. This is an outstanding dependency. An application
+does not request a math library merely by looking up a name.
+
+The code asset probe in the [startup and asset run](https://github.com/medz/dartc/actions/runs/50668335553)
+uses `test/assets/program.dart` and `test/assets/code_asset.dart`.
+Under `assets/provider`, both builds of the provider report SSA. The
+bundled, system and process callers print 5 and true, exit 0 when
+present, and exit 255 when the provider is missing. See the
+`absent/err` files for the exception and the `trace` files for the
+paths. The lookup caller prints true twice. At this revision the
+ordinary compiler reports `legacy` on the callers. The strict compiler
+refuses them at `program.dart:12:22` or `code_asset.dart:4:3`. An SSA
+provider alone cannot establish native support for these callers.
+
+## What the compiler itself still imports
+
+This is a different executable. The
+[native compiler runs](https://github.com/medz/dartc/actions/runs/50666250600) report `backend=mixed`
+on Linux. Strict self-compilation fails at the generated entry
+`main.dart:12:14`. The native compiler still needs the system
+interpreter, libc and libm even when the command it produces has no
+imports. On macOS the system library is libSystem.
+
+To identify each use, build the same compiler again with `--symbols`.
+Check that its text bytes and undefined symbols match the distribution.
+Use the [decoder](https://github.com/medz/dartc/blob/81031d0e698d17021495c2b59d6e7622c79cacc0/.github/standalone-witness/call_sites.dart) to associate each
+import slot with its stub, each branch or address reference with its
+stub and each instruction with the function containing it. Inspect
+`callers/{calls,owners}.tsv`. Counts agree on the two Linux CPUs.
+
+| Image | Imported symbols | Branches | Address references | Uses in `dart.*` |
+| --- | ---: | ---: | ---: | ---: |
+| CLI | 58 | 48 | 53 | 96 |
+| Compiler shared library | 62 | 52 | 54 | 96 |
+
+The second row was checked on release images generated on macOS ARM64
+at `cfc898cb`. Both architectures were inspected. Only the ARM64
+images of that release set also ran in the local Linux VM.
+The `dart.*` prefix identifies calls from the older generated bodies.
+For the other references, `.write` calls `write` and
+`__errno_location` in both images. In the CLI, `.start` calls
+`signal` and `exit`. The hosted `.linuxEntry` transfers control to
+`__libc_start_main`. In the library, `.enter` uses a pthread mutex,
+thread identity and the pthread stack attributes. `.leave` calls
+unlock and abort. `.export.0` can also call abort. Removing those
+imports requires replacing the remaining callers and their actual
+contracts. The `pub/` changes here leave those callers in place.
+
+## Concurrent calls from C
+
+[The seven exports](../test/library/steps.dart) include two calls that
+allocate a list and five small integer functions. One of the integer
+functions also calls another export from Dart. An invocation that never
+returns can prevent a later invocation from returning. Removing the
+entry lock altogether changes that behavior.
+
+A bounded call tree using total integer operations on its arguments
+can compute its result without consulting shared state. Its observable
+effect is returning that one word. The C entry can take its place in
+the call order at an aligned acquire load of the lock after the ABI
+conversion. If free, the load orders the result before the next holder.
+If busy, enter and leave the same queue as every exclusive caller.
+Suspended or nonreturning holders still prevent publication. The ordinary
+lock uses states zero for free, one for held and two for a holder with
+a wake obligation. A failed try leaves the obligation intact. Acquiring
+on the contended path as two propagates a wake to the next sleeper.
+
+An internal call must not wait on its own C entry. A read of a foreign
+pointer, a binding, a change to the floating-point environment or a heap
+effect cannot cross the ordering point. The return proof rejects back
+edges. Recursive calls require a strict progression through the three
+possible orderings of a pair of words. A conservative 4 KiB bound
+applies to the integer computation.
+
+[The C observer](../test/library/order.c) holds a real allocating call
+at its first mapping request. A peer calls one export. The observer
+requires a private futex wait by that peer and a wake at the same address
+by the first caller. Both must return the expected values, 5151 and 5.
+An unlocked negative control must be detected before the owner resumes.
+See `contended/` in the [native observations](https://github.com/medz/dartc/actions/runs/50685881993).
+Each Linux host passed 45 contended calls and nine negative controls
+across object, archive and shared library, ordinary, strict and strict
+without MIR simplification.
+
+[The binding caller](../test/library/bindings.c) starts four threads at
+a barrier. After two known deposits each makes 4,096 deposits of one.
+Each thread's observed balances must increase, their union must be the
+integers 16 through 16,399 without duplicates and the final read must
+agree. A correct final balance alone would miss a race between an
+update and a subsequent read of its result.
+
+### Accounting for synchronization
+
+The [earlier run](https://github.com/medz/dartc/actions/runs/50684544441) at `d0eb9d8e` and
+[first revision](https://github.com/medz/dartc/actions/runs/50685881993) at `12c0ad84` used the same
+pthread controls. Five exports times three library kinds and two timing
+intervals gave 30 comparisons per Linux host. All 30 were slower than
+the C control before the change and faster in the next run. These
+were different runners. The following costs describe the two runs
+separately. Each hot loop calls `direct_sum` 4,000,003 times.
+
+| Host | Earlier ns/call | C in that run | Next ns/call | C in that run |
+| --- | ---: | ---: | ---: | ---: |
+| Linux ARM64 | 15.109 | 6.53 | 0.894 | 6.51 |
+| Linux x64 | 14.118 | 3.99 | 0.529 | 3.65 |
+
+The `entries/` directories contain the fresh binaries, listings and
+host answers from both revisions. The optimized files changed as follows
+in bytes. Count the library separately from the linked host.
+
+| Host | Object | Archive | Shared |
+| --- | ---: | ---: | ---: |
+| Linux ARM64 | 7840 → 7280 | 8068 → 7508 | 5112 → 4856 |
+| Linux x64 | 5728 → 5352 | 5956 → 5580 | 4952 → 4824 |
+
+The [second control set](https://github.com/medz/dartc/tree/2f811b5b01b26cfeabe0f614144f133e699f4b3e/.github/standalone-witness/order) uses
+independent C11 atomic and hand-written assembly implementations of the
+same ordering protocol. It retains the C and assembly list algorithms
+and the original caller. Its [measurements](https://github.com/medz/dartc/actions/runs/50686268706) include a
+comparison of both compilers on one runner. The stronger controls are
+necessary to distinguish the cost of changing the protocol from the
+cost of generating code for it.

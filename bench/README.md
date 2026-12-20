@@ -13,6 +13,10 @@ generated serial and threaded programs.
 the many-object loop, local arithmetic and independent calls. It includes
 the inputs, C and assembly controls, and commands for each comparison.
 
+[Linux command and library dependencies](linux-standalone.md) records
+which generated programs can run in an empty file system, what a C host
+supplies and what the self-hosted compiler still imports.
+
 ## Native references
 
 [Native acceptance](../ARCHITECTURE.md#native-acceptance) applies to each
