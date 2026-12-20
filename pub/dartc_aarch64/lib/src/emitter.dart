@@ -25,6 +25,8 @@ final class FunctionEmitter(
   final String symbol,
   final String Function(Declaration) symbolOf, {
   final bool far = false,
+  final bool lse = false,
+  final bool frameRoots = false,
   final bool fallThrough = false,
   final Set<String> pageStarts = const {},
   final Map<String, int> isolated = const {},
@@ -32,15 +34,12 @@ final class FunctionEmitter(
   late final _allocation = Allocation(
     function,
     isolated: isolated,
+    frameRoots: frameRoots,
     pageStarts: isolated.isEmpty
         ? pageStarts
         : {...pageStarts, ...isolated.keys},
   );
-  late final _framed =
-      _allocation.calls ||
-      _allocation.saved.isNotEmpty ||
-      _allocation.slots > 0 ||
-      _allocation.bufferBytes > 0;
+  late final _framed = _allocation.needsFrame;
   late final _bufferBase = 8 * (_allocation.saved.length + _allocation.slots);
   late final _outgoing = _allocation.outgoingBytes;
   late final _extra =
@@ -352,6 +351,11 @@ final class FunctionEmitter(
   void _operation(ValueId id, WordOp operation) {
     if (!_allocation.needed(id, operation)) return;
     switch (operation) {
+      case SpinHint():
+        _words.add(0xd503203f); // YIELD
+      case ReleaseWord(:final address, :final value):
+        final base = _read(address, _left);
+        _words.add(0xc89ffc00 | (base << 5) | _read(value, _right)); // STLR
       case RetainReference():
         return;
       case CopyI64(:final value):
@@ -370,13 +374,8 @@ final class FunctionEmitter(
         final d = _target(id);
         _words.add(sqrtDouble(d, _read(value, _doubleScratch)));
         _write(id, d);
-      case ProductF64(:final mode, :final left, :final right, :final term):
-        final d = _target(id);
-        final n = _read(left, _doubleScratch);
-        final m = _read(right, d0 + 30);
-        final a = _read(term, d0 + 29);
-        _words.add(productDouble(mode, d, n, m, a));
-        _write(id, d);
+      case ProductF64():
+        _product(id, operation);
       case BinaryF64(:final operation, :final left, :final right):
         final d = _target(id);
         final n = _read(left, _doubleScratch);
@@ -425,6 +424,15 @@ final class FunctionEmitter(
       default:
         _nativeOperation(id, operation);
     }
+  }
+
+  void _product(ValueId id, ProductF64 op) {
+    final d = _target(id);
+    final n = _read(op.left, _doubleScratch);
+    final m = _read(op.right, d0 + 30);
+    final a = _read(op.term, d0 + 29);
+    _words.add(productDouble(op.mode, d, n, m, a));
+    _write(id, d);
   }
 
   void _relative(int d, int base, int offset) {
@@ -490,6 +498,10 @@ final class FunctionEmitter(
         _emitAccess(address, loadSized(d, base, 8, scaled));
       case FrameAddress():
         _words.add(addImmediate(d, frame, 0));
+      case AcquireWord(:final address):
+        _words.add(0xc8dffc00 | (_read(address, _left) << 5) | d); // LDAR
+      case ThreadPointer():
+        _words.add(0xd53bd040 | d); // MRS Xd, TPIDR_EL0
       case OrI64(:final left, :final right):
         _logic(.orr, d, left, right);
       case XorI64(:final left, :final right):
@@ -548,37 +560,6 @@ final class FunctionEmitter(
     final constant? => exponentOf(constant),
     null => null,
   };
-
-  void _transfer(Transfer end, BlockId? next) {
-    switch (end) {
-      case Return(:final value):
-        if (_allocation.tailCalls.contains(value)) return;
-        _moveAll(_allocation.returnMoves(end));
-        if (fallThrough) return;
-        if (_frameless) {
-          _words.add(returnToLink);
-        } else if (_epilogue case final shared?) {
-          _jump(shared);
-        } else {
-          _labels[_epilogue = Object()] = _words.length;
-          _restoreFrame();
-          _words.add(returnToLink);
-        }
-      case Jump(:final edge):
-        _moveAll(_allocation.edgeMoves(edge));
-        if (edge.block != next) _jump(edge.block.index);
-      case Branch(:final condition, :final yes, :final no):
-        _branch(condition, yes, no, next);
-    }
-  }
-
-  void _jump(Object label) => _fixup(label, 26, branch);
-
-  /// Leaves a word for a branch to [label], whose distance is signed [bits].
-  void _fixup(Object label, int bits, int Function(int) encode) {
-    _fixups.add((_words.length, _passed[label] ?? label, bits, encode));
-    _words.add(0);
-  }
 
   /// Performs [moves] as if at once.
   void _moveAll(List<Move> moves) {

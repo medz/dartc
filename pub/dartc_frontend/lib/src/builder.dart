@@ -17,6 +17,7 @@ T? _normal<T>(T Function() emit) {
 
 final class _Block(final BlockId id, final List<ValueId> parameters) {
   final definitions = <(ValueId, MirOp)>[];
+  bool cold = false;
   late Transfer end;
 }
 
@@ -28,7 +29,9 @@ final class _Builder(
 ) {
   _Objects get objects => sources._objects;
   final _cells = <Element, ({ValueId area, int slot, bool heap})>{};
-  ValueId? _context, _exceptionOut;
+  _Callback? _callback;
+  late final _handles = <Element, _Callback>{};
+  ValueId? _enclosingContext, _context, _exceptionOut;
   int _inherited = 0;
   final _handlers = <_ExceptionKind, _Handler>{};
 
@@ -108,9 +111,15 @@ final class _Builder(
     _types = types;
     _managed = !sources._closed && types.contains(_Value.managed);
     _current = _block(types.length);
-    final offset = _hasReceiver(element) || element is LocalFunctionElement
+    final offset =
+        _hasReceiver(element) ||
+            element is LocalFunctionElement && _callback == null
         ? 1
         : 0;
+    if (_callback case final action?) {
+      if (!action.listener) _define(StaticCall(checkCallbackThread, []));
+      _handles[action.variable] = action;
+    }
     if (_hasReceiver(element)) {
       _receiverKind = types.first as _Instances;
       _this = _current.parameters.first;
@@ -128,18 +137,23 @@ final class _Builder(
     }
   }
 
-  MirFunction _finish(
-    Declaration declaration, {
-    CallSignature? signature,
-  }) => MirFunction(
-    declaration,
-    [
-      for (final block in _blocks)
-        BasicBlock(block.id, block.parameters, block.definitions, block.end),
-    ],
-    signature:
-        signature ?? _callSignature(element, _types, closed: sources._closed),
-  );
+  MirFunction _finish(Declaration declaration, {CallSignature? signature}) =>
+      MirFunction(
+        declaration,
+        [
+          for (final block in _blocks)
+            BasicBlock(
+              block.id,
+              block.parameters,
+              block.definitions,
+              block.end,
+              cold: block.cold,
+            ),
+        ],
+        signature:
+            signature ??
+            _callSignature(element, _types, closed: sources._closed),
+      );
 
   void _return(Expression expression) {
     if (_neverCompletes(expression)) {
@@ -345,9 +359,6 @@ final class _Builder(
         }
       }
       if (sources.foreign != null) {
-        if (node is BinaryExpression) {
-          if (_compareLibraries(node) case final value?) return value;
-        }
         if (_foreignExpression(node) case final value?) return value;
       }
       if (_floatingRemainder(node) case (final fn, final x, final y)) {
@@ -583,13 +594,5 @@ final class _Builder(
       if (a != null) (yesExit, [...after, a]),
       if (b != null) (_current, [..._values(variables), b]),
     ]).last;
-  }
-
-  ValueId _assign(SetterElement setter, Expression expression) {
-    final type = setter.formalParameters.single.type;
-    final (result: value, checked: arg) = _incoming(expression, type);
-    final word = _parameter(type, arg);
-    _staticCall(setter, [word.kind], [word.value]);
-    return value;
   }
 }

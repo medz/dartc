@@ -28,6 +28,7 @@ part 'src/kinds.dart';
 part 'src/objects.dart';
 part 'src/weak.dart';
 part 'src/native.dart';
+part 'src/callbacks.dart';
 part 'src/foreign.dart';
 part 'src/signatures.dart';
 part 'src/invocations.dart';
@@ -133,6 +134,14 @@ final class LibraryMir(
   final Set<Declaration>? scalarFunctions,
 }) {
   final _pending = Queue<(Declaration, List<_Kind>)>();
+  final _callbacks = <Declaration, _Callback>{};
+  int get callbackCount => _callbacks.length;
+  int get callbackWords => _closures.plan(entry!).slots.length;
+  ({Declaration sender, Declaration body})? get singleListener {
+    final action = _callbacks.values.where((c) => c.listener).singleOrNull;
+    return action == null ? null : (sender: action.pointer, body: action.body);
+  }
+
   final _constants = _Constants();
   Map<String, ConstantData> get constants => _constants.data;
   final declarations = <Declaration, ExecutableElement>{};
@@ -231,6 +240,11 @@ final class LibraryMir(
           domain == _domainSize &&
           needed == dispatchers.length) {
         yield* Stream.fromIterable(built);
+        if (_closed) {
+          for (final action in _callbacks.values) {
+            if (action.listener) yield action.sender();
+          }
+        }
         return;
       }
     }
@@ -347,6 +361,7 @@ final class LibraryMir(
     bool exported,
   ) {
     final builder = _Builder(element, executable, _request, this);
+    builder._callback = _callbacks[id];
     MirFunction function;
     try {
       if (element
@@ -420,49 +435,92 @@ final class LibraryMir(
 
   final _nonthrowingLeaves = <ExecutableElement, bool>{};
 
+  bool _localInt(Element? variable, ExecutableElement owner) =>
+      variable is VariableElement &&
+      variable is LocalElement &&
+      variable.enclosingElement == owner &&
+      !variable.isLate &&
+      _int(variable.type);
+
   // These nodes lower to scalar MIR with no calls, reads of nonlocal state,
   // or operations that report an exception.
-  bool _nonthrowingLeaf(ExecutableElement e) =>
-      _nonthrowingLeaves.putIfAbsent(e, () {
-        final result = switch (_bodyOf(e)) {
-          ExpressionFunctionBody(:final expression) => expression,
-          BlockFunctionBody(
-            block: Block(statements: [ReturnStatement(:final expression)]),
-          ) =>
-            expression,
-          _ => null,
-        };
-        if (result == null) return false;
-        final pending = <Expression>[result];
-        while (pending.isNotEmpty) {
-          final node = pending.removeLast().unParenthesized;
-          switch (node) {
-            case IntegerLiteral() when _int(node.staticType):
-            case SimpleIdentifier(element: final FormalParameterElement p)
-                when p.enclosingElement == e && _int(p.type):
-              break;
-            case PrefixExpression(operand: IntegerLiteral(), :final operator)
-                when operator.lexeme == '-' && _int(node.staticType):
-              break;
-            case BinaryExpression(:final leftOperand, :final rightOperand)
-                when node.element?.library.isDartCore == true &&
-                    _int(leftOperand.staticType) &&
-                    _int(rightOperand.staticType) &&
-                    const {
-                      '+',
-                      '-',
-                      '*',
-                      '==',
-                      '<',
-                    }.contains(node.operator.lexeme):
-              pending.add(leftOperand);
-              pending.add(rightOperand);
-            default:
-              return false;
-          }
+  bool _nonthrowingLeaf(ExecutableElement e) => _nonthrowingLeaves.putIfAbsent(
+    e,
+    () {
+      final body = _bodyOf(e);
+      if (body == null || body.isAsynchronous || body.isGenerator) return false;
+      bool local(Element? v) => _localInt(v, e);
+      // A loop of local word operations needs no exception output area.
+      // This establishes no bound on its work. Scalar scheduling separately
+      // proves termination and independence on the emitted MIR.
+      final pending = <AstNode>[body];
+      while (pending.isNotEmpty) {
+        final node = pending.removeLast();
+        switch (node) {
+          case ExpressionFunctionBody(:final expression) ||
+              ReturnStatement(expression: final expression?) ||
+              ExpressionStatement(:final expression) ||
+              ParenthesizedExpression(:final expression):
+            pending.add(expression);
+          case BlockFunctionBody(:final block):
+            pending.add(block);
+          case Block(:final statements):
+            pending.addAll(statements);
+          case VariableDeclarationStatement(:final variables):
+            pending.add(variables);
+          case VariableDeclarationList(:final variables, isLate: false):
+            for (final variable in variables) {
+              if (!local(variable.declaredFragment?.element) ||
+                  variable.initializer == null) {
+                return false;
+              }
+              pending.add(variable.initializer!);
+            }
+          case ForStatement(
+            forLoopParts: ForPartsWithDeclarations(
+              :final variables,
+              condition: final test?,
+              :final updaters,
+            ),
+            :final body,
+          ):
+            pending.addAll([variables, test, ...updaters, body]);
+          case AssignmentExpression(
+                leftHandSide: SimpleIdentifier(),
+                :final rightHandSide,
+              )
+              when node.operator.lexeme == '=' && local(node.writeElement):
+            pending.add(rightHandSide);
+          case PostfixExpression(operand: SimpleIdentifier())
+              when local(node.writeElement) &&
+                  const {'++', '--'}.contains(node.operator.lexeme):
+          case IntegerLiteral() when _int(node.staticType):
+          case SimpleIdentifier(:final element) when local(element):
+            break;
+          case PrefixExpression(operand: IntegerLiteral(), :final operator)
+              when operator.lexeme == '-' && _int(node.staticType):
+            break;
+          case BinaryExpression(:final leftOperand, :final rightOperand)
+              when node.element?.library.isDartCore == true &&
+                  _int(leftOperand.staticType) &&
+                  _int(rightOperand.staticType) &&
+                  const {
+                    '+',
+                    '-',
+                    '*',
+                    '&',
+                    '==',
+                    '<',
+                  }.contains(node.operator.lexeme):
+            pending.add(leftOperand);
+            pending.add(rightOperand);
+          default:
+            return false;
         }
-        return true;
-      });
+      }
+      return true;
+    },
+  );
 
   static Iterable<FunctionDeclaration> _functions(
     Iterable<CompilationUnit> units,

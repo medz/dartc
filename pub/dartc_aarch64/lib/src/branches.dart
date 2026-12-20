@@ -268,4 +268,35 @@ extension on FunctionEmitter {
     _flags = null;
     return .ne;
   }
+
+  void _transfer(Transfer end, BlockId? next) {
+    switch (end) {
+      case Return(:final value):
+        if (_allocation.tailCalls.contains(value)) return;
+        _moveAll(_allocation.returnMoves(end));
+        if (fallThrough) return;
+        if (_frameless) {
+          _words.add(returnToLink);
+        } else if (_epilogue case final shared?) {
+          _jump(shared);
+        } else {
+          _labels[_epilogue = Object()] = _words.length;
+          _restoreFrame();
+          _words.add(returnToLink);
+        }
+      case Jump(:final edge):
+        _moveAll(_allocation.edgeMoves(edge));
+        if (edge.block != next) _jump(edge.block.index);
+      case Branch(:final condition, :final yes, :final no):
+        _branch(condition, yes, no, next);
+    }
+  }
+
+  void _jump(Object label) => _fixup(label, 26, branch);
+
+  /// Leaves a word for a branch to [label], whose distance is signed [bits].
+  void _fixup(Object label, int bits, int Function(int) encode) {
+    _fixups.add((_words.length, _passed[label] ?? label, bits, encode));
+    _words.add(0);
+  }
 }

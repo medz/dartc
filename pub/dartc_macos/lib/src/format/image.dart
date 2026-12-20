@@ -8,12 +8,10 @@ import 'code_signature.dart';
 import 'fixups.dart';
 import 'layout.dart';
 import 'link_tables.dart';
-import 'macho_commands.dart';
 
 /// Places sections and resolves their references, writes the loader's
 /// commands and signs the bytes through the end of the link-edit tables.
 ByteImage writeMachoImage({
-  required MachoKind kind,
   required MachoLayout layout,
   required LinkTables links,
   required int base,
@@ -29,7 +27,6 @@ ByteImage writeMachoImage({
   final header = ByteWriter(.little);
   writeCommands(
     header,
-    kind,
     layout,
     links,
     base: base,
@@ -54,7 +51,7 @@ ByteImage writeMachoImage({
       ByteImage.layout(signatureOffset, sections()),
       identifier: identifier,
       textBytes: layout.dataConstOffset,
-      isMain: kind is MachoExecutable,
+      isMain: layout.hasZeroPage,
     ),
     signatureOffset + signatureBytes,
   );

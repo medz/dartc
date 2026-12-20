@@ -63,6 +63,7 @@ final class Allocation(
   LirFunction function, {
   Set<String> pageStarts = const {},
   super.isolated,
+  super.frameRoots,
 }) extends RegisterAllocation {
   this
     : super(

@@ -1,6 +1,25 @@
 part of '../dartc_x86_64.dart';
 
 extension on _Emitter {
+  void _multiply(int d, ValueId left, ValueId right) {
+    if (_immediate(right) case final n?) {
+      final value = _read(left, _tmp);
+      if (_shift(n - 1) case final shift? when shift <= 3) {
+        a.lea(d, Memory(value, index: value, shift: shift));
+      } else {
+        a.imulImmediate(d, value, n);
+      }
+      return;
+    }
+    final r = _read(right, _tmp);
+    if (d == r) {
+      a.imul(d, _read(left, _other));
+    } else {
+      _into(d, left);
+      a.imul(d, r);
+    }
+  }
+
   void _floating(int d, BinaryF64 op) {
     final BinaryF64(:operation, :left, :right) = op;
     // SSE2 overwrites the first operand. Preserve a dying right
@@ -42,6 +61,19 @@ extension on _Emitter {
               (alloc.uses(id) == 1 || alloc.uses(id) == 2 && cold.contains(id)))
             id: op.symbol,
     };
+  }
+
+  void _dataAddress(int d, ValueId id, String symbol) {
+    final at = isolated[symbol];
+    if (at == 0 || relative.containsKey(id)) return;
+    a.lea(d, at == null ? Memory.relative(symbol) : Memory(15, offset: at));
+  }
+
+  X64Condition _condition(ValueId id) {
+    if (alloc.comparisons[id] case final op?) return _compare(op);
+    final r = _read(id, _tmp);
+    a.test(r, r);
+    return .notEqual;
   }
 
   /// Folds the field read at [j] into its only use, an addition or a

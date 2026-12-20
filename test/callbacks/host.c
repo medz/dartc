@@ -1,0 +1,109 @@
+#include <pthread.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef int64_t (*Local)(int64_t);
+typedef void (*Listener)(int64_t *);
+static pthread_t owner;
+
+int64_t invoke(Local local, int64_t n) {
+  owner = pthread_self();
+  int64_t answer = local(n);
+  return 100 * answer + local(-1);
+}
+
+static Listener notice;
+static pthread_t producer;
+
+static void offer(int64_t value) {
+  int64_t *p = malloc(sizeof *p);
+  if (!p) abort();
+  *p = value;
+  notice(p);
+}
+
+static void *send(void *data) {
+  if (pthread_equal(owner, pthread_self())) abort();
+  offer(12);
+  offer(29);
+  return NULL;
+}
+
+void post(Listener listener) {
+  owner = pthread_self();
+  notice = listener;
+  offer(1);
+}
+
+typedef void (*Notice)(int64_t);
+struct series { Notice send; int step; };
+
+void sequence(Notice start, Notice first, Notice second) {
+  start(1);
+  for (int i = 1; i <= 31; ++i) {
+    first(i);
+    second(i);
+  }
+}
+
+static void *publish(void *input) {
+  struct series *s = input;
+  for (int i = 1; i <= 4096; ++i) s->send(s->step * i);
+  return NULL;
+}
+
+void batch(Notice send) {
+  pthread_t a, b;
+  struct series up = {send, 1}, down = {send, -1};
+  if (pthread_create(&a, NULL, publish, &up) ||
+      pthread_create(&b, NULL, publish, &down) ||
+      pthread_join(a, NULL) || pthread_join(b, NULL)) abort();
+  send(0);
+  send(4097);
+}
+
+int64_t consume(int64_t *p) {
+  if (!pthread_equal(owner, pthread_self())) abort();
+  int64_t result = *p;
+  free(p);
+  // The first delivery starts the producer after main returns. By the
+  // second delivery, join before close so no later invocation is possible.
+  if (result == 1 && pthread_create(&producer, NULL, send, NULL)) abort();
+  if (result == 12 && pthread_join(producer, NULL)) abort();
+  return result;
+}
+
+static void aborted(int signal) { _Exit(73); }
+
+static void *wrong(void *data) {
+  (*(Local *)data)(42);
+  return NULL;
+}
+
+void wrong_thread(Local local) {
+  pthread_t t;
+  signal(SIGABRT, aborted);
+  if (pthread_create(&t, NULL, wrong, &local) || pthread_join(t, NULL)) _Exit(74);
+}
+
+static int acquired, released;
+
+static void summary(void) {
+  if (acquired != released) abort();
+  printf("released %d\n", released);
+}
+
+void *acquire(void) {
+  if (!acquired && atexit(summary)) abort();
+  ++acquired;
+  return malloc(32);
+}
+
+void release(void *token) {
+  free(token);
+  ++released;
+}
+
+int64_t outstanding(void) { return acquired - released; }

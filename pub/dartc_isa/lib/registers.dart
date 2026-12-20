@@ -55,6 +55,46 @@ extension on RegisterAllocation {
     }
     return _registerFor(value, pool, busy);
   }
+
+  /// Prefer an ABI argument or result, then an assigned neighbour on an
+  /// edge. Either choice saves a move only if the register is available.
+  int? _registerFor(ValueId value, List<int> pool, Set<int> busy) {
+    bool available(int r) => pool.contains(r) && !busy.contains(r);
+    if (_hints[value] case final hint? when available(hint)) return hint;
+    // Prefer the bank of a single-use input's successor. If that successor
+    // feeds a back edge, avoiding a move on every trip beats saving one on
+    // entry. Never spill to satisfy this preference.
+    final partners = _partners[value] ?? const <ValueId>[];
+    final saved = uses(value) == 1 && partners.any(_preserve.contains)
+        ? registers.preserved.where(available).firstOrNull
+        : null;
+    if (saved != null && _loopUpdates.contains(value)) return saved;
+    for (final partner in partners) {
+      if (locations[partner] case final at?
+          when at.isRegister && available(at.register)) {
+        return at.register;
+      }
+    }
+    // A register the function already preserves costs nothing more, and
+    // leaves an edge to a value that lives across a call nothing to move.
+    if (partners.any(_preserve.contains)) {
+      if (this.saved.where(available).firstOrNull case final kept?) {
+        return kept;
+      }
+    }
+    return saved ?? pool.where((r) => !busy.contains(r)).firstOrNull;
+  }
+}
+
+/// Where a value is kept for all of its life: a register, or a slot of the
+/// frame.
+extension type const Location._(int _code) {
+  const factory inRegister(int number) = Location._;
+  factory inSlot(int index) => Location._(-1 - index);
+
+  bool get isRegister => _code >= 0;
+  int get register => _code;
+  int get slot => -1 - _code;
 }
 
 /// Order slots by their final distance from FP, whichever way the

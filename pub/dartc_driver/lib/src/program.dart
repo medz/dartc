@@ -5,14 +5,19 @@ String _serviceSymbol(Declaration d) =>
 
 const _start = (library: 'dartc', name: 'start');
 
+const _hwcap = 'dartc.hwcap';
+
 List<LirFunction> _helpers(
   Target target,
   Set<String> called,
   int? lineBytes, {
   required bool direct,
   required bool local,
+  required int sites,
   GeneralTags? general,
 }) => [
+  if (called.contains(_serviceSymbol(openCallback)))
+    ...callbackServices(sites, (id) => called.contains(_serviceSymbol(id))),
   if (general != null) ..._stringServices(called, general),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
@@ -77,6 +82,7 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   ByteData? initial,
   Fragment Function(LirFunction) compile,
   GeneralTags? general,
+  _Callbacks callbacks,
 ) {
   final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
   final called = {
@@ -96,6 +102,8 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     called,
     mode: mode,
     events: events,
+    sites: callbacks.count,
+    single: callbacks.single?.body,
     initial: initial,
   );
   // The command is public and the first private body has no predecessor
@@ -112,12 +120,26 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     lineBytes,
     direct: mode == .direct,
     local: layouts == null,
+    sites: callbacks.count,
     general: general,
   );
-  for (final helper in helpers) {
-    final f = compile(helper);
+  void addService(Fragment f) {
     called.addAll(f.relocations.map((r) => r.symbol));
     code.fragments.add(f);
+  }
+
+  for (final helper in helpers) {
+    addService(compile(helper));
+  }
+  final ticket = _serviceSymbol(nextTicket);
+  if (target == .linuxArm64 && called.contains(ticket)) {
+    addService(
+      arm64Ticket(
+        ticket,
+        capabilities: _hwcap,
+        lseMask: 1 << 8, // HWCAP_ATOMICS
+      ),
+    );
   }
   return (entry, called);
 }
@@ -208,6 +230,7 @@ Fragment _compileService(
   required InitialGrant? grant,
   required Map<StringData, String> literals,
   required Map<String, ConstantData> constants,
+  required _Callbacks callbacks,
   required GeneralTags? general,
   required _Bindings bindings,
   SsaCodeContract? contract,
@@ -228,14 +251,14 @@ Fragment _compileService(
     initial,
     (fn) => _compileService(target, fn, imports, symbolOf),
     general,
+    callbacks,
   );
   final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
-  final anchor = (mapsEntry ? entry : first).symbol;
   final start = entry?.symbol ?? symbolOf(main);
   final image = assembleProgram(
     target,
     code,
-    anchor: anchor,
+    anchor: (mapsEntry ? entry : first).symbol,
     entry: start,
     heap: layouts == null
         ? null
@@ -243,6 +266,7 @@ Fragment _compileService(
             layouts,
             everyAllocation: collectsAlways,
             frames: _frameUses(fragments),
+            roots: callbacks.roots(called),
           ),
     grant: grant,
     contract: contract,
@@ -264,6 +288,7 @@ Fragment _compileService(
     // Keep the Mach-O heap first for the single ADRP in emitNativeFunction.
     zeroFill: {
       ...image.zeroFill,
+      ...callbacks.storage(called),
       if (backed == null && bindings.bytes.isNotEmpty)
         bindingData: bindings.bytes.length,
       ...assets.storage,
@@ -280,6 +305,8 @@ LirFunction? _commandEntry(
   Set<String> called, {
   required _Arguments mode,
   required bool events,
+  required int sites,
+  required Declaration? single,
   required ByteData? initial,
 }) {
   if (mode == .direct) return null;
@@ -289,9 +316,15 @@ LirFunction? _commandEntry(
           called.contains(_serviceSymbol(decimalLine)) ||
           called.contains(_serviceSymbol(errorNumber)));
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
+  final callbacks = called.contains(_serviceSymbol(openCallback));
+  final local = called.contains(callbackState);
+  final listeners =
+      single != null || called.contains(_serviceSymbol(postCallback));
   if (mode == .unused &&
       !ignoreBrokenPipes &&
       !events &&
+      !callbacks &&
+      !local &&
       !resources &&
       initial == null) {
     return null;
@@ -308,8 +341,31 @@ LirFunction? _commandEntry(
     }
   }
   final arguments = _commandArguments(block, mode, ignoreBrokenPipes);
-  final result = block.add(CallDirect(main, arguments));
-  final end = events ? deliverEvents(builder, block) : block;
+  if (listeners && target == .linuxArm64) {
+    const aux = (library: 'libc', name: 'getauxval');
+    final flags = block.add(CallDirect(aux, [block.number(16)])); // AT_HWCAP
+    block.add(StoreWord(block.add(DataAddress(_hwcap)), flags, .word, 0));
+  }
+  final invoke = callbacks || local
+      ? startCallbacks(
+          builder,
+          block,
+          systemV: target.system == .linux,
+          local: local,
+          listeners: listeners,
+        )
+      : block;
+  final result = invoke.add(CallDirect(main, arguments));
+  final owner = callbacks
+      ? receiveCallbacks(
+          builder,
+          invoke,
+          sites: sites,
+          listeners: listeners,
+          single: single,
+        )
+      : invoke;
+  final end = events ? deliverEvents(builder, owner) : owner;
   if (resources) end.add(CallDirect(closeResourcesAtExit, []));
   end.end = Return(result);
   return builder.finish();

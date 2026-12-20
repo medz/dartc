@@ -66,13 +66,22 @@ Fragment emitNativeFunction(
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool hostLinked = false,
+  bool frameRoots = false,
 }) => switch (target.architecture) {
-  .x64 => x64.compileFunction(function, symbol, symbolOf, isolated: isolated),
+  .x64 => x64.compileFunction(
+    function,
+    symbol,
+    symbolOf,
+    isolated: isolated,
+    frameRoots: frameRoots,
+  ),
   .arm64 => compileFunction(
     function,
     symbol,
     symbolOf,
     isolated: isolated,
+    frameRoots: frameRoots,
+    lse: target == .macosArm64,
     // Only dartc's Mach-O layout starts the heap state on a page. A host
     // linker places it anywhere, so each access names its low bits.
     pageStarts: target == .macosArm64 && !hostLinked

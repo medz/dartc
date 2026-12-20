@@ -52,6 +52,20 @@ void main() {
           false,
           '40000000000\n',
         ),
+    for (final kind in LibraryKind.values)
+      for (final options in [
+        plain,
+        CompileOptions(target: target, collectsAlways: true),
+      ])
+        (
+          'reentry',
+          kind,
+          options,
+          'reentry',
+          ['outer', 'inner', 'sum'],
+          false,
+          '33\n4950\n',
+        ),
     (
       'bindings',
       LibraryKind.object,

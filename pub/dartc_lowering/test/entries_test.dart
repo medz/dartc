@@ -17,7 +17,13 @@ void main() {
       ],
     ).lower(entry: entry);
 
-    final f = lowered((prototype: null, mutex: 'mutex', rewinds: true));
+    CEntry entry(bool rewinds) => (
+      prototype: null,
+      mutex: 'mutex',
+      rewinds: rewinds,
+      reentrantHeap: false,
+    );
+    final f = lowered(entry(true));
     final [(_, address), (_, lock), ...] = f.blocks.first.definitions;
     expect(
       address,
@@ -50,7 +56,7 @@ void main() {
     expect(rewinds, hasLength(2));
 
     // An entry that only locks reads no heap state.
-    final locked = lowered((prototype: null, mutex: 'mutex', rewinds: false));
+    final locked = lowered(entry(false));
     expect(
       locked.blocks.expand((block) => block.definitions).map((d) => d.$2),
       everyElement(isNot(isA<LoadWord>())),

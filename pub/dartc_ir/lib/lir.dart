@@ -133,8 +133,21 @@ final class StackArguments({final int outgoing = 0}) extends WordOp;
 final class DataAddress(final String symbol) extends WordOp;
 
 /// The frame record of this invocation: the caller's frame record and the
-/// return address. Valid only in a function that makes calls.
+/// return address. Using it requires a frame even in a leaf.
 final class FrameAddress() extends WordOp;
+
+/// The System V thread pointer. Distinct for concurrently live threads.
+final class ThreadPointer() extends WordOp;
+
+/// Read a naturally aligned native word with acquire ordering.
+final class AcquireWord(final ValueId address) extends WordOp;
+
+/// Publish a naturally aligned native word with release ordering.
+final class ReleaseWord(final ValueId address, final ValueId value)
+    extends WordOp;
+
+/// Hint that the processor is retrying a short synchronization operation.
+final class SpinHint() extends WordOp;
 
 enum AccessWidth(final int bytes) {
   byte(1),
@@ -215,6 +228,8 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   StackSpace() ||
   StackArguments() ||
   DataAddress() ||
+  SpinHint() ||
+  ThreadPointer() ||
   FrameAddress() => const [],
   RetainReference(:final value) ||
   CopyI64(:final value) ||
@@ -239,9 +254,11 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   CompareI64(:final left, :final right) => [left, right],
   ProductF64(:final left, :final right, :final term) => [left, right, term],
   SubProductI64(:final from, :final left, :final right) => [from, left, right],
+  AcquireWord(:final address) ||
   LoadWord(:final address) ||
   LoadF64(:final address) ||
   LoadReference(:final address) => [address],
+  ReleaseWord(:final address, :final value) ||
   StoreWord(:final address, :final value) => [address, value],
   CallAddress(:final address, :final arguments, :final destination) => [
     address,

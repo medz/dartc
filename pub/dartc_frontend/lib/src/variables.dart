@@ -30,6 +30,17 @@ extension on _Builder {
   }
 
   void _declare(VariableDeclarationList variables) {
+    // A self-closing listener is bound by its single assignment below.
+    if (variables.isLate &&
+        variables.isFinal &&
+        _inspects &&
+        variables.variables.every(
+          (v) =>
+              v.initializer == null &&
+              _ffi(v.declaredFragment?.element.type, 'NativeCallable'),
+        )) {
+      return;
+    }
     for (final variable in variables.variables) {
       final element = variable.declaredFragment!.element;
       final init = variable.initializer;
@@ -57,7 +68,9 @@ extension on _Builder {
           _localBytes(element, init)) {
         continue;
       }
-      if (_inspects && sources.foreign != null && _linkLocal(element, init)) {
+      if (sources.foreign != null &&
+          ((_inspects || !executable) && _bindPointer(element, init) ||
+              _inspects && _linkLocal(element, init))) {
         continue;
       }
       final original = _kind(init);
@@ -201,4 +214,12 @@ extension on _Builder {
   }
 
   _Value? _returned(ExecutableElement e) => _resultKind(e, closed: _inspects);
+
+  ValueId _assign(SetterElement setter, Expression expression) {
+    final type = setter.formalParameters.single.type;
+    final (result: value, checked: arg) = _incoming(expression, type);
+    final word = _parameter(type, arg);
+    _staticCall(setter, [word.kind], [word.value]);
+    return value;
+  }
 }

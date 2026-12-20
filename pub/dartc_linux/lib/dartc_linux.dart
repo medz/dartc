@@ -11,13 +11,14 @@ import 'package:dartc_object/elf.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart' show X64Assembler, Memory;
 
 part 'src/start.dart';
+part 'src/providers.dart';
 part 'src/elf_base_fixups.dart';
 part 'src/elf_layout.dart';
 part 'src/elf_machine.dart';
 
 /// Builds a Linux executable.
 ///
-/// [entry] is where the system starts it. External functions are bound to the
+/// [entry] is where the system starts it. External symbols are bound to the
 /// system libraries then. With [namesFunctions], tools like profilers find the
 /// name of every function.
 ByteImage linkElf(
@@ -69,8 +70,16 @@ final class _ElfImage(
     return bytes - extent >= overhead ? extent : bytes;
   }();
 
-  // A library of self-contained arithmetic has no host calls at all.
-  late final _libraries = [if (_imported.isNotEmpty) 'libc.so.6'];
+  // The object has already removed local definitions. A name passed to
+  // dlsym is data, regardless of which handle the caller uses.
+  late final _libraries = [
+    if (_imported.any((symbol) => !_needsLibm(symbol))) 'libc.so.6',
+    if (_imported.any(_needsLibm)) 'libm.so.6',
+  ];
+  bool _needsLibm(String symbol) =>
+      _libm.contains(symbol) ||
+      machine == ElfMachine.x64 && _libmX64.contains(symbol);
+
   late final _imported = code.externals;
   late final _exported = code.exports.keys.toList();
   late final _fixups = [
@@ -114,7 +123,7 @@ final class _ElfImage(
   /// Register loaded sections before encoding symbols that refer to them.
   late final file = ElfFile(
     machine,
-    segments: _segmentCount,
+    segments: layout.segmentCount,
     loadedEnd: layout.data.end,
     entry: switch (entry) {
       null => 0,
@@ -193,8 +202,7 @@ final class _ElfImage(
       objectAlignment: max(code.alignment, constObjects.alignment),
       dataAlignment: max(code.alignment, data.alignment),
       stubBytes: machine.stubBytes,
-      headerBytes:
-          ElfHeaders.fileBytes + _segmentCount * ElfHeaders.segmentBytes,
+      separateSegments: (entry == null ? 7 : 9) + (backedBytes == 0 ? 0 : 1),
       tables: {
         if (entry != null) 'interp': _interpreter.length,
         'note': _note.length,
@@ -219,17 +227,13 @@ final class _ElfImage(
     );
   }
 
-  bool get _hasData => data.memoryBytes != 0;
-
-  int get _segmentCount => (entry == null ? 7 : 9) + (_hasData ? 1 : 0);
-
   late final addresses = code.addresses(
     textAt: layout['text'].address,
     stubsAt: layout['stubs'].address,
     stubBytes: machine.stubBytes,
     constantsAt: layout['constants'].address,
     objectsAt: layout['constObjects'].address,
-    dataAt: layout['data'].address,
+    dataAt: layout.data.address,
   );
 
   /// What tells the loader about the tables, where [layout] says.
@@ -389,25 +393,23 @@ final class _ElfImage(
     final constantBytes = layout.constantEnd - layout.constant.address;
     if (entry != null) {
       const start = ElfHeaders.fileBytes;
-      final bytes = _segmentCount * ElfHeaders.segmentBytes;
+      final bytes = layout.segmentCount * ElfHeaders.segmentBytes;
       segment(headers, read, ElfPart(start, start, bytes), align: 8);
       segment(interpreter, read, layout['interp'], align: 1);
     }
-    segment(load, read, layout.headers);
+    if (!layout.sharedPage) segment(load, read, layout.headers);
     segment(note, read, layout['note'], align: 4);
-    segment(load, read | execute, layout.code);
-    segment(load, read | write, layout.constant, memory: constantBytes);
-    if (_hasData) {
-      // With no file mapping, zero-fill starts at the first anonymous page.
-      // Keep the symbol addresses at their offsets within that page.
-      final part = layout.data;
-      final pad = part.bytes == 0 ? part.address % layout.pageBytes : 0;
-      segment(
-        load,
-        read | write,
-        ElfPart(part.offset - pad, part.address - pad, part.bytes),
-        memory: pad + data.memoryBytes,
-      );
+    segment(
+      load,
+      read | execute,
+      layout.sharedPage ? ElfPart(0, 0, layout.code.end) : layout.code,
+    );
+    // The zero-fill tail of the same load can hold all-uninitialized
+    // storage, including callback state. RELRO stops at its first page.
+    final tail = backedBytes == 0 ? data.memoryBytes : 0;
+    segment(load, read | write, layout.constant, memory: constantBytes + tail);
+    if (backedBytes != 0) {
+      segment(load, read | write, layout.data, memory: data.memoryBytes);
     }
     segment(dynamic, read | write, layout['dynamic'], align: 8);
     segment(stack, read | write, ElfPart(0, 0, 0), align: 16);

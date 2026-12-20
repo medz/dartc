@@ -11,7 +11,13 @@ Fragment compileFunction(
   String symbol,
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
-}) => _Emitter(separateProducts(function), symbolOf, isolated).emit(symbol);
+  bool frameRoots = false,
+}) => _Emitter(
+  separateProducts(function),
+  symbolOf,
+  isolated,
+  frameRoots: frameRoots,
+).emit(symbol);
 
 /// Supply the ordinary System V result without establishing a call frame.
 Fragment? inlineFragment(LirFunction function, Map<String, int> isolated) {
@@ -30,6 +36,7 @@ final class _Emitter(
   final String Function(Declaration) symbolOf,
   final Map<String, int> isolated, {
   final bool fallThrough = false,
+  final bool frameRoots = false,
 }) {
   final a = X64Assembler();
   late final alloc = RegisterAllocation(
@@ -41,6 +48,7 @@ final class _Emitter(
         ? (offset, _) => X64Assembler.isImmediate(offset)
         : null,
     immediateCopies: true,
+    frameRoots: frameRoots,
   );
   late final relative = _relativeBases();
   late final labels = {
@@ -49,7 +57,7 @@ final class _Emitter(
   late final bytes =
       (8 * (alloc.saved.length + alloc.slots) + alloc.bufferBytes + 15) & -16;
   late final localBytes = bytes - 8 * alloc.saved.length;
-  late final framed = alloc.calls || bytes != 0;
+  late final framed = alloc.needsFrame;
 
   Fragment emit(String symbol) {
     _enter();
@@ -320,6 +328,13 @@ final class _Emitter(
 
   void _operation(ValueId id, WordOp op) {
     switch (op) {
+      case SpinHint():
+        a._pause();
+        return;
+      case ReleaseWord(:final address, :final value):
+        // An aligned store is a release on x86-64.
+        _storeAt(value, .word, Memory(_read(address, _tmp)));
+        return;
       case RetainReference():
         return;
       case StoreWord(:final address, :final value, :final width, :final offset):
@@ -331,6 +346,16 @@ final class _Emitter(
         :final signature,
         :final variadic,
       ):
+        if (target == nextTicket) {
+          a._takeTicket(_read(arguments.single, _tmp));
+          if (alloc.tailCalls.contains(id)) {
+            _leave();
+            a.ret();
+          } else {
+            _write(id, _ax);
+          }
+          return;
+        }
         _moveAll([
           for (final (value, r) in _arguments(arguments, signature))
             alloc.moveOf(value, .inRegister(r)),
@@ -435,20 +460,20 @@ final class _Emitter(
       case StackSpace():
         a.lea(d, Memory(_sp, offset: alloc.buffers[id]!));
       case DataAddress(:final symbol):
-        final at = isolated[symbol];
-        if (at != 0 && !relative.containsKey(id)) {
-          a.lea(
-            d,
-            at == null ? Memory.relative(symbol) : Memory(15, offset: at),
-          );
-        }
+        _dataAddress(d, id, symbol);
       case FrameAddress():
         a.mov(d, _fp);
       case LoadF64(:final address, :final offset):
         a.load(d - _xmm, _access(address, offset), float: true);
+      case ThreadPointer():
+        a.threadPointer(d);
+      case AcquireWord(:final address):
+        a.load(d, Memory(_read(address, _tmp)));
       case LoadReference(:final address, :final offset):
         a.load(d, _access(address, offset));
-      case LoadWord() ||
+      case SpinHint() ||
+          ReleaseWord() ||
+          LoadWord() ||
           ProductF64() ||
           CallAddress() ||
           CallDirect() ||
@@ -470,25 +495,6 @@ final class _Emitter(
         .._reg(0x31, _dx, _dx, wide: false)
         ..divideUnsigned(_read(right, _other));
       _copy(d, _ax);
-    }
-  }
-
-  void _multiply(int d, ValueId left, ValueId right) {
-    if (_immediate(right) case final n?) {
-      final value = _read(left, _tmp);
-      if (_shift(n - 1) case final shift? when shift <= 3) {
-        a.lea(d, Memory(value, index: value, shift: shift));
-      } else {
-        a.imulImmediate(d, value, n);
-      }
-      return;
-    }
-    final r = _read(right, _tmp);
-    if (d == r) {
-      a.imul(d, _read(left, _other));
-    } else {
-      _into(d, left);
-      a.imul(d, r);
     }
   }
 
@@ -533,13 +539,6 @@ final class _Emitter(
       SignedLessI64() => .less,
       UnsignedLessI64() => .below,
     };
-  }
-
-  X64Condition _condition(ValueId id) {
-    if (alloc.comparisons[id] case final op?) return _compare(op);
-    final r = _read(id, _tmp);
-    a.test(r, r);
-    return .notEqual;
   }
 
   CodeLabel? _epilogue;

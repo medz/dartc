@@ -6,32 +6,13 @@ import 'package:test/test.dart';
 const _sum = (library: 'test', name: 'sum');
 
 void main() {
-  test('private reads need one reaching value', _privateCell);
+  test('carry only private listener cells around a delivery loop', _cells);
+  test(
+    'only a balanced, unobserved callback lifetime can disappear',
+    _callbacks,
+  );
   test('borrow only the final use of a private String', _stringOutput);
-  test('a test used only on the back edge keeps its operands', () {
-    const v = ValueId.new, b = BlockId.new;
-    final blocks = pruneUnusedTests([
-      BasicBlock(
-        b(0),
-        [v(0)],
-        [(v(1), IntLiteral(0))],
-        Jump(Edge(b(1), [v(1)])),
-      ),
-      BasicBlock(
-        b(1),
-        [v(2)],
-        [
-          (v(3), IntLiteral(7)),
-          (v(4), IntLess(v(0), v(3))),
-          (v(5), IntLiteral(9)),
-          (v(6), WordEquals(v(0), v(5))),
-        ],
-        Branch(v(2), Edge(b(2)), Edge(b(1), [v(4)])),
-      ),
-      BasicBlock(b(2), [], [], Return(v(2))),
-    ]);
-    expect(blocks[1].definitions.map((d) => d.$1), [v(3), v(4)]);
-  });
+  test('a test used only on the back edge keeps its operands', _backEdge);
 
   test('a block that only returned what the recursive arms add is removed '
       'once both arms loop', () {
@@ -84,6 +65,75 @@ void main() {
     _reverseAliases,
   );
   test('a second writer can erase the products of an earlier row', _overlap);
+}
+
+void _cells() {
+  const v = ValueId.new, b = BlockId.new;
+  const root = (library: 'test', name: 'main');
+  final storage = (v(1), StaticCall(callbackStorage, []));
+  final loop = MirFunction(_sum, [
+    BasicBlock(b(0), [v(0)], [], Jump(Edge(b(1)))),
+    BasicBlock(b(1), [], [
+      storage,
+      (v(2), ReadCell(v(1), 0)),
+      (v(3), IntAdd(v(2), v(0))),
+      (v(4), WriteCell(v(1), 0, v(3))),
+    ], Branch(v(3), Edge(b(1)), Edge(b(2)))),
+    BasicBlock(b(2), [], [], Return(v(0))),
+  ]);
+  MirFunction run(ValueId result) => promoteListenerCaptures(loop, root, {
+    _sum: loop,
+    root: MirFunction(root, [
+      BasicBlock(b(0), [v(0)], [storage], Return(result)),
+    ]),
+  }, maxValues: 100);
+  final blocks = run(v(0)).blocks;
+  expect(blocks.first.definitions.last.$2, isA<ReadCell>());
+  expect(blocks[1].definitions.single.$2, isA<IntAdd>());
+  expect(blocks.last.definitions.single.$2, isA<WriteCell>());
+  expect(run(v(1)), same(loop));
+}
+
+void _callbacks() {
+  const v = ValueId.new;
+  Map<Declaration, MirFunction> program({int close = 0, bool reads = false}) =>
+      {
+        _sum: MirFunction(_sum, [
+          BasicBlock(const BlockId(0), [], [
+            (v(0), IntLiteral(0)),
+            (v(1), NullLiteral()),
+            (v(2), StaticCall(openCallback, [v(0), v(1)])),
+            (v(3), StaticCall(checkCallbackThread, [])),
+            if (reads) (v(4), StaticCall(callbackKeepsAlive, [v(0)])),
+            (v(5), IntLiteral(close)),
+            (v(6), StaticCall(closeCallback, [v(5)])),
+          ], Return(v(1))),
+        ]),
+      };
+  expect(scopeCallbacks(_sum, program())[_sum]!.callees, {checkCallbackThread});
+  for (final input in [program(close: 1), program(reads: true)]) {
+    expect(scopeCallbacks(_sum, input), same(input));
+  }
+}
+
+void _backEdge() {
+  const v = ValueId.new, b = BlockId.new;
+  final blocks = pruneUnusedTests([
+    BasicBlock(b(0), [v(0)], [(v(1), IntLiteral(0))], Jump(Edge(b(1), [v(1)]))),
+    BasicBlock(
+      b(1),
+      [v(2)],
+      [
+        (v(3), IntLiteral(7)),
+        (v(4), IntLess(v(0), v(3))),
+        (v(5), IntLiteral(9)),
+        (v(6), WordEquals(v(0), v(5))),
+      ],
+      Branch(v(2), Edge(b(2)), Edge(b(1), [v(4)])),
+    ),
+    BasicBlock(b(2), [], [], Return(v(2))),
+  ]);
+  expect(blocks[1].definitions.map((d) => d.$1), [v(3), v(4)]);
 }
 
 void _overlap() {
@@ -543,53 +593,4 @@ void _stringOutput() {
   expect((write as StaticCall).target, commandError);
   expect((output(shared: true).last as StaticCall).target, send);
   expect((output(fits: false).last as StaticCall).target, send);
-}
-
-void _privateCell() {
-  const v = ValueId.new, b = BlockId.new;
-  const next = (library: 'test', name: 'next');
-  MirFunction program({
-    bool repeat = true,
-    bool join = false,
-    bool write = false,
-    bool escape = false,
-  }) => MirFunction(_sum, [
-    BasicBlock(b(0), [v(0), v(1)], [], Branch(v(0), Edge(b(1)), Edge(b(5)))),
-    BasicBlock(b(1), [], [
-      (v(2), NewCells(1)),
-      (v(3), WriteCell(v(2), 0, v(0))),
-    ], Branch(v(1), Edge(b(3)), Edge(b(join ? 2 : 5)))),
-    if (join)
-      BasicBlock(b(2), [], [
-        (v(4), WriteCell(v(2), 0, v(1))),
-      ], Jump(Edge(b(3)))),
-    BasicBlock(b(3), [], [
-      (v(5), ReadCell(v(2), 0)),
-    ], Branch(v(5), Edge(b(4)), Edge(b(5)))),
-    if (!repeat)
-      BasicBlock(b(4), [], [], Return(v(5)))
-    else
-      BasicBlock(b(4), [], [
-        (v(6), StaticCall(next, [escape ? v(2) : v(5)])),
-        if (write) (v(7), WriteCell(v(2), 0, v(1))),
-      ], Branch(v(6), Edge(b(3)), Edge(b(5)))),
-    BasicBlock(b(5), [], [], Return(v(1))),
-  ]).optimize();
-
-  final direct = program(repeat: false);
-  expect(direct.indexDefinitions().values.whereType<NewCells>(), isEmpty);
-  expect(direct.blocks.where((b) => b.end is Branch), hasLength(2));
-
-  final forwarded = program();
-  final values = forwarded.indexDefinitions().values;
-  expect(values.whereType<NewCells>(), isEmpty);
-  expect(values.whereType<StaticCall>().single.arguments, [v(0)]);
-  expect(forwarded.blocks.where((b) => b.end is Branch), hasLength(3));
-  for (final body in [
-    program(repeat: false, join: true),
-    program(write: true),
-    program(escape: true),
-  ]) {
-    expect(body.indexDefinitions()[v(5)], isA<ReadCell>());
-  }
 }

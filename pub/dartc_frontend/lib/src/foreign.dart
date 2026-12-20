@@ -5,7 +5,11 @@ part of '../dartc_frontend.dart';
 abstract interface class ForeignTypes() {
   ForeignStorage? storage(DartType type);
   (int, ForeignStorage)? field(FieldElement field);
-  ForeignPrototype? lookup(FunctionType native, FunctionType dart);
+  ForeignPrototype? lookup(
+    FunctionType native,
+    FunctionType dart, {
+    bool callback = false,
+  });
   int get localBinding;
 
   Declaration codeAsset(String? id);
@@ -17,10 +21,52 @@ abstract interface class ForeignTypes() {
 typedef _Place = ({ValueId base, int offset, ForeignStorage type});
 
 extension on _Builder {
+  /// A caller may lend a native function pointer to a library export. Only
+  /// the resolved signature and address are needed for a local invocation.
+  bool _bindPointer(VariableElement variable, Expression init) {
+    if (init is! MethodInvocation ||
+        init.methodName.name != 'asFunction' ||
+        init.methodName.element?.library?.uri.toString() != 'dart:ffi' ||
+        init.isCascaded ||
+        init.isNullAware ||
+        init.argumentList.arguments.isNotEmpty) {
+      return false;
+    }
+    final target = init.target;
+    final pointer = target?.staticType;
+    final dart = init.staticType;
+    if (target == null ||
+        pointer is! InterfaceType ||
+        !_ffi(pointer, 'Pointer') ||
+        dart is! FunctionType ||
+        variable.type != dart ||
+        variable.isLate ||
+        _cells.containsKey(variable) ||
+        closures.plan(element).writes.containsKey(variable)) {
+      throw const _OutsideSlice();
+    }
+    final pointee = pointer.typeArguments.single;
+    if (pointee is! InterfaceType || !_ffi(pointee, 'NativeFunction')) {
+      throw const _OutsideSlice();
+    }
+    final native = pointee.typeArguments.single;
+    if (native is! FunctionType) throw const _OutsideSlice();
+    final prototype = sources.foreign!.lookup(native, dart);
+    if (prototype == null) throw const _OutsideSlice();
+    _foreignFunctions[variable] = prototype;
+    _bind(variable, _Value.foreignFunction, _expression(target));
+    return true;
+  }
+
   /// Resolve each library and symbol at the point the Dart program requests
   /// it. A borrowed function address cannot become a Dart closure.
   bool _linkLocal(VariableElement variable, Expression init) {
     if (variable.isLate || _cells.containsKey(variable)) return false;
+    if (init is InstanceCreationExpression &&
+        _ffi(init.staticType, 'NativeCallable')) {
+      _register(variable, init);
+      return true;
+    }
     if (init
         case MethodInvocation(
           target: final target?,
@@ -121,7 +167,50 @@ extension on _Builder {
     return address;
   }
 
+  ValueId? _finalizerPointer(Expression node) {
+    if (node
+        case PrefixedIdentifier(
+              prefix: final Expression owner,
+              identifier: SimpleIdentifier(name: 'callback'),
+            ) ||
+            PropertyAccess(
+              target: final Expression owner,
+              propertyName: SimpleIdentifier(name: 'callback'),
+              isNullAware: false,
+            )
+        when _ffi(owner.staticType, 'NativeFinalizer')) {
+      return _define(ReadField(_expression(owner), 0));
+    }
+    if (node
+        case MethodInvocation(
+          target: final target?,
+          methodName: SimpleIdentifier(name: 'lookup', element: final method),
+          argumentList: ArgumentList(
+            arguments: [SimpleStringLiteral(:final value)],
+          ),
+        )
+        when _valueType(node.staticType) == _Value.nativeCallback &&
+            _ffi(target.staticType, 'DynamicLibrary') &&
+            method?.library?.uri.toString() == 'dart:ffi' &&
+            !node.isCascaded &&
+            !node.isNullAware &&
+            _processSymbol(node) == null) {
+      final handle = target is InstanceCreationExpression
+          ? _open(target)
+          : _libraryHandle(_expression(target));
+      return _resolve(findSymbol, handle, _cString(value));
+    }
+    return null;
+  }
+
   ValueId? _foreignExpression(Expression node) {
+    if (node is BinaryExpression) {
+      if (_compareLibraries(node) case final value?) return value;
+    }
+    if (_inspects) {
+      final handle = _callbackAccess(node) ?? _finalizerPointer(node);
+      if (handle != null) return handle;
+    }
     if (node
         case FunctionExpressionInvocation(
           function: final SimpleIdentifier fn,
