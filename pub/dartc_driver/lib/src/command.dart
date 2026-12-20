@@ -14,6 +14,7 @@ extension on _Codegen {
     Map<Declaration, MirFunction> bodies,
     Map<int, HeapLayout> heap, {
     required _Bindings bindings,
+    required AssetDemands? demands,
     required bool needsCount,
     required String identifier,
     required bool namesFunctions,
@@ -40,11 +41,20 @@ extension on _Codegen {
       grant: grant,
     );
     contract?._checkBodies(symbols, code.fragments, aliases);
+    String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
+    final storage = _assets.emit(
+      code,
+      demands,
+      target,
+      _literal,
+      (fn) => _compileService(target, fn, code.imports, symbol),
+    );
     return _linkCommand(
       target,
       code,
       root,
-      (id) => symbols[id] ?? _serviceSymbol(id),
+      symbol,
+      assetStorage: storage,
       mode: mode,
       grant: grant,
       lineBytes: lineBytes,

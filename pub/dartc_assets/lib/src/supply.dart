@@ -49,10 +49,3 @@ Map<String, CodeSupply> parseAssets(Iterable<String> options) {
   }
   return supplies;
 }
-
-/// What the program's lookup table holds for [supplies]: how each asset ID
-/// is found.
-Map<String, String> placements(Map<String, CodeSupply> supplies) => {
-  for (final MapEntry(key: id, value: supply) in supplies.entries)
-    id: supply.placement,
-};

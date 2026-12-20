@@ -7,6 +7,11 @@ abstract interface class ForeignTypes() {
   (int, ForeignStorage)? field(FieldElement field);
   ForeignPrototype? lookup(FunctionType native, FunctionType dart);
   int get localBinding;
+
+  Declaration codeAsset(String? id);
+  ({Declaration resolver, String slot, ForeignPrototype prototype})? binding(
+    ExecutableElement target,
+  );
 }
 
 typedef _Place = ({ValueId base, int offset, ForeignStorage type});
@@ -21,8 +26,10 @@ extension on _Builder {
       // An OS handle may be shared by distinct opens. Only aliases of
       // this Dart object share its slot. Zero denotes a closed library.
       final handle = _open(init);
-      final library = _define(NewCells(1));
+      final library = _define(NewCells(2));
       _define(WriteCell(library, 0, handle));
+      // Equality observes the loaded library, even after a close.
+      _define(WriteCell(library, 1, handle));
       _bind(variable, _Value.nativeLibrary, library);
       return true;
     }
@@ -81,6 +88,9 @@ extension on _Builder {
         !_directConstructor(constructor)) {
       throw const _OutsideSlice();
     }
+    if (constructor.element?.name == 'codeAsset' && executable) {
+      return _codeAsset(init.argumentList.arguments.single.argumentExpression);
+    }
     final path = switch ((
       constructor.element?.name,
       init.argumentList.arguments,
@@ -118,29 +128,13 @@ extension on _Builder {
         )
         when _foreignFunctions.containsKey(fn.element)) {
       final prototype = _foreignFunctions[fn.element]!;
-      if (node.typeArguments != null ||
-          argumentList.arguments.length != prototype.arguments.length) {
-        throw const _OutsideSlice();
-      }
+      if (node.typeArguments != null) throw const _OutsideSlice();
       final address = _expression(fn);
-      final arguments = <ValueId>[];
-      final parameters = (fn.staticType as FunctionType).formalParameters;
-      for (final (i, arg) in argumentList.arguments.indexed) {
-        if (arg is! Expression ||
-            _kind(arg) != _valueType(parameters[i].type) ||
-            !element.library.typeSystem.isSubtypeOf(
-              arg.staticType!,
-              parameters[i].type,
-            )) {
-          throw const _OutsideSlice();
-        }
-        arguments.add(_expression(arg));
-      }
-      final id = _define(ForeignCall(address, prototype, arguments));
-      if (prototype.result.storage.format == .aggregate) {
-        (_nativeResults ??= {})[id] = node;
-      }
-      return id;
+      final args = _foreignArguments(
+        fn.staticType as FunctionType,
+        argumentList,
+      );
+      return _invokeForeign(node, address, prototype, args);
     }
     if (node
         case MethodInvocation(

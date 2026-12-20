@@ -2,7 +2,8 @@ part of '../dartc_driver.dart';
 
 /// Resolve target-dependent facts while the analyzer session is alive.
 /// MIR keeps only offsets, widths and the value convention at each call.
-final class _ForeignTypes(Target target) implements ForeignTypes {
+final class _ForeignTypes(Target target, final _Assets assets)
+    implements ForeignTypes {
   final NativeTypes types = NativeTypes(target);
   CAbi get abi => types.abi;
 
@@ -12,6 +13,23 @@ final class _ForeignTypes(Target target) implements ForeignTypes {
     .macos => 0x02 | 0x04,
     .linux => 0x02,
   };
+
+  @override
+  Declaration codeAsset(String? id) => assets.request(id);
+
+  @override
+  ({Declaration resolver, String slot, ForeignPrototype prototype})? binding(
+    ExecutableElement target,
+  ) {
+    final note = nativeAnnotation(target);
+    if (note == null || note.symbol.contains('\x00')) return null;
+    final type = nativeTypeOf(target);
+    if (type is! FunctionType) return null;
+    final prototype = lookup(type, target.type);
+    if (prototype == null) return null;
+    final resolver = assets.request(note.asset, symbol: note.symbol);
+    return (resolver: resolver, slot: _slot(resolver), prototype: prototype);
+  }
 
   @override
   ForeignStorage? storage(DartType type) {

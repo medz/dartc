@@ -289,13 +289,16 @@ asset ID, location and system error.
 the symbol is looked up in the process. A symbol absent from a successfully
 loaded library can also [resolve there](src/sdk/std/lib/ffi/ffi.dart#L2683-L2691).
 [`DynamicLibrary.codeAsset(id)`](src/sdk/std/lib/ffi/dynamic_library.dart#L37-L51)
-requires a supplied ID. The current compiler keeps every supply when it
-reaches this call, even for a literal ID.
+requires a supplied ID. Each open has its own lifetime. Closing one handle
+leaves other handles to the same library usable.
 
-`--report-assets` describes placement. When a library is left out, its ID
-can still occur in the lookup table for other `@Native` calls. If neither API
-is reachable, unused supplies leave the executable bytes unchanged.
-[SSA asset tracking](https://github.com/medz/dartc/issues/369) remains open.
+In an SSA executable a constant ID selects just its supply. A command
+argument can name any supply, so all of them are placed. A native function
+resolves its symbol at the first call and reuses the address. Use
+`--report-assets --report-backend` to see placement and ownership. If
+neither API is reachable, unused supplies leave the executable bytes
+unchanged. [Mixed and legacy builds](https://github.com/medz/dartc/issues/369)
+still keep all supplies for a reachable `codeAsset` call.
 
 ### Native parallelism
 

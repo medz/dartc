@@ -150,6 +150,8 @@ extension on _Lowering {
 
   WordOp? _foreign(ValueId id, ForeignOp op) {
     switch (op) {
+      case ForeignSlot(:final symbol):
+        return DataAddress(symbol);
       case ForeignName(:final text):
         final data = _add(DataAddress(literal!('$text\x00')));
         return AddI64(data, _number(8));

@@ -17,6 +17,10 @@ List<LirFunction> _helpers(
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
     writeDecimalLine(linux: target.system == .linux),
+  if (called.contains(_serviceSymbol(errorNumber)))
+    writeDecimalLine(linux: target.system == .linux, error: true),
+  if (called.contains(_serviceSymbol(monotonicTime)))
+    sampleClock(linux: target.system == .linux),
   if (called.contains(_serviceSymbol(parseArgument))) parseCommandInteger(),
   if (called.contains(_serviceSymbol(commandError)))
     failCommand(
@@ -178,12 +182,21 @@ Fragment _compileService(
   return (plain, data);
 }
 
+Map<String, Uint8List> _texts(
+  Map<String, String> literals,
+  Set<String> called,
+) => {
+  for (final e in literals.entries)
+    if (called.contains(e.value)) e.value: textConstant(e.key),
+};
+
 /// Link a closed command with borrowed arguments.
 CommandImage _linkCommand(
   Target target,
   CompiledCode code,
   Declaration main,
   String Function(Declaration) symbolOf, {
+  required Map<String, int> assetStorage,
   required String identifier,
   required bool namesFunctions,
   required _Arguments mode,
@@ -236,18 +249,14 @@ CommandImage _linkCommand(
     image.text,
     alignment: 8,
     externals: imports,
-    constants: {
-      for (final e in literals.entries)
-        if (called.contains(e.value)) e.value: textConstant(e.key),
-      ...image.constants,
-      ...plain,
-    },
+    constants: {..._texts(literals, called), ...image.constants, ...plain},
     objects: {bindingData: ?backed, ...pointers},
     // Keep the Mach-O heap first for _compileFunction's single ADRP.
     zeroFill: {
       ...image.zeroFill,
       if (backed == null && bindings.bytes.isNotEmpty)
         bindingData: bindings.bytes.length,
+      ...assetStorage,
     },
   );
   return linkNativeExecutable(
@@ -273,7 +282,8 @@ LirFunction? _commandEntry(
   final ignoreBrokenPipes =
       target.system == .linux &&
       (called.contains(_serviceSymbol(consoleLine)) ||
-          called.contains(_serviceSymbol(decimalLine)));
+          called.contains(_serviceSymbol(decimalLine)) ||
+          called.contains(_serviceSymbol(errorNumber)));
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
   if (mode == .unused &&
       !ignoreBrokenPipes &&

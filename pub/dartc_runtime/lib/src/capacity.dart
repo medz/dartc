@@ -109,6 +109,14 @@ LirFunction _capacityOf({required bool linux}) {
   return f.finish();
 }
 
+/// A command's Stopwatch and the scheduler share the same monotonic clock.
+LirFunction sampleClock({required bool linux}) {
+  final f = WordBuilder(monotonicTime);
+  final entry = f.block();
+  entry.end = Return(_now(entry, linux));
+  return f.finish();
+}
+
 /// The time the OS took to schedule a new branch matters sooner than the
 /// load average. Recheck at each split, with no global mutable history.
 ValueId _now(WordBlock block, bool linux) {
@@ -119,6 +127,6 @@ ValueId _now(WordBlock block, bool linux) {
   final seconds = block.add(LoadWord(sample, .word));
   final nanos = block.add(LoadWord(sample, .word, 8));
   return block.add(
-    AddI64(block.add(MulI64(seconds, block.number(1000000000))), nanos),
+    AddI64(block.add(MulI64(seconds, block.number(ticksPerSecond))), nanos),
   );
 }

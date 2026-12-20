@@ -4,14 +4,24 @@ import 'dart:typed_data';
 import 'image.dart';
 import 'supply.dart';
 
-/// The code asset IDs that a program references after tree shaking.
-final class AssetDemands() {
+/// Both code generation and placement see the same supply for every ID.
+final class AssetDemands([final Map<String, CodeSupply> supplies = const {}]) {
   /// The IDs of the `@Native` declarations that the program calls.
   final ids = <String>{};
 
-  /// Whether the program calls `DynamicLibrary.codeAsset`, whose ID may be
-  /// any.
+  /// Known IDs passed to `DynamicLibrary.codeAsset`. Unlike a native symbol,
+  /// a named library cannot fall back to the process.
+  final libraries = <String>{};
+
+  /// Whether a call to `DynamicLibrary.codeAsset` can name any supply.
   bool anyId = false;
+
+  Map<String, String> get placements => {
+    for (final entry in supplies.entries) entry.key: entry.value.placement,
+  };
+
+  /// Check the referenced images against a `Target.label` before writing.
+  AssetAssembly assemble(String target) => _assemble(this, target);
 }
 
 /// A reason that the assets of a program cannot be placed.
@@ -66,31 +76,27 @@ final class AssetAssembly._(
   }
 }
 
-/// Selects files for [demands] on [target], given as a `Target.label`.
-///
-/// An unsupplied `@Native` ID permits process lookup. A call to
-/// `DynamicLibrary.codeAsset` needs a supplied ID and may name any supply.
-/// Throws [AssetFailure] for unreadable files, incompatible image headers
-/// and conflicting contents under the same name.
-AssetAssembly assembleAssets(
-  AssetDemands demands,
-  Map<String, CodeSupply> supplies,
-  String target,
-) {
+AssetAssembly _assemble(AssetDemands demands, String target) {
+  final supplies = demands.supplies;
   final files = <String, Uint8List>{};
   final owners = <String, String>{};
   final report = <String>[
     if (demands.anyId)
       'DynamicLibrary.codeAsset may name any asset, so every supply is placed.',
   ];
-  final ids = {...supplies.keys, ...demands.ids}.toList()..sort();
+  final known = {...demands.ids, ...demands.libraries};
+  final ids = {...supplies.keys, ...known}.toList()..sort();
   for (final id in ids) {
     final supply = supplies[id];
     if (supply == null) {
-      report.add('$id: no supply, looked up in the process');
+      final actions = [
+        if (demands.ids.contains(id)) 'looked up in the process',
+        if (demands.libraries.contains(id)) 'no named code asset',
+      ];
+      report.add('$id: no supply, ${actions.join(', ')}');
       continue;
     }
-    if (!demands.anyId && !demands.ids.contains(id)) {
+    if (!demands.anyId && !known.contains(id)) {
       report.add('$id: not referenced, left out');
       continue;
     }

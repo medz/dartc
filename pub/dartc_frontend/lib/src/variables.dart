@@ -50,6 +50,8 @@ extension on _Builder {
         _initialize(element, kind, _define(NullLiteral()));
         continue;
       }
+      if (_inspects && executable && _localWatch(element, init)) continue;
+      if (element.isLate) throw const _OutsideSlice();
       if (executable &&
           init is InstanceCreationExpression &&
           _localBytes(element, init)) {

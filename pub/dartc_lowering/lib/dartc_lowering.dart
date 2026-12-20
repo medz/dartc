@@ -340,6 +340,7 @@ final class _Lowering(
     },
     IntAnd() => AndI64(left, right),
     IntModulo() => _modulo(left, right, _sourceBlock),
+    IntQuotient() => _truncate(left, right),
     IntShiftLeft() => SelectI64(
       _add(SignedLessI64(right, _number(64))),
       _add(ShiftLeftI64(left, right)),

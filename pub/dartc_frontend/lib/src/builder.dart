@@ -43,6 +43,7 @@ final class _Builder(
   _TestedReceiver? _tested;
   final _locals = <Element, ValueId>{};
   final _byteLists = <Element, _ByteList>{};
+  Map<Element, ValueId>? _watches;
   late final _foreignFunctions = <Element, ForeignPrototype>{};
   Map<ValueId, Expression>? _nativeResults;
   final _kinds = <Element, _Kind>{};
@@ -146,6 +147,8 @@ final class _Builder(
       throw const _OutsideSlice();
     }
     final kind = _kind(expression);
+    // The open/closed state of a library belongs to this activation.
+    if (kind == _Value.nativeLibrary) throw const _OutsideSlice();
     if (_managed && _representation(element.returnType) == .managed) {
       if (kind != _Value.managed &&
               kind is! _Instances &&
@@ -251,8 +254,7 @@ final class _Builder(
       case FunctionDeclarationStatement() when _inspects:
         // A local function uses this activation's context at each reference.
         return false;
-      case VariableDeclarationStatement(:final variables)
-          when !variables.isLate:
+      case VariableDeclarationStatement(:final variables):
         _declare(variables);
         return false;
       case ReturnStatement(expression: final value?):
@@ -334,7 +336,22 @@ final class _Builder(
       if (_byteLists.isNotEmpty && node is! SimpleIdentifier) {
         if (_byteExpression(node) case final value?) return value;
       }
+      if (_inspects && executable) {
+        if (_watches != null) {
+          if (_watchAccess(node) case final value?) return value;
+        }
+        if (node is MethodInvocation) {
+          if (_stderrLine(node) case final value?) return value;
+        }
+      }
       if (sources.foreign != null) {
+        if (node is BinaryExpression && _comparesLibraries(node)) {
+          return _sameLibrary(
+            node.leftOperand,
+            node.rightOperand,
+            node.operator.lexeme == '!=',
+          );
+        }
         if (_foreignExpression(node) case final value?) return value;
       }
       return _expressionBody(node);
@@ -485,9 +502,13 @@ final class _Builder(
   ValueId _binary(BinaryExpression node) {
     final left = _expression(node.leftOperand);
     final right = _expression(node.rightOperand);
-    if (node.rightOperand.unParenthesized case IntegerLiteral(value: final d?)
-        when node.operator.lexeme == '%' && d > 0) {
-      return _define(IntModulo(left, right));
+    if (_current.definitions.lastOrNull
+        case (final id, IntLiteral(:final value))
+        when id == right && value > 0) {
+      if (node.operator.lexeme == '%') return _define(IntModulo(left, right));
+      if (node.operator.lexeme == '~/') {
+        return _define(IntQuotient(left, right));
+      }
     }
     if (node.operator.lexeme == '<<') {
       _nonnegative(right);

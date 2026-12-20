@@ -37,6 +37,8 @@ const libraryServices = {
   parseArgument: 2,
   commandError: 1,
   consoleLine: 1,
+  errorNumber: 1,
+  monotonicTime: 0,
   readProperty: 2,
   updateProperty: 3,
   detachEvents: 2,

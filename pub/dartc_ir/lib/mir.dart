@@ -35,6 +35,10 @@ sealed class ForeignOp() extends MirOp;
 
 final class ForeignName(final String text) extends ForeignOp;
 
+/// Storage for a successfully bound native function. A zero word means
+/// the call still has to resolve its symbol on the calling thread.
+final class ForeignSlot(final String symbol) extends ForeignOp;
+
 final class ForeignRead(
   final ValueId base,
   final int offset,
@@ -112,6 +116,9 @@ final class IntDoubleEquals(super.left, super.right) extends BinaryWord;
 
 /// Euclidean remainder. The divisor has been proved strictly positive.
 final class IntModulo(super.left, super.right) extends BinaryWord;
+
+/// Integer quotient rounded toward zero, with a strictly positive divisor.
+final class IntQuotient(super.left, super.right) extends BinaryWord;
 
 /// A checked, nonnegative count. Shifting out all bits yields zero.
 final class IntShiftLeft(super.left, super.right) extends BinaryWord;
@@ -361,6 +368,7 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   IntAnd() ||
   IntShiftLeft() ||
   IntModulo() ||
+  IntQuotient() ||
   DoubleEquals() ||
   IntDoubleEquals() ||
   WordEquals() ||
@@ -390,6 +398,7 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   ForeignRead(:final base) => [base],
   ForeignWrite(:final base, :final source) => [base, source],
   ForeignCall(:final address, :final arguments) => [address, ...arguments],
+  ForeignSlot() ||
   ForeignName() ||
   IntLiteral() ||
   NullLiteral() ||
@@ -451,6 +460,7 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     ForeignWrite(value(base), offset, storage, value(source)),
   ForeignCall(:final address, :final prototype, :final arguments) =>
     ForeignCall(value(address), prototype, arguments.map(value)),
+  ForeignSlot() ||
   ForeignName() ||
   IntLiteral() ||
   NullLiteral() ||
@@ -529,6 +539,7 @@ BinaryWord _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
   IntDoubleEquals() => IntDoubleEquals(left, right),
   IntShiftLeft() => IntShiftLeft(left, right),
   IntModulo() => IntModulo(left, right),
+  IntQuotient() => IntQuotient(left, right),
   IntMultiply() => IntMultiply(left, right),
   WordEquals() => WordEquals(left, right),
 };

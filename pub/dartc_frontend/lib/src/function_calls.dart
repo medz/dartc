@@ -410,6 +410,11 @@ extension on _Builder {
   }
 
   ValueId _call(ExecutableElement target, ArgumentList list) {
+    if (_inspects && executable && target.isExternal) {
+      if (sources.foreign?.binding(target) case final binding?) {
+        return _boundCall(target, list, binding);
+      }
+    }
     if (executable && target.name == 'print' && target.library.isDartCore) {
       return _printArgument(target, list.arguments.single.argumentExpression);
     }

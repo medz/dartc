@@ -71,6 +71,16 @@ final class _LoopBounds(final MirFunction body) {
 }
 
 extension on _Lowering {
+  /// The unsigned magnitude of the least int is representable as a word.
+  /// Divide it before restoring the sign, as num.~/ requires.
+  WordOp _truncate(ValueId x, ValueId divisor) {
+    final zero = _number(0);
+    final negative = _add(SignedLessI64(x, zero));
+    final magnitude = _add(SelectI64(negative, _add(SubI64(zero, x)), x));
+    final result = _add(UnsignedDivideI64(magnitude, divisor));
+    return SelectI64(negative, _add(SubI64(zero, result)), result);
+  }
+
   /// For x < 0, x % d = d - 1 - ((~x) % d), including the least int.
   /// A loop's successful test can establish a smaller unsigned dividend.
   WordOp _modulo(ValueId x, ValueId d, BlockId where) {

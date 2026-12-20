@@ -1,0 +1,279 @@
+part of '../dartc_driver.dart';
+
+const _assetPath = (library: 'dartc:asset', name: 'path');
+const _executablePath = (library: 'libc', name: '_NSGetExecutablePath');
+const _canonical = (library: 'libc', name: 'realpath');
+const _lastSlash = (library: 'libc', name: 'strrchr');
+const _resizePath = (library: 'libc', name: 'realloc');
+const _copyPath = (library: 'libc', name: 'memcpy');
+const _compareId = (library: 'libc', name: 'strcmp');
+const _textLength = (library: 'libc', name: 'strlen');
+const _loadError = (library: 'libc', name: 'dlerror');
+const _writeError = (library: 'libc', name: 'write');
+const _darwinErrno = (library: 'libc', name: '__error');
+const _linuxErrno = (library: 'libc', name: '__errno_location');
+const _systemError = (library: 'libc', name: 'strerror');
+
+const _loaderCalls = {
+  _assetPath: 3,
+  _executablePath: 2,
+  _canonical: 2,
+  _lastSlash: 2,
+  _resizePath: 2,
+  _copyPath: 3,
+  _compareId: 2,
+  _textLength: 1,
+  _loadError: 0,
+  _writeError: 3,
+  _darwinErrno: 0,
+  _linuxErrno: 0,
+  _systemError: 1,
+};
+
+/// A closed command has one owner. Foreign effects and all accesses to
+/// these slots are on that thread. No address here points into a Dart heap.
+final class _AssetLoader(
+  final bool macos,
+  final String Function(String) literal,
+) {
+  final storage = <String, int>{};
+  final paths = <String, String>{};
+
+  ValueId _name(WordBlock b, String text) =>
+      b.offset(b.add(DataAddress(literal('$text\x00'))), 8);
+
+  /// The library stays resident for bound functions. Each independently
+  /// closable codeAsset object acquires its own loader reference instead.
+  LirFunction bind(Declaration d, String id, String symbol, Declaration? open) {
+    final f = WordBuilder(d), start = f.block(1);
+    final report = start.parameters.single;
+    final name = _name(start, symbol);
+    final process = f.block(),
+        done = f.block(1),
+        missing = f.block()..cold = true;
+    final failed = f.block()..cold = true;
+    final zero = start.number(0);
+    if (open != null) {
+      final slot = '${_serviceSymbol(open)}.handle';
+      storage[slot] = 8;
+      final area = start.add(DataAddress(slot));
+      final handle = start.add(LoadWord(area, .word));
+      final acquire = f.block(), ready = f.block(1);
+      start.end = Branch(handle, ready.edge([handle]), acquire.edge());
+      final fresh = acquire.add(CallDirect(open, [report]));
+      acquire.add(StoreWord(area, fresh, .word));
+      acquire.end = Branch(fresh, ready.edge([fresh]), failed.edge());
+      final address = ready.add(
+        CallDirect(findSymbol, [ready.parameters.single, name]),
+      );
+      ready.end = Branch(address, done.edge([address]), process.edge());
+    } else {
+      start.end = Jump(process.edge());
+    }
+    // Native documents process resolution after a symbol miss. Failure
+    // to load an explicit placement never takes this edge.
+    final global = process.number(macos ? -2 : 0); // RTLD_DEFAULT
+    final address = process.add(CallDirect(findSymbol, [global, name]));
+    process.end = Branch(address, done.edge([address]), missing.edge());
+    _failure(
+      f,
+      missing,
+      failed,
+      report,
+      "Couldn't resolve $symbol for asset $id",
+    );
+    failed.end = Return(zero);
+    done.end = Return(done.parameters.single);
+    return f.finish();
+  }
+
+  /// Only a runtime ID has to search. All comparisons use the exact UTF-8
+  /// spelling. Each miss drops one candidate.
+  LirFunction select(Declaration d, Map<String, Declaration> choices) {
+    final f = WordBuilder(d);
+    var test = f.block(2);
+    final [id, report] = test.parameters;
+    for (final entry in choices.entries) {
+      final next = f.block(), match = f.block();
+      final key = _name(test, entry.key);
+      final cmp = test.add(CallDirect(_compareId, [id, key]));
+      test.end = Branch(
+        test.add(ZeroExtendI32(cmp)),
+        next.edge(),
+        match.edge(),
+      );
+      match.end = Return(match.add(CallDirect(entry.value, [report])));
+      test = next;
+    }
+    _missing(f, test, report, id);
+    return f.finish();
+  }
+
+  LirFunction open(Declaration d, String id, CodeSupply? supply) {
+    final f = WordBuilder(d), start = f.block(1);
+    final report = start.parameters.single;
+    if (supply == null) {
+      _missing(f, start, report, _name(start, id));
+      return f.finish();
+    }
+    final zero = start.number(0);
+    final failed = f.block()..cold = true;
+    failed.end = Return(zero);
+    var load = start;
+    final ValueId path;
+    var message = "Couldn't load asset $id, ";
+    switch (supply) {
+      case LibraryFile(:final name):
+        final file = 'lib/$name';
+        message += 'placed at $file';
+        final slot = paths.putIfAbsent(
+          file,
+          () => 'dartc.path.${paths.length}',
+        );
+        storage[slot] = 8;
+        final location = start.add(DataAddress(slot));
+        final cached = start.add(LoadWord(location, .word));
+        final locate = f.block(), error = f.block()..cold = true;
+        load = f.block(1);
+        start.end = Branch(cached, load.edge([cached]), locate.edge());
+        final full = locate.add(
+          CallDirect(_assetPath, [
+            location,
+            _name(locate, file),
+            locate.number(utf8.encode(file).length + 1),
+          ]),
+        );
+        locate.end = Branch(full, load.edge([full]), error.edge());
+        _failure(f, error, failed, report, message, directory: true);
+        path = load.parameters.single;
+      case SystemLibrary(:final name):
+        message += 'from the system library $name';
+        path = _name(start, name);
+      case InProcess():
+        message += 'from the process';
+        path = zero;
+    }
+    // RTLD_LAZY | RTLD_LOCAL. The native loader owns reference counts.
+    final handle = load.add(
+      CallDirect(openLibrary, [path, load.number(macos ? 5 : 1)]),
+    );
+    final done = f.block(), error = f.block()..cold = true;
+    load.end = Branch(handle, done.edge(), error.edge());
+    done.end = Return(handle);
+    _failure(
+      f,
+      error,
+      failed,
+      report,
+      message,
+      path: supply is InProcess ? null : path,
+    );
+    return f.finish();
+  }
+
+  void _missing(WordBuilder f, WordBlock start, ValueId report, ValueId id) {
+    final message = f.block()..cold = true;
+    final failed = f.block()..cold = true;
+    start.end = Branch(report, message.edge(), failed.edge());
+    _text(message, "No asset with id '");
+    _write(message, id);
+    _text(message, "' found.\n");
+    message.end = Jump(failed.edge());
+    failed.end = Return(failed.number(0));
+  }
+
+  void _failure(
+    WordBuilder f,
+    WordBlock start,
+    WordBlock failed,
+    ValueId report,
+    String message, {
+    ValueId? path,
+    bool directory = false,
+  }) {
+    final b = f.block()..cold = true;
+    start.end = Branch(report, b.edge(), failed.edge());
+    final ValueId cause;
+    if (directory) {
+      final errno = b.add(CallDirect(macos ? _darwinErrno : _linuxErrno, []));
+      cause = b.add(
+        CallDirect(_systemError, [b.add(LoadWord(errno, .word32))]),
+      );
+    } else {
+      cause = b.add(CallDirect(_loadError, []));
+    }
+    _text(b, path == null ? '$message: ' : '$message (');
+    if (path != null) {
+      _write(b, path);
+      _text(b, '): ');
+    }
+    _write(b, b.add(SelectI64(cause, cause, _name(b, 'no address'))));
+    _text(b, '\n');
+    b.end = Jump(failed.edge());
+  }
+
+  void _text(WordBlock b, String text) =>
+      _write(b, _name(b, text), b.number(utf8.encode(text).length));
+
+  void _write(WordBlock b, ValueId text, [ValueId? length]) {
+    final n = length ?? b.add(CallDirect(_textLength, [text]));
+    b.add(CallDirect(_writeError, [b.number(2), text, n]));
+  }
+
+  /// Resolve links before replacing the executable name. realpath allocates
+  /// the canonical absolute path, so no fixed path buffer or cwd is needed.
+  /// Store the path only after all bytes, including the NUL, are in place.
+  LirFunction locate() {
+    final f = WordBuilder(_assetPath), start = f.block(3);
+    final [slot, suffix, size] = start.parameters;
+    final failed = f.block()..cold = true;
+    final zero = start.number(0);
+    failed.end = Return(zero);
+    final (b, executable) = macos
+        ? _darwinExecutable(f, start, failed)
+        : (start, _name(start, '/proc/self/exe'));
+    final real = b.add(CallDirect(_canonical, [executable, zero]));
+    if (macos) b.add(CallDirect(nativeFree, [executable]));
+    final join = f.block();
+    b.end = Branch(real, join.edge(), failed.edge());
+    final slash = join.add(CallDirect(_lastSlash, [real, join.number(47)]));
+    final prefix = join.offset(join.add(SubI64(slash, real)), 1);
+    final bytes = join.add(AddI64(prefix, size));
+    final result = join.add(CallDirect(_resizePath, [real, bytes]));
+    final copy = f.block(), release = f.block()..cold = true;
+    join.end = Branch(result, copy.edge(), release.edge());
+    release.add(CallDirect(nativeFree, [real]));
+    release.end = Jump(failed.edge());
+    final tail = copy.add(AddI64(result, prefix));
+    copy.add(CallDirect(_copyPath, [tail, suffix, size]));
+    copy.add(StoreWord(slot, result, .word));
+    copy.end = Return(result);
+    return f.finish();
+  }
+
+  (WordBlock, ValueId) _darwinExecutable(
+    WordBuilder f,
+    WordBlock start,
+    WordBlock failed,
+  ) {
+    final size = start.add(StackSpace(4));
+    final zero = start.number(0);
+    start.add(StoreWord(size, zero, .word32));
+    start.add(CallDirect(_executablePath, [zero, size]));
+    final length = start.add(LoadWord(size, .word32));
+    final path = start.add(CallDirect(nativeAllocate, [length]));
+    final read = f.block();
+    start.end = Branch(path, read.edge(), failed.edge());
+    final status = read.add(CallDirect(_executablePath, [path, size]));
+    final release = f.block()..cold = true;
+    final ready = f.block();
+    read.end = Branch(
+      read.add(ZeroExtendI32(status)),
+      release.edge(),
+      ready.edge(),
+    );
+    release.add(CallDirect(nativeFree, [path]));
+    release.end = Jump(failed.edge());
+    return (ready, path);
+  }
+}

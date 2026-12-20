@@ -67,6 +67,10 @@ final _commandServiceFrames = <Declaration, int>{
       _heapFrames[allocateObject]!,
   detachEvents: wordServiceFrameBound(eventRemoval()),
   consoleLine: consoleFrameBound(),
+  errorNumber: wordServiceFrameBound(
+    writeDecimalLine(linux: true, error: true),
+  ),
+  monotonicTime: wordServiceFrameBound(sampleClock(linux: true)),
   decimalText: integerFrameBound(formatDecimal()),
   stringEquals: wordServiceFrameBound(stringEqualsService()),
   copyString: wordServiceFrameBound(copyStringService(_anyTags)),

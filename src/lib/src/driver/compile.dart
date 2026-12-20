@@ -29,9 +29,7 @@ export 'package:dartc_driver/dartc_driver.dart'
         AssetFailure,
         CodeSupply,
         SsaVerificationError,
-        assembleAssets,
         parseAssets,
-        placements,
         runBuildHooks;
 
 enum Backend() {
@@ -97,6 +95,7 @@ Future<ExecutableBuild> buildExecutable(
       emit = await plan!.command(
         identifier: identifier,
         namesFunctions: options.namesFunctions,
+        assets: assets,
         contract: contract,
       );
       return false;

@@ -15,6 +15,7 @@ final class _Codegen(
   GeneralTags? general;
   final _scalars = <Declaration>{};
   late final Map<Declaration, int>? _signatures;
+  late final _Assets _assets = _Assets(_signatures);
 
   this {
     // Every compilation with asserts on checks its SSA, as tests do.

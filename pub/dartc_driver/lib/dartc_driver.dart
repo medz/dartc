@@ -1,3 +1,4 @@
+import 'dart:convert' show utf8;
 import 'dart:math' show max;
 import 'dart:typed_data';
 
@@ -12,6 +13,7 @@ import 'package:analyzer/dart/element/element.dart'
 import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart' show Target;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
+import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/lir.dart';
@@ -43,13 +45,7 @@ export 'package:dartc_isa/dartc_isa.dart' show Access, Assembler, CodeLabel;
 export 'package:dartc_x86_64/dartc_x86_64.dart'
     show Alu, Memory, Shift, Sse, X64Assembler, X64Condition;
 export 'package:dartc_assets/dartc_assets.dart'
-    show
-        AssetDemands,
-        AssetFailure,
-        CodeSupply,
-        assembleAssets,
-        parseAssets,
-        placements;
+    show AssetDemands, AssetFailure, CodeSupply, parseAssets;
 export 'package:dartc_hooks/dartc_hooks.dart' show runBuildHooks;
 export 'package:dartc_ffi/dartc_ffi.dart';
 export 'package:dartc_frontend/dartc_frontend.dart'
@@ -68,6 +64,8 @@ export 'src/output.dart'
 export 'src/runtime_sources.dart' show readRuntimePatches;
 
 part 'src/binding_flow.dart';
+part 'src/assets.dart';
+part 'src/asset_loader.dart';
 part 'src/bridge.dart';
 part 'src/linux_stack.dart';
 part 'src/bindings.dart';
@@ -115,7 +113,7 @@ final class ObjectPlan(
       simplifies: simplifies,
       verifiesSsa: verifiesSsa,
     );
-    _foreign = _ForeignTypes(target);
+    _foreign = _ForeignTypes(target, _code._assets);
     _mir = LibraryMir(
       units,
       foreign: _foreign,
@@ -175,6 +173,7 @@ final class ObjectPlan(
   Future<EmitCommand> command({
     required String identifier,
     required bool namesFunctions,
+    AssetDemands? assets,
     SsaCodeContract? contract,
   }) async {
     final entry = _mir.entry;
@@ -187,13 +186,18 @@ final class ObjectPlan(
         root,
       );
     }
-    final selected = _select([
-      root,
-    ], scope: _code.simplifies && !collectsAlways);
+    final selected = _select(
+      [root],
+      scope: _code.simplifies && !collectsAlways,
+      assets: assets,
+    );
     final reached = _references(selected, [root]);
     final missing = reached
         .where(
-          (id) => !selected.containsKey(id) && !libraryServices.containsKey(id),
+          (id) =>
+              !selected.containsKey(id) &&
+              !libraryServices.containsKey(id) &&
+              !_code._assets.owns(id),
         )
         .firstOrNull;
     if (missing != null) {
@@ -208,6 +212,7 @@ final class ObjectPlan(
       selected,
       _heapLayouts(selected.values, _mir.layouts, _mir.generalTags),
       bindings: _bindingLayout(selected.values),
+      demands: assets,
       needsCount: needsCount,
       identifier: identifier,
       namesFunctions: namesFunctions,
