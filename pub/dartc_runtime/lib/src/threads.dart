@@ -8,7 +8,7 @@ const _drain = (library: 'dartc:runtime', name: 'drain');
 const _teamImports = {
   _create: 4,
   _join: 2,
-  _abortProcess: 0,
+  abortProcess: 0,
   nativeAllocate: 1,
   nativeFree: 1,
   _mutexInit: 2,

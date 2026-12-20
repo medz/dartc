@@ -25,6 +25,19 @@ extension on _Emitter {
     };
   }
 
+  void _dataAddress(int d, ValueId id, String symbol) {
+    final at = isolated[symbol];
+    if (at == 0 || relative.containsKey(id)) return;
+    a.lea(d, at == null ? Memory.relative(symbol) : Memory(15, offset: at));
+  }
+
+  X64Condition _condition(ValueId id) {
+    if (alloc.comparisons[id] case final op?) return _compare(op);
+    final r = _read(id, _tmp);
+    a.test(r, r);
+    return .notEqual;
+  }
+
   /// Folds the field read at [j] into its only use, an addition or a
   /// multiplication that updates the other operand in place, and returns
   /// the index of that use. A paired reference load may come between them

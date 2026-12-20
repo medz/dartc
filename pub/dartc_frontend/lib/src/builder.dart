@@ -17,6 +17,7 @@ T? _normal<T>(T Function() emit) {
 
 final class _Block(final BlockId id, final List<ValueId> parameters) {
   final definitions = <(ValueId, MirOp)>[];
+  bool cold = false;
   late Transfer end;
 }
 
@@ -28,7 +29,9 @@ final class _Builder(
 ) {
   _Objects get objects => sources._objects;
   final _cells = <Element, ({ValueId area, int slot, bool heap})>{};
-  ValueId? _context, _exceptionOut;
+  _Callback? _callback;
+  late final _handles = <Element, _Callback>{};
+  ValueId? _enclosingContext, _context, _exceptionOut;
   int _inherited = 0;
   final _handlers = <_ExceptionKind, _Handler>{};
 
@@ -107,9 +110,15 @@ final class _Builder(
     _types = types;
     _managed = !sources._closed && types.contains(_Value.managed);
     _current = _block(types.length);
-    final offset = _hasReceiver(element) || element is LocalFunctionElement
+    final offset =
+        _hasReceiver(element) ||
+            element is LocalFunctionElement && _callback == null
         ? 1
         : 0;
+    if (_callback case final action?) {
+      if (!action.listener) _define(StaticCall(checkCallbackThread, []));
+      _handles[action.variable] = action;
+    }
     if (_hasReceiver(element)) {
       _receiverKind = types.first as _Instances;
       _this = _current.parameters.first;
@@ -127,18 +136,23 @@ final class _Builder(
     }
   }
 
-  MirFunction _finish(
-    Declaration declaration, {
-    CallSignature? signature,
-  }) => MirFunction(
-    declaration,
-    [
-      for (final block in _blocks)
-        BasicBlock(block.id, block.parameters, block.definitions, block.end),
-    ],
-    signature:
-        signature ?? _callSignature(element, _types, closed: sources._closed),
-  );
+  MirFunction _finish(Declaration declaration, {CallSignature? signature}) =>
+      MirFunction(
+        declaration,
+        [
+          for (final block in _blocks)
+            BasicBlock(
+              block.id,
+              block.parameters,
+              block.definitions,
+              block.end,
+              cold: block.cold,
+            ),
+        ],
+        signature:
+            signature ??
+            _callSignature(element, _types, closed: sources._closed),
+      );
 
   void _return(Expression expression) {
     if (_neverCompletes(expression)) {
@@ -254,6 +268,16 @@ final class _Builder(
       case VariableDeclarationStatement(:final variables)
           when !variables.isLate:
         _declare(variables);
+        return false;
+      case VariableDeclarationStatement(:final variables)
+          when _inspects &&
+              variables.isFinal &&
+              variables.variables.every(
+                (v) =>
+                    v.initializer == null &&
+                    _ffi(v.declaredFragment?.element.type, 'NativeCallable'),
+              ):
+        // A self-closing listener is bound by its single assignment below.
         return false;
       case ReturnStatement(expression: final value?):
         if (_void) {

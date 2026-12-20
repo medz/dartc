@@ -160,6 +160,31 @@ void main() {
     }
   });
 
+  test(
+    'independent calls in a native callback leave ownership on the caller',
+    () async {
+      const source = 'test/parallel/callback.dart';
+      for (final (options, serial) in policies) {
+        final program = await build(
+          source,
+          options: options,
+          contract: SsaExecutableContract(
+            requiredBodies: {
+              for (final name in ['main', 'respond.native0'])
+                (library: File(source).absolute.uri.toString(), name: name),
+            },
+          ),
+        );
+        await observe(
+          program,
+          '1954913424\n',
+          args: ['24000000'],
+          serial: serial,
+        );
+      }
+    },
+  );
+
   test('a scalar pair joins or runs serially when starting fails', () async {
     const source = 'test/parallel/pair.dart';
     const output = '4722960623380085505\n';

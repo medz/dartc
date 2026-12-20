@@ -54,6 +54,7 @@ final class Allocation(
   LirFunction function, {
   Set<String> pageStarts = const {},
   super.isolated,
+  super.frameRoots,
 }) extends RegisterAllocation {
   this : super(function, _registers, isolate: 28, direct: fitsOffset) {
     // The linker adds a word-aligned symbol's low bits without carry.

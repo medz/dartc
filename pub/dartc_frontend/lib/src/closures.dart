@@ -121,6 +121,7 @@ final class _CapturePlan(
   final Map<LocalFunctionElement, FunctionExpression> literals,
 ) extends _ReachableVisitor {
   final slots = <VariableElement, int>{};
+  bool native = false;
   late final traced = slots.keys.any((v) => _rawCell(v) == null);
 
   final writes = <VariableElement, List<int>>{};
@@ -153,6 +154,12 @@ final class _CapturePlan(
   final uses = <VariableElement, AstNode>{};
   final returns = <Expression?>[];
   final _aliases = <Element, Expression>{};
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    if (_ffi(node.staticType, 'NativeCallable')) native = true;
+    super.visitInstanceCreationExpression(node);
+  }
 
   @override
   void visitFunctionExpression(FunctionExpression node) {
@@ -224,6 +231,7 @@ final class _FreeVariables(
     if (e is VariableElement &&
         e is LocalElement &&
         e.enclosingElement == owner) {
+      if (_ffi(e.type, 'NativeCallable')) return;
       slots.putIfAbsent(e, () => slots.length);
       uses.putIfAbsent(e, () => node);
     }
@@ -242,21 +250,42 @@ final class _FreeVariables(
 extension on _Builder {
   _Closures get closures => sources._closures;
 
-  ValueId _newContext(_CapturePlan plan) => _define(
-    _inspects && plan.traced
-        ? NewInstance(
-            closures.environment(plan),
-            plan.slots.length,
-            storage: .heap,
-          )
-        : NewCells(plan.slots.length),
-  );
+  ValueId _newContext(_CapturePlan plan) {
+    if (_inspects && plan.traced) {
+      return _define(
+        NewInstance(
+          closures.environment(plan),
+          plan.slots.length,
+          storage: .heap,
+        ),
+      );
+    }
+    // One activation of main owns the scalar slots. A native listener
+    // may still need them when main's stack frame has gone away.
+    if (_inspects && plan.owner == sources.entry && plan.native) {
+      return _define(StaticCall(callbackStorage, []));
+    }
+    return _define(NewCells(plan.slots.length));
+  }
 
   void _contexts() {
     final count = element.formalParameters.length;
     if (element case final LocalFunctionElement local) {
       final parent = _localOwner(local);
-      _bindContext(closures.plan(parent), _current.parameters.first);
+      final plan = closures.plan(parent);
+      final callback = _callback;
+      if (callback == null) {
+        _enclosingContext = _current.parameters.first;
+      } else if (plan.slots.isNotEmpty) {
+        _enclosingContext = plan.traced
+            ? _define(
+                StaticCall(callbackContext, [
+                  _define(IntLiteral(callback.slot)),
+                ], signature: const CallSignature(returnsReference: true)),
+              )
+            : _define(StaticCall(callbackStorage, []));
+      }
+      if (_enclosingContext case final area?) _bindContext(plan, area);
     }
     final plan = closures.plan(element);
     if (!_managed && _valueType(element.returnType) == _Value.function) {
@@ -353,9 +382,9 @@ extension on _Builder {
   ValueId _functionValue(Expression node, _Functions kind) {
     if (node case SimpleIdentifier(element: final LocalFunctionElement target)
         when _sibling(target)) {
-      // Siblings and recursive references share the incoming context,
-      // not the one created for the callee's own local declarations.
-      return _blocks.first.parameters.first;
+      // Siblings and recursive calls share the enclosing activation.
+      // A native entry recovers it from registration instead of an argument.
+      return _enclosingContext ?? _define(IntLiteral(0));
     }
     if (node is ConstructorReference) return _define(IntLiteral(0));
     if (node is FunctionExpression ||

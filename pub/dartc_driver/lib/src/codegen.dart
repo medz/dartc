@@ -24,8 +24,12 @@ final class _Codegen(
     _signatures = verifies
         ? {
             ...libraryServices,
-            exportLock: 1,
-            exportUnlock: 1,
+            ...threadImports(linux: target.system == .linux, adaptive: false),
+            nextTicket: 1,
+            suspendNative: 1,
+            resumeNative: 1,
+            currentThread: 0,
+            sameThread: 2,
             decimalLine: 1,
             decimalText: 2,
             for (final e in HeapEntry.values) e.declaration: e.words,
@@ -70,6 +74,31 @@ final class _Codegen(
             if (value.prototype case final p?) key: p.arity,
         };
 
+  Fragment Function(LirFunction) _emitter(
+    Map<Declaration, int>? legal,
+    InitialGrant? grant,
+    String Function(Declaration) symbol,
+    Map<String, int> isolated,
+    bool hostLinked,
+    bool frameRoots,
+  ) => (lir) {
+    if (legal != null) verifyLir(lir, legal);
+    grant?.inspect(lir);
+    final fragment = _compileFunction(
+      target,
+      lir,
+      symbol(lir.declaration),
+      symbol,
+      isolated: isolated,
+      hostLinked: hostLinked,
+      frameRoots: frameRoots,
+    );
+    assert(
+      !frameRoots || fragment.safepoints.every((p) => p.registers.isEmpty),
+    );
+    return fragment;
+  };
+
   Future<(CompiledCode, _Arguments, bool)> _compile(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> prepared, {
@@ -85,6 +114,7 @@ final class _Codegen(
     Map<String, int> isolated = const {},
     bool hostLinked = false,
     Map<Declaration, CEntry> entries = const {},
+    Declaration? sender,
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap
@@ -117,33 +147,32 @@ final class _Codegen(
       return symbols[id] ?? imports[id] ?? _serviceSymbol(id);
     }
 
-    Fragment emit(LirFunction lir) {
-      if (legal != null) verifyLir(lir, legal);
-      grant?.inspect(lir);
-      return _compileFunction(
-        target,
-        lir,
-        symbols[lir.declaration]!,
-        symbol,
-        isolated: isolated,
-        hostLinked: hostLinked,
+    // A native caller can interrupt the register chain at any depth. Use
+    // the same slot convention throughout a reentrant image.
+    final suspends = heapCalls.collecting.contains(suspendNative);
+    final emit = _emitter(legal, grant, symbol, isolated, hostLinked, suspends);
+
+    LirFunction lower(MirFunction body) {
+      if (body.declaration == sender) {
+        return postMessage(sender: body.declaration);
+      }
+      return body.lower(
+        literal: _literal,
+        symbol: symbol,
+        systemV: target.system == .linux,
+        bindings: bindings,
+        needsClassTags: needsClassTags,
+        argumentVector: mode == .vector,
+        everyAllocation: everyAllocation,
+        heapCalls: heapCalls,
+        inputs: inputs,
+        entry: entries[body.declaration],
       );
     }
 
-    LirFunction lower(MirFunction body) => body.lower(
-      literal: _literal,
-      symbol: symbol,
-      bindings: bindings,
-      needsClassTags: needsClassTags,
-      argumentVector: mode == .vector,
-      everyAllocation: everyAllocation,
-      heapCalls: heapCalls,
-      inputs: inputs,
-      entry: entries[body.declaration],
-    );
-
     final fragments = <Fragment>[if (entry != null) emit(entry)];
     await _drain(functions).map(lower).map(emit).forEach(fragments.add);
+    if (suspends) fragments.add(emit(nativeExit()));
     return (
       (fragments: fragments..addAll(helpers), imports: libraries),
       entry == null ? mode : _Arguments.direct,
@@ -168,7 +197,6 @@ final class _Codegen(
   }) {
     if (!simplifies) return (bodies, null, null, _signatures);
     if (command) {
-      bodies.addAll(decimalOutputs(bodies.values));
       if (analyze) {
         forwardVoidExits(
           bodies,
@@ -257,13 +285,22 @@ Fragment _compileFunction(
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool hostLinked = false,
+  bool frameRoots = false,
 }) => switch (target.architecture) {
-  .x64 => x64.compileFunction(function, symbol, symbolOf, isolated: isolated),
+  .x64 => x64.compileFunction(
+    function,
+    symbol,
+    symbolOf,
+    isolated: isolated,
+    frameRoots: frameRoots,
+  ),
   .arm64 => compileFunction(
     function,
     symbol,
     symbolOf,
     isolated: isolated,
+    frameRoots: frameRoots,
+    lse: target == .macosArm64,
     // Only dartc's Mach-O layout starts the heap state on a page. A host
     // linker places it anywhere, so each access names its low bits.
     pageStarts: target == .macosArm64 && !hostLinked

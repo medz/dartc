@@ -6,6 +6,34 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('the System V thread pointer comes from FS at offset zero', () {
+    final f = WordBuilder((library: 'test', name: 'thread'));
+    final b = f.block();
+    b.end = Return(b.add(ThreadPointer()));
+    final code = compileFunction(f.finish(), 'thread', (d) => d.name).code;
+    expect(code, [0x64, 0x48, 0x8b, 4, 0x25, 0, 0, 0, 0, 0xc3]);
+  });
+
+  test('take a ticket with LOCK XADD and hand off with aligned words', () {
+    final f = WordBuilder((library: 'test', name: 'claim'));
+    final b = f.block(1);
+    b.end = Return(b.add(CallDirect(nextTicket, b.parameters)));
+    final code = compileFunction(f.finish(), 'claim', (d) => d.name).code;
+    expect(code, [0xb8, 1, 0, 0, 0, 0xf0, 0x48, 0x0f, 0xc1, 7, 0xc3]);
+
+    final release = WordBuilder((library: 'test', name: 'release'));
+    final p = release.block(1);
+    final turn = p.add(AcquireWord(p.parameters.single));
+    p
+      ..add(SpinHint())
+      ..add(ReleaseWord(p.parameters.single, turn))
+      ..end = Return(p.parameters.single);
+    final body = compileFunction(release.finish(), 'release', (d) => d.name);
+    // MOV rax, rdi, MOV rdi, [rax], PAUSE, MOV [rax], rdi, RET
+    const load = [0x48, 0x8b, 0x38], store = [0x48, 0x89, 0x38];
+    expect(body.code, [0x48, 0x89, 0xf8, ...load, 0xf3, 0x90, ...store, 0xc3]);
+  });
+
   _integerTests();
   _memoryTests();
 

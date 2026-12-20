@@ -11,7 +11,7 @@ const _wake = (library: 'libc', name: 'pthread_cond_broadcast');
 const _signal = (library: 'libc', name: 'pthread_cond_signal');
 const _create = (library: 'libc', name: 'pthread_create');
 const _join = (library: 'libc', name: 'pthread_join');
-const _abortProcess = (library: 'libc', name: 'abort');
+const abortProcess = (library: 'libc', name: 'abort');
 const onProcessExit = (library: 'libc', name: '__cxa_atexit');
 
 const _open = (library: 'dartc:runtime', name: 'openPool');
@@ -219,7 +219,7 @@ LirFunction _trimPool() {
   final worker = join.parameters.single;
   final error = join.status(_join, [join.read(worker, _handle), zero]);
   join.end = Branch(error, failed.edge(), release.edge());
-  failed.end = Return(failed.call(_abortProcess, []));
+  failed.end = Return(failed.call(abortProcess, []));
   final next = release.read(worker, _link);
   release.call(nativeFree, [worker]);
   release.end = Branch(

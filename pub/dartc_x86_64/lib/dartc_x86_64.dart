@@ -429,9 +429,35 @@ final class X64Assembler([super.calls]) extends Assembler {
 
   void compare(int n, Memory at) => _memory(0x3b, n, at);
 
+  /// LOCK XADD increments the counter and returns its old value in RAX.
+  void _takeTicket(int base) {
+    if (base == rax) {
+      mov(_tmp, base);
+      base = _tmp;
+    }
+    constant(rax, 1);
+    _byte(0xf0);
+    _memory(0x0fc1, rax, Memory(base));
+  }
+
+  void _pause() {
+    _byte(0xf3);
+    _byte(0x90);
+  }
+
   void _compareByteToZero(Memory at) {
     _memory(0x80, 7, at, wide: false, trailing: 1);
     _byte(0);
+  }
+
+  /// MOV d, FS:[0]. A SIB with neither base nor index addresses the
+  /// thread pointer by absolute displacement within the segment.
+  void threadPointer(int d) {
+    _byte(0x64);
+    _opcode(0x8b, d, 0);
+    _byte((d & 7) << 3 | 4);
+    _byte(0x25);
+    _int32(0);
   }
 
   void load(int d, Memory at, {bool float = false}) =>

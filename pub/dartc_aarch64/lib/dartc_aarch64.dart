@@ -26,19 +26,24 @@ Fragment? inlineFragment(LirFunction function, Map<String, int> isolated) =>
 
 /// Compiles [function] to the code of [symbol], following the AArch64
 /// procedure call standard. It calls each function by the symbol [symbolOf]
-/// gives.
+/// gives. With [lse], atomic increments use the architecture extension
+/// inline. Otherwise they call the target's atomic increment service.
 Fragment compileFunction(
   LirFunction function,
   String symbol,
   String Function(Declaration) symbolOf, {
   Set<String> pageStarts = const {},
   Map<String, int> isolated = const {},
+  bool lse = false,
+  bool frameRoots = false,
 }) =>
     FunctionEmitter(
       function,
       symbol,
       symbolOf,
       pageStarts: pageStarts,
+      lse: lse,
+      frameRoots: frameRoots,
       isolated: isolated,
     ).emit() ??
     FunctionEmitter(
@@ -46,6 +51,8 @@ Fragment compileFunction(
       symbol,
       symbolOf,
       pageStarts: pageStarts,
+      lse: lse,
+      frameRoots: frameRoots,
       isolated: isolated,
       far: true,
     ).emit()!;

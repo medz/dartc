@@ -19,7 +19,9 @@ extension _BindingPlan on ObjectPlan {
     Declaration root,
     Map<Declaration, MirFunction> reached,
   ) {
-    final scopes = scopeRegistrations(reached);
+    final scopes = scopeRegistrations(
+      _mir.callbackCount == 0 ? reached : scopeCallbacks(root, reached),
+    );
     final products = LeafInliner(scopes)
         .inlineProducts(root, maxValues: _maxMirValues);
     for (final MapEntry(:key, :value) in products.entries) {

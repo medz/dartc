@@ -40,6 +40,7 @@ extension MirLowering on MirFunction {
     String Function(String)? literal,
     String Function(Declaration)? symbol,
     Map<BindingWord, int> bindings = const {},
+    bool systemV = false,
     bool needsClassTags = true,
     bool argumentVector = false,
     bool everyAllocation = false,
@@ -51,6 +52,7 @@ extension MirLowering on MirFunction {
     literal,
     symbol,
     bindings,
+    systemV,
     needsClassTags,
     argumentVector,
     everyAllocation,
@@ -67,6 +69,7 @@ final class _Lowering(
   final String Function(String)? literal,
   final String Function(Declaration)? symbol,
   final Map<BindingWord, int> bindings,
+  final bool systemV,
   final bool needsClassTags,
   final bool argumentVector,
   final bool everyAllocation,
@@ -440,19 +443,6 @@ final class _Lowering(
     final offset = _consumed;
     _consumed += bytes;
     return ObjectAddress(_result, _number(offset));
-  }
-
-  CallDirect _call(ValueId id, StaticCall call) {
-    if (_area case final area? when area.target == call.target) {
-      return _constructIn(id, call, area);
-    }
-    final bytes = _frames?[call.target] ?? 8 * call.signature.recordResult;
-    return CallDirect(
-      call.target,
-      bytes == 0 ? call.arguments : [...call.arguments, _add(_space(bytes))],
-      signature: call.signature,
-      collects: heapCalls.collecting.contains(call.target),
-    );
   }
 
   Null _writeField(

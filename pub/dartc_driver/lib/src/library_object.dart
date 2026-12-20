@@ -6,22 +6,39 @@ const _tryLock = (library: 'libc', name: 'pthread_mutex_trylock');
 final _releaseSymbol = _serviceSymbol(_release);
 
 /// Unmaps the heap when the image is unloaded or its process exits. A call
-/// still running holds the lock, and with it the heap. A release that takes
-/// the lock keeps it, so no later entry reaches the unmapped heap. On
-/// Darwin a host exit handler that runs after it and calls a locking export
-/// never returns.
-Fragment _releaseHeap(Target target) {
+/// still running holds the lock, and with it the heap. With a recursive
+/// mutex an exit handler may run on that very thread, inside a C call.
+/// Only an empty chain permits releasing the heap.
+Fragment _releaseHeap(Target target, {required bool reentrant}) {
   final builder = WordBuilder(_release);
-  final entry = builder.block(), release = builder.block();
+  final entry = builder.block(), acquired = builder.block();
   final done = builder.block();
-  final busy = entry.add(
-    CallDirect(_tryLock, [entry.add(DataAddress(exportMutex))]),
+  final lock = entry.add(DataAddress(exportMutex));
+  final status = entry.add(CallDirect(_tryLock, [lock]));
+  entry.end = Branch(
+    entry.add(ZeroExtendI32(status)),
+    done.edge(),
+    acquired.edge(),
   );
-  entry.end = Branch(busy, Edge(done.id), Edge(release.id));
+  var release = acquired;
+  if (reentrant) {
+    final active = builder.block();
+    release = builder.block();
+    final link = acquired.add(DataAddress(suspendedFrames));
+    acquired.end = Branch(
+      acquired.add(LoadWord(link, .word)),
+      active.edge(),
+      release.edge(),
+    );
+    active
+      ..add(CallDirect(exportUnlock, [lock]))
+      ..end = Jump(done.edge());
+    release.add(StoreWord(link, release.number(releasedFrames), .word));
+  }
   release
     ..add(CallDirect(disposeHeap, []))
-    ..end = Jump(Edge(done.id));
-  done.end = Return(done.add(ConstI64(0)));
+    ..end = Jump(done.edge());
+  done.end = Return(done.number(0));
   return _compileFunction(
     target,
     builder.finish(),
@@ -43,6 +60,7 @@ final class _ExportPlan(
   Map<Declaration, ForeignPrototype> abis, {
   required bool heap,
   required bool bindings,
+  required final bool reentrant,
   required bool allReturn,
   required Set<Declaration> pure,
 }) {
@@ -78,6 +96,7 @@ final class _ExportPlan(
       final CEntry entry = (
         prototype: _direct(abi) ? null : abi,
         mutex: locks.contains(id) ? exportMutex : null,
+        reentrantHeap: heap && reentrant,
         rewinds: rewinds.contains(id),
       );
       if (entry.prototype == null && entry.mutex == null && !entry.rewinds) {
@@ -140,7 +159,12 @@ final class _CEntries(
   }
 
   bool _verifyEntry(LirFunction lir, Declaration target, int count) {
-    verifyLir(lir, {target: count, exportLock: 1, exportUnlock: 1});
+    verifyLir(lir, {
+      target: count,
+      exportLock: 1,
+      exportUnlock: 1,
+      abortProcess: 0,
+    });
     return true;
   }
 }
@@ -159,13 +183,20 @@ NativeObject _libraryObject(
           layouts,
           everyAllocation: collectsAlways,
           frames: _frameUses(code.fragments),
+          roots: HeapRoots(
+            suspended: entries.plan.reentrant ? suspendedFrames : null,
+          ),
           release: _releaseSymbol,
         );
   entries.standalone();
   final names = entries.names.keys.toList()..sort();
   final imports = code.imports;
   code.fragments.addAll(entries.wrappers);
-  if (heap != null) code.fragments.add(_releaseHeap(entries.platform));
+  if (heap != null) {
+    code.fragments.add(
+      _releaseHeap(entries.platform, reentrant: entries.plan.reentrant),
+    );
+  }
   elfMachineFor(entries.platform)?.packFunctions(code.fragments);
   final image = assembleProgram(
     entries.platform,
@@ -182,12 +213,17 @@ NativeObject _libraryObject(
         ? _releaseSymbol
         : null,
     constants: image.constants,
-    zeroFill: image.zeroFill,
+    zeroFill: {
+      ...image.zeroFill,
+      if (heap != null && entries.plan.reentrant) suspendedFrames: 8,
+    },
     objects: {
       if (bindings.bytes.isNotEmpty) bindingData: bindings.storage(),
       if (entries.plan.serialized)
         exportMutex: DataFragment(
-          mutexFor(entries.platform),
+          entries.plan.reentrant
+              ? recursiveMutexFor(entries.platform)
+              : mutexFor(entries.platform),
           const {},
           alignment: 8,
           writable: true,
@@ -198,6 +234,7 @@ NativeObject _libraryObject(
       ...imports,
       if (entries.plan.serialized) ...[exportLock.name, exportUnlock.name],
       if (heap != null) _tryLock.name,
+      if (heap != null && entries.plan.reentrant) abortProcess.name,
     }.toList(),
     alignment: heap == null ? 4 : 8,
   );
