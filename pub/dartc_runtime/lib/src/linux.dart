@@ -31,7 +31,8 @@ Map<Declaration, LirFunction Function()> linuxServices({
   // A foreign library can return a pointer for a process free or consume
   // one from a process malloc. Never cross allocator families.
   if (!foreign) ...{
-    nativeAllocate: () => _reserveNative(slots),
+    if (slots) _mapAllocation: () => _reserveNative(_mapAllocation),
+    nativeAllocate: slots ? _takeSlot : () => _reserveNative(nativeAllocate),
     nativeFree: () => _releaseNative(slots),
   },
   if (workers || resources || foreign)
@@ -47,7 +48,8 @@ const _exit = (library: 'libc', name: 'exit');
 ({LirFunction release, List<LirFunction> services}) linuxCommandFrames() => (
   release: _releaseNative(true),
   services: [
-    _reserveNative(true),
+    _takeSlot(),
+    _reserveNative(_mapAllocation),
     _terminate(true, true, false),
     _closePool(true, .linux),
     _trimPool(.linux),
@@ -80,8 +82,14 @@ const linuxNativeBytes = _header + _payload;
 ValueId _firstSlot(WordBlock b, ValueId slots) =>
     b.add(AndI64(b.offset(slots, _header), b.number(-_header)));
 
-WordBlock _takeSlot(WordBuilder f, WordBlock start, ValueId size) {
-  final search = f.block(), take = f.block(), map = f.block();
+const _mapAllocation = (library: 'linux', name: 'mapAllocation');
+
+/// Tail-transfer the original request when it needs a mapping. Only that
+/// path needs a frame to preserve the extent across the call to mmap.
+LirFunction _takeSlot() {
+  final f = WordBuilder(nativeAllocate), start = f.block(1);
+  final size = start.parameters.single;
+  final search = f.block(), take = f.block(), map = f.block()..cold = true;
   start.end = Branch(
     start.add(UnsignedLessI64(size, start.number(_slotBytes + 1))),
     search.edge(),
@@ -95,15 +103,15 @@ WordBlock _takeSlot(WordBuilder f, WordBlock start, ValueId size) {
   take.write(slots, 0, take.add(OrI64(used, take.offset(used, 1))));
   final index = take.add(CountZerosI64(free, trailing: true));
   take.end = Return(take.advance(_firstSlot(take, slots), index, _slotBytes));
-  return map;
+  map.end = Return(map.call(_mapAllocation, [size]));
+  return f.finish();
 }
 
 // Larger or simultaneous excess requests own a mapping. Keep the complete
 // extent immediately before the result. Even a zero request is releasable.
-LirFunction _reserveNative(bool slots) {
-  final f = WordBuilder(nativeAllocate), start = f.block(1);
-  final size = start.parameters.single;
-  final check = slots ? _takeSlot(f, start, size) : start;
+LirFunction _reserveNative(Declaration entry) {
+  final f = WordBuilder(entry), check = f.block(1);
+  final size = check.parameters.single;
   final map = f.block(), done = f.block(), fail = f.block();
   final bytes = check.offset(size, _header);
   final zero = check.number(0);
@@ -134,6 +142,7 @@ LirFunction _releaseNative(bool slots) {
   start.end = Branch(address, live.edge(), done.edge());
   final release = slots ? f.block() : live;
   if (slots) {
+    done.cold = release.cold = true;
     final drop = f.block();
     final base = live.add(DataAddress(linuxNativeSlots));
     final offset = live.distance(_firstSlot(live, base), address);
@@ -145,11 +154,11 @@ LirFunction _releaseNative(bool slots) {
     final index = drop.add(ShiftRightI64(offset, _slotShift));
     final bit = drop.add(ShiftLeftI64(drop.number(1), index));
     drop.write(base, 0, drop.add(XorI64(drop.read(base, 0), bit)));
-    drop.end = Jump(done.edge());
+    drop.end = Return(drop.number(0));
   }
   final base = release.offset(address, -_header);
-  release.call(_unmap, [base, release.read(base, 0)]);
-  release.end = Jump(done.edge());
+  // The C release function returns void.
+  release.end = Return(release.call(_unmap, [base, release.read(base, 0)]));
   done.end = Return(done.number(0));
   return f.finish();
 }
@@ -166,6 +175,7 @@ const linuxServiceCalls = {
   _acquire: 1,
   _futex: 4,
   ..._stackCalls,
+  _mapAllocation: 1,
   _map: 6,
   _unmap: 2,
   _protect: 3,

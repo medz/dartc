@@ -35,6 +35,7 @@ void main(List<String> arguments) {
   final text = TextSection.assemble([
     compile(nativeAllocate),
     compile(nativeFree),
+    compile(services.keys.singleWhere((id) => id.name == 'mapAllocation')),
     for (final name in ['mmap', 'munmap']) linuxLeaf(machine, name, name)!,
   ]);
   for (final distance in [0, 8]) {
