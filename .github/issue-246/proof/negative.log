@@ -1,0 +1,48 @@
+build/issue-246/proof/Negative.lean:121:43: error: unsolved goals
+s✝ : Arm
+⊢ s✝.x1 = 0#64
+build/issue-246/proof/Negative.lean:123:74: error: unsolved goals
+case isTrue
+s✝ : Arm
+h✝ : s✝.n = true
+⊢ (s✝.x0 + s✝.x1)[63] = false → s✝.x0 = 0#64
+
+case isFalse
+s✝ : Arm
+h✝ : s✝.n = false
+⊢ (s✝.x0 + s✝.x1)[63] = true → s✝.x0 = 0#64
+build/issue-246/proof/Negative.lean:125:99: error: unsolved goals
+s✝ : Arm
+⊢ (s✝.x0 + s✝.x1)[63] = true → s✝.x0 = 0#64
+build/issue-246/proof/Negative.lean:127:43: error: unsolved goals
+s✝ : Arm
+⊢ s✝.x1 = 0#64
+build/issue-246/proof/Negative.lean:129:74: error: unsolved goals
+case isTrue
+s✝ : Arm
+h✝ : s✝.n = true
+⊢ (s✝.x0 + s✝.x1)[63] = false → s✝.x0 = 0#64
+
+case isFalse
+s✝ : Arm
+h✝ : s✝.n = false
+⊢ (s✝.x0 + s✝.x1)[63] = true → s✝.x0 = 0#64
+build/issue-246/proof/Negative.lean:131:99: error: unsolved goals
+s✝ : Arm
+⊢ (s✝.x0 + s✝.x1)[63] = true → s✝.x0 = 0#64
+build/issue-246/proof/Negative.lean:133:32: error: unsolved goals
+s✝ : SysV
+⊢ s✝.rax = s✝.rdi + s✝.rsi
+build/issue-246/proof/Negative.lean:135:64: error: unsolved goals
+case isTrue
+s✝ : SysV
+h✝ : s✝.sf = s✝.ofl
+⊢ (s✝.rdi + s✝.rsi)[63] = true → s✝.rdi = 0#64
+
+case isFalse
+s✝ : SysV
+h✝ : ¬s✝.sf = s✝.ofl
+⊢ (s✝.rdi + s✝.rsi)[63] = false → s✝.rdi = 0#64
+build/issue-246/proof/Negative.lean:137:91: error: unsolved goals
+s✝ : SysV
+⊢ (s✝.rdi + s✝.rsi)[63] = true → s✝.rdi = 0#64
