@@ -55,6 +55,7 @@ static struct worker *workers;
 static pid_t owner;
 static struct ptrace_syscall_info call;
 static int attempts, refused;
+static uint64_t before_clone;
 
 static void created(void) {
   unsigned long tid;
@@ -63,7 +64,9 @@ static void created(void) {
   if (!w) fail("worker");
   w->tid = tid;
   w->address = call.entry.args[2]; // parent_tid
-  w->start = nanos();
+  // Include even the time between clone entry and the initial child stop.
+  // Worker CPU covers its entire lifetime, so the wall interval must too.
+  w->start = before_clone;
   w->caller = cpu(owner);
   w->next = workers;
   workers = w;
@@ -201,6 +204,7 @@ static void stop(void) {
     if (call.entry.nr == SYS_clone) {
       const char *failure = getenv("FAIL_CREATE");
       if (failure && ++attempts == atoi(failure)) adjust(1, 0);
+      before_clone = nanos();
     }
   } else if (info.op == PTRACE_SYSCALL_INFO_EXIT) {
     if (call.entry.nr == SYS_munmap && !info.exit.rval) release(1);
