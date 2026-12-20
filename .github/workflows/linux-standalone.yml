@@ -1,4 +1,4 @@
-name: Linux standalone native revision and callers
+name: Linux standalone startup and reproducible self builds
 
 on:
   push:
@@ -29,11 +29,15 @@ jobs:
           path: controls
           persist-credentials: false
           sparse-checkout: .github/issue-246
+      - uses: actions/checkout@v6
+        with:
+          ref: 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197
+          path: base
+          persist-credentials: false
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
       - name: Bootstrap the pinned compiler on this runner
-        id: bootstrap
         working-directory: fixed
         shell: bash
         run: |
@@ -110,67 +114,202 @@ jobs:
             fi
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Trace the imported symbols back to compiled call sites
+      - name: Prepare the baseline and both input hashes
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            set -euxo pipefail
+            cmp ../base/tool/build.dart tool/build.dart
+            cd ../base
+            test "$(git rev-parse HEAD)" = 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197
+            dart pub get
+            dart run patchwork apply analyzer
+            cmp pubspec.lock ../fixed/pubspec.lock
+            mkdir -p build
+            ../fixed/build/clock ../fixed/build/dartc-build --with="$PWD/../fixed/build/seed/dartc" --checkout="$PWD" 2>&1 | tee ../fixed/build/results/before.txt
+            shasum -a 256 build/dartc ../fixed/build/dartc
+            wc -c build/dartc ../fixed/build/dartc
+            cp -R ../fixed/.github/standalone-witness/startup ../fixed/build/results/
+          } 2>&1 | tee build/results/parent-bootstrap.log
+      - name: Inspect requested assets including missing providers
         if: runner.os == 'Linux'
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
           {
-            set -eu
-            p=build/results
-            out="$p/callers"
-            mkdir -p "$out"
-            entry=$(sed -n 's/^Compiler entry //p' "$p/build.txt")
-            test -f "$entry"
-            sha256sum "$entry" build/dartc > "$out/images.sha256"
-            build/dartc "$entry" --parallel --symbols --report-backend -o "$out/dartc" > "$out/ownership" 2>&1
-            head -n 2 "$out/ownership"
-            sha256sum "$out/dartc" >> "$out/images.sha256"
-            readelf -hWldS "$out/dartc" > "$out/headers"
-            nm -n --defined-only "$out/dartc" > "$out/symbols"
-            nm -D --undefined-only "$out/dartc" > "$out/undefined"
-            nm -D --undefined-only build/dartc > "$out/release.undefined"
-            cmp "$out/undefined" "$out/release.undefined"
-            readelf -Wr "$out/dartc" | grep 'R_.*_GLOB_DAT' > "$out/imports"
-            objcopy --only-section=.text -O binary "$out/dartc" "$out/debug.bin"
-            objcopy --only-section=.text -O binary build/dartc "$out/plain.bin"
-            cmp "$out/plain.bin" "$out/debug.bin"
-            sha256sum "$out/"*.bin >> "$out/images.sha256"
-            rc=0
-            build/dartc "$entry" --parallel --only-ssa --report-backend -o "$out/strict" > "$out/strict.log" 2>&1 || rc=$?
-            echo "$rc" > "$out/strict.status"
-            if test "$rc" != 0; then
-               test "$rc" = 1 && test ! -e "$out/strict" && grep -F 'Not supported yet:' "$out/strict.log" || exit 1
-            else
-               cmp build/dartc "$out/strict"
-            fi
-            "$out/dartc" test/parallel/shutdown.dart --only-ssa --parallel --report-backend -o "$out/shutdown" > "$out/child.log" 2>&1
-            "$out/shutdown" 24000000 24000001 7 > "$out/answer"
-            printf '1954913424\n7\n' | cmp - "$out/answer"
-            wc -l "$out/"{symbols,undefined,imports}
-            dart .github/standalone-witness/call_sites.dart "$out"
-            awk -F '\t' 'NR>1{print $1, $4, $5}' "$out/calls.tsv" | grep -v ' dart\.' || true
-            awk -F '\t' 'NR>1 && NF<3 || NR>1 && $3==""{print; miss++} END{exit (miss>0)}' "$out/owners.tsv"
-          } 2>&1 | tee build/results/owners.log
-      - name: Measure revisions with default, strict and adaptive policies
-        if: ${{ !cancelled() && steps.bootstrap.outcome == 'success' }}
+            set -euo pipefail
+            p=build/results/assets
+            mkdir -p "$p/provider"
+            for mode in default strict; do
+              strict=()
+              if test "$mode" = strict;then strict=(--only-ssa);fi
+              out="$p/provider/$mode"
+              mkdir -p "$out"
+              build/dartc test/assets/add.dart --kind shared --report-backend "${strict[@]}" -o "$out/libadd.so" > "$out/provenance" 2>&1
+              grep 'backend=ssa target=linux-' "$out/provenance"
+              readelf -Wlds "$out/libadd.so" > "$out/elf"
+              if grep -E 'NEEDED|INTERP| UND [^ ]' "$out/elf";then exit 1;fi
+              nm -D --defined-only "$out/libadd.so" |grep ' T add$'
+            done
+            cmp "$p/provider/default/libadd.so" "$p/provider/strict/libadd.so"
+            provider="$PWD/$p/provider/strict"
+            for supply in bundle system process find;do
+              args=(test/assets/program.dart --asset "package:example/unused=$provider/libadd.so")
+              env=()
+              case "$supply" in
+                bundle) args+=(--asset "package:example/add=$provider/libadd.so");;
+                system)
+                   args+=(--asset "package:example/add=system:libadd.so")
+                   env+=(-E "LD_LIBRARY_PATH=$provider");;
+                process)
+                   args+=(--asset "package:example/add=process")
+                   env+=(-E "LD_PRELOAD=$provider/libadd.so");;
+                find) args=(test/assets/code_asset.dart --asset "c=process");;
+              esac
+              echo "$supply"
+              for mode in default strict;do
+                strict=()
+                if test "$mode" = strict;then strict=(--only-ssa);fi
+                d="$p/$supply/$mode"
+                mkdir -p "$d/build"
+                code=0
+                build/dartc "${args[@]}" --report-assets --report-backend --symbols "${strict[@]}" -o "$d/build/app" >"$d/log" 2>&1 || code=$?
+                head -n 4 "$d/log"
+                echo "$code" > "$d/status"
+                if test "$code" != 0;then
+                   test "$mode" = strict && test "$code" = 1 && test ! -e "$d/build/app" || exit 1
+                   grep -F 'Not supported yet:' "$d/log"
+                   continue
+                fi
+                if test "$mode" = strict;then grep 'backend=ssa target=linux-' "$d/log";fi
+                mv "$d/build" "$d/relocated app"
+                app="$d/relocated app/app"
+                readelf -Wlds "$app" >"$d/elf"
+                nm -D --undefined-only "$app" > "$d/undefined"
+                if test "$supply" = bundle;then
+                  cmp "$provider/libadd.so" "$d/relocated app/lib/libadd.so"
+                else
+                  test ! -e "$d/relocated app/lib"
+                fi
+                if test "$supply" != find; then
+                  grep -F 'package:example/unused: not referenced, left out' "$d/log"
+                fi
+                strace -f -yy -e trace=openat,mmap,munmap -o "$d/loaded.trace" "${env[@]}" "$app" > "$d/output" 2> "$d/err"
+                test ! -s "$d/err"
+                if test "$supply" = find; then
+                   printf 'true\ntrue\n' | cmp - "$d/output"
+                   if grep 'libadd.so' "$d/loaded.trace"; then exit 1; fi
+                   continue
+                fi
+                printf '5\ntrue\n' | cmp - "$d/output"
+                grep 'mmap(.*libadd.so' "$d/loaded.trace" | head -n 1
+                mkdir -p "$d/absent"
+                cp "$app" "$d/absent/app"
+                result=0
+                strace -f -yy -e trace=openat,mmap,munmap -o "$d/absent/trace" "$d/absent/app" > "$d/absent/output" 2> "$d/absent/err" || result=$?
+                echo "$result" > "$d/absent/status"
+                test "$result" != 0 && test ! -s "$d/absent/output" || exit 1
+                case "$supply" in
+                  bundle) grep -F "Couldn't load asset package:example/add, placed at lib/libadd.so" "$d/absent/err";;
+                  system) grep -F "Couldn't load asset package:example/add, from the system library libadd.so" "$d/absent/err";;
+                  process) grep -F "Couldn't resolve native function 'add' in asset package:example/add" "$d/absent/err";;
+                esac
+              done
+            done
+          } 2>&1 | tee build/results/inspect.log
+      - name: Check freestanding launch arguments and measure against both controls
+        if: ${{ !cancelled() }}
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
-          for build in default strict adaptive strict-adaptive; do
-            options=(--report-backend)
-            case "$build" in strict*) options+=(--only-ssa);; esac
-            case "$build" in *adaptive) options+=(--parallel=auto);; esac
-            export DARTC_BENCH_LOG="$PWD/build/results/revision-$build.jsonl"
-            dart run bench/compare.dart --with="$PWD/build/seed/dartc" 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197 HEAD -- "${options[@]}" 2>&1 | tee "build/results/revision-$build.log"
-          done
-          git diff --exit-code --stat
-          find .dart_tool/compare -type f -name 'dartc-*' -path '*/build/*' -exec shasum -a 256 {} \; | tee build/results/compilers.sha256
+          {
+            set -euo pipefail
+            d=build/results/startup
+            mkdir -p "$d"
+            cp .github/standalone-witness/startup/* "$d/"
+            case "$(uname -sm)" in
+              'Linux aarch64') arch=arm64;;
+              'Linux x86_64') arch=x64;;
+              'Darwin arm64') arch=arm64;;
+              *) exit 1;;
+            esac
+            flags=(-O2 -g0 -Wall -Werror -fwrapv)
+            link=()
+            if test "$(uname)" = Linux;then
+              flags+=(-ffreestanding -fno-builtin -fno-stack-protector -fPIE -fno-asynchronous-unwind-tables)
+              clang -g0 -c "$d/entry.S" -o "$d/entry.o"
+              link+=(-nostdlib -static-pie -Wl,--no-dynamic-linker -Wl,-z,noexecstack "$d/entry.o")
+            fi
+            clang "${flags[@]}" -c "$d/caller.c" -o "$d/caller.o"
+            clang "${flags[@]}" -c "$d/parse.c" -o "$d/c.o"
+            clang -g0 -c "$d/parse.$arch.S" -o "$d/asm.o"
+            for kind in c asm;do
+              clang ${link[@]+"${link[@]}"} "$d/caller.o" "$d/$kind.o" -o "$d/$kind"
+            done
+            for opt in default strict serial parallel fixed;do
+              options=()
+              if test "$opt" != default; then options+=(--only-ssa);fi
+              case "$opt" in
+                serial) options+=(--parallel=0);;
+                parallel) options+=(--parallel=auto);;
+                fixed) options+=(--parallel=1,none);;
+              esac
+              build/dartc "$d/parse.dart" --report-backend ${options[@]+"${options[@]}"} -o "$d/$opt" > "$d/$opt.build" 2>&1
+              grep 'backend=ssa target=' "$d/$opt.build"
+            done
+            for t in strict serial parallel fixed;do cmp "$d/default" "$d/$t";done
+            ../base/build/dartc "$d/parse.dart" --report-backend -o "$d/before-default" > "$d/before-default.build" 2>&1
+            ../base/build/dartc "$d/parse.dart" --report-backend --only-ssa -o "$d/before" > "$d/before.build" 2>&1
+            grep 'backend=ssa target=' "$d/before-default.build"
+            grep 'backend=ssa target=' "$d/before.build"
+            cmp "$d/before-default" "$d/before"
+            build/dartc "$d/parse.dart" --report-backend --only-ssa --symbols -o "$d/named" > "$d/named.build" 2>&1
+            nm "$d/named" > "$d/named.nm"
+            grep -E 'main$|parseArgument$' "$d/named.nm"
+            for t in c asm default strict named parallel fixed;do
+              objdump -d "$d/$t" > "$d/$t.list"
+              if test "$(uname)" = Linux; then
+                readelf -Wldhs "$d/$t" > "$d/$t.elf"
+                if grep -E 'NEEDED|INTERP| UND [^ ]' "$d/$t.elf";then exit 1;fi
+              else
+                otool -L "$d/$t" > "$d/$t.macho"
+              fi
+            done
+            if test "$(uname)" = Linux; then
+              readelf -Wldhs "$d/before" > "$d/before.elf"
+              for t in c asm strict;do
+                mkdir -p "$d/bare-$t"
+                cp "$d/$t" "$d/bare-$t/app"
+                sudo chroot "$d/bare-$t" /app 3 0X2B -34 > "$d/$t.empty"
+                printf '1\n27\n' | cmp - "$d/$t.empty"
+              done
+              for t in serial parallel fixed;do
+                build/trace "$d/$t" 2 1 2 bad > "$d/$t.out" 2>"$d/$t.trace"
+                test ! -s "$d/$t.trace"
+                printf '1\n-1\n' | cmp - "$d/$t.out"
+              done
+            else
+              otool -L "$d/before" > "$d/before.macho"
+            fi
+            export DARTC_BENCH_LOG="$PWD/build/results/startup.jsonl"
+            dart run "$d/check.dart" 2>&1 | tee build/results/measure.log
+          } 2>&1 | tee build/results/check.log
+      - name: Rebuild each revision from itself with a second parent as control
+        if: ${{ !cancelled() }}
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            dart run build/results/startup/rebuild.dart
+          } 2>&1 | tee build/results/rebuild.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: revision-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: start-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error
