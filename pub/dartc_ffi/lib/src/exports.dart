@@ -60,8 +60,8 @@ List<CExport<T>> readCExports<T>(
       final name =
           annotation.getField('symbol')?.toStringValue() ??
           function.displayName;
-      final signature = types.signature(native);
-      if (signature == null || signature.fixedCount != null) {
+      final signature = _fixed(types, native);
+      if (signature == null) {
         reject('exporting a function of type $native');
       }
       final isPlain =
@@ -72,11 +72,19 @@ List<CExport<T>> readCExports<T>(
           !node.functionExpression.body.isGenerator;
       if (!isPlain) reject('exporting this kind of function');
       for (final (i, parameter) in function.formalParameters.indexed) {
-        if (_fits(signature.parameters[i], parameter.type)) continue;
+        if (_fits(
+          signature.parameters[i],
+          native.formalParameters[i].type,
+          parameter.type,
+        )) {
+          continue;
+        }
         reject('exporting a parameter of type ${parameter.type}');
       }
-      final isVoid = signature.result is NativeVoid;
-      if (!isVoid && !_fits(signature.result, function.returnType)) {
+      // A C void entry discards the Dart result. In the opposite direction
+      // a lookup must never manufacture a Dart result from a void call.
+      if (signature.result is! NativeVoid &&
+          !_fits(signature.result, native.returnType, function.returnType)) {
         reject('exporting a result of type ${function.returnType}');
       }
       if (!_isName(name)) reject("exporting what is called '$name'");
@@ -111,20 +119,60 @@ final _names = RegExp(r'^[A-Za-z_][A-Za-z_0-9]*$');
 
 bool _isName(String name) => _names.hasMatch(name);
 
+NativeSignature? _fixed(NativeTypes types, FunctionType native) {
+  if (native.nullabilitySuffix != .none ||
+      native.typeParameters.isNotEmpty ||
+      !native.formalParameters.every((p) => p.isRequiredPositional)) {
+    return null;
+  }
+  final signature = types.signature(native);
+  if (signature == null ||
+      signature.fixedCount != null ||
+      signature.parameters.any((p) => p is NativeVoid)) {
+    return null;
+  }
+  return signature;
+}
+
+/// Both declarations in a lookupFunction must describe the same call.
+NativeSignature? lookupSignature(
+  NativeTypes types,
+  FunctionType native,
+  FunctionType dart,
+) {
+  final signature = _fixed(types, native);
+  if (signature == null ||
+      dart.nullabilitySuffix != .none ||
+      dart.typeParameters.isNotEmpty ||
+      signature.parameters.length != dart.formalParameters.length) {
+    return null;
+  }
+  for (final (i, p) in dart.formalParameters.indexed) {
+    if (!p.isRequiredPositional ||
+        !_fits(
+          signature.parameters[i],
+          native.formalParameters[i].type,
+          p.type,
+        )) {
+      return null;
+    }
+  }
+  if (!_fits(signature.result, native.returnType, dart.returnType)) {
+    return null;
+  }
+  return signature;
+}
+
 /// Whether a value of [native] is one of [type] in Dart.
-bool _fits(NativeType native, DartType type) => switch (native) {
-  NativeHandle() => false,
-  NativeInteger() => type.isDartCoreInt,
-  NativeBoolean() => type.isDartCoreBool,
-  NativeFloating() => type.isDartCoreDouble,
-  NativePointer() =>
-    type is InterfaceType &&
-        NativeTypes.isFfi(type.element) &&
-        type.element.name == 'Pointer' &&
-        type.nullabilitySuffix == .none,
-  NativeCompound(:final name) =>
-    type is InterfaceType &&
-        type.element.displayName == name &&
-        type.nullabilitySuffix == .none,
-  _ => false,
-};
+bool _fits(NativeType native, DartType declaration, DartType type) =>
+    declaration.nullabilitySuffix == .none &&
+    type.nullabilitySuffix == .none &&
+    switch (native) {
+      NativeHandle() => false,
+      NativeVoid() => type is VoidType,
+      NativeInteger() => type.isDartCoreInt,
+      NativeBoolean() => type.isDartCoreBool,
+      NativeFloating() => type.isDartCoreDouble,
+      NativePointer() || NativeCompound() => declaration == type,
+      _ => false,
+    };

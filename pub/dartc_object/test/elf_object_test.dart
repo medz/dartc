@@ -5,6 +5,32 @@ import 'package:dartc_object/elf.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('complete functions can fill a block without shifting later code', () {
+    Fragment leaf(String name, int size) =>
+        Fragment(name, Uint8List(size), const []);
+    final caller = Fragment.assembled(
+      'caller',
+      TextSection(
+        Uint8List.fromList([0xe8, 0, 0, 0, 0, 0xc3]),
+        const {},
+        [Relocation(1, .call32, 'after')],
+        [Safepoint(5, const [])],
+      ),
+    );
+    final functions = [
+      leaf('start', 6),
+      caller,
+      leaf('fit', 10),
+      leaf('after', 1),
+    ];
+    ElfMachine.x64.packFunctions(functions);
+    final text = TextSection.assemble(functions);
+    expect(text.symbols, {'start': 0, 'fit': 6, 'caller': 16, 'after': 22});
+    expect(text.bytes.length, 23);
+    expect(text.relocations.single.offset, 17);
+    expect(text.safepoints.single.offset, 21);
+  });
+
   for (final (machine, number, instruction, at, kind, type, addend) in [
     (ElfMachine.arm64, 183, [0, 0, 0, 0x94], 0, RelocationKind.call26, 283, 0),
     (ElfMachine.x64, 62, [0xe8, 0, 0, 0, 0], 1, RelocationKind.call32, 4, -4),
@@ -16,6 +42,7 @@ void main() {
           const {'body': 0},
           [Relocation(at, kind, 'callee')],
         ),
+        alignment: 4,
         exports: const {'caller': 'body'},
         externals: const ['callee'],
       );
@@ -26,6 +53,12 @@ void main() {
       int u64(int p) => elf.getUint64(p, .little);
       int header(int index) => u64(40) + u16(58) * index;
       expect(u16(18), number);
+
+      // The host linker can place the section at a fetch boundary
+      // without any padding between the instructions in this object.
+      final text = header(1);
+      expect(u64(text + 48), machine == .x64 ? 16 : 4);
+      expect(u64(text + 32), instruction.length);
 
       // Follow SHT_RELA's links to the symbol and its name.
       final rela = [

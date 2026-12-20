@@ -132,6 +132,34 @@ void main() {
     }
   });
 
+  test('scalar C calls stay ordered on the owner across a join', () async {
+    const source = 'test/parallel/foreign.dart';
+    for (final (options, serial) in policies) {
+      final program = await build(
+        source,
+        options: options,
+        contract: SsaExecutableContract(
+          requiredBodies: {
+            (library: File(source).absolute.uri.toString(), name: 'main'),
+          },
+        ),
+      );
+      // The loops contribute 1954913424. The shared log returns 1 then 12.
+      await observe(
+        program,
+        '1954913437\n',
+        args: ['24000000'],
+        serial: serial,
+      );
+      await observe(
+        program,
+        '1954913437\n',
+        args: ['24000000', 'ordered'],
+        serial: true,
+      );
+    }
+  });
+
   test('a scalar pair joins or runs serially when starting fails', () async {
     const source = 'test/parallel/pair.dart';
     const output = '4722960623380085505\n';

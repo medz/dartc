@@ -12,6 +12,8 @@ List<int> _words(LirFunction fn) {
 }
 
 void main() {
+  test('an indirect call protects the address from argument moves', _indirect);
+
   test('a live sign can choose the magnitude and decide the exit', _sign);
   test('shifted operands preserve bit order and subtraction order', _shifts);
 
@@ -174,4 +176,34 @@ void _walk() {
   final test = words.indexWhere((w) => w & 0xff000000 == 0xb5000000);
   // B.NE to the cold block, then CBNZ back to the step.
   expect(words[test - 1] & 0xff00001f, 0x54000001);
+}
+
+void _indirect() {
+  List<int> call(int address) {
+    const v = ValueId.new;
+    return _words(
+      LirFunction(
+        (library: 'test', name: 'apply'),
+        [
+          BasicBlock(
+            const BlockId(0),
+            [v(0), v(1)],
+            [
+              (
+                v(2),
+                CallAddress(v(address), [
+                  v(1 - address),
+                ], abi: const CallSignature()),
+              ),
+            ],
+            Return(v(2)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  expect(call(1), contains(0xd63f0020)); // BLR X1
+  // MOV X8, X0 before MOV X0, X1, then BLR X8.
+  expect(call(0), containsAllInOrder([0xaa0003e8, 0xaa0103e0, 0xd63f0100]));
 }

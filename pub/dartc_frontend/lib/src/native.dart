@@ -35,7 +35,7 @@ Declaration? _resourceFunction(DartType? type) {
 extension on _Builder {
   // The C library supplies these process symbols on every supported host.
   // Only the call is observable. No address escapes to a pointer operation.
-  ValueId _processSymbol(MethodInvocation call) {
+  Declaration? _processSymbol(MethodInvocation call) {
     if (call.target case InstanceCreationExpression(:final constructorName)
         when _directConstructor(constructorName) &&
             _ffi(call.target!.staticType, 'DynamicLibrary') &&
@@ -47,7 +47,7 @@ extension on _Builder {
         if (call.methodName.name == 'lookup' &&
             value == nativeFree.name &&
             _valueType(call.staticType) == _Value.nativeCallback) {
-          return _define(FunctionReference(nativeFree));
+          return nativeFree;
         }
         if (call.methodName.name == 'lookupFunction' &&
             types != null &&
@@ -57,12 +57,12 @@ extension on _Builder {
           if (id != null &&
               id.name == value &&
               result == (id == nativeFree ? _Value.free : _Value.allocate)) {
-            return _define(FunctionReference(id));
+            return id;
           }
         }
       }
     }
-    throw const _OutsideSlice();
+    return null;
   }
 
   ValueId _attachNative(ArgumentList list, ValueId owner, ValueId watched) {

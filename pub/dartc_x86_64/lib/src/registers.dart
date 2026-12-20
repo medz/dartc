@@ -24,7 +24,7 @@ Iterable<(ValueId, int)> _arguments(
   List<ValueId> arguments,
   CallSignature signature,
 ) sync* {
-  final indirect = signature.recordResult != 0;
+  final indirect = signature.usesResultArea;
   var word = indirect ? 1 : 0, floating = _xmm;
   for (final (i, value) in arguments.indexed) {
     yield (
@@ -52,6 +52,9 @@ RegisterFile _registers({bool isolated = false}) {
     preservedDoubles: const [],
     arguments: _arguments,
     result: _result,
+    wordResults: const [_ax, _dx],
+    floatingResults: const [_xmm, _xmm + 1],
+    memoryArithmetic: true,
   );
 }
 

@@ -3,6 +3,7 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc/compiler_api.dart' show Target;
 
+import 'convention.dart';
 import 'types.dart';
 
 /// The field of a struct or union, or a variable of C: how it is declared, where
@@ -18,7 +19,13 @@ typedef NativeField = ({
 
 /// What the types of `dart:ffi` are in C.
 final class NativeTypes(final Target target) {
-  final _compounds = <InterfaceElement, NativeCompound>{};
+  CAbi get abi => switch (target) {
+    .macosArm64 => .darwinArm64,
+    .linuxArm64 => .aapcs64,
+    .linuxX64 => .sysvX64,
+  };
+
+  final _compounds = <InterfaceElement, NativeCompound?>{};
   final _fields = <InterfaceElement, List<NativeField>>{};
 
   static bool isFfi(Element? element) =>
@@ -78,7 +85,10 @@ final class NativeTypes(final Target target) {
 
   /// The struct or union that [element] is.
   NativeCompound? compound(InterfaceElement element) {
-    if (_compounds[element] case final known?) return known;
+    // While computing the layout a second visit would be a recursive
+    // value. Pointers end the traversal. Cache only complete layouts.
+    if (_compounds.containsKey(element)) return _compounds[element];
+    _compounds[element] = null;
     final isUnion = element.allSupertypes.any(
       (type) => isFfi(type.element) && type.element.name == 'Union',
     );
@@ -87,7 +97,7 @@ final class NativeTypes(final Target target) {
         .map((value) => value?.getField('memberAlignment')?.toIntValue())
         .nonNulls
         .firstOrNull;
-    final made = _compounds[element] = NativeCompound(
+    final made = NativeCompound(
       element.displayName,
       isUnion: isUnion,
       packing: packing,
@@ -109,7 +119,7 @@ final class NativeTypes(final Target target) {
           dimensions: dimensions,
         ),
     ];
-    return made;
+    return _compounds[element] = made;
   }
 
   /// Whether [element] is a struct or union.

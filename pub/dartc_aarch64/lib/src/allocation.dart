@@ -28,7 +28,7 @@ Iterable<(ValueId, int)> argumentRegisters(
   var word = 0, floating = d0;
   for (final (i, argument) in arguments.indexed) {
     // AAPCS64 reserves x8 for the caller's indirect result area.
-    final register = signature.recordResult != 0 && i == arguments.length - 1
+    final register = signature.usesResultArea && i == arguments.length - 1
         ? 8
         : signature.doubles.contains(i)
         ? floating++
@@ -46,6 +46,8 @@ final _registers = RegisterFile(
   preservedDoubles: _preservedDoubles,
   arguments: argumentRegisters,
   result: resultRegister,
+  wordResults: const [0, 1],
+  floatingResults: const [d0, d0 + 1, d0 + 2, d0 + 3],
 );
 
 final class Allocation(

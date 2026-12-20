@@ -1,81 +1,60 @@
 import 'ssa.dart';
 
+export 'ssa.dart'
+    show
+        InstanceEdges,
+        WeakFields,
+        propertyEntry,
+        readProperty,
+        updateProperty,
+        propertyRead,
+        propertyUpdate,
+        consoleLine,
+        parseArgument,
+        commandError,
+        eventOwner,
+        eventEntry,
+        detachEvents,
+        resourceEntry,
+        resourceFields,
+        registerResource,
+        settleResources,
+        accountExternal,
+        nativeAllocate,
+        nativeFree;
+
 /// Operations on Dart values. An `int` is a 64-bit two's complement integer,
 /// as on every native target.
 typedef MirFunction = FunctionBody<MirOp>;
 
-/// An instance's trace uses field indices. Lowering assigns byte offsets.
-typedef InstanceEdges = ({List<int> strong, WeakFields? weak});
-
-/// The key and value of a property are both omitted from strong tracing.
-/// Only the key can make the value reachable. A finalization token in Dart
-/// remains an ordinary strong field of its registration.
-final class WeakFields {
-  new reference(int target) : slots = [target], native = null;
-  new property(int key, int value) : slots = [key, value], native = null;
-  new event(int target, int detach, int owner)
-    : slots = [target, detach, owner],
-      native = null;
-  new attachment({
-    required int target,
-    required int detach,
-    required int owner,
-    required int callback,
-    required int token,
-    required int charge,
-  }) : slots = [target, detach, owner],
-       native = (callback: callback, token: token, charge: charge);
-
-  final List<int> slots;
-  final ({int callback, int token, int charge})? native;
-
-  bool get dartEvent => slots.length == 3 && native == null;
-}
-
-/// An Expando and its successors each hold one conditional property.
-const propertyEntry = (key: 0, value: 1, next: 2);
-const readProperty = (library: 'dartc:runtime', name: 'readProperty');
-const updateProperty = (library: 'dartc:runtime', name: 'updateProperty');
-const propertyRead = CallSignature(references: {0, 1}, returnsReference: true);
-const propertyUpdate = CallSignature(references: {0, 1, 2});
-
-/// Write one UTF-8 string followed by a line feed in the root zone.
-const consoleLine = (library: 'dartc:runtime', name: 'consoleLine');
-
-/// A command borrows its zero-terminated argument bytes until it exits.
-const parseArgument = (library: 'dartc:runtime', name: 'parseArgument');
-const commandError = (library: 'dartc:runtime', name: 'commandError');
-
-/// The first field of either the owner or a registration is its successor.
-const eventOwner = (next: 0, callback: 1);
-const eventEntry = (next: 0, token: 1, target: 2, detach: 3, owner: 4);
-const detachEvents = (library: 'dartc:runtime', name: 'detachEvents');
-
-/// A native registration owns an untraced address and a charge. Neither
-/// the owner nor the key keeps the watched object alive.
-const resourceEntry = (
-  target: 0,
-  detach: 1,
-  owner: 2,
-  callback: 3,
-  token: 4,
-  charge: 5,
-);
-final resourceFields = WeakFields.attachment(
-  target: resourceEntry.target,
-  detach: resourceEntry.detach,
-  owner: resourceEntry.owner,
-  callback: resourceEntry.callback,
-  token: resourceEntry.token,
-  charge: resourceEntry.charge,
-);
-const registerResource = (library: 'dartc:runtime', name: 'retainRegistration');
-const settleResources = (library: 'dartc:runtime', name: 'settleResources');
-const accountExternal = (library: 'dartc:runtime', name: 'externalBytes');
-const nativeAllocate = (library: 'libc', name: 'malloc');
-const nativeFree = (library: 'libc', name: 'free');
-
 sealed class MirOp();
+
+/// Even a scalar native call can observe the caller's thread. Foreign
+/// memory may alias. Keep each access ordered with respect to calls.
+sealed class ForeignOp() extends MirOp;
+
+final class ForeignName(final String text) extends ForeignOp;
+
+final class ForeignRead(
+  final ValueId base,
+  final int offset,
+  final ForeignStorage storage,
+) extends ForeignOp;
+
+final class ForeignWrite(
+  final ValueId base,
+  final int offset,
+  final ForeignStorage storage,
+  final ValueId source,
+) extends ForeignOp;
+
+final class ForeignCall(
+  final ValueId address,
+  final ForeignPrototype prototype,
+  Iterable<ValueId> operands,
+) extends ForeignOp {
+  final List<ValueId> arguments = .unmodifiable(operands);
+}
 
 final class IntLiteral(final int value) extends MirOp;
 
@@ -408,6 +387,10 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
 
 /// The SSA values read by an operation, in order.
 Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
+  ForeignRead(:final base) => [base],
+  ForeignWrite(:final base, :final source) => [base, source],
+  ForeignCall(:final address, :final arguments) => [address, ...arguments],
+  ForeignName() ||
   IntLiteral() ||
   NullLiteral() ||
   StringLiteral() ||
@@ -459,6 +442,16 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
 
 /// Rewrites SSA inputs while preserving the operation and its effects.
 MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
+  ForeignRead(:final base, :final offset, :final storage) => ForeignRead(
+    value(base),
+    offset,
+    storage,
+  ),
+  ForeignWrite(:final base, :final offset, :final storage, :final source) =>
+    ForeignWrite(value(base), offset, storage, value(source)),
+  ForeignCall(:final address, :final prototype, :final arguments) =>
+    ForeignCall(value(address), prototype, arguments.map(value)),
+  ForeignName() ||
   IntLiteral() ||
   NullLiteral() ||
   StringLiteral() ||

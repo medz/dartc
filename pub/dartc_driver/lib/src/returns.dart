@@ -3,6 +3,7 @@ part of '../dartc_driver.dart';
 bool _knownStackOp(MirOp op) =>
     isNonthrowingScalarOp(op) ||
     op is GeneralOp ||
+    op is ForeignOp ||
     op is StringLiteral ||
     op is ConstantReference ||
     op is IntToString ||
@@ -10,6 +11,10 @@ bool _knownStackOp(MirOp op) =>
     op is ListLength ||
     op is ArgumentAt ||
     op is FunctionReference;
+
+bool _observesStorage(MirFunction body) =>
+    body.bindingWords.isNotEmpty ||
+    body.blocks.any((b) => b.definitions.any((d) => d.$2 is ForeignOp));
 
 /// Propagates termination, storage effects and maximum native stack use
 /// from each returning callee to its callers.
@@ -22,7 +27,10 @@ _integerReturns(
   // Typed catches keep their exception behavior. They need a stack proof
   // without claiming the console and string operations are pure or total.
   final stackOnly = knownStackFrames != null;
-  final allows = stackOnly ? _knownStackOp : isNonthrowingScalarOp;
+  bool allows(MirOp op) =>
+      op is ForeignRead ||
+      op is ForeignWrite ||
+      (stackOnly ? _knownStackOp(op) : isNonthrowingScalarOp(op));
   final dependencies = <Declaration, Set<Declaration>>{};
   final stateful = <Declaration>{}, selfCalls = <Declaration>{};
   final calleePeaks = <Declaration, int>{};
@@ -58,7 +66,7 @@ _integerReturns(
       if (!_boundedRecursion(body)) continue;
       selfCalls.add(id);
     }
-    if (body.bindingWords.isNotEmpty) stateful.add(id);
+    if (_observesStorage(body)) stateful.add(id);
     dependencies[id] = calls;
   }
   final total = calleeOrder(dependencies.keys, (id) => dependencies[id]!);

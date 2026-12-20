@@ -5,6 +5,7 @@ import 'package:dartc_object/dartc_object.dart' show Safepoint;
 part 'frame_bounds.dart';
 part 'loop_order.dart';
 part 'updates.dart';
+part 'registers.dart';
 
 /// Where a value is kept for all of its life: a register, or a slot of the
 /// frame.
@@ -16,57 +17,6 @@ extension type const Location._(int _code) {
   int get register => _code;
   int get slot => -1 - _code;
 }
-
-/// Order slots by their final distance from FP, whichever way the
-/// spill area grows. Register indices follow the preserved bank.
-final class ManagedFrame(
-  final List<Safepoint> _points,
-  final List<int> _bank,
-  Map<int, int> saved,
-  final int Function(int) _distance,
-) {
-  final Map<int, int> _saved = {
-    for (final (i, reg) in _bank.indexed) i: ?saved[reg],
-  };
-
-  void safepoint(int pc, [List<Location> live = const []]) {
-    List<int>? slots, registers;
-    for (final at in live) {
-      if (at.isRegister) {
-        final index = _bank.indexOf(at.register);
-        assert(index >= 0);
-        (registers ??= []).add(index);
-      } else {
-        (slots ??= []).add(_distance(at.slot));
-      }
-    }
-    slots?.sort();
-    registers?.sort();
-    _points.add(
-      Safepoint(
-        pc,
-        slots ?? const [],
-        registers: registers ?? const [],
-        saved: _saved,
-      ),
-    );
-  }
-}
-
-/// Physical registers available to the scan and the calling convention
-/// used to prefer locations for arguments and results.
-final class RegisterFile({
-  required final List<int> words,
-  required final List<int> doubles,
-  required final List<int> preserved,
-  required final List<int> preservedDoubles,
-  required final Iterable<(ValueId, int)> Function(List<ValueId>, CallSignature)
-  arguments,
-  required final int Function(CallSignature) result,
-
-  /// Input and clobber registers of an integer division.
-  final ({int quotient, int remainder})? division,
-});
 
 /// Where each value of [function] is kept. Constants are made where they are
 /// used, and a comparison used only by the next selection or branch is made
@@ -103,7 +53,7 @@ base class RegisterAllocation(
   final saved = <int>[];
   var slots = 0;
   final buffers = <ValueId, int>{};
-  var bufferBytes = 0;
+  var bufferBytes = 0, outgoingBytes = 0;
   bool get calls => _calls.isNotEmpty;
 
   final _uses = <ValueId, int>{};
@@ -125,6 +75,7 @@ base class RegisterAllocation(
 
   this {
     _count(immediateCopies);
+    bufferBytes = outgoingBytes;
     displacements = direct == null || isolated.isEmpty
         ? const {}
         : directBases(function, (symbol) => isolated[symbol], direct);
@@ -247,7 +198,10 @@ base class RegisterAllocation(
     void test(ValueId v) => tests[v] = (tests[v] ?? 0) + 1;
     for (final block in function.blocks) {
       if ((block.definitions.lastOrNull, block.end)
-          case ((final id, CallDirect(:final signature)), Return(:final value))
+          case (
+            (final id, CallDirect(:final signature)),
+            Return(:final value, rest: []),
+          )
           when id == value &&
               registers.result(signature) ==
                   registers.result(function.signature)) {
@@ -255,12 +209,15 @@ base class RegisterAllocation(
       }
       for (final (id, operation) in block.definitions) {
         if (_producesDouble(operation)) doubles.add(id);
+        if (operation is StackArguments && operation.outgoing > outgoingBytes) {
+          outgoingBytes = operation.outgoing;
+        }
         if (operation is SelectI64) test(operation.condition);
         operandsOf(operation).forEach(use);
       }
       switch (block.end) {
-        case Return(:final value):
-          use(value);
+        case Return(:final inputs):
+          inputs.forEach(use);
         case Branch(:final condition):
           test(condition);
           use(condition);
@@ -393,7 +350,7 @@ base class RegisterAllocation(
 
   Iterable<ValueId> _transferReads(Transfer end) => [
     ...switch (end) {
-      Return(:final value) => _read(value),
+      Return(:final inputs) => inputs.expand(_read),
       Branch(:final condition) => _read(condition),
       Jump() => const <ValueId>[],
     },
@@ -410,11 +367,14 @@ base class RegisterAllocation(
       _hints[parameter] = register;
     }
     for (final block in function.blocks) {
+      if (registers.memoryArithmetic) _memoryOperands(block.definitions);
       for (final (id, operation) in block.definitions) {
         if (operation is CopyI64) {
           (_partners[id] ??= []).add(operation.value);
         }
-        if (operation case CallDirect(:final arguments, :final signature)) {
+        if (operation
+            case CallDirect(:final arguments, :final signature) ||
+                CallAddress(:final arguments, abi: final signature?)) {
           _hints[id] = registers.result(signature);
           for (final (argument, register) in registers.arguments(
             arguments,
@@ -424,8 +384,15 @@ base class RegisterAllocation(
           }
         }
       }
-      if (block.end case Return(:final value)) {
-        _hints[value] = registers.result(function.signature);
+      if (block.end case Return(:final value, :final rest)) {
+        if (rest.isEmpty) {
+          _hints[value] = registers.result(function.signature);
+        } else {
+          final results = registers.results(function.signature);
+          for (final (i, v) in block.end.inputs.indexed) {
+            _hints[v] = results[i];
+          }
+        }
       }
     }
     for (final block in function.blocks.reversed) {
@@ -441,6 +408,25 @@ base class RegisterAllocation(
             if (_hints[argument] case final hint?) _hints[parameter] = hint;
             if (_preserve.contains(argument)) _loopUpdates.add(parameter);
           }
+        }
+      }
+    }
+  }
+
+  /// A single-use word load can disappear if the following operation
+  /// reuses the other input's register. The scan still checks interference.
+  void _memoryOperands(List<(ValueId, WordOp)> ops) {
+    for (var i = 1; i < ops.length; i++) {
+      if (ops[i - 1] case (final field, LoadWord(width: .word))
+          when uses(field) == 1) {
+        if (ops[i]
+            case (
+              final out,
+              AddI64(:final left, :final right) ||
+                  MulI64(:final left, :final right),
+            )
+            when left == field || right == field) {
+          (_partners[out] ??= []).add(left == field ? right : left);
         }
       }
     }

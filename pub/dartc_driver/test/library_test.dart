@@ -27,6 +27,17 @@ void evaluate(int delta, Pointer<Int64> result) {
 Future<void> _run(int delta, Pointer<Int64> result) async {
   result.value = await Future<int>.value(delta);
 }
+
+typedef Unary = Int64 Function(Int64);
+int guarded(int value) {
+  try {
+    return value == 0 ? 0 : guarded(value - 1);
+  } catch (_) {
+    return 0;
+  }
+}
+
+int invoke(int value) => guarded(value);
 ''';
 
 void main() {
@@ -52,6 +63,8 @@ void main() {
         ('add', 'Sum'),
         ('same', 'Same'),
         ('evaluate', 'Evaluate'),
+        ('invoke', 'Unary'),
+        ('guarded', 'Unary'),
       ])
         name: (
           name: name,
@@ -76,19 +89,23 @@ void main() {
   }
 
   test('a library exports each C entry and its reachable helpers', () async {
-    final object = await plan.library([exports['add']!]);
-    expect(object.exports.keys, ['add']);
+    final object = await plan.library([exports['add']!, exports['same']!]);
+    expect(object.exports.keys, unorderedEquals(['add', 'same']));
   });
 
-  test('a library refuses what it cannot own, at the export', () async {
+  test(
+    'an internal call to an excluded export names its declaration',
+    () async {
+      final refused = await refusal([exports['invoke']!, exports['guarded']!]);
+      expect(refused.reason, 'SSA cannot emit guarded');
+      expect(refused.position, (path: path, line: 23, column: 5));
+    },
+  );
+
+  test('a pointer entry reports the first unsupported expression', () async {
     expect((await refusal([])).reason, 'a library without C entries');
-    for (final (name, reason, line, column) in [
-      ('evaluate', 'a C entry outside the SSA subset', 14, 6),
-      ('same', 'a C entry with non-scalar parameters or result', 12, 5),
-    ]) {
-      final refused = await refusal([exports[name]!]);
-      expect(refused.reason, reason);
-      expect(refused.position, (path: path, line: line, column: column));
-    }
+    final refused = await refusal([exports['evaluate']!]);
+    expect(refused.reason, '`unawaited(_run(delta, result))`');
+    expect(refused.position, (path: path, line: 15, column: 3));
   });
 }

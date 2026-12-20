@@ -210,9 +210,8 @@ void main() {
     expect(
       mixed.output,
       'backend=mixed target=${target.label.replaceAll('_', '-')}\n'
-      '${File('test/library/features.dart').absolute.path}:7:6: '
-      'Not supported yet: '
-      'a C entry outside the SSA subset.\n',
+      '${File('test/library/features.dart').absolute.path}:8:3: '
+      'Not supported yet: `unawaited(_run(delta, result))`.\n',
     );
     final strict = await command(arguments(true));
     expect(strict.code, isNot(0));

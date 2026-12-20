@@ -25,6 +25,13 @@ int64_t dartc_test_owner(void) {
   return pthread_equal(owner, pthread_self());
 }
 
+// A scalar ABI says nothing about access to shared state or affinity.
+int64_t dartc_test_mark(int64_t digit) {
+  static int64_t log;
+  if (!dartc_test_owner()) return -1;
+  return log = 10 * log + digit;
+}
+
 struct sample {
   void *(*entry)(void *);
   void *argument;

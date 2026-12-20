@@ -1,3 +1,4 @@
+import 'package:dartc_ir/lir.dart' show CallAddress;
 import 'package:dartc_ir/ssa.dart';
 
 import 'allocation.dart';
@@ -56,6 +57,40 @@ List<Move> sequenceMoves(List<Move> moves) {
 extension ValueMoves on RegisterAllocation {
   Move moveOf(ValueId value, Location to) =>
       (from: locations[value], bits: constants[value], to: to);
+
+  /// Call through the allocated address unless placing the arguments can
+  /// overwrite it. Otherwise move it as part of the same parallel copy.
+  ({int target, List<Move> moves}) indirectMoves(
+    CallAddress site,
+    int scratch,
+  ) {
+    final signature = site.abi ?? const CallSignature();
+    final moves = [
+      for (final (v, r) in registers.arguments(site.arguments, signature))
+        moveOf(v, .inRegister(r)),
+    ];
+    final at = locations[site.address];
+    if (at != null &&
+        at.isRegister &&
+        registers.words.contains(at.register) &&
+        !moves.any((move) => move.to == at)) {
+      return (target: at.register, moves: moves);
+    }
+    moves.add(moveOf(site.address, .inRegister(scratch)));
+    return (target: scratch, moves: moves);
+  }
+
+  List<Move> returnMoves(Return end) {
+    final signature = function.signature;
+    if (end.rest.isEmpty) {
+      return [moveOf(end.value, .inRegister(registers.result(signature)))];
+    }
+    final results = registers.results(signature);
+    return [
+      for (final (i, v) in end.inputs.indexed)
+        moveOf(v, .inRegister(results[i])),
+    ];
+  }
 
   /// The moves an edge needs: a value already where its parameter lives
   /// needs none, which lets the branch fall through to that block.

@@ -53,6 +53,12 @@ final class _IntegerFrames(final Map<Declaration, MirFunction> bodies) {
 }
 
 final _commandServiceFrames = <Declaration, int>{
+  // The linker entries call the host directly. As for indirect C calls,
+  // the argument area belongs to the caller and there is no generated
+  // Dart callee frame. This says nothing about termination or effects.
+  openLibrary: 0,
+  findSymbol: 0,
+  closeLibrary: 0,
   parseArgument: wordServiceFrameBound(parseCommandInteger()),
   commandError: wordServiceFrameBound(failCommand(resources: false)),
   readProperty: wordServiceFrameBound(propertyAccess(write: false)),

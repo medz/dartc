@@ -126,6 +126,9 @@ final class _Emitter(
     return Fragment.assembled(symbol, a.finish().text);
   }
 
+  Memory get _incoming =>
+      framed ? const Memory(_fp, offset: 16) : const Memory(_sp, offset: 8);
+
   Memory _place(int index) => Memory(_fp, offset: -8 * (index + 1));
   Memory _slot(int index) => _place(alloc.saved.length + index);
 
@@ -341,14 +344,8 @@ final class _Emitter(
         a.call(symbolOf(target));
         _called(id, _result(signature));
         return;
-      case CallAddress(:final address, :final arguments):
-        _moveAll([
-          alloc.moveOf(address, const .inRegister(_ax)),
-          for (final (i, value) in arguments.indexed)
-            alloc.moveOf(value, .inRegister(_words[i])),
-        ]);
-        a.callRegister(_ax);
-        _called(id, _ax);
+      case CallAddress():
+        _indirectCall(id, op);
         return;
       default:
         break;
@@ -389,6 +386,12 @@ final class _Emitter(
         _into(d, value);
       case SignedI64ToF64(:final value):
         a.intToFloat(d - _xmm, _read(value, _tmp));
+      case ConvertFloat(:final value, :final narrow):
+        a.sse(
+          narrow ? .cvtsd2ss : .cvtss2sd,
+          d - _xmm,
+          _read(value, _floatTemp) - _xmm,
+        );
       case SqrtF64(:final value):
         a.sse(.sqrtsd, d - _xmm, _read(value, _floatTemp) - _xmm);
       case RotateRightI64(:final value, :final bits):
@@ -425,6 +428,8 @@ final class _Emitter(
         _boolean(d, _compare(op));
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
         _choose(d, condition, ifTrue, ifFalse);
+      case StackArguments(:final outgoing):
+        a.lea(d, outgoing == 0 ? _incoming : const Memory(_sp));
       case StackSpace():
         a.lea(d, Memory(_sp, offset: alloc.buffers[id]!));
       case DataAddress(:final symbol):
@@ -541,7 +546,11 @@ final class _Emitter(
     switch (end) {
       case Return(:final value):
         if (alloc.tailCalls.contains(value)) return;
-        _move(alloc.moveOf(value, .inRegister(_result(function.signature))));
+        if (end.rest.isEmpty) {
+          _move(alloc.moveOf(value, .inRegister(_result(function.signature))));
+        } else {
+          _moveAll(alloc.returnMoves(end));
+        }
         if (fallThrough) return;
         if (_epilogue case final label?) {
           a.jump(label);

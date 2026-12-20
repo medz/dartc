@@ -10,6 +10,7 @@ import 'encoding.dart';
 
 part 'branches.dart';
 part 'pairs.dart';
+part 'calls.dart';
 
 /// Scratch registers, which hold a value only within one operation or move.
 const _left = left, _right = right, _doubleScratch = d0 + 31;
@@ -41,7 +42,9 @@ final class FunctionEmitter(
       _allocation.slots > 0 ||
       _allocation.bufferBytes > 0;
   late final _bufferBase = 8 * (_allocation.saved.length + _allocation.slots);
-  late final _extra = (_bufferBase + _allocation.bufferBytes + 15) & -16;
+  late final _outgoing = _allocation.outgoingBytes;
+  late final _extra =
+      (_bufferBase + _allocation.bufferBytes - _outgoing + 15) & -16;
   late final _blocks = {for (final block in function.blocks) block.id: block};
   Map<Object, Object>? _passedCache;
   late final _entries = _branchEntries();
@@ -79,7 +82,7 @@ final class FunctionEmitter(
   int get savedBytes => _bufferBase;
 
   /// Where the frame record is, in bytes from SP once the frame is built.
-  int get recordOffset => _extra;
+  int get recordOffset => _extra + _outgoing;
 
   /// The word each block's code starts at, in the order of the function's
   /// blocks, once [emit] has run.
@@ -212,19 +215,12 @@ final class FunctionEmitter(
       _words
         ..add(pushFrame)
         ..add(addImmediate(frame, sp, 0));
-      // Pages are touched in order, so a large frame meets the guard page.
-      for (var left = _extra; left > 0; left -= 4096) {
-        _words.add(
-          left >= 4096
-              ? subImmediate(sp, sp, 1, shifted: true)
-              : subImmediate(sp, sp, left),
-        );
-        if (_extra > 4096) _words.add(store(zero, sp, 0));
-      }
+      _reserve(_extra);
       for (final group in _savedGroups) {
         _words.add(_access(group, load: false));
       }
     }
+    _reserve(_outgoing);
     _moveAll([
       for (final (parameter, register) in argumentRegisters(
         function.parameters,
@@ -235,7 +231,20 @@ final class FunctionEmitter(
     ]);
   }
 
+  // Touch pages in order so a large frame meets the guard page.
+  void _reserve(int bytes) {
+    for (var left = bytes; left > 0; left -= 4096) {
+      _words.add(
+        left >= 4096
+            ? subImmediate(sp, sp, 1, shifted: true)
+            : subImmediate(sp, sp, left),
+      );
+      if (bytes > 4096) _words.add(store(zero, sp, 0));
+    }
+  }
+
   void _restoreFrame() {
+    if (_outgoing != 0) _relative(sp, sp, _outgoing);
     if (_smallFrame) {
       _words.add(pair(frame, link, sp, _extra ~/ 8, load: true));
       for (final group in _savedGroups.skip(_folded ? 1 : 0)) {
@@ -260,7 +269,7 @@ final class FunctionEmitter(
     }
   }
 
-  int _slot(Location at) => _allocation.saved.length + at.slot;
+  int _slot(Location at) => _outgoing ~/ 8 + _allocation.saved.length + at.slot;
 
   late final _frame = ManagedFrame(
     _safepoints,
@@ -269,7 +278,7 @@ final class FunctionEmitter(
       for (final (i, reg) in _allocation.saved.indexed)
         if (reg < d0) reg: _extra - 8 * i,
     },
-    (slot) => _extra - 8 * _slot(.inSlot(slot)),
+    (slot) => recordOffset - 8 * _slot(.inSlot(slot)),
   );
 
   void _safepoint(ValueId call) {
@@ -335,39 +344,6 @@ final class FunctionEmitter(
         null => null,
       };
 
-  void _directCall(ValueId id, CallDirect site) {
-    final CallDirect(:target, :arguments, :signature) = site;
-    final tail = _allocation.tailCalls.contains(id);
-    _moveAll([
-      for (final (argument, register) in argumentRegisters(
-        arguments,
-        signature,
-      ))
-        _allocation.moveOf(argument, .inRegister(register)),
-    ]);
-    if (tail) _restoreFrame();
-    _calls.add(CallSite(_words.length * 4, symbolOf(target)));
-    _words.add(tail ? branch(0) : call(0));
-    _flags = null;
-    _safepoint(id);
-    if (!tail) _write(id, resultRegister(signature));
-  }
-
-  void _indirectCall(ValueId id, CallAddress site) {
-    final CallAddress(:address, :arguments) = site;
-    // x8 holds the target through parallel argument moves.
-    final target = _read(address, 8);
-    if (target != 8) _words.add(move(8, target));
-    _moveAll([
-      for (final (i, a) in arguments.indexed)
-        _allocation.moveOf(a, .inRegister(i)),
-    ]);
-    _words.add(callRegister(8));
-    _flags = null;
-    _safepoint(id);
-    _write(id, 0);
-  }
-
   void _operation(ValueId id, WordOp operation) {
     if (!_allocation.needed(id, operation)) return;
     switch (operation) {
@@ -378,6 +354,12 @@ final class FunctionEmitter(
       case SignedI64ToF64(:final value):
         final d = _target(id);
         _words.add(signedToDouble(d, _read(value, _left)));
+        _write(id, d);
+      case ConvertFloat(:final value, :final narrow):
+        final d = _target(id);
+        _words.add(
+          convertFloat(d, _read(value, _doubleScratch), narrow: narrow),
+        );
         _write(id, d);
       case SqrtF64(:final value):
         final d = _target(id);
@@ -469,6 +451,9 @@ final class FunctionEmitter(
         _words.add(moveWord32(d, _read(value, _left)));
       case PopulationI64(:final value):
         _words.addAll(population(d, _read(value, _left), _doubleScratch));
+      case StackArguments(:final outgoing):
+        final incoming = outgoing == 0 && _framed;
+        _relative(d, incoming ? frame : sp, incoming ? 16 : 0);
       case StackSpace():
         _relative(d, sp, _bufferBase + _allocation.buffers[id]!);
       case DataAddress(:final symbol) when isolated.containsKey(symbol):
@@ -549,12 +534,7 @@ final class FunctionEmitter(
     switch (end) {
       case Return(:final value):
         if (_allocation.tailCalls.contains(value)) return;
-        _moveAll([
-          _allocation.moveOf(
-            value,
-            .inRegister(resultRegister(function.signature)),
-          ),
-        ]);
+        _moveAll(_allocation.returnMoves(end));
         if (fallThrough) return;
         if (_frameless) {
           _words.add(returnToLink);

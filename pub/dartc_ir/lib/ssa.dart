@@ -10,8 +10,9 @@ extension type const ValueId(int index) {}
 /// Identifies a control-flow destination within a function.
 extension type const BlockId(int index) {}
 
-/// The unboxed doubles, integer record widths and object references at a
-/// Dart call boundary.
+/// Logical register classes for a call. Dart signatures also describe
+/// records and managed roots. A C prototype supplies the result lanes
+/// or an indirect result. The ISA assigns physical registers.
 final class const CallSignature({
   final Set<int> doubles = const {},
   final bool returnsDouble = false,
@@ -19,7 +20,11 @@ final class const CallSignature({
   final int recordResult = 0,
   final Set<int> references = const {},
   final bool returnsReference = false,
+  final bool indirectResult = false,
+  final List<bool> resultBanks = const [],
+  final int resultStride = 8,
 }) {
+  bool get usesResultArea => recordResult != 0 || indirectResult;
   bool get carriesRecords => recordResult != 0 || recordParameters.isNotEmpty;
 }
 
@@ -98,7 +103,7 @@ final class Edge(
 sealed class Transfer() {
   /// Every value read by the terminator, including outgoing arguments.
   List<ValueId> get inputs => switch (this) {
-    Return(:final value) => [value],
+    Return(:final value, :final rest) => [value, ...rest],
     Jump(:final edge) => edge.arguments,
     Branch(:final condition, :final yes, :final no) => [
       condition,
@@ -111,7 +116,9 @@ sealed class Transfer() {
   List<Edge> get edges => const [];
 }
 
-final class Return(final ValueId value) extends Transfer;
+/// A native aggregate can return several independent words in parallel.
+final class Return(final ValueId value, [final List<ValueId> rest = const []])
+    extends Transfer;
 
 final class Jump(final Edge edge) extends Transfer {
   @override
@@ -132,7 +139,10 @@ Transfer mapTransfer(
 ) {
   Edge edge(Edge e) => Edge(block(e.block), e.arguments.map(value));
   return switch (end) {
-    Return(value: final id) => Return(value(id)),
+    Return(value: final id, :final rest) => Return(
+      value(id),
+      rest.map(value).toList(),
+    ),
     Jump(edge: final e) => Jump(edge(e)),
     Branch(:final condition, :final yes, :final no) => Branch(
       value(condition),
@@ -219,4 +229,126 @@ Set<Declaration> calleeOrder(
     }
   }
   return acyclic;
+}
+
+/// An instance's trace uses field indices. Lowering assigns byte offsets.
+typedef InstanceEdges = ({List<int> strong, WeakFields? weak});
+
+/// The key and value of a property are both omitted from strong tracing.
+/// Only the key can make the value reachable. A finalization token in Dart
+/// remains an ordinary strong field of its registration.
+final class WeakFields {
+  new reference(int target) : slots = [target], native = null;
+  new property(int key, int value) : slots = [key, value], native = null;
+  new event(int target, int detach, int owner)
+    : slots = [target, detach, owner],
+      native = null;
+  new attachment({
+    required int target,
+    required int detach,
+    required int owner,
+    required int callback,
+    required int token,
+    required int charge,
+  }) : slots = [target, detach, owner],
+       native = (callback: callback, token: token, charge: charge);
+
+  final List<int> slots;
+  final ({int callback, int token, int charge})? native;
+
+  bool get dartEvent => slots.length == 3 && native == null;
+}
+
+/// An Expando and its successors each hold one conditional property.
+const propertyEntry = (key: 0, value: 1, next: 2);
+const readProperty = (library: 'dartc:runtime', name: 'readProperty');
+const updateProperty = (library: 'dartc:runtime', name: 'updateProperty');
+const propertyRead = CallSignature(references: {0, 1}, returnsReference: true);
+const propertyUpdate = CallSignature(references: {0, 1, 2});
+
+/// Write one UTF-8 string followed by a line feed in the root zone.
+const consoleLine = (library: 'dartc:runtime', name: 'consoleLine');
+
+/// A command borrows its zero-terminated argument bytes until it exits.
+const parseArgument = (library: 'dartc:runtime', name: 'parseArgument');
+const commandError = (library: 'dartc:runtime', name: 'commandError');
+
+/// The first field of either the owner or a registration is its successor.
+const eventOwner = (next: 0, callback: 1);
+const eventEntry = (next: 0, token: 1, target: 2, detach: 3, owner: 4);
+const detachEvents = (library: 'dartc:runtime', name: 'detachEvents');
+
+/// A native registration owns an untraced address and a charge. Neither
+/// the owner nor the key keeps the watched object alive.
+const resourceEntry = (
+  target: 0,
+  detach: 1,
+  owner: 2,
+  callback: 3,
+  token: 4,
+  charge: 5,
+);
+final resourceFields = WeakFields.attachment(
+  target: resourceEntry.target,
+  detach: resourceEntry.detach,
+  owner: resourceEntry.owner,
+  callback: resourceEntry.callback,
+  token: resourceEntry.token,
+  charge: resourceEntry.charge,
+);
+const registerResource = (library: 'dartc:runtime', name: 'retainRegistration');
+const settleResources = (library: 'dartc:runtime', name: 'settleResources');
+const accountExternal = (library: 'dartc:runtime', name: 'externalBytes');
+const nativeAllocate = (library: 'libc', name: 'malloc');
+const nativeFree = (library: 'libc', name: 'free');
+
+const openLibrary = (library: 'libc', name: 'dlopen');
+const findSymbol = (library: 'libc', name: 'dlsym');
+const closeLibrary = (library: 'libc', name: 'dlclose');
+
+/// A C object at a byte offset. Its address is never a managed root.
+enum ForeignFormat() {
+  signed,
+  unsigned,
+  floating,
+  aggregate,
+  pointer,
+  none,
+}
+
+final class const ForeignStorage(final ForeignFormat format, final int bytes);
+
+/// The caller and callee see the same projection of a resolved C prototype.
+/// Each bank is floating (true) or integer (false), in memory order.
+final class const ForeignValue(
+  final ForeignStorage storage,
+  final List<bool> banks, {
+  required final int stride,
+  required final int? stack,
+  required final bool indirect,
+});
+
+final class const ForeignPrototype(
+  final List<ForeignValue> arguments,
+  final ForeignValue result,
+  final int stackBytes,
+) {
+  int get arity =>
+      arguments.fold(0, (n, p) => n + p.banks.length) +
+      (result.indirect ? 1 : 0);
+
+  CallSignature get registers {
+    final inputs = arguments.expand((p) => p.banks);
+    final composite = result.storage.format == .aggregate;
+    return CallSignature(
+      doubles: {
+        for (final (i, fp) in inputs.indexed)
+          if (fp) i,
+      },
+      returnsDouble: result.banks.firstOrNull ?? false,
+      indirectResult: result.indirect,
+      resultBanks: composite ? result.banks : const [],
+      resultStride: result.stride,
+    );
+  }
 }

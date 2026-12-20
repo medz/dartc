@@ -200,6 +200,7 @@ Future<Process> _start(
   String executable,
   List<String> arguments,
   Map<String, String>? environment,
+  String? workingDirectory,
 ) async {
   while (true) {
     try {
@@ -207,6 +208,7 @@ Future<Process> _start(
         executable,
         arguments,
         environment: environment,
+        workingDirectory: workingDirectory,
       );
     } on ProcessException catch (e) {
       if (e.errorCode != 26) rethrow;
@@ -220,6 +222,7 @@ Future<({int exitCode, String stdout, String stderr})?> runTestProgram(
   String executable, {
   List<String> arguments = const [],
   Map<String, String>? environment,
+  String? workingDirectory,
 }) async {
   // A test timeout must not leave a running program for the next entry,
   // even one that starts after the test ended.
@@ -232,7 +235,7 @@ Future<({int exitCode, String stdout, String stderr})?> runTestProgram(
       await process!.exitCode;
     }
   });
-  process = await _start(executable, arguments, environment);
+  process = await _start(executable, arguments, environment, workingDirectory);
   if (ended) {
     process.kill(ProcessSignal.sigkill);
     return null;
