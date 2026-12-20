@@ -60,6 +60,7 @@ void main() {
   setUp(() => _work = Directory.systemTemp.createTempSync('dartc-assets-'));
   tearDown(() => _work.deleteSync(recursive: true));
   group('--asset', _options);
+  group('supplies', _supplies);
   group('assembly', _assembly);
   group('assembly', _headers);
   group('placement', _placement);
@@ -99,6 +100,53 @@ void _options() {
       );
     });
   }
+}
+
+void _supplies() {
+  test('a native lookup cannot accept a prefix of a supplied name', () {
+    for (final supplies in [
+      {'a\x00b': const InProcess()},
+      {'a': SystemLibrary('b\x00c')},
+      {'a': LibraryFile('dir\x00/c')},
+    ]) {
+      expect(
+        () => AssetDemands(supplies),
+        throwsA(
+          isA<AssetFailure>().having(
+            (e) => e.message,
+            'cause',
+            contains('NUL'),
+          ),
+        ),
+      );
+    }
+  });
+
+  test('selection and placement must agree even if one is absent', () {
+    final source = <String, CodeSupply>{'a': LibraryFile('build/a.so')};
+    final demands = AssetDemands(source);
+    source['a'] = const InProcess();
+    expect(
+      AssetDemands.checked(demands, {'a': 'bundled:lib/a.so'}),
+      same(demands),
+    );
+    for (final (selection, placements) in [
+      (null, demands.placements),
+      (demands, <String, String>{}),
+      (demands, {'a': 'process'}),
+    ]) {
+      expect(
+        () => AssetDemands.checked(selection, placements),
+        throwsA(
+          isA<AssetFailure>().having(
+            (e) => e.message,
+            'asset',
+            contains('Asset a'),
+          ),
+        ),
+      );
+    }
+  });
 }
 
 void _assembly() {

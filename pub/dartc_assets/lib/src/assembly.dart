@@ -5,7 +5,45 @@ import 'image.dart';
 import 'supply.dart';
 
 /// Both code generation and placement see the same supply for every ID.
-final class AssetDemands([final Map<String, CodeSupply> supplies = const {}]) {
+final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
+  /// A snapshot shared by selection, reporting and placement.
+  final Map<String, CodeSupply> supplies = Map.unmodifiable(given);
+
+  this {
+    for (final MapEntry(key: id, value: supply) in supplies.entries) {
+      // A hook can provide strings that could never occur in argv. Neither
+      // the lookup keys nor the library names may end early in a C string.
+      if (id.contains('\x00')) {
+        throw AssetFailure(
+          'Asset ID ${id.replaceAll('\x00', r'\0')} contains NUL.',
+        );
+      }
+      final name = switch (supply) {
+        LibraryFile(:final path) => path,
+        SystemLibrary(:final name) => name,
+        InProcess() => null,
+      };
+      if (name != null && name.contains('\x00')) {
+        throw AssetFailure('Asset $id: library name contains NUL.');
+      }
+    }
+  }
+
+  /// Both backends of a mixed build must select the same suppliers. Check
+  /// even when only one side has been configured, before emitting any code.
+  static AssetDemands? checked(
+    AssetDemands? demands,
+    Map<String, String> placements,
+  ) {
+    final supplies = demands?.supplies ?? const {};
+    for (final id in {...supplies.keys, ...placements.keys}) {
+      if (supplies[id]?.placement != placements[id]) {
+        throw AssetFailure('Asset $id: supply and placement disagree.');
+      }
+    }
+    return demands;
+  }
+
   /// The IDs of the `@Native` declarations that the program calls.
   final ids = <String>{};
 
