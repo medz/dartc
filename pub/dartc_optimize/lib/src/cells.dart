@@ -113,75 +113,99 @@ List<BasicBlock<MirOp>> _joinAdjacent(
   return result;
 }
 
-/// A private area can cross a check on the way from initialization to use.
-/// Follow only single incoming edges in decreasing block order. A join,
-/// including one from another iteration, ends the proof.
-extension on _LoopGraph {
-  Iterable<BasicBlock<MirOp>> _preceding(BlockId block) sync* {
-    var parent = incoming[block]?.singleOrNull;
-    while (parent != null && parent.id.index < block.index) {
-      yield parent;
-      block = parent.id;
-      parent = incoming[block]?.singleOrNull;
-    }
-  }
-}
-
-/// Replace reads with the last store when accesses form one chain and no
-/// instruction observes the address. A private scalar product has no
-/// registration or reachable reference for KeepAlive to protect.
+/// Forward only private storage. Scalar cells can cross a join if every
+/// reaching write supplies the same word. Keep reference fields local.
 MirFunction _promoteCells(
   MirFunction body,
   Map<ValueId, BlockId> cells, {
   bool references = false,
 }) {
-  final writes = <(ValueId, int), ValueId>{};
-  final candidates = <(ValueId, ValueId, ValueId)>[];
   final graph = _LoopGraph(body);
-  bool follows(ValueId area, BlockId block, bool scalar) {
-    final previous = cells[area];
-    if (previous == block) return true;
-    if (previous == null || !scalar) return false;
-    if (!graph._preceding(block).any((b) => b.id == previous)) return false;
-    cells[area] = block;
-    return true;
-  }
-
+  final flow = _CellWrites(graph);
+  final reads = <(ValueId, BlockId, _Slot, ValueId?)>[];
   for (final block in body.blocks) {
     for (final (id, op) in block.definitions) {
       switch (op) {
         case ReadCell(:final area, :final slot) ||
             ReadField(receiver: final area, field: final slot):
-          final value = writes[(area, slot)];
-          if (value != null && follows(area, block.id, op is ReadCell)) {
-            candidates.add((area, id, value));
-          } else {
+          final owner = cells[area];
+          if (owner == null) continue;
+          final field = (area, slot);
+          final value = flow.writes[(block.id, field)];
+          if (owner == block.id ? value == null : op is ReadField) {
             cells.remove(area);
+          } else {
+            reads.add((id, block.id, field, value));
           }
         case WriteCell(:final area, :final slot, :final value) ||
             WriteField(receiver: final area, field: final slot, :final value):
           cells.remove(value);
-          if (follows(area, block.id, op is WriteCell)) {
-            writes[(area, slot)] = value;
-          } else {
+          if (op is WriteField && cells[area] != block.id) {
             cells.remove(area);
+          } else if (cells.containsKey(area)) {
+            flow.writes[(block.id, (area, slot))] = value;
           }
         case KeepAlive(:final value):
           if (references) cells.remove(value);
         default:
-          for (final input in mirInputs(op)) {
-            cells.remove(input);
-          }
+          mirInputs(op).forEach(cells.remove);
       }
     }
     block.end.inputs.forEach(cells.remove);
   }
   if (cells.isEmpty) return body;
-  final aliases = {
-    for (final (area, id, value) in candidates)
-      if (cells.containsKey(area)) id: value,
-  };
+
+  final aliases = <ValueId, ValueId>{};
+  for (final (id, block, field, local) in reads) {
+    final owner = cells[field.$1];
+    if (owner == null) continue;
+    final word = local ?? flow.source(block, field, owner);
+    if (word == null) {
+      cells.remove(field.$1);
+    } else {
+      aliases[id] = word;
+    }
+  }
+  if (cells.isEmpty) return body;
+  for (final (id, _, field, _) in reads) {
+    if (!cells.containsKey(field.$1)) aliases.remove(id);
+  }
   return _forwardCells(graph, cells, aliases);
+}
+
+final class _CellWrites(final _LoopGraph graph) {
+  final writes = <(BlockId, _Slot), ValueId>{};
+  late final entries = <(BlockId, _Slot), ValueId>{};
+
+  // Walk backward to the nearest store on each path. A back edge can
+  // reach a store after the read, but never cross the allocation. Each
+  // visited entry is cached on success. A conflict retires the whole area.
+  ValueId? source(BlockId at, _Slot field, BlockId owner) {
+    if (entries[(at, field)] case final word?) return word;
+    ValueId? found;
+    final pending = [at], seen = {at};
+    while (pending.isNotEmpty) {
+      final parents = graph.incoming[pending.removeLast()];
+      if (parents == null) return null;
+      for (final parent in parents) {
+        final key = (parent.id, field);
+        final word = writes[key] ?? entries[key];
+        if (word != null) {
+          if (found != null && found != word) return null;
+          found = word;
+        } else if (parent.id == owner) {
+          return null;
+        } else if (seen.add(parent.id)) {
+          pending.add(parent.id);
+        }
+      }
+    }
+    if (found == null) return null;
+    for (final block in seen) {
+      entries[(block, field)] = found;
+    }
+    return found;
+  }
 }
 
 MirFunction _forwardCells(
@@ -202,22 +226,32 @@ MirFunction _forwardCells(
     return source;
   }
 
-  // A forwarded word may already have passed exactly this check. The
-  // original branch and all intervening effects must still execute.
+  // The allocation dominates every direct access to this private area,
+  // even where the read has several incoming edges. An earlier check of
+  // the forwarded word must still run, along with all intervening effects.
+  bool? checked(BlockId child, ValueId word) {
+    var parent = graph.incoming[child]?.singleOrNull;
+    while (parent != null && parent.id.index < child.index) {
+      if (parent.end case Branch(condition: final test, yes: final pass)
+          when use(test) == word) {
+        return pass.block == child;
+      }
+      child = parent.id;
+      parent = graph.incoming[child]?.singleOrNull;
+    }
+    return null;
+  }
+
   Transfer end(BasicBlock<MirOp> b) {
     var transfer = b.end;
     if (transfer case Branch(:final condition, :final yes, :final no)
         when aliases.containsKey(condition)) {
       final word = use(condition);
-      var child = b.id;
-      for (final parent in graph._preceding(child)) {
-        if (parent.end case Branch(condition: final test, yes: final pass)
-            when use(test) == word) {
-          transfer = Jump(pass.block == child ? yes : no);
-          break;
-        }
-        child = parent.id;
+      var known = checked(b.id, word);
+      if (graph.ops[condition] case ReadCell(:final area)) {
+        known ??= checked(cells[area]!, word);
       }
+      if (known != null) transfer = Jump(known ? yes : no);
     }
     return mapTransfer(transfer, use, (id) => id);
   }

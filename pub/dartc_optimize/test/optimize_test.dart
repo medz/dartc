@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 const _sum = (library: 'test', name: 'sum');
 
 void main() {
-  test('only a unique path forwards a private cell', _privateCell);
+  test('private reads need one reaching value', _privateCell);
   test('borrow only the final use of a private String', _stringOutput);
   test('a test used only on the back edge keeps its operands', () {
     const v = ValueId.new, b = BlockId.new;
@@ -547,25 +547,49 @@ void _stringOutput() {
 
 void _privateCell() {
   const v = ValueId.new, b = BlockId.new;
-  MirFunction program(bool change) => MirFunction(_sum, [
+  const next = (library: 'test', name: 'next');
+  MirFunction program({
+    bool repeat = true,
+    bool join = false,
+    bool write = false,
+    bool escape = false,
+  }) => MirFunction(_sum, [
     BasicBlock(b(0), [v(0), v(1)], [], Branch(v(0), Edge(b(1)), Edge(b(5)))),
     BasicBlock(b(1), [], [
       (v(2), NewCells(1)),
       (v(3), WriteCell(v(2), 0, v(0))),
-    ], Branch(v(1), Edge(b(3)), Edge(b(change ? 2 : 5)))),
-    if (change)
+    ], Branch(v(1), Edge(b(3)), Edge(b(join ? 2 : 5)))),
+    if (join)
       BasicBlock(b(2), [], [
         (v(4), WriteCell(v(2), 0, v(1))),
       ], Jump(Edge(b(3)))),
     BasicBlock(b(3), [], [
       (v(5), ReadCell(v(2), 0)),
     ], Branch(v(5), Edge(b(4)), Edge(b(5)))),
-    BasicBlock(b(4), [], [], Return(v(5))),
+    if (!repeat)
+      BasicBlock(b(4), [], [], Return(v(5)))
+    else
+      BasicBlock(b(4), [], [
+        (v(6), StaticCall(next, [escape ? v(2) : v(5)])),
+        if (write) (v(7), WriteCell(v(2), 0, v(1))),
+      ], Branch(v(6), Edge(b(3)), Edge(b(5)))),
     BasicBlock(b(5), [], [], Return(v(1))),
   ]).optimize();
 
-  final forwarded = program(false);
-  expect(forwarded.indexDefinitions().values.whereType<NewCells>(), isEmpty);
-  expect(forwarded.blocks.where((b) => b.end is Branch), hasLength(2));
-  expect(program(true).indexDefinitions()[v(5)], isA<ReadCell>());
+  final direct = program(repeat: false);
+  expect(direct.indexDefinitions().values.whereType<NewCells>(), isEmpty);
+  expect(direct.blocks.where((b) => b.end is Branch), hasLength(2));
+
+  final forwarded = program();
+  final values = forwarded.indexDefinitions().values;
+  expect(values.whereType<NewCells>(), isEmpty);
+  expect(values.whereType<StaticCall>().single.arguments, [v(0)]);
+  expect(forwarded.blocks.where((b) => b.end is Branch), hasLength(3));
+  for (final body in [
+    program(repeat: false, join: true),
+    program(write: true),
+    program(escape: true),
+  ]) {
+    expect(body.indexDefinitions()[v(5)], isA<ReadCell>());
+  }
 }
