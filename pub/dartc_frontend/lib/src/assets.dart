@@ -1,19 +1,21 @@
 part of '../dartc_frontend.dart';
 
-bool _comparesLibraries(BinaryExpression node) =>
-    (node.operator.lexeme == '==' || node.operator.lexeme == '!=') &&
-    _ffi(node.leftOperand.staticType, 'DynamicLibrary') &&
-    _ffi(node.rightOperand.staticType, 'DynamicLibrary');
-
 extension on _Builder {
-  ValueId _sameLibrary(Expression a, Expression b, bool negate) {
+  ValueId? _compareLibraries(BinaryExpression node) {
+    final op = node.operator.lexeme;
+    if (op != '==' && op != '!=') return null;
+    final a = node.leftOperand, b = node.rightOperand;
+    if (!_ffi(a.staticType, 'DynamicLibrary') ||
+        !_ffi(b.staticType, 'DynamicLibrary')) {
+      return null;
+    }
     if (_kind(a) != _Value.nativeLibrary || _kind(b) != _Value.nativeLibrary) {
       throw const _OutsideSlice();
     }
     final left = _define(ReadCell(_expression(a), 1));
     final right = _define(ReadCell(_expression(b), 1));
     final equal = WordEquals(left, right);
-    return _define(negate ? _not(equal) : equal);
+    return _define(op == '!=' ? _not(equal) : equal);
   }
 
   /// The C string behind a command argument lives as long as the command.

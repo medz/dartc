@@ -385,7 +385,15 @@ void main(List<String> args) => print(odds(args));
             stdout: '100\n307\n407\n509\n1\n',
             stderr: '0\n',
           ));
-          File('${work.path}/out/lib/$name').deleteSync();
+          final placed = File('${work.path}/out/lib/$name');
+          final unresolved = await Process.run(output, ['no', 'symbol']);
+          final message =
+              "Couldn't resolve missingCounterSymbol for asset counter, "
+              'placed at lib/$name (${placed.resolveSymbolicLinksSync()}): ';
+          expect(unresolved.exitCode, isNot(0));
+          expect(unresolved.stdout, isEmpty);
+          expect(unresolved.stderr, matches('${RegExp.escape(message)}\\S'));
+          placed.deleteSync();
           await expectRuns(output, output: 'true\n');
         }, tags: 'native');
       });

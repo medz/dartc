@@ -345,12 +345,8 @@ final class _Builder(
         }
       }
       if (sources.foreign != null) {
-        if (node is BinaryExpression && _comparesLibraries(node)) {
-          return _sameLibrary(
-            node.leftOperand,
-            node.rightOperand,
-            node.operator.lexeme == '!=',
-          );
+        if (node is BinaryExpression) {
+          if (_compareLibraries(node) case final value?) return value;
         }
         if (_foreignExpression(node) case final value?) return value;
       }

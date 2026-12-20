@@ -17,14 +17,14 @@ const _systemError = (library: 'libc', name: 'strerror');
 
 typedef _Description = void Function(WordBlock, String);
 
-String _loadMessage(String id, CodeSupply supply) {
-  final where = switch (supply) {
-    LibraryFile(:final name) => 'placed at lib/$name',
-    SystemLibrary(:final name) => 'from the system library $name',
-    InProcess() => 'from the process',
-  };
-  return "Couldn't load asset $id, $where";
-}
+String _placement(CodeSupply supply) => switch (supply) {
+  LibraryFile(:final name) => 'placed at lib/$name',
+  SystemLibrary(:final name) => 'from the system library $name',
+  InProcess() => 'from the process',
+};
+
+String _loadMessage(String id, CodeSupply supply) =>
+    "Couldn't load asset $id, ${_placement(supply)}";
 
 const _loaderCalls = {
   _assetPath: 3,
@@ -57,9 +57,21 @@ final class _AssetLoader(
   ValueId _name(WordBlock b, String text) =>
       b.offset(b.add(DataAddress(literal('$text\x00'))), 8);
 
+  ValueId _pathSlot(WordBlock b, String name) {
+    final slot = paths.putIfAbsent(name, () => 'dartc.path.${paths.length}');
+    storage[slot] = 8;
+    return b.add(DataAddress(slot));
+  }
+
   /// The library stays resident for bound functions. Each independently
   /// closable codeAsset object acquires its own loader reference instead.
-  LirFunction bind(Declaration d, String id, String symbol, Declaration? open) {
+  LirFunction bind(
+    Declaration d,
+    String id,
+    String symbol,
+    CodeSupply supply,
+    Declaration? open,
+  ) {
     final f = WordBuilder(d), start = f.block(1);
     final report = start.parameters.single;
     final name = _name(start, symbol);
@@ -92,12 +104,24 @@ final class _AssetLoader(
     final global = process.number(macos ? -2 : 0); // RTLD_DEFAULT
     final address = process.add(CallDirect(findSymbol, [global, name]));
     process.end = Branch(address, done.edge([address]), missing.edge());
+    // A file has already been located and opened on this edge. Report
+    // the path actually used, even if the program has moved since then.
+    final path = switch (supply) {
+      LibraryFile(:final name) => missing.add(
+        LoadWord(_pathSlot(missing, name), .word),
+      ),
+      SystemLibrary(:final name) => _name(missing, name),
+      InProcess() => null,
+    };
+    final message =
+        "Couldn't resolve $symbol for asset $id, ${_placement(supply)}";
     _failure(
       f,
       missing,
       failed,
       report,
-      (b, end) => _text(b, "Couldn't resolve $symbol for asset $id$end"),
+      (b, end) => _text(b, '$message$end'),
+      path: path,
     );
     failed.end = Return(zero);
     done.end = Return(done.parameters.single);
@@ -120,12 +144,7 @@ final class _AssetLoader(
     switch (supply) {
       case LibraryFile(:final name):
         final file = 'lib/$name';
-        final slot = paths.putIfAbsent(
-          file,
-          () => 'dartc.path.${paths.length}',
-        );
-        storage[slot] = 8;
-        final location = start.add(DataAddress(slot));
+        final location = _pathSlot(start, name);
         load = _bundled(
           f,
           start,

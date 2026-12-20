@@ -9,7 +9,14 @@ external int next(int argument);
 @Native<Double Function(Double)>(assetId: 'global', symbol: 'sqrt')
 external double root(double number);
 
+@Native<Int32 Function()>(assetId: image)
+external int missingCounterSymbol();
+
 void main(List<String> args) {
+  if (args.length == 2) {
+    print(missingCounterSymbol());
+    return;
+  }
   // A known ID must not be loaded on a path that skips the call.
   if (args.length != 1) {
     print(root(9.0) == 3.0);

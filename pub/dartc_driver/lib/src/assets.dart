@@ -85,10 +85,10 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     for (final MapEntry(key: (:id, :symbol), :value) in live.entries) {
       if (symbol != null) {
         uses.ids.add(id!);
-        final supply = uses.supplies[id];
-        final process = supply == null || supply is InProcess;
+        final supply = uses.supplies[id] ?? const InProcess();
         loader.storage[_slot(value)] = 8;
-        helpers.add(loader.bind(value, id, symbol, process ? null : open(id)));
+        final acquire = supply is InProcess ? null : open(id);
+        helpers.add(loader.bind(value, id, symbol, supply, acquire));
       } else if (id != null) {
         uses.libraries.add(id);
         open(id);
