@@ -841,10 +841,16 @@ evaluate the receiver and index once, before the right operand.
 [Library lookup and close](src/sdk/std/lib/ffi/dynamic_library.dart#L50-L130)
 and native memory operations stay in source order on the caller thread.
 Local lookups with literal names are supported in closed executables.
+[Two opens of one file](src/sdk/std/lib/ffi/dynamic_library.dart#L25-L35)
+may share an OS handle. Each bound library has its own frame slot.
+Closing it clears the slot for all its aliases before calling the loader.
+A later lookup through that object fails even if another open keeps the
+image resident. Previously returned addresses still depend on the OS.
 An exported library cannot depend on the command's loader and error
-services. The command reports a missing library or symbol as an
-[ArgumentError](src/sdk/std/lib/core/errors.dart#L146-L163), a compiler
-choice. The [first matching clause](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19254-L19286)
+services. The command reports use of a closed library as a
+[StateError](src/sdk/std/lib/core/errors.dart#L607-L619) and a missing
+library or symbol as an [ArgumentError](src/sdk/std/lib/core/errors.dart#L146-L163).
+These error types are compiler choices. The [first matching clause](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19254-L19286)
 handles it. A handler for ArgumentError also covers its subtype
 [RangeError](src/sdk/std/lib/core/errors.dart#L241-L242).
 

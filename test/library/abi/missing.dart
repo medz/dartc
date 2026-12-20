@@ -24,4 +24,26 @@ void main(List<String> args) {
   } on ArgumentError {
     print(3);
   }
+
+  // Both opens may return the same OS handle. An alias shares the first
+  // object's lifetime. A second open remains usable after the first close.
+  final first = DynamicLibrary.open('./fixture');
+  final alias = first;
+  final second = DynamicLibrary.open('./fixture');
+  alias.close();
+  try {
+    final closed = first
+        .lookupFunction<Pointer<Int64> Function(), Pointer<Int64> Function()>(
+          'borrow',
+        );
+    print(closed()[0]);
+  } on StateError {
+    print(4);
+  }
+  final live = second
+      .lookupFunction<Pointer<Int64> Function(), Pointer<Int64> Function()>(
+        'borrow',
+      );
+  print(live()[2]);
+  second.close();
 }

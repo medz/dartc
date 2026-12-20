@@ -18,7 +18,12 @@ extension on _Builder {
     if (variable.isLate || _cells.containsKey(variable)) return false;
     if (init is InstanceCreationExpression &&
         _ffi(variable.type, 'DynamicLibrary')) {
-      _bind(variable, _Value.nativeLibrary, _open(init));
+      // An OS handle may be shared by distinct opens. Only aliases of
+      // this Dart object share its slot. Zero denotes a closed library.
+      final handle = _open(init);
+      final library = _define(NewCells(1));
+      _define(WriteCell(library, 0, handle));
+      _bind(variable, _Value.nativeLibrary, library);
       return true;
     }
     if (init
@@ -57,7 +62,9 @@ extension on _Builder {
       };
       final handle = switch (target) {
         InstanceCreationExpression() => _open(target),
-        _ when _kind(target) == _Value.nativeLibrary => _expression(target),
+        _ when _kind(target) == _Value.nativeLibrary => _libraryHandle(
+          _expression(target),
+        ),
         _ => throw const _OutsideSlice(),
       };
       final address = _resolve(findSymbol, handle, _cString(name));
@@ -86,6 +93,12 @@ extension on _Builder {
     return _resolve(openLibrary, path, mode);
   }
 
+  ValueId _libraryHandle(ValueId library) {
+    final handle = _define(ReadCell(library, 0));
+    _require(handle, .state, 'StateError');
+    return handle;
+  }
+
   ValueId _cString(String name) {
     if (name.contains('\x00')) throw const _OutsideSlice();
     return _define(ForeignName(name));
@@ -93,12 +106,7 @@ extension on _Builder {
 
   ValueId _resolve(Declaration target, ValueId first, ValueId second) {
     final address = _define(StaticCall(target, [first, second]));
-    final absent = _define(IsNull(address));
-    _require(
-      _define(WordEquals(absent, _define(IntLiteral(0)))),
-      .argument,
-      'ArgumentError',
-    );
+    _require(address, .argument, 'ArgumentError');
     return address;
   }
 
@@ -144,7 +152,10 @@ extension on _Builder {
             _kind(target) == _Value.nativeLibrary &&
             !node.isCascaded &&
             !node.isNullAware) {
-      return _define(StaticCall(closeLibrary, [_expression(target)]));
+      final library = _expression(target);
+      final handle = _libraryHandle(library);
+      _define(WriteCell(library, 0, _define(IntLiteral(0))));
+      return _define(StaticCall(closeLibrary, [handle]));
     }
     if (node is AssignmentExpression) {
       final place = _place(node.leftHandSide, node.writeElement);

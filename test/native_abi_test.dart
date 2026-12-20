@@ -14,6 +14,14 @@ Future<void> _cc(List<String> args) async {
   expect(cc.exitCode, 0, reason: '${cc.stderr}');
 }
 
+Future<void> _fixture(String work) => _cc([
+  if (Platform.isMacOS) '-dynamiclib' else ...['-shared', '-fPIC'],
+  '$_suite/fixture.c',
+  '-pthread',
+  '-o',
+  '$work/fixture',
+]);
+
 Future<void> _compile(List<String> args, {required bool strict}) async {
   final result = await command([
     ...args,
@@ -123,15 +131,16 @@ void main() {
   });
 
   test(
-    'loader failures reach the first matching ArgumentError handler',
+    'loader failures and per-open lifetimes reach the right handler',
     () async {
+      await _fixture(work);
       for (final strict in [false, true]) {
         final exe = '$work/missing-$strict';
         await _compile(['$_suite/missing.dart', '-o', exe], strict: strict);
         final run = await Process.run(exe, const [], workingDirectory: work);
         expect(
           (run.exitCode, run.stdout),
-          (0, '1\n2\n3\n'),
+          (0, '1\n2\n3\n4\n5\n'),
           reason: run.stderr.toString(),
         );
       }
@@ -142,13 +151,7 @@ void main() {
     test(
       'Dart loads C and retains borrowed storage, simplify=$simple',
       () async {
-        await _cc([
-          if (Platform.isMacOS) '-dynamiclib' else ...['-shared', '-fPIC'],
-          '$_suite/fixture.c',
-          '-pthread',
-          '-o',
-          '$work/fixture',
-        ]);
+        await _fixture(work);
         for (final strict in [false, true]) {
           final exe = '$work/imports-$strict';
           await _compile([
