@@ -3,9 +3,9 @@ part of '../dartc_linux.dart';
 /// Where each part of an ELF image is.
 ///
 /// The first segment has the headers, tables for the loader and constants. The
-/// second has code and import stubs, the third import slots and constant
-/// objects, and the last writable objects. Each is loaded at pages of its own,
-/// and there is nothing between them in the file.
+/// second has code and import stubs. The third has import slots and constant
+/// objects. Writable objects begin on a new page. They only need a separate
+/// file mapping when they have initial bytes.
 final class ElfLayout({
   /// The unit of memory protection.
   required final int pageBytes,
@@ -33,7 +33,9 @@ final class ElfLayout({
   late final ElfPart headers = ElfPart(0, 0, parts['constants']!.end);
   late final ElfPart code = _segment('text', 'fixupCode');
   late final ElfPart constant = _segment('dynamic', 'constObjects');
-  late final ElfPart data = parts['data']!;
+  late final ElfPart data =
+      parts['data'] ??
+      ElfPart(aligned(constant.end, dataAlignment), constantEnd, 0);
 
   ElfPart operator [](String name) => parts[name]!;
 
@@ -66,8 +68,10 @@ final class ElfLayout({
     part('dynamic', dynamicBytes);
     part('slots', importCount * 8);
     part('constObjects', constObjectBytes, objectAlignment);
-    segment++;
-    part('data', dataBytes, dataAlignment);
+    if (dataBytes != 0) {
+      segment++;
+      part('data', dataBytes, dataAlignment);
+    }
     return result;
   }
 

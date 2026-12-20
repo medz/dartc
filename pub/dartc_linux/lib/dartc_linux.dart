@@ -265,9 +265,7 @@ final class _ElfImage(
     );
   }
 
-  bool get _hasData => data.memoryBytes != 0;
-
-  int get _segmentCount => (entry == null ? 7 : 9) + (_hasData ? 1 : 0);
+  int get _segmentCount => (entry == null ? 7 : 9) + (backedBytes == 0 ? 0 : 1);
 
   late final addresses = code.addresses(
     textAt: layout['text'].address,
@@ -275,7 +273,7 @@ final class _ElfImage(
     stubBytes: machine.stubBytes,
     constantsAt: layout['constants'].address,
     objectsAt: layout['constObjects'].address,
-    dataAt: layout['data'].address,
+    dataAt: layout.data.address,
   );
 
   /// What tells the loader about the tables, where [layout] says.
@@ -442,18 +440,12 @@ final class _ElfImage(
     segment(load, read, layout.headers);
     segment(note, read, layout['note'], align: 4);
     segment(load, read | execute, layout.code);
-    segment(load, read | write, layout.constant, memory: constantBytes);
-    if (_hasData) {
-      // With no file mapping, zero-fill starts at the first anonymous page.
-      // Keep the symbol addresses at their offsets within that page.
-      final part = layout.data;
-      final pad = part.bytes == 0 ? part.address % layout.pageBytes : 0;
-      segment(
-        load,
-        read | write,
-        ElfPart(part.offset - pad, part.address - pad, part.bytes),
-        memory: pad + data.memoryBytes,
-      );
+    // The zero-fill tail of the same load can hold all-uninitialized
+    // storage, including callback state. RELRO stops at its first page.
+    final tail = backedBytes == 0 ? data.memoryBytes : 0;
+    segment(load, read | write, layout.constant, memory: constantBytes + tail);
+    if (backedBytes != 0) {
+      segment(load, read | write, layout.data, memory: data.memoryBytes);
     }
     segment(dynamic, read | write, layout['dynamic'], align: 8);
     segment(stack, read | write, ElfPart(0, 0, 0), align: 16);
