@@ -2,6 +2,7 @@ part of '../dartc_driver.dart';
 
 const _assetPath = (library: 'dartc:asset', name: 'path');
 const _executablePath = (library: 'libc', name: '_NSGetExecutablePath');
+const _readLink = (library: 'libc', name: 'readlink');
 const _canonical = (library: 'libc', name: 'realpath');
 const _lastSlash = (library: 'libc', name: 'strrchr');
 const _resizePath = (library: 'libc', name: 'realloc');
@@ -17,6 +18,7 @@ const _systemError = (library: 'libc', name: 'strerror');
 const _loaderCalls = {
   _assetPath: 3,
   _executablePath: 2,
+  _readLink: 3,
   _canonical: 2,
   _lastSlash: 2,
   _resizePath: 2,
@@ -220,8 +222,8 @@ final class _AssetLoader(
     b.add(CallDirect(_writeError, [b.number(2), text, n]));
   }
 
-  /// Resolve links before replacing the executable name. realpath allocates
-  /// the canonical absolute path, so no fixed path buffer or cwd is needed.
+  /// Resolve links before replacing the executable name. Both paths give
+  /// us an owned, absolute name independent of the working directory.
   /// Store the path only after all bytes, including the NUL, are in place.
   LirFunction locate() {
     final f = WordBuilder(_assetPath), start = f.block(3);
@@ -229,11 +231,9 @@ final class _AssetLoader(
     final failed = f.block()..cold = true;
     final zero = start.number(0);
     failed.end = Return(zero);
-    final (b, executable) = macos
+    final (b, real) = macos
         ? _darwinExecutable(f, start, failed)
-        : (start, _name(start, '/proc/self/exe'));
-    final real = b.add(CallDirect(_canonical, [executable, zero]));
-    if (macos) b.add(CallDirect(nativeFree, [executable]));
+        : _linuxExecutable(f, start, failed);
     final join = f.block();
     b.end = Branch(real, join.edge(), failed.edge());
     final slash = join.add(CallDirect(_lastSlash, [real, join.number(47)]));
@@ -274,6 +274,46 @@ final class _AssetLoader(
     );
     release.add(CallDirect(nativeFree, [path]));
     release.end = Jump(failed.edge());
+    final real = ready.add(CallDirect(_canonical, [path, zero]));
+    ready.add(CallDirect(nativeFree, [path]));
+    return (ready, real);
+  }
+
+  /// /proc/self/exe already names the actual executable. readlink does
+  /// not terminate the string. A full buffer may be a truncated prefix,
+  /// so grow until it fits or the host refuses the allocation or read.
+  (WordBlock, ValueId) _linuxExecutable(
+    WordBuilder f,
+    WordBlock start,
+    WordBlock failed,
+  ) {
+    const pathMax = 4096; // Linux <linux/limits.h>.
+    final source = _name(start, '/proc/self/exe');
+    final zero = start.number(0);
+    final allocate = f.block(1), read = f.block(), check = f.block();
+    final release = f.block()..cold = true;
+    final grow = f.block()..cold = true;
+    final ready = f.block();
+    start.end = Jump(allocate.edge([start.number(pathMax)]));
+    final size = allocate.parameters.single;
+    final path = allocate.add(CallDirect(nativeAllocate, [size]));
+    allocate.end = Branch(path, read.edge(), failed.edge());
+    final n = read.add(CallDirect(_readLink, [source, path, size]));
+    read.end = Branch(
+      read.add(SignedLessI64(n, zero)),
+      release.edge(),
+      check.edge(),
+    );
+    release.add(CallDirect(nativeFree, [path]));
+    release.end = Jump(failed.edge());
+    check.end = Branch(
+      check.add(UnsignedLessI64(n, size)),
+      ready.edge(),
+      grow.edge(),
+    );
+    grow.add(CallDirect(nativeFree, [path]));
+    grow.end = Jump(allocate.edge([grow.add(AddI64(size, size))]));
+    ready.add(StoreWord(ready.add(AddI64(path, n)), zero, .byte));
     return (ready, path);
   }
 }
