@@ -10,7 +10,13 @@ const _sealTo = '.linux.sealTo';
 /// The kernel enters with a 16-byte aligned stack. Every pair is the offset
 /// of a pointer slot and the offset of its referent from the load address.
 /// Seal the relocated constants before exposing any of them to Dart.
-TextSection _armEntry(String main, int count, bool seal, String? finalizer) {
+TextSection _armEntry(
+  String target,
+  int count,
+  bool seal,
+  String? finalizer, {
+  required bool raw,
+}) {
   const sp = Arm64Assembler.stack;
   final a = Arm64Assembler();
   if (count != 0) {
@@ -40,11 +46,23 @@ TextSection _armEntry(String main, int count, bool seal, String? finalizer) {
       ..breakpoint()
       ..bind(ready);
   }
+  a.constant(Arm64Assembler.frame, 0);
+  if (raw) {
+    // The initial stack still belongs to the caller. x0 holds rtld_fini.
+    if (finalizer == null) {
+      a.constant(0, 0);
+    } else {
+      a.address(0, finalizer);
+    }
+    a
+      ..constant(30, 0)
+      ..tailCall(target);
+    return a.finish().text;
+  }
   a
-    ..constant(Arm64Assembler.frame, 0)
     ..load(0, sp, 0)
     ..addSigned(1, sp, 8)
-    ..call(main);
+    ..call(target);
   if (finalizer != null) {
     // There is no loader to run DT_FINI. x19 survives the final call.
     a
@@ -59,7 +77,13 @@ TextSection _armEntry(String main, int count, bool seal, String? finalizer) {
   return a.finish().text;
 }
 
-TextSection _x64Entry(String main, int count, bool seal, String? finalizer) {
+TextSection _x64Entry(
+  String target,
+  int count,
+  bool seal,
+  String? finalizer, {
+  required bool raw,
+}) {
   const ax = X64Assembler.rax, cx = X64Assembler.rcx, dx = X64Assembler.rdx;
   const sp = X64Assembler.rsp, fp = X64Assembler.rbp;
   const di = X64Assembler.rdi, si = X64Assembler.rsi;
@@ -93,11 +117,21 @@ TextSection _x64Entry(String main, int count, bool seal, String? finalizer) {
       ..breakpoint()
       ..bind(ready);
   }
+  a.binary(.xor, fp, fp);
+  if (raw) {
+    // System V starts a process with argc at RSP and rtld_fini in RDX.
+    if (finalizer == null) {
+      a.binary(.xor, dx, dx);
+    } else {
+      a.lea(dx, Memory.relative(finalizer));
+    }
+    a.tailCall(target);
+    return a.finish().text;
+  }
   a
-    ..binary(.xor, fp, fp)
     ..load(di, Memory(sp))
     ..lea(si, Memory(sp, offset: 8))
-    ..call(main);
+    ..call(target);
   if (finalizer != null) {
     // Preserve the status in a System V callee-saved register.
     a

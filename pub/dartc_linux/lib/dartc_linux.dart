@@ -20,20 +20,21 @@ part 'src/syscalls.dart';
 
 /// Builds a Linux executable.
 ///
-/// [entry] is where execution starts. A command without imports supplies its
-/// own entry and relocates its pointers there. With [namesFunctions], tools
-/// like profilers find the name of every function.
+/// [entry] receives the initial stack and optional exit callback after
+/// relocation. Use [linkLinuxCommand] for a returning main function.
+/// With [namesFunctions], profilers find the name of every function.
 ByteImage linkElf(
   NativeObject code,
   ElfMachine machine, {
   required String entry,
   bool namesFunctions = false,
-}) => _ElfImage(
+}) => _executable(
   code.forEntry(entry),
   machine,
-  entry: entry,
-  namesFunctions: namesFunctions,
-).build();
+  entry,
+  namesFunctions,
+  raw: true,
+);
 
 /// Builds a Linux library that programs load as [name].
 Uint8List linkElfLibrary(

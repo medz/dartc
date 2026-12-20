@@ -766,7 +766,13 @@ the prefix up to the maximum page boundary keeps the entire interval
 mapped even on a kernel using smaller pages. With no pointers or no
 constants the corresponding work is absent.
 
-The entry reads `argc` and the start of `argv` on the initial stack and
+With a caller-defined entry, `linkElf` leaves the initial stack intact
+and branches to that entry after initialization. It passes a finalizer
+or zero in [x0](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/include/asm/elf.h#L142-L147)
+or [rdx](https://raw.githubusercontent.com/wiki/hjl-tools/x86-psabi/x86-64-psABI-1.0.pdf#page=34).
+The caller controls process exit.
+
+The command entry reads `argc` and the start of `argv` on the initial stack and
 calls the program with the platform C calling convention. When the object
 specifies an ELF finalizer, the entry runs it once on normal return and
 keeps the status in a callee-saved register. It then passes that status to

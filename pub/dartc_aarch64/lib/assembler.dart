@@ -376,6 +376,12 @@ final class Arm64Assembler([super.calls]) extends Assembler {
     _emit(a64.call(0));
   }
 
+  /// Branch to another fragment without writing the link register.
+  void tailCall(String symbol) {
+    _refs.add(Relocation(offset, .call26, symbol));
+    _emit(a64.branch(0));
+  }
+
   void address(int d, String symbol) {
     _refs.add(Relocation(offset, .page21, symbol));
     _emit(a64.pageAddress(d));

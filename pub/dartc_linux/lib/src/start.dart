@@ -16,34 +16,45 @@ ByteImage linkLinuxCommand(
   ElfMachine machine, {
   required String main,
   required bool namesFunctions,
+}) => _executable(code, machine, main, namesFunctions, raw: false);
+
+ByteImage _executable(
+  NativeObject code,
+  ElfMachine machine,
+  String target,
+  bool namesFunctions, {
+  required bool raw,
 }) {
-  const start = '.linuxEntry';
-  if (code.externals.isEmpty) {
-    final count = code.readOnly.pointers.length + code.data.pointers.length;
-    final seal = code.readOnly.bytes.isNotEmpty;
-    final entry = switch (machine) {
-      .arm64 => _armEntry(main, count, seal, code.finalizer),
-      .x64 => _x64Entry(main, count, seal, code.finalizer),
-    };
-    return linkElf(
-      code.including([Fragment.assembled(start, entry)]),
-      machine,
-      entry: start,
-      namesFunctions: namesFunctions,
-    );
-  }
-  final text = switch (machine) {
-    .arm64 => _armStart(main),
-    .x64 => _x64Start(main),
-  };
-  return linkElf(
-    code.including(
-      [Fragment.assembled(start, text)],
-      imports: const [_libcStart],
-    ),
+  ByteImage build(NativeObject image, String start) => _ElfImage(
+    image,
     machine,
     entry: start,
     namesFunctions: namesFunctions,
+  ).build();
+
+  final hosted = code.externals.isNotEmpty;
+  final count = code.readOnly.pointers.length + code.data.pointers.length;
+  final seal = code.readOnly.bytes.isNotEmpty;
+  final finalizer = code.finalizer;
+  // An interpreter performs this work before a caller's own entry. The
+  // kernel can also enter it directly if the image needs no initialization.
+  if (raw && (hosted || (count == 0 && !seal && finalizer == null))) {
+    return build(code, target);
+  }
+  final text = switch ((hosted, machine)) {
+    (true, .arm64) => _armStart(target),
+    (true, .x64) => _x64Start(target),
+    (false, .arm64) => _armEntry(target, count, seal, finalizer, raw: raw),
+    (false, .x64) => _x64Entry(target, count, seal, finalizer, raw: raw),
+  };
+  final start = raw ? '.linuxInit' : '.linuxEntry';
+  return build(
+    code
+        .including([
+          Fragment.assembled(start, text),
+        ], imports: hosted ? const [_libcStart] : const [])
+        .forEntry(start),
+    start,
   );
 }
 
