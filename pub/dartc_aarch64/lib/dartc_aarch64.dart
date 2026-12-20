@@ -33,12 +33,14 @@ Fragment compileFunction(
   String Function(Declaration) symbolOf, {
   Set<String> pageStarts = const {},
   Map<String, int> isolated = const {},
+  bool lse = false,
 }) =>
     FunctionEmitter(
       function,
       symbol,
       symbolOf,
       pageStarts: pageStarts,
+      lse: lse,
       isolated: isolated,
     ).emit() ??
     FunctionEmitter(
@@ -46,6 +48,7 @@ Fragment compileFunction(
       symbol,
       symbolOf,
       pageStarts: pageStarts,
+      lse: lse,
       isolated: isolated,
       far: true,
     ).emit()!;

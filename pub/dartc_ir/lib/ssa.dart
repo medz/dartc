@@ -324,6 +324,12 @@ const checkCallbackThread = (
 );
 const postCallback = (library: 'dartc:runtime', name: 'postCallback');
 
+/// The native word at an aligned address is replaced only if it matches
+/// the expected value. Return the observed word. Success has acquire and
+/// release ordering, failure has acquire ordering. The three arguments
+/// use the ordinary word calling convention.
+const compareExchangeWord = (library: 'dartc:atomic', name: 'compareExchange');
+
 /// A C object at a byte offset. Its address is never a managed root.
 enum ForeignFormat() {
   signed,

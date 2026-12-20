@@ -336,6 +336,20 @@ final class _Emitter(
             alloc.moveOf(value, .inRegister(r)),
         ]);
         if (variadic) a.constant(_ax, signature.doubles.length);
+        if (target == compareExchangeWord) {
+          // LOCK CMPXCHG [RDI], RDX compares with RAX, returning the old word.
+          a
+            ..mov(_ax, X64Assembler.rsi)
+            .._byte(0xf0)
+            .._memory(0x0fb1, _dx, const Memory(X64Assembler.rdi));
+          if (alloc.tailCalls.contains(id)) {
+            _leave();
+            a.ret();
+          } else {
+            _write(id, _ax);
+          }
+          return;
+        }
         if (alloc.tailCalls.contains(id)) {
           _leave();
           a.tailCall(symbolOf(target));

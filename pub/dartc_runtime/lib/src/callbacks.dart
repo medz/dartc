@@ -113,40 +113,55 @@ LirFunction _environment() {
   return f.finish(signature: _returnsReference);
 }
 
-// Writers publish only a code address and one native word. The owner pops
-// in FIFO order and releases the mutex before invoking any Dart code.
-const _pending = 112, _tail = 120;
-const callbackInboxBytes = 128;
+const _pending = 112;
+const callbackInboxBytes = _pending + 8;
+
+/// Publish a private node or detach the whole chain. The first aligned
+/// load is only a guess. The CAS acquires the actual head, so a sender
+/// never follows a pointer which the owner might already have freed.
+(WordBlock, ValueId) _exchange(
+  WordBuilder f,
+  WordBlock start,
+  ValueId inbox, [
+  ValueId? node,
+]) {
+  final at = start.offset(inbox, _pending);
+  final value = node ?? start.number(0);
+  final attempt = f.block(1), done = f.block();
+  start.end = Jump(attempt.edge([start.read(at, 0)]));
+  final previous = attempt.parameters.single;
+  if (node != null) attempt.write(node, 0, previous);
+  final seen = attempt.call(compareExchangeWord, [at, previous, value]);
+  attempt.end = Branch(
+    attempt.add(EqualI64(seen, previous)),
+    done.edge(),
+    attempt.edge([seen]),
+  );
+  return (done, previous);
+}
 
 /// A sender dedicated to a single destination needs only the payload.
 LirFunction postMessage({Declaration? sender}) {
   final single = sender != null;
   final f = WordBuilder(sender ?? postCallback);
   final b = f.block(single ? 1 : 2), add = f.block(), failed = f.block();
-  final append = f.block(), done = f.block(), first = f.block();
   final node = b.call(nativeAllocate, [b.number(single ? 16 : 24)]);
   b.end = Branch(node, add.edge(), failed.edge());
   failed
     ..cold = true
     ..end = Return(failed.call(abortProcess, []));
-  add
-    ..write(node, 0, add.number(0))
-    ..write(node, 8, b.parameters.first);
+  add.write(node, 8, b.parameters.first);
   if (!single) add.write(node, 16, b.parameters.last);
   final inbox = add.add(DataAddress(callbackInbox));
-  add.lock(inbox);
-  final tail = add.read(inbox, _tail);
-  add.end = Branch(tail, append.edge(), first.edge());
+  final (sent, previous) = _exchange(f, add, inbox, node);
+  final done = f.block(), first = f.block();
+  sent.end = Branch(previous, done.edge(), first.edge());
+  done.end = Return(done.number(0));
+  // Only the first sender can race the owner's transition to waiting.
   first
-    ..write(inbox, _pending, node)
+    ..lock(inbox)
     ..call(_signal, [first.offset(inbox, _ready)])
-    ..end = Jump(done.edge());
-  append
-    ..write(tail, 0, node)
-    ..end = Jump(done.edge());
-  done
-    ..write(inbox, _tail, node)
-    ..end = Return(done.call(_mutexUnlock, [inbox]));
+    ..end = Return(first.call(_mutexUnlock, [inbox]));
   return f.finish();
 }
 
@@ -251,22 +266,29 @@ WordBlock receiveCallbacks(
   final inbox = b.add(DataAddress(callbackInbox));
   // Detach the complete FIFO. Other senders can fill a new queue during
   // delivery. The owner finishes the detached batch before polling again.
-  final lock = f.block(), empty = f.block(), take = f.block();
+  final lock = f.block(), empty = f.block(), detach = f.block();
   b.end = Jump(lock.edge());
   lock
     ..lock(inbox)
     ..end = Jump(poll.edge());
-  final head = poll.read(inbox, _pending);
-  poll.end = Branch(head, take.edge(), empty.edge());
+  final (ready, latest) = _exchange(f, poll, inbox);
+  ready.end = Branch(latest, detach.edge(), empty.edge());
   empty.end = Branch(empty.read(data, _active), wait.edge(), done.edge());
   wait
     ..wait(inbox, _ready)
     ..end = Jump(poll.edge());
-  final zero = take.number(0);
-  take
-    ..write(inbox, _pending, zero)
-    ..write(inbox, _tail, zero)
-    ..unlock(inbox);
+  // Reverse only detached nodes, restoring publication order. The next
+  // sender can already start a new batch.
+  final reverse = f.block(2), take = f.block();
+  final zero = detach.number(0);
+  detach
+    ..unlock(inbox)
+    ..end = Jump(reverse.edge([latest, zero]));
+  final [head, earlier] = reverse.parameters;
+  final rest = reverse.read(head, 0);
+  reverse
+    ..write(head, 0, earlier)
+    ..end = Branch(rest, reverse.edge([rest, head]), take.edge());
   // A non-keeping listener can outlive main. Its static synchronization
   // objects remain valid until process exit.
   done.unlock(inbox);

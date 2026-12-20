@@ -873,17 +873,25 @@ first goes to any matching Dart handler. An exception reaching the native
 boundary returns the registered exceptional value.
 
 A [listener](src/sdk/std/lib/ffi/ffi.dart#L431-L450) has two entries.
-The native thread copies one word and a code address to a FIFO under a
-mutex. The owning thread takes the message, unlocks and runs the Dart
-body. A pointer in that word still belongs to the caller until delivery
-completes. The [example](test/callbacks/listener.dart) arranges to free its
-payload in the receiving callback. The sender never reads the Dart heap.
+The native sender publishes one word and a destination with a release
+compare-and-exchange. Only the first sender in a batch takes the mutex to
+wake the owner. The owner checks for work under the same mutex before it
+waits. It acquires the chain, unlocks and reverses the detached messages
+into publication order. A [single destination](test/callbacks/batch.dart)
+without a traced context consumes a whole batch without storing a code
+address in every message. A pointer in the payload still belongs to the
+caller until delivery completes. The [example](test/callbacks/listener.dart)
+arranges to free it in the receiving callback. The sender never reads the
+Dart heap.
 
 The [registration](pub/dartc_runtime/lib/src/callbacks.dart) owns a traced
 closure context while open or while a delivery is outstanding.
 [`close`](src/sdk/std/lib/ffi/ffi.dart#L502-L530) removes the keep-alive
 contribution once, including inside the callback. A queued message keeps
-its context through delivery. Commands use one static entry per site in
+its context through delivery. For a traced listener the owner publishes
+the release after all accepted messages, even when closing from the middle
+of a detached batch. Scalar captures need storage only for the lifetime of
+the command. Commands use one static entry per site in
 `main` with a single live registration. A synchronous site in a loop
 must close before the next iteration. The admitted signatures take a
 word-sized integer or pointer and return a word-sized integer or void.

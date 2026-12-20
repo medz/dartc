@@ -7,14 +7,23 @@ void main() {
   final lib = DynamicLibrary.open('./host');
   final send = lib
       .lookupFunction<Void Function(Address), void Function(Address)>('batch');
-  var sum = 4;
+  var up = 0, down = 0;
   late final NativeCallable<Notice> listener;
   listener = NativeCallable<Notice>.listener((int n) {
-    if (n < 0) listener.close();
-    sum += n;
-    print(sum);
+    // The two producers can interleave. Each stream must remain ordered.
+    if (n == 0) {
+      listener.close();
+      print(up - down);
+    } else if (n > 0) {
+      up++;
+      if (n != up) print(n);
+      if (n == 4097) print(up - down);
+    } else {
+      down--;
+      if (n != down) print(n);
+    }
   });
   send(listener.nativeFunction);
   lib.close();
-  print(sum);
+  print(up - down);
 }

@@ -37,10 +37,23 @@ void post(Listener listener) {
   offer(1);
 }
 
-void batch(void (*send)(int64_t)) {
-  send(33);
-  send(-6);
-  send(11);
+typedef void (*Notice)(int64_t);
+struct series { Notice send; int step; };
+
+static void *publish(void *input) {
+  struct series *s = input;
+  for (int i = 1; i <= 4096; ++i) s->send(s->step * i);
+  return NULL;
+}
+
+void batch(Notice send) {
+  pthread_t a, b;
+  struct series up = {send, 1}, down = {send, -1};
+  if (pthread_create(&a, NULL, publish, &up) ||
+      pthread_create(&b, NULL, publish, &down) ||
+      pthread_join(a, NULL) || pthread_join(b, NULL)) abort();
+  send(0);
+  send(4097);
 }
 
 int64_t consume(int64_t *p) {

@@ -5,13 +5,43 @@ import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:test/test.dart';
 
-List<int> _words(LirFunction fn) {
-  final code = compileFunction(fn, fn.declaration.name, (d) => d.name).code;
+List<int> _words(LirFunction fn, {bool lse = false}) {
+  final code = compileFunction(
+    fn,
+    fn.declaration.name,
+    (d) => d.name,
+    lse: lse,
+  ).code;
   final data = ByteData.sublistView(code);
   return [for (var i = 0; i < code.length; i += 4) data.getUint32(i, .little)];
 }
 
 void main() {
+  test('word CAS returns the observed value on both ARM64 baselines', () {
+    const v = ValueId.new;
+    const args = [ValueId(0), ValueId(1), ValueId(2)];
+    final fn = LirFunction(
+      (library: 'test', name: 'exchange'),
+      [
+        BasicBlock(const BlockId(0), args, [
+          (v(3), CallDirect(compareExchangeWord, args)),
+        ], Return(v(3))),
+      ],
+    );
+    expect(_words(fn), [
+      0xc85ffc03,
+      0xeb01007f,
+      0x54000081,
+      0xc804fc02,
+      0xb5ffff84,
+      0x14000002,
+      0xd5033f5f,
+      0xaa0303e0,
+      0xd65f03c0,
+    ]);
+    expect(_words(fn, lse: true), [0xc8e1fc02, 0xaa0103e0, 0xd65f03c0]);
+  });
+
   test('an indirect call protects the address from argument moves', _indirect);
 
   test('a live sign can choose the magnitude and decide the exit', _sign);

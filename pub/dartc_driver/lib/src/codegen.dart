@@ -92,6 +92,7 @@ final class _Codegen(
     ({Declaration sender, Declaration body})? listener,
   }) async {
     if (listener != null) {
+      _signatures?[compareExchangeWord] = 3;
       _signatures?.addAll(
         threadImports(linux: target.system == .linux, adaptive: false),
       );
@@ -296,6 +297,7 @@ Fragment _compileFunction(
     symbol,
     symbolOf,
     isolated: isolated,
+    lse: target == .macosArm64,
     // Only dartc's Mach-O layout starts the heap state on a page. A host
     // linker places it anywhere, so each access names its low bits.
     pageStarts: target == .macosArm64 && !hostLinked

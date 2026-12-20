@@ -6,6 +6,14 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('word CAS compares and returns through RAX', () {
+    final f = WordBuilder((library: 'test', name: 'exchange'));
+    final b = f.block(3);
+    b.end = Return(b.add(CallDirect(compareExchangeWord, b.parameters)));
+    final code = compileFunction(f.finish(), 'exchange', (d) => d.name).code;
+    expect(code, [0x48, 0x89, 0xf0, 0xf0, 0x48, 0x0f, 0xb1, 0x17, 0xc3]);
+  });
+
   _integerTests();
   _memoryTests();
 

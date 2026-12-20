@@ -12,8 +12,13 @@ extension on FunctionEmitter {
         _allocation.moveOf(argument, .inRegister(register)),
     ]);
     if (tail) _restoreFrame();
-    _calls.add(CallSite(_words.length * 4, symbolOf(target)));
-    _words.add(tail ? branch(0) : call(0));
+    if (target == compareExchangeWord) {
+      _words.addAll(compareExchange(lse: lse));
+      if (tail) _words.add(returnToLink);
+    } else {
+      _calls.add(CallSite(_words.length * 4, symbolOf(target)));
+      _words.add(tail ? branch(0) : call(0));
+    }
     _flags = null;
     _safepoint(id);
     if (!tail) _write(id, resultRegister(signature));

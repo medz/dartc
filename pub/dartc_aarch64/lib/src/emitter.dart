@@ -25,6 +25,7 @@ final class FunctionEmitter(
   final String symbol,
   final String Function(Declaration) symbolOf, {
   final bool far = false,
+  final bool lse = false,
   final bool fallThrough = false,
   final Set<String> pageStarts = const {},
   final Map<String, int> isolated = const {},
