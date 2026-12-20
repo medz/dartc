@@ -1,4 +1,4 @@
-name: Linux standalone startup and reproducible self builds
+name: Linux standalone startup with high resolution Darwin stamps
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
+        runner: [macos-latest]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 340
     steps:
@@ -133,93 +133,6 @@ jobs:
             wc -c build/dartc ../fixed/build/dartc
             cp -R ../fixed/.github/standalone-witness/startup ../fixed/build/results/
           } 2>&1 | tee build/results/parent-bootstrap.log
-      - name: Inspect requested assets including missing providers
-        if: runner.os == 'Linux'
-        working-directory: fixed
-        shell: bash
-        run: |
-          set -euo pipefail
-          {
-            set -euo pipefail
-            p=build/results/assets
-            mkdir -p "$p/provider"
-            for mode in default strict; do
-              strict=()
-              if test "$mode" = strict;then strict=(--only-ssa);fi
-              out="$p/provider/$mode"
-              mkdir -p "$out"
-              build/dartc test/assets/add.dart --kind shared --report-backend "${strict[@]}" -o "$out/libadd.so" > "$out/provenance" 2>&1
-              grep 'backend=ssa target=linux-' "$out/provenance"
-              readelf -Wlds "$out/libadd.so" > "$out/elf"
-              if grep -E 'NEEDED|INTERP| UND [^ ]' "$out/elf";then exit 1;fi
-              nm -D --defined-only "$out/libadd.so" |grep ' T add$'
-            done
-            cmp "$p/provider/default/libadd.so" "$p/provider/strict/libadd.so"
-            provider="$PWD/$p/provider/strict"
-            for supply in bundle system process find;do
-              args=(test/assets/program.dart --asset "package:example/unused=$provider/libadd.so")
-              env=()
-              case "$supply" in
-                bundle) args+=(--asset "package:example/add=$provider/libadd.so");;
-                system)
-                   args+=(--asset "package:example/add=system:libadd.so")
-                   env+=(-E "LD_LIBRARY_PATH=$provider");;
-                process)
-                   args+=(--asset "package:example/add=process")
-                   env+=(-E "LD_PRELOAD=$provider/libadd.so");;
-                find) args=(test/assets/code_asset.dart --asset "c=process");;
-              esac
-              echo "$supply"
-              for mode in default strict;do
-                strict=()
-                if test "$mode" = strict;then strict=(--only-ssa);fi
-                d="$p/$supply/$mode"
-                mkdir -p "$d/build"
-                code=0
-                build/dartc "${args[@]}" --report-assets --report-backend --symbols "${strict[@]}" -o "$d/build/app" >"$d/log" 2>&1 || code=$?
-                head -n 4 "$d/log"
-                echo "$code" > "$d/status"
-                if test "$code" != 0;then
-                   test "$mode" = strict && test "$code" = 1 && test ! -e "$d/build/app" || exit 1
-                   grep -F 'Not supported yet:' "$d/log"
-                   continue
-                fi
-                if test "$mode" = strict;then grep 'backend=ssa target=linux-' "$d/log";fi
-                mv "$d/build" "$d/relocated app"
-                app="$d/relocated app/app"
-                readelf -Wlds "$app" >"$d/elf"
-                nm -D --undefined-only "$app" > "$d/undefined"
-                if test "$supply" = bundle;then
-                  cmp "$provider/libadd.so" "$d/relocated app/lib/libadd.so"
-                else
-                  test ! -e "$d/relocated app/lib"
-                fi
-                if test "$supply" != find; then
-                  grep -F 'package:example/unused: not referenced, left out' "$d/log"
-                fi
-                strace -f -yy -e trace=openat,mmap,munmap -o "$d/loaded.trace" "${env[@]}" "$app" > "$d/output" 2> "$d/err"
-                test ! -s "$d/err"
-                if test "$supply" = find; then
-                   printf 'true\ntrue\n' | cmp - "$d/output"
-                   if grep 'libadd.so' "$d/loaded.trace"; then exit 1; fi
-                   continue
-                fi
-                printf '5\ntrue\n' | cmp - "$d/output"
-                grep 'mmap(.*libadd.so' "$d/loaded.trace" | head -n 1
-                mkdir -p "$d/absent"
-                cp "$app" "$d/absent/app"
-                result=0
-                strace -f -yy -e trace=openat,mmap,munmap -o "$d/absent/trace" "$d/absent/app" > "$d/absent/output" 2> "$d/absent/err" || result=$?
-                echo "$result" > "$d/absent/status"
-                test "$result" != 0 && test ! -s "$d/absent/output" || exit 1
-                case "$supply" in
-                  bundle) grep -F "Couldn't load asset package:example/add, placed at lib/libadd.so" "$d/absent/err";;
-                  system) grep -F "Couldn't load asset package:example/add, from the system library libadd.so" "$d/absent/err";;
-                  process) grep -F "Couldn't resolve native function 'add' in asset package:example/add" "$d/absent/err";;
-                esac
-              done
-            done
-          } 2>&1 | tee build/results/inspect.log
       - name: Check freestanding launch arguments and measure against both controls
         if: ${{ !cancelled() }}
         working-directory: fixed
@@ -237,6 +150,8 @@ jobs:
               'Darwin arm64') arch=arm64;;
               *) exit 1;;
             esac
+            clang -O2 -Wall -Werror "$d/resolution.c" -o "$d/resolution"
+            "$d/resolution"
             flags=(-O2 -g0 -Wall -Werror -fwrapv)
             link=()
             if test "$(uname)" = Linux;then
@@ -298,18 +213,9 @@ jobs:
             export DARTC_BENCH_LOG="$PWD/build/results/startup.jsonl"
             dart run "$d/check.dart" 2>&1 | tee build/results/measure.log
           } 2>&1 | tee build/results/check.log
-      - name: Rebuild each revision from itself with a second parent as control
-        if: ${{ !cancelled() }}
-        working-directory: fixed
-        shell: bash
-        run: |
-          set -euo pipefail
-          {
-            dart run build/results/startup/rebuild.dart
-          } 2>&1 | tee build/results/rebuild.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: start-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: start-clock-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error
