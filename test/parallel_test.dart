@@ -104,11 +104,11 @@ void main() {
         (['x'], 'FormatException'),
         (<String>[], 'StateError'),
       ]) {
-        expect(await runTestProgram(program, arguments: args), (
-          exitCode: 1,
-          stdout: '',
-          stderr: 'Unhandled exception: $error\n',
-        ));
+        // dartc reports the first uncaught failure on stderr. Its punctuation
+        // and the rendering of a stack trace are not language requirements.
+        final run = (await runTestProgram(program, arguments: args))!;
+        expect((run.exitCode, run.stdout), (1, ''));
+        expect(run.stderr, contains(error));
       }
     }
   });

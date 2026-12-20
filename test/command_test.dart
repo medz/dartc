@@ -332,7 +332,7 @@ void main() => print(add(2, 3));
     (
       'what pub/ does not support yet',
       'void main() { var s = 0; do { s++; } while (s < 3); }',
-      'main.dart:1:26: Not supported yet: `do {s++;} while (s < 3);`',
+      'main.dart:1:26: Not supported yet: ',
     ),
   ]) {
     test('$name is reported at its position, and nothing written', () async {

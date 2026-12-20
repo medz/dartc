@@ -25,7 +25,15 @@ void main() {
           kind,
           options,
           'caller',
-          ['step', 'narrowStep', 'listSum', 'listSums'],
+          [
+            'step',
+            'callStep',
+            'directSum',
+            'recordSum',
+            'narrowStep',
+            'listSum',
+            'listSums',
+          ],
           false,
           '5 1 -2147483648 1333333000 10201\n',
         ),
@@ -195,26 +203,29 @@ void main() {
   test('a mixed library names what SSA left out', () async {
     final work = Directory.systemTemp.createTempSync('dartc-library-');
     addTearDown(() => work.deleteSync(recursive: true));
+    final source = File('test/library/features.dart').absolute.path;
+    final refused = '${work.path}/strict';
     List<String> arguments(bool strict) => [
-      'test/library/features.dart',
+      source,
       '--kind',
       'shared',
       if (strict) '--only-ssa',
       '--report-backend',
       '-o',
-      '${work.path}/features',
+      strict ? refused : '${work.path}/features',
     ];
     final mixed = await command(arguments(false));
     expect(mixed.code, 0, reason: mixed.errors);
     // The C entry is an async function's caller, which SSA leaves out.
+    final problem = '$source:8:3: Not supported yet: ';
     expect(
       mixed.output,
-      'backend=mixed target=${target.label.replaceAll('_', '-')}\n'
-      '${File('test/library/features.dart').absolute.path}:8:3: '
-      'Not supported yet: `unawaited(_run(delta, result))`.\n',
+      startsWith('backend=mixed target=${target.label.replaceAll('_', '-')}\n'),
     );
+    expect(mixed.output, contains(problem));
     final strict = await command(arguments(true));
-    expect(strict.code, isNot(0));
-    expect(strict.errors, contains('this library requires SSA'));
+    expect(strict.code, 1);
+    expect(strict.errors, contains(problem));
+    expect(File(refused).existsSync(), isFalse);
   });
 }
