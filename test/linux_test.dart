@@ -56,15 +56,20 @@ void main() {
           '-o',
           file,
         ]);
-        expect(built.code, 0, reason: built.errors);
-        expect(built.output, startsWith('backend=ssa '));
+        expect(built, (
+          code: 0,
+          output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
+          errors: '',
+        ));
         final elf = await Process.run(
           'readelf',
-          ['-Wlds', file],
+          ['-Whlds', file],
           environment: {'LC_ALL': 'C'},
         );
         expect(elf.exitCode, 0, reason: '${elf.stderr}');
         final headers = elf.stdout as String;
+        final machine = target == .linuxArm64 ? 'AArch64' : 'X86-64';
+        expect(headers, matches(RegExp('Machine:[^\\n]*$machine')));
         expect(headers, contains('Symbol table'));
         expect(headers, isNot(contains('INTERP')));
         expect(headers, isNot(contains('(NEEDED)')));

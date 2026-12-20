@@ -186,44 +186,75 @@ String digest(String path) =>
     sha256.convert(File(path).readAsBytesSync()).toString();
 String variant = '';
 
+const limit = ['prlimit', '--stack=8388608:8388608', '--'];
+ProcessResult isolated(List<String> args) {
+  final command = [if (uid != '0') 'sudo', ...limit, ...args];
+  return Process.runSync(command.first, command.skip(1).toList());
+}
+
+// A host could silently supply a dynamic loader. Require the same code and
+// observations inside an empty root as well as in the regular file system.
+bool mappings(ProcessResult r, String image, File log, Call c, String output) {
+  final report = r.stderr as String;
+  log.writeAsStringSync(report);
+  final images = <String>{};
+  for (final line in const LineSplitter().convert(report)) {
+    if (!RegExp(r'^[0-9a-f]+-[0-9a-f]+ ').hasMatch(line)) continue;
+    final columns = line.split(RegExp(r'\s+'));
+    if (columns[1].contains('wx')) return false;
+    if (columns.length >= 6 && columns[5].startsWith('/')) {
+      images.add(columns.skip(5).join(' '));
+    }
+  }
+  return r.exitCode == c.status &&
+      r.stdout == output &&
+      (c.error.isEmpty || report.contains(c.error)) &&
+      report.contains('# exec\n') &&
+      report.contains('# exit\n') &&
+      images.length == 1 &&
+      images.single == image;
+}
+
 void check(String name, Call c, int index) {
   final path = '$root/$variant/$name';
   final tag = '$path-$index';
-  final args = [
-    if (uid != '0') 'sudo',
+  final r = isolated([
     'chroot',
     '--userspec=65534:65534',
     '$path.empty',
     '/app',
     ...c.args,
-  ];
-  final r = Process.runSync(args[0], args.skip(1).toList());
+  ]);
   File('$tag.out').writeAsStringSync(r.stdout);
   File('$tag.err').writeAsStringSync(r.stderr);
   final match = c.accepts(r);
-  // A second run outside the jail could find a loader. Check that run too.
-  final trace = Process.runSync('$root/show', [path, ...c.args]);
-  final report = trace.stderr as String;
-  File('$tag.maps').writeAsStringSync(report);
-  final images = <String>{};
-  var wx = false;
-  for (final line in const LineSplitter().convert(report)) {
-    if (!RegExp(r'^[0-9a-f]+-[0-9a-f]+ ').hasMatch(line)) continue;
-    final columns = line.split(RegExp(r'\s+'));
-    if (columns[1].contains('wx')) wx = true;
-    if (columns.length >= 6 && columns[5].startsWith('/')) {
-      images.add(columns.skip(5).join(' '));
-    }
+  final host = [...limit, '$root/show', path, ...c.args];
+  final trace = Process.runSync(host.first, host.skip(1).toList());
+  final file = File(path).resolveSymbolicLinksSync();
+  final outer = mappings(trace, file, File('$tag.maps'), c, r.stdout);
+  final inside = isolated(['$root/show', '--empty', '$path.empty', ...c.args]);
+  final inner = mappings(inside, '/app', File('$tag.empty.maps'), c, r.stdout);
+  final report = inside.stderr as String;
+  final clones = [
+    for (final hit in RegExp(
+      r'^# clone (-?\d+)$',
+      multiLine: true,
+    ).allMatches(report))
+      int.parse(hit[1]!),
+  ];
+  final bool scheduled;
+  if (name == 'test-parallel-loops' && variant == 'fixed') {
+    scheduled = index == 0
+        ? clones.length == 1 && clones.single > 0
+        : clones.isEmpty;
+  } else {
+    scheduled = true;
   }
   final maps =
-      trace.exitCode == c.status &&
-      trace.stdout == r.stdout &&
-      (c.error.isEmpty || report.contains(c.error)) &&
-      report.contains('# exec\n') &&
-      report.contains('# exit\n') &&
-      images.length == 1 &&
-      images.single == File(path).resolveSymbolicLinksSync() &&
-      !wx;
+      outer &&
+      inner &&
+      scheduled &&
+      report.startsWith('# isolated uid=65534 gid=65534 stack=8388608\n');
   record({
     'name': name,
     'variant': variant,
@@ -233,7 +264,10 @@ void check(String name, Call c, int index) {
     'answer': match,
     'maps': maps,
     'mapExit': trace.exitCode,
-    'images': images.toList(),
+    'outer': outer,
+    'inner': inner,
+    'clones': clones,
+    'innerExit': inside.exitCode,
     'stdout': digest('$tag.out'),
     'stderr': digest('$tag.err'),
   });
@@ -337,6 +371,7 @@ void main(List<String> args) {
     'strict': ['--only-ssa'],
     'plain': ['--only-ssa', '--no-simplify-mir', '--symbols'],
     'parallel': ['--only-ssa', '--parallel=auto', '--symbols'],
+    'fixed': ['--only-ssa', '--parallel=1,none', '--symbols'],
   };
   record({
     'compiler': digest(compiler),
