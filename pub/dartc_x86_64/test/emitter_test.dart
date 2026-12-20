@@ -6,6 +6,14 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('the System V thread pointer comes from FS at offset zero', () {
+    final f = WordBuilder((library: 'test', name: 'thread'));
+    final b = f.block();
+    b.end = Return(b.add(ThreadPointer()));
+    final code = compileFunction(f.finish(), 'thread', (d) => d.name).code;
+    expect(code, [0x64, 0x48, 0x8b, 4, 0x25, 0, 0, 0, 0, 0xc3]);
+  });
+
   test('word CAS compares and returns through RAX', () {
     final f = WordBuilder((library: 'test', name: 'exchange'));
     final b = f.block(3);

@@ -6,6 +6,25 @@ typedef _Callbacks = ({
   ({Declaration sender, Declaration body})? single,
 });
 
+extension on _Callbacks {
+  HeapRoots roots(Set<String> called) => HeapRoots(
+    suspended: called.contains(suspendedFrames) ? suspendedFrames : null,
+    globals: called.contains(callbackRoots) ? callbackRoots : null,
+    count: called.contains(callbackRoots) ? count : 0,
+  );
+
+  Map<String, int> storage(Set<String> called) => {
+    if (called.contains(suspendedFrames)) suspendedFrames: 8,
+    if (called.contains(callbackRoots)) callbackRoots: count * 8,
+    if (called.contains(callbackScalars)) callbackScalars: words * 8,
+    if (called.contains(_serviceSymbol(openCallback)))
+      callbackState: callbackBytes(count)
+    else if (called.contains(callbackState))
+      callbackState: 8,
+    if (called.contains(callbackInbox)) callbackInbox: callbackInboxBytes,
+  };
+}
+
 /// Consumes the selected bodies once, without retaining source units.
 typedef EmitCommand = Future<CommandImage> Function();
 

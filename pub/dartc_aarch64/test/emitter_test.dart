@@ -17,30 +17,21 @@ List<int> _words(LirFunction fn, {bool lse = false}) {
 }
 
 void main() {
-  test('word CAS returns the observed value on both ARM64 baselines', () {
-    const v = ValueId.new;
-    const args = [ValueId(0), ValueId(1), ValueId(2)];
+  test('the System V thread pointer comes from TPIDR_EL0', () {
+    final id = ValueId(0);
     final fn = LirFunction(
-      (library: 'test', name: 'exchange'),
+      (library: 'test', name: 'thread'),
       [
-        BasicBlock(const BlockId(0), args, [
-          (v(3), CallDirect(compareExchangeWord, args)),
-        ], Return(v(3))),
+        BasicBlock(const BlockId(0), [], [(id, ThreadPointer())], Return(id)),
       ],
     );
-    expect(_words(fn), [
-      0xc85ffc03,
-      0xeb01007f,
-      0x54000081,
-      0xc804fc02,
-      0xb5ffff84,
-      0x14000002,
-      0xd5033f5f,
-      0xaa0303e0,
-      0xd65f03c0,
-    ]);
-    expect(_words(fn, lse: true), [0xc8e1fc02, 0xaa0103e0, 0xd65f03c0]);
+    expect(_words(fn), [0xd53bd040, 0xd65f03c0]);
   });
+
+  test(
+    'word CAS returns the observed value on both ARM64 baselines',
+    _exchange,
+  );
 
   test('an indirect call protects the address from argument moves', _indirect);
 
@@ -104,6 +95,31 @@ void main() {
     expect(instructions(33).first, 0x8b001400); // ADD X0, X0, X0, LSL #5
     expect(instructions(31, keep: true), isNot(contains(0xcb000031)));
   });
+}
+
+void _exchange() {
+  const v = ValueId.new;
+  const args = [ValueId(0), ValueId(1), ValueId(2)];
+  final fn = LirFunction(
+    (library: 'test', name: 'exchange'),
+    [
+      BasicBlock(const BlockId(0), args, [
+        (v(3), CallDirect(compareExchangeWord, args)),
+      ], Return(v(3))),
+    ],
+  );
+  expect(_words(fn), [
+    0xc85ffc03,
+    0xeb01007f,
+    0x54000081,
+    0xc804fc02,
+    0xb5ffff84,
+    0x14000002,
+    0xd5033f5f,
+    0xaa0303e0,
+    0xd65f03c0,
+  ]);
+  expect(_words(fn, lse: true), [0xc8e1fc02, 0xaa0103e0, 0xd65f03c0]);
 }
 
 void _shifts() {

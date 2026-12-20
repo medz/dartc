@@ -432,6 +432,13 @@ final class LibraryMir(
 
   final _nonthrowingLeaves = <ExecutableElement, bool>{};
 
+  bool _localInt(Element? variable, ExecutableElement owner) =>
+      variable is VariableElement &&
+      variable is LocalElement &&
+      variable.enclosingElement == owner &&
+      !variable.isLate &&
+      _int(variable.type);
+
   // These nodes lower to scalar MIR with no calls, reads of nonlocal state,
   // or operations that report an exception.
   bool _nonthrowingLeaf(ExecutableElement e) => _nonthrowingLeaves.putIfAbsent(
@@ -439,12 +446,7 @@ final class LibraryMir(
     () {
       final body = _bodyOf(e);
       if (body == null || body.isAsynchronous || body.isGenerator) return false;
-      bool local(Element? v) =>
-          v is VariableElement &&
-          v is LocalElement &&
-          v.enclosingElement == e &&
-          !v.isLate &&
-          _int(v.type);
+      bool local(Element? v) => _localInt(v, e);
       // A loop of local word operations needs no exception output area.
       // This establishes no bound on its work. Scalar scheduling separately
       // proves termination and independence on the emitted MIR.

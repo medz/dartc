@@ -9,21 +9,24 @@ AccessWidth _width(int bytes) => switch (bytes) {
 };
 
 extension on _Lowering {
-  /// All supported ABIs return pthread_t in one word. An identical
-  /// representation proves identity. Leave any other comparison to
-  /// pthread_equal. The check precedes every read of a Dart context.
+  /// Compare the still-live owner's System V thread pointer before any
+  /// context read. Darwin leaves comparison of unequal handles to POSIX.
   Null _checkOwner() {
-    final compare = _label(), stop = _label(), enter = _label();
-    final thread = _add(CallDirect(currentThread, []));
+    final stop = _label(), enter = _label();
+    final thread = _add(threadIdentity(systemV: systemV));
     final owner = _add(LoadWord(_add(DataAddress(callbackState)), .word));
-    final same = _add(EqualI64(thread, owner));
-    _split(Branch(same, Edge(enter), Edge(compare)), compare, const []);
-    final check = _add(CallDirect(sameThread, [thread, owner]));
+    var same = _add(EqualI64(thread, owner));
+    if (!systemV) {
+      final compare = _label();
+      _split(Branch(same, Edge(enter), Edge(compare)), compare, const []);
+      final check = _add(CallDirect(sameThread, [thread, owner]));
+      same = _add(ZeroExtendI32(check));
+    }
     _split(
-      Branch(_add(ZeroExtendI32(check)), Edge(enter), Edge(stop)),
+      Branch(same, Edge(enter), Edge(stop)),
       stop,
       const [],
-      cold: true,
+      cold: !systemV,
     );
     _split(
       Return(_add(CallDirect(abortProcess, []))),

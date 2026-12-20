@@ -5,56 +5,12 @@ import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('select an exceptional return without speculating a read', () {
-    const b = BlockId.new, v = ValueId.new;
-    LirFunction choose(MirOp other) => MirFunction(
-      (library: 'test', name: 'choose'),
-      [
-        BasicBlock(
-          b(0),
-          [v(0), v(1)],
-          [],
-          Branch(v(0), Edge(b(1)), Edge(b(2))),
-        ),
-        BasicBlock(
-          b(1),
-          [],
-          [(v(2), IntLiteral(-1))],
-          Return(v(2)),
-          cold: true,
-        ),
-        BasicBlock(b(2), [], [(v(3), other)], Return(v(3))),
-      ],
-    ).lower();
-    expect(
-      choose(IntAdd(v(1), v(1))).blocks.single.definitions.last.$2,
-      isA<SelectI64>(),
-    );
-    expect(choose(ReadCell(v(1), 0)).blocks, hasLength(3));
-  });
+  test(
+    'select an exceptional return without speculating a read',
+    _exceptionalReturn,
+  );
 
-  test('a product with a comparison chooses between a word and zero', () {
-    const b = BlockId.new, v = ValueId.new;
-    final f = MirFunction(
-      (library: 'test', name: 'clamp'),
-      [
-        BasicBlock(
-          b(0),
-          [v(0), v(1)],
-          [(v(2), IntLess(v(0), v(1))), (v(3), IntMultiply(v(1), v(2)))],
-          Return(v(3)),
-        ),
-      ],
-    ).lower();
-    final ops = f.blocks.single.definitions.map((d) => d.$2);
-    expect(ops, isNot(contains(isA<MulI64>())));
-    expect(
-      ops.whereType<SelectI64>().single,
-      isA<SelectI64>()
-          .having((s) => s.condition, 'condition', v(2))
-          .having((s) => s.ifTrue, 'ifTrue', v(1)),
-    );
-  });
+  test('a product with a comparison chooses between a word and zero', _product);
 
   test('a carried choice can split a complete set of cases by bit', () {
     const b = BlockId.new, v = ValueId.new;
@@ -111,4 +67,44 @@ void main() {
     expect(masks(7), [7]);
     expect(masks(5, shared: true), [5]);
   });
+}
+
+void _exceptionalReturn() {
+  const b = BlockId.new, v = ValueId.new;
+  LirFunction choose(MirOp other) => MirFunction(
+    (library: 'test', name: 'choose'),
+    [
+      BasicBlock(b(0), [v(0), v(1)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
+      BasicBlock(b(1), [], [(v(2), IntLiteral(-1))], Return(v(2)), cold: true),
+      BasicBlock(b(2), [], [(v(3), other)], Return(v(3))),
+    ],
+  ).lower();
+  expect(
+    choose(IntAdd(v(1), v(1))).blocks.single.definitions.last.$2,
+    isA<SelectI64>(),
+  );
+  expect(choose(ReadCell(v(1), 0)).blocks, hasLength(3));
+}
+
+void _product() {
+  const b = BlockId.new, v = ValueId.new;
+  final f = MirFunction(
+    (library: 'test', name: 'clamp'),
+    [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [(v(2), IntLess(v(0), v(1))), (v(3), IntMultiply(v(1), v(2)))],
+        Return(v(3)),
+      ),
+    ],
+  ).lower();
+  final ops = f.blocks.single.definitions.map((d) => d.$2);
+  expect(ops, isNot(contains(isA<MulI64>())));
+  expect(
+    ops.whereType<SelectI64>().single,
+    isA<SelectI64>()
+        .having((s) => s.condition, 'condition', v(2))
+        .having((s) => s.ifTrue, 'ifTrue', v(1)),
+  );
 }

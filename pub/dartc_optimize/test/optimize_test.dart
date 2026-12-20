@@ -6,56 +6,12 @@ import 'package:test/test.dart';
 const _sum = (library: 'test', name: 'sum');
 
 void main() {
-  test('only a balanced, unobserved callback lifetime can disappear', () {
-    const v = ValueId.new;
-    Map<Declaration, MirFunction> program({
-      int close = 0,
-      bool reads = false,
-    }) => {
-      _sum: MirFunction(_sum, [
-        BasicBlock(const BlockId(0), [], [
-          (v(0), IntLiteral(0)),
-          (v(1), NullLiteral()),
-          (v(2), StaticCall(openCallback, [v(0), v(1)])),
-          (v(3), StaticCall(checkCallbackThread, [])),
-          if (reads) (v(4), StaticCall(callbackKeepsAlive, [v(0)])),
-          (v(5), IntLiteral(close)),
-          (v(6), StaticCall(closeCallback, [v(5)])),
-        ], Return(v(1))),
-      ]),
-    };
-    expect(scopeCallbacks(_sum, program())[_sum]!.callees, {
-      checkCallbackThread,
-    });
-    for (final input in [program(close: 1), program(reads: true)]) {
-      expect(scopeCallbacks(_sum, input), same(input));
-    }
-  });
+  test(
+    'only a balanced, unobserved callback lifetime can disappear',
+    _callbacks,
+  );
   test('borrow only the final use of a private String', _stringOutput);
-  test('a test used only on the back edge keeps its operands', () {
-    const v = ValueId.new, b = BlockId.new;
-    final blocks = pruneUnusedTests([
-      BasicBlock(
-        b(0),
-        [v(0)],
-        [(v(1), IntLiteral(0))],
-        Jump(Edge(b(1), [v(1)])),
-      ),
-      BasicBlock(
-        b(1),
-        [v(2)],
-        [
-          (v(3), IntLiteral(7)),
-          (v(4), IntLess(v(0), v(3))),
-          (v(5), IntLiteral(9)),
-          (v(6), WordEquals(v(0), v(5))),
-        ],
-        Branch(v(2), Edge(b(2)), Edge(b(1), [v(4)])),
-      ),
-      BasicBlock(b(2), [], [], Return(v(2))),
-    ]);
-    expect(blocks[1].definitions.map((d) => d.$1), [v(3), v(4)]);
-  });
+  test('a test used only on the back edge keeps its operands', _backEdge);
 
   test('a block that only returned what the recursive arms add is removed '
       'once both arms loop', () {
@@ -108,6 +64,48 @@ void main() {
     _reverseAliases,
   );
   test('a second writer can erase the products of an earlier row', _overlap);
+}
+
+void _callbacks() {
+  const v = ValueId.new;
+  Map<Declaration, MirFunction> program({int close = 0, bool reads = false}) =>
+      {
+        _sum: MirFunction(_sum, [
+          BasicBlock(const BlockId(0), [], [
+            (v(0), IntLiteral(0)),
+            (v(1), NullLiteral()),
+            (v(2), StaticCall(openCallback, [v(0), v(1)])),
+            (v(3), StaticCall(checkCallbackThread, [])),
+            if (reads) (v(4), StaticCall(callbackKeepsAlive, [v(0)])),
+            (v(5), IntLiteral(close)),
+            (v(6), StaticCall(closeCallback, [v(5)])),
+          ], Return(v(1))),
+        ]),
+      };
+  expect(scopeCallbacks(_sum, program())[_sum]!.callees, {checkCallbackThread});
+  for (final input in [program(close: 1), program(reads: true)]) {
+    expect(scopeCallbacks(_sum, input), same(input));
+  }
+}
+
+void _backEdge() {
+  const v = ValueId.new, b = BlockId.new;
+  final blocks = pruneUnusedTests([
+    BasicBlock(b(0), [v(0)], [(v(1), IntLiteral(0))], Jump(Edge(b(1), [v(1)]))),
+    BasicBlock(
+      b(1),
+      [v(2)],
+      [
+        (v(3), IntLiteral(7)),
+        (v(4), IntLess(v(0), v(3))),
+        (v(5), IntLiteral(9)),
+        (v(6), WordEquals(v(0), v(5))),
+      ],
+      Branch(v(2), Edge(b(2)), Edge(b(1), [v(4)])),
+    ),
+    BasicBlock(b(2), [], [], Return(v(2))),
+  ]);
+  expect(blocks[1].definitions.map((d) => d.$1), [v(3), v(4)]);
 }
 
 void _overlap() {

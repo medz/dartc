@@ -156,41 +156,46 @@ extension on _Builder {
     return address;
   }
 
+  ValueId? _finalizerPointer(Expression node) {
+    if (node
+        case PrefixedIdentifier(
+              prefix: final Expression owner,
+              identifier: SimpleIdentifier(name: 'callback'),
+            ) ||
+            PropertyAccess(
+              target: final Expression owner,
+              propertyName: SimpleIdentifier(name: 'callback'),
+              isNullAware: false,
+            )
+        when _ffi(owner.staticType, 'NativeFinalizer')) {
+      return _define(ReadField(_expression(owner), 0));
+    }
+    if (node
+        case MethodInvocation(
+          target: final target?,
+          methodName: SimpleIdentifier(name: 'lookup', element: final method),
+          argumentList: ArgumentList(
+            arguments: [SimpleStringLiteral(:final value)],
+          ),
+        )
+        when _valueType(node.staticType) == _Value.nativeCallback &&
+            _ffi(target.staticType, 'DynamicLibrary') &&
+            method?.library?.uri.toString() == 'dart:ffi' &&
+            !node.isCascaded &&
+            !node.isNullAware &&
+            _processSymbol(node) == null) {
+      final handle = target is InstanceCreationExpression
+          ? _open(target)
+          : _libraryHandle(_expression(target));
+      return _resolve(findSymbol, handle, _cString(value));
+    }
+    return null;
+  }
+
   ValueId? _foreignExpression(Expression node) {
     if (_inspects) {
-      if (_callbackAccess(node) case final value?) return value;
-      if (node
-          case PrefixedIdentifier(
-                prefix: final Expression owner,
-                identifier: SimpleIdentifier(name: 'callback'),
-              ) ||
-              PropertyAccess(
-                target: final Expression owner,
-                propertyName: SimpleIdentifier(name: 'callback'),
-                isNullAware: false,
-              )
-          when _ffi(owner.staticType, 'NativeFinalizer')) {
-        return _define(ReadField(_expression(owner), 0));
-      }
-      if (node
-          case MethodInvocation(
-            target: final target?,
-            methodName: SimpleIdentifier(name: 'lookup', element: final method),
-            argumentList: ArgumentList(
-              arguments: [SimpleStringLiteral(:final value)],
-            ),
-          )
-          when _valueType(node.staticType) == _Value.nativeCallback &&
-              _ffi(target.staticType, 'DynamicLibrary') &&
-              method?.library?.uri.toString() == 'dart:ffi' &&
-              !node.isCascaded &&
-              !node.isNullAware &&
-              _processSymbol(node) == null) {
-        final handle = target is InstanceCreationExpression
-            ? _open(target)
-            : _libraryHandle(_expression(target));
-        return _resolve(findSymbol, handle, _cString(value));
-      }
+      final handle = _callbackAccess(node) ?? _finalizerPointer(node);
+      if (handle != null) return handle;
     }
     if (node
         case FunctionExpressionInvocation(

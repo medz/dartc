@@ -472,6 +472,8 @@ final class FunctionEmitter(
         _emitAccess(address, loadSized(d, base, 8, scaled));
       case FrameAddress():
         _words.add(addImmediate(d, frame, 0));
+      case ThreadPointer():
+        _words.add(0xd53bd040 | d); // MRS Xd, TPIDR_EL0
       case OrI64(:final left, :final right):
         _logic(.orr, d, left, right);
       case XorI64(:final left, :final right):

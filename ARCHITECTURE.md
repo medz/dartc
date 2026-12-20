@@ -868,7 +868,12 @@ workers and join before the native call.
 The [C caller](test/callbacks/host.c) borrows the address of a
 [`NativeCallable`](src/sdk/std/lib/ffi/ffi.dart#L370-L396). A local callback
 must run on the creating thread. Its entry checks that thread before it
-loads a Dart reference. A [throw](third_party/language/specification/dartLangSpec.tex#L11747-L11790)
+loads a Dart reference. The owner is still alive, so Linux can compare
+the System V thread pointer directly, in
+[TPIDR_EL0](https://github.com/ARM-software/abi-aa/blob/main/sysvabi64/sysvabi64.rst#106aarch64-tls-systemv-design-choices)
+or [%fs:0](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/low-level-sys-info.tex).
+Darwin uses `pthread_self` and `pthread_equal`.
+A [throw](third_party/language/specification/dartLangSpec.tex#L11747-L11790)
 first goes to any matching Dart handler. An exception reaching the native
 boundary returns the registered exceptional value.
 

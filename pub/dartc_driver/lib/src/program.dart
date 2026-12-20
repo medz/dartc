@@ -144,9 +144,11 @@ Fragment _compileService(
 
 /// Follow references from the actual code, omitting constants removed
 /// by optimization. Shared children have one read-only symbol.
-(Map<String, Uint8List>, Map<String, DataFragment>) _objects(
+({Map<String, Uint8List> plain, Map<String, DataFragment> pointers}) _objects(
   Set<String> called,
   Map<String, ConstantData> pool,
+  Map<String, String> literals,
+  Map<String, Uint8List> constants,
 ) {
   final plain = <String, Uint8List>{};
   final data = <String, DataFragment>{};
@@ -179,7 +181,15 @@ Fragment _compileService(
       data[name] = DataFragment(bytes, pointers, writable: false, alignment: 8);
     }
   }
-  return (plain, data);
+  return (
+    plain: {
+      for (final e in literals.entries)
+        if (called.contains(e.value)) e.value: textConstant(e.key),
+      ...constants,
+      ...plain,
+    },
+    pointers: data,
+  );
 }
 
 /// Link a closed command with borrowed arguments.
@@ -219,8 +229,6 @@ CommandImage _linkCommand(
     callbacks.single?.body,
   );
   final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
-  final suspended = called.contains(suspendedFrames);
-  final captures = called.contains(callbackRoots);
   final anchor = (mapsEntry ? entry : first).symbol;
   final start = entry?.symbol ?? symbolOf(main);
   final image = assembleProgram(
@@ -234,40 +242,23 @@ CommandImage _linkCommand(
             layouts,
             everyAllocation: collectsAlways,
             frames: _frameUses(fragments),
-            roots: HeapRoots(
-              suspended: suspended ? suspendedFrames : null,
-              globals: captures ? callbackRoots : null,
-              count: captures ? callbacks.count : 0,
-            ),
+            roots: callbacks.roots(called),
           ),
     grant: grant,
     contract: contract,
     privateFunctions: private..remove(start),
   );
-  final (plain, pointers) = _objects(called, constants);
+  final data = _objects(called, constants, literals, image.constants);
   final object = NativeObject(
     image.text,
     alignment: 8,
     externals: imports,
-    constants: {
-      for (final e in literals.entries)
-        if (called.contains(e.value)) e.value: textConstant(e.key),
-      ...image.constants,
-      ...plain,
-    },
-    objects: {bindingData: ?backed, ...pointers},
+    constants: data.plain,
+    objects: {bindingData: ?backed, ...data.pointers},
     // Keep the Mach-O heap first for _compileFunction's single ADRP.
     zeroFill: {
       ...image.zeroFill,
-      if (suspended) suspendedFrames: 8,
-      if (captures) callbackRoots: callbacks.count * 8,
-      if (called.contains(callbackScalars))
-        callbackScalars: callbacks.words * 8,
-      if (called.contains(_serviceSymbol(openCallback)))
-        callbackState: callbackBytes(callbacks.count)
-      else if (called.contains(callbackState))
-        callbackState: 8,
-      if (called.contains(callbackInbox)) callbackInbox: callbackInboxBytes,
+      ...callbacks.storage(called),
       if (backed == null && bindings.bytes.isNotEmpty)
         bindingData: bindings.bytes.length,
     },
@@ -299,7 +290,7 @@ LirFunction? _commandEntry(
           called.contains(_serviceSymbol(decimalLine)));
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
   final callbacks = called.contains(_serviceSymbol(openCallback));
-  final local = called.contains(currentThread.name);
+  final local = called.contains(callbackState);
   final listeners =
       single != null || called.contains(_serviceSymbol(postCallback));
   if (mode == .unused &&
@@ -324,7 +315,13 @@ LirFunction? _commandEntry(
   }
   final arguments = _commandArguments(block, mode, ignoreBrokenPipes);
   final invoke = callbacks || local
-      ? startCallbacks(builder, block, local: local, listeners: listeners)
+      ? startCallbacks(
+          builder,
+          block,
+          systemV: target.system == .linux,
+          local: local,
+          listeners: listeners,
+        )
       : block;
   final result = invoke.add(CallDirect(main, arguments));
   final owner = callbacks

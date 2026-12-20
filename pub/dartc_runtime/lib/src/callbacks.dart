@@ -47,6 +47,9 @@ const currentThread = (library: 'libc', name: 'pthread_self');
 const sameThread = (library: 'libc', name: 'pthread_equal');
 const _pause = (library: 'libc', name: 'pause');
 
+WordOp threadIdentity({required bool systemV}) =>
+    systemV ? ThreadPointer() : CallDirect(currentThread, []);
+
 // The low bit of each registration contributes to the active count. A
 // quiet registration (2) still owns its context, a closed one (0) does not.
 // Only the owner changes registrations or follows a managed reference.
@@ -184,6 +187,7 @@ List<LirFunction> callbackServices(bool Function(Declaration) used) {
 WordBlock startCallbacks(
   WordBuilder f,
   WordBlock b, {
+  required bool systemV,
   required bool local,
   required bool listeners,
 }) {
@@ -191,7 +195,7 @@ WordBlock startCallbacks(
     b.write(
       b.add(DataAddress(callbackState)),
       _thread,
-      b.call(currentThread, []),
+      b.add(threadIdentity(systemV: systemV)),
     );
   }
   if (!listeners) return b;

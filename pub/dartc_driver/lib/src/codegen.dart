@@ -25,11 +25,10 @@ final class _Codegen(
     _signatures = verifies
         ? {
             ...libraryServices,
-            exportLock: 1,
-            exportUnlock: 1,
+            ...threadImports(linux: target.system == .linux, adaptive: false),
+            compareExchangeWord: 3,
             currentThread: 0,
             sameThread: 2,
-            abortProcess: 0,
             decimalLine: 1,
             decimalText: 2,
             for (final e in HeapEntry.values) e.declaration: e.words,
@@ -74,6 +73,25 @@ final class _Codegen(
             if (value.prototype case final p?) key: p.arity,
         };
 
+  Fragment Function(LirFunction) _emitter(
+    Map<Declaration, int>? legal,
+    InitialGrant? grant,
+    String Function(Declaration) symbol,
+    Map<String, int> isolated,
+    bool hostLinked,
+  ) => (lir) {
+    if (legal != null) verifyLir(lir, legal);
+    grant?.inspect(lir);
+    return _compileFunction(
+      target,
+      lir,
+      symbols[lir.declaration]!,
+      symbol,
+      isolated: isolated,
+      hostLinked: hostLinked,
+    );
+  };
+
   Future<(CompiledCode, _Arguments, bool)> _compile(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> prepared, {
@@ -91,12 +109,6 @@ final class _Codegen(
     Map<Declaration, CEntry> entries = const {},
     ({Declaration sender, Declaration body})? listener,
   }) async {
-    if (listener != null) {
-      _signatures?[compareExchangeWord] = 3;
-      _signatures?.addAll(
-        threadImports(linux: target.system == .linux, adaptive: false),
-      );
-    }
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap
         ? _heapCalls(prepared, imports: imports.keys)
@@ -128,18 +140,7 @@ final class _Codegen(
       return symbols[id] ?? imports[id] ?? _serviceSymbol(id);
     }
 
-    Fragment emit(LirFunction lir) {
-      if (legal != null) verifyLir(lir, legal);
-      grant?.inspect(lir);
-      return _compileFunction(
-        target,
-        lir,
-        symbols[lir.declaration]!,
-        symbol,
-        isolated: isolated,
-        hostLinked: hostLinked,
-      );
-    }
+    final emit = _emitter(legal, grant, symbol, isolated, hostLinked);
 
     LirFunction lower(MirFunction body) {
       if (body.declaration == listener?.sender) {
@@ -148,6 +149,7 @@ final class _Codegen(
       final fn = body.lower(
         literal: _literal,
         symbol: symbol,
+        systemV: target.system == .linux,
         bindings: bindings,
         needsClassTags: needsClassTags,
         argumentVector: mode == .vector,
@@ -161,22 +163,7 @@ final class _Codegen(
 
     final fragments = <Fragment>[if (entry != null) emit(entry)];
     await _drain(functions).map(lower).map(emit).forEach(fragments.add);
-    for (final MapEntry(key: exit, value: count) in _exits.entries) {
-      final pair = nativeExit(exit, count);
-      final arities = {for (final fn in pair) fn.declaration: count};
-      for (final fn in pair) {
-        if (legal != null) verifyLir(fn, arities);
-        fragments.add(
-          _compileService(
-            target,
-            fn,
-            libraries,
-            symbol,
-            hostLinked: hostLinked,
-          ),
-        );
-      }
-    }
+    fragments.addAll(_exitCode(libraries, hostLinked));
     return (
       (fragments: fragments..addAll(helpers), imports: libraries),
       entry == null ? mode : _Arguments.direct,

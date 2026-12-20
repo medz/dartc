@@ -98,6 +98,9 @@ final class DataAddress(final String symbol) extends WordOp;
 /// return address. Valid only in a function that makes calls.
 final class FrameAddress() extends WordOp;
 
+/// The System V thread pointer. Distinct for concurrently live threads.
+final class ThreadPointer() extends WordOp;
+
 enum AccessWidth(final int bytes) {
   byte(1),
   half(2),
@@ -173,6 +176,7 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   StackSpace() ||
   StackArguments() ||
   DataAddress() ||
+  ThreadPointer() ||
   FrameAddress() => const [],
   RetainReference(:final value) ||
   CopyI64(:final value) ||

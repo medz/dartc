@@ -54,27 +54,11 @@ extension on _Builder {
     return false;
   }
 
-  ValueId _register(VariableElement variable, InstanceCreationExpression init) {
-    final creation = init.constructorName;
-    final type = init.staticType;
-    if (element != sources.entry ||
-        type is! InterfaceType ||
-        !_ffi(type, 'NativeCallable') ||
-        type != variable.type ||
-        !_directConstructor(creation) ||
-        !variable.isFinal ||
-        _handles.containsKey(variable)) {
-      throw const _OutsideSlice();
-    }
-    final listener = switch (creation.element?.name) {
-      'isolateLocal' => false,
-      'listener' => true,
-      _ => throw const _OutsideSlice(),
-    };
-    if (_iteration != null &&
-        (listener || !_closedInIteration(variable, init))) {
-      throw const _OutsideSlice();
-    }
+  (ExecutableElement, _Value, int?) _callbackSignature(
+    InstanceCreationExpression init,
+    DartType native,
+    bool listener,
+  ) {
     final args = init.argumentList.arguments;
     final callback = args.first.argumentExpression.unParenthesized;
     final target = switch (callback) {
@@ -87,7 +71,6 @@ extension on _Builder {
         fragment.element,
       _ => throw const _OutsideSlice(),
     };
-    final native = type.typeArguments.single;
     if (native is! FunctionType ||
         target.isExternal ||
         !_signature(target, true) ||
@@ -120,6 +103,35 @@ extension on _Builder {
     } else if (!listener) {
       exceptional = 0;
     }
+    return (target, argument!, exceptional);
+  }
+
+  ValueId _register(VariableElement variable, InstanceCreationExpression init) {
+    final creation = init.constructorName;
+    final type = init.staticType;
+    if (element != sources.entry ||
+        type is! InterfaceType ||
+        !_ffi(type, 'NativeCallable') ||
+        type != variable.type ||
+        !_directConstructor(creation) ||
+        !variable.isFinal ||
+        _handles.containsKey(variable)) {
+      throw const _OutsideSlice();
+    }
+    final listener = switch (creation.element?.name) {
+      'isolateLocal' => false,
+      'listener' => true,
+      _ => throw const _OutsideSlice(),
+    };
+    if (_iteration != null &&
+        (listener || !_closedInIteration(variable, init))) {
+      throw const _OutsideSlice();
+    }
+    final (target, argument, exceptional) = _callbackSignature(
+      init,
+      type.typeArguments.single,
+      listener,
+    );
     final slot = sources.callbackCount;
     final name = target is LocalFunctionElement
         ? (
@@ -140,7 +152,7 @@ extension on _Builder {
     sources.declarations[id] = target;
     sources.signatures?[id] = 1;
     sources.signatures?[action.pointer] = 1;
-    sources._pending.add((id, [argument!]));
+    sources._pending.add((id, [argument]));
     final context =
         target is LocalFunctionElement && closures.plan(element).traced
         ? _context
@@ -153,7 +165,7 @@ extension on _Builder {
     );
   }
 
-  ValueId? _callbackAccess(Expression node) {
+  ValueId? _assignCallback(Expression node) {
     if (node
         case AssignmentExpression(
           leftHandSide: SimpleIdentifier(),
@@ -178,6 +190,13 @@ extension on _Builder {
         throw const _OutsideSlice();
       }
       return _register(v, init);
+    }
+    return null;
+  }
+
+  ValueId? _callbackAccess(Expression node) {
+    if (node is AssignmentExpression) {
+      if (_assignCallback(node) case final value?) return value;
     }
     if (node
         case PrefixedIdentifier(

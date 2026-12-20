@@ -429,9 +429,26 @@ final class X64Assembler([super.calls]) extends Assembler {
 
   void compare(int n, Memory at) => _memory(0x3b, n, at);
 
+  /// Compare memory with RAX, replace on equality and return the old word
+  /// in RAX. The locked operation also orders the surrounding accesses.
+  void compareExchange(int replacement, Memory at) {
+    _byte(0xf0);
+    _memory(0x0fb1, replacement, at);
+  }
+
   void _compareByteToZero(Memory at) {
     _memory(0x80, 7, at, wide: false, trailing: 1);
     _byte(0);
+  }
+
+  /// MOV d, FS:[0]. A SIB with neither base nor index addresses the
+  /// thread pointer by absolute displacement within the segment.
+  void threadPointer(int d) {
+    _byte(0x64);
+    _opcode(0x8b, d, 0);
+    _byte((d & 7) << 3 | 4);
+    _byte(0x25);
+    _int32(0);
   }
 
   void load(int d, Memory at, {bool float = false}) =>

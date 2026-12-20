@@ -48,6 +48,25 @@ extension on ObjectPlan {
   }
 }
 
+extension on _Codegen {
+  Iterable<Fragment> _exitCode(Set<String> libraries, bool hostLinked) sync* {
+    for (final MapEntry(key: exit, value: count) in _exits.entries) {
+      final pair = nativeExit(exit, count);
+      final arities = {for (final fn in pair) fn.declaration: count};
+      for (final fn in pair) {
+        if (_signatures != null) verifyLir(fn, arities);
+        yield _compileService(
+          target,
+          fn,
+          libraries,
+          _serviceSymbol,
+          hostLinked: hostLinked,
+        );
+      }
+    }
+  }
+}
+
 /// Resolve target-dependent facts while the analyzer session is alive.
 /// MIR keeps only offsets, widths and the value convention at each call.
 final class _ForeignTypes(Target target) implements ForeignTypes {
