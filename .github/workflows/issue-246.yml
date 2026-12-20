@@ -1,4 +1,4 @@
-name: Native baseline range for issue 246
+name: Native baseline relink for issue 246
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  range:
+  relink:
     strategy:
       fail-fast: false
       matrix:
@@ -19,7 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197
+          ref: ${{ github.run_attempt == '1' && '1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197' || 'test/native-baseline-246' }}
+          fetch-depth: 0
           path: fixed
           persist-credentials: false
       - uses: actions/checkout@v6
@@ -30,7 +31,7 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
-      - name: Bootstrap the pinned compiler on this runner
+      - name: Check inputs and bootstrap the compiler on this runner
         working-directory: fixed
         shell: bash
         run: |
@@ -38,7 +39,7 @@ jobs:
           cp -R ../controls/.github/issue-246 build/control
           {
             set -euxo pipefail
-            test "$(git rev-parse HEAD)" = 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197
+            git diff --exit-code 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197 HEAD -- . ':(exclude)bench/native/baseline/**' ':(exclude)bench/README.md'
             git rev-parse HEAD 'HEAD^{tree}' HEAD:src/sdk/std HEAD:pub HEAD:third_party/language HEAD:third_party/co19
             date -u
             uname -smr
@@ -96,17 +97,31 @@ jobs:
             wc -c build/seed/dartc build/dartc-build build/dartc "$entry"
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Measure range at the pinned revision
+      - name: Check complete libraries, callers and list programs without timing rotations
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
-          shasum -a 256 test/library/{sums.dart,steps.dart} bench/programs/lists.dart build/control/{sums.dart,nodes.h,nodes.c,nodes_caller.c,nodes.arm64.S,nodes.x64.S}
-          export DARTC_BENCH_LOG="$PWD/build/results/range.jsonl"
-          dart run build/control/sums.dart range | tee build/results/range.log
+          git rev-parse HEAD | tee build/results/revision
+          git diff --name-status 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197 HEAD | tee build/results/changes.txt
+          loader=()
+          if [[ $(uname) == Linux ]]; then loader=(-ldl); fi
+          cc -Wall -Werror test/library/loader.c ${loader[@]+"${loader[@]}"} -o build/loader
+          mkdir build/relink
+          mv build/results build/relink/setup
+          for group in seven sums range; do
+            mkdir build/results
+            case "$group" in
+              seven) dart run build/control/seven.dart check ;;
+              sums)  dart run build/control/sums.dart check ;;
+              range) dart run build/control/sums.dart check range ;;
+            esac | tee "build/results/check.log"
+            mv build/results "build/relink/$group"
+          done
+          git diff --exit-code --stat
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: range-${{ matrix.runner }}
-          path: fixed/build/results/
+          name: relink-${{ matrix.runner }}-${{ github.run_attempt }}
+          path: fixed/build/relink/
           if-no-files-found: error
