@@ -1,4 +1,4 @@
-name: Native baseline seven for issue 246
+name: Native baseline sums for issue 246
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  seven:
+  sums:
     strategy:
       fail-fast: false
       matrix:
@@ -96,7 +96,7 @@ jobs:
             wc -c build/seed/dartc build/dartc-build build/dartc "$entry"
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Measure seven at the pinned revision
+      - name: Measure sums at the pinned revision
         working-directory: fixed
         shell: bash
         run: |
@@ -104,12 +104,14 @@ jobs:
           loader=()
           if [[ $(uname) == Linux ]]; then loader=(-ldl); fi
           cc -Wall -Werror test/library/loader.c ${loader[@]+"${loader[@]}"} -o build/loader
-          shasum -a 256 test/library/{caller.c,steps.dart} build/control/{seven.dart,seven.c,seven_caller.c,gate.c,seven.arm64.S,seven.x64.S}
-          export DARTC_BENCH_LOG="$PWD/build/results/seven.jsonl"
-          dart run build/control/seven.dart | tee build/results/seven.log
+          shasum -a 256 test/library/{sums.dart,steps.dart,loader.c} bench/programs/lists.dart build/control/{sums.dart,open.c,nodes.h,nodes.c,nodes_caller.c,nodes.arm64.S,nodes.x64.S}
+          export DARTC_BENCH_LOG="$PWD/build/results/sums.jsonl"
+          dart run build/control/sums.dart | tee build/results/sums.log
+          export DARTC_BENCH_LOG="$PWD/build/results/warm.jsonl"
+          dart run build/control/sums.dart sdk | tee build/results/warm.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: seven-${{ matrix.runner }}
+          name: sums-${{ matrix.runner }}
           path: fixed/build/results/
           if-no-files-found: error

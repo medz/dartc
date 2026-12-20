@@ -19,8 +19,11 @@ void record(File file, Map<String, Object> row) {
   file.writeAsStringSync('${jsonEncode(row)}\n', mode: FileMode.append);
 }
 
-ExpectedOutput contract(BenchmarkProgram p) =>
-    p.name == 'hello' ? ExpectedOutput('hello\n') : benchAnswer(p.name, p.args);
+ExpectedOutput contract(BenchmarkProgram p) => switch (p.name) {
+  'hello' => ExpectedOutput('hello\n'),
+  'sums' => ExpectedOutput('1333333000\n'),
+  _ => benchAnswer(p.name, p.args),
+};
 
 String identify(BenchmarkProgram p) {
   final source = hash(p.entry.path);
