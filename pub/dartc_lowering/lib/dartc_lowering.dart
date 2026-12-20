@@ -39,7 +39,7 @@ extension MirLowering on MirFunction {
   /// This function in 64-bit machine words. A branch whose edges reach the
   /// same block selects each argument that differs, since both are computed.
   LirFunction lower({
-    String Function(String)? literal,
+    String Function(StringData)? literal,
     String Function(Declaration)? symbol,
     Map<BindingWord, int> bindings = const {},
     bool needsClassTags = true,
@@ -66,7 +66,7 @@ extension MirLowering on MirFunction {
 /// call through a closure in a program that has any.
 final class _Lowering(
   final MirFunction function,
-  final String Function(String)? literal,
+  final String Function(StringData)? literal,
   final String Function(Declaration)? symbol,
   final Map<BindingWord, int> bindings,
   final bool needsClassTags,
@@ -390,7 +390,7 @@ final class _Lowering(
     DoubleSqrt(:final value) => SqrtF64(value),
     NumericCall() => _numericCall(operation),
     ConstantReference(:final symbol) => DataAddress(symbol),
-    StringLiteral(:final text) => DataAddress(literal!(text)),
+    StringLiteral(:final text) => _stringAddress(text),
     final IntegerText text => _integerText(text),
     IntToString(:final value) => CallDirect(decimalText, [
       value,

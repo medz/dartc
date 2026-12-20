@@ -38,7 +38,7 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     CompiledCode code,
     AssetDemands? demands,
     Target target,
-    String Function(String) literal,
+    String Function(StringData) literal,
     Fragment Function(LirFunction) compile,
   ) {
     const none = (storage: <String, int>{}, index: null);

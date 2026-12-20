@@ -45,7 +45,7 @@ const _loaderCalls = {
 /// these slots are on that thread. No address here points into a Dart heap.
 final class _AssetLoader(
   final bool macos,
-  final String Function(String) literal,
+  final String Function(StringData) literal,
 ) {
   final storage = <String, int>{};
   final paths = <String, String>{};
@@ -53,7 +53,7 @@ final class _AssetLoader(
   LirFunction? directoryWriter;
 
   ValueId _name(WordBlock b, String text) =>
-      b.offset(b.add(DataAddress(literal('$text\x00'))), 8);
+      b.add(DataAddress(literal((text: text, cString: true))));
 
   // dyld expands this token against the main executable, even when
   // a symlink was used to launch it.

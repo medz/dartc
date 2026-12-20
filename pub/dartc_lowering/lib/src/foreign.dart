@@ -1,5 +1,9 @@
 part of '../dartc_lowering.dart';
 
+/// A C string starts at the first UTF-8 byte and ends at a trailing NUL.
+/// A Dart string starts at its length and can include zero bytes.
+typedef StringData = ({String text, bool cString});
+
 AccessWidth _width(int bytes) => switch (bytes) {
   1 => .byte,
   2 => .half,
@@ -184,13 +188,15 @@ extension on _Lowering {
     return type.bytes < 4 ? _add(_fromC(word, type)) : word;
   }
 
+  DataAddress _stringAddress(String text, {bool cString = false}) =>
+      DataAddress(literal!((text: text, cString: cString)));
+
   WordOp? _foreign(ValueId id, ForeignOp op) {
     switch (op) {
       case ForeignSlot(:final symbol):
         return DataAddress(symbol);
       case ForeignName(:final text):
-        final data = _add(DataAddress(literal!('$text\x00')));
-        return AddI64(data, _number(8));
+        return _stringAddress(text, cString: true);
       case ForeignRead(:final base, :final offset, :final storage):
         if (_lanes[base] case final words?) return CopyI64(words[offset ~/ 8]);
         if (storage.format == .aggregate) return _view(base, offset);

@@ -10,7 +10,7 @@ final class _Codegen(
 }) {
   final symbols = <Declaration, String>{};
   final imports = <Declaration, String>{};
-  final _literals = <String, String>{};
+  final _literals = <StringData, String>{};
   Map<String, ConstantData> constants = const {};
   GeneralTags? general;
   final _scalars = <Declaration>{};
@@ -58,8 +58,8 @@ final class _Codegen(
     }
   }
 
-  String _literal(String s) =>
-      _literals.putIfAbsent(s, () => 'dartc.string.${_literals.length}');
+  String _literal(StringData data) =>
+      _literals.putIfAbsent(data, () => 'dartc.string.${_literals.length}');
 
   Map<Declaration, int>? _entryArities(
     Map<Declaration, int>? base,

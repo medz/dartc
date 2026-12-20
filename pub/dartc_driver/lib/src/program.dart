@@ -148,7 +148,7 @@ Fragment _compileService(
 (Map<String, Uint8List>, Map<String, DataFragment>) _commandConstants(
   Set<String> called,
   Map<String, ConstantData> pool,
-  Map<String, String> literals,
+  Map<StringData, String> literals,
   Map<String, Uint8List> services,
   Uint8List? index,
 ) {
@@ -185,8 +185,10 @@ Fragment _compileService(
   }
   return (
     {
-      for (final e in literals.entries)
-        if (called.contains(e.value)) e.value: textConstant(e.key),
+      for (final MapEntry(key: (:text, :cString), value: name)
+          in literals.entries)
+        if (called.contains(name))
+          name: cString ? utf8.encode('$text\x00') : textConstant(text),
       ...services,
       ...plain,
       _assetIndex: ?index,
@@ -205,7 +207,7 @@ Fragment _compileService(
   required _Arguments mode,
   required int? lineBytes,
   required InitialGrant? grant,
-  required Map<String, String> literals,
+  required Map<StringData, String> literals,
   required Map<String, ConstantData> constants,
   required GeneralTags? general,
   required _Bindings bindings,
