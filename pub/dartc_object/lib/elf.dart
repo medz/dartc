@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'bytes.dart';
@@ -13,6 +14,10 @@ part 'src/elf_symbols.dart';
 /// whose address is taken in a relocatable object.
 enum ElfMachine(
   final int number, {
+
+  /// Minimum alignment of this object's contribution to executable text.
+  /// Align the section once, keeping adjacent functions packed.
+  required final int textAlignment,
   required final int absoluteRelocation,
   required final int distanceRelocation,
   required final int addend,
@@ -22,6 +27,7 @@ enum ElfMachine(
 }) {
   arm64(
     183,
+    textAlignment: 4,
     absoluteRelocation: 257,
     distanceRelocation: 261,
     addend: 0,
@@ -31,6 +37,7 @@ enum ElfMachine(
   ),
   x64(
     62,
+    textAlignment: 16,
     absoluteRelocation: 1,
     distanceRelocation: 2,
     addend: -4,

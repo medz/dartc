@@ -808,7 +808,11 @@ fields have a smaller alignment.
 [System V AMD64 §3.2.3](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex)
 merges overlapping fields per eightbyte, rolls back a partially allocated
 argument and reserves the first integer argument register for an indirect
-result.
+result. The [ELF writer](pub/dartc_object/lib/src/elf_object.dart)
+requests at least 16-byte alignment for x64 text. This gives the host
+linker a consistent starting boundary for the section without padding
+each function. The [AMD EPYC 7003 optimization guide, §2.6.1](https://lsferreira.net/public/knowledge-base/x86/upos/amd_zen3.pdf#page=20)
+describes instruction fetch in aligned 16-byte blocks.
 
 For a new target, [NativeTypes](pub/dartc_ffi/lib/src/native_types.dart)
 selects the C ABI and the [driver](pub/dartc_driver/lib/src/foreign.dart)

@@ -16,6 +16,7 @@ void main() {
           const {'body': 0},
           [Relocation(at, kind, 'callee')],
         ),
+        alignment: 4,
         exports: const {'caller': 'body'},
         externals: const ['callee'],
       );
@@ -26,6 +27,12 @@ void main() {
       int u64(int p) => elf.getUint64(p, .little);
       int header(int index) => u64(40) + u16(58) * index;
       expect(u16(18), number);
+
+      // The host linker can place the section at a fetch boundary
+      // without any padding between the instructions in this object.
+      final text = header(1);
+      expect(u64(text + 48), machine == .x64 ? 16 : 4);
+      expect(u64(text + 32), instruction.length);
 
       // Follow SHT_RELA's links to the symbol and its name.
       final rela = [
