@@ -8,7 +8,8 @@ int call(DynamicLibrary library) {
 }
 
 void main(List<String> args) {
-  final first = DynamicLibrary.codeAsset(args.single);
+  final id = args.single;
+  final first = DynamicLibrary.codeAsset(id);
   print(call(first));
   final second = DynamicLibrary.codeAsset(args.single);
   print(first == second);

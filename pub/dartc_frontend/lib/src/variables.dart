@@ -61,6 +61,15 @@ extension on _Builder {
         continue;
       }
       final original = _kind(init);
+      // A command argument is a borrowed word. Naming it does not turn it
+      // into a heap String. Keep the same restricted consumers as args[i].
+      if (original == _Value.argument &&
+          element.isFinal &&
+          element.type.isDartCoreString &&
+          !_cells.containsKey(element)) {
+        _bind(element, _Value.argument, _expression(init));
+        continue;
+      }
       if (_inspects && _representable(original)) {
         final arg = _evaluated(init, element.type);
         _initialize(element, arg.kind, arg.value);
