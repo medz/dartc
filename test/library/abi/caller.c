@@ -32,6 +32,8 @@ int main(int argc, char **argv) {
   BIND(change);
   BIND(echo);
   BIND(overflow);
+  BIND(increment);
+  BIND(store);
   BIND(narrow);
 #endif
   assert(math_add(40, 2) == 42 && math_add(INT64_MAX, 1) == INT64_MIN);
@@ -57,6 +59,10 @@ int main(int argc, char **argv) {
   struct Floats o = change((struct Floats){1.5, -7.5, 2.5}, -2.25);
   assert(o.x == -2.25 && o.y == -7.5 && o.z == 1.5);
   assert(echo(-3.25) == -3.25);
+  assert(increment(INT32_MAX) == INT32_MIN);
+  int64_t wide = 0;
+  store(&wide, UINT32_MAX);
+  assert(wide == INT64_C(4294967296));
   uint32_t u = 0;
   assert(narrow(&u, -5) == 4294967291 && u == 4294967291);
   assert(overflow(1, 2, 3, 4, 5, 6, 7, 8, 250, -1000, p) == -733);

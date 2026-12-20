@@ -79,6 +79,8 @@ void main() {
               'change',
               'echo',
               'overflow',
+              'increment',
+              'store',
               'narrow',
             ])
               (library: source.uri.toString(), name: name),
@@ -109,6 +111,17 @@ void main() {
       },
     );
   }
+  test('a later invocation cannot overwrite a retained native value', () async {
+    final result = await command([
+      '$_suite/retained.dart',
+      '--only-ssa',
+      '-o',
+      '$work/retained',
+    ]);
+    expect(result.code, isNot(0));
+    expect(result.errors, contains('Not supported yet: `origin(i, i + 1)`'));
+  });
+
   for (final simple in [true, false]) {
     test(
       'Dart loads C and retains borrowed storage, simplify=$simple',
@@ -131,7 +144,7 @@ void main() {
           final run = await Process.run(exe, const [], workingDirectory: work);
           expect(
             (run.exitCode, run.stdout),
-            (0, '41\n44\n-89\n-718\n'),
+            (0, '41\n44\n-89\n-718\n14\n'),
             reason: '${run.stderr}',
           );
         }

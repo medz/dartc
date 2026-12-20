@@ -60,8 +60,8 @@ List<CExport<T>> readCExports<T>(
       final name =
           annotation.getField('symbol')?.toStringValue() ??
           function.displayName;
-      final signature = types.signature(native);
-      if (signature == null || signature.fixedCount != null) {
+      final signature = _fixed(types, native);
+      if (signature == null) {
         reject('exporting a function of type $native');
       }
       final isPlain =
@@ -81,9 +81,7 @@ List<CExport<T>> readCExports<T>(
         }
         reject('exporting a parameter of type ${parameter.type}');
       }
-      final isVoid = signature.result is NativeVoid;
-      if (!isVoid &&
-          !_fits(signature.result, native.returnType, function.returnType)) {
+      if (!_fits(signature.result, native.returnType, function.returnType)) {
         reject('exporting a result of type ${function.returnType}');
       }
       if (!_isName(name)) reject("exporting what is called '$name'");
@@ -118,18 +116,31 @@ final _names = RegExp(r'^[A-Za-z_][A-Za-z_0-9]*$');
 
 bool _isName(String name) => _names.hasMatch(name);
 
+NativeSignature? _fixed(NativeTypes types, FunctionType native) {
+  if (native.nullabilitySuffix != .none ||
+      native.typeParameters.isNotEmpty ||
+      !native.formalParameters.every((p) => p.isRequiredPositional)) {
+    return null;
+  }
+  final signature = types.signature(native);
+  if (signature == null ||
+      signature.fixedCount != null ||
+      signature.parameters.any((p) => p is NativeVoid)) {
+    return null;
+  }
+  return signature;
+}
+
 /// Both declarations in a lookupFunction must describe the same call.
 NativeSignature? lookupSignature(
   NativeTypes types,
   FunctionType native,
   FunctionType dart,
 ) {
-  final signature = types.signature(native);
+  final signature = _fixed(types, native);
   if (signature == null ||
-      signature.fixedCount != null ||
-      native.typeParameters.isNotEmpty ||
+      dart.nullabilitySuffix != .none ||
       dart.typeParameters.isNotEmpty ||
-      !native.formalParameters.every((p) => p.isRequiredPositional) ||
       signature.parameters.length != dart.formalParameters.length) {
     return null;
   }
@@ -143,9 +154,7 @@ NativeSignature? lookupSignature(
       return null;
     }
   }
-  if (signature.result is NativeVoid
-      ? dart.returnType is! VoidType
-      : !_fits(signature.result, native.returnType, dart.returnType)) {
+  if (!_fits(signature.result, native.returnType, dart.returnType)) {
     return null;
   }
   return signature;
@@ -153,9 +162,11 @@ NativeSignature? lookupSignature(
 
 /// Whether a value of [native] is one of [type] in Dart.
 bool _fits(NativeType native, DartType declaration, DartType type) =>
+    declaration.nullabilitySuffix == .none &&
     type.nullabilitySuffix == .none &&
     switch (native) {
       NativeHandle() => false,
+      NativeVoid() => type is VoidType,
       NativeInteger() => type.isDartCoreInt,
       NativeBoolean() => type.isDartCoreBool,
       NativeFloating() => type.isDartCoreDouble,

@@ -77,5 +77,10 @@ void main() {
   final f = floats(1.5, -7.5, 5.0);
   print(inspect(s, f, getY(f)));
   print(overflow(1, 2, 3, 4, 5, 6, 7, 8, 250, -1000, p));
+  var current = q;
+  for (var i = 1; i <= 3; i++) {
+    current = move(current, i);
+  }
+  print(current.x - current.y);
   lib.close();
 }

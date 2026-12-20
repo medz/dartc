@@ -43,7 +43,8 @@ final class _Builder(
   _TestedReceiver? _tested;
   final _locals = <Element, ValueId>{};
   final _byteLists = <Element, _ByteList>{};
-  final _foreignFunctions = <Element, ForeignPrototype>{};
+  late final _foreignFunctions = <Element, ForeignPrototype>{};
+  Map<ValueId, Expression>? _nativeResults;
   final _kinds = <Element, _Kind>{};
   // A scope retains bindings, not their initial values. The receiver has
   // no variable element and never changes.

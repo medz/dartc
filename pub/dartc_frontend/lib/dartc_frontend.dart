@@ -386,6 +386,12 @@ final class LibraryMir(
       if (builder.at case final at?) refusals[id] = at;
       return null;
     }
+    if (builder._nativeResults case final results?) {
+      if (_overwrittenView(function, results.keys) case final at?) {
+        refusals[id] = results[at]!;
+        return null;
+      }
+    }
     if (builder.guarded) guarded.add(id);
     if (builder.typedGuard) typedGuards.add(id);
     return function;

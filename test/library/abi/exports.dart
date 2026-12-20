@@ -85,6 +85,16 @@ int overflow(
   Point p,
 ) => a + b + c + d + e + f + g + h + i + j + p.x - p.y;
 
+// A Dart caller of this entry must see the full int even when C
+// would receive only its low 32 bits.
+@Export<Int32 Function(Int32)>()
+int increment(int value) => value + 1;
+
+@Export<Void Function(Pointer<Int64>, Uint32)>()
+void store(Pointer<Int64> p, int value) {
+  p.value = increment(value);
+}
+
 @Export<Int64 Function(Pointer<Uint32>, Int8)>()
 int narrow(Pointer<Uint32> p, int n) {
   p.value = n;

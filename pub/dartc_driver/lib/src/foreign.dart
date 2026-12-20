@@ -7,7 +7,11 @@ final class _ForeignTypes(Target target) implements ForeignTypes {
   CAbi get abi => types.abi;
 
   @override
-  int get localBinding => abi == .darwin ? 6 : 2;
+  // RTLD_NOW | RTLD_LOCAL is a loader setting of the destination OS.
+  int get localBinding => switch (types.target.system) {
+    .macos => 0x02 | 0x04,
+    .linux => 0x02,
+  };
 
   @override
   ForeignStorage? storage(DartType type) {

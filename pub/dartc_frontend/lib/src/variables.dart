@@ -91,7 +91,9 @@ extension on _Builder {
     final stored = _storage(v, kind);
     final word = _convert(value, kind, stored);
     if (_cells.containsKey(v)) {
-      if (_iteration != null) throw const _OutsideSlice();
+      if (_iteration != null || kind == _Value.aggregate) {
+        throw const _OutsideSlice();
+      }
       _writeCaptured(v, word);
     }
     _bind(v, stored, word);
@@ -119,6 +121,14 @@ extension on _Builder {
   /// itself uses the representation common to all the variable's writes.
   ValueId _assignLocal(VariableElement v, Expression rhs) {
     final stored = _kinds[v]!;
+    if (stored == _Value.aggregate || stored == _Value.nativeAddress) {
+      if (_cells.containsKey(v) ||
+          _kind(rhs) != stored ||
+          !element.library.typeSystem.isSubtypeOf(rhs.staticType!, v.type)) {
+        throw const _OutsideSlice();
+      }
+      return _locals[v] = _expression(rhs);
+    }
     if (!_representable(stored)) throw const _OutsideSlice();
     final (result: value, checked: arg) = _incoming(rhs, v.type);
     // Open code has only the initial representation and cannot widen it.

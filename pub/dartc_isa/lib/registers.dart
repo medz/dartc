@@ -50,16 +50,17 @@ final class RegisterFile({
   /// Input and clobber registers of an integer division.
   final ({int quotient, int remainder})? division,
   final List<int> wordResults = const [],
+  final List<int> floatingResults = const [],
 
   /// Addition and multiplication can read one source directly from memory.
   final bool memoryArithmetic = false,
 }) {
   /// Independent result banks are consumed in memory order.
   List<int> results(CallSignature signature) {
-    var word = 0, fp = result(const CallSignature(returnsDouble: true));
+    var word = 0, fp = 0;
     return [
       for (final floating in signature.resultBanks)
-        floating ? fp++ : wordResults[word++],
+        floating ? floatingResults[fp++] : wordResults[word++],
     ];
   }
 }

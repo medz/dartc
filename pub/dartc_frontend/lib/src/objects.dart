@@ -285,7 +285,9 @@ extension on _Builder {
       if (resolved.enclosingElement?.name == 'NativeFinalizer') {
         return _eventCall(call, call.target!);
       }
-      return _processSymbol(call);
+      final symbol = _processSymbol(call);
+      if (symbol == null) throw const _OutsideSlice();
+      return _define(FunctionReference(symbol));
     }
     if (call.isNullAware && call.target != _tested?.source ||
         call.isCascaded ||

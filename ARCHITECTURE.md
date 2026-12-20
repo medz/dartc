@@ -784,15 +784,49 @@ calls. The platform writes the ELF image or writes and signs the Mach-O image.
 The unused C exports, allocator and collector are absent. [Public library declaration](src/sdk/std/lib/core/print.dart) ·
 [Native runs and image sizes](https://github.com/medz/dartc/pull/292)
 
-For the Dart function exported as `math_add`, the front end resolves the
-`@Export<Int64 Function(Int64, Int64)>` annotation from `package:dartc/interop.dart`.
-It associates the function's declaration ID with its `dartc_ffi` signature.
-Lowering uses that signature and the target ABI to produce the callable
-entry. The header writer uses the same
-signature for its C declaration. A C host includes the header, links the
-object and calls `math_add(40, 2)`, which returns 42. For `point_move`, the
-same interface describes the struct passed by value, and the platform ABI
-determines how it is passed and returned. [Dart/C boundary](https://github.com/medz/dartc/issues/269)
+### Native calls
+
+The [C caller](test/library/abi/caller.c) calls `math_add(40, 2)` and moves
+a `Point` by value. [The Dart caller](test/library/abi/imports.dart) looks up
+C functions and passes a pointer back to its owner. Both directions use one
+resolved [native signature](pub/dartc_ffi/lib/src/exports.dart). The generated
+header describes the same fields and parameter types as the entry.
+[`Struct`](src/sdk/std/lib/ffi/struct.dart#L49-L94) and
+[`Union`](src/sdk/std/lib/ffi/union.dart#L7-L51) fields view the enclosing
+storage. A [pointer](src/sdk/std/lib/ffi/ffi.dart#L774-L811) borrows storage
+whose lifetime remains with its owner.
+
+The [classifier](pub/dartc_ffi/lib/src/convention.dart) lays out arguments
+and results for the destination. [AAPCS64 §§5.10.5 and 6.8–6.9](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)
+gives homogeneous floating-point aggregates their own registers and uses x8
+for an indirect result. [Darwin](https://developer.apple.com/documentation/xcode/writing-arm64-code-for-apple-platforms)
+packs stack arguments and requires the caller to extend narrow integers.
+[System V AMD64 §3.2.3](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex)
+merges overlapping fields per eightbyte, rolls back a partially allocated
+argument and reserves the first integer argument register for an indirect
+result. A new target selects its ABI in `NativeTypes`, its loader options in
+the driver and its physical register banks in the ISA. The front end and
+[lowering](pub/dartc_lowering/lib/src/foreign.dart) share a description of
+register classes, strides, stack offsets and indirect storage.
+
+Only the C boundary narrows values or splits them across registers. The
+two coordinates of `point_move` can stay in registers because the function
+reads and replaces complete, nonoverlapping words. Overlapping accesses
+and joins use addressable storage. A call's result can reuse a stack slot
+on the next iteration once every view of its old contents is dead. A live
+view across that call causes a positioned refusal. A separate entry is
+needed when Dart also calls a body whose C entry must adapt values or take
+the export lock. For instance, the Dart call to `increment` inside `store`
+keeps all 64 result bits.
+
+[Argument evaluation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13052-L13057)
+and [compound assignment](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16223-L16251)
+evaluate the receiver and index once, before the right operand.
+[Library lookup and close](src/sdk/std/lib/ffi/dynamic_library.dart#L50-L130)
+and native memory operations stay in source order on the caller thread.
+A scalar signature alone gives no ownership or thread-affinity guarantee.
+[Independent Dart work](test/parallel/foreign.dart) can still run on
+workers and join before the native call.
 
 ### Runtime support
 
@@ -852,8 +886,8 @@ Dart callbacks are discretionary. Native resource ownership must account
 for both collection and shutdown.
 
 An object, static or shared library can allocate in its exported Dart bodies.
-C passes and receives only scalars, so no Dart object outlives an export
-call and C holds no reference the collector must find. The collector walks
+C passes scalars, native addresses and by-value aggregates. It holds no
+Dart reference the collector must find. The collector walks
 Dart frames from the allocation outwards and stops at the first return
 address outside the library's frame table, which is the C caller. Each
 library has one heap and one export mutex, however many threads call it.
@@ -864,7 +898,7 @@ receives only scalar work. A C frame between Dart frames needs native callbacks
 ([#270](https://github.com/medz/dartc/issues/270)). Native handles that keep
 objects alive across calls belong to [#271](https://github.com/medz/dartc/issues/271).
 
-An export that allocates keeps nothing it made once it returns a scalar,
+An export that allocates keeps nothing it made once it returns to C,
 unless it stores an argument. On return it puts the young cursor back where
 the call found it, unless a refill replaced the grant meanwhile, so the next
 call reuses the same memory. A body that no Dart code calls takes the lock

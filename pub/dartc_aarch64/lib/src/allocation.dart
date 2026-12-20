@@ -47,6 +47,7 @@ final _registers = RegisterFile(
   arguments: argumentRegisters,
   result: resultRegister,
   wordResults: const [0, 1],
+  floatingResults: const [d0, d0 + 1, d0 + 2, d0 + 3],
 );
 
 final class Allocation(

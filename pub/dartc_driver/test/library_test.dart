@@ -76,19 +76,14 @@ void main() {
   }
 
   test('a library exports each C entry and its reachable helpers', () async {
-    final object = await plan.library([exports['add']!]);
-    expect(object.exports.keys, ['add']);
+    final object = await plan.library([exports['add']!, exports['same']!]);
+    expect(object.exports.keys, unorderedEquals(['add', 'same']));
   });
 
-  test('a library refuses what it cannot own, at the export', () async {
+  test('a pointer entry reports the first unsupported expression', () async {
     expect((await refusal([])).reason, 'a library without C entries');
-    for (final (name, reason, line, column) in [
-      ('evaluate', 'a C entry outside the SSA subset', 14, 6),
-      ('same', 'a C entry with non-scalar parameters or result', 12, 5),
-    ]) {
-      final refused = await refusal([exports[name]!]);
-      expect(refused.reason, reason);
-      expect(refused.position, (path: path, line: line, column: column));
-    }
+    final refused = await refusal([exports['evaluate']!]);
+    expect(refused.reason, '`unawaited(_run(delta, result))`');
+    expect(refused.position, (path: path, line: 15, column: 3));
   });
 }

@@ -16,24 +16,9 @@ extension on _Builder {
   /// it. A borrowed function address cannot become a Dart closure.
   bool _linkLocal(VariableElement variable, Expression init) {
     if (variable.isLate || _cells.containsKey(variable)) return false;
-    if (init
-        case InstanceCreationExpression(
-          :final constructorName,
-          :final argumentList,
-        )
-        when _ffi(init.staticType, 'DynamicLibrary') &&
-            _directConstructor(constructorName) &&
-            _ffi(variable.type, 'DynamicLibrary')) {
-      final path = switch ((
-        constructorName.element?.name,
-        argumentList.arguments,
-      )) {
-        ('open', [SimpleStringLiteral(:final value)]) => _cString(value),
-        ('process', []) => _define(IntLiteral(0)),
-        _ => throw const _OutsideSlice(),
-      };
-      final mode = _define(IntLiteral(sources.foreign!.localBinding));
-      _bind(variable, _Value.nativeLibrary, _resolve(openLibrary, path, mode));
+    if (init is InstanceCreationExpression &&
+        _ffi(variable.type, 'DynamicLibrary')) {
+      _bind(variable, _Value.nativeLibrary, _open(init));
       return true;
     }
     if (init
@@ -51,8 +36,9 @@ extension on _Builder {
           ),
         )
         when _ffi(target.staticType, 'DynamicLibrary') &&
-            method?.library?.uri.toString() == 'dart:ffi' &&
-            _kind(target) == _Value.nativeLibrary) {
+            method?.library?.uri.toString() == 'dart:ffi') {
+      // A direct process symbol with a known declaration needs no loader.
+      if (_processSymbol(init) != null) return false;
       if (variable.type != dart ||
           init.isCascaded ||
           init.isNullAware ||
@@ -69,12 +55,35 @@ extension on _Builder {
         ] => value,
         _ => throw const _OutsideSlice(),
       };
-      final address = _resolve(findSymbol, _expression(target), _cString(name));
+      final handle = switch (target) {
+        InstanceCreationExpression() => _open(target),
+        _ when _kind(target) == _Value.nativeLibrary => _expression(target),
+        _ => throw const _OutsideSlice(),
+      };
+      final address = _resolve(findSymbol, handle, _cString(name));
       _foreignFunctions[variable] = prototype;
-      _bind(variable, _Value.nativeCallback, address);
+      _bind(variable, _Value.foreignFunction, address);
       return true;
     }
     return false;
+  }
+
+  ValueId _open(InstanceCreationExpression init) {
+    final constructor = init.constructorName;
+    if (!_ffi(init.staticType, 'DynamicLibrary') ||
+        !_directConstructor(constructor)) {
+      throw const _OutsideSlice();
+    }
+    final path = switch ((
+      constructor.element?.name,
+      init.argumentList.arguments,
+    )) {
+      ('open', [SimpleStringLiteral(:final value)]) => _cString(value),
+      ('process', []) => _define(IntLiteral(0)),
+      _ => throw const _OutsideSlice(),
+    };
+    final mode = _define(IntLiteral(sources.foreign!.localBinding));
+    return _resolve(openLibrary, path, mode);
   }
 
   ValueId _cString(String name) {
@@ -119,7 +128,11 @@ extension on _Builder {
         }
         arguments.add(_expression(arg));
       }
-      return _define(ForeignCall(address, prototype, arguments));
+      final id = _define(ForeignCall(address, prototype, arguments));
+      if (prototype.result.storage.format == .aggregate) {
+        (_nativeResults ??= {})[id] = node;
+      }
+      return id;
     }
     if (node
         case MethodInvocation(
@@ -234,4 +247,67 @@ extension on _Builder {
       type: field.$2,
     );
   }
+}
+
+/// Each aggregate-producing call has a private result area in its frame.
+/// A subsequent iteration may reuse it after reading its arguments, only
+/// if no view of the earlier result can still be observed. Propagate views
+/// through fields and block parameters, then intersect them with live words.
+/// The two sets grow by at most one pair per site or block and SSA value.
+ValueId? _overwrittenView(MirFunction body, Iterable<ValueId> sites) {
+  final blocks = body.indexBlocks();
+  final views = <ValueId, List<ValueId>>{};
+  for (final block in body.blocks) {
+    for (final (id, op) in block.definitions) {
+      if (op case ForeignRead(
+        :final base,
+        storage: ForeignStorage(format: .aggregate),
+      )) {
+        (views[base] ??= []).add(id);
+      }
+    }
+    for (final edge in block.end.edges) {
+      final params = blocks[edge.block]!.parameters;
+      for (final (i, arg) in edge.arguments.indexed) {
+        (views[arg] ??= []).add(params[i]);
+      }
+    }
+  }
+  final origins = <ValueId, Set<ValueId>>{};
+  for (final site in sites) {
+    final pending = [site];
+    while (pending.isNotEmpty) {
+      final v = pending.removeLast();
+      if ((origins[v] ??= {}).add(site)) {
+        pending.addAll(views[v] ?? const []);
+      }
+    }
+  }
+  final incoming = {for (final b in blocks.keys) b: <ValueId>{}};
+  for (var changed = true; changed;) {
+    changed = false;
+    for (final b in body.blocks.reversed) {
+      final live = {
+        for (final edge in b.end.edges) ...incoming[edge.block]!,
+        ...b.end.inputs.where(origins.containsKey),
+      };
+      for (final (id, op) in b.definitions.reversed) {
+        live.remove(id);
+        if (op is ForeignCall && live.any((v) => origins[v]!.contains(id))) {
+          return id;
+        }
+        for (final v in mirInputs(op).where(origins.containsKey)) {
+          if (op is WriteCell || op is WriteField) return origins[v]!.first;
+          live.add(v);
+        }
+      }
+      live.removeAll(b.parameters);
+      final before = incoming[b.id]!;
+      if (live.length != before.length) {
+        changed = true;
+        incoming[b.id] = live;
+      }
+    }
+  }
+  return null;
 }

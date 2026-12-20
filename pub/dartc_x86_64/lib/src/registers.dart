@@ -53,6 +53,7 @@ RegisterFile _registers({bool isolated = false}) {
     arguments: _arguments,
     result: _result,
     wordResults: const [_ax, _dx],
+    floatingResults: const [_xmm, _xmm + 1],
     memoryArithmetic: true,
   );
 }
