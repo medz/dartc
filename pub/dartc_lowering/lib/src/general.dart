@@ -56,13 +56,12 @@ extension on _Lowering {
     if (constant != 0 && constant <= 0x7ff0000000000000) return EqualI64(a, b);
     final magnitude = _number(0x7fffffffffffffff);
     final absolute = _add(AndI64(a, magnitude));
+    final numeric = UnsignedLessI64(absolute, _number(0x7ff0000000000001));
+    if (a == b) return numeric;
     final bothZero = _add(
       EqualI64(_add(AndI64(_add(OrI64(a, b)), magnitude)), _number(0)),
     );
-    final numeric = _add(
-      UnsignedLessI64(absolute, _number(0x7ff0000000000001)),
-    );
-    return OrI64(bothZero, _add(AndI64(numeric, _add(EqualI64(a, b)))));
+    return OrI64(bothZero, _add(AndI64(_add(numeric), _add(EqualI64(a, b)))));
   }
 
   // An integer converts exactly iff its magnitude spans at most 53
