@@ -304,14 +304,20 @@ String? _finalizer(String? first, String? next) {
 
 /// Writes the signed word displacement of an AArch64 B or BL instruction.
 void bindArm64Branch(ByteData words, int at, int target, String symbol) {
-  final distance = target - at;
-  if (distance & 3 != 0 || (distance >> 2).bitLength >= 26) {
+  if (!tryBindArm64Branch(words, at, target)) {
     throw RangeError(
-      'Cannot encode an ARM64 branch to $symbol at byte displacement $distance.',
+      'Cannot encode an ARM64 branch to $symbol at byte displacement ${target - at}.',
     );
   }
+}
+
+/// Leaves a branch intact when only a later linker could reach the target.
+bool tryBindArm64Branch(ByteData words, int at, int target) {
+  final distance = target - at;
+  if (distance & 3 != 0 || (distance >> 2).bitLength >= 26) return false;
   final opcode = words.getUint32(at, .little) & 0xfc000000;
   words.setUint32(at, opcode | (distance >> 2) & 0x3ffffff, .little);
+  return true;
 }
 
 /// The split signed ADRP immediate between two addresses in the same image.

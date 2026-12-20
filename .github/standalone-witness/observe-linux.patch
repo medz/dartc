@@ -17,6 +17,18 @@
 @@ -50 +44 @@
 -    '-DHOT_PROBE="$hot"',
 +    if (mac) '-DHOT_PROBE="$hot"',
+@@ -106,0 +101,11 @@
++  recordMeasurement('short-files', name, {
++    'images': [
++      for (final (j, path) in paths.indexed)
++        {
++          'name': ['c', 'dartc', 'assembly', 'control'][j],
++          'path': path,
++          'fileBytes': File(path).lengthSync(),
++          'textBytes': textBytes(path),
++        },
++    ],
++  });
 --- a/parallel.dart
 +++ b/parallel.dart
 @@ -71 +71 @@

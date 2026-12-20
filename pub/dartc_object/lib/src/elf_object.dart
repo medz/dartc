@@ -30,14 +30,11 @@ final class _ElfObject(final NativeObject code, final ElfMachine machine) {
   late final _sections = [
     _Section(
       '.text',
+      // The original instructions can still be used by the final linker.
       (BytesBuilder(copy: false)
             ..add(code.text.bytes)
-            ..add(
-              Uint8List.fromList([
-                for (final _ in code.taken.keys) ...machine.jump,
-              ]),
-            ))
-          .takeBytes(),
+            ..add([for (final _ in code.taken.keys) ...machine.jump]))
+          .toBytes(),
       _allocate | _execute,
       max(machine.textAlignment, code.alignment),
       code.text.symbols,
@@ -100,6 +97,8 @@ final class _ElfObject(final NativeObject code, final ElfMachine machine) {
         in code.text.relocations) {
       final isTaken = !kind.isCall && code.taken.containsKey(symbol);
       final (number, addend) = isTaken ? (1, jumpAt(symbol)) : _target(symbol);
+      final value = addend + within + machine.addend;
+      if (number == 1 && _bindText(words, offset, kind, value)) continue;
       final type = switch (kind) {
         .pageOffset12 => switch (arm64LoadScale(
           words.getUint32(offset, .little),
@@ -112,7 +111,7 @@ final class _ElfObject(final NativeObject code, final ElfMachine machine) {
         .call32 => 4,
         .relative32 => 2,
       };
-      text.relocate(offset, type, number, addend + within + machine.addend);
+      text.relocate(offset, type, number, value);
     }
     for (final name in code.taken.keys) {
       text.relocate(
@@ -144,6 +143,23 @@ final class _ElfObject(final NativeObject code, final ElfMachine machine) {
         final (number, addend) = _target(target);
         section.relocate(at, machine.absoluteRelocation, number, addend);
       });
+    }
+  }
+
+  /// Within this input section the text base cancels in S + A - P.
+  /// Leave page references, other sections, imports and long branches
+  /// to the host linker. The x64 addend already includes the PC bias.
+  bool _bindText(ByteData words, int at, RelocationKind kind, int target) {
+    switch (kind) {
+      case .call26:
+        return tryBindArm64Branch(words, at, target);
+      case .call32 || .relative32:
+        final displacement = target - at;
+        if (displacement.bitLength >= 32) return false;
+        words.setInt32(at, displacement, .little);
+        return true;
+      case .page21 || .pageOffset12:
+        return false;
     }
   }
 
