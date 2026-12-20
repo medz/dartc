@@ -3,6 +3,7 @@ part of '../dartc_driver.dart';
 bool _knownStackOp(MirOp op) =>
     isNonthrowingScalarOp(op) ||
     op is GeneralOp ||
+    op is ForeignOp ||
     op is StringLiteral ||
     op is ConstantReference ||
     op is IntToString ||

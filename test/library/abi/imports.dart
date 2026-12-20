@@ -57,26 +57,27 @@ void main() {
       >('inspect');
   final overflow = lib
       .lookupFunction<
-        Int64 Function(
-          Int64,
-          Int64,
-          Int64,
-          Int64,
-          Int64,
-          Int64,
-          Int64,
-          Int64,
-          Uint8,
-          Int16,
+        Overflow,
+        int Function(
+          int,
+          int,
+          int,
+          int,
+          int,
+          int,
+          int,
+          int,
+          int,
+          Stamp,
+          int,
           Point,
-        ),
-        int Function(int, int, int, int, int, int, int, int, int, int, Point)
+        )
       >('overflow');
   final s = stamp(250, 100);
   s.value += 201;
   final f = floats(1.5, -7.5, 5.0);
   print(inspect(s, f, getY(f)));
-  print(overflow(1, 2, 3, 4, 5, 6, 7, 8, 250, -1000, p));
+  print(overflow(1, 2, 3, 4, 5, 6, 7, 8, 250, s, -1000, p));
   var current = q;
   for (var i = 1; i <= 3; i++) {
     current = move(current, i);

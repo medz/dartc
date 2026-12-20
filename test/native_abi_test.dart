@@ -122,6 +122,22 @@ void main() {
     expect(result.errors, contains('Not supported yet: `origin(i, i + 1)`'));
   });
 
+  test(
+    'loader failures reach the first matching ArgumentError handler',
+    () async {
+      for (final strict in [false, true]) {
+        final exe = '$work/missing-$strict';
+        await _compile(['$_suite/missing.dart', '-o', exe], strict: strict);
+        final run = await Process.run(exe, const [], workingDirectory: work);
+        expect(
+          (run.exitCode, run.stdout),
+          (0, '1\n2\n3\n'),
+          reason: run.stderr.toString(),
+        );
+      }
+    },
+  );
+
   for (final simple in [true, false]) {
     test(
       'Dart loads C and retains borrowed storage, simplify=$simple',
@@ -144,7 +160,7 @@ void main() {
           final run = await Process.run(exe, const [], workingDirectory: work);
           expect(
             (run.exitCode, run.stdout),
-            (0, '41\n44\n-89\n-718\n14\n'),
+            (0, '41\n44\n-89\n-769\n14\n'),
             reason: '${run.stderr}',
           );
         }

@@ -40,6 +40,7 @@ _ExceptionKind? _catchKind(CatchClause clause) {
     'StateError' => _ExceptionKind.state,
     'FormatException' => _ExceptionKind.format,
     'RangeError' => _ExceptionKind.range,
+    'ArgumentError' => _ExceptionKind.argument,
     _ => null,
   };
 }
@@ -132,6 +133,8 @@ extension on _Builder {
       final handler = _Handler(c, variables);
       if (_catchKind(c) case final kind?) {
         own.putIfAbsent(kind, () => handler);
+        // RangeError extends ArgumentError. The first matching clause wins.
+        if (kind == .argument) own.putIfAbsent(.range, () => handler);
       } else if (_wildcardHandler(c)) {
         // Earlier clauses keep their edges. The rest share one block.
         for (final kind in _ExceptionKind.values) {

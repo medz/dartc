@@ -257,6 +257,13 @@ final class ObjectPlan(
     Map<Declaration, MirFunction> bodies,
     Map<Declaration, String> exports,
   ) {
+    final missing = _references(
+      bodies,
+      exports.keys,
+    ).where((id) => !bodies.containsKey(id)).firstOrNull;
+    if (missing != null) {
+      throw _reason('SSA cannot emit ${missing.name}', missing);
+    }
     for (final body in bodies.values) {
       for (final id in body.callees.where(exports.containsKey)) {
         final target = bodies[id]!;
@@ -264,13 +271,6 @@ final class ObjectPlan(
           throw _reason('an internal call outside the register ABI', id);
         }
       }
-    }
-    final missing = _references(
-      bodies,
-      exports.keys,
-    ).where((id) => !bodies.containsKey(id)).firstOrNull;
-    if (missing != null) {
-      throw _reason('SSA cannot emit ${missing.name}', missing);
     }
   }
 

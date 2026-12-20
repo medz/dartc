@@ -65,7 +65,7 @@ int main(int argc, char **argv) {
   assert(wide == INT64_C(4294967296));
   uint32_t u = 0;
   assert(narrow(&u, -5) == 4294967291 && u == 4294967291);
-  assert(overflow(1, 2, 3, 4, 5, 6, 7, 8, 250, -1000, p) == -733);
+  assert(overflow(1, 2, 3, 4, 5, 6, 7, 8, 250, s, -1000, p) == -784);
 #ifdef LOAD
   assert(dlclose(library) == 0);
 #endif

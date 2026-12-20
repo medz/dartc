@@ -57,7 +57,7 @@ int64_t inspect(struct Stamp s, struct Floats f, float n) {
 }
 
 int64_t overflow(int64_t a, int64_t b, int64_t c, int64_t d, int64_t e,
-                 int64_t f, int64_t g, int64_t h, uint8_t i, int16_t j,
-                 struct Point p) {
-  return a + b + c + d + e + f + g + h + i + j + p.x - p.y;
+                 int64_t f, int64_t g, int64_t h, uint8_t i, struct Stamp s,
+                 int16_t j, struct Point p) {
+  return a + b + c + d + e + f + g + h + i + s.tag - s.value + j + p.x - p.y;
 }

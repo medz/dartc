@@ -793,21 +793,33 @@ resolved [native signature](pub/dartc_ffi/lib/src/exports.dart). The generated
 header describes the same fields and parameter types as the entry.
 [`Struct`](src/sdk/std/lib/ffi/struct.dart#L49-L94) and
 [`Union`](src/sdk/std/lib/ffi/union.dart#L7-L51) fields view the enclosing
-storage. A [pointer](src/sdk/std/lib/ffi/ffi.dart#L774-L811) borrows storage
-whose lifetime remains with its owner.
+storage. A [pointer](src/sdk/std/lib/ffi/ffi.dart#L40-L45) denotes an
+address in C memory. [Indexed Int64 access](src/sdk/std/lib/ffi/ffi.dart#L773-L791)
+requires eight-byte alignment. In these examples the C owner keeps the
+three cells alive across calls. Neither call transfers ownership.
 
 The [classifier](pub/dartc_ffi/lib/src/convention.dart) lays out arguments
 and results for the destination. [AAPCS64 §§5.10.5 and 6.8–6.9](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)
 gives homogeneous floating-point aggregates their own registers and uses x8
 for an indirect result. [Darwin](https://developer.apple.com/documentation/xcode/writing-arm64-code-for-apple-platforms)
-packs stack arguments and requires the caller to extend narrow integers.
+packs spilled scalars and requires the caller to extend narrow integers.
+A spilled aggregate occupies whole register lanes, including when its
+fields have a smaller alignment.
 [System V AMD64 §3.2.3](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/x86-64-ABI/low-level-sys-info.tex)
 merges overlapping fields per eightbyte, rolls back a partially allocated
 argument and reserves the first integer argument register for an indirect
-result. A new target selects its ABI in `NativeTypes`, its loader options in
-the driver and its physical register banks in the ISA. The front end and
-[lowering](pub/dartc_lowering/lib/src/foreign.dart) share a description of
-register classes, strides, stack offsets and indirect storage.
+result.
+
+For a new target, [NativeTypes](pub/dartc_ffi/lib/src/native_types.dart)
+selects the C ABI and the [driver](pub/dartc_driver/lib/src/foreign.dart)
+supplies the loader options. The front end and
+[lowering](pub/dartc_lowering/lib/src/foreign.dart) share a
+[ForeignPrototype](pub/dartc_ir/lib/ssa.dart) with register classes,
+strides, stack offsets and indirect storage. Only the ISA's
+[RegisterFile](pub/dartc_isa/lib/registers.dart) assigns physical argument
+and result registers. The current layouts assume 64-bit pointers and
+little-endian words. A target with different widths or byte order must
+also supply its layout and lane assembly rules.
 
 Only the C boundary narrows values or splits them across registers. The
 two coordinates of `point_move` can stay in registers because the function
@@ -824,6 +836,14 @@ and [compound assignment](https://github.com/dart-lang/language/blob/6a254a68b6e
 evaluate the receiver and index once, before the right operand.
 [Library lookup and close](src/sdk/std/lib/ffi/dynamic_library.dart#L50-L130)
 and native memory operations stay in source order on the caller thread.
+Local lookups with literal names are supported in closed executables.
+An exported library cannot depend on the command's loader and error
+services. The command reports a missing library or symbol as an
+[ArgumentError](src/sdk/std/lib/core/errors.dart#L146-L163), a compiler
+choice. The [first matching clause](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19254-L19286)
+handles it. A handler for ArgumentError also covers its subtype
+[RangeError](src/sdk/std/lib/core/errors.dart#L241-L242).
+
 A scalar signature alone gives no ownership or thread-affinity guarantee.
 [Independent Dart work](test/parallel/foreign.dart) can still run on
 workers and join before the native call.

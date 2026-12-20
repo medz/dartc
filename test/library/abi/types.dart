@@ -49,3 +49,18 @@ final class Stamp() extends Struct {
   @Int64()
   external int value;
 }
+
+typedef Overflow = Int64 Function(
+  Int64,
+  Int64,
+  Int64,
+  Int64,
+  Int64,
+  Int64,
+  Int64,
+  Int64,
+  Uint8,
+  Stamp,
+  Int16,
+  Point,
+);

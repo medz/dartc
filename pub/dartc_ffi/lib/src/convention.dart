@@ -20,9 +20,9 @@ typedef NativeCall = ({
 /// Select by platform ABI, not instruction set. For example Darwin packs
 /// spilled scalars while ELF AArch64 advances by whole eightbytes.
 enum CAbi() {
-  darwin,
+  darwinArm64,
   aapcs64,
-  systemV;
+  sysvX64;
 
   /// Classify both sides of a fixed prototype. Handle lifetimes and
   /// variadic promotions do not follow the rules for these calls.
@@ -31,7 +31,10 @@ enum CAbi() {
     final result = _classify(signature.result, result: true);
     if (result == null) return null;
     final arguments = <Placement>[];
-    var words = this == systemV ? (result.indirect ? 5 : 6) : 8;
+    var words = switch (this) {
+      darwinArm64 || aapcs64 => 8,
+      sysvX64 => result.indirect ? 5 : 6,
+    };
     var floats = 8, stack = 0;
     for (final type in signature.parameters) {
       final value = _classify(type, result: false);
@@ -46,20 +49,21 @@ enum CAbi() {
       }
       // AAPCS64 C.3/C.13 exhaust the affected bank. System V reverts
       // the tentative register assignments for the entire argument.
-      if (this != systemV) {
+      if (this != sysvX64) {
         if (fp != 0) floats = 0;
         if (gp != 0) words = 0;
       }
-      final packed = this == darwin && !value.indirect;
-      stack = alignTo(stack, packed ? type.alignment : 8);
+      // Darwin spills scalars at their natural width. A composite uses
+      // the width of its ABI lanes even when its fields are packed.
+      final slot = switch (this) {
+        darwinArm64 => type is NativeCompound ? value.stride : type.alignment,
+        aapcs64 || sysvX64 => 8,
+      };
+      stack = alignTo(stack, slot);
       arguments.add(
         Placement(type, const [], stack: stack, indirect: value.indirect),
       );
-      stack += value.indirect
-          ? 8
-          : packed
-          ? type.size
-          : alignTo(type.size, 8);
+      stack += value.indirect ? 8 : alignTo(type.size, slot);
     }
     return (
       arguments: arguments,
@@ -74,7 +78,7 @@ enum CAbi() {
     if (type is! NativeCompound) {
       return Placement(type, [type is NativeFloating]);
     }
-    if (this == systemV) {
+    if (this == sysvX64) {
       if (type.size > 16) return Placement(type, const [], indirect: result);
       final banks = List.filled((type.size + 7) ~/ 8, true);
       if (!_merge(type, 0, banks)) {

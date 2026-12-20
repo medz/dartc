@@ -37,7 +37,7 @@ void main() {
       ...List.filled(8, number),
       large,
     ], large);
-    final sysV = CAbi.systemV.classify(signature)!;
+    final sysV = CAbi.sysvX64.classify(signature)!;
     expect(sysV.result.indirect, isTrue);
     // The failed GP assignment also releases the tentative SSE register.
     expect(sysV.arguments[5].stack, 0);
@@ -53,14 +53,18 @@ void main() {
   test('AArch64 stack layout depends on the platform', () {
     final signature = NativeSignature([
       ...List.filled(8, word),
+      ...List.filled(8, number),
       byte,
       byte,
-      word,
+      packed,
+      byte,
+      vector,
+      byte,
     ], word);
     List<int?> offsets(CAbi abi) => [
-      for (final p in abi.classify(signature)!.arguments.skip(8)) p.stack,
+      for (final p in abi.classify(signature)!.arguments.skip(16)) p.stack,
     ];
-    expect(offsets(CAbi.darwin), [0, 1, 8]);
-    expect(offsets(CAbi.aapcs64), [0, 8, 16]);
+    expect(offsets(CAbi.darwinArm64), [0, 1, 8, 24, 28, 40]);
+    expect(offsets(CAbi.aapcs64), [0, 8, 16, 32, 40, 56]);
   });
 }

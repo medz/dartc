@@ -10,8 +10,9 @@ extension type const ValueId(int index) {}
 /// Identifies a control-flow destination within a function.
 extension type const BlockId(int index) {}
 
-/// The unboxed doubles, integer record widths and object references at a
-/// Dart call boundary.
+/// Logical register classes for a call. Dart signatures also describe
+/// records and managed roots. A C prototype supplies the result lanes
+/// or an indirect result. The ISA assigns physical registers.
 final class const CallSignature({
   final Set<int> doubles = const {},
   final bool returnsDouble = false,

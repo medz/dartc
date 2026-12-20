@@ -20,9 +20,9 @@ typedef NativeField = ({
 /// What the types of `dart:ffi` are in C.
 final class NativeTypes(final Target target) {
   CAbi get abi => switch (target) {
-    .macosArm64 => .darwin,
+    .macosArm64 => .darwinArm64,
     .linuxArm64 => .aapcs64,
-    .linuxX64 => .systemV,
+    .linuxX64 => .sysvX64,
   };
 
   final _compounds = <InterfaceElement, NativeCompound?>{};

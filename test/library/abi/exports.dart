@@ -56,21 +56,7 @@ Floats change(Floats f, double v) {
 @Export<Float Function(Float)>()
 double echo(double v) => v;
 
-@Export<
-  Int64 Function(
-    Int64,
-    Int64,
-    Int64,
-    Int64,
-    Int64,
-    Int64,
-    Int64,
-    Int64,
-    Uint8,
-    Int16,
-    Point,
-  )
->()
+@Export<Overflow>()
 int overflow(
   int a,
   int b,
@@ -81,9 +67,10 @@ int overflow(
   int g,
   int h,
   int i,
+  Stamp s,
   int j,
   Point p,
-) => a + b + c + d + e + f + g + h + i + j + p.x - p.y;
+) => a + b + c + d + e + f + g + h + i + s.tag - s.value + j + p.x - p.y;
 
 // A Dart caller of this entry must see the full int even when C
 // would receive only its low 32 bits.
