@@ -2,7 +2,6 @@ part of '../dartc_runtime.dart';
 
 const _sysconf = (library: 'libc', name: 'sysconf');
 const _affinity = (library: 'libc', name: 'sched_getaffinity');
-const _cpuCount = (library: 'libc', name: '__sched_cpucount');
 const _sysinfo = (library: 'libc', name: 'sysinfo');
 const _sysctl = (library: 'libc', name: 'sysctl');
 const _clock = (library: 'libc', name: 'clock_gettime');
@@ -38,40 +37,20 @@ LirFunction _capacityOf(WorkerHost host) {
   final begin = f.block(), serial = f.block();
   final zero = begin.number(0);
   serial.end = Return(zero);
-  if (host == .kernel) {
+  if (host == .linux) {
     final load = _permittedCpus(f, begin, serial);
     return _scaleCapacity(f, load, null, zero, true);
   }
-  final linux = host == .linux;
   final query = f.block();
-  final online = begin.add(
-    CallDirect(_sysconf, [begin.number(linux ? 84 : 58)]),
-  );
+  final online = begin.call(_sysconf, [begin.number(58)]);
   begin.end = Branch(
     begin.add(SignedLessI64(zero, online)),
     query.edge(),
     serial.edge(),
   );
-  final count = linux ? f.block() : null;
   final load = f.block(1);
-  if (count != null) {
-    // CPU_COUNT_S, including non-contiguous sets. A failed query gives
-    // no license to assume the caller can use every online processor.
-    const bytes = 1024;
-    final mask = query.add(StackSpace(bytes));
-    final size = query.number(bytes);
-    final status = query.add(CallDirect(_affinity, [zero, size, mask]));
-    query.end = Branch(
-      query.add(ZeroExtendI32(status)),
-      serial.edge(),
-      count.edge(),
-    );
-    final cpus = count.add(CallDirect(_cpuCount, [size, mask]));
-    count.end = Jump(load.edge([count.add(ZeroExtendI32(cpus))]));
-  } else {
-    query.end = Jump(load.edge([online]));
-  }
-  return _scaleCapacity(f, load, online, zero, linux);
+  query.end = Jump(load.edge([online]));
+  return _scaleCapacity(f, load, online, zero, false);
 }
 
 /// The kernel returns the number of bytes it actually initialized. Count
@@ -169,7 +148,7 @@ LirFunction _scaleCapacity(
 const _openAt = (library: 'linux', name: 'openAt');
 const _readFile = (library: 'linux', name: 'read');
 const _closeFile = (library: 'linux', name: 'close');
-const _online = (library: 'linux', name: 'online');
+const _online = (library: 'dartc:runtime', name: 'online');
 const linuxOnlineFile = 'linux.onlineFile';
 Uint8List linuxOnlinePath() =>
     Uint8List.fromList('/sys/devices/system/cpu/online\x00'.codeUnits);

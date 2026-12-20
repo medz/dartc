@@ -24,13 +24,8 @@ Uint8List recursiveMutexFor(Target target) => switch (elfMachineFor(target)) {
   null => macosRecursiveMutex(),
 };
 
-/// Only closed SSA images own their services. Code with a host prefix has
-/// the prefix's ABI, including its allocation and thread conventions.
-NativeObject closedObject(NativeObject code, Target target) =>
-    switch (elfMachineFor(target)) {
-      final machine? => bindLinuxServices(code, machine),
-      null => code,
-    };
+Fragment? linuxLeafFor(Target target, String name, String label) =>
+    linuxLeaf(elfMachineFor(target)!, name, label);
 
 Fragment? transferFor(Target target) => switch (elfMachineFor(target)) {
   final machine? => linuxByteTransfer(machine, 'linux.move'),

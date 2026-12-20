@@ -123,23 +123,18 @@ final class _Measurements(
 
   void run(List<String> names) {
     print('${_run('clang', ['--version']).split('\n').first}, $target');
-    void probe(String name, String source) {
-      build(name, [
-        if (Platform.isMacOS) '-dynamiclib' else ...['-shared', '-fPIC'],
-        source,
-        if (Platform.isLinux) '-ldl',
-      ]);
-    }
-
     final insert = hot && Platform.isMacOS;
-    if (insert) probe('hot', '$_heap/hot.c');
+    if (insert) build('hot', ['-dynamiclib', '$_heap/hot.c']);
     build('clock', [
       if (insert) '-DHOT_PROBE="${path('hot')}"',
       '$_heap/clock.c',
     ]);
     if (mode == 'check' || mode == 'crossover' || hot || mode == 'whole') {
-      probe('observe', 'test/parallel/observe.c');
-      if (Platform.isLinux) build('trace', ['test/parallel/linux.c']);
+      if (Platform.isLinux) {
+        build('trace', ['test/parallel/linux.c']);
+      } else {
+        build('observe', ['-dynamiclib', 'test/parallel/observe.c']);
+      }
       if (mode == 'crossover') {
         _crossover();
         return;
@@ -245,7 +240,7 @@ final class _Measurements(
       if (backend == 'mixed') _requireBodies(name, build);
       if (parallel && (mode == 'check' || hot || mode == 'whole')) {
         final trips = input.length + input.args.length;
-        _observe(id, input.args, input.answer, policy, trips, backend == 'ssa');
+        _observe(id, input.args, input.answer, policy, trips);
       }
       final hash = sha256.convert(File(app).readAsBytesSync()).toString();
       print('$format, sha256=$hash');
@@ -359,14 +354,12 @@ final class _Measurements(
     String answer,
     String policy,
     int trips,
-    bool closed,
   ) {
-    final key = Platform.isMacOS ? 'DYLD_INSERT_LIBRARIES' : 'LD_PRELOAD';
-    final kernel = Platform.isLinux && closed;
+    final kernel = Platform.isLinux;
     final probe = Process.runSync(
       path(kernel ? 'trace' : id),
       [if (kernel) path(id), ...args],
-      environment: {if (!kernel) key: path('observe')},
+      environment: {if (!kernel) 'DYLD_INSERT_LIBRARIES': path('observe')},
     );
     final lines = (probe.stderr as String).trim();
     final joined = lines.isNotEmpty;
@@ -423,7 +416,7 @@ final class _Measurements(
               throw StateError('Unexpected selection for $label $policy');
             }
             if (!strict) _requireBodies('workers', build);
-            _observe(id, [], answer, policy, n, strict);
+            _observe(id, [], answer, policy, n);
             if (policy == '0') {
               if (omitted != sha256.convert(File(serial).readAsBytesSync())) {
                 throw StateError(

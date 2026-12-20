@@ -23,6 +23,7 @@ const _serve = (library: 'dartc:runtime', name: 'worker');
 /// A process owns one pool. A C caller lends its pool only until it returns.
 const threadPool = 'dartc.pool';
 const threadMain = (library: 'dartc:runtime', name: 'threadMain');
+const threadFinish = (library: 'dartc:runtime', name: 'threadFinish');
 const threadBody = (library: 'dartc:runtime', name: 'threadBody');
 
 // pthread_mutex_t takes up to 64 bytes and pthread_cond_t 48 on these ABIs.
@@ -57,18 +58,20 @@ extension _PoolCode on WordBlock {
       call(_wake, [offset(pool, condition)]);
 }
 
-/// The closed kernel entry owns the entire lifetime. A hosted process can
-/// also terminate through its host, so it registers a process exit handler.
+/// A closed Linux command owns the entire lifetime. A hosted process can
+/// terminate through its host without returning from main. Its cleanup runs
+/// through DT_FINI on Linux and a registered exit handler on Darwin.
 LirFunction threadEntry(
   String Function(Declaration) symbol, {
-  required bool kernel,
+  required bool linux,
+  required bool hosted,
 }) {
   final f = WordBuilder(threadMain), start = f.block(2);
   final pool = start.add(DataAddress(threadPool));
-  if (kernel) {
+  if (linux) {
     start.call(_open, [pool]);
     final status = start.call(threadBody, start.parameters);
-    start.call(_close, [pool]);
+    if (!hosted) start.call(_close, [pool]);
     start.end = Return(status);
     return f.finish();
   }
@@ -82,10 +85,16 @@ LirFunction threadEntry(
   return f.finish();
 }
 
+LirFunction finishThreads() {
+  final f = WordBuilder(threadFinish), start = f.block();
+  start.end = Return(start.call(_close, [start.add(DataAddress(threadPool))]));
+  return f.finish();
+}
+
 LirFunction _openPool(WorkerHost host) {
   final f = WordBuilder(_open), start = f.block(1);
   final pool = start.parameters.single, zero = start.number(0);
-  if (host == .kernel) {
+  if (host == .linux) {
     // An unlocked futex and two empty waiter lists own no kernel resources.
     for (final field in [
       0,
@@ -154,7 +163,7 @@ LirFunction _closePool(bool persistent, WorkerHost host) {
   shutdown.end = Jump(unlock.edge());
   unlock.unlock(pool);
   // The process lock stays valid for concurrent callers until process exit.
-  if (!persistent && host != .kernel) {
+  if (!persistent && host == .darwin) {
     unlock.call(_condDestroy, [unlock.offset(pool, _done)]);
     unlock.call(_condDestroy, [unlock.offset(pool, _ready)]);
     unlock.call(_mutexDestroy, [pool]);
@@ -185,7 +194,7 @@ LirFunction _growPool(
     allocate.edge(),
     done.edge(),
   );
-  final kernel = host == .kernel;
+  final kernel = host == .linux;
   final node = kernel
       ? allocate.call(_mapWorker, [])
       : allocate.call(nativeAllocate, [allocate.number(_nodeBytes)]);
@@ -251,7 +260,7 @@ LirFunction _trimPool(WorkerHost host) {
   signal.unlock(pool);
   signal.end = Jump(join.edge([head]));
   final worker = join.parameters.single;
-  final kernel = host == .kernel;
+  final kernel = host == .linux;
   final error = kernel
       ? join.status(_joinWorker, [worker])
       : join.status(_join, [join.read(worker, _handle), zero]);

@@ -26,7 +26,9 @@ void main(List<String> arguments) {
     externals: services.values,
     exports: {...services, 'probe_move': 'linux.move'},
   );
-  final bound = bindLinuxServices(code, machine);
+  final bound = code.including([
+    for (final name in services.values) linuxLeaf(machine, name, name)!,
+  ]);
   if (bound.externals.isNotEmpty) throw StateError('${bound.externals}');
   File(arguments.single).writeAsBytesSync(writeElfObject(bound, machine));
 }

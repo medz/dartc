@@ -10,34 +10,65 @@ NativeObject _closedObject(NativeObject object, Target target) {
   final imports = object.externals.toSet();
   bool defines(Declaration id) =>
       object.text.symbols.containsKey(_serviceSymbol(id));
+  final functions = _linuxFunctions(
+    target,
+    imports,
+    workers: defines(threadMain),
+    resources: defines(closeResourcesAtExit),
+  );
+  return object.including(functions, imports: imports);
+}
+
+String _workerService(String name) => 'linux.worker.$name';
+
+/// A worker can only call kernel services and other admitted scalar bodies.
+/// Give the former local names in an open program. The enclosing code keeps
+/// its own ABI, including any references to pthread objects or C allocation.
+List<Fragment> _linuxFunctions(
+  Target target,
+  Set<String> imports, {
+  bool isolated = false,
+  bool workers = false,
+  bool resources = false,
+}) {
   final services = {
     for (final entry in linuxServices(
       foreign: imports.contains(openLibrary.name),
-      workers: defines(threadMain),
-      resources: defines(closeResourcesAtExit),
+      workers: workers,
+      resources: resources,
     ).entries)
       _serviceSymbol(entry.key): entry.value,
   };
   final pending = imports.toList();
   final functions = <Fragment>[];
+  String label(String name) => isolated ? _workerService(name) : name;
   String symbol(Declaration id) {
     final name = _serviceSymbol(id);
-    if (!defines(id) && imports.add(name)) pending.add(name);
-    return name;
+    if (id.library != 'libc' && id.library != 'linux') return name;
+    if (imports.add(name)) pending.add(name);
+    return label(name);
   }
 
   while (pending.isNotEmpty) {
     final name = pending.removeLast();
     final build = services[name];
-    if (build == null) continue;
+    if (build == null) {
+      final leaf = linuxLeafFor(target, name, label(name));
+      if (leaf != null) {
+        functions.add(leaf);
+      } else if (isolated) {
+        throw StateError('Unbound Linux worker service $name');
+      }
+      continue;
+    }
     final body = build();
     assert(() {
       verifyLir(body, linuxServiceCalls);
       return true;
     }());
-    functions.add(_compileFunction(target, body, name, symbol));
+    functions.add(_compileFunction(target, body, label(name), symbol));
   }
-  return closedObject(object.including(functions, imports: imports), target);
+  return functions;
 }
 
 const _start = (library: 'dartc', name: 'start');

@@ -111,7 +111,7 @@ final class _Codegen(
     final legal = _entryArities(arities, entries);
     final libraries = helpers.isEmpty
         ? <String>{}
-        : _workerImports(transfers, persistent, _host(open));
+        : _workerImports(transfers, persistent, open);
     String symbol(Declaration id) {
       if (id.library == 'libc') libraries.add(id.name);
       return symbols[id] ?? imports[id] ?? _serviceSymbol(id);

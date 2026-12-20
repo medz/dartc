@@ -8,14 +8,10 @@ const _threadCost = _launchNanos * 5;
 const _transferBytes = 2 * 1024 * 1024;
 
 extension _NativeThreads on _Codegen {
-  WorkerHost _host(bool open) => target.system != .linux
-      ? .darwin
-      : open
-      ? .linux
-      : .kernel;
+  WorkerHost get _host => target.system == .linux ? .linux : .darwin;
 
-  Map<Declaration, int> _threadImports(WorkerHost host) => threadImports(
-    host: host,
+  Map<Declaration, int> get _threadImports => threadImports(
+    host: _host,
     adaptive: parallel.maximum != parallel.resident,
   );
 
@@ -61,7 +57,7 @@ extension _NativeThreads on _Codegen {
 
     if (entries.isEmpty && !transfers) return (bodies, const []);
     final runtime = threadServices(
-      host: _host(open),
+      host: _host,
       symbol: _serviceSymbol,
       persistent: persistent,
       resident: parallel.resident,
@@ -87,25 +83,16 @@ extension _NativeThreads on _Codegen {
       );
       scheduled.removeWhere((id, _) => !live.contains(id));
     }
-    final helpers = _threadCode(
-      entries,
-      ranges,
-      transfers,
-      runtime,
-      _host(open),
-    );
+    final helpers = _threadCode(entries, ranges, transfers, runtime, open);
     _verifyPrepared(scheduled.values);
     return (scheduled, helpers);
   }
 
-  Set<String> _workerImports(
-    bool transfers,
-    bool persistent,
-    WorkerHost host,
-  ) => {
-    for (final id in _threadImports(host).keys) _serviceSymbol(id),
-    if (transfers && host == .darwin) moveBytes.name,
-    if (persistent && host != .kernel) onProcessExit.name,
+  Set<String> _workerImports(bool transfers, bool persistent, bool open) => {
+    if (!open || _host != .linux)
+      for (final id in _threadImports.keys) _serviceSymbol(id),
+    if (transfers && _host == .darwin) moveBytes.name,
+    if (persistent && _host == .darwin) onProcessExit.name,
   };
 
   /// A public entry was admitted on the original call tree. Charge the
@@ -120,7 +107,12 @@ extension _NativeThreads on _Codegen {
     // The indirect call enters one adapter. A sum range can add
     // a further six words to the original body.
     final extra = callFrameBounds(
-      runtime,
+      [
+        ...runtime,
+        if (_host == .linux)
+          for (final build in linuxWorkerServices.values) build(),
+      ],
+      frameBytes: _host == .linux ? wordServiceFrameBound : integerFrameBound,
       indirectBytes:
           entries.values.map(integerFrameBound).reduce(max) +
           sumRangeValues * 8,
@@ -149,7 +141,7 @@ extension _NativeThreads on _Codegen {
     Map<Declaration, SumRange> ranges,
     bool transfers,
     List<LirFunction> runtime,
-    WorkerHost host,
+    bool open,
   ) {
     if (entries.isEmpty && !transfers) return const [];
     final reductions = [for (final id in entries.keys) ?ranges[id]?.body];
@@ -164,7 +156,7 @@ extension _NativeThreads on _Codegen {
       ...runtime,
     ];
     if (_signatures case final signatures?) {
-      signatures.addAll(_threadImports(host));
+      signatures.addAll(_threadImports);
       if (transfers) signatures[moveBytes] = 3;
       for (final fn in services) {
         signatures[fn.declaration] = fn.parameters.length;
@@ -174,24 +166,32 @@ extension _NativeThreads on _Codegen {
       }
     }
     final move = transfers ? transferFor(target) : null;
+    final private = <String>{};
+    String symbol(Declaration id) {
+      if (id == moveBytes && move != null) return move.symbol;
+      if (open &&
+          _host == .linux &&
+          (id.library == 'libc' || id.library == 'linux')) {
+        final name = _serviceSymbol(id);
+        private.add(name);
+        return _workerService(name);
+      }
+      return symbols[id] ?? _serviceSymbol(id);
+    }
+
     return [
       ?move,
       for (final fn in services)
-        _compileFunction(
-          target,
-          fn,
-          _serviceSymbol(fn.declaration),
-          (id) => id == moveBytes && move != null
-              ? move.symbol
-              : symbols[id] ?? _serviceSymbol(id),
-        ),
+        _compileFunction(target, fn, _serviceSymbol(fn.declaration), symbol),
+      if (private.isNotEmpty)
+        ..._linuxFunctions(target, private, isolated: true),
     ];
   }
 }
 
 /// Include process startup in the same assembly as the generated functions.
 /// A mixed build can have megabytes of text and relocations in its prefix.
-Fragment? _startup(
+(String?, String?) _startup(
   Target target,
   String? entry,
   List<Fragment> functions, {
@@ -199,12 +199,22 @@ Fragment? _startup(
 }) {
   final dispatch = _serviceSymbol(runRanges);
   if (entry == null || !functions.any((f) => f.symbol == dispatch)) {
-    return null;
+    return (null, null);
   }
-  return _compileFunction(
-    target,
-    threadEntry(_serviceSymbol, kernel: target.system == .linux && !hosted),
-    _serviceSymbol(threadMain),
-    (id) => id == threadBody ? entry : _serviceSymbol(id),
-  );
+  String append(LirFunction body) {
+    final name = _serviceSymbol(body.declaration);
+    functions.add(
+      _compileFunction(
+        target,
+        body,
+        name,
+        (id) => id == threadBody ? entry : _serviceSymbol(id),
+      ),
+    );
+    return name;
+  }
+
+  final linux = target.system == .linux;
+  final main = threadEntry(_serviceSymbol, linux: linux, hosted: hosted);
+  return (append(main), linux && hosted ? append(finishThreads()) : null);
 }

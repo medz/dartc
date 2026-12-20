@@ -5,6 +5,10 @@ import 'package:test/test.dart';
 
 void main() {
   test(
+    'an ELF exit hook survives the addition of process entry code',
+    _exitHook,
+  );
+  test(
     'distinct placed bodies survive assembly without counting guards',
     _placed,
   );
@@ -72,6 +76,17 @@ void main() {
     expect(text.relocations.map((r) => r.offset), [0, 4, 8, 16, 24]);
     expect(text.safepoints.map((p) => p.offset), [12, 20, 28]);
   });
+}
+
+void _exitHook() {
+  Fragment body(String name) => Fragment(name, Uint8List(4), []);
+  final text = TextSection.assemble([body('stop')], finalizer: 'stop');
+  final image = TextSection.assemble([body('start')], prefix: text);
+  expect(NativeObject(image).forEntry('start').finalizer, 'stop');
+  expect(
+    () => NativeObject(image, finalizer: 'start'),
+    throwsA(isA<ImageError>()),
+  );
 }
 
 void _placed() {

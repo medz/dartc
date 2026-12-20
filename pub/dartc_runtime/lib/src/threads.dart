@@ -5,12 +5,11 @@ const _serial = (library: 'dartc:runtime', name: 'serialBatch');
 const _submit = (library: 'dartc:runtime', name: 'submit');
 const _drain = (library: 'dartc:runtime', name: 'drain');
 
-/// Only a closed Linux image can give workers an independent stack with
-/// no host TLS. A worker in an open group keeps its host thread ABI.
+/// The worker receives scalar arguments or a checked byte range. Neither
+/// needs host thread-local state, even if the caller belongs to a C host.
 enum WorkerHost() {
   darwin,
   linux,
-  kernel,
 }
 
 const _synchronization = {
@@ -40,7 +39,7 @@ Map<Declaration, int> threadImports({
   required WorkerHost host,
   required bool adaptive,
 }) {
-  if (host == .kernel) {
+  if (host == .linux) {
     return {
       ..._synchronization,
       ..._stackCalls,
@@ -55,9 +54,7 @@ Map<Declaration, int> threadImports({
     };
   }
   if (!adaptive) return _teamImports;
-  return host == .linux
-      ? const {..._adaptiveImports, _affinity: 3, _cpuCount: 2, _sysinfo: 1}
-      : const {..._adaptiveImports, _sysctl: 6};
+  return const {..._adaptiveImports, _sysctl: 6};
 }
 
 /// A record holds an entry, result, upper limit, remaining slice count and
@@ -86,7 +83,7 @@ List<LirFunction> threadServices({
   _trimPool(host),
   _workerLoop(),
   if (maximum != resident) _capacityOf(host),
-  if (maximum != resident && host == .kernel) _onlineCpus(),
+  if (maximum != resident && host == .linux) _onlineCpus(),
   _dispatch(persistent),
   _serialBatch(),
   _submitBatch(resident, maximum, persistent, host != .darwin),

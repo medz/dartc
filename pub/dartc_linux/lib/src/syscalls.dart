@@ -1,23 +1,19 @@
 part of '../dartc_linux.dart';
 
-/// Bind only services reached by this SSA image. Their definitions are local
-/// to its text, including in an object linked into an unrelated C host.
-NativeObject bindLinuxServices(NativeObject code, ElfMachine machine) {
-  final functions = <Fragment>[];
-  for (final name in code.externals) {
-    final body = switch (name) {
-      'abort' => _abort(machine),
-      'pthread_mutex_trylock' => _atomic(machine, tryLock: true),
-      'linux.exchange' => _atomic(machine, tryLock: false),
-      'linux.acquire' => _acquire(machine),
-      'linux.clone' => _clone(machine),
-      'memcpy' => _bytes(machine, fill: false),
-      'memset' => _bytes(machine, fill: true),
-      _ => _syscalls[name]?.body(machine),
-    };
-    if (body != null) functions.add(Fragment.assembled(name, body));
-  }
-  return code.including(functions);
+/// A leaf that needs the kernel ABI or a machine primitive. A host can
+/// import a C routine of the same name, so the caller assigns the label.
+Fragment? linuxLeaf(ElfMachine machine, String name, String label) {
+  final body = switch (name) {
+    'abort' => _abort(machine),
+    'pthread_mutex_trylock' => _atomic(machine, tryLock: true),
+    'linux.exchange' => _atomic(machine, tryLock: false),
+    'linux.acquire' => _acquire(machine),
+    'linux.clone' => _clone(machine),
+    'memcpy' => _bytes(machine, fill: false),
+    'memset' => _bytes(machine, fill: true),
+    _ => _syscalls[name]?.body(machine),
+  };
+  return body == null ? null : Fragment.assembled(label, body);
 }
 
 // Linux UAPI asm-generic/unistd.h (arm64) and syscall_64.tbl (x86-64).

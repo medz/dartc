@@ -160,8 +160,8 @@ assembleProgram(
       ),
     );
   }
-  final wrapper = _startup(target, entry, fragments, hosted: prefix != null);
-  if (wrapper != null) fragments.add(wrapper);
+  final hosted = prefix != null;
+  final (wrapper, fini) = _startup(target, entry, fragments, hosted: hosted);
   late final frames = FrameTable(
     target.architecture == .arm64 ? 4 : 1,
     uses: heap!._plan.frames,
@@ -169,6 +169,7 @@ assembleProgram(
   final text = TextSection.assemble(
     fragments,
     prefix: prefix,
+    finalizer: fini,
     frames: heap == null ? null : (anchor: anchor, add: frames.add),
     leaves: leaves,
     privateFunctions: privateFunctions,
@@ -187,7 +188,7 @@ assembleProgram(
   return (
     text: text,
     owned: bodies + text.inlineOnly.length,
-    entry: wrapper?.symbol ?? entry,
+    entry: wrapper ?? entry,
     constants: constants,
     zeroFill: {
       if (!embedded && state != 0) heapState: state,

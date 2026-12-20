@@ -5,13 +5,9 @@ const _exchange = (library: 'linux', name: 'exchange');
 const _acquire = (library: 'linux', name: 'acquire');
 const _futex = (library: 'linux', name: 'futex');
 
-/// Private implementations for callers inside a closed Linux image. The
-/// containing C process owns any pthread objects it uses independently.
-Map<Declaration, LirFunction Function()> linuxServices({
-  required bool foreign,
-  required bool workers,
-  required bool resources,
-}) => {
+/// Only these services can extend the worker dispatcher's call stack.
+/// All their other calls are frameless leaves.
+const linuxWorkerServices = {
   _mutexLock: _lockWord,
   _mutexUnlock: _unlockWord,
   _wait: _waitOnQueue,
@@ -21,6 +17,16 @@ Map<Declaration, LirFunction Function()> linuxServices({
   _unmapWorker: _releaseWorker,
   _startWorker: _launchWorker,
   _joinWorker: _awaitWorker,
+};
+
+/// Private implementations for callers inside a closed Linux image. The
+/// containing C process owns any pthread objects it uses independently.
+Map<Declaration, LirFunction Function()> linuxServices({
+  required bool foreign,
+  required bool workers,
+  required bool resources,
+}) => {
+  ...linuxWorkerServices,
   // A foreign library can return a pointer for a process free or consume
   // one from a process malloc. Never cross allocator families.
   if (!foreign) ...{nativeAllocate: _reserveNative, nativeFree: _releaseNative},
@@ -89,7 +95,7 @@ const linuxServiceCalls = {
   _exitGroup: 1,
   _close: 1,
   closeResourcesAtExit: 0,
-  ..._teamImports,
+  ..._synchronization,
   _tryLock: 1,
   _exchange: 2,
   _acquire: 1,

@@ -55,18 +55,15 @@ void main() {
     int? failsAt,
     Object? load,
     bool lag = false,
-    bool mixed = false,
     bool foreign = false,
   }) async {
-    final kernel = Platform.isLinux && !mixed;
+    final kernel = Platform.isLinux;
     final result = await runTestProgram(
       kernel ? trace : program,
       arguments: [if (kernel) program, ...args],
       environment: {
         if (Platform.isMacOS)
           'DYLD_INSERT_LIBRARIES': probe
-        else if (mixed)
-          'LD_PRELOAD': probe
         // Only the explicit process lookup needs the fixture's C symbols.
         else if (foreign)
           'TEST_LIBRARY': probe,
@@ -368,7 +365,7 @@ void main() {
       'update',
       'first',
     }, options: parallel);
-    await observe(program, '16809984\n', cpus: 8, serial: true, mixed: true);
+    await observe(program, '16809984\n', cpus: 8, serial: true);
   });
 
   test(
@@ -390,14 +387,14 @@ void main() {
           exe,
           '204\n7\n',
           serial: policy == Parallelism.off,
-          mixed: true,
+          foreign: true,
         );
         await observe(
           exe,
           '222\n23\n',
           args: ['ordered'],
           serial: true,
-          mixed: true,
+          foreign: true,
         );
       }
     },
@@ -407,7 +404,7 @@ void main() {
     final program = await buildMixed('test/crossing/values.dart', {
       'choose',
     }, options: parallel);
-    await observe(program, 'ok\n', args: ['parallel'], mixed: true);
+    await observe(program, 'ok\n', args: ['parallel']);
   });
 
   test('a mixed caller reaches two independent multi-argument calls', () async {
@@ -418,12 +415,7 @@ void main() {
         calledFromLegacy: {'pair'},
         options: options,
       );
-      await observe(
-        program,
-        '3360142687732073475\n',
-        serial: options == null,
-        mixed: true,
-      );
+      await observe(program, '3360142687732073475\n', serial: options == null);
     }
   });
 
@@ -457,12 +449,7 @@ void main() {
         calledFromLegacy: {'wide'},
         options: parallel,
       );
-      await observe(
-        program,
-        '6026643383569069600\n',
-        serial: true,
-        mixed: true,
-      );
+      await observe(program, '6026643383569069600\n', serial: true);
     },
   );
 
@@ -474,9 +461,9 @@ void main() {
       options: parallel,
     );
     final program = await compile('transfer');
-    await observe(program, '4\n', cpus: 8, joins: 3, mixed: true);
-    await observe(program, '4\n', args: ['overlap'], serial: true, mixed: true);
-    await observe(await compile('outside'), '130\n', serial: true, mixed: true);
+    await observe(program, '4\n', cpus: 8, joins: 3);
+    await observe(program, '4\n', args: ['overlap'], serial: true);
+    await observe(await compile('outside'), '130\n', serial: true);
   });
 
   for (final (kind, extension) in [

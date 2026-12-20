@@ -145,6 +145,7 @@ final class TextSection.take(
   Iterable<Relocation> relocations, [
   Iterable<Safepoint> safepoints = const [],
   Map<(String, String), InlineSite> inlined = const {},
+  final String? finalizer,
 ]) {
   new(
     Uint8List bytes,
@@ -209,9 +210,12 @@ final class TextSection.take(
   /// Places functions after [prefix], keeping their references symbolic.
   /// Functions in [privateFunctions] are local to this image and have
   /// no users outside the supplied text. Only direct calls can share code.
+  /// An ELF exit hook belongs to the text defining it, even when a later
+  /// link adds more code, such as the process entry.
   factory assemble(
     Iterable<Fragment> fragments, {
     TextSection? prefix,
+    String? finalizer,
     FrameOutput? frames,
     Set<String> leaves = const {},
     Set<String> privateFunctions = const {},
@@ -273,17 +277,29 @@ final class TextSection.take(
         record(at + point.offset, point);
       }
     }
-    // A symbolic address carries its full byte addend in the relocation.
     final bytes = text.toBytes();
+    _clearAddends(bytes, refs);
+    final sites = prefix?.inlined ?? const <(String, String), InlineSite>{};
+    final exit = _finalizer(prefix?.finalizer, finalizer);
+    return TextSection.take(bytes, definitions, refs, maps, sites, exit);
+  }
+
+  // A symbolic address carries its full byte addend in the relocation.
+  static void _clearAddends(Uint8List bytes, List<Relocation> refs) {
     final words = ByteData.sublistView(bytes);
     for (final r in refs) {
       if (r.kind != .pageOffset12 || r.addend == 0) continue;
       final word = words.getUint32(r.offset, .little);
       words.setUint32(r.offset, word & ~(0xfff << 10), .little);
     }
-    final sites = prefix?.inlined ?? const <(String, String), InlineSite>{};
-    return TextSection.take(bytes, definitions, refs, maps, sites);
   }
+}
+
+String? _finalizer(String? first, String? next) {
+  if (first != null && next != null && first != next) {
+    throw ImageError('Two finalizers in one image: $first and $next.');
+  }
+  return first ?? next;
 }
 
 /// Writes the signed word displacement of an AArch64 B or BL instruction.

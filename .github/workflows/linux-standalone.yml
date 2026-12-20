@@ -1,4 +1,4 @@
-name: Linux standalone native service evidence
+name: Linux standalone mixed and kernel boundaries
 
 on:
   push:
@@ -262,7 +262,7 @@ jobs:
           cc -O2 -pie -nostdlib -Wl,--no-as-needed $tools/entry.S -lc -o hosted
           for cmd in standalone interpreted hosted; do
            readelf -Wlds "$cmd" > "$cmd.elf"
-           grep -E 'INTERP|NEEDED| UND [^ ]' "$cmd.elf" |head -5
+           awk '/INTERP|NEEDED| UND [^ ]/{if (++n<=5) print}' "$cmd.elf"
            for lib in none leaf.so preload.so; do
              preload=''
              if test "$lib" != none; then preload="$PWD/$lib"; fi
@@ -292,7 +292,7 @@ jobs:
           cc -O2 -pie -nostdlib -Wl,--no-as-needed $tools/entry.S "$interp" -o with_interpreter
           for cmd in standalone interpreted hosted with_interpreter; do
            readelf -Wlds "$cmd" > "$cmd.elf"
-           grep -E 'NEEDED' "$cmd.elf" |head -5
+           awk '/NEEDED/{print}' "$cmd.elf"
            for lib in none leaf.so preload.so; do
              preload=''
              if test "$lib" != none; then preload="$PWD/$lib"; fi
@@ -303,6 +303,76 @@ jobs:
           done
           ) > optional-start.log 2>&1
           cat optional-start.log
+      - name: Exercise the ordinary and strict commands without a userland
+        shell: bash
+        run: |
+          set -euxo pipefail
+          for mode in default strict; do
+            flags=()
+            if [[ "$mode" = strict ]]; then flags+=(--only-ssa); fi
+            for input in bench/programs/record_sum test/parallel/loops test/parallel/shutdown test/collection/anchors; do
+              name=$(basename "$input")
+              out=build/results/$mode/$name
+              mkdir -p "$out"
+              build/dartc "$input.dart" --report-backend --parallel=auto "${flags[@]}" -o "$out/app" 2>&1 | tee "$out/build.log"
+              grep 'backend=ssa ' "$out/build.log"
+              readelf -Wlhds "$out/app" > "$out/elf.log"
+              if grep -E 'INTERP|NEEDED| UND [^ ]' "$out/elf.log"; then exit 1; fi
+              case "$name" in
+                record_sum) expected=1504830629; args=(37);;
+                anchors) expected=202; args=();;
+                shutdown) expected=$'1954913424\n7'; args=(24000000 24000001 7);;
+                loops) expected=$(dart "$input.dart" 24000000 24000001); args=(24000000 24000001);;
+              esac
+              mkdir "$out/empty"
+              cp "$out/app" "$out/empty/app"
+              sudo chroot --userspec="$(id -u):$(id -g)" "$out/empty" /app "${args[@]}" | tee "$out/result"
+              test "$(cat "$out/result")" = "$expected"
+            done
+          done
+      - name: Verify mixed ownership, process exit and disjoint transfers
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=build/results/mixed
+          mkdir -p "$p"
+          cc -O2 -g0 -Wall -Werror test/parallel/linux.c -o "$p/watch"
+          for name in mixed transfer outside;do
+            build/dartc "test/parallel/$name.dart" --report-backend --symbols --parallel=auto -o "$p/$name" > "$p/$name.build" 2>&1
+            grep 'backend=mixed ' "$p/$name.build"
+            readelf -Wlds "$p/$name" > "$p/$name.elf"
+            nm -D --undefined-only "$p/$name" > "$p/$name.undefined"
+            if grep -E 'pthread_(create|join|cond_)|__cxa_atexit' "$p/$name.undefined";then exit 1;fi
+            TEST_CPUS=8 "$p/watch" "$p/$name" >"$p/$name.out" 2>"$p/$name.joins"
+            strace -f -e trace=mmap,clone,munmap,futex,exit,exit_group,rt_sigprocmask -o "$p/$name.trace" "$p/$name" >"$p/$name.direct"
+            cmp "$p/$name.out" "$p/$name.direct"
+            cat "$p/$name.out" "$p/$name.joins"
+            case "$name" in
+              mixed) expected=3360142687732073475; workers=1;;
+              transfer) expected=4; workers=3;;
+              outside) expected=130; workers=0;;
+            esac
+            test "$(cat "$p/$name.out")" = "$expected"
+            test "$(awk '/^joined / {n++} END {print n+0}' "$p/$name.joins")" = "$workers"
+            if test "$workers" != 0; then
+              grep '(FINI)' "$p/$name.elf"
+            fi
+          done
+          TEST_CPUS=8 "$p/watch" "$p/transfer" overlap >"$p/overlap.out" 2>"$p/overlap.joins"
+          test "$(cat "$p/overlap.out")" = 4
+          test ! -s "$p/overlap.joins"
+          build/dartc test/crossing/stack.dart --report-backend --symbols -o "$p/stack" > "$p/stack.build" 2>&1
+          readelf -Wlds "$p/stack" > "$p/stack.elf"
+          for k in 512 1536;do (ulimit -Ss "$k"; "$p/stack") | tee "$p/depth.$k";done
+          test "$(cat "$p/depth.512")" -gt 0
+          test "$(cat "$p/depth.1536")" -gt "$(cat "$p/depth.512")"
+      - name: Check repository and native contracts
+        if: always()
+        shell: bash
+        run: |
+          set -eo pipefail
+          dart test test/code_rules_test.dart -r expanded 2>&1 | tee build/results/rules.log
+          dart test --tags native -r expanded 2>&1 | tee build/results/native.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
