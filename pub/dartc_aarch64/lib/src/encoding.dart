@@ -267,13 +267,14 @@ const popFrame = 0xa8c17bfd;
 
 const returnToLink = 0xd65f03c0;
 
-/// Exchange x1 with the word at x0, returning its old value in x0.
-List<int> exchange({required bool lse}) => lse
-    ? [0xf8e18000] // SWPAL x1, x0, [x0]
+/// Increment the word at x0 and return its old value in x0.
+List<int> takeTicket({required bool lse}) => lse
+    ? [moveWide(1, 1, 0), 0xf8e10000] // LDADDAL x1, x0, [x0]
     : [
         0xc85ffc02, // LDAXR x2, [x0]
+        addImmediate(1, 2, 1),
         0xc803fc01, // STLXR w3, x1, [x0]
-        branchIfZero(3, -2, ifNonzero: true),
+        branchIfZero(3, -3, ifNonzero: true),
         move(0, 2),
       ];
 

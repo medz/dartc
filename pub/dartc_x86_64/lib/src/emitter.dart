@@ -323,9 +323,9 @@ final class _Emitter(
       case SpinHint():
         a._pause();
         return;
-      case ReleaseWord(:final address):
+      case ReleaseWord(:final address, :final value):
         // An aligned store is a release on x86-64.
-        a._storeImmediate(.word, 0, Memory(_read(address, _tmp)));
+        _storeAt(value, .word, Memory(_read(address, _tmp)));
         return;
       case RetainReference():
         return;
@@ -338,8 +338,8 @@ final class _Emitter(
         :final signature,
         :final variadic,
       ):
-        if (target == claimWord) {
-          a._claim(_read(arguments.single, _tmp));
+        if (target == nextTicket) {
+          a._takeTicket(_read(arguments.single, _tmp));
           if (alloc.tailCalls.contains(id)) {
             _leave();
             a.ret();
@@ -461,6 +461,8 @@ final class _Emitter(
         a.mov(d, _fp);
       case ThreadPointer():
         a.threadPointer(d);
+      case AcquireWord(:final address):
+        a.load(d, Memory(_read(address, _tmp)));
       case LoadReference(:final address, :final offset):
         a.load(d, _access(address, offset));
       case SpinHint() ||

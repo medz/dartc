@@ -908,22 +908,24 @@ boundary returns the registered exceptional value.
 
 A [listener](src/sdk/std/lib/ffi/ffi.dart#L431-L450) has two entries.
 The native sender appends a word and its destination to a FIFO of
-256-byte blocks. An atomic exchange claims the queue. A sender with
-room in the last block appends and publishes with a release store.
-On contention or a full or missing block, the sender takes the mutex
-without holding the queue, then claims it and checks the tail again.
-Only the mutex holder retries a busy claim. Each competing append uses
-one of the remaining slots and cannot allocate, wait or call Dart.
+256-byte blocks. An atomic fetch-add gives each sender, context release
+and owner drain a ticket at admission. Each waits for its turn with an
+acquire load, appends or detaches, then publishes the next turn with a
+release store. A sender keeps its turn through block allocation. A close
+therefore cannot overtake an admitted sender even when that sender is
+still waiting. Each participating thread holds at most one ticket, so
+two outstanding tickets cannot coincide on wraparound.
 
-Adding the first message and detaching the queue both require the mutex.
-The owner can therefore check for an empty queue and wait on the
-condition variable without missing a signal. It releases the queue and
-mutex before invoking any Dart code. Only the owner waits for messages.
+The owner holds the condition mutex from the empty check through the
+wait. After handing off its turn, the first sender into an empty queue
+takes the mutex and signals. This order prevents a missed wakeup while
+allowing the owner to take its turn under the mutex. The owner releases
+both before invoking Dart. Only the owner waits for messages.
 Linux keeps the process-lifetime mutex and condition variable
 in zero-filled storage, their [glibc static initializers](https://codebrowser.dev/glibc/glibc/sysdeps/nptl/pthread.h.html#155)
 on both targets. On Linux ARM64 the entry reads
 [`AT_HWCAP`](https://docs.kernel.org/arch/arm64/elf_hwcaps.html) once before
-`main`. The exchanges use SWPAL when the kernel advertises
+`main`. The ticket operation uses LDADDAL when the kernel advertises
 [`HWCAP_ATOMICS`](https://github.com/torvalds/linux/blob/master/arch/arm64/include/uapi/asm/hwcap.h#L32)
 and exclusive loads and stores otherwise.
 

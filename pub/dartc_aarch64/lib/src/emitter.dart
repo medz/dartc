@@ -346,9 +346,9 @@ final class FunctionEmitter(
     switch (operation) {
       case SpinHint():
         _words.add(0xd503203f); // YIELD
-      case ReleaseWord(:final address):
+      case ReleaseWord(:final address, :final value):
         final base = _read(address, _left);
-        _words.add(0xc89ffc1f | (base << 5)); // STLR XZR, [Xn]
+        _words.add(0xc89ffc00 | (base << 5) | _read(value, _right)); // STLR
       case RetainReference():
         return;
       case CopyI64(:final value):
@@ -473,6 +473,8 @@ final class FunctionEmitter(
         _emitAccess(address, loadSized(d, base, 8, scaled));
       case FrameAddress():
         _words.add(addImmediate(d, frame, 0));
+      case AcquireWord(:final address):
+        _words.add(0xc8dffc00 | (_read(address, _left) << 5) | d); // LDAR
       case ThreadPointer():
         _words.add(0xd53bd040 | d); // MRS Xd, TPIDR_EL0
       case OrI64(:final left, :final right):

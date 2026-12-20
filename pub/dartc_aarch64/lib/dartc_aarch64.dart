@@ -26,8 +26,8 @@ Fragment? inlineFragment(LirFunction function, Map<String, int> isolated) =>
 
 /// Compiles [function] to the code of [symbol], following the AArch64
 /// procedure call standard. It calls each function by the symbol [symbolOf]
-/// gives. With [lse], word exchanges use the architecture extension
-/// inline. Otherwise they call the target's word exchange services.
+/// gives. With [lse], atomic increments use the architecture extension
+/// inline. Otherwise they call the target's atomic increment service.
 Fragment compileFunction(
   LirFunction function,
   String symbol,

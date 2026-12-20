@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:dartc_aarch64/assembler.dart' show arm64Claim;
+import 'package:dartc_aarch64/assembler.dart' show arm64Ticket;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -33,10 +33,7 @@ void main() {
     expect(_words(fn), [0xd53bd040, 0xd65f03c0]);
   });
 
-  test(
-    'word exchanges return the observed value on both ARM64 baselines',
-    _exchange,
-  );
+  test('atomic increments return the ticket on both ARM64 baselines', _ticket);
 
   test('an indirect call protects the address from argument moves', _indirect);
 
@@ -102,36 +99,36 @@ void main() {
   });
 }
 
-void _exchange() {
+void _ticket() {
   const v = ValueId.new;
   final args = [v(0)];
   final fn = LirFunction(
     (library: 'test', name: 'claim'),
     [
       BasicBlock(const BlockId(0), args, [
-        (v(1), CallDirect(claimWord, args)),
+        (v(1), CallDirect(nextTicket, args)),
       ], Return(v(1))),
     ],
   );
-  const lse = [0xf8e18000, 0xd65f03c0];
-  expect(_words(fn, lse: true), [0xd2800021, ...lse]);
+  const lse = [0xd2800021, 0xf8e10000, 0xd65f03c0];
+  expect(_words(fn, lse: true), lse);
   final call = compileFunction(fn, 'caller', (d) => d.name);
-  expect(call.relocations.single.symbol, claimWord.name);
-  final service = arm64Claim(
-    claimWord.name,
+  expect(call.relocations.single.symbol, nextTicket.name);
+  final service = arm64Ticket(
+    nextTicket.name,
     capabilities: 'features',
     lseMask: 1 << 8,
   );
   // LDR x3, [x3], AND x3, x3, #256, CBZ x3 past the LSE return.
   expect(_decode(service.code).skip(2), [
-    0xd2800021,
     0xf9400063,
     0x92780063,
-    0xb4000063,
+    0xb4000083,
     ...lse,
     0xc85ffc02,
+    0x91000441,
     0xc803fc01,
-    0xb5ffffc3,
+    0xb5ffffa3,
     0xaa0203e0,
     0xd65f03c0,
   ]);
@@ -142,13 +139,17 @@ void _exchange() {
       BasicBlock(
         const BlockId(0),
         [v(0)],
-        [(v(1), SpinHint()), (v(2), ReleaseWord(v(0)))],
+        [
+          (v(1), AcquireWord(v(0))),
+          (v(2), SpinHint()),
+          (v(3), ReleaseWord(v(0), v(1))),
+        ],
         Return(v(0)),
       ),
     ],
   );
-  // YIELD, STLR xzr, [x0], RET
-  expect(_words(release), [0xd503203f, 0xc89ffc1f, 0xd65f03c0]);
+  // LDAR x1, [x0], YIELD, STLR x1, [x0], RET
+  expect(_words(release), [0xc8dffc01, 0xd503203f, 0xc89ffc01, 0xd65f03c0]);
 }
 
 void _shifts() {

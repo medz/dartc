@@ -125,11 +125,11 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   for (final helper in helpers) {
     addService(compile(helper));
   }
-  final claim = _serviceSymbol(claimWord);
-  if (target == .linuxArm64 && called.contains(claim)) {
+  final ticket = _serviceSymbol(nextTicket);
+  if (target == .linuxArm64 && called.contains(ticket)) {
     addService(
-      arm64Claim(
-        claim,
+      arm64Ticket(
+        ticket,
         capabilities: _hwcap,
         lseMask: 1 << 8, // HWCAP_ATOMICS
       ),

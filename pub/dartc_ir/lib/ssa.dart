@@ -324,9 +324,8 @@ const checkCallbackThread = (
 );
 const postCallback = (library: 'dartc:runtime', name: 'postCallback');
 
-/// Atomically set a naturally aligned word to one with acquire and
-/// release ordering. Return the old word. Zero means the claim succeeded.
-const claimWord = (library: 'dartc:atomic', name: 'claim');
+/// Atomically increment a naturally aligned word and return the old value.
+const nextTicket = (library: 'dartc:atomic', name: 'nextTicket');
 
 /// A C object at a byte offset. Its address is never a managed root.
 enum ForeignFormat() {

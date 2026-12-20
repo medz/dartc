@@ -389,10 +389,10 @@ final class Arm64Assembler([super.calls]) extends Assembler {
   }
 }
 
-/// A shared word exchange for targets that can run on either Armv8.0 or
+/// A shared atomic increment for targets that can run on either Armv8.0 or
 /// LSE hardware. The process sets [capabilities] before publishing any
 /// entry that may call this function. Both paths return the old word in x0.
-Fragment arm64Claim(
+Fragment arm64Ticket(
   String symbol, {
   required String capabilities,
   required int lseMask,
@@ -400,15 +400,14 @@ Fragment arm64Claim(
   final fallback = CodeLabel();
   final a = Arm64Assembler()
     ..address(3, capabilities)
-    ..constant(1, 1)
     ..load(3, 3, 0)
     ..andImmediate(3, 3, lseMask)
     ..jumpIfZero(3, fallback);
-  a64.exchange(lse: true).forEach(a._emit);
+  a64.takeTicket(lse: true).forEach(a._emit);
   a
     ..ret()
     ..bind(fallback);
-  a64.exchange(lse: false).forEach(a._emit);
+  a64.takeTicket(lse: false).forEach(a._emit);
   a.ret();
   return Fragment.assembled(symbol, a.finish().text);
 }

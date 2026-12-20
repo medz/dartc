@@ -429,14 +429,15 @@ final class X64Assembler([super.calls]) extends Assembler {
 
   void compare(int n, Memory at) => _memory(0x3b, n, at);
 
-  /// Memory XCHG already has locked semantics.
-  void _claim(int base) {
+  /// LOCK XADD increments the counter and returns its old value in RAX.
+  void _takeTicket(int base) {
     if (base == rax) {
       mov(_tmp, base);
       base = _tmp;
     }
     constant(rax, 1);
-    _memory(0x87, rax, Memory(base));
+    _byte(0xf0);
+    _memory(0x0fc1, rax, Memory(base));
   }
 
   void _pause() {

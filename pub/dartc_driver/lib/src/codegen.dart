@@ -25,7 +25,7 @@ final class _Codegen(
         ? {
             ...libraryServices,
             ...threadImports(linux: target.system == .linux, adaptive: false),
-            claimWord: 1,
+            nextTicket: 1,
             suspendNative: 1,
             resumeNative: 1,
             currentThread: 0,

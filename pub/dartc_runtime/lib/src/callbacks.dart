@@ -103,57 +103,55 @@ LirFunction _environment() {
   return f.finish(signature: _returnsReference);
 }
 
-// The inbox holds a mutex and condition, an atomic ownership word and
-// the first and last message blocks. Each block has a link and an end
-// pointer. Payloads use one word, plus a destination for shared inboxes.
-const _front = 112, _back = 120, _gate = 128;
-const callbackInboxBytes = _gate + 8;
+// Only the owner waits on the condition. Each block has a link and an
+// end pointer. Payloads have an extra destination word for shared inboxes.
+const _front = 112, _back = 120, _issued = 128, _serving = 136;
+const callbackInboxBytes = _serving + 8;
 const _batchBytes = 256, _messages = 16;
 
-/// Only the mutex holder retries. A competing fast append cannot allocate,
-/// block or enter Dart. Each such append takes a slot until the block is
-/// full. Only the mutex holder can detach a block or add another one.
-void _claimInbox(WordBuilder f, WordBlock retry, ValueId gate, Edge held) {
-  final wait = f.block();
-  final busy = retry.call(claimWord, [gate]);
-  retry.end = Branch(busy, wait.edge(), held);
+/// Order admission, including the owner's release records and final drain.
+/// A publisher keeps its place across contention and queue growth. Only
+/// earlier tickets can delay this one. Every holder hands off before
+/// acquiring the condition mutex or running Dart.
+(WordBlock, ReleaseWord) _takeTurn(
+  WordBuilder f,
+  WordBlock entry,
+  ValueId inbox,
+) {
+  final ticket = entry.call(nextTicket, [entry.offset(inbox, _issued)]);
+  final serving = entry.offset(inbox, _serving);
+  final release = ReleaseWord(serving, entry.offset(ticket, 1));
+  final poll = f.block(), ready = f.block(), wait = f.block();
+  entry.end = Jump(poll.edge());
+  final turn = poll.add(AcquireWord(serving));
+  poll.end = Branch(
+    poll.add(EqualI64(turn, ticket)),
+    ready.edge(),
+    wait.edge(),
+  );
   wait
     ..cold = true
     ..add(SpinHint())
-    ..end = Jump(retry.edge());
+    ..end = Jump(poll.edge());
+  return (ready, release);
 }
 
-/// A producer that can append without growing needs only a word exchange
-/// and a release store. On contention or growth take the mutex first and
-/// recheck both pointers, since the owner may already have detached them.
 LirFunction postMessage({Declaration? sender}) {
   final single = sender != null;
   final f = WordBuilder(sender ?? postCallback);
   final b = f.block(single ? 1 : 2);
   final inbox = b.add(DataAddress(callbackInbox));
-  final gate = b.offset(inbox, _gate);
-  final begin = f.block(1), check = f.block(), write = f.block(2);
+  final (begin, release) = _takeTurn(f, b, inbox);
+  final check = f.block(), write = f.block(2);
   final grow = f.block(), link = f.block(), failed = f.block();
-  final full = f.block(), drop = f.block(), lock = f.block(), retry = f.block();
-  for (final block in [grow, link, failed, full, drop, lock, retry]) {
+  for (final block in [grow, link, failed]) {
     block.cold = true;
   }
-  final busy = b.call(claimWord, [gate]);
-  b.end = Branch(busy, lock.edge(), begin.edge([b.number(0)]));
-  final locked = begin.parameters.single;
   final last = begin.read(inbox, _back);
-  begin.end = Branch(last, check.edge(), full.edge());
+  begin.end = Branch(last, check.edge(), grow.edge());
   final cursor = check.read(last, 8);
   final limit = check.add(EqualI64(cursor, check.offset(last, _batchBytes)));
-  check.end = Branch(limit, full.edge(), write.edge([last, cursor]));
-  full.end = Branch(locked, grow.edge(), drop.edge());
-  drop
-    ..add(ReleaseWord(gate))
-    ..end = Jump(lock.edge());
-  lock
-    ..lock(inbox)
-    ..end = Jump(retry.edge());
-  _claimInbox(f, retry, gate, begin.edge([retry.number(1)]));
+  check.end = Branch(limit, grow.edge(), write.edge([cursor, last]));
   final fresh = grow.call(nativeAllocate, [grow.number(_batchBytes)]);
   grow.end = Branch(fresh, link.edge(), failed.edge());
   failed.end = Return(failed.call(abortProcess, []));
@@ -162,26 +160,23 @@ LirFunction postMessage({Declaration? sender}) {
     ..write(fresh, 0, link.number(0))
     ..write(target, 0, fresh)
     ..write(inbox, _back, fresh)
-    ..end = Jump(write.edge([fresh, link.offset(fresh, _messages)]));
-  final [block, at] = write.parameters;
+    ..end = Jump(write.edge([link.offset(fresh, _messages), fresh]));
+  final [at, block] = write.parameters;
   write.write(at, 0, b.parameters.first);
   if (!single) write.write(at, 8, b.parameters.last);
   write.write(block, 8, write.offset(at, single ? 8 : 16));
-  write.add(ReleaseWord(gate));
+  write.add(release);
 
-  // Only the owner waits on the condition. Adding the first message
-  // always needs the mutex, so its signal cannot miss the empty check.
-  final done = f.block(),
-      notify = f.block(),
-      signal = f.block(),
-      unlock = f.block();
-  write.end = Branch(locked, notify.edge(), done.edge());
+  // The owner holds the mutex from its empty check through the wait.
+  // A first publisher must acquire it before signalling, after handoff.
+  final done = f.block(), signal = f.block();
+  write.end = Branch(last, done.edge(), signal.edge());
   done.end = Return(done.number(0));
-  notify.end = Branch(last, unlock.edge(), signal.edge());
   signal
+    ..cold = true
+    ..lock(inbox)
     ..call(_signal, [signal.offset(inbox, _ready)])
-    ..end = Jump(unlock.edge());
-  unlock.end = Return(unlock.call(_mutexUnlock, [inbox]));
+    ..end = Return(signal.call(_mutexUnlock, [inbox]));
   return f.finish();
 }
 
@@ -296,8 +291,8 @@ WordBlock receiveCallbacks(
   required Declaration? single,
 }) {
   final data = b.add(DataAddress(callbackState));
-  final poll = f.block(), wait = f.block(), done = f.block();
   if (!listeners) {
+    final poll = f.block(), wait = f.block(), done = f.block();
     b.end = Jump(poll.edge());
     poll.end = Branch(poll.read(data, _active), wait.edge(), done.edge());
     wait
@@ -306,22 +301,22 @@ WordBlock receiveCallbacks(
     return done;
   }
   final inbox = b.add(DataAddress(callbackInbox));
-  final gate = b.offset(inbox, _gate);
-  final lock = f.block(), empty = f.block(), detach = f.block();
+  final lock = f.block(), poll = f.block();
   final zero = b.number(0);
   b.end = Jump(lock.edge());
   lock
     ..lock(inbox)
     ..end = Jump(poll.edge());
-  _claimInbox(f, poll, gate, detach.edge());
+  final (detach, release) = _takeTurn(f, poll, inbox);
   final head = detach.read(inbox, _front);
   // Return a complete block chain to its sole reader. No allocation,
-  // wait for a message or Dart call keeps the publishing gate held here.
+  // wait for a message or Dart call keeps the owner's turn here.
+  final empty = f.block(), wait = f.block(), done = f.block();
   final batch = f.block(1);
   detach
     ..write(inbox, _front, zero)
     ..write(inbox, _back, zero)
-    ..add(ReleaseWord(gate))
+    ..add(release)
     ..end = Branch(head, batch.edge([head]), empty.edge());
   empty.end = Branch(empty.read(data, _active), wait.edge(), done.edge());
   wait
