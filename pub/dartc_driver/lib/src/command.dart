@@ -42,7 +42,7 @@ extension on _Codegen {
     );
     contract?._checkBodies(symbols, code.fragments, aliases);
     String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
-    final storage = _assets.emit(
+    final (:storage, :namedOnly) = _assets.emit(
       code,
       demands,
       target,
@@ -55,6 +55,9 @@ extension on _Codegen {
       root,
       symbol,
       assetStorage: storage,
+      opensProcess:
+          !namedOnly ||
+          bodies.values.any((f) => f.callees.contains(openLibrary)),
       mode: mode,
       grant: grant,
       lineBytes: lineBytes,

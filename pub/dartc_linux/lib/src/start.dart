@@ -16,6 +16,7 @@ ByteImage linkLinuxCommand(
   ElfMachine machine, {
   required String main,
   required bool namesFunctions,
+  bool opensProcess = true,
 }) {
   const start = '.linuxEntry';
   final text = switch (machine) {
@@ -29,6 +30,7 @@ ByteImage linkLinuxCommand(
     ),
     machine,
     entry: start,
+    opensProcess: opensProcess,
     namesFunctions: namesFunctions,
   );
 }

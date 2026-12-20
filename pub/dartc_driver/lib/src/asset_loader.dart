@@ -40,6 +40,7 @@ final class _AssetLoader(
 ) {
   final storage = <String, int>{};
   final paths = <String, String>{};
+  bool opensProcess = false;
 
   ValueId _name(WordBlock b, String text) =>
       b.offset(b.add(DataAddress(literal('$text\x00'))), 8);
@@ -70,6 +71,7 @@ final class _AssetLoader(
       );
       ready.end = Branch(address, done.edge([address]), process.edge());
     } else {
+      opensProcess = true;
       start.end = Jump(process.edge());
     }
     // Native documents process resolution after a symbol miss. Failure
@@ -152,6 +154,7 @@ final class _AssetLoader(
         message += 'from the system library $name';
         path = _name(start, name);
       case InProcess():
+        opensProcess = true;
         message += 'from the process';
         path = zero;
     }

@@ -197,6 +197,7 @@ CommandImage _linkCommand(
   Declaration main,
   String Function(Declaration) symbolOf, {
   required Map<String, int> assetStorage,
+  required bool opensProcess,
   required String identifier,
   required bool namesFunctions,
   required _Arguments mode,
@@ -262,6 +263,7 @@ CommandImage _linkCommand(
   return linkNativeExecutable(
     object,
     target,
+    opensProcess: opensProcess,
     identifier: identifier,
     namesFunctions: namesFunctions,
     entry: image.entry!,

@@ -19,17 +19,20 @@ part 'src/elf_machine.dart';
 ///
 /// [entry] is where the system starts it. External functions are bound to the
 /// system libraries then. With [namesFunctions], tools like profilers find the
-/// name of every function.
+/// name of every function. Keep math symbols visible to process lookups
+/// unless the caller knows only named libraries are requested.
 ByteImage linkElf(
   NativeObject code,
   ElfMachine machine, {
   required String entry,
   bool namesFunctions = false,
+  bool opensProcess = true,
 }) => _ElfImage(
   code.forEntry(entry),
   machine,
   entry: entry,
   namesFunctions: namesFunctions,
+  opensProcess: opensProcess,
 ).build();
 
 /// Builds a Linux library that programs load as [name].
@@ -51,6 +54,7 @@ final class _ElfImage(
   final String? entry,
   final String? name,
   final bool namesFunctions = false,
+  final bool opensProcess = true,
 }) {
   final names = ElfNames();
 
@@ -70,7 +74,7 @@ final class _ElfImage(
   }();
 
   // The executable can omit libm when libc supplies every service.
-  // Keep both for dynamic lookup, foreign imports and shared libraries.
+  // Keep both for process lookup, foreign imports and shared libraries.
   static const _libc = {
     _libcStart,
     '__errno_location',
@@ -100,8 +104,24 @@ final class _ElfImage(
     'write',
     'writev',
   };
-  static bool _fromLibc(String symbol) =>
-      _libc.contains(symbol) || symbol.startsWith('pthread_');
+  // The glibc ABI used for dynamic loading already provides libdl in
+  // libc. Opening a named file alone does not require global math symbols.
+  static const _loader = {
+    'dlclose',
+    'dlerror',
+    'dlopen',
+    'dlsym',
+    'readlink',
+    'realloc',
+    'strcmp',
+    'strerror',
+    'strlen',
+    'strrchr',
+  };
+  bool _fromLibc(String symbol) =>
+      _libc.contains(symbol) ||
+      symbol.startsWith('pthread_') ||
+      !opensProcess && _loader.contains(symbol);
 
   late final _libraries = [
     'libc.so.6',

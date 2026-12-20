@@ -33,14 +33,15 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     );
   }
 
-  Map<String, int> emit(
+  ({Map<String, int> storage, bool namedOnly}) emit(
     CompiledCode code,
     AssetDemands? demands,
     Target target,
     String Function(String) literal,
     Fragment Function(LirFunction) compile,
   ) {
-    if (_resolvers.isEmpty) return const {};
+    const none = (storage: <String, int>{}, namedOnly: false);
+    if (_resolvers.isEmpty) return none;
     final called = {
       for (final f in code.fragments)
         for (final r in f.relocations) r.symbol,
@@ -50,7 +51,7 @@ final class _Assets(final Map<Declaration, int>? signatures) {
         if (called.contains(_serviceSymbol(entry.value)))
           entry.key: entry.value,
     };
-    if (live.isEmpty) return const {};
+    if (live.isEmpty) return none;
     final uses = demands ?? AssetDemands();
     final loader = _AssetLoader(target.system == .macos, literal);
     final helpers = _helpers(loader, live, uses);
@@ -61,7 +62,7 @@ final class _Assets(final Map<Declaration, int>? signatures) {
       if (arities != null) verifyLir(body, arities);
       code.fragments.add(compile(body));
     }
-    return loader.storage;
+    return (storage: loader.storage, namedOnly: !loader.opensProcess);
   }
 
   List<LirFunction> _helpers(
