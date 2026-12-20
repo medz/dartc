@@ -54,7 +54,8 @@ void main() {
       '11 15\n',
     ),
     // The native entry resumes a generic callback and catches its throw.
-    ('features', LibraryKind.static, plain, 'features', ['step'], true, '13\n'),
+    for (final kind in [LibraryKind.static, LibraryKind.shared])
+      ('features', kind, plain, 'features', ['step'], true, '13\n'),
   ]) {
     final mode = options.optimizations.isEmpty
         ? ' without MIR optimization'

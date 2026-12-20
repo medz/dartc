@@ -11,16 +11,20 @@ part of '../dartc_lowering.dart';
 /// Afterwards only code before the loop enters the header, so it no longer
 /// matches and the search ends.
 MirFunction _repeatHeaders(MirFunction f) {
+  final blocks = f.indexBlocks();
   for (final header in f.blocks) {
-    if (_repeated(f, header) case final rewritten?) {
+    if (_repeated(f, blocks, header) case final rewritten?) {
       return _repeatHeaders(rewritten);
     }
   }
   return f;
 }
 
-MirFunction? _repeated(MirFunction f, BasicBlock<MirOp> header) {
-  final blocks = f.indexBlocks();
+MirFunction? _repeated(
+  MirFunction f,
+  Map<BlockId, BasicBlock<MirOp>> blocks,
+  BasicBlock<MirOp> header,
+) {
   if (header.end case Branch(:final yes, :final no)
       when header.definitions.every((d) => _pureWord(d.$2))) {
     for (final (into, exit) in [(yes, no), (no, yes)]) {
