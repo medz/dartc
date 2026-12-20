@@ -243,7 +243,9 @@ WordBlock startCallbacks(
       b.add(threadIdentity(systemV: systemV)),
     );
   }
-  if (!listeners) return b;
+  // On glibc both PTHREAD_MUTEX_INITIALIZER and PTHREAD_COND_INITIALIZER
+  // are zero. The process owns the inbox for its entire lifetime.
+  if (!listeners || systemV) return b;
   final inbox = b.add(DataAddress(callbackInbox));
   final zero = b.number(0);
   final init = f.block(), failed = f.block(), ready = f.block();

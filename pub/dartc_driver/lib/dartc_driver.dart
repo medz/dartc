@@ -11,6 +11,7 @@ import 'package:analyzer/dart/element/element.dart'
         TopLevelVariableElement;
 import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart' show Target;
+import 'package:dartc_aarch64/assembler.dart' show arm64Exchange;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';

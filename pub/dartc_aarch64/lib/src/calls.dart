@@ -12,9 +12,11 @@ extension on FunctionEmitter {
         _allocation.moveOf(argument, .inRegister(register)),
     ]);
     if (tail) _restoreFrame();
-    if (target == compareExchangeWord || target == exchangeWord) {
+    if (lse && (target == compareExchangeWord || target == exchangeWord)) {
       _words.addAll(
-        target == exchangeWord ? exchange(lse: lse) : compareExchange(lse: lse),
+        target == exchangeWord
+            ? exchange(lse: true)
+            : compareExchange(lse: true),
       );
       if (tail) _words.add(returnToLink);
     } else {

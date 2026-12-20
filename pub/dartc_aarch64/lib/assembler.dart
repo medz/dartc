@@ -388,3 +388,28 @@ final class Arm64Assembler([super.calls]) extends Assembler {
     _emit(a64.branchIf(holds ? condition : condition.inverse, 0));
   }
 }
+
+/// A shared word exchange for targets that can run on either Armv8.0 or
+/// LSE hardware. The process sets [capabilities] before publishing any
+/// entry that may call this function. Both paths return the old word in x0.
+Fragment arm64Exchange(
+  String symbol, {
+  required String capabilities,
+  required int lseMask,
+  required bool conditional,
+}) {
+  final encode = conditional ? a64.compareExchange : a64.exchange;
+  final fallback = CodeLabel();
+  final a = Arm64Assembler()
+    ..address(3, capabilities)
+    ..load(3, 3, 0)
+    ..andImmediate(3, 3, lseMask)
+    ..jumpIfZero(3, fallback);
+  encode(lse: true).forEach(a._emit);
+  a
+    ..ret()
+    ..bind(fallback);
+  encode(lse: false).forEach(a._emit);
+  a.ret();
+  return Fragment.assembled(symbol, a.finish().text);
+}

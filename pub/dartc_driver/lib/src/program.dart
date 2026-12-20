@@ -5,6 +5,8 @@ String _serviceSymbol(Declaration d) =>
 
 const _start = (library: 'dartc', name: 'start');
 
+const _hwcap = 'dartc.hwcap';
+
 List<LirFunction> _helpers(
   Target target,
   Set<String> called,
@@ -115,10 +117,27 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     local: layouts == null,
     general: general,
   );
-  for (final helper in helpers) {
-    final f = compile(helper);
+  void addService(Fragment f) {
     called.addAll(f.relocations.map((r) => r.symbol));
     code.fragments.add(f);
+  }
+
+  for (final helper in helpers) {
+    addService(compile(helper));
+  }
+  if (target == .linuxArm64) {
+    for (final op in [compareExchangeWord, exchangeWord]) {
+      if (called.contains(_serviceSymbol(op))) {
+        addService(
+          arm64Exchange(
+            _serviceSymbol(op),
+            capabilities: _hwcap,
+            lseMask: 1 << 8, // HWCAP_ATOMICS
+            conditional: op == compareExchangeWord,
+          ),
+        );
+      }
+    }
   }
   return (entry, called);
 }
@@ -259,6 +278,7 @@ CommandImage _linkCommand(
     zeroFill: {
       ...image.zeroFill,
       ...callbacks.storage(called),
+      if (called.contains(_hwcap)) _hwcap: 8,
       if (backed == null && bindings.bytes.isNotEmpty)
         bindingData: bindings.bytes.length,
     },
@@ -315,6 +335,11 @@ LirFunction? _commandEntry(
     }
   }
   final arguments = _commandArguments(block, mode, ignoreBrokenPipes);
+  if (listeners && target == .linuxArm64) {
+    const aux = (library: 'libc', name: 'getauxval');
+    final flags = block.add(CallDirect(aux, [block.number(16)])); // AT_HWCAP
+    block.add(StoreWord(block.add(DataAddress(_hwcap)), flags, .word, 0));
+  }
   final invoke = callbacks || local
       ? startCallbacks(
           builder,

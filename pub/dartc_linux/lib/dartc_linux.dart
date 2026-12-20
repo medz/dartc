@@ -88,6 +88,7 @@ final class _ElfImage(
     'dlopen',
     'exit',
     'free',
+    'getauxval',
     'getrlimit',
     'ioctl',
     'isatty',
@@ -160,7 +161,7 @@ final class _ElfImage(
   /// Register loaded sections before encoding symbols that refer to them.
   late final file = ElfFile(
     machine,
-    segments: _segmentCount,
+    segments: layout.segmentCount,
     loadedEnd: layout.data.end,
     entry: switch (entry) {
       null => 0,
@@ -239,8 +240,7 @@ final class _ElfImage(
       objectAlignment: max(code.alignment, constObjects.alignment),
       dataAlignment: max(code.alignment, data.alignment),
       stubBytes: machine.stubBytes,
-      headerBytes:
-          ElfHeaders.fileBytes + _segmentCount * ElfHeaders.segmentBytes,
+      separateSegments: (entry == null ? 7 : 9) + (backedBytes == 0 ? 0 : 1),
       tables: {
         if (entry != null) 'interp': _interpreter.length,
         'note': _note.length,
@@ -264,8 +264,6 @@ final class _ElfImage(
       pageResidues: pageResidues,
     );
   }
-
-  int get _segmentCount => (entry == null ? 7 : 9) + (backedBytes == 0 ? 0 : 1);
 
   late final addresses = code.addresses(
     textAt: layout['text'].address,
@@ -433,13 +431,17 @@ final class _ElfImage(
     final constantBytes = layout.constantEnd - layout.constant.address;
     if (entry != null) {
       const start = ElfHeaders.fileBytes;
-      final bytes = _segmentCount * ElfHeaders.segmentBytes;
+      final bytes = layout.segmentCount * ElfHeaders.segmentBytes;
       segment(headers, read, ElfPart(start, start, bytes), align: 8);
       segment(interpreter, read, layout['interp'], align: 1);
     }
-    segment(load, read, layout.headers);
+    if (!layout.sharedPage) segment(load, read, layout.headers);
     segment(note, read, layout['note'], align: 4);
-    segment(load, read | execute, layout.code);
+    segment(
+      load,
+      read | execute,
+      layout.sharedPage ? ElfPart(0, 0, layout.code.end) : layout.code,
+    );
     // The zero-fill tail of the same load can hold all-uninitialized
     // storage, including callback state. RELRO stops at its first page.
     final tail = backedBytes == 0 ? data.memoryBytes : 0;

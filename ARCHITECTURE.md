@@ -697,7 +697,14 @@ the code in the file. Images with initialized objects retain in-place
 chains for pointer fixups. Both layouts keep the same signature pages.
 [Mach-O segments and binding opcodes](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h)
 
-ELF records the values in its relocation table. When all writable storage
+On both Linux targets the smallest page is 4 KiB. When code already
+starts in the first file page, its executable mapping also contains all
+headers, tables and constants. The [ELF layout](pub/dartc_linux/lib/src/elf_layout.dart)
+omits the duplicate mapping and its program header. If a full page
+precedes the code it retains a separate read-only segment.
+[Linux ARM64 page sizes](https://github.com/torvalds/linux/blob/master/arch/arm64/Kconfig#L1450-L1486)
+
+ELF records pointer values in its relocation table. When all writable storage
 starts at zero, the last [load segment](pub/dartc_linux/lib/dartc_linux.dart)
 extends beyond its file bytes. RELRO ends at a page boundary and the first
 writable word starts there. Initialized writable bytes keep a separate
@@ -903,8 +910,15 @@ before the contender sleeps. A publisher exchanges the gate for zero
 and uses the old state to decide whether to broadcast under the mutex.
 An empty-to-nonempty transition always wakes the owner. The owner checks
 for work under the mutex before sleeping and releases both locks before
-delivery. A
-[single destination](test/callbacks/batch.dart) without a traced context
+delivery. Linux keeps the process-lifetime mutex and condition variable
+in zero-filled storage, their [glibc static initializers](https://codebrowser.dev/glibc/glibc/sysdeps/nptl/pthread.h.html#155)
+on both targets. On Linux ARM64 the entry reads
+[`AT_HWCAP`](https://docs.kernel.org/arch/arm64/elf_hwcaps.html) once before
+`main`. The exchanges use CASAL and SWPAL when the kernel advertises
+[`HWCAP_ATOMICS`](https://github.com/torvalds/linux/blob/master/arch/arm64/include/uapi/asm/hwcap.h#L32)
+and exclusive loads and stores otherwise.
+
+A [single destination](test/callbacks/batch.dart) without a traced context
 consumes a block of 30 payloads without storing a code address in every
 message. A pointer in the payload still belongs to the
 caller until delivery completes. The [example](test/callbacks/listener.dart)

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:dartc_aarch64/assembler.dart' show arm64Exchange;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -12,6 +13,10 @@ List<int> _words(LirFunction fn, {bool lse = false}) {
     (d) => d.name,
     lse: lse,
   ).code;
+  return _decode(code);
+}
+
+List<int> _decode(Uint8List code) {
   final data = ByteData.sublistView(code);
   return [for (var i = 0; i < code.length; i += 4) data.getUint32(i, .little)];
 }
@@ -111,28 +116,48 @@ void _exchange() {
     );
   }
 
-  final fn = operation(compareExchangeWord, 3);
-  expect(_words(fn), [
-    0xc85ffc03,
-    0xeb01007f,
-    0x54000081,
-    0xc804fc02,
-    0xb5ffff84,
-    0x14000002,
-    0xd5033f5f,
-    0xaa0303e0,
-    0xd65f03c0,
-  ]);
-  expect(_words(fn, lse: true), [0xc8e1fc02, 0xaa0103e0, 0xd65f03c0]);
-  final swap = operation(exchangeWord, 2);
-  expect(_words(swap), [
-    0xc85ffc02,
-    0xc803fc01,
-    0xb5ffffc3,
-    0xaa0203e0,
-    0xd65f03c0,
-  ]);
-  expect(_words(swap, lse: true), [0xf8e18000, 0xd65f03c0]);
+  void check(Declaration op, List<int> lse, List<int> exclusive) {
+    final conditional = op == compareExchangeWord;
+    final fn = operation(op, conditional ? 3 : 2);
+    expect(_words(fn, lse: true), lse);
+    final call = compileFunction(fn, 'caller', (d) => d.name);
+    expect(call.relocations.single.symbol, op.name);
+    final service = arm64Exchange(
+      op.name,
+      capabilities: 'features',
+      lseMask: 1 << 8,
+      conditional: conditional,
+    );
+    // LDR x3, [x3], AND x3, x3, #256, CBZ x3 past the LSE return.
+    expect(_decode(service.code).skip(2), [
+      0xf9400063,
+      0x92780063,
+      conditional ? 0xb4000083 : 0xb4000063,
+      ...lse,
+      ...exclusive,
+    ]);
+  }
+
+  check(
+    compareExchangeWord,
+    [0xc8e1fc02, 0xaa0103e0, 0xd65f03c0],
+    [
+      0xc85ffc03,
+      0xeb01007f,
+      0x54000081,
+      0xc804fc02,
+      0xb5ffff84,
+      0x14000002,
+      0xd5033f5f,
+      0xaa0303e0,
+      0xd65f03c0,
+    ],
+  );
+  check(
+    exchangeWord,
+    [0xf8e18000, 0xd65f03c0],
+    [0xc85ffc02, 0xc803fc01, 0xb5ffffc3, 0xaa0203e0, 0xd65f03c0],
+  );
 }
 
 void _shifts() {
