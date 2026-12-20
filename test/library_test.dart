@@ -188,7 +188,7 @@ void main() {
         ),
         (
           4,
-          '16\n64\n16.0\n1.0\n0.5\n-8.0\n8.0\n0.5\n2.0\n1.0\n9.0\nfalse\ntrue\n',
+          '16\n4096\n16.0\n1.0\n0.5\n-8.0\n8.0\n0.5\n2.0\n1.0\n9.0\nfalse\ntrue\n',
         ),
       ]) {
         final run = await Process.run(executable, List.filled(count, 'x'));

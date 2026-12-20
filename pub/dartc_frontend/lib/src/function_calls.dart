@@ -420,12 +420,15 @@ extension on _Builder {
 
   _Value _powerKind(ArgumentList list) {
     final [x, y] = list.arguments;
-    if (_kind(x.argumentExpression) == _Value.floating ||
-        _kind(y.argumentExpression) == _Value.floating) {
+    final baseKind = _kind(x.argumentExpression);
+    final exponentKind = _kind(y.argumentExpression);
+    if (baseKind == _Value.floating || exponentKind == _Value.floating) {
       return .floating;
     }
     if (y.argumentExpression case IntegerLiteral(value: final exponent?)
-        when exponent >= 0 && _kind(x.argumentExpression) == _Value.integer) {
+        when exponent >= 0 &&
+            baseKind == _Value.integer &&
+            exponentKind == _Value.integer) {
       return .integer;
     }
     return .managed;
@@ -442,7 +445,8 @@ extension on _Builder {
         NumericCall(.power, [_asDouble(base), _asDouble(exponent)]),
       );
     }
-    if (_kind(base) != _Value.integer || _kind(exponent) != _Value.integer) {
+    if (kind == .managed &&
+        (_kind(base) != _Value.integer || _kind(exponent) != _Value.integer)) {
       throw const _OutsideSlice();
     }
     final x = _expression(base), y = _expression(exponent);
