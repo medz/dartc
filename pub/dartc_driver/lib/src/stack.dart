@@ -52,6 +52,13 @@ final class _IntegerFrames(final Map<Declaration, MirFunction> bodies) {
   });
 }
 
+// Reporting completes before shutdown begins. Both take place while the
+// failing command or console writer is still on the stack.
+final _failureFrames = max(
+  wordServiceFrameBound(diagnosticWriter()),
+  _heapFrames[terminateCommand]!,
+);
+
 final _commandServiceFrames = <Declaration, int>{
   // The linker entries call the host directly. As for indirect C calls,
   // the argument area belongs to the caller and there is no generated
@@ -62,13 +69,13 @@ final _commandServiceFrames = <Declaration, int>{
   parseArgument: wordServiceFrameBound(parseCommandInteger()),
   commandError:
       wordServiceFrameBound(failCommand(resources: false, linux: true)) +
-      wordServiceFrameBound(diagnosticWriter()),
+      _failureFrames,
   readProperty: wordServiceFrameBound(propertyAccess(write: false)),
   updateProperty:
       wordServiceFrameBound(propertyAccess(write: true)) +
       _heapFrames[allocateObject]!,
   detachEvents: wordServiceFrameBound(eventRemoval()),
-  consoleLine: consoleFrameBound(),
+  consoleLine: consoleFrameBound() + _failureFrames,
   decimalText: integerFrameBound(formatDecimal()),
   stringEquals: wordServiceFrameBound(stringEqualsService()),
   copyString: wordServiceFrameBound(copyStringService(_anyTags)),
@@ -101,7 +108,7 @@ final _heapFrames = _heapFrameBounds();
 /// Include each optional root source, trace step and release on the
 /// longest call path. Varying offsets and layout counts are data.
 Map<Declaration, int> _heapFrameBounds() {
-  final services =
+  final heap =
       HeapPlan(
         [
           // Include distinct widths and the multiword occupancy loop.
@@ -122,12 +129,14 @@ Map<Declaration, int> _heapFrameBounds() {
           nextAttachment,
           registerResource,
           settleResources,
+          closeResourcesAtExit,
           allocateBytes,
         },
       );
+  final (:release, :services) = linuxExitFrames();
   return callFrameBounds(
-    services,
-    indirectBytes: 0,
+    [...heap, ...services],
+    indirectBytes: wordServiceFrameBound(release),
     frameBytes: wordServiceFrameBound,
   );
 }

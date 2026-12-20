@@ -1,7 +1,7 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
-import 'package:dartc_isa/allocation.dart' show integerFrameBound;
+import 'package:dartc_isa/allocation.dart' show wordServiceFrameBound;
 import 'package:dartc_runtime/dartc_runtime.dart';
 
 const _terminal = (library: 'libc', name: 'isatty');
@@ -15,13 +15,14 @@ const _ioctl = (library: 'libc', name: 'ioctl');
 const _waitForFd = (library: 'libc', name: 'ppoll');
 const _sigaction = (library: 'libc', name: 'rt_sigaction');
 
-/// Include the nested reporter on a Linux output failure. Kernel calls
-/// themselves need no user stack beyond the return address.
+/// The general and bounded writers borrow different amounts of storage.
+/// Their callees are accounted for separately, including terminal failure.
 int consoleFrameBound() {
-  final general = integerFrameBound(writeConsoleLine(null, linux: true));
-  final short = integerFrameBound(_boundedLine(_pipeBuffer - 1, linux: true));
-  return (general > short ? general : short) +
-      integerFrameBound(diagnosticWriter());
+  final general = wordServiceFrameBound(writeConsoleLine(null, linux: true));
+  final short = wordServiceFrameBound(
+    _boundedLine(_pipeBuffer - 1, linux: true),
+  );
+  return general > short ? general : short;
 }
 
 /// A short line fits in one contiguous write, even when it contains zeroes.
