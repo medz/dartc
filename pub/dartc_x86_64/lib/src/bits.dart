@@ -1,5 +1,13 @@
 part of '../dartc_x86_64.dart';
 
+extension on MaskOperation {
+  Alu get opcode => switch (this) {
+    .and => .and,
+    .or => .or,
+    .xor => .xor,
+  };
+}
+
 extension on _Emitter {
   // Keep a shared base for repeated accesses on the hot path. A single
   // access can use RIP directly even if a cold arm also uses the base.
@@ -233,7 +241,7 @@ extension on _Emitter {
         index: update.index,
         shift: update.words ? 3 : 0,
       );
-      a.binaryAt(update.set ? .or : .and, at, update.mask);
+      a.binaryAt(update.operation.opcode, at, update.mask);
       return i + 4;
     }
     return op is InitializeWord && !relative.containsKey(op.address)
@@ -454,7 +462,10 @@ extension on _Emitter {
   }
 
   void _logic(int d, ValueId left, ValueId right, Alu kind) {
-    if (_immediate(right) case final n? when kind == Alu.and) {
+    if (kind == .xor && _immediate(right) == -1) {
+      _into(d, left);
+      a._reg(0xf7, 2, d); // NOT r64
+    } else if (_immediate(right) case final n? when kind == Alu.and) {
       if (n == 255) {
         a.extendByte(d, _read(left, _tmp));
       } else {

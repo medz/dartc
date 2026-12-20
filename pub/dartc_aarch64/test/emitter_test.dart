@@ -12,6 +12,7 @@ List<int> _words(LirFunction fn) {
 }
 
 void main() {
+  test('an indexed exclusive-or in memory preserves the other bits', _toggle);
   test(
     'an acquire needs the exact address, even for a discarded word',
     _acquire,
@@ -79,6 +80,30 @@ void main() {
     expect(instructions(33).first, 0x8b001400); // ADD X0, X0, X0, LSL #5
     expect(instructions(31, keep: true), isNot(contains(0xcb000031)));
   });
+}
+
+void _toggle() {
+  const v = ValueId.new;
+  final words = _words(
+    LirFunction(
+      (library: 'test', name: 'toggle'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1), v(2)],
+          [
+            (v(3), AddI64(v(0), v(1))),
+            (v(4), LoadWord(v(3), .word)),
+            (v(5), XorI64(v(4), v(2))),
+            (v(6), StoreWord(v(3), v(5), .word)),
+          ],
+          Return(v(0)),
+        ),
+      ],
+    ),
+  );
+  // LDR X16, [X0, X1] / EOR X16, X16, X2 / STR X16, [X0, X1].
+  expect(words.take(3), [0xf8616810, 0xca020210, 0xf8216810]);
 }
 
 void _shifts() {

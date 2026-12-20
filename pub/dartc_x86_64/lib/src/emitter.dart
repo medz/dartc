@@ -98,7 +98,7 @@ final class _Emitter(
         final source = indexed ?? _access(op.address, op.offset);
         if (alloc.wordUpdate(ops, j) case final update? when indexed == null) {
           a.binaryAt(
-            update.set ? .or : .and,
+            update.operation.opcode,
             source,
             _read(update.mask, _other),
           );

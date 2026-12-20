@@ -365,6 +365,24 @@ void _scaled() {
 }
 
 void _memoryTests() {
+  test('a bitmap update can discard only a dead old word', () {
+    const id = (library: 'test', name: 'toggle');
+    List<int> code(bool readBack) {
+      final f = WordBuilder(id), b = f.block(2);
+      final [base, argument] = b.parameters;
+      final mask = b.add(XorI64(argument, b.number(-1)));
+      final old = b.add(LoadWord(base, .word));
+      final next = b.add(XorI64(old, mask));
+      b.add(StoreWord(base, next, .word));
+      b.end = Return(readBack ? old : base);
+      return compileFunction(f.finish(), id.name, (d) => d.name).code;
+    }
+
+    // NOT RDI and XOR [RAX], RDI. A live old value needs its own load.
+    expect(code(false).skip(6), [0x48, 0xf7, 0xd7, 0x48, 0x31, 0x38, 0xc3]);
+    expect(code(true).sublist(6, 9), [0x48, 0x8b, 0x37]);
+  });
+
   test('an in-place update can consume the source word in the add', () {
     const id = (library: 'test', name: 'advance');
     final builder = WordBuilder(id), block = builder.block(2);

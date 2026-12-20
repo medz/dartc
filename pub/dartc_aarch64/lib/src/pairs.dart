@@ -27,8 +27,12 @@ extension on FunctionEmitter {
     return true;
   }
 
-  void _update(({int base, int index, bool words, int mask, bool set}) u) {
-    final change = u.set ? Logic.orr : Logic.and;
+  void _update(IndexedUpdate u) {
+    final change = switch (u.operation) {
+      .or => Logic.orr,
+      .and => Logic.and,
+      .xor => Logic.eor,
+    };
     _words
       ..add(wordAtIndex(_left, u.base, u.index, words: u.words))
       ..add(change.registers(_left, _left, u.mask))
