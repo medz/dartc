@@ -14,12 +14,17 @@ void main() {
     expect(code, [0x64, 0x48, 0x8b, 4, 0x25, 0, 0, 0, 0, 0xc3]);
   });
 
-  test('word CAS compares and returns through RAX', () {
-    final f = WordBuilder((library: 'test', name: 'exchange'));
-    final b = f.block(3);
-    b.end = Return(b.add(CallDirect(compareExchangeWord, b.parameters)));
-    final code = compileFunction(f.finish(), 'exchange', (d) => d.name).code;
-    expect(code, [0x48, 0x89, 0xf0, 0xf0, 0x48, 0x0f, 0xb1, 0x17, 0xc3]);
+  test('locked exchanges return the previous word through RAX', () {
+    List<int> code(Declaration op, int count) {
+      final f = WordBuilder((library: 'test', name: 'exchange'));
+      final b = f.block(count);
+      b.end = Return(b.add(CallDirect(op, b.parameters)));
+      return compileFunction(f.finish(), 'exchange', (d) => d.name).code;
+    }
+
+    const move = [0x48, 0x89, 0xf0], cas = [0xf0, 0x48, 0x0f, 0xb1, 0x17];
+    expect(code(compareExchangeWord, 3), [...move, ...cas, 0xc3]);
+    expect(code(exchangeWord, 2), [...move, 0x48, 0x87, 7, 0xc3]);
   });
 
   _integerTests();

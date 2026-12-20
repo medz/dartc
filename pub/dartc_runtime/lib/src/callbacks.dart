@@ -121,19 +121,13 @@ LirFunction _environment() {
 // The inbox holds a mutex and condition, an atomic ownership word and
 // the first and last message blocks. Each block has a link and an end
 // pointer. Payloads use one word, plus a destination for shared inboxes.
-const _gate = 112, _front = 120, _back = 128;
-const callbackInboxBytes = _back + 8;
+const _front = 112, _back = 120, _gate = 128;
+const callbackInboxBytes = _gate + 8;
 const _batchBytes = 256, _messages = 16;
 
-extension on WordBlock {
-  ValueId change(ValueId gate, int old, int next) =>
-      call(compareExchangeWord, [gate, number(old), number(next)]);
-}
-
-/// Acquire with the mutex held. A contender marks the holder before
-/// sleeping. If release won the race, retry without going to sleep.
-/// Both the last publisher and all waiters use this same mutex. No
-/// thread needs to spin while another allocates or is descheduled.
+/// Under the mutex an exchange either acquires the free gate or marks
+/// the current holder. The marked publisher has to take this mutex to
+/// broadcast, so it cannot miss a thread about to wait.
 void _claimInbox(
   WordBuilder f,
   WordBlock retry,
@@ -141,9 +135,9 @@ void _claimInbox(
   ValueId inbox,
   WordBlock held,
 ) {
-  final mark = f.block(), wait = f.block();
-  retry.end = Branch(retry.change(gate, 0, 1), mark.edge(), held.edge());
-  mark.end = Branch(mark.change(gate, 1, 2), wait.edge(), retry.edge());
+  final wait = f.block();
+  final previous = retry.call(exchangeWord, [gate, retry.number(2)]);
+  retry.end = Branch(previous, wait.edge(), held.edge());
   wait
     ..wait(inbox, _ready)
     ..end = Jump(retry.edge());
@@ -157,10 +151,11 @@ LirFunction postMessage({Declaration? sender}) {
   final b = f.block(single ? 1 : 2);
   final inbox = b.add(DataAddress(callbackInbox));
   final gate = b.offset(inbox, _gate);
-  final acquire = f.block(), retry = f.block(), held = f.block();
   final begin = f.block(), check = f.block(), grow = f.block();
   final link = f.block(), failed = f.block(), write = f.block(2);
-  b.end = Branch(b.change(gate, 0, 1), acquire.edge(), begin.edge());
+  final acquire = f.block(), retry = f.block(), held = f.block();
+  final busy = b.call(compareExchangeWord, [gate, b.number(0), b.number(1)]);
+  b.end = Branch(busy, acquire.edge(), begin.edge());
   acquire
     ..cold = true
     ..lock(inbox)
@@ -174,6 +169,8 @@ LirFunction postMessage({Declaration? sender}) {
   final cursor = check.read(last, 8);
   final full = check.add(EqualI64(cursor, check.offset(last, _batchBytes)));
   check.end = Branch(full, grow.edge(), write.edge([last, cursor]));
+  grow.cold = true;
+  link.cold = true;
   final fresh = grow.call(nativeAllocate, [grow.number(_batchBytes)]);
   grow.end = Branch(fresh, link.edge(), failed.edge());
   failed
@@ -200,27 +197,18 @@ void _publish(
   ValueId gate,
   ValueId last,
 ) {
-  // State 1 has no waiters. On state 2 the handoff must take the
-  // mutex. The first item also wakes an owner waiting on an empty inbox.
-  final clear = f.block(), released = f.block();
-  final first = f.block(), signal = f.block(), done = f.block();
-  final previous = write.change(gate, 1, 0);
-  write.end = Branch(
-    write.add(EqualI64(previous, write.number(1))),
-    released.edge(),
-    clear.edge(),
-  );
-  released.end = Branch(last, done.edge(), first.edge());
+  // Release the complete batch before notifying. A contended gate (2)
+  // requires a broadcast even if another sender has already acquired it.
+  // A first message must also wake the owner waiting for an empty FIFO.
+  final released = f.block(), done = f.block(), signal = f.block();
+  final previous = write.call(exchangeWord, [gate, write.number(0)]);
+  final quiet = write.add(EqualI64(previous, write.number(1)));
+  write.end = Branch(quiet, released.edge(), signal.edge());
+  released.end = Branch(last, done.edge(), signal.edge());
   done.end = Return(done.number(0));
-  clear
+  signal
     ..cold = true
     ..lock(inbox)
-    ..change(gate, 2, 0)
-    ..end = Jump(signal.edge());
-  first
-    ..lock(inbox)
-    ..end = Jump(signal.edge());
-  signal
     ..wake(inbox, _ready)
     ..end = Return(signal.call(_mutexUnlock, [inbox]));
 }
@@ -284,8 +272,8 @@ LirFunction deliverBatch(LirFunction action) {
   final cursor = fresh(), arg = fresh(), next = fresh(), more = fresh();
   final zero = fresh(), baseItem = fresh();
   final entry = BlockId(action.blockLimit);
-  final item = BlockId(entry.index + 1), done = BlockId(entry.index + 2);
-  final advance = Branch(more, Edge(item, [next]), Edge(done));
+  final item = BlockId(entry.index + 1);
+  final advance = BlockId(entry.index + 2), done = BlockId(entry.index + 3);
   return action.withBlocks([
     BasicBlock(
       entry,
@@ -301,20 +289,27 @@ LirFunction deliverBatch(LirFunction action) {
     BasicBlock(
       item,
       [baseItem],
-      [
-        (arg, LoadWord(baseItem, .word)),
-        (next, AddI64(baseItem, step)),
-        (more, UnsignedLessI64(next, end)),
-      ],
+      [(arg, LoadWord(baseItem, .word))],
       Jump(Edge(action.blocks.first.id, [arg])),
     ),
     for (final b in action.blocks)
       if (b.end is Return)
-        BasicBlock(b.id, b.parameters, b.definitions, advance, cold: b.cold)
+        BasicBlock(
+          b.id,
+          b.parameters,
+          b.definitions,
+          Jump(Edge(advance)),
+          cold: b.cold,
+        )
       else
         b,
-    if (action.blocks.any((b) => b.end is Return))
+    if (action.blocks.any((b) => b.end is Return)) ...[
+      BasicBlock(advance, [], [
+        (next, AddI64(baseItem, step)),
+        (more, UnsignedLessI64(next, end)),
+      ], Branch(more, Edge(item, [next]), Edge(done))),
       BasicBlock(done, [], [(zero, ConstI64(0))], Return(zero)),
+    ],
   ]);
 }
 
@@ -351,7 +346,7 @@ WordBlock receiveCallbacks(
   detach
     ..write(inbox, _front, zero)
     ..write(inbox, _back, zero)
-    ..change(gate, 1, 0)
+    ..call(exchangeWord, [gate, zero])
     ..end = Branch(head, batch.edge([head]), empty.edge());
   empty.end = Branch(empty.read(data, _active), wait.edge(), done.edge());
   wait

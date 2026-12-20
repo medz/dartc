@@ -267,6 +267,16 @@ const popFrame = 0xa8c17bfd;
 
 const returnToLink = 0xd65f03c0;
 
+/// Exchange x1 with the word at x0, returning its old value in x0.
+List<int> exchange({required bool lse}) => lse
+    ? [0xf8e18000] // SWPAL x1, x0, [x0]
+    : [
+        0xc85ffc02, // LDAXR x2, [x0]
+        0xc803fc01, // STLXR w3, x1, [x0]
+        branchIfZero(3, -2, ifNonzero: true),
+        move(0, 2),
+      ];
+
 /// x0 holds the address, x1 the expected word and x2 the replacement.
 /// Only a failed store retries on Armv8.0. With the Large System
 /// Extensions the expected register receives the old value directly.

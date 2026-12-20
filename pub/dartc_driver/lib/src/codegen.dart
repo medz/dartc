@@ -27,6 +27,7 @@ final class _Codegen(
             ...libraryServices,
             ...threadImports(linux: target.system == .linux, adaptive: false),
             compareExchangeWord: 3,
+            exchangeWord: 2,
             currentThread: 0,
             sameThread: 2,
             decimalLine: 1,

@@ -429,11 +429,17 @@ final class X64Assembler([super.calls]) extends Assembler {
 
   void compare(int n, Memory at) => _memory(0x3b, n, at);
 
-  /// Compare memory with RAX, replace on equality and return the old word
-  /// in RAX. The locked operation also orders the surrounding accesses.
-  void compareExchange(int replacement, Memory at) {
-    _byte(0xf0);
-    _memory(0x0fb1, replacement, at);
+  /// The word in RSI is either the replacement or the expected value
+  /// for a conditional replacement with RDX. Both return the old word
+  /// in RAX. Memory XCHG already has locked semantics.
+  void exchange({required bool conditional}) {
+    mov(rax, rsi);
+    if (conditional) {
+      _byte(0xf0);
+      _memory(0x0fb1, rdx, const Memory(rdi));
+    } else {
+      _memory(0x87, rax, const Memory(rdi));
+    }
   }
 
   void _compareByteToZero(Memory at) {

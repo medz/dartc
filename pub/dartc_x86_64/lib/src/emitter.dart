@@ -336,10 +336,8 @@ final class _Emitter(
             alloc.moveOf(value, .inRegister(r)),
         ]);
         if (variadic) a.constant(_ax, signature.doubles.length);
-        if (target == compareExchangeWord) {
-          a
-            ..mov(_ax, X64Assembler.rsi)
-            ..compareExchange(_dx, const Memory(X64Assembler.rdi));
+        if (target == compareExchangeWord || target == exchangeWord) {
+          a.exchange(conditional: target == compareExchangeWord);
           if (alloc.tailCalls.contains(id)) {
             _leave();
             a.ret();

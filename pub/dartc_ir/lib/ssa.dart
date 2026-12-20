@@ -330,6 +330,10 @@ const postCallback = (library: 'dartc:runtime', name: 'postCallback');
 /// use the ordinary word calling convention.
 const compareExchangeWord = (library: 'dartc:atomic', name: 'compareExchange');
 
+/// Atomically replace the aligned word at the first argument with the
+/// second argument. Return the old word with acquire and release ordering.
+const exchangeWord = (library: 'dartc:atomic', name: 'exchange');
+
 /// A C object at a byte offset. Its address is never a managed root.
 enum ForeignFormat() {
   signed,

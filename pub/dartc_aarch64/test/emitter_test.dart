@@ -29,7 +29,7 @@ void main() {
   });
 
   test(
-    'word CAS returns the observed value on both ARM64 baselines',
+    'word exchanges return the observed value on both ARM64 baselines',
     _exchange,
   );
 
@@ -98,16 +98,20 @@ void main() {
 }
 
 void _exchange() {
-  const v = ValueId.new;
-  const args = [ValueId(0), ValueId(1), ValueId(2)];
-  final fn = LirFunction(
-    (library: 'test', name: 'exchange'),
-    [
-      BasicBlock(const BlockId(0), args, [
-        (v(3), CallDirect(compareExchangeWord, args)),
-      ], Return(v(3))),
-    ],
-  );
+  LirFunction operation(Declaration op, int count) {
+    final args = List.generate(count, ValueId.new);
+    final result = ValueId(count);
+    return LirFunction(
+      (library: 'test', name: 'exchange'),
+      [
+        BasicBlock(const BlockId(0), args, [
+          (result, CallDirect(op, args)),
+        ], Return(result)),
+      ],
+    );
+  }
+
+  final fn = operation(compareExchangeWord, 3);
   expect(_words(fn), [
     0xc85ffc03,
     0xeb01007f,
@@ -120,6 +124,15 @@ void _exchange() {
     0xd65f03c0,
   ]);
   expect(_words(fn, lse: true), [0xc8e1fc02, 0xaa0103e0, 0xd65f03c0]);
+  final swap = operation(exchangeWord, 2);
+  expect(_words(swap), [
+    0xc85ffc02,
+    0xc803fc01,
+    0xb5ffffc3,
+    0xaa0203e0,
+    0xd65f03c0,
+  ]);
+  expect(_words(swap, lse: true), [0xf8e18000, 0xd65f03c0]);
 }
 
 void _shifts() {

@@ -883,11 +883,14 @@ boundary returns the registered exceptional value.
 
 A [listener](src/sdk/std/lib/ffi/ffi.dart#L431-L450) has two entries.
 The native sender appends a word and its destination to a FIFO in
-256-byte blocks. An acquire and release compare-and-exchange protect the
-two ends. On contention a waiter marks the holder under a mutex before
-sleeping. A marked holder or the first writer into an empty FIFO takes
-that mutex to wake waiters. The owner checks for work under the mutex
-before sleeping and releases both locks before delivery. A
+256-byte blocks. A sender first tries to acquire the gate with a
+compare-and-exchange. A contender takes a mutex and exchanges the gate
+for a marked state. That either acquires the gate or requests a wake
+before the contender sleeps. A publisher exchanges the gate for zero
+and uses the old state to decide whether to broadcast under the mutex.
+An empty-to-nonempty transition always wakes the owner. The owner checks
+for work under the mutex before sleeping and releases both locks before
+delivery. A
 [single destination](test/callbacks/batch.dart) without a traced context
 consumes a block of 30 payloads without storing a code address in every
 message. A pointer in the payload still belongs to the

@@ -12,8 +12,10 @@ extension on FunctionEmitter {
         _allocation.moveOf(argument, .inRegister(register)),
     ]);
     if (tail) _restoreFrame();
-    if (target == compareExchangeWord) {
-      _words.addAll(compareExchange(lse: lse));
+    if (target == compareExchangeWord || target == exchangeWord) {
+      _words.addAll(
+        target == exchangeWord ? exchange(lse: lse) : compareExchange(lse: lse),
+      );
       if (tail) _words.add(returnToLink);
     } else {
       _calls.add(CallSite(_words.length * 4, symbolOf(target)));
