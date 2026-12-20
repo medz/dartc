@@ -80,17 +80,23 @@ final class _Codegen(
     String Function(Declaration) symbol,
     Map<String, int> isolated,
     bool hostLinked,
+    bool frameRoots,
   ) => (lir) {
     if (legal != null) verifyLir(lir, legal);
     grant?.inspect(lir);
-    return _compileFunction(
+    final fragment = _compileFunction(
       target,
       lir,
       symbol(lir.declaration),
       symbol,
       isolated: isolated,
       hostLinked: hostLinked,
+      frameRoots: frameRoots,
     );
+    assert(
+      !frameRoots || fragment.safepoints.every((p) => p.registers.isEmpty),
+    );
+    return fragment;
   };
 
   Future<(CompiledCode, _Arguments, bool)> _compile(
@@ -141,7 +147,10 @@ final class _Codegen(
       return symbols[id] ?? imports[id] ?? _serviceSymbol(id);
     }
 
-    final emit = _emitter(legal, grant, symbol, isolated, hostLinked);
+    // A native caller can interrupt the register chain at any depth. Use
+    // the same slot convention throughout a reentrant image.
+    final suspends = heapCalls.collecting.contains(suspendNative);
+    final emit = _emitter(legal, grant, symbol, isolated, hostLinked, suspends);
 
     LirFunction lower(MirFunction body) {
       if (body.declaration == sender) {
@@ -163,9 +172,7 @@ final class _Codegen(
 
     final fragments = <Fragment>[if (entry != null) emit(entry)];
     await _drain(functions).map(lower).map(emit).forEach(fragments.add);
-    if (heapCalls.collecting.contains(suspendNative)) {
-      fragments.add(emit(nativeExit()));
-    }
+    if (suspends) fragments.add(emit(nativeExit()));
     return (
       (fragments: fragments..addAll(helpers), imports: libraries),
       entry == null ? mode : _Arguments.direct,
@@ -278,13 +285,21 @@ Fragment _compileFunction(
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool hostLinked = false,
+  bool frameRoots = false,
 }) => switch (target.architecture) {
-  .x64 => x64.compileFunction(function, symbol, symbolOf, isolated: isolated),
+  .x64 => x64.compileFunction(
+    function,
+    symbol,
+    symbolOf,
+    isolated: isolated,
+    frameRoots: frameRoots,
+  ),
   .arm64 => compileFunction(
     function,
     symbol,
     symbolOf,
     isolated: isolated,
+    frameRoots: frameRoots,
     lse: target == .macosArm64,
     // Only dartc's Mach-O layout starts the heap state on a page. A host
     // linker places it anywhere, so each access names its low bits.

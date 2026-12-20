@@ -11,7 +11,9 @@ Fragment compileFunction(
   String symbol,
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
-}) => _Emitter(function, symbolOf, isolated).emit(symbol);
+  bool frameRoots = false,
+}) =>
+    _Emitter(function, symbolOf, isolated, frameRoots: frameRoots).emit(symbol);
 
 /// Supply the ordinary System V result without establishing a call frame.
 Fragment? inlineFragment(LirFunction function, Map<String, int> isolated) {
@@ -30,6 +32,7 @@ final class _Emitter(
   final String Function(Declaration) symbolOf,
   final Map<String, int> isolated, {
   final bool fallThrough = false,
+  final bool frameRoots = false,
 }) {
   final a = X64Assembler();
   late final alloc = RegisterAllocation(
@@ -41,6 +44,7 @@ final class _Emitter(
         ? (offset, _) => X64Assembler.isImmediate(offset)
         : null,
     immediateCopies: true,
+    frameRoots: frameRoots,
   );
   late final relative = _relativeBases();
   late final labels = {

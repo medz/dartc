@@ -38,7 +38,6 @@ extension on _Lowering {
       bytes == 0 ? call.arguments : [...call.arguments, _add(_space(bytes))],
       signature: call.signature,
       collects: heapCalls.collecting.contains(call.target),
-      capture: call.target == suspendNative ? null : const {},
     );
   }
 

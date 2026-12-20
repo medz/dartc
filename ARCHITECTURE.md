@@ -1020,9 +1020,9 @@ An object, static or shared library can allocate in its exported Dart bodies.
 C passes scalars, native addresses and by-value aggregates. It holds no
 Dart reference the collector must find. The collector walks
 Dart frames from the allocation outwards. A return address outside the
-frame table ends this segment. A caller that can re-enter saves the
-preserved register bank and keeps its live roots in frame slots. Just
-before calling C it [publishes](pub/dartc_runtime/lib/src/callbacks.dart)
+frame table ends this segment. In an image with reentrant native exits,
+every Dart frame keeps roots live across collecting calls in its own
+slots. Just before calling C the caller [publishes](pub/dartc_runtime/lib/src/callbacks.dart)
 its frame pointer and the return PC of that publication. This identifies
 the map of the suspended frame without changing the native call's
 argument or result convention. The collector resumes there without

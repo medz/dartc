@@ -9,7 +9,8 @@ part 'registers.dart';
 
 /// Where each value of [function] is kept. Constants are made where they are
 /// used, and a comparison used only by the next selection or branch is made
-/// there, so neither has a place.
+/// there, so neither has a place. With `frameRoots`, every live root at a
+/// collecting call stays in its own frame, even across a native stack.
 base class RegisterAllocation(
   final LirFunction function,
   final RegisterFile registers, {
@@ -17,6 +18,7 @@ base class RegisterAllocation(
   int? isolate,
   bool Function(int, AccessWidth)? direct,
   bool immediateCopies = false,
+  bool frameRoots = false,
 }) {
   late final blockParameters = {
     for (final block in function.blocks) block.id: block.parameters,
@@ -58,7 +60,6 @@ base class RegisterAllocation(
   final _intervals = <ValueId, (int, int)>{};
   final _calls = <ValueId>{};
   final _preserve = <ValueId>{};
-  Set<ValueId>? _slotRoots;
   final _lastRead = <BlockId, Map<ValueId, int>>{};
   late final _liveIn = <BlockId, Set<ValueId>>{
     for (final block in function.blocks) block.id: {},
@@ -94,7 +95,7 @@ base class RegisterAllocation(
     _live();
     final roots = _liveAtCalls();
     _hint();
-    _scan();
+    _scan(frameRoots ? {for (final at in roots.values) ...at} : null);
     _mapSafepoints(roots);
   }
 
@@ -148,11 +149,6 @@ base class RegisterAllocation(
           if (operation
               case CallDirect(collects: true) || CallAddress(collects: true)) {
             roots[id] = live.where(references.contains).toList();
-            // A suspended call can resume the stack walk after this
-            // callee has returned. Its registers are no longer available.
-            if (operation is CallDirect && operation.capture == null) {
-              (_slotRoots ??= {}).addAll(roots[id]!);
-            }
           }
         }
         if (needed(id, operation)) {
@@ -493,8 +489,9 @@ base class RegisterAllocation(
   };
 
   /// Gives each live value a register for its whole interval, or a slot.
-  /// Values live across a call get a preserved register.
-  void _scan() {
+  /// Values live across a call can use preserved registers unless their
+  /// frame must describe them after control has passed to a native caller.
+  void _scan(Set<ValueId>? slotRoots) {
     final order = _intervals.keys.toList()
       ..sort((a, b) {
         final byStart = _intervals[a]!.$1.compareTo(_intervals[b]!.$1);
@@ -541,7 +538,7 @@ base class RegisterAllocation(
       final preserved = floating
           ? registers.preservedDoubles
           : registers.preserved;
-      final pool = _slotRoots?.contains(value) == true
+      final pool = slotRoots?.contains(value) == true
           ? const <int>[]
           : crosses
           ? preserved

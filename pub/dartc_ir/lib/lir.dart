@@ -174,7 +174,7 @@ final class CallDirect(
   // A System V variadic call also passes the number of vector registers.
   final bool variadic = false,
   // Preserved word registers a stack walk needs in memory, by ABI
-  // index. Null requests the complete bank and local roots in frame slots.
+  // index. Null requests the complete bank.
   final Set<int>? capture = const {},
 }) extends WordOp {
   final List<ValueId> arguments = .unmodifiable(arguments);

@@ -35,6 +35,7 @@ Fragment compileFunction(
   Set<String> pageStarts = const {},
   Map<String, int> isolated = const {},
   bool lse = false,
+  bool frameRoots = false,
 }) =>
     FunctionEmitter(
       function,
@@ -42,6 +43,7 @@ Fragment compileFunction(
       symbolOf,
       pageStarts: pageStarts,
       lse: lse,
+      frameRoots: frameRoots,
       isolated: isolated,
     ).emit() ??
     FunctionEmitter(
@@ -50,6 +52,7 @@ Fragment compileFunction(
       symbolOf,
       pageStarts: pageStarts,
       lse: lse,
+      frameRoots: frameRoots,
       isolated: isolated,
       far: true,
     ).emit()!;

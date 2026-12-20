@@ -4,7 +4,7 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('a suspended frame owns both its roots and the older register bank', () {
+  test('a suspended frame owns its roots without saving the entire bank', () {
     const v = ValueId.new;
     const suspend = (library: 'example', name: 'suspend');
     final plan = RegisterAllocation(
@@ -15,7 +15,7 @@ void main() {
             const BlockId(0),
             [v(0)],
             [
-              (v(1), CallDirect(suspend, [], collects: true, capture: null)),
+              (v(1), CallDirect(suspend, [], collects: true)),
               (v(2), CallAddress(v(1), [])),
             ],
             Return(v(0)),
@@ -24,8 +24,9 @@ void main() {
         signature: const CallSignature(references: {0}, returnsReference: true),
       ),
       _bank,
+      frameRoots: true,
     );
-    expect(plan.saved, _bank.preserved);
+    expect(plan.saved, isEmpty);
     expect(plan.safepoints[v(1)]!.single.isRegister, isFalse);
   });
 

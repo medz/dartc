@@ -7,9 +7,9 @@ const suspendNative = (library: 'dartc:runtime', name: 'suspendNative');
 const resumeNative = (library: 'dartc:runtime', name: 'resumeNative');
 
 /// The return PC selects the map of the calling Dart frame. Copy that pair
-/// into the caller's record while both frames are live. Local roots are in
-/// slots and the complete preserved bank describes the older frames, so
-/// the collector never needs to follow a native frame or a native register.
+/// into the caller's record while both frames are live. Each frame on the
+/// suspended segment holds its roots in slots, so the collector never
+/// needs to follow a native frame or reconstruct a register across C.
 LirFunction nativeExit() {
   final f = WordBuilder(suspendNative);
   final b = f.block(1);

@@ -26,6 +26,7 @@ final class FunctionEmitter(
   final String Function(Declaration) symbolOf, {
   final bool far = false,
   final bool lse = false,
+  final bool frameRoots = false,
   final bool fallThrough = false,
   final Set<String> pageStarts = const {},
   final Map<String, int> isolated = const {},
@@ -33,6 +34,7 @@ final class FunctionEmitter(
   late final _allocation = Allocation(
     function,
     isolated: isolated,
+    frameRoots: frameRoots,
     pageStarts: isolated.isEmpty
         ? pageStarts
         : {...pageStarts, ...isolated.keys},
