@@ -129,10 +129,10 @@ The SDK is used solely through public commands, program outputs and
 resource and size measurements. These comparisons supply no substitute
 for the per-case native controls.
 
-[report-sdk.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/sdk.csv
-[report-applications.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/applications.csv
-[report-variants.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/variants.csv
+[report-sdk.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/sdk.csv
+[report-applications.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/applications.csv
+[report-variants.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/variants.csv
 [bench-run.dart]: https://github.com/medz/dartc/blob/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/bench/run.dart
 [bench-answers.dart]: https://github.com/medz/dartc/blob/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/bench/answers.dart
-[report-services-1.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/services-1.csv
+[report-services-1.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/services-1.csv
 [test-library-sums.dart]: https://github.com/medz/dartc/blob/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/test/library/sums.dart

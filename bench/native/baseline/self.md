@@ -124,8 +124,8 @@ dispatcher is absent from the fixed version. Comparing two policies of
 the current compiler cannot clear the earlier 3.37% increase, and a
 self-build cannot establish the speed of a generated application.
 
-[report-self.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/self.csv
-[historical.json]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/historical.json
+[report-self.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/self.csv
+[historical.json]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/historical.json
 [tool-build.dart]: https://github.com/medz/dartc/blob/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/tool/build.dart
-[report-builds.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/builds.csv
-[report-ordinary.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/ordinary.csv
+[report-builds.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/builds.csv
+[report-ordinary.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/ordinary.csv

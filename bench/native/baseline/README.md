@@ -103,7 +103,7 @@ cover C and assembly, [worker policies](parallel.md) and the two
 [test-library-steps.dart]: https://github.com/medz/dartc/blob/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/test/library/steps.dart
 [test-library-caller.c]: https://github.com/medz/dartc/blob/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/test/library/caller.c
 [test-library-loader.c]: https://github.com/medz/dartc/blob/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/test/library/loader.c
-[report-matrix.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/matrix.csv
+[report-matrix.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/matrix.csv
 [test-language-readme.md]: https://github.com/medz/dartc/blob/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/test/language/README.md
 [test-programs]: https://github.com/medz/dartc/tree/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/test/programs
 [test-library-features.c]: https://github.com/medz/dartc/blob/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/test/library/features.c

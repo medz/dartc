@@ -141,7 +141,7 @@ dependencies and patch, run the following from the repository root.
 
 ```sh
 set -e
-evidence=514c58684a9ec6bcb72f584571c2aeaf3c823cd9
+evidence=3bce8bba03473cc9cbb926de28f36926f68cb36d
 git fetch origin "$evidence"
 D=build/issue-246
 mkdir -p "$D"
@@ -187,25 +187,25 @@ lean "$P/Squares.lean"
 lean "$P/Nodes.lean"
 ```
 
-### Recheck the complete uploads
+### Recheck all products offline
 
-The [archive list][archives.tsv] maps each job's ZIP to
-its digest and path. While the uploads are available, obtain them
-with GitHub CLI access to Actions artifacts. This adds the remaining
-programs, including mixed and legacy outputs, and all images from
-the independent rebuild. After the uploads expire, the commands at
-the controller commits allow fresh native runs. Toolchain and path
-differences can prevent a byte match.
+The [archive list][archives.tsv] records the Actions ZIP
+IDs, SHA-256 digests and destination paths. All 51 original ZIPs were
+verified and independently extracted. GitHub no longer served the six
+original `identity` and `relink` uploads after those activities were
+run again. The [remaining files][members.tar.xz] together
+with the first two packets reconstruct all 6,680 file contents from
+the original runs. The three packets omit ZIP framing and timestamps.
+
+Continue after extracting the first two packets. The commands below
+check both index digests and every saved file against the original
+extraction. Each available ZIP must also match its original digest.
+Later uploads, including checks of the PR head, always require matching
+ZIPs because they are outside the original index.
 
 ```sh
-while read -r id sha stem
-do
-  dest="$D/raw/$stem"
-  mkdir -p "$dest"
-  gh api "repos/medz/dartc/actions/artifacts/$id/zip" > "$dest.zip"
-  echo "$sha  $dest.zip" | shasum -a 256 -c -
-  unzip -oq "$dest.zip" -d "$dest"
-done < "$D/archives.tsv"
+tar -xf "$D/members.tar.xz" -C "$D"
+export DARTC_BASELINE_FILES=members
 dart run "$A/hosts.dart" complete
 dart run "$A/matrix.dart"
 dart run "$A/wrappers.dart" "$tool"
@@ -219,6 +219,9 @@ dart run "$A/mixed.dart" "$tool"
 dart run "$A/identity.dart" "$tool" 1 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197
 dart run "$A/relink.dart" "$tool" 1 1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197
 ```
+
+A fresh native run uses the corresponding controller checkout.
+Toolchain or path differences may prevent byte matches.
 
 ## Comparing costs
 
@@ -321,31 +324,32 @@ proof follows from them.
 proof driver. There is no compiler-wide proof or performance conclusion
 from these lemmas.
 
-[report-interrupted-failures.txt]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/interrupted/failures.txt
-[report-interrupted-native.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/interrupted/native.csv
-[report-interrupted-hosts.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/interrupted/hosts.csv
-[report-interrupted-receipts.md]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/interrupted/receipts.md
-[report-interrupted-decisions.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/interrupted/decisions.csv
-[report-schedule.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/schedule.csv
-[evidence]: https://github.com/medz/dartc/tree/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246
-[raw.tar.xz]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/raw.tar.xz
-[bindings.tar.xz]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/bindings.tar.xz
-[report-selection.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/selection.csv
-[archives.tsv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/archives.tsv
+[report-interrupted-failures.txt]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/interrupted/failures.txt
+[report-interrupted-native.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/interrupted/native.csv
+[report-interrupted-hosts.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/interrupted/hosts.csv
+[report-interrupted-receipts.md]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/interrupted/receipts.md
+[report-interrupted-decisions.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/interrupted/decisions.csv
+[report-schedule.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/schedule.csv
+[evidence]: https://github.com/medz/dartc/tree/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246
+[raw.tar.xz]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/raw.tar.xz
+[bindings.tar.xz]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/bindings.tar.xz
+[report-selection.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/selection.csv
+[archives.tsv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/archives.tsv
+[members.tar.xz]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/members.tar.xz
 [bench-compare.dart]: https://github.com/medz/dartc/blob/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/bench/compare.dart
 [bench-measurements.dart]: https://github.com/medz/dartc/blob/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/bench/measurements.dart
 [bench-native-heap_calls-clock.c]: https://github.com/medz/dartc/blob/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/bench/native/heap_calls/clock.c
 [bench-native-heap_calls-hot.c]: https://github.com/medz/dartc/blob/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/bench/native/heap_calls/hot.c
-[report-details.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/details.csv
-[report-receipts.md]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/receipts.md
-[report-images.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/images.csv
-[report-libraries.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/libraries.csv
+[report-details.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/details.csv
+[report-receipts.md]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/receipts.md
+[report-images.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/images.csv
+[report-libraries.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/libraries.csv
 [test-support-compile.dart]: https://github.com/medz/dartc/blob/1d1636be8a3974c3c3e2e1fe6df58bbb53bd1197/test/support/compile.dart
-[report-identity-1.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/identity-1.csv
-[report-relink-1.csv]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/report/relink-1.csv
-[proof-leaf.lean]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/proof/Leaf.lean
-[proof-gate.lean]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/proof/Gate.lean
-[analyze-wrappers.dart]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/analyze/wrappers.dart
-[proof-fold.lean]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/proof/Fold.lean
-[proof-squares.lean]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/proof/Squares.lean
-[proof-nodes.lean]: https://github.com/medz/dartc/blob/514c58684a9ec6bcb72f584571c2aeaf3c823cd9/.github/issue-246/proof/Nodes.lean
+[report-identity-1.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/identity-1.csv
+[report-relink-1.csv]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/report/relink-1.csv
+[proof-leaf.lean]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/proof/Leaf.lean
+[proof-gate.lean]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/proof/Gate.lean
+[analyze-wrappers.dart]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/analyze/wrappers.dart
+[proof-fold.lean]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/proof/Fold.lean
+[proof-squares.lean]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/proof/Squares.lean
+[proof-nodes.lean]: https://github.com/medz/dartc/blob/3bce8bba03473cc9cbb926de28f36926f68cb36d/.github/issue-246/proof/Nodes.lean
