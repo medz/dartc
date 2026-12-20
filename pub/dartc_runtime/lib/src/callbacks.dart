@@ -56,35 +56,41 @@ LirFunction _registration(Declaration op, int sites, {required bool captures}) {
   final slot = sites == 1 ? data : b.advance(data, index, 8);
   final flags = _flags(sites);
   final zero = b.number(0), one = b.number(1);
-  final count = b.read(data, _active);
   if (op == openCallback) {
-    if (sites > 1) b.write(data, _active, b.add(AddI64(count, one)));
+    if (sites > 1) {
+      b.write(data, _active, b.add(AddI64(b.read(data, _active), one)));
+    }
     b.write(slot, flags, one);
     if (captures) b.write(_root(b, index), 0, b.parameters.last);
     b.end = Return(zero);
     return f.finish(signature: const CallSignature(references: {1}));
   }
 
-  final previous = b.read(slot, flags);
-  final held = b.add(AndI64(previous, one));
+  late final previous = b.read(slot, flags);
+  late final held = b.add(AndI64(previous, one));
   if (op == callbackKeepsAlive) {
     b.end = Return(held);
     return f.finish();
   }
-  var remaining = b.add(SubI64(count, held));
+  var next = zero, keep = zero;
   if (op == keepCallbackAlive) {
-    final keep = b.add(SelectI64(previous, b.parameters.last, zero));
+    keep = b.add(SelectI64(previous, b.parameters.last, zero));
     final flag = b.add(SelectI64(keep, one, b.number(2)));
-    b.write(slot, flags, b.add(SelectI64(previous, flag, zero)));
-    remaining = b.add(AddI64(remaining, keep));
-  } else {
-    b.write(slot, flags, zero);
-    // A local registration may reuse its slot. Each listener site opens
-    // once in main. Its environment belongs to the consumer until the
-    // last drain, even if a producer is preempted before its first ticket.
-    if (captures && op == closeCallback) b.write(_root(b, index), 0, zero);
+    next = b.add(SelectI64(previous, flag, zero));
   }
-  if (sites > 1) b.write(data, _active, remaining);
+  if (sites > 1) {
+    final rest = b.add(SubI64(b.read(data, _active), held));
+    b.write(
+      data,
+      _active,
+      op == keepCallbackAlive ? b.add(AddI64(rest, keep)) : rest,
+    );
+  }
+  b.write(slot, flags, next);
+  // A local registration may reuse its slot. Each listener site opens
+  // once in main. Its environment belongs to the consumer until the
+  // last drain, even if a producer is preempted before its first ticket.
+  if (captures && op == closeCallback) b.write(_root(b, index), 0, zero);
   b.end = Return(zero);
   return f.finish();
 }
