@@ -6,21 +6,22 @@ import '../../control/native.dart';
 import '../../control/observe.dart';
 import 'run.dart' show dir, inspect, oracle, policies;
 
-void main(List<String> options) {
-  final smoke = options.contains('--smoke');
-  final scratch = Directory('$dir/revision')..createSync(recursive: true);
-  if (!smoke) prepare();
-  final before = Directory('$dir/prior').absolute;
-  final cases = [
-    (67, 1, 1),
-    (65, 1, 2),
-    (61, 1, 0),
-    (6291463, 49, 1),
-    (9437215, 35, 2),
-    (4194277, 51, 0),
-    (4194329, 47, 0),
-    (8388737, 41, 0),
-  ];
+void launchFailures() {
+  // Four disjoint pieces admit three workers. A failed launch may leave
+  // an intact prefix of the team. The next batch can try to grow it.
+  for (final repetitions in [1, 9]) {
+    for (var fault = 0; fault <= 3; ++fault) {
+      inspect(
+        'auto',
+        ['8388737', '$repetitions', '0'],
+        oracle(8388737, repetitions, 0),
+        failAt: fault,
+      );
+    }
+  }
+}
+
+void sizes(Directory before) {
   for (final policy in policies) {
     for (final named in [false, true]) {
       final tag = named ? 'app-' : 'stripped-';
@@ -38,7 +39,25 @@ void main(List<String> options) {
       if (policy == '0') check(old['sha256'] == candidate['sha256'], path);
     }
   }
-  for (final (n, times, mode) in cases) {
+}
+
+void main(List<String> options) {
+  final smoke = options.contains('--smoke');
+  final scratch = Directory('$dir/revision')..createSync(recursive: true);
+  if (!smoke) prepare();
+  final before = Directory('$dir/prior').absolute;
+  sizes(before);
+  launchFailures();
+  for (final (n, times, mode) in [
+    (67, 1, 1),
+    (65, 1, 2),
+    (61, 1, 0),
+    (6291463, 49, 1),
+    (9437215, 35, 2),
+    (4194277, 51, 0),
+    (4194329, 47, 0),
+    (8388737, 41, 0),
+  ]) {
     final args = ['$n', '$times', '$mode'], want = oracle(n, times, mode);
     final expected = ExpectedOutput(want);
     final split = mode == 0 && n >= 4194304;

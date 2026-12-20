@@ -28,14 +28,18 @@ void inspect(
   String policy,
   List<String> args,
   String want, {
-  bool fail = false,
+  int failAt = 0,
   bool sampled = false,
 }) {
-  final eligible =
-      policy != '0' && args[2] == '0' && int.parse(args[0]) >= 4194304;
+  final pieces = int.parse(args[0]) ~/ (2 * 1024 * 1024);
+  final eligible = policy != '0' && args[2] == '0' && pieces >= 2;
+  final limit = policy == 'auto' ? pieces - 1 : 1;
   final r = observe(
     ['$dir/watch', '$dir/app-$policy', ...args],
-    env: {if (!sampled) 'TEST_CPUS': '2', if (fail) 'FAIL_CREATE': '1'},
+    env: {
+      if (!sampled) 'TEST_CPUS': '3',
+      if (failAt != 0) 'FAIL_CREATE': '$failAt',
+    },
   );
   final joins = RegExp(
     r'^joined (\d+) (\d+) (\d+)$',
@@ -50,7 +54,7 @@ void inspect(
     'policy': policy,
     'args': args,
     'sampled': sampled,
-    'fail': fail,
+    'failAt': failAt,
     'exit': r.code,
     'out': r.out,
     'err': r.err,
@@ -59,14 +63,19 @@ void inspect(
     'load': File('/proc/loadavg').readAsStringSync().trim(),
   });
   check(r.out == want && r.code == 0, r);
-  if (fail) {
+  if (failAt != 0) {
     check(
       r.err.startsWith('create failed') &&
-          joins.length == (args[1] == '1' ? 0 : 1),
+          joins.length == (args[1] == '1' ? failAt - 1 : limit),
       r,
     );
   } else if (eligible) {
-    check(joins.length == 1 || sampled && policy == 'auto' && joins.isEmpty, r);
+    check(
+      sampled && policy == 'auto'
+          ? joins.length <= limit
+          : joins.length == limit,
+      r,
+    );
   } else {
     check(r.err.isEmpty, r);
   }
@@ -106,24 +115,24 @@ void main(List<String> options) {
       for (final policy in policies) {
         inspect(policy, args, want);
         if (policy != '0' && n == 4194304 && mode == 0) {
-          inspect(policy, ['$n', '1', '$mode'], oracle(n, 1, mode), fail: true);
-          inspect(policy, args, want, fail: true);
+          inspect(policy, ['$n', '1', '$mode'], oracle(n, 1, mode), failAt: 1);
+          inspect(policy, args, want, failAt: 1);
         }
       }
     }
   }
-  measure(smoke);
+  measure(smoke, options.contains('--long') ? 512 : 32);
 }
 
-void measure(bool smoke) {
+void measure(bool smoke, int repeats) {
   for (final (n, times, mode) in [
     (73, 1, 1),
     (73, 1, 2),
     (73, 1, 0),
-    (8388613, 32, 1),
-    (8388613, 32, 2),
-    (4194303, 32, 0),
-    (4194309, 32, 0),
+    (8388613, repeats, 1),
+    (8388613, repeats, 2),
+    (4194303, repeats, 0),
+    (4194309, repeats, 0),
   ]) {
     final args = ['$n', '$times', '$mode'], want = oracle(n, times, mode);
     final split = mode == 0 && n >= 4194304;

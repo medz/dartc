@@ -1,4 +1,4 @@
-name: Linux standalone transfer and worker revisions
+name: Linux standalone long transfers and worker revisions
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04]
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 340
     steps:
@@ -203,7 +203,7 @@ jobs:
             ./abi-test | tee result.log
           } 2>&1 | tee build/results/abi.log
           cd "$GITHUB_WORKSPACE/fixed"
-          dart test test/code_rules_test.dart test/parallel_test.dart test/linux_test.dart -r expanded 2>&1 |tee build/results/scheduling.log
+          dart test test/code_rules_test.dart test/parallel_test.dart test/linux_test.dart pub/dartc_linux/test/transfer_test.dart -r expanded 2>&1 |tee build/results/scheduling.log
       - name: Alternate both revisions of the transfer and the program
         working-directory: fixed
         shell: bash
@@ -270,7 +270,7 @@ jobs:
         run: |
           set -eo pipefail
           export DARTC_BENCH_LOG="$PWD/build/results/transfers.jsonl"
-          dart run build/results/move/run.dart 2>&1 | tee build/results/move.log
+          dart run build/results/move/run.dart --long 2>&1 | tee build/results/move.log
           git diff --exit-code --stat
       - uses: actions/upload-artifact@v7
         if: always()

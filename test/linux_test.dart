@@ -13,18 +13,21 @@ void main() {
   // Inspect the compiler's file before a surrounding C program supplies
   // its own libc, loader or thread library. The library suite also enters
   // these exports from C through the host linker and through dlopen.
-  for (final kind in ['exe', 'object', 'static', 'shared']) {
-    test('Linux $kind owns its runtime symbols', () async {
+  const constants = 'test/collection/relocated.dart';
+  for (final (kind, source) in [
+    ('exe', 'test/parallel/shutdown.dart'),
+    ('exe', constants),
+    for (final kind in ['object', 'static', 'shared'])
+      (kind, 'test/library/steps.dart'),
+  ]) {
+    test('Linux $kind from $source owns its runtime symbols', () async {
       final work = Directory.systemTemp.createTempSync('dartc-elf-');
       addTearDown(() => work.deleteSync(recursive: true));
       final executable = kind == 'exe';
       final file = '${work.path}/program';
       for (final strict in [false, true]) {
         final built = await command([
-          if (executable)
-            'test/parallel/shutdown.dart'
-          else
-            'test/library/steps.dart',
+          source,
           '--kind',
           kind,
           if (executable) '--parallel=auto',
@@ -48,8 +51,21 @@ void main() {
         expect(headers, isNot(contains('(NEEDED)')));
         // The unnamed null entry is mandatory in every ELF symbol table.
         expect(headers, isNot(matches(RegExp(r'\bUND[ \t]+\S'))));
-        if (executable) {
-          expect(headers, matches(RegExp(r'GNU_STACK[^\n]+\bRW\b')));
+        if (!executable) continue;
+        expect(headers, matches(RegExp(r'GNU_STACK[^\n]+\bRW\b')));
+        if (source == constants) {
+          expect(headers, contains('GNU_RELRO'));
+          expect(await runTestProgram(file), (
+            exitCode: 0,
+            stdout: '105\n',
+            stderr: '',
+          ));
+          expect(await runTestProgram(file, arguments: ['leaf']), (
+            exitCode: 0,
+            stdout: '72\n',
+            stderr: '',
+          ));
+        } else {
           final result = (await runTestProgram(
             file,
             arguments: ['24000000', '24000001', '7'],

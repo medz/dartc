@@ -8,9 +8,16 @@ Use `apps` for both applications and all six programs from `bench/run.dart`,
 `small` for short inputs, `revisions` for paired measurements,
 `whole` for process time, `hot` for the interval from the completed marker
 write to the first result write, and `sdk` for the two SDK comparisons.
-In hot mode the same [probe](heap_calls/hot.c) reads the monotonic clock
-inside each child. The child sends both timestamps over a separate pipe.
-The runner checks the full output independently and rejects missing stamps.
+In hot mode the [Darwin probe](heap_calls/hot.c) reads the raw monotonic
+clock in the writer and sends both timestamps over a separate pipe.
+On Linux the [parent](heap_calls/linux_hot.h) traces its own child at
+the two writes to stdout. This also observes a program entering the
+kernel directly. A seccomp filter lets the child run without stops on
+other system calls. The measured interval includes the cost of resuming
+the writer after the first write and stopping it at the second. Use the
+same probe for each arm and longer inputs for short intervals. The
+runner checks the full output independently and rejects missing, partial
+or nonpositive measurements. Whole-process measurements use neither probe.
 Set `DARTC_BENCH_LOG` to retain each individual reading. To repeat a noisy
 comparison with longer inputs, pass e.g. `hot state=64000000 collect=16000000`.
 This changes the loop bound in all three sources and the independent answer.
