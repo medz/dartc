@@ -267,11 +267,12 @@ WordBlock startCallbacks(
 
 /// Only the owner calls this private entry with a nonempty block. Each
 /// normal return advances to the next payload, even after self-close.
-LirFunction deliverBatch(LirFunction action) {
+MirFunction deliverBatch(MirFunction action) {
+  const word = ForeignStorage(.unsigned, 8);
   var id = action.valueLimit;
   ValueId fresh() => ValueId(id++);
   final base = fresh(), start = fresh(), end = fresh(), step = fresh();
-  final cursor = fresh(), arg = fresh(), next = fresh(), more = fresh();
+  final cursor = fresh(), arg = fresh(), next = fresh(), last = fresh();
   final zero = fresh(), baseItem = fresh();
   final entry = BlockId(action.blockLimit);
   final item = BlockId(entry.index + 1);
@@ -281,17 +282,17 @@ LirFunction deliverBatch(LirFunction action) {
       entry,
       [base],
       [
-        (end, LoadWord(base, .word, 8)),
-        (start, ConstI64(_messages)),
-        (step, ConstI64(8)),
-        (cursor, AddI64(base, start)),
+        (end, ForeignRead(base, 8, word)),
+        (start, IntLiteral(_messages)),
+        (step, IntLiteral(8)),
+        (cursor, IntAdd(base, start)),
       ],
       Jump(Edge(item, [cursor])),
     ),
     BasicBlock(
       item,
       [baseItem],
-      [(arg, LoadWord(baseItem, .word))],
+      [(arg, ForeignRead(baseItem, 0, word))],
       Jump(Edge(action.blocks.first.id, [arg])),
     ),
     for (final b in action.blocks)
@@ -307,10 +308,10 @@ LirFunction deliverBatch(LirFunction action) {
         b,
     if (action.blocks.any((b) => b.end is Return)) ...[
       BasicBlock(advance, [], [
-        (next, AddI64(baseItem, step)),
-        (more, UnsignedLessI64(next, end)),
-      ], Branch(more, Edge(item, [next]), Edge(done))),
-      BasicBlock(done, [], [(zero, ConstI64(0))], Return(zero)),
+        (next, IntAdd(baseItem, step)),
+        (last, WordEquals(next, end)),
+      ], Branch(last, Edge(done), Edge(item, [next]))),
+      BasicBlock(done, [], [(zero, IntLiteral(0))], Return(zero)),
     ],
   ]);
 }

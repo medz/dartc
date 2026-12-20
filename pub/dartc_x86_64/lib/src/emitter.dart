@@ -343,6 +343,12 @@ final class _Emitter(
             a.ret();
           } else {
             _write(id, _ax);
+            // CMPXCHG sets ZF when the old word matched the expected
+            // value. With zero expected this is the result's zero test.
+            if (target == compareExchangeWord &&
+                alloc.constants[arguments[1]] == 0) {
+              _zero = (id, a.offset);
+            }
           }
           return;
         }
@@ -540,13 +546,6 @@ final class _Emitter(
       SignedLessI64() => .less,
       UnsignedLessI64() => .below,
     };
-  }
-
-  X64Condition _condition(ValueId id) {
-    if (alloc.comparisons[id] case final op?) return _compare(op);
-    final r = _read(id, _tmp);
-    a.test(r, r);
-    return .notEqual;
   }
 
   CodeLabel? _epilogue;

@@ -54,6 +54,18 @@ extension on _Codegen {
         simplifies && bodies.values.any((f) => f.callees.contains(consoleLine))
         ? maxUtf8Argument(bodies.values, consoleLine, 0)
         : null;
+    if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
+    if (callbacks.single?.body case final body?) {
+      final batch = deliverBatch(bodies[body]!);
+      bodies[body] = simplifies && callbacks.count == 1
+          ? promoteListenerCaptures(
+              batch,
+              root,
+              bodies,
+              maxValues: _maxMirValues,
+            )
+          : batch;
+    }
     final grant = simplifies && !collectsAlways && heap.isNotEmpty
         ? InitialGrant(root, symbols[root]!)
         : null;
@@ -67,7 +79,7 @@ extension on _Codegen {
       bindings: bindings.offsets,
       usesHeap: heap.isNotEmpty,
       grant: grant,
-      listener: callbacks.single,
+      sender: callbacks.single?.sender,
     );
     contract?._checkBodies(symbols, code.fragments, aliases);
     return _linkCommand(

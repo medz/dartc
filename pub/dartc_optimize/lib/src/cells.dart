@@ -227,8 +227,70 @@ MirFunction promoteCaptures(
 
 typedef _Slot = (ValueId, int);
 
+/// Only the owner runs the sole listener, after [root] has returned. The
+/// sender can append more messages but cannot enter this batch. If neither
+/// activation exposes the scalar area, only the next batch needs its stores.
+/// [batch] wraps the original listener in [bodies] with a separate entry
+/// and a single return after the loop.
+MirFunction promoteListenerCaptures(
+  MirFunction batch,
+  Declaration root,
+  Map<Declaration, MirFunction> bodies, {
+  required int maxValues,
+}) {
+  ValueId? area;
+  final slots = <int>{}, written = <int>{};
+  for (final f in bodies.values) {
+    if (!f.callees.contains(callbackStorage)) continue;
+    final listener = f.declaration == batch.declaration;
+    if (!listener && f.declaration != root) return batch;
+    final address = [
+      for (final b in f.blocks)
+        for (final (id, op) in b.definitions)
+          if (op is StaticCall && op.target == callbackStorage) id,
+    ].singleOrNull;
+    if (address == null) return batch;
+    if (listener) area = address;
+    for (final b in f.blocks) {
+      for (final (_, op) in b.definitions) {
+        switch (op) {
+          case ReadCell(:final slot, :final area) when area == address:
+            if (listener) slots.add(slot);
+          case WriteCell(:final slot, :final area, :final value)
+              when area == address && value != address:
+            if (listener) {
+              slots.add(slot);
+              written.add(slot);
+            }
+          default:
+            if (mirInputs(op).contains(address)) return batch;
+        }
+      }
+      if (b.end.inputs.contains(address)) return batch;
+    }
+  }
+  final exit = batch.blocks.where((b) => b.end is Return).singleOrNull;
+  if (area == null || exit == null || written.isEmpty) return batch;
+  final flow = _CaptureFlow(batch, {area});
+  final entry = batch.blocks.first.id;
+  final initial = flow.stores[entry] = {};
+  final load = flow.extra[entry] = [(area, StaticCall(callbackStorage, []))];
+  final save = flow.extra[exit.id] = [];
+  for (final slot in slots) {
+    final key = (area, slot);
+    final value = initial[key] = ValueId(flow.next++);
+    load.add((value, ReadCell(area, slot)));
+    if (written.contains(slot)) {
+      final last = flow.input(exit.id, key);
+      save.add((ValueId(flow.next++), WriteCell(area, slot, last)));
+    }
+  }
+  return flow.promote(maxValues);
+}
+
 final class _CaptureFlow(final MirFunction body, final Set<ValueId> locals) {
   final stores = <BlockId, Map<_Slot, ValueId>>{};
+  final extra = <BlockId, List<(ValueId, MirOp)>>{};
   final incoming = <BlockId, Map<_Slot, ValueId>>{};
   final pending = <(BlockId, _Slot)>[];
   final aliases = <ValueId, ValueId>{};
@@ -245,14 +307,25 @@ final class _CaptureFlow(final MirFunction body, final Set<ValueId> locals) {
 
   MirFunction promote(int maxValues) {
     for (final b in body.blocks) {
-      final latest = stores[b.id] = {};
+      final latest = stores[b.id] ??= {};
       for (final (id, op) in b.definitions) {
-        if (op is WriteField && locals.contains(op.receiver)) {
-          latest[(op.receiver, op.field)] = op.value;
-          erase.add(id);
-        } else if (op is ReadField && locals.contains(op.receiver)) {
-          final field = (op.receiver, op.field);
-          aliases[id] = latest[field] ?? input(b.id, field);
+        switch (op) {
+          case WriteField(
+                    receiver: final area,
+                    field: final slot,
+                    :final value,
+                  ) ||
+                  WriteCell(:final area, :final slot, :final value)
+              when locals.contains(area):
+            latest[(area, slot)] = value;
+            erase.add(id);
+          case ReadField(receiver: final area, field: final slot) ||
+                  ReadCell(:final area, :final slot)
+              when locals.contains(area):
+            final field = (area, slot);
+            aliases[id] = latest[field] ?? input(b.id, field);
+          default:
+            break;
         }
       }
     }
@@ -279,7 +352,9 @@ final class _CaptureFlow(final MirFunction body, final Set<ValueId> locals) {
       final inputs = incoming[b.id];
       if (inputs == null) continue;
       final parents = predecessors[b.id]!;
-      if (parents.any((p) => p.id.index >= b.id.index)) continue;
+      if (parents.length > 1 && parents.any((p) => p.id.index >= b.id.index)) {
+        continue;
+      }
       for (final MapEntry(key: field, :value) in inputs.entries) {
         final names = <ValueId>{};
         for (final p in parents) {
@@ -307,7 +382,11 @@ final class _CaptureFlow(final MirFunction body, final Set<ValueId> locals) {
           for (final value in slots.values)
             if (!aliases.containsKey(value)) value,
       ],
-      b.definitions.where((d) => !erase.contains(d.$1)),
+      [
+        for (final d in b.definitions)
+          if (!erase.contains(d.$1)) d,
+        ...?extra[b.id],
+      ],
       switch (b.end) {
         Jump(:final edge) => Jump(pass(edge)),
         Branch(:final condition, :final yes, :final no) => Branch(

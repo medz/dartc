@@ -395,16 +395,22 @@ base class RegisterAllocation(
         }
       }
     }
+    // A value updated in just one arm reaches the header through a
+    // join. Prefer the header's register before allocating that join.
+    final back = <ValueId, ValueId>{};
     for (final block in function.blocks.reversed) {
       for (final edge in block.end.edges) {
         for (final (i, argument) in edge.arguments.indexed) {
           final parameter = blockParameters[edge.block]![i];
-          (_partners[argument] ??= []).add(parameter);
+          final partners = _partners[argument] ??= [];
+          partners.add(parameter);
+          if (back[parameter] case final header?) partners.add(header);
           (_partners[parameter] ??= []).add(argument);
           if (_hints[parameter] case final hint?
               when !_preserve.contains(parameter)) {
             _hints.putIfAbsent(argument, () => hint);
           } else if (_start[edge.block]! <= _start[block.id]!) {
+            back[argument] = parameter;
             if (_hints[argument] case final hint?) _hints[parameter] = hint;
             if (_preserve.contains(argument)) _loopUpdates.add(parameter);
           }

@@ -25,6 +25,14 @@ extension on _Emitter {
     };
   }
 
+  X64Condition _condition(ValueId id) {
+    if (alloc.comparisons[id] case final op?) return _compare(op);
+    if (_zero == (id, a.offset)) return .notEqual;
+    final r = _read(id, _tmp);
+    a.test(r, r);
+    return .notEqual;
+  }
+
   /// Folds the field read at [j] into its only use, an addition or a
   /// multiplication that updates the other operand in place, and returns
   /// the index of that use. A paired reference load may come between them

@@ -108,7 +108,7 @@ final class _Codegen(
     Map<String, int> isolated = const {},
     bool hostLinked = false,
     Map<Declaration, CEntry> entries = const {},
-    ({Declaration sender, Declaration body})? listener,
+    Declaration? sender,
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap
@@ -144,10 +144,10 @@ final class _Codegen(
     final emit = _emitter(legal, grant, symbol, isolated, hostLinked);
 
     LirFunction lower(MirFunction body) {
-      if (body.declaration == listener?.sender) {
+      if (body.declaration == sender) {
         return postMessage(sender: body.declaration);
       }
-      final fn = body.lower(
+      return body.lower(
         literal: _literal,
         symbol: symbol,
         systemV: target.system == .linux,
@@ -159,7 +159,6 @@ final class _Codegen(
         inputs: inputs,
         entry: entries[body.declaration],
       );
-      return body.declaration == listener?.body ? deliverBatch(fn) : fn;
     }
 
     final fragments = <Fragment>[if (entry != null) emit(entry)];
@@ -189,7 +188,6 @@ final class _Codegen(
   }) {
     if (!simplifies) return (bodies, null, null, _signatures);
     if (command) {
-      bodies.addAll(decimalOutputs(bodies.values));
       if (analyze) {
         forwardVoidExits(
           bodies,
