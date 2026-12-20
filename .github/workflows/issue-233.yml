@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          ref: 56a6e43f46784ef95065a0ee88ce91057ea12a76
+          ref: f7a42aabe2f8c3a27665f4b28ec3fb73157224af
           path: candidate
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
@@ -88,7 +88,7 @@ jobs:
               if (kind != null) ...['--kind', kind, '--header', '${dir.path}/steps.h'],
               '-o', path,
             ];
-            final result = await command(args);
+            final result = await command(args, checkOptions: (o) => print('options=${o.optimizations}'));
             print('${args.join(" ")} exit=${result.code} ${result.output}${result.errors}');
             if (result.code != 0) {
               if (inventory && flags.contains('--only-ssa') && result.code == 1 &&
@@ -147,6 +147,12 @@ jobs:
                 }
               }
             }
+            for (final optimize in [true,false]) {
+              final path = (await compile('test/language/records',
+                ['--symbols','--only-ssa',if (!optimize) '--no-simplify-mir']))!;
+              run('nm',['-n',path]);
+              run(path,['throw']);
+            }
             final probe = '${dir.path}/observe.${mac?"dylib":"so"}';
             run('cc', ['-Wall','-Werror',if(mac) '-dynamiclib' else ...['-shared','-fPIC'],
               'test/parallel/observe.c',if(!mac) ...['-ldl','-pthread'],'-o',probe]);
@@ -161,9 +167,11 @@ jobs:
             for (final f in Directory('test/programs').listSync()..sort((a,b)=>a.path.compareTo(b.path))) {
               if (!f.path.endsWith('.dart')) continue;
               final source=f.path.substring(0,f.path.length-5);
-              for (final strict in [false,true]) {
-                final path=await compile(source,[if(strict) '--only-ssa'],inventory:true);
-                if(path!=null && run(path,[])!=File('$source.out').readAsStringSync()) throw StateError(source);
+              for (final optimize in [true,false]) {
+                for (final strict in [false,true]) {
+                  final path=await compile(source,[if(!optimize) '--no-simplify-mir',if(strict) '--only-ssa'],inventory:true);
+                  if(path!=null && run(path,[])!=File('$source.out').readAsStringSync()) throw StateError(source);
+                }
               }
             }
           }
@@ -178,26 +186,58 @@ jobs:
             grep '^CONTROL ' "$revision".log > "$revision".controls
           done
           diff parent.controls candidate.controls
-      - name: Check named bodies in the actual native callers
+      - name: Run all native tests on the updated fixtures
         if: always()
         working-directory: candidate
         shell: bash
-        run: dart test test/language_test.dart test/library_test.dart test/parallel_test.dart -r expanded | tee ../native.log
-      - name: Compare pinned co19 observations on both revisions
+        run: dart test --tags native -r expanded | tee ../native.log
+      - name: Check strict bodies with all optimizations or the empty set
         if: always()
         shell: bash
+        working-directory: candidate
         run: |
-          result=0
-          for revision in parent candidate; do
-            (
-              cd "$revision"
-              git submodule update --init --depth 1 third_party/co19 || exit 1
-              git submodule status third_party/co19
-              test "$(git -C third_party/co19 rev-parse HEAD)" = "$(git rev-parse HEAD:third_party/co19)" || exit 1
-              dart test test/conformance_both_test.dart -P conformance-both -r expanded -n '(Language/Expressions/(Conditional/evaluation_t0[1-4]|Throw/(throw_various_types_t01|evaluation_t0[1-6])|Type_Cast/evaluation_t0[1-3])|LanguageFeatures/Records/(runtime_semantics_A01_t01|runtime_type_A01_t01|equality_A0[12]_t0[1-3])|LibTest/collection/(HashSet/HashSet_A0[1-5]_t0[12]|LinkedHashMap/LinkedHashMap_class_A0[2-6]_t01|LinkedHashSet/LinkedHashSet_A0[1-6]_t0[1-4]))\.dart$' | tee ../"$revision"-co19.log
-            ) || result=1
-          done
-          exit "$result"
+          cat > build/issue-233/ownership_test.dart <<'DART'
+          import 'dart:io';
+          import 'package:test/test.dart';
+          import '../../test/support/compile.dart';
+
+          void main() {
+            setUpAll(setUpFixtures);
+            for (final optimized in [true, false]) {
+              final options = CompileOptions(target: target, optimizations: {if (optimized) ...Optimization.values});
+              final fixtures = Directory('test/language').absolute;
+              final marker = File('${fixtures.path}/marker.dart').uri.toString();
+              for (final name in ['records', 'uncaught']) {
+                final source = File('${fixtures.path}/$name.dart');
+                final uri = source.uri.toString();
+                final contract = SsaExecutableContract(requiredBodies: {
+                  (library: uri, name: 'main'),
+                  if (name == 'records')
+                    for (final f in [if (!optimized) 'first', 'second', 'project', 'read', 'inspect']) (library: uri, name: f)
+                  else (library: marker, name: 'fail'),
+                });
+                test('$name strict on ${target.label} ${options.optimizations}', () async {
+                  final exe = await build(source.path, options: options, contract: contract);
+                  if (name == 'records') {
+                    for (final (args, prefix) in [(<String>[], '7\n12\n0'), (['throw'], '1\n12\n-1')]) {
+                      final r = (await runTestProgram(exe, arguments: args))!;
+                      print('$name $args $r');
+                      expect((r.exitCode, r.stderr), (0, ''));
+                      expect(r.stdout, isIn([for (final b in [false,true]) '$prefix\ntrue\nfalse\nfalse\nfalse\nfalse\n$b\n']));
+                    }
+                  } else {
+                    final r = (await runTestProgram(exe, arguments: ['x']))!;
+                    print('$name $r');
+                    expect((r.exitCode,r.stdout), (1,''));
+                    expect(r.stderr, contains('marker(1)'));
+                  }
+                });
+              }
+            }
+          }
+          DART
+          dart test build/issue-233/ownership_test.dart -r expanded | tee ../ownership.log
+          cat build/cases/steps.h
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -207,3 +247,5 @@ jobs:
             *.controls
             candidate/pubspec.lock
             candidate/build/issue-233/evidence.dart
+            candidate/build/issue-233/ownership_test.dart
+            candidate/build/cases/steps.h
