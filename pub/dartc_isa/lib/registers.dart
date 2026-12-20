@@ -1,5 +1,43 @@
 part of 'allocation.dart';
 
+extension on RegisterAllocation {
+  // The linear interval includes other arms of a branch. Before spilling
+  // a word carried through a call, check the actual set of occupied blocks.
+  // _lastRead includes live-through blocks, even on a back edge.
+  Map<ValueId, List<BlockId>> _blocksAcrossCalls() {
+    final blocks = <ValueId, List<BlockId>>{
+      for (final value in _preserve) value: [_origin[value]!],
+    };
+    for (final MapEntry(key: block, value: reads) in _lastRead.entries) {
+      for (final value in reads.keys) {
+        if (_origin[value] != block) blocks[value]?.add(block);
+      }
+    }
+    return blocks;
+  }
+
+  int? _shareRegister(
+    ValueId value,
+    List<int> pool,
+    List<int> fixed,
+    List<ValueId> active,
+  ) {
+    final blocks = _acrossBlocks[value]!;
+    final busy = {...fixed};
+    for (final other in active) {
+      final at = locations[other]!;
+      if (!at.isRegister || !pool.contains(at.register)) continue;
+      // A definition can clobber a register even without a subsequent read.
+      if (blocks.any(
+        (b) => _origin[other] == b || _lastRead[b]!.containsKey(other),
+      )) {
+        busy.add(at.register);
+      }
+    }
+    return _registerFor(value, pool, busy);
+  }
+}
+
 /// Order slots by their final distance from FP, whichever way the
 /// spill area grows. Register indices follow the preserved bank.
 final class ManagedFrame(

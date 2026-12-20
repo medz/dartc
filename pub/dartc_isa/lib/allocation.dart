@@ -63,6 +63,7 @@ base class RegisterAllocation(
   final _calls = <ValueId>{};
   final _preserve = <ValueId>{};
   final _lastRead = <BlockId, Map<ValueId, int>>{};
+  late final _acrossBlocks = _blocksAcrossCalls();
   late final _liveIn = <BlockId, Set<ValueId>>{
     for (final block in function.blocks) block.id: {},
   };
@@ -535,6 +536,9 @@ base class RegisterAllocation(
           : (floating ? registers.doubles : registers.words);
       final register =
           _registerFor(value, pool, busy) ??
+          (crosses && !local
+              ? _shareRegister(value, pool, fixed, active)
+              : null) ??
           _evict(
             value,
             pool.where((r) => !fixed.contains(r)),

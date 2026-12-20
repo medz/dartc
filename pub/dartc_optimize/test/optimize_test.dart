@@ -6,6 +6,7 @@ import 'package:test/test.dart';
 const _sum = (library: 'test', name: 'sum');
 
 void main() {
+  test('only a unique path forwards a private cell', _privateCell);
   test('borrow only the final use of a private String', _stringOutput);
   test('a test used only on the back edge keeps its operands', () {
     const v = ValueId.new, b = BlockId.new;
@@ -542,4 +543,29 @@ void _stringOutput() {
   expect((write as StaticCall).target, commandError);
   expect((output(shared: true).last as StaticCall).target, send);
   expect((output(fits: false).last as StaticCall).target, send);
+}
+
+void _privateCell() {
+  const v = ValueId.new, b = BlockId.new;
+  MirFunction program(bool change) => MirFunction(_sum, [
+    BasicBlock(b(0), [v(0), v(1)], [], Branch(v(0), Edge(b(1)), Edge(b(5)))),
+    BasicBlock(b(1), [], [
+      (v(2), NewCells(1)),
+      (v(3), WriteCell(v(2), 0, v(0))),
+    ], Branch(v(1), Edge(b(3)), Edge(b(change ? 2 : 5)))),
+    if (change)
+      BasicBlock(b(2), [], [
+        (v(4), WriteCell(v(2), 0, v(1))),
+      ], Jump(Edge(b(3)))),
+    BasicBlock(b(3), [], [
+      (v(5), ReadCell(v(2), 0)),
+    ], Branch(v(5), Edge(b(4)), Edge(b(5)))),
+    BasicBlock(b(4), [], [], Return(v(5))),
+    BasicBlock(b(5), [], [], Return(v(1))),
+  ]).optimize();
+
+  final forwarded = program(false);
+  expect(forwarded.indexDefinitions().values.whereType<NewCells>(), isEmpty);
+  expect(forwarded.blocks.where((b) => b.end is Branch), hasLength(2));
+  expect(program(true).indexDefinitions()[v(5)], isA<ReadCell>());
 }

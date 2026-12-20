@@ -113,9 +113,23 @@ List<BasicBlock<MirOp>> _joinAdjacent(
   return result;
 }
 
-/// Replace reads with the last store when every access is in the allocating
-/// block and no instruction observes the address. A private scalar product
-/// has no registration or reachable reference for KeepAlive to protect.
+/// A private area can cross a check on the way from initialization to use.
+/// Follow only single incoming edges in decreasing block order. A join,
+/// including one from another iteration, ends the proof.
+extension on _LoopGraph {
+  Iterable<BasicBlock<MirOp>> _preceding(BlockId block) sync* {
+    var parent = incoming[block]?.singleOrNull;
+    while (parent != null && parent.id.index < block.index) {
+      yield parent;
+      block = parent.id;
+      parent = incoming[block]?.singleOrNull;
+    }
+  }
+}
+
+/// Replace reads with the last store when accesses form one chain and no
+/// instruction observes the address. A private scalar product has no
+/// registration or reachable reference for KeepAlive to protect.
 MirFunction _promoteCells(
   MirFunction body,
   Map<ValueId, BlockId> cells, {
@@ -123,13 +137,23 @@ MirFunction _promoteCells(
 }) {
   final writes = <(ValueId, int), ValueId>{};
   final candidates = <(ValueId, ValueId, ValueId)>[];
+  final graph = _LoopGraph(body);
+  bool follows(ValueId area, BlockId block, bool scalar) {
+    final previous = cells[area];
+    if (previous == block) return true;
+    if (previous == null || !scalar) return false;
+    if (!graph._preceding(block).any((b) => b.id == previous)) return false;
+    cells[area] = block;
+    return true;
+  }
+
   for (final block in body.blocks) {
     for (final (id, op) in block.definitions) {
       switch (op) {
         case ReadCell(:final area, :final slot) ||
             ReadField(receiver: final area, field: final slot):
           final value = writes[(area, slot)];
-          if (cells[area] == block.id && value != null) {
+          if (value != null && follows(area, block.id, op is ReadCell)) {
             candidates.add((area, id, value));
           } else {
             cells.remove(area);
@@ -137,7 +161,7 @@ MirFunction _promoteCells(
         case WriteCell(:final area, :final slot, :final value) ||
             WriteField(receiver: final area, field: final slot, :final value):
           cells.remove(value);
-          if (cells[area] == block.id) {
+          if (follows(area, block.id, op is WriteCell)) {
             writes[(area, slot)] = value;
           } else {
             cells.remove(area);
@@ -157,6 +181,14 @@ MirFunction _promoteCells(
     for (final (area, id, value) in candidates)
       if (cells.containsKey(area)) id: value,
   };
+  return _forwardCells(graph, cells, aliases);
+}
+
+MirFunction _forwardCells(
+  _LoopGraph graph,
+  Map<ValueId, BlockId> cells,
+  Map<ValueId, ValueId> aliases,
+) {
   ValueId use(ValueId id) {
     var source = id;
     for (var next = aliases[source]; next != null; next = aliases[source]) {
@@ -170,21 +202,49 @@ MirFunction _promoteCells(
     return source;
   }
 
-  return body.withBlocks([
-    for (final b in body.blocks)
-      BasicBlock(b.id, b.parameters, [
-        for (final (id, op) in b.definitions)
-          if (!cells.containsKey(id) &&
-              !aliases.containsKey(id) &&
-              !cells.containsKey(switch (op) {
-                WriteCell(:final area) => area,
-                WriteField(:final receiver) => receiver,
-                KeepAlive(:final value) => value,
-                _ => null,
-              }))
-            (id, mapMirInputs(op, use)),
-      ], mapTransfer(b.end, use, (id) => id)),
-  ]);
+  // A forwarded word may already have passed exactly this check. The
+  // original branch and all intervening effects must still execute.
+  Transfer end(BasicBlock<MirOp> b) {
+    var transfer = b.end;
+    if (transfer case Branch(:final condition, :final yes, :final no)
+        when aliases.containsKey(condition)) {
+      final word = use(condition);
+      var child = b.id;
+      for (final parent in graph._preceding(child)) {
+        if (parent.end case Branch(condition: final test, yes: final pass)
+            when use(test) == word) {
+          transfer = Jump(pass.block == child ? yes : no);
+          break;
+        }
+        child = parent.id;
+      }
+    }
+    return mapTransfer(transfer, use, (id) => id);
+  }
+
+  return graph.body.withBlocks(
+    _reachable([
+      for (final b in graph.body.blocks)
+        BasicBlock(
+          b.id,
+          b.parameters,
+          [
+            for (final (id, op) in b.definitions)
+              if (!cells.containsKey(id) &&
+                  !aliases.containsKey(id) &&
+                  !cells.containsKey(switch (op) {
+                    WriteCell(:final area) => area,
+                    WriteField(:final receiver) => receiver,
+                    KeepAlive(:final value) => value,
+                    _ => null,
+                  }))
+                (id, mapMirInputs(op, use)),
+          ],
+          end(b),
+          cold: b.cold,
+        ),
+    ]),
+  );
 }
 
 /// A captured variable whose environment address never escapes can stay

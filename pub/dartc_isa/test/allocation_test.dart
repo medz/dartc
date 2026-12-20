@@ -4,6 +4,7 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a call borrows a register only on a disjoint arm', _disjoint);
   test(
     'a loop value takes the saved register its exit keeps across a call',
     () {
@@ -89,3 +90,36 @@ final _bank = RegisterFile(
   arguments: (args, _) => args.indexed.map((e) => (e.$2, e.$1)),
   result: (_) => 0,
 );
+
+void _disjoint() {
+  const v = ValueId.new, b = BlockId.new;
+  const read = (library: 'example', name: 'read');
+  RegisterAllocation allocate(bool through) => RegisterAllocation(
+    LirFunction(
+      (library: 'example', name: 'run'),
+      [
+        BasicBlock(
+          b(0),
+          [v(0), v(1), v(2)],
+          [(v(3), CallDirect(read, []))],
+          Branch(v(3), Edge(b(1)), Edge(b(3))),
+        ),
+        BasicBlock(b(1), [], [(v(4), CallDirect(read, []))], Jump(Edge(b(2)))),
+        BasicBlock(b(2), [], [
+          (v(5), CallDirect(read, [])),
+          (v(6), AddI64(v(1), v(2))),
+          (v(7), AddI64(v(4), v(6))),
+          if (through) (v(8), AddI64(v(7), v(0))),
+        ], Return(through ? v(8) : v(7))),
+        BasicBlock(b(3), [], [], Return(v(0))),
+      ],
+    ),
+    _bank,
+  );
+
+  final exclusive = allocate(false);
+  expect(exclusive.slots, 0);
+  expect(exclusive.locations[v(4)], exclusive.locations[v(0)]);
+  // Reading the input past the second call makes all four overlap.
+  expect(allocate(true).slots, 1);
+}
