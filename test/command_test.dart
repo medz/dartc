@@ -356,7 +356,7 @@ void main(List<String> args) => print(odds(args));
           ]);
           expect(await runTestProgram(output, arguments: ['run']), (
             exitCode: 0,
-            stdout: '100\n307\n409\n1\n',
+            stdout: '100\n307\n407\n509\n1\n',
             stderr: '0\n',
           ));
           File('${work.path}/out/lib/$name').deleteSync();

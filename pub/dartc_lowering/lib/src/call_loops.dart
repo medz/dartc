@@ -1,9 +1,9 @@
 part of '../dartc_lowering.dart';
 
-/// Rotate a counted call around its first successful binding. The initial
-/// comparison still skips *all* effects for an empty range. On success the
-/// unsigned distance n - start is in 1 .. 2^64 - 1, even across signed zero.
-/// Only the repeated call and the decrement belong in the cycle.
+/// Rotate a counted call. Keep every effect, including checked opens,
+/// lookups and closes, inside the cycle. A private binding can be resolved
+/// on entry. The signed comparison still skips all work on an empty range.
+/// Otherwise n - start is in 1 .. 2^64 - 1, even across signed zero.
 MirFunction? _countCalls(
   _CountIndex index,
   BasicBlock<MirOp> header,
@@ -11,10 +11,9 @@ MirFunction? _countCalls(
   ValueId bound,
   BasicBlock<MirOp> body,
 ) {
-  if (header.definitions.length != 1 ||
-      body.end is! Jump ||
-      !body.definitions.any((d) => d.$2 is ForeignCall) ||
-      body.definitions.any((d) => d.$2 is WriteCell)) {
+  if (!index.hasForeignCalls ||
+      header.definitions.length != 1 ||
+      body.end is! Jump) {
     return null;
   }
   final Branch(:yes) = header.end as Branch;
@@ -27,18 +26,30 @@ MirFunction? _countCalls(
       .singleOrNull;
   if (before == null || before.end is! Jump) return null;
 
-  // The original header parameters will name the final values. A handler
-  // on the resolution path may still need their initial values.
+  // Follow the unique incoming edges back through checked operations.
+  // A side exit must not read a value that now names a final result.
+  final route = {body};
   if (first != body) {
-    if (!_initialBinding(index, first, body)) return null;
+    if (!_initialBinding(index, first, body)) {
+      var block = body;
+      while (block != first) {
+        final prev = index.incoming[block.id]?.singleOrNull;
+        if (prev == null || !route.add(prev)) return null;
+        block = prev;
+      }
+    }
     for (final id in _reachedBefore(index.blocks, first.id, header.id)) {
-      if (id != body.id &&
-          _reads(index.blocks[id]!).any(header.parameters.contains)) {
+      final block = index.blocks[id]!;
+      if (!route.contains(block) &&
+          _reads(block).any(header.parameters.contains)) {
         return null;
       }
     }
   }
-  return _rotateCall(index, before, header, body, at, bound);
+  if (!route.any((b) => b.definitions.any((d) => d.$2 is ForeignCall))) {
+    return null;
+  }
+  return _rotateCall(index, before, header, route, at, bound);
 }
 
 /// A resolved slot is private to the caller and never changes again. The
@@ -49,7 +60,10 @@ bool _initialBinding(
   BasicBlock<MirOp> first,
   BasicBlock<MirOp> call,
 ) {
-  if (index.incoming[call.id]!.length != 2) return false;
+  if (index.incoming[call.id]!.length != 2 ||
+      call.definitions.any((d) => d.$2 is WriteCell)) {
+    return false;
+  }
   if ((first.definitions, first.end)
       case (
         [
@@ -88,13 +102,14 @@ MirFunction _rotateCall(
   _CountIndex index,
   BasicBlock<MirOp> before,
   BasicBlock<MirOp> header,
-  BasicBlock<MirOp> body,
+  Set<BasicBlock<MirOp>> route,
   int at,
   ValueId bound,
 ) {
   final f = index.f;
   final Branch(:condition, :yes, :no) = header.end as Branch;
   final Jump(edge: begin) = before.end as Jump;
+  final body = route.first;
   final Jump(edge: back) = body.end as Jump;
   var next = f.valueLimit;
   ValueId fresh() => ValueId(next++);
@@ -120,12 +135,20 @@ MirFunction _rotateCall(
           (condition, IntLess(start, bound)),
           if (count != bound) (count, IntSubtract(bound, start)),
         ], Branch(condition, yes, Edge(header.id, outside(begin.arguments))))
-      else if (b == body) ...[
+      else if (b == route.last) ...[
         BasicBlock(b.id, b.parameters, [], Jump(Edge(loop, initial))),
-        BasicBlock(loop, inputs.values.toList(), [
-          for (final (id, op) in b.definitions)
-            if (id != back.arguments[at]) (id, mapMirInputs(op, local)),
-        ], Jump(Edge(check, after))),
+        for (final part in route.toList().reversed)
+          BasicBlock(
+            part == b ? loop : part.id,
+            part == b ? inputs.values.toList() : part.parameters,
+            [
+              for (final (id, op) in part.definitions)
+                if (id != back.arguments[at]) (id, mapMirInputs(op, local)),
+            ],
+            part == body
+                ? Jump(Edge(check, after))
+                : mapTransfer(part.end, local, (id) => id),
+          ),
         BasicBlock(
           check,
           state,
@@ -142,7 +165,7 @@ MirFunction _rotateCall(
           ),
         ),
         BasicBlock(header.id, outside(params), [], Jump(no)),
-      ] else if (b != header)
+      ] else if (b != header && !route.contains(b))
         b,
   ]);
 }

@@ -29,6 +29,7 @@ MirFunction _countDownLoops(MirFunction body) {
 final class _CountIndex(final MirFunction f) {
   late final blocks = f.indexBlocks();
   late final ops = f.indexDefinitions();
+  late final hasForeignCalls = ops.values.any((op) => op is ForeignCall);
   late final uses = _useCounts(f);
   late final incoming = () {
     final parents = <BlockId, List<BasicBlock<MirOp>>>{};

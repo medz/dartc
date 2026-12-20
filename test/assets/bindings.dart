@@ -23,12 +23,14 @@ void main(List<String> args) {
   }
   clock.stop();
   print(result);
-  final library = DynamicLibrary.codeAsset(image);
-  final call = library.lookupFunction<Int32 Function(Int32), int Function(int)>(
-    'abs',
-  );
-  print(call(-7));
-  library.close();
+  final times = args.length + 1;
+  for (var i = 0; i < times; i++) {
+    final library = DynamicLibrary.codeAsset(image);
+    final call = library
+        .lookupFunction<Int32 Function(Int32), int Function(int)>('abs');
+    print(call(-7));
+    library.close();
+  }
   print(next(-9));
   clock.reset();
   stderr.writeln(clock.elapsedTicks ~/ clock.frequency);
