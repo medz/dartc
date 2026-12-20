@@ -236,6 +236,17 @@ handles the rest. Use `--report-backend` to see which compiler built the
 output. For a program that must use SSA throughout, combine it with
 `--only-ssa`. [Backend checks](ARCHITECTURE.md#native-acceptance)
 
+On Linux, an SSA executable with no remaining imports starts directly
+from the kernel. It can print, allocate and run native workers without a
+user-space loader or shared libraries. The same services can live inside
+a C-callable object, archive or shared library. Its host supplies the
+environment for loading and calling it.
+
+The Linux compiler itself, mixed programs and arbitrary dynamic symbol
+lookups still use a hosted environment. To check a particular executable,
+run `readelf -Wld program`. An independent image has no `INTERP` program
+header or `NEEDED` library. [Linux startup and services](ARCHITECTURE.md#linux-programs-without-imports)
+
 ## Know what to expect
 
 dartc follows the Dart language specification and the documented behavior of the core libraries. Where they define what happens, programs are checked against the official Dart SDK. The [benchmarks](bench/README.md) give time, memory use and executable size for specific programs.

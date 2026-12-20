@@ -724,9 +724,46 @@ greater than the last offset. For letters that last offset is the radix
 minus eleven, so decimal has no letters. Before multiplying, an accumulated
 prefix below the quotient always fits and an equal prefix accepts at most
 the remainder. Each accepted digit advances one byte.
-On Linux, `dartc_linux` supplies the entry that passes the initial stack's
-arguments and the dynamic loader's finalizer to `__libc_start_main`.
-On macOS, LC_MAIN names the C entry directly.
+On macOS, LC_MAIN names the C entry directly. On Linux the
+[entry](pub/dartc_linux/lib/src/start.dart) depends on the imports left
+after binding the services of the reachable program. A hosted command
+passes the initial arguments and the loader's finalizer to
+`__libc_start_main`. A closed command enters from the kernel.
+
+### Linux programs without imports
+
+The driver follows calls from the emitted code, including other services
+called by a service. On Linux it supplies only those
+[kernel calls and machine operations](pub/dartc_linux/lib/src/syscalls.dart).
+For example, a scalar C export needs no allocator. An export with a heap
+maps its pages directly and uses its own lock. An open program gives the
+compiler's private calls distinct names, so a surrounding caller can still
+use its own allocator, thread library and errno. Direct process allocation
+and release with private tokens can use a single mapping per allocation.
+A caller that can exchange pointers with a native library must keep both
+operations in the same process allocator.
+
+An executable without imports is a position-independent ELF image with
+neither `PT_INTERP` nor a dynamic table. The
+[startup sequence](pub/dartc_linux/lib/src/standalone.dart) obtains the
+load address by PC-relative addressing. Each pair in `.relative` gives
+the byte offsets of a pointer slot and its target from that address.
+The entry writes each slot once, including slots in zero-filled storage.
+No code page needs a write. With relocatable constants it seals their
+mapping read-only before calling Dart and stops on a failed seal. Mapping
+the prefix up to the maximum page boundary keeps the entire interval
+mapped even on a kernel using smaller pages. With no pointers or no
+constants the corresponding work is absent.
+
+The entry reads `argc` and the start of `argv` on the initial stack and
+calls the program with the platform C calling convention. On return it
+passes the status to `exit_group`. Shared libraries keep dynamic tables
+for the loading host and have no `DT_NEEDED` entry when closed. A C
+caller may bring its own dependencies. A program that opens a library
+or looks up arbitrary process symbols still needs a host with dynamic
+binding. The current self-hosted compiler is such a mixed program.
+[ELF program headers](https://refspecs.linuxbase.org/elf/gabi4+/ch5.pheader.html)
+· [Linux process entry](https://man7.org/linux/man-pages/man2/execve.2.html)
 
 For `print(step(args.length, -1))`, the front end identifies the public
 `dart:core.print` declaration and uses the same text conversion as string
@@ -739,7 +776,13 @@ lines with one `write` and borrows long strings for `writev`. If stdout would
 block, the sink waits for it to become writable and resumes at the first
 unwritten byte. When the callers
 establish a small upper bound on the UTF-8 length, only that many bytes plus
-the newline need stack storage.
+the newline need stack storage. On Linux the command ignores `SIGPIPE`
+when it can write. Kernel results carry the error directly. An interrupted
+write retries, a full nonblocking descriptor waits with
+[`ppoll`](https://man7.org/linux/man-pages/man2/poll.2.html), and a
+closed stdout reader ends that write. Other failures report the numeric
+errno on stderr and exit with status 1. A failed diagnostic cannot
+recursively report its own failure.
 
 When every decimal view has just one direct console use and neither
 service has other users, a closed program can build the entire line
@@ -973,10 +1016,14 @@ mapping's upper bound gives a lower bound at or above the probe. Accept it
 only if it lies at or below the mapping. The caller still reserves 128 KiB
 above this bound and retains its overflow checks.
 
-An unlimited or unusable limit, another mapping in the way, or a failed
-query uses [the thread's attributes](https://man7.org/linux/man-pages/man3/pthread_getattr_np.3.html).
-If neither source yields a bound, startup fails. Exports, C callbacks
-and workers still query their own stacks. The driver includes no map
+An intervening mapping or failed query selects the ordered intervals
+in [`/proc/self/maps`](https://docs.kernel.org/filesystems/proc.html).
+The reader carries partially parsed endpoints across reads, skips the
+rest of each line and stops at the interval containing the frame. It
+rounds the soft limit down to whole target pages and never uses space
+below the end of the preceding mapping. An unlimited limit still respects
+that mapping. Failure to establish a bound stops startup. The main stack
+bound does not apply to C callers or workers. The driver includes no map
 path or query code without a call from Linux command entry.
 
 ## Native parallelism
@@ -1017,7 +1064,10 @@ Other callers retain both sums and remain eligible for parallel execution.
 scheduler. The SDK checks bounds and representations before lending
 isolate-owned bytes. Only disjoint ranges can split. Overlap retains
 [`List.setRange` semantics](src/sdk/std/lib/core/list.dart#L811-L817) through a single
-`memmove`. External buffers stay on the calling thread. The
+ordered transfer. On Linux the [copy](pub/dartc_linux/lib/src/memory.dart)
+runs backwards when the destination starts strictly inside the source.
+It reads each group completely before overwriting any byte of that group.
+External buffers stay on the calling thread. The
 owner keeps both arrays alive until all slices finish. This relies on
 stable storage throughout the synchronous transfer.
 
@@ -1043,10 +1093,29 @@ source order. A partial team can finish the batch.
 
 Idle helpers sleep on a condition variable. Smaller batches admit only
 the needed helpers. A drop in CPU availability retires excess helpers
-and joins them before reusing the pool. An
-executable registers cleanup at process exit. A C entry uses a scoped
-pool and joins before returning to its host. No helper, pool or thread
-imports are needed for an image with no selected work.
+and joins them before reusing the pool. A closed Linux command joins on
+return and on command failure. A hosted Linux command registers cleanup
+with `DT_FINI` so a host exit that bypasses the entry's return also joins.
+Darwin uses an exit handler. A C entry uses a scoped pool and joins before
+returning to its host. An image with no selected work needs no pool.
+
+On Linux the [owner](pub/dartc_runtime/lib/src/linux_workers.dart) maps
+a guard and a writable stack for each helper. It blocks signals across
+[`clone`](https://man7.org/linux/man-pages/man2/clone.2.html), restores
+its original mask on either outcome and admits the helper only on success.
+The child inherits the blocked mask. It uses no host TLS or user callback
+and exits only its own thread. The parent and child TID pointers name the
+same word. The owner waits for the kernel to clear it with a shared futex
+before unmapping the stack.
+
+The [pool lock](pub/dartc_runtime/lib/src/linux.dart) uses zero for free,
+one for held and two for a required wake on release. A slow acquisition
+leaves the wake obligation in place for other contenders. Waiters enqueue
+one-shot words under this lock, release it and wait with a private
+[`futex`](https://man7.org/linux/man-pages/man2/futex.2.html). A notifier
+removes each selected word and marks it ready while holding the same lock.
+A waiter retests after reacquiring, including after a signal or a wake
+before sleep. Its stack record stays live until removal.
 
 ### Self-hosting
 
