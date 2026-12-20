@@ -868,10 +868,12 @@ and native memory operations stay in source order on the caller thread.
 Local lookups with literal names are supported in closed executables.
 On Linux [glibc 2.34](https://sourceware.org/pipermail/libc-alpha/2021-July/129356.html)
 supplies the loader functions in libc. The ELF writer matches unresolved
-C function and data references against [the target's ABI lists](pub/dartc_linux/lib/src/providers.dart).
-A call to [`fmod`](https://man7.org/linux/man-pages/man3/fmod.3.html) or a
-direct pointer to `signgam` needs libm. A symbol available from libc
-alone needs no second provider.
+C function and data references against [the target's ABI lists](pub/dartc_linux/lib/src/providers.dart)
+through glibc 2.44. A direct pointer to `signgam` or a call to
+[`fmod`](https://man7.org/linux/man-pages/man3/fmod.3.html) needs libm.
+So does [`fmaximum`, added in glibc 2.35](https://sourceware.org/pipermail/libc-announce/2022/000033.html).
+Only programs that import newer symbols require their newer host ABI.
+A symbol available from libc needs no second provider.
 Names passed to `dlsym` add no dependency.
 A [process handle](https://man7.org/linux/man-pages/man3/dlopen.3.html)
 searches the symbols already visible to the process.
@@ -946,11 +948,14 @@ keeps the listener environment of the single activation of `main` through
 the last drain. Closing a handle cannot clear a context needed by a
 detached batch or a sender paused at entry.
 
-The first observable queue action of a sender is its ticket. An empty
-drain with no keep-alive hands off its turn and reads the issued count
-with acquire ordering. A ticket issued behind that drain makes the owner
-drain again. The last unchanged count marks shutdown. A thread paused
-before any shared action cannot keep an otherwise finished owner alive.
+The sender's ticket starts the [send](src/sdk/std/lib/isolate/isolate.dart#L895-L899).
+An empty drain with no keep-alive hands off its turn and reads the issued
+count with acquire ordering. A ticket issued behind that drain makes the owner
+drain again. The last unchanged count marks shutdown. Every send observed
+by then is delivered, even if its native call has yet to return. A thread
+paused before any shared action cannot keep an otherwise finished owner
+alive. A caller that needs a final delivery can close from that delivery
+as in [the batch example](test/callbacks/batch.dart).
 
 Commands use one static entry per site in `main`. Each listener site
 can open only once. A synchronous site clears its root at close and must

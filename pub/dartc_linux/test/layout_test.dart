@@ -13,6 +13,7 @@ void main() {
         (['dlopen', 'dlsym', 'readlink', 'frexp'], true, false),
         (['dlsym', 'fmod'], true, true),
         (['sqrt', 'ceil', 'hypotf'], false, true),
+        (['fmaximum', 'f32sqrtf64', 'sinpi'], false, true),
         (['signgam'], false, true),
       ]) {
         final code = NativeObject(

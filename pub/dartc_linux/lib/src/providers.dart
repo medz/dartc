@@ -1,9 +1,9 @@
 part of '../dartc_linux.dart';
 
-// Exported names in libm.abilist absent from libc.abilist at the supported
-// glibc baseline. Symbols shared by the two libraries need only libc.
-// https://sourceware.org/git/?p=glibc.git;a=tree;f=sysdeps/unix/sysv/linux/aarch64;hb=glibc-2.34
-// https://sourceware.org/git/?p=glibc.git;a=tree;f=sysdeps/unix/sysv/linux/x86_64/64;hb=glibc-2.34
+// Exported names in libm.abilist absent from libc.abilist through glibc
+// 2.44. A newer name matters only when the input object imports it.
+// https://sourceware.org/git/?p=glibc.git;a=tree;f=sysdeps/unix/sysv/linux/aarch64;hb=glibc-2.44
+// https://sourceware.org/git/?p=glibc.git;a=tree;f=sysdeps/unix/sysv/linux/x86_64/64;hb=glibc-2.44
 const _standard = ['', 'f', 'l'];
 const _extended = ['f32', 'f64', 'f128', 'f32x', 'f64x'];
 
@@ -19,7 +19,7 @@ final _libm = <String>{
   for (final type in _extended)
     for (final base in const ['copysign', 'frexp', 'ldexp', 'modf', 'scalbn'])
       '$base$type',
-  for (final op in const ['add', 'div', 'mul', 'sub']) ...{
+  for (final op in const ['add', 'div', 'fma', 'mul', 'sqrt', 'sub']) ...{
     'f$op',
     'f${op}l',
     'd${op}l',
@@ -54,15 +54,20 @@ Iterable<String> _finite(String type) => [
 ];
 
 final _families =
-    ('acos acosh asin asinh atan atan2 atanh cabs cacos cacosh '
-            'canonicalize carg casin casinh catan catanh cbrt ccos ccosh ceil cexp '
-            'cimag clog clog10 conj cos cosh cpow cproj creal csin csinh csqrt ctan '
-            'ctanh erf erfc exp exp10 exp2 expm1 fabs fdim floor fma fmax fmaxmag '
-            'fmin fminmag fmod fromfp fromfpx getpayload hypot ilogb j0 j1 jn lgamma '
-            'llogb llrint llround log log10 log1p log2 logb lrint lround nan nearbyint '
-            'nextafter nextdown nextup pow remainder remquo rint round roundeven '
-            'scalbln setpayload setpayloadsig sin sincos sinh sqrt tan tanh tgamma '
-            'totalorder totalordermag trunc ufromfp ufromfpx y0 y1 yn')
+    ('acos acosh acospi asin asinh asinpi atan atan2 atan2pi atanh '
+            'atanpi cabs cacos cacosh canonicalize carg casin casinh catan '
+            'catanh cbrt ccos ccosh ceil cexp cimag clog clog10 compoundn '
+            'conj cos cosh cospi cpow cproj creal csin csinh csqrt ctan ctanh '
+            'erf erfc exp exp10 exp10m1 exp2 exp2m1 expm1 fabs fdim floor fma '
+            'fmax fmaximum fmaximum_mag fmaximum_mag_num fmaximum_num fmaxmag '
+            'fmin fminimum fminimum_mag fminimum_mag_num fminimum_num fminmag '
+            'fmod fromfp fromfpx getpayload hypot ilogb j0 j1 jn lgamma llogb '
+            'llrint llround log log10 log10p1 log1p log2 log2p1 logb logp1 '
+            'lrint lround nan nearbyint nextafter nextdown nextup pow pown '
+            'powr remainder remquo rint rootn round roundeven rsqrt scalbln '
+            'setpayload setpayloadsig sin sincos sinh sinpi sqrt tan tanh '
+            'tanpi tgamma totalorder totalordermag trunc ufromfp ufromfpx y0 '
+            'y1 yn')
         .split(' ');
 final _traditional =
     ('__clog10 __fpclassify __iseqsig __issignaling '
