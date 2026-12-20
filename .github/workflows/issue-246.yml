@@ -1,4 +1,4 @@
-name: Native baseline matrix for issue 246
+name: Native baseline applications for issue 246
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  matrix:
+  applications:
     strategy:
       fail-fast: false
       matrix:
@@ -96,25 +96,15 @@ jobs:
             wc -c build/seed/dartc build/dartc-build build/dartc "$entry"
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Measure matrix at the pinned revision
+      - name: Measure applications at the pinned revision
         working-directory: fixed
         shell: bash
         run: |
-          set -euxo pipefail
-          git submodule update --init --depth 1 third_party/language
-          git -C third_party/language rev-parse HEAD
-          dart test --tags native -r expanded | tee build/results/native.log
-          dart test test/code_rules_test.dart test/programs_test.dart -r expanded | tee build/results/programs.log
-          loader=()
-          if [[ $(uname) == Linux ]]; then loader=(-ldl); fi
-          cc -Wall -Werror test/library/loader.c ${loader[@]+"${loader[@]}"} -o build/loader
-          shasum -a 256 test/language/*.dart test/library/{steps.dart,caller.c,loader.c,sums.dart,features.dart,features.c} build/control/{direct,record,select}.dart build/control/leaf.c
-          dart run build/control/matrix.dart | tee build/results/matrix.log
-          dart run build/control/owners.dart | tee build/results/owners.log
-          file build/results/default-target.o
+          export DARTC_BENCH_LOG="$PWD/build/results/warm.jsonl"
+          dart run build/control/applications.dart 2>&1 | tee build/results/applications.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: matrix-${{ matrix.runner }}
+          name: applications-${{ matrix.runner }}
           path: fixed/build/results/
           if-no-files-found: error
