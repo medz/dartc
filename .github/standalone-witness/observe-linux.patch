@@ -1,0 +1,45 @@
+--- a/native.dart
++++ b/native.dart
+@@ -36,0 +37,3 @@
++  if (mac) {
++    command([clang, ...optimization, '-dynamiclib', '$base/hot.c', '-o', hot]);
++  }
+@@ -40,9 +42,0 @@
+-    if (mac) '-dynamiclib' else ...['-shared', '-fPIC'],
+-    '$base/hot.c',
+-    if (!mac) '-ldl',
+-    '-o',
+-    hot,
+-  ]);
+-  command([
+-    clang,
+-    ...optimization,
+@@ -50 +44 @@
+-    '-DHOT_PROBE="$hot"',
++    if (mac) '-DHOT_PROBE="$hot"',
+--- a/parallel.dart
++++ b/parallel.dart
+@@ -71 +71 @@
+-    ...probes,
++    if (mac) ...probes else if (name == 'foreign') 'TEST_LIBRARY': probes.values.single,
+@@ -75 +75 @@
+-  final r = observe([path, ...args], env: env);
++  final r = observe([if (!mac) 'build/trace', path, ...args], env: env);
+--- a/budget.dart
++++ b/budget.dart
+@@ -12 +12,5 @@
+-    final r = observe([file, ...arguments(n)], env: probes);
++    final kernel = !mac && file == arms.dartc;
++    final r = observe(
++      [if (kernel) 'build/trace', file, ...arguments(n)],
++      env: kernel ? null : probes,
++    );
+--- a/crossover.dart
++++ b/crossover.dart
+@@ -86 +86,5 @@
+-    final r = observe([app, ...arguments(n)], env: probes);
++    final kernel = !mac && app == arms.dartc;
++    final r = observe(
++      [if (kernel) 'build/trace', app, ...arguments(n)],
++      env: kernel ? null : probes,
++    );
