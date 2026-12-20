@@ -60,6 +60,19 @@ void main() {
     expect(_powerCalls(grows: false), contains(NumericFunction.power));
   });
 
+  test('only separated angles can discard the horizontal magnitude', () {
+    final fixed = _angle(integer: true);
+    expect(_calls(fixed), [NumericFunction.sine]);
+    // The conversion can vanish but the evaluation of its input cannot.
+    expect(fixed.values.whereType<StaticCall>().single.target.name, 'read');
+    final free = _angle(integer: false);
+    expect(_calls(free), [
+      NumericFunction.sine,
+      NumericFunction.cosine,
+      NumericFunction.arcCosine,
+    ]);
+  });
+
   test('an angle with horizontal -0 may point left', () {
     expect(_keepsAngle(0), isFalse);
     expect(_keepsAngle(0x8000000000000000), isTrue);
@@ -92,12 +105,12 @@ List<NumericFunction> _powerCalls({bool positive = true, bool grows = true}) {
     signature: const CallSignature(doubles: {0, 1}),
   );
 
-  final definitions = body.optimize().indexDefinitions();
-  return [
-    for (final call in definitions.values.whereType<NumericCall>())
-      call.function,
-  ];
+  return _calls(body.optimize().indexDefinitions());
 }
+
+List<NumericFunction> _calls(Map<ValueId, MirOp> definitions) => [
+  for (final call in definitions.values.whereType<NumericCall>()) call.function,
+];
 
 bool _keepsAngle(int axis) {
   const v = ValueId.new;
@@ -119,4 +132,30 @@ bool _keepsAngle(int axis) {
     signature: const CallSignature(doubles: {0}),
   );
   return body.optimize().indexDefinitions()[v(2)] is NumericCall;
+}
+
+Map<ValueId, MirOp> _angle({required bool integer}) {
+  const v = ValueId.new;
+  return MirFunction(
+    (library: 'test', name: 'angle'),
+    [
+      BasicBlock(
+        BlockId(0),
+        [v(0)],
+        [
+          if (integer) (v(1), IntToDouble(v(0))),
+          (v(2), NumericCall(.sine, [integer ? v(1) : v(0)])),
+          (v(3), StaticCall((library: 'test', name: 'read'), [])),
+          (v(4), IntToDouble(v(3))),
+          (v(5), NumericCall(.cosine, [v(4)])),
+          (v(6), NumericCall(.arcCosine, [v(5)])),
+          (v(7), NumericCall(.arcTangent2, [v(2), v(6)])),
+          (v(8), DoubleSqrt(v(7))),
+          (v(9), DoubleEquals(v(8), v(8))),
+        ],
+        Return(v(9)),
+      ),
+    ],
+    signature: CallSignature(doubles: {if (!integer) 0}),
+  ).optimize().indexDefinitions();
 }

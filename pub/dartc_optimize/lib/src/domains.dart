@@ -37,7 +37,8 @@ _Domain? _preimage(_Domain test, MirOp op, Map<ValueId, MirOp> ops) {
   return switch ((test, op.function)) {
     (.number, .arcTangent || .exponential) => .number,
     (.number, .logarithm) => .nonnegative,
-    (.number, .cosine || .sine || .tangent) => .finite,
+    (.number || .unit, .cosine || .sine) => .finite,
+    (.number, .tangent) => .finite,
     (.number, .arcSine || .arcCosine) => .unit,
     (.nonnegative, .arcTangent) => .nonnegative,
     (.nonnegative, .exponential) => .number,
@@ -82,34 +83,21 @@ MirFunction _domains(MirFunction body) {
         return v;
       }
 
+      bool unshared(ValueId arg) => uses[arg] == (arg == op.left ? 2 : 1);
       bool consume(ValueId arg) {
-        if (uses[arg] != 1) return false;
+        if (!unshared(arg)) return false;
         changes[arg] = const [];
         return true;
       }
 
-      var x = op.left, test = _Domain.number;
+      final query = _Projection(ops, consume, add);
+      final (test, x) = query.walk(op.left);
       MirOp? result;
-      while (uses[x] == (x == op.left ? 2 : 1)) {
-        final source = ops[x];
-        if (source == null) break;
-        if (source case NumericCall(
-          :final function,
-          arguments: [final u, final v],
-        )) {
-          result = _BinaryDomain(
-            ops,
-            consume,
-            add,
-          ).project(test, function, u, v);
-          if (result != null) changes[x] = const [];
-          break;
-        }
-        final arg = _preimage(test, source, ops);
-        if (arg == null) break;
-        changes[x] = const [];
-        test = arg;
-        x = mirInputs(source).single;
+      if (ops[x]
+          case NumericCall(:final function, arguments: [final u, final v])
+          when unshared(x)) {
+        result = query.project(test, function, u, v);
+        if (result != null) changes[x] = const [];
       }
       if (result == null && x == op.left) continue;
       defs.add((id, result ?? _inDomain(test, x, add)));
@@ -119,18 +107,42 @@ MirFunction _domains(MirFunction body) {
   return changes.isEmpty ? body : _substitute(body, changes, next);
 }
 
-final class _BinaryDomain(
+final class _Projection(
   final Map<ValueId, MirOp> ops,
   final bool Function(ValueId) consume,
   final ValueId Function(MirOp) add,
 ) {
+  (_Domain, ValueId) walk(ValueId x) {
+    var test = _Domain.number;
+    while (true) {
+      final source = ops[x];
+      if (source == null) break;
+      final arg = _preimage(test, source, ops);
+      if (arg == null || !consume(x)) break;
+      test = arg;
+      x = mirInputs(source).single;
+    }
+    return (test, x);
+  }
+
+  // A null predicate is always true. Even the rounded conversion
+  // of the largest signed integer is finite.
+  MirOp? ordered(ValueId v) {
+    final (test, x) = walk(v);
+    if ((test == .finite || test == .number) && ops[x] is IntToDouble) {
+      consume(x);
+      return null;
+    }
+    return _inDomain(test, x, add);
+  }
+
+  MirOp both(MirOp? a, MirOp? b) =>
+      a == null || b == null ? a ?? b ?? IntLiteral(1) : IntAnd(add(a), add(b));
+
   MirOp? project(_Domain test, NumericFunction fn, ValueId x, ValueId y) =>
       switch ((test, fn)) {
         (.atLeastOne, .power) => power(x, y),
-        (.number, .arcTangent2) => IntAnd(
-          add(DoubleEquals(x, x)),
-          add(DoubleEquals(y, y)),
-        ),
+        (.number, .arcTangent2) => both(ordered(x), ordered(y)),
         (.nonnegative || .nonnegativeTangent, .arcTangent2) => direction(x, y),
         _ => null,
       };
@@ -155,6 +167,23 @@ final class _BinaryDomain(
     final unit = add(WordEquals(x, add(IntLiteral(_one))));
     final greater = add(_inDomain(.aboveOne, x, add));
     return IntAdd(unit, add(IntAnd(greater, add(DoubleEquals(y, y)))));
+  }
+
+  // For a nonzero integer x converted to binary64, 1 <= |x| <= 2^63.
+  // The nearest multiple k*pi to 2*|x| has k < 2^63. Take coprime
+  // p = 262452630335382199398, q = 83541266890691994833 with
+  // |q*pi-p| < 2^-66. Then |2*|x|*q-k*p| >= 1, so the distance
+  // from |x| to k*pi/2 exceeds 2^-69. Neither sine nor cosine can
+  // reach a subnormal there. At zero both results are exact.
+  bool excludesNegativeLeast(ValueId x) {
+    final source = ops[x];
+    return switch (source) {
+      IntLiteral(:final value) => value != _sign + 1,
+      IntToDouble() => true,
+      NumericCall(function: .sine || .cosine, :final arguments) =>
+        ops[arguments.single] is IntToDouble,
+      _ => _nonnegativeIfOrdered(source),
+    };
   }
 
   // In the closed right half-plane the rounded angle lies between
@@ -182,11 +211,12 @@ final class _BinaryDomain(
       a = arguments.single;
       test = .nonnegativeUnit;
     }
-    final upper = add(_inDomain(test, a, add));
+    final upper = _inDomain(test, a, add);
+    if (excludesNegativeLeast(a)) return both(upper, ordered(b));
     final tiny = add(WordEquals(a, add(IntLiteral(_sign + 1))));
     final large = add(IntLess(add(IntLiteral(two - 1)), b));
     final rounded = add(IntAnd(tiny, large));
-    return IntAnd(add(DoubleEquals(b, b)), add(IntAdd(upper, rounded)));
+    return IntAnd(add(DoubleEquals(b, b)), add(IntAdd(add(upper), rounded)));
   }
 }
 
