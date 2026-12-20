@@ -69,53 +69,26 @@ final class _ElfImage(
     return bytes - extent >= overhead ? extent : bytes;
   }();
 
-  // A loader call uses the same glibc ABI as the other services. Looking
-  // up a name in the process does not give the image any extra imports.
-  static const _libc = {
-    _libcStart,
-    '__errno_location',
-    '__sched_cpucount',
-    'abort',
-    'calloc',
-    'clock_gettime',
-    'close',
-    'dlclose',
-    'dlerror',
-    'dlopen',
-    'dlsym',
-    'exit',
-    'free',
-    'getrlimit',
-    'ioctl',
-    'isatty',
-    'malloc',
-    'memcpy',
-    'memmove',
-    'memset',
-    'mmap',
-    'munmap',
-    'open',
-    'perror',
-    'poll',
-    'readlink',
-    'realloc',
-    'sched_getaffinity',
-    'signal',
-    'strcmp',
-    'strerror',
-    'strlen',
-    'strrchr',
-    'sysconf',
-    'sysinfo',
-    'write',
-    'writev',
+  // Only a direct reference to a math routine requires its provider.
+  // Loader calls, process lookups and thread services introduce none.
+  static const _mathImports = {
+    'acos',
+    'asin',
+    'atan',
+    'atan2',
+    'cos',
+    'exp',
+    'fmod',
+    'log',
+    'pow',
+    'sin',
+    'sqrt',
+    'tan',
   };
-  static bool _fromLibc(String symbol) =>
-      _libc.contains(symbol) || symbol.startsWith('pthread_');
 
   late final _libraries = [
     'libc.so.6',
-    if (!_imported.every(_fromLibc)) 'libm.so.6',
+    if (_imported.any(_mathImports.contains)) 'libm.so.6',
   ];
   late final _imported = code.externals;
   late final _exported = code.exports.keys.toList();

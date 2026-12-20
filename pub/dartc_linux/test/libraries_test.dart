@@ -10,7 +10,15 @@ void main() {
     test('${machine.name} loads assets without extra dependencies', () {
       final code = NativeObject(
         TextSection(Uint8List(4), const {'main': 0}, const []),
-        externals: ['dlopen', 'dlsym', 'dlclose', 'dlerror', 'readlink'],
+        externals: [
+          'dlopen',
+          'dlsym',
+          'dlclose',
+          'dlerror',
+          'readlink',
+          'pthread_create',
+          '__cxa_atexit',
+        ],
         alignment: 4,
       );
       final command = linkLinuxCommand(
