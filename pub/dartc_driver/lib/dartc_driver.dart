@@ -1,8 +1,8 @@
-import 'dart:convert' show utf8;
+import 'dart:convert' show jsonEncode, utf8;
 import 'dart:math' show max;
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
+import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
     show
         ExecutableElement,
@@ -85,6 +85,16 @@ part 'src/codegen.dart';
 // Lowering can add a selection per block parameter, a conversion buffer or
 // one binding base per block accessing a variable.
 final _maxMirValues = maxValues ~/ 2;
+
+({String path, int line, int column}) _position(AstNode node) {
+  final unit = node.root as CompilationUnit;
+  final at = unit.lineInfo.getLocation(node.offset);
+  return (
+    path: unit.declaredFragment!.source.fullName,
+    line: at.lineNumber,
+    column: at.columnNumber,
+  );
+}
 
 /// Code and the native imports it introduces.
 typedef CompiledCode = ({List<Fragment> fragments, Set<String> imports});
@@ -250,16 +260,10 @@ final class ObjectPlan(
     ExecutableElement? element,
   ]) {
     if (_mir.refusals[declaration] case final node?) {
-      final unit = node.root as CompilationUnit;
-      final at = unit.lineInfo.getLocation(node.offset);
       final text = node.toSource().split('\n').first;
       return SsaRefusal(
         '`${text.length > 60 ? '${text.substring(0, 60)}…' : text}`',
-        (
-          path: unit.declaredFragment!.source.fullName,
-          line: at.lineNumber,
-          column: at.columnNumber,
-        ),
+        _position(node),
       );
     }
     final fragment = (element ?? _mir.declarations[declaration] ?? _mir.entry)

@@ -12,9 +12,13 @@ abstract interface class ForeignTypes() {
   });
   int get localBinding;
 
+  /// A native name must survive conversion to a C string without aliasing
+  /// a different name. Never fall back to a truncated or replaced string.
+  void checkName(String name, AstNode at);
   Declaration codeAsset(String? id);
   ({Declaration resolver, String slot, ForeignPrototype prototype})? binding(
     ExecutableElement target,
+    AstNode at,
   );
 }
 
@@ -94,11 +98,11 @@ extension on _Builder {
       final prototype = sources.foreign!.lookup(native, dart);
       if (prototype == null) throw const _OutsideSlice();
       final name = switch (init.argumentList.arguments) {
-        [SimpleStringLiteral(:final value)] ||
+        [final SimpleStringLiteral literal] ||
         [
-          SimpleStringLiteral(:final value),
+          final SimpleStringLiteral literal,
           NamedArgument(argumentExpression: BooleanLiteral()),
-        ] => value,
+        ] => literal,
         _ => throw const _OutsideSlice(),
       };
       final handle = switch (target) {
@@ -142,7 +146,7 @@ extension on _Builder {
       constructor.element?.name,
       init.argumentList.arguments,
     )) {
-      ('open', [SimpleStringLiteral(:final value)]) => _cString(value),
+      ('open', [final SimpleStringLiteral name]) => _cString(name),
       ('process', []) => _define(IntLiteral(0)),
       _ => throw const _OutsideSlice(),
     };
@@ -156,9 +160,9 @@ extension on _Builder {
     return handle;
   }
 
-  ValueId _cString(String name) {
-    if (name.contains('\x00')) throw const _OutsideSlice();
-    return _define(ForeignName(name));
+  ValueId _cString(SimpleStringLiteral name) {
+    sources.foreign!.checkName(name.value, name);
+    return _define(ForeignName(name.value));
   }
 
   ValueId _resolve(Declaration target, ValueId first, ValueId second) {
@@ -186,7 +190,7 @@ extension on _Builder {
           target: final target?,
           methodName: SimpleIdentifier(name: 'lookup', element: final method),
           argumentList: ArgumentList(
-            arguments: [SimpleStringLiteral(:final value)],
+            arguments: [final SimpleStringLiteral name],
           ),
         )
         when _valueType(node.staticType) == _Value.nativeCallback &&
@@ -198,7 +202,7 @@ extension on _Builder {
       final handle = target is InstanceCreationExpression
           ? _open(target)
           : _libraryHandle(_expression(target));
-      return _resolve(findSymbol, handle, _cString(value));
+      return _resolve(findSymbol, handle, _cString(name));
     }
     return null;
   }
@@ -292,10 +296,10 @@ extension on _Builder {
   /// A constant ID, in contrast, needs no runtime mapping or string comparison.
   ValueId _codeAsset(Expression source) {
     final id = source.computeConstantValue()?.value?.toStringValue();
-    if (id == null && _kind(source) != _Value.argument ||
-        id != null && id.contains('\x00')) {
+    if (id == null && _kind(source) != _Value.argument) {
       throw const _OutsideSlice();
     }
+    if (id != null) sources.foreign!.checkName(id, source);
     return _resolveAsset(sources.foreign!.codeAsset(id), [
       if (id == null) _expression(source),
     ]);

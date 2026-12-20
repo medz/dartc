@@ -251,6 +251,48 @@ void main(List<String> args) => print(odds(args));
 
     for (final strict in [false, true]) {
       group(strict ? 'strict' : 'default', () {
+        test('a native name cannot select a different UTF-8 symbol', () async {
+          final program = '${work.path}/program';
+          for (final (body, line, problem) in [
+            (
+              r"""
+@Native<Int32 Function(Int32)>(assetId: 'image', symbol: 'abs\uD800')
+external int value(int x);
+void main() { print(value(-1)); }
+""",
+              4,
+              'an unpaired surrogate',
+            ),
+            (
+              r"""
+void main() {
+  final lib = DynamicLibrary.codeAsset('image');
+  final f = lib.lookupFunction<Int32 Function(Int32), int Function(int)>('abs\x00more');
+  print(f(-1));
+}
+""",
+              4,
+              'NUL',
+            ),
+          ]) {
+            final main = source("import 'dart:ffi';\n$body");
+            final built = await command([
+              main,
+              '--asset',
+              'image=process',
+              '--no-hooks',
+              if (strict) '--only-ssa',
+              '-o',
+              program,
+            ]);
+            expect(built.code, 1, reason: body);
+            final path = File(main).resolveSymbolicLinksSync();
+            expect(built.errors, startsWith('$path:$line:'));
+            expect(built.errors, contains('a native name containing $problem'));
+            expect(File(program).existsSync(), isFalse);
+          }
+        });
+
         test(
           'a bundled library is found beside the moved executable',
           () async {

@@ -470,7 +470,7 @@ extension on _Builder {
 
   ValueId _call(ExecutableElement target, ArgumentList list) {
     if (_inspects && executable && target.isExternal) {
-      if (sources.foreign?.binding(target) case final binding?) {
+      if (sources.foreign?.binding(target, list) case final binding?) {
         return _boundCall(target, list, binding);
       }
     }

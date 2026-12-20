@@ -53,14 +53,28 @@ final class _ForeignTypes(Target target, final _Assets assets)
   };
 
   @override
+  void checkName(String name, AstNode at) {
+    if (nativeNameProblem(name) case final reason?) {
+      final (:path, :line, :column) = _position(at);
+      throw AssetFailure(
+        '$path:$line:$column: Not supported yet: a native name containing '
+        '$reason (${jsonEncode(name)}).',
+      );
+    }
+  }
+
+  @override
   Declaration codeAsset(String? id) => assets.request(id);
 
   @override
   ({Declaration resolver, String slot, ForeignPrototype prototype})? binding(
     ExecutableElement target,
+    AstNode at,
   ) {
     final note = nativeAnnotation(target);
-    if (note == null || note.symbol.contains('\x00')) return null;
+    if (note == null) return null;
+    checkName(note.symbol, at);
+    checkName(note.asset, at);
     final type = nativeTypeOf(target);
     if (type is! FunctionType) return null;
     final prototype = lookup(type, target.type);

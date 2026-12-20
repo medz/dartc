@@ -5,6 +5,17 @@ import 'dart:typed_data';
 import 'image.dart';
 import 'supply.dart';
 
+/// Why [name] cannot identify a unique NUL-terminated UTF-8 string.
+/// This applies to supplies, Dart literals and native annotations alike.
+String? nativeNameProblem(String name) {
+  for (final point in name.runes) {
+    if (point == 0) return 'NUL';
+    // UTF-8 would encode this as a different, valid name containing U+FFFD.
+    if (point >= 0xd800 && point <= 0xdfff) return 'an unpaired surrogate';
+  }
+  return null;
+}
+
 /// Both code generation and placement see the same supply for every ID.
 final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
   /// A snapshot shared by selection, reporting and placement.
@@ -22,15 +33,9 @@ final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
     }
   }
 
-  // A hook can provide strings that could never occur in argv. The native
-  // loader sees NUL-terminated UTF-8. A zero truncates the name, and an
-  // unpaired surrogate encodes to the same bytes as U+FFFD.
   static void _checkName(String id, String field, String value) {
-    for (final point in value.runes) {
-      if (point == 0 || point >= 0xd800 && point <= 0xdfff) {
-        final reason = point == 0 ? 'NUL' : 'an unpaired surrogate';
-        throw AssetFailure('Asset ${jsonEncode(id)}: $field contains $reason.');
-      }
+    if (nativeNameProblem(value) case final reason?) {
+      throw AssetFailure('Asset ${jsonEncode(id)}: $field contains $reason.');
     }
   }
 
