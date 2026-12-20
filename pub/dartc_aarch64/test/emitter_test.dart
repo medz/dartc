@@ -1,12 +1,22 @@
 import 'dart:typed_data';
 
+import 'package:dartc_aarch64/assembler.dart' show arm64Ticket;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:test/test.dart';
 
-List<int> _words(LirFunction fn) {
-  final code = compileFunction(fn, fn.declaration.name, (d) => d.name).code;
+List<int> _words(LirFunction fn, {bool lse = false}) {
+  final code = compileFunction(
+    fn,
+    fn.declaration.name,
+    (d) => d.name,
+    lse: lse,
+  ).code;
+  return _decode(code);
+}
+
+List<int> _decode(Uint8List code) {
   final data = ByteData.sublistView(code);
   return [for (var i = 0; i < code.length; i += 4) data.getUint32(i, .little)];
 }
@@ -17,6 +27,9 @@ void main() {
     'an acquire needs the exact address, even for a discarded word',
     _acquire,
   );
+  test('the System V thread pointer comes from TPIDR_EL0', _thread);
+
+  test('atomic increments return the ticket on both ARM64 baselines', _ticket);
 
   test('an indirect call protects the address from argument moves', _indirect);
 
@@ -82,6 +95,17 @@ void main() {
   });
 }
 
+void _thread() {
+  final id = ValueId(0);
+  final fn = LirFunction(
+    (library: 'test', name: 'thread'),
+    [
+      BasicBlock(const BlockId(0), [], [(id, ThreadPointer())], Return(id)),
+    ],
+  );
+  expect(_words(fn), [0xd53bd040, 0xd65f03c0]);
+}
+
 void _toggle() {
   const v = ValueId.new;
   final words = _words(
@@ -106,6 +130,59 @@ void _toggle() {
   expect(words.take(3), [0xf8616810, 0xca020210, 0xf8216810]);
 }
 
+void _ticket() {
+  const v = ValueId.new;
+  final args = [v(0)];
+  final fn = LirFunction(
+    (library: 'test', name: 'claim'),
+    [
+      BasicBlock(const BlockId(0), args, [
+        (v(1), CallDirect(nextTicket, args)),
+      ], Return(v(1))),
+    ],
+  );
+  const lse = [0xd2800021, 0xf8e10000, 0xd65f03c0];
+  expect(_words(fn, lse: true), lse);
+  final call = compileFunction(fn, 'caller', (d) => d.name);
+  expect(call.relocations.single.symbol, nextTicket.name);
+  final service = arm64Ticket(
+    nextTicket.name,
+    capabilities: 'features',
+    lseMask: 1 << 8,
+  );
+  // LDR x3, [x3], AND x3, x3, #256, CBZ x3 past the LSE return.
+  expect(_decode(service.code).skip(2), [
+    0xf9400063,
+    0x92780063,
+    0xb4000083,
+    ...lse,
+    0xc85ffc02,
+    0x91000441,
+    0xc803fc01,
+    0xb5ffffa3,
+    0xaa0203e0,
+    0xd65f03c0,
+  ]);
+
+  final release = LirFunction(
+    (library: 'test', name: 'release'),
+    [
+      BasicBlock(
+        const BlockId(0),
+        [v(0)],
+        [
+          (v(1), AcquireWord(v(0))),
+          (v(2), SpinHint()),
+          (v(3), ReleaseWord(v(0), v(1))),
+        ],
+        Return(v(0)),
+      ),
+    ],
+  );
+  // LDAR x1, [x0], YIELD, STLR x1, [x0], RET
+  expect(_words(release), [0xc8dffc01, 0xd503203f, 0xc89ffc01, 0xd65f03c0]);
+}
+
 void _shifts() {
   const v = ValueId.new;
   List<int> code(List<(ValueId, WordOp)> defs) => _words(
@@ -126,6 +203,17 @@ void _shifts() {
       (v(5), ShiftLeftI64(v(2), v(4))),
     ]),
     [0xb24103f0, 0x9ac02600, 0xd65f03c0],
+  );
+  // The addend is rematerialized alongside the scale. X0 holds both
+  // the input and the result of MADD.
+  expect(
+    code([
+      (v(2), ConstI64(13)),
+      (v(3), MulI64(v(0), v(2))),
+      (v(4), ConstI64(9)),
+      (v(5), AddI64(v(4), v(3))),
+    ]),
+    [0xd28001b0, 0xd2800131, 0x9b104400, 0xd65f03c0],
   );
   for (final reverse in [false, true]) {
     final words = code([

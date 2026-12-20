@@ -1,5 +1,12 @@
 part of '../dartc_x86_64.dart';
 
+Access _width(AccessWidth width) => switch (width) {
+  .byte => .u8,
+  .half => .u16,
+  .word32 => .u32,
+  .word => .i64,
+};
+
 extension on MaskOperation {
   Alu get opcode => switch (this) {
     .and => .and,
@@ -32,6 +39,19 @@ extension on _Emitter {
               (alloc.uses(id) == 1 || alloc.uses(id) == 2 && cold.contains(id)))
             id: op.symbol,
     };
+  }
+
+  void _dataAddress(int d, ValueId id, String symbol) {
+    final at = isolated[symbol];
+    if (at == 0 || relative.containsKey(id)) return;
+    a.lea(d, at == null ? Memory.relative(symbol) : Memory(15, offset: at));
+  }
+
+  X64Condition _condition(ValueId id) {
+    if (alloc.comparisons[id] case final op?) return _compare(op);
+    final r = _read(id, _tmp);
+    a.test(r, r);
+    return .notEqual;
   }
 
   /// Folds the field read at [j] into its only use, an addition or a

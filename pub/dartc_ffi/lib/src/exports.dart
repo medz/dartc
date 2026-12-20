@@ -138,8 +138,9 @@ NativeSignature? _fixed(NativeTypes types, FunctionType native) {
 NativeSignature? lookupSignature(
   NativeTypes types,
   FunctionType native,
-  FunctionType dart,
-) {
+  FunctionType dart, {
+  bool callback = false,
+}) {
   final signature = _fixed(types, native);
   if (signature == null ||
       dart.nullabilitySuffix != .none ||
@@ -157,7 +158,12 @@ NativeSignature? lookupSignature(
       return null;
     }
   }
-  if (!_fits(signature.result, native.returnType, dart.returnType)) {
+  // A callback literal with no return expressions can infer Null. A C
+  // caller discards that result. The reverse conversion cannot promise it.
+  if (!(callback &&
+          signature.result is NativeVoid &&
+          dart.returnType.isDartCoreNull) &&
+      !_fits(signature.result, native.returnType, dart.returnType)) {
     return null;
   }
   return signature;

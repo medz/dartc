@@ -692,9 +692,29 @@ target so a Linux host writes the same command as a macOS host.
 The [driver](pub/dartc_driver/lib/src/output.dart) selects the format using
 the requested target. Object writers emit data sections only for definitions
 they contain. Final linkers assign addresses to the same sections, including
-zero-filled storage. The platform determines which pointer slots must have
-bytes in the file. Mach-O chains fixups through those words. ELF can store
-the values separately in its relocation table.
+zero-filled storage. A command that only loads C functions and starts with
+empty callback state needs writable addresses but no initial pointer bytes.
+
+On Mach-O, when the only initial words between the code and the link tables
+are consecutive imports, [bind instructions](pub/dartc_macos/lib/src/format/fixups.dart)
+give the loader each name and advance one slot. The slots occupy zero-fill
+space in `__DATA_CONST`, read-only after binding. The link tables follow
+the code in the file. Images with initialized objects retain in-place
+chains for pointer fixups. Both layouts keep the same signature pages.
+[Mach-O segments and binding opcodes](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h)
+
+On both Linux targets the smallest page is 4 KiB. When code already
+starts in the first file page, its executable mapping also contains all
+headers, tables and constants. The [ELF layout](pub/dartc_linux/lib/src/elf_layout.dart)
+omits the duplicate mapping and its program header. If a full page
+precedes the code it retains a separate read-only segment.
+[Linux ARM64 page sizes](https://github.com/torvalds/linux/blob/master/arch/arm64/Kconfig#L1450-L1486)
+
+ELF records pointer values in its relocation table. When all writable storage
+starts at zero, the last [load segment](pub/dartc_linux/lib/dartc_linux.dart)
+extends beyond its file bytes. RELRO ends at a page boundary and the first
+writable word starts there. Initialized writable bytes keep a separate
+mapping. [ELF program headers](https://gabi.xinuos.com/elf/07-pheader.html)
 
 When `dartc_aarch64` emits a `bl` to an external function, it supplies the
 instruction bytes and a call relocation with the section offset and target
@@ -926,6 +946,18 @@ evaluate the receiver and index once, before the right operand.
 [Library lookup and close](src/sdk/std/lib/ffi/dynamic_library.dart#L50-L130)
 and native memory operations stay in source order on the caller thread.
 Local lookups with literal names are supported in closed executables.
+On Linux [glibc 2.34](https://sourceware.org/pipermail/libc-alpha/2021-July/129356.html)
+supplies the loader functions in libc. The ELF writer matches unresolved
+C function and data references against [the target's ABI lists](pub/dartc_linux/lib/src/providers.dart)
+through glibc 2.44. A direct pointer to `signgam` or a call to
+[`fmod`](https://man7.org/linux/man-pages/man3/fmod.3.html) needs libm.
+So does [`fmaximum`, added in glibc 2.35](https://sourceware.org/pipermail/libc-announce/2022/000033.html).
+Only programs that import newer symbols require their newer host ABI.
+A symbol available from libc needs no second provider.
+Names passed to `dlsym` add no dependency.
+A [process handle](https://man7.org/linux/man-pages/man3/dlopen.3.html)
+searches the symbols already visible to the process.
+
 [Two opens of one file](src/sdk/std/lib/ffi/dynamic_library.dart#L25-L35)
 may share an OS handle. Each bound library has its own frame slot.
 Closing it clears the slot for all its aliases before any loader call.
@@ -942,6 +974,87 @@ handles it. A handler for ArgumentError also covers its subtype
 A scalar signature alone gives no ownership or thread-affinity guarantee.
 [Independent Dart work](test/parallel/foreign.dart) can still run on
 workers and join before the native call.
+
+### Native callbacks
+
+The [C caller](test/callbacks/host.c) borrows the address of a
+[`NativeCallable`](src/sdk/std/lib/ffi/ffi.dart#L370-L396). A local callback
+must run on the creating thread. Its entry checks that thread before it
+loads a Dart reference. A Linux command entered directly by the kernel
+compares [thread IDs](https://man7.org/linux/man-pages/man2/gettid.2.html).
+Two live threads have distinct IDs even without a thread control block.
+A command that opens native code has a host-initialized System V thread
+pointer in
+[TPIDR_EL0](https://github.com/ARM-software/abi-aa/blob/main/sysvabi64/sysvabi64.rst#106aarch64-tls-systemv-design-choices)
+or [%fs:0](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/low-level-sys-info.tex).
+Darwin uses `pthread_self` and `pthread_equal`.
+A [throw](third_party/language/specification/dartLangSpec.tex#L11747-L11790)
+first goes to any matching Dart handler. An exception reaching the native
+boundary returns the registered exceptional value.
+
+A [listener](src/sdk/std/lib/ffi/ffi.dart#L431-L450) has two entries.
+The native sender appends a word and its destination to a FIFO. Darwin
+uses 256-byte blocks. Linux maps a private block of 4096 bytes, the
+smallest page on either target. Only the queue owns the block. A pointer
+in a message can still belong to a different allocator.
+An atomic fetch-add gives each sender and owner drain a ticket. Each waits for its turn with an acquire load, appends or detaches,
+then publishes the next turn with a release store. A sender keeps its
+turn through block allocation. Each participating thread holds at most
+one ticket, so two outstanding tickets cannot coincide on wraparound.
+
+The owner holds the condition mutex from the empty check through the
+wait. After handing off its turn, the first sender into an empty queue
+takes the mutex and signals. This order prevents a missed wakeup while
+allowing the owner to take its turn under the mutex. The owner releases
+both before invoking Dart. Only the owner waits for messages.
+Linux initializes the private mutex and its wait chain to zero. A sender
+wakes at most one waiter on that chain. A [local registration](test/callbacks/owner.dart)
+without listeners keeps its owner asleep in
+[`ppoll`](https://man7.org/linux/man-pages/man2/poll.2.html) with no descriptors.
+The [ARM64 entry](pub/dartc_linux/lib/src/start.dart) reads
+[`AT_HWCAP`](https://docs.kernel.org/arch/arm64/elf_hwcaps.html) from the initial
+stack before calling any host startup code. The ticket operation uses LDADDAL when the kernel advertises
+[`HWCAP_ATOMICS`](https://github.com/torvalds/linux/blob/master/arch/arm64/include/uapi/asm/hwcap.h#L32)
+and exclusive loads and stores otherwise.
+
+A [single destination](test/callbacks/batch.dart) omits the code address.
+After two header words, a block holds 30 payloads on Darwin or 510 on Linux. When only
+the command entry and its listener can reach the
+scalar captures, the owner can keep updates in registers through a
+detached block. The next block sees the values written at its exit.
+A pointer in the payload still belongs to the
+caller until delivery completes. The [example](test/callbacks/listener.dart)
+arranges to free it in the receiving callback. The sender never reads the
+Dart heap. A command with only listeners needs no suspended Dart frame
+across a C call. Its owner can drain the queue only after returning from C.
+
+[`close`](src/sdk/std/lib/ffi/ffi.dart#L502-L530) removes the keep-alive
+contribution once, including inside the callback. With one registration
+site, its low flag bit is the entire keep-alive count. The [owner](pub/dartc_runtime/lib/src/callbacks.dart)
+keeps the listener environment of the single activation of `main` through
+the last drain. Closing a handle cannot clear a context needed by a
+detached batch or a sender paused at entry.
+
+The sender's ticket starts the [send](src/sdk/std/lib/isolate/isolate.dart#L895-L899).
+An empty drain with no keep-alive hands off its turn and reads the issued
+count with acquire ordering. A ticket issued behind that drain makes the owner
+drain again. The last unchanged count marks shutdown. Every send observed
+by then is delivered, even if its native call has yet to return. A thread
+paused before any shared action cannot keep an otherwise finished owner
+alive. A caller that needs a final delivery can close from that delivery
+as in [the batch example](test/callbacks/batch.dart).
+
+Commands use one static entry per site in `main`. Each listener site
+can open only once. A synchronous site clears its root at close and must
+close before the next loop iteration. The admitted signatures take a
+word-sized integer or pointer and return a word-sized integer or void.
+Listeners return void. No writable executable storage is needed.
+
+The [resource caller](test/callbacks/resources.dart) borrows a C release
+function for the lifetime of its [native finalizer](src/sdk/std/lib/ffi/native_finalizer.dart#L345-L410).
+It detaches one token before explicit release. A second attachment survives
+until collection or orderly shutdown. This runtime runs cleanup on the
+owner. The public interface permits an arbitrary thread.
 
 ### Runtime support
 
@@ -1003,14 +1116,26 @@ for both collection and shutdown.
 An object, static or shared library can allocate in its exported Dart bodies.
 C passes scalars, native addresses and by-value aggregates. It holds no
 Dart reference the collector must find. The collector walks
-Dart frames from the allocation outwards and stops at the first return
-address outside the library's frame table, which is the C caller. Each
+Dart frames from the allocation outwards. A return address outside the
+frame table ends this segment. In an image with reentrant native exits,
+every Dart frame keeps roots live across collecting calls in its own
+slots. Just before calling C the caller [publishes](pub/dartc_runtime/lib/src/callbacks.dart)
+its frame pointer and the return PC of that publication. This identifies
+the map of the suspended frame without changing the native call's
+argument or result convention. The collector resumes there without
+interpreting any C frame. Returning from C restores the preceding link. Each
 library has one heap and one export mutex, however many threads call it.
 Two libraries linked into one host keep separate heaps that share no
 objects, and their memory adds up. The export mutex orders every entry, so
 one thread at a time owns the heap, and a worker started inside an export
-receives only scalar work. A C frame between Dart frames needs native callbacks
-([#270](https://github.com/medz/dartc/issues/270)). Native handles that keep
+receives only scalar work. For [nested entries](test/library/reentry.c)
+the lock is recursive on the owning thread. On Linux the outermost
+acquisition publishes the owner's thread ID. Only the owner can increment
+or decrement the depth of nested entries. Its last release clears the ID
+before unlocking. An independent call that waits for the same thread's
+outer return would deadlock, so these libraries also check the owner on
+entry to otherwise independent exports that require serialization.
+Native handles that keep
 objects alive across calls belong to [#271](https://github.com/medz/dartc/issues/271).
 
 An export that allocates keeps nothing it made once it returns to C,
@@ -1031,8 +1156,11 @@ lock keeps it, so no later entry reaches unmapped memory. At exit, glibc
 runs a library's finalizers after every handler the host registered with
 `atexit`. Darwin runs all of them in reverse order of registration, so a host
 handler registered before the library's first allocation runs after the
-release. An export that it calls and that takes the lock never returns, as
-calling into a C++ library after its static destructors is undefined.
+release. If C calls `exit` from an export, the chain of suspended frames
+keeps the heap alive even when the exit handler takes the recursive lock
+on the owning thread. Once released, the heap stays inaccessible. A later
+call that needs the lock blocks on an ordinary mutex or aborts on finding
+the released state under the recursive mutex.
 [ELF finalization](https://refspecs.linuxbase.org/elf/gabi4+/ch5.dynamic.html#init_fini) · [Darwin `atexit` on unload](https://github.com/apple-oss-distributions/Libc/blob/main/stdlib/FreeBSD/atexit.c)
 
 dartc's Mach-O layout starts the heap state on a page, so its executables

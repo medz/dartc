@@ -1,5 +1,16 @@
 part of 'allocation.dart';
 
+/// Where a value is kept for all of its life: a register, or a slot of the
+/// frame.
+extension type const Location._(int _code) {
+  const factory inRegister(int number) = Location._;
+  factory inSlot(int index) => Location._(-1 - index);
+
+  bool get isRegister => _code >= 0;
+  int get register => _code;
+  int get slot => -1 - _code;
+}
+
 /// Order slots by their final distance from FP, whichever way the
 /// spill area grows. Register indices follow the preserved bank.
 final class ManagedFrame(

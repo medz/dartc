@@ -28,6 +28,7 @@ const _syscalls = {
   'munmap': _Call(215, 11),
   'linux.terminate': _exitGroup,
   'linux.exitGroup': _exitGroup,
+  'linux.gettid': _Call(178, 186),
   'linux.futex': _Call(98, 202, fourth: true),
   'linux.protect': _protect,
   'linux.signalMask': _Call(135, 14, fourth: true),

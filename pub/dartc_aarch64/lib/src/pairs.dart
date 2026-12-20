@@ -47,12 +47,13 @@ extension on FunctionEmitter {
     if (i + 1 == defs.length) return 0;
     final (id, first) = defs[i];
     var j = i + 1;
-    if (first is StackSpace || first is CompareI64) {
+    if (first is StackSpace || first is CompareI64 || first is MulI64) {
       while (j < defs.length && defs[j].$2 is ConstI64) {
         j++;
       }
       if (j == defs.length) return 0;
     }
+    if (_scaledSum(defs[i], defs[j])) return j - i + 1;
     final (out, next) = defs[j];
     if (_allocation.uses(id) == 1 && _allocation.uses(out) != 0) {
       if (first is CompareI64 &&
@@ -167,6 +168,26 @@ extension on FunctionEmitter {
     final shift = exponentOf(factor.$2);
     final d = _target(out);
     if (shift == null) {
+      // For a register source and two single-instruction immediates,
+      // MADD consumes the accumulator without a dependent ADD. Constants
+      // have no instruction at their definition, so they can intervene.
+      final value = _allocation.locations[factor.$1];
+      final addend = _allocation.constants[other];
+      if (op is AddI64 &&
+          scale is MulI64 &&
+          addend != null &&
+          addend.bitLength <= 16 &&
+          factor.$2.bitLength <= 16 &&
+          exponentOf(factor.$2 - 1) == null &&
+          value != null &&
+          value.isRegister &&
+          value.register < d0) {
+        _constant(_left, factor.$2);
+        _constant(_right, addend);
+        _words.add(addProduct(d, value.register, _left, _right));
+        _write(out, d);
+        return true;
+      }
       final bits = exponentOf(factor.$2 + 1);
       if (bits == null || op is! AddI64 || scale is! MulI64) return false;
       final a = _read(factor.$1, _left), b = _read(other, _right);
@@ -174,6 +195,13 @@ extension on FunctionEmitter {
         ..add(subRegisters(_right, b, a))
         ..add(addRegisters(d, _right, a, bits));
     } else {
+      // LSL and ADD immediate use no extra register for the addend.
+      if (scale is MulI64 &&
+          op is AddI64 &&
+          _immediate(other) != null &&
+          _allocation.constants[other] != 0) {
+        return false;
+      }
       final combine = op is SubI64 ? subRegisters : addRegisters;
       final a = _wordRegister(other, _left), b = _read(factor.$1, _right);
       final word = combine(d, a, b, shift);
@@ -210,7 +238,7 @@ extension on FunctionEmitter {
   bool _paired((ValueId, WordOp) current, (ValueId, WordOp) next) {
     final (firstId, first) = current;
     final (second, op) = next;
-    if (_clearBits(current, next) || _scaledSum(current, next)) return true;
+    if (_clearBits(current, next)) return true;
     if (_allocation.byteAddress(current, next) case (final base, final index)) {
       if (op is StoreWord) {
         _words.add(

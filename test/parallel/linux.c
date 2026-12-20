@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ptrace.h>
+#include <linux/futex.h>
 #include <linux/ptrace.h>
 #include <sys/syscall.h>
 #include <sys/sysinfo.h>
@@ -194,12 +195,27 @@ static void sample(int64_t result) {
   }
 }
 
+// Stop a kept-alive callback at the first unbounded kernel wait. A process
+// still running after a delay could just be spinning or not yet scheduled.
+static void held(void) {
+  const __u64 *args = call.entry.args;
+  if (call.entry.nr == SYS_ppoll && !args[1] && !args[2])
+    fputs("waiting for a signal\n", stderr);
+  else if (call.entry.nr == SYS_futex && args[1] == FUTEX_WAIT_PRIVATE &&
+           !args[3])
+    fputs("waiting for a message\n", stderr);
+  else
+    return;
+  if (kill(owner, SIGTERM)) fail("stop waiting owner");
+}
+
 static void stop(void) {
   struct ptrace_syscall_info info;
   if (ptrace(PTRACE_GET_SYSCALL_INFO, owner, sizeof info, &info) < 0)
     fail("syscall");
   if (info.op == PTRACE_SYSCALL_INFO_ENTRY) {
     call = info;
+    if (getenv("TEST_OWNER_WAIT")) held();
     if (call.entry.nr == SYS_munmap) release(0);
     if (call.entry.nr == SYS_clone) {
       const char *failure = getenv("FAIL_CREATE");

@@ -22,6 +22,14 @@ void main() {
       ([], '105\n'),
       (['leaf'], '72\n'),
     ],
+    'test/callbacks/owner.dart': [
+      ([], '17\n'),
+      (['quiet', 'open'], '17\n'),
+    ],
+    'test/callbacks/inbox.dart': [
+      ([], '23\n'),
+      (['quiet', 'open'], '23\n'),
+    ],
     'test/collection/handles.dart': [([], '1\n2\n')],
     'test/collection/slots.dart': [
       // Two bytes per activation give n * (n + 1) on return.

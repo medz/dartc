@@ -11,7 +11,9 @@ Fragment compileFunction(
   String symbol,
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
-}) => _Emitter(function, symbolOf, isolated).emit(symbol);
+  bool frameRoots = false,
+}) =>
+    _Emitter(function, symbolOf, isolated, frameRoots: frameRoots).emit(symbol);
 
 /// Supply the ordinary System V result without establishing a call frame.
 Fragment? inlineFragment(LirFunction function, Map<String, int> isolated) {
@@ -30,6 +32,7 @@ final class _Emitter(
   final String Function(Declaration) symbolOf,
   final Map<String, int> isolated, {
   final bool fallThrough = false,
+  final bool frameRoots = false,
 }) {
   final a = X64Assembler();
   late final alloc = RegisterAllocation(
@@ -41,6 +44,7 @@ final class _Emitter(
         ? (offset, _) => X64Assembler.isImmediate(offset)
         : null,
     immediateCopies: true,
+    frameRoots: frameRoots,
   );
   late final relative = _relativeBases();
   late final labels = {
@@ -49,7 +53,7 @@ final class _Emitter(
   late final bytes =
       (8 * (alloc.saved.length + alloc.slots) + alloc.bufferBytes + 15) & -16;
   late final localBytes = bytes - 8 * alloc.saved.length;
-  late final framed = alloc.calls || bytes != 0;
+  late final framed = alloc.needsFrame;
 
   Fragment emit(String symbol) {
     _enter();
@@ -320,6 +324,13 @@ final class _Emitter(
 
   void _operation(ValueId id, WordOp op) {
     switch (op) {
+      case SpinHint():
+        a._pause();
+        return;
+      case ReleaseWord(:final address, :final value):
+        // An aligned store is a release on x86-64.
+        _storeAt(value, .word, Memory(_read(address, _tmp)));
+        return;
       case RetainReference():
         return;
       case LoadAcquire32(:final address):
@@ -338,6 +349,16 @@ final class _Emitter(
         :final signature,
         :final variadic,
       ):
+        if (target == nextTicket) {
+          a._takeTicket(_read(arguments.single, _tmp));
+          if (alloc.tailCalls.contains(id)) {
+            _leave();
+            a.ret();
+          } else {
+            _write(id, _ax);
+          }
+          return;
+        }
         _moveAll([
           for (final (value, r) in _arguments(arguments, signature))
             alloc.moveOf(value, .inRegister(r)),
@@ -371,20 +392,6 @@ final class _Emitter(
   late final _frame = a.managedFrame({
     for (final (i, reg) in alloc.saved.indexed) reg: -_place(i).offset,
   }, (slot) => -_slot(slot).offset);
-
-  void _called(ValueId id, int r) {
-    if (alloc.safepoints[id] case final live?) {
-      _frame.safepoint(a.offset, live);
-    }
-    _write(id, r);
-  }
-
-  Access _width(AccessWidth width) => switch (width) {
-    .byte => .u8,
-    .half => .u16,
-    .word32 => .u32,
-    .word => .i64,
-  };
 
   /// Whether ZF now tells whether the result is zero.
   bool _compute(int d, ValueId id, WordOp op) {
@@ -440,18 +447,18 @@ final class _Emitter(
       case StackSpace():
         a.lea(d, Memory(_sp, offset: alloc.buffers[id]!));
       case DataAddress(:final symbol):
-        final at = isolated[symbol];
-        if (at != 0 && !relative.containsKey(id)) {
-          a.lea(
-            d,
-            at == null ? Memory.relative(symbol) : Memory(15, offset: at),
-          );
-        }
+        _dataAddress(d, id, symbol);
       case FrameAddress():
         a.mov(d, _fp);
+      case ThreadPointer():
+        a.threadPointer(d);
+      case AcquireWord(:final address):
+        a.load(d, Memory(_read(address, _tmp)));
       case LoadReference(:final address, :final offset):
         a.load(d, _access(address, offset));
-      case LoadWord() ||
+      case SpinHint() ||
+          ReleaseWord() ||
+          LoadWord() ||
           LoadAcquire32() ||
           CallAddress() ||
           CallDirect() ||
@@ -536,13 +543,6 @@ final class _Emitter(
       SignedLessI64() => .less,
       UnsignedLessI64() => .below,
     };
-  }
-
-  X64Condition _condition(ValueId id) {
-    if (alloc.comparisons[id] case final op?) return _compare(op);
-    final r = _read(id, _tmp);
-    a.test(r, r);
-    return .notEqual;
   }
 
   CodeLabel? _epilogue;

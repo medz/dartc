@@ -7,7 +7,8 @@ enum _ExceptionKind() {
   state,
   format,
   range,
-  argument;
+  argument,
+  other;
 
   int get tag => index + 1;
   int get bit => 1 << index;
@@ -47,7 +48,10 @@ _ExceptionKind? _catchKind(CatchClause clause) {
 
 extension on _Builder {
   int get _catchBits =>
-      _inherited | _handlers.keys.fold(0, (bits, k) => bits | k.bit);
+      (_callback?.exceptional == null
+          ? _inherited
+          : (1 << _ExceptionKind.values.length) - 1) |
+      _handlers.keys.fold(0, (bits, k) => bits | k.bit);
 
   void _exceptionExit(_ExceptionKind kind, ValueId value) {
     _lastUses();
@@ -55,6 +59,9 @@ extension on _Builder {
       // A failing assignment has not installed its result. Pass the last
       // successful bindings at this particular throw site to the catch.
       h.throws.add((_current, [..._values(h.variables), value]));
+    } else if (_callback?.exceptional case final result?) {
+      _current.cold = true;
+      _current.end = Return(_define(IntLiteral(result)));
     } else if (_inherited & kind.bit != 0) {
       _define(WriteCell(_exceptionOut!, 0, _define(IntLiteral(kind.tag))));
       _define(WriteCell(_exceptionOut!, 1, value));
@@ -74,6 +81,13 @@ extension on _Builder {
     if (kind == _Value.integer &&
         _catchBits & _ExceptionKind.integer.bit != 0) {
       _raise(_ExceptionKind.integer, _expression(e));
+    }
+    if (_catchBits & _ExceptionKind.other.bit != 0 &&
+        const {_Value.boolean, _Value.floating, _Value.string}.contains(kind)) {
+      // None of the typed handlers match these values. Evaluation still
+      // precedes the throw, but the native caller cannot see its payload.
+      _expression(e);
+      _raise(_ExceptionKind.other, _define(IntLiteral(0)));
     }
     if (!executable || _catchBits != 0 && kind != _Value.integer) {
       throw const _OutsideSlice();
@@ -230,6 +244,15 @@ extension on _Builder {
       StaticCall(id, [...args, status], signature: signature),
     );
     final tag = _define(ReadCell(status, 0));
+    if (_callback?.exceptional != null && _handlers.isEmpty) {
+      // All nonzero tags choose the same native result.
+      final bad = _block(), good = _block();
+      _current.end = Branch(tag, Edge(bad.id), Edge(good.id));
+      _current = bad;
+      _exceptionExit(_ExceptionKind.other, tag);
+      _current = good;
+      return value;
+    }
     final failures = [
       for (final k in _ExceptionKind.values)
         if (bits & k.bit != 0) k,

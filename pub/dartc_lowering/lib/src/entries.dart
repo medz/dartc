@@ -3,7 +3,12 @@ part of '../dartc_lowering.dart';
 /// How C enters a function directly: under the export mutex at `mutex`,
 /// and with `rewinds`, reusing the young memory a call allocated once it
 /// returns, unless a refill replaced the grant meanwhile.
-typedef CEntry = ({String? mutex, bool rewinds, ForeignPrototype? prototype});
+typedef CEntry = ({
+  String? mutex,
+  bool reentrantHeap,
+  bool rewinds,
+  ForeignPrototype? prototype,
+});
 
 const exportLock = (library: 'libc', name: 'pthread_mutex_lock');
 const exportUnlock = (library: 'libc', name: 'pthread_mutex_unlock');
@@ -11,11 +16,51 @@ const exportUnlock = (library: 'libc', name: 'pthread_mutex_unlock');
 typedef _Entered = ({String? mutex, ValueId? cursor, ValueId? grant});
 
 extension on _Lowering {
+  WordOp? _call(ValueId id, StaticCall call) {
+    switch (call.target) {
+      case checkCallbackThread:
+        return _checkOwner();
+      case callbackStorage:
+        return DataAddress(callbackScalars);
+      case resumeNative:
+        return StoreWord(
+          _add(DataAddress(suspendedFrames)),
+          call.arguments.single,
+          .word,
+        );
+    }
+    if (_area case final area? when area.target == call.target) {
+      return _constructIn(id, call, area);
+    }
+    final bytes = _frames?[call.target] ?? 8 * call.signature.recordResult;
+    return CallDirect(
+      call.target,
+      bytes == 0 ? call.arguments : [...call.arguments, _add(_space(bytes))],
+      signature: call.signature,
+      collects: heapCalls.collecting.contains(call.target),
+    );
+  }
+
   /// Takes the lock before anything reads heap state, then notes where
   /// young memory stands.
   void _enter(CEntry entry) {
     if (entry.mutex case final mutex?) {
       _add(CallDirect(exportLock, [_add(DataAddress(mutex))]));
+      if (entry.reentrantHeap) {
+        // A recursive lock alone cannot keep its owner out after unloading.
+        final frames = _add(
+          LoadWord(_add(DataAddress(suspendedFrames)), .word),
+        );
+        final closed = _add(EqualI64(frames, _number(releasedFrames)));
+        final stop = _label(), live = _label();
+        _split(Branch(closed, Edge(stop), Edge(live)), stop, const []);
+        _split(
+          Return(_add(CallDirect(abortProcess, []))),
+          live,
+          const [],
+          cold: true,
+        );
+      }
     }
     final heap = entry.rewinds ? _add(DataAddress(heapState)) : null;
     _entered = (

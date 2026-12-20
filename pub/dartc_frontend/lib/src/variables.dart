@@ -55,7 +55,9 @@ extension on _Builder {
           _localBytes(element, init)) {
         continue;
       }
-      if (_inspects && sources.foreign != null && _linkLocal(element, init)) {
+      if (sources.foreign != null &&
+          ((_inspects || !executable) && _bindPointer(element, init) ||
+              _inspects && _linkLocal(element, init))) {
         continue;
       }
       final original = _kind(init);

@@ -11,6 +11,7 @@ import 'package:dartc_object/elf.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart' show X64Assembler, Memory;
 
 part 'src/start.dart';
+part 'src/providers.dart';
 part 'src/elf_base_fixups.dart';
 part 'src/elf_layout.dart';
 part 'src/elf_machine.dart';
@@ -58,46 +59,16 @@ final class _ElfImage(
     return bytes - extent >= overhead ? extent : bytes;
   }();
 
-  // The executable can omit libm when libc supplies every service.
-  // Keep both for dynamic lookup, foreign imports and shared libraries.
-  static const _libc = {
-    _libcStart,
-    '__errno_location',
-    '__sched_cpucount',
-    'abort',
-    'calloc',
-    'clock_gettime',
-    'close',
-    'exit',
-    'free',
-    'getrlimit',
-    'ioctl',
-    'isatty',
-    'malloc',
-    'memcpy',
-    'memmove',
-    'memset',
-    'mmap',
-    'munmap',
-    'open',
-    'perror',
-    'poll',
-    'sched_getaffinity',
-    'signal',
-    'sysconf',
-    'sysinfo',
-    'write',
-    'writev',
-  };
-  static bool _fromLibc(String symbol) =>
-      _libc.contains(symbol) || symbol.startsWith('pthread_');
-
+  // The object has already removed local definitions. A name passed to
+  // dlsym is data, regardless of which handle the caller uses.
   late final _libraries = [
-    if (_imported.isNotEmpty) ...[
-      'libc.so.6',
-      if (entry == null || !_imported.every(_fromLibc)) 'libm.so.6',
-    ],
+    if (_imported.any((symbol) => !_needsLibm(symbol))) 'libc.so.6',
+    if (_imported.any(_needsLibm)) 'libm.so.6',
   ];
+  bool _needsLibm(String symbol) =>
+      _libm.contains(symbol) ||
+      machine == ElfMachine.x64 && _libmX64.contains(symbol);
+
   late final _imported = code.externals;
   late final _exported = code.exports.keys.toList();
   late final _fixups = [
@@ -141,7 +112,7 @@ final class _ElfImage(
   /// Register loaded sections before encoding symbols that refer to them.
   late final file = ElfFile(
     machine,
-    segments: _segmentCount,
+    segments: layout.segmentCount,
     loadedEnd: layout.data.end,
     entry: switch (entry) {
       null => 0,
@@ -220,8 +191,7 @@ final class _ElfImage(
       objectAlignment: max(code.alignment, constObjects.alignment),
       dataAlignment: max(code.alignment, data.alignment),
       stubBytes: machine.stubBytes,
-      headerBytes:
-          ElfHeaders.fileBytes + _segmentCount * ElfHeaders.segmentBytes,
+      separateSegments: _segmentCount,
       tables: {
         if (_interpreted) 'interp': _interpreter.length,
         'note': _note.length,
@@ -253,13 +223,16 @@ final class _ElfImage(
   bool get _hasData => data.memoryBytes != 0;
   bool get _hasConstant => !_standalone || constObjects.bytes.isNotEmpty;
 
+  // Without a constant mapping there is no writable tail to extend.
+  bool get _dataSegment => backedBytes != 0 || (!_hasConstant && _hasData);
+
   int get _segmentCount =>
       4 + // headers and constants, build ID, code, non-executable stack
       (entry != null ? 1 : 0) +
       (_interpreted ? 1 : 0) +
       (_standalone ? 0 : 1) +
       (_hasConstant ? 2 : 0) +
-      (_hasData ? 1 : 0);
+      (_dataSegment ? 1 : 0);
 
   late final addresses = () {
     final symbols = code.addresses(
@@ -466,26 +439,29 @@ final class _ElfImage(
     final constantBytes = layout.constantEnd - constant.address;
     if (entry != null) {
       const start = ElfHeaders.fileBytes;
-      final bytes = _segmentCount * ElfHeaders.segmentBytes;
+      final bytes = layout.segmentCount * ElfHeaders.segmentBytes;
       segment(headers, read, ElfPart(start, start, bytes), align: 8);
       if (_interpreted) segment(interpreter, read, layout['interp'], align: 1);
     }
-    segment(load, read, layout.headers);
+    if (!layout.sharedPage) segment(load, read, layout.headers);
     segment(note, read, layout['note'], align: 4);
-    segment(load, read | execute, layout.code);
+    segment(
+      load,
+      read | execute,
+      layout.sharedPage ? ElfPart(0, 0, layout.code.end) : layout.code,
+    );
     if (_hasConstant) {
-      segment(load, read | write, constant, memory: constantBytes);
+      // Uninitialized data can start immediately after the sealed pages.
+      final tail = _dataSegment ? 0 : data.memoryBytes;
+      segment(load, read | write, constant, memory: constantBytes + tail);
     }
-    if (_hasData) {
-      // With no file mapping, zero-fill starts at the first anonymous page.
-      // Keep the symbol addresses at their offsets within that page.
+    if (_dataSegment) {
       final part = layout.data;
-      final pad = part.bytes == 0 ? part.address % layout.pageBytes : 0;
       segment(
         load,
         read | write,
-        ElfPart(part.offset - pad, part.address - pad, part.bytes),
-        memory: pad + data.memoryBytes,
+        part.bytes == 0 ? ElfPart(0, part.address, 0) : part,
+        memory: data.memoryBytes,
       );
     }
     if (!_standalone) {

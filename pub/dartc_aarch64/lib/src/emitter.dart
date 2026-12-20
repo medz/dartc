@@ -25,6 +25,8 @@ final class FunctionEmitter(
   final String symbol,
   final String Function(Declaration) symbolOf, {
   final bool far = false,
+  final bool lse = false,
+  final bool frameRoots = false,
   final bool fallThrough = false,
   final Set<String> pageStarts = const {},
   final Map<String, int> isolated = const {},
@@ -32,15 +34,12 @@ final class FunctionEmitter(
   late final _allocation = Allocation(
     function,
     isolated: isolated,
+    frameRoots: frameRoots,
     pageStarts: isolated.isEmpty
         ? pageStarts
         : {...pageStarts, ...isolated.keys},
   );
-  late final _framed =
-      _allocation.calls ||
-      _allocation.saved.isNotEmpty ||
-      _allocation.slots > 0 ||
-      _allocation.bufferBytes > 0;
+  late final _framed = _allocation.needsFrame;
   late final _bufferBase = 8 * (_allocation.saved.length + _allocation.slots);
   late final _outgoing = _allocation.outgoingBytes;
   late final _extra =
@@ -347,6 +346,11 @@ final class FunctionEmitter(
   void _operation(ValueId id, WordOp operation) {
     if (!_allocation.needed(id, operation)) return;
     switch (operation) {
+      case SpinHint():
+        _words.add(0xd503203f); // YIELD
+      case ReleaseWord(:final address, :final value):
+        final base = _read(address, _left);
+        _words.add(0xc89ffc00 | (base << 5) | _read(value, _right)); // STLR
       case RetainReference():
         return;
       case LoadAcquire32(:final address):
@@ -475,6 +479,10 @@ final class FunctionEmitter(
         _emitAccess(address, loadSized(d, base, 8, scaled));
       case FrameAddress():
         _words.add(addImmediate(d, frame, 0));
+      case AcquireWord(:final address):
+        _words.add(0xc8dffc00 | (_read(address, _left) << 5) | d); // LDAR
+      case ThreadPointer():
+        _words.add(0xd53bd040 | d); // MRS Xd, TPIDR_EL0
       case OrI64(:final left, :final right):
         _logic(.orr, d, left, right);
       case XorI64(:final left, :final right):

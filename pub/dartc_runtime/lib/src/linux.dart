@@ -1,5 +1,6 @@
 part of '../dartc_runtime.dart';
 
+const linuxThreadId = (library: 'linux', name: 'gettid');
 const _tryLock = (library: 'libc', name: 'pthread_mutex_trylock');
 const _exchange = (library: 'linux', name: 'exchange');
 const _futex = (library: 'linux', name: 'futex');
@@ -27,6 +28,9 @@ Map<Declaration, LirFunction Function()> linuxServices({
   bool slots = false,
 }) => {
   ...linuxWorkerServices,
+  linuxRecursiveLock: () => _enterRecursive(tryOnly: false),
+  linuxRecursiveTry: () => _enterRecursive(tryOnly: true),
+  linuxRecursiveUnlock: _leaveRecursive,
   // A foreign library can return a pointer for a process free or consume
   // one from a process malloc. Never cross allocator families.
   if (!foreign) ...{
@@ -106,6 +110,18 @@ LirFunction _takeSlot() {
   return f.finish();
 }
 
+ValueId _mapPrivate(WordBlock block, ValueId bytes) {
+  final zero = block.number(0);
+  return block.call(_map, [
+    zero,
+    bytes,
+    block.number(3),
+    block.number(0x22),
+    block.number(-1),
+    zero,
+  ]);
+}
+
 // Larger or simultaneous excess requests own a mapping. Keep the complete
 // extent immediately before the result. Even a zero request is releasable.
 LirFunction _reserveNative(Declaration entry) {
@@ -119,14 +135,7 @@ LirFunction _reserveNative(Declaration entry) {
     fail.edge(),
     map.edge(),
   );
-  final base = map.call(_map, [
-    zero,
-    bytes,
-    map.number(3),
-    map.number(0x22),
-    map.number(-1),
-    zero,
-  ]);
+  final base = _mapPrivate(map, bytes);
   map.end = Branch(map.offset(base, 1), done.edge(), fail.edge());
   done.write(base, 0, bytes);
   done.end = Return(done.offset(base, _header));
@@ -163,6 +172,7 @@ LirFunction _releaseNative(bool slots) {
 }
 
 const linuxServiceCalls = {
+  linuxThreadId: 0,
   _exit: 1,
   _exitGroup: 1,
   _close: 1,
@@ -205,7 +215,7 @@ void _sleepOn(
   final ok = b.add(OrI64(interrupted, changed));
   final failed = f.block()..cold = true;
   b.end = Branch(b.add(SelectI64(ok, zero, result)), failed.edge(), retry);
-  failed.end = Return(failed.call(_abortProcess, []));
+  failed.end = Return(failed.call(abortProcess, []));
 }
 
 void _wakeOne(WordBuilder f, WordBlock b, ValueId address, Edge next) {
@@ -218,7 +228,7 @@ void _wakeOne(WordBuilder f, WordBlock b, ValueId address, Edge next) {
   ]);
   final failed = f.block()..cold = true;
   b.end = Branch(b.add(SignedLessI64(result, zero)), failed.edge(), next);
-  failed.end = Return(failed.call(_abortProcess, []));
+  failed.end = Return(failed.call(abortProcess, []));
 }
 
 /// Zero is unlocked, one is held, and two obliges the next release to wake a
@@ -248,6 +258,73 @@ LirFunction _unlockWord() {
   start.end = Branch(start.offset(previous, -2), done.edge(), wake.edge());
   _wakeOne(f, wake, lock, done.edge());
   done.end = Return(zero);
+  return f.finish();
+}
+
+// A C entry may synchronously return through another export of this
+// image before its first call has finished. The low word remains the
+// ordinary waitable mutex. Only its live owner can observe a matching
+// kernel TID. It alone touches the depth of the nested calls.
+const linuxRecursiveLock = (library: 'linux', name: 'recursiveLock');
+const linuxRecursiveTry = (library: 'linux', name: 'recursiveTry');
+const linuxRecursiveUnlock = (library: 'linux', name: 'recursiveUnlock');
+const _holder = 8, _nesting = 16;
+const linuxRecursiveBytes = _nesting + 8;
+
+LirFunction _enterRecursive({required bool tryOnly}) {
+  final f = WordBuilder(tryOnly ? linuxRecursiveTry : linuxRecursiveLock);
+  final start = f.block(1), check = f.block(), fail = f.block()..cold = true;
+  final lock = start.parameters.single;
+  final tid = start.call(linuxThreadId, []);
+  // A denied syscall cannot identify an owner.
+  start.end = Branch(
+    start.add(SignedLessI64(tid, start.number(1))),
+    fail.edge(),
+    check.edge(),
+  );
+  fail.end = Return(fail.call(abortProcess, []));
+  final nested = f.block(), take = f.block(), acquired = f.block();
+  final owner = check.offset(lock, _holder);
+  final current = check.add(AcquireWord(owner));
+  check.end = Branch(
+    check.add(EqualI64(tid, current)),
+    nested.edge(),
+    take.edge(),
+  );
+  nested.write(lock, _nesting, nested.offset(nested.read(lock, _nesting), 1));
+  nested.end = Return(nested.number(0));
+  if (tryOnly) {
+    final busy = f.block();
+    take.end = Branch(
+      take.call(_tryLock, [lock]),
+      busy.edge(),
+      acquired.edge(),
+    );
+    busy.end = Return(busy.number(1));
+  } else {
+    take
+      ..lock(lock)
+      ..end = Jump(acquired.edge());
+  }
+  acquired
+    ..add(ReleaseWord(owner, tid))
+    ..end = Return(acquired.number(0));
+  return f.finish();
+}
+
+LirFunction _leaveRecursive() {
+  final f = WordBuilder(linuxRecursiveUnlock);
+  final start = f.block(1), nested = f.block(), release = f.block();
+  final lock = start.parameters.single;
+  final depth = start.read(lock, _nesting);
+  start.end = Branch(depth, nested.edge(), release.edge());
+  nested
+    ..write(lock, _nesting, nested.offset(depth, -1))
+    ..end = Return(nested.number(0));
+  // Clear identity before another thread can acquire the mutex.
+  release
+    ..add(ReleaseWord(release.offset(lock, _holder), release.number(0)))
+    ..end = Return(release.call(_mutexUnlock, [lock]));
   return f.finish();
 }
 

@@ -43,6 +43,7 @@ CommandImage linkNativeExecutable(
   NativeObject code,
   Target target, {
   required String entry,
+  String? capabilities,
   required String identifier,
   required bool namesFunctions,
 }) {
@@ -51,6 +52,7 @@ CommandImage linkNativeExecutable(
       code,
       machine,
       main: entry,
+      capabilities: capabilities,
       namesFunctions: namesFunctions,
     ),
     null => linkMacho(

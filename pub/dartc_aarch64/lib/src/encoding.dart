@@ -90,7 +90,9 @@ int logicalRight(int word) => word | 1 << 22;
 
 int subRegisters(int d, int n, int m, [int shift = 0]) =>
     0xcb000000 | m << 16 | shift << 10 | n << 5 | d;
-int multiply(int d, int n, int m) => 0x9b007c00 | m << 16 | n << 5 | d;
+int multiply(int d, int n, int m) => addProduct(d, n, m, zero);
+int addProduct(int d, int n, int m, int a) =>
+    0x9b000000 | m << 16 | a << 10 | n << 5 | d;
 int divideUnsigned(int d, int n, int m) => 0x9ac00800 | m << 16 | n << 5 | d;
 int subtractProduct(int d, int n, int m, int a) =>
     0x9b008000 | m << 16 | a << 10 | n << 5 | d;
@@ -266,6 +268,17 @@ const pushFrame = 0xa9bf7bfd;
 const popFrame = 0xa8c17bfd;
 
 const returnToLink = 0xd65f03c0;
+
+/// Increment the word at x0 and return its old value in x0.
+List<int> takeTicket({required bool lse}) => lse
+    ? [moveWide(1, 1, 0), 0xf8e10000] // LDADDAL x1, x0, [x0]
+    : [
+        0xc85ffc02, // LDAXR x2, [x0]
+        addImmediate(1, 2, 1),
+        0xc803fc01, // STLXR w3, x1, [x0]
+        branchIfZero(3, -3, ifNonzero: true),
+        move(0, 2),
+      ];
 
 /// A branch, a call or a conditional branch to [distance] words ahead.
 int branch(int distance) => 0x14000000 | distance & 0x3ffffff;

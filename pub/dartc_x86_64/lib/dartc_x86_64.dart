@@ -434,6 +434,16 @@ final class X64Assembler([super.calls]) extends Assembler {
     _byte(0);
   }
 
+  /// MOV d, FS:[0]. A SIB with neither base nor index addresses the
+  /// thread pointer by absolute displacement within the segment.
+  void threadPointer(int d) {
+    _byte(0x64);
+    _opcode(0x8b, d, 0);
+    _byte((d & 7) << 3 | 4);
+    _byte(0x25);
+    _int32(0);
+  }
+
   void load(int d, Memory at, {bool float = false}) =>
       _memory(float ? 0xf20f10 : 0x8b, d, at, wide: !float);
   void store(int s, Memory at, {bool float = false}) {

@@ -112,6 +112,38 @@ void main() {
   final parallel = CompileOptions(target: target, parallel: .auto);
 
   if (Platform.isLinux) {
+    for (final (name, entry, value, event) in [
+      ('owner', 'next.native0', 17, 'signal'),
+      ('inbox', 'receive.native0', 23, 'message'),
+    ]) {
+      test('a live $name sleeps until a $event without a C host', () async {
+        final source = File('test/callbacks/$name.dart').absolute;
+        final program = await build(
+          source.path,
+          options: CompileOptions(target: target, optimizations: {}),
+          contract: SsaExecutableContract(
+            requiredBodies: {
+              for (final fn in ['main', entry])
+                (library: source.uri.toString(), name: fn),
+            },
+          ),
+        );
+        final result = (await runTestProgram(
+          trace,
+          arguments: [program, 'hold'],
+          environment: {'TEST_OWNER_WAIT': '1'},
+        ))!;
+        expect(
+          (result.exitCode, result.stdout, result.stderr),
+          (
+            128 + ProcessSignal.sigterm.signalNumber,
+            '$value\n',
+            'waiting for a $event\n',
+          ),
+        );
+      });
+    }
+
     test(
       'a failed command reaps the worker before leaving the process',
       () async {
@@ -206,6 +238,32 @@ void main() {
       );
     }
   });
+
+  test(
+    'independent calls in a native callback leave ownership on the caller',
+    () async {
+      const source = 'test/parallel/callback.dart';
+      for (final (options, serial) in policies) {
+        final program = await build(
+          source,
+          options: options,
+          contract: SsaExecutableContract(
+            requiredBodies: {
+              for (final name in ['main', 'respond.native0'])
+                (library: File(source).absolute.uri.toString(), name: name),
+            },
+          ),
+        );
+        await observe(
+          program,
+          '1954913424\n',
+          foreign: true,
+          args: ['24000000'],
+          serial: serial,
+        );
+      }
+    },
+  );
 
   test('a scalar pair joins or runs serially when starting fails', () async {
     const source = 'test/parallel/pair.dart';

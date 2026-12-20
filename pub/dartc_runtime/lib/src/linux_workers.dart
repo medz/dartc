@@ -87,7 +87,7 @@ LirFunction _launchWorker() {
     bytes,
   ]);
   launch.end = Branch(restore, fatal.edge(), done.edge());
-  fatal.end = Return(fatal.call(_abortProcess, []));
+  fatal.end = Return(fatal.call(abortProcess, []));
   done.end = Return(done.add(SignedLessI64(tid, zero)));
   return f.finish();
 }

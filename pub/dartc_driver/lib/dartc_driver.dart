@@ -11,6 +11,7 @@ import 'package:analyzer/dart/element/element.dart'
         TopLevelVariableElement;
 import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart' show Target;
+import 'package:dartc_aarch64/assembler.dart' show arm64Ticket;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
@@ -188,6 +189,10 @@ final class ObjectPlan(
         root,
       );
     }
+    if (_mir.callbackCount != 0 &&
+        _functions.values.any((body) => body.callees.contains(root))) {
+      throw _reason('recursive registration of a native callback', root);
+    }
     if (_code.target.system == .linux) _code._bindProcess(_functions);
     final selected = _select([
       root,
@@ -205,10 +210,30 @@ final class ObjectPlan(
     _code._prepare([root], selected);
     _code.general = _mir.generalTags;
     _code.constants = _mir.constants;
+    final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
+    // Only a synchronous callback can enter Dart while C holds this stack.
+    // A listener only posts. Its owner drains outside the foreign call.
+    if (heap.isNotEmpty && reached.contains(checkCallbackThread)) {
+      _nativeExits(selected);
+    }
+    // The consumer owns the environment. A unique destination therefore
+    // needs only the payloads in its queue, including for traced captures.
+    final listener = _mir.singleListener;
+    final single = listener != null && selected.containsKey(listener.sender);
     return _code._command(
       root,
       selected,
-      _heapLayouts(selected.values, _mir.layouts, _mir.generalTags),
+      heap,
+      callbacks: (
+        thread: _code.target.system != .linux
+            ? .darwin
+            : reached.contains(openLibrary)
+            ? .linuxHost
+            : .linuxKernel,
+        count: _mir.callbackCount,
+        words: _mir.callbackWords,
+        single: single ? listener : null,
+      ),
       bindings: _bindingLayout(selected.values),
       needsCount: needsCount,
       identifier: identifier,
@@ -280,8 +305,8 @@ final class ObjectPlan(
   /// or throws [SsaRefusal] at the first one it does not.
   ///
   /// C passes native values and borrows no Dart objects across an
-  /// export call. The collector walks Dart frames up to the first return
-  /// address outside this object's frame table, which is the C caller.
+  /// export call. The collector stops at the C caller or resumes at the
+  /// suspended Dart caller when C has entered the same library again.
   /// The library owns one heap, and its export lock orders every entry.
   Future<NativeObject> library(
     List<CExport<Object?>> entries, {
@@ -323,6 +348,7 @@ final class ObjectPlan(
       returningEntries: linux && !allReturn ? roots.toSet() : const {},
     );
     final heap = _heapLayouts(bodies.values, _mir.layouts);
+    if (heap.isNotEmpty) _nativeExits(bodies);
     final plan = _ExportPlan(
       bodies,
       abis,

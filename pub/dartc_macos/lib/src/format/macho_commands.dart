@@ -1,14 +1,8 @@
-import 'dart:convert';
-
-import 'package:dartc_object/bytes.dart';
-import 'package:dartc_object/dartc_object.dart' show writeMachoBuildVersion;
-
-import 'layout.dart';
-import 'link_tables.dart';
+part of 'layout.dart';
 
 const _loader = '/usr/lib/dyld', _system = '/usr/lib/libSystem.B.dylib';
 const _headerBytes = 32, _segment = 72, _section = 80, _linkedData = 16;
-const _loaderBytes = 32, _systemBytes = 56;
+const _loaderBytes = 32, _systemBytes = 56, _dyldInfoBytes = 48;
 
 /// What an image is for.
 sealed class const MachoKind();
@@ -21,68 +15,39 @@ final class const MachoLibrary(final String name) extends MachoKind;
 
 int _libraryBytes(String name) => 24 + (utf8.encode(name).length + 8) ~/ 8 * 8;
 
-int _commandBytes(
-  MachoKind kind, {
-  required bool hasConstants,
-  required bool hasImports,
-  required bool hasConstObjects,
-  required bool hasInitializedData,
-  required bool hasBss,
-  required bool hasFixups,
-}) {
-  final hasDataConst = hasImports || hasConstObjects;
-  final segments =
-      (kind is MachoExecutable ? 3 : 2) +
-      (hasDataConst ? 1 : 0) +
-      (hasInitializedData || hasBss ? 1 : 0);
+/// Count and size the same list before assigning addresses.
+({int count, int end}) _header(MachoLayout layout) {
   final sections = [
-    true,
-    hasConstants,
-    hasImports,
-    hasConstObjects,
-    hasInitializedData,
-    hasBss,
-  ].where((exists) => exists).length;
-  return segments * _segment +
-      sections * _section +
-      (hasFixups ? _linkedData : 0) +
-      24 +
-      80 +
-      switch (kind) {
-        MachoExecutable() => _loaderBytes + 24,
-        MachoLibrary(:final name) => _libraryBytes(name) + _linkedData,
-      } +
-      24 +
-      24 +
-      _systemBytes +
-      _linkedData;
+    true, // Text.
+    layout.hasConstants,
+    layout.hasImports,
+    layout.hasObjects,
+    layout.dataFileBytes != 0,
+    layout.hasBss,
+  ].where((present) => present).length;
+  final commands = [
+    if (layout.fixups == .bindings) _dyldInfoBytes,
+    if (layout.fixups == .chains) _linkedData,
+    24, 80, // Symbol tables.
+    if (layout.kind case MachoLibrary(:final name)) ...[
+      _libraryBytes(name),
+      if (layout.fixups != .bindings) _linkedData, // Export trie.
+    ] else ...[
+      _loaderBytes, 24, // Loader and entry.
+    ],
+    24, 24, // UUID and build version.
+    _systemBytes, _linkedData, // libSystem and signature.
+  ];
+  final start = _headerBytes + layout.segments * _segment + sections * _section;
+  return (
+    count: layout.segments + commands.length,
+    end: commands.fold<int>(start, (n, size) => n + size),
+  );
 }
-
-/// The file position after the header and its load commands.
-int commandsEnd(
-  MachoKind kind, {
-  required bool hasConstants,
-  required bool hasImports,
-  required bool hasConstObjects,
-  required bool hasInitializedData,
-  required bool hasBss,
-  required bool hasFixups,
-}) =>
-    _headerBytes +
-    _commandBytes(
-      kind,
-      hasConstants: hasConstants,
-      hasImports: hasImports,
-      hasConstObjects: hasConstObjects,
-      hasInitializedData: hasInitializedData,
-      hasBss: hasBss,
-      hasFixups: hasFixups,
-    );
 
 /// Writes the header and load commands.
 void writeCommands(
   ByteWriter out,
-  MachoKind kind,
   MachoLayout layout,
   LinkTables links, {
   required int base,
@@ -91,15 +56,8 @@ void writeCommands(
   required int signatureBytes,
   required List<int> uuid,
 }) {
-  final end = commandsEnd(
-    kind,
-    hasConstants: layout.hasConstants,
-    hasImports: layout.importCount > 0,
-    hasConstObjects: layout.constObjectBytes > 0,
-    hasInitializedData: layout.dataFileBytes != 0,
-    hasBss: layout.hasBss,
-    hasFixups: layout.hasFixups,
-  );
+  final kind = layout.kind;
+  final (:count, :end) = layout.header;
   final linkBytes = signatureOffset + signatureBytes - layout.linkOffset;
   final isLibrary = kind is MachoLibrary;
   out
@@ -107,7 +65,7 @@ void writeCommands(
     ..u32(0x0100000c) // ARM64.
     ..u32(0)
     ..u32(isLibrary ? 6 : 2)
-    ..u32(layout.segments + 8 + (layout.hasFixups ? 1 : 0))
+    ..u32(count)
     ..u32(end - _headerBytes)
     // No undefined symbols, dyld, two-level, and position-independent or
     // without libraries of its own to offer.
@@ -127,19 +85,35 @@ void writeCommands(
     protection: 1,
   );
   if (kind case MachoLibrary(:final name)) _writeLibrary(out, 0xd, name);
-  final at = layout.linkOffset;
-  if (layout.hasFixups) {
-    _writeLinkedData(out, 0x80000034, at, links.fixups.length);
-  }
-  if (isLibrary) {
-    final bytes = links.exports.length;
-    _writeLinkedData(out, 0x80000033, at + links.exportsOffset, bytes);
-  }
-  _writeSymbolTable(out, links, at);
+  _writeFixups(out, layout, links);
+  _writeSymbolTable(out, links, layout.linkOffset);
   _writeLoaderCommands(out, kind, entryOffset, uuid);
   _writeLinkedData(out, 0x1d, signatureOffset, signatureBytes);
   if (out.length != end) {
     throw StateError('Load commands end at ${out.length}.');
+  }
+}
+
+void _writeFixups(ByteWriter out, MachoLayout layout, LinkTables links) {
+  final at = layout.linkOffset;
+  final exports = layout.kind is MachoLibrary ? links.exports.length : 0;
+  if (layout.fixups == .bindings) {
+    out
+      ..u32(0x80000022) // LC_DYLD_INFO_ONLY.
+      ..u32(_dyldInfoBytes)
+      ..zeros(8) // No rebases.
+      ..u32(at)
+      ..u32(links.fixups.length)
+      ..zeros(16) // No weak or lazy bindings.
+      ..u32(exports == 0 ? 0 : at + links.exportsOffset)
+      ..u32(exports);
+    return;
+  }
+  if (layout.fixups == .chains) {
+    _writeLinkedData(out, 0x80000034, at, links.fixups.length);
+  }
+  if (layout.kind is MachoLibrary) {
+    _writeLinkedData(out, 0x80000033, at + links.exportsOffset, exports);
   }
 }
 
@@ -215,15 +189,15 @@ void _writeText(ByteWriter out, MachoLayout layout, int base) {
 }
 
 void _writeDataConst(ByteWriter out, MachoLayout layout, int base) {
-  final hasImports = layout.importCount > 0;
-  final hasObjects = layout.constObjectBytes > 0;
+  final MachoLayout(:hasImports, :hasObjects) = layout;
+  final zeroFill = layout.fixups == .bindings;
   _writeSegment(
     out,
     '__DATA_CONST',
     address: base + layout.dataConstOffset,
     memoryBytes: pageAlign(layout.dataConstBytes),
-    fileOffset: layout.dataConstOffset,
-    fileBytes: pageAlign(layout.dataConstBytes),
+    fileOffset: zeroFill ? 0 : layout.dataConstOffset,
+    fileBytes: zeroFill ? 0 : pageAlign(layout.dataConstBytes),
     protection: 3,
     sections: hasImports && hasObjects ? 2 : 1,
     flags: 0x10, // Read-only once filled in.
@@ -236,6 +210,8 @@ void _writeDataConst(ByteWriter out, MachoLayout layout, int base) {
       base: base,
       offset: layout.dataConstOffset,
       bytes: layout.slotsBytes,
+      fileOffset: zeroFill ? 0 : null,
+      flags: zeroFill ? 1 : 0, // S_ZEROFILL.
       alignment: 3,
     );
   }

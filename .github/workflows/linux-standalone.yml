@@ -1,4 +1,4 @@
-name: Linux standalone callback callers and baseline clock
+name: Linux standalone callback callers and current controls
 
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 092fc24582b20e779477a8b57b3a041e4c2cb498
+          ref: ${{ github.sha }}
           fetch-depth: 0
           path: fixed
           persist-credentials: false
@@ -39,7 +39,7 @@ jobs:
           mkdir -p build/results
           {
             set -euxo pipefail
-            test "$(git rev-parse HEAD)" = 092fc24582b20e779477a8b57b3a041e4c2cb498
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
             git submodule update --init --depth=1 third_party/language
             git rev-parse HEAD 'HEAD^{tree}' HEAD:src/sdk/std HEAD:pub HEAD:third_party/language HEAD:third_party/co19
             date -u
@@ -243,6 +243,102 @@ jobs:
         run: |
           set -euo pipefail
           dart test test/native_callbacks_test.dart test/parallel_test.dart test/library_test.dart -r expanded | tee build/results/callbacks/callers.log
+      - name: Exercise raw startup through the wait or the last close
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test "$(uname)" = Linux;then
+            p=build/results/callbacks/isolated
+            cc -std=gnu17 -O2 -Wall -Werror .github/standalone-witness/maps.c -o "$p/maps"
+            mkdir -p "$p/empty"
+            for name in local listener;do
+              event=ppoll
+              if test "$name" = listener;then event=futex;fi
+              for mode in default strict plain;do
+                (
+                  f="$p/$name-$mode"
+                  if grep -E 'INTERP|NEEDED| UND [^ ]+' "$f.elf";then exit 1;fi
+                  test ! -s "$f.imports"
+                  cp "$f" "$p/empty/app"
+                  test "$(find "$p/empty" -type f | wc -l)" -eq 1
+                  check=()
+                  if test "$(uname -m)" = aarch64 && test "$name" = listener;then
+                    entry=$(readelf -h "$f" | awk '/Entry point address/{print $NF}')
+                    symbol=$(nm "$f" | awk '/nextTicket$/{print "0x"$1}')
+                    if test -n "$symbol";then
+                      check+=("TICKET_OFFSET=$((symbol-entry))")
+                    else
+                      test "$mode" != plain
+                    fi
+                  fi
+                  run() {
+                    tag=$1
+                    shift
+                    code=0
+                    sudo env "${check[@]}" "$p/maps" --empty "$p/empty" "$@" > "$f.$tag.out" 2> "$f.$tag.maps" || code=$?
+                    printf '%s\n' "$code" > "$f.$tag.exit"
+                    cmp "$f.closed" "$f.$tag.out"
+                    grep -Fx '# exec' "$f.$tag.maps"
+                    grep -Fx '# write' "$f.$tag.maps"
+                    awk '/^[0-9a-f]+-/ && $6 ~ /^\// && $6!="/app"{ print;exit 1 }' "$f.$tag.maps"
+                    if test "$tag" = hold;then
+                      test "$code" = 143
+                      grep -Fx "# $event" "$f.$tag.maps"
+                    else
+                      test "$code" = 0
+                      grep -Fx '# exit' "$f.$tag.maps"
+                    fi
+                  }
+                  run close
+                  run quiet quiet active
+                  if test "${#check[@]}" != 0;then
+                    check+=(WITHHOLD_ATOMICS=1)
+                    run baseline
+                    grep 'selects ldaxr' "$f.baseline.maps"
+                  fi
+                  check+=(WAIT_FOR_OWNER=1)
+                  run hold hold
+                  if test "$name" = local && test "$mode" = plain;then
+                    grep -Fx '# gettid' "$f.hold.maps"
+                    if grep -iE 'tpidr_el0|%fs:' "$f.list";then exit 1;fi
+                  fi
+                )
+              done
+            done
+          fi
+      - name: Enter the same image recursively and exit with a live callback
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test "$(uname)" = Linux;then
+            case "$(uname -m)" in
+              aarch64) target=linux-arm64;;
+              x86_64) target=linux-x64;;
+            esac
+            for mode in default strict plain;do
+              flags=(--report-backend --symbols)
+              if test "$mode" != default;then flags+=(--only-ssa);fi
+              if test "$mode" = plain;then flags+=(--no-simplify-mir);fi
+              for kind in object static shared;do
+                case "$kind" in object) ext=o;; static) ext=a;; shared) ext=so;; esac
+                d="build/results/callbacks/reentry/$mode/$kind"
+                mkdir -p "$d"
+                file="$d/reentry.$ext"
+                build/dartc test/library/reentry.dart "${flags[@]}" --kind "$kind" --header "$d/reentry.h" -o "$file" | tee "$d/owner"
+                grep -Fx "backend=ssa target=$target" "$d/owner"
+                readelf -Whlds "$file" > "$d/elf"
+                objdump -d "$file" > "$d/listing"
+                grep -E '(<[^>]*\.(sum|outer|inner)>|<inner>|<outer>):' "$d/listing" | head -10
+                if grep -E 'INTERP|NEEDED| UND [^ ]+' "$d/elf";then exit 1;fi
+                cc -std=gnu17 -O2 -Wall -Werror -iquote "$d" test/library/reentry.c "$file" '-Wl,-rpath,$ORIGIN' -pthread -o "$d/enter"
+                (cd "$d"; readelf -Wd enter > caller.elf; ./enter > answer 2> error)
+                printf '33\n4950\n' | cmp - "$d/answer"
+                test ! -s "$d/error"
+              done
+            done
+          fi
       - name: Verify and prepare the independent callback controls
         working-directory: fixed
         shell: bash
@@ -263,7 +359,7 @@ jobs:
           sed 's/getenv("DYLD_INSERT_LIBRARIES") || getenv("LD_PRELOAD")/getenv("DARTC_CALLBACK_CLOCK")/' ../fixtures/measure270/control/probe.c > "$c/probe.c"
           grep -F DARTC_CALLBACK_CLOCK "$c/clock.c"
           grep -F DARTC_CALLBACK_CLOCK "$c/probe.c"
-          sed -e "s|timer=root/'bench/native/heap_calls/clock.c'|timer=src/'clock.c'|" ../fixtures/measure270/control/measure.py > "$c/measure.py"
+          sed -e "/^    for name in .*assert b'pthread_create'/s|assert \\(.*\\)$|assert (\\1) == mac|" -e "s|timer=root/'bench/native/heap_calls/clock.c'|timer=src/'clock.c'|" ../fixtures/measure270/control/measure.py > "$c/measure.py"
           grep "timer=src/" "$c/measure.py"
           cp "$c"/{clock.c,probe.c,measure.py} build/results/callbacks/
           cd build/callbacks
@@ -271,6 +367,27 @@ jobs:
           cp ../dartc out/dartc
           git rev-parse HEAD > out/revision
           shasum -a 256 out/dartc control/{clock.c,probe.c,measure.py}
+      - name: Call the explicit function imports and read the data symbol
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test "$(uname)" = Linux;then
+            c=build/callbacks/control
+            o=build/results/callbacks/imports
+            mkdir -p "$o"
+            cp build/dartc "$o/dartc"
+            # Reuse the process, named and public ELF object controls. The other
+            # programs in the original matrix are built by separate product suites.
+            sed '/^for name in /,/^for label,handle/{ /^for label,handle/!d; }' "$c/dependencies.py" > "$c/lookup.py"
+            grep -F "('named'," "$c/lookup.py"
+            cp "$c"/{lookup.py,providers.dart,providers.c} "$o/"
+            python3 -B "$c/lookup.py" "$o" 2>&1 | tee "$o/provider.log"
+            for lib in direct data modern;do
+              readelf -Whldrs "$o/$lib.so" > "$o/$lib.elf"
+            done
+            (cd "$o"; LD_DEBUG=libs,files ./providers > debug.out 2> debug.trace)
+          fi
       - name: Record matched command, hot, startup and lifetime timings
         working-directory: fixed
         shell: bash
@@ -292,9 +409,22 @@ jobs:
           mkdir -p "$p"
           if test -d build/callbacks/out/metrics;then cp -R build/callbacks/out/metrics "$p/";fi
           if test -f build/callbacks/out/probe;then cp build/callbacks/out/{probe,async-c,async-asm,sync-c,sync-asm} "$p/";fi
+      - name: Tabulate each workload with the measured revision of bench/compare.dart
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/row-report
+          cp bench/{answers,format,measurements,programs,references}.dart build/row-report/
+          sed -e 's/^Future<void> main(/Future<void> runComparison(/' bench/compare.dart |
+            awk '{ print } /^part .measurements[.]dart/ { print "part \"summary.dart\";" }' > build/row-report/compare.dart
+          cp .github/standalone-witness/summary.inc build/row-report/summary.dart
+          dart analyze build/row-report
+          dart run build/row-report/compare.dart - build/results/callbacks/metrics/batch-*.jsonl >build/results/performance.tsv
+          wc -l build/results/performance.tsv
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: callbacks-base-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: callbacks-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error

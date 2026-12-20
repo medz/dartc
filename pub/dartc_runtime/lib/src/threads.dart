@@ -13,7 +13,7 @@ enum WorkerHost() {
 }
 
 const _synchronization = {
-  _abortProcess: 0,
+  abortProcess: 0,
   _mutexLock: 1,
   _mutexUnlock: 1,
   _wait: 2,

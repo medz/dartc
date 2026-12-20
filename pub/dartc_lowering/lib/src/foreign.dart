@@ -9,6 +9,34 @@ AccessWidth _width(int bytes) => switch (bytes) {
 };
 
 extension on _Lowering {
+  /// Compare the still-live owner before any
+  /// context read. Darwin leaves comparison of unequal handles to POSIX.
+  Null _checkOwner() {
+    final stop = _label(), enter = _label();
+    final thread = _add(callbackThread.identity);
+    final owner = _add(LoadWord(_add(DataAddress(callbackState)), .word));
+    var same = _add(EqualI64(thread, owner));
+    if (!callbackThread.linux) {
+      final compare = _label();
+      _split(Branch(same, Edge(enter), Edge(compare)), compare, const []);
+      final check = _add(CallDirect(sameThread, [thread, owner]));
+      same = _add(ZeroExtendI32(check));
+    }
+    _split(
+      Branch(same, Edge(enter), Edge(stop)),
+      stop,
+      const [],
+      cold: !callbackThread.linux,
+    );
+    _split(
+      Return(_add(CallDirect(abortProcess, []))),
+      enter,
+      const [],
+      cold: true,
+    );
+    return null;
+  }
+
   WordOp _view(ValueId base, int offset) =>
       offset == 0 ? CopyI64(base) : AddI64(base, _number(offset));
 

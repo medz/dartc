@@ -100,14 +100,23 @@ List<Fragment> _linuxFunctions(
 
 const _start = (library: 'dartc', name: 'start');
 
+const _hwcap = 'dartc.hwcap';
+
 List<LirFunction> _helpers(
   Target target,
   Set<String> called,
   int? lineBytes, {
   required bool direct,
   required bool local,
+  required int sites,
   GeneralTags? general,
 }) => [
+  if (called.contains(_serviceSymbol(openCallback)))
+    ...callbackServices(
+      sites,
+      (id) => called.contains(_serviceSymbol(id)),
+      linux: target.system == .linux,
+    ),
   if (general != null) ..._stringServices(called, general),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
@@ -178,6 +187,7 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   ByteData? initial,
   Fragment Function(LirFunction) compile,
   GeneralTags? general,
+  _Callbacks callbacks,
 ) {
   final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
   final called = {
@@ -197,6 +207,7 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     called,
     mode: mode,
     events: events,
+    callbacks: callbacks,
     initial: initial,
   );
   // The command is public and the first private body has no predecessor
@@ -213,12 +224,26 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     lineBytes,
     direct: mode == .direct,
     local: layouts == null,
+    sites: callbacks.count,
     general: general,
   );
-  for (final helper in helpers) {
-    final f = compile(helper);
+  void addService(Fragment f) {
     called.addAll(f.relocations.map((r) => r.symbol));
     code.fragments.add(f);
+  }
+
+  for (final helper in helpers) {
+    addService(compile(helper));
+  }
+  final ticket = _serviceSymbol(nextTicket);
+  if (target == .linuxArm64 && called.contains(ticket)) {
+    addService(
+      arm64Ticket(
+        ticket,
+        capabilities: _hwcap,
+        lseMask: 1 << 8, // HWCAP_ATOMICS
+      ),
+    );
   }
   return (entry, called);
 }
@@ -248,9 +273,11 @@ Fragment _compileService(
 
 /// Follow references from the actual code, omitting constants removed
 /// by optimization. Shared children have one read-only symbol.
-(Map<String, Uint8List>, Map<String, DataFragment>) _objects(
+({Map<String, Uint8List> plain, Map<String, DataFragment> pointers}) _objects(
   Set<String> called,
   Map<String, ConstantData> pool,
+  Map<String, String> literals,
+  Map<String, Uint8List> constants,
 ) {
   final plain = <String, Uint8List>{};
   final data = <String, DataFragment>{};
@@ -283,7 +310,15 @@ Fragment _compileService(
       data[name] = DataFragment(bytes, pointers, writable: false, alignment: 8);
     }
   }
-  return (plain, data);
+  return (
+    plain: {
+      for (final e in literals.entries)
+        if (called.contains(e.value)) e.value: textConstant(e.key),
+      ...constants,
+      ...plain,
+    },
+    pointers: data,
+  );
 }
 
 /// Link a closed command with borrowed arguments.
@@ -299,6 +334,7 @@ CommandImage _linkCommand(
   required InitialGrant? grant,
   required Map<String, String> literals,
   required Map<String, ConstantData> constants,
+  required _Callbacks callbacks,
   required GeneralTags? general,
   required _Bindings bindings,
   SsaCodeContract? contract,
@@ -319,14 +355,14 @@ CommandImage _linkCommand(
     initial,
     (fn) => _compileService(target, fn, imports, symbolOf),
     general,
+    callbacks,
   );
   final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
-  final anchor = (mapsEntry ? entry : first).symbol;
   final start = entry?.symbol ?? symbolOf(main);
   final image = assembleProgram(
     target,
     code,
-    anchor: anchor,
+    anchor: (mapsEntry ? entry : first).symbol,
     entry: start,
     heap: layouts == null
         ? null
@@ -334,26 +370,23 @@ CommandImage _linkCommand(
             layouts,
             everyAllocation: collectsAlways,
             frames: _frameUses(fragments),
+            roots: callbacks.roots(called),
           ),
     grant: grant,
     contract: contract,
     privateFunctions: private..remove(start),
   );
-  final (plain, pointers) = _objects(called, constants);
+  final data = _objects(called, constants, literals, image.constants);
   final object = NativeObject(
     image.text,
     alignment: 8,
     externals: imports,
-    constants: {
-      for (final e in literals.entries)
-        if (called.contains(e.value)) e.value: textConstant(e.key),
-      ...image.constants,
-      ...plain,
-    },
-    objects: {bindingData: ?backed, ...pointers},
+    constants: data.plain,
+    objects: {bindingData: ?backed, ...data.pointers},
     // Keep the Mach-O heap first for _compileFunction's single ADRP.
     zeroFill: {
       ...image.zeroFill,
+      ...callbacks.storage(called),
       if (backed == null && bindings.bytes.isNotEmpty)
         bindingData: bindings.bytes.length,
     },
@@ -364,6 +397,7 @@ CommandImage _linkCommand(
     identifier: identifier,
     namesFunctions: namesFunctions,
     entry: image.entry!,
+    capabilities: called.contains(_hwcap) ? _hwcap : null,
   );
 }
 
@@ -375,6 +409,7 @@ LirFunction? _commandEntry(
   Set<String> called, {
   required _Arguments mode,
   required bool events,
+  required _Callbacks callbacks,
   required ByteData? initial,
 }) {
   if (mode == .direct) return null;
@@ -384,9 +419,16 @@ LirFunction? _commandEntry(
           called.contains(_serviceSymbol(decimalLine)) ||
           called.contains(_serviceSymbol(commandError)));
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
+  final registered = called.contains(_serviceSymbol(openCallback));
+  final single = callbacks.single?.body;
+  final local = called.contains(callbackState);
+  final listeners =
+      single != null || called.contains(_serviceSymbol(postCallback));
   if (mode == .unused &&
       !ignoreBrokenPipes &&
       !events &&
+      !registered &&
+      !local &&
       !resources &&
       initial == null) {
     return null;
@@ -403,8 +445,27 @@ LirFunction? _commandEntry(
     }
   }
   final arguments = _commandArguments(block, mode, ignoreBrokenPipes);
-  final result = block.add(CallDirect(main, arguments));
-  final end = events ? deliverEvents(builder, block) : block;
+  final invoke = registered || local
+      ? startCallbacks(
+          builder,
+          block,
+          thread: callbacks.thread,
+          local: local,
+          listeners: listeners,
+        )
+      : block;
+  final result = invoke.add(CallDirect(main, arguments));
+  final owner = registered
+      ? receiveCallbacks(
+          builder,
+          invoke,
+          sites: callbacks.count,
+          linux: callbacks.thread.linux,
+          listeners: listeners,
+          single: single,
+        )
+      : invoke;
+  final end = events ? deliverEvents(builder, owner) : owner;
   if (resources) end.add(CallDirect(closeResourcesAtExit, []));
   end.end = Return(result);
   return builder.finish();
