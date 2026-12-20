@@ -68,6 +68,16 @@ int main(int argc,char **argv) {
     if(WIFSIGNALED(status)) return 128+WTERMSIG(status);
     signal=WSTOPSIG(status);
     if((status>>16)==PTRACE_EVENT_EXEC) {snapshot(pid,"exec");signal=0;}
+    if(signal==SIGSEGV) {
+      siginfo_t fault;
+      struct ptrace_syscall_info info;
+      if(ptrace(PTRACE_GETSIGINFO,pid,0,&fault)<0) fail("signal");
+      if(ptrace(PTRACE_GET_SYSCALL_INFO,pid,sizeof info,&info)<0) fail("regs");
+      fprintf(stderr,"fault %p code %d ip %#llx sp %#llx\n",fault.si_addr,
+              fault.si_code,(unsigned long long)info.instruction_pointer,
+              (unsigned long long)info.stack_pointer);
+      snapshot(pid,"fault");
+    }
     if(signal==(SIGTRAP|0x80)) {
       struct ptrace_syscall_info info;
       if(ptrace(PTRACE_GET_SYSCALL_INFO,pid,sizeof info,&info)<0) fail("syscall");
