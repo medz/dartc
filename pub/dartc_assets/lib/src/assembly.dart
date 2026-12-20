@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -11,20 +12,24 @@ final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
 
   this {
     for (final MapEntry(key: id, value: supply) in supplies.entries) {
-      // A hook can provide strings that could never occur in argv. Neither
-      // the lookup keys nor the library names may end early in a C string.
-      if (id.contains('\x00')) {
-        throw AssetFailure(
-          'Asset ID ${id.replaceAll('\x00', r'\0')} contains NUL.',
-        );
-      }
+      _checkName(id, 'ID', id);
       final name = switch (supply) {
         LibraryFile(:final path) => path,
         SystemLibrary(:final name) => name,
         InProcess() => null,
       };
-      if (name != null && name.contains('\x00')) {
-        throw AssetFailure('Asset $id: library name contains NUL.');
+      if (name != null) _checkName(id, 'library name', name);
+    }
+  }
+
+  // A hook can provide strings that could never occur in argv. The native
+  // loader sees NUL-terminated UTF-8. A zero truncates the name, and an
+  // unpaired surrogate encodes to the same bytes as U+FFFD.
+  static void _checkName(String id, String field, String value) {
+    for (final point in value.runes) {
+      if (point == 0 || point >= 0xd800 && point <= 0xdfff) {
+        final reason = point == 0 ? 'NUL' : 'an unpaired surrogate';
+        throw AssetFailure('Asset ${jsonEncode(id)}: $field contains $reason.');
       }
     }
   }

@@ -103,11 +103,18 @@ void _options() {
 }
 
 void _supplies() {
-  test('a native lookup cannot accept a prefix of a supplied name', () {
-    for (final supplies in [
-      {'a\x00b': const InProcess()},
-      {'a': SystemLibrary('b\x00c')},
-      {'a': LibraryFile('dir\x00/c')},
+  test('a native name must encode losslessly as a C string', () {
+    final names = {
+      'a\u{10000}': const InProcess(),
+      'a\uFFFD': const InProcess(),
+    };
+    expect(AssetDemands(names).placements.keys, orderedEquals(names.keys));
+    for (final (supplies, cause) in [
+      ({'a\x00b': const InProcess()}, 'NUL'),
+      ({'a': SystemLibrary('b\x00c')}, 'NUL'),
+      ({'a': LibraryFile('dir\x00/c')}, 'NUL'),
+      ({'a\uD800': const InProcess()}, 'unpaired surrogate'),
+      ({'a': SystemLibrary('b\uDC00')}, 'unpaired surrogate'),
     ]) {
       expect(
         () => AssetDemands(supplies),
@@ -115,7 +122,7 @@ void _supplies() {
           isA<AssetFailure>().having(
             (e) => e.message,
             'cause',
-            contains('NUL'),
+            contains(cause),
           ),
         ),
       );
