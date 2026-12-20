@@ -937,7 +937,8 @@ detached block. The next block sees the values written at its exit.
 A pointer in the payload still belongs to the
 caller until delivery completes. The [example](test/callbacks/listener.dart)
 arranges to free it in the receiving callback. The sender never reads the
-Dart heap.
+Dart heap. A command with only listeners needs no suspended Dart frame
+across a C call. Its owner can drain the queue only after returning from C.
 
 The [registration](pub/dartc_runtime/lib/src/callbacks.dart) owns a traced
 closure context while open or while a delivery is outstanding.

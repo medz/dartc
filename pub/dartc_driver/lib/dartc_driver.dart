@@ -209,7 +209,11 @@ final class ObjectPlan(
     _code.general = _mir.generalTags;
     _code.constants = _mir.constants;
     final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
-    if (_mir.callbackCount != 0 && heap.isNotEmpty) _nativeExits(selected);
+    // Only a synchronous callback can enter Dart while C holds this stack.
+    // A listener only posts. Its owner drains outside the foreign call.
+    if (heap.isNotEmpty && reached.contains(checkCallbackThread)) {
+      _nativeExits(selected);
+    }
     // Without a traced context the queue never needs a release record.
     // A unique destination can then be carried by the consumer alone.
     final listener = _mir.singleListener;
