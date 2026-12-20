@@ -230,11 +230,11 @@ In the Dart API, pass `CompileOptions(target: hostTarget!)` to
 or the `target` argument currently selects `Target.macosArm64`, including
 on Linux. [Target options](pub/dartc/lib/src/api/options.dart)
 
-On all three targets, dartc uses SSA by default for the executable, object and
-static library code it supports. The existing compiler handles the rest and
-still builds shared library bodies. Use `--report-backend` to see which
-compiler built an executable. For a program that must use SSA throughout,
-combine it with `--only-ssa`. [Backend checks](ARCHITECTURE.md#native-acceptance)
+On all three targets, dartc uses SSA by default for the executable, object,
+static library and shared library code it supports. The existing compiler
+handles the rest. Use `--report-backend` to see which compiler built the
+output. For a program that must use SSA throughout, combine it with
+`--only-ssa`. [Backend checks](ARCHITECTURE.md#native-acceptance)
 
 ## Know what to expect
 
@@ -264,9 +264,9 @@ dartc <source.dart> -o <output> [options]
 | `-D<name>=<value>` | Declare a value for `fromEnvironment`. Also `--define`. |
 | `--enable-asserts` | Check assertions. |
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
-| `--only-ssa` | Require the entire executable to use SSA. Report unsupported code at its source position and write no executable. |
+| `--only-ssa` | Require the entire output to use SSA. Report unsupported code at its source position and write nothing. |
 | `--parallel` | Experimental. Let generated SSA code run independent work on native threads. The work and the CPUs available at run time determine the thread count. Off by default. |
-| `--report-backend` | Report the executable's target, actual backend (`ssa`, `mixed` or `legacy`) and any fallback reason. |
+| `--report-backend` | Report the output's target, actual backend (`ssa`, `mixed` or `legacy`) and any fallback reason. |
 | `--asset <id>=<supply>` | Supply the code asset that `@Native` functions or `DynamicLibrary.codeAsset` name by `<id>`: a dynamic library file, which is copied to `lib/` beside the executable, `system:<name>` for a library the system loads by name, or `process`. Repeatable. An ID with no supply is looked up in the process. |
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
 | `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |

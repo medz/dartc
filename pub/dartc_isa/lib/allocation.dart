@@ -460,6 +460,35 @@ base class RegisterAllocation(
     return slots++;
   }
 
+  /// Takes a register in [pool] from the value among [holders] that ends
+  /// last, after [value], and is used less often, and moves it to a slot.
+  /// The value read again sooner keeps a register, unless that costs more
+  /// accesses to memory than it saves.
+  int? _evict(ValueId value, Iterable<int> pool, Iterable<ValueId> holders) {
+    int? register(ValueId v) => switch (locations[v]!) {
+      final at when at.isRegister && pool.contains(at.register) => at.register,
+      _ => null,
+    };
+    ValueId? last;
+    var latest = _intervals[value]!.$2;
+    for (final other in holders) {
+      if (register(other) != null && _intervals[other]!.$2 > latest) {
+        (last, latest) = (other, _intervals[other]!.$2);
+      }
+    }
+    if (last == null || uses(last) >= uses(value)) return null;
+    final taken = register(last);
+    if (holders.any((o) => o != last && register(o) == taken)) return null;
+    final (start, end) = _intervals[last]!;
+    locations[last] = .inSlot(
+      _slotFor(last, [
+        for (final MapEntry(key: other, value: (s, e)) in _intervals.entries)
+          if (other != last && s <= end && start <= e) other,
+      ]),
+    );
+    return taken;
+  }
+
   /// The slot [value] lives in, if any.
   int? _slotOf(ValueId value) => switch (locations[value]) {
     final at? when !at.isRegister => at.slot,
@@ -497,15 +526,17 @@ base class RegisterAllocation(
       while (division < _divides.length && _divides[division] < start) {
         division++;
       }
+      bool holds(ValueId other) =>
+          !local ||
+          _origin[other] == block ||
+          (_lastRead[block]![other] ?? -1) >= start;
+      final fixed = division < _divides.length && _divides[division] <= end
+          ? [registers.division!.quotient, registers.division!.remainder]
+          : const <int>[];
       final busy = {
-        if (division < _divides.length && _divides[division] <= end) ...[
-          registers.division!.quotient,
-          registers.division!.remainder,
-        ],
+        ...fixed,
         for (final other in active)
-          if (!local ||
-              _origin[other] == block ||
-              (_lastRead[block]![other] ?? -1) >= start)
+          if (holds(other))
             if (locations[other]! case final at when at.isRegister) at.register,
       };
       final crosses = _preserve.contains(value);
@@ -516,7 +547,13 @@ base class RegisterAllocation(
       final pool = crosses
           ? preserved
           : (floating ? registers.doubles : registers.words);
-      final register = _registerFor(value, pool, busy);
+      final register =
+          _registerFor(value, pool, busy) ??
+          _evict(
+            value,
+            pool.where((r) => !fixed.contains(r)),
+            active.where(holds),
+          );
       if (register == null) {
         locations[value] = .inSlot(_slotFor(value, active));
       } else {
@@ -547,6 +584,13 @@ base class RegisterAllocation(
       if (locations[partner] case final at?
           when at.isRegister && available(at.register)) {
         return at.register;
+      }
+    }
+    // A register the function already preserves costs nothing more, and
+    // leaves an edge to a value that lives across a call nothing to move.
+    if (partners.any(_preserve.contains)) {
+      if (this.saved.where(available).firstOrNull case final kept?) {
+        return kept;
       }
     }
     return saved ?? pool.where((r) => !busy.contains(r)).firstOrNull;

@@ -7,14 +7,14 @@ import 'package:test/test.dart';
 
 import 'support/compile.dart';
 
-/// C programs call Dart functions that `pub/` compiles into an object or a
-/// static library, through the header it writes.
+/// C programs call Dart functions that `pub/` compiles into an object, a
+/// static library or a shared library, through the header it writes.
 void main() {
   final plain = CompileOptions(target: target);
   for (final (program, kind, options, callerSource, bodies, mixed, output) in [
     // Dart's addition wraps where C's would overflow. Each list_sum call
     // allocates its own list, in both MIR modes and collecting always.
-    for (final kind in [LibraryKind.object, LibraryKind.static])
+    for (final kind in LibraryKind.values)
       for (final options in [
         plain,
         CompileOptions(target: target, optimizations: {}),
@@ -30,19 +30,20 @@ void main() {
           '5 1 -2147483648 1333333000 10201\n',
         ),
     // A straight-line entry that allocates still takes turns with the heap.
-    for (final options in [
-      plain,
-      CompileOptions(target: target, optimizations: {}),
-    ])
-      (
-        'pairs',
-        LibraryKind.object,
-        options,
-        'threads',
-        ['pairSum'],
-        false,
-        '40000000000\n',
-      ),
+    for (final kind in [LibraryKind.object, LibraryKind.shared])
+      for (final options in [
+        plain,
+        CompileOptions(target: target, optimizations: {}),
+      ])
+        (
+          'pairs',
+          kind,
+          options,
+          'threads',
+          ['pairSum'],
+          false,
+          '40000000000\n',
+        ),
     (
       'bindings',
       LibraryKind.object,
@@ -53,7 +54,8 @@ void main() {
       '11 15\n',
     ),
     // The native entry resumes a generic callback and catches its throw.
-    ('features', LibraryKind.static, plain, 'features', ['step'], true, '13\n'),
+    for (final kind in [LibraryKind.static, LibraryKind.shared])
+      ('features', kind, plain, 'features', ['step'], true, '13\n'),
   ]) {
     final mode = options.optimizations.isEmpty
         ? ' without MIR optimization'
@@ -64,8 +66,13 @@ void main() {
       final work = Directory.systemTemp.createTempSync('dartc-library-');
       addTearDown(() => work.deleteSync(recursive: true));
       final source = File('test/library/$program.dart').absolute.path;
-      final library = '${work.path}/$program.${kind == .object ? 'o' : 'a'}';
-      final (:bytes, :header) = await buildLibrary(
+      final extension = switch (kind) {
+        .object => 'o',
+        .static => 'a',
+        .shared => target == .macosArm64 ? 'dylib' : 'so',
+      };
+      final library = '${work.path}/$program.$extension';
+      final (:bytes, :header, backend: _, fallback: _) = await buildLibrary(
         source,
         kind,
         await packagedSdk(target),
@@ -90,6 +97,7 @@ void main() {
         work.path,
         File('test/library/$callerSource.c').absolute.path,
         library,
+        if (kind == .shared) '-Wl,-rpath,${work.path}',
         if (mixed) '-lm',
         '-pthread',
         '-o',
@@ -121,5 +129,93 @@ void main() {
       final run = await Process.run(executable, const []);
       expect((run.exitCode, run.stdout), (0, '1333333000\n'));
     }
+  });
+
+  test('a command builds a shared library a C host loads', () async {
+    final work = Directory.systemTemp.createTempSync('dartc-library-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    final library =
+        '${work.path}/steps.${target == .macosArm64 ? 'dylib' : 'so'}';
+    final loader = '${work.path}/loader';
+    final cc = await Process.run('cc', [
+      '-Wall',
+      '-Werror',
+      File('test/library/loader.c').absolute.path,
+      if (target != .macosArm64) '-ldl',
+      '-o',
+      loader,
+    ]);
+    expect(cc.exitCode, 0, reason: '${cc.stderr}');
+    for (final strict in [false, true]) {
+      final result = await command([
+        'test/library/steps.dart',
+        '--kind',
+        'shared',
+        if (strict) '--only-ssa',
+        '--report-backend',
+        '-o',
+        library,
+      ]);
+      expect(result, (
+        code: 0,
+        output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
+        errors: '',
+      ));
+      final run = await Process.run(loader, [library]);
+      expect(
+        (run.exitCode, run.stdout),
+        (0, '5 1333333000\n'),
+        reason: '${run.stderr}',
+      );
+    }
+    // A host's own library that links the object returns the heap too.
+    final object = '${work.path}/steps.o',
+        host = '${work.path}/host.${target == .macosArm64 ? 'dylib' : 'so'}';
+    expect(
+      (await command([
+        'test/library/steps.dart',
+        '--kind',
+        'object',
+        '--only-ssa',
+        '-o',
+        object,
+      ])).code,
+      0,
+    );
+    final linked = await Process.run('cc', ['-shared', object, '-o', host]);
+    expect(linked.exitCode, 0, reason: '${linked.stderr}');
+    final run = await Process.run(loader, [host]);
+    expect(
+      (run.exitCode, run.stdout),
+      (0, '5 1333333000\n'),
+      reason: '${run.stderr}',
+    );
+  });
+
+  test('a mixed library names what SSA left out', () async {
+    final work = Directory.systemTemp.createTempSync('dartc-library-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    List<String> arguments(bool strict) => [
+      'test/library/features.dart',
+      '--kind',
+      'shared',
+      if (strict) '--only-ssa',
+      '--report-backend',
+      '-o',
+      '${work.path}/features',
+    ];
+    final mixed = await command(arguments(false));
+    expect(mixed.code, 0, reason: mixed.errors);
+    // The C entry is an async function's caller, which SSA leaves out.
+    expect(
+      mixed.output,
+      'backend=mixed target=${target.label.replaceAll('_', '-')}\n'
+      '${File('test/library/features.dart').absolute.path}:7:6: '
+      'Not supported yet: '
+      'a C entry outside the SSA subset.\n',
+    );
+    final strict = await command(arguments(true));
+    expect(strict.code, isNot(0));
+    expect(strict.errors, contains('this library requires SSA'));
   });
 }

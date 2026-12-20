@@ -372,10 +372,11 @@ lineCommand(CallInputs inputs, {required bool linux, required bool vector}) {
   );
 }
 
-PageServices _pages({required bool linux}) => (
+PageServices _pages({required bool linux, String? release}) => (
   map: (library: 'libc', name: 'mmap'),
   abort: (library: 'libc', name: 'abort'),
   anonymous: linux ? 0x20 : 0x1000, // MAP_ANONYMOUS
+  release: release,
 );
 
 FrameUses _frameUses(Iterable<Fragment> functions) {

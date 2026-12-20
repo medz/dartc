@@ -1,5 +1,8 @@
 part of '../dartc_lowering.dart';
 
+/// The smallest page on a supported target, which none maps at address zero.
+const _unmappedBytes = 4096;
+
 /// A value check can precede the link read in a different block.
 /// The largest offset supplies only a guess, never a layout guarantee.
 Map<ValueId, int> _lastReads(MirFunction f) {
@@ -17,32 +20,103 @@ Map<ValueId, int> _lastReads(MirFunction f) {
 extension on _Lowering {
   /// A run of adjacent instances can be walked without waiting for the
   /// previous load to produce the next address. Always check the link first.
-  /// The cold edge carries the actual reference, including null at the end,
-  /// so no value of this trip stays live past its own block.
-  Transfer _walk(Jump back) {
-    final edge = back.edge;
+  /// The miss edge carries the actual reference, including null at the end,
+  /// so no value of this trip stays live past its own block. A trip that
+  /// first decides whether to leave predicts only after it decides to
+  /// continue, and its miss, which a short walk takes at its last link,
+  /// follows the prediction.
+  Transfer _walk(Transfer end) {
+    switch (end) {
+      case Jump(:final edge):
+        final guess = _walked(edge);
+        if (guess == null) return end;
+        final miss = _label();
+        final carried = [for (final _ in edge.arguments) _fresh()];
+        _cold.add((
+          _blocks.length + 1,
+          miss,
+          carried,
+          const [],
+          Jump(Edge(edge.block, carried)),
+        ));
+        return guess(miss);
+      case Branch(:final condition, :final yes, :final no):
+        for (final (edge, other) in [(yes, no), (no, yes)]) {
+          final guess = _walked(edge);
+          if (guess == null) continue;
+          final predicting = _label(), miss = _label();
+          final carried = [for (final _ in edge.arguments) _fresh()];
+          _split(
+            edge == yes
+                ? Branch(condition, Edge(predicting), other)
+                : Branch(condition, other, Edge(predicting)),
+            predicting,
+            [],
+          );
+          _split(guess(miss), miss, carried);
+          return Jump(Edge(edge.block, carried));
+        }
+        return end;
+      case Return():
+        return end;
+    }
+  }
+
+  /// Checks the edge's trip against the instance below the current one,
+  /// when the edge carries the next reference this block loaded. The miss
+  /// receives the edge's own arguments.
+  Branch Function(BlockId miss)? _walked(Edge edge) {
     for (final (value, op) in _definitions) {
       if (op is! LoadReference) continue;
       final i = edge.arguments.indexOf(value);
       if (i < 0) continue;
       final test = function.blocks.firstWhere((b) => b.id == edge.block);
-      if (test.end is! Branch || test.parameters[i] != op.address) continue;
       final last = _lastFields[op.address] ?? op.offset;
-      final earlier = _offset(op.address, -last - 8);
-      final expected = [...edge.arguments]..[i] = earlier;
-      final miss = _label();
-      final carried = [for (final _ in edge.arguments) _fresh()];
-      _cold.add((
-        _blocks.length + 1,
-        miss,
-        carried,
-        const [],
-        Jump(Edge(test.id, carried)),
-      ));
-      final equal = _add(EqualI64(value, earlier));
-      return Branch(equal, Edge(test.id, expected), Edge(miss, edge.arguments));
+      final past = _pastNullTest(test, i, last + 8);
+      final current = past == null
+          ? test.parameters[i]
+          : function.blocks.firstWhere((b) => b.id == past).parameters[i];
+      if (test.end is! Branch || current != op.address) continue;
+      return (miss) {
+        final earlier = _offset(op.address, -last - 8);
+        final expected = [...edge.arguments]..[i] = earlier;
+        return Branch(
+          _add(EqualI64(value, earlier)),
+          Edge(past ?? test.id, expected),
+          Edge(miss, edge.arguments),
+        );
+      };
     }
-    return back;
+    return null;
+  }
+
+  /// No supported target maps the first page, where null points, so the
+  /// word [distance] below a live instance is not null when that distance
+  /// is below a page. A hit names such an instance and can enter past a
+  /// header that only tests it for null and forwards its parameters.
+  BlockId? _pastNullTest(BasicBlock<MirOp> test, int i, int distance) {
+    if (distance >= _unmappedBytes) return null;
+    if (_nullTest(test) case (final value, _, final no)
+        when value == test.parameters[i] &&
+            _sameEdge(no, Edge(no.block, test.parameters)) &&
+            !_readOutside(test)) {
+      return no.block;
+    }
+    return null;
+  }
+
+  /// Whether a block other than [test] reads what [test] receives or
+  /// defines, which a trip past [test] would leave behind.
+  bool _readOutside(BasicBlock<MirOp> test) {
+    final own = {...test.parameters, for (final (v, _) in test.definitions) v};
+    return function.blocks.any(
+      (b) =>
+          b.id != test.id &&
+          [
+            for (final (_, op) in b.definitions) ...mirInputs(op),
+            ...b.end.inputs,
+          ].any(own.contains),
+    );
   }
 
   /// A batch contains only complete objects. Its fields cannot be observed
@@ -68,18 +142,22 @@ extension on _Lowering {
         end = _number(bounds.maximum);
         bytes = _number(bounds.maximum * size);
       } else {
-        _split(Branch(n, Edge(miss), Edge(more, [zero])), miss, []);
+        if (!chain.nonEmpty) {
+          _split(Branch(n, Edge(miss), Edge(more, [zero])), miss, []);
+        }
         end = n;
         bytes = _add(MulI64(n, width));
       }
     } else {
       i = _fresh();
       tail = _fresh();
-      _split(Branch(n, Edge(miss, [zero, zero]), Edge(done, [zero])), miss, [
-        i,
-        tail,
-      ]);
-      end = _batchEnd(n, i, size, zero);
+      final first = Edge(miss, [zero, zero]);
+      _split(
+        chain.nonEmpty ? Jump(first) : Branch(n, first, Edge(done, [zero])),
+        miss,
+        [i, tail],
+      );
+      end = _batchEnd(n, i, size, zero, chain.nonEmpty);
       bytes = _add(MulI64(_add(SubI64(end, i)), width));
     }
     final base = _reserve(_fresh(), chain.classTag, bytes, batch: true);
@@ -122,10 +200,18 @@ extension on _Lowering {
     _allocation = null;
   }
 
-  ValueId _batchEnd(ValueId n, ValueId i, int bytes, ValueId zero) {
+  /// A negative length never ends, so its batches stay full.
+  ValueId _batchEnd(
+    ValueId n,
+    ValueId i,
+    int bytes,
+    ValueId zero,
+    bool nonEmpty,
+  ) {
     final count = everyAllocation ? 1 : heapFormat.batchLength(bytes);
     final through = _offset(i, count);
     final sooner = _add(SelectI64(_add(SignedLessI64(n, through)), n, through));
+    if (nonEmpty) return sooner;
     return _add(SelectI64(_add(SignedLessI64(n, zero)), through, sooner));
   }
 

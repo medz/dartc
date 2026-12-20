@@ -21,6 +21,8 @@ MirFunction chainLoops(MirFunction body) {
 }
 
 typedef _ChainStep = ({
+  BlockId entry,
+  List<ValueId> initial,
   BasicBlock<MirOp> body,
   ValueId made,
   ValueId bump,
@@ -51,15 +53,30 @@ MirFunction _joined(MirFunction f, BasicBlock<MirOp> header, _ChainStep step) {
   final i2 = ValueId(f.valueLimit), head2 = ValueId(f.valueLimit + 1);
   final renamed = {i: i2, head: head2};
   ValueId use(ValueId v) => renamed[v] ?? v;
+  // Only the entry reaches the header now, so its parameters are what the
+  // entry passes.
+  final [first, none] = step.initial;
+  final initial = {i: first, head: none};
+  ValueId start(ValueId v) => initial[v] ?? v;
   final blocks = <BasicBlock<MirOp>>[];
   for (final b in f.blocks) {
-    if (b.id == header.id) {
+    if (b.id == step.entry) {
       blocks.add(
         BasicBlock(
           b.id,
           b.parameters,
           b.definitions,
-          Branch(condition, yes, Edge(join, [if (counted) i, head])),
+          Jump(Edge(header.id, const [])),
+          cold: b.cold,
+        ),
+      );
+    } else if (b.id == header.id) {
+      blocks.add(
+        BasicBlock(
+          b.id,
+          const [],
+          [for (final (id, op) in b.definitions) (id, mapMirInputs(op, start))],
+          Branch(condition, yes, Edge(join, [if (counted) first, none])),
           cold: b.cold,
         ),
       );
@@ -99,6 +116,7 @@ _ChainStep? _chainStepOf(_LoopGraph graph, BasicBlock<MirOp> header) {
         Branch(:final condition, yes: Edge(block: final at, arguments: [])),
         [
           BasicBlock(
+            id: final entry,
             end: Jump(edge: Edge(arguments: [final first, final none])),
           ),
           final body,
@@ -135,6 +153,8 @@ _ChainStep? _chainStepOf(_LoopGraph graph, BasicBlock<MirOp> header) {
         final chain = _linkedChain(body, made, i, head, one, n);
         if (chain == null) return null;
         return (
+          entry: entry,
+          initial: [first, none],
           body: body,
           made: made,
           bump: bump,
@@ -195,5 +215,6 @@ NewChain? _linkedChain(
     }
   }
   if (tag == null || link == null) return null;
-  return NewChain(n, tag, link, words);
+  // The body runs only after the header found `1 <= n`.
+  return NewChain(n, tag, link, words, nonEmpty: true);
 }

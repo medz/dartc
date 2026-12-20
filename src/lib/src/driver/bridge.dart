@@ -120,7 +120,7 @@ Future<(Map<String, Object?>, Uint8List?)> _run(
   if (request['command'] == 'program') {
     return ({'ok': true}, await buildProgram(path, sdk, options));
   }
-  final (:bytes, :header) = await buildLibrary(
+  final (:bytes, :header, backend: _, fallback: _) = await buildLibrary(
     path,
     LibraryKind.values.byName(request['kind'] as String),
     sdk,

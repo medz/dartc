@@ -25,7 +25,7 @@ Build each capability independently in `pub/`. Read [the migration order](ARCHIT
 
 Delete the superseded code in `src/` with its last caller. Only an explicitly authorized cutover such as #364 may also redirect existing calls directly through `dartc_driver` to the new public API. Name those calls and the code retired. Add no implementation, adapter, parallel runtime or new legacy bridge. Never transplant, translate, rename or embed legacy code in `pub/`, or hide it behind an SDK overlay, analyzer exclusion or dependency exception. Resolve missing contracts before expanding scope. Keep the pinned upstream library sources intact until #274.
 
-macOS ARM64, Linux ARM64 and Linux x64 all select SSA by default for supported executable, object and static-library code. Shared library bodies still use the existing compiler. A historical platform restriction, sample implementation or checked box cannot narrow [native acceptance](ARCHITECTURE.md#native-acceptance).
+macOS ARM64, Linux ARM64 and Linux x64 all select SSA by default for supported executable, object, static-library and shared-library code. A historical platform restriction, sample implementation or checked box cannot narrow [native acceptance](ARCHITECTURE.md#native-acceptance).
 
 ## Rules
 

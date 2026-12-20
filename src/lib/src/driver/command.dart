@@ -25,8 +25,8 @@ Usage: dartc <source.dart> -o <output> [options]
   -D<name>=<value>     what fromEnvironment knows; also --define <name>=<value>
   --enable-asserts     check assertions
   --symbols            keep the names of functions for profilers and debuggers
-  --only-ssa           require an executable built entirely with SSA
-  --report-backend     report the actual executable backend after writing it
+  --only-ssa           require output built entirely with SSA
+  --report-backend     report the actual backend after writing the output
   --no-simplify-mir    disable optional SSA MIR optimization
   --parallel[=auto]    schedule independent SSA work on native threads
                        (experimental, off by default). Counts exclude the caller.
@@ -160,9 +160,6 @@ final class _Command(
       }
     }
     if (sources.length != 1 || output == null) throw _UsageError(_usage);
-    if (_kind != null && (_onlySsa || _reportBackend)) {
-      throw _UsageError('--only-ssa and --report-backend are for executables.');
-    }
     if (_kind != null && (assets.isNotEmpty || _reportsAssets || !_runsHooks)) {
       throw _UsageError(
         '--asset, --no-hooks and --report-assets are for executables.',
@@ -247,12 +244,7 @@ final class _Command(
       if (_reportsAssets) {
         [...?hooks?.report, ...assets.report].forEach(output.writeln);
       }
-      if (_reportBackend) {
-        output.writeln(
-          'backend=${build.backend.name} target=${target.label.replaceAll('_', '-')}',
-        );
-        if (build.fallback case final reason?) output.writeln(reason);
-      }
+      if (_reportBackend) _report(output, build.backend, build.fallback);
       return;
     }
     final library = await buildLibrary(
@@ -262,9 +254,17 @@ final class _Command(
       name: _output,
       installName: _installName,
       options: options,
+      onlySsa: _onlySsa,
     );
     if (header != null) File(header).writeAsStringSync(library.header);
     writeOutput(library.bytes, _output, isExecutable: kind == .shared);
+    if (_reportBackend) _report(output, library.backend, library.fallback);
+  }
+
+  void _report(StringSink output, Backend backend, SourceProblem? fallback) {
+    final target = _target!.label.replaceAll('_', '-');
+    output.writeln('backend=${backend.name} target=$target');
+    if (fallback != null) output.writeln(fallback);
   }
 
   /// Builds a build hook for this machine, as `dart` runs hooks, and gives

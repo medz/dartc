@@ -80,10 +80,6 @@ final class HirClass(
   final HirWeakness? weakness,
   final HirStringEncoding? stringEncoding,
 
-  /// Whether objects of this class keep their bytes outside the heap, so that
-  /// their copies for other isolates are of another class.
-  final bool isOutsideTypedData = false,
-
   /// The number that code compiled elsewhere reads from objects of this
   /// class, if it reads them.
   final int? fixedNumber,
