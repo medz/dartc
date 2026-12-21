@@ -414,6 +414,31 @@ For the counterexample it withheld just HWCAP_ATOMICS, producing
 LDAXR loop respectively. This checks the branch condition and both
 instruction sequences. It does not count retired instructions.
 
+### Which thread receives the abort?
+
+A rejected [local callback](../test/callbacks/local.dart) must not
+continue with a fabricated result. The
+[ABI probe](https://github.com/medz/dartc/blob/67edc7a0d47cfffb3aea9390b01399a033029849/.github/standalone-witness/abort-mask.c)
+waits for the child and distinguishes a fatal signal from a numerical
+exit status. Follow [abort(3)](https://man7.org/linux/man-pages/man3/abort.3.html).
+Unblock SIGABRT on the failing thread. Ask the kernel to deliver it
+to that thread. If the handler returns or the signal was ignored,
+restore the default disposition and deliver it again. This path does
+not run application exit handlers or return to the rejected call.
+
+* With a blocked signal at entry, the earlier code exited with status
+  134 in the Linux ARM64 guest. The installed C handler never ran.
+* In the [native run](https://github.com/medz/dartc/actions/runs/50706284732),
+  see `abort/outcomes` on each Linux host. In all three compiler modes,
+  both initial masks gave exit 73 for the handler that exits. Ignoring
+  the signal or returning from the handler ended the child with signal
+  6 in the other twelve runs per host.
+* A handler that always exits 73 could run on the wrong thread. The
+  [C host](../test/callbacks/host.c) now marks the invoking thread in
+  its own lock-free atomic storage. In the same guest, deliberately
+  raising SIGABRT on the owner changed the observed exit from 73 to 76
+  in all three modes. Only the foreign thread still gave 73.
+
 ### Which external names still require a provider?
 
 At `6100823f`, `callbacks/imports/provider.log` records both a process
