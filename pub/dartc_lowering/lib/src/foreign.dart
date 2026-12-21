@@ -1,5 +1,9 @@
 part of '../dartc_lowering.dart';
 
+/// A C string starts at the first UTF-8 byte and ends at a trailing NUL.
+/// A Dart string starts at its length and can include zero bytes.
+typedef StringData = ({String text, bool cString});
+
 AccessWidth _width(int bytes) => switch (bytes) {
   1 => .byte,
   2 => .half,
@@ -9,6 +13,42 @@ AccessWidth _width(int bytes) => switch (bytes) {
 };
 
 extension on _Lowering {
+  /// At most n earlier areas can be in use. With one live address, either
+  /// the first slot or its neighbour is free. For more, give each slot a
+  /// private mark after its data. This keeps both code and space linear.
+  WordOp _cells(int count, List<ValueId> live) {
+    final bytes = count == 0 ? 8 : 8 * count;
+    if (live.isEmpty) return StackSpace(bytes);
+    if (live.length == 1) {
+      final first = _add(StackSpace(2 * bytes));
+      final held = _add(EqualI64(live.single, first));
+      return SelectI64(held, _offset(first, bytes), first);
+    }
+    final stride = bytes + 8;
+    final base = _add(StackSpace(stride * (live.length + 1)));
+    final last = _number(stride * live.length);
+    final spare = _add(AddI64(base, last));
+    final zero = _number(0), one = _number(1);
+    for (var i = 0; i < live.length; ++i) {
+      _add(StoreWord(base, zero, .word, i * stride + bytes));
+    }
+    // A phi may carry a pointer from a different site. Only addresses of
+    // our own slots lie inside this range. Direct other marks to the spare
+    // slot, whose mark is never read.
+    for (final old in live) {
+      final inside = _add(UnsignedLessI64(_add(SubI64(old, base)), last));
+      final slot = _add(SelectI64(inside, old, spare));
+      _add(StoreWord(slot, one, .word, bytes));
+    }
+    // If all the first n slots are marked, none can also hold the spare.
+    var free = spare;
+    for (var i = live.length - 1; i > 0; --i) {
+      final used = _add(LoadWord(base, .word, i * stride + bytes));
+      free = _add(SelectI64(used, free, _offset(base, i * stride)));
+    }
+    return SelectI64(_add(LoadWord(base, .word, bytes)), free, base);
+  }
+
   /// Compare the still-live owner's System V thread pointer before any
   /// context read. Darwin leaves comparison of unequal handles to POSIX.
   Null _checkOwner() {
@@ -176,11 +216,15 @@ extension on _Lowering {
     return type.bytes < 4 ? _add(_fromC(word, type)) : word;
   }
 
+  DataAddress _stringAddress(String text, {bool cString = false}) =>
+      DataAddress(literal!((text: text, cString: cString)));
+
   WordOp? _foreign(ValueId id, ForeignOp op) {
     switch (op) {
+      case ForeignSlot(:final symbol):
+        return DataAddress(symbol);
       case ForeignName(:final text):
-        final data = _add(DataAddress(literal!('$text\x00')));
-        return AddI64(data, _number(8));
+        return _stringAddress(text, cString: true);
       case ForeignRead(:final base, :final offset, :final storage):
         if (_lanes[base] case final words?) return CopyI64(words[offset ~/ 8]);
         if (storage.format == .aggregate) return _view(base, offset);

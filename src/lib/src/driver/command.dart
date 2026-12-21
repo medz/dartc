@@ -228,19 +228,18 @@ final class _Command(
               parallel: _parallel.toString(),
             )
           : null;
-      final supplies = hooks?.supplies ?? _supplies;
-      final demands = AssetDemands();
+      final demands = AssetDemands(hooks?.supplies ?? _supplies);
       final build = await buildExecutable(
         _source,
-        sdk.withAssets(placements(supplies)),
+        sdk.withAssets(demands.placementsFor(target.label)),
         options,
         onlySsa: _onlySsa,
         contract: contract,
         assets: demands,
       );
-      final assets = assembleAssets(demands, supplies, target.label);
-      await writeExecutable(build.image.stream, _output);
-      assets.placeBeside(_output);
+      final assets = demands.assemble(target.label);
+      final image = build.image.stream;
+      await assets.placeBeside(_output, () => writeExecutable(image, _output));
       if (_reportsAssets) {
         [...?hooks?.report, ...assets.report].forEach(output.writeln);
       }

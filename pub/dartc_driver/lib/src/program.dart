@@ -22,6 +22,9 @@ List<LirFunction> _helpers(
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
     writeDecimalLine(linux: target.system == .linux),
+  if (called.contains(_serviceSymbol(errorNumber)))
+    writeDecimalLine(linux: target.system == .linux, error: true),
+  if (called.contains(_serviceSymbol(monotonicTime))) sampleClock(),
   if (called.contains(_serviceSymbol(parseArgument))) parseCommandInteger(),
   if (called.contains(_serviceSymbol(commandError)))
     failCommand(
@@ -148,7 +151,7 @@ Fragment _compileService(
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool hostLinked = false,
-}) => _compileFunction(
+}) => emitNativeFunction(
   target,
   fn,
   _serviceSymbol(fn.declaration),
@@ -161,12 +164,14 @@ Fragment _compileService(
 );
 
 /// Follow references from the actual code, omitting constants removed
-/// by optimization. Shared children have one read-only symbol.
-({Map<String, Uint8List> plain, Map<String, DataFragment> pointers}) _objects(
+/// by optimization. Shared children have one read-only symbol. The asset
+/// index, if any, already contains only reachable placements.
+(Map<String, Uint8List>, Map<String, DataFragment>) _commandConstants(
   Set<String> called,
   Map<String, ConstantData> pool,
-  Map<String, String> literals,
-  Map<String, Uint8List> constants,
+  Map<StringData, String> literals,
+  Map<String, Uint8List> services,
+  Uint8List? index,
 ) {
   final plain = <String, Uint8List>{};
   final data = <String, DataFragment>{};
@@ -200,28 +205,30 @@ Fragment _compileService(
     }
   }
   return (
-    plain: {
-      for (final e in literals.entries)
-        if (called.contains(e.value)) e.value: textConstant(e.key),
-      ...constants,
+    {
+      for (final MapEntry(key: (:text, :cString), value: name)
+          in literals.entries)
+        if (called.contains(name))
+          name: cString ? utf8.encode('$text\x00') : textConstant(text),
+      ...services,
       ...plain,
+      _assetIndex: ?index,
     },
-    pointers: data,
+    data,
   );
 }
 
-/// Link a closed command with borrowed arguments.
-CommandImage _linkCommand(
+/// Assemble a closed command with borrowed arguments and its entry symbol.
+(NativeObject, String) _commandObject(
   Target target,
   CompiledCode code,
   Declaration main,
   String Function(Declaration) symbolOf, {
-  required String identifier,
-  required bool namesFunctions,
+  required _AssetImage assets,
   required _Arguments mode,
   required int? lineBytes,
   required InitialGrant? grant,
-  required Map<String, String> literals,
+  required Map<StringData, String> literals,
   required Map<String, ConstantData> constants,
   required _Callbacks callbacks,
   required GeneralTags? general,
@@ -265,28 +272,29 @@ CommandImage _linkCommand(
     contract: contract,
     privateFunctions: private..remove(start),
   );
-  final data = _objects(called, constants, literals, image.constants);
+  final (plain, pointers) = _commandConstants(
+    called,
+    constants,
+    literals,
+    image.constants,
+    assets.index,
+  );
   final object = NativeObject(
     image.text,
     alignment: 8,
     externals: imports,
-    constants: data.plain,
-    objects: {bindingData: ?backed, ...data.pointers},
-    // Keep the Mach-O heap first for _compileFunction's single ADRP.
+    constants: plain,
+    objects: {bindingData: ?backed, ...pointers},
+    // Keep the Mach-O heap first for the single ADRP in emitNativeFunction.
     zeroFill: {
       ...image.zeroFill,
       ...callbacks.storage(called),
       if (backed == null && bindings.bytes.isNotEmpty)
         bindingData: bindings.bytes.length,
+      ...assets.storage,
     },
   );
-  return linkNativeExecutable(
-    object,
-    target,
-    identifier: identifier,
-    namesFunctions: namesFunctions,
-    entry: image.entry!,
-  );
+  return (object, image.entry!);
 }
 
 /// The C entry receives int argc and char **argv. Exclude the executable
@@ -305,7 +313,8 @@ LirFunction? _commandEntry(
   final ignoreBrokenPipes =
       target.system == .linux &&
       (called.contains(_serviceSymbol(consoleLine)) ||
-          called.contains(_serviceSymbol(decimalLine)));
+          called.contains(_serviceSymbol(decimalLine)) ||
+          called.contains(_serviceSymbol(errorNumber)));
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
   final callbacks = called.contains(_serviceSymbol(openCallback));
   final local = called.contains(callbackState);

@@ -22,11 +22,11 @@ Map<ValueId, int> directBases(
           offset,
           width,
         ),
-        LoadReference(:final address, :final offset) => (
-          address,
-          offset,
-          AccessWidth.word,
-        ),
+        LoadReference(:final address, :final offset) ||
+        LoadF64(
+          :final address,
+          :final offset,
+        ) => (address, offset, AccessWidth.word),
         StoreWord(:final address, :final value, :final offset, :final width)
             when value != address =>
           (address, offset, width),

@@ -4,6 +4,8 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:test/test.dart';
 
 void main() {
+  _floatingTests();
+  test('a call borrows a register only on a disjoint arm', _disjoint);
   test('a suspended frame owns its roots without saving the entire bank', () {
     const v = ValueId.new;
     const suspend = (library: 'example', name: 'suspend');
@@ -186,3 +188,110 @@ final _bank = RegisterFile(
   arguments: (args, _) => args.indexed.map((e) => (e.$2, e.$1)),
   result: (_) => 0,
 );
+
+void _disjoint() {
+  const v = ValueId.new, b = BlockId.new;
+  const read = (library: 'example', name: 'read');
+  RegisterAllocation allocate(bool through) => RegisterAllocation(
+    LirFunction(
+      (library: 'example', name: 'run'),
+      [
+        BasicBlock(
+          b(0),
+          [v(0), v(1), v(2)],
+          [(v(3), CallDirect(read, []))],
+          Branch(v(3), Edge(b(1)), Edge(b(3))),
+        ),
+        BasicBlock(b(1), [], [(v(4), CallDirect(read, []))], Jump(Edge(b(2)))),
+        BasicBlock(b(2), [], [
+          (v(5), CallDirect(read, [])),
+          (v(6), AddI64(v(1), v(2))),
+          (v(7), AddI64(v(4), v(6))),
+          if (through) (v(8), AddI64(v(7), v(0))),
+        ], Return(through ? v(8) : v(7))),
+        BasicBlock(b(3), [], [], Return(v(0))),
+      ],
+    ),
+    _bank,
+  );
+
+  final exclusive = allocate(false);
+  expect(exclusive.slots, 0);
+  expect(exclusive.locations[v(4)], exclusive.locations[v(0)]);
+  // Reading the input past the second call makes all four overlap.
+  expect(allocate(true).slots, 1);
+}
+
+void _floatingTests() {
+  test('only scalar arithmetic may move a copy to the floating bank', _copies);
+  test('portable product temporaries count toward the frame', _products);
+  test('only exclusively floating joins use the floating bank', _joins);
+}
+
+void _joins() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = LirFunction(
+    (library: 'test', name: 'join'),
+    [
+      BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0), v(1)]))),
+      BasicBlock(
+        b(1),
+        [v(2), v(3)],
+        [(v(4), BinaryF64(.multiply, v(2), v(3))), (v(5), AndI64(v(4), v(3)))],
+        Return(v(5)),
+      ),
+    ],
+  );
+  final plan = RegisterAllocation(f, _bank);
+  expect(plan.doubles, {v(2), v(4)});
+}
+
+void _products() {
+  const v = ValueId.new;
+  final body = LirFunction(
+    (library: 'test', name: 'error'),
+    [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1)],
+        [
+          (v(2), BinaryF64(.multiply, v(0), v(1))),
+          (v(3), ProductF64(.residual, v(0), v(1), v(2))),
+        ],
+        Return(v(3)),
+      ),
+    ],
+    signature: const CallSignature(doubles: {0, 1}, returnsDouble: true),
+  );
+  final split = separateProducts(body);
+  expect(usesProducts(split), isFalse);
+  expect(split.valueLimit, greaterThan(body.valueLimit));
+  expect(wordServiceFrameBound(body), integerFrameBound(split));
+  expect(split.blocks.single.end, same(body.blocks.single.end));
+}
+
+void _copies() {
+  const v = ValueId.new;
+  final f = LirFunction(
+    (library: 'test', name: 'bank'),
+    [
+      BasicBlock(
+        BlockId(0),
+        [v(0), v(1)],
+        [
+          (v(2), CopyI64(v(0))),
+          (v(3), CopyI64(v(0))),
+          (v(4), CopyI64(v(1))),
+          (v(5), BinaryF64(.multiply, v(2), v(3))),
+          (v(6), BinaryF64(.add, v(4), v(5))),
+          (v(7), XorI64(v(6), v(3))),
+        ],
+        Return(v(7)),
+      ),
+    ],
+    signature: const CallSignature(references: {1}),
+  );
+  final plan = RegisterAllocation(f, _bank);
+  expect(plan.doubles, unorderedEquals([v(2), v(5), v(6)]));
+  expect(plan.references, contains(v(4)));
+}

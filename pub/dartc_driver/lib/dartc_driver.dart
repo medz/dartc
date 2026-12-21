@@ -1,7 +1,8 @@
+import 'dart:convert' show jsonEncode, utf8;
 import 'dart:math' show max;
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
+import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
     show
         ExecutableElement,
@@ -13,6 +14,7 @@ import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart' show Target;
 import 'package:dartc_aarch64/assembler.dart' show arm64Ticket;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
+import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/lir.dart';
@@ -44,13 +46,7 @@ export 'package:dartc_isa/dartc_isa.dart' show Access, Assembler, CodeLabel;
 export 'package:dartc_x86_64/dartc_x86_64.dart'
     show Alu, Memory, Shift, Sse, X64Assembler, X64Condition;
 export 'package:dartc_assets/dartc_assets.dart'
-    show
-        AssetDemands,
-        AssetFailure,
-        CodeSupply,
-        assembleAssets,
-        parseAssets,
-        placements;
+    show AssetDemands, AssetFailure, CodeSupply, parseAssets;
 export 'package:dartc_hooks/dartc_hooks.dart' show runBuildHooks;
 export 'package:dartc_ffi/dartc_ffi.dart';
 export 'package:dartc_frontend/dartc_frontend.dart'
@@ -69,6 +65,8 @@ export 'src/output.dart'
 export 'src/runtime_sources.dart' show readRuntimePatches;
 
 part 'src/binding_flow.dart';
+part 'src/asset_index.dart';
+part 'src/asset_loader.dart';
 part 'src/bridge.dart';
 part 'src/linux_stack.dart';
 part 'src/bindings.dart';
@@ -87,6 +85,16 @@ part 'src/codegen.dart';
 // Lowering can add a selection per block parameter, a conversion buffer or
 // one binding base per block accessing a variable.
 final _maxMirValues = maxValues ~/ 2;
+
+({String path, int line, int column}) _position(AstNode node) {
+  final unit = node.root as CompilationUnit;
+  final at = unit.lineInfo.getLocation(node.offset);
+  return (
+    path: unit.declaredFragment!.source.fullName,
+    line: at.lineNumber,
+    column: at.columnNumber,
+  );
+}
 
 /// Code and the native imports it introduces.
 typedef CompiledCode = ({List<Fragment> fragments, Set<String> imports});
@@ -116,7 +124,7 @@ final class ObjectPlan(
       simplifies: simplifies,
       verifiesSsa: verifiesSsa,
     );
-    _foreign = _ForeignTypes(target);
+    _foreign = _ForeignTypes(target, _code._assets);
     _mir = LibraryMir(
       units,
       foreign: _foreign,
@@ -176,6 +184,7 @@ final class ObjectPlan(
   Future<EmitCommand> command({
     required String identifier,
     required bool namesFunctions,
+    AssetDemands? assets,
     SsaCodeContract? contract,
   }) async {
     final entry = _mir.entry;
@@ -192,13 +201,18 @@ final class ObjectPlan(
         _functions.values.any((body) => body.callees.contains(root))) {
       throw _reason('recursive registration of a native callback', root);
     }
-    final selected = _select([
-      root,
-    ], scope: _code.simplifies && !collectsAlways);
+    final selected = _select(
+      [root],
+      scope: _code.simplifies && !collectsAlways,
+      assets: assets,
+    );
     final reached = _references(selected, [root]);
     final missing = reached
         .where(
-          (id) => !selected.containsKey(id) && !libraryServices.containsKey(id),
+          (id) =>
+              !selected.containsKey(id) &&
+              !libraryServices.containsKey(id) &&
+              !_code._assets.owns(id),
         )
         .firstOrNull;
     if (missing != null) {
@@ -228,6 +242,7 @@ final class ObjectPlan(
         single: single ? listener : null,
       ),
       bindings: _bindingLayout(selected.values),
+      demands: assets,
       needsCount: needsCount,
       identifier: identifier,
       namesFunctions: namesFunctions,
@@ -245,16 +260,10 @@ final class ObjectPlan(
     ExecutableElement? element,
   ]) {
     if (_mir.refusals[declaration] case final node?) {
-      final unit = node.root as CompilationUnit;
-      final at = unit.lineInfo.getLocation(node.offset);
       final text = node.toSource().split('\n').first;
       return SsaRefusal(
         '`${text.length > 60 ? '${text.substring(0, 60)}…' : text}`',
-        (
-          path: unit.declaredFragment!.source.fullName,
-          line: at.lineNumber,
-          column: at.columnNumber,
-        ),
+        _position(node),
       );
     }
     final fragment = (element ?? _mir.declarations[declaration] ?? _mir.entry)

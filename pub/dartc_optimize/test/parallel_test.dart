@@ -45,7 +45,44 @@ Map<Declaration, ScalarWork> _work(List<MirFunction> bodies) => scalarWork(
   frameBytes: (_) => 32,
 );
 
+MirFunction _countUp({int step = 1, bool early = false}) {
+  const b = BlockId.new, v = ValueId.new;
+  return MirFunction(_loop, [
+    BasicBlock(
+      b(0),
+      [_n],
+      [(_one, IntLiteral(0))],
+      Jump(Edge(b(1), [_one, _one])),
+    ),
+    BasicBlock(
+      b(1),
+      [_a, _b],
+      [(_test, IntLess(_a, _n))],
+      Branch(_test, Edge(b(2)), Edge(b(4))),
+    ),
+    BasicBlock(b(2), [], [
+      (_c, IntLiteral(step)),
+      (v(6), IntAdd(_b, _c)),
+      (v(7), WordEquals(_a, _b)),
+    ], Branch(v(7), Edge(b(3), [v(6)]), early ? Edge(b(4)) : Edge(b(3), [_b]))),
+    BasicBlock(
+      b(3),
+      [v(8)],
+      [(v(9), IntAdd(_a, _c))],
+      Jump(Edge(b(1), [v(9), v(8)])),
+    ),
+    BasicBlock(b(4), [], [], Return(_b)),
+  ]);
+}
+
 void main() {
+  test('a conditional accumulator preserves the count on every path', () {
+    expect(_work([_countUp()])[_loop]?.counter, 0);
+    expect(_work([_countUp(early: true)]), isEmpty);
+    expect(_work([_countUp(step: 0)]), isEmpty);
+    expect(_work([_countUp(step: 2)]), isEmpty);
+  });
+
   test(
     'unknown calls, state and nondecreasing recursion disqualify callers',
     () {

@@ -180,6 +180,32 @@ typedef GeneralTags = ({
   int wide,
 });
 
+/// Pure numeric operations. The integer power takes a nonnegative exponent.
+/// All other inputs have already been converted to binary64 in source order.
+enum NumericFunction(final int arity) {
+  remainder(2),
+  modulo(2),
+  integerPower(2),
+  power(2),
+  sine(1),
+  cosine(1),
+  tangent(1),
+  arcTangent(1),
+  arcTangent2(2),
+  arcSine(1),
+  arcCosine(1),
+  exponential(1),
+  logarithm(1);
+
+  Declaration get declaration => (library: 'dartc:math', name: name);
+
+  CallSignature get signature => this == integerPower
+      ? const CallSignature()
+      : arity == 1
+      ? const CallSignature(doubles: {0}, returnsDouble: true)
+      : const CallSignature(doubles: {0, 1}, returnsDouble: true);
+}
+
 /// Each String service is a runtime function. Allocating ones can collect.
 const stringEquals = (library: 'dartc:runtime', name: 'stringEquals');
 const floatingString = (library: 'dartc:runtime', name: 'floatingString');
@@ -268,6 +294,9 @@ const propertyUpdate = CallSignature(references: {0, 1, 2});
 
 /// Write one UTF-8 string followed by a line feed in the root zone.
 const consoleLine = (library: 'dartc:runtime', name: 'consoleLine');
+const errorNumber = (library: 'dartc:runtime', name: 'errorNumber');
+const monotonicTime = (library: 'dartc:runtime', name: 'monotonicTime');
+const ticksPerSecond = 1000000000;
 
 /// A command borrows its zero-terminated argument bytes until it exits.
 const parseArgument = (library: 'dartc:runtime', name: 'parseArgument');

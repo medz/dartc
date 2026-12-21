@@ -75,6 +75,32 @@ void main() {
       false,
       '11 15\n',
     ),
+    for (final kind in LibraryKind.values)
+      (
+        'numbers',
+        kind,
+        plain,
+        'numbers',
+        [
+          'sine',
+          'cosine',
+          'tangent',
+          'arcSine',
+          'arcCosine',
+          'arcTangent',
+          'angle',
+          'exponential',
+          'logarithm',
+          'power',
+          'residue',
+          'modulo',
+          'signedInterval',
+          'wrappedInterval',
+          'root',
+        ],
+        false,
+        'numbers\n',
+      ),
     // The native entry resumes a generic callback and catches its throw.
     for (final kind in [LibraryKind.static, LibraryKind.shared])
       ('features', kind, plain, 'features', ['step'], true, '13\n'),
@@ -120,7 +146,6 @@ void main() {
         File('test/library/$callerSource.c').absolute.path,
         library,
         if (kind == .shared) '-Wl,-rpath,${work.path}',
-        if (mixed) '-lm',
         '-pthread',
         '-o',
         caller,
@@ -150,6 +175,43 @@ void main() {
       ));
       final run = await Process.run(executable, const []);
       expect((run.exitCode, run.stdout), (0, '1333333000\n'));
+    }
+  });
+
+  test('powers preserve the result kind through numeric operators', () async {
+    final work = Directory.systemTemp.createTempSync('dartc-numbers-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    final executable = '${work.path}/calculation';
+    for (final strict in [false, true]) {
+      final result = await command([
+        'test/library/calculation.dart',
+        if (strict) '--only-ssa',
+        '--report-backend',
+        '-o',
+        executable,
+      ]);
+      expect(result, (
+        code: 0,
+        output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
+        errors: '',
+      ));
+      for (final (count, output) in [
+        (
+          0,
+          'Infinity\n0\n1.0\n0.0\n0.0\n-0.0\n0.0\n0.0\n0.0\n1.0\n0.0\ntrue\nfalse\n',
+        ),
+        (
+          4,
+          '16\n4096\n16.0\n1.0\n0.5\n-8.0\n8.0\n0.5\n2.0\n1.0\n9.0\nfalse\ntrue\n',
+        ),
+      ]) {
+        final run = await Process.run(executable, List.filled(count, 'x'));
+        expect(
+          (run.exitCode, run.stdout),
+          (0, output),
+          reason: '${run.stderr}',
+        );
+      }
     }
   });
 

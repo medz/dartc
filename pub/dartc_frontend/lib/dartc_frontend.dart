@@ -19,6 +19,7 @@ part 'src/entries.dart';
 part 'src/builder.dart';
 part 'src/loops.dart';
 part 'src/arguments.dart';
+part 'src/stopwatch.dart';
 part 'src/bytes.dart';
 part 'src/text.dart';
 part 'src/bindings.dart';
@@ -402,10 +403,12 @@ final class LibraryMir(
       return null;
     }
     if (builder._nativeResults case final results?) {
-      if (_overwrittenView(function, results.keys) case final at?) {
+      final areas = <ValueId, NewCells>{};
+      if (_overwrittenView(function, results.keys, areas) case final at?) {
         refusals[id] = results[at]!;
         return null;
       }
+      if (areas.isNotEmpty) function = _reserveAreas(function, areas);
     }
     if (builder.guarded) guarded.add(id);
     if (builder.typedGuard) typedGuards.add(id);

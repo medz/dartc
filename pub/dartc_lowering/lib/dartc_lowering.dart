@@ -37,7 +37,7 @@ extension MirLowering on MirFunction {
   /// This function in 64-bit machine words. A branch whose edges reach the
   /// same block selects each argument that differs, since both are computed.
   LirFunction lower({
-    String Function(String)? literal,
+    String Function(StringData)? literal,
     String Function(Declaration)? symbol,
     Map<BindingWord, int> bindings = const {},
     bool systemV = false,
@@ -66,7 +66,7 @@ extension MirLowering on MirFunction {
 /// call through a closure in a program that has any.
 final class _Lowering(
   final MirFunction function,
-  final String Function(String)? literal,
+  final String Function(StringData)? literal,
   final String Function(Declaration)? symbol,
   final Map<BindingWord, int> bindings,
   final bool systemV,
@@ -343,6 +343,7 @@ final class _Lowering(
     },
     IntAnd() => AndI64(left, right),
     IntModulo() => _modulo(left, right, _sourceBlock),
+    IntQuotient() => _truncate(left, right),
     IntShiftLeft() => SelectI64(
       _add(SignedLessI64(right, _number(64))),
       _add(ShiftLeftI64(left, right)),
@@ -364,7 +365,7 @@ final class _Lowering(
       fields,
       storage,
     ),
-    NewCells(:final count) => StackSpace(8 * (count == 0 ? 1 : count)),
+    NewCells(:final count, :final live) => _cells(count, live),
     ReadCell(:final area, :final slot) => LoadWord(area, .word, 8 * slot),
     WriteCell(:final area, :final slot, :final value) => StoreWord(
       area,
@@ -388,8 +389,9 @@ final class _Lowering(
     IntLiteral(:final value) => ConstI64(value),
     IntToDouble(:final value) => SignedI64ToF64(value),
     DoubleSqrt(:final value) => SqrtF64(value),
+    NumericCall() => _numericCall(operation),
     ConstantReference(:final symbol) => DataAddress(symbol),
-    StringLiteral(:final text) => DataAddress(literal!(text)),
+    StringLiteral(:final text) => _stringAddress(text),
     final IntegerText text => _integerText(text),
     IntToString(:final value) => CallDirect(decimalText, [
       value,

@@ -52,7 +52,9 @@ final class OperatorLowering(final LirBlock block) {
   }
 
   LirValue float(HirFloatOperator operator, LirValue left, LirValue right) {
-    if (operator == .modulo) return _floatModulo(left, right);
+    if (operator == .modulo) {
+      return block.add(callSystem('dartc:math.modulo', [left, right]));
+    }
     final FloatOp op = switch (operator) {
       .add => .add,
       .subtract => .sub,
@@ -60,21 +62,6 @@ final class OperatorLowering(final LirBlock block) {
       _ => .div,
     };
     return block.add(FloatBinary(op, left, right));
-  }
-
-  /// The remainder, moved up by the divisor's magnitude if it is negative.
-  LirValue _floatModulo(LirValue left, LirValue right) {
-    final rest = block.add(callSystem('fmod', [left, right]));
-    final bits = block.add(Convert(.floatBitsToInt, right));
-    final magnitude = _apply(.and, bits, _int(0x7fffffffffffffff));
-    final zero = block.add(ConstFloat(0));
-    final negative = block.add(Compare(.lt, rest, zero));
-    final mask = _apply(.sub, _int(0), negative);
-    final added = block.add(
-      Convert(.intBitsToFloat, _apply(.and, magnitude, mask)),
-    );
-    // Adding 0 also turns a remainder of -0.0 into 0.0.
-    return block.add(FloatBinary(.add, rest, added));
   }
 
   LirValue boolean(HirBoolOperator operator, LirValue left, LirValue right) {

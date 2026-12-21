@@ -242,6 +242,10 @@ final class _ElfImage(
     const relocationsSize = 8, relocationSize = 9, stringsSize = 10;
     const symbolSize = 11, fini = 13, soname = 14, debug = 21, flags = 30;
     const moreFlags = 0x6ffffffb, bindNow = 8, now = 1, isProgram = 0x8000000;
+    // An executable calling dlopen can use $ORIGIN without DT_RUNPATH.
+    // Signal this before the working directory can change (ELF gABI 8.4.1).
+    const origin = 1;
+    final mayLoad = entry != null && _imported.contains('dlopen');
     int at(String part) => layout?[part].address ?? 0;
     int size(String part) => layout?[part].bytes ?? 0;
     return [
@@ -257,7 +261,7 @@ final class _ElfImage(
       (relocations, at('rela')),
       (relocationsSize, size('rela')),
       (relocationSize, ElfHeaders.relocationBytes),
-      (flags, bindNow),
+      (flags, bindNow | (mayLoad ? origin : 0)),
       (moreFlags, now | (entry == null ? 0 : isProgram)),
       if (entry != null) (debug, 0),
       (0, 0),

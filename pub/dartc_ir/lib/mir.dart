@@ -35,6 +35,10 @@ sealed class ForeignOp() extends MirOp;
 
 final class ForeignName(final String text) extends ForeignOp;
 
+/// A private zero word until first resolution. A successful address and
+/// its library then remain valid for the lifetime of the command.
+final class ForeignSlot(final String symbol) extends ForeignOp;
+
 final class ForeignRead(
   final ValueId base,
   final int offset,
@@ -79,6 +83,12 @@ final class IntegerText(Iterable<String> literals, Iterable<ValueId> values)
 
 final class IntToDouble(final ValueId value) extends MirOp;
 
+final class NumericCall(final NumericFunction function, Iterable<ValueId> args)
+    extends MirOp {
+  final List<ValueId> arguments = .unmodifiable(args);
+  this : assert(args.length == function.arity);
+}
+
 /// The square root of a double under the dart:math contract.
 final class DoubleSqrt(final ValueId value) extends MirOp;
 
@@ -112,6 +122,9 @@ final class IntDoubleEquals(super.left, super.right) extends BinaryWord;
 
 /// Euclidean remainder. The divisor has been proved strictly positive.
 final class IntModulo(super.left, super.right) extends BinaryWord;
+
+/// Integer quotient rounded toward zero, with a strictly positive divisor.
+final class IntQuotient(super.left, super.right) extends BinaryWord;
 
 /// A checked, nonnegative count. Shifting out all bits yields zero.
 final class IntShiftLeft(super.left, super.right) extends BinaryWord;
@@ -246,8 +259,11 @@ extension AllocationSite on MirOp {
   };
 }
 
-/// Scalar cells owned by this activation. The address may be lent to a callee.
-final class NewCells(final int count) extends MirOp;
+/// Frame cells disjoint from [live] areas borrowed across this allocation.
+final class NewCells(final int count, [Iterable<ValueId> live = const []])
+    extends MirOp {
+  final List<ValueId> live = live.isEmpty ? const [] : .unmodifiable(live);
+}
 
 final class ReadCell(final ValueId area, final int slot) extends MirOp;
 
@@ -361,7 +377,9 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   IntAnd() ||
   IntShiftLeft() ||
   IntModulo() ||
+  IntQuotient() ||
   DoubleEquals() ||
+  NumericCall() ||
   IntDoubleEquals() ||
   WordEquals() ||
   IntLess() ||
@@ -387,9 +405,12 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
 
 /// The SSA values read by an operation, in order.
 Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
+  NumericCall(:final arguments) => arguments,
   ForeignRead(:final base) => [base],
   ForeignWrite(:final base, :final source) => [base, source],
   ForeignCall(:final address, :final arguments) => [address, ...arguments],
+  NewCells(:final live) => live,
+  ForeignSlot() ||
   ForeignName() ||
   IntLiteral() ||
   NullLiteral() ||
@@ -397,7 +418,6 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   ConstantReference() ||
   FunctionReference() ||
   NewInstance() ||
-  NewCells() ||
   ReadBinding() => const [],
   ToGeneral(:final value) ||
   FromGeneral(:final value) ||
@@ -442,15 +462,14 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
 
 /// Rewrites SSA inputs while preserving the operation and its effects.
 MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
-  ForeignRead(:final base, :final offset, :final storage) => ForeignRead(
-    value(base),
-    offset,
-    storage,
-  ),
+  ForeignRead(:final base) => ForeignRead(value(base), op.offset, op.storage),
   ForeignWrite(:final base, :final offset, :final storage, :final source) =>
     ForeignWrite(value(base), offset, storage, value(source)),
   ForeignCall(:final address, :final prototype, :final arguments) =>
     ForeignCall(value(address), prototype, arguments.map(value)),
+  NewCells(:final count, :final live) =>
+    live.isEmpty ? op : NewCells(count, live.map(value)),
+  ForeignSlot() ||
   ForeignName() ||
   IntLiteral() ||
   NullLiteral() ||
@@ -458,7 +477,6 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   ConstantReference() ||
   FunctionReference() ||
   NewInstance() ||
-  NewCells() ||
   ReadBinding() => op,
   KeepAlive(value: final id) => KeepAlive(value(id)),
   NewChain(:final length, :final classTag, :final link, :final values) =>
@@ -487,17 +505,12 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     WriteField(value(receiver), field, value(id), reference: reference),
   WriteBinding(:final word, value: final id) => WriteBinding(word, value(id)),
   IntToString(value: final arg) => IntToString(value(arg)),
-  IntegerText(:final literals, :final values) => IntegerText(
-    literals,
-    values.map(value),
-  ),
+  IntegerText() => IntegerText(op.literals, op.values.map(value)),
+  NumericCall() => NumericCall(op.function, op.arguments.map(value)),
   IntToDouble(value: final arg) => IntToDouble(value(arg)),
   DoubleSqrt(value: final arg) => DoubleSqrt(value(arg)),
   IsNull(value: final arg) => IsNull(value(arg)),
-  Invoke(:final function, :final arguments) => Invoke(
-    value(function),
-    arguments.map(value),
-  ),
+  Invoke() => Invoke(value(op.function), op.arguments.map(value)),
   BinaryWord(:final left, :final right) => _binary(
     op,
     value(left),
@@ -529,6 +542,7 @@ BinaryWord _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
   IntDoubleEquals() => IntDoubleEquals(left, right),
   IntShiftLeft() => IntShiftLeft(left, right),
   IntModulo() => IntModulo(left, right),
+  IntQuotient() => IntQuotient(left, right),
   IntMultiply() => IntMultiply(left, right),
   WordEquals() => WordEquals(left, right),
 };

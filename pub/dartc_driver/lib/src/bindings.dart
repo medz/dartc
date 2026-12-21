@@ -82,6 +82,7 @@ extension _BindingPlan on ObjectPlan {
   Map<Declaration, MirFunction> _select(
     Iterable<Declaration> roots, {
     bool scope = false,
+    AssetDemands? assets,
   }) {
     var candidates = _reachable(_functions, roots);
     // A handler omitted from MIR needs a proof on its original callee
@@ -138,7 +139,12 @@ extension _BindingPlan on ObjectPlan {
       final bounded = _integerReturns(
         bodies.values,
         frame: frames.at,
-        knownStackFrames: _mir.entry == null ? const {} : _commandServiceFrames,
+        knownStackFrames: _mir.entry == null
+            ? const {}
+            : {
+                ..._commandServiceFrames,
+                ..._code._assets.frames(assets, _code.target),
+              },
       ).boundedStack;
       final unchecked = _references(
         bodies,

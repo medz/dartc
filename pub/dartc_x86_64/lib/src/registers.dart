@@ -3,7 +3,7 @@ part of '../dartc_x86_64.dart';
 const _ax = X64Assembler.rax, _dx = X64Assembler.rdx;
 const _sp = X64Assembler.rsp, _fp = X64Assembler.rbp;
 const _tmp = X64Assembler.r10, _other = X64Assembler.r11;
-const _xmm = 32, _floatTemp = _xmm + 15;
+const _xmm = 32, _floatRight = _xmm + 14, _floatTemp = _xmm + 15;
 const _words = [
   X64Assembler.rdi,
   X64Assembler.rsi,
@@ -47,7 +47,7 @@ RegisterFile _registers({bool isolated = false}) {
   return RegisterFile(
     words: [_ax, ..._words, ...kept],
     division: (quotient: _ax, remainder: _dx),
-    doubles: [for (var r = _xmm; r < _floatTemp; r++) r],
+    doubles: [for (var r = _xmm; r < _floatRight; r++) r],
     preserved: kept,
     preservedDoubles: const [],
     arguments: _arguments,
@@ -55,6 +55,7 @@ RegisterFile _registers({bool isolated = false}) {
     wordResults: const [_ax, _dx],
     floatingResults: const [_xmm, _xmm + 1],
     memoryArithmetic: true,
+    destructiveFloat: true,
   );
 }
 

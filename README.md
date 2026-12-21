@@ -267,10 +267,73 @@ dartc <source.dart> -o <output> [options]
 | `--only-ssa` | Require the entire output to use SSA. Report unsupported code at its source position and write nothing. |
 | `--parallel` | Experimental. Let generated SSA code run independent work on native threads. The work and the CPUs available at run time determine the thread count. Off by default. |
 | `--report-backend` | Report the output's target, actual backend (`ssa`, `mixed` or `legacy`) and any fallback reason. |
-| `--asset <id>=<supply>` | Supply the code asset that `@Native` functions or `DynamicLibrary.codeAsset` name by `<id>`: a dynamic library file, which is copied to `lib/` beside the executable, `system:<name>` for a library the system loads by name, or `process`. Repeatable. An ID with no supply is looked up in the process. |
+| `--asset <id>=<supply>` | Supply a dynamic library file, `system:<name>` for a library the system loads by name, or `process` for symbols in the running process. Repeat once per ID. A duplicate ID is an error. |
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
 | `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
+
+### Code assets
+
+```sh
+dartc bin/server.dart -o out/server --no-hooks --report-assets \
+  --asset package:dox_http_native/src/bindings.dart=build/dox_http_native-macos-arm64.dylib
+```
+
+Move `out/server` together with `out/lib/`. Files are checked against the
+target and copied there. The program locates them relative to the
+executable. A failed load of a supplied library reports the asset ID,
+location and system error.
+
+Linux expands `$ORIGIN`, `$LIB` and `$PLATFORM` in library names, including
+their braced forms. For bundled files only, dartc changes the opening
+`$` of each such token to `@`. For example, `a$LIB.so` goes to
+`lib/a@LIB.so`. Other names keep their spelling. If two different names
+would occupy the same path, the build reports both IDs. Use
+`--report-assets` to see the actual destination and the original path.
+
+A bundled library keeps its install name or SONAME. If the loader could take
+one library for another by that name, the build reports both IDs. On macOS the
+program compares every placed library with what `DYLD_LIBRARY_PATH` and
+`DYLD_IMAGE_SUFFIX` would select, and reports a different file before any
+library code runs.
+
+[`@Native`](src/sdk/std/lib/ffi/ffi.dart#L2726-L2763) uses its explicit
+`assetId`, then the library's `@DefaultAsset`, then its URI. Without a supply
+the symbol is looked up in the process. A symbol absent from a successfully
+loaded library can also [resolve there](src/sdk/std/lib/ffi/ffi.dart#L2683-L2691).
+[`DynamicLibrary.codeAsset(id)`](src/sdk/std/lib/ffi/dynamic_library.dart#L37-L51)
+requires a supplied ID. Each open has its own lifetime. Closing one handle
+leaves other handles to the same library usable.
+
+In an SSA executable a constant ID selects just its supply. A command
+argument can name any supply, so all of them are placed. A native function
+resolves its symbol at the first call and reuses the address. Use
+`--report-assets --report-backend` to see placement and ownership. If
+neither API is reachable, unused supplies leave the executable bytes
+unchanged. [Mixed and legacy builds](https://github.com/medz/dartc/issues/369)
+still keep all supplies for a reachable `codeAsset` call.
+
+If you embed the compiler through `package:dartc_compiler/driver.dart`,
+migrate `buildProgram` calls that use `sdk.withAssets` to
+`buildExecutable`. Pass the same supplies to both backends. You can
+still take just the executable bytes.
+
+```dart
+final assets = AssetDemands(parseAssets(['package:app/ops.dart=process']));
+final build = await buildExecutable(
+  path,
+  sdk.withAssets(assets.placementsFor(options.target.label)),
+  options,
+  assets: assets,
+);
+final bytes = build.bytes;
+```
+
+For file supplies, call `assets.assemble(target.label)` and await
+`placeBeside(outputPath, publish)` on the result. `publish` writes the
+executable. It runs once every library is ready and before any replaces an
+older one. A placement without matching supplies raises
+`AssetFailure`.
 
 ### Native parallelism
 

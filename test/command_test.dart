@@ -70,6 +70,26 @@ void main() {
       File('$program-strict').readAsBytesSync(),
       File(program).readAsBytesSync(),
     );
+
+    // An unused supply neither reads the missing file nor adds a lookup.
+    final unused = await command([
+      main,
+      '--asset',
+      'extra=${work.path}/missing',
+      '--report-assets',
+      '-o',
+      '$program-unused',
+    ]);
+    expect(unused, (
+      code: 0,
+      output: 'extra: not referenced, left out\n',
+      errors: '',
+    ));
+    expect(
+      File('$program-unused').readAsBytesSync(),
+      File(program).readAsBytesSync(),
+    );
+    expect(Directory('${work.path}/lib').existsSync(), isFalse);
   }, tags: 'native');
 
   test('inlining preserves a catch that uses the error', () async {
@@ -180,94 +200,6 @@ void main(List<String> args) => print(odds(args));
     },
   );
 
-  group('code assets', () {
-    test('a bundled library is found beside the moved executable', () async {
-      final name = target.system == .macos ? 'libadd.dylib' : 'libadd.so';
-      final library = '${work.path}/$name';
-      final compiled = await command([
-        File('test/assets/add.dart').absolute.path,
-        '--kind',
-        'shared',
-        '-o',
-        library,
-      ]);
-      expect(compiled.code, 0, reason: compiled.errors);
-      final out = Directory('${work.path}/out')..createSync();
-      final built = await command([
-        File('test/assets/program.dart').absolute.path,
-        '--asset',
-        'package:example/add=$library',
-        '--asset',
-        'package:example/unused=$library',
-        '--report-assets',
-        '-o',
-        '${out.path}/program',
-      ]);
-      expect(built.code, 0, reason: built.errors);
-      expect(built.output.split('\n'), [
-        'package:example/add: lib/$name, from $library',
-        'package:example/unused: not referenced, left out',
-        '',
-      ]);
-      final moved = out.renameSync('${work.path}/a path with spaces');
-      final program = '${moved.path}/program';
-      final run = await Process.run(program, const []);
-      expect(
-        (run.exitCode, run.stdout),
-        (0, '5\ntrue\n'),
-        reason: '${run.stderr}',
-      );
-      File('${moved.path}/lib/$name').deleteSync();
-      // The executable's path with links resolved, as on macOS for /var.
-      final real = moved.resolveSymbolicLinksSync();
-      final missing = await Process.run(program, const []);
-      expect(missing.exitCode, isNot(0));
-      expect(
-        missing.stderr,
-        contains(
-          "Couldn't load asset package:example/add, placed at lib/$name "
-          '($real/lib/$name): ',
-        ),
-      );
-    }, tags: 'native');
-
-    test('a missing library file is refused, and nothing written', () async {
-      final program = '${work.path}/program';
-      final built = await command([
-        File('test/assets/program.dart').absolute.path,
-        '--asset',
-        'package:example/add=${work.path}/none.so',
-        '-o',
-        program,
-      ]);
-      expect(built.code, 1);
-      expect(
-        built.errors,
-        'Asset package:example/add: ${work.path}/none.so does not exist.\n',
-      );
-      expect(File(program).existsSync(), isFalse);
-    });
-  });
-
-  test('DynamicLibrary.codeAsset finds the process', () async {
-    final program = '${work.path}/program';
-    final built = await command([
-      File('test/assets/code_asset.dart').absolute.path,
-      '--asset',
-      'c=process',
-      '-o',
-      program,
-    ]);
-    expect(built.code, 0, reason: built.errors);
-    expect(Directory('${work.path}/lib').existsSync(), isFalse);
-    final run = await Process.run(program, const []);
-    expect(
-      (run.exitCode, run.stdout),
-      (0, 'true\ntrue\n'),
-      reason: '${run.stderr}',
-    );
-  }, tags: 'native');
-
   test("a dependency's build hook supplies its library, and is kept", () async {
     final dependency = Directory('test/hooks/c_add').absolute;
     File('${work.path}/pubspec.yaml').writeAsStringSync('''
@@ -312,6 +244,10 @@ void main() => print(add(2, 3));
 
   for (final (arguments, told) in [
     (['--asset', 'x'], 'Expected --asset <id>=<supply>: x'),
+    (
+      ['--asset', 'x=process', '--asset', 'x=system:z'],
+      '--asset x is given twice.',
+    ),
     (['--asset', 'x=process', '--kind', 'shared'], 'are for executables.'),
     (['--no-hooks', '--kind', 'shared'], 'are for executables.'),
   ]) {

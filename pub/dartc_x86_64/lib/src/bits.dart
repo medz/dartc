@@ -1,6 +1,44 @@
 part of '../dartc_x86_64.dart';
 
 extension on _Emitter {
+  void _multiply(int d, ValueId left, ValueId right) {
+    if (_immediate(right) case final n?) {
+      final value = _read(left, _tmp);
+      if (_shift(n - 1) case final shift? when shift <= 3) {
+        a.lea(d, Memory(value, index: value, shift: shift));
+      } else {
+        a.imulImmediate(d, value, n);
+      }
+      return;
+    }
+    final r = _read(right, _tmp);
+    if (d == r) {
+      a.imul(d, _read(left, _other));
+    } else {
+      _into(d, left);
+      a.imul(d, r);
+    }
+  }
+
+  void _floating(int d, BinaryF64 op) {
+    final BinaryF64(:operation, :left, :right) = op;
+    // SSE2 overwrites the first operand. Preserve a dying right
+    // operand when its register was assigned to this result.
+    var r = _read(right, _floatRight);
+    if (r == d && left != right) {
+      _copy(_floatRight, r);
+      r = _floatRight;
+    }
+    _into(d, left);
+    final code = switch (operation) {
+      .add => Sse.addsd,
+      .subtract => Sse.subsd,
+      .multiply => Sse.mulsd,
+      .divide => Sse.divsd,
+    };
+    a.sse(code, d - _xmm, r - _xmm);
+  }
+
   // Keep a shared base for repeated accesses on the hot path. A single
   // access can use RIP directly even if a cold arm also uses the base.
   Map<ValueId, String> _relativeBases() {
@@ -485,9 +523,19 @@ extension on _Emitter {
   }
 
   void _shiftLeft(int d, ValueId left, ValueId right) {
+    final bits = alloc.constants[left];
+    if (alloc.constants[right] case final count?) {
+      final n = count & 63;
+      if (bits != null) {
+        _constant(d, bits << n);
+      } else {
+        _into(d, left);
+        if (n != 0) a.shiftImmediate(.shl, d, n);
+      }
+      return;
+    }
     // A single bit needs no fixed count register. Negating it gives
     // a high mask with the same number of low zeros.
-    final bits = alloc.constants[left];
     if (bits == 1 || bits == -1) {
       final index = _read(right, _other);
       final target = index == d ? _tmp : d;

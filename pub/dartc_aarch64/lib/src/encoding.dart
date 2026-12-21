@@ -4,6 +4,8 @@ library;
 
 import 'dart:typed_data';
 
+import 'package:dartc_ir/lir.dart' show FloatArithmetic, ProductMode;
+
 /// Both emitters write instruction words in little-endian order.
 Uint8List instructionBytes(List<int> words) {
   final code = ByteData(words.length * 4);
@@ -42,6 +44,25 @@ int convertFloat(int d, int n, {required bool narrow}) =>
 
 int sqrtDouble(int d, int n) => 0x1e61c000 | (n - d0) << 5 | (d - d0);
 int signedToDouble(int d, int n) => 0x9e620000 | n << 5 | (d - d0);
+
+int productDouble(ProductMode mode, int d, int n, int m, int a) {
+  final opcode = switch (mode) {
+    .accumulate => 0x1f400000, // FMADD: a + n*m
+    .residual => 0x1f608000, // FNMSUB: n*m - a
+    .correction => 0x1f408000, // FMSUB: a - n*m
+  };
+  return opcode | (m - d0) << 16 | (a - d0) << 10 | (n - d0) << 5 | (d - d0);
+}
+
+int binaryDouble(FloatArithmetic operation, int d, int n, int m) {
+  final opcode = switch (operation) {
+    .add => 0x1e602800,
+    .subtract => 0x1e603800,
+    .multiply => 0x1e600800,
+    .divide => 0x1e601800,
+  };
+  return opcode | (m - d0) << 16 | (n - d0) << 5 | (d - d0);
+}
 
 /// Conditions of `b.cond` and `csel` by their numbers.
 enum Condition(final int bits) {
@@ -166,6 +187,10 @@ int shiftLeft(int d, int n, int shift) =>
 int shiftRight(int d, int n, int shift) =>
     0xd340fc00 | shift << 16 | n << 5 | d;
 
+/// `ubfx`: [width] bits of [n] from bit [low].
+int extractBits(int d, int n, int low, int width) =>
+    0xd3400000 | low << 16 | (low + width - 1) << 10 | n << 5 | d;
+
 /// `asr`: [n] shifted right by [shift] bits, copying the sign bit.
 int shiftRightSigned(int d, int n, int shift) =>
     0x9340fc00 | shift << 16 | n << 5 | d;
@@ -180,6 +205,19 @@ int negateIf(int d, int n, Condition condition) =>
 /// One where [condition] holds, and otherwise zero.
 int setIf(int d, Condition condition) =>
     0x9a800400 | zero << 16 | condition.inverse.bits << 12 | zero << 5 | d;
+
+/// FMOV Dd, #imm encodes a sign, exponent -3..4 and four fraction
+/// bits. Within that range the low three biased exponent bits already
+/// have the instruction's required order. Only positive zero uses XZR.
+int? immediateDouble(int d, int bits) {
+  if (bits == 0) return move(d, zero);
+  final exponent = (bits >>> 52) & 2047;
+  if (exponent < 1020 || exponent > 1027 || bits & ((1 << 48) - 1) != 0) {
+    return null;
+  }
+  final immediate = (bits >>> 56 & 128) | (bits >>> 48 & 127);
+  return 0x1e601000 | immediate << 13 | (d - d0);
+}
 
 int move(int d, int m) => switch ((d >= d0, m >= d0)) {
   (false, false) => 0xaa0003e0 | m << 16 | d,

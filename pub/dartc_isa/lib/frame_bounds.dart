@@ -13,7 +13,8 @@ int ownerCallBound(int heap, int dispatch, Iterable<int> scalars) {
 /// A frame record and at most one word per LIR value, for its spill or a
 /// distinct saved register, plus storage borrowed by callees. Count
 /// even tail transfers and frameless leaves as full calls for this bound.
-int integerFrameBound(LirFunction function) {
+int integerFrameBound(LirFunction body) {
+  final function = separateProducts(body);
   var bytes = 8 * function.valueLimit;
   var captures = false;
   for (final block in function.blocks) {
@@ -29,8 +30,14 @@ int integerFrameBound(LirFunction function) {
   return 16 + ((bytes + 15) & -16);
 }
 
+bool _readsDoubles(WordOp op) =>
+    op is BinaryF64 || op is ProductF64 || op is SqrtF64 || op is ConvertFloat;
+
 bool _producesDouble(WordOp op) =>
+    op is ProductF64 ||
+    op is BinaryF64 ||
     op is ConvertFloat ||
+    op is LoadF64 ||
     (op is CallAddress && (op.abi?.returnsDouble ?? false)) ||
     op is SqrtF64 ||
     op is SignedI64ToF64 ||

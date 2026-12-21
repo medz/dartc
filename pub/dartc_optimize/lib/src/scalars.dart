@@ -55,8 +55,10 @@ bool _arithmetic(MirOp op) => switch (op) {
   IntAnd() ||
   IntShiftLeft() ||
   IntModulo() ||
+  IntQuotient() ||
   IntLess() ||
   DoubleEquals() ||
+  NumericCall() ||
   IntDoubleEquals() ||
   WordEquals() ||
   IsNull() => true,
@@ -152,18 +154,25 @@ _Count? _countedWork(MirFunction body, {required bool allowIncreasing}) {
     final parameter = _groupedCounter(body, ops);
     if (parameter != null) return (counter: parameter, iterations: 0);
   }
-  if (allowIncreasing && loop && body.blocks.length == 4) {
-    final step = body.blocks[2], exit = body.blocks[3];
-    final up = _induction(first.end, header, step, ops);
-    if (up != null &&
-        up.stride == 1 &&
-        end.no.block == exit.id &&
-        exit.end is Return &&
-        _literalIs(ops[up.start], 0)) {
-      final index = body.parameters.indexOf(up.stop);
-      if (index >= 0) return (counter: index, iterations: 0);
-      if (ops[up.stop] case IntLiteral(:final value)) {
-        return (counter: null, iterations: value < 0 ? 0 : value);
+  if (allowIncreasing && loop) {
+    final test = ops[end.condition];
+    if (test is IntLess) {
+      final index = header.parameters.indexOf(test.left);
+      bool advances(List<ValueId> args) => switch (ops[args[index]]) {
+        IntAdd(:final left, :final right) =>
+          left == test.left && _literalIs(ops[right], 1),
+        _ => false,
+      };
+      // From zero, a unit step cannot wrap before reaching a positive
+      // signed bound. Both arms of a conditional update must still step.
+      if (index >= 0 &&
+          _literalIs(ops[entry.edge.arguments[index]], 0) &&
+          _paths(body, header, end, true, advances)) {
+        final parameter = body.parameters.indexOf(test.right);
+        if (parameter >= 0) return (counter: parameter, iterations: 0);
+        if (ops[test.right] case IntLiteral(:final value)) {
+          return (counter: null, iterations: value < 0 ? 0 : value);
+        }
       }
     }
   }
@@ -233,23 +242,31 @@ int? _countdown(
       left == n && literal(right, -1) || right == n && literal(left, -1),
     _ => false,
   };
+  return _paths(body, header, end, runsIfTrue, decreases) ? counter : null;
+}
+
+bool _paths(
+  MirFunction body,
+  BasicBlock<MirOp> header,
+  Branch end,
+  bool runsIfTrue,
+  bool Function(List<ValueId>) advances,
+) {
   final steps = <BlockId, bool>{};
   for (final block in body.blocks.reversed) {
     if (block == header) break;
     final step = _step(
       body,
       block,
-      entry == null ? null : header.id,
+      header == body.blocks.first ? null : header.id,
       steps,
-      decreases,
+      advances,
     );
-    if (step == null) return null;
+    if (step == null) return false;
     steps[block.id] = step;
   }
   return steps[end.yes.block] == runsIfTrue &&
-          steps[end.no.block] == !runsIfTrue
-      ? counter
-      : null;
+      steps[end.no.block] == !runsIfTrue;
 }
 
 /// The counter starts with the entry argument. Each trip through the true
@@ -295,7 +312,7 @@ bool? _step(
   BasicBlock<MirOp> block,
   BlockId? header,
   Map<BlockId, bool> steps,
-  bool Function(List<ValueId>) decreases,
+  bool Function(List<ValueId>) advances,
 ) {
   final calls = block.definitions.where((d) => _self(d.$2, body));
   if (calls.isNotEmpty) {
@@ -305,7 +322,7 @@ bool? _step(
             block.end is Return &&
             (block.end as Return).value == id &&
             body.signature.returnsDouble == signature.returnsDouble &&
-            decreases(arguments)) {
+            advances(arguments)) {
       return true;
     }
     return null;
@@ -313,7 +330,7 @@ bool? _step(
   return switch (block.end) {
     Return() => false,
     Jump(:final edge) when edge.block == header =>
-      decreases(edge.arguments) ? true : null,
+      advances(edge.arguments) ? true : null,
     Jump(:final edge) => steps[edge.block],
     Branch(:final yes, :final no) when steps[yes.block] == steps[no.block] =>
       steps[yes.block],

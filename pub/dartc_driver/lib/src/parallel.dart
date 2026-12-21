@@ -25,7 +25,10 @@ extension _NativeThreads on _Codegen {
     final work = scalarWork(
       bodies.values,
       scalars: _scalars,
-      frameBytes: (body) => integerFrameBound(body.lower()),
+      frameBytes: (body) {
+        final code = body.lower();
+        return integerFrameBound(code) + _numericFrameBound(code);
+      },
     );
     final ranges = <Declaration, SumRange>{
       for (final MapEntry(key: id, value: bounds) in work.entries)
@@ -158,7 +161,7 @@ extension _NativeThreads on _Codegen {
     }
     return [
       for (final fn in services)
-        _compileFunction(
+        emitNativeFunction(
           target,
           fn,
           _serviceSymbol(fn.declaration),
@@ -175,7 +178,7 @@ Fragment? _startup(Target target, String entry, List<Fragment> functions) {
   if (!functions.any((f) => f.symbol == dispatch)) {
     return null;
   }
-  return _compileFunction(
+  return emitNativeFunction(
     target,
     threadEntry(_serviceSymbol),
     _serviceSymbol(threadMain),

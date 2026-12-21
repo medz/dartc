@@ -1,5 +1,91 @@
 part of 'allocation.dart';
 
+extension on RegisterAllocation {
+  /// A single-use word load can disappear if the following operation
+  /// reuses the other input's register. The scan still checks interference.
+  void _memoryOperands(List<(ValueId, WordOp)> ops) {
+    for (var i = 1; i < ops.length; i++) {
+      if (ops[i - 1] case (final field, LoadWord(width: .word))
+          when uses(field) == 1) {
+        if (ops[i]
+            case (
+              final out,
+              AddI64(:final left, :final right) ||
+                  MulI64(:final left, :final right),
+            )
+            when left == field || right == field) {
+          (_partners[out] ??= []).add(left == field ? right : left);
+        }
+      }
+    }
+  }
+
+  // The linear interval includes other arms of a branch. Before spilling
+  // a word carried through a call, check the actual set of occupied blocks.
+  // _lastRead includes live-through blocks, even on a back edge.
+  Map<ValueId, List<BlockId>> _blocksAcrossCalls() {
+    final blocks = <ValueId, List<BlockId>>{
+      for (final value in _preserve) value: [_origin[value]!],
+    };
+    for (final MapEntry(key: block, value: reads) in _lastRead.entries) {
+      for (final value in reads.keys) {
+        if (_origin[value] != block) blocks[value]?.add(block);
+      }
+    }
+    return blocks;
+  }
+
+  int? _shareRegister(
+    ValueId value,
+    List<int> pool,
+    List<int> fixed,
+    List<ValueId> active,
+  ) {
+    final blocks = _acrossBlocks[value]!;
+    final busy = {...fixed};
+    for (final other in active) {
+      final at = locations[other]!;
+      if (!at.isRegister || !pool.contains(at.register)) continue;
+      // A definition can clobber a register even without a subsequent read.
+      if (blocks.any(
+        (b) => _origin[other] == b || _lastRead[b]!.containsKey(other),
+      )) {
+        busy.add(at.register);
+      }
+    }
+    return _registerFor(value, pool, busy);
+  }
+
+  /// Prefer an ABI argument or result, then an assigned neighbour on an
+  /// edge. Either choice saves a move only if the register is available.
+  int? _registerFor(ValueId value, List<int> pool, Set<int> busy) {
+    bool available(int r) => pool.contains(r) && !busy.contains(r);
+    if (_hints[value] case final hint? when available(hint)) return hint;
+    // Prefer the bank of a single-use input's successor. If that successor
+    // feeds a back edge, avoiding a move on every trip beats saving one on
+    // entry. Never spill to satisfy this preference.
+    final partners = _partners[value] ?? const <ValueId>[];
+    final saved = uses(value) == 1 && partners.any(_preserve.contains)
+        ? registers.preserved.where(available).firstOrNull
+        : null;
+    if (saved != null && _loopUpdates.contains(value)) return saved;
+    for (final partner in partners) {
+      if (locations[partner] case final at?
+          when at.isRegister && available(at.register)) {
+        return at.register;
+      }
+    }
+    // A register the function already preserves costs nothing more, and
+    // leaves an edge to a value that lives across a call nothing to move.
+    if (partners.any(_preserve.contains)) {
+      if (this.saved.where(available).firstOrNull case final kept?) {
+        return kept;
+      }
+    }
+    return saved ?? pool.where((r) => !busy.contains(r)).firstOrNull;
+  }
+}
+
 /// Where a value is kept for all of its life: a register, or a slot of the
 /// frame.
 extension type const Location._(int _code) {
@@ -65,7 +151,16 @@ final class RegisterFile({
 
   /// Addition and multiplication can read one source directly from memory.
   final bool memoryArithmetic = false,
+
+  /// A scalar floating-point operation overwrites its left operand.
+  final bool destructiveFloat = false,
 }) {
+  ValueId? _partner(WordOp op) => switch (op) {
+    CopyI64(:final value) => value,
+    BinaryF64(:final left) when destructiveFloat => left,
+    _ => null,
+  };
+
   /// Independent result banks are consumed in memory order.
   List<int> results(CallSignature signature) {
     var word = 0, fp = 0;

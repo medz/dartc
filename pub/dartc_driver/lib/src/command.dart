@@ -41,6 +41,7 @@ extension on _Codegen {
     Map<int, HeapLayout> heap, {
     required _Callbacks callbacks,
     required _Bindings bindings,
+    required AssetDemands? demands,
     required bool needsCount,
     required String identifier,
     required bool namesFunctions,
@@ -53,17 +54,7 @@ extension on _Codegen {
         ? maxUtf8Argument(bodies.values, consoleLine, 0)
         : null;
     if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
-    if (callbacks.single?.body case final body?) {
-      final batch = deliverBatch(bodies[body]!);
-      bodies[body] = simplifies && callbacks.count == 1
-          ? promoteListenerCaptures(
-              batch,
-              root,
-              bodies,
-              maxValues: _maxMirValues,
-            )
-          : batch;
-    }
+    _batchCallback(root, bodies, callbacks);
     final grant = simplifies && !collectsAlways && heap.isNotEmpty
         ? InitialGrant(root, symbols[root]!)
         : null;
@@ -80,16 +71,23 @@ extension on _Codegen {
       sender: callbacks.single?.sender,
     );
     contract?._checkBodies(symbols, code.fragments, aliases);
-    return _linkCommand(
+    String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
+    final assets = _assets.emit(
+      code,
+      demands,
+      target,
+      _literal,
+      (fn) => _compileService(target, fn, code.imports, symbol),
+    );
+    final (object, entry) = _commandObject(
       target,
       code,
       root,
-      (id) => symbols[id] ?? _serviceSymbol(id),
+      symbol,
+      assets: assets,
       mode: mode,
       grant: grant,
       lineBytes: lineBytes,
-      identifier: identifier,
-      namesFunctions: namesFunctions,
       literals: _literals,
       constants: constants,
       callbacks: callbacks,
@@ -99,5 +97,32 @@ extension on _Codegen {
       layouts: heap.isEmpty || frames ? null : heap,
       collectsAlways: collectsAlways,
     );
+    return linkNativeExecutable(
+      object,
+      target,
+      entry: entry,
+      identifier: identifier,
+      namesFunctions: namesFunctions,
+      assets: demands,
+    );
   };
+
+  /// A listener's body takes a whole batch of messages at a time.
+  void _batchCallback(
+    Declaration root,
+    Map<Declaration, MirFunction> bodies,
+    _Callbacks callbacks,
+  ) {
+    if (callbacks.single?.body case final body?) {
+      final batch = deliverBatch(bodies[body]!);
+      bodies[body] = simplifies && callbacks.count == 1
+          ? promoteListenerCaptures(
+              batch,
+              root,
+              bodies,
+              maxValues: _maxMirValues,
+            )
+          : batch;
+    }
+  }
 }

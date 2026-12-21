@@ -113,6 +113,40 @@ void main() {
     }
   });
 
+  test(
+    'independent calls can carry doubles through numeric services',
+    () async {
+      for (final (options, serial) in policies) {
+        final program = await build(
+          'test/parallel/powers.dart',
+          options: options,
+        );
+        // The two calls return 1/2 and 2. Chaining them takes an odd
+        // number of reciprocals and must stay on the originating thread.
+        await observe(program, '0.25\n', args: ['350001'], serial: serial);
+        await observe(program, '0.5\n', args: ['350001', 'then'], serial: true);
+      }
+    },
+  );
+
+  test('residue tests can branch inside independent counted loops', () async {
+    for (final (options, serial) in policies) {
+      final program = await build(
+        'test/parallel/intervals.dart',
+        options: options,
+      );
+      // In -8..7, 1 and 6 have remainder 1. The Euclidean residue 1.5
+      // occurs for -6, -1 and 4. Each full period therefore adds five.
+      await observe(program, '655360\n', args: ['1048576'], serial: serial);
+      await observe(
+        program,
+        '430080\n',
+        args: ['1048576', 'then'],
+        serial: true,
+      );
+    }
+  });
+
   test('only independent counted loops run on separate workers', () async {
     for (final (options, serial) in policies) {
       final program = await build('test/parallel/loops.dart', options: options);

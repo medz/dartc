@@ -1,17 +1,109 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'image.dart';
 import 'supply.dart';
 
-/// The code asset IDs that a program references after tree shaking.
-final class AssetDemands() {
+/// Why [name] cannot identify a unique NUL-terminated UTF-8 string.
+/// This applies to supplies, Dart literals and native annotations alike.
+String? nativeNameProblem(String name) {
+  for (final point in name.runes) {
+    if (point == 0) return 'NUL';
+    // UTF-8 would encode this as a different, valid name containing U+FFFD.
+    if (point >= 0xd800 && point <= 0xdfff) return 'an unpaired surrogate';
+  }
+  return null;
+}
+
+/// Both code generation and placement see the same supply for every ID.
+final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
+  /// A snapshot shared by selection, reporting and placement.
+  final Map<String, CodeSupply> supplies = Map.unmodifiable(given);
+
+  this {
+    for (final MapEntry(key: id, value: supply) in supplies.entries) {
+      _checkName(id, 'ID', id);
+      final name = switch (supply) {
+        LibraryFile(:final path) => path,
+        SystemLibrary(:final name) => name,
+        InProcess() => null,
+      };
+      if (name != null) _checkName(id, 'library name', name);
+    }
+  }
+
+  static void _checkName(String id, String field, String value) {
+    if (nativeNameProblem(value) case final reason?) {
+      throw AssetFailure('Asset ${jsonEncode(id)}: $field contains $reason.');
+    }
+  }
+
+  late final _linux = Map<String, CodeSupply>.unmodifiable({
+    for (final MapEntry(:key, :value) in supplies.entries)
+      key: value is LibraryFile ? value.forLinux : value,
+  });
+
+  /// One selection shared by the lookup code, file placement and reports.
+  Map<String, CodeSupply> suppliesFor(String? target) {
+    final linux = target == null
+        ? Platform.isLinux
+        : target.startsWith('linux_');
+    return linux ? _linux : supplies;
+  }
+
+  /// Both backends of a mixed build must select the same suppliers. Check
+  /// even when only one side has been configured, before emitting any code.
+  static AssetDemands? checked(
+    AssetDemands? demands,
+    Map<String, String> placements, [
+    String? target,
+  ]) {
+    final expected = demands?.suppliesFor(target) ?? const {};
+    for (final id in {...expected.keys, ...placements.keys}) {
+      if (expected[id]?.placement != placements[id]) {
+        throw AssetFailure('Asset $id: supply and placement disagree.');
+      }
+    }
+    return demands;
+  }
+
   /// The IDs of the `@Native` declarations that the program calls.
   final ids = <String>{};
 
-  /// Whether the program calls `DynamicLibrary.codeAsset`, whose ID may be
-  /// any.
+  /// Known IDs passed to `DynamicLibrary.codeAsset`. Unlike a native symbol,
+  /// a named library cannot fall back to the process.
+  final libraries = <String>{};
+
+  /// Whether a call to `DynamicLibrary.codeAsset` can name any supply.
   bool anyId = false;
+
+  /// Placements for a native build. Pass the target label for a cross-build.
+  Map<String, String> get placements => placementsFor(null);
+
+  Map<String, String> placementsFor(String? target) => {
+    for (final entry in suppliesFor(target).entries)
+      entry.key: entry.value.placement,
+  };
+
+  /// Whether the program can open the supply for [id].
+  bool uses(String id) => anyId || ids.contains(id) || libraries.contains(id);
+
+  /// The first ID that places each library used on [target], by file name.
+  Map<String, String> bundledFor(String target) {
+    final names = <String, String>{};
+    for (final MapEntry(key: id, value: supply) in suppliesFor(
+      target,
+    ).entries) {
+      if (supply is LibraryFile && uses(id)) {
+        names.putIfAbsent(supply.name, () => id);
+      }
+    }
+    return names;
+  }
+
+  /// Check the referenced images against a `Target.label` before writing.
+  AssetAssembly assemble(String target) => _assemble(this, target);
 }
 
 /// A reason that the assets of a program cannot be placed.
@@ -21,52 +113,94 @@ final class AssetFailure(final String message) implements Exception {
 }
 
 /// The files that an executable loads, and what was done for each asset ID.
-final class AssetAssembly(
+final class AssetAssembly._(
   /// The files, by their paths relative to the executable's directory.
   final Map<String, Uint8List> files,
 
   /// A line for each asset ID, sorted by ID.
   final List<String> report,
+
+  /// The first ID that required each bundled file.
+  final Map<String, String> _owners,
 ) {
   /// Writes the files beside [executable], replacing any of the same names.
-  void placeBeside(String executable) {
+  /// [publish] writes the executable once every file is ready, so a failure
+  /// there or before it keeps the previous files.
+  Future<void> placeBeside(
+    String executable,
+    Future<void> Function() publish,
+  ) async {
+    if (files.isEmpty) return publish();
     final directory = File(executable).absolute.parent.path;
-    for (final MapEntry(key: name, value: bytes) in files.entries) {
-      final file = File('$directory/$name');
-      file.parent.createSync(recursive: true);
-      // Replaces the file only once it is complete.
-      final staged = File('${file.path}.tmp-$pid')
-        ..writeAsBytesSync(bytes, flush: true);
-      staged.renameSync(file.path);
+    final stage = _placing(files.keys.first, directory, () {
+      final lib = Directory('$directory/lib')..createSync(recursive: true);
+      return lib.createTempSync('.dartc-');
+    });
+    try {
+      final staged = {
+        for (final MapEntry(key: name, value: bytes) in files.entries)
+          name: _placing(name, directory, () {
+            // No file can replace a directory. Tell before publishing.
+            if (Directory('$directory/$name').existsSync()) {
+              throw FileSystemException('it is a directory');
+            }
+            // Let the destination volume decide which names alias one another.
+            // Claim all names in a private directory first.
+            final leaf = name.substring(name.lastIndexOf('/') + 1);
+            return File('${stage.path}/$leaf')
+              ..createSync(exclusive: true)
+              ..writeAsBytesSync(bytes, flush: true);
+          }),
+      };
+      await publish();
+      for (final MapEntry(key: name, value: file) in staged.entries) {
+        _placing(name, directory, () => file.renameSync('$directory/$name'));
+      }
+    } finally {
+      stage.deleteSync(recursive: true);
+    }
+  }
+
+  T _placing<T>(String name, String directory, T Function() action) {
+    try {
+      return action();
+    } on FileSystemException catch (error) {
+      throw AssetFailure(
+        'Asset ${_owners[name]}: cannot place $name ($directory/$name): '
+        '${error.osError ?? error.message}',
+      );
     }
   }
 }
 
-/// Places the supplies that [demands] reference, for programs for [target],
-/// which is named as `Target.label` names it.
-///
-/// A referenced ID without a supply is looked up in the process. Throws
-/// [AssetFailure] if a library file is missing, cannot be loaded on
-/// [target], or is placed under the name of another.
-AssetAssembly assembleAssets(
-  AssetDemands demands,
-  Map<String, CodeSupply> supplies,
-  String target,
-) {
+AssetAssembly _assemble(AssetDemands demands, String target) {
+  final supplies = demands.suppliesFor(target);
   final files = <String, Uint8List>{};
   final owners = <String, String>{};
+  final installNames = <String, String>{};
+  // The names that can satisfy a library in this bundle. glibc compares a
+  // SONAME with the unexpanded argument of dlopen. dyld compares absolute
+  // paths, and moving the executable can make any prefix its directory.
+  final claim = target.startsWith('linux')
+      ? RegExp(r'^\$ORIGIN/(lib/[^/]+)$')
+      : RegExp(r'^/(?:.*/)?(lib/[^/]+)$');
   final report = <String>[
     if (demands.anyId)
       'DynamicLibrary.codeAsset may name any asset, so every supply is placed.',
   ];
-  final ids = {...supplies.keys, ...demands.ids}.toList()..sort();
+  final ids = {...supplies.keys, ...demands.ids, ...demands.libraries}.toList()
+    ..sort();
   for (final id in ids) {
     final supply = supplies[id];
     if (supply == null) {
-      report.add('$id: no supply, looked up in the process');
+      final actions = [
+        if (demands.ids.contains(id)) 'looked up in the process',
+        if (demands.libraries.contains(id)) 'no named code asset',
+      ];
+      report.add('$id: no supply, ${actions.join(', ')}');
       continue;
     }
-    if (!demands.anyId && !demands.ids.contains(id)) {
+    if (!demands.uses(id)) {
       report.add('$id: not referenced, left out');
       continue;
     }
@@ -79,28 +213,53 @@ AssetAssembly assembleAssets(
     );
     if (supply is! LibraryFile) continue;
     final bytes = _read(id, supply.path);
-    if (libraryMismatch(bytes, supply.name, target) case final reason?) {
-      throw AssetFailure('Asset $id: $reason');
+    final image = inspectLibrary(bytes, supply.name, target);
+    if (image.problem case final reason?) {
+      throw AssetFailure('Asset $id: $reason (${supply.path})');
     }
     final name = 'lib/${supply.name}';
-    if (files[name] case final other? when !_same(other, bytes)) {
-      throw AssetFailure(
-        'Assets ${owners[name]} and $id both place $name with different '
-        'contents.',
-      );
+    if (image.installName case final install?) installNames[name] = install;
+    if (files[name] case final other?) {
+      final owner = owners[name]!;
+      final first = demands.supplies[owner] as LibraryFile;
+      final next = demands.supplies[id] as LibraryFile;
+      if (first.name != next.name) {
+        throw AssetFailure(
+          'Assets $owner (${first.name}) and $id (${next.name}) '
+          'both place $name.',
+        );
+      }
+      if (!_same(other, bytes)) {
+        throw AssetFailure(
+          'Assets $owner and $id both place $name with different contents.',
+        );
+      }
     }
     files[name] = bytes;
     owners[name] ??= id;
   }
-  return AssetAssembly(files, report);
+  // A loader can satisfy a path from a resident image's own name, even
+  // when the requested file is absent.
+  for (final MapEntry(key: file, value: install) in installNames.entries) {
+    final path = claim.firstMatch(install)?.group(1);
+    if (owners[path] case final id? when path != file) {
+      throw AssetFailure(
+        'Asset ${owners[file]} ($file) declares install name $install, '
+        'which can replace asset $id at $path.',
+      );
+    }
+  }
+  return AssetAssembly._(files, report, owners);
 }
 
 Uint8List _read(String id, String path) {
-  final file = File(path);
-  if (!file.existsSync()) {
+  try {
+    return File(path).readAsBytesSync();
+  } on PathNotFoundException {
     throw AssetFailure('Asset $id: $path does not exist.');
+  } on FileSystemException catch (error) {
+    throw AssetFailure('Asset $id: $path: ${error.osError ?? error.message}');
   }
-  return file.readAsBytesSync();
 }
 
 bool _same(Uint8List a, Uint8List b) {

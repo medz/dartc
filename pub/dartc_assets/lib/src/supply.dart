@@ -5,9 +5,45 @@ sealed class const CodeSupply() {
 }
 
 /// A dynamic library file, placed in `lib/` beside the executable.
-final class LibraryFile(final String path) extends CodeSupply {
-  /// The name of the placed file.
-  String get name => path.split('/').last;
+final class LibraryFile._(final String path, final String name)
+    extends CodeSupply {
+  new(String path) : this._(path, path.substring(path.lastIndexOf('/') + 1));
+
+  /// ELF loaders expand tokens in dlopen's entire argument, including
+  /// the basename. Only replace the dollar signs they would interpret.
+  /// Keep the byte length so a legal NAME_MAX component still fits.
+  LibraryFile get forLinux {
+    if (!name.contains(r'$')) return this;
+    var start = 0;
+    final out = StringBuffer();
+    for (var i = name.indexOf(r'$'); i >= 0; i = name.indexOf(r'$', i + 1)) {
+      if (!_tokenAt(i + 1)) continue;
+      out
+        ..write(name.substring(start, i))
+        ..write('@');
+      start = i + 1;
+    }
+    if (start == 0) return this;
+    out.write(name.substring(start));
+    return LibraryFile._(path, out.toString());
+  }
+
+  // ELF gABI 8.4.1. Braces delimit the token. Without them the name
+  // includes every subsequent ASCII letter, digit and underscore.
+  bool _tokenAt(int start) {
+    for (final token in const ['LIB', 'ORIGIN', 'PLATFORM']) {
+      if (name.startsWith('{$token}', start)) return true;
+      if (!name.startsWith(token, start)) continue;
+      final end = start + token.length;
+      if (end == name.length) return true;
+      final c = name.codeUnitAt(end);
+      return !(c >= 65 && c <= 90 ||
+          c >= 97 && c <= 122 ||
+          c >= 48 && c <= 57 ||
+          c == 95);
+    }
+    return false;
+  }
 
   @override
   String get placement => 'bundled:lib/$name';
@@ -49,10 +85,3 @@ Map<String, CodeSupply> parseAssets(Iterable<String> options) {
   }
   return supplies;
 }
-
-/// What the program's lookup table holds for [supplies]: how each asset ID
-/// is found.
-Map<String, String> placements(Map<String, CodeSupply> supplies) => {
-  for (final MapEntry(key: id, value: supply) in supplies.entries)
-    id: supply.placement,
-};

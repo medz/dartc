@@ -11,6 +11,15 @@ abstract interface class ForeignTypes() {
     bool callback = false,
   });
   int get localBinding;
+
+  /// A native name must survive conversion to a C string without aliasing
+  /// a different name. Never fall back to a truncated or replaced string.
+  void checkName(String name, AstNode at);
+  Declaration codeAsset(String? id);
+  ({Declaration resolver, String slot, ForeignPrototype prototype})? binding(
+    ExecutableElement target,
+    AstNode at,
+  );
 }
 
 typedef _Place = ({ValueId base, int offset, ForeignStorage type});
@@ -62,16 +71,6 @@ extension on _Builder {
       _register(variable, init);
       return true;
     }
-    if (init is InstanceCreationExpression &&
-        _ffi(variable.type, 'DynamicLibrary')) {
-      // An OS handle may be shared by distinct opens. Only aliases of
-      // this Dart object share its slot. Zero denotes a closed library.
-      final handle = _open(init);
-      final library = _define(NewCells(1));
-      _define(WriteCell(library, 0, handle));
-      _bind(variable, _Value.nativeLibrary, library);
-      return true;
-    }
     if (init
         case MethodInvocation(
           target: final target?,
@@ -99,11 +98,11 @@ extension on _Builder {
       final prototype = sources.foreign!.lookup(native, dart);
       if (prototype == null) throw const _OutsideSlice();
       final name = switch (init.argumentList.arguments) {
-        [SimpleStringLiteral(:final value)] ||
+        [final SimpleStringLiteral literal] ||
         [
-          SimpleStringLiteral(:final value),
+          final SimpleStringLiteral literal,
           NamedArgument(argumentExpression: BooleanLiteral()),
-        ] => value,
+        ] => literal,
         _ => throw const _OutsideSlice(),
       };
       final handle = switch (target) {
@@ -121,17 +120,33 @@ extension on _Builder {
     return false;
   }
 
+  /// Each open owns its close state, whether it initializes a variable
+  /// or is passed directly to a caller. Aliases refer to the same cells.
+  ValueId _newLibrary(InstanceCreationExpression init) {
+    final handle = _open(init);
+    final library = _define(NewCells(2));
+    _define(WriteCell(library, 0, handle));
+    // Equality still observes the loaded image after close clears slot 0.
+    _define(WriteCell(library, 1, handle));
+    (_nativeResults ??= {})[library] = init;
+    return library;
+  }
+
   ValueId _open(InstanceCreationExpression init) {
     final constructor = init.constructorName;
-    if (!_ffi(init.staticType, 'DynamicLibrary') ||
+    if (sources.foreign == null ||
+        !_ffi(init.staticType, 'DynamicLibrary') ||
         !_directConstructor(constructor)) {
       throw const _OutsideSlice();
+    }
+    if (constructor.element?.name == 'codeAsset' && executable) {
+      return _codeAsset(init.argumentList.arguments.single.argumentExpression);
     }
     final path = switch ((
       constructor.element?.name,
       init.argumentList.arguments,
     )) {
-      ('open', [SimpleStringLiteral(:final value)]) => _cString(value),
+      ('open', [final SimpleStringLiteral name]) => _cString(name),
       ('process', []) => _define(IntLiteral(0)),
       _ => throw const _OutsideSlice(),
     };
@@ -145,9 +160,9 @@ extension on _Builder {
     return handle;
   }
 
-  ValueId _cString(String name) {
-    if (name.contains('\x00')) throw const _OutsideSlice();
-    return _define(ForeignName(name));
+  ValueId _cString(SimpleStringLiteral name) {
+    sources.foreign!.checkName(name.value, name);
+    return _define(ForeignName(name.value));
   }
 
   ValueId _resolve(Declaration target, ValueId first, ValueId second) {
@@ -175,7 +190,7 @@ extension on _Builder {
           target: final target?,
           methodName: SimpleIdentifier(name: 'lookup', element: final method),
           argumentList: ArgumentList(
-            arguments: [SimpleStringLiteral(:final value)],
+            arguments: [final SimpleStringLiteral name],
           ),
         )
         when _valueType(node.staticType) == _Value.nativeCallback &&
@@ -187,12 +202,15 @@ extension on _Builder {
       final handle = target is InstanceCreationExpression
           ? _open(target)
           : _libraryHandle(_expression(target));
-      return _resolve(findSymbol, handle, _cString(value));
+      return _resolve(findSymbol, handle, _cString(name));
     }
     return null;
   }
 
   ValueId? _foreignExpression(Expression node) {
+    if (node is BinaryExpression) {
+      if (_compareLibraries(node) case final value?) return value;
+    }
     if (_inspects) {
       final handle = _callbackAccess(node) ?? _finalizerPointer(node);
       if (handle != null) return handle;
@@ -204,29 +222,13 @@ extension on _Builder {
         )
         when _foreignFunctions.containsKey(fn.element)) {
       final prototype = _foreignFunctions[fn.element]!;
-      if (node.typeArguments != null ||
-          argumentList.arguments.length != prototype.arguments.length) {
-        throw const _OutsideSlice();
-      }
+      if (node.typeArguments != null) throw const _OutsideSlice();
       final address = _expression(fn);
-      final arguments = <ValueId>[];
-      final parameters = (fn.staticType as FunctionType).formalParameters;
-      for (final (i, arg) in argumentList.arguments.indexed) {
-        if (arg is! Expression ||
-            _kind(arg) != _valueType(parameters[i].type) ||
-            !element.library.typeSystem.isSubtypeOf(
-              arg.staticType!,
-              parameters[i].type,
-            )) {
-          throw const _OutsideSlice();
-        }
-        arguments.add(_expression(arg));
-      }
-      final id = _define(ForeignCall(address, prototype, arguments));
-      if (prototype.result.storage.format == .aggregate) {
-        (_nativeResults ??= {})[id] = node;
-      }
-      return id;
+      final args = _foreignArguments(
+        fn.staticType as FunctionType,
+        argumentList,
+      );
+      return _invokeForeign(node, address, prototype, args);
     }
     if (node
         case MethodInvocation(
@@ -271,6 +273,98 @@ extension on _Builder {
     }
     final place = _place(node, null);
     return place == null ? null : _loadNative(place);
+  }
+
+  ValueId? _compareLibraries(BinaryExpression node) {
+    final op = node.operator.lexeme;
+    if (op != '==' && op != '!=') return null;
+    final a = node.leftOperand, b = node.rightOperand;
+    if (!_ffi(a.staticType, 'DynamicLibrary') ||
+        !_ffi(b.staticType, 'DynamicLibrary')) {
+      return null;
+    }
+    if (_kind(a) != _Value.nativeLibrary || _kind(b) != _Value.nativeLibrary) {
+      throw const _OutsideSlice();
+    }
+    final left = _define(ReadCell(_expression(a), 1));
+    final right = _define(ReadCell(_expression(b), 1));
+    final equal = WordEquals(left, right);
+    return _define(op == '!=' ? _not(equal) : equal);
+  }
+
+  /// The C string behind a command argument lives as long as the command.
+  /// A constant ID, in contrast, needs no runtime mapping or string comparison.
+  ValueId _codeAsset(Expression source) {
+    final id = source.computeConstantValue()?.value?.toStringValue();
+    if (id == null && _kind(source) != _Value.argument) {
+      throw const _OutsideSlice();
+    }
+    if (id != null) sources.foreign!.checkName(id, source);
+    return _resolveAsset(sources.foreign!.codeAsset(id), [
+      if (id == null) _expression(source),
+    ]);
+  }
+
+  ValueId _resolveAsset(Declaration target, List<ValueId> arguments) {
+    final uncaught = _catchBits & _ExceptionKind.argument.bit == 0;
+    final address = _define(
+      StaticCall(target, [...arguments, _define(IntLiteral(uncaught ? 1 : 0))]),
+    );
+    _require(address, .argument, 'ArgumentError');
+    return address;
+  }
+
+  /// Evaluate actual arguments before entering the external function.
+  /// The first successful resolution retains its library for the duration
+  /// of the command. Never hoist loading above a branch or another effect.
+  ValueId _boundCall(
+    ExecutableElement target,
+    ArgumentList list,
+    ({Declaration resolver, String slot, ForeignPrototype prototype}) binding,
+  ) {
+    final args = _foreignArguments(target.type, list);
+    final slot = _define(ForeignSlot(binding.slot));
+    final cached = _define(ReadCell(slot, 0));
+    final address = _choose(cached, () => cached, () {
+      final value = _resolveAsset(binding.resolver, []);
+      _define(WriteCell(slot, 0, value));
+      return value;
+    });
+    return _invokeForeign(
+      list.parent as Expression,
+      address,
+      binding.prototype,
+      args,
+    );
+  }
+
+  List<ValueId> _foreignArguments(FunctionType dart, ArgumentList list) {
+    final parameters = dart.formalParameters;
+    if (parameters.length != list.arguments.length) throw const _OutsideSlice();
+    final args = <ValueId>[];
+    for (final (i, arg) in list.arguments.indexed) {
+      final type = parameters[i].type;
+      if (arg is! Expression ||
+          _kind(arg) != _valueType(type) ||
+          !element.library.typeSystem.isSubtypeOf(arg.staticType!, type)) {
+        throw const _OutsideSlice();
+      }
+      args.add(_expression(arg));
+    }
+    return args;
+  }
+
+  ValueId _invokeForeign(
+    Expression site,
+    ValueId address,
+    ForeignPrototype prototype,
+    List<ValueId> args,
+  ) {
+    final id = _define(ForeignCall(address, prototype, args));
+    if (prototype.result.storage.format == .aggregate) {
+      (_nativeResults ??= {})[id] = site;
+    }
+    return id;
   }
 
   ValueId _loadNative(_Place place) =>
@@ -346,12 +440,16 @@ extension on _Builder {
   }
 }
 
-/// Each aggregate-producing call has a private result area in its frame.
-/// A subsequent iteration may reuse it after reading its arguments, only
-/// if no view of the earlier result can still be observed. Propagate views
-/// through fields and block parameters, then intersect them with live words.
+/// An aggregate return area cannot overwrite a live view. An open can
+/// instead choose fresh cells away from the still observable libraries.
+/// Propagate views through fields and block parameters, then intersect
+/// them with live words. These words already dominate the allocation.
 /// The two sets grow by at most one pair per site or block and SSA value.
-ValueId? _overwrittenView(MirFunction body, Iterable<ValueId> sites) {
+ValueId? _overwrittenView(
+  MirFunction body,
+  Iterable<ValueId> sites,
+  Map<ValueId, NewCells> areas,
+) {
   final blocks = body.indexBlocks();
   final views = <ValueId, List<ValueId>>{};
   for (final block in body.blocks) {
@@ -390,11 +488,17 @@ ValueId? _overwrittenView(MirFunction body, Iterable<ValueId> sites) {
       };
       for (final (id, op) in b.definitions.reversed) {
         live.remove(id);
-        if (op is ForeignCall && live.any((v) => origins[v]!.contains(id))) {
-          return id;
+        if (sites.contains(id)) {
+          final aliases = live.where((v) => origins[v]!.contains(id));
+          if (aliases.isNotEmpty) {
+            if (op is! NewCells) return id;
+            areas[id] = NewCells(op.count, aliases);
+          }
         }
         for (final v in mirInputs(op).where(origins.containsKey)) {
-          if (op is WriteCell || op is WriteField) return origins[v]!.first;
+          if (op is WriteCell && op.value == v || op is WriteField) {
+            return origins[v]!.first;
+          }
           live.add(v);
         }
       }
@@ -408,3 +512,15 @@ ValueId? _overwrittenView(MirFunction body, Iterable<ValueId> sites) {
   }
   return null;
 }
+
+MirFunction _reserveAreas(MirFunction body, Map<ValueId, NewCells> areas) =>
+    body.withBlocks([
+      for (final b in body.blocks)
+        BasicBlock(
+          b.id,
+          b.parameters,
+          [for (final (id, op) in b.definitions) (id, areas[id] ?? op)],
+          b.end,
+          cold: b.cold,
+        ),
+    ]);

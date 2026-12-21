@@ -393,7 +393,11 @@ Set<Declaration> _boundedEntries(
   final work = scalarWork(
     prepared.values,
     scalars: scalars,
-    frameBytes: (f) => frame(f).own + batch(f),
+    frameBytes: (f) {
+      // Arithmetic services have native frames but no MIR callee edge.
+      final size = frame(f);
+      return size.own + size.service + batch(f);
+    },
   );
   final others = prepared.values.where(
     (b) =>
