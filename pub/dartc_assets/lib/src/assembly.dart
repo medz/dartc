@@ -39,15 +39,29 @@ final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
     }
   }
 
+  late final _linux = Map<String, CodeSupply>.unmodifiable({
+    for (final MapEntry(:key, :value) in supplies.entries)
+      key: value is LibraryFile ? value.forLinux : value,
+  });
+
+  /// One selection shared by the lookup code, file placement and reports.
+  Map<String, CodeSupply> suppliesFor(String? target) {
+    final linux = target == null
+        ? Platform.isLinux
+        : target.startsWith('linux_');
+    return linux ? _linux : supplies;
+  }
+
   /// Both backends of a mixed build must select the same suppliers. Check
   /// even when only one side has been configured, before emitting any code.
   static AssetDemands? checked(
     AssetDemands? demands,
-    Map<String, String> placements,
-  ) {
-    final supplies = demands?.supplies ?? const {};
-    for (final id in {...supplies.keys, ...placements.keys}) {
-      if (supplies[id]?.placement != placements[id]) {
+    Map<String, String> placements, [
+    String? target,
+  ]) {
+    final expected = demands?.suppliesFor(target) ?? const {};
+    for (final id in {...expected.keys, ...placements.keys}) {
+      if (expected[id]?.placement != placements[id]) {
         throw AssetFailure('Asset $id: supply and placement disagree.');
       }
     }
@@ -64,8 +78,12 @@ final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
   /// Whether a call to `DynamicLibrary.codeAsset` can name any supply.
   bool anyId = false;
 
-  Map<String, String> get placements => {
-    for (final entry in supplies.entries) entry.key: entry.value.placement,
+  /// Placements for a native build. Pass the target label for a cross-build.
+  Map<String, String> get placements => placementsFor(null);
+
+  Map<String, String> placementsFor(String? target) => {
+    for (final entry in suppliesFor(target).entries)
+      entry.key: entry.value.placement,
   };
 
   /// Check the referenced images against a `Target.label` before writing.
@@ -125,7 +143,7 @@ final class AssetAssembly._(
 }
 
 AssetAssembly _assemble(AssetDemands demands, String target) {
-  final supplies = demands.supplies;
+  final supplies = demands.suppliesFor(target);
   final files = <String, Uint8List>{};
   final owners = <String, String>{};
   final report = <String>[
@@ -161,11 +179,21 @@ AssetAssembly _assemble(AssetDemands demands, String target) {
       throw AssetFailure('Asset $id: $reason (${supply.path})');
     }
     final name = 'lib/${supply.name}';
-    if (files[name] case final other? when !_same(other, bytes)) {
-      throw AssetFailure(
-        'Assets ${owners[name]} and $id both place $name with different '
-        'contents.',
-      );
+    if (files[name] case final other?) {
+      final owner = owners[name]!;
+      final first = demands.supplies[owner] as LibraryFile;
+      final next = demands.supplies[id] as LibraryFile;
+      if (first.name != next.name) {
+        throw AssetFailure(
+          'Assets $owner (${first.name}) and $id (${next.name}) '
+          'both place $name.',
+        );
+      }
+      if (!_same(other, bytes)) {
+        throw AssetFailure(
+          'Assets $owner and $id both place $name with different contents.',
+        );
+      }
     }
     files[name] = bytes;
     owners[name] ??= id;

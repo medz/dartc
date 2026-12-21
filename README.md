@@ -280,9 +280,16 @@ dartc bin/server.dart -o out/server --no-hooks --report-assets \
 ```
 
 Move `out/server` together with `out/lib/`. Files are checked against the
-target and copied there under their original names. The program locates them
-relative to the executable. A failed load of a supplied library reports the
-asset ID, location and system error.
+target and copied there. The program locates them relative to the
+executable. A failed load of a supplied library reports the asset ID,
+location and system error.
+
+Linux expands `$ORIGIN`, `$LIB` and `$PLATFORM` in library names, including
+their braced forms. For bundled files only, dartc changes the opening
+`$` of each such token to `@`. For example, `a$LIB.so` goes to
+`lib/a@LIB.so`. Other names keep their spelling. If two different names
+would occupy the same path, the build reports both IDs. Use
+`--report-assets` to see the actual destination and the original path.
 
 [`@Native`](src/sdk/std/lib/ffi/ffi.dart#L2726-L2763) uses its explicit
 `assetId`, then the library's `@DefaultAsset`, then its URI. Without a supply
@@ -309,7 +316,7 @@ still take just the executable bytes.
 final assets = AssetDemands(parseAssets(['package:app/ops.dart=process']));
 final build = await buildExecutable(
   path,
-  sdk.withAssets(assets.placements),
+  sdk.withAssets(assets.placementsFor(options.target.label)),
   options,
   assets: assets,
 );

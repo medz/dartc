@@ -201,13 +201,15 @@ void main(List<String> args) => print(odds(args));
   );
 
   group('code assets', () {
-    final name = target.system == .macos ? 'lib add.dylib' : 'lib add.so';
+    final macos = target.system == .macos;
+    final original = macos ? r'lib add$LIB.dylib' : r'lib add$LIB.so';
+    final name = macos ? original : 'lib add@LIB.so';
     final system = target.system == .macos
         ? '/usr/lib/libSystem.B.dylib'
         : 'libc.so.6';
 
     Future<String> buildAsset({required bool strict}) async {
-      final library = '${work.path}/$name';
+      final library = '${work.path}/$original';
       final compiled = await command([
         File('test/assets/add.dart').absolute.path,
         '--kind',

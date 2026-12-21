@@ -95,7 +95,7 @@ Future<ExecutableBuild> buildExecutable(
       emit = await plan!.command(
         identifier: identifier,
         namesFunctions: options.namesFunctions,
-        assets: AssetDemands.checked(assets, sdk.assets),
+        assets: AssetDemands.checked(assets, sdk.assets, options.target.label),
         contract: contract,
       );
       return false;

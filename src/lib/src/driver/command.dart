@@ -231,7 +231,7 @@ final class _Command(
       final demands = AssetDemands(hooks?.supplies ?? _supplies);
       final build = await buildExecutable(
         _source,
-        sdk.withAssets(demands.placements),
+        sdk.withAssets(demands.placementsFor(target.label)),
         options,
         onlySsa: _onlySsa,
         contract: contract,

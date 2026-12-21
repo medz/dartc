@@ -61,6 +61,7 @@ void main() {
   tearDown(() => _work.deleteSync(recursive: true));
   group('--asset', _options);
   group('supplies', _supplies);
+  group('loader names', _loaderNames);
   group('assembly', _assembly);
   group('assembly', _headers);
   group('placement', _placement);
@@ -100,6 +101,50 @@ void _options() {
       );
     });
   }
+}
+
+void _loaderNames() {
+  test('only bundled ELF names escape dynamic string tokens', () {
+    const id = r'package:app/$ORIGIN.dart';
+    const original = r'a$LIB.${ORIGIN}x$PLATFORM-$LIB2-$LIB_-$foo.so';
+    const placed = r'a@LIB.@{ORIGIN}x@PLATFORM-$LIB2-$LIB_-$foo.so';
+    final source = _file(original, _elf(62));
+    final demands = AssetDemands(
+      parseAssets(['$id=$source', 'system=system:$original']),
+    )..ids.addAll([id, 'system']);
+    final linux = demands.placementsFor('linux_x64');
+    expect(linux[id], 'bundled:lib/$placed');
+    expect(linux['system'], 'system:$original');
+    expect(demands.placementsFor('linux_arm64'), linux);
+    final mac = demands.placementsFor('macos_arm64');
+    expect(mac[id], 'bundled:lib/$original');
+    expect(
+      () => AssetDemands.checked(demands, mac, 'linux_x64'),
+      throwsA(isA<AssetFailure>()),
+    );
+    final assembly = demands.assemble('linux_x64');
+    expect(assembly.files.keys, ['lib/$placed']);
+    expect(assembly.report, contains('$id: lib/$placed, from $source'));
+  });
+
+  test('a literal name cannot alias an escaped placement', () {
+    final escaped = _file(r'a$LIB.so', _elf(62));
+    final literal = _file('a@LIB.so', _elf(62));
+    final supplies = ['a=$escaped', 'b=$literal'];
+    expect(_assemble(['a'], supplies, 'linux_x64').files.keys, [
+      'lib/a@LIB.so',
+    ]);
+    expect(
+      () => _assemble(['b', 'a'], supplies, 'linux_x64'),
+      throwsA(
+        isA<AssetFailure>().having(
+          (e) => e.message,
+          'message',
+          r'Assets a (a$LIB.so) and b (a@LIB.so) both place lib/a@LIB.so.',
+        ),
+      ),
+    );
+  });
 }
 
 void _supplies() {

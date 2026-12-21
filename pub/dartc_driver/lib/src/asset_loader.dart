@@ -26,9 +26,13 @@ final class _Assets(final Map<Declaration, int>? signatures) {
   Map<Declaration, int> frames(AssetDemands? assets, Target target) {
     if (_resolvers.isEmpty) return const {};
     final loader = _AssetLoader(target.system == .macos, (_) => '');
-    final uses = AssetDemands(assets?.supplies ?? const {});
     return callFrameBounds(
-      _helpers(loader, Map.of(_resolvers), uses),
+      _helpers(
+        loader,
+        Map.of(_resolvers),
+        AssetDemands(),
+        assets?.suppliesFor(target.label) ?? const {},
+      ),
       indirectBytes: 0,
       frameBytes: wordServiceFrameBound,
     );
@@ -55,7 +59,12 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     if (live.isEmpty) return none;
     final uses = demands ?? AssetDemands();
     final loader = _AssetLoader(target.system == .macos, literal);
-    final helpers = _helpers(loader, live, uses);
+    final helpers = _helpers(
+      loader,
+      live,
+      uses,
+      uses.suppliesFor(target.label),
+    );
     final arities = signatures == null
         ? null
         : {...signatures!, ..._loaderCalls};
@@ -70,6 +79,7 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     _AssetLoader loader,
     Map<_Request, Declaration> live,
     AssetDemands uses,
+    Map<String, CodeSupply> supplies,
   ) {
     final opens = <String, Declaration>{};
     Declaration open(String id) => opens.putIfAbsent(id, () => request(id));
@@ -77,7 +87,7 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     for (final MapEntry(key: (:id, :symbol), :value) in live.entries) {
       if (symbol != null) {
         uses.ids.add(id!);
-        final supply = uses.supplies[id] ?? const InProcess();
+        final supply = supplies[id] ?? const InProcess();
         loader.storage[_slot(value)] = 8;
         final acquire = supply is InProcess ? null : open(id);
         helpers.add(loader.bind(value, id, symbol, supply, acquire));
@@ -86,11 +96,11 @@ final class _Assets(final Map<Declaration, int>? signatures) {
         open(id);
       } else {
         uses.anyId = true;
-        helpers.add(loader.select(value, uses.supplies, open));
+        helpers.add(loader.select(value, supplies, open));
       }
     }
     for (final MapEntry(:key, :value) in opens.entries) {
-      helpers.add(loader.open(value, key, uses.supplies[key]));
+      helpers.add(loader.open(value, key, supplies[key]));
     }
     if (loader.directoryWriter case final directory?) helpers.add(directory);
     return helpers;

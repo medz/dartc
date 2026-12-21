@@ -928,7 +928,11 @@ Bundled names in SSA commands start with `@executable_path/` on macOS or
 on Linux. Passing an already expanded absolute path to
 [`dlopen`](https://man7.org/linux/man-pages/man8/ld.so.8.html)
 would let the loader interpret an executable directory named `$LIB`
-as another substitution. The loader expands the directory once. Only an
+as another substitution. The loader expands the directory once. For
+Linux, [placement](pub/dartc_assets/lib/src/supply.dart) also changes
+the dollar sign of any such token in a bundled filename to `@`, retaining
+the byte length. Both backends and the report use the same name. A
+collision between different source names fails before writing. Only an
 uncaught error needs the directory for display. A failed open of an
 explicit supply cannot try the process. Only a symbol miss after a
 successful open can do that.
