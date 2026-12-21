@@ -371,6 +371,15 @@ void _fields() {
     ]),
     [0xd36fcc00, 0xd65f03c0],
   );
+  // A count uses its low six bits. UBFX X0, X0, #0, #1.
+  expect(
+    field([
+      (v(1), ConstI64(-1)),
+      (v(2), ShiftLeftI64(v(0), v(1))),
+      (v(3), ShiftRightI64(v(2), 63)),
+    ]),
+    [0xd3400000, 0xd65f03c0],
+  );
   // UBFX X0, X0, #52, #11.
   expect(
     field([

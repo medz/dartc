@@ -19,9 +19,9 @@ const searchPathEntry = 'dartc.search.entry';
 guardSearchPath(Map<String, String> libraries) {
   final functions = [
     _entry(),
-    _search(),
-    _eachPart(_directories, _checkFiles),
-    _files(libraries.length),
+    _search(libraries.length),
+    _eachPart(_directories, _checkDirectory),
+    _directory(),
     _eachPart(_suffixes, _checkFile),
     _file(),
     _print(),
@@ -61,7 +61,7 @@ final searchPathImports = [for (final id in _imports.keys) id.name];
 const _start = (library: 'dartc.search', name: 'entry');
 const _check = (library: 'dartc.search', name: 'check');
 const _directories = (library: 'dartc.search', name: 'directories');
-const _checkFiles = (library: 'dartc.search', name: 'files');
+const _checkDirectory = (library: 'dartc.search', name: 'directory');
 const _suffixes = (library: 'dartc.search', name: 'suffixes');
 const _checkFile = (library: 'dartc.search', name: 'file');
 const _printText = (library: 'dartc.search', name: 'print');
@@ -137,53 +137,61 @@ LirFunction _entry() {
 
 const _pathMax = 1024; // sys/syslimits.h, which bounds what dyld can open.
 
-/// Check the directory beside the executable, whose name can have a colon,
-/// and then those the variable lists.
-LirFunction _search() {
+/// For each library find the file that dyld would open: the first in the
+/// listed directories, or else the placed one with a suffix.
+LirFunction _search(int count) {
   final f = WordBuilder(_check), b = f.block(2);
   final [suffixes, paths] = b.parameters;
+  final loop = f.block(2), listed = f.block(), beside = f.block();
+  final suffixed = f.block(), next = f.block(), done = f.block();
   final info = b.add(StackSpace(32)), own = b.add(StackSpace(_pathMax));
-  final size = b.number(_pathMax);
-  b.call(_dladdr, [b.add(DataAddress(_table)), info]);
+  final size = b.number(_pathMax), table = b.add(DataAddress(_table));
+  b.call(_dladdr, [table, info]);
   b.call(_strlcpy, [own, b.add(LoadWord(info, .word)), size]);
   final slash = b.call(_strrchr, [own, b.number(47)]);
   b.add(StoreWord(slash, b.number(0), .byte));
   b.call(_strlcat, [own, b.text('/lib'), size]);
-  b.call(_checkFiles, [own, suffixes, own, own]);
-  final each = f.block(), done = f.block();
-  b.end = Branch(paths, each.edge(), done.edge());
-  each.call(_directories, [paths, suffixes, own, own]);
-  each.end = Jump(done.edge());
+  b.end = Jump(loop.edge([table, b.number(count)]));
+  final [stem, left] = loop.parameters;
+  loop.end = Branch(paths, listed.edge(), beside.edge());
+  final found = listed.call(_directories, [paths, suffixes, stem, own]);
+  listed.end = Branch(found, next.edge(), beside.edge());
+  beside.end = Branch(suffixes, suffixed.edge(), next.edge());
+  suffixed.call(_suffixes, [suffixes, own, stem, own]);
+  suffixed.end = Jump(next.edge());
+  final rest = next.add(SubI64(left, next.number(1)));
+  final id = _after(next, _after(next, stem));
+  next.end = Branch(rest, loop.edge([_after(next, id), rest]), done.edge());
   done.end = Return(done.number(0));
   return f.finish();
 }
 
-/// Call [body] with each part of a list that colons separate.
+/// Call [body] with each part of a list that colons separate, up to the
+/// first that finds the library.
 LirFunction _eachPart(Declaration name, Declaration body) {
   final f = WordBuilder(name), b = f.block(4);
   final [list, ...rest] = b.parameters;
-  final loop = f.block(), use = f.block(), done = f.block();
+  final loop = f.block(), use = f.block(), done = f.block(1);
   final copy = b.call(_strdup, [list]), cell = b.add(StackSpace(8));
   b.add(StoreWord(cell, copy, .word));
   b.end = Jump(loop.edge());
   final part = loop.call(_strsep, [cell, loop.text(':')]);
-  loop.end = Branch(part, use.edge(), done.edge());
-  use.call(body, [part, ...rest]);
-  use.end = Jump(loop.edge());
+  loop.end = Branch(part, use.edge(), done.edge([part]));
+  final found = use.call(body, [part, ...rest]);
+  use.end = Branch(found, done.edge([found]), loop.edge());
   done.call(_free, [copy]);
-  done.end = Return(done.number(0));
+  done.end = Return(done.parameters.single);
   return f.finish();
 }
 
-/// Check every library in a directory, with and without the suffixes.
-/// Two tokens at its start stand for the executable's directory.
-LirFunction _files(int count) {
-  final f = WordBuilder(_checkFiles), b = f.block(4);
-  final [given, suffixes, own, _] = b.parameters;
-  final loop = f.block(3), more = f.block(), next = f.block(), done = f.block();
+/// Check a library in one directory, first with the suffixes. Two tokens
+/// at its start stand for the executable's directory.
+LirFunction _directory() {
+  final f = WordBuilder(_checkDirectory), b = f.block(4);
+  final [given, suffixes, stem, own] = b.parameters;
+  final open = f.block(1), suffixed = f.block(), plain = f.block();
+  final done = f.block(1);
   final expanded = b.add(StackSpace(_pathMax)), size = b.number(_pathMax);
-  Edge check(WordBlock b, ValueId directory) =>
-      loop.edge([directory, b.add(DataAddress(_table)), b.number(count)]);
   var at = b;
   for (final token in _tokens) {
     final match = f.block(), other = f.block();
@@ -193,32 +201,29 @@ LirFunction _files(int count) {
     match.call(_strlcpy, [expanded, own, size]);
     match.call(_strlcat, [expanded, match.text('/..'), size]);
     match.call(_strlcat, [expanded, match.add(AddI64(given, n)), size]);
-    match.end = Jump(check(match, expanded));
+    match.end = Jump(open.edge([expanded]));
     at = other;
   }
-  at.end = Jump(check(at, given));
-  final [directory, stem, left] = loop.parameters;
-  loop.call(_checkFile, [loop.text(''), directory, stem, own]);
-  loop.end = Branch(suffixes, more.edge(), next.edge());
-  more.call(_suffixes, [suffixes, directory, stem, own]);
-  more.end = Jump(next.edge());
-  final rest = next.add(SubI64(left, next.number(1)));
-  final id = _after(next, _after(next, stem));
-  final following = _after(next, id);
-  next.end = Branch(rest, loop.edge([directory, following, rest]), done.edge());
-  done.end = Return(done.number(0));
+  at.end = Jump(open.edge([given]));
+  final directory = open.parameters.single;
+  open.end = Branch(suffixes, suffixed.edge(), plain.edge());
+  final found = suffixed.call(_suffixes, [suffixes, directory, stem, own]);
+  suffixed.end = Branch(found, done.edge([found]), plain.edge());
+  final last = plain.call(_checkFile, [plain.text(''), directory, stem, own]);
+  plain.end = Jump(done.edge([last]));
+  done.end = Return(done.parameters.single);
   return f.finish();
 }
 
 ValueId _after(WordBlock b, ValueId text) =>
     b.offset(b.add(AddI64(text, b.call(_strlen, [text]))), 1);
 
-/// Refuse a file of the same name that is not the one beside the executable.
+/// Whether the file exists. Refuse one that is not the placed library.
 LirFunction _file() {
   final f = WordBuilder(_checkFile), b = f.block(4);
   final [suffix, directory, stem, own] = b.parameters;
   final exists = f.block(), same = f.block();
-  final refuse = f.block()..cold = true, done = f.block();
+  final refuse = f.block()..cold = true, done = f.block(1);
   final extension = _after(b, stem), size = b.number(_pathMax);
   (ValueId, ValueId) open(WordBlock b, ValueId directory, ValueId suffix) {
     final path = b.add(StackSpace(_pathMax)), status = b.add(StackSpace(144));
@@ -231,7 +236,7 @@ LirFunction _file() {
 
   final (path, found) = open(b, directory, suffix);
   final absent = b.add(ZeroExtendI32(b.call(_stat, [path, found])));
-  b.end = Branch(absent, done.edge(), exists.edge());
+  b.end = Branch(absent, done.edge([b.number(0)]), exists.edge());
   final (placed, wanted) = open(exists, own, exists.text(''));
   final missing = exists.add(
     ZeroExtendI32(exists.call(_stat, [placed, wanted])),
@@ -247,7 +252,7 @@ LirFunction _file() {
   same.end = Branch(
     same.add(OrI64(differs(.word32, 0), differs(.word, 8))),
     refuse.edge(),
-    done.edge(),
+    done.edge([same.number(1)]),
   );
   for (final part in [
     refuse.text('Asset '),
@@ -261,8 +266,8 @@ LirFunction _file() {
     refuse.call(_printText, [part]);
   }
   refuse.call(_exit, [refuse.number(1)]);
-  refuse.end = Jump(done.edge());
-  done.end = Return(done.number(0));
+  refuse.end = Jump(done.edge([refuse.number(1)]));
+  done.end = Return(done.parameters.single);
   return f.finish();
 }
 

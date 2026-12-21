@@ -147,8 +147,9 @@ extension on FunctionEmitter {
             ShiftRightI64(:final value, :final bits, signed: false),
           )
           when value == id:
-        final up = constants[right] ?? 64;
-        return up > bits ? null : (left, bits - up, 64 - bits);
+        final count = constants[right];
+        if (count == null || count & 63 > bits) return null;
+        return (left, bits - (count & 63), 64 - bits);
       default:
         return null;
     }

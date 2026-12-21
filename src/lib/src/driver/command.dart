@@ -238,8 +238,8 @@ final class _Command(
         assets: demands,
       );
       final assets = demands.assemble(target.label);
-      await writeExecutable(build.image.stream, _output);
       assets.placeBeside(_output);
+      await writeExecutable(build.image.stream, _output);
       if (_reportsAssets) {
         [...?hooks?.report, ...assets.report].forEach(output.writeln);
       }

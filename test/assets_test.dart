@@ -330,6 +330,10 @@ void main() { $body print(add(2, 3)); }
           final root = File(program).parent.resolveSymbolicLinksSync();
           for (final (found, environment) in [
             ('unrelated', {'DYLD_LIBRARY_PATH': '${work.path}/unrelated'}),
+            (
+              'placed',
+              {'DYLD_LIBRARY_PATH': '@loader_path/lib:${work.path}/same'},
+            ),
             ('same', {'DYLD_LIBRARY_PATH': '/none:${work.path}/same'}),
             (
               'suffix',
@@ -344,7 +348,7 @@ void main() { $body print(add(2, 3)); }
               const [],
               environment: environment,
             );
-            if (found == 'unrelated') {
+            if (found == 'unrelated' || found == 'placed') {
               expect((run.exitCode, run.stdout, run.stderr), (0, '5\n', ''));
               continue;
             }
