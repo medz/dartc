@@ -67,61 +67,78 @@ Uint8List _reciprocalTable() {
   return data.buffer.asUint8List();
 }
 
-// The lattice frequency, integer rounding bias and the negative
-// step in four terms. Each of the first three pieces keeps 33
-// significant bits so multiplying by the 20-bit index is exact.
-const _lattice = _Table('dartc:math.lattice', [
-  5.092958178940651,
+// Rows for steps of pi/2 and pi/4: the frequency and the negative step
+// in three terms. The first two keep 37 significant bits, so their
+// products with a 16-bit count are exact. The rounding bias follows.
+const _steps = _Table('dartc:math.steps', [
+  0.6366197723675814,
+  -1.5707963267923333,
+  -2.5633441515839558e-12,
+  -1.0562999066987428e-23,
+  1.2732395447351628,
+  -0.7853981633961666,
+  -1.2816720757919779e-12,
+  -5.281499533493714e-24,
   6755399441055744.0,
-  -0.1963495408417657,
-  -7.596375632879957e-12,
-  -2.527832810888958e-22,
-  -1.0598034575461124e-32,
+]);
+const _stepBytes = 32;
+
+// Interpolate (sin(r)/r-1+s/6)/s² and (cos(r)-1+s/2)/s² in s=r² at the
+// roots of T6 on [0,.6174], which contains (pi/4)². The series alternate
+// with decreasing terms, so the error is below 2*(.6174/4)^6 divided by
+// 17! and by 16!.
+const _sines = [
+  0.008333333333333333,
+  -0.0001984126984126896,
+  2.7557319222319707e-06,
+  -2.505210723358984e-08,
+  1.6058683819279562e-10,
+  -7.595269958341658e-13,
+];
+const _cosines = [
+  0.041666666666666664,
+  -0.001388888888888739,
+  2.480158729875654e-05,
+  -2.7557317266987467e-07,
+  2.087614528041994e-09,
+  -1.1382561273542965e-11,
+];
+
+/// The sine of r + l after each number of quarter turns. A row holds
+/// b0, b1, t0, t1, the leading coefficient and the six others in
+/// b + m*(leading + s*(others)) + (t0+t1*r)*l, with b = b0+b1*r and m = s*b.
+/// b is r or 1 with the sign of the quadrant, so nothing depends on it.
+/// One unused value keeps pairs in all rows within 16 bytes.
+const _quadrants = 'dartc:math.quadrants';
+const _quadrantBytes = 96;
+Uint8List _quadrantTable() => _Table(_quadrants, [
+  for (final sign in const [1.0, -1.0]) ...[
+    ...[0.0, sign, sign, 0.0, -1 / 6, ..._sines, 0.0],
+    ...[sign, 0.0, 0.0, -sign, -1 / 2, ..._cosines, 0.0],
+  ],
+]).bytes();
+
+// Interpolate (tan(r)/r-1)/s in s=r² at the roots of T9 on [0,.1545],
+// which contains (pi/8)². The k-th coefficient of the series is below
+// (4/pi²)^(k+1), so the error is below 2*(.1545/4)^9*(.406^10)/(1-.063).
+const _tangents = _Table('dartc:math.tangents', [
+  0.33333333333333337,
+  0.1333333333332817,
+  0.05396825397715423,
+  0.02186948794660502,
+  0.008863255046634133,
+  0.003591766339649573,
+  0.0014597497165776316,
+  0.0005655977079464116,
+  0.00031908800795915805,
 ]);
 
-// The nine sines of k*pi/16 split at 26 significant bits.
-// Compute with repeated half-angle square roots to 135 decimal places.
-// Store half a turn and one more quadrant for the cosine.
-// The high phase bit flips both signs and cancels in their ratio.
-const _circle = 'dartc:math.circle';
-Uint8List _circleTable() {
-  const quadrant = [
-    (0.0, 0.0),
-    (0.19509031996130943, 2.0548188348648863e-9),
-    (0.3826834261417389, 6.223350880126897e-9),
-    (0.5555702298879623, 3.1316398834342372e-9),
-    (0.7071067690849304, 1.210161710447897e-8),
-    (0.8314696103334427, 1.969102549090507e-9),
-    (0.9238795191049576, 1.3406329175561778e-8),
-    (0.9807852655649185, 1.4838311931059775e-8),
-    (1.0, 0.0),
-  ];
-  final data = ByteData(24 * 16);
-  for (var i = 0; i < 24; i++) {
-    final k = i & 15;
-    final (h, l) = quadrant[k <= 8 ? k : 16 - k];
-    final negative = i & 16 != 0;
-    data
-      ..setFloat64(16 * i, negative ? -h : h, Endian.little)
-      ..setFloat64(16 * i + 8, negative ? -l : l, Endian.little);
-  }
-  return data.buffer.asUint8List();
-}
-
-// Interpolate (sin(r)/r-1)/s and (cos(r)-1)/s in s=r² at the four
-// roots of T4 on [0,.01]. The series alternate with decreasing terms,
-// giving error bounds of 2*(.01/4)^4 divided by 11! and by 10!.
-const _sines = _Table('dartc:math.sines', [
-  -0.16666666666666666,
-  0.00833333333332707,
-  -0.00019841269528154617,
-  0.0000027552309243907654,
-]);
-const _cosines = _Table('dartc:math.cosines', [
-  -0.5,
-  0.04166666666659778,
-  -0.0013888888544469368,
-  0.000024796076411816044,
+/// tan(r + k*pi/4) = (a+b*t)/(c+d*t) for t = tan(r), in rows of k modulo 4.
+const _octants = _Table('dartc:math.octants', [
+  ...[0, 1, 1, 0],
+  ...[1, 1, 1, -1],
+  ...[-1, 0, 0, 1],
+  ...[-1, 1, 1, 1],
 ]);
 
 LirFunction _trigonometric(
@@ -148,112 +165,92 @@ LirFunction _circularService() =>
 extension on _Numbers {
   LirFunction _circularBody() {
     final [input, mode] = entry.parameters;
-    final (k, high, l) = _angle(real(input), mode);
-    final h = real(add(CopyI64(high.bits)));
-    // Only cosine (mode 1) needs a quarter turn. Sine (0) and
-    // tangent (2) both use the unshifted phase.
-    final cosine = both(mode, word(1));
-    final phase = add(AddI64(k, add(ShiftLeftI64(cosine, word(3)))));
-    final index = add(ShiftLeftI64(both(phase, word(15)), word(4)));
-    final row = add(AddI64(add(DataAddress(_circle)), index));
-    _Real read(int offset) => real(add(LoadF64(row, offset)));
-    final u = read(0), du = read(8), v = read(128), dv = read(136);
-
-    final t = h * h;
-    final square = t * t;
-    // Split the sine at a 27-bit leading term. Every product of that
-    // term with a 26-bit table entry is exact on both targets.
-    final head = real(add(CopyI64(both(high.bits, word(-1 << 26)))));
-    final ds = (h - head + l).plusProduct(
-      h * t,
-      t.balanced(_sines, square: square),
-    );
-    final dc = t * t.balanced(_cosines, square: square);
-    // Rotate (v + dv, u + du) by (1 + dc, head + ds). Away from an
-    // axis, |u| and |v| exceed .19 while |head| is below .1. At an axis
-    // the missing term is zero. Both leading sums are therefore exact.
-    final sineBase = u + du, cosineBase = v + dv;
-    final (numerator, remainder) = u.leadingSum(v * head);
-    final update = du
-        .plusProduct(dv, head)
-        .plusProduct(cosineBase, ds)
-        .plusProduct(sineBase, dc);
-    final correction = remainder + update;
-    final n = numerator + correction;
-    _Real signed(_Real y) {
-      final sign = both(input, word(0x8000000000000000));
-      return real(add(XorI64(y.bits, sign)));
-    }
-
-    returnIf(earlier(mode, word(2)), () {
-      final y = select(cosine, n, signed(n));
-      final flip = add(ShiftLeftI64(both(phase, word(16)), word(59)));
-      return real(add(XorI64(y.bits, flip)));
+    final (count, r, l) = _angle(real(input), mode);
+    final s = r * r;
+    returnIf(earlier(mode, word(_stepBytes)), () {
+      // Cosine (mode 1) is one quarter turn ahead.
+      final (w, low) = _quadrant(add(AddI64(count, mode)), r, l, s);
+      return w + low;
     });
 
-    // The tangent uses both rotated coordinates and their residuals.
-    final nl = correction - (n - numerator);
-    final p = u * head;
-    final denominator = v - p;
-    final low = (v - denominator) - p;
-    final change = (dv - (du * head).plusProduct(sineBase, ds)).plusProduct(
-      cosineBase,
-      dc,
-    );
-    final (d, dl) = denominator.leadingSum(low + change);
-    final inverse = literal(1.0) / d;
-    final quotient = n * inverse;
+    // Neither sum needs normalizing. The quotient differs from n/d by
+    // the relative size of the low terms, so its residual keeps enough
+    // bits to correct the three roundings before it.
+    final low = l.plusProduct(r * s, s.balanced(_tangents));
+    final offset = add(MulI64(both(count, word(3)), word(32)));
+    final row = add(AddI64(add(DataAddress(_octants.symbol)), offset));
+    (_Real, _Real) side(int at) {
+      final slope = real(add(LoadF64(row, at + 8)));
+      final base = real(add(LoadF64(row, at)));
+      // The slope is a unit or zero, so its products are exact.
+      final h = base.plusProduct(slope, r);
+      final e = (base - h).plusProduct(slope, r);
+      return (h, e.plusProduct(slope, low));
+    }
+
+    final (n, nl) = side(0);
+    final (d, dl) = side(16);
+    final inverse = literal(1.0) / (d + dl);
+    final quotient = (n + nl) * inverse;
     final error = n.minusProduct(quotient, d) + (nl - quotient * dl);
-    return finish(signed(quotient.plusProduct(error, inverse)));
+    return finish(quotient.plusProduct(error, inverse));
   }
 
-  /// Return a grid index modulo 32 and the two terms of the distance
-  /// from it. For x < 2^17, round(16*x/pi) fits in 20 bits. Either
-  /// neighbour of a rounded tie leaves |r| < 0.1.
-  (ValueId, _Real, _Real) _angle(_Real input, ValueId mode) {
-    final x = input.absolute;
-    final power = exponent(x.bits);
+  /// The two unnormalized terms of a sine in the quadrant [phase].
+  (_Real, _Real) _quadrant(ValueId phase, _Real r, _Real l, _Real s) {
+    final offset = add(MulI64(both(phase, word(3)), word(_quadrantBytes)));
+    final row = add(AddI64(add(DataAddress(_quadrants)), offset));
+    _Real read(int i) => real(add(LoadF64(row, 8 * i)));
+    final b0 = read(0), b1 = read(1), t0 = read(2), t1 = read(3);
+    final b = b0.plusProduct(b1, r);
+    final m = s * b;
+    final (w, e) = b.leadingSum(m * read(4));
+    final tail = l * t0.plusProduct(t1, r);
+    final rest = s.estrin([for (var i = 5; i < 11; i++) read(i)]);
+    return (w, (e + tail).plusProduct(m * s, rest));
+  }
+
+  /// Return the number of steps modulo 4 and the two terms of the rest.
+  /// The high bits of [mode] select the row, pi/4 only for the tangent.
+  /// For x < 2^15 the count fits in 16 bits. Either neighbour of a
+  /// rounded tie leaves |r| below .7857 or half of it.
+  (ValueId, _Real, _Real) _angle(_Real x, ValueId mode) {
+    final power = add(ShiftRightI64(add(ShiftLeftI64(x.bits, word(1))), 53));
     final medium = program.block(), done = program.block(3);
     final outside = program.block()..cold = true;
     block.end = Branch(
-      earlier(block.offset(power, -996), word(1040 - 996)),
+      earlier(block.offset(power, -996), word(1038 - 996)),
       medium.edge(),
       outside.edge(),
     );
     block = medium;
-    final table = add(DataAddress(_lattice.symbol));
-    _Real read(int i) => real(add(LoadF64(table, i)));
-    final frequency = read(0),
-        bias = read(8),
-        step = read(16),
-        mid = read(24),
-        low = read(32),
-        tail = read(40);
-    // The biased value already contains the five phase bits.
+    final table = add(DataAddress(_steps.symbol));
+    final bias = real(add(LoadF64(table, 2 * _stepBytes)));
+    final row = add(AddI64(table, both(mode, word(_stepBytes))));
+    _Real read(int i) => real(add(LoadF64(row, 8 * i)));
+    final frequency = read(0), step = read(1), mid = read(2), low = read(3);
+    // The biased value already contains the two quadrant bits.
     final biased = bias.plusProduct(x, frequency);
     final q = biased - bias;
+    // For q != 0, x and q*step are multiples of 2^-53 with a difference
+    // below one. Cancellation is exact. Even if |p| < |product|, p is
+    // a multiple of ulp(product), so only the third term is rounded.
+    // It is below 2^-59, and no x in this range has |r| < 2^-61.
     final p = x.plusProduct(q, step);
-    final product = q * mid;
-    // Even if |p| < |product|, p is a multiple of ulp(product).
-    // For q != 0, x and q*step are both well above the correction.
-    // Cancellation is then exact and addition can lose only a low bit.
-    final (h, l) = p.leadingSum(product);
-    // h lies on a 2^-69 lattice for nonzero q. The third product
-    // is below 2^-52, so cancellation with it preserves all bits.
-    // Accumulate both residuals off the path to the next square.
-    final (r, s) = h.leadingSum(q * low);
-    final residual = l + s.plusProduct(q, tail);
-    block.end = Jump(done.edge([biased.bits, r.bits, residual.bits]));
+    final (r, l) = p.leadingSum(q * mid);
+    block.end = Jump(
+      done.edge([biased.bits, r.bits, l.plusProduct(q, low).bits]),
+    );
 
     block = outside;
     // Below 2^-27, 1-cos(x) < 2^-55. The sine and tangent change
     // x by less than 2^-55 of its magnitude. This also preserves -0.
     returnIf(
       earlier(power, word(996)),
-      () => select(equal(mode, word(1)), literal(1.0), input),
+      () => select(equal(mode, word(1)), literal(1.0), x),
     );
     returnIf(equal(power, word(2047)), () => literal(double.nan));
-    _wideAngle(x, power, done);
+    _wideAngle(x, power, equal(mode, word(_stepBytes)), done);
     block = done;
     final [phase, hi, lo] = done.parameters;
     return (phase, real(hi), real(lo));
@@ -261,20 +258,21 @@ extension on _Numbers {
 
   /// Multiply the 53-bit significand by a window of 2/pi. Write
   /// x = m * 2^(e-52), B = 2^27. With k = floor(e/27) - 2, the
-  /// shift for 16*x/pi is e + 3 - 52 - 27*k in [5,31]. Earlier digits
-  /// contribute multiples of 32. Eleven digits leave at least
-  /// 11*27 - 54 - 31 = 212 places beyond the binary point.
-  void _wideAngle(_Real x, ValueId power, WordBlock done) {
+  /// shift for 2*x/pi is e - 52 - 27*k in [2,28]. Earlier digits
+  /// contribute multiples of 4. Eleven digits leave at least
+  /// 11*27 - 54 - 28 = 215 places beyond the binary point. A [half]
+  /// step moves the point by one bit.
+  void _wideAngle(_Real x, ValueId power, ValueId half, WordBlock done) {
     const mask = (1 << 27) - 1;
     final e = block.offset(power, -1023);
     final index = add(UnsignedDivideI64(e, word(27)));
-    final shift = add(SubProductI64(block.offset(e, 5), index, word(27)));
+    final shift = add(SubProductI64(block.offset(e, 2), index, word(27)));
     final m = either(fraction(x.bits), word(1 << 52));
     final a = both(m, word(mask)), b = add(ShiftRightI64(m, 27));
     final base = add(
       AddI64(add(DataAddress(_reciprocal)), add(ShiftLeftI64(index, word(2)))),
     );
-    final loop = program.block(5), head = program.block();
+    final loop = follow(5), head = follow();
     block.end = Jump(
       loop.edge([
         block.offset(base, 40),
@@ -311,7 +309,7 @@ extension on _Numbers {
     final (second, extra) = multiply(d, limb, high);
     final (first, _) = multiply(add(LoadWord(base, .word32)), d, extra);
     final prefix = add(AddI64(add(ShiftLeftI64(first, word(27))), second));
-    final bits = add(SubI64(word(54), shift));
+    final bits = add(SubI64(add(SubI64(word(54), shift)), half));
     final unit = add(ShiftLeftI64(word(1), bits));
     final centered = add(AddI64(prefix, add(ShiftRightI64(unit, 1))));
     final n = add(UnsignedDivideI64(centered, unit));
@@ -319,10 +317,16 @@ extension on _Numbers {
     final (r, delta) = convert(integral).sum(u);
     final factor = scale(add(SubI64(word(1023), bits)));
     final (h, l) = (r * factor).sum((delta + v) * factor);
-    final step = literal(_pi / 16);
+    final step = select(half, literal(_pi / 4), literal(_pi / 2));
+    final rest = select(half, literal(_piLow / 4), literal(_piLow / 2));
     final p = h * step;
-    final err = h.productError(step, p) + l * step + h * literal(_piLow / 16);
+    final err = h.productError(step, p) + l * step + h * rest;
     final (y, z) = p.sum(err);
-    block.end = Jump(done.edge([n, y.bits, z.bits]));
+    // The product used the magnitude. Reflect the count and its rest.
+    final left = negative(x.bits);
+    final count = add(SelectI64(left, add(SubI64(word(0), n)), n));
+    block.end = Jump(
+      done.edge([count, select(left, -y, y).bits, select(left, -z, z).bits]),
+    );
   }
 }

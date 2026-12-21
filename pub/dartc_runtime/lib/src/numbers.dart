@@ -53,23 +53,39 @@ final class _Real(final _Numbers owner, final ValueId bits) {
   }
 
   /// Estrin evaluation leaves independent pairs available to the CPU.
-  _Real balanced(_Table coefficients, {_Real? square}) {
-    final base = owner.add(DataAddress(coefficients.symbol));
-    _Real element(int i) => owner.real(owner.add(LoadF64(base, 8 * i)));
-    var n = coefficients.values.length;
+  /// An odd term first joins its neighbour, which saves a squaring.
+  _Real estrin(List<_Real> terms, {_Real? square}) {
     var x = this;
-    List<_Real> pairs(_Real Function(int) read) => [
-      for (var i = 0; i + 1 < n; i += 2) read(i).plusProduct(read(i + 1), x),
-      if (n.isOdd) read(n - 1),
-    ];
-    var terms = pairs(element);
     while (terms.length > 1) {
-      n = terms.length;
-      x = square ?? x * x;
+      if (terms.length.isOdd) {
+        final last = terms.removeLast();
+        terms.add(terms.removeLast().plusProduct(last, x));
+      }
+      terms = [
+        for (var i = 0; i < terms.length; i += 2)
+          terms[i].plusProduct(terms[i + 1], x),
+      ];
+      if (terms.length > 1) x = square ?? x * x;
       square = null;
-      terms = pairs(terms.elementAt);
     }
     return terms.single;
+  }
+
+  /// Pairs joined one after another in [square] need the fewest operations.
+  _Real steps(List<_Real> terms, _Real square) => [
+    for (var i = 0; i < terms.length; i += 2)
+      if (i + 1 == terms.length)
+        terms[i]
+      else
+        terms[i].plusProduct(terms[i + 1], this),
+  ].reversed.reduce((sum, pair) => pair.plusProduct(sum, square));
+
+  _Real balanced(_Table coefficients, {_Real? square}) {
+    final base = owner.add(DataAddress(coefficients.symbol));
+    return estrin([
+      for (var i = 0; i < coefficients.values.length; i++)
+        owner.real(owner.add(LoadF64(base, 8 * i))),
+    ], square: square);
   }
 }
 
@@ -103,9 +119,13 @@ class _Numbers(
   ValueId fraction(ValueId x) => both(x, word(0x000fffffffffffff));
   ValueId exponent(ValueId x) => add(ShiftRightI64(x, 52));
 
-  /// Continue in the false successor. [answer] runs only in the true block.
+  /// A block that only the current one reaches is as rare as that one.
+  WordBlock follow([int arity = 0]) => program.block(arity)..cold = block.cold;
+
+  /// Continue in the false successor. [answer] runs only in the true block,
+  /// which is out of the way of the common result.
   void returnIf(ValueId test, _Real Function() answer) {
-    final end = program.block(), next = program.block();
+    final end = program.block()..cold = true, next = follow();
     block.end = Branch(test, end.edge(), next.edge());
     block = end;
     final result = answer();

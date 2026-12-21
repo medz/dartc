@@ -43,7 +43,11 @@ extension on FunctionEmitter {
     if (i + 1 == defs.length) return 0;
     final (id, first) = defs[i];
     var j = i + 1;
-    if (first is StackSpace || first is CompareI64 || first is MulI64) {
+    if (first is StackSpace ||
+        first is CompareI64 ||
+        first is MulI64 ||
+        first is ShiftLeftI64 ||
+        first is ShiftRightI64) {
       while (j < defs.length && defs[j].$2 is ConstI64) {
         j++;
       }
@@ -52,14 +56,7 @@ extension on FunctionEmitter {
     if (_scaledSum(defs[i], defs[j])) return j - i + 1;
     final (out, next) = defs[j];
     if (_allocation.uses(id) == 1 && _allocation.uses(out) != 0) {
-      if (first is CompareI64 &&
-          _allocation.negates(id, next) &&
-          _allocation.needed(out, next)) {
-        final d = _target(out);
-        _words.add(setIf(d, _compare(first).inverse));
-        _write(out, d);
-        return j - i + 1;
-      }
+      if (_tested(id, first, defs[j])) return j - i + 1;
       if (first is SubI64 &&
           next is ShiftLeftI64 &&
           next.right == id &&
@@ -114,6 +111,49 @@ extension on FunctionEmitter {
     return _paired(defs[i], defs[i + 1]) ? 2 : 0;
   }
 
+  /// A negated comparison or a bit field takes one instruction.
+  bool _tested(ValueId id, WordOp first, (ValueId, WordOp) following) {
+    final (out, next) = following;
+    if (!_allocation.needed(out, next)) return false;
+    if (first is CompareI64 && _allocation.negates(id, next)) {
+      final d = _target(out);
+      _words.add(setIf(d, _compare(first).inverse));
+      _write(out, d);
+      return true;
+    }
+    if (_extract(id, first, next) case (final value, final low, final width)?) {
+      final d = _target(out);
+      _words.add(extractBits(d, _read(value, _left), low, width));
+      _write(out, d);
+      return true;
+    }
+    return false;
+  }
+
+  /// The bit field that two operations select: a value, the lowest bit
+  /// and the width.
+  (ValueId, int, int)? _extract(ValueId id, WordOp first, WordOp next) {
+    final constants = _allocation.constants;
+    switch ((first, next)) {
+      case (
+            ShiftRightI64(:final value, :final bits, signed: false),
+            AndI64(:final left, :final right),
+          )
+          when left == id:
+        final width = exponentOf((constants[right] ?? -1) + 1) ?? 0;
+        return width == 0 || bits + width > 64 ? null : (value, bits, width);
+      case (
+            ShiftLeftI64(:final left, :final right),
+            ShiftRightI64(:final value, :final bits, signed: false),
+          )
+          when value == id:
+        final up = constants[right] ?? 64;
+        return up > bits ? null : (left, bits - up, 64 - bits);
+      default:
+        return null;
+    }
+  }
+
   (ValueId, int)? _factor(MulI64 op) {
     final constants = _allocation.constants;
     if (constants[op.right] case final n?) return (op.left, n);
@@ -164,28 +204,13 @@ extension on FunctionEmitter {
     final shift = exponentOf(factor.$2);
     final d = _target(out);
     if (shift == null) {
-      // For a register source and two single-instruction immediates,
-      // MADD consumes the accumulator without a dependent ADD. Constants
-      // have no instruction at their definition, so they can intervene.
-      final value = _allocation.locations[factor.$1];
-      final addend = _allocation.constants[other];
-      if (op is AddI64 &&
-          scale is MulI64 &&
-          addend != null &&
-          addend.bitLength <= 16 &&
-          factor.$2.bitLength <= 16 &&
-          exponentOf(factor.$2 - 1) == null &&
-          value != null &&
-          value.isRegister &&
-          value.register < d0) {
-        _constant(_left, factor.$2);
-        _constant(_right, addend);
-        _words.add(addProduct(d, value.register, _left, _right));
+      if (op is! AddI64 || scale is! MulI64) return false;
+      if (_accumulates(d, factor, other)) {
         _write(out, d);
         return true;
       }
       final bits = exponentOf(factor.$2 + 1);
-      if (bits == null || op is! AddI64 || scale is! MulI64) return false;
+      if (bits == null) return false;
       final a = _read(factor.$1, _left), b = _read(other, _right);
       _words
         ..add(subRegisters(_right, b, a))
@@ -204,6 +229,28 @@ extension on FunctionEmitter {
       _words.add(scale is UnsignedDivideI64 ? logicalRight(word) : word);
     }
     _write(out, d);
+    return true;
+  }
+
+  /// MADD consumes the addend without a dependent ADD. It needs a register
+  /// source, and no more instructions for the constants than the multiply.
+  /// Constants have no instruction at their definition, so they can
+  /// intervene.
+  bool _accumulates(int d, (ValueId, int) factor, ValueId other) {
+    final (source, n) = factor;
+    final value = _allocation.locations[source];
+    final addend = _allocation.constants[other];
+    if (value == null ||
+        !value.isRegister ||
+        value.register >= d0 ||
+        exponentOf(n - 1) != null ||
+        (addend == null
+            ? exponentOf(n + 1) != null
+            : addend.bitLength > 16 || n.bitLength > 16)) {
+      return false;
+    }
+    _constant(_left, n);
+    _words.add(addProduct(d, value.register, _left, _read(other, _right)));
     return true;
   }
 

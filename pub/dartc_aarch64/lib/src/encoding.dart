@@ -187,6 +187,10 @@ int shiftLeft(int d, int n, int shift) =>
 int shiftRight(int d, int n, int shift) =>
     0xd340fc00 | shift << 16 | n << 5 | d;
 
+/// `ubfx`: [width] bits of [n] from bit [low].
+int extractBits(int d, int n, int low, int width) =>
+    0xd3400000 | low << 16 | (low + width - 1) << 10 | n << 5 | d;
+
 /// `asr`: [n] shifted right by [shift] bits, copying the sign bit.
 int shiftRightSigned(int d, int n, int shift) =>
     0x9340fc00 | shift << 16 | n << 5 | d;

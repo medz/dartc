@@ -81,32 +81,9 @@ void main() {
 
   test('a predicted hit falls through to the walk test', _walk);
 
-  test('a shifted sum may replace only a private product', () {
-    List<int> instructions(int factor, {bool keep = false}) {
-      const id = (library: 'test', name: 'scale');
-      const v = ValueId.new;
-      final fn = LirFunction(id, [
-        BasicBlock(
-          const BlockId(0),
-          [v(0), v(1)],
-          [
-            (v(2), ConstI64(factor)),
-            (v(3), MulI64(v(0), v(2))),
-            (v(4), AddI64(v(3), v(1))),
-            if (keep) (v(5), SubI64(v(4), v(3))),
-          ],
-          Return(v(keep ? 5 : 4)),
-        ),
-      ]);
-      return _words(fn);
-    }
+  test('a mask and a shift select a bit field in one operation', _fields);
 
-    // SUB X17, X1, X0 and ADD X0, X17, X0, LSL #5.
-    expect(instructions(31), [0xcb000031, 0x8b001620, 0xd65f03c0]);
-    expect(instructions(128), [0x8b001c20, 0xd65f03c0]); // ADD X0,X1,X0,LSL #7
-    expect(instructions(33).first, 0x8b001400); // ADD X0, X0, X0, LSL #5
-    expect(instructions(31, keep: true), isNot(contains(0xcb000031)));
-  });
+  test('a shifted sum may replace only a private product', _sums);
 }
 
 void _ticket() {
@@ -373,4 +350,63 @@ void _products() {
       0xd65f03c0,
     ]);
   }
+}
+
+void _fields() {
+  const v = ValueId.new;
+  List<int> field(List<(ValueId, WordOp)> ops) => _words(
+    LirFunction(
+      (library: 'test', name: 'field'),
+      [
+        BasicBlock(const BlockId(0), [v(0)], ops, Return(ops.last.$1)),
+      ],
+    ),
+  );
+  // UBFX X0, X0, #47, #5.
+  expect(
+    field([
+      (v(1), ConstI64(31)),
+      (v(2), ShiftRightI64(v(0), 47)),
+      (v(3), AndI64(v(2), v(1))),
+    ]),
+    [0xd36fcc00, 0xd65f03c0],
+  );
+  // UBFX X0, X0, #52, #11.
+  expect(
+    field([
+      (v(1), ConstI64(1)),
+      (v(2), ShiftLeftI64(v(0), v(1))),
+      (v(3), ShiftRightI64(v(2), 53)),
+    ]),
+    [0xd374f800, 0xd65f03c0],
+  );
+}
+
+void _sums() {
+  List<int> instructions(int factor, {bool keep = false}) {
+    const id = (library: 'test', name: 'scale');
+    const v = ValueId.new;
+    final fn = LirFunction(id, [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1)],
+        [
+          (v(2), ConstI64(factor)),
+          (v(3), MulI64(v(0), v(2))),
+          (v(4), AddI64(v(3), v(1))),
+          if (keep) (v(5), SubI64(v(4), v(3))),
+        ],
+        Return(v(keep ? 5 : 4)),
+      ),
+    ]);
+    return _words(fn);
+  }
+
+  // SUB X17, X1, X0 and ADD X0, X17, X0, LSL #5.
+  expect(instructions(31), [0xcb000031, 0x8b001620, 0xd65f03c0]);
+  expect(instructions(128), [0x8b001c20, 0xd65f03c0]); // ADD X0,X1,X0,LSL #7
+  expect(instructions(33).first, 0x8b001400); // ADD X0, X0, X0, LSL #5
+  // MOV X16, #40 and MADD X0, X0, X16, X1.
+  expect(instructions(40), [0xd2800510, 0x9b100400, 0xd65f03c0]);
+  expect(instructions(31, keep: true), isNot(contains(0xcb000031)));
 }

@@ -59,7 +59,8 @@ NativeObject _withNumbers(NativeObject code, Target target) {
       }
     }
   }
-  return code.including(functions, constants: constants);
+  // A load of two doubles must not cross a page, which costs tens of cycles.
+  return code.including(functions, constants: constants, constantAlignment: 16);
 }
 
 Fragment emitNativeFunction(

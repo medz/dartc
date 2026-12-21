@@ -35,30 +35,26 @@ const bindingData = 'dartc.bindings';
 /// The numeric services have no native imports or mutable storage.
 final numericServices = {
   _trig: (arity: 2, build: _circularService),
-  _arc: (arity: 2, build: _arcService),
   for (final fn in NumericFunction.values)
     fn.declaration: (arity: fn.arity, build: () => _numberFunction(fn)),
 };
 
 final numericTables = {
   for (final t in [
-    _lattice,
-    _sines,
-    _cosines,
-    _angles,
-    _offsets,
+    _steps,
+    _tangents,
+    _octants,
+    _directions,
+    _reflections,
     _arcCoefficients,
     _atanCoefficients,
-    _expGrid,
-    _logStep,
+    _logTable,
     _expStep,
-    _logTerms,
-    _expTerms,
   ])
     t.symbol: t.bytes,
-  _circle: _circleTable,
+  _quadrants: _quadrantTable,
   _reciprocal: _reciprocalTable,
-  _logGrid: _logarithms,
+  _expGrid: _expGridTable,
 };
 
 LirFunction _numberFunction(NumericFunction fn) => switch (fn) {
@@ -67,11 +63,14 @@ LirFunction _numberFunction(NumericFunction fn) => switch (fn) {
   .integerPower => _integerPower(),
   .sine => _trigonometric(fn, _trig, 0),
   .cosine => _trigonometric(fn, _trig, 1),
-  .tangent => _trigonometric(fn, _trig, 2),
-  .arcSine => _trigonometric(fn, _arc, 0),
-  .arcCosine => _trigonometric(fn, _arc, 1),
-  .arcTangent => _arcTangent(fn),
-  .arcTangent2 => _Numbers(fn.declaration, fn.signature)._direction(),
+  .tangent => _trigonometric(fn, _trig, _stepBytes),
+  .arcSine => _Numbers(fn.declaration, fn.signature)._reducedArc(cosine: false),
+  .arcCosine => _Numbers(
+    fn.declaration,
+    fn.signature,
+  )._reducedArc(cosine: true),
+  .arcTangent => _Numbers(fn.declaration, fn.signature)._tangentArc(),
+  .arcTangent2 => _Numbers(fn.declaration, fn.signature)._fullArc(),
   .power || .exponential || .logarithm => _Exponent(fn).build(),
 };
 

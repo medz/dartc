@@ -21,158 +21,275 @@ LirFunction _integerPower() {
   return f.finish();
 }
 
-// For j = round(32*(m-1)), k = round(64/(1+j/32)). The high part of
-// log(64/k) (or log(32/k) from j=12) is truncated to 36 bits. Its
-// least significant bit is no smaller than 2^-41, so adding the high
-// part of e*log(2) is exact. Both residuals use nearest binary64.
-const _logGrid = 'dartc:math.logGrid';
-Uint8List _logarithms() {
-  const rows = [
-    (64, 0.0, 0.0),
-    (62, 0.03174869831400429, 5.760144989774553e-13),
-    (60, 0.06453852113736502, 2.0614806739842207e-13),
-    (59, 0.08134563945350237, 4.500339801081631e-13),
-    (57, 0.11583181552487076, 2.509424976252708e-13),
-    (55, 0.15154989812435815, 2.842786732663313e-12),
-    (54, 0.1698990367949591, 4.383710744723666e-13),
-    (53, 0.18859116980456747, 2.9825512123400326e-12),
-    (51, 0.22705745063285576, 2.4903230623768357e-12),
-    (50, 0.24686007792843156, 3.0942329426396442e-12),
-    (49, 0.2670627852421603, 6.884929735995119e-12),
-    (48, 0.2876820724486606, 3.120307882315167e-12),
-    (47, -0.3844116989057511, -4.580930611560082e-12),
-    (46, -0.36290549368277425, -6.5942036735508935e-12),
-    (45, -0.3409265869704541, -1.3912841212197566e-13),
-    (44, -0.318453731117188, -1.3466166213472197e-12),
-    (43, -0.2954642128897831, -4.052791994134298e-12),
-    (42, -0.271933715477644, -5.997758629252121e-12),
-    (41, -0.24783616390413954, -4.4171755371315547e-13),
-    (40, -0.22314355131311459, -1.0951704113708883e-12),
-    (39, -0.1978257433293038, -6.160755775588723e-13),
-    (39, -0.1978257433293038, -6.160755775588723e-13),
-    (38, -0.17185025692378986, -2.869365384689896e-12),
-    (37, -0.1451820098409371, -3.560798793723432e-12),
-    (37, -0.1451820098409371, -3.560798793723432e-12),
-    (36, -0.11778303565552051, -8.629474042969438e-13),
-    (35, -0.08961215868839645, -1.2906843504650421e-12),
-    (35, -0.08961215868839645, -1.2906843504650421e-12),
-    (34, -0.06062462181580486, -6.299848199383311e-13),
-    (34, -0.06062462181580486, -6.299848199383311e-13),
-    (33, -0.03077165866670839, -4.529814257790929e-14),
-    (33, -0.03077165866670839, -4.529814257790929e-14),
-    (32, 0.0, 0.0),
-  ];
-  final data = ByteData(24 * rows.length);
-  for (final (i, (k, hi, lo)) in rows.indexed) {
+// For t = 2^(j/32) nearest h, the relative residual (t-h)/t and the
+// encoding of h less j units of 2^47. Adding the whole count of steps in
+// these units then gives the encoding of h times a power of two. Use 80
+// decimal places for the powers and logarithms before splitting.
+const _expGrid = 'dartc:math.expGrid';
+const _powers = [
+  (0.0, 1.0),
+  (4.9997448722726326e-17, 1.0218971486541166),
+  (8.189317638195514e-17, 1.0442737824274138),
+  (-7.402825309426177e-17, 1.0671404006768237),
+  (-2.7939114859515733e-17, 1.0905077326652577),
+  (9.341710609905044e-17, 1.1143867425958924),
+  (7.826573258636075e-17, 1.1387886347566916),
+  (3.2904726646008416e-17, 1.1637248587775775),
+  (3.3484623336251524e-17, 1.189207115002721),
+  (-6.346552106729484e-17, 1.215247359980469),
+  (3.7508542013031266e-17, 1.241857812073484),
+  (2.1023049675215714e-18, 1.2690509571917332),
+  (1.9572585293112036e-17, 1.2968395546510096),
+  (-2.1571477251208756e-17, 1.3252366431597413),
+  (5.68648095791174e-17, 1.3542555469368927),
+  (-4.8923067513522756e-17, 1.383909881963832),
+  (-6.835808657661923e-17, 1.4142135623730951),
+  (-2.092304381843353e-17, 1.4451808069770467),
+  (-2.3591094770850053e-17, 1.4768261459394993),
+  (-6.735219232374683e-17, 1.5091644275934228),
+  (5.1548301170786783e-17, 1.5422108254079407),
+  (-6.432131775424189e-18, 1.5759808451078865),
+  (1.5341410053603723e-17, 1.6104903319492543),
+  (-6.152602891550265e-17, 1.645755478153965),
+  (4.875160526227061e-17, 1.681792830507429),
+  (-1.0772487078934056e-17, 1.718619298122478),
+  (1.685487290628973e-17, 1.7562521603732995),
+  (1.01562190116415e-17, 1.7947090750031072),
+  (1.790126907604513e-17, 1.8340080864093424),
+  (-3.266924100901318e-17, 1.8741676341103),
+  (-5.5450656186394274e-17, 1.9152065613971474),
+  (4.578491527706009e-17, 1.9571441241754002),
+];
+Uint8List _expGridTable() {
+  final data = ByteData(16 * _powers.length);
+  for (final (j, (rest, h)) in _powers.indexed) {
     data
-      ..setInt64(i * 24, k, Endian.little)
-      ..setFloat64(i * 24 + 8, hi, Endian.little)
-      ..setFloat64(i * 24 + 16, lo, Endian.little);
+      ..setFloat64(16 * j, rest, Endian.little)
+      ..setInt64(16 * j + 8, _bitsOf(h) - (j << 47), Endian.little);
   }
   return data.buffer.asUint8List();
 }
 
-// 2^(j/32) and its residual, j in [0,31]. Use 148 decimal places
-// for the real-valued powers and logarithms before splitting.
-const _expGrid = _Table('dartc:math.expGrid', [
-  1.0,
-  0.0,
-  1.0218971486541166,
-  5.109225028973444e-17,
-  1.0442737824274138,
-  8.551889705537965e-17,
-  1.0671404006768237,
-  -7.899853966841582e-17,
-  1.0905077326652577,
-  -3.046782079812471e-17,
-  1.1143867425958924,
-  1.0410278456845571e-16,
-  1.1387886347566916,
-  8.912812676025408e-17,
-  1.1637248587775775,
-  3.8292048369240935e-17,
-  1.189207115002721,
-  3.982015231465646e-17,
-  1.215247359980469,
-  -7.712630692681488e-17,
-  1.241857812073484,
-  4.658027591836937e-17,
-  1.2690509571917332,
-  2.667932131342186e-18,
-  1.2968395546510096,
-  2.5382502794888315e-17,
-  1.3252366431597413,
-  -2.8587312100388614e-17,
-  1.3542555469368927,
-  7.70094837980299e-17,
-  1.383909881963832,
-  -6.770511658794786e-17,
-  1.4142135623730951,
-  -9.667293313452913e-17,
-  1.4451808069770467,
-  -3.0237581349939873e-17,
-  1.4768261459394993,
-  -3.483994556892796e-17,
-  1.5091644275934228,
-  -1.016455327754295e-16,
-  1.5422108254079407,
-  7.949834809697621e-17,
-  1.5759808451078865,
-  -1.0136916471278304e-17,
-  1.6104903319492543,
-  2.4707192569797888e-17,
-  1.645755478153965,
-  -1.0125679913674773e-16,
-  1.681792830507429,
-  8.199010020581497e-17,
-  1.718619298122478,
-  -1.851380418263111e-17,
-  1.7562521603732995,
-  2.960140695448873e-17,
-  1.7947090750031072,
-  1.8227458427912087e-17,
-  1.8340080864093424,
-  3.283107224245627e-17,
-  1.8741676341103,
-  -6.122763413004143e-17,
-  1.9152065613971474,
-  -1.0619946056195963e-16,
-  1.9571441241754002,
-  8.960767791036668e-17,
-]);
+// Interpolate (log(1+z)-z+z^2/2)/z^3 at the roots of T8 mapped to the
+// largest |z| of all rows, 81/4096. Its integral form ∫ u²/(1+u*z) du on
+// [0,1] gives an interpolation error bound of 2*(|z|/2)^8/(11*(1-|z|)^9).
+const _logTerms = [
+  0.3333333333333333,
+  -0.24999999999999997,
+  0.20000000000136012,
+  -0.16666666666791347,
+  0.14285712546807408,
+  -0.12499998405989696,
+  0.1111822463978298,
+  -0.10006520773156155,
+];
+// The same with the roots of T7. log(x) itself needs no more: the bound
+// 2*(|z|/2)^7/(10*(1-|z|)^8) times z² is far below 2^-53.
+const _logShort = [
+  0.3333333333333333,
+  -0.25000000000065453,
+  0.200000000000595,
+  -0.16666665327796829,
+  0.14285713068549968,
+  -0.12506846445165004,
+  0.11117335191185838,
+];
+// Interpolate (exp(r)-1-r)/r² at the roots of T5 on [-.0109,.0109],
+// which contains log(2)/64. The error is below exp(.0109)*(.0109/2)^5/2520.
+const _expTerms = [
+  0.5,
+  0.16666666666581323,
+  0.041666666666559986,
+  0.008333362430989848,
+  0.0013888925260947679,
+];
 
-// Interpolate (log(1+z)-z+z^2/2)/z^3 at the roots of T8 mapped to
-// [-3/128,3/128]. Its integral form ∫ u²/(1+u*z) du on [0,1] gives
-// an interpolation error bound of 2*(3/256)^8/(11*(1-3/128)^9).
-const _logTerms = _Table('dartc:math.logTerms', [
-  0.33333333333333326,
-  -0.24999999999999994,
-  0.2000000000037706,
-  -0.16666666667012311,
-  0.14285710853883266,
-  -0.12499996854120707,
-  0.11121105068868757,
-  -0.10009161204009163,
-]);
-const _expTerms = _Table('dartc:math.expTerms', [
-  1 / 2,
-  1 / 6,
-  1 / 24,
-  1 / 120,
-  1 / 720,
-  1 / 5040,
-  1 / 40320,
-  1 / 362880,
-]);
-
+const _down = 9.332636185032189e-302; // 2^-1000
 const _ln2High = 0.6931471803691238;
 const _ln2Tail = 1.9082149292705877e-10;
-const _logStep = _Table('dartc:math.logStep', [_ln2High, _ln2Tail]);
+// Divide [0.6796875,1.359375) into 32 intervals between odd multiples of
+// 1/128 or 1/64 below and above one. A row has a centre c, a factor k of at
+// most seven bits near 1/c, c*k-1 and -log(k) in two terms. One interval has
+// c = k = 1. The high term is truncated to 36 bits. Its least significant
+// bit is no smaller than 2^-41, so adding the high part of e*log(2) is
+// exact. Both residuals use nearest binary64.
+const _logStart = 0x3fe5c00000000000;
+const _logRows = [
+  0.6875,
+  1.453125,
+  -0.0009765625,
+  -0.37371640979108633,
+  -2.4977460858617273e-12,
+  0.703125,
+  1.421875,
+  -0.000244140625,
+  -0.3519764231532463,
+  -3.931897398968193e-12,
+  0.71875,
+  1.390625,
+  -0.00048828125,
+  -0.3297532863653032,
+  -7.164770900287833e-12,
+  0.734375,
+  1.359375,
+  -0.001708984375,
+  -0.30702503529028036,
+  -4.631505071912565e-12,
+  0.75,
+  1.328125,
+  -0.00390625,
+  -0.28376817312528146,
+  -5.363134038400932e-12,
+  0.765625,
+  1.3125,
+  0.0048828125,
+  -0.271933715477644,
+  -5.997758629252121e-12,
+  0.78125,
+  1.28125,
+  0.0009765625,
+  -0.24783616390413954,
+  -4.4171755371315547e-13,
+  0.796875,
+  1.25,
+  -0.00390625,
+  -0.22314355131311459,
+  -1.0951704113708883e-12,
+  0.8125,
+  1.234375,
+  0.0029296875,
+  -0.21056476910598576,
+  -1.3638769807710745e-12,
+  0.828125,
+  1.203125,
+  -0.003662109375,
+  -0.18492233849246986,
+  -1.5421305604413734e-12,
+  0.84375,
+  1.1875,
+  0.001953125,
+  -0.17185025692378986,
+  -2.869365384689896e-12,
+  0.859375,
+  1.15625,
+  -0.00634765625,
+  -0.1451820098409371,
+  -3.560798793723432e-12,
+  0.875,
+  1.140625,
+  -0.001953125,
+  -0.13157635778770782,
+  -1.011452054010013e-12,
+  0.890625,
+  1.125,
+  0.001953125,
+  -0.11778303565552051,
+  -8.629474042969438e-13,
+  0.90625,
+  1.109375,
+  0.00537109375,
+  -0.10379679368088546,
+  -7.581073923016376e-13,
+  0.921875,
+  1.078125,
+  -0.006103515625,
+  -0.07522342123593262,
+  -1.6549063876898699e-12,
+  0.9375,
+  1.0625,
+  -0.00390625,
+  -0.06062462181580486,
+  -6.299848199383311e-13,
+  0.953125,
+  1.046875,
+  -0.002197265625,
+  -0.045809536030901654,
+  -3.925490088917062e-13,
+  0.96875,
+  1.03125,
+  -0.0009765625,
+  -0.03077165866670839,
+  -4.529814257790929e-14,
+  0.984375,
+  1.015625,
+  -0.000244140625,
+  -0.015504186535963527,
+  -1.7274567499706107e-15,
+  1.0,
+  1.0,
+  0.0,
+  0.0,
+  0.0,
+  1.03125,
+  0.96875,
+  -0.0009765625,
+  0.03174869831400429,
+  5.760144989774553e-13,
+  1.0625,
+  0.9375,
+  -0.00390625,
+  0.06453852113736502,
+  2.0614806739842207e-13,
+  1.09375,
+  0.9140625,
+  -0.000244140625,
+  0.0898563291211758,
+  6.85242901210438e-13,
+  1.125,
+  0.890625,
+  0.001953125,
+  0.11583181552487076,
+  2.509424976252708e-13,
+  1.15625,
+  0.859375,
+  -0.00634765625,
+  0.15154989812435815,
+  2.842786732663313e-12,
+  1.1875,
+  0.84375,
+  0.001953125,
+  0.1698990367949591,
+  4.383710744723666e-13,
+  1.21875,
+  0.8203125,
+  -0.000244140625,
+  0.19806991376026417,
+  1.8296235318501246e-12,
+  1.25,
+  0.796875,
+  -0.00390625,
+  0.22705745063285576,
+  2.4903230623768357e-12,
+  1.28125,
+  0.78125,
+  0.0009765625,
+  0.24686007792843156,
+  3.0942329426396442e-12,
+  1.3125,
+  0.765625,
+  0.0048828125,
+  0.2670627852421603,
+  6.884929735995119e-12,
+  1.34375,
+  0.7421875,
+  -0.002685546875,
+  0.2981533723141183,
+  4.95801677641235e-12,
+];
+const _logTable = _Table('dartc:math.logarithms', [
+  _ln2High,
+  _ln2Tail,
+  -0.5,
+  ..._logTerms,
+  ..._logShort,
+  ..._logRows,
+]);
 const _expStep = _Table('dartc:math.expStep', [
   32 * 1.4426950408889634,
   6755399441055744.0,
   -_ln2High / 32,
   -_ln2Tail / 32,
+  ..._expTerms,
 ]);
 
 /// log and exp share the decomposition of ln(2). The high 32 bits
@@ -187,125 +304,156 @@ final class _Exponent(final NumericFunction function) extends _Numbers {
     if (function == .power) {
       return finish(_power(x, real(entry.parameters.last)));
     }
-    if (function == .logarithm) return finish(_log(x).$1);
-    returnIf(earlier(_inf.bits, x.absolute.bits), () => x);
+    if (function == .logarithm) return finish(_logarithm(x));
     return finish(_exp(x));
   }
 
-  /// For the normalized significand m, the integer k in the nearest
-  /// row gives z = m*k/64-1. At both endpoints of every bin,
-  /// |m*k-64| <= 95/64. Thus the signed difference fits in 53 bits
-  /// and z is exact. log(x) = e*log(2) + log(64/k) + log(1+z).
-  (_Real, _Real) _log(_Real x) {
-    // Subtract the bias in the integer encoding. The signed high 12
-    // bits hold the unbiased exponent, including for subnormals.
-    final special = program.block(), normal = program.block(1);
-    final biased = block.offset(x.bits, -(1023 << 52));
-    final regular = earlier(block.offset(x.bits, -(1 << 52)), word(2046 << 52));
-    block.end = Branch(regular, normal.edge([biased]), special.edge());
+  _Real _logarithm(_Real x) {
+    final special = program.block()..cold = true, normal = program.block(1);
+    final input = add(CopyI64(x.bits));
+    block.end = Branch(_normal(input), normal.edge([input]), special.edge());
     block = special;
-    if (function == .logarithm) {
-      final a = x.absolute.bits;
-      returnIf(earlier(_inf.bits, a), () => x);
-      returnIf(not(a), () => literal(double.negativeInfinity));
-      returnIf(negative(x.bits), () => literal(double.nan));
-      returnIf(equal(a, _inf.bits), () => x);
-    }
-    final scaled = x * literal(18014398509481984.0);
-    block.end = Jump(normal.edge([block.offset(scaled.bits, -(1077 << 52))]));
+    final a = x.absolute.bits;
+    returnIf(earlier(_inf.bits, a), () => x);
+    returnIf(not(a), () => literal(double.negativeInfinity));
+    returnIf(negative(x.bits), () => literal(double.nan));
+    returnIf(equal(a, _inf.bits), () => x);
+    block.end = Jump(normal.edge([_rescaled(x)]));
     block = normal;
-    final w = normal.parameters.single;
-    final mantissa = fraction(w);
-    final j = add(ShiftRightI64(block.offset(mantissa, 1 << 46), 47));
-    final row = add(
-      AddI64(add(DataAddress(_logGrid)), add(MulI64(j, word(24)))),
-    );
-    final k = add(LoadWord(row, .word));
-    final high = real(add(LoadF64(row, 8))), low = real(add(LoadF64(row, 16)));
-    final e = add(ShiftRightI64(w, 52, signed: true));
-    final scale = convert(add(AddI64(e, earlier(word(11), j))));
-    final significand = either(mantissa, word(1 << 52));
-    final product = add(MulI64(significand, k));
-    final z =
-        convert(block.offset(product, -(1 << 58))) * literal(1.0 / (1 << 58));
-    final s = z * z;
-    final cubic = z * s * z.balanced(_logTerms, square: s);
-    final step = add(DataAddress(_logStep.symbol));
-    final base = high.plusProduct(scale, real(add(LoadF64(step))));
-    final delta = low.plusProduct(scale, real(add(LoadF64(step, 8))));
+    final (base, delta, z, read) = _logTermsOf(normal.parameters.single);
+    // Next to one the base is zero and the first sum is exact. In the
+    // other rows |log(x)| exceeds 1/70 and z² is below 2^-10.
     final (h, l) = base.leadingSum(z);
-    final half = literal(-0.5);
-    final (p, v) = h.leadingSum(half * s);
-    // Keep both residuals through the final addition. In pow the
-    // exponent can also amplify errors in the quadratic term.
-    final tail = cubic.plusProduct(half, z.productError(z, s));
-    return p.leadingSum((l + v) + (delta + tail));
+    final s = z * z, series = z.steps(read(11, 18), s);
+    final [half] = read(2, 3);
+    return h + (l + delta).plusProduct(s, half.plusProduct(z, series));
   }
 
-  // Reduce x = (32*n+j)*log(2)/32 + r. With |r| < .011 the
-  // degree-nine exponential series has error < exp(.011)*.011^10/10!.
-  _Real _exp(_Real x, [_Real? tail, ValueId? sign]) {
-    _Real signed(_Real value) =>
-        sign == null ? value : real(either(sign, value.bits));
-    final minus = negative(x.bits);
-    final bound = select(minus, literal(746.0), literal(710.0));
-    returnIf(
-      earlier(bound.bits, x.absolute.bits),
-      () => signed(select(minus, literal(0.0), _inf)),
+  /// The biased exponent of [x] without its sign.
+  ValueId _binade(_Real x) =>
+      add(ShiftRightI64(add(ShiftLeftI64(x.bits, word(1))), 53));
+
+  /// Whether the double [encoding] is positive, normal and finite.
+  ValueId _normal(ValueId encoding) =>
+      earlier(block.offset(exponent(encoding), -1), word(2046));
+
+  /// Extends the exponent field of a positive subnormal [x] below zero.
+  ValueId _rescaled(_Real x) =>
+      block.offset((x * literal(18014398509481984.0)).bits, -(54 << 52));
+
+  /// log(x) in two terms.
+  (_Real, _Real) _log(ValueId encoding) {
+    final (base, delta, z, read) = _logTermsOf(encoding);
+    final [half] = read(2, 3);
+    final s = z * z, slope = half * z, square = half * s;
+    // The base is zero or larger than z, so subtracting it from the sum is
+    // exact. The rest holds the rounding errors of both additions.
+    final sum = base + (z + square), rest = z - (sum - base) + square;
+    // Keep all residuals through the final addition. The exponent can
+    // also amplify errors in the quadratic term.
+    final tail = slope
+        .productError(z, square)
+        .plusProduct(z * s, z.steps(read(3, 11), s));
+    return sum.leadingSum(rest + delta + tail);
+  }
+
+  /// log(x) = base + delta + z - s/2 + z*s*cubic for s = z². With
+  /// x = 2^e * m and m in the interval of a row, z = m*k-1. m-c has at
+  /// most 46 bits and k seven, so the product is exact, and z is a multiple
+  /// of 2^-59 below 81/4096 with at most 53 bits.
+  (_Real, _Real, _Real, List<_Real> Function(int, int)) _logTermsOf(
+    ValueId encoding,
+  ) {
+    final w = block.offset(encoding, -_logStart);
+    final j = both(add(ShiftRightI64(w, 47)), word(31));
+    final table = add(DataAddress(_logTable.symbol));
+    final row = add(AddI64(table, add(MulI64(j, word(40)))));
+    _Real read(ValueId from, int i) => real(add(LoadF64(from, 8 * i)));
+    final centre = read(row, 18), factor = read(row, 19);
+    final base = read(row, 20), high = read(row, 21), low = read(row, 22);
+    final m = real(add(SubI64(encoding, both(w, word(-1 << 52)))));
+    final z = base.plusProduct(m - centre, factor);
+    final e = add(ShiftRightI64(w, 52, signed: true));
+    final scale = convert(e);
+    final head = read(table, 0), rest = read(table, 1);
+    return (
+      high.plusProduct(scale, head),
+      low.plusProduct(scale, rest),
+      z,
+      (from, to) => [for (var i = from; i < to; i++) read(table, i)],
     );
+  }
+
+  /// Reduce x = (32*n+j)*log(2)/32 + r. With t = 2^(j/32) this returns
+  /// 2^n * t * exp(r), and with [tail] the exponential of x + tail.
+  _Real _exp(_Real x, [_Real? tail, ValueId? sign]) {
     final step = add(DataAddress(_expStep.symbol));
-    _Real read(int offset) => real(add(LoadF64(step, offset)));
-    final frequency = read(0), bias = read(8), head = read(16), rest = read(24);
-    final rounded = x * frequency + bias;
+    _Real read(int i) => real(add(LoadF64(step, 8 * i)));
+    final frequency = read(0), bias = read(1), head = read(2), rest = read(3);
+    final rounded = bias.plusProduct(x, frequency);
     final q = rounded - bias;
     // |x| <= 746 gives |q| < 2^16. The biased encoding contains the
-    // signed 17-bit integer. Split it into a row and an exponent.
-    final count = rounded.bits;
-    final n = add(
-      ShiftRightI64(add(ShiftLeftI64(count, word(47))), 52, signed: true),
+    // signed 17-bit integer.
+    final count = add(CopyI64(rounded.bits));
+    final row = add(
+      AddI64(
+        add(DataAddress(_expGrid)),
+        add(MulI64(both(count, word(31)), word(16))),
+      ),
     );
-    final offset = add(ShiftLeftI64(both(count, word(31)), word(4)));
-    final row = add(AddI64(add(DataAddress(_expGrid.symbol)), offset));
-    final h = real(add(LoadF64(row))), l = real(add(LoadF64(row, 8)));
+    final relative = real(add(LoadF64(row)));
+    final units = add(MulI64(count, word(1 << 47)));
+    var encoding = add(AddI64(add(LoadWord(row, .word, 8)), units));
     final central = x.plusProduct(q, head);
     final r = tail == null
         ? central.plusProduct(q, rest)
         : central + tail.plusProduct(q, rest);
-    final square = r * r;
-    final z = square * r.balanced(_expTerms, square: square);
-    final t = h + l.plusProduct(h, z).plusProduct(h, r);
-    returnIf(
-      add(SignedLessI64(word(1023), n)),
-      () => signed((t + t) * scale(word(2046))),
-    );
-    returnIf(
-      add(SignedLessI64(n, word(-1022))),
-      () => signed(t * scale(block.offset(n, 1077)) * scale(word(969))),
-    );
-    return signed(t * scale(block.offset(n, 1023)));
+    final s = r * r;
+    final [a, b, c, d, e] = [for (var i = 4; i < 9; i++) read(i)];
+    final low = (relative + r).plusProduct(s, a.plusProduct(b, r));
+    final high = c.plusProduct(d, r).plusProduct(e, s);
+    final change = low.plusProduct(s * s, high);
+    // Below 512 neither the result nor its power of two leaves the
+    // normal range. Only then is the last word below an exact encoding.
+    returnIf(earlier(word(1022 + 9), _binade(x)), () {
+      _Real signed(_Real value) =>
+          sign == null ? value : real(either(sign, value.bits));
+      final minus = negative(x.bits);
+      returnIf(earlier(_inf.bits, x.absolute.bits), () => x);
+      returnIf(
+        earlier(
+          select(minus, literal(746.0), literal(710.0)).bits,
+          x.absolute.bits,
+        ),
+        () => signed(select(minus, literal(0.0), _inf)),
+      );
+      // Divide a large and multiply a small power into the normal range.
+      final up = add(SelectI64(minus, word(1000 << 52), word(-(1000 << 52))));
+      final near = real(add(CopyI64(add(AddI64(encoding, up)))));
+      final back = select(minus, literal(_down), literal(1 / _down));
+      return signed(near.plusProduct(near, change) * back);
+    });
+    if (sign != null) encoding = either(sign, encoding);
+    final power = real(add(CopyI64(encoding)));
+    return power.plusProduct(power, change);
   }
 
   /// The order of the exceptional cases is specified by dart:math.pow.
   _Real _power(_Real x, _Real y) {
-    final b = y.absolute;
-    // A positive, finite base and 2^-64 <= |y| < 2^64 need neither
-    // the integral-exponent test nor a sign correction.
-    final positiveBase = earlier(
-      block.offset(x.bits, -1),
-      word(0x7fefffffffffffff),
-    );
-    final bounded = earlier(
-      block.offset(b.bits, -(959 << 52)),
-      word(128 << 52),
-    );
-    final special = program.block(), compute = program.block(2);
+    // A positive, normal and finite base and 2^-64 <= |y| < 2^64 need
+    // neither the integral-exponent test nor a sign correction.
+    final special = program.block()..cold = true;
+    final next = program.block(), compute = program.block(2);
+    final input = add(CopyI64(x.bits));
+    block.end = Branch(_normal(input), next.edge(), special.edge());
+    block = next;
     block.end = Branch(
-      both(positiveBase, bounded),
-      compute.edge([x.bits, word(0)]),
+      earlier(block.offset(_binade(y), -959), word(128)),
+      compute.edge([input, word(0)]),
       special.edge(),
     );
     block = special;
-    final a = x.absolute;
+    final a = x.absolute, b = y.absolute;
     returnIf(either(not(b.bits), equal(x.bits, _one.bits)), () => _one);
     returnIf(
       either(earlier(_inf.bits, a.bits), earlier(_inf.bits, b.bits)),
@@ -353,10 +501,12 @@ final class _Exponent(final NumericFunction function) extends _Numbers {
       earlier(word(1087 << 52), b.bits),
       () => select(grows, _inf, literal(0.0)),
     );
-    block.end = Jump(compute.edge([a.bits, sign]));
+    final subnormal = earlier(a.bits, word(1 << 52));
+    final scaled = add(SelectI64(subnormal, _rescaled(a), a.bits));
+    block.end = Jump(compute.edge([scaled, sign]));
     block = compute;
-    final [magnitude, signBit] = compute.parameters;
-    final (hi, lo) = _log(real(magnitude));
+    final [base, signBit] = compute.parameters;
+    final (hi, lo) = _log(base);
     final product = hi * y;
     return _exp(
       product,

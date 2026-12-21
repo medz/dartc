@@ -131,11 +131,13 @@ final class NativeObject._(
   }();
 
   /// Add definitions in compilation order and drop the imports they satisfy.
+  /// The new constants can need a larger alignment than the others.
   NativeObject including(
     Iterable<Fragment> functions, {
     Iterable<String> imports = const [],
     Map<String, int> zeroFill = const {},
     Map<String, Uint8List> constants = const {},
+    int? constantAlignment,
   }) {
     if (functions.isEmpty &&
         imports.isEmpty &&
@@ -154,7 +156,7 @@ final class NativeObject._(
           : DataSection._constants(
               constants,
               const {},
-              alignment,
+              constantAlignment ?? alignment,
               null,
               section._pages.alignments,
               prefix: _constants,

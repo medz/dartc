@@ -80,7 +80,28 @@ final class Allocation(
           fitsOffset(offset, width) &&
           offset + width.bytes <= 4096 &&
           offset + 4088 <= 4095 * width.bytes,
-    ).keys.toSet();
+    ).keys.toSet()..removeAll(_pairedBases(function));
+  }
+
+  /// Addresses whose loads form at least two pairs. An LDP offset cannot
+  /// hold the low bits of a symbol. One ADD then replaces two or more loads.
+  static Iterable<ValueId> _pairedBases(LirFunction function) {
+    final pairs = <ValueId, int>{};
+    for (final block in function.blocks) {
+      final defs = block.definitions;
+      for (var i = 0; i + 1 < defs.length; i++) {
+        if ((defs[i].$2, defs[i + 1].$2)
+            case (
+              LoadF64(:final address, :final offset),
+              LoadF64(address: final other, offset: final after),
+            )
+            when address == other && after == offset + 8 && after <= 504) {
+          pairs.update(address, (n) => n + 1, ifAbsent: () => 1);
+          i++;
+        }
+      }
+    }
+    return pairs.keys.where((base) => pairs[base]! > 1);
   }
 
   late final Set<ValueId> pageBases;
