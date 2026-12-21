@@ -102,6 +102,7 @@ void main() {
   group('supplies', _supplies);
   group('loader names', _loaderNames);
   group('assembly', _assembly);
+  group('assembly', _platforms);
   group('assembly', _conflicts);
   group('assembly', _headers);
   group('placement', _placement);
