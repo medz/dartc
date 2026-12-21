@@ -8,6 +8,8 @@ environment:
 dependencies:
   dartc_aarch64:
     path: ../dartc_aarch64
+  dartc_isa:
+    path: ../dartc_isa
   dartc_linker:
     path: ../dartc_linker
   dartc_object:

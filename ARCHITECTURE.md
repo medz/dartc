@@ -1317,7 +1317,10 @@ isolate-owned bytes. Only disjoint ranges can split. Overlap retains
 [`List.setRange` semantics](src/sdk/std/lib/core/list.dart#L811-L817) through a single
 ordered transfer. On Linux the [copy](pub/dartc_linux/lib/src/memory.dart)
 runs backwards when the destination starts strictly inside the source.
-It reads each group completely before overwriting any byte of that group.
+It reads both ends first and writes them last, and reads each aligned
+group between them completely before writing it. `rep movsb` is not used:
+some x64 processors copy several times slower with it between addresses
+that differ in alignment.
 External buffers stay on the calling thread. The
 owner keeps both arrays alive until all slices finish. This relies on
 stable storage throughout the synchronous transfer.

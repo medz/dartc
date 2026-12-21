@@ -476,14 +476,6 @@ final class X64Assembler([super.calls]) extends Assembler {
   void exchange32(Memory address, int value) =>
       _memory(0x87, value, address, wide: false);
 
-  /// REP MOVSB or REP STOSB. Restore the ABI direction before returning.
-  void repeatBytes({required bool fill, bool backwards = false}) {
-    if (backwards) _byte(0xfd);
-    _byte(0xf3);
-    _byte(fill ? 0xaa : 0xa4);
-    if (backwards) _byte(0xfc);
-  }
-
   @override
   void call(String symbol) {
     noteRequest(symbol, rsi, rax, 5);

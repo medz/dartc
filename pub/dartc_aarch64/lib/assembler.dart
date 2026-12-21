@@ -177,12 +177,6 @@ final class Arm64Assembler([super.calls]) extends Assembler {
     );
   }
 
-  /// Subtract an unsigned 12-bit value and set NZCV from the result.
-  void subsImmediate(int d, int n, int value) {
-    if (value < 0 || value >= 4096) throw RangeError.value(value);
-    _emit(a64.settingAddFlags(a64.subImmediate(d, n, value)));
-  }
-
   static bool isAddable(int value) => value > -(1 << 24) && value < 1 << 24;
 
   /// An ADD or SUB for each nonzero 12-bit part of the magnitude.
@@ -296,43 +290,6 @@ final class Arm64Assembler([super.calls]) extends Assembler {
     _emit(a64.pair(t + bank, u + bank, n, offset ~/ 8, load: load));
   }
 
-  /// Advance past a pair of 64-bit words, or step back to the preceding
-  /// pair before accessing it. The base is distinct from either value.
-  void stepPair(
-    int t,
-    int u,
-    int n, {
-    required bool load,
-    required bool backward,
-  }) {
-    assert(t != n && u != n && (!load || t != u));
-    _emit(
-      a64.pair(
-        t,
-        u,
-        n,
-        backward ? -2 : 2,
-        load: load,
-        writeback: backward ? .before : .after,
-      ),
-    );
-  }
-
-  /// As [stepPair] for one byte.
-  void stepByte(int t, int n, {required bool load, required bool backward}) {
-    assert(t != n);
-    _emit(
-      a64.indexed(
-        t,
-        n,
-        backward ? -1 : 1,
-        load: load,
-        before: backward,
-        byte: true,
-      ),
-    );
-  }
-
   static int _bank(Access width) =>
       width == .f32 || width == .f64 ? 1 << 26 : 0;
   static int _load(Access width, int t, int n, int scaled) =>
@@ -367,8 +324,8 @@ final class Arm64Assembler([super.calls]) extends Assembler {
   void storeIndexed(int t, int n, int m, {bool float = false}) =>
       _emit(_indexed(a64.store(float ? t + a64.d0 : t, n, 0), m, false));
 
-  void storeByteAt(int t, int n, int m) =>
-      _emit(a64.byteAtIndex(t, n, m, load: false));
+  void storeWidthAt(Access width, int t, int n, int m) =>
+      _emit(_indexed(a64.storeSized(t, n, width.bytes, 0), m, false));
 
   void storeWidth(
     Access width,
@@ -389,9 +346,15 @@ final class Arm64Assembler([super.calls]) extends Assembler {
   void neon(Neon op, int d, int n, [int m = 0]) =>
       _registers(op.opcode, d, n, m);
 
-  /// STR of a 128-bit register at [n] plus an optional byte index.
-  void storeVector(int t, int n, {int? index}) =>
-      _registers(index == null ? 0x3d800000 : 0x3ca06800, t, n, index ?? 0);
+  /// LDP or STP of two 128-bit registers.
+  void vectorPair(int t, int u, int n, int offset, {required bool load}) =>
+      _emit(
+        (load ? 0xad400000 : 0xad000000) |
+            (offset ~/ 16 & 127) << 15 |
+            u << 10 |
+            n << 5 |
+            t,
+      );
 
   static bool vectorReaches(int offset) => offset.bitLength < 9;
 

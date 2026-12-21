@@ -57,7 +57,23 @@ void main() {
       final bytes = memory.asTypedList(original.length);
       final fill = library
           .lookupFunction<_Fill, _Buffer Function(_Buffer, int, int)>('fill');
-      for (final length in [0, 1, 15, 16, 17, 31, 32, 33, 47, 48, 49]) {
+      for (final length in [
+        0,
+        1,
+        2,
+        3,
+        4,
+        7,
+        8,
+        15,
+        16,
+        17,
+        32,
+        33,
+        80,
+        81,
+        160,
+      ]) {
         bytes.setAll(0, original);
         expect(fill(memory + 5, -257, length), memory + 5);
         expect(
@@ -67,7 +83,23 @@ void main() {
         );
       }
       for (final delta in [-65, -16, -1, 0, 1, 16, 65]) {
-        for (final length in [0, 1, 15, 16, 17, 63, 64, 65, 127, 128, 129]) {
+        for (final length in [
+          0,
+          1,
+          2,
+          3,
+          4,
+          7,
+          8,
+          15,
+          16,
+          17,
+          32,
+          33,
+          80,
+          81,
+          160,
+        ]) {
           final from = delta < 0 ? 1 - delta : 1, to = from + delta;
           bytes.setAll(0, original);
           expect(move(memory + to, memory + from, length), memory + to);

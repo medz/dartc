@@ -133,7 +133,7 @@ int storeSized(int t, int n, int bytes, int scaled) =>
     n << 5 |
     (t & 31);
 
-/// Sets the S bit of a register or immediate ADD or SUB, recording NZCV.
+/// Sets the S bit of a register or immediate ADD, recording NZCV.
 int settingAddFlags(int add) => add | 1 << 29;
 
 /// AND and ANDS differ only in opc, for both immediate and register forms.
@@ -287,20 +287,15 @@ int byteAtIndex(int t, int n, int m, {required bool load}) =>
 /// `ldrh Wt, [Xn, Xm, lsl #1]` zero extends one halfword.
 int halfAtIndex(int t, int n, int m) => 0x78607800 | m << 16 | n << 5 | t;
 
-/// Transfer a register or a byte, moving [n] by [bytes] before or after.
+/// `str` or `ldr` of one register that moves [n] by [bytes] before or after.
 int indexed(
   int t,
   int n,
   int bytes, {
   required bool load,
   required bool before,
-  bool byte = false,
 }) =>
-    (byte
-        ? 0x38000000
-        : t < d0
-        ? 0xf8000000
-        : 0xfc000000) |
+    (t < d0 ? 0xf8000000 : 0xfc000000) |
     (load ? 1 << 22 : 0) |
     (bytes & 0x1ff) << 12 |
     (before ? 0xc00 : 0x400) |

@@ -1,14 +1,16 @@
 import 'dart:math' show max;
 import 'dart:typed_data';
 
-import 'package:dartc_aarch64/assembler.dart' show Arm64Assembler;
+import 'package:dartc_aarch64/assembler.dart' show Arm64Assembler, Condition;
 import 'package:dartc_aarch64/dartc_aarch64.dart'
     show arm64Stubs, arm64StubBytes;
+import 'package:dartc_isa/dartc_isa.dart' show Access, CodeLabel;
 import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_object/bytes.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/elf.dart';
-import 'package:dartc_x86_64/dartc_x86_64.dart' show X64Assembler, Memory;
+import 'package:dartc_x86_64/dartc_x86_64.dart'
+    show Memory, X64Assembler, X64Condition;
 
 part 'src/start.dart';
 part 'src/providers.dart';
