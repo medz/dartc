@@ -290,9 +290,7 @@ final class TextSection.take(
 
     final aligned = bodies.any((f) => f.loops.isNotEmpty);
     if (aligned) {
-      final anchor = definitions.containsKey(frames?.anchor)
-          ? null
-          : frames?.anchor;
+      final anchor = prefix == null ? frames?.anchor : null;
       _placeLoops(bodies, text, place, anchor: anchor);
     } else {
       bodies.forEach(place);
