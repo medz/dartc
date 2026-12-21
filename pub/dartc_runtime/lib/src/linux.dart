@@ -80,9 +80,9 @@ LirFunction _terminate(bool workers, bool resources, bool foreign) {
 // finalizers here. The parallel scalar workers never use these addresses.
 const linuxNativeSlots = 'linux.nativeSlots';
 const _slotShift = 6, _slotBytes = 1 << _slotShift;
-const _payload = 64 * _slotBytes;
+const _slotCount = 64;
 const _header = 16;
-const linuxNativeBytes = _header + _payload;
+const linuxNativeBytes = _header + _slotCount * _slotBytes;
 
 // Storage is word-aligned. Leave the first word for the bitmap, rounding
 // the payload up to the alignment required by both malloc ABIs.
@@ -157,13 +157,16 @@ LirFunction _releaseNative(bool slots) {
     done.cold = release.cold = true;
     final drop = f.block();
     final base = live.add(DataAddress(linuxNativeSlots));
-    final offset = live.distance(_firstSlot(live, base), address);
+    // A slot starts 8 or 16 bytes after the word, plus i whole strides.
+    // Dropping the low bits removes that gap too. A mapped allocation
+    // cannot start in this reservation, and a lower address wraps high.
+    final offset = live.distance(base, address);
+    final index = live.add(ShiftRightI64(offset, _slotShift));
     live.end = Branch(
-      live.add(UnsignedLessI64(offset, live.number(_payload))),
+      live.add(UnsignedLessI64(index, live.number(_slotCount))),
       drop.edge(),
       release.edge(),
     );
-    final index = drop.add(ShiftRightI64(offset, _slotShift));
     final bit = drop.add(ShiftLeftI64(drop.number(1), index));
     drop.write(base, 0, drop.add(XorI64(drop.read(base, 0), bit)));
     drop.end = Return(drop.number(0));
