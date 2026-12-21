@@ -123,7 +123,7 @@ Future<ExecutableBuild> buildExecutable(
   if (emit case final command?) {
     return Future.microtask(command).then(ExecutableBuild.new);
   }
-  final (module, compiler, fallback) = await _translate(
+  final translated = await _translate(
     plan!,
     contract,
     problem,
@@ -138,7 +138,7 @@ Future<ExecutableBuild> buildExecutable(
   program = null;
   plan = null;
   return Future.microtask(
-    () => _link(module, options, identifier, compiler, contract, fallback),
+    () => _link(translated, options, identifier, contract, assets),
   );
 }
 
@@ -186,17 +186,16 @@ SourceProblem _problem(SsaRefusal refusal, String path) => SourceProblem(
 );
 
 Future<ExecutableBuild> _link(
-  HirModule module,
+  (HirModule, EmitDart?, SourceProblem?) translated,
   CompileOptions options,
   String identifier,
-  EmitDart? compiler,
   SsaExecutableContract? contract,
-  SourceProblem? problem,
+  AssetDemands? assets,
 ) async {
   final (object: code, :entry, :owned) = await _emit(
-    module,
+    translated.$1,
     options,
-    compiler: compiler,
+    compiler: translated.$2,
     contract: contract,
     entry: entrySymbol,
   );
@@ -206,8 +205,9 @@ Future<ExecutableBuild> _link(
     entry: entry!,
     identifier: identifier,
     namesFunctions: options.namesFunctions,
+    assets: assets,
   );
-  return ExecutableBuild(image, linked: owned, fallback: problem);
+  return ExecutableBuild(image, linked: owned, fallback: translated.$3);
 }
 
 bool _canFallBack(CompileFailure failure, SsaCodeContract? contract) =>

@@ -928,7 +928,7 @@ the flags, the name passed to the loader and a diagnostic. The process
 and bundle choices each need one flag byte only in tables that offer
 that kind of supply. Only a failed open reads the diagnostic.
 
-Bundled names in SSA commands start with `@executable_path/` on macOS or
+Bundled names in SSA commands start with `@executable_path/./` on macOS or
 [`$ORIGIN/`](https://gabi.xinuos.com/elf/08-dynamic.html#substitution-sequences)
 on Linux. Passing an already expanded absolute path to
 [`dlopen`](https://man7.org/linux/man-pages/man8/ld.so.8.html)
@@ -941,6 +941,14 @@ collision between different source names fails before writing. Only an
 uncaught error needs the directory for display. A failed open of an
 explicit supply cannot try the process. Only a symbol miss after a
 successful open can do that.
+
+dyld also looks for libraries by install name and in the directories of
+`DYLD_LIBRARY_PATH`, with the suffixes of `DYLD_IMAGE_SUFFIX`. No install
+name has the spelling above. A command with bundled libraries starts in a
+[check](pub/dartc_driver/lib/src/search_path.dart) that runs before both
+backends. It compares the device and inode of each file those variables
+select with the placed one and refuses to start if they differ. Without
+the variables it costs two `getenv` calls.
 
 ### Native callbacks
 

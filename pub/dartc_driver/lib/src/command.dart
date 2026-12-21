@@ -54,17 +54,7 @@ extension on _Codegen {
         ? maxUtf8Argument(bodies.values, consoleLine, 0)
         : null;
     if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
-    if (callbacks.single?.body case final body?) {
-      final batch = deliverBatch(bodies[body]!);
-      bodies[body] = simplifies && callbacks.count == 1
-          ? promoteListenerCaptures(
-              batch,
-              root,
-              bodies,
-              maxValues: _maxMirValues,
-            )
-          : batch;
-    }
+    _batchCallback(root, bodies, callbacks);
     final grant = simplifies && !collectsAlways && heap.isNotEmpty
         ? InitialGrant(root, symbols[root]!)
         : null;
@@ -113,6 +103,26 @@ extension on _Codegen {
       entry: entry,
       identifier: identifier,
       namesFunctions: namesFunctions,
+      assets: demands,
     );
   };
+
+  /// A listener's body takes a whole batch of messages at a time.
+  void _batchCallback(
+    Declaration root,
+    Map<Declaration, MirFunction> bodies,
+    _Callbacks callbacks,
+  ) {
+    if (callbacks.single?.body case final body?) {
+      final batch = deliverBatch(bodies[body]!);
+      bodies[body] = simplifies && callbacks.count == 1
+          ? promoteListenerCaptures(
+              batch,
+              root,
+              bodies,
+              maxValues: _maxMirValues,
+            )
+          : batch;
+    }
+  }
 }

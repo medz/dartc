@@ -160,7 +160,9 @@ final class _AssetLoader(
   // Let the loader substitute the executable directory once. Passing the
   // expanded path back to dlopen would reinterpret parts of a Linux
   // directory name as tokens (ELF gABI 8.4.1 and ld.so(8)).
-  String get _root => macos ? '@executable_path/' : r'$ORIGIN/';
+  // dyld also compares the argument with the install names of other
+  // images. None of them has this spelling.
+  String get _root => macos ? '@executable_path/./' : r'$ORIGIN/';
 
   ValueId? _path(WordBlock block, CodeSupply supply) {
     final name = _lookupName(supply, _root);

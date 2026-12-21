@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -20,14 +21,21 @@ Uint8List _elf(int machine, {int type = 3, int osAbi = 0}) {
 Uint8List _machO({
   bool isSigned = true,
   int cpu = 0x0100000c,
+  String? installName,
   List<int> platforms = const [1],
 }) {
-  final size = 24 * platforms.length + (isSigned ? 16 : 0);
+  final name = installName == null ? null : utf8.encode(installName);
+  final command = name == null ? 0 : (24 + name.length + 8) & -8;
+  final size = 24 * platforms.length + (isSigned ? 16 : 0) + command;
   final data = ByteData(32 + size)
     ..setUint32(0, 0xfeedfacf, .little)
     ..setUint32(4, cpu, .little)
     ..setUint32(12, 6, .little)
-    ..setUint32(16, platforms.length + (isSigned ? 1 : 0), .little)
+    ..setUint32(
+      16,
+      platforms.length + (isSigned ? 1 : 0) + (name == null ? 0 : 1),
+      .little,
+    )
     ..setUint32(20, size, .little);
   var offset = 32;
   for (final platform in platforms) {
@@ -41,6 +49,14 @@ Uint8List _machO({
     data
       ..setUint32(offset, 0x1d, .little)
       ..setUint32(offset + 4, 16, .little);
+  }
+  if (name != null) {
+    final at = data.lengthInBytes - command;
+    data
+      ..setUint32(at, 0xd, .little)
+      ..setUint32(at + 4, command, .little)
+      ..setUint32(at + 8, 24, .little);
+    data.buffer.asUint8List().setAll(at + 24, name);
   }
   return data.buffer.asUint8List();
 }
@@ -63,6 +79,7 @@ void main() {
   group('supplies', _supplies);
   group('loader names', _loaderNames);
   group('assembly', _assembly);
+  group('assembly', _conflicts);
   group('assembly', _headers);
   group('placement', _placement);
 }
@@ -253,6 +270,38 @@ void _assembly() {
     );
     expect(assembly.files.keys, ['lib/libx.so']);
   });
+}
+
+void _conflicts() {
+  test('a moved bundle cannot alias a different image by install name', () {
+    const install = '/other app/lib/次.dylib';
+    final arm = _machO(installName: install);
+    final fat = ByteData(32 + arm.length)
+      ..setUint32(0, 0xcafebabe)
+      ..setUint32(4, 1)
+      ..setUint32(8, 0x0100000c)
+      ..setUint32(16, 32)
+      ..setUint32(20, arm.length);
+    final image = fat.buffer.asUint8List()..setAll(32, arm);
+    final a = _file('one.dylib', image);
+    final b = _file('次.dylib', _machO(installName: install));
+    final supplies = ['z=$a', 'a=$b'];
+    for (final id in ['a', 'z']) {
+      final assembly = _assemble([id], supplies, 'macos_arm64');
+      expect(assembly.files, hasLength(1));
+    }
+    expect(
+      () => _assemble(['z', 'a'], supplies, 'macos_arm64'),
+      throwsA(
+        isA<AssetFailure>().having(
+          (e) => e.message,
+          'conflicting claims',
+          'Asset z (lib/one.dylib) declares install name $install, '
+              'which can replace asset a at lib/次.dylib after a move.',
+        ),
+      ),
+    );
+  });
 
   test('refuses two libraries placed under one name', () {
     Directory('${_work.path}/other').createSync();
@@ -274,6 +323,12 @@ void _assembly() {
 void _headers() {
   for (final (name, target, bytes, told) in [
     ('a missing file', 'linux_x64', null, 'does not exist.'),
+    (
+      'a Mach-O name outside its command',
+      'macos_arm64',
+      _machO(installName: 'x')..[80] = 32,
+      'malformed Mach-O install name',
+    ),
     (
       'a FreeBSD library for the right CPU',
       'linux_x64',

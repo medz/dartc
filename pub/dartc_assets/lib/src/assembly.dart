@@ -86,6 +86,22 @@ final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
       entry.key: entry.value.placement,
   };
 
+  /// Whether the program can open the supply for [id].
+  bool uses(String id) => anyId || ids.contains(id) || libraries.contains(id);
+
+  /// The first ID that places each library used on [target], by file name.
+  Map<String, String> bundledFor(String target) {
+    final names = <String, String>{};
+    for (final MapEntry(key: id, value: supply) in suppliesFor(
+      target,
+    ).entries) {
+      if (supply is LibraryFile && uses(id)) {
+        names.putIfAbsent(supply.name, () => id);
+      }
+    }
+    return names;
+  }
+
   /// Check the referenced images against a `Target.label` before writing.
   AssetAssembly assemble(String target) => _assemble(this, target);
 }
@@ -146,12 +162,13 @@ AssetAssembly _assemble(AssetDemands demands, String target) {
   final supplies = demands.suppliesFor(target);
   final files = <String, Uint8List>{};
   final owners = <String, String>{};
+  final installNames = <String, String>{};
   final report = <String>[
     if (demands.anyId)
       'DynamicLibrary.codeAsset may name any asset, so every supply is placed.',
   ];
-  final known = {...demands.ids, ...demands.libraries};
-  final ids = {...supplies.keys, ...known}.toList()..sort();
+  final ids = {...supplies.keys, ...demands.ids, ...demands.libraries}.toList()
+    ..sort();
   for (final id in ids) {
     final supply = supplies[id];
     if (supply == null) {
@@ -162,7 +179,7 @@ AssetAssembly _assemble(AssetDemands demands, String target) {
       report.add('$id: no supply, ${actions.join(', ')}');
       continue;
     }
-    if (!demands.anyId && !known.contains(id)) {
+    if (!demands.uses(id)) {
       report.add('$id: not referenced, left out');
       continue;
     }
@@ -175,10 +192,14 @@ AssetAssembly _assemble(AssetDemands demands, String target) {
     );
     if (supply is! LibraryFile) continue;
     final bytes = _read(id, supply.path);
-    if (libraryMismatch(bytes, supply.name, target) case final reason?) {
+    final image = inspectLibrary(bytes, supply.name, target);
+    if (image.problem case final reason?) {
       throw AssetFailure('Asset $id: $reason (${supply.path})');
     }
     final name = 'lib/${supply.name}';
+    if (image.installName case final install? when install.startsWith('/')) {
+      installNames[name] = install;
+    }
     if (files[name] case final other?) {
       final owner = owners[name]!;
       final first = demands.supplies[owner] as LibraryFile;
@@ -197,6 +218,20 @@ AssetAssembly _assemble(AssetDemands demands, String target) {
     }
     files[name] = bytes;
     owners[name] ??= id;
+  }
+  // dyld can satisfy an absolute path from a resident image's install
+  // name, even when the requested file is absent. Moving the executable
+  // can make any absolute prefix the directory of this bundle.
+  for (final MapEntry(key: file, value: install) in installNames.entries) {
+    final at = install.lastIndexOf('/lib/');
+    if (at < 0) continue;
+    final path = install.substring(at + 1);
+    if (owners[path] case final id? when path != file) {
+      throw AssetFailure(
+        'Asset ${owners[file]} ($file) declares install name $install, '
+        'which can replace asset $id at $path after a move.',
+      );
+    }
   }
   return AssetAssembly._(files, report, owners);
 }

@@ -1,8 +1,13 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 /// Why programs for [target], such as `macos_arm64`, cannot load [bytes] as
-/// a dynamic library called [name], or null if they can.
-String? libraryMismatch(Uint8List bytes, String name, String target) {
+/// a dynamic library called [name], or the install name of one they can.
+({String? problem, String? installName}) inspectLibrary(
+  Uint8List bytes,
+  String name,
+  String target,
+) {
   final data = ByteData.sublistView(bytes);
   final label = target.replaceAll('_', '-');
   final (isMacos, arm64) = switch (target) {
@@ -17,24 +22,30 @@ String? libraryMismatch(Uint8List bytes, String name, String target) {
   final found = isMacos
       ? _machO(data)
       : _elf(data, arm64 ? _elfAarch64 : _elfX64);
-  return switch (found) {
-    null => null,
+  final problem = switch (found) {
+    _Library() => null,
     _MissingSignature() =>
       '$name has no code signature; sign it, for example with codesign -s -.',
     _Other(:final what) => '$name is $what; $label needs $wanted.',
   };
+  return (
+    problem: problem,
+    installName: found is _Library ? found.installName : null,
+  );
 }
 
-sealed class _Mismatch();
+sealed class _Header();
 
-final class _Other(final String what) extends _Mismatch;
+final class _Library(final String? installName) extends _Header;
 
-final class _MissingSignature() extends _Mismatch;
+final class _Other(final String what) extends _Header;
+
+final class _MissingSignature() extends _Header;
 
 const _elfX64 = 62, _elfAarch64 = 183;
 
 /// What is wrong with the ELF shared library in [data] for [machine].
-_Mismatch? _elf(ByteData data, int machine) {
+_Header _elf(ByteData data, int machine) {
   if (data.lengthInBytes < 64 || data.getUint32(0) != 0x7f454c46) {
     return _Other('not an ELF file');
   }
@@ -55,16 +66,16 @@ _Mismatch? _elf(ByteData data, int machine) {
   if (osAbi != 0 && osAbi != 3) {
     return _Other('ELF $architecture for OS ABI $osAbi');
   }
-  return null;
+  return _Library(null);
 }
 
 const _machOMagic = 0xfeedfacf, _universalMagic = 0xcafebabe;
 const _arm64 = 0x0100000c, _dylib = 6, _codeSignature = 0x1d;
-const _buildVersion = 0x32, _macos = 1;
+const _buildVersion = 0x32, _macos = 1, _idDylib = 0xd;
 
 /// What is wrong with the Mach-O arm64 dynamic library in [data], which may
 /// be universal.
-_Mismatch? _machO(ByteData data) {
+_Header _machO(ByteData data) {
   if (data.lengthInBytes >= 8 && data.getUint32(0) == _universalMagic) {
     final count = data.getUint32(4);
     for (var i = 0; i < count; i++) {
@@ -80,7 +91,7 @@ _Mismatch? _machO(ByteData data) {
   return _thinMachO(data);
 }
 
-_Mismatch? _thinMachO(ByteData data) {
+_Header _thinMachO(ByteData data) {
   if (data.lengthInBytes < 32 || data.getUint32(0, .little) != _machOMagic) {
     return _Other('not a 64-bit Mach-O file');
   }
@@ -96,6 +107,7 @@ _Mismatch? _thinMachO(ByteData data) {
   final end = 32 + data.getUint32(20, .little);
   if (end > data.lengthInBytes) return _Other('a truncated Mach-O file');
   var signed = false;
+  String? installName;
   int? platform;
   var at = 32;
   for (var i = 0; i < count; i++) {
@@ -103,7 +115,7 @@ _Mismatch? _thinMachO(ByteData data) {
     final command = data.getUint32(at, .little);
     final size = data.getUint32(at + 4, .little);
     final minimum = switch (command) {
-      _buildVersion => 24,
+      _buildVersion || _idDylib => 24,
       _codeSignature => 16,
       _ => 8,
     };
@@ -111,6 +123,19 @@ _Mismatch? _thinMachO(ByteData data) {
       return _Other('a malformed Mach-O load command');
     }
     if (command == _codeSignature) signed = true;
+    if (command == _idDylib) {
+      // mach-o/loader.h, dylib_command. The offset of the name counts from
+      // the start of the command.
+      final offset = data.getUint32(at + 8, .little);
+      final length = offset < size
+          ? Uint8List.sublistView(data, at + offset, at + size).indexOf(0)
+          : -1;
+      if (length < 0) return _Other('a malformed Mach-O install name');
+      installName = utf8.decode(
+        Uint8List.sublistView(data, at + offset, at + offset + length),
+        allowMalformed: true,
+      );
+    }
     // An image can target more than one platform. A macOS declaration
     // suffices, regardless of its position relative to the signature.
     if (platform != _macos) {
@@ -129,5 +154,5 @@ _Mismatch? _thinMachO(ByteData data) {
   if (platform != null && platform != _macos) {
     return _Other('Mach-O arm64 for platform $platform');
   }
-  return signed ? null : _MissingSignature();
+  return signed ? _Library(installName) : _MissingSignature();
 }

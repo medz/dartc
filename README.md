@@ -291,6 +291,12 @@ their braced forms. For bundled files only, dartc changes the opening
 would occupy the same path, the build reports both IDs. Use
 `--report-assets` to see the actual destination and the original path.
 
+On macOS a bundled library keeps its install name. If the install name of
+one library refers to the place of another, the build reports both IDs. The
+program compares every placed library with what `DYLD_LIBRARY_PATH` and
+`DYLD_IMAGE_SUFFIX` would select, and reports a different file before any
+library code runs.
+
 [`@Native`](src/sdk/std/lib/ffi/ffi.dart#L2726-L2763) uses its explicit
 `assetId`, then the library's `@DefaultAsset`, then its URI. Without a supply
 the symbol is looked up in the process. A symbol absent from a successfully
