@@ -17,6 +17,30 @@ final class _Breakable(
   final _Paths exits = [];
 }
 
+/// [Flow analysis](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md)
+/// knows that a condition made of boolean literals, `!`, `&&` and `||` that
+/// is true never fails, so such a loop completes normally only through a
+/// break. It evaluates nothing. A condition that also has other operands,
+/// such as `f() || true`, keeps an exit edge that never runs.
+bool? _literalCondition(Expression node) => switch (node) {
+  BooleanLiteral(:final value) => value,
+  ParenthesizedExpression(:final expression) => _literalCondition(expression),
+  PrefixExpression(:final operator, :final operand)
+      when operator.lexeme == '!' =>
+    switch (_literalCondition(operand)) {
+      final value? => !value,
+      null => null,
+    },
+  BinaryExpression(:final operator, :final leftOperand, :final rightOperand)
+      when operator.lexeme == '&&' || operator.lexeme == '||' =>
+    switch ((_literalCondition(leftOperand), _literalCondition(rightOperand))) {
+      (final left?, final right?) =>
+        operator.lexeme == '&&' ? left && right : left || right,
+      _ => null,
+    },
+  _ => null,
+};
+
 extension on _Builder {
   ValueId _booleanValue(Expression node) => _arms(
     _condition(node),
@@ -221,8 +245,7 @@ extension on _Builder {
     _enter(header, variables, header.parameters);
     // Without a test only a break leaves the loop.
     (_Decision, _Block, List<ValueId>)? test() {
-      if (condition == null) return null;
-      if (condition.unParenthesized case BooleanLiteral(value: true)) {
+      if (condition == null || _literalCondition(condition) == true) {
         return null;
       }
       final decision = _condition(condition);

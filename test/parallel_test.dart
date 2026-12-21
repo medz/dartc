@@ -166,22 +166,26 @@ void main() {
     }
   });
 
-  test('a counted while statement runs on a worker like a for', () async {
+  test('every kind of counted loop runs on a worker', () async {
     for (final (options, serial) in policies) {
       final program = await build(
         'test/parallel/whiles.dart',
         options: options,
       );
-      await observe(
-        program,
-        '1954913424\n',
-        args: ['24000000', '24000001'],
-        serial: serial,
-      );
+      // A while, a do and a for left by its break compute the same sums.
+      for (final kind in ['0', '1', '2']) {
+        await observe(
+          program,
+          '1954913424\n',
+          args: [kind, '24000000', '24000001'],
+          serial: serial,
+        );
+      }
+      // Nothing bounds the step counter's iterations.
       await observe(
         program,
         '1656\n',
-        args: ['837799', 'steps', '9780657630'],
+        args: ['3', '837799', '9780657630'],
         serial: true,
       );
     }
