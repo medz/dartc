@@ -167,15 +167,16 @@ void _loops() {
   expect(moved.alignment, 64);
 
   // A function keeps its place directly before the one it runs on into.
-  final jump = Fragment.assembled(
-    'loop',
+  Fragment before(String name, String next) => Fragment.assembled(
+    name,
     TextSection(
       Uint8List.fromList([...Uint8List(40), 0xe9, 0, 0, 0, 0]),
       const {},
-      [Relocation(41, .call32, 'next')],
+      [Relocation(41, .call32, next)],
     ),
     loops: _loop,
-  ).before('next');
+  ).before(next);
+  final jump = before('loop', 'next');
   final chained = [
     _body('first', 30),
     jump,
@@ -195,6 +196,13 @@ void _loops() {
     privateFunctions: const {'next', 'copy'},
   );
   expect(shared.symbols, {'first': 0, 'copy': 30, 'loop': 64, 'next': 104});
+
+  // Nor do two equal bodies that run on into different ones.
+  final heads = TextSection.assemble(
+    [jump, _body('next', 24), before('other', 'end'), _body('end', 1)],
+    privateFunctions: const {'loop', 'other'},
+  );
+  expect(heads.symbols, {'loop': 0, 'next': 40, 'other': 64, 'end': 104});
 
   // With nothing left to fill the gap, padding does.
   final padded = TextSection.assemble([
