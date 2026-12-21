@@ -406,6 +406,9 @@ final class X64Assembler([super.calls]) extends Assembler {
   // inverting the low six bits maps bit indices to counts and 127 to 64.
   // A proven nonzero input needs no fallback register.
   void _countZeros(int d, int m, int? scratch, {required bool trailing}) {
+    // Older processors read TZCNT as BSF. The result agrees for every
+    // nonzero word. This path never consumes the instruction's flags.
+    if (trailing && scratch == null) return tzcnt(d, m);
     if (scratch != null) constant(scratch, trailing ? 64 : 127);
     _reg(trailing ? 0x0fbc : 0x0fbd, d, m);
     if (scratch != null) moveIf(.equal, d, scratch);

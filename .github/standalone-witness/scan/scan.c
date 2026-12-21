@@ -11,6 +11,38 @@ DECLARE(zero);
 DECLARE(plain);
 DECLARE(join);
 
+#define STRIDES(B) \
+    extern uint64_t stride_##B(uint64_t, uint64_t, uint64_t); \
+    extern uint64_t live_##B(uint64_t, uint64_t, uint64_t); \
+    extern uint64_t self_##B(uint64_t, uint64_t, uint64_t); \
+    extern uint64_t repeat_##B(uint64_t, uint64_t, uint64_t)
+STRIDES(3);
+STRIDES(4);
+STRIDES(6);
+STRIDES(30);
+STRIDES(31);
+
+static uint64_t check_scale(uint64_t x, uint64_t selector) {
+  const uint64_t base = (x << 17) + selector - 129;
+  const uint64_t n = (selector >> 63) * 31;
+#define CHECK(B) do { \
+  uint64_t s = x << B; \
+  if (stride_##B(base, x, n) != base + s || \
+      live_##B(base, x, n) != base + s + x || \
+      self_##B(base, x, n) != x + s || \
+      repeat_##B(base, x, n) != base + s * n) { \
+    fprintf(stderr, "wrong stride %d x=%" PRIx64 " n=%" PRIu64 "\n", B, x, n); \
+    exit(2); \
+  } \
+} while (0)
+  CHECK(3);
+  CHECK(4);
+  CHECK(6);
+  CHECK(30);
+  CHECK(31);
+  return 20;
+}
+
 typedef uint64_t (*op)(uint64_t, uint64_t);
 static uint64_t check(uint64_t x, uint64_t selector) {
   const op high[] = {guard_high, other_high, zero_high, plain_high, join_high};
@@ -26,7 +58,7 @@ static uint64_t check(uint64_t x, uint64_t selector) {
       exit(1);
     }
   }
-  return 10;
+  return 10 + check_scale(x, selector);
 }
 
 int main(void) {

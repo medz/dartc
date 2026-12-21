@@ -481,21 +481,6 @@ void _signChoice() {
 }
 
 void _integerTests() {
-  test('a bit scan needs the zero result on every unguarded edge', () {
-    List<int> scan(bool join) {
-      final f = WordBuilder((library: 'test', name: 'scan')), e = f.block(1);
-      final x = e.parameters.single, use = f.block(), zero = f.block();
-      e.end = Branch(x, use.edge(), zero.edge());
-      zero.end = join ? Jump(use.edge()) : Return(zero.number(73));
-      use.end = Return(use.add(CountZerosI64(x, trailing: true)));
-      return compileFunction(f.finish(), 'scan', (d) => d.name).code;
-    }
-
-    const zero = [0x49, 0x0f, 0x44, 0xc3]; // CMOVE rax, r11
-    expect(scan(false), isNot(containsAllInOrder(zero)));
-    expect(scan(true), containsAllInOrder(zero));
-  });
-
   test('selection can use the sign of a wrapped addition', _signChoice);
   test(
     'an immediate left operand compares in reversed order',

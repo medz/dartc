@@ -438,8 +438,8 @@ final class _Emitter(
         _multiply(d, left, right);
       case UnsignedDivideI64(:final left, :final right):
         _divide(d, left, right);
-      case SubProductI64(:final from, :final left, :final right):
-        _subProduct(d, from, left, right);
+      case SubProductI64():
+        _subProduct(d, id, op);
       case CompareI64():
         _boolean(d, _compare(op));
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):

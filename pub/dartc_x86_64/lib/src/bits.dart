@@ -571,12 +571,21 @@ extension on _Emitter {
     _copy(d, result);
   }
 
-  void _subProduct(int d, ValueId from, ValueId left, ValueId right) {
+  void _subProduct(int d, ValueId id, SubProductI64 op) {
+    final SubProductI64(:from, :left, :right) = op;
     if (alloc.constants[right] case final n?
         when X64Assembler.isImmediate(-n)) {
       final base = _read(from, _tmp), index = _read(left, _other);
-      if (_shift(-n) case final shift? when shift <= 3) {
+      final shift = _shift(-n);
+      if (shift != null && shift <= 3) {
         a.lea(d, Memory(base, index: index, shift: shift));
+      } else if (shift != null &&
+          base != index &&
+          (index == _other || alloc.consumesWord(left, id))) {
+        a.shiftImmediate(.shl, index, shift);
+        if (d == base) return a.binary(.add, d, index);
+        if (d == index) return a.binary(.add, d, base);
+        a.lea(d, Memory(base, index: index));
       } else {
         a.imulImmediate(_other, index, -n);
         a.lea(d, Memory(base, index: _other));

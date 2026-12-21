@@ -70,6 +70,16 @@ Map<ValueId, int> directBases(
 extension WordUpdates on RegisterAllocation {
   int offsetOf(ValueId base, int offset) => (displacements[base] ?? 0) + offset;
 
+  /// Can an instruction overwrite an input when producing its result?
+  /// Live intervals include back edges. A fixed register such as the
+  /// isolate base does not belong to the allocatable word bank.
+  bool consumesWord(ValueId input, ValueId result) {
+    final at = locations[input]!;
+    return at.isRegister &&
+        registers.words.contains(at.register) &&
+        _intervals[input]!.$2 < _intervals[result]!.$1;
+  }
+
   /// Comparing a canonical boolean with zero negates it. With a single
   /// consumer the emitter can invert the condition before producing the bit.
   bool negates(ValueId bit, WordOp op) =>
