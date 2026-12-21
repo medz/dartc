@@ -324,6 +324,7 @@ final class Arm64Assembler([super.calls]) extends Assembler {
   void storeIndexed(int t, int n, int m, {bool float = false}) =>
       _emit(_indexed(a64.store(float ? t + a64.d0 : t, n, 0), m, false));
 
+  /// Stores the low bytes of [t]. An `.f32` is already in single precision.
   void storeWidthAt(Access width, int t, int n, int m) =>
       _emit(_indexed(a64.storeSized(t, n, width.bytes, 0), m, false));
 

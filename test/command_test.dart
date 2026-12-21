@@ -169,6 +169,20 @@ void main(List<String> args) => print(odds(args));
     }
   }, tags: 'native');
 
+  test('an integer can be all that a program writes to stderr', () async {
+    final program = await build(
+      source('''
+import 'dart:io';
+void main(List<String> args) => stderr.writeln(args.length);
+'''),
+    );
+    expect(await runTestProgram(program, arguments: ['a', 'b']), (
+      exitCode: 0,
+      stdout: '',
+      stderr: '2\n',
+    ));
+  }, tags: 'native');
+
   if (Platform.isLinux) {
     test('print returns when stdout has lost its reader', () async {
       final program = await build(source("void main() => print('hello');"));

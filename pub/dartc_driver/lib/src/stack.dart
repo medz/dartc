@@ -96,9 +96,9 @@ final _commandServiceFrames = <Declaration, int>{
       _heapFrames[allocateObject]!,
   detachEvents: wordServiceFrameBound(eventRemoval()),
   consoleLine: consoleFrameBound() + _failureFrames,
-  errorNumber: wordServiceFrameBound(
-    writeDecimalLine(linux: true, error: true),
-  ),
+  errorNumber:
+      wordServiceFrameBound(writeDecimalLine(linux: true, error: true)) +
+      _failureFrames,
   monotonicTime: wordServiceFrameBound(sampleClock()),
   decimalText: integerFrameBound(formatDecimal()),
   stringEquals: wordServiceFrameBound(

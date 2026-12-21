@@ -243,7 +243,7 @@ final class ObjectPlan(
       callbacks: (
         thread: _code.target.system != .linux
             ? .darwin
-            : reached.contains(openLibrary)
+            : selected.values.any((f) => f.callees.contains(openLibrary))
             ? .linuxHost
             : .linuxKernel,
         count: _mir.callbackCount,

@@ -20,15 +20,17 @@ void main() {
       ..bind(end)
       ..call('shared');
     frame.safepoint(a.offset);
-    a.call('shared');
+    a
+      ..call('shared')
+      ..tailCall('last');
     final image = a.finish({'outer': 0, 'done': a.offset});
     final text = image.text;
     expect(text.inlined[('outer', 'only')]!.pc, 4);
     expect(text.bytes.skip(4).take(8), leaf.bytes);
     expect(ByteData.sublistView(text.bytes).getUint32(0, .little), 0x54000060);
-    expect(text.relocations.map((r) => r.offset), [12, 16]);
+    expect(text.relocations.map((r) => r.offset), [12, 16, 20]);
     expect(text.safepoints.single.offset, 16);
-    expect(text.symbols['done'], 20);
+    expect(text.symbols['done'], 24);
     expect(image.finalOffset!(end.offset), 12);
   });
 

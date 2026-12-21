@@ -147,6 +147,7 @@ List<LirFunction> _helpers(
         commandError,
         consoleLine,
         decimalLine,
+        errorNumber,
         writeDiagnostic,
       ].any((id) => called.contains(_serviceSymbol(id))))
     diagnosticWriter(),
