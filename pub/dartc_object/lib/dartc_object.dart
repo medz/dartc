@@ -258,10 +258,7 @@ final class TextSection.take(
     final bodies = privateFunctions.isEmpty || fragments is List<Fragment>
         ? fragments
         : fragments.toList();
-    late final distinct = _addressed([
-      ...?prefix?.relocations,
-      for (final f in bodies) ...f.relocations,
-    ]);
+    late final distinct = _distinct(prefix, bodies);
     late final offsets = <_PrivateBody, int>{};
     void place(Fragment fragment) {
       if (definitions.containsKey(fragment.symbol)) {
@@ -287,8 +284,9 @@ final class TextSection.take(
 
     final aligned = bodies.any((f) => f.loops.isNotEmpty);
     if (aligned) {
-      final anchor = prefix == null ? frames?.anchor : null;
-      _placeLoops(bodies, text, place, anchor: anchor);
+      final anchor = frames?.anchor;
+      final placed = definitions.containsKey(anchor);
+      _placeLoops(bodies, text, place, anchor: placed ? null : anchor);
     } else {
       bodies.forEach(place);
     }
@@ -307,6 +305,17 @@ Set<int> _leafReturns(List<Relocation> refs, Set<String> leaves) => {
   for (final r in refs)
     if (r.kind.isCall && r.addend == 0 && leaves.contains(r.symbol))
       r.offset + 4,
+};
+
+/// The functions of an image that cannot share an equal body: those with
+/// other users than direct calls, and those that another runs on into.
+Set<String> _distinct(TextSection? prefix, Iterable<Fragment> bodies) => {
+  ..._addressed([
+    ...?prefix?.relocations,
+    for (final f in bodies) ...f.relocations,
+  ]),
+  for (final chain in _chains(bodies))
+    for (final f in chain.skip(1)) f.symbol,
 };
 
 /// Functions used other than by a direct call need their own address.
