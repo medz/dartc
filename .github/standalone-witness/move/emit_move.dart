@@ -11,6 +11,8 @@ void main(List<String> args) {
     Abi.linuxX64 => ElfMachine.x64,
     _ => throw UnsupportedError('a native Linux machine is required'),
   };
+  final fill = linuxLeaf(machine, 'memset', 'linux.local.memset')!;
+  File('${args.single}.fill').writeAsBytesSync(fill.code);
   final move = linuxByteTransfer(machine, 'linux.move');
   final image = NativeObject(
     TextSection.assemble([move]),

@@ -36,7 +36,12 @@ void sizes(Directory before) {
       });
       check((candidate['size'] as int) <= (old['size'] as int), [path, 'file']);
       check((candidate['text'] as int) <= (old['text'] as int), [path, 'text']);
-      if (policy == '0') check(old['sha256'] == candidate['sha256'], path);
+      // 'legacy' still uses the common managed heap's private fill.
+      // Keep an independent byte-identical serial control without a heap.
+      if (policy == '0') {
+        final file = named ? 'constant-named' : 'constant-plain';
+        check(hash('$dir/$file') == hash('${before.path}/$file'), file);
+      }
     }
   }
 }
@@ -46,7 +51,6 @@ void main(List<String> options) {
   final scratch = Directory('$dir/revision')..createSync(recursive: true);
   if (!smoke) prepare();
   final before = Directory('$dir/prior').absolute;
-  sizes(before);
   launchFailures();
   for (final (n, times, mode) in [
     (67, 1, 1),
@@ -64,6 +68,7 @@ void main(List<String> options) {
     final names = [
       'leaf-0',
       if (split) 'leaf-1',
+      'stripped-0',
       'stripped-auto',
       'stripped-1,none',
     ];
@@ -103,4 +108,5 @@ void main(List<String> options) {
       inspect(policy, args, want, sampled: true);
     }
   }
+  sizes(before);
 }

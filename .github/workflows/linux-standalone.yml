@@ -1,4 +1,4 @@
-name: Linux standalone measure scaled allocation addresses and nonzero x64 scans
+name: Linux standalone measure the embedded ARM64 fill and transfer separately
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04]
+        runner: [ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 340
     steps:
@@ -31,7 +31,7 @@ jobs:
           sparse-checkout: .github/issue-246
       - uses: actions/checkout@v6
         with:
-          ref: a588f8c030f62766552f04208343917a20fa3e8c
+          ref: c5065317b528a4996e0ebedea924973c701c835b
           path: base
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
@@ -46,7 +46,7 @@ jobs:
           {
             set -euxo pipefail
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-            git rev-parse --verify a588f8c030f62766552f04208343917a20fa3e8c^{commit}
+            git rev-parse --verify c5065317b528a4996e0ebedea924973c701c835b^{commit}
             git submodule update --init --depth=1 third_party/language
             patch -d build/control -p1 < .github/standalone-witness/observe-linux.patch
             shasum -a 256 .github/standalone-witness/observe-linux.patch build/control/{native,budget,crossover,parallel}.dart
@@ -123,7 +123,7 @@ jobs:
             set -euxo pipefail
             cmp ../base/tool/build.dart tool/build.dart
             cd ../base
-            test "$(git rev-parse HEAD)" = a588f8c030f62766552f04208343917a20fa3e8c
+            test "$(git rev-parse HEAD)" = c5065317b528a4996e0ebedea924973c701c835b
             dart pub get
             dart run patchwork apply analyzer
             cmp pubspec.lock ../fixed/pubspec.lock
@@ -131,297 +131,177 @@ jobs:
             ../fixed/build/clock ../fixed/build/dartc-build --with="$PWD/../fixed/build/seed/dartc" --checkout="$PWD" 2>&1 | tee ../fixed/build/results/before.txt
             shasum -a 256 build/dartc ../fixed/build/dartc
             wc -c build/dartc ../fixed/build/dartc
-            cp -R ../fixed/.github/standalone-witness/startup ../fixed/build/results/
           } 2>&1 | tee build/results/parent-bootstrap.log
-      - name: Execute the same zero, complement and one-bit scans with each backend
+      - name: Extract emitted transfers and verify each caller
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
           {
             set -euxo pipefail
-            test "$(uname -sm)" = 'Linux x86_64'
-            p=$PWD/build/results/scan
-            mkdir -p "$p"
-            cp .github/standalone-witness/scan/* "$p/"
-            for revision in base fixed;do
-              (
-                cd "../$revision"
-                dart --enable-asserts --packages=.dart_tool/package_config.json "$p/scan.dart" "$p/$revision.o"
-              )
-              clang -O2 -Wall -Werror "$p/scan.c" "$p/$revision.o" -o "$p/$revision"
-              objdump -dr "$p/$revision.o" >"$p/$revision.list"
-              readelf -hSW "$p/$revision.o"
-              "$p/$revision" |tee "$p/$revision.out"
-              printf '7800\n' |cmp - "$p/$revision.out"
-              test "$(grep -Ec '\b(bs(f|r)|tzcnt)q?\b' "$p/$revision.list")" = 10
-            done
-            test "$(grep -c cmove "$p/base.list")" = 8
-            test "$(grep -c tzcnt "$p/fixed.list")" = 1
-            grep -A3 "<stride_6>:" "$p/fixed.list" | grep shl
-            grep -A8 "<repeat_6>:" "$p/fixed.list" | grep imul
-            test "$(grep -c cmove "$p/fixed.list")" = 8
-            (cd pub/dartc_x86_64 && dart test -r expanded)
-          } 2>&1 | tee build/results/scan.log
-      - name: Build both caller modes and independent lifetime controls
-        working-directory: fixed
-        shell: bash
-        run: |
-          set -euo pipefail
-          {
-            w=.github/standalone-witness
-            p=build/results/pair
-            set -euxo pipefail
-            mkdir -p "$p"
-            cp "$w"/pair/* "$p/"
-            cp "$w"/startup/{entry.S,caller.c,parse.c,parse.arm64.S,parse.x64.S} "$p/"
-            case "$(uname -sm)" in
-              'Linux aarch64') arch=arm64;;
-              'Linux x86_64') arch=x64;;
-              'Darwin arm64') arch=arm64;;
-              *) exit 1;;
-            esac
-            flags=(-O2 -g0 -Wall -Werror -fwrapv)
-            link=()
-            extra=()
-            extraAsm=()
-            if test "$(uname)" = Linux;then
-              flags+=(-ffreestanding -fno-builtin -fno-stack-protector -fPIE -fno-asynchronous-unwind-tables)
-              clang -g0 -c "$p/entry.S" -o "$p/entry.o"
-              clang -g0 -c "$p/mapping.S" -o "$p/mapping.o"
-              link+=(-nostdlib -static-pie -Wl,--no-dynamic-linker -Wl,-z,noexecstack "$p/entry.o")
-              extra+=("$p/mapping.o")
-            fi
-            if test "$(uname)" = Linux;then
-              clang "${flags[@]}" -O3 -c "$p/slots.c" -o "$p/slots.o"
-              clang -g0 -c "$p/slots.$arch.S" -o "$p/slots-asm.o"
-              extra+=("$p/slots.o")
-              extraAsm+=("$p/slots-asm.o")
-            fi
-            clang "${flags[@]}" -DPAIR -c "$p/caller.c" -o "$p/caller.o"
-            for f in parse pair;do
-              clang "${flags[@]}" -c "$p/$f.c" -o "$p/$f.o"
-              clang -g0 -c "$p/$f.$arch.S" -o "$p/$f-asm.o"
-            done
-            clang ${link[@]+"${link[@]}"} "$p/caller.o" "$p/parse.o" "$p/pair.o" ${extra[@]+"${extra[@]}"} -o "$p/c"
-            clang ${link[@]+"${link[@]}"} "$p/caller.o" "$p/parse-asm.o" "$p/pair-asm.o" ${extraAsm[@]+"${extraAsm[@]}"} -o "$p/asm"
-            if test "$(uname)" = Linux;then
-              # Keep live ranges and ordering, varying only the requested byte counts.
-              sed -e 's/take(32)/take(4097)/g' -e 's/take(48)/take(16387)/g' "$p/pair.dart" > "$p/large.dart"
-              sed -e 's/take(32)/take(4097)/g' -e 's/take(48)/take(16387)/g' "$p/pair.c" > "$p/large.c"
-              sed -e 's/mov x0,#32$/mov x0,#4097/' -e 's/mov x0,#48$/mov x0,#16387/' -e 's/[$]32,%edi/$4097,%edi/' -e 's/[$]48,%edi/$16387,%edi/' "$p/pair.$arch.S" > "$p/large.S"
-              clang "${flags[@]}" -c "$p/large.c" -o "$p/large.o"
-              clang -g0 -c "$p/large.S" -o "$p/large-asm.o"
-              clang "${link[@]}" "$p/caller.o" "$p/parse.o" "$p/large.o" "${extra[@]}" -o "$p/large-c"
-              clang "${link[@]}" "$p/caller.o" "$p/parse-asm.o" "$p/large-asm.o" "${extraAsm[@]}" -o "$p/large-asm"
-              clang -O2 -g0 -Wall -Werror -fwrapv -DHOST -fno-builtin -c "$p/pair.c" -o "$p/host.o"
-              clang "$p/caller.o" "$p/parse.o" "$p/host.o" "$p/entry.o" -nostartfiles -ldl -o "$p/host"
-            fi
-            for kind in c asm;do
-              "$p/$kind" 7 > "$p/$kind.answer";printf '1\n7\n'|cmp - "$p/$kind.answer"
-              "$p/$kind" -1 > "$p/$kind.zero";printf '1\n0\n'|cmp - "$p/$kind.zero"
-            done
-            set -euo pipefail
-            cp "$w"/pair/pair.dart "$p/pair.dart"
-            cp test/collection/handles.dart "$p/typed.dart"
-            sed 's/Pointer<Uint8>/Pointer<Void>/g; s/print(bytes\[31\]);/print(1);/; /bytes\[31\] = 1;/d' "$p/typed.dart" > "$p/void.dart"
-            shasum -a 256 "$p"/*.{dart,c,S} > "$p/sources"
-            sources=(pair void typed)
-            if test "$(uname)" = Linux;then sources+=(large);fi
-            for src in "${sources[@]}";do
-              for mode in default strict plain serial parallel fixed named;do
-                flags=(--report-backend)
-                if test "$mode" != default;then flags+=(--only-ssa);fi
-                case "$mode" in
-                  serial) flags+=(--parallel=0);;
-                  parallel) flags+=(--parallel=auto);;
-                  fixed) flags+=(--parallel=1,none);;
-                  named) flags+=(--symbols);;
-                  plain) flags+=(--no-simplify-mir);;
-                esac
-                f="$p/$src-$mode"
-                build/clock build/dartc "$p/$src.dart" "${flags[@]}" -o "$f" > "$f.build" 2>&1
-                grep 'backend=ssa target=' "$f.build"
-                file "$f"
-                if test "$(uname)" = Linux; then
-                  readelf -Wldhs "$f" > "$f.elf"
-                  if grep -E 'INTERP|NEEDED| UND [^ ]' "$f.elf";then exit 1;fi
-                else
-                  otool -L "$f" > "$f.macho"
-                fi
-                "$f" 3 > "$f.out"
-                if [[ "$src" = pair || "$src" = large ]];then
-                  printf '1\n3\n' | cmp - "$f.out"
-                else
-                  printf '1\n2\n' | cmp - "$f.out"
-                fi
+            dir=build/results/move
+            mkdir -p "$dir"
+            cp .github/standalone-witness/move/* "$dir/"
+            sed -i -e 's/(73, 1,/(91, 1,/g' -e 's/(8388613, repeats,/(8388771, repeats,/g' -e 's/(4194303, repeats,/(4194291, repeats,/' -e 's/(4194309, repeats,/(4194387, repeats,/' -e 's/? 512 : 32/? 551 : 32/' "$dir/run.dart"
+            sed -i -e 's/(67, 1,/(71, 1,/' -e 's/(65, 1,/(82, 1,/' -e 's/(61, 1,/(75, 1,/' -e 's/(6291463, 49,/(6291612, 283,/' -e 's/(9437215, 35,/(9437311, 237,/' -e 's/(4194277, 51,/(4194236, 329,/' -e 's/(4194329, 47,/(4194403, 307,/' -e 's/(8388737, 41,/(8388849, 233,/' "$dir/revision.dart"
+            case "$(uname -m)" in aarch64) arch=arm64;; x86_64) arch=x64;; esac
+            cflags=(-O2 -g0 -Wall -Werror -fwrapv -Ibench/native/heap_calls)
+            clang "${cflags[@]}" test/parallel/linux.c -o "$dir/watch"
+            dart --enable-asserts "$dir/emit_move.dart" "$dir/leaf.o"
+            clang "${cflags[@]}" -c "$dir/move.c" -o "$dir/c.o"
+            clang "${cflags[@]}" -c "$dir/move.$arch.S" -o "$dir/asm.o"
+            for arm in c asm leaf; do
+              objdump -dr "$dir/$arm.o" > "$dir/$arm.S"
+              for n in 0 1;do
+                clang "${cflags[@]}" -DEXTRA=$n "$dir/caller.c" "$dir/$arm.o" -pthread -o "$dir/$arm-$n"
               done
-              for mode in strict serial parallel fixed;do cmp "$p/$src-default" "$p/$src-$mode";done
-              nm -n "$p/$src-named" > "$p/$src.nm"
-              grep -E 'ssa\..*\.main' "$p/$src.nm"
-              objdump -d "$p/$src-named" > "$p/$src.list"
             done
-            for name in asm c;do
-              objdump -d "$p/$name" > "$p/$name.list"
-              nm -n "$p/$name" > "$p/$name.nm"
-              if test "$(uname)" = Linux;then
-                readelf -Wldhs "$p/$name" > "$p/$name.elf"
-                if grep -E 'INTERP|NEEDED| UND [^ ]' "$p/$name.elf";then exit 1;fi
+            for policy in 0 auto 1,none;do
+              out="$dir/app-$policy"
+              build/dartc "$dir/program.dart" --parallel="$policy" --report-backend --symbols -o "$out" >"$out.build" 2>&1 || { head -n 16 "$out.build";exit 1; }
+              head -n 2 "$out.build"
+              grep -F "target=linux-$arch" "$out.build"
+              rc=0
+              build/dartc "$dir/program.dart" --parallel="$policy" --only-ssa --report-backend --symbols -o "$out-strict" > "$out.strict" 2>&1 || rc=$?
+              if [[ "$rc" != 0 ]];then
+                test "$rc" = 1 && test ! -e "$out-strict" || exit 1
+                grep -F 'Not supported yet:' "$out.strict"
               else
-                otool -L "$p/$name" > "$p/$name.macho"
+                cmp "$out" "$out-strict"
+              fi
+              nm -n "$out" > "$out.symbols"
+              readelf -WlSd "$out" >"$out.elf"
+              objdump -d "$out" >"$out.S"
+              if test "$policy" = 0;then
+                if grep -F 'linux.move' "$out.symbols";then exit 1;fi
+              else
+                for symbol in 'linux.move' 'dartc:runtime.moveMemory' 'dartc:runtime.runRanges' 'dartc:runtime.copyRange';do grep -F " $symbol" "$out.symbols";done
+                grep -E 'linux\.move$|dartc:runtime\.(copyRange|moveMemory|runRanges)$' "$out.symbols"
+                addr=$(awk '$3=="linux.move" {print $1}' "$out.symbols")
+                test -n "$addr"
+                start=$(objdump -h "$out"|awk '$2==".text"{print $4}')
+                at=$(objdump -h "$out"|awk '$2==".text"{print $6}')
+                n=$(wc -c < "$dir/leaf.o.bin")
+                dd if="$out" of="$out.move" bs=1 skip=$((16#$addr - 16#$start + 16#$at)) count="$n" status=none
+                cmp "$out.move" "$dir/leaf.o.bin"
               fi
             done
-            if test "$(uname)" = Linux;then
-              readelf -Wldhs "$p/host" > "$p/host.elf"
-              objdump -d "$p/host" > "$p/host.list"
-            fi
-            ../base/build/dartc "$p/pair.dart" --report-backend --only-ssa -o "$p/before" > "$p/before.build" 2>&1
-            ../base/build/dartc "$p/pair.dart" --report-backend -o "$p/before-default" > "$p/before-default.build" 2>&1
-            grep 'backend=ssa target=' "$p/before.build"
-            grep 'backend=ssa target=' "$p/before-default.build"
-            cmp "$p/before" "$p/before-default"
-            if test "$(uname)" = Linux;then
-              readelf -Wldhs "$p/before" > "$p/before.elf"
-              if grep -E 'INTERP|NEEDED' "$p/before.elf"; then exit 1; fi
-            else
-              otool -L "$p/before" > "$p/before.macho"
-            fi
-          } 2>&1 | tee build/results/build-pair.log
-      - name: Account for every mapping and injected allocation failure
-        if: runner.os == 'Linux'
+            sha256sum "$dir/"{*.c,*.dart,*.o,*.bin,move.*.S,*.move} > "$dir/inputs.sha256"
+          } 2>&1 | tee build/results/commands.log
+      - name: Check guarded intervals and Linux scheduling
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
           {
-            w=.github/standalone-witness
-            p=build/results/pair
-            set -euo pipefail
-            case "$(uname -sm)" in
-              'Linux aarch64') arch=arm64;;
-              'Linux x86_64') arch=x64;;
-              *) exit 1;;
-            esac
-            dart --enable-asserts "$p/slots_emit.dart" "$p/slots"
-            for kind in 0 8 c asm;do
-              case "$kind" in
-                c) files=("$p/slots.o" "$p/mapping.o");;
-                asm) files=("$p/slots-asm.o");;
-                *) files=("$p/slots-$kind.o");;
-              esac
-              out="$p/bounds-$kind"
-              clang -std=gnu17 -O3 -Wall -Werror -Wextra "$p/bounds.c" "${files[@]}" -o "$out"
-              readelf -Wrs "${files[0]}" > "$out.elf"
-              objdump -dr "${files[0]}" > "$out.list"
-              strace -o "$out.calls" -e trace=mmap,munmap "$out" |tee "$out.out"
-              # Full bitmap, one request over a slot, and either side of a page boundary.
-              for extent in 16 80 81 65553 4111 4112 4113;do
-                test "$(grep -c "^mmap(NULL, $extent," "$out.calls")" = 1
-                addr=$(awk -v n="$extent," '$1=="mmap(NULL," && $2==n {print $NF}' "$out.calls")
-                grep -Eq "^munmap\\($addr, $extent\\) += 0$" "$out.calls"
-              done
-            done
-            clang -std=c17 -O2 -Wall -Werror "$w/maps.c" -o "$p/show"
-            zero=0000000000000000
-            one=0000000000000001
-            full=ffffffffffffffff
-            check_live() {
-              local log="$1" values="$2"; shift 2
-              OBSERVE_SLOTS=1 "$p/show" "$@" > "$p/$log.out" 2> "$p/$log.live"
-              test "$(awk '/^slots / {print $4}' "$p/$log.live" | paste -sd, -)" = "$values"
-            }
-            for mode in default strict plain;do
-              flags=(--report-backend --parallel=auto)
-              if test "$mode" != default;then flags+=(--only-ssa);fi
-              if test "$mode" = plain;then flags+=(--no-simplify-mir);fi
-              for spec in collection/slots parallel/shutdown;do
-                f="$p/${spec#*/}-$mode"
-                build/dartc "test/$spec.dart" "${flags[@]}" -o "$f" > "$f.build" 2>&1
-                grep "backend=ssa target=linux-$arch" "$f.build"
-                readelf -Wldhs "$f" > "$f.elf"
-                if grep -E 'INTERP|NEEDED| UND [^ ]' "$f.elf";then exit 1;fi
-              done
-              check_live "$mode-handle" "$zero,$one,$zero,$zero" "$p/typed-$mode"
-              printf '1\n2\n' |cmp - "$p/$mode-handle.out"
-              check_live "$mode-limit" "$zero,$full,$zero,$zero" "$p/slots-$mode" 66 64
-              printf '1\n4422\n' |cmp - "$p/$mode-limit.out"
-              check_live "$mode-beyond" "$zero,$zero,$zero,$zero" "$p/slots-$mode" 3 4097
-              printf '1\n12\n' |cmp - "$p/$mode-beyond.out"
-              check_live "$mode-exit" "$zero,$one,$one,$zero" "$p/shutdown-$mode" 24000000 24000001 7
-              printf '1954913424\n7\n' | cmp - "$p/$mode-exit.out"
-              for reason in bad full;do
-                out="$p/$mode-$reason"
-                stdout="$out.out"
-                if test "$reason" = full;then stdout=/dev/full;fi
-                code=0
-                OBSERVE_SLOTS=1 "$p/show" "$p/shutdown-$mode" 24000000 24000001 bad >"$stdout" 2>"$out.live" || code=$?
-                test "$code" = 1
-                test "$(awk '/^slots /{print $4}' "$out.live"|paste -sd, -)" = "$zero,$one,$one,$zero"
-                grep "^slots exit .* $zero$" "$out.live"
-              done
-              grep -q FormatException "$p/$mode-bad.live"
-              grep -q 'errno = 28' "$p/$mode-full.live"
-            done
-            for spec in slots shutdown;do cmp "$p/$spec-default" "$p/$spec-strict";done
-            for name in c asm pair-default pair-strict pair-plain;do
-              f="$p/${name}"
-              strace -e trace=mmap,munmap,openat -o "$f.alloc" "$f" 32771 > "$f.good"
-              printf '1\n32771\n' | cmp - "$f.good"
-              if grep -E '^(mmap|munmap|openat)' "$f.alloc";then exit 1;fi
-              mkdir -p "$f-jail"; cp "$f" "$f-jail/app"
-              sudo chroot "$f-jail" /app 32771 >"$f.empty"
-              cmp "$f.good" "$f.empty"
-            done
-            for name in c asm default strict plain;do
-              f="$p/large-$name"
-              strace -e trace=mmap,munmap,openat -o "$f.alloc" "$f" 3 > "$f.good"
-              printf '1\n3\n' | cmp - "$f.good"
-              awk '
-                /^openat/ {exit 1}
-                /^mmap\(/ {++n}
-                /^mmap\(NULL, (4113|16403), / {
-                  size=$2;sub(/,$/,"",size);++calls;
-                  if (size!=(calls%2==1?4113:16403) || (calls%2==1&&frees!=calls-1)) exit 1;
-                  if ($NF in live || $NF !~ /^0x/) exit 1;
-                  live[$NF]=size; ptr[calls]=$NF; when[calls]=n;
-                }
-                /^munmap\(/ {
-                  address=$1;sub(/^munmap\(/,"",address);sub(/,$/,"",address);
-                  if (!(address in live)) next;
-                  extent=$2;sub(/\)$/,"",extent);
-                  if ($NF!=0 || live[address]!=extent || ptr[++frees]!=address || calls<frees+(frees%2)) exit 1;
-                  delete live[address]
-                }
-                END{if(calls!=6 || frees!=6)exit 1; print when[1],when[2]}
-              ' "$f.alloc" > "$f.numbers"
-              for n in $(cat "$f.numbers");do
-                strace -e trace=mmap,munmap -e inject=mmap:error=ENOMEM:when="$n" -o "$f.$n.fail" "$f" 3 >"$f.$n.out"
-                cmp "$f.good" "$f.$n.out"
-                grep -F 'ENOMEM' "$f.$n.fail"
-                test "$(grep -Ec 'munmap\(0x[0-9a-f]+, (4113|16403)\) += 0' "$f.$n.fail")" = 5
-              done
-              mkdir -p "$f-jail"; cp "$f" "$f-jail/app"
-              sudo chroot "$f-jail" /app 3 >"$f.empty"
-              cmp "$f.good" "$f.empty"
-            done
-            for policy in serial parallel fixed;do
-              build/trace "$p/pair-$policy" 57 > "$p/$policy.out" 2> "$p/$policy.trace"
-              printf '1\n57\n' | cmp - "$p/$policy.out"; test ! -s "$p/$policy.trace"
-            done
-          } 2>&1 | tee build/results/traces.log
-      - name: Compare two simultaneous lifetimes against C and assembly
+            mkdir -p build/results/abi
+            cp .github/standalone-witness/emit.dart build/results/abi/emit.dart
+            dart --enable-asserts build/results/abi/emit.dart build/results/abi/leaf.o
+            cd build/results/abi
+            readelf -Wrs leaf.o > leaf.elf
+            objdump -dr leaf.o > leaf.S
+            cc -std=gnu17 -O2 -Wall -Wextra -Werror -pthread ../../../.github/standalone-witness/abi_linux.c leaf.o -o abi-test
+            sha256sum emit.dart leaf.o leaf.S abi-test ../../../.github/standalone-witness/abi_linux.c | tee inputs.sha256
+            ./abi-test | tee result.log
+          } 2>&1 | tee build/results/abi.log
+          cd "$GITHUB_WORKSPACE/fixed"
+          dart test test/code_rules_test.dart test/parallel_test.dart test/linux_test.dart pub/dartc_aarch64/test pub/dartc_linux/test/transfer_test.dart test/collection_test.dart -r expanded 2>&1 |tee build/results/scheduling.log
+      - name: Alternate both revisions of the transfer and the program
         working-directory: fixed
         shell: bash
         run: |
-          set -euo pipefail
+          set -eo pipefail
           {
-            export DARTC_BENCH_LOG="$PWD/build/results/allocations.jsonl"
-            cmp build/results/pair/pair-strict build/results/pair/pair-default
-            sha256sum build/results/pair/{pair-strict,pair-plain,before}
-            sed -i 's/7100017/13004311/g' build/results/pair/time.dart
-            sha256sum build/results/pair/time.dart
-            dart run build/results/pair/time.dart
-          } 2>&1 | tee build/results/checks.log
+            set -euxo pipefail
+            dir=build/results/move
+            prior="$dir/prior"
+            mkdir -p "$prior"
+            # Candidate and baseline see the same source URI inside the current workspace.
+            for policy in 0 auto 1,none; do
+              ../base/build/dartc "$dir/program.dart" --parallel="$policy" --report-backend --symbols -o "$prior/app-$policy" > "$prior/app-$policy.build" 2>&1
+              grep 'backend=' "$prior/app-$policy.build"
+              cmp "$dir/app-$policy.build" "$prior/app-$policy.build"
+              for variant in before after; do
+                if test "$variant" = before;then
+                  cli=../base/build/dartc
+                  target="$prior"
+                else
+                  cli=build/dartc
+                  target="$dir"
+                fi
+                app="$target/stripped-$policy"
+                "$cli" "$dir/program.dart" --parallel="$policy" --report-backend -o "$app" > "$app.build" 2>&1
+                cmp "$app.build" "$dir/app-$policy.build"
+                readelf -WldS "$app" > "$app.elf"
+                objcopy -O binary --only-section=.text "$app" "$app.raw"
+                objcopy -O binary --only-section=.text "$target/app-$policy" "$target/app-$policy.raw"
+                cmp "$app.raw" "$target/app-$policy.raw"
+              done
+            done
+            cp "$dir/emit_move.dart" ../base/build/
+            (cd ../base && dart --enable-asserts build/emit_move.dart build/leaf.o)
+            cp ../base/build/leaf.o* "$prior/"
+            objdump -dr "$prior/leaf.o" > "$prior/leaf.S"
+            # Even the legacy command uses the pub heap's private memset.
+            # Check the embedded service from the same compiler and run
+            # both serial clients. Relocated constants use neither byte loop.
+            for target in "$prior" "$dir"; do
+              cli=build/dartc
+              if test "$target" = "$prior";then cli=../base/build/dartc;fi
+              out="$target/app-0"
+              grep -F 'backend=legacy target=linux-' "$out.build"
+              nm -n "$out" > "$out.symbols"
+              if grep -F ' linux.move' "$out.symbols";then exit 1;fi
+              addr=$(awk '$3=="linux.local.memset"{print $1}' "$out.symbols")
+              start=$(objdump -h "$out"|awk '$2==".text"{print $4}')
+              bytes=$(wc -c < "$target/leaf.o.fill")
+              test -n "$addr"
+              dd if="$out.raw" of="$out.fill" bs=1 skip=$((16#$addr - 16#$start)) count="$bytes" status=none
+              cmp "$out.fill" "$target/leaf.o.fill"
+              wc -c "$out.fill"
+              for mode in plain named; do
+                args=()
+                if test "$mode" = named;then args+=(--symbols);fi
+                bin="$target/constant-$mode"
+                "$cli" test/collection/relocated.dart --only-ssa --parallel=0 --report-backend "${args[@]}" -o "$bin" >"$bin.build" 2>&1
+                grep -F 'backend=ssa target=linux-' "$bin.build"
+                "$bin" | cmp - <(printf '105\n')
+                "$bin" leaf | cmp - <(printf '72\n')
+              done
+              nm -n "$target/constant-named" > "$target/constant.symbols"
+              if grep -E ' (linux[.]local[.])?(memset|memcpy|linux[.]move)$' "$target/constant.symbols";then exit 1;fi
+            done
+            cmp "$prior/constant-plain" "$dir/constant-plain"
+            cmp "$prior/constant-named" "$dir/constant-named"
+            sha256sum "$prior"/constant-{plain,named} "$dir"/constant-{plain,named} "$dir"/app-0*fill "$prior"/app-0*fill
+            for policy in auto 1,none;do
+              out="$prior/app-$policy"
+              nm -n "$out" > "$out.symbols"
+              for slot in 'linux.move' 'dartc:runtime.moveMemory' 'dartc:runtime.runRanges' 'dartc:runtime.copyRange'; do grep -F " $slot" "$out.symbols"; done
+              addr=$(awk '$3=="linux.move"{print $1}' "$out.symbols")
+              start=$(objdump -h "$out"|awk '$2==".text"{print $4}')
+              bytes=$(wc -c < "$prior/leaf.o.bin")
+              dd if="$out.raw" of="$out.move" bs=1 skip=$((16#$addr - 16#$start)) count="$bytes" status=none
+              cmp "$out.move" "$prior/leaf.o.bin"
+            done
+            for n in 0 1; do
+              clang -O2 -g0 -Wall -Werror -fwrapv -Ibench/native/heap_calls -DEXTRA=$n "$dir/caller.c" "$prior/leaf.o" -pthread -o "$prior/leaf-$n"
+            done
+            sha256sum "$prior/"{*.move,*.o,*.bin,*.raw} "$dir/"*.raw > "$dir/revision.sha256"
+            du -b "$prior/leaf.o.bin" "$dir/leaf.o.bin"
+            for app in "$prior"/app-auto "$dir"/app-auto "$prior"/app-1,none "$dir"/app-1,none; do size -A "$app" |grep -F '.text'; wc -c "$app"; done
+          } 2>&1 | tee build/results/compare-inputs.log
+          export DARTC_BENCH_LOG="$PWD/build/results/revision.jsonl"
+          dart run build/results/move/revision.dart 2>&1 |tee build/results/revision.log
+      - name: Compare overlap and disjoint transfers against C and assembly
+        if: ${{ !cancelled() }}
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -eo pipefail
+          export DARTC_BENCH_LOG="$PWD/build/results/transfers.jsonl"
+          dart run build/results/move/run.dart --long 2>&1 | tee build/results/move.log
+          git diff --exit-code --stat
       - name: Tabulate each workload with the measured revision of bench/compare.dart
         working-directory: fixed
         shell: bash
@@ -438,6 +318,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: scale-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: checked-stride-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error
