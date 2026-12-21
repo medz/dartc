@@ -5,6 +5,7 @@ import 'package:test/test.dart';
 
 void main() {
   test('a loop stays within one line of code', _loops);
+  test('frame maps count from an anchor that keeps its place', _anchored);
 
   test(
     'distinct placed bodies survive assembly without counting guards',
@@ -99,22 +100,47 @@ void _placed() {
   expect(text.inlineOnly, {'leaf'});
 }
 
+Fragment _body(String name, int bytes, [List<CodeSpan> loops = const []]) =>
+    Fragment.assembled(
+      name,
+      TextSection(Uint8List(bytes), const {}, const []),
+      loops: loops,
+    );
+
+const _loop = [(start: 0, end: 40)];
+
+void _anchored() {
+  // An entry without a map can come first, or lie in the prefix.
+  final at = <int>[];
+  final mapped = Fragment.assembled(
+    'mapped',
+    TextSection(Uint8List(20), const {}, const [], const [Safepoint(4, [])]),
+  );
+  final entry = _body('entry', 30), anchor = _body('anchor', 40, _loop);
+  final behind = TextSection(entry.code, const {'entry': 0}, const []);
+  for (final (functions, prefix) in [
+    ([entry, anchor, mapped], null),
+    ([anchor, mapped], behind),
+  ]) {
+    final framed = TextSection.assemble(
+      functions,
+      prefix: prefix,
+      frames: (anchor: 'anchor', add: (pc, _, _, _) => at.add(pc)),
+    );
+    expect(framed.symbols, {'entry': 0, 'anchor': 30, 'mapped': 70});
+  }
+  expect(at, [44, 44]);
+}
+
 void _loops() {
-  Fragment body(String name, int bytes, [List<CodeSpan> loops = const []]) =>
-      Fragment.assembled(
-        name,
-        TextSection(Uint8List(bytes), const {}, const []),
-        loops: loops,
-      );
-  const loop = [(start: 0, end: 40)];
   // The loop fits at 0 to 24 past a line. After 30 bytes it waits for the
   // two functions that reach the next line, at 64.
   final moved = TextSection.assemble([
-    body('first', 30),
-    body('loop', 40, loop),
-    body('a', 20),
-    body('b', 14),
-    body('last', 1),
+    _body('first', 30),
+    _body('loop', 40, _loop),
+    _body('a', 20),
+    _body('b', 14),
+    _body('last', 1),
   ]);
   expect(moved.symbols, {
     'first': 0,
@@ -133,9 +159,14 @@ void _loops() {
       const {},
       [Relocation(41, .call32, 'next')],
     ),
-    loops: loop,
+    loops: _loop,
   ).before('next');
-  final chained = [body('first', 30), jump, body('next', 1), body('last', 34)];
+  final chained = [
+    _body('first', 30),
+    jump,
+    _body('next', 1),
+    _body('last', 34),
+  ];
   expect(TextSection.assemble(chained).symbols, {
     'first': 0,
     'last': 30,
@@ -143,31 +174,29 @@ void _loops() {
     'next': 104,
   });
 
-  // Frame maps count from the anchor, even behind an entry without a map.
-  final at = <int>[];
-  final mapped = Fragment.assembled(
-    'mapped',
-    TextSection(Uint8List(20), const {}, const [], const [Safepoint(4, [])]),
+  // An equal body placed meanwhile does not stand in for the next one.
+  final shared = TextSection.assemble(
+    [_body('first', 30), jump, _body('next', 1), _body('copy', 1)],
+    privateFunctions: const {'next', 'copy'},
   );
-  final framed = TextSection.assemble(
-    [body('entry', 30), body('anchor', 40, loop), mapped],
-    frames: (anchor: 'anchor', add: (pc, _, _, _) => at.add(pc)),
-  );
-  expect(framed.symbols, {'entry': 0, 'anchor': 30, 'mapped': 70});
-  expect(at, [44]);
+  expect(shared.symbols, {'first': 0, 'copy': 30, 'loop': 64, 'next': 104});
 
   // With nothing left to fill the gap, padding does.
   final padded = TextSection.assemble([
-    body('first', 30),
-    body('loop', 40, loop),
+    _body('first', 30),
+    _body('loop', 40, _loop),
   ]);
   expect(padded.symbols, {'first': 0, 'loop': 64});
   expect(padded.bytes.sublist(30, 64), everyElement(0xcc));
 
   // No place keeps all three loops whole, so they stay.
   final apart = TextSection.assemble([
-    body('first', 30),
-    body('loops', 120, [...loop, (start: 40, end: 80), (start: 80, end: 120)]),
+    _body('first', 30),
+    _body('loops', 120, [
+      ..._loop,
+      (start: 40, end: 80),
+      (start: 80, end: 120),
+    ]),
   ]);
   expect(apart.symbols, {'first': 0, 'loops': 30});
 }
