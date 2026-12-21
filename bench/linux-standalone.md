@@ -293,6 +293,54 @@ library must not mix allocators.
   [public finalizer contract](../src/sdk/std/lib/ffi/native_finalizer.dart)
   for the distinction between a live resource and a detached one.
 
+The [two-alignment run](https://github.com/medz/dartc/actions/runs/50709866212)
+also checks the reverse calculation from a live pointer. Subtract
+the address of the word. Dropping six low bits gives exactly `i`,
+since the gap of 8 or 16 is smaller than 64. A separate mapping
+cannot start inside the reservation. For an address below the word,
+unsigned wrap leaves an index above 63. The test assumes a live allocation. An arbitrary
+integer lies outside the release contract. The measured change in release time alone was inconclusive on
+both hosts for 11,992,309 pairs.
+
+### Finding a free bit on x64
+
+Count the low zeroes of the complement only on the edge where the
+complement is nonzero. The emitter needs the very same value at
+the branch and at the scan. A second incoming edge, testing another
+value or entering on the zero edge invalidates the inference. This
+matters on x64 because [BSF](https://www.felixcloutier.com/x86/bsf)
+and [BSR](https://www.felixcloutier.com/x86/bsr) leave the destination
+undefined for zero. The general path keeps the zero replacement.
+For a high-bit scan, xor with 63 maps the index to the high zero count
+and the replacement 127 to 64. A nonzero low-bit scan can use the
+[TZCNT encoding](https://www.felixcloutier.com/x86/tzcnt). Older
+processors execute BSF with the same result, and the code consumes
+no flags from the scan.
+
+The slot address also needs a scale of 64. For any power of two
+that fits the positive signed immediate here, subtracting a product
+with the negative scale is adding a shift of the index modulo
+2⁶⁴. Keep the base intact. The emitting instruction may overwrite
+the index only in a scratch register or when allocation proves that
+the live interval ends before the result. A loop back edge can keep
+the index alive. The
+[independent caller](https://github.com/medz/dartc/blob/2733308c198f8ea28082d8779f07f945f14b9582/.github/standalone-witness/scan/scan.c)
+checks both scan directions, wrapping sums, shifts by 3, 4, 6, 30
+and 31, a shared base, a further read and loop reuse. See the two
+7,800-check reports and disassemblies in `scan/`.
+
+The [first scan change](https://github.com/medz/dartc/actions/runs/50705726360)
+alone made the long pair loop about 2.7% slower. In the
+[next run](https://github.com/medz/dartc/actions/runs/50713650777),
+the combined selection reduced hot time from 5.69 to 4.74 ns per
+allocation and release over 13,004,311 pairs. Optimized C took
+4.98 ns. Whole-program times in the same units were 5.71, 4.75
+and 5.00. Both program files were 2,536 bytes with 1,600 bytes of
+text. Compare `before-pair-13004311` and `pair-13004311` in
+`allocations.jsonl`. These times do not establish a gain for large
+allocations. All four comparisons with C for the two mapping
+workloads were inconclusive.
+
 ### When can the process own an allocation?
 
 Start with [this caller](https://github.com/medz/dartc/blob/98d68f9cda86957ba395b084ffe66ad3f71933dc/.github/standalone-witness/choice.dart).
@@ -332,6 +380,33 @@ the reply. Both releases must use the same allocator as the original
 allocation. Without an argument the caller releases its own allocation
 and prints 7. With an argument and no provider it must fail at the
 open, with `ArgumentError` and no stdout.
+
+### A finalizer found through an alias
+
+In [tokens.dart](../test/collection/tokens.dart) the allocation uses
+a process handle and the finalizer uses an alias of that handle.
+The address type must be compatible with
+[`NativeFinalizerFunction`](../src/sdk/std/lib/ffi/native_finalizer.dart).
+The native callback receives one pointer and returns void. The
+[handle contract](../src/sdk/std/lib/ffi/dynamic_library.dart) still
+requires the close check before looking up the address. On normal
+shutdown a live registration must run even if no collection took place.
+
+The [native traces](https://github.com/medz/dartc/actions/runs/50712773559)
+cover both Linux hosts. Read `tokens/token-strict.slots` with the
+output `42` and the empty-root mappings in `token-strict.root-maps`.
+The occupied mask was zero at entry, one at the write and zero on
+exit. With symbols, both default and strict files were 6,512 bytes
+on ARM64 and 6,528 on x64. With MIR simplification off they were
+7,056 and 7,040 bytes respectively.
+
+Repeat with the [explicit provider](https://github.com/medz/dartc/blob/dffacf34b9ea103ff0e6008a515639a83af0069c/.github/standalone-witness/tokens.c).
+The order was `taken`, `42`, `freed`, `closed` in all three modes.
+A missing provider failed at open with `ArgumentError`. A missing
+name on an open handle also produced `ArgumentError`. After close
+that same lookup produced `StateError` before checking the name.
+The named provider still needs dynamic loading.
+
 
 ### Explicit dynamic lookup is still a dependency
 
@@ -497,6 +572,44 @@ unlock and abort. `.export.0` can also call abort. Removing those
 imports requires replacing the remaining callers and their actual
 contracts. The `pub/` changes here leave those callers in place.
 
+### Published command and API consumers
+
+The [package caller](https://github.com/medz/dartc/blob/59b2b35b54807cb45c83cd5f4278294b758c6313/.github/standalone-witness/ship.dart)
+uses `test/collection/relocated.dart` for command entry and
+`test/library/steps.dart` for all three library forms. With options
+omitted the API on all three hosts produced macOS ARM64 files. The
+program was 33,115 bytes, the object 5,360, the archive 5,664 and
+the shared library 49,912. Only native outputs enter the execution
+check. The following table uses
+`CompileOptions(target: hostTarget!, namesFunctions: true)` and the
+matching CLI `--symbols` option, without an explicit CLI target.
+
+| Execution host | Program bytes | Object | Archive | Shared |
+| --- | ---: | ---: | ---: | ---: |
+| macOS ARM64 | 33,227 | 5,360 | 5,664 | 50,424 |
+| Linux ARM64 guest | 2,384 | 6,888 | 7,116 | 6,552 |
+| Linux x64 | 2,304 | 4,776 | 5,004 | 6,536 |
+
+The two ARM64 checks used the release set built on an Apple M3 Max
+at [`171c4b28`](https://github.com/medz/dartc/commit/171c4b283f3316887bc00a21d884e8e39c737bbc).
+Linux ARM64 ran in Docker on the same CPU. The
+[x64 release run](https://github.com/medz/dartc/actions/runs/50719558579)
+at [`59b2b35b`](https://github.com/medz/dartc/commit/59b2b35b54807cb45c83cd5f4278294b758c6313)
+added the package probe and its commands. Compiler sources were
+unchanged between these revisions. Inspect `shipped/api.log`,
+`shipped/native/`, `shipped/omitted/` and `shipped/sites/` in that
+run. The x64 library has 62 imports and 106 references, 96 of them
+in older bodies. Its libc and libm imports are visible in
+`shipped/sites/headers`.
+
+Default and strict CLI builds both reported SSA and matched the API
+bytes, including the C headers. The two command invocations printed
+105 and 72. Both Linux programs also ran as uid 65534 with only
+the program in the root. Each of the nine independent library callers
+returned `5 1 -2147483648 1333333000 10201`. A successful release
+consumer check does not establish that the compiler can build itself
+with the strict backend.
+
 ## Concurrent calls from C
 
 [The seven exports](../test/library/steps.dart) include two calls that
@@ -602,3 +715,89 @@ search paths, all 30 linked executables on each host are byte-identical
 across revisions. Compare `reloc-parent` and `reloc-bound` under
 `libraries/<mode>/<kind>` using the `-fixed` executables. The size
 saving is in the link inputs.
+
+### Arithmetic in an exported word
+
+For a result observed by C in `n` bits, reduction modulo 2ⁿ
+commutes with addition, subtraction, multiplication and bitwise AND.
+In a single block containing just these operations and literals, the
+upper bits of an integer input at least as wide as that result cannot
+affect the result. A narrower signed input still needs extension.
+Comparisons can observe the upper bits and so can a shift count.
+The [entry tests](../pub/dartc_lowering/test/entries_test.dart)
+exercise both limits. The ABI still controls stack loads and result
+conversion.
+
+A separate x64 case selects one of two values by the sign of a wrapped
+sum. ADD sets the sign flag from bit 63. Using the signed less-than
+condition on the same addition would also consult overflow. For
+example the largest signed word plus one is negative after wrapping.
+The [native comparison](https://github.com/medz/dartc/actions/runs/50697279505) covers the caller
+and the [emitter test](../pub/dartc_x86_64/test/emitter_test.dart)
+checks the instruction choice.
+
+For five short exports, count one hot loop and one whole program
+per object, archive and shared library. These 30 cases on each host
+use the [atomic C control](https://github.com/medz/dartc/blob/cd9a5cb276cdeb27c9d71527ef102822416b5dda/.github/standalone-witness/order/seven.c) and the
+[ARM64](https://github.com/medz/dartc/blob/cd9a5cb276cdeb27c9d71527ef102822416b5dda/.github/standalone-witness/order/entry.arm64.S) or
+[x64](https://github.com/medz/dartc/blob/cd9a5cb276cdeb27c9d71527ef102822416b5dda/.github/standalone-witness/order/entry.x64.S) assembly implementation.
+Run the extra caller and list cases separately. The table counts the
+long loops in `seven.jsonl`. Where a run needed longer batches,
+use the batch comparison and retain the initial results for inspection.
+
+| Run | Host | Faster than C | Slower | Inconclusive |
+| --- | --- | ---: | ---: | ---: |
+| [Acquire load](https://github.com/medz/dartc/actions/runs/50690722820) | Linux ARM64 | 17 | 4 | 9 |
+| [Acquire load](https://github.com/medz/dartc/actions/runs/50690722820) | Linux x64 | 0 | 14 | 16 |
+| [Narrow result](https://github.com/medz/dartc/actions/runs/50698001131) | Linux ARM64 | 12 | 8 | 10 |
+| [Narrow result](https://github.com/medz/dartc/actions/runs/50698001131) | Linux x64 | 0 | 0 | 30 |
+| [ARM64 entry placement](https://github.com/medz/dartc/actions/runs/50702774079) | Linux ARM64 | 22 | 2 | 6 |
+
+[Placement](../pub/dartc_object/lib/elf.dart) operates on independent
+functions before assigning instruction addresses. An ARM64 function
+spanning two fetch blocks can trade places with a longer body when
+their lengths have the same remainder modulo 32. Every intervening
+start changes by a whole number of blocks. No bytes are inserted.
+The linker can choose a different alignment for the section. In the
+last run, the shared `direct_sum` case was still slower by 1.73% hot
+and 1.67% over the whole program. A [separate alignment trial](https://github.com/medz/dartc/actions/runs/50708377397)
+did not establish a gain in any of the 30 comparisons with its
+parent. It was removed.
+
+### ARM64 multiplication and argument parsing
+
+The low `k` bits of `x * y + z` agree with
+[MADD](https://www.scs.stanford.edu/~zyedidia/arm64/madd.html) at
+that width, even on overflow. All three register operands are read
+before writing the result. The product must have a single consumer.
+The 32-bit instruction also needs a single following mask that
+discards every bit above bit 31. Reusing the product, subtracting in
+place of adding, or requiring any upper bit removes the corresponding
+freedom. The [integer and record comparison](https://github.com/medz/dartc/actions/runs/50699108602)
+ran 87,109,129 iterations on each ARM64 host, with zero, one and 71
+iterations checked separately. The Linux results beat C in both
+modes for both representations. Both macOS comparisons for each
+representation were inconclusive.
+
+In the command parser the multiplier is selected at run time. Use
+the fused form when all three inputs are resident in word registers.
+The [native oracle](https://github.com/medz/dartc/blob/10c810ecbdd2d66fc00e782ec754f422867f9d22/.github/standalone-witness/startup/product.c) exercises
+a guard page after the terminator and checks the parse result, status
+and output cell. See `argument-proof.log` in the
+[parser comparison](https://github.com/medz/dartc/actions/runs/50717125990). Each host ran
+1,370,933 strings and 82,944 arithmetic checks. Pages were 4 KiB on
+Linux and 16 KiB on macOS. The parser shrank from 236 to 232 bytes.
+The functions that reuse the product or subtract it retained their
+original lengths.
+
+Each row below covers 1,327,541 repetitions. A negative change in
+`startup.jsonl` means less time. All six Linux comparisons with the
+parent cleared the spread test. The six macOS comparisons with the
+parent were inconclusive. On macOS only the decimal and mixed hot
+loops clearly beat C. Compare each control within its own run.
+
+| Linux ARM64 input | Hot vs parent | Whole vs parent | Hot vs C | Whole vs C |
+| --- | ---: | ---: | ---: | ---: |
+| Decimal | −10.5% | −10.4% | −41.43% | −41.18% |
+| Hexadecimal | −6.4% | −6.4% | +1.07% | +1.01% |
+| Mixed | −8.5% | −8.5% | −24.75% | −24.71% |
