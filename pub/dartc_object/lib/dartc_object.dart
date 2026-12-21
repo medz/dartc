@@ -302,14 +302,15 @@ final class TextSection.take(
 }
 
 /// The functions of an image that cannot share an equal body: those with
-/// other users than direct calls, and those that another runs on into.
+/// other users than direct calls, and those that run on into another.
 Set<String> _distinct(TextSection? prefix, Iterable<Fragment> bodies) => {
   ..._addressed([
     ...?prefix?.relocations,
     for (final f in bodies) ...f.relocations,
   ]),
   for (final chain in _chains(bodies))
-    for (final f in chain.skip(1)) f.symbol,
+    if (chain.length > 1)
+      for (final f in chain) f.symbol,
 };
 
 /// Functions used other than by a direct call need their own address.
