@@ -165,7 +165,7 @@ extension on _Lowering {
     int tag,
   ) {
     if (_stringViews[value] case final view?
-        when _dominators.dominates(view.block, _sourceBlock)) {
+        when _bounds.dominators.dominates(view.block, _sourceBlock)) {
       return view;
     }
     final header = _add(LoadWord(value, heapFormat.tagWidth));

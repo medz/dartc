@@ -4,6 +4,7 @@ part of '../dartc_lowering.dart';
 /// last test. Check all initial values and every update, including the
 /// one that first exceeds the upper bound.
 final class _LoopBounds(final MirFunction body) {
+  late final dominators = Dominators(body.blocks);
   late final _blocks = body.indexBlocks();
   late final _defs = {
     for (final b in body.blocks)
@@ -18,6 +19,37 @@ final class _LoopBounds(final MirFunction body) {
     IntLiteral(:final value) when value >= 0 => value,
     _ => null,
   };
+
+  /// The blocks entered only after a test has shown a value nonnegative.
+  late final _nonnegative = () {
+    final incoming = <BlockId, int>{};
+    for (final b in body.blocks) {
+      for (final edge in b.end.edges) {
+        incoming[edge.block] = (incoming[edge.block] ?? 0) + 1;
+      }
+    }
+    final facts = <ValueId, List<BlockId>>{};
+    for (final b in body.blocks) {
+      if (b.end case Branch(:final condition, :final yes, :final no)) {
+        if (_defs[condition]?.$2 case IntLess(:final left, :final right)) {
+          // At least -1 is less than the value, or it is no less than zero.
+          for (final (value, limit, least, edge) in [
+            (right, left, -1, yes),
+            (left, right, 0, no),
+          ]) {
+            if (_defs[limit]?.$2 case IntLiteral(value: final n)
+                when n >= least && incoming[edge.block] == 1) {
+              (facts[value] ??= []).add(edge.block);
+            }
+          }
+        }
+      }
+    }
+    return facts;
+  }();
+
+  bool nonnegative(ValueId id, BlockId use) =>
+      _nonnegative[id]?.any((b) => dominators.dominates(b, use)) ?? false;
 
   int? bound(ValueId id, BlockId use) {
     final direct = literal(id);
@@ -113,7 +145,8 @@ final class _LoopBounds(final MirFunction body) {
 extension on _Lowering {
   /// The unsigned magnitude of the least int is representable as a word.
   /// Divide it before restoring the sign, as num.~/ requires.
-  WordOp _truncate(ValueId x, ValueId divisor) {
+  WordOp _truncate(ValueId x, ValueId divisor, BlockId where) {
+    if (_bounds.nonnegative(x, where)) return UnsignedDivideI64(x, divisor);
     final zero = _number(0);
     final negative = _add(SignedLessI64(x, zero));
     final magnitude = _add(SelectI64(negative, _add(SubI64(zero, x)), x));
@@ -132,6 +165,9 @@ extension on _Lowering {
     if (bound != null) {
       final quotient = _quotient(x, d, bound, divisor);
       return SubProductI64(x, quotient, d);
+    }
+    if (_bounds.nonnegative(x, where)) {
+      return SubProductI64(x, _add(UnsignedDivideI64(x, d)), d);
     }
     final negative = _add(SignedLessI64(x, _number(0)));
     final magnitude = _add(
