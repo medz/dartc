@@ -53,7 +53,7 @@ extension on FunctionEmitter {
       }
       if (j == defs.length) return 0;
     }
-    if (_scaledSum(defs[i], defs[j])) return j - i + 1;
+    if (_scaledSum(defs, i, j)) return j - i + 1;
     final (out, next) = defs[j];
     if (_allocation.uses(id) == 1 && _allocation.uses(out) != 0) {
       if (first is CompareI64 &&
@@ -140,11 +140,26 @@ extension on FunctionEmitter {
     _words.add(multiply(d, _read(op.left, _left), _read(op.right, _right)));
   }
 
+  // The low word of a multiply-add depends only on the low words
+  // of its operands. Its high word must be dead on every path.
+  bool _lowWord(List<(ValueId, WordOp)> defs, int at) {
+    final sum = defs[at].$1;
+    if (_allocation.uses(sum) != 1) return false;
+    for (var i = at + 1; i < defs.length; i++) {
+      final op = defs[i].$2;
+      if (op is ConstI64) continue;
+      if (op is! AndI64 || op.left != sum && op.right != sum) return false;
+      final mask = _allocation.constants[op.left == sum ? op.right : op.left];
+      return mask != null && mask >= 0 && mask.bitLength <= 32;
+    }
+    return false;
+  }
+
   /// A shift serving one addition or subtraction can be an operand.
   /// In word arithmetic (2^k - 1)x + y = (y - x) + (x << k).
-  bool _scaledSum((ValueId, WordOp) current, (ValueId, WordOp) next) {
-    final (id, scale) = current;
-    final (out, op) = next;
+  bool _scaledSum(List<(ValueId, WordOp)> defs, int i, int j) {
+    final (id, scale) = defs[i];
+    final (out, op) = defs[j];
     final other = switch (op) {
       AddI64(:final left, :final right) ||
       SubI64(:final left, :final right) when right == id => left,
@@ -168,27 +183,34 @@ extension on FunctionEmitter {
     final shift = exponentOf(factor.$2);
     final d = _target(out);
     if (shift == null) {
-      // For a register source and two single-instruction immediates,
-      // MADD consumes the accumulator without a dependent ADD. Constants
-      // have no instruction at their definition, so they can intervene.
+      // Use MADD for two single-instruction constants or when the
+      // separate multiply and add already need both in registers.
       final value = _allocation.locations[factor.$1];
       final addend = _allocation.constants[other];
+      final bits = exponentOf(factor.$2 + 1);
       if (op is AddI64 &&
           scale is MulI64 &&
           addend != null &&
-          addend.bitLength <= 16 &&
-          factor.$2.bitLength <= 16 &&
+          (addend.bitLength <= 16 && factor.$2.bitLength <= 16 ||
+              _immediate(other) == null && bits == null) &&
           exponentOf(factor.$2 - 1) == null &&
           value != null &&
           value.isRegister &&
           value.register < d0) {
         _constant(_left, factor.$2);
         _constant(_right, addend);
-        _words.add(addProduct(d, value.register, _left, _right));
+        _words.add(
+          addProduct(
+            d,
+            value.register,
+            _left,
+            _right,
+            narrow: _lowWord(defs, j),
+          ),
+        );
         _write(out, d);
         return true;
       }
-      final bits = exponentOf(factor.$2 + 1);
       if (bits == null || op is! AddI64 || scale is! MulI64) return false;
       final a = _read(factor.$1, _left), b = _read(other, _right);
       _words

@@ -35,6 +35,7 @@ void main() {
 
   test('a live sign can choose the magnitude and decide the exit', _sign);
   test('shifted operands preserve bit order and subtraction order', _shifts);
+  test('only a single low mask can narrow a multiply-add', _maskedProduct);
 
   test('a select uses the zero register and the flags of an adjacent AND', () {
     const v = ValueId.new;
@@ -227,6 +228,36 @@ void _shifts() {
       0xd65f03c0,
     ]);
   }
+}
+
+void _maskedProduct() {
+  const v = ValueId.new;
+  List<int> code(int mask, {bool alsoWide = false}) => _words(
+    LirFunction(
+      (library: 'test', name: 'mix'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0)],
+          [
+            (v(1), ConstI64(0x23456789)),
+            (v(2), MulI64(v(0), v(1))),
+            (v(3), ConstI64(0x10203040)),
+            (v(4), AddI64(v(2), v(3))),
+            (v(5), ConstI64(mask)),
+            (v(6), AndI64(v(5), v(4))),
+            if (alsoWide) (v(7), SubI64(v(4), v(6))),
+          ],
+          Return(v(alsoWide ? 7 : 6)),
+        ),
+      ],
+    ),
+  );
+  // Each constant needs two instructions. The sum returns in W0 or
+  // X0 depending on whether bit 32 can still reach an observer.
+  expect(code(0xffffffff)[4], 0x1b104400);
+  expect(code(1 << 32)[4], 0x9b104400);
+  expect(code(0xffff, alsoWide: true)[4] >> 31, 1);
 }
 
 void _sign() {
