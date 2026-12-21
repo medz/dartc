@@ -22,6 +22,7 @@ part 'src/arguments.dart';
 part 'src/stopwatch.dart';
 part 'src/bytes.dart';
 part 'src/text.dart';
+part 'src/strings.dart';
 part 'src/bindings.dart';
 part 'src/classes.dart';
 part 'src/kinds.dart';

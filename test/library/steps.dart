@@ -35,11 +35,9 @@ int listSum(int count) {
   }
   var sum = 0;
   var node = head;
-  for (var i = 0; i < count; i++) {
-    if (node != null) {
-      sum += node.value;
-      node = node.next;
-    }
+  while (node != null) {
+    sum += node.value;
+    node = node.next;
   }
   return sum;
 }

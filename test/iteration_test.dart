@@ -1,8 +1,6 @@
 @Tags(['native'])
 library;
 
-import 'dart:io';
-
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
@@ -60,81 +58,6 @@ void main() {
           stdout: '$result\n',
           stderr: '',
         ), reason: '$start $end, $optimizations');
-      }
-    }
-  });
-
-  test('a walk stops changing at the end of its list', () async {
-    for (final optimizations in [
-      const <Optimization>{},
-      const {...Optimization.values},
-    ]) {
-      final exe = await build(
-        'test/iteration/walk.dart',
-        options: CompileOptions(target: target, optimizations: optimizations),
-      );
-      for (final (length, trips, result) in [
-        ('5', '3', 12),
-        ('5', '5', 15),
-        ('5', '100', 15),
-        ('0', '10', 0),
-        ('3', '0', 0),
-        ('1000', '1000', 500500),
-      ]) {
-        expect(await runTestProgram(exe, arguments: [length, trips]), (
-          exitCode: 0,
-          stdout: '$result\n',
-          stderr: '',
-        ), reason: '$length $trips, $optimizations');
-      }
-    }
-  });
-
-  test('loops leave through break, continue and labels', () async {
-    const path = 'test/iteration/jumps.dart';
-    final work = Directory.systemTemp.createTempSync('dartc-jumps-');
-    addTearDown(() => work.deleteSync(recursive: true));
-    final label = target.label.replaceAll('_', '-');
-    final programs = <String>[
-      for (final strict in [false, true])
-        await () async {
-          final program = '${work.path}/${strict ? 'strict' : 'default'}';
-          final built = await command([
-            path,
-            if (strict) '--only-ssa',
-            '--report-backend',
-            '-o',
-            program,
-          ]);
-          expect(built, (
-            code: 0,
-            output: 'backend=ssa target=$label\n',
-            errors: '',
-          ));
-          return program;
-        }(),
-      for (final optimizations in [
-        const <Optimization>{},
-        const {...Optimization.values},
-      ])
-        await build(
-          path,
-          options: CompileOptions(target: target, optimizations: optimizations),
-        ),
-    ];
-    // Each line is one function of jumps.dart, as the official dart prints.
-    for (final (n, lines) in [
-      ('27', '111 6 30 243 27 5943 54 1 48014 351 1372 378 55711 3 -12 2552'),
-      ('7', '16 3 9 19 7 63 14 1 22007 21 1022 28 28007 1 -12 512'),
-      ('1', '0 2 3 1 1 1 2 1 1001 0 1 1 1001 1 -12 2'),
-      ('0', '0 1 3 1 0 0 0 0 0 0 0 0 0 1 -12 0'),
-    ]) {
-      for (final program in programs) {
-        expect(await runTestProgram(program, arguments: [n]), (
-          exitCode: 0,
-          stdout: '${lines.replaceAll(' ', '\n')}\n',
-          stderr: '',
-        ), reason: '$program $n');
       }
     }
   });

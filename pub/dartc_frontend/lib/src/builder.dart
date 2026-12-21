@@ -42,16 +42,12 @@ final class _Builder(
       element is ConstructorElement ||
       element.returnType is VoidType ||
       sources._discardsResult(element);
-
-  /// The statements that a break or a continue can currently leave.
-  final _targets = <_Exits>[];
-
-  /// Each iteration of an enclosing loop has fresh bindings.
-  bool get _inLoop => _targets.any((t) => t.loop);
+  _Breakable? _breakable;
   _TestedReceiver? _tested;
   final _locals = <Element, ValueId>{};
   final _byteLists = <Element, _ByteList>{};
   Map<Element, ValueId>? _watches;
+  late final _unitViews = <Element, ValueId>{};
   late final _foreignFunctions = <Element, ForeignPrototype>{};
   Map<ValueId, Expression>? _nativeResults;
   final _kinds = <Element, _Kind>{};
@@ -277,28 +273,23 @@ final class _Builder(
         _declare(variables);
         return false;
       case ReturnStatement(expression: final value?):
-        if (_void) {
-          _voidReturn(value);
-        } else {
-          _return(value);
-        }
+        _void ? _voidReturn(value) : _return(value);
         return true;
       case ReturnStatement() when _void:
         _finishVoid();
         return true;
-      case ForStatement(:final forLoopParts)
-          when forLoopParts is ForPartsWithDeclarations:
+      case ForStatement(:final ForParts forLoopParts):
         return _for(statement, forLoopParts);
-      case WhileStatement():
-        return _while(statement);
-      case DoStatement():
-        return _do(statement);
+      case WhileStatement(:final condition, :final body):
+        return _loop(statement, body, condition);
+      case DoStatement(:final condition, :final body):
+        return _loop(statement, body, condition, testsFirst: false);
       case LabeledStatement():
         return _labeled(statement);
       case BreakStatement(:final target):
-        return _jump(target, breaking: true);
+        return _leave(target, breaking: true);
       case ContinueStatement(:final target):
-        return _jump(target, breaking: false);
+        return _leave(target, breaking: false);
       case ExpressionStatement(:final expression):
         // Discarding an expression never inspects its result word.
         _expression(expression, passing: true);
@@ -350,6 +341,7 @@ final class _Builder(
         if (_firstGuard(node) case final source?) {
           return _shorted(node, source);
         }
+        if (_stringExpression(node) case final value?) return value;
       }
       if (_argumentAccess(node) case final access?) {
         return _readArgument(access);
@@ -574,5 +566,33 @@ final class _Builder(
       () => _joined(node.elseExpression, kind),
       _modified(node),
     );
+  }
+
+  ValueId _choose(
+    ValueId test,
+    ValueId Function() whenTrue,
+    ValueId Function() whenFalse, [
+    List<Element> variables = const [],
+  ]) => _arms(_decision(test), whenTrue, whenFalse, variables);
+
+  ValueId _arms(
+    _Decision test,
+    ValueId Function() whenTrue,
+    ValueId Function() whenFalse, [
+    List<Element> variables = const [],
+  ]) {
+    final yes = _block(), no = _block();
+    test(yes, no);
+    final before = _values(variables);
+    _current = yes;
+    final a = _normal(whenTrue), yesExit = _current;
+    final after = _values(variables);
+    _enter(no, variables, before);
+    final b = _normal(whenFalse);
+    if (a == null && b == null) throw const _Abrupt();
+    return _joinPaths(variables, [
+      if (a != null) (yesExit, [...after, a]),
+      if (b != null) (_current, [..._values(variables), b]),
+    ]).last;
   }
 }

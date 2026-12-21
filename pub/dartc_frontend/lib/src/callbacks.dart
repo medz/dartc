@@ -123,7 +123,8 @@ extension on _Builder {
       'listener' => true,
       _ => throw const _OutsideSlice(),
     };
-    if (_inLoop && (listener || !_closedInIteration(variable, init))) {
+    if ((_breakable?.repeats ?? false) &&
+        (listener || !_closedInIteration(variable, init))) {
       throw const _OutsideSlice();
     }
     final (target, argument, exceptional) = _callbackSignature(

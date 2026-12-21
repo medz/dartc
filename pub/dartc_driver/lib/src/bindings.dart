@@ -58,10 +58,11 @@ extension _BindingPlan on ObjectPlan {
       return f;
     });
     if (closed && _mir.generalTags != null) {
+      final strings = LeafInliner(locals);
       locals.updateAll((_, body) {
         var available = _uncheckedStackBytes;
         final output = projectStringOutputs(
-          body,
+          strings.borrowSlices(body, maxValues: _maxMirValues),
           locals,
           reserve: (text) {
             final size = textFrameBytes(text);
@@ -142,7 +143,7 @@ extension _BindingPlan on ObjectPlan {
         knownStackFrames: _mir.entry == null
             ? const {}
             : {
-                ..._commandServiceFrames,
+                ..._code._commandFrames(bodies.values),
                 ..._code._assets.frames(assets, _code.target),
               },
       ).boundedStack;

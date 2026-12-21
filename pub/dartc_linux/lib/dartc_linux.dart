@@ -197,7 +197,7 @@ final class _ElfImage(
         machine.pageBytes,
         max(constants.alignment, max(constObjects.alignment, data.alignment)),
       ),
-      alignment: max(16, code.alignment),
+      alignment: max(16, max(code.alignment, code.text.alignment)),
       constantAlignment: max(16, constants.alignment),
       objectAlignment: max(code.alignment, constObjects.alignment),
       dataAlignment: max(code.alignment, data.alignment),

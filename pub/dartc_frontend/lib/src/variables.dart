@@ -45,20 +45,7 @@ extension on _Builder {
       final element = variable.declaredFragment!.element;
       final init = variable.initializer;
       if (init == null) {
-        if (element.isLate ||
-            !this.element.library.typeSystem.isSubtypeOf(
-              this.element.library.typeProvider.nullType,
-              element.type,
-            )) {
-          throw const _OutsideSlice();
-        }
-        final kind =
-            objects.closed(element.type) ??
-            ((_inspects || _managed) && _valueType(element.type) != null
-                ? _Value.managed
-                : null);
-        if (kind == null) throw const _OutsideSlice();
-        _initialize(element, kind, _define(NullLiteral()));
+        _declareNull(element);
         continue;
       }
       if (_inspects && executable && _localWatch(element, init)) continue;
@@ -73,6 +60,7 @@ extension on _Builder {
               _inspects && _linkLocal(element, init))) {
         continue;
       }
+      if (_inspects && _localUnits(element, init)) continue;
       final original = _kind(init);
       // A command argument is a borrowed word. Naming it does not turn it
       // into a heap String. Keep the same restricted consumers as args[i].
@@ -110,12 +98,29 @@ extension on _Builder {
     }
   }
 
+  void _declareNull(VariableElement element) {
+    if (element.isLate ||
+        !this.element.library.typeSystem.isSubtypeOf(
+          this.element.library.typeProvider.nullType,
+          element.type,
+        )) {
+      throw const _OutsideSlice();
+    }
+    final kind =
+        objects.closed(element.type) ??
+        ((_inspects || _managed) && _valueType(element.type) != null
+            ? _Value.managed
+            : null);
+    if (kind == null) throw const _OutsideSlice();
+    _initialize(element, kind, _define(NullLiteral()));
+  }
+
   /// Binds [v] to its first [value], in the word it keeps.
   void _initialize(VariableElement v, _Kind kind, ValueId value) {
     final stored = _storage(v, kind);
     final word = _convert(value, kind, stored);
     if (_cells.containsKey(v)) {
-      if (_inLoop || kind == _Value.aggregate) {
+      if ((_breakable?.repeats ?? false) || kind == _Value.aggregate) {
         throw const _OutsideSlice();
       }
       _writeCaptured(v, word);

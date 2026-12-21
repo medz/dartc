@@ -58,7 +58,7 @@ members, and each package declares its own dependencies. In this layout,
 | `src/sdk/std/` | Pinned upstream library declarations and sources. Their final location is `std/` after #274. |
 | `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications; `co19/` pins the official conformance suite. |
 | `tool/` | Workspace commands: building dartc with itself, packaging releases and generating library data. |
-| `fuzz/` | A workspace package that compares generated programs built by dartc with the official `dart`. |
+| `fuzz/` | A workspace package that runs generated programs through dartc and the official `dart`. A difference raises a question that the specification answers. |
 | `patches/` | Patches to Pub dependencies in Patchwork's format, including the analyzer patch. |
 | `bench/` | A workspace package that compares executable size, peak RSS and run time for fixed applications and small programs built by dartc and the Dart SDK. |
 | `test/` | co19 through `pub/`, programs that record decisions and regressions, and tests of the command and C callers. |
@@ -160,6 +160,9 @@ a skipped fixture or an uncalled symbol cannot establish native SSA execution.
 Keep these cases separate in the report. The [command](test/command_test.dart),
 [mixed](test/crossing_test.dart) and [library](test/library_test.dart) tests
 exercise the distinct contracts.
+
+Match equivalent optimized C in speed and size on each host. Beating it is
+not a goal.
 
 Deliver [native parallelism](https://github.com/medz/dartc/issues/392) with
 each capability. Demonstrate actual overlap on eligible work, a required
@@ -513,7 +516,12 @@ allows a negative answer even with matching fields. Both operands still run.
 code units. A [String object](pub/dartc_runtime/lib/src/strings.dart)
 holds a byte count and one byte per unit if every unit fits, otherwise two.
 Concatenation widens narrow parts as needed and preserves zero padding.
-This invariant lets equality compare tag, size and payload. A UTF-8 view
+This invariant lets equality compare tag, size and payload. A
+[slice](https://github.com/medz/dartc/blob/3c824c52/src/sdk/std/lib/core/string.dart#L354-L367)
+copies its units at the width of its source, so a wide slice can hold only
+narrow units, and a program with slices compares unequal widths by unit. A
+slice read only for its length and units [borrows](pub/dartc_optimize/lib/src/string_slices.dart)
+from its source. A UTF-8 view
 borrowed by a writer must keep its owner alive for the entire call.
 MIR retains the parts until lowering. A [single-use join](pub/dartc_optimize/lib/src/string_outputs.dart)
 of constants and integer conversions consumed only by a write can use
@@ -618,9 +626,12 @@ named fields in name order. Field expressions still run in source order.
 A counted loop that links each new instance to the previous one becomes a
 single [chain](pub/dartc_optimize/lib/src/chain_loops.dart). Code after the
 loop reads the chain and the counter through a join, never the header's
-entry values. A counted loop exits at a trip that
-[changes nothing](pub/dartc_optimize/lib/src/idle_trips.dart) but the
-counter: every later trip would do the same, so a list walk stops at null.
+entry values.
+
+A String never changes, so one read of its [length](pub/dartc_optimize/lib/src/string_lengths.dart)
+serves everything it dominates, and a read in a loop's header moves before
+the loop. A check that repeats the loop's own test against that length
+disappears.
 
 Lowering [counts](pub/dartc_lowering/lib/src/count_down.dart) a counter
 that only steps by one below an invariant bound down to zero. On AArch64
@@ -857,6 +868,13 @@ block, an exchange removes one split unless they have equal length.
 The pair occupies the same bytes. All later addresses stay fixed.
 Relocations and caller maps are assigned after placement. The [AMD EPYC 7003 optimization guide, §2.6.1](https://lsferreira.net/public/knowledge-base/x86/upos/amd_zen3.pdf#page=20)
 describes instruction fetch in aligned 16-byte blocks.
+
+x64 processors also deliver decoded instructions by the 64-byte line. A short
+loop that crosses into a second line took twice as long on two generations of
+EPYC. The emitter reports each innermost loop of at most one line, and
+[assembly](pub/dartc_object/lib/src/placement.dart) lets a function wait until
+a position keeps its loops whole. Padding is the last resort. Text with such a
+loop starts on a line.
 
 For a new target, [NativeTypes](pub/dartc_ffi/lib/src/native_types.dart)
 selects the C ABI and the [driver](pub/dartc_driver/lib/src/foreign.dart)

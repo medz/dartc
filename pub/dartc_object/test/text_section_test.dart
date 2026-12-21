@@ -4,6 +4,8 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a loop stays within one line of code', _loops);
+
   test(
     'distinct placed bodies survive assembly without counting guards',
     _placed,
@@ -95,4 +97,77 @@ void _placed() {
     Fragment('shared', code, []),
   ], prefix: prefix);
   expect(text.inlineOnly, {'leaf'});
+}
+
+void _loops() {
+  Fragment body(String name, int bytes, [List<CodeSpan> loops = const []]) =>
+      Fragment.assembled(
+        name,
+        TextSection(Uint8List(bytes), const {}, const []),
+        loops: loops,
+      );
+  const loop = [(start: 0, end: 40)];
+  // The loop fits at 0 to 24 past a line. After 30 bytes it waits for the
+  // two functions that reach the next line, at 64.
+  final moved = TextSection.assemble([
+    body('first', 30),
+    body('loop', 40, loop),
+    body('a', 20),
+    body('b', 14),
+    body('last', 1),
+  ]);
+  expect(moved.symbols, {
+    'first': 0,
+    'a': 30,
+    'b': 50,
+    'loop': 64,
+    'last': 104,
+  });
+  expect(moved.alignment, 64);
+
+  // A function keeps its place directly before the one it runs on into.
+  final jump = Fragment.assembled(
+    'loop',
+    TextSection(
+      Uint8List.fromList([...Uint8List(40), 0xe9, 0, 0, 0, 0]),
+      const {},
+      [Relocation(41, .call32, 'next')],
+    ),
+    loops: loop,
+  ).before('next');
+  final chained = [body('first', 30), jump, body('next', 1), body('last', 34)];
+  expect(TextSection.assemble(chained).symbols, {
+    'first': 0,
+    'last': 30,
+    'loop': 64,
+    'next': 104,
+  });
+
+  // Frame maps count from the anchor, even behind an entry without a map.
+  final at = <int>[];
+  final mapped = Fragment.assembled(
+    'mapped',
+    TextSection(Uint8List(20), const {}, const [], const [Safepoint(4, [])]),
+  );
+  final framed = TextSection.assemble(
+    [body('entry', 30), body('anchor', 40, loop), mapped],
+    frames: (anchor: 'anchor', add: (pc, _, _, _) => at.add(pc)),
+  );
+  expect(framed.symbols, {'entry': 0, 'anchor': 30, 'mapped': 70});
+  expect(at, [44]);
+
+  // With nothing left to fill the gap, padding does.
+  final padded = TextSection.assemble([
+    body('first', 30),
+    body('loop', 40, loop),
+  ]);
+  expect(padded.symbols, {'first': 0, 'loop': 64});
+  expect(padded.bytes.sublist(30, 64), everyElement(0xcc));
+
+  // No place keeps all three loops whole, so they stay.
+  final apart = TextSection.assemble([
+    body('first', 30),
+    body('loops', 120, [...loop, (start: 40, end: 80), (start: 80, end: 120)]),
+  ]);
+  expect(apart.symbols, {'first': 0, 'loops': 30});
 }

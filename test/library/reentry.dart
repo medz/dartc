@@ -13,16 +13,14 @@ int inner(int n) {
   for (var i = 0; i < n; i++) {
     head = Node(i, head);
   }
-  return sum(head, n);
+  return sum(head);
 }
 
-int sum(Node? node, int n) {
+int sum(Node? node) {
   var result = 0;
-  for (var i = 0; i < n; i++) {
-    if (node != null) {
-      result += node.value;
-      node = node.next;
-    }
+  while (node != null) {
+    result += node.value;
+    node = node.next;
   }
   return result;
 }
@@ -35,5 +33,5 @@ int outer(Callback callback, int n) {
     live = Node(i + 1, live);
   }
   final result = visit(n);
-  return sum(live, n) + result;
+  return sum(live) + result;
 }

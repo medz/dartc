@@ -361,3 +361,8 @@ MirFunction _rotateCall(
         b,
   ]);
 }
+
+Iterable<ValueId> _reads(BasicBlock<MirOp> b) => [
+  for (final (_, op) in b.definitions) ...mirInputs(op),
+  ...b.end.inputs,
+];

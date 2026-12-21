@@ -14,7 +14,7 @@ LirFunction floatingStringService(GeneralTags tags) {
   final b = f.block(1);
   final data = b.add(StackSpace(40));
   final size = b.add(CallDirect(_digits, [b.parameters.single, data]));
-  final result = _string(b, tags.narrow, size);
+  final result = _string(b, b.number(tags.narrow), size);
   b.add(CallDirect(_memcpy, [b.offset(result, _units), data, size]));
   b.end = Return(result);
   return f.finish(signature: stringSignatures[floatingString]!);

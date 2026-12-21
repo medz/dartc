@@ -1,28 +1,21 @@
 part of '../dartc_frontend.dart';
 
-/// A statement that a break or a continue can leave. The [variables] are
-/// the bindings in scope at [node] that it writes. A jump supplies their
-/// values and keeps alive the bindings opened after [retained].
-final class _Exits(
+typedef _Paths = List<(_Block, List<ValueId>)>;
+
+/// A statement that a jump can leave, inside [outer]. A jump supplies the
+/// values of the [variables] it writes and drops what it bound after
+/// [retained]. Its body [repeats] if it or anything around it is a loop.
+final class _Breakable(
   final Statement node,
   final List<Element> variables,
-  final int retained, {
-  final bool loop = true,
+  final int retained,
+  final _Breakable? outer, {
+  required bool loop,
 }) {
-  /// Normal completion of the body and each continue.
-  final continues = <(_Block, List<ValueId>)>[];
-  final breaks = <(_Block, List<ValueId>)>[];
+  final bool repeats = loop || (outer?.repeats ?? false);
+  final _Paths steps = [];
+  final _Paths exits = [];
 }
-
-/// [Flow analysis](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md)
-/// treats only the literal `true` as a condition that never fails, so a
-/// loop on it completes normally only through a break.
-bool _always(Expression? condition) => switch (condition) {
-  null => true,
-  BooleanLiteral(:final value) => value,
-  ParenthesizedExpression(:final expression) => _always(expression),
-  _ => false,
-};
 
 extension on _Builder {
   ValueId _booleanValue(Expression node) => _arms(
@@ -98,10 +91,7 @@ extension on _Builder {
     }
   }
 
-  List<ValueId> _joinPaths(
-    List<Element> variables,
-    List<(_Block, List<ValueId>)> paths,
-  ) {
+  List<ValueId> _joinPaths(List<Element> variables, _Paths paths) {
     if (paths.length == 1) {
       final (block, values) = paths.single;
       _enter(block, variables, values);
@@ -113,34 +103,6 @@ extension on _Builder {
     }
     _enter(join, variables, join.parameters);
     return join.parameters;
-  }
-
-  ValueId _choose(
-    ValueId test,
-    ValueId Function() whenTrue,
-    ValueId Function() whenFalse, [
-    List<Element> variables = const [],
-  ]) => _arms(_decision(test), whenTrue, whenFalse, variables);
-
-  ValueId _arms(
-    _Decision test,
-    ValueId Function() whenTrue,
-    ValueId Function() whenFalse, [
-    List<Element> variables = const [],
-  ]) {
-    final yes = _block(), no = _block();
-    test(yes, no);
-    final before = _values(variables);
-    _current = yes;
-    final a = _normal(whenTrue), yesExit = _current;
-    final after = _values(variables);
-    _enter(no, variables, before);
-    final b = _normal(whenFalse);
-    if (a == null && b == null) throw const _Abrupt();
-    return _joinPaths(variables, [
-      if (a != null) (yesExit, [...after, a]),
-      if (b != null) (_current, [..._values(variables), b]),
-    ]).last;
   }
 
   bool _if(IfStatement statement) {
@@ -163,168 +125,136 @@ extension on _Builder {
     return false;
   }
 
-  _Exits _loop(Statement node, List<Element> variables) =>
-      _Exits(node, variables, _retained?.length ?? 0);
-
-  /// Builds [body] inside [loop], which collects its normal completion.
-  void _loopBody(_Exits loop, Statement body) {
-    _targets.add(loop);
-    try {
-      if (!_statement(body)) {
-        loop.continues.add((_current, _values(loop.variables)));
-      }
-    } finally {
-      _targets.removeLast();
+  /// A break or continue goes to the statement its label names, or else
+  /// to the innermost one it can leave.
+  bool _leave(AstNode? target, {required bool breaking}) {
+    final node = target is LabeledStatement ? target.unlabeled : target;
+    var left = _breakable;
+    while (left != null && left.node != node) {
+      left = left.outer;
     }
-  }
-
-  /// Whether [target] does not complete normally once its breaks join the
-  /// path that [completes] leaves in [_current].
-  bool _rejoin(_Exits target, bool completes) {
-    if (target.breaks.isEmpty) return !completes;
-    _joinPaths(target.variables, [
-      if (completes) (_current, _values(target.variables)),
-      ...target.breaks,
-    ]);
-    return false;
-  }
-
-  /// [Break](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19552-L19579)
-  /// and [continue](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19582-L19613)
-  /// leave the statement that the analyzer resolved. Only targets being
-  /// built here can receive the jump.
-  bool _jump(AstNode? node, {required bool breaking}) {
-    final to = node is LabeledStatement ? node.unlabeled : node;
-    final target = _targets.lastWhere(
-      (t) => t.node == to,
-      orElse: () => throw const _OutsideSlice(),
-    );
-    if (!breaking && !target.loop) throw const _OutsideSlice();
-    _lastUses(target.retained);
-    (breaking ? target.breaks : target.continues).add((
-      _current,
-      _values(target.variables),
-    ));
+    if (left == null) throw const _OutsideSlice();
+    _lastUses(left.retained);
+    final paths = breaking ? left.exits : left.steps;
+    paths.add((_current, _values(left.variables)));
     return true;
   }
 
-  /// A [label](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19512-L19549)
-  /// on a loop names the loop itself, so a break or continue to it acts
-  /// as one without a label. Any other labeled statement is a target only
-  /// for a break.
+  /// A labelled loop is itself the target of its label. A break can also
+  /// leave any other labelled statement.
   bool _labeled(LabeledStatement statement) {
     final inner = statement.unlabeled;
-    if (inner is WhileStatement ||
-        inner is DoStatement ||
-        inner is ForStatement) {
+    if (inner is ForStatement ||
+        inner is WhileStatement ||
+        inner is DoStatement) {
       return _statement(inner);
     }
-    final target = _Exits(
-      inner,
-      _modified(inner),
+    final variables = _modified(inner);
+    final (:left, :returns) = _inside(inner, variables, inner, loop: false);
+    if (!returns) left.exits.add((_current, _values(variables)));
+    if (left.exits.isEmpty) return true;
+    _joinPaths(variables, left.exits);
+    return false;
+  }
+
+  /// Builds [body] where jumps can leave [node].
+  ({_Breakable left, bool returns}) _inside(
+    Statement node,
+    List<Element> variables,
+    Statement body, {
+    required bool loop,
+  }) {
+    final outer = _breakable;
+    final left = _breakable = _Breakable(
+      node,
+      variables,
       _retained?.length ?? 0,
-      loop: false,
+      outer,
+      loop: loop,
     );
-    _targets.add(target);
-    final bool exits;
-    try {
-      exits = _statement(inner);
-    } finally {
-      _targets.removeLast();
-    }
-    return _rejoin(target, !exits);
+    final returns = _statement(body);
+    _breakable = outer;
+    return (left: left, returns: returns);
   }
 
-  /// [While](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18696-L18738).
-  /// The header receives the bindings the body writes, from the
-  /// entry and from each continue, and tests them.
-  bool _while(WhileStatement statement) {
-    final variables = _modified(statement);
-    final header = _block(variables.length);
-    _current.end = Jump(Edge(header.id, _values(variables)));
-    _enter(header, variables, header.parameters);
-    final condition = statement.condition;
-    final test = _always(condition) ? null : _condition(condition);
-    final tested = _values(variables);
-    final body = _block();
-    if (test == null) _current.end = Jump(Edge(body.id));
-    final loop = _loop(statement, variables);
-    _current = body;
-    _loopBody(loop, statement.body);
-    for (final (block, values) in loop.continues) {
-      block.end = Jump(Edge(header.id, values));
-    }
-    if (test != null) {
-      final exit = _block();
-      test(body, exit);
-      _enter(exit, variables, tested);
-    }
-    return _rejoin(loop, test != null);
-  }
-
-  /// [Do](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18740-L18773).
-  /// The test follows the body's normal completion and each continue.
-  bool _do(DoStatement statement) {
-    final variables = _modified(statement);
-    final top = _block(variables.length);
-    _current.end = Jump(Edge(top.id, _values(variables)));
-    _enter(top, variables, top.parameters);
-    final loop = _loop(statement, variables);
-    _loopBody(loop, statement.body);
-    var completes = false;
-    if (loop.continues.isNotEmpty) {
-      _joinPaths(variables, loop.continues);
-      final condition = statement.condition;
-      if (_always(condition)) {
-        _current.end = Jump(Edge(top.id, _values(variables)));
-      } else if (_normal(() => (_condition(condition), _values(variables)))
-          case (final test, final tested)?) {
-        final again = _block(), exit = _block();
-        test(again, exit);
-        again.end = Jump(Edge(top.id, tested));
-        _enter(exit, variables, tested);
-        completes = true;
-      }
-    }
-    return _rejoin(loop, completes);
-  }
-
-  // §For Loop. A back edge supplies fresh values to the next test.
-  // The update belongs after both fallthrough and continue.
-  bool _for(ForStatement statement, ForPartsWithDeclarations parts) {
-    final condition = parts.condition;
-    if (parts.variables.isLate) throw const _OutsideSlice();
-    for (final v in parts.variables.variables) {
-      final e = v.declaredFragment!.element;
-      if (!_int(e.type) || _cells.containsKey(e)) throw const _OutsideSlice();
-    }
-    _declare(parts.variables);
-    final variables = _modified(statement);
-    final header = _block(variables.length);
-    _current.end = Jump(Edge(header.id, _values(variables)));
-    _enter(header, variables, header.parameters);
-    final test = _always(condition) ? null : _condition(condition!);
-    final tested = _values(variables);
-    final body = _block();
-    if (test == null) _current.end = Jump(Edge(body.id));
-    _current = body;
-    final loop = _loop(statement, variables);
-    _loopBody(loop, statement.body);
-    if (loop.continues.isNotEmpty) {
-      _joinPaths(variables, loop.continues);
-      final next = _normal(() {
-        for (final update in parts.updaters) {
-          _expression(update);
+  bool _for(ForStatement statement, ForParts parts) {
+    final retained = _retained?.length ?? 0;
+    switch (parts) {
+      case ForPartsWithDeclarations(:final variables):
+        // Each iteration binds a captured variable to a fresh cell.
+        if (variables.isLate ||
+            variables.variables.any(
+              (v) => _cells.containsKey(v.declaredFragment!.element),
+            )) {
+          throw const _OutsideSlice();
         }
-        return _values(variables);
+        _declare(variables);
+      case ForPartsWithExpression(:final initialization):
+        if (initialization != null) _expression(initialization, passing: true);
+      default:
+        throw const _OutsideSlice();
+    }
+    final returns = _loop(
+      statement,
+      statement.body,
+      parts.condition,
+      updates: parts.updaters,
+    );
+    if (!returns) _lastUses(retained);
+    _retained?.length = retained;
+    return returns;
+  }
+
+  // §Loops. A back edge supplies fresh values to the next iteration.
+  // Updates belong after both fallthrough and an unlabelled continue, as
+  // does the test of a do loop.
+  bool _loop(
+    Statement statement,
+    Statement body,
+    Expression? condition, {
+    List<Expression> updates = const [],
+    bool testsFirst = true,
+  }) {
+    final variables = _modified(statement);
+    final header = _block(variables.length);
+    _current.end = Jump(Edge(header.id, _values(variables)));
+    _enter(header, variables, header.parameters);
+    // Without a test only a break leaves the loop.
+    (_Decision, _Block, List<ValueId>)? test() {
+      if (condition == null) return null;
+      if (condition.unParenthesized case BooleanLiteral(value: true)) {
+        return null;
+      }
+      final decision = _condition(condition);
+      final values = _values(variables);
+      return (decision, _current = _block(), values);
+    }
+
+    var tested = testsFirst ? test() : null;
+    final (left: loop, :returns) = _inside(
+      statement,
+      variables,
+      body,
+      loop: true,
+    );
+    if (!returns) loop.steps.add((_current, _values(variables)));
+    if (loop.steps.isNotEmpty) {
+      _joinPaths(variables, loop.steps);
+      _normal(() {
+        for (final update in updates) {
+          _expression(update, passing: true);
+        }
+        if (!testsFirst) tested = test();
+        _current.end = Jump(Edge(header.id, _values(variables)));
       });
-      if (next != null) _current.end = Jump(Edge(header.id, next));
     }
-    if (test != null) {
+    if (tested case (final decision, final next, final values)) {
       final exit = _block();
-      test(body, exit);
-      _enter(exit, variables, tested);
+      decision(next, exit);
+      loop.exits.add((exit, values));
     }
-    return _rejoin(loop, test != null);
+    if (loop.exits.isEmpty) return true;
+    _joinPaths(variables, loop.exits);
+    return false;
   }
 }

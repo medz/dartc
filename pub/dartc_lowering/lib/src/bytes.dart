@@ -23,14 +23,16 @@ extension on _Lowering {
     ),
   };
 
-  WordOp _bytes(int tag, ValueId length) => _byteStorage(_number(tag), length);
+  WordOp _bytes(int tag, ValueId length) =>
+      _storage(allocateBytes, _number(tag), length);
 
-  WordOp _byteStorage(ValueId tag, ValueId length) => CallDirect(
-    allocateBytes,
-    [tag, length],
-    signature: const CallSignature(returnsReference: true),
-    collects: true,
-  );
+  WordOp _storage(Declaration service, ValueId tag, ValueId length) =>
+      CallDirect(
+        service,
+        [tag, length],
+        signature: const CallSignature(returnsReference: true),
+        collects: true,
+      );
 
   ValueId _payload(ValueId list) => _offset(list, heapFormat.payload);
 

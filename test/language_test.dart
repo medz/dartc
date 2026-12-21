@@ -35,6 +35,45 @@ void main() {
           },
         );
 
+        // [For](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18469-L18507),
+        // [while and do](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18696-L18771):
+        // a continue still runs the updates or a do loop's test, a break skips
+        // them, and an empty condition is true.
+        test(
+          'loops carry variables to the next test, strict $strict',
+          () async {
+            final exe = await _compile('loops', strict, optimize);
+            expect(await runTestProgram(exe), (
+              exitCode: 0,
+              stdout: '55\n25\n5\n-1\n5\n1\n127\n28\n51\n',
+              stderr: '',
+            ));
+          },
+        );
+
+        // [Break](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19552-L19579)
+        // and [continue](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19582-L19613)
+        // go to the statement their label names, or else to the innermost
+        // one. Each number below is one function of jumps.dart.
+        test('jumps leave the statement they name, strict $strict', () async {
+          final exe = await _compile('jumps', strict, optimize);
+          for (final (n, lines) in [
+            (
+              '27',
+              '111 6 30 243 27 5943 54 1 48014 351 1372 378 55711 3 -12 2552',
+            ),
+            ('7', '16 3 9 19 7 63 14 1 22007 21 1022 28 28007 1 -12 512'),
+            ('1', '0 2 3 1 1 1 2 1 1001 0 1 1 1001 1 -12 2'),
+            ('0', '0 1 3 1 0 0 0 0 0 0 0 0 0 1 -12 0'),
+          ]) {
+            expect(await runTestProgram(exe, arguments: [n]), (
+              exitCode: 0,
+              stdout: '${lines.replaceAll(' ', '\n')}\n',
+              stderr: '',
+            ), reason: n);
+          }
+        });
+
         test('dartc reports an uncaught marker, strict $strict', () async {
           final exe = await _compile('uncaught', strict, optimize);
           final run = (await runTestProgram(exe, arguments: ['x']))!;

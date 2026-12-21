@@ -31,6 +31,7 @@ void _floatingTests() {
 }
 
 void main() {
+  test('a halfword index scales by two and zero extends', _indexHalfword);
   _floatingTests();
   test('the System V thread pointer comes from TPIDR_EL0', () {
     final id = ValueId(0);
@@ -280,6 +281,34 @@ void _indirect() {
   expect(call(1), contains(0xd63f0020)); // BLR X1
   // MOV X8, X0 before MOV X0, X1, then BLR X8.
   expect(call(0), containsAllInOrder([0xaa0003e8, 0xaa0103e0, 0xd63f0100]));
+}
+
+void _indexHalfword() {
+  const v = ValueId.new;
+  for (final scale in [-2, -1]) {
+    final f = LirFunction(
+      (library: 'test', name: 'unit'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1)],
+          [
+            (v(2), ConstI64(scale)),
+            (v(3), SubProductI64(v(0), v(1), v(2))),
+            (v(4), LoadWord(v(3), .half)),
+          ],
+          Return(v(4)),
+        ),
+      ],
+    );
+    // LDRH W0, [X0, X1, LSL #1] is invalid for a byte offset.
+    final words = _words(f);
+    if (scale == -2) {
+      expect(words, [0x78617800, 0xd65f03c0]);
+    } else {
+      expect(words, isNot(contains(0x78617800)));
+    }
+  }
 }
 
 void _floatingPair() {
