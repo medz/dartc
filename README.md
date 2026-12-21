@@ -329,9 +329,10 @@ final build = await buildExecutable(
 final bytes = build.bytes;
 ```
 
-For file supplies, check `assets.assemble(target.label)` before writing
-the executable. Call `placeBeside(outputPath)` on the resulting assembly
-to deploy its libraries. A placement without matching supplies raises
+For file supplies, call `assets.assemble(target.label)` and await
+`placeBeside(outputPath, publish)` on the result. `publish` writes the
+executable. It runs once every library is ready and before any replaces an
+older one. A placement without matching supplies raises
 `AssetFailure`.
 
 ### Native parallelism

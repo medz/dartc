@@ -49,7 +49,7 @@ int main(void) {
 
   double nan = root(-1), infinity = -logarithm(0);
   if (!invalid(nan) || infinity <= DBL_MAX ||
-      angle(infinity, DBL_MAX) != pi / 2 || angle(DBL_MAX, infinity) != 0 ||
+      angle(infinity, DBL_MAX) != pi / 2 || bits(angle(DBL_MAX, infinity)) != 0 ||
       angle(infinity, -DBL_MAX) != pi / 2 || angle(DBL_MAX, -infinity) != pi ||
       !invalid(sine(infinity)) ||
       !near(exponential(0.5), 0x1.a61298e1e069cp+0) ||

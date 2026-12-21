@@ -295,7 +295,7 @@ void _assembly() {
   });
 }
 
-void _conflicts() {
+void _platforms() {
   test('a library for both Catalyst and macOS can load on macOS', () {
     final bytes = _machO(platforms: [6, 1]);
     final assembly = _assemble(
@@ -305,7 +305,9 @@ void _conflicts() {
     );
     expect(assembly.files.keys, ['lib/libx.dylib']);
   });
+}
 
+void _conflicts() {
   test('a moved bundle cannot alias a different image by install name', () {
     const install = '/other app/lib/次.dylib';
     final arm = _machO(installName: install);
@@ -342,6 +344,11 @@ void _conflicts() {
     final b = _file('b.so', _elf(62, soname: soname));
     final supplies = ['a=$a', 'b=$b'];
     expect(_assemble(['b'], supplies, 'linux_x64').files, hasLength(1));
+    final nested = _file('c.so', _elf(62, soname: r'$ORIGIN/lib/x/lib/b.so'));
+    expect(
+      _assemble(['b', 'c'], ['b=$b', 'c=$nested'], 'linux_x64').files,
+      hasLength(2),
+    );
     expect(
       () => _assemble(['a', 'b'], supplies, 'linux_x64'),
       throwsA(
@@ -496,30 +503,27 @@ void _placement() {
     }
   });
 
-  test(
-    'a failed rename identifies the asset and leaves no staging file',
-    () async {
-      final destination = Directory('${_work.path}/out/lib/libx.so')
-        ..createSync(recursive: true);
-      await expectLater(
-        assembly.placeBeside(executable, () async {}),
-        throwsA(
-          isA<AssetFailure>().having(
-            (e) => e.message,
-            'message',
-            allOf(
-              startsWith('Asset a: '),
-              contains('lib/libx.so'),
-              contains(destination.path),
-              contains('OS Error'),
-            ),
+  test('a directory in the way is told before the executable is out', () async {
+    final destination = Directory('${_work.path}/out/lib/libx.so')
+      ..createSync(recursive: true);
+    await expectLater(
+      assembly.placeBeside(executable, () async => fail('published')),
+      throwsA(
+        isA<AssetFailure>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            startsWith('Asset a: '),
+            contains('lib/libx.so'),
+            contains(destination.path),
+            endsWith('it is a directory'),
           ),
         ),
-      );
-      expect(destination.parent.listSync().map((f) => f.path), [
-        destination.path,
-      ]);
-      expect(destination.existsSync(), isTrue);
-    },
-  );
+      ),
+    );
+    expect(destination.parent.listSync().map((f) => f.path), [
+      destination.path,
+    ]);
+    expect(destination.existsSync(), isTrue);
+  });
 }

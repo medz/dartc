@@ -137,20 +137,20 @@ final class AssetAssembly._(
       return lib.createTempSync('.dartc-');
     });
     try {
-      // Let the destination volume decide which names alias one another.
-      // Claim all names in a private directory before replacing any library.
       final staged = {
         for (final MapEntry(key: name, value: bytes) in files.entries)
-          name: _placing(
-            name,
-            directory,
-            () =>
-                File(
-                    '${stage.path}/${name.substring(name.lastIndexOf('/') + 1)}',
-                  )
-                  ..createSync(exclusive: true)
-                  ..writeAsBytesSync(bytes, flush: true),
-          ),
+          name: _placing(name, directory, () {
+            // No file can replace a directory. Tell before publishing.
+            if (Directory('$directory/$name').existsSync()) {
+              throw FileSystemException('it is a directory');
+            }
+            // Let the destination volume decide which names alias one another.
+            // Claim all names in a private directory first.
+            final leaf = name.substring(name.lastIndexOf('/') + 1);
+            return File('${stage.path}/$leaf')
+              ..createSync(exclusive: true)
+              ..writeAsBytesSync(bytes, flush: true);
+          }),
       };
       await publish();
       for (final MapEntry(key: name, value: file) in staged.entries) {
@@ -178,8 +178,12 @@ AssetAssembly _assemble(AssetDemands demands, String target) {
   final files = <String, Uint8List>{};
   final owners = <String, String>{};
   final installNames = <String, String>{};
-  // How the names that can satisfy a placed library start.
-  final claim = target.startsWith('linux') ? r'$ORIGIN/lib/' : '/';
+  // The names that can satisfy a library in this bundle. glibc compares a
+  // SONAME with the unexpanded argument of dlopen. dyld compares absolute
+  // paths, and moving the executable can make any prefix its directory.
+  final claim = target.startsWith('linux')
+      ? RegExp(r'^\$ORIGIN/(lib/[^/]+)$')
+      : RegExp(r'^/(?:.*/)?(lib/[^/]+)$');
   final report = <String>[
     if (demands.anyId)
       'DynamicLibrary.codeAsset may name any asset, so every supply is placed.',
@@ -214,9 +218,7 @@ AssetAssembly _assemble(AssetDemands demands, String target) {
       throw AssetFailure('Asset $id: $reason (${supply.path})');
     }
     final name = 'lib/${supply.name}';
-    if (image.installName case final install? when install.startsWith(claim)) {
-      installNames[name] = install;
-    }
+    if (image.installName case final install?) installNames[name] = install;
     if (files[name] case final other?) {
       final owner = owners[name]!;
       final first = demands.supplies[owner] as LibraryFile;
@@ -237,13 +239,9 @@ AssetAssembly _assemble(AssetDemands demands, String target) {
     owners[name] ??= id;
   }
   // A loader can satisfy a path from a resident image's own name, even
-  // when the requested file is absent. dyld compares absolute paths, and
-  // moving the executable can make any prefix the directory of this bundle.
-  // glibc compares a SONAME with the unexpanded argument of dlopen.
+  // when the requested file is absent.
   for (final MapEntry(key: file, value: install) in installNames.entries) {
-    final at = install.lastIndexOf('/lib/');
-    if (at < 0) continue;
-    final path = install.substring(at + 1);
+    final path = claim.firstMatch(install)?.group(1);
     if (owners[path] case final id? when path != file) {
       throw AssetFailure(
         'Asset ${owners[file]} ($file) declares install name $install, '
