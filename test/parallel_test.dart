@@ -175,13 +175,24 @@ void main() {
       await observe(
         program,
         '1954913424\n',
-        args: ['24000000', '24000001'],
+        args: ['0', '24000000', '24000001'],
         serial: serial,
       );
+      // The do statement and the for statement left by a break compute the
+      // same sums. Neither shape has a proof of termination yet, and the
+      // step counter has no bound at all, so all three stay serial.
+      for (final kind in ['1', '2']) {
+        await observe(
+          program,
+          '1954913424\n',
+          args: [kind, '24000000', '24000001'],
+          serial: true,
+        );
+      }
       await observe(
         program,
         '1656\n',
-        args: ['837799', 'steps', '9780657630'],
+        args: ['3', '837799', '9780657630'],
         serial: true,
       );
     }

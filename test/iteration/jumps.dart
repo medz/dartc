@@ -32,6 +32,15 @@ int firstStepOver(int limit) {
   }
 }
 
+/// A condition of boolean literals that is true never fails either.
+int firstCubeOver(int limit) {
+  var i = 0;
+  do {
+    i++;
+    if (i * i * i > limit) return i;
+  } while (!false && (false || true));
+}
+
 /// A continue in a do statement still evaluates the condition.
 int skipThirds(int n) {
   var sum = 0, i = 0;
@@ -179,4 +188,5 @@ void main(List<String> arguments) {
   print(failing(n));
   print(failing(1000));
   print(shorted(n));
+  print(firstCubeOver(n));
 }
