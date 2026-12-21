@@ -293,6 +293,46 @@ library must not mix allocators.
   [public finalizer contract](../src/sdk/std/lib/ffi/native_finalizer.dart)
   for the distinction between a live resource and a detached one.
 
+### When can the process own an allocation?
+
+Start with [this caller](https://github.com/medz/dartc/blob/98d68f9cda86957ba395b084ffe66ad3f71933dc/.github/standalone-witness/choice.dart).
+Its main function allocates one byte, stores 42, reads the byte
+through a typed pointer and frees it. A separate function opens
+`./optional.so`. Compare removing the call, guarding it with
+`false`, guarding it with `2 * 3 == 5` and inspecting the command
+arguments. The first three leave no call to a provider in the selected
+functions. The fourth can open the library. Keeping all discovered
+functions for the decision could import the loader even after the path
+string disappeared.
+
+The first comparison used a native ARM64 Linux guest on an Apple
+M3 Max. The x64 column in that comparison measures only the file.
+The independent
+[native probe](https://github.com/medz/dartc/blob/98d68f9cda86957ba395b084ffe66ad3f71933dc/.github/workflows/linux-standalone.yml) ran both architectures.
+The [recordings](https://github.com/medz/dartc/actions/runs/50698579528) under `results/` confirm the
+new sizes on both native hosts, with 152 native tests passing on each.
+
+| Compiler | ARM64 default or strict | ARM64 strict plain | x64 default or strict | x64 strict plain |
+| --- | ---: | ---: | ---: | ---: |
+| [`b5e6c2d7`](https://github.com/medz/dartc/commit/b5e6c2d76e48c87bb7ad156bf7b7ad4fc690ce0e) | 3,392 | 3,792 | 3,264 | 3,584 |
+| [`98d68f9c`](https://github.com/medz/dartc/commit/98d68f9cda86957ba395b084ffe66ad3f71933dc) | 2,184 | 2,568 | 2,056 | 2,376 |
+
+Plain adds `--no-simplify-mir` to `--only-ssa`. All commands also
+pass `--report-backend`. For each mode the two dead calls now produce
+the same bytes as removing the call. In `reached/` the empty-root
+probe checks the executable mappings and the output 42. Supplying a
+live argument must still yield three lines, open, close and 42.
+
+In the [exchange caller](https://github.com/medz/dartc/blob/98d68f9cda86957ba395b084ffe66ad3f71933dc/.github/standalone-witness/exchange.dart),
+a process allocation happens *before* the decision to load a library.
+[The provider](https://github.com/medz/dartc/blob/98d68f9cda86957ba395b084ffe66ad3f71933dc/.github/standalone-witness/exchange.c) reads the
+last of 32 bytes, allocates its reply, writes the incremented value
+and releases its input. Dart closes the library, reads 42 and releases
+the reply. Both releases must use the same allocator as the original
+allocation. Without an argument the caller releases its own allocation
+and prints 7. With an argument and no provider it must fail at the
+open, with `ArgumentError` and no stdout.
+
 ### Explicit dynamic lookup is still a dependency
 
 An unqualified `process()` lookup can refer to a symbol supplied by
@@ -315,7 +355,8 @@ not supply a public loader API. The
 without a preload and 42, 2, 5 with the independent library.
 This covers absence, presence and a lookup after close.
 The middle 2 exposes `cos` from an implicit math dependency at
-this revision. This is an outstanding dependency. An application
+this revision. The callback run below retests it after #415.
+An application
 does not request a math library merely by looking up a name.
 
 The code asset probe in the [startup and asset run](https://github.com/medz/dartc/actions/runs/50668335553)
@@ -328,6 +369,74 @@ paths. The lookup caller prints true twice. At this revision the
 ordinary compiler reports `legacy` on the callers. The strict compiler
 refuses them at `program.dart:12:22` or `code_asset.dart:4:3`. An SSA
 provider alone cannot establish native support for these callers.
+
+### Closed callbacks and C hosts
+
+The [callback run](https://github.com/medz/dartc/actions/runs/50696438986) uses
+[the compiler and probes at `6100823f`](https://github.com/medz/dartc/blob/6100823f973a8e6c864aa3f9cdb8192638868c47/.github/workflows/linux-standalone.yml)
+after [#415](https://github.com/medz/dartc/pull/415).
+Each Linux host passed 54 callback, library and parallel tests.
+The command and the C host have different obligations.
+
+* [The owner](../test/callbacks/owner.dart) and
+  [the inbox](../test/callbacks/inbox.dart) materialize the native
+  entries in a command that opens no library. Under
+  `callbacks/isolated/`, default, strict and strict without MIR
+  simplification run as uid 65534 with just the program in the root.
+  Both closing twice and clearing `keepIsolateAlive` finish normally.
+  With a live registration, the observer waits for a real sleep after
+  the answer, then sends SIGTERM. It records `gettid` and `ppoll` for
+  the owner and a futex wait for the inbox. These commands exercise
+  startup, waiting and closure. The programs below exercise delivery.
+* [The C host](../test/callbacks/host.c) invokes the local entry and
+  posts from a different thread to the listener. The wrong-thread
+  control catches SIGABRT and exits with 73. The Linux listener uses
+  the same private queue at both ends. The owner links its one-use
+  wait record under the mutex. The producer unlinks it, sets the word
+  and wakes one waiter before releasing the mutex. A wake before the
+  kernel wait makes the comparison fail. A wake without publication
+  cannot pass the owner's check after it reacquires the mutex.
+* [The re-entry caller](../test/library/reentry.c) has two C threads.
+  A nested call can acquire recursively only while the calling thread
+  owns the lock. Its outer frame keeps the owner alive. The outermost
+  release clears the owner before unlocking. An exit handler calls back
+  with an outer frame still suspended. See `callbacks/reentry/` for
+  the two output lines, 33 and 4950, across all three library kinds and
+  three modes. The files supplied to C have no undefined service.
+  The caller itself uses pthreads.
+
+On ARM64 a listener needs the ticket operation. The
+[observer](https://github.com/medz/dartc/blob/6100823f973a8e6c864aa3f9cdb8192638868c47/.github/standalone-witness/maps.c)
+reads `AT_HWCAP` on the initial stack at process entry. In the strict
+run it saw `0xeeffffff` there and in the program's capability word.
+For the counterexample it withheld just HWCAP_ATOMICS, producing
+`0xeefffeff` at both points. The listings select LDADDAL and the
+LDAXR loop respectively. This checks the branch condition and both
+instruction sequences. It does not count retired instructions.
+
+### Which external names still require a provider?
+
+At `6100823f`, `callbacks/imports/provider.log` records both a process
+lookup and an explicit open of `libc.so.6`. Both returned 79241 for
+`labs(-79241)` and reported `hypot` absent on both hosts. This resolves
+the extra libm seen in the earlier process probe. The ELF reports still
+show the interpreter, libc and references to `__libc_start_main`,
+`dlopen`, `dlsym`, `dlclose` and `exit`. Count the process case as a
+remaining compiler dependency.
+
+At `98d68f9c` the same `cos` probe as above prints 1, 4, 5 without
+a preload and 42, 4, 5 with either provider. Neither the process
+lookup nor the named lookup added libm to the maps. See
+`maps/strict.{none,bare,with-libc}.process` and the matching `.maps`
+files in the [reachability run](https://github.com/medz/dartc/actions/runs/50698579528).
+
+Direct unresolved references in a caller-supplied object are different.
+The caller reads the address of `signgam` and checks it against the
+provider's address. The explicit functions return 9 for `sqrt(81)`, 2
+for `ceil(1.25)`, 5 for `hypot(3,4)` and 7 for `fmaximum(-12,7)`.
+See `data.elf`, `direct.elf`, `modern.elf` and the actual loader trace
+under `callbacks/imports/`. Removing these imports on the strength of
+the lookup examples would break a real caller.
 
 ## What the compiler itself still imports
 
