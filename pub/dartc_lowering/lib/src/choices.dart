@@ -138,6 +138,31 @@ extension on _Lowering {
           b.id,
   };
 
+  /// Whether both this arm and its alternative can run on every path. Two
+  /// steps of arithmetic take less time than a mispredicted branch. A shift
+  /// is one step, but a division that needs the divider is not.
+  bool _evaluable(BasicBlock<WordOp> arm, Map<ValueId, int> constants) {
+    var steps = 0;
+    for (final (_, op) in arm.definitions) {
+      switch (op) {
+        case ConstI64() || CompareI64() || SelectI64():
+          break;
+        case AddI64() || SubI64() || AndI64() || OrI64() || XorI64():
+          steps++;
+        case MulI64(:final right) when constants.containsKey(right):
+          steps++;
+        case UnsignedDivideI64(:final right)
+            when _isPowerOfTwo(constants[right]):
+          steps++;
+        default:
+          return false;
+      }
+    }
+    return steps <= 2;
+  }
+
+  bool _isPowerOfTwo(int? n) => n != null && n > 0 && n & (n - 1) == 0;
+
   /// Fold only private arms with total word operations. A load, call,
   /// store or second entry ends the fold.
   Iterable<BasicBlock<WordOp>> _carriedChoices() {
@@ -145,9 +170,13 @@ extension on _Lowering {
     final returns = _shareEpilogue;
     if (joins.isEmpty && !returns) return _blocks;
     final parents = <BlockId, int>{};
+    final constants = <ValueId, int>{};
     for (final b in _blocks) {
       for (final edge in b.end.edges) {
         parents[edge.block] = (parents[edge.block] ?? 0) + 1;
+      }
+      for (final (id, op) in b.definitions) {
+        if (op case ConstI64(:final bits)) constants[id] = bits;
       }
     }
     final blocks = <BlockId, BasicBlock<WordOp>>{};
@@ -159,12 +188,7 @@ extension on _Lowering {
       if (b == null ||
           b.parameters.isNotEmpty ||
           parents[b.id] != 1 ||
-          b.definitions.any(
-            (d) => switch (d.$2) {
-              ConstI64() || CompareI64() || SelectI64() => false,
-              _ => true,
-            },
-          )) {
+          !_evaluable(b, constants)) {
         return null;
       }
       return switch (b.end) {

@@ -49,6 +49,7 @@ void main() {
   test('an indirect call protects the address from argument moves', _indirect);
 
   test('a live sign can choose the magnitude and decide the exit', _sign);
+  test('a choice takes only its own increment', _increment);
   test('shifted operands preserve bit order and subtraction order', _shifts);
 
   test('a select uses the zero register and the flags of an adjacent AND', () {
@@ -212,6 +213,32 @@ void _sign() {
   expect(words[1] & ~31, 0xda80a400);
   expect(words[1] & 31, isNot(0));
   expect(words[2] & 0xff00001f, 0xb6000000);
+}
+
+/// An increment joins a choice that uses it, and only that one.
+void _increment() {
+  const v = ValueId.new;
+  int choices(ValueId yes, ValueId no, ValueId result) => _words(
+    LirFunction(
+      (library: 'test', name: 'increment'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1), v(2)],
+          [
+            (v(3), ConstI64(1)),
+            (v(4), AddI64(v(0), v(3))),
+            (v(5), SelectI64(v(2), yes, no)),
+            (v(6), AddI64(v(5), result)),
+          ],
+          Return(v(6)),
+        ),
+      ],
+    ),
+  ).where((w) => w & 0xffe00c00 == 0x9a800400).length;
+  expect(choices(v(4), v(1), v(1)), 1);
+  expect(choices(v(1), v(4), v(1)), 1);
+  expect(choices(v(0), v(1), v(4)), 0);
 }
 
 /// The cold edge moves the loaded link where the cold block starts. Inline,

@@ -79,17 +79,7 @@ extension on FunctionEmitter {
           return j - i + 1;
         }
       }
-      if (first is SubI64 &&
-          _allocation.constants[first.left] == 0 &&
-          next is SelectI64 &&
-          next.ifTrue == id &&
-          next.ifFalse == first.right) {
-        final d = _target(out);
-        final holds = _condition(next.condition);
-        _words.add(negateIf(d, _read(first.right, _left), holds));
-        _write(out, d);
-        return 2;
-      }
+      if (next is SelectI64 && _alters(id, first, out, next)) return 2;
     }
     if (first is UnsignedDivideI64 &&
         _allocation.remainder(defs, i) != null &&
@@ -109,6 +99,38 @@ extension on FunctionEmitter {
       }
     }
     return _paired(defs[i], defs[i + 1]) ? 2 : 0;
+  }
+
+  /// A choice can negate or increment its second value in one instruction.
+  bool _alters(ValueId id, WordOp first, ValueId out, SelectI64 choice) {
+    final SelectI64(:condition, :ifTrue, :ifFalse) = choice;
+    final constants = _allocation.constants;
+    if (condition == id || ifTrue != id && ifFalse != id) return false;
+    if (first is SubI64 &&
+        constants[first.left] == 0 &&
+        ifTrue == id &&
+        ifFalse == first.right) {
+      final holds = _condition(condition);
+      final d = _target(out);
+      _words.add(negateIf(d, _read(first.right, _left), holds));
+      _write(out, d);
+      return true;
+    }
+    if (first is AddI64 && constants[first.right] == 1) {
+      final holds = _condition(condition), last = ifFalse == id;
+      final d = _target(out);
+      _words.add(
+        selectIncrement(
+          d,
+          _wordRegister(last ? ifTrue : ifFalse, _left),
+          _wordRegister(first.left),
+          last ? holds : holds.inverse,
+        ),
+      );
+      _write(out, d);
+      return true;
+    }
+    return false;
   }
 
   /// A negated comparison or a bit field takes one instruction.
@@ -212,6 +234,10 @@ extension on FunctionEmitter {
       }
       final bits = exponentOf(factor.$2 + 1);
       if (bits == null) return false;
+      // 3x and a small constant take two additions without a register.
+      if (exponentOf(factor.$2 - 1) != null && _immediate(other) != null) {
+        return false;
+      }
       final a = _read(factor.$1, _left), b = _read(other, _right);
       _words
         ..add(subRegisters(_right, b, a))

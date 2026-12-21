@@ -143,42 +143,99 @@ _Count? _countedWork(MirFunction body, {required bool allowIncreasing}) {
     return null;
   }
   final header = loop ? body.blocks[1] : first;
-  final end = header.end;
-  if (end is! Branch) return null;
   final ops = body.indexDefinitions();
   if (ops.values.any((op) => _self(op, body)) &&
       (loop || _makesFrameStorage(body))) {
     return null;
   }
   if (header.definitions.any((d) => _self(d.$2, body))) return null;
+  if (allowIncreasing && loop) {
+    final count = _testedLast(body, header, entry.edge, ops);
+    if (count != null) return count;
+  }
+  final end = header.end;
+  if (end is! Branch) return null;
   if (allowIncreasing && loop && body.blocks.length == 6) {
     final parameter = _groupedCounter(body, ops);
     if (parameter != null) return (counter: parameter, iterations: 0);
   }
   if (allowIncreasing && loop) {
-    final test = ops[end.condition];
+    final (test, :holds) = _comparison(end.condition, ops);
     if (test is IntLess) {
       final index = header.parameters.indexOf(test.left);
-      bool advances(List<ValueId> args) => switch (ops[args[index]]) {
-        IntAdd(:final left, :final right) =>
-          left == test.left && _literalIs(ops[right], 1),
-        _ => false,
-      };
+      bool advances(List<ValueId> args) =>
+          _isNext(ops[args[index]], test.left, ops);
       // From zero, a unit step cannot wrap before reaching a positive
       // signed bound. Both arms of a conditional update must still step.
       if (index >= 0 &&
           _literalIs(ops[entry.edge.arguments[index]], 0) &&
-          _paths(body, header, end, true, advances)) {
-        final parameter = body.parameters.indexOf(test.right);
-        if (parameter >= 0) return (counter: parameter, iterations: 0);
-        if (ops[test.right] case IntLiteral(:final value)) {
-          return (counter: null, iterations: value < 0 ? 0 : value);
-        }
+          _paths(body, header, end, holds, advances)) {
+        return _countTo(body, test.right, ops);
       }
     }
   }
   final counter = _countdown(body, header, end, ops, loop ? entry.edge : null);
   return counter == null ? null : (counter: counter, iterations: 0);
+}
+
+/// The comparison that [condition] makes, and its result where [condition]
+/// is true. The front end compares the opposite test with zero.
+(MirOp?, {bool holds}) _comparison(
+  ValueId condition,
+  Map<ValueId, MirOp> ops,
+) => switch (ops[condition]) {
+  WordEquals(:final left, :final right)
+      when ops[left] is IntLess && _literalIs(ops[right], 0) =>
+    (ops[left], holds: false),
+  final test => (test, holds: true),
+};
+
+bool _isNext(MirOp? op, ValueId counter, Map<ValueId, MirOp> ops) =>
+    op is IntAdd && op.left == counter && _literalIs(ops[op.right], 1);
+
+/// The bound is the same in every iteration only outside the loop.
+_Count? _countTo(MirFunction body, ValueId bound, Map<ValueId, MirOp> ops) {
+  final parameter = body.parameters.indexOf(bound);
+  if (parameter >= 0) return (counter: parameter, iterations: 0);
+  return switch (ops[bound]) {
+    IntLiteral(:final value) => (
+      counter: null,
+      iterations: value < 0 ? 0 : value,
+    ),
+    _ => null,
+  };
+}
+
+/// A loop that repeats only once its next count, from zero in unit steps,
+/// is below a fixed bound. The first iteration needs no test, and no step
+/// that passes one can wrap.
+_Count? _testedLast(
+  MirFunction body,
+  BasicBlock<MirOp> header,
+  Edge entry,
+  Map<ValueId, MirOp> ops,
+) {
+  for (final (index, start) in entry.arguments.indexed) {
+    if (!_literalIs(ops[start], 0)) continue;
+    final counter = header.parameters[index];
+    ValueId? bound;
+    bool continues(Branch end, bool ifTrue) {
+      final (test, :holds) = _comparison(end.condition, ops);
+      return test is IntLess &&
+          holds == ifTrue &&
+          _isNext(ops[test.left], counter, ops) &&
+          (bound ??= test.right) == test.right;
+    }
+
+    final paths = _follow(
+      body,
+      header,
+      (args) => _isNext(ops[args[index]], counter, ops),
+      continues,
+    );
+    if (paths?[header.id] == _Path.tested) return _countTo(body, bound!, ops);
+  }
+  return null;
 }
 
 /// A counted loop split into whole groups and a scalar tail. Re-establish
@@ -218,8 +275,8 @@ int? _countdown(
   Edge? entry,
 ) {
   bool literal(ValueId id, int value) => _literalIs(ops[id], value);
-  final test = ops[end.condition];
-  final (ValueId n, bool runsIfTrue) = switch (test) {
+  final (test, :holds) = _comparison(end.condition, ops);
+  final (ValueId n, bool runsIfHolds) = switch (test) {
     IntLess(:final left, :final right) when literal(right, 1) => (left, false),
     IntLess(:final left, :final right) when literal(left, 0) => (right, true),
     WordEquals(:final left, :final right) when literal(right, 0) => (
@@ -243,7 +300,17 @@ int? _countdown(
       left == n && literal(right, -1) || right == n && literal(left, -1),
     _ => false,
   };
-  return _paths(body, header, end, runsIfTrue, decreases) ? counter : null;
+  return _paths(body, header, end, runsIfHolds == holds, decreases)
+      ? counter
+      : null;
+}
+
+/// What every path from a block does: returns, begins another iteration,
+/// or passes a test that allows one.
+enum _Path() {
+  returns,
+  repeats,
+  tested,
 }
 
 bool _paths(
@@ -253,21 +320,36 @@ bool _paths(
   bool runsIfTrue,
   bool Function(List<ValueId>) advances,
 ) {
-  final steps = <BlockId, bool>{};
+  final paths = _follow(body, header, advances);
+  final (runs, leaves) = runsIfTrue ? (end.yes, end.no) : (end.no, end.yes);
+  return paths?[runs.block] == _Path.repeats &&
+      paths?[leaves.block] == _Path.returns;
+}
+
+/// The path of each block after [header], and of the header too if its
+/// test is not the loop's own but one that [continues] finds later.
+Map<BlockId, _Path>? _follow(
+  MirFunction body,
+  BasicBlock<MirOp> header,
+  bool Function(List<ValueId>) advances, [
+  bool Function(Branch, bool)? continues,
+]) {
+  final paths = <BlockId, _Path>{};
   for (final block in body.blocks.reversed) {
-    if (block == header) break;
-    final step = _step(
+    if (block == header && continues == null) break;
+    final path = _step(
       body,
       block,
       header == body.blocks.first ? null : header.id,
-      steps,
+      paths,
       advances,
+      continues,
     );
-    if (step == null) return false;
-    steps[block.id] = step;
+    if (path == null) return null;
+    paths[block.id] = path;
+    if (block == header) break;
   }
-  return steps[end.yes.block] == runsIfTrue &&
-      steps[end.no.block] == !runsIfTrue;
+  return paths;
 }
 
 /// The counter starts with the entry argument. Each trip through the true
@@ -308,12 +390,13 @@ bool _literalIs(MirOp? op, int n) => op is IntLiteral && op.value == n;
 
 /// Every path below the test either returns or repeats, never both.
 /// A missing destination in the reverse walk is another cycle.
-bool? _step(
+_Path? _step(
   MirFunction body,
   BasicBlock<MirOp> block,
   BlockId? header,
-  Map<BlockId, bool> steps,
+  Map<BlockId, _Path> paths,
   bool Function(List<ValueId>) advances,
+  bool Function(Branch, bool)? continues,
 ) {
   final calls = block.definitions.where((d) => _self(d.$2, body));
   if (calls.isNotEmpty) {
@@ -324,19 +407,30 @@ bool? _step(
             (block.end as Return).value == id &&
             body.signature.returnsDouble == signature.returnsDouble &&
             advances(arguments)) {
-      return true;
+      return .repeats;
     }
     return null;
   }
-  return switch (block.end) {
-    Return() => false,
-    Jump(:final edge) when edge.block == header =>
-      advances(edge.arguments) ? true : null,
-    Jump(:final edge) => steps[edge.block],
-    Branch(:final yes, :final no) when steps[yes.block] == steps[no.block] =>
-      steps[yes.block],
-    _ => null,
-  };
+  _Path? after(Edge edge) => edge.block != header
+      ? paths[edge.block]
+      : advances(edge.arguments)
+      ? .repeats
+      : null;
+  switch (block.end) {
+    case Return():
+      return .returns;
+    case Jump(:final edge):
+      return after(edge);
+    case final Branch end:
+      final yes = after(end.yes), no = after(end.no);
+      if (yes == no) return yes;
+      final repeats =
+          yes == .repeats && no == .returns ||
+          yes == .returns && no == .repeats;
+      return repeats && (continues?.call(end, yes == .repeats) ?? false)
+          ? .tested
+          : null;
+  }
 }
 
 /// A closed count and invariant arguments. The call can still have effects

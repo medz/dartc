@@ -120,7 +120,7 @@ extension on _Builder {
     final stored = _storage(v, kind);
     final word = _convert(value, kind, stored);
     if (_cells.containsKey(v)) {
-      if (_iteration != null || kind == _Value.aggregate) {
+      if ((_breakable?.repeats ?? false) || kind == _Value.aggregate) {
         throw const _OutsideSlice();
       }
       _writeCaptured(v, word);

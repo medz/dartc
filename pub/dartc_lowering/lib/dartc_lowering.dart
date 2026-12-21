@@ -106,7 +106,6 @@ final class _Lowering(
   /// The first read of a String's header serves every block it dominates.
   final _stringViews =
       <ValueId, ({BlockId block, ValueId wide, ValueId? payload})>{};
-  late final _dominators = Dominators(function.blocks);
   late final _indexedStrings = {
     for (final op in _sources.values.whereType<StringUnit>()) op.value,
   };
@@ -346,11 +345,13 @@ final class _Lowering(
     IntMultiply() => switch ((_sources[left], _sources[right])) {
       (IntLess() || WordEquals(), _) => SelectI64(left, right, _number(0)),
       (_, IntLess() || WordEquals()) => SelectI64(right, left, _number(0)),
+      // Targets read a constant factor from the right.
+      (IntLiteral(), _) => MulI64(right, left),
       _ => MulI64(left, right),
     },
     IntAnd() => AndI64(left, right),
     IntModulo() => _modulo(left, right, _sourceBlock),
-    IntQuotient() => _truncate(left, right),
+    IntQuotient() => _truncate(left, right, _sourceBlock),
     IntShiftLeft() => SelectI64(
       _add(SignedLessI64(right, _number(64))),
       _add(ShiftLeftI64(left, right)),

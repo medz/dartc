@@ -51,6 +51,55 @@ void main() {
           },
         );
 
+        // [Break](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19552-L19579)
+        // and [continue](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19582-L19613)
+        // go to the statement their label names, or else to the innermost
+        // one. Each number below is one function of jumps.dart.
+        test('jumps leave the statement they name, strict $strict', () async {
+          final exe = await _compile('jumps', strict, optimize);
+          for (final (n, lines) in [
+            (
+              '27',
+              '111 6 30 243 27 5943 54 1 48014 351 1372 378 55711 3 -12 2552 4',
+            ),
+            ('7', '16 3 9 19 7 63 14 1 22007 21 1022 28 28007 1 -12 512 2'),
+            ('1', '0 2 3 1 1 1 2 1 1001 0 1 1 1001 1 -12 2 2'),
+            ('0', '0 1 3 1 0 0 0 0 0 0 0 0 0 1 -12 0 1'),
+          ]) {
+            expect(await runTestProgram(exe, arguments: [n]), (
+              exitCode: 0,
+              stdout: '${lines.replaceAll(' ', '\n')}\n',
+              stderr: '',
+            ), reason: n);
+          }
+        });
+
+        // [~/ truncates](../src/sdk/std/lib/core/num.dart#L161-L172) and
+        // [% is never negative](../src/sdk/std/lib/core/num.dart#L132-L152), whatever a
+        // test before them shows about the sign.
+        test('division follows the sign, strict $strict', () async {
+          final exe = await _compile('signs', strict, optimize);
+          for (final (n, lines) in [
+            (
+              '-9223372036854775808',
+              '-1 -1 6148914691236517874 7 6148914691236517874 -3439820826636839128 -18014398509481984 0',
+            ),
+            ('-9', '-1 -1 -2999 7 -2999 -3937176761643359873 0 0'),
+            ('-2', '-1 -1 3 7 3 -7975732096329419834 0 0'),
+            ('-1', '-1 4 4 4 4 -5841185616474087737 0 0'),
+            ('0', '-1 0 0 0 0 5783551210217936680 0 0'),
+            ('1', '1 1 -1 1 1 -8927736523744783767 0 0'),
+            ('9', '3004 3004 -1 3004 3007 7614998695134039985 18 19'),
+            ('27', '9002 9002 7 9002 9011 5941527465327916355 36 111'),
+          ]) {
+            expect(await runTestProgram(exe, arguments: [n]), (
+              exitCode: 0,
+              stdout: '${lines.replaceAll(' ', '\n')}\n',
+              stderr: '',
+            ), reason: n);
+          }
+        });
+
         test('dartc reports an uncaught marker, strict $strict', () async {
           final exe = await _compile('uncaught', strict, optimize);
           final run = (await runTestProgram(exe, arguments: ['x']))!;

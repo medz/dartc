@@ -75,7 +75,36 @@ MirFunction _countUp({int step = 1, bool early = false}) {
   ]);
 }
 
+/// Repeats while the next count is below the bound, unless [skips] adds a
+/// path back that passes no test.
+MirFunction _doCountUp({bool skips = false}) {
+  const b = BlockId.new, v = ValueId.new;
+  return MirFunction(_loop, [
+    BasicBlock(
+      b(0),
+      [_n],
+      [(_one, IntLiteral(0)), (_c, IntLiteral(1))],
+      Jump(Edge(b(1), [_one])),
+    ),
+    BasicBlock(
+      b(1),
+      [_a],
+      [(_b, IntAdd(_a, _c)), (v(6), WordEquals(_a, _n))],
+      Branch(v(6), skips ? Edge(b(1), [_b]) : Edge(b(2)), Edge(b(2))),
+    ),
+    BasicBlock(b(2), [], [
+      (_test, IntLess(_b, _n)),
+    ], Branch(_test, Edge(b(1), [_b]), Edge(b(3)))),
+    BasicBlock(b(3), [], [], Return(_a)),
+  ]);
+}
+
 void main() {
+  test('a test after the body bounds only the paths that pass it', () {
+    expect(_work([_doCountUp()])[_loop]?.counter, 0);
+    expect(_work([_doCountUp(skips: true)]), isEmpty);
+  });
+
   test('a conditional accumulator preserves the count on every path', () {
     expect(_work([_countUp()])[_loop]?.counter, 0);
     expect(_work([_countUp(early: true)]), isEmpty);

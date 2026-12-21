@@ -10,11 +10,10 @@ Node? build(int n) => n == 0 ? null : Node(n, build(n - 1));
 int sum(Node? head) => head == null ? 0 : head.value + sum(head.next);
 
 Object? publish(Slot retained, Node? head, Object? proof) {
-  // pub/ does not build a labelled block yet, so this stays with the existing compiler.
-  once:
-  {
-    retained.writes++;
-    break once;
+  // pub/ does not build `switch` yet, so this stays with the existing compiler.
+  switch (retained.writes) {
+    default:
+      retained.writes++;
   }
   retained.first = head;
   return head == null ? null : proof;

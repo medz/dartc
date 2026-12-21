@@ -42,7 +42,7 @@ final class _Builder(
       element is ConstructorElement ||
       element.returnType is VoidType ||
       sources._discardsResult(element);
-  _Iteration? _iteration;
+  _Breakable? _breakable;
   _TestedReceiver? _tested;
   final _locals = <Element, ValueId>{};
   final _byteLists = <Element, _ByteList>{};
@@ -273,11 +273,7 @@ final class _Builder(
         _declare(variables);
         return false;
       case ReturnStatement(expression: final value?):
-        if (_void) {
-          _voidReturn(value);
-        } else {
-          _return(value);
-        }
+        _void ? _voidReturn(value) : _return(value);
         return true;
       case ReturnStatement() when _void:
         _finishVoid();
@@ -288,10 +284,12 @@ final class _Builder(
         return _loop(statement, body, condition);
       case DoStatement(:final condition, :final body):
         return _loop(statement, body, condition, testsFirst: false);
-      case BreakStatement(label: null):
-        return _leave(_iteration?.exits);
-      case ContinueStatement(label: null):
-        return _leave(_iteration?.steps);
+      case LabeledStatement():
+        return _labeled(statement);
+      case BreakStatement(:final target):
+        return _leave(target, breaking: true);
+      case ContinueStatement(:final target):
+        return _leave(target, breaking: false);
       case ExpressionStatement(:final expression):
         // Discarding an expression never inspects its result word.
         _expression(expression, passing: true);
