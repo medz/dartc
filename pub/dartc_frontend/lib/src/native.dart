@@ -18,7 +18,7 @@ bool _nativeCallback(DartType type) =>
 
 // Both platform ABIs put a size_t or a pointer in the first integer
 // argument register. Only the allocating call has a result word.
-Declaration? _resourceFunction(DartType? type) {
+Declaration? _resourceFunction(DartType? type, {bool typedPointers = false}) {
   if (type is! FunctionType ||
       type.nullabilitySuffix != .none ||
       type.typeParameters.isNotEmpty ||
@@ -26,15 +26,17 @@ Declaration? _resourceFunction(DartType? type) {
       !type.formalParameters.single.isRequiredPositional) {
     return null;
   }
+  bool pointer(DartType t) =>
+      typedPointers ? _ffi(t, 'Pointer') : _voidPointer(t);
   final arg = type.formalParameters.single.type;
-  if (_voidPointer(type.returnType) && _ffi(arg, 'Size')) return nativeAllocate;
-  if (_ffi(type.returnType, 'Void') && _voidPointer(arg)) return nativeFree;
+  if (pointer(type.returnType) && _ffi(arg, 'Size')) return nativeAllocate;
+  if (_ffi(type.returnType, 'Void') && pointer(arg)) return nativeFree;
   return null;
 }
 
 extension on _Builder {
-  // The C library supplies these process symbols on every supported host.
-  // Only the call is observable. No address escapes to a pointer operation.
+  // These exact process signatures pair allocation with release. A closed
+  // command can provide the pair itself. Neither function address escapes.
   Declaration? _processSymbol(MethodInvocation call) {
     if (call.target case InstanceCreationExpression(:final constructorName)
         when _directConstructor(constructorName) &&

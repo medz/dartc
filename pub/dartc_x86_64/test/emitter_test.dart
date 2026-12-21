@@ -50,7 +50,7 @@ void _floatingTests() {
   });
 }
 
-void main() {
+void _threadTests() {
   test('the System V thread pointer comes from FS at offset zero', () {
     final f = WordBuilder((library: 'test', name: 'thread'));
     final b = f.block();
@@ -78,8 +78,30 @@ void main() {
     const load = [0x48, 0x8b, 0x38], store = [0x48, 0x89, 0x38];
     expect(body.code, [0x48, 0x89, 0xf8, ...load, 0xf3, 0x90, ...store, 0xc3]);
   });
+}
 
+void main() {
+  _threadTests();
   _integerTests();
+
+  test('an acquire used as a branch compares the whole 32-bit word', () {
+    const id = (library: 'test', name: 'read');
+    final f = WordBuilder(id);
+    final b = f.block(), busy = f.block(), ready = f.block();
+    b.add(LoadAcquire32(b.add(DataAddress('first'))));
+    final flag = b.add(LoadAcquire32(b.add(DataAddress('second'))));
+    b.end = Branch(flag, busy.edge(), ready.edge());
+    busy.end = Return(busy.number(1));
+    ready.end = Return(ready.number(0));
+    final code = compileFunction(f.finish(), id.name, (d) => d.name);
+    // The discarded read still occurs. CMP uses RIP after its immediate.
+    expect(code.relocations.map((r) => (r.symbol, r.addend)), [
+      ('first', 0),
+      ('second', -1),
+    ]);
+    final at = code.relocations.last.offset;
+    expect(code.code.sublist(at - 2, at), [0x83, 0x3d]);
+  });
 
   test('a branch that returns the loaded byte must retain its value', () {
     const id = (library: 'test', name: 'flag');
@@ -102,6 +124,7 @@ void main() {
 
   test('a field used after a product still has its own register', _liveProduct);
   test('a paired link load can separate a field from its sum', _pairedSum);
+  test('only a low byte mask can test the low argument byte', _byteMask);
   _referenceTests();
 }
 
@@ -392,7 +415,31 @@ void _scaled() {
   expect(code.take(4), [0x48, 0x8d, 0x04, 0x7f]);
 }
 
+void _signChoice() {
+  List<int> body({bool reverse = false, bool invert = false}) {
+    const id = (library: 'test', name: 'choose');
+    final f = WordBuilder(id);
+    final b = f.block(2);
+    final [x, y] = b.parameters;
+    final z = b.add(AddI64(x, y)), zero = b.number(0);
+    final negative = b.add(
+      reverse ? SignedLessI64(zero, z) : SignedLessI64(z, zero),
+    );
+    b.end = Return(b.add(SelectI64(negative, invert ? z : y, invert ? y : z)));
+    return compileFunction(f.finish(), id.name, (d) => d.name).code;
+  }
+
+  // MAX + 1 is negative despite OF. MIN + (-1) is positive despite OF.
+  const add = [0x48, 0x89, 0xf8, 0x48, 0x01, 0xf0];
+  expect(body(), [...add, 0x48, 0x0f, 0x48, 0xc6, 0xc3]); // CMOVS
+  expect(body(invert: true), [...add, 0x48, 0x0f, 0x49, 0xc6, 0xc3]); // CMOVNS
+  // The opposite ordering must also distinguish equality.
+  final reversed = body(reverse: true);
+  expect(reversed.skip(reversed.length - 4), [0x0f, 0x4f, 0xc6, 0xc3]); // CMOVG
+}
+
 void _integerTests() {
+  test('selection can use the sign of a wrapped addition', _signChoice);
   test(
     'an immediate left operand compares in reversed order',
     _reversedImmediate,
@@ -469,8 +516,6 @@ void _integerTests() {
       0xc3,
     ]);
   });
-
-  test('only a low byte mask can test the low argument byte', _byteMask);
 }
 
 void _byteMask() {

@@ -31,6 +31,7 @@ enum Neon(final int opcode) {
   fcmgt2d(0x6ee0e400),
   cmeq4s(0x6ea08c00),
   cmgt4s(0x4ea03400),
+  dup16b(0x4e010c00),
   dup4s(0x4e040400),
   neg4s(0x6ea0b800),
   sshl4s(0x4ea04400),
@@ -323,6 +324,10 @@ final class Arm64Assembler([super.calls]) extends Assembler {
   void storeIndexed(int t, int n, int m, {bool float = false}) =>
       _emit(_indexed(a64.store(float ? t + a64.d0 : t, n, 0), m, false));
 
+  /// Stores the low bytes of [t]. An `.f32` is already in single precision.
+  void storeWidthAt(Access width, int t, int n, int m) =>
+      _emit(_indexed(a64.storeSized(t, n, width.bytes, 0), m, false));
+
   void storeWidth(
     Access width,
     int t,
@@ -341,6 +346,16 @@ final class Arm64Assembler([super.calls]) extends Assembler {
 
   void neon(Neon op, int d, int n, [int m = 0]) =>
       _registers(op.opcode, d, n, m);
+
+  /// LDP or STP of two 128-bit registers.
+  void vectorPair(int t, int u, int n, int offset, {required bool load}) =>
+      _emit(
+        (load ? 0xad400000 : 0xad000000) |
+            (offset ~/ 16 & 127) << 15 |
+            u << 10 |
+            n << 5 |
+            t,
+      );
 
   static bool vectorReaches(int offset) => offset.bitLength < 9;
 
@@ -362,11 +377,27 @@ final class Arm64Assembler([super.calls]) extends Assembler {
   @override
   void breakpoint() => _emit(0xd4200020);
 
+  void supervisorCall() => _emit(0xd4000001); // svc #0
+
+  /// The Linux synchronization word is 32 bits on both target ABIs.
+  void loadAcquireExclusive32(int t, int n) => _registers(0x885ffc00, t, n);
+
+  void storeReleaseExclusive32(int status, int t, int n) =>
+      _registers(0x8800fc00, t, n, status);
+
+  void clearExclusive() => _emit(0xd5033f5f);
+
   @override
   void call(String symbol) {
     noteRequest(symbol, 1, 0, 4);
     _refs.add(Relocation(offset, .call26, symbol));
     _emit(a64.call(0));
+  }
+
+  /// Branch to another fragment without writing the link register.
+  void tailCall(String symbol) {
+    _refs.add(Relocation(offset, .call26, symbol));
+    _emit(a64.branch(0));
   }
 
   void address(int d, String symbol) {

@@ -123,18 +123,18 @@ final class _Measurements(
 
   void run(List<String> names) {
     print('${_run('clang', ['--version']).split('\n').first}, $target');
-    void probe(String name, String source) {
-      build(name, [
-        if (Platform.isMacOS) '-dynamiclib' else ...['-shared', '-fPIC'],
-        source,
-        if (Platform.isLinux) '-ldl',
-      ]);
-    }
-
-    if (hot) probe('hot', '$_heap/hot.c');
-    build('clock', [if (hot) '-DHOT_PROBE="${path('hot')}"', '$_heap/clock.c']);
+    final insert = hot && Platform.isMacOS;
+    if (insert) build('hot', ['-dynamiclib', '$_heap/hot.c']);
+    build('clock', [
+      if (insert) '-DHOT_PROBE="${path('hot')}"',
+      '$_heap/clock.c',
+    ]);
     if (mode == 'check' || mode == 'crossover' || hot || mode == 'whole') {
-      probe('observe', 'test/parallel/observe.c');
+      if (Platform.isLinux) {
+        build('trace', ['test/parallel/linux.c']);
+      } else {
+        build('observe', ['-dynamiclib', 'test/parallel/observe.c']);
+      }
       if (mode == 'crossover') {
         _crossover();
         return;
@@ -355,11 +355,11 @@ final class _Measurements(
     String policy,
     int trips,
   ) {
-    final key = Platform.isMacOS ? 'DYLD_INSERT_LIBRARIES' : 'LD_PRELOAD';
+    final kernel = Platform.isLinux;
     final probe = Process.runSync(
-      path(id),
-      args,
-      environment: {key: path('observe')},
+      path(kernel ? 'trace' : id),
+      [if (kernel) path(id), ...args],
+      environment: {if (!kernel) 'DYLD_INSERT_LIBRARIES': path('observe')},
     );
     final lines = (probe.stderr as String).trim();
     final joined = lines.isNotEmpty;

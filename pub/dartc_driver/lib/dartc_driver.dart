@@ -75,6 +75,7 @@ part 'src/heap.dart';
 part 'src/managed.dart';
 part 'src/initializer_summary.dart';
 part 'src/library_object.dart';
+part 'src/export_order.dart';
 part 'src/parallel.dart';
 part 'src/program.dart';
 part 'src/foreign.dart';
@@ -206,6 +207,9 @@ final class ObjectPlan(
       scope: _code.simplifies && !collectsAlways,
       assets: assets,
     );
+    // A pruned branch may have sent a declaration to the frontend.
+    // Only retained callers can put this command in the host namespace.
+    if (_code.target.system == .linux) _code._bindProcess(selected);
     final reached = _references(selected, [root]);
     final missing = reached
         .where(
@@ -237,6 +241,11 @@ final class ObjectPlan(
       selected,
       heap,
       callbacks: (
+        thread: _code.target.system != .linux
+            ? .darwin
+            : selected.values.any((f) => f.callees.contains(openLibrary))
+            ? .linuxHost
+            : .linuxKernel,
         count: _mir.callbackCount,
         words: _mir.callbackWords,
         single: single ? listener : null,
@@ -342,7 +351,13 @@ final class ObjectPlan(
     final aliases = contract == null
         ? const <Declaration, String>{}
         : _aliases(bodies.keys);
-    _code._prepare(roots, bodies);
+    final allReturn = roots.every(total.contains);
+    final linux = _code.target.system == .linux;
+    _code._prepare(
+      roots,
+      bodies,
+      returningEntries: linux && !allReturn ? roots.toSet() : const {},
+    );
     final heap = _heapLayouts(bodies.values, _mir.layouts);
     if (heap.isNotEmpty) _nativeExits(bodies);
     final plan = _ExportPlan(
@@ -350,11 +365,8 @@ final class ObjectPlan(
       abis,
       heap: heap.isNotEmpty,
       bindings: layout.bytes.isNotEmpty,
-      reentrant: bodies.values.any(
-        (f) =>
-            f.blocks.any((b) => b.definitions.any((d) => d.$2 is ForeignCall)),
-      ),
-      allReturn: roots.every(total.contains),
+      allReturn: allReturn,
+      linux: linux,
       pure: pure,
     );
     final (code, _, _) = await _code._compile(
@@ -365,7 +377,7 @@ final class ObjectPlan(
       usesHeap: heap.isNotEmpty,
       everyAllocation: collectsAlways,
       hostLinked: true,
-      entries: plan.entered,
+      exports: plan,
     );
     contract?._checkBodies(_code.symbols, code.fragments, aliases);
     return _libraryObject(

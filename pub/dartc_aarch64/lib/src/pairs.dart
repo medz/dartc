@@ -27,8 +27,12 @@ extension on FunctionEmitter {
     return true;
   }
 
-  void _update(({int base, int index, bool words, int mask, bool set}) u) {
-    final change = u.set ? Logic.orr : Logic.and;
+  void _update(IndexedUpdate u) {
+    final change = switch (u.operation) {
+      .or => Logic.orr,
+      .and => Logic.and,
+      .xor => Logic.eor,
+    };
     _words
       ..add(wordAtIndex(_left, u.base, u.index, words: u.words))
       ..add(change.registers(_left, _left, u.mask))
@@ -53,7 +57,7 @@ extension on FunctionEmitter {
       }
       if (j == defs.length) return 0;
     }
-    if (_scaledSum(defs[i], defs[j])) return j - i + 1;
+    if (_scaledSum(defs, i, j)) return j - i + 1;
     final (out, next) = defs[j];
     if (_allocation.uses(id) == 1 && _allocation.uses(out) != 0) {
       if (_tested(id, first, defs[j])) return j - i + 1;
@@ -199,11 +203,59 @@ extension on FunctionEmitter {
     _words.add(multiply(d, _read(op.left, _left), _read(op.right, _right)));
   }
 
+  // The low word of a multiply-add depends only on the low words
+  // of its operands. Its high word must be dead on every path.
+  bool _lowWord(List<(ValueId, WordOp)> defs, int at) {
+    final sum = defs[at].$1;
+    if (_allocation.uses(sum) != 1) return false;
+    for (var i = at + 1; i < defs.length; i++) {
+      final op = defs[i].$2;
+      if (op is ConstI64) continue;
+      if (op is! AndI64 || op.left != sum && op.right != sum) return false;
+      final mask = _allocation.constants[op.left == sum ? op.right : op.left];
+      return mask != null && mask >= 0 && mask.bitLength <= 32;
+    }
+    return false;
+  }
+
+  int? _resident(ValueId value) {
+    final at = _allocation.locations[value];
+    return at != null && at.isRegister && at.register < d0 ? at.register : null;
+  }
+
+  // MADD reads all three registers before replacing the destination.
+  // Materialize two constants only if each needs one instruction or
+  // the separate multiply and add already need both in registers.
+  (int, int, int)? _sumOperands(
+    MulI64 product,
+    ValueId other,
+    (ValueId, int)? factor,
+  ) {
+    if (factor == null) {
+      final n = _resident(product.left), m = _resident(product.right);
+      final a = _resident(other);
+      return n == null || m == null || a == null ? null : (n, m, a);
+    }
+    final value = _resident(factor.$1);
+    final addend = _allocation.constants[other];
+    if (value == null || exponentOf(factor.$2 - 1) != null) return null;
+    final short =
+        addend != null && addend.bitLength <= 16 && factor.$2.bitLength <= 16;
+    if (!short &&
+        (addend != null && _immediate(other) != null ||
+            exponentOf(factor.$2 + 1) != null)) {
+      return null;
+    }
+    _constant(_left, factor.$2);
+    return (value, _left, _read(other, _right));
+  }
+
   /// A shift serving one addition or subtraction can be an operand.
   /// In word arithmetic (2^k - 1)x + y = (y - x) + (x << k).
-  bool _scaledSum((ValueId, WordOp) current, (ValueId, WordOp) next) {
-    final (id, scale) = current;
-    final (out, op) = next;
+  bool _scaledSum(List<(ValueId, WordOp)> defs, int i, int j) {
+    final (id, scale) = defs[i];
+    if (scale is! MulI64 && scale is! UnsignedDivideI64) return false;
+    final (out, op) = defs[j];
     final other = switch (op) {
       AddI64(:final left, :final right) ||
       SubI64(:final left, :final right) when right == id => left,
@@ -223,15 +275,17 @@ extension on FunctionEmitter {
       ),
       _ => null,
     };
-    if (factor == null || factor.$2 <= 1) return false;
-    final shift = exponentOf(factor.$2);
+    if (factor != null && factor.$2 <= 1) return false;
     final d = _target(out);
-    if (shift == null) {
-      if (op is! AddI64 || scale is! MulI64) return false;
-      if (_accumulates(d, factor, other)) {
+    final shift = factor == null ? null : exponentOf(factor.$2);
+    if (factor == null || shift == null) {
+      if (scale is! MulI64 || op is! AddI64) return false;
+      if (_sumOperands(scale, other, factor) case (final n, final m, final a)) {
+        _words.add(addProduct(d, n, m, a, narrow: _lowWord(defs, j)));
         _write(out, d);
         return true;
       }
+      if (factor == null) return false;
       final bits = exponentOf(factor.$2 + 1);
       if (bits == null) return false;
       // 3x and a small constant take two additions without a register.
@@ -256,28 +310,6 @@ extension on FunctionEmitter {
       _words.add(scale is UnsignedDivideI64 ? logicalRight(word) : word);
     }
     _write(out, d);
-    return true;
-  }
-
-  /// MADD consumes the addend without a dependent ADD. It needs a register
-  /// source, and no more instructions for the constants than the multiply.
-  /// Constants have no instruction at their definition, so they can
-  /// intervene.
-  bool _accumulates(int d, (ValueId, int) factor, ValueId other) {
-    final (source, n) = factor;
-    final value = _allocation.locations[source];
-    final addend = _allocation.constants[other];
-    if (value == null ||
-        !value.isRegister ||
-        value.register >= d0 ||
-        exponentOf(n - 1) != null ||
-        (addend == null
-            ? exponentOf(n + 1) != null
-            : addend.bitLength > 16 || n.bitLength > 16)) {
-      return false;
-    }
-    _constant(_left, n);
-    _words.add(addProduct(d, value.register, _left, _read(other, _right)));
     return true;
   }
 

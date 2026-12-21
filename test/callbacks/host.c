@@ -1,5 +1,6 @@
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,15 +76,26 @@ int64_t consume(int64_t *p) {
   return result;
 }
 
-static void aborted(int signal) { _Exit(73); }
+// A process-wide signal could reach the caller instead of the thread
+// rejected by the callback. Touch the thread-local flag before delivery.
+_Static_assert(ATOMIC_INT_LOCK_FREE == 2, "signal-safe access");
+static _Thread_local _Atomic int rejected;
+static void aborted(int signal) { _Exit(rejected ? 73 : 76); }
 
 static void *wrong(void *data) {
+  if (getenv("BLOCK_SIGABRT")) {
+    sigset_t mask;
+    if (sigemptyset(&mask) || sigaddset(&mask, SIGABRT) ||
+        pthread_sigmask(SIG_BLOCK, &mask, NULL)) _Exit(75);
+  }
+  rejected = 1;
   (*(Local *)data)(42);
   return NULL;
 }
 
 void wrong_thread(Local local) {
   pthread_t t;
+  rejected = 0;
   signal(SIGABRT, aborted);
   if (pthread_create(&t, NULL, wrong, &local) || pthread_join(t, NULL)) _Exit(74);
 }

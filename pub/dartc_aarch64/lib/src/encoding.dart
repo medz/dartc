@@ -112,13 +112,15 @@ int logicalRight(int word) => word | 1 << 22;
 int subRegisters(int d, int n, int m, [int shift = 0]) =>
     0xcb000000 | m << 16 | shift << 10 | n << 5 | d;
 int multiply(int d, int n, int m) => addProduct(d, n, m, zero);
-int addProduct(int d, int n, int m, int a) =>
-    0x9b000000 | m << 16 | a << 10 | n << 5 | d;
+int addProduct(int d, int n, int m, int a, {bool narrow = false}) =>
+    (narrow ? 0x1b000000 : 0x9b000000) | m << 16 | a << 10 | n << 5 | d;
 int divideUnsigned(int d, int n, int m) => 0x9ac00800 | m << 16 | n << 5 | d;
 int subtractProduct(int d, int n, int m, int a) =>
     0x9b008000 | m << 16 | a << 10 | n << 5 | d;
 int callRegister(int n) => 0xd63f0000 | n << 5;
 int pageAddress(int d) => 0x90000000 | d;
+
+int loadAcquire32(int t, int n) => 0x88dffc00 | n << 5 | t;
 
 int loadSized(int d, int n, int bytes, int scaled, {bool signed = false}) =>
     storeSized(d, n, bytes, scaled) | (signed ? 2 : 1) << 22;

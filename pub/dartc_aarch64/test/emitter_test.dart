@@ -31,18 +31,14 @@ void _floatingTests() {
 }
 
 void main() {
+  test('an indexed exclusive-or in memory preserves the other bits', _toggle);
+  test(
+    'an acquire needs the exact address, even for a discarded word',
+    _acquire,
+  );
+  test('the System V thread pointer comes from TPIDR_EL0', _thread);
   test('a halfword index scales by two and zero extends', _indexHalfword);
   _floatingTests();
-  test('the System V thread pointer comes from TPIDR_EL0', () {
-    final id = ValueId(0);
-    final fn = LirFunction(
-      (library: 'test', name: 'thread'),
-      [
-        BasicBlock(const BlockId(0), [], [(id, ThreadPointer())], Return(id)),
-      ],
-    );
-    expect(_words(fn), [0xd53bd040, 0xd65f03c0]);
-  });
 
   test('atomic increments return the ticket on both ARM64 baselines', _ticket);
 
@@ -51,6 +47,8 @@ void main() {
   test('a live sign can choose the magnitude and decide the exit', _sign);
   test('a choice takes only its own increment', _increment);
   test('shifted operands preserve bit order and subtraction order', _shifts);
+  test('a register multiply-add never overwrites a live product', _sum);
+  test('only a single low mask can narrow a multiply-add', _maskedProduct);
 
   test('a select uses the zero register and the flags of an adjacent AND', () {
     const v = ValueId.new;
@@ -86,6 +84,41 @@ void main() {
   test('a mask and a shift select a bit field in one operation', _fields);
 
   test('a shifted sum may replace only a private product', _sums);
+}
+
+void _thread() {
+  final id = ValueId(0);
+  final fn = LirFunction(
+    (library: 'test', name: 'thread'),
+    [
+      BasicBlock(const BlockId(0), [], [(id, ThreadPointer())], Return(id)),
+    ],
+  );
+  expect(_words(fn), [0xd53bd040, 0xd65f03c0]);
+}
+
+void _toggle() {
+  const v = ValueId.new;
+  final words = _words(
+    LirFunction(
+      (library: 'test', name: 'toggle'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1), v(2)],
+          [
+            (v(3), AddI64(v(0), v(1))),
+            (v(4), LoadWord(v(3), .word)),
+            (v(5), XorI64(v(4), v(2))),
+            (v(6), StoreWord(v(3), v(5), .word)),
+          ],
+          Return(v(0)),
+        ),
+      ],
+    ),
+  );
+  // LDR X16, [X0, X1] / EOR X16, X16, X2 / STR X16, [X0, X1].
+  expect(words.take(3), [0xf8616810, 0xca020210, 0xf8216810]);
 }
 
 void _ticket() {
@@ -185,6 +218,59 @@ void _shifts() {
       0xd65f03c0,
     ]);
   }
+}
+
+void _sum() {
+  const v = ValueId.new;
+  List<int> code({required bool keep}) => _words(
+    LirFunction(
+      (library: 'test', name: 'sum'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1), v(2)],
+          [
+            (v(3), MulI64(v(0), v(1))),
+            (v(4), AddI64(v(2), v(3))),
+            if (keep) (v(5), AddI64(v(4), v(3))),
+          ],
+          Return(v(keep ? 5 : 4)),
+        ),
+      ],
+    ),
+  );
+  expect(code(keep: false), [0x9b010800, 0xd65f03c0]); // MADD X0,X0,X1,X2
+  expect(code(keep: true).first, 0x9b017c00); // MUL X0,X0,X1
+}
+
+void _maskedProduct() {
+  const v = ValueId.new;
+  List<int> code(int mask, {bool alsoWide = false}) => _words(
+    LirFunction(
+      (library: 'test', name: 'mix'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0)],
+          [
+            (v(1), ConstI64(0x23456789)),
+            (v(2), MulI64(v(0), v(1))),
+            (v(3), ConstI64(0x10203040)),
+            (v(4), AddI64(v(2), v(3))),
+            (v(5), ConstI64(mask)),
+            (v(6), AndI64(v(5), v(4))),
+            if (alsoWide) (v(7), SubI64(v(4), v(6))),
+          ],
+          Return(v(alsoWide ? 7 : 6)),
+        ),
+      ],
+    ),
+  );
+  // Each constant needs two instructions. The sum returns in W0 or
+  // X0 depending on whether bit 32 can still reach an observer.
+  expect(code(0xffffffff)[4], 0x1b104400);
+  expect(code(1 << 32)[4], 0x9b104400);
+  expect(code(0xffff, alsoWide: true)[4] >> 31, 1);
 }
 
 void _sign() {
@@ -308,6 +394,25 @@ void _indirect() {
   expect(call(1), contains(0xd63f0020)); // BLR X1
   // MOV X8, X0 before MOV X0, X1, then BLR X8.
   expect(call(0), containsAllInOrder([0xaa0003e8, 0xaa0103e0, 0xd63f0100]));
+}
+
+void _acquire() {
+  const v = ValueId.new;
+  final words = _words(
+    LirFunction(
+      (library: 'test', name: 'read'),
+      [
+        BasicBlock(const BlockId(0), [], [
+          (v(0), DataAddress('state')),
+          (v(1), LoadAcquire32(v(0))),
+          (v(2), LoadAcquire32(v(0))),
+        ], Return(v(2))),
+      ],
+    ),
+  );
+  // LDAR Wt, [Xn] has no displacement. Relocate the ADD after ADRP.
+  expect(words[1] & 0xffc00000, 0x91000000);
+  expect(words.where((w) => w & 0xfffffc00 == 0x88dffc00), hasLength(2));
 }
 
 void _indexHalfword() {

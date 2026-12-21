@@ -137,6 +137,20 @@ void main() {
         const {'advance'},
         calledFromLegacy: const {'advance'},
       );
+      if (Platform.isLinux) {
+        final imports = await Process.run('nm', [
+          '-D',
+          '--undefined-only',
+          program,
+        ]);
+        expect(imports.exitCode, 0, reason: '${imports.stderr}');
+        expect(
+          imports.stdout,
+          isNot(
+            matches(RegExp(r'\b(pthread_getattr_np|getrlimit|prlimit64)\b')),
+          ),
+        );
+      }
       Future<int> depth(int kib) async {
         final run = await Process.run('/bin/sh', [
           '-c',

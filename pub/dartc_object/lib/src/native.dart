@@ -2,7 +2,7 @@ part of '../dartc_object.dart';
 
 /// How a symbol's address enters an instruction.
 enum RelocationKind({final bool isCall = false}) {
-  /// A 26-bit word displacement in `bl` of ARM64.
+  /// A 26-bit word displacement in `b` or `bl` of ARM64.
   call26(isCall: true),
 
   /// A page displacement in `adrp` of ARM64.
@@ -73,7 +73,7 @@ final class NativeObject._(
          ),
          externals,
          .unmodifiable(exports),
-         finalizer,
+         _finalizer(text.finalizer, finalizer),
          buildIdSymbol,
          textSymbol,
          alignment,

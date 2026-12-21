@@ -9,40 +9,107 @@ Uint8List linuxMutex(ElfMachine machine) =>
 Uint8List linuxRecursiveMutex(ElfMachine machine) =>
     Uint8List(machine == .arm64 ? 48 : 40)..[16] = 1;
 
-/// Runs [main] as a C main. The dynamic loader supplies its finalizer and
-/// the initial stack holds argc followed by argv.
+/// Builds a Linux executable.
+///
+/// [entry] receives the initial stack and optional exit callback after
+/// relocation. Use [linkLinuxCommand] for a returning main function.
+/// With [namesFunctions], profilers find the name of every function.
+ByteImage linkElf(
+  NativeObject code,
+  ElfMachine machine, {
+  required String entry,
+  bool namesFunctions = false,
+}) => _executable(
+  code.forEntry(entry),
+  machine,
+  entry,
+  namesFunctions,
+  raw: true,
+);
+
+/// Both entries pass the kernel's argc and argv to [main]. Only a hosted
+/// command takes a finalizer from the dynamic loader. If an ARM64 command
+/// names a zero-initialized [capabilities] word, save AT_HWCAP there before
+/// user code or a native constructor can replace the environment.
 ByteImage linkLinuxCommand(
   NativeObject code,
   ElfMachine machine, {
   required String main,
   required bool namesFunctions,
+  String? capabilities,
+}) => _executable(
+  code,
+  machine,
+  main,
+  namesFunctions,
+  raw: false,
+  capabilities: capabilities,
+);
+
+ByteImage _executable(
+  NativeObject code,
+  ElfMachine machine,
+  String target,
+  bool namesFunctions, {
+  required bool raw,
+  String? capabilities,
 }) {
-  const start = '.linuxEntry';
-  final text = switch (machine) {
-    .arm64 => _armStart(main),
-    .x64 => _x64Start(main),
-  };
-  return linkElf(
-    code.including(
-      [Fragment.assembled(start, text)],
-      imports: const [_libcStart],
-    ),
+  final init = _Entry(code, target, raw, capabilities);
+  // An interpreter performs relocation before a caller's own entry. The
+  // kernel can enter it directly if the image needs no initialization.
+  final start = init.direct ? target : init.start;
+  final image = init.direct
+      ? code
+      : code
+            .including([
+              Fragment.assembled(start, init.assemble(machine)),
+            ], imports: init.hosted ? const [_libcStart] : const [])
+            .forEntry(start);
+  return _ElfImage(
+    image,
     machine,
     entry: start,
+    initialization: init.direct || init.hosted ? null : init,
     namesFunctions: namesFunctions,
-  );
+  ).build();
 }
 
 const _libcStart = '__libc_start_main';
 
-TextSection _armStart(String main) {
+// The kernel supplies argv[argc] == NULL, a null-terminated environment
+// and finally tag/value pairs ending at AT_NULL. Keep argc, argv and the
+// loader's finalizer intact. A missing tag leaves the baseline ISA selected.
+void _armCapabilities(Arm64Assembler a, String? word, int argc, int argv) {
+  if (word == null) return;
+  final env = a.label(), aux = a.label(), done = a.label();
+  a
+    ..addScaled(9, argv, argc, 3)
+    ..bind(env)
+    ..load(10, 9, 8)
+    ..addSigned(9, 9, 8)
+    ..jumpIfZero(10, env, isZero: false)
+    ..bind(aux)
+    ..load(10, 9, 8)
+    ..jumpIfZero(10, done)
+    ..addSigned(9, 9, 16)
+    ..addSigned(10, 10, -16) // AT_HWCAP
+    ..jumpIfZero(10, aux, isZero: false)
+    ..load(10, 9, 0)
+    ..address(9, word)
+    ..store(10, 9, 0)
+    ..bind(done);
+}
+
+TextSection _armStart(String main, String? capabilities) {
   const sp = Arm64Assembler.stack;
   final a = Arm64Assembler()
     ..constant(Arm64Assembler.frame, 0)
     ..constant(30, 0)
     ..mov(5, 0)
     ..load(1, sp, 0)
-    ..addSigned(2, sp, 8)
+    ..addSigned(2, sp, 8);
+  _armCapabilities(a, capabilities, 1, 2);
+  a
     ..addSigned(6, sp, 0)
     ..address(0, main)
     ..constant(3, 0)

@@ -358,6 +358,10 @@ final class FunctionEmitter(
         _words.add(0xc89ffc00 | (base << 5) | _read(value, _right)); // STLR
       case RetainReference():
         return;
+      case LoadAcquire32(:final address):
+        final result = _allocation.uses(id) == 0 ? _left : _target(id);
+        _words.add(loadAcquire32(result, _read(address, _left)));
+        _write(id, result);
       case CopyI64(:final value):
         _write(id, _read(value, _target(id)));
       case SignedI64ToF64(:final value):
@@ -400,14 +404,8 @@ final class FunctionEmitter(
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
         final holds = _condition(condition);
         final d = _target(id);
-        _words.add(
-          select(
-            d,
-            _wordRegister(ifTrue, _left),
-            _wordRegister(ifFalse),
-            holds,
-          ),
-        );
+        final a = _wordRegister(ifTrue, _left), b = _wordRegister(ifFalse);
+        _words.add(select(d, a, b, holds));
         _write(id, d);
       case StoreWord(:final address, :final value, :final width, :final offset):
         final (base, scaled) = _memory(address, offset, width);

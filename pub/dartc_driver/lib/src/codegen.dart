@@ -26,11 +26,13 @@ final class _Codegen(
         ? {
             ...libraryServices,
             ...numericArities,
-            ...threadImports(linux: target.system == .linux, adaptive: false),
+            _waitToPublish: 1,
+            ...threadImports(host: _host, adaptive: false),
             nextTicket: 1,
             suspendNative: 1,
             resumeNative: 1,
             currentThread: 0,
+            if (target.system == .linux) ...linuxCallbackCalls,
             sameThread: 2,
             decimalLine: 1,
             decimalText: 2,
@@ -67,14 +69,26 @@ final class _Codegen(
 
   Map<Declaration, int>? _entryArities(
     Map<Declaration, int>? base,
-    Map<Declaration, CEntry> entries,
-  ) => base == null || entries.isEmpty
+    _ExportPlan? exports,
+  ) => base == null || exports == null || exports.entered.isEmpty
       ? base
       : {
           ...base,
-          for (final MapEntry(:key, :value) in entries.entries)
+          for (final MapEntry(:key, :value) in exports.entered.entries)
             if (value.prototype case final p?) key: p.arity,
         };
+
+  String Function(Declaration) _resolver(
+    Set<String> libraries,
+    _ExportPlan? exports,
+  ) => (id) {
+    if (_isService(id)) {
+      final name = exports?.service(id) ?? _serviceSymbol(id);
+      libraries.add(name);
+      return name;
+    }
+    return symbols[id] ?? imports[id] ?? _serviceSymbol(id);
+  };
 
   Fragment Function(LirFunction) _emitter(
     Map<Declaration, int>? legal,
@@ -115,8 +129,8 @@ final class _Codegen(
     bool transfers = false,
     Map<String, int> isolated = const {},
     bool hostLinked = false,
-    Map<Declaration, CEntry> entries = const {},
-    Declaration? sender,
+    _ExportPlan? exports,
+    _Callbacks? callbacks,
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap
@@ -140,14 +154,11 @@ final class _Codegen(
       batch: !usesHeap && helpers.isEmpty,
       mode: mode,
     );
-    final legal = _entryArities(arities, entries);
-    final libraries = <String>{
-      if (helpers.isNotEmpty) ..._workerImports(transfers, persistent),
-    };
-    String symbol(Declaration id) {
-      if (id.library == 'libc') libraries.add(id.name);
-      return symbols[id] ?? imports[id] ?? _serviceSymbol(id);
-    }
+    final legal = _entryArities(arities, exports);
+    final libraries = helpers.isEmpty
+        ? <String>{}
+        : _workerImports(transfers, persistent, open);
+    final symbol = _resolver(libraries, exports);
 
     // A native caller can interrupt the register chain at any depth. Use
     // the same slot convention throughout a reentrant image.
@@ -155,21 +166,21 @@ final class _Codegen(
     final emit = _emitter(legal, grant, symbol, isolated, hostLinked, suspends);
 
     LirFunction lower(MirFunction body) {
-      if (body.declaration == sender) {
-        return postMessage(sender: body.declaration);
-      }
-      return body.lower(
-        literal: _literal,
-        symbol: symbol,
-        systemV: target.system == .linux,
-        bindings: bindings,
-        needsClassTags: needsClassTags,
-        argumentVector: mode == .vector,
-        everyAllocation: everyAllocation,
-        heapCalls: heapCalls,
-        inputs: inputs,
-        entry: entries[body.declaration],
-      );
+      final lir =
+          callbacks?.sender(body.declaration) ??
+          body.lower(
+            literal: _literal,
+            symbol: symbol,
+            callbackThread: callbacks?.thread ?? .darwin,
+            bindings: bindings,
+            needsClassTags: needsClassTags,
+            argumentVector: mode == .vector,
+            everyAllocation: everyAllocation,
+            heapCalls: heapCalls,
+            inputs: inputs,
+            entry: exports?.entered[body.declaration],
+          );
+      return exports?.order(lir) ?? lir;
     }
 
     final fragments = <Fragment>[if (entry != null) emit(entry)];
@@ -238,9 +249,12 @@ final class _Codegen(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
     bool closed = true,
+    Set<Declaration> returningEntries = const {},
   }) {
     final pending = roots.toList();
-    final leaves = simplifies ? LeafInliner(bodies) : null;
+    final leaves = simplifies
+        ? LeafInliner(bodies, returningEntries: returningEntries)
+        : null;
     final reached = <Declaration, MirFunction>{};
     while (pending.isNotEmpty) {
       final declaration = pending.removeLast();

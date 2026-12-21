@@ -50,6 +50,7 @@ final class _Emitter(
     immediateCopies: true,
     frameRoots: frameRoots,
   );
+  late final _nonzeroScans = _guardedScans(function);
   late final relative = _relativeBases();
   late final labels = {
     for (final block in function.blocks) block.id: CodeLabel(),
@@ -106,7 +107,7 @@ final class _Emitter(
         final source = indexed ?? _access(op.address, op.offset);
         if (alloc.wordUpdate(ops, j) case final update? when indexed == null) {
           a.binaryAt(
-            update.set ? .or : .and,
+            update.operation.opcode,
             source,
             _read(update.mask, _other),
           );
@@ -338,6 +339,13 @@ final class _Emitter(
         return;
       case RetainReference():
         return;
+      case LoadAcquire32(:final address):
+        // Aligned loads have acquire ordering under x86 TSO.
+        final at = alloc.locations[id];
+        final result = at != null && at.isRegister ? at.register : _tmp;
+        a.loadWidth(.u32, result, _access(address, 0));
+        _write(id, result);
+        return;
       case StoreWord(:final address, :final value, :final width, :final offset):
         _storeAt(value, width, _access(address, offset));
         return;
@@ -391,20 +399,6 @@ final class _Emitter(
     for (final (i, reg) in alloc.saved.indexed) reg: -_place(i).offset,
   }, (slot) => -_slot(slot).offset);
 
-  void _called(ValueId id, int r) {
-    if (alloc.safepoints[id] case final live?) {
-      _frame.safepoint(a.offset, live);
-    }
-    _write(id, r);
-  }
-
-  Access _width(AccessWidth width) => switch (width) {
-    .byte => .u8,
-    .half => .u16,
-    .word32 => .u32,
-    .word => .i64,
-  };
-
   /// Whether ZF now tells whether the result is zero.
   bool _compute(int d, ValueId id, WordOp op) {
     switch (op) {
@@ -413,11 +407,8 @@ final class _Emitter(
       case SignedI64ToF64(:final value):
         a.intToFloat(d - _xmm, _read(value, _tmp));
       case ConvertFloat(:final value, :final narrow):
-        a.sse(
-          narrow ? .cvtsd2ss : .cvtss2sd,
-          d - _xmm,
-          _read(value, _floatTemp) - _xmm,
-        );
+        final from = _read(value, _floatTemp) - _xmm;
+        a.sse(narrow ? .cvtsd2ss : .cvtss2sd, d - _xmm, from);
       case SqrtF64(:final value):
         a.sse(.sqrtsd, d - _xmm, _read(value, _floatTemp) - _xmm);
       case BinaryF64():
@@ -431,7 +422,8 @@ final class _Emitter(
       case PopulationI64(:final value):
         _population(d, value);
       case CountZerosI64(:final value, :final trailing):
-        a._countZeros(d, _read(value, _tmp), _other, trailing: trailing);
+        final fallback = _nonzeroScans.contains(id) ? null : _other;
+        a._countZeros(d, _read(value, _tmp), fallback, trailing: trailing);
       case ZeroExtendI32(:final value) || SignExtendI32(:final value):
         a.extend32(d, _read(value, _tmp), signed: op is SignExtendI32);
       case AddI64(:final left, :final right):
@@ -450,8 +442,8 @@ final class _Emitter(
         _multiply(d, left, right);
       case UnsignedDivideI64(:final left, :final right):
         _divide(d, left, right);
-      case SubProductI64(:final from, :final left, :final right):
-        _subProduct(d, from, left, right);
+      case SubProductI64():
+        _subProduct(d, id, op);
       case CompareI64():
         _boolean(d, _compare(op));
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
@@ -475,6 +467,7 @@ final class _Emitter(
       case SpinHint() ||
           ReleaseWord() ||
           LoadWord() ||
+          LoadAcquire32() ||
           ProductF64() ||
           CallAddress() ||
           CallDirect() ||

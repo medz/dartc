@@ -68,6 +68,7 @@ const _imports = <String, Set<String>>{
     'dartc_aarch64/assembler.dart',
     'dartc_x86_64/dartc_x86_64.dart',
     'dartc_aarch64/dartc_aarch64.dart',
+    'dartc_isa/dartc_isa.dart',
     'dartc_linker/dartc_linker.dart',
     'dartc_object/bytes.dart',
     'dartc_object/dartc_object.dart',

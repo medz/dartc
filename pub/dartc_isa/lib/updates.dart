@@ -1,13 +1,28 @@
 part of 'allocation.dart';
 
+enum MaskOperation() {
+  and,
+  or,
+  xor,
+}
+
+typedef IndexedUpdate = ({
+  int base,
+  int index,
+  bool words,
+  int mask,
+  MaskOperation operation,
+});
+
 /// A data symbol can share a base register only if every use absorbs
 /// its displacement. Passing even one address as a value needs the
 /// actual pointer, including when the store uses it twice.
 Map<ValueId, int> directBases(
   LirFunction function,
   int? Function(String) resolve,
-  bool Function(int, AccessWidth) fits,
-) {
+  bool Function(int, AccessWidth) fits, {
+  bool acquireDisplacement = false,
+}) {
   final bases = {
     for (final block in function.blocks)
       for (final (id, op) in block.definitions)
@@ -17,6 +32,13 @@ Map<ValueId, int> directBases(
     if (bases.isEmpty) break;
     for (final (_, op) in block.definitions) {
       final access = switch (op) {
+        // LDAR needs an exact register address. An x64 acquire can
+        // absorb a RIP-relative displacement in the same instruction.
+        LoadAcquire32(:final address) when acquireDisplacement => (
+          address,
+          0,
+          AccessWidth.word32,
+        ),
         LoadWord(:final address, :final offset, :final width) => (
           address,
           offset,
@@ -51,6 +73,16 @@ Map<ValueId, int> directBases(
 
 extension WordUpdates on RegisterAllocation {
   int offsetOf(ValueId base, int offset) => (displacements[base] ?? 0) + offset;
+
+  /// Can an instruction overwrite an input when producing its result?
+  /// Live intervals include back edges. A fixed register such as the
+  /// isolate base does not belong to the allocatable word bank.
+  bool consumesWord(ValueId input, ValueId result) {
+    final at = locations[input]!;
+    return at.isRegister &&
+        registers.words.contains(at.register) &&
+        _intervals[input]!.$2 < _intervals[result]!.$1;
+  }
 
   /// Comparing a canonical boolean with zero negates it. With a single
   /// consumer the emitter can invert the condition before producing the bit.
@@ -103,7 +135,10 @@ extension WordUpdates on RegisterAllocation {
 
   /// No other operation sees the old word or the new value. The load
   /// and store use the same address, width and displacement.
-  ({bool set, ValueId mask})? wordUpdate(List<(ValueId, WordOp)> defs, int i) {
+  ({MaskOperation operation, ValueId mask})? wordUpdate(
+    List<(ValueId, WordOp)> defs,
+    int i,
+  ) {
     if (i + 2 >= defs.length) return null;
     final (old, load) = defs[i];
     final (result, op) = defs[i + 1];
@@ -119,21 +154,26 @@ extension WordUpdates on RegisterAllocation {
         uses(old) != 1) {
       return null;
     }
-    if (op
-        case OrI64(:final left, :final right) ||
-            AndI64(:final left, :final right)
-        when left == old) {
-      return (set: op is OrI64, mask: right);
-    }
-    return null;
+    return switch (op) {
+      OrI64(:final left, :final right) when left == old => (
+        operation: MaskOperation.or,
+        mask: right,
+      ),
+      AndI64(:final left, :final right) when left == old => (
+        operation: MaskOperation.and,
+        mask: right,
+      ),
+      XorI64(:final left, :final right) when left == old => (
+        operation: MaskOperation.xor,
+        mask: right,
+      ),
+      _ => null,
+    };
   }
 
   /// All three inputs coexist when the address is formed. Neither
   /// the address nor any loaded or computed value survives the store.
-  ({int base, int index, bool words, int mask, bool set})? indexedUpdate(
-    List<(ValueId, WordOp)> defs,
-    int i,
-  ) {
+  IndexedUpdate? indexedUpdate(List<(ValueId, WordOp)> defs, int i) {
     if (i + 3 >= defs.length) return null;
     final (address, op) = defs[i];
     final ValueId from, offset;
@@ -172,7 +212,7 @@ extension WordUpdates on RegisterAllocation {
           index: index.register,
           words: words,
           mask: mask.register,
-          set: update.set,
+          operation: update.operation,
         );
       }
     }

@@ -3,6 +3,105 @@ part of '../dartc_driver.dart';
 String _serviceSymbol(Declaration d) =>
     d.library == 'libc' ? d.name : '${d.library}.${d.name}';
 
+/// Follow calls from the actual object. A C export needing only a mutex
+/// has no worker pool, stack or condition-variable code.
+NativeObject _closedObject(
+  NativeObject object,
+  Target target, {
+  bool command = false,
+}) {
+  if (target.system != .linux) return object;
+  final imports = object.externals.toSet();
+  // Only the command's owner can reach a closed pair. Host callers may
+  // enter concurrently, and an arbitrary lookup can cross allocator ABIs.
+  final slots =
+      command &&
+      !imports.contains(openLibrary.name) &&
+      imports.contains(nativeAllocate.name) &&
+      imports.contains(nativeFree.name);
+  bool defines(Declaration id) =>
+      object.text.symbols.containsKey(_serviceSymbol(id));
+  final functions = _linuxFunctions(
+    target,
+    imports,
+    workers: defines(threadMain),
+    resources: defines(closeResourcesAtExit),
+    slots: slots,
+  );
+  return object.including(
+    functions,
+    imports: imports,
+    zeroFill: {
+      if (slots) linuxNativeSlots: linuxNativeBytes,
+      if (transferStorage(object.text.relocations).isEmpty)
+        for (final f in functions) ...transferStorage(f.relocations),
+    },
+  );
+}
+
+String _localLinux(String name) => 'linux.local.$name';
+
+bool _isService(Declaration id) =>
+    id.library == 'libc' || id.library == 'linux';
+
+String _privateService(Declaration id, Set<String> local) {
+  final name = _serviceSymbol(id);
+  local.add(name);
+  return _localLinux(name);
+}
+
+/// Give compiler services local names in an open program. The enclosing
+/// code keeps its own ABI, including any references to host pthread objects,
+/// the process allocator, or the C library's errno.
+List<Fragment> _linuxFunctions(
+  Target target,
+  Set<String> imports, {
+  bool isolated = false,
+  bool workers = false,
+  bool resources = false,
+  bool slots = false,
+}) {
+  final services = {
+    for (final entry in linuxServices(
+      foreign: imports.contains(openLibrary.name),
+      workers: workers,
+      resources: resources,
+      slots: slots,
+    ).entries)
+      _serviceSymbol(entry.key): entry.value,
+  };
+  final pending = imports.toList();
+  final functions = <Fragment>[];
+  String label(String name) => isolated ? _localLinux(name) : name;
+  String symbol(Declaration id) {
+    final name = _serviceSymbol(id);
+    if (!_isService(id)) return name;
+    if (imports.add(name)) pending.add(name);
+    return label(name);
+  }
+
+  while (pending.isNotEmpty) {
+    final name = pending.removeLast();
+    final build = services[name];
+    if (build == null) {
+      final leaf = linuxLeafFor(target, name, label(name));
+      if (leaf != null) {
+        functions.add(leaf);
+      } else if (isolated) {
+        throw StateError('Unbound Linux service $name');
+      }
+      continue;
+    }
+    final body = build();
+    assert(() {
+      verifyLir(body, linuxServiceCalls);
+      return true;
+    }());
+    functions.add(emitNativeFunction(target, body, label(name), symbol));
+  }
+  return functions;
+}
+
 const _start = (library: 'dartc', name: 'start');
 
 const _hwcap = 'dartc.hwcap';
@@ -17,7 +116,11 @@ List<LirFunction> _helpers(
   GeneralTags? general,
 }) => [
   if (called.contains(_serviceSymbol(openCallback)))
-    ...callbackServices(sites, (id) => called.contains(_serviceSymbol(id))),
+    ...callbackServices(
+      sites,
+      (id) => called.contains(_serviceSymbol(id)),
+      linux: target.system == .linux,
+    ),
   if (general != null) ..._stringServices(called, general),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
@@ -30,6 +133,7 @@ List<LirFunction> _helpers(
     failCommand(
       returnToOwner: direct,
       resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
+      linux: target.system == .linux,
     ),
   if (called.contains(_serviceSymbol(readProperty)))
     propertyAccess(write: false),
@@ -38,6 +142,15 @@ List<LirFunction> _helpers(
   if (called.contains(_serviceSymbol(detachEvents))) eventRemoval(local: local),
   if (called.contains(_serviceSymbol(consoleLine)))
     writeConsoleLine(lineBytes, linux: target.system == .linux),
+  if (target.system == .linux &&
+      [
+        commandError,
+        consoleLine,
+        decimalLine,
+        errorNumber,
+        writeDiagnostic,
+      ].any((id) => called.contains(_serviceSymbol(id))))
+    diagnosticWriter(),
 ];
 
 Iterable<LirFunction> _stringServices(
@@ -109,8 +222,7 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     called,
     mode: mode,
     events: events,
-    sites: callbacks.count,
-    single: callbacks.single?.body,
+    callbacks: callbacks,
     initial: initial,
   );
   // The command is public and the first private body has no predecessor
@@ -158,12 +270,16 @@ Fragment _compileService(
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool hostLinked = false,
+  Set<String>? local,
 }) => emitNativeFunction(
   target,
   fn,
   _serviceSymbol(fn.declaration),
   (id) {
-    if (id.library == 'libc') imports.add(id.name);
+    if (_isService(id)) {
+      if (local != null) return _privateService(id, local);
+      imports.add(_serviceSymbol(id));
+    }
     return symbolOf(id);
   },
   isolated: isolated,
@@ -226,7 +342,7 @@ Fragment _compileService(
 }
 
 /// Assemble a closed command with borrowed arguments and its entry symbol.
-(NativeObject, String) _commandObject(
+(NativeObject, String, String?) _commandObject(
   Target target,
   CompiledCode code,
   Declaration main,
@@ -301,7 +417,8 @@ Fragment _compileService(
       ...assets.storage,
     },
   );
-  return (object, image.entry!);
+  final capabilities = called.contains(_hwcap) ? _hwcap : null;
+  return (object, image.entry!, capabilities);
 }
 
 /// The C entry receives int argc and char **argv. Exclude the executable
@@ -312,8 +429,7 @@ LirFunction? _commandEntry(
   Set<String> called, {
   required _Arguments mode,
   required bool events,
-  required int sites,
-  required Declaration? single,
+  required _Callbacks callbacks,
   required ByteData? initial,
 }) {
   if (mode == .direct) return null;
@@ -321,16 +437,18 @@ LirFunction? _commandEntry(
       target.system == .linux &&
       (called.contains(_serviceSymbol(consoleLine)) ||
           called.contains(_serviceSymbol(decimalLine)) ||
-          called.contains(_serviceSymbol(errorNumber)));
+          called.contains(_serviceSymbol(errorNumber)) ||
+          called.contains(_serviceSymbol(commandError)));
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
-  final callbacks = called.contains(_serviceSymbol(openCallback));
+  final registered = called.contains(_serviceSymbol(openCallback));
+  final single = callbacks.single?.body;
   final local = called.contains(callbackState);
   final listeners =
       single != null || called.contains(_serviceSymbol(postCallback));
   if (mode == .unused &&
       !ignoreBrokenPipes &&
       !events &&
-      !callbacks &&
+      !registered &&
       !local &&
       !resources &&
       initial == null) {
@@ -348,26 +466,22 @@ LirFunction? _commandEntry(
     }
   }
   final arguments = _commandArguments(block, mode, ignoreBrokenPipes);
-  if (listeners && target == .linuxArm64) {
-    const aux = (library: 'libc', name: 'getauxval');
-    final flags = block.add(CallDirect(aux, [block.number(16)])); // AT_HWCAP
-    block.add(StoreWord(block.add(DataAddress(_hwcap)), flags, .word, 0));
-  }
-  final invoke = callbacks || local
+  final invoke = registered || local
       ? startCallbacks(
           builder,
           block,
-          systemV: target.system == .linux,
+          thread: callbacks.thread,
           local: local,
           listeners: listeners,
         )
       : block;
   final result = invoke.add(CallDirect(main, arguments));
-  final owner = callbacks
+  final owner = registered
       ? receiveCallbacks(
           builder,
           invoke,
-          sites: sites,
+          sites: callbacks.count,
+          linux: callbacks.thread.linux,
           listeners: listeners,
           single: single,
         )
@@ -384,11 +498,7 @@ List<ValueId> _commandArguments(
   bool ignoreBrokenPipes,
 ) {
   if (ignoreBrokenPipes) {
-    const signal = (library: 'libc', name: 'signal');
-    const sigpipe = 13, ignore = 1;
-    block.add(
-      CallDirect(signal, [block.number(sigpipe), block.number(ignore)]),
-    );
+    ignorePipe(block);
   }
   final zero = block.number(0);
   final arguments = <ValueId>[];

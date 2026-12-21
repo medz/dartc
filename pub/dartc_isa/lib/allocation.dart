@@ -181,6 +181,7 @@ base class RegisterAllocation(
       op is CallDirect ||
       op is CallAddress ||
       op is StoreWord ||
+      op is LoadAcquire32 ||
       op is ReleaseWord ||
       op is SpinHint ||
       op is RetainReference ||

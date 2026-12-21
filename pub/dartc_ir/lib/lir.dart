@@ -162,6 +162,10 @@ final class LoadWord(
   final int offset = 0,
 ]) extends WordOp;
 
+/// An aligned atomic 32-bit read, zero extended. Even a read whose value
+/// is discarded orders subsequent memory operations after the acquire.
+final class LoadAcquire32(final ValueId address) extends WordOp;
+
 /// Read all eight binary64 bytes into the floating-point register bank.
 final class LoadF64(final ValueId address, [final int offset = 0])
     extends WordOp;
@@ -254,6 +258,7 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   CompareI64(:final left, :final right) => [left, right],
   ProductF64(:final left, :final right, :final term) => [left, right, term],
   SubProductI64(:final from, :final left, :final right) => [from, left, right],
+  LoadAcquire32(:final address) ||
   AcquireWord(:final address) ||
   LoadWord(:final address) ||
   LoadF64(:final address) ||

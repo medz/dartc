@@ -1,5 +1,76 @@
 part of '../dartc_driver.dart';
 
+extension _ProcessImports on _Codegen {
+  /// A process handle has an identity and an open bit even when every
+  /// requested address belongs to this command. Keep the cells, reads,
+  /// writes and closed-handle errors. Only the loader calls disappear.
+  ///
+  /// A single named open or arbitrary symbol keeps the entire command in
+  /// the host's namespace, including both sides of any allocation pair.
+  void _bindProcess(Map<Declaration, MirFunction> bodies) {
+    final edits = <Declaration, Map<ValueId, MirOp>>{};
+    for (final body in bodies.values) {
+      late final definitions = body.indexDefinitions();
+      for (final block in body.blocks) {
+        for (final (id, op) in block.definitions) {
+          if (op is! StaticCall) continue;
+          final MirOp replacement;
+          switch (op.target) {
+            case openLibrary:
+              final path = definitions[op.arguments.first];
+              if (path is! IntLiteral || path.value != 0) return;
+              replacement = IntLiteral(1);
+            case findSymbol:
+              final name = definitions[op.arguments.last];
+              if (name case ForeignName(service: final service?)) {
+                replacement = FunctionReference(service);
+              } else {
+                return;
+              }
+            case closeLibrary:
+              replacement = IntLiteral(0);
+            default:
+              continue;
+          }
+          (edits[body.declaration] ??= {})[id] = replacement;
+        }
+      }
+    }
+    edits.forEach((id, values) {
+      final original = bodies[id]!;
+      // The native declaration was checked at lookup. Both signatures
+      // take one integer register and return a pointer or void. Keep the
+      // handle checks where they were, even for an unused function.
+      MirOp bind(ValueId v, MirOp op) {
+        if (op is ForeignCall) {
+          final callee = values[op.address];
+          if (callee is FunctionReference) {
+            return StaticCall(callee.target, op.arguments);
+          }
+        }
+        return values[v] ?? op;
+      }
+
+      final body = original.withBlocks([
+        for (final b in original.blocks)
+          BasicBlock(
+            b.id,
+            b.parameters,
+            [
+              // Only the eliminated loader calls consumed the C strings.
+              for (final (v, op) in b.definitions)
+                if (op is! ForeignName) (v, bind(v, op)),
+            ],
+            b.end,
+            cold: b.cold,
+          ),
+      ]);
+      _verifyMir(body, .bindingAnalysis, structured: true);
+      bodies[id] = body;
+    });
+  }
+}
+
 extension on ObjectPlan {
   /// A native call can re-enter through a pointer C already holds. Publish a
   /// stack map before each such call and restore the link on return. The

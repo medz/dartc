@@ -2,7 +2,6 @@ part of '../dartc_runtime.dart';
 
 const _sysconf = (library: 'libc', name: 'sysconf');
 const _affinity = (library: 'libc', name: 'sched_getaffinity');
-const _cpuCount = (library: 'libc', name: '__sched_cpucount');
 const _sysinfo = (library: 'libc', name: 'sysinfo');
 const _sysctl = (library: 'libc', name: 'sysctl');
 const _clock = (library: 'libc', name: 'clock_gettime');
@@ -33,38 +32,65 @@ const _capacity = (library: 'dartc:runtime', name: 'capacity');
 
 /// Estimate extra workers separately from the running caller. Scale the
 /// CPU set by the host's share of runnable work under contention.
-LirFunction _capacityOf({required bool linux}) {
+LirFunction _capacityOf(WorkerHost host) {
   final f = WordBuilder(_capacity);
-  final begin = f.block(), serial = f.block(), query = f.block();
+  final begin = f.block(), serial = f.block();
   final zero = begin.number(0);
-  final online = begin.add(
-    CallDirect(_sysconf, [begin.number(linux ? 84 : 58)]),
-  );
+  serial.end = Return(zero);
+  if (host == .linux) {
+    final load = _permittedCpus(f, begin, serial);
+    return _scaleCapacity(f, load, null, zero, true);
+  }
+  final query = f.block();
+  final online = begin.call(_sysconf, [begin.number(58)]);
   begin.end = Branch(
     begin.add(SignedLessI64(zero, online)),
     query.edge(),
     serial.edge(),
   );
-  serial.end = Return(zero);
-  final count = linux ? f.block() : null;
-  final load = f.block(1), adjust = f.block(), skip = f.block();
-  if (count != null) {
-    // CPU_COUNT_S, including non-contiguous sets. A failed query gives
-    // no license to assume the caller can use every online processor.
-    const bytes = 1024;
-    final mask = query.add(StackSpace(bytes));
-    final size = query.number(bytes);
-    final status = query.add(CallDirect(_affinity, [zero, size, mask]));
-    query.end = Branch(
-      query.add(ZeroExtendI32(status)),
-      serial.edge(),
-      count.edge(),
-    );
-    final cpus = count.add(CallDirect(_cpuCount, [size, mask]));
-    count.end = Jump(load.edge([count.add(ZeroExtendI32(cpus))]));
-  } else {
-    query.end = Jump(load.edge([online]));
-  }
+  final load = f.block(1);
+  query.end = Jump(load.edge([online]));
+  return _scaleCapacity(f, load, online, zero, false);
+}
+
+/// The kernel returns the number of bytes it actually initialized. Count
+/// exactly those words, including sparse sets. Every inner iteration clears
+/// one set bit and each outer iteration advances by one native mask word.
+WordBlock _permittedCpus(WordBuilder f, WordBlock start, WordBlock serial) {
+  const bytes = 1024;
+  final next = f.block(2), bits = f.block(2), clear = f.block();
+  final advance = f.block(), load = f.block(1);
+  final mask = start.add(StackSpace(bytes)), zero = start.number(0);
+  final size = start.call(_affinity, [zero, start.number(bytes), mask]);
+  final end = start.add(AddI64(mask, size));
+  start.end = Branch(
+    start.add(SignedLessI64(zero, size)),
+    next.edge([mask, zero]),
+    serial.edge(),
+  );
+  final [at, total] = next.parameters;
+  next.end = Jump(bits.edge([next.read(at, 0), total]));
+  final [word, count] = bits.parameters;
+  bits.end = Branch(word, clear.edge(), advance.edge());
+  final rest = clear.add(AndI64(word, clear.offset(word, -1)));
+  clear.end = Jump(bits.edge([rest, clear.offset(count, 1)]));
+  final after = advance.offset(at, 8);
+  advance.end = Branch(
+    advance.add(SignedLessI64(after, end)),
+    next.edge([after, count]),
+    load.edge([count]),
+  );
+  return load;
+}
+
+LirFunction _scaleCapacity(
+  WordBuilder f,
+  WordBlock load,
+  ValueId? online,
+  ValueId zero,
+  bool linux,
+) {
+  final adjust = f.block(), skip = f.block();
   final allowed = load.parameters.single;
   final sample = load.add(StackSpace(linux ? 112 : 24));
   final ValueId status;
@@ -98,15 +124,149 @@ LirFunction _capacityOf({required bool linux}) {
     adjust.add(UnsignedDivideI64(average, scale)),
     1,
   );
-  final share = adjust.add(
-    UnsignedDivideI64(adjust.add(MulI64(allowed, online)), demand),
+  // A <= P. When demand <= A, the result is A without a sysfs query.
+  final scaleByHost = online == null ? f.block() : adjust;
+  if (online == null) {
+    adjust.end = Branch(
+      adjust.add(SignedLessI64(allowed, demand)),
+      scaleByHost.edge(),
+      skip.edge(),
+    );
+    online = scaleByHost.call(_online, [allowed]);
+  }
+  final share = scaleByHost.add(
+    UnsignedDivideI64(scaleByHost.add(MulI64(allowed, online)), demand),
   );
-  adjust.end = Return(
-    adjust.add(
-      SelectI64(adjust.add(SignedLessI64(online, demand)), share, allowed),
+  scaleByHost.end = Return(
+    scaleByHost.add(
+      SelectI64(scaleByHost.add(SignedLessI64(online, demand)), share, allowed),
     ),
   );
   return f.finish();
+}
+
+const _openAt = (library: 'linux', name: 'openAt');
+const _readFile = (library: 'linux', name: 'read');
+const _closeFile = (library: 'linux', name: 'close');
+const _online = (library: 'dartc:runtime', name: 'online');
+const linuxOnlineFile = 'linux.onlineFile';
+Uint8List linuxOnlinePath() =>
+    Uint8List.fromList('/sys/devices/system/cpu/online\x00'.codeUnits);
+
+/// The load average belongs to the whole host, even in a smaller cpuset.
+/// Read its online list only when this can change the budget. Without sysfs
+/// the affinity count remains a lower bound on the number online.
+LirFunction _onlineCpus() {
+  final f = WordBuilder(_online), start = f.block(1);
+  final read = f.block(3),
+      error = f.block(),
+      close = f.block(1),
+      done = f.block(1);
+  final scan = f.block(5);
+  final allowed = start.parameters.single, zero = start.number(0);
+  const bytes = 128, closeOnExec = 0x80000, nonblock = 0x800;
+  final buffer = start.add(StackSpace(bytes));
+  final fd = start.call(_openAt, [
+    start.number(-100),
+    start.add(DataAddress(linuxOnlineFile)),
+    start.number(closeOnExec | nonblock),
+    zero,
+  ]);
+  final none = start.number(-1);
+  start.end = Branch(
+    start.add(SignedLessI64(fd, zero)),
+    done.edge([allowed]),
+    read.edge([zero, none, none]),
+  );
+  final n = read.call(_readFile, [fd, buffer, read.number(bytes)]);
+  read.end = Branch(
+    read.add(SignedLessI64(zero, n)),
+    scan.edge([buffer, read.add(AddI64(buffer, n)), ...read.parameters]),
+    error.edge(),
+  );
+  error.end = Branch(
+    error.offset(n, 4),
+    close.edge([allowed]),
+    read.edge(read.parameters),
+  );
+  _cpuList(f, scan, read, close, allowed);
+  close.call(_closeFile, [fd]);
+  close.end = Jump(done.edge([_max(close, allowed, close.parameters.single)]));
+  done.end = Return(done.parameters.single);
+  return f.finish();
+}
+
+/// CPU lists contain singleton numbers and inclusive ranges. Carry an
+/// unfinished field across short reads. A missing or truncated range cannot
+/// grant extra workers. The affinity query admits at most 8192 processors.
+void _cpuList(
+  WordBuilder f,
+  WordBlock scan,
+  WordBlock read,
+  WordBlock close,
+  ValueId allowed,
+) {
+  final digit = f.block(),
+      separator = f.block(),
+      range = f.block(),
+      count = f.block();
+  final delimiter = f.block(), comma = f.block(), next = f.block(3);
+  final [at, end, total, first, number] = scan.parameters;
+  final byte = scan.add(LoadWord(at, .byte));
+  final zero = scan.number(0),
+      none = scan.number(-1),
+      value = scan.offset(byte, -48);
+  final invalid = close.edge([allowed]);
+  final other = scan.add(
+    OrI64(
+      scan.add(SignedLessI64(value, zero)),
+      scan.add(SignedLessI64(scan.number(9), value)),
+    ),
+  );
+  scan.end = Branch(other, separator.edge(), digit.edge());
+  final timesTen = digit.add(
+    MulI64(_max(digit, number, zero), digit.number(10)),
+  );
+  final parsed = digit.add(AddI64(timesTen, value));
+  digit.end = Branch(
+    digit.add(SignedLessI64(parsed, digit.number(8192))),
+    next.edge([total, first, parsed]),
+    invalid,
+  );
+  separator.end = Branch(
+    separator.offset(byte, -45),
+    count.edge(),
+    range.edge(),
+  );
+  final bad = range.add(
+    OrI64(range.add(SignedLessI64(number, zero)), range.offset(first, 1)),
+  );
+  range.end = Branch(bad, invalid, next.edge([total, number, none]));
+  final from = count.add(SelectI64(count.offset(first, 1), first, number));
+  final last = count.add(SubI64(number, from));
+  final size = count.offset(count.add(AddI64(total, last)), 1);
+  final negative = count.add(OrI64(number, last));
+  count.end = Branch(
+    count.add(SignedLessI64(negative, zero)),
+    invalid,
+    delimiter.edge(),
+  );
+  delimiter.end = Branch(
+    delimiter.offset(byte, -10),
+    comma.edge(),
+    close.edge([size]),
+  );
+  comma.end = Branch(
+    comma.offset(byte, -44),
+    invalid,
+    next.edge([size, none, none]),
+  );
+  final after = next.offset(at, 1);
+  next.end = Branch(
+    next.add(SubI64(end, after)),
+    scan.edge([after, end, ...next.parameters]),
+    read.edge(next.parameters),
+  );
 }
 
 /// Stopwatch measures elapsed time in nanoseconds. CLOCK_MONOTONIC_RAW

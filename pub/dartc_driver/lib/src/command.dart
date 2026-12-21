@@ -1,12 +1,17 @@
 part of '../dartc_driver.dart';
 
 typedef _Callbacks = ({
+  CallbackThread thread,
   int count,
   int words,
   ({Declaration sender, Declaration body})? single,
 });
 
 extension on _Callbacks {
+  LirFunction? sender(Declaration id) => single?.sender == id
+      ? postMessage(linux: thread.linux, sender: id)
+      : null;
+
   HeapRoots roots(Set<String> called) => HeapRoots(
     suspended: called.contains(suspendedFrames) ? suspendedFrames : null,
     globals: called.contains(callbackRoots) ? callbackRoots : null,
@@ -69,7 +74,7 @@ extension on _Codegen {
       bindings: bindings.offsets,
       usesHeap: heap.isNotEmpty,
       grant: grant,
-      sender: callbacks.single?.sender,
+      callbacks: callbacks,
     );
     contract?._checkBodies(symbols, code.fragments, aliases);
     String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
@@ -80,7 +85,7 @@ extension on _Codegen {
       _literal,
       (fn) => _compileService(target, fn, code.imports, symbol),
     );
-    final (object, entry) = _commandObject(
+    final (object, entry, capabilities) = _commandObject(
       target,
       code,
       root,
@@ -99,9 +104,10 @@ extension on _Codegen {
       collectsAlways: collectsAlways,
     );
     return linkNativeExecutable(
-      object,
+      _closedObject(object, target, command: true),
       target,
       entry: entry,
+      capabilities: capabilities,
       identifier: identifier,
       namesFunctions: namesFunctions,
       assets: demands,

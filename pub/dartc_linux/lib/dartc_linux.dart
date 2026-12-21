@@ -1,37 +1,25 @@
 import 'dart:math' show max;
 import 'dart:typed_data';
 
-import 'package:dartc_aarch64/assembler.dart' show Arm64Assembler;
+import 'package:dartc_aarch64/assembler.dart' show Arm64Assembler, Condition;
 import 'package:dartc_aarch64/dartc_aarch64.dart'
     show arm64Stubs, arm64StubBytes;
+import 'package:dartc_isa/dartc_isa.dart' show Access, CodeLabel;
 import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_object/bytes.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/elf.dart';
-import 'package:dartc_x86_64/dartc_x86_64.dart' show X64Assembler, Memory;
+import 'package:dartc_x86_64/dartc_x86_64.dart'
+    show Memory, WideVectors, X64Assembler, X64Condition;
 
 part 'src/start.dart';
 part 'src/providers.dart';
 part 'src/elf_base_fixups.dart';
 part 'src/elf_layout.dart';
 part 'src/elf_machine.dart';
-
-/// Builds a Linux executable.
-///
-/// [entry] is where the system starts it. External symbols are bound to the
-/// system libraries then. With [namesFunctions], tools like profilers find the
-/// name of every function.
-ByteImage linkElf(
-  NativeObject code,
-  ElfMachine machine, {
-  required String entry,
-  bool namesFunctions = false,
-}) => _ElfImage(
-  code.forEntry(entry),
-  machine,
-  entry: entry,
-  namesFunctions: namesFunctions,
-).build();
+part 'src/memory.dart';
+part 'src/standalone.dart';
+part 'src/syscalls.dart';
 
 /// Builds a Linux library that programs load as [name].
 Uint8List linkElfLibrary(
@@ -50,6 +38,7 @@ final class _ElfImage(
   final NativeObject code,
   final ElfMachine machine, {
   final String? entry,
+  final _Entry? initialization,
   final String? name,
   final bool namesFunctions = false,
 }) {
@@ -58,6 +47,8 @@ final class _ElfImage(
   late final constants = code.constants;
   late final constObjects = code.readOnly;
   late final data = code.data;
+  bool get _standalone => entry != null && _imported.isEmpty;
+  bool get _interpreted => entry != null && !_standalone;
 
   /// A separate zero-fill section costs its header and name. RELA
   /// supplies the pointer values, even for slots outside the file.
@@ -92,7 +83,7 @@ final class _ElfImage(
   late final ({ElfLayout layout, ElfBaseFixups? packed}) _image = () {
     final fallback = _layout(null);
     final packed =
-        entry == null || fallback.data.address + data.memoryBytes >= 1 << 32
+        !_interpreted || fallback.data.address + data.memoryBytes >= 1 << 32
         ? null
         : ElfBaseFixups.pack(
             _fixups,
@@ -202,39 +193,83 @@ final class _ElfImage(
       objectAlignment: max(code.alignment, constObjects.alignment),
       dataAlignment: max(code.alignment, data.alignment),
       stubBytes: machine.stubBytes,
-      separateSegments: (entry == null ? 7 : 9) + (backedBytes == 0 ? 0 : 1),
+      separateSegments: _segmentCount,
       tables: {
-        if (entry != null) 'interp': _interpreter.length,
+        if (_interpreted) 'interp': _interpreter.length,
         'note': _note.length,
-        'hash': hash.length,
-        'dynsym': (_imported.length + _exported.length + 1) * elfSymbolBytes,
-        'dynstr': _nameBytes.length,
-        'rela':
-            (_imported.length +
-                _fixups.length -
-                packedCount +
-                (packedCount == 0 ? 0 : 1)) *
-            ElfHeaders.relocationBytes,
+        if (_standalone)
+          'relative': _fixups.length * 16
+        else ...{
+          'hash': hash.length,
+          'dynsym': (_imported.length + _exported.length + 1) * elfSymbolBytes,
+          'dynstr': _nameBytes.length,
+          'rela':
+              (_imported.length +
+                  _fixups.length -
+                  packedCount +
+                  (packedCount == 0 ? 0 : 1)) *
+              ElfHeaders.relocationBytes,
+        },
       },
       constantBytes: constants.bytes.length + (packed?.tapeBytes ?? 0),
       codeBytes: code.text.bytes.length,
       importCount: _imported.length,
       fixupBytes: packed == null ? 0 : machine.resolverBytes,
-      dynamicBytes: _dynamicEntries(null).length * 16,
+      dynamicBytes: _standalone ? 0 : _dynamicEntries(null).length * 16,
       constObjectBytes: constObjects.bytes.length,
       dataBytes: backedBytes,
       pageResidues: pageResidues,
     );
   }
 
-  late final addresses = code.addresses(
-    textAt: layout['text'].address,
-    stubsAt: layout['stubs'].address,
-    stubBytes: machine.stubBytes,
-    constantsAt: layout['constants'].address,
-    objectsAt: layout['constObjects'].address,
-    dataAt: layout.data.address,
-  );
+  bool get _hasData => data.memoryBytes != 0;
+  bool get _hasConstant => !_standalone || constObjects.bytes.isNotEmpty;
+
+  // Without a constant mapping there is no writable tail to extend.
+  bool get _dataSegment => backedBytes != 0 || (!_hasConstant && _hasData);
+
+  int get _segmentCount =>
+      4 + // headers and constants, build ID, code, non-executable stack
+      (entry != null ? 1 : 0) +
+      (_interpreted ? 1 : 0) +
+      (_standalone ? 0 : 1) +
+      (_hasConstant ? 2 : 0) +
+      (_dataSegment ? 1 : 0);
+
+  late final addresses = () {
+    final symbols = code.addresses(
+      textAt: layout['text'].address,
+      stubsAt: layout['stubs'].address,
+      stubBytes: machine.stubBytes,
+      constantsAt: layout['constants'].address,
+      objectsAt: layout['constObjects'].address,
+      dataAt: layout['data'].address,
+    );
+    if (initialization case final init?) {
+      if (init.count != 0) {
+        symbols[init.base] = 0;
+        symbols[init.relative] = layout['relative'].address;
+      }
+      if (init.seal) {
+        symbols[init.sealFrom] = _constantSegment.address;
+        symbols[init.sealTo] = layout.constantEnd;
+      }
+    }
+    return symbols;
+  }();
+
+  // The kernel can use a smaller page than the ELF alignment. Map the
+  // prefix as well so the entire range passed to mprotect is present.
+  ElfPart get _constantSegment {
+    final region = layout.constant;
+    if (!_standalone) return region;
+    final pad = region.address % layout.pageBytes;
+    return ElfPart(
+      region.offset - pad,
+      region.address - pad,
+      region.bytes + pad,
+    );
+  }
 
   /// What tells the loader about the tables, where [layout] says.
   List<(int, int)> _dynamicEntries(ElfLayout? layout) {
@@ -330,12 +365,22 @@ final class _ElfImage(
     yield (ElfHeaders.fileBytes, [out.finish()]);
     ByteSection section(String name, Uint8List bytes) =>
         (layout[name].offset, [bytes]);
-    if (entry != null) yield section('interp', _interpreter);
+    if (_interpreted) yield section('interp', _interpreter);
     yield section('note', _note);
-    yield section('hash', hash);
-    yield section('dynsym', encodeElfSymbols(_symbols, names));
-    yield section('dynstr', _nameBytes);
-    yield section('rela', _relocations());
+    if (_standalone) {
+      final pairs = ByteWriter(.little);
+      for (final fixup in _fixups) {
+        pairs
+          ..u64(_fixupAddress(fixup))
+          ..u64(_fixupValue(fixup));
+      }
+      yield section('relative', pairs.finish());
+    } else {
+      yield section('hash', hash);
+      yield section('dynsym', encodeElfSymbols(_symbols, names));
+      yield section('dynstr', _nameBytes);
+      yield section('rela', _relocations());
+    }
     yield (layout['constants'].offset, code.constantChunks(addresses));
     if (_packed case final packed?) {
       yield (
@@ -345,17 +390,19 @@ final class _ElfImage(
     }
     final text = layout['text'];
     yield (text.offset, code.textChunks(addresses, text.address));
-    yield section(
-      'stubs',
-      machine.stubs(
-        _imported,
-        layout['stubs'].address,
-        layout['slots'].address,
-      ),
-    );
-    yield section('fixupCode', _fixupCode());
-    yield section('dynamic', _dynamic());
-    yield section('slots', Uint8List(_imported.length * 8));
+    if (!_standalone) {
+      yield section(
+        'stubs',
+        machine.stubs(
+          _imported,
+          layout['stubs'].address,
+          layout['slots'].address,
+        ),
+      );
+      yield section('fixupCode', _fixupCode());
+      yield section('dynamic', _dynamic());
+      yield section('slots', Uint8List(_imported.length * 8));
+    }
     yield section('constObjects', constObjects.bytes);
     yield section('data', Uint8List.sublistView(data.bytes, 0, backedBytes));
   }
@@ -394,12 +441,13 @@ final class _ElfImage(
       );
     }
 
-    final constantBytes = layout.constantEnd - layout.constant.address;
+    final constant = _constantSegment;
+    final constantBytes = layout.constantEnd - constant.address;
     if (entry != null) {
       const start = ElfHeaders.fileBytes;
       final bytes = layout.segmentCount * ElfHeaders.segmentBytes;
       segment(headers, read, ElfPart(start, start, bytes), align: 8);
-      segment(interpreter, read, layout['interp'], align: 1);
+      if (_interpreted) segment(interpreter, read, layout['interp'], align: 1);
     }
     if (!layout.sharedPage) segment(load, read, layout.headers);
     segment(note, read, layout['note'], align: 4);
@@ -408,29 +456,33 @@ final class _ElfImage(
       read | execute,
       layout.sharedPage ? ElfPart(0, 0, layout.code.end) : layout.code,
     );
-    // The zero-fill tail of the same load can hold all-uninitialized
-    // storage, including callback state. RELRO stops at its first page.
-    final tail = backedBytes == 0 ? data.memoryBytes : 0;
-    segment(load, read | write, layout.constant, memory: constantBytes + tail);
-    if (backedBytes != 0) {
-      segment(load, read | write, layout.data, memory: data.memoryBytes);
+    if (_hasConstant) {
+      // Uninitialized data can start immediately after the sealed pages.
+      final tail = _dataSegment ? 0 : data.memoryBytes;
+      segment(load, read | write, constant, memory: constantBytes + tail);
     }
-    segment(dynamic, read | write, layout['dynamic'], align: 8);
+    if (_dataSegment) {
+      final part = layout.data;
+      segment(
+        load,
+        read | write,
+        part.bytes == 0 ? ElfPart(0, part.address, 0) : part,
+        memory: data.memoryBytes,
+      );
+    }
+    if (!_standalone) {
+      segment(dynamic, read | write, layout['dynamic'], align: 8);
+    }
     segment(stack, read | write, ElfPart(0, 0, 0), align: 16);
-    segment(
-      constantAfter,
-      read,
-      layout.constant,
-      memory: constantBytes,
-      align: 1,
-    );
+    if (_hasConstant) {
+      segment(constantAfter, read, constant, memory: constantBytes, align: 1);
+    }
   }
 
-  void _loadedSections() {
-    const program = 1, strings = 3, relocations = 4, hash = 5, dynamic = 6;
-    const note = 7, noBits = 8;
-    const symbols = 11, write = 1, allocate = 2, execute = 4;
-    if (entry != null) {
+  void _tables() {
+    const program = 1, strings = 3, relocations = 4, hash = 5;
+    const note = 7, symbols = 11, allocate = 2;
+    if (_interpreted) {
       file.section(
         '.interp',
         program,
@@ -441,45 +493,69 @@ final class _ElfImage(
     }
     final buildId = layout['note'];
     file.section('.note.gnu.build-id', note, allocate, buildId, alignment: 4);
-    file.section('.hash', hash, allocate, layout['hash'], link: '.dynsym');
-    file.section(
-      '.dynsym',
-      symbols,
-      allocate,
-      layout['dynsym'],
-      link: '.dynstr',
-      info: 1,
-      entryBytes: elfSymbolBytes,
-    );
-    file.section('.dynstr', strings, allocate, layout['dynstr'], alignment: 1);
-    file.section(
-      '.rela.dyn',
-      relocations,
-      allocate,
-      layout['rela'],
-      link: '.dynsym',
-      entryBytes: ElfHeaders.relocationBytes,
-    );
+    if (!_standalone) {
+      file.section('.hash', hash, allocate, layout['hash'], link: '.dynsym');
+      file.section(
+        '.dynsym',
+        symbols,
+        allocate,
+        layout['dynsym'],
+        link: '.dynstr',
+        info: 1,
+        entryBytes: elfSymbolBytes,
+      );
+      file.section(
+        '.dynstr',
+        strings,
+        allocate,
+        layout['dynstr'],
+        alignment: 1,
+      );
+      file.section(
+        '.rela.dyn',
+        relocations,
+        allocate,
+        layout['rela'],
+        link: '.dynsym',
+        entryBytes: ElfHeaders.relocationBytes,
+      );
+    } else if (_fixups.isNotEmpty) {
+      file.section('.relative', program, allocate, layout['relative']);
+    }
+  }
+
+  void _loadedSections() {
+    const program = 1, dynamic = 6, noBits = 8;
+    const write = 1, allocate = 2, execute = 4;
+    _tables();
     void region(String name, ElfPart part, int flags, int alignment) => file
         .section(name, program, allocate | flags, part, alignment: alignment);
-    region('.rodata', layout['constants'], 0, layout.constantAlignment);
+    if (!_standalone || layout['constants'].bytes != 0) {
+      region('.rodata', layout['constants'], 0, layout.constantAlignment);
+    }
     region('.text', layout.code, execute, layout.alignment);
-    file.section(
-      '.dynamic',
-      dynamic,
-      allocate | write,
-      layout['dynamic'],
-      link: '.dynstr',
-      entryBytes: 16,
-    );
-    file.section('.got', program, allocate | write, layout['slots']);
-    region(
-      '.data.rel.ro',
-      layout['constObjects'],
-      write,
-      layout.objectAlignment,
-    );
-    region('.data', layout.data, write, layout.dataAlignment);
+    if (!_standalone) {
+      file.section(
+        '.dynamic',
+        dynamic,
+        allocate | write,
+        layout['dynamic'],
+        link: '.dynstr',
+        entryBytes: 16,
+      );
+      file.section('.got', program, allocate | write, layout['slots']);
+    }
+    if (_hasConstant) {
+      region(
+        '.data.rel.ro',
+        layout['constObjects'],
+        write,
+        layout.objectAlignment,
+      );
+    }
+    if (!_standalone || _hasData) {
+      region('.data', layout.data, write, layout.dataAlignment);
+    }
     if (backedBytes < data.memoryBytes) {
       final end = layout.data;
       file.section(

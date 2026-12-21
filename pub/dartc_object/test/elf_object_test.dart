@@ -5,6 +5,7 @@ import 'package:dartc_object/elf.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('ELF binds only in-range references within text', _sameSection);
   test('complete functions can fill a block without shifting later code', () {
     Fragment leaf(String name, int size) =>
         Fragment(name, Uint8List(size), const []);
@@ -31,6 +32,7 @@ void main() {
     expect(text.safepoints.single.offset, 21);
   });
 
+  test('ARM64 exchanges whole blocks to contain a short entry', _splitEntry);
   for (final (machine, number, instruction, at, kind, type, addend) in [
     (ElfMachine.arm64, 183, [0, 0, 0, 0x94], 0, RelocationKind.call26, 283, 0),
     (ElfMachine.x64, 62, [0xe8, 0, 0, 0, 0], 1, RelocationKind.call32, 4, -4),
@@ -80,5 +82,84 @@ void main() {
         'callee',
       );
     });
+  }
+}
+
+void _splitEntry() {
+  Fragment body(String name, int n) => Fragment(name, Uint8List(n), const []);
+  final caller = Fragment.assembled(
+    'small',
+    TextSection(
+      Uint8List(28),
+      const {},
+      [Relocation(4, .call26, 'start')],
+      [Safepoint(8, const [])],
+    ),
+  );
+  List<Fragment> group(int bytes) => [
+    body('start', 28),
+    caller,
+    body('middle', 12),
+    body('other', bytes),
+  ];
+  final functions = group(60);
+  ElfMachine.arm64.packFunctions(functions);
+  final text = TextSection.assemble(functions);
+  expect(text.symbols, {'start': 0, 'other': 28, 'middle': 88, 'small': 100});
+  expect(text.bytes.length, 128);
+  expect(text.relocations.single.offset, 104);
+  expect(text.safepoints.single.offset, 108);
+
+  // A different remainder would move the middle of the group within
+  // its block. Leave these functions alone.
+  final near = group(56);
+  ElfMachine.arm64.packFunctions(near);
+  expect(near[1], same(caller));
+}
+
+void _sameSection() {
+  for (final machine in ElfMachine.values) {
+    final arm = machine == .arm64;
+    final original = Uint8List.fromList(
+      arm
+          ? [0, 0, 0, 0x94, 0, 0, 0, 0x14, 0, 0, 0, 0x94]
+          : [0xe8, 0, 0, 0, 0, 0x83, 0x3d, 0, 0, 0, 0, 0, 0xe9, 0, 0, 0, 0],
+    );
+    final code = NativeObject(
+      TextSection(
+        original.asUnmodifiableView(),
+        const {'start': 0},
+        [
+          if (arm) ...[
+            Relocation(0, .call26, 'start', 8),
+            Relocation(4, .call26, 'start'),
+            Relocation(8, .call26, 'start', (1 << 27) + 8),
+          ] else ...[
+            Relocation(1, .call32, 'start', 12),
+            // The compare also has a trailing byte after its displacement.
+            Relocation(7, .relative32, 'start', -1),
+            Relocation(13, .call32, 'start', (1 << 31) + 17),
+          ],
+        ],
+      ),
+    );
+    final elf = ByteData.sublistView(writeElfObject(code, machine));
+    int word(int p) => elf.getUint32(p, .little);
+    int wide(int p) => elf.getUint64(p, .little);
+    final stride = elf.getUint16(58, .little);
+    final text = wide(40) + stride, data = wide(text + 24);
+    if (arm) {
+      expect(word(data), 0x94000002);
+      expect(word(data + 4), 0x17ffffff);
+    } else {
+      expect(word(data + 1), 7);
+      expect(elf.getInt32(data + 7, .little), -12);
+    }
+    final rela = text + stride;
+    expect(word(rela + 4), 4);
+    expect(wide(rela + 32), 24);
+    final entry = wide(rela + 24);
+    expect(wide(entry), arm ? 8 : 13);
+    expect(wide(entry + 16), arm ? (1 << 27) + 8 : (1 << 31) + 13);
   }
 }

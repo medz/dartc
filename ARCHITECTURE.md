@@ -593,14 +593,19 @@ borrowed records and the longest chain of generated native services. A
 call tree that would exceed the allowance keeps its original bodies.
 
 C entries share a mutex when binding state, a managed heap or
-unproven termination makes concurrent entry observable. A library built by
-`pub/` calls only its own bodies and the C library, which never calls an
-export back, so a thread never enters it twice and the mutex is not
-recursive. In a closed integer library whose exports
-are all known to return, an entry that depends only on its arguments can be
-ordered without that lock. Internal Dart calls do not enter it. Mixed C exports
-keep the existing host admission and event handling. The platform supplies
-the recursive mutex initializer for those.
+unproven termination makes concurrent entry observable. In a closed
+integer library whose exports are all known to return, an entry that
+depends only on its arguments can be ordered without that lock.
+Internal Dart calls do not enter it. Mixed C exports keep the existing
+host admission and event handling. The platform supplies the recursive
+mutex initializer for those.
+
+On Linux another entry may hold the lock forever. A
+[bounded, total integer computation](pub/dartc_driver/lib/src/export_order.dart)
+can still run independently. Its result takes its place in the call
+order at an aligned acquire read of the free lock after C conversion.
+A busy lock sends it through the same wait queue as an exclusive call.
+Other calls retain exclusive access throughout their observable work.
 [Host contract](https://github.com/medz/dartc/issues/223) · [Darwin mutex initializers](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h)
 
 ### Whole-library MIR optimization
@@ -774,9 +779,77 @@ greater than the last offset. For letters that last offset is the radix
 minus eleven, so decimal has no letters. Before multiplying, an accumulated
 prefix below the quotient always fits and an equal prefix accepts at most
 the remainder. Each accepted digit advances one byte.
-On Linux, `dartc_linux` supplies the entry that passes the initial stack's
-arguments and the dynamic loader's finalizer to `__libc_start_main`.
-On macOS, LC_MAIN names the C entry directly.
+On macOS, LC_MAIN names the C entry directly. On Linux the
+[entry](pub/dartc_linux/lib/src/start.dart) depends on the imports left
+after binding the services of the reachable program. A hosted command
+passes the initial arguments and the loader's finalizer to
+`__libc_start_main`. A closed command enters from the kernel.
+
+### Linux programs without imports
+
+The driver follows calls from the emitted code, including other services
+called by a service. On Linux it supplies only those
+[kernel calls and machine operations](pub/dartc_linux/lib/src/syscalls.dart).
+For example, a scalar C export needs no allocator. An export with a heap
+maps its pages directly and uses its own lock. An open program gives the
+compiler's private calls distinct names, so a surrounding caller can still
+use its own allocator, thread library and errno.
+
+For [process handles](src/sdk/std/lib/ffi/dynamic_library.dart#L12-L16)
+the front end records the native declaration as well as the symbol name.
+If every open denotes the process and every lookup names the matching
+allocator or deallocator, the [driver](pub/dartc_driver/lib/src/foreign.dart)
+can bind the addresses locally. A checked `lookupFunction` can give the
+address a [pointee type](src/sdk/std/lib/ffi/ffi.dart#L40-L43). The native
+and Dart signatures must agree, and the allocation still takes
+[`Size`](src/sdk/std/lib/ffi/c_type.dart#L539-L575). The finalizer has its
+own `Pointer<Void>` contract. Each handle keeps its own open bit, shared
+by its aliases. Once a lookup has a local definition, calls to that
+address use the same word ABI directly. A named library may supply its
+own functions with those same names. Any named open or arbitrary lookup
+keeps the host's symbol resolution and allocator pair together.
+
+When a closed command uses both allocation and release, one 64-bit
+occupancy word can describe a minimum Linux page of storage in 64-byte
+slots. Only the owner can reach them, including through a native
+finalizer. A set bit means the slot is live. For a non-full word `w`,
+`w | (w + 1)` sets just its lowest clear bit. The trailing zero count of
+`~w` gives the slot index. Release clears that bit. The storage is
+zero-filled by the kernel and carries no bytes in the file. Align its
+start to 16 bytes after the word. A larger request or a full word uses
+a separate mapping with its extent immediately before the result.
+The [recursive caller](test/collection/slots.dart) keeps both kinds
+live at once and reads the first and last byte of each before release.
+
+An executable without imports is a position-independent ELF image with
+neither `PT_INTERP` nor a dynamic table. The
+[startup sequence](pub/dartc_linux/lib/src/standalone.dart) obtains the
+load address by PC-relative addressing. Each pair in `.relative` gives
+the byte offsets of a pointer slot and its target from that address.
+The entry writes each slot once, including slots in zero-filled storage.
+No code page needs a write. With relocatable constants it seals their
+mapping read-only before calling Dart and stops on a failed seal. Mapping
+the prefix up to the maximum page boundary keeps the entire interval
+mapped even on a kernel using smaller pages. With no pointers or no
+constants the corresponding work is absent.
+
+With a caller-defined entry, `linkElf` leaves the initial stack intact
+and branches to that entry after initialization. It passes a finalizer
+or zero in [x0](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/include/asm/elf.h#L142-L147)
+or [rdx](https://raw.githubusercontent.com/wiki/hjl-tools/x86-psabi/x86-64-psABI-1.0.pdf#page=34).
+The caller controls process exit.
+
+The command entry reads `argc` and the start of `argv` on the initial stack and
+calls the program with the platform C calling convention. When the object
+specifies an ELF finalizer, the entry runs it once on normal return and
+keeps the status in a callee-saved register. It then passes that status to
+`exit_group`. Shared libraries keep dynamic tables
+for the loading host and have no `DT_NEEDED` entry when closed. A C
+caller may bring its own dependencies. A program that opens a library
+or looks up arbitrary process symbols still needs a host with dynamic
+binding. The current self-hosted compiler is such a mixed program.
+[ELF program headers](https://refspecs.linuxbase.org/elf/gabi4+/ch5.pheader.html)
+· [Linux process entry](https://man7.org/linux/man-pages/man2/execve.2.html)
 
 For `print(step(args.length, -1))`, the front end identifies the public
 `dart:core.print` declaration and uses the same text conversion as string
@@ -789,7 +862,13 @@ lines with one `write` and borrows long strings for `writev`. If stdout would
 block, the sink waits for it to become writable and resumes at the first
 unwritten byte. When the callers
 establish a small upper bound on the UTF-8 length, only that many bytes plus
-the newline need stack storage.
+the newline need stack storage. On Linux the command ignores `SIGPIPE`
+when it can write. Kernel results carry the error directly. An interrupted
+write retries, a full nonblocking descriptor waits with
+[`ppoll`](https://man7.org/linux/man-pages/man2/poll.2.html), and a
+closed stdout reader ends that write. Other failures report the numeric
+errno on stderr and exit with status 1. A failed diagnostic cannot
+recursively report its own failure.
 
 When every decimal view has just one direct console use and neither
 service has other users, a closed program can build the entire line
@@ -917,7 +996,7 @@ searches the symbols already visible to the process.
 
 [Two opens of one file](src/sdk/std/lib/ffi/dynamic_library.dart#L25-L35)
 may share an OS handle. Each bound library has its own frame slot.
-Closing it clears the slot for all its aliases before calling the loader.
+Closing it clears the slot for all its aliases before any loader call.
 A later lookup through that object fails even if another open keeps the
 image resident. Previously returned addresses still depend on the OS.
 An exported library cannot depend on the command's loader and error
@@ -975,8 +1054,11 @@ the variables it costs two `getenv` calls.
 The [C caller](test/callbacks/host.c) borrows the address of a
 [`NativeCallable`](src/sdk/std/lib/ffi/ffi.dart#L370-L396). A local callback
 must run on the creating thread. Its entry checks that thread before it
-loads a Dart reference. The owner is still alive, so Linux can compare
-the System V thread pointer directly, in
+loads a Dart reference. A Linux command entered directly by the kernel
+compares [thread IDs](https://man7.org/linux/man-pages/man2/gettid.2.html).
+Two live threads have distinct IDs even without a thread control block.
+A command that opens native code has a host-initialized System V thread
+pointer in
 [TPIDR_EL0](https://github.com/ARM-software/abi-aa/blob/main/sysvabi64/sysvabi64.rst#106aarch64-tls-systemv-design-choices)
 or [%fs:0](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/low-level-sys-info.tex).
 Darwin uses `pthread_self` and `pthread_equal`.
@@ -984,10 +1066,24 @@ A [throw](third_party/language/specification/dartLangSpec.tex#L11747-L11790)
 first goes to any matching Dart handler. An exception reaching the native
 boundary returns the registered exceptional value.
 
+Calling the local entry on a different thread aborts the process.
+The [Linux abort path](pub/dartc_runtime/lib/src/linux.dart) unblocks
+only `SIGABRT` on that thread before sending it the signal with
+[`tgkill`](https://man7.org/linux/man-pages/man2/tgkill.2.html).
+The [host's handler](test/callbacks/host.c) can exit there. If the
+handler returns, or if the host ignores the signal, the entry restores
+the [default disposition and raises the signal again](https://man7.org/linux/man-pages/man3/abort.3.html).
+Exiting with status 134 would be observable as a normal exit. It is a
+last resort if signaling fails. The 32 bytes for the action also hold
+the eight-byte mask for the earlier unblock. Both the worker and command
+stack calculations include the abort frame.
+
 A [listener](src/sdk/std/lib/ffi/ffi.dart#L431-L450) has two entries.
-The native sender appends a word and its destination to a FIFO of
-256-byte blocks. An atomic fetch-add gives each sender and owner drain a
-ticket. Each waits for its turn with an acquire load, appends or detaches,
+The native sender appends a word and its destination to a FIFO. Darwin
+uses 256-byte blocks. Linux maps a private block of 4096 bytes, the
+smallest page on either target. Only the queue owns the block. A pointer
+in a message can still belong to a different allocator.
+An atomic fetch-add gives each sender and owner drain a ticket. Each waits for its turn with an acquire load, appends or detaches,
 then publishes the next turn with a release store. A sender keeps its
 turn through block allocation. Each participating thread holds at most
 one ticket, so two outstanding tickets cannot coincide on wraparound.
@@ -997,16 +1093,18 @@ wait. After handing off its turn, the first sender into an empty queue
 takes the mutex and signals. This order prevents a missed wakeup while
 allowing the owner to take its turn under the mutex. The owner releases
 both before invoking Dart. Only the owner waits for messages.
-Linux keeps the process-lifetime mutex and condition variable
-in zero-filled storage, their [glibc static initializers](https://codebrowser.dev/glibc/glibc/sysdeps/nptl/pthread.h.html#155)
-on both targets. On Linux ARM64 the entry reads
-[`AT_HWCAP`](https://docs.kernel.org/arch/arm64/elf_hwcaps.html) once before
-`main`. The ticket operation uses LDADDAL when the kernel advertises
+Linux initializes the private mutex and its wait chain to zero. A sender
+wakes at most one waiter on that chain. A [local registration](test/callbacks/owner.dart)
+without listeners keeps its owner asleep in
+[`ppoll`](https://man7.org/linux/man-pages/man2/poll.2.html) with no descriptors.
+The [ARM64 entry](pub/dartc_linux/lib/src/start.dart) reads
+[`AT_HWCAP`](https://docs.kernel.org/arch/arm64/elf_hwcaps.html) from the initial
+stack before calling any host startup code. The ticket operation uses LDADDAL when the kernel advertises
 [`HWCAP_ATOMICS`](https://github.com/torvalds/linux/blob/master/arch/arm64/include/uapi/asm/hwcap.h#L32)
 and exclusive loads and stores otherwise.
 
-A [single destination](test/callbacks/batch.dart) consumes a block of
-30 payloads without storing a code address in every message. When only
+A [single destination](test/callbacks/batch.dart) omits the code address.
+After two header words, a block holds 30 payloads on Darwin or 510 on Linux. When only
 the command entry and its listener can reach the
 scalar captures, the owner can keep updates in registers through a
 detached block. The next block sees the values written at its exit.
@@ -1117,7 +1215,13 @@ Two libraries linked into one host keep separate heaps that share no
 objects, and their memory adds up. The export mutex orders every entry, so
 one thread at a time owns the heap, and a worker started inside an export
 receives only scalar work. For [nested entries](test/library/reentry.c)
-the lock is recursive on the owning thread. Native handles that keep
+the lock is recursive on the owning thread. On Linux the outermost
+acquisition publishes the owner's thread ID. Only the owner can increment
+or decrement the depth of nested entries. Its last release clears the ID
+before unlocking. An independent call that waits for the same thread's
+outer return would deadlock, so these libraries also check the owner on
+entry to otherwise independent exports that require serialization.
+Native handles that keep
 objects alive across calls belong to [#271](https://github.com/medz/dartc/issues/271).
 
 An export that allocates keeps nothing it made once it returns to C,
@@ -1163,10 +1267,14 @@ mapping's upper bound gives a lower bound at or above the probe. Accept it
 only if it lies at or below the mapping. The caller still reserves 128 KiB
 above this bound and retains its overflow checks.
 
-An unlimited or unusable limit, another mapping in the way, or a failed
-query uses [the thread's attributes](https://man7.org/linux/man-pages/man3/pthread_getattr_np.3.html).
-If neither source yields a bound, startup fails. Exports, C callbacks
-and workers still query their own stacks. The driver includes no map
+An intervening mapping or failed query selects the ordered intervals
+in [`/proc/self/maps`](https://docs.kernel.org/filesystems/proc.html).
+The reader carries partially parsed endpoints across reads, skips the
+rest of each line and stops at the interval containing the frame. It
+rounds the soft limit down to whole target pages and never uses space
+below the end of the preceding mapping. An unlimited limit still respects
+that mapping. Failure to establish a bound stops startup. The main stack
+bound does not apply to C callers or workers. The driver includes no map
 path or query code without a call from Linux command entry.
 
 ## Native parallelism
@@ -1207,7 +1315,13 @@ Other callers retain both sums and remain eligible for parallel execution.
 scheduler. The SDK checks bounds and representations before lending
 isolate-owned bytes. Only disjoint ranges can split. Overlap retains
 [`List.setRange` semantics](src/sdk/std/lib/core/list.dart#L811-L817) through a single
-`memmove`. External buffers stay on the calling thread. The
+ordered transfer. On Linux the [copy](pub/dartc_linux/lib/src/memory.dart)
+runs backwards when the destination starts strictly inside the source.
+It reads both ends first and writes them last, and reads each aligned
+group between them completely before writing it. `rep movsb` is not used:
+some x64 processors copy several times slower with it between addresses
+that differ in alignment.
+External buffers stay on the calling thread. The
 owner keeps both arrays alive until all slices finish. This relies on
 stable storage throughout the synchronous transfer.
 
@@ -1233,10 +1347,29 @@ source order. A partial team can finish the batch.
 
 Idle helpers sleep on a condition variable. Smaller batches admit only
 the needed helpers. A drop in CPU availability retires excess helpers
-and joins them before reusing the pool. An
-executable registers cleanup at process exit. A C entry uses a scoped
-pool and joins before returning to its host. No helper, pool or thread
-imports are needed for an image with no selected work.
+and joins them before reusing the pool. A closed Linux command joins on
+return and on command failure. A hosted Linux command registers cleanup
+with `DT_FINI` so a host exit that bypasses the entry's return also joins.
+Darwin uses an exit handler. A C entry uses a scoped pool and joins before
+returning to its host. An image with no selected work needs no pool.
+
+On Linux the [owner](pub/dartc_runtime/lib/src/linux_workers.dart) maps
+a guard and a writable stack for each helper. It blocks signals across
+[`clone`](https://man7.org/linux/man-pages/man2/clone.2.html), restores
+its original mask on either outcome and admits the helper only on success.
+The child inherits the blocked mask. It uses no host TLS or user callback
+and exits only its own thread. The parent and child TID pointers name the
+same word. The owner waits for the kernel to clear it with a shared futex
+before unmapping the stack.
+
+The [pool lock](pub/dartc_runtime/lib/src/linux.dart) uses zero for free,
+one for held and two for a required wake on release. A slow acquisition
+leaves the wake obligation in place for other contenders. Waiters enqueue
+one-shot words under this lock, release it and wait with a private
+[`futex`](https://man7.org/linux/man-pages/man2/futex.2.html). A notifier
+removes each selected word and marks it ready while holding the same lock.
+A waiter retests after reacquiring, including after a signal or a wake
+before sleep. Its stack record stays live until removal.
 
 ### Self-hosting
 

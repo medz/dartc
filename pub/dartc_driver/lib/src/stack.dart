@@ -68,6 +68,13 @@ final class _IntegerFrames(final Map<Declaration, MirFunction> bodies) {
   });
 }
 
+// Reporting completes before shutdown begins. Both take place while the
+// failing command or console writer is still on the stack.
+final _failureFrames = max(
+  wordServiceFrameBound(diagnosticWriter()),
+  _heapFrames[terminateCommand]!,
+);
+
 final _commandServiceFrames = <Declaration, int>{
   // The linker entries call the host directly. As for indirect C calls,
   // the argument area belongs to the caller and there is no generated
@@ -75,17 +82,23 @@ final _commandServiceFrames = <Declaration, int>{
   openLibrary: 0,
   findSymbol: 0,
   closeLibrary: 0,
+  // The front end confines each lookupFunction result to its declaring
+  // function. Charge that function for its private native calls.
+  nativeAllocate: _heapFrames[nativeAllocate]!,
+  nativeFree: _heapFrames[nativeFree]!,
   parseArgument: wordServiceFrameBound(parseCommandInteger()),
-  commandError: wordServiceFrameBound(failCommand(resources: false)),
+  commandError:
+      wordServiceFrameBound(failCommand(resources: false, linux: true)) +
+      _failureFrames,
   readProperty: wordServiceFrameBound(propertyAccess(write: false)),
   updateProperty:
       wordServiceFrameBound(propertyAccess(write: true)) +
       _heapFrames[allocateObject]!,
   detachEvents: wordServiceFrameBound(eventRemoval()),
-  consoleLine: consoleFrameBound(),
-  errorNumber: wordServiceFrameBound(
-    writeDecimalLine(linux: true, error: true),
-  ),
+  consoleLine: consoleFrameBound() + _failureFrames,
+  errorNumber:
+      wordServiceFrameBound(writeDecimalLine(linux: true, error: true)) +
+      _failureFrames,
   monotonicTime: wordServiceFrameBound(sampleClock()),
   decimalText: integerFrameBound(formatDecimal()),
   stringEquals: wordServiceFrameBound(
@@ -147,7 +160,7 @@ final _heapFrames = _heapFrameBounds();
 /// Include each optional root source, trace step and release on the
 /// longest call path. Varying offsets and layout counts are data.
 Map<Declaration, int> _heapFrameBounds() {
-  final services =
+  final heap =
       HeapPlan(
         [
           // Include distinct widths and the multiword occupancy loop.
@@ -168,13 +181,15 @@ Map<Declaration, int> _heapFrameBounds() {
           nextAttachment,
           registerResource,
           settleResources,
+          closeResourcesAtExit,
           allocateBytes,
           allocateString,
         },
       );
+  final (:release, :services) = linuxCommandFrames();
   return callFrameBounds(
-    services,
-    indirectBytes: 0,
+    [...heap, release, ...services],
+    indirectBytes: wordServiceFrameBound(release),
     frameBytes: wordServiceFrameBound,
   );
 }

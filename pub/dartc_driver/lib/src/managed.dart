@@ -114,6 +114,7 @@ final class ManagedHeap(
 final _requests = {
   for (final e in HeapEntry.values) e.symbol,
   linuxMainStack,
+  linuxOnlineFile,
   heapState,
 };
 
@@ -139,29 +140,25 @@ assembleProgram(
   SsaCodeContract? contract,
   bool hostLinked = false,
 }) {
-  final (:fragments, :imports) = code;
+  final fragments = code.fragments;
   final bodies = fragments.length;
   final used = _requested(code, prefix);
-  final stack = used.contains(linuxMainStack) ? linuxMainStackQuery() : null;
-  final leaves = <String>{};
-  for (final fn in [
-    ?stack?.body,
-    if (heap != null) ...heap._services(target, used, anchor, grant: grant),
-  ]) {
-    if (prefix != null && _leaf(fn)) leaves.add(_serviceSymbol(fn.declaration));
-    fragments.add(
-      _compileService(
-        target,
-        fn,
-        imports,
-        _serviceSymbol,
-        isolated: isolated,
-        hostLinked: hostLinked,
-      ),
-    );
-  }
-  final wrapper = entry == null ? null : _startup(target, entry, fragments);
-  if (wrapper != null) fragments.add(wrapper);
+  final stack = used.contains(linuxMainStack)
+      ? linuxMainStackQuery(target)
+      : null;
+  final hosted = prefix != null;
+  final leaves = _appendServices(
+    target,
+    code,
+    [
+      ...?stack?.bodies,
+      if (heap != null) ...heap._services(target, used, anchor, grant: grant),
+    ],
+    hosted: hosted,
+    hostLinked: hostLinked,
+    isolated: isolated,
+  );
+  final (wrapper, fini) = _startup(target, entry, fragments, hosted: hosted);
   late final frames = FrameTable(
     target.architecture == .arm64 ? 4 : 1,
     uses: heap!._plan.frames,
@@ -169,6 +166,7 @@ assembleProgram(
   final text = TextSection.assemble(
     fragments,
     prefix: prefix,
+    finalizer: fini,
     frames: heap == null ? null : (anchor: anchor, add: frames.add),
     leaves: leaves,
     privateFunctions: privateFunctions,
@@ -176,6 +174,7 @@ assembleProgram(
   fragments.clear();
   final constants = {
     ...?stack?.data,
+    if (used.contains(linuxOnlineFile)) linuxOnlineFile: linuxOnlinePath(),
     if (heap != null) ...heap._constants(text, frames),
   };
   final embedded = isolated.containsKey(heapState);
@@ -186,13 +185,48 @@ assembleProgram(
   return (
     text: text,
     owned: bodies + text.inlineOnly.length,
-    entry: wrapper?.symbol ?? entry,
+    entry: wrapper ?? entry,
     constants: constants,
     zeroFill: {
       if (!embedded && state != 0) heapState: state,
       if (wrapper != null) threadPool: threadPoolBytes,
+      ...transferStorage(text.relocations),
     },
   );
+}
+
+/// Stack discovery and heap management also use the worker's syscall
+/// leaves. Only include a shared leaf once in the entire image.
+Set<String> _appendServices(
+  Target target,
+  CompiledCode code,
+  List<LirFunction> functions, {
+  required bool hosted,
+  required bool hostLinked,
+  required Map<String, int> isolated,
+}) {
+  final local = hosted && target.system == .linux ? <String>{} : null;
+  final leaves = <String>{};
+  for (final fn in functions) {
+    if (hosted && _leaf(fn)) leaves.add(_serviceSymbol(fn.declaration));
+    code.fragments.add(
+      _compileService(
+        target,
+        fn,
+        code.imports,
+        _serviceSymbol,
+        isolated: isolated,
+        hostLinked: hostLinked,
+        local: local,
+      ),
+    );
+  }
+  if (local != null && local.isNotEmpty) {
+    final labels = {for (final fn in code.fragments) fn.symbol};
+    local.removeWhere((name) => labels.contains(_localLinux(name)));
+    code.fragments.addAll(_linuxFunctions(target, local, isolated: true));
+  }
+  return leaves;
 }
 
 /// The runtime services that [code] and [prefix] name.

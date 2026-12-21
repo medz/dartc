@@ -265,6 +265,22 @@ Future<T?> unlessUnsupported<T>(Future<T> build) async {
 bool isUnsupported(SourceProblem problem) =>
     problem.message.startsWith('Not supported yet: ');
 
+/// Builds the Linux tracer, which observes a program that has no libc to
+/// interpose, and returns its path.
+Future<String> buildTrace(String directory) async {
+  final trace = '$directory/trace';
+  final built = await Process.run('cc', [
+    '-Wall',
+    '-Werror',
+    '-O2',
+    'test/parallel/linux.c',
+    '-o',
+    trace,
+  ]);
+  expect(built.exitCode, 0, reason: '${built.stderr}');
+  return trace;
+}
+
 typedef CommandResult = ({int code, String output, String errors});
 
 /// Runs the `dartc` command with [arguments].

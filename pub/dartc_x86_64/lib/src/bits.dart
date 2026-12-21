@@ -1,5 +1,20 @@
 part of '../dartc_x86_64.dart';
 
+Access _width(AccessWidth width) => switch (width) {
+  .byte => .u8,
+  .half => .u16,
+  .word32 => .u32,
+  .word => .i64,
+};
+
+extension on MaskOperation {
+  Alu get opcode => switch (this) {
+    .and => .and,
+    .or => .or,
+    .xor => .xor,
+  };
+}
+
 extension on _Emitter {
   void _multiply(int d, ValueId left, ValueId right) {
     if (_immediate(right) case final n?) {
@@ -46,6 +61,7 @@ extension on _Emitter {
       function,
       (s) => isolated.containsKey(s) ? null : 0,
       (offset, width) => X64Assembler.isImmediate(offset),
+      acquireDisplacement: true,
     );
     if (bases.isEmpty) return const {};
     final cold = {
@@ -141,7 +157,7 @@ extension on _Emitter {
     int i,
   ) {
     if (width == .byte && i + 1 == ops.length && condition == id) {
-      a._compareByteToZero(source);
+      a._compareToZero(source, byte: true);
       return .notEqual;
     }
     if (width != .word ||
@@ -265,17 +281,22 @@ extension on _Emitter {
         return i + 2;
       }
     }
-    if ((op is MulI64 ||
-            op is AndI64 ||
-            op is AddI64 ||
-            op is StackSpace ||
-            op is CompareI64 && alloc.needed(id, op)) &&
-        alloc.uses(id) == 1) {
+    final sign = op is AddI64 && alloc.uses(id) == 2;
+    if (sign ||
+        (op is MulI64 ||
+                op is AndI64 ||
+                op is AddI64 ||
+                op is StackSpace ||
+                op is CompareI64 && alloc.needed(id, op)) &&
+            alloc.uses(id) == 1) {
       var j = i + 1;
       while (j < ops.length && !alloc.needed(ops[j].$1, ops[j].$2)) {
         j++;
       }
-      if (j < ops.length && _pair(id, op, ops[j])) return j + 1;
+      if (j < ops.length &&
+          (sign ? _signChoice(id, op, ops[j]) : _pair(id, op, ops[j]))) {
+        return j + 1;
+      }
     }
     if (alloc.indexedUpdate(ops, i) case final update?) {
       final at = Memory(
@@ -283,12 +304,40 @@ extension on _Emitter {
         index: update.index,
         shift: update.words ? 3 : 0,
       );
-      a.binaryAt(update.set ? .or : .and, at, update.mask);
+      a.binaryAt(update.operation.opcode, at, update.mask);
       return i + 4;
     }
     return op is InitializeWord && !relative.containsKey(op.address)
         ? _clear(ops, i, op)
         : i;
+  }
+
+  // A wrapped sum and the selected word share a register. ADD, unlike
+  // LEA, reports bit 63 in SF. CMOVL would also read OF, which describes
+  // the unwrapped addition and can be set on either sign of overflow.
+  bool _signChoice(ValueId id, AddI64 sum, (ValueId, WordOp) next) {
+    final (result, choice) = next;
+    if (choice is! SelectI64 || choice.ifTrue != id && choice.ifFalse != id) {
+      return false;
+    }
+    final test = alloc.comparisons[choice.condition];
+    final at = alloc.locations[id];
+    if (test is! SignedLessI64 ||
+        test.left != id ||
+        _immediate(test.right) != 0 ||
+        at == null ||
+        !at.isRegister ||
+        at != alloc.locations[result] ||
+        _immediate(sum.left) != null ||
+        _immediate(sum.right) != null) {
+      return false;
+    }
+    final d = at.register;
+    final left = _read(sum.left, _tmp), right = _read(sum.right, _other);
+    if (d != right) _copy(d, left);
+    a.binary(.add, d, d == right ? left : right);
+    _select(d, choice.ifTrue, choice.ifFalse, .negative);
+    return true;
   }
 
   // Only non-emitting definitions separate these uses. The single
@@ -396,6 +445,10 @@ extension on _Emitter {
 
   // The zero test of a difference can branch directly on CMP.
   X64Condition? _branchOnArithmetic(WordOp op) {
+    if (op is LoadAcquire32) {
+      a._compareToZero(_access(op.address, 0), byte: false);
+      return .notEqual;
+    }
     if (op is SubI64) return _compare(EqualI64(op.left, op.right)).inverse;
     if (op is AddI64) {
       final offset = _immediate(op.right);
@@ -463,120 +516,5 @@ extension on _Emitter {
     }
     if ((j - i).isOdd) a.store(zero, at(j - 1), float: true);
     return j;
-  }
-
-  // POPCNT is optional on the baseline target. Sum pairs, nibbles,
-  // then bytes. Multiplication puts the total in the high byte.
-  void _population(int d, ValueId value) {
-    _into(d, value);
-    final shifted = d == _tmp ? _ax : _tmp;
-    if (d == _tmp) _copy(_floatTemp, _ax);
-    void part(int bits) {
-      a
-        ..mov(shifted, d)
-        ..shiftImmediate(.shr, shifted, bits);
-    }
-
-    part(1);
-    a
-      ..constant(_other, 0x5555555555555555)
-      ..binary(.and, shifted, _other)
-      ..binary(.sub, d, shifted);
-    part(2);
-    a
-      ..constant(_other, 0x3333333333333333)
-      ..binary(.and, shifted, _other)
-      ..binary(.and, d, _other)
-      ..binary(.add, d, shifted);
-    part(4);
-    a
-      ..binary(.add, d, shifted)
-      ..constant(_other, 0x0f0f0f0f0f0f0f0f)
-      ..binary(.and, d, _other)
-      ..constant(_other, 0x0101010101010101)
-      ..imul(d, _other)
-      ..shiftImmediate(.shr, d, 56);
-    if (d == _tmp) _copy(_ax, _floatTemp);
-  }
-
-  void _logic(int d, ValueId left, ValueId right, Alu kind) {
-    if (_immediate(right) case final n? when kind == Alu.and) {
-      if (n == 255) {
-        a.extendByte(d, _read(left, _tmp));
-      } else {
-        _into(d, left);
-        // A register AND saves at least three bytes per imm32. Two
-        // such uses pay for loading the six-byte scratch constant.
-        if (n > 127 && alloc.uses(right) > 2) {
-          if (a.literalOf(_other) != n) a.constant(_other, n);
-          a.binary(kind, d, _other);
-        } else {
-          a.binaryImmediate(kind, d, n);
-        }
-      }
-    } else if (alloc.locations[right] == Location.inRegister(d)) {
-      a.binary(kind, d, _read(left, _other));
-    } else {
-      _into(d, left);
-      a.binary(kind, d, _read(right, _other));
-    }
-  }
-
-  void _shiftLeft(int d, ValueId left, ValueId right) {
-    final bits = alloc.constants[left];
-    if (alloc.constants[right] case final count?) {
-      final n = count & 63;
-      if (bits != null) {
-        _constant(d, bits << n);
-      } else {
-        _into(d, left);
-        if (n != 0) a.shiftImmediate(.shl, d, n);
-      }
-      return;
-    }
-    // A single bit needs no fixed count register. Negating it gives
-    // a high mask with the same number of low zeros.
-    if (bits == 1 || bits == -1) {
-      final index = _read(right, _other);
-      final target = index == d ? _tmp : d;
-      a.binary(.xor, target, target);
-      a.setBit(target, index);
-      if (bits == -1) a.neg(target);
-      _copy(d, target);
-      return;
-    }
-    const cx = X64Assembler.rcx;
-    final count = alloc.locations[right];
-    final save = d != cx && count != const Location.inRegister(cx);
-    // A dying count can share the result. Read it before writing the
-    // destination, unless moving it to RCX would overwrite the input.
-    final aliases = count == Location.inRegister(d);
-    final early =
-        aliases && alloc.locations[left] != const Location.inRegister(cx);
-    final result = d == cx || (aliases && !early) ? _tmp : d;
-    if (!early) _into(result, left);
-    if (save) _copy(_other, cx);
-    _into(cx, right);
-    if (early) _into(result, left);
-    a.shiftByCl(.shl, result);
-    if (save) _copy(cx, _other);
-    _copy(d, result);
-  }
-
-  void _subProduct(int d, ValueId from, ValueId left, ValueId right) {
-    if (alloc.constants[right] case final n?
-        when X64Assembler.isImmediate(-n)) {
-      final base = _read(from, _tmp), index = _read(left, _other);
-      if (_shift(-n) case final shift? when shift <= 3) {
-        a.lea(d, Memory(base, index: index, shift: shift));
-      } else {
-        a.imulImmediate(_other, index, -n);
-        a.lea(d, Memory(base, index: _other));
-      }
-    } else {
-      _multiply(_other, left, right);
-      _into(d, from);
-      a.binary(.sub, d, _other);
-    }
   }
 }

@@ -20,15 +20,17 @@ void main() {
       ..bind(end)
       ..call('shared');
     frame.safepoint(a.offset);
-    a.call('shared');
+    a
+      ..call('shared')
+      ..tailCall('last');
     final image = a.finish({'outer': 0, 'done': a.offset});
     final text = image.text;
     expect(text.inlined[('outer', 'only')]!.pc, 4);
     expect(text.bytes.skip(4).take(8), leaf.bytes);
     expect(ByteData.sublistView(text.bytes).getUint32(0, .little), 0x54000060);
-    expect(text.relocations.map((r) => r.offset), [12, 16]);
+    expect(text.relocations.map((r) => r.offset), [12, 16, 20]);
     expect(text.safepoints.single.offset, 16);
-    expect(text.symbols['done'], 20);
+    expect(text.symbols['done'], 24);
     expect(image.finalOffset!(end.offset), 12);
   });
 
@@ -95,6 +97,11 @@ void _encodingTests() {
       ..store(11, 31, 32760, float: true)
       ..storeWidth(.f32, 11, 31, 4, scratch: 22)
       ..pair(12, 13, 31, -512, load: true, float: true)
+      ..vectorPair(2, 3, 1, 32, load: true)
+      ..vectorPair(4, 5, 3, 0, load: false)
+      ..neon(.dup16b, 0, 1)
+      ..storeWidthAt(.u8, 1, 0, 2)
+      ..storeWidthAt(.u32, 1, 0, 2)
       ..addSigned(7, 4, 0x123456);
     final bytes = ByteData.sublistView(a.finish().text.bytes);
     expect(
@@ -111,6 +118,11 @@ void _encodingTests() {
         0x1e624176,
         0xbd0007f6,
         0x6d6037ec,
+        0xad410c22,
+        0xad001464,
+        0x4e010c20,
+        0x38226801,
+        0xb8226801,
         0x91448c87,
         0x911158e7,
       ],
@@ -119,15 +131,20 @@ void _encodingTests() {
     expect(() => a.load(0, 1, 7), throwsRangeError);
   });
 
-  test('a conditional branch cannot wrap past its positive limit', () {
-    final a = Arm64Assembler(), end = CodeLabel();
-    a.jumpIf(.eq, end);
-    while (a.offset < 1 << 20) {
-      a.ret();
-    }
-    a.bind(end);
-    expect(a.finish, throwsRangeError);
-  });
+  test(
+    'a conditional branch cannot wrap past its positive limit',
+    _branchLimit,
+  );
+}
+
+void _branchLimit() {
+  final a = Arm64Assembler(), end = CodeLabel();
+  a.jumpIf(.eq, end);
+  while (a.offset < 1 << 20) {
+    a.ret();
+  }
+  a.bind(end);
+  expect(a.finish, throwsRangeError);
 }
 
 void _reservation() {

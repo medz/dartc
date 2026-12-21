@@ -112,7 +112,12 @@ extension on _Builder {
         ),
         _ => throw const _OutsideSlice(),
       };
-      final address = _resolve(findSymbol, handle, _cString(name));
+      // lookup has checked the Dart and native pointer types agree. The
+      // allocator passes the address unchanged for every pointee type.
+      // Finalizer declarations still require their exact Pointer<Void>.
+      final signature = _resourceFunction(native, typedPointers: true);
+      final symbol = _cString(name, signature: signature);
+      final address = _resolve(findSymbol, handle, symbol);
       _foreignFunctions[variable] = prototype;
       _bind(variable, _Value.foreignFunction, address);
       return true;
@@ -160,9 +165,11 @@ extension on _Builder {
     return handle;
   }
 
-  ValueId _cString(SimpleStringLiteral name) {
-    sources.foreign!.checkName(name.value, name);
-    return _define(ForeignName(name.value));
+  ValueId _cString(SimpleStringLiteral name, {Declaration? signature}) {
+    final text = name.value;
+    sources.foreign!.checkName(text, name);
+    final service = signature?.name == text ? signature : null;
+    return _define(ForeignName(text, service: service));
   }
 
   ValueId _resolve(Declaration target, ValueId first, ValueId second) {
@@ -202,7 +209,10 @@ extension on _Builder {
       final handle = target is InstanceCreationExpression
           ? _open(target)
           : _libraryHandle(_expression(target));
-      return _resolve(findSymbol, handle, _cString(name));
+      // nativeCallback has the free ABI. Match the name separately and
+      // leave the handle check ahead of any local binding.
+      final symbol = _cString(name, signature: nativeFree);
+      return _resolve(findSymbol, handle, symbol);
     }
     return null;
   }

@@ -160,6 +160,7 @@ final class TextSection.take(
   Iterable<Relocation> relocations, [
   Iterable<Safepoint> safepoints = const [],
   Map<(String, String), InlineSite> inlined = const {},
+  final String? finalizer,
   final int alignment = 1,
 ]) {
   new(
@@ -226,9 +227,12 @@ final class TextSection.take(
   /// A function whose loop would cross a [codeLine] can move behind others.
   /// Functions in [privateFunctions] are local to this image and have
   /// no users outside the supplied text. Only direct calls can share code.
+  /// An ELF exit hook belongs to the text defining it, even when a later
+  /// link adds more code, such as the process entry.
   factory assemble(
     Iterable<Fragment> fragments, {
     TextSection? prefix,
+    String? finalizer,
     FrameOutput? frames,
     Set<String> leaves = const {},
     Set<String> privateFunctions = const {},
@@ -237,14 +241,7 @@ final class TextSection.take(
     if (prefix != null) text.add(prefix.bytes);
     final definitions = {...?prefix?.symbols};
     final refs = [...?prefix?.relocations];
-    // The A64 call and the x64 displacement both end four bytes after
-    // the relocation. A direct leaf cannot collect above the caller.
-    final skip = {
-      if (leaves.isNotEmpty)
-        for (final r in refs)
-          if (r.kind.isCall && r.addend == 0 && leaves.contains(r.symbol))
-            r.offset + 4,
-    };
+    final skip = leaves.isEmpty ? const <int>{} : _leafReturns(refs, leaves);
     final maps = <Safepoint>[];
     late final origin = definitions[frames!.anchor]!;
     void record(int pc, Safepoint p) {
@@ -296,10 +293,19 @@ final class TextSection.take(
     final bytes = text.toBytes();
     _clearLows(ByteData.sublistView(bytes), refs);
     final sites = prefix?.inlined ?? const <(String, String), InlineSite>{};
+    final exit = _finalizer(prefix?.finalizer, finalizer);
     final alignment = max(prefix?.alignment ?? 1, aligned ? codeLine : 1);
-    return .take(bytes, definitions, refs, maps, sites, alignment);
+    return .take(bytes, definitions, refs, maps, sites, exit, alignment);
   }
 }
+
+/// The A64 call and the x64 displacement both end four bytes after the
+/// relocation. A direct leaf cannot collect above the caller.
+Set<int> _leafReturns(List<Relocation> refs, Set<String> leaves) => {
+  for (final r in refs)
+    if (r.kind.isCall && r.addend == 0 && leaves.contains(r.symbol))
+      r.offset + 4,
+};
 
 /// The functions of an image that cannot share an equal body: those with
 /// other users than direct calls, and those that run on into another.
@@ -328,16 +334,29 @@ void _clearLows(ByteData words, List<Relocation> refs) {
   }
 }
 
+String? _finalizer(String? first, String? next) {
+  if (first != null && next != null && first != next) {
+    throw ImageError('Two finalizers in one image: $first and $next.');
+  }
+  return first ?? next;
+}
+
 /// Writes the signed word displacement of an AArch64 B or BL instruction.
 void bindArm64Branch(ByteData words, int at, int target, String symbol) {
-  final distance = target - at;
-  if (distance & 3 != 0 || (distance >> 2).bitLength >= 26) {
+  if (!tryBindArm64Branch(words, at, target)) {
     throw RangeError(
-      'Cannot encode an ARM64 branch to $symbol at byte displacement $distance.',
+      'Cannot encode an ARM64 branch to $symbol at byte displacement ${target - at}.',
     );
   }
+}
+
+/// Leaves a branch intact when only a later linker could reach the target.
+bool tryBindArm64Branch(ByteData words, int at, int target) {
+  final distance = target - at;
+  if (distance & 3 != 0 || (distance >> 2).bitLength >= 26) return false;
   final opcode = words.getUint32(at, .little) & 0xfc000000;
   words.setUint32(at, opcode | (distance >> 2) & 0x3ffffff, .little);
+  return true;
 }
 
 /// The split signed ADRP immediate between two addresses in the same image.

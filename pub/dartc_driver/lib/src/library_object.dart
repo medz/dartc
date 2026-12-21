@@ -9,7 +9,7 @@ final _releaseSymbol = _serviceSymbol(_release);
 /// still running holds the lock, and with it the heap. With a recursive
 /// mutex an exit handler may run on that very thread, inside a C call.
 /// Only an empty chain permits releasing the heap.
-Fragment _releaseHeap(Target target, {required bool reentrant}) {
+Fragment _releaseHeap(Target target, _ExportPlan plan) {
   final builder = WordBuilder(_release);
   final entry = builder.block(), acquired = builder.block();
   final done = builder.block();
@@ -21,7 +21,7 @@ Fragment _releaseHeap(Target target, {required bool reentrant}) {
     acquired.edge(),
   );
   var release = acquired;
-  if (reentrant) {
+  if (plan.reentrant) {
     final active = builder.block();
     release = builder.block();
     final link = acquired.add(DataAddress(suspendedFrames));
@@ -43,7 +43,7 @@ Fragment _releaseHeap(Target target, {required bool reentrant}) {
     target,
     builder.finish(),
     _releaseSymbol,
-    _serviceSymbol,
+    plan.service,
     hostLinked: true,
   );
 }
@@ -60,13 +60,15 @@ final class _ExportPlan(
   Map<Declaration, ForeignPrototype> abis, {
   required bool heap,
   required bool bindings,
-  required final bool reentrant,
   required bool allReturn,
+  required final bool linux,
   required Set<Declaration> pure,
 }) {
   /// A call that never returns can keep subsequent host calls from
   /// returning, even in a library with no mutable bindings.
+  late final bool reentrant;
   late final bool serialized;
+  late final Set<Declaration> ordered;
 
   /// C can enter a body no Dart code calls directly in one frame.
   final entered = <Declaration, CEntry>{};
@@ -75,8 +77,30 @@ final class _ExportPlan(
   /// convention (including a lock) needs a separate C entry.
   final adapters = <Declaration, (CEntry, CallSignature)>{};
 
+  /// Only export boundaries own a recursive mutex. Helpers such as a
+  /// parallel worker pool keep their ordinary locks and wait queues.
+  String service(Declaration id) => _serviceSymbol(
+    linux && reentrant
+        ? switch (id) {
+            exportLock => linuxRecursiveLock,
+            exportUnlock => linuxRecursiveUnlock,
+            _tryLock => linuxRecursiveTry,
+            _ => id,
+          }
+        : id,
+  );
+
+  LirFunction order(LirFunction f, {Declaration? adapter}) {
+    final id = adapter ?? f.declaration;
+    final boundary = adapter != null || entered.containsKey(id);
+    return boundary && ordered.contains(id) ? _publishResult(f) : f;
+  }
+
   this {
     final roots = abis.keys;
+    reentrant = bodies.values.any(
+      (f) => f.blocks.any((b) => b.definitions.any((d) => d.$2 is ForeignCall)),
+    );
     serialized = bindings || !allReturn || heap;
     final shared = heap ? _collecting(bodies, const []) : const <Declaration>{};
     final rewinds = {
@@ -86,20 +110,27 @@ final class _ExportPlan(
         ).entries)
           if (stored.isEmpty && abis.containsKey(id) && shared.contains(id)) id,
     };
-    final locks = {
-      for (final id in roots)
-        if (serialized && !(allReturn && pure.difference(shared).contains(id)))
-          id,
-    };
+    final independent = pure.difference(shared);
+    // A nested call must recognize the current owner. Waiting for an
+    // outer call on this very thread to finish would deadlock.
+    ordered =
+        linux && !reentrant && !allReturn && roots.any(independent.contains)
+        ? _wordResults(bodies, abis, independent)
+        : const {};
     final called = {for (final body in bodies.values) ...body.callees};
     for (final MapEntry(key: id, value: abi) in abis.entries) {
+      final observe = ordered.contains(id);
+      final exclusive = serialized && !(allReturn && independent.contains(id));
       final CEntry entry = (
         prototype: _direct(abi) ? null : abi,
-        mutex: locks.contains(id) ? exportMutex : null,
+        mutex: exclusive && !observe ? exportMutex : null,
         reentrantHeap: heap && reentrant,
         rewinds: rewinds.contains(id),
       );
-      if (entry.prototype == null && entry.mutex == null && !entry.rewinds) {
+      if (entry.prototype == null &&
+          entry.mutex == null &&
+          !entry.rewinds &&
+          !observe) {
         continue;
       }
       if (called.contains(id)) {
@@ -124,6 +155,7 @@ final class _CEntries(
   final wrappers = <Fragment>[];
 
   void standalone() {
+    if (plan.ordered.isNotEmpty) wrappers.add(_waitForOrder(platform));
     for (final MapEntry(key: target, value: name) in exports.entries) {
       final adapter = plan.adapters[target];
       if (adapter == null) {
@@ -143,14 +175,14 @@ final class _CEntries(
         ],
         signature: signature,
       );
-      final lir = body.lower(entry: entry);
+      final lir = plan.order(body.lower(entry: entry), adapter: target);
       assert(_verifyEntry(lir, target, count));
       wrappers.add(
         emitNativeFunction(
           platform,
           lir,
           symbol,
-          (d) => symbols[d] ?? d.name,
+          (d) => symbols[d] ?? plan.service(d),
           hostLinked: true,
         ),
       );
@@ -163,6 +195,7 @@ final class _CEntries(
       target: count,
       exportLock: 1,
       exportUnlock: 1,
+      _waitToPublish: 1,
       abortProcess: 0,
     });
     return true;
@@ -193,9 +226,7 @@ NativeObject _libraryObject(
   final imports = code.imports;
   code.fragments.addAll(entries.wrappers);
   if (heap != null) {
-    code.fragments.add(
-      _releaseHeap(entries.platform, reentrant: entries.plan.reentrant),
-    );
+    code.fragments.add(_releaseHeap(entries.platform, entries.plan));
   }
   elfMachineFor(entries.platform)?.packFunctions(code.fragments);
   final image = assembleProgram(
@@ -206,7 +237,7 @@ NativeObject _libraryObject(
     contract: contract,
     hostLinked: true,
   );
-  return NativeObject(
+  final object = NativeObject(
     image.text,
     exports: {for (final name in names) name: entries.names[name]!},
     finalizer: heap != null && entries.platform.system == .linux
@@ -221,7 +252,9 @@ NativeObject _libraryObject(
       if (bindings.bytes.isNotEmpty) bindingData: bindings.storage(),
       if (entries.plan.serialized)
         exportMutex: DataFragment(
-          entries.plan.reentrant
+          entries.platform.system == .linux
+              ? Uint8List(entries.plan.reentrant ? linuxRecursiveBytes : 4)
+              : entries.plan.reentrant
               ? recursiveMutexFor(entries.platform)
               : mutexFor(entries.platform),
           const {},
@@ -232,10 +265,14 @@ NativeObject _libraryObject(
     // An entered body calls the lock functions itself.
     externals: {
       ...imports,
-      if (entries.plan.serialized) ...[exportLock.name, exportUnlock.name],
-      if (heap != null) _tryLock.name,
+      if (entries.plan.serialized) ...[
+        entries.plan.service(exportLock),
+        entries.plan.service(exportUnlock),
+      ],
+      if (heap != null) entries.plan.service(_tryLock),
       if (heap != null && entries.plan.reentrant) abortProcess.name,
     }.toList(),
     alignment: heap == null ? 4 : 8,
   );
+  return _closedObject(object, entries.platform);
 }

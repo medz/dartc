@@ -51,9 +51,9 @@ final class CallLayout._(final CodePages code, final List<Relocation> refs) {
     var i = 0;
     for (final r in refs) {
       if (!r.kind.isCall || r.addend != 0) continue;
-      // A tail jump shares the x64 relocation but has no continuation.
+      // A tail jump shares the call's relocation but has no continuation.
       final pc = r.offset - (x64 ? 1 : 0);
-      if (x64 && source.readByte(pc) != 0xe8) continue;
+      if (source.readByte(x64 ? pc : pc + 3) != (x64 ? 0xe8 : 0x94)) continue;
       while (i < starts.length && starts[i].value <= pc) {
         i++;
       }

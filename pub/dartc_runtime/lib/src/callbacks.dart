@@ -34,8 +34,21 @@ const currentThread = (library: 'libc', name: 'pthread_self');
 const sameThread = (library: 'libc', name: 'pthread_equal');
 const _pause = (library: 'libc', name: 'pause');
 
-WordOp threadIdentity({required bool systemV}) =>
-    systemV ? ThreadPointer() : CallDirect(currentThread, []);
+/// A System V process can use its thread pointer only after its host
+/// initialized TLS. A kernel entry has neither a loader nor a TCB.
+enum CallbackThread() {
+  darwin,
+  linuxHost,
+  linuxKernel;
+
+  bool get linux => this != darwin;
+
+  WordOp get identity => switch (this) {
+    darwin => CallDirect(currentThread, []),
+    linuxHost => ThreadPointer(),
+    linuxKernel => CallDirect(linuxThreadId, []),
+  };
+}
 
 // The low bit of each registration contributes to the active count.
 // Quiet (2) and closed (0) handles contribute nothing. Only the owner
@@ -105,7 +118,14 @@ LirFunction _environment() {
 // end pointer. Payloads have an extra destination word for shared inboxes.
 const _front = 112, _back = 120, _issued = 128, _serving = 136;
 const callbackInboxBytes = _serving + 8;
-const _batchBytes = 256, _messages = 16;
+const _messages = 16;
+const _poll = (library: 'libc', name: 'ppoll');
+const linuxCallbackCalls = {linuxThreadId: 0, _map: 6, _unmap: 2};
+
+// A Linux message block is private to this inbox, even when the foreign
+// code passes pointers allocated by its own allocator. Use all of the
+// minimum page already charged to each mapping.
+int _batchBytes(bool linux) => linux ? 4096 : 256;
 
 /// Order publishers and the owner's final drain.
 /// A publisher keeps its place across contention and queue growth. Only
@@ -134,7 +154,7 @@ const _batchBytes = 256, _messages = 16;
   return (ready, release);
 }
 
-LirFunction postMessage({Declaration? sender}) {
+LirFunction postMessage({required bool linux, Declaration? sender}) {
   final single = sender != null;
   final f = WordBuilder(sender ?? postCallback);
   final b = f.block(single ? 1 : 2);
@@ -148,10 +168,19 @@ LirFunction postMessage({Declaration? sender}) {
   final last = begin.read(inbox, _back);
   begin.end = Branch(last, check.edge(), grow.edge());
   final cursor = check.read(last, 8);
-  final limit = check.add(EqualI64(cursor, check.offset(last, _batchBytes)));
+  final limit = check.add(
+    EqualI64(cursor, check.offset(last, _batchBytes(linux))),
+  );
   check.end = Branch(limit, grow.edge(), write.edge([cursor, last]));
-  final fresh = grow.call(nativeAllocate, [grow.number(_batchBytes)]);
-  grow.end = Branch(fresh, link.edge(), failed.edge());
+  final bytes = grow.number(_batchBytes(linux));
+  final fresh = linux
+      ? _mapPrivate(grow, bytes)
+      : grow.call(nativeAllocate, [bytes]);
+  grow.end = Branch(
+    linux ? grow.offset(fresh, 1) : fresh,
+    link.edge(),
+    failed.edge(),
+  );
   failed.end = Return(failed.call(abortProcess, []));
   final target = link.add(SelectI64(last, last, link.offset(inbox, _front)));
   link
@@ -172,13 +201,21 @@ LirFunction postMessage({Declaration? sender}) {
   done.end = Return(done.number(0));
   signal
     ..cold = true
-    ..lock(inbox)
-    ..call(_signal, [signal.offset(inbox, _ready)])
-    ..end = Return(signal.call(_mutexUnlock, [inbox]));
+    ..lock(inbox);
+  if (linux) {
+    signal.wake(inbox, _ready, limit: signal.number(1));
+  } else {
+    signal.call(_signal, [signal.offset(inbox, _ready)]);
+  }
+  signal.end = Return(signal.call(_mutexUnlock, [inbox]));
   return f.finish();
 }
 
-List<LirFunction> callbackServices(int sites, bool Function(Declaration) used) {
+List<LirFunction> callbackServices(
+  int sites,
+  bool Function(Declaration) used, {
+  required bool linux,
+}) {
   final captures = used(callbackContext);
   return [
     for (final op in [
@@ -190,27 +227,22 @@ List<LirFunction> callbackServices(int sites, bool Function(Declaration) used) {
     ])
       if (used(op)) _registration(op, sites, captures: captures),
     if (captures) _environment(),
-    if (used(postCallback)) postMessage(),
+    if (used(postCallback)) postMessage(linux: linux),
   ];
 }
 
 WordBlock startCallbacks(
   WordBuilder f,
   WordBlock b, {
-  required bool systemV,
+  required CallbackThread thread,
   required bool local,
   required bool listeners,
 }) {
   if (local) {
-    b.write(
-      b.add(DataAddress(callbackState)),
-      _thread,
-      b.add(threadIdentity(systemV: systemV)),
-    );
+    b.write(b.add(DataAddress(callbackState)), _thread, b.add(thread.identity));
   }
-  // On glibc both PTHREAD_MUTEX_INITIALIZER and PTHREAD_COND_INITIALIZER
-  // are zero. The process owns the inbox for its entire lifetime.
-  if (!listeners || systemV) return b;
+  // The Linux inbox starts with an unlocked word and an empty wait chain.
+  if (!listeners || thread.linux) return b;
   final inbox = b.add(DataAddress(callbackInbox));
   final zero = b.number(0);
   final init = f.block(), failed = f.block(), ready = f.block();
@@ -281,10 +313,22 @@ MirFunction deliverBatch(MirFunction action) {
   ]);
 }
 
+void _waitForSignal(WordBlock wait, bool linux) {
+  if (linux) {
+    // AArch64 has no pause syscall. An infinite ppoll without descriptors
+    // waits for a signal on both ABIs and leaves the signal mask alone.
+    final zero = wait.number(0);
+    wait.call(_poll, [zero, zero, zero, zero, wait.number(8)]);
+  } else {
+    wait.call(_pause, []);
+  }
+}
+
 WordBlock receiveCallbacks(
   WordBuilder f,
   WordBlock b, {
   required int sites,
+  required bool linux,
   required bool listeners,
   required Declaration? single,
 }) {
@@ -298,9 +342,8 @@ WordBlock receiveCallbacks(
     final poll = f.block(), wait = f.block(), done = f.block();
     b.end = Jump(poll.edge());
     poll.end = Branch(active(poll), wait.edge(), done.edge());
-    wait
-      ..call(_pause, [])
-      ..end = Jump(poll.edge());
+    _waitForSignal(wait, linux);
+    wait.end = Jump(poll.edge());
     return done;
   }
   final inbox = b.add(DataAddress(callbackInbox));
@@ -349,9 +392,12 @@ WordBlock receiveCallbacks(
   } else {
     _deliver(f, take, block, finish);
   }
-  finish
-    ..call(nativeFree, [block])
-    ..end = Branch(next, take.edge([next]), lock.edge());
+  if (linux) {
+    finish.call(_unmap, [block, finish.number(_batchBytes(linux))]);
+  } else {
+    finish.call(nativeFree, [block]);
+  }
+  finish.end = Branch(next, take.edge([next]), lock.edge());
   return done;
 }
 

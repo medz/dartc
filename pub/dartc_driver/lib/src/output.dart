@@ -110,6 +110,17 @@ Uint8List recursiveMutexFor(Target target) => switch (elfMachineFor(target)) {
   null => macosRecursiveMutex(),
 };
 
+Fragment? linuxLeafFor(Target target, String name, String label) =>
+    linuxLeaf(elfMachineFor(target)!, name, label);
+
+Fragment? transferFor(Target target) => switch (elfMachineFor(target)) {
+  final machine? => linuxByteTransfer(machine, 'linux.move'),
+  null => null,
+};
+
+Map<String, int> transferStorage(Iterable<Relocation> code) =>
+    linuxStorage(code);
+
 /// A linked command can be streamed to a file or read as a single buffer.
 final class CommandImage._(final ByteImage _file, final int functions) {
   Stream<Uint8List> get stream => _file.stream;
@@ -130,6 +141,7 @@ CommandImage linkNativeExecutable(
   NativeObject code,
   Target target, {
   required String entry,
+  String? capabilities,
   required String identifier,
   required bool namesFunctions,
   AssetDemands? assets,
@@ -147,6 +159,7 @@ CommandImage linkNativeExecutable(
       code,
       machine,
       main: entry,
+      capabilities: capabilities,
       namesFunctions: namesFunctions,
     ),
     null => linkMacho(
