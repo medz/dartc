@@ -128,8 +128,89 @@ class _Series(
   }
 }
 
+// The callback observer keeps several trials in one round. Use its median
+// per round and the maximum resident bytes. Its second field is CPU time
+// for a compile or a lifetime case, wall time inside the two marks otherwise.
+void _callbackRows(File file, String target, String input) {
+  final lifecycle = input == 'lifetime.jsonl';
+  final compile = input == 'sdk-compile.jsonl';
+  final cpu = lifecycle || compile;
+  final base = lifecycle
+      ? 'default'
+      : input.startsWith('sdk')
+      ? 'sdk'
+      : 'c';
+  final sizes = <String, _Record>{};
+  for (final line in File.fromUri(
+    file.uri.resolve('sizes.jsonl'),
+  ).readAsLinesSync()) {
+    final _Record row = jsonDecode(line);
+    sizes[row['name']] = row;
+  }
+  final compiled = <(String, String), List<_Record>>{};
+  if (compile) {
+    final log = File.fromUri(file.uri.resolve('client-images.jsonl'));
+    for (final line in log.readAsLinesSync()) {
+      final _Record row = jsonDecode(line);
+      final key = (row['case'] as String, row['runner'] as String);
+      (compiled[key] ??= []).add(row['image']);
+    }
+  }
+  final series = <(String, String), _Series>{};
+  for (final line in file.readAsLinesSync()) {
+    final _Record row = jsonDecode(line);
+    final String name = row['case'], arm = row['runner'];
+    final suffix = name.split('-').last;
+    final count = compile ? 1 : int.parse(suffix);
+    final phase = name.startsWith('listener-') ? 'async' : 'sync';
+    final prefix = lifecycle ? name : phase;
+    final runner = arm == 'aa' ? 'control' : arm;
+    final label = runner == 'control' ? base : runner;
+    // The first compile for each independent arm is its warmup.
+    final image = compile
+        ? compiled[(name, arm)]![(row['round'] as int) + 1]
+        : sizes['$prefix-$label']!;
+    final rss = (row['rss'] as List).cast<int>();
+    for (final field in ['ns', 'hot']) {
+      final metric = field == 'ns'
+          ? 'elapsed'
+          : cpu
+          ? 'cpu'
+          : 'hot';
+      final s = series.putIfAbsent((
+        name,
+        metric,
+      ), () => _Series(input, target, 'callback-$metric', name, count));
+      final a = s.arm(runner);
+      final samples = (row[field] as List).cast<int>().toList()..sort();
+      if (samples.length != rss.length ||
+          samples.length.isEven ||
+          a.values.length != row['round']) {
+        throw FormatException('Unpaired $name $runner');
+      }
+      a.image(image['size'], image['text']);
+      a.values.add(_Reading(samples[samples.length ~/ 2], rss.reduce(max)));
+    }
+  }
+  for (final group in series.values) {
+    if (group.arms[base]!.values.length != 11) {
+      throw FormatException('Missing callback rounds in $file');
+    }
+    group.report(base);
+  }
+}
+
 void _oneFile(File file, String target) {
   final input = file.uri.pathSegments.last;
+  if (file.parent.uri.pathSegments.contains('metrics') &&
+      const {
+        'native.jsonl',
+        'lifetime.jsonl',
+        'sdk.jsonl',
+        'sdk-compile.jsonl',
+      }.contains(input)) {
+    return _callbackRows(file, target, input);
+  }
   final pairs = <(String, String), _Series>{};
   final initial = <String, List<_Arm>>{};
   final images = <String, _Record>{};
