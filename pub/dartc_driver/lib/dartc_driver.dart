@@ -193,10 +193,12 @@ final class ObjectPlan(
         _functions.values.any((body) => body.callees.contains(root))) {
       throw _reason('recursive registration of a native callback', root);
     }
-    if (_code.target.system == .linux) _code._bindProcess(_functions);
     final selected = _select([
       root,
     ], scope: _code.simplifies && !collectsAlways);
+    // A pruned branch may have sent a declaration to the frontend.
+    // Only retained callers can put this command in the host namespace.
+    if (_code.target.system == .linux) _code._bindProcess(selected);
     final reached = _references(selected, [root]);
     final missing = reached
         .where(
