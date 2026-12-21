@@ -92,27 +92,19 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     for (final MapEntry(:key, :value) in opens.entries) {
       helpers.add(loader.open(value, key, uses.supplies[key]));
     }
-    if (loader.paths.isNotEmpty || loader.storage.containsKey(_assetPaths)) {
-      helpers.add(loader.locate());
-    }
     if (loader.directoryWriter case final directory?) helpers.add(directory);
     return helpers;
   }
 }
 
-const _assetPath = (library: 'dartc:asset', name: 'path');
-const _darwinPath = (library: 'dartc:asset', name: 'directory');
+const _bundleDirectory = (library: 'dartc:asset', name: 'directory');
 const _imageInfo = (library: 'libc', name: 'dladdr');
 const _readLink = (library: 'libc', name: 'readlink');
 const _lastSlash = (library: 'libc', name: 'strrchr');
-const _resizePath = (library: 'libc', name: 'realloc');
-const _copyPath = (library: 'libc', name: 'memcpy');
 const _compareId = (library: 'libc', name: 'strcmp');
 const _textLength = (library: 'libc', name: 'strlen');
 const _loadError = (library: 'libc', name: 'dlerror');
 const _writeError = (library: 'libc', name: 'write');
-const _linuxErrno = (library: 'libc', name: '__errno_location');
-const _systemError = (library: 'libc', name: 'strerror');
 
 typedef _Description = void Function(WordBlock, String);
 
@@ -126,19 +118,14 @@ String _loadMessage(String id, CodeSupply supply) =>
     "Couldn't load asset $id, ${_placement(supply)}";
 
 const _loaderCalls = {
-  _assetPath: 3,
-  _darwinPath: 2,
+  _bundleDirectory: 2,
   _imageInfo: 2,
   _readLink: 3,
   _lastSlash: 2,
-  _resizePath: 2,
-  _copyPath: 3,
   _compareId: 2,
   _textLength: 1,
   _loadError: 0,
   _writeError: 3,
-  _linuxErrno: 0,
-  _systemError: 1,
 };
 
 /// A closed command has one owner. Foreign effects and all accesses to
@@ -148,22 +135,22 @@ final class _AssetLoader(
   final String Function(StringData) literal,
 ) {
   final storage = <String, int>{};
-  final paths = <String, String>{};
   Uint8List? index;
   LirFunction? directoryWriter;
 
   ValueId _name(WordBlock b, String text) =>
       b.add(DataAddress(literal((text: text, cString: true))));
 
-  // dyld expands this token against the main executable, even when
-  // a symlink was used to launch it.
-  String get _root => macos ? '@executable_path/' : '';
+  // Let the loader substitute the executable directory once. Passing the
+  // expanded path back to dlopen would reinterpret parts of a Linux
+  // directory name as tokens (ELF gABI 8.4.1 and ld.so(8)).
+  String get _root => macos ? '@executable_path/' : r'$ORIGIN/';
 
-  ValueId _pathSlot(WordBlock b, String name) {
-    final slot = paths.putIfAbsent(name, () => 'dartc.path.${paths.length}');
-    storage[slot] = 8;
-    return b.add(DataAddress(slot));
-  }
+  ValueId? _path(WordBlock block, CodeSupply supply) => switch (supply) {
+    LibraryFile(:final name) => _name(block, '${_root}lib/$name'),
+    SystemLibrary(:final name) => _name(block, name),
+    InProcess() => null,
+  };
 
   /// The library stays resident for bound functions. Each independently
   /// closable codeAsset object acquires its own loader reference instead.
@@ -205,19 +192,6 @@ final class _AssetLoader(
     final global = process.number(macos ? -2 : 0); // RTLD_DEFAULT
     final address = process.add(CallDirect(findSymbol, [global, name]));
     process.end = Branch(address, done.edge([address]), missing.edge());
-    // A file has already been located and opened on this edge. Report
-    // the path actually used, even if the program has moved since then.
-    final path = switch (supply) {
-      LibraryFile(:final name) when macos => _name(
-        missing,
-        '${_root}lib/$name',
-      ),
-      LibraryFile(:final name) => missing.add(
-        LoadWord(_pathSlot(missing, name), .word),
-      ),
-      SystemLibrary(:final name) => _name(missing, name),
-      InProcess() => null,
-    };
     final message =
         "Couldn't resolve $symbol for asset $id, ${_placement(supply)}";
     _failure(
@@ -226,8 +200,8 @@ final class _AssetLoader(
       failed,
       report,
       (b, end) => _text(b, '$message$end'),
-      path: path,
-      bundleFlag: macos && supply is LibraryFile ? missing.number(1) : null,
+      path: _path(missing, supply),
+      bundleFlag: supply is LibraryFile ? missing.number(1) : null,
     );
     failed.end = Return(zero);
     done.end = Return(done.parameters.single);
@@ -243,61 +217,16 @@ final class _AssetLoader(
     }
     final failed = f.block()..cold = true;
     failed.end = Return(start.number(0));
-    var load = start;
-    final ValueId? path;
     final message = _loadMessage(id, supply);
-    void describe(WordBlock b, String end) => _text(b, '$message$end');
-    switch (supply) {
-      case LibraryFile(:final name) when macos:
-        path = _name(start, '${_root}lib/$name');
-      case LibraryFile(:final name):
-        final file = 'lib/$name';
-        final location = _pathSlot(start, name);
-        load = _bundled(
-          f,
-          start,
-          failed,
-          report,
-          location,
-          describe,
-          (b) => (_name(b, file), b.number(utf8.encode(file).length + 1)),
-        );
-        path = load.parameters.single;
-      case SystemLibrary(:final name):
-        path = _name(start, name);
-      case InProcess():
-        path = null;
-    }
     return _load(
       f,
-      load,
+      start,
       failed,
       report,
-      path,
-      describe,
-      bundleFlag: macos && supply is LibraryFile ? start.number(1) : null,
+      _path(start, supply),
+      (b, end) => _text(b, '$message$end'),
+      bundleFlag: supply is LibraryFile ? start.number(1) : null,
     );
-  }
-
-  WordBlock _bundled(
-    WordBuilder f,
-    WordBlock start,
-    WordBlock failed,
-    ValueId report,
-    ValueId location,
-    _Description describe,
-    (ValueId, ValueId) Function(WordBlock) suffix,
-  ) {
-    final cached = start.add(LoadWord(location, .word));
-    final locate = f.block();
-    final error = f.block()..cold = true;
-    final load = f.block(1);
-    start.end = Branch(cached, load.edge([cached]), locate.edge());
-    final (name, size) = suffix(locate);
-    final full = locate.add(CallDirect(_assetPath, [location, name, size]));
-    locate.end = Branch(full, load.edge([full]), error.edge());
-    _failure(f, error, failed, report, describe, directory: true);
-    return load;
   }
 
   LirFunction _load(
@@ -353,24 +282,15 @@ final class _AssetLoader(
     _Description describe, {
     ValueId? path,
     ValueId? bundleFlag,
-    bool directory = false,
   }) {
     final b = f.block()..cold = true;
     start.end = Branch(report, b.edge(), failed.edge());
-    final ValueId cause;
-    if (directory) {
-      final errno = b.add(CallDirect(_linuxErrno, []));
-      cause = b.add(
-        CallDirect(_systemError, [b.add(LoadWord(errno, .word32))]),
-      );
-    } else {
-      cause = b.add(CallDirect(_loadError, []));
-    }
+    final cause = b.add(CallDirect(_loadError, []));
     describe(b, path == null ? ': ' : ' (');
     if (path != null) {
       if (bundleFlag != null) {
         directoryWriter ??= _directory();
-        path = b.add(CallDirect(_darwinPath, [path, bundleFlag]));
+        path = b.add(CallDirect(_bundleDirectory, [path, bundleFlag]));
       }
       _write(b, path);
       _text(b, '): ');
@@ -392,41 +312,26 @@ final class _AssetLoader(
   /// All bundle tokens are constants in the executable. Darwin's Dl_info
   /// (dlfcn.h) has four pointer fields, the image path comes first.
   LirFunction _directory() {
-    final f = WordBuilder(_darwinPath), start = f.block(2);
+    final f = WordBuilder(_bundleDirectory), start = f.block(2);
     final [path, bundled] = start.parameters;
     final file = f.block(), other = f.block();
     start.end = Branch(bundled, file.edge(), other.edge());
     other.end = Return(path);
-    final info = file.add(StackSpace(32));
-    file.add(CallDirect(_imageInfo, [path, info]));
-    final image = file.add(LoadWord(info, .word));
-    final slash = file.add(CallDirect(_lastSlash, [image, file.number(47)]));
-    _write(file, image, file.offset(file.add(SubI64(slash, image)), 1));
-    file.end = Return(file.offset(path, _root.length));
-    return f.finish();
-  }
-
-  /// Linux resolves the executable name before loading the library.
-  /// Store the path only after all bytes, including the NUL, are in place.
-  LirFunction locate() {
-    final f = WordBuilder(_assetPath), start = f.block(3);
-    final [slot, suffix, size] = start.parameters;
-    final failed = f.block()..cold = true;
-    final zero = start.number(0);
-    failed.end = Return(zero);
-    final (join, real) = _linuxExecutable(f, start, failed);
-    final slash = join.add(CallDirect(_lastSlash, [real, join.number(47)]));
-    final prefix = join.offset(join.add(SubI64(slash, real)), 1);
-    final bytes = join.add(AddI64(prefix, size));
-    final result = join.add(CallDirect(_resizePath, [real, bytes]));
-    final copy = f.block(), release = f.block()..cold = true;
-    join.end = Branch(result, copy.edge(), release.edge());
-    release.add(CallDirect(nativeFree, [real]));
-    release.end = Jump(failed.edge());
-    final tail = copy.add(AddI64(result, prefix));
-    copy.add(CallDirect(_copyPath, [tail, suffix, size]));
-    copy.add(StoreWord(slot, result, .word));
-    copy.end = Return(result);
+    final WordBlock write;
+    final ValueId image;
+    if (macos) {
+      final info = file.add(StackSpace(32));
+      file.add(CallDirect(_imageInfo, [path, info]));
+      image = file.add(LoadWord(info, .word));
+      write = file;
+    } else {
+      // If /proc is unavailable, keep the loader spelling and its cause.
+      (write, image) = _linuxExecutable(f, file, other);
+    }
+    final slash = write.add(CallDirect(_lastSlash, [image, write.number(47)]));
+    _write(write, image, write.offset(write.add(SubI64(slash, image)), 1));
+    if (!macos) write.add(CallDirect(nativeFree, [image]));
+    write.end = Return(write.offset(path, _root.length));
     return f.finish();
   }
 

@@ -1,15 +1,13 @@
 part of '../dartc_driver.dart';
 
 const _assetIndex = 'dartc.asset.index';
-const _assetPaths = 'dartc.asset.paths';
 const _lastAsset = 'dartc.asset.last';
 const _rowShift = 5;
 
 /// Four words per row. The key, description and non-process name point
 /// into the following byte strings by offset, with no loader relocations.
-/// The last word identifies a bundled file. On Linux it also locates
-/// the writable path slot, numbered from one.
-({Uint8List bytes, int pathBytes, bool process}) _indexAssets(
+/// The last word distinguishes a bundled file for failure reporting.
+({Uint8List bytes, bool bundled, bool process}) _indexAssets(
   Map<String, CodeSupply> choices,
   String root,
 ) {
@@ -26,7 +24,7 @@ const _rowShift = 5;
     return offset;
   }
 
-  final slots = <String, int>{};
+  var bundled = false;
   var process = false;
   for (final (i, (entry, key)) in sorted.indexed) {
     final at = i << _rowShift;
@@ -36,13 +34,13 @@ const _rowShift = 5;
     rows.setUint64(at + 8, append(utf8.encode(message)), .little);
     switch (supply) {
       case LibraryFile(:final name):
-        final slot = slots.putIfAbsent(name, () => 8 * (slots.length + 1));
+        bundled = true;
         rows.setUint64(
           at + 16,
           append(utf8.encode('${root}lib/$name')),
           .little,
         );
-        rows.setUint64(at + 24, slot, .little);
+        rows.setUint64(at + 24, 1, .little);
       case SystemLibrary(:final name):
         rows.setUint64(at + 16, append(utf8.encode(name)), .little);
       case InProcess():
@@ -52,11 +50,7 @@ const _rowShift = 5;
   final data = BytesBuilder(copy: false)
     ..add(rows.buffer.asUint8List())
     ..add(strings.takeBytes());
-  return (
-    bytes: data.takeBytes(),
-    pathBytes: 8 * slots.length,
-    process: process,
-  );
+  return (bytes: data.takeBytes(), bundled: bundled, process: process);
 }
 
 /// strcmp orders unsigned bytes. UTF-16 ordering would disagree for some
@@ -115,35 +109,14 @@ extension on _AssetLoader {
     final path = table.process
         ? found.add(SelectI64(offset, name, zero))
         : name;
-    if (table.pathBytes == 0 || macos) {
-      return _load(
-        f,
-        found,
-        failed,
-        report,
-        path,
-        describe,
-        bundleFlag: table.pathBytes == 0 ? null : word(found, 24),
-        mayBeProcess: table.process,
-      );
-    }
-    storage[_assetPaths] = table.pathBytes;
-    final file = f.block();
-    final slot = word(found, 24);
-    final paths = file.add(DataAddress(_assetPaths));
-    final location = file.offset(file.add(AddI64(paths, slot)), -8);
-    final load = _bundled(f, file, failed, report, location, describe, (b) {
-      final length = b.add(CallDirect(_textLength, [name]));
-      return (name, b.offset(length, 1));
-    });
-    found.end = Branch(slot, file.edge(), load.edge([path]));
     return _load(
       f,
-      load,
+      found,
       failed,
       report,
-      load.parameters.single,
+      path,
       describe,
+      bundleFlag: table.bundled ? word(found, 24) : null,
       mayBeProcess: table.process,
     );
   }

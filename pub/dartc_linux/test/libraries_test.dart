@@ -13,7 +13,7 @@ void main() {
         alignment: 4,
       );
       final library = linkElfLibrary(code, machine, name: 'libf.so');
-      expect(_libraries(library), isEmpty);
+      expect(_dynamic(library).libraries, isEmpty);
     });
 
     test('${machine.name} loads assets without extra dependencies', () {
@@ -37,14 +37,18 @@ void main() {
         namesFunctions: false,
       );
       final library = linkElfLibrary(code, machine, name: 'libasset.so');
-      expect(_libraries(command.bytes), ['libc.so.6']);
-      expect(_libraries(library), ['libc.so.6']);
+      final program = _dynamic(command.bytes), image = _dynamic(library);
+      expect(program.libraries, ['libc.so.6']);
+      expect(image.libraries, ['libc.so.6']);
+      // DT_FLAGS keeps DF_BIND_NOW and permits $ORIGIN on the command.
+      expect(program.flags, 8 | 1);
+      expect(image.flags, 8);
     });
   }
 }
 
-// Follow SHT_DYNAMIC's string table to each DT_NEEDED entry.
-List<String> _libraries(Uint8List bytes) {
+// Follow SHT_DYNAMIC and its string table to DT_FLAGS and DT_NEEDED.
+({List<String> libraries, int flags}) _dynamic(Uint8List bytes) {
   final elf = ByteData.sublistView(bytes);
   int u16(int at) => elf.getUint16(at, .little);
   int u32(int at) => elf.getUint32(at, .little);
@@ -58,8 +62,11 @@ List<String> _libraries(Uint8List bytes) {
   String name(int start) =>
       String.fromCharCodes(bytes, start, bytes.indexOf(0, start));
   final base = u64(table + 24);
-  return [
-    for (var i = base; i < base + u64(table + 32) && u64(i) != 0; i += 16)
-      if (u64(i) == 1) name(strings + u64(i + 8)),
-  ];
+  final libraries = <String>[];
+  int? flags;
+  for (var i = base; i < base + u64(table + 32) && u64(i) != 0; i += 16) {
+    if (u64(i) == 1) libraries.add(name(strings + u64(i + 8)));
+    if (u64(i) == 30) flags = u64(i + 8);
+  }
+  return (libraries: libraries, flags: flags!);
 }

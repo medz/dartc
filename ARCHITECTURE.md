@@ -98,7 +98,7 @@ own instructions and SSA value types.
 | --- | --- |
 | `dartc_target` (planned) | Share layout, enabled features and calling conventions when the existing target and ABI interfaces need a common description. |
 | `dartc_isa` | Defines the interface that native backends implement for instruction selection and encoding. It describes register classes and aliases, operand constraints, and the registers an instruction reads or writes, including implicit operands. |
-| `dartc_assets` | Decides where executables find the code assets they reference: reads `--asset` supplies, checks each library against the target, and places it in `lib/` beside the executable for a lookup table that `dart:ffi` consults at run time. |
+| `dartc_assets` | Decides where executables find the code assets they reference: reads `--asset` supplies, checks each library against the target, and places it in `lib/` beside the executable for [native lookup](#code-assets). |
 | `dartc_hooks` | Runs the build hooks of the packages a program reaches, as `package:hooks` defines the protocol: finds them through pub's package config and graph, has dartc compile each hook for this machine, runs them in dependency order with metadata passed on, keeps executables and outputs while their sources, inputs and dependencies stay the same, and gives their code assets to `dartc_assets` as supplies. |
 | `dartc_ffi` | Describes the C-facing types, signatures and symbol names of foreign calls and native exports. It writes C headers from those declarations. Native call lowering uses the same signatures with the selected target ABI. |
 | `dartc_runtime` | Supplies target-program code and data for operations that need a runtime helper. Each helper identifies its dependencies. |
@@ -913,6 +913,25 @@ handles it. A handler for ArgumentError also covers its subtype
 A scalar signature alone gives no ownership or thread-affinity guarantee.
 [Independent Dart work](test/parallel/foreign.dart) can still run on
 workers and join before the native call.
+
+### Code assets
+
+A closed command resolves [native calls](src/sdk/std/lib/ffi/ffi.dart#L2683-L2691)
+only after evaluating their arguments. A successful binding keeps its library
+alive and publishes its address. [Opening a code asset](src/sdk/std/lib/ffi/dynamic_library.dart#L37-L51)
+acquires a separate loader reference. A constant ID needs no index.
+For an argument supplied at run time, compare UTF-8 bytes against the
+referenced supply names and recheck the last match before a binary search.
+
+Bundled names in SSA commands start with `@executable_path/` on macOS or
+[`$ORIGIN/`](https://gabi.xinuos.com/elf/08-dynamic.html#substitution-sequences)
+on Linux. Passing an already expanded absolute path to
+[`dlopen`](https://man7.org/linux/man-pages/man8/ld.so.8.html)
+would let the loader interpret an executable directory named `$LIB`
+as another substitution. The loader expands the directory once. Only an
+uncaught error needs the directory for display. A failed open of an
+explicit supply cannot try the process. Only a symbol miss after a
+successful open can do that.
 
 ### Native callbacks
 

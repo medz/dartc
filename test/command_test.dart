@@ -315,7 +315,10 @@ void main() {
               'unsupplied: no supply, looked up in the process',
             ]);
             File(library).deleteSync();
-            final moved = out.renameSync('${work.path}/a path with spaces');
+            // A literal directory name must not be expanded by dlopen.
+            final moved = out.renameSync(
+              '${work.path}/a path with spaces \$LIB',
+            );
             // A launcher outside the bundle must not change its library root.
             final program = '${work.path}/launcher';
             Link(program).createSync('${moved.path}/program');
