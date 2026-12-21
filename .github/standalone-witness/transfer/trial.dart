@@ -10,7 +10,11 @@ final root = Directory('${here.path}/../move').absolute.path;
 final initial = File('$root/leaf.o.bin').readAsBytesSync();
 
 void main(List<String> args) {
-  if (args.isNotEmpty) prepare();
+  final timed = args.contains('--measure');
+  if (timed) prepare();
+  final candidates = args.contains('--aligned')
+      ? ['aligned']
+      : ['edge', 'pair'];
   for (final tag in ['leaf-0', 'leaf-1', 'app-auto', 'app-1,none']) {
     final parent = File('$root/$tag');
     final data = parent.readAsBytesSync();
@@ -18,11 +22,11 @@ void main(List<String> args) {
       for (int i = 0; i <= data.length - initial.length; i++)
         if (initial.indexed.every((p) => p.$2 == data[i + p.$1])) i,
     ].single;
-    for (final name in ['edge', 'pair']) {
+    for (final name in candidates) {
       final base = '${here.path}/$name-$tag';
       final bytes = File('${here.path}/$name.bin').readAsBytesSync();
       if (bytes.length > initial.length) throw StateError('growth');
-      if (args.isEmpty) {
+      if (!timed) {
         final dst = parent.copySync(base);
         final trial = parent.readAsBytesSync()
           ..setRange(index, index + bytes.length, bytes);

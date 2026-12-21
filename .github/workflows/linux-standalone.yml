@@ -1,4 +1,4 @@
-name: Linux standalone compare bounded byte transfer candidates in place
+name: Linux standalone verify aligned groups and both boundaries on ARM64
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+        runner: [ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 340
     steps:
@@ -29,6 +29,11 @@ jobs:
           path: controls
           persist-credentials: false
           sparse-checkout: .github/issue-246
+      - uses: actions/checkout@v6
+        with:
+          ref: 88f94e0649444a8c1fc0c5b12664cde4ad199737
+          path: base
+          persist-credentials: false
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
@@ -41,6 +46,7 @@ jobs:
           {
             set -euxo pipefail
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            git rev-parse --verify 88f94e0649444a8c1fc0c5b12664cde4ad199737^{commit}
             git submodule update --init --depth=1 third_party/language
             patch -d build/control -p1 < .github/standalone-witness/observe-linux.patch
             shasum -a 256 .github/standalone-witness/observe-linux.patch build/control/{native,budget,crossover,parallel}.dart
@@ -108,6 +114,24 @@ jobs:
             fi
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
+      - name: Prepare the baseline and both input hashes
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            set -euxo pipefail
+            cmp ../base/tool/build.dart tool/build.dart
+            cd ../base
+            test "$(git rev-parse HEAD)" = 88f94e0649444a8c1fc0c5b12664cde4ad199737
+            dart pub get
+            dart run patchwork apply analyzer
+            cmp pubspec.lock ../fixed/pubspec.lock
+            mkdir -p build
+            ../fixed/build/clock ../fixed/build/dartc-build --with="$PWD/../fixed/build/seed/dartc" --checkout="$PWD" 2>&1 | tee ../fixed/build/results/before.txt
+            shasum -a 256 build/dartc ../fixed/build/dartc
+            wc -c build/dartc ../fixed/build/dartc
+          } 2>&1 | tee build/results/parent-bootstrap.log
       - name: Extract emitted transfers and verify each caller
         working-directory: fixed
         shell: bash
@@ -180,7 +204,95 @@ jobs:
           } 2>&1 | tee build/results/abi.log
           cd "$GITHUB_WORKSPACE/fixed"
           dart test test/code_rules_test.dart test/parallel_test.dart test/linux_test.dart pub/dartc_linux/test/transfer_test.dart -r expanded 2>&1 |tee build/results/scheduling.log
-      - name: Check bounded substitutes and time only the changed instructions
+      - name: Check the two serial fills and both versions of the transfer
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -eo pipefail
+          {
+            set -euxo pipefail
+            dir=build/results/move
+            prior="$dir/prior"
+            mkdir -p "$prior"
+            # Candidate and baseline see the same source URI inside the current workspace.
+            for policy in 0 auto 1,none; do
+              ../base/build/dartc "$dir/program.dart" --parallel="$policy" --report-backend --symbols -o "$prior/app-$policy" > "$prior/app-$policy.build" 2>&1
+              grep 'backend=' "$prior/app-$policy.build"
+              cmp "$dir/app-$policy.build" "$prior/app-$policy.build"
+              for variant in before after; do
+                if test "$variant" = before;then
+                  cli=../base/build/dartc
+                  target="$prior"
+                else
+                  cli=build/dartc
+                  target="$dir"
+                fi
+                app="$target/stripped-$policy"
+                "$cli" "$dir/program.dart" --parallel="$policy" --report-backend -o "$app" > "$app.build" 2>&1
+                cmp "$app.build" "$dir/app-$policy.build"
+                readelf -WldS "$app" > "$app.elf"
+                objcopy -O binary --only-section=.text "$app" "$app.raw"
+                objcopy -O binary --only-section=.text "$target/app-$policy" "$target/app-$policy.raw"
+                cmp "$app.raw" "$target/app-$policy.raw"
+              done
+            done
+            cp "$dir/emit_move.dart" ../base/build/
+            (cd ../base && dart --enable-asserts build/emit_move.dart build/leaf.o)
+            cp ../base/build/leaf.o* "$prior/"
+            objdump -dr "$prior/leaf.o" > "$prior/leaf.S"
+            # Even the legacy command uses the pub heap's private memset.
+            # Check the embedded service from the same compiler and run
+            # both serial clients. Relocated constants use neither byte loop.
+            for target in "$prior" "$dir"; do
+              cli=build/dartc
+              if test "$target" = "$prior";then cli=../base/build/dartc;fi
+              out="$target/app-0"
+              grep -F 'backend=legacy target=linux-' "$out.build"
+              nm -n "$out" > "$out.symbols"
+              if grep -F ' linux.move' "$out.symbols";then exit 1;fi
+              addr=$(awk '$3=="linux.local.memset"{print $1}' "$out.symbols")
+              start=$(objdump -h "$out"|awk '$2==".text"{print $4}')
+              bytes=$(wc -c < "$target/leaf.o.fill")
+              test -n "$addr"
+              dd if="$out.raw" of="$out.fill" bs=1 skip=$((16#$addr - 16#$start)) count="$bytes" status=none
+              cmp "$out.fill" "$target/leaf.o.fill"
+              wc -c "$out.fill"
+              for mode in plain named; do
+                args=()
+                if test "$mode" = named;then args+=(--symbols);fi
+                bin="$target/constant-$mode"
+                "$cli" test/collection/relocated.dart --only-ssa --parallel=0 --report-backend "${args[@]}" -o "$bin" >"$bin.build" 2>&1
+                grep -F 'backend=ssa target=linux-' "$bin.build"
+                "$bin" | cmp - <(printf '105\n')
+                "$bin" leaf | cmp - <(printf '72\n')
+              done
+              nm -n "$target/constant-named" > "$target/constant.symbols"
+              if grep -E ' (linux[.]local[.])?(memset|memcpy|linux[.]move)$' "$target/constant.symbols";then exit 1;fi
+            done
+            cmp "$prior/constant-plain" "$dir/constant-plain"
+            cmp "$prior/constant-named" "$dir/constant-named"
+            sha256sum "$prior"/constant-{plain,named} "$dir"/constant-{plain,named} "$dir"/app-0*fill "$prior"/app-0*fill
+            for policy in auto 1,none;do
+              out="$prior/app-$policy"
+              nm -n "$out" > "$out.symbols"
+              for slot in 'linux.move' 'dartc:runtime.moveMemory' 'dartc:runtime.runRanges' 'dartc:runtime.copyRange'; do grep -F " $slot" "$out.symbols"; done
+              addr=$(awk '$3=="linux.move"{print $1}' "$out.symbols")
+              start=$(objdump -h "$out"|awk '$2==".text"{print $4}')
+              bytes=$(wc -c < "$prior/leaf.o.bin")
+              dd if="$out.raw" of="$out.move" bs=1 skip=$((16#$addr - 16#$start)) count="$bytes" status=none
+              cmp "$out.move" "$prior/leaf.o.bin"
+            done
+            for n in 0 1; do
+              clang -O2 -g0 -Wall -Werror -fwrapv -Ibench/native/heap_calls -DEXTRA=$n "$dir/caller.c" "$prior/leaf.o" -pthread -o "$prior/leaf-$n"
+            done
+            sha256sum "$prior/"{*.move,*.o,*.bin,*.raw} "$dir/"*.raw > "$dir/revision.sha256"
+            du -b "$prior/leaf.o.bin" "$dir/leaf.o.bin"
+            for app in "$prior"/app-auto "$dir"/app-auto "$prior"/app-1,none "$dir"/app-1,none; do size -A "$app" |grep -F '.text'; wc -c "$app"; done
+          } 2>&1 | tee build/results/compare-inputs.log
+          export DARTC_BENCH_LOG="$PWD/build/results/revision.jsonl"
+          dart run build/results/move/revision.dart --smoke 2>&1 |tee build/results/revision.log
+      - name: Check the aligned transfer in each existing binary
+        if: ${{ !cancelled() }}
         working-directory: fixed
         shell: bash
         run: |
@@ -192,7 +304,7 @@ jobs:
             mkdir -p "$q"
             cp "$w"/transfer/* "$q/"
             objcopy --redefine-sym probe_move=unused_move build/results/abi/leaf.o "$q/other.o"
-            for name in edge pair; do
+            for name in aligned; do
               case "$(uname -m)" in
                 aarch64) clang -c "$q/$name.arm64.S" -o "$q/$name.o" ;;
                 x86_64)
@@ -209,11 +321,11 @@ jobs:
               "$q/$name-check" |tee "$q/$name.result"
             done
             dart analyze "$q/trial.dart"
-            dart "$q/trial.dart" |tee "$q/check.log"
+            dart "$q/trial.dart" --aligned |tee "$q/check.log"
             sha256sum "$q"/*.{dart,S,o,bin} "$q"/*-{app-auto,leaf-0,leaf-1,app-1?none} > "$q/candidates.sha256"
           } 2>&1 | tee build/results/candidates.log
           export DARTC_BENCH_LOG="$PWD/build/results/trials.jsonl"
-          dart build/results/transfer/trial.dart --measure |tee build/results/trials.log
+          dart build/results/transfer/trial.dart --aligned --measure |tee build/results/trials.log
       - name: Tabulate each workload with the measured revision of bench/compare.dart
         working-directory: fixed
         shell: bash
@@ -230,6 +342,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: transfer-trial-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: align-move-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error
