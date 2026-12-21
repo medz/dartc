@@ -409,6 +409,34 @@ void main() {
           }
         }, tags: 'native');
 
+        test('runtime IDs also work with fewer supply kinds', () async {
+          final library = await buildAsset(strict: true);
+          final output = '${work.path}/out/program';
+          const missing = 'no_such_library';
+          for (final (supply, expected) in [
+            ('system:$system', '42\ntrue\n42\n'),
+            ('process', '42\ntrue\n42\n'),
+            (library, '142\ntrue\n242\n'),
+          ]) {
+            await buildProgram('code_asset', output, [
+              'first=$supply',
+              'second=system:$missing',
+            ], strict: strict);
+            final found = await runTestProgram(output, arguments: ['first']);
+            expect(found, (exitCode: 0, stdout: expected, stderr: ''));
+            final bad = await runTestProgram(output, arguments: ['second']);
+            expect(bad!.exitCode, isNot(0));
+            expect(bad.stdout, isEmpty);
+            expect(
+              bad.stderr,
+              contains(
+                "Couldn't load asset second, "
+                'from the system library $missing ($missing): ',
+              ),
+            );
+          }
+        }, tags: 'native');
+
         test('a named supply returns a double to Dart math', () async {
           final output = '${work.path}/out/program';
           await buildProgram('bindings', output, [

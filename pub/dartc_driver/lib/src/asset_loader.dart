@@ -118,6 +118,12 @@ const _writeError = (library: 'libc', name: 'write');
 
 typedef _Description = void Function(WordBlock, String);
 
+String? _lookupName(CodeSupply supply, String root) => switch (supply) {
+  LibraryFile(:final name) => '${root}lib/$name',
+  SystemLibrary(:final name) => name,
+  InProcess() => null,
+};
+
 String _placement(CodeSupply supply) => switch (supply) {
   LibraryFile(:final name) => 'placed at lib/$name',
   SystemLibrary(:final name) => 'from the system library $name',
@@ -156,11 +162,10 @@ final class _AssetLoader(
   // directory name as tokens (ELF gABI 8.4.1 and ld.so(8)).
   String get _root => macos ? '@executable_path/' : r'$ORIGIN/';
 
-  ValueId? _path(WordBlock block, CodeSupply supply) => switch (supply) {
-    LibraryFile(:final name) => _name(block, '${_root}lib/$name'),
-    SystemLibrary(:final name) => _name(block, name),
-    InProcess() => null,
-  };
+  ValueId? _path(WordBlock block, CodeSupply supply) {
+    final name = _lookupName(supply, _root);
+    return name == null ? null : _name(block, name);
+  }
 
   /// The library stays resident for bound functions. Each independently
   /// closable codeAsset object acquires its own loader reference instead.
@@ -211,7 +216,7 @@ final class _AssetLoader(
       report,
       (b, end) => _text(b, '$message$end'),
       path: _path(missing, supply),
-      bundleFlag: supply is LibraryFile ? missing.number(1) : null,
+      bundleFlag: supply is LibraryFile ? (b) => b.number(1) : null,
     );
     failed.end = Return(zero);
     done.end = Return(done.parameters.single);
@@ -235,7 +240,7 @@ final class _AssetLoader(
       report,
       _path(start, supply),
       (b, end) => _text(b, '$message$end'),
-      bundleFlag: supply is LibraryFile ? start.number(1) : null,
+      bundleFlag: supply is LibraryFile ? (b) => b.number(1) : null,
     );
   }
 
@@ -246,8 +251,8 @@ final class _AssetLoader(
     ValueId report,
     ValueId? path,
     _Description describe, {
-    bool mayBeProcess = false,
-    ValueId? bundleFlag,
+    ValueId? display,
+    ValueId Function(WordBlock)? bundleFlag,
   }) {
     // RTLD_LAZY | RTLD_LOCAL. The native loader owns reference counts.
     final handle = load.add(
@@ -266,9 +271,7 @@ final class _AssetLoader(
       report,
       describe,
       bundleFlag: bundleFlag,
-      path: mayBeProcess && path != null
-          ? error.add(SelectI64(path, path, _name(error, 'process')))
-          : path,
+      path: display ?? path,
     );
     return f.finish();
   }
@@ -291,7 +294,7 @@ final class _AssetLoader(
     ValueId report,
     _Description describe, {
     ValueId? path,
-    ValueId? bundleFlag,
+    ValueId Function(WordBlock)? bundleFlag,
   }) {
     final b = f.block()..cold = true;
     start.end = Branch(report, b.edge(), failed.edge());
@@ -300,7 +303,7 @@ final class _AssetLoader(
     if (path != null) {
       if (bundleFlag != null) {
         directoryWriter ??= _directory();
-        path = b.add(CallDirect(_bundleDirectory, [path, bundleFlag]));
+        path = b.add(CallDirect(_bundleDirectory, [path, bundleFlag(b)]));
       }
       _write(b, path);
       _text(b, '): ');

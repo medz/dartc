@@ -922,6 +922,11 @@ alive and publishes its address. [Opening a code asset](src/sdk/std/lib/ffi/dyna
 acquires a separate loader reference. A constant ID needs no index.
 For an argument supplied at run time, compare UTF-8 bytes against the
 referenced supply names and recheck the last match before a binary search.
+A [row](pub/dartc_driver/lib/src/asset_index.dart) holds two offsets
+relative to the start of the table. One selects the key. The other selects
+the flags, the name passed to the loader and a diagnostic. The process
+and bundle choices each need one flag byte only in tables that offer
+that kind of supply. Only a failed open reads the diagnostic.
 
 Bundled names in SSA commands start with `@executable_path/` on macOS or
 [`$ORIGIN/`](https://gabi.xinuos.com/elf/08-dynamic.html#substitution-sequences)

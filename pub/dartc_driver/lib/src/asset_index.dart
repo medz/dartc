@@ -2,11 +2,11 @@ part of '../dartc_driver.dart';
 
 const _assetIndex = 'dartc.asset.index';
 const _lastAsset = 'dartc.asset.last';
-const _rowShift = 5;
+const _rowShift = 4;
 
-/// Four words per row. The key, description and non-process name point
-/// into the following byte strings by offset, with no loader relocations.
-/// The last word distinguishes a bundled file for failure reporting.
+/// The two offsets select the key and a record of flags, name and
+/// diagnostic. Only emit the flags the loader needs. A failed open can
+/// report the placement without keeping the search state across dlopen.
 ({Uint8List bytes, bool bundled, bool process}) _indexAssets(
   Map<String, CodeSupply> choices,
   String root,
@@ -24,28 +24,18 @@ const _rowShift = 5;
     return offset;
   }
 
-  var bundled = false;
-  var process = false;
+  final process = choices.values.any((s) => s is InProcess);
+  final bundled = choices.values.any((s) => s is LibraryFile);
   for (final (i, (entry, key)) in sorted.indexed) {
     final at = i << _rowShift;
     final supply = entry.value;
     rows.setUint64(at, append(key), .little);
-    final message = _loadMessage(entry.key, supply);
-    rows.setUint64(at + 8, append(utf8.encode(message)), .little);
-    switch (supply) {
-      case LibraryFile(:final name):
-        bundled = true;
-        rows.setUint64(
-          at + 16,
-          append(utf8.encode('${root}lib/$name')),
-          .little,
-        );
-        rows.setUint64(at + 24, 1, .little);
-      case SystemLibrary(:final name):
-        rows.setUint64(at + 16, append(utf8.encode(name)), .little);
-      case InProcess():
-        process = true;
-    }
+    final name = _lookupName(supply, root);
+    rows.setUint64(at + 8, rows.lengthInBytes + strings.length, .little);
+    if (process) strings.addByte(name == null ? 0 : 1);
+    if (bundled) strings.addByte(supply is LibraryFile ? 1 : 0);
+    append(utf8.encode(name ?? 'process'));
+    append(utf8.encode(_loadMessage(entry.key, supply)));
   }
   final data = BytesBuilder(copy: false)
     ..add(rows.buffer.asUint8List())
@@ -94,20 +84,21 @@ extension on _AssetLoader {
     index = table.bytes;
     final base = start.add(DataAddress(_assetIndex));
     final (found, row) = _search(f, start, missing, id, base, choices.length);
-    ValueId word(WordBlock b, int at) =>
-        b.add(LoadWord(b.offset(row, at), .word));
+    final offset = found.add(LoadWord(row, .word, 8));
+    final record = found.add(AddI64(base, offset));
+    final size = (table.process ? 1 : 0) + (table.bundled ? 1 : 0);
+    final name = size == 0 ? record : found.offset(record, size);
     void describe(WordBlock b, String end) {
-      _write(b, b.add(AddI64(base, word(b, 8))));
+      final n = b.add(CallDirect(_textLength, [name]));
+      _write(b, b.offset(b.add(AddI64(name, n)), 1));
       _text(b, end);
     }
 
     final failed = f.block()..cold = true;
     final zero = start.number(0);
     failed.end = Return(zero);
-    final offset = word(found, 16);
-    final name = found.add(AddI64(base, offset));
     final path = table.process
-        ? found.add(SelectI64(offset, name, zero))
+        ? found.add(SelectI64(found.add(LoadWord(record, .byte)), name, zero))
         : name;
     return _load(
       f,
@@ -116,8 +107,10 @@ extension on _AssetLoader {
       report,
       path,
       describe,
-      bundleFlag: table.bundled ? word(found, 24) : null,
-      mayBeProcess: table.process,
+      display: name,
+      bundleFlag: table.bundled
+          ? (b) => b.add(LoadWord(record, .byte, size - 1))
+          : null,
     );
   }
 
