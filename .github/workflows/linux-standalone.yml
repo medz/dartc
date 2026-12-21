@@ -1,4 +1,4 @@
-name: Linux standalone measure ARM64 variable multiply-add in argv
+name: Linux standalone check live fills and copies against optimized byte loops
 
 on:
   push:
@@ -13,14 +13,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, ubuntu-24.04-arm]
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 340
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
+          fetch-depth: 64
           path: fixed
           persist-credentials: false
       - uses: actions/checkout@v6
@@ -31,7 +31,7 @@ jobs:
           sparse-checkout: .github/issue-246
       - uses: actions/checkout@v6
         with:
-          ref: 2c50bba75e4c9a250849bce28960d522d1bb8d0b
+          ref: c5065317b528a4996e0ebedea924973c701c835b
           path: base
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
@@ -46,7 +46,7 @@ jobs:
           {
             set -euxo pipefail
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-            git rev-parse --verify 2c50bba75e4c9a250849bce28960d522d1bb8d0b^{commit}
+            git rev-parse --verify c5065317b528a4996e0ebedea924973c701c835b^{commit}
             git submodule update --init --depth=1 third_party/language
             patch -d build/control -p1 < .github/standalone-witness/observe-linux.patch
             shasum -a 256 .github/standalone-witness/observe-linux.patch build/control/{native,budget,crossover,parallel}.dart
@@ -123,7 +123,7 @@ jobs:
             set -euxo pipefail
             cmp ../base/tool/build.dart tool/build.dart
             cd ../base
-            test "$(git rev-parse HEAD)" = 2c50bba75e4c9a250849bce28960d522d1bb8d0b
+            test "$(git rev-parse HEAD)" = c5065317b528a4996e0ebedea924973c701c835b
             dart pub get
             dart run patchwork apply analyzer
             cmp pubspec.lock ../fixed/pubspec.lock
@@ -131,117 +131,94 @@ jobs:
             ../fixed/build/clock ../fixed/build/dartc-build --with="$PWD/../fixed/build/seed/dartc" --checkout="$PWD" 2>&1 | tee ../fixed/build/results/before.txt
             shasum -a 256 build/dartc ../fixed/build/dartc
             wc -c build/dartc ../fixed/build/dartc
-            cp -R ../fixed/.github/standalone-witness/startup ../fixed/build/results/
           } 2>&1 | tee build/results/parent-bootstrap.log
-      - name: Check wrapped products and guarded command arguments on ARM64
-        if: ${{ !cancelled() && runner.arch == 'ARM64' }}
-        working-directory: fixed
-        shell: bash
-        run: |
-          set -euo pipefail
-          {
-            p="$PWD/build/results/products"
-            mkdir -p "$p"
-            cp .github/standalone-witness/startup/{product.dart,product.c,match.dart} "$p/"
-            for revision in base fixed;do
-              key=original
-              if test "$revision" = fixed;then key=trial;fi
-              (
-                cd "../$revision"
-                dart --enable-asserts --packages=.dart_tool/package_config.json "$p/product.dart" "$key" "$p"
-                objdump -dr "$p/$key.o" > "$p/$key.dis"
-                "build/dartc" "$p/../startup/parse.dart" --only-ssa --no-simplify-mir --report-backend --symbols -o "$p/$key" > "$p/$key.report" 2>&1
-                grep -F 'backend=ssa target=' "$p/$key.report"
-                objdump -d "$p/$key" > "$p/$key.list"
-                dart "$p/match.dart" "$p/$key.arm64.bin" "$p/$key"
-                "$p/$key" 5 0x10000000000000000 | cmp - <(printf '1\n-1\n')
-                "$p/$key" 7 0x8000000000000000 0x7fffffffffffffff 43 | cmp - <(printf '1\n294\n')
-              )
-            done
-            shasum -a 256 "$p"/{*.o,*.bin,*.c,*.dart}
-            clang -std=gnu17 -Wall -Werror -O2 "$p/product.c" "$p"/{original,trial}.o -o "$p/guard"
-            "$p/guard"
-          } 2>&1 | tee build/results/argument-proof.log
-      - name: Check freestanding launch arguments and measure against both controls
+      - name: Match live heap and string byte services and measure both with C callers
         if: ${{ !cancelled() }}
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
           {
-            set -euo pipefail
-            d=build/results/startup
-            mkdir -p "$d"
-            cp .github/standalone-witness/startup/* "$d/"
-            sed 's/200003/1327541/' .github/standalone-witness/startup/check.dart > "$d/check.dart"
-            case "$(uname -sm)" in
-              'Linux aarch64') arch=arm64;;
-              'Linux x86_64') arch=x64;;
-              'Darwin arm64') arch=arm64;;
-              *) exit 1;;
-            esac
-            flags=(-O2 -g0 -Wall -Werror -fwrapv)
-            link=()
-            if test "$(uname)" = Linux;then
-              flags+=(-ffreestanding -fno-builtin -fno-stack-protector -fPIE -fno-asynchronous-unwind-tables)
-              clang -g0 -c "$d/entry.S" -o "$d/entry.o"
-              link+=(-nostdlib -static-pie -Wl,--no-dynamic-linker -Wl,-z,noexecstack "$d/entry.o")
-            fi
-            clang "${flags[@]}" -c "$d/caller.c" -o "$d/caller.o"
-            clang "${flags[@]}" -c "$d/parse.c" -o "$d/c.o"
-            clang -g0 -c "$d/parse.$arch.S" -o "$d/asm.o"
-            for kind in c asm;do
-              clang ${link[@]+"${link[@]}"} "$d/caller.o" "$d/$kind.o" -o "$d/$kind"
-            done
-            for opt in default strict serial parallel fixed;do
-              options=()
-              if test "$opt" != default; then options+=(--only-ssa);fi
-              case "$opt" in
-                serial) options+=(--parallel=0);;
-                parallel) options+=(--parallel=auto);;
-                fixed) options+=(--parallel=1,none);;
-              esac
-              build/dartc "$d/parse.dart" --report-backend ${options[@]+"${options[@]}"} -o "$d/$opt" > "$d/$opt.build" 2>&1
-              grep 'backend=ssa target=' "$d/$opt.build"
-            done
-            for t in strict serial parallel fixed;do cmp "$d/default" "$d/$t";done
-            ../base/build/dartc "$d/parse.dart" --report-backend -o "$d/before-default" > "$d/before-default.build" 2>&1
-            ../base/build/dartc "$d/parse.dart" --report-backend --only-ssa -o "$d/before" > "$d/before.build" 2>&1
-            grep 'backend=ssa target=' "$d/before-default.build"
-            grep 'backend=ssa target=' "$d/before.build"
-            cmp "$d/before-default" "$d/before"
-            build/dartc "$d/parse.dart" --report-backend --only-ssa --symbols -o "$d/named" > "$d/named.build" 2>&1
-            for f in named default strict serial parallel fixed; do dart "$d/match.dart" "$PWD/build/results/products/trial.arm64.bin" "$d/$f";done
-            nm "$d/named" > "$d/named.nm"
-            grep -E 'main$|parseArgument$' "$d/named.nm"
-            for t in c asm default strict named parallel fixed;do
-              objdump -d "$d/$t" > "$d/$t.list"
-              if test "$(uname)" = Linux; then
-                readelf -Wldhs "$d/$t" > "$d/$t.elf"
-                if grep -E 'NEEDED|INTERP| UND [^ ]' "$d/$t.elf";then exit 1;fi
-              else
-                otool -L "$d/$t" > "$d/$t.macho"
-              fi
-            done
-            if test "$(uname)" = Linux; then
-              readelf -Wldhs "$d/before" > "$d/before.elf"
-              for t in c asm strict;do
-                mkdir -p "$d/bare-$t"
-                cp "$d/$t" "$d/bare-$t/app"
-                sudo chroot "$d/bare-$t" /app 3 0X2B -34 > "$d/$t.empty"
-                printf '1\n27\n' | cmp - "$d/$t.empty"
+            set -euxo pipefail
+            p=build/results/inner
+            mkdir -p "$p/prior"
+            cp .github/standalone-witness/inner/* "$p/"
+            cp .github/standalone-witness/startup/match.dart "$p/"
+            dart --enable-asserts "$p/emit.dart" "$p"
+            here="$PWD/$p"
+            (cd ../base; dart --enable-asserts --packages=.dart_tool/package_config.json "$here/emit.dart" "$here/prior")
+            case "$(uname -m)" in aarch64) arch=arm64;; x86_64) arch=x64;; *) exit 1;; esac
+            for name in memcpy memset; do
+              fill=0
+              if test "$name" = memset;then fill=1;fi
+              flags=(-O2 -g0 -fwrapv -Wall -Wextra -Werror -DFILL=$fill)
+              clang "${flags[@]}" -Ibench/native/heap_calls -c "$p/caller.c" -o "$p/$name-caller.o"
+              clang "${flags[@]}" -ffreestanding -fno-builtin -c "$p/kernel.c" -o "$p/$name-c.o"
+              clang -g0 -DFILL=$fill -c "$p/kernel.$arch.S" -o "$p/$name-asm.o"
+              for kind in c asm dartc prior;do
+                o="$p/$name-$kind.o"; app="$p/$name-$kind"
+                case "$kind" in
+                  dartc) o="$p/$name.o";;
+                  prior) o="$p/prior/$name.o"; app="$p/prior/$name-dartc";;
+                esac
+                nm -u "$o" > "$o.external"
+                test ! -s "$o.external"
+                objdump -dr "$o" > "$o.S"
+                size -A "$o" |grep -F '.text'
+                clang "$p/$name-caller.o" "$o" -o "$app"
+                objdump -d "$app" > "$app.list"
+                grep -E 'call.*<transfer>|bl[[:space:]].*<transfer>' "$app.list"
+                "$app" 3 2 1 | cmp - <(if test "$fill" = 1;then printf '1\n255\n';else printf '1\n1\n';fi)
               done
-              for t in serial parallel fixed;do
-                build/trace "$d/$t" 2 1 2 bad > "$d/$t.out" 2>"$d/$t.trace"
-                test ! -s "$d/$t.trace"
-                printf '1\n-1\n' | cmp - "$d/$t.out"
+            done
+            p=build/results/inner
+            for src in test/values/words.dart test/collection/storage.dart;do
+              for mode in default strict plain auto explicit;do
+                args=(--symbols --report-backend)
+                if test "$mode" != default;then args+=(--only-ssa);fi
+                case "$mode" in
+                  plain) args+=(--no-simplify-mir);;
+                  auto) args+=(--parallel=auto);;
+                  explicit) args+=(--parallel=1,none);;
+                esac
+                kind=$(basename "$src" .dart)
+                out="$p/$kind-$mode"
+                build/dartc "$src" "${args[@]}" -o "$out" >"$out.report" 2>&1 || { head "$out.report"; exit 1; }
+                grep -F "backend=ssa target=linux-$arch" "$out.report"
+                readelf -Wldsh "$out" >"$out.elf"
+                if grep -E 'NEEDED|INTERP| UND [^ ]' "$out.elf";then exit 1;fi
+                nm -n "$out" > "$out.symbols"
+                objdump -dr "$out" > "$out.dis"
+                grep -E ' ssa[.][0-9]+[.]main$' "$out.symbols"
+                names=(memset)
+                if test "$kind" = words;then
+                  names+=(memcpy)
+                  for fn in effects identity shorted;do
+                    grep -E " ssa[.][0-9]+[.]$fn(<|$)" "$out.symbols"
+                  done
+                  "$out" >"$out.zero" 2>"$out.err"
+                  test ! -s "$out.err"
+                  printf '1\n水𝄞0\nnull\nfalse\ntype\nmark(0)\nø\ntrue\nnull\n1.25\n𝄞�|�\n' |cmp - "$out.zero"
+                  "$out" with >"$out.one" 2>"$out.argerr"
+                  test ! -s "$out.argerr"
+                  printf '水𝄞1\n2\nnull\nfalse\ntype\nmark(1)\nø\ntrue\nnull\n1.25\n𝄞�|�\n' |cmp - "$out.one"
+                else
+                  if grep -E ' memcpy$' "$out.symbols";then exit 1;fi
+                  "$out" >"$out.log" 2>&1
+                  test ! -s "$out.log"
+                fi
+                for name in "${names[@]}";do
+                  grep -E " t $name$" "$out.symbols"
+                  grep -E "(bl|callq?)[[:space:]].*<$name>" "$out.dis"
+                  dart "$p/match.dart" "$p/$name.bin" "$out"
+                done
               done
-            else
-              otool -L "$d/before" > "$d/before.macho"
-            fi
-            export DARTC_BENCH_LOG="$PWD/build/results/startup.jsonl"
-            dart run "$d/check.dart" 2>&1 | tee build/results/measure.log
-          } 2>&1 | tee build/results/check.log
+              cmp "$p/$kind-default" "$p/$kind-strict"
+            done
+            sha256sum "$p"/*.{c,S,o,bin,dart} "$p/prior"/*.{o,bin} > "$p/inputs.sha256"
+          } 2>&1 | tee build/results/byte-owners.log
+          export DARTC_BENCH_LOG="$PWD/build/results/byte-services.jsonl"
+          dart run build/results/inner/time.dart 2>&1 |tee build/results/byte-costs.log
       - name: Tabulate each workload with the measured revision of bench/compare.dart
         working-directory: fixed
         shell: bash
@@ -258,6 +235,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: product-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: byte-services-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error
