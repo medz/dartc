@@ -14,6 +14,7 @@ void main() {
   // its own libc, loader or thread library. The library suite also enters
   // these exports from C through the host linker and through dlopen.
   const constants = 'test/collection/relocated.dart';
+  const tokens = 'test/collection/tokens.dart';
   const programs = <String, List<(List<String>, String)>>{
     'test/parallel/shutdown.dart': [
       (['24000000', '24000001', '7'], '1954913424\n7\n'),
@@ -31,6 +32,7 @@ void main() {
       (['quiet', 'open'], '23\n'),
     ],
     'test/collection/handles.dart': [([], '1\n2\n')],
+    tokens: [([], '42\n')],
     'test/collection/slots.dart': [
       // Two bytes per activation give n * (n + 1) on return.
       (['66', '64'], '1\n4422\n'),
@@ -89,6 +91,14 @@ void main() {
         }
         expect(headers, matches(RegExp(r'GNU_STACK[^\n]+\bRW\b')));
         if (source == constants) expect(headers, contains('GNU_RELRO'));
+        if (source == tokens) {
+          // The closed handle cannot be used again. Dartc reports StateError.
+          expect(await runTestProgram(file, arguments: ['closed']), (
+            exitCode: 1,
+            stdout: '',
+            stderr: 'Unhandled exception: StateError\n',
+          ));
+        }
         for (final (args, output) in programs[source]!) {
           final result = await runTestProgram(file, arguments: args);
           expect(result, (exitCode: 0, stdout: output, stderr: ''));

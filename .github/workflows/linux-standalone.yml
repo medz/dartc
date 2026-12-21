@@ -1,4 +1,4 @@
-name: Linux standalone measure indexed ARM64 transfers and byte tails
+name: Linux standalone check process finalizers and named allocator lifetime
 
 on:
   push:
@@ -13,26 +13,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04-arm]
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 340
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 64
+          fetch-depth: 0
           path: fixed
-          persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          ref: 8c95079106d8f133f20548ef1490724972584d97
-          path: controls
-          persist-credentials: false
-          sparse-checkout: .github/issue-246
-      - uses: actions/checkout@v6
-        with:
-          ref: c5065317b528a4996e0ebedea924973c701c835b
-          path: base
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
         with:
@@ -42,14 +31,10 @@ jobs:
         shell: bash
         run: |
           mkdir -p build/results
-          cp -R ../controls/.github/issue-246 build/control
           {
             set -euxo pipefail
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-            git rev-parse --verify c5065317b528a4996e0ebedea924973c701c835b^{commit}
             git submodule update --init --depth=1 third_party/language
-            patch -d build/control -p1 < .github/standalone-witness/observe-linux.patch
-            shasum -a 256 .github/standalone-witness/observe-linux.patch build/control/{native,budget,crossover,parallel}.dart
             git rev-parse HEAD 'HEAD^{tree}' HEAD:src/sdk/std HEAD:pub HEAD:third_party/language HEAD:third_party/co19
             date -u
             uname -smr
@@ -90,7 +75,6 @@ jobs:
             if [[ $(uname) == Darwin ]]; then
               clang -O2 -dynamiclib test/parallel/observe.c -o build/observe
             else
-              clang -O2 -Wall -Werror test/parallel/linux.c -o build/trace
               clang -O2 -fPIC -shared test/parallel/observe.c -ldl -pthread -o build/observe
             fi
             mkdir -p build/seed
@@ -114,182 +98,94 @@ jobs:
             fi
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Prepare the baseline and both input hashes
+      - name: Verify process finalizers, handle aliases and named provider lifetime
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
+          w=.github/standalone-witness
+          p="$PWD/build/results/tokens"
+          mkdir -p "$p"
           {
-            set -euxo pipefail
-            cmp ../base/tool/build.dart tool/build.dart
-            cd ../base
-            test "$(git rev-parse HEAD)" = c5065317b528a4996e0ebedea924973c701c835b
-            dart pub get
-            dart run patchwork apply analyzer
-            cmp pubspec.lock ../fixed/pubspec.lock
-            mkdir -p build
-            ../fixed/build/clock ../fixed/build/dartc-build --with="$PWD/../fixed/build/seed/dartc" --checkout="$PWD" 2>&1 | tee ../fixed/build/results/before.txt
-            shasum -a 256 build/dartc ../fixed/build/dartc
-            wc -c build/dartc ../fixed/build/dartc
-          } 2>&1 | tee build/results/parent-bootstrap.log
-      - name: Extract emitted transfers and verify each caller
-        working-directory: fixed
-        shell: bash
-        run: |
-          set -euo pipefail
-          {
-            set -euxo pipefail
-            dir=build/results/move
-            mkdir -p "$dir"
-            cp .github/standalone-witness/move/* "$dir/"
-            sed -i -e 's/(73, 1,/(91, 1,/g' -e 's/(8388613, repeats,/(8388771, repeats,/g' -e 's/(4194303, repeats,/(4194291, repeats,/' -e 's/(4194309, repeats,/(4194387, repeats,/' -e 's/? 512 : 32/? 551 : 32/' "$dir/run.dart"
-            sed -i -e 's/(67, 1,/(71, 1,/' -e 's/(65, 1,/(82, 1,/' -e 's/(61, 1,/(75, 1,/' -e 's/(6291463, 49,/(6291612, 283,/' -e 's/(9437215, 35,/(9437311, 237,/' -e 's/(4194277, 51,/(4194236, 329,/' -e 's/(4194329, 47,/(4194403, 307,/' -e 's/(8388737, 41,/(8388849, 233,/' "$dir/revision.dart"
-            case "$(uname -m)" in aarch64) arch=arm64;; x86_64) arch=x64;; esac
-            cflags=(-O2 -g0 -Wall -Werror -fwrapv -Ibench/native/heap_calls)
-            clang "${cflags[@]}" test/parallel/linux.c -o "$dir/watch"
-            dart --enable-asserts "$dir/emit_move.dart" "$dir/leaf.o"
-            clang "${cflags[@]}" -c "$dir/move.c" -o "$dir/c.o"
-            clang "${cflags[@]}" -c "$dir/move.$arch.S" -o "$dir/asm.o"
-            for arm in c asm leaf; do
-              objdump -dr "$dir/$arm.o" > "$dir/$arm.S"
-              for n in 0 1;do
-                clang "${cflags[@]}" -DEXTRA=$n "$dir/caller.c" "$dir/$arm.o" -pthread -o "$dir/$arm-$n"
-              done
-            done
-            for policy in 0 auto 1,none;do
-              out="$dir/app-$policy"
-              build/dartc "$dir/program.dart" --parallel="$policy" --report-backend --symbols -o "$out" >"$out.build" 2>&1 || { head -n 16 "$out.build";exit 1; }
-              head -n 2 "$out.build"
-              grep -F "target=linux-$arch" "$out.build"
-              rc=0
-              build/dartc "$dir/program.dart" --parallel="$policy" --only-ssa --report-backend --symbols -o "$out-strict" > "$out.strict" 2>&1 || rc=$?
-              if [[ "$rc" != 0 ]];then
-                test "$rc" = 1 && test ! -e "$out-strict" || exit 1
-                grep -F 'Not supported yet:' "$out.strict"
-              else
-                cmp "$out" "$out-strict"
-              fi
-              nm -n "$out" > "$out.symbols"
-              readelf -WlSd "$out" >"$out.elf"
-              objdump -d "$out" >"$out.S"
-              if test "$policy" = 0;then
-                if grep -F 'linux.move' "$out.symbols";then exit 1;fi
-              else
-                for symbol in 'linux.move' 'dartc:runtime.moveMemory' 'dartc:runtime.runRanges' 'dartc:runtime.copyRange';do grep -F " $symbol" "$out.symbols";done
-                grep -E 'linux\.move$|dartc:runtime\.(copyRange|moveMemory|runRanges)$' "$out.symbols"
-                addr=$(awk '$3=="linux.move" {print $1}' "$out.symbols")
-                test -n "$addr"
-                start=$(objdump -h "$out"|awk '$2==".text"{print $4}')
-                at=$(objdump -h "$out"|awk '$2==".text"{print $6}')
-                n=$(wc -c < "$dir/leaf.o.bin")
-                dd if="$out" of="$out.move" bs=1 skip=$((16#$addr - 16#$start + 16#$at)) count="$n" status=none
-                cmp "$out.move" "$dir/leaf.o.bin"
-              fi
-            done
-            sha256sum "$dir/"{*.c,*.dart,*.o,*.bin,move.*.S,*.move} > "$dir/inputs.sha256"
-          } 2>&1 | tee build/results/commands.log
-      - name: Check guarded intervals and Linux scheduling
-        working-directory: fixed
-        shell: bash
-        run: |
-          set -euo pipefail
-          {
-            mkdir -p build/results/abi
-            cp .github/standalone-witness/emit.dart build/results/abi/emit.dart
-            dart --enable-asserts build/results/abi/emit.dart build/results/abi/leaf.o
-            cd build/results/abi
-            readelf -Wrs leaf.o > leaf.elf
-            objdump -dr leaf.o > leaf.S
-            cc -std=gnu17 -O2 -Wall -Wextra -Werror -pthread ../../../.github/standalone-witness/abi_linux.c leaf.o -o abi-test
-            sha256sum emit.dart leaf.o leaf.S abi-test ../../../.github/standalone-witness/abi_linux.c | tee inputs.sha256
-            ./abi-test | tee result.log
-          } 2>&1 | tee build/results/abi.log
-          cd "$GITHUB_WORKSPACE/fixed"
-          dart test test/code_rules_test.dart test/parallel_test.dart test/linux_test.dart pub/dartc_aarch64/test pub/dartc_linux/test/transfer_test.dart test/collection_test.dart -r expanded 2>&1 |tee build/results/scheduling.log
-      - name: Alternate both revisions of the transfer and the program
-        working-directory: fixed
-        shell: bash
-        run: |
-          set -eo pipefail
-          {
-            set -euxo pipefail
-            dir=build/results/move
-            prior="$dir/prior"
-            mkdir -p "$prior"
-            # Candidate and baseline see the same source URI inside the current workspace.
-            for policy in 0 auto 1,none; do
-              ../base/build/dartc "$dir/program.dart" --parallel="$policy" --report-backend --symbols -o "$prior/app-$policy" > "$prior/app-$policy.build" 2>&1
-              grep 'backend=' "$prior/app-$policy.build"
-              cmp "$dir/app-$policy.build" "$prior/app-$policy.build"
-              for variant in before after; do
-                if test "$variant" = before;then
-                  cli=../base/build/dartc
-                  target="$prior"
-                else
-                  cli=build/dartc
-                  target="$dir"
+            set -x
+            cp test/collection/tokens.dart "$p/token.dart"
+            cp "$w/tokens.c" "$p/"
+            cc -std=gnu17 -O2 -Wall -Wextra -Werror -fno-builtin -fPIC -shared "$p/tokens.c" -o "$p/provider.so"
+            cc -std=gnu17 -O2 -Wall -Werror "$w/maps.c" -o "$p/show"
+            sed "s|DynamicLibrary.process()|DynamicLibrary.open('./provider.so')|" "$p/token.dart" > "$p/named.dart"
+            sed "s|'free'|'no_such_finalizer'|" "$p/token.dart" > "$p/absent.dart"
+            sed 's|provider.so|missing.so|' "$p/named.dart" > "$p/missing.dart"
+            arch=x64
+            cpu=X86-64
+            if test "$(uname -m)" = aarch64;then arch=arm64;cpu=AArch64;fi
+            for mode in default strict plain;do
+              flags=(--report-backend --symbols)
+              if test "$mode" != default;then flags+=(--only-ssa);fi
+              if test "$mode" = plain;then flags+=(--no-simplify-mir);fi
+              for t in token named absent missing;do
+                f="$p/$t-$mode"
+                build/dartc "$p/$t.dart" "${flags[@]}" -o "$f" > "$f.log" 2>&1
+                grep -Fx "backend=ssa target=linux-$arch" "$f.log"
+                readelf -Wldhs "$f" >"$f.elf"
+                grep -E "^ *Machine:.*$cpu" "$f.elf"
+                objdump -dr "$f" >"$f.list"
+                sha256sum "$f"
+                wc -c "$f"
+                (
+                  cd "$p"
+                  code=0
+                  "$f" > "$f.out" 2> "$f.err" || code=$?
+                  echo "$code" > "$f.exit"
+                  case "$t" in
+                    absent|missing)
+                      test "$code" = 1
+                      test ! -s "$f.out"
+                      printf 'Unhandled exception: ArgumentError\n' | cmp - "$f.err";;
+                    *)
+                      test "$code" = 0
+                      test ! -s "$f.err";;
+                  esac
+                  code=0
+                  "$f" closed > "$f.invalid" 2> "$f.invalid.err" || code=$?
+                  echo "$code" > "$f.invalid.exit"
+                  test "$code" = 1
+                  if test "$t" = missing;then
+                    printf 'Unhandled exception: ArgumentError\n' | cmp - "$f.invalid.err"
+                  else
+                    printf 'Unhandled exception: StateError\n' | cmp - "$f.invalid.err"
+                  fi
+                  if test "$t" = named;then
+                    printf 'closed\n' | cmp - "$f.invalid"
+                    printf 'taken\n42\nfreed\nclosed\n' | cmp - "$f.out"
+                    ./show "$f" > "$f.observe" 2> "$f.maps"
+                    cmp "$f.out" "$f.observe"
+                    grep -F '/provider.so' "$f.maps"
+                  else
+                    test ! -s "$f.invalid"
+                  fi
+                )
+                if test "$t" = token;then
+                  if grep -E 'INTERP|NEEDED| UND [^ ]' "$f.elf";then exit 1;fi
+                  printf '42\n' | cmp - "$f.out"
+                  OBSERVE_SLOTS=1 "$p/show" "$f" > "$f.observe" 2> "$f.maps"
+                  cmp "$f.out" "$f.observe"
+                  awk '/^slots / {print $2, $4}' "$f.maps" > "$f.slots"
+                  printf 'exec %016x\nwrite %016x\nexit %016x\n' 0 1 0 | cmp - "$f.slots"
+                  mkdir -p "$f-root"
+                  cp "$f" "$f-root/app"
+                  chmod 755 "$f-root" "$f-root/app"
+                  sudo "$p/show" --empty "$f-root" > "$f.isolated" 2> "$f.root-maps"
+                  cmp "$f.out" "$f.isolated"
+                  if grep -E '\.so([. ]|$)|ld-linux' "$f.root-maps";then exit 1;fi
+                  grep -F '/app' "$f.root-maps"
                 fi
-                app="$target/stripped-$policy"
-                "$cli" "$dir/program.dart" --parallel="$policy" --report-backend -o "$app" > "$app.build" 2>&1
-                cmp "$app.build" "$dir/app-$policy.build"
-                readelf -WldS "$app" > "$app.elf"
-                objcopy -O binary --only-section=.text "$app" "$app.raw"
-                objcopy -O binary --only-section=.text "$target/app-$policy" "$target/app-$policy.raw"
-                cmp "$app.raw" "$target/app-$policy.raw"
               done
-              if [[ "$policy" = 0 ]];then
-                cmp "$prior/app-$policy" "$dir/app-$policy"
-                cmp "$prior/stripped-$policy" "$dir/stripped-$policy"
-              fi
             done
-            cp "$dir/emit_move.dart" ../base/build/
-            (cd ../base && dart --enable-asserts build/emit_move.dart build/leaf.o)
-            cp ../base/build/leaf.o* "$prior/"
-            objdump -dr "$prior/leaf.o" > "$prior/leaf.S"
-            for policy in auto 1,none;do
-              out="$prior/app-$policy"
-              nm -n "$out" > "$out.symbols"
-              for slot in 'linux.move' 'dartc:runtime.moveMemory' 'dartc:runtime.runRanges' 'dartc:runtime.copyRange'; do grep -F " $slot" "$out.symbols"; done
-              addr=$(awk '$3=="linux.move"{print $1}' "$out.symbols")
-              start=$(objdump -h "$out"|awk '$2==".text"{print $4}')
-              bytes=$(wc -c < "$prior/leaf.o.bin")
-              dd if="$out.raw" of="$out.move" bs=1 skip=$((16#$addr - 16#$start)) count="$bytes" status=none
-              cmp "$out.move" "$prior/leaf.o.bin"
-            done
-            for n in 0 1; do
-              clang -O2 -g0 -Wall -Werror -fwrapv -Ibench/native/heap_calls -DEXTRA=$n "$dir/caller.c" "$prior/leaf.o" -pthread -o "$prior/leaf-$n"
-            done
-            sha256sum "$prior/"{*.move,*.o,*.bin,*.raw} "$dir/"*.raw > "$dir/revision.sha256"
-            du -b "$prior/leaf.o.bin" "$dir/leaf.o.bin"
-            for app in "$prior"/app-auto "$dir"/app-auto "$prior"/app-1,none "$dir"/app-1,none; do size -A "$app" |grep -F '.text'; wc -c "$app"; done
-          } 2>&1 | tee build/results/compare-inputs.log
-          export DARTC_BENCH_LOG="$PWD/build/results/revision.jsonl"
-          dart run build/results/move/revision.dart 2>&1 |tee build/results/revision.log
-      - name: Compare overlap and disjoint transfers against C and assembly
-        if: ${{ !cancelled() }}
-        working-directory: fixed
-        shell: bash
-        run: |
-          set -eo pipefail
-          export DARTC_BENCH_LOG="$PWD/build/results/transfers.jsonl"
-          dart run build/results/move/run.dart --long 2>&1 | tee build/results/move.log
-          git diff --exit-code --stat
-      - name: Tabulate each workload with the measured revision of bench/compare.dart
-        working-directory: fixed
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p build/row-report
-          cp bench/{answers,format,measurements,programs,references}.dart build/row-report/
-          sed -e 's/^Future<void> main(/Future<void> runComparison(/' bench/compare.dart |
-            awk '{ print } /^part .measurements[.]dart/ { print "part \"summary.dart\";" }' > build/row-report/compare.dart
-          cp .github/standalone-witness/summary.inc build/row-report/summary.dart
-          dart analyze build/row-report
-          dart run build/row-report/compare.dart - build/results/*.jsonl >build/results/performance.tsv
-          wc -l build/results/performance.tsv
+            cmp "$p/token-default" "$p/token-strict"
+          } 2>&1 | tee "$p/check.log"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: stride-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: tokens-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error
