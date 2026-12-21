@@ -35,6 +35,7 @@ void main() {
 
   test('a live sign can choose the magnitude and decide the exit', _sign);
   test('shifted operands preserve bit order and subtraction order', _shifts);
+  test('a register multiply-add never overwrites a live product', _sum);
   test('only a single low mask can narrow a multiply-add', _maskedProduct);
 
   test('a select uses the zero register and the flags of an adjacent AND', () {
@@ -228,6 +229,29 @@ void _shifts() {
       0xd65f03c0,
     ]);
   }
+}
+
+void _sum() {
+  const v = ValueId.new;
+  List<int> code({required bool keep}) => _words(
+    LirFunction(
+      (library: 'test', name: 'sum'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1), v(2)],
+          [
+            (v(3), MulI64(v(0), v(1))),
+            (v(4), AddI64(v(2), v(3))),
+            if (keep) (v(5), AddI64(v(4), v(3))),
+          ],
+          Return(v(keep ? 5 : 4)),
+        ),
+      ],
+    ),
+  );
+  expect(code(keep: false), [0x9b010800, 0xd65f03c0]); // MADD X0,X0,X1,X2
+  expect(code(keep: true).first, 0x9b017c00); // MUL X0,X0,X1
 }
 
 void _maskedProduct() {

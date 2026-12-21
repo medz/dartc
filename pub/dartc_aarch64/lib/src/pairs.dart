@@ -155,10 +155,43 @@ extension on FunctionEmitter {
     return false;
   }
 
+  int? _resident(ValueId value) {
+    final at = _allocation.locations[value];
+    return at != null && at.isRegister && at.register < d0 ? at.register : null;
+  }
+
+  // MADD reads all three registers before replacing the destination.
+  // Materialize two constants only if each needs one instruction or
+  // the separate multiply and add already need both in registers.
+  (int, int, int)? _sumOperands(
+    MulI64 product,
+    ValueId other,
+    (ValueId, int)? factor,
+  ) {
+    if (factor == null) {
+      final n = _resident(product.left), m = _resident(product.right);
+      final a = _resident(other);
+      return n == null || m == null || a == null ? null : (n, m, a);
+    }
+    final value = _resident(factor.$1);
+    final addend = _allocation.constants[other];
+    if (value == null || addend == null || exponentOf(factor.$2 - 1) != null) {
+      return null;
+    }
+    if (addend.bitLength <= 16 && factor.$2.bitLength <= 16 ||
+        _immediate(other) == null && exponentOf(factor.$2 + 1) == null) {
+      _constant(_left, factor.$2);
+      _constant(_right, addend);
+      return (value, _left, _right);
+    }
+    return null;
+  }
+
   /// A shift serving one addition or subtraction can be an operand.
   /// In word arithmetic (2^k - 1)x + y = (y - x) + (x << k).
   bool _scaledSum(List<(ValueId, WordOp)> defs, int i, int j) {
     final (id, scale) = defs[i];
+    if (scale is! MulI64 && scale is! UnsignedDivideI64) return false;
     final (out, op) = defs[j];
     final other = switch (op) {
       AddI64(:final left, :final right) ||
@@ -179,39 +212,19 @@ extension on FunctionEmitter {
       ),
       _ => null,
     };
-    if (factor == null || factor.$2 <= 1) return false;
-    final shift = exponentOf(factor.$2);
+    if (factor != null && factor.$2 <= 1) return false;
     final d = _target(out);
-    if (shift == null) {
-      // Use MADD for two single-instruction constants or when the
-      // separate multiply and add already need both in registers.
-      final value = _allocation.locations[factor.$1];
-      final addend = _allocation.constants[other];
-      final bits = exponentOf(factor.$2 + 1);
-      if (op is AddI64 &&
-          scale is MulI64 &&
-          addend != null &&
-          (addend.bitLength <= 16 && factor.$2.bitLength <= 16 ||
-              _immediate(other) == null && bits == null) &&
-          exponentOf(factor.$2 - 1) == null &&
-          value != null &&
-          value.isRegister &&
-          value.register < d0) {
-        _constant(_left, factor.$2);
-        _constant(_right, addend);
-        _words.add(
-          addProduct(
-            d,
-            value.register,
-            _left,
-            _right,
-            narrow: _lowWord(defs, j),
-          ),
-        );
+    final shift = factor == null ? null : exponentOf(factor.$2);
+    if (factor == null || shift == null) {
+      if (scale is! MulI64 || op is! AddI64) return false;
+      if (_sumOperands(scale, other, factor) case (final n, final m, final a)) {
+        _words.add(addProduct(d, n, m, a, narrow: _lowWord(defs, j)));
         _write(out, d);
         return true;
       }
-      if (bits == null || op is! AddI64 || scale is! MulI64) return false;
+      if (factor == null) return false;
+      final bits = exponentOf(factor.$2 + 1);
+      if (bits == null) return false;
       final a = _read(factor.$1, _left), b = _read(other, _right);
       _words
         ..add(subRegisters(_right, b, a))
