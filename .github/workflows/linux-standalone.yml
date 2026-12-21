@@ -1,4 +1,4 @@
-name: Linux standalone compare signed choices and all C entries
+name: Linux standalone measure narrow integer entries on fresh inputs
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04]
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 340
     steps:
@@ -31,7 +31,7 @@ jobs:
           sparse-checkout: .github/issue-246
       - uses: actions/checkout@v6
         with:
-          ref: 6100823f973a8e6c864aa3f9cdb8192638868c47
+          ref: b5e6c2d76e48c87bb7ad156bf7b7ad4fc690ce0e
           path: base
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
@@ -46,7 +46,7 @@ jobs:
           {
             set -euxo pipefail
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-            git rev-parse --verify 6100823f973a8e6c864aa3f9cdb8192638868c47^{commit}
+            git rev-parse --verify b5e6c2d76e48c87bb7ad156bf7b7ad4fc690ce0e^{commit}
             git submodule update --init --depth=1 third_party/language
             patch -d build/control -p1 < .github/standalone-witness/observe-linux.patch
             shasum -a 256 .github/standalone-witness/observe-linux.patch build/control/{native,budget,crossover,parallel}.dart
@@ -123,7 +123,7 @@ jobs:
             set -euxo pipefail
             cmp ../base/tool/build.dart tool/build.dart
             cd ../base
-            test "$(git rev-parse HEAD)" = 6100823f973a8e6c864aa3f9cdb8192638868c47
+            test "$(git rev-parse HEAD)" = b5e6c2d76e48c87bb7ad156bf7b7ad4fc690ce0e
             dart pub get
             dart run patchwork apply analyzer
             cmp pubspec.lock ../fixed/pubspec.lock
@@ -183,6 +183,9 @@ jobs:
           loader=()
           if [[ $(uname) == Linux ]]; then loader=(-ldl); fi
           cc -Wall -Werror test/library/loader.c ${loader[@]+"${loader[@]}"} -o build/loader
+          # Start at INT64_MAX - 7, add 3 for every call, reduce modulo 2^64.
+          sed -i -e 's/4000003/9069011/g' -e 's/-9223372036842775807/-9223372036827568783/g' build/control/{seven.dart,seven_caller.c}
+          cp build/control/{seven.dart,seven_caller.c} build/results/ordered/
           shasum -a 256 test/library/{caller.c,steps.dart} build/control/{seven.dart,seven.c,seven_caller.c,gate.c,seven.arm64.S,seven.x64.S}
           export DARTC_BENCH_LOG="$PWD/build/results/seven.jsonl"
           dart run build/control/seven.dart | tee build/results/seven.log
@@ -336,6 +339,8 @@ jobs:
           done
           export DARTC_BENCH_LOG="$PWD/build/results/old-new.jsonl"
           cp .github/standalone-witness/order/compare.dart build/price.dart
+          sed -i -e 's/4000003/9069011/g' -e 's/-9223372036842775807/-9223372036827568783/g' build/price.dart
+          cp build/price.dart build/results/ordered/
           dart analyze build/price.dart
           dart run build/price.dart 2>&1 | tee build/results/old-new.log
       - name: Tabulate each workload with the measured revision of bench/compare.dart
@@ -354,6 +359,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: sign-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: narrow-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error

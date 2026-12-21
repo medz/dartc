@@ -40,6 +40,29 @@ extension on _Lowering {
   WordOp _view(ValueId base, int offset) =>
       offset == 0 ? CopyI64(base) : AddI64(base, _number(offset));
 
+  // Reduction modulo 2^n commutes with these operations. A C caller
+  // that observes n bits cannot distinguish different high bits of an
+  // argument at least that wide. Comparisons and shift counts can.
+  bool _lowResult(ForeignStorage result) {
+    if (!_integer(result) || result.bytes == 8) return false;
+    final block = function.blocks.singleOrNull;
+    return block != null &&
+        block.end is Return &&
+        block.definitions.every(
+          (d) => switch (d.$2) {
+            IntLiteral() ||
+            IntAdd() ||
+            IntSubtract() ||
+            IntMultiply() ||
+            IntAnd() => true,
+            _ => false,
+          },
+        );
+  }
+
+  bool _integer(ForeignStorage type) =>
+      type.format == .signed || type.format == .unsigned;
+
   /// Reconstruct the incoming C values. Aggregate parameters are private
   /// copies, even when the ABI lets the caller supply their storage.
   void _receive(ForeignPrototype abi) {
@@ -50,10 +73,15 @@ extension on _Lowering {
       return value;
     }
 
+    final result = abi.result.storage;
+    late final low = _lowResult(result);
     ValueId? stack;
     for (final (i, p) in abi.arguments.indexed) {
       final id = function.parameters[i];
       final type = p.storage;
+      final rawWord =
+          type.bytes == 8 ||
+          _integer(type) && type.bytes >= result.bytes && low;
       if (p.stack case final at?) {
         final area = stack ??= _add(StackArguments());
         if (p.indirect) {
@@ -61,11 +89,11 @@ extension on _Lowering {
         } else if (type.format == .aggregate) {
           _definitions.add((id, _view(area, at)));
         } else {
-          final raw = _add(LoadWord(area, _width(type.bytes), at));
-          _definitions.add((id, _fromC(raw, type)));
+          final load = LoadWord(area, _width(type.bytes), at);
+          _definitions.add((id, rawWord ? load : _fromC(_add(load), type)));
         }
       } else if (p.indirect || type.format != .aggregate) {
-        if (p.indirect || type.bytes == 8) {
+        if (p.indirect || rawWord) {
           params.add(id);
         } else {
           _definitions.add((id, _fromC(lane(), type)));
