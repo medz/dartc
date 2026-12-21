@@ -32,6 +32,7 @@ void main() {
     expect(text.safepoints.single.offset, 21);
   });
 
+  test('ARM64 exchanges whole blocks to contain a short entry', _splitEntry);
   for (final (machine, number, instruction, at, kind, type, addend) in [
     (ElfMachine.arm64, 183, [0, 0, 0, 0x94], 0, RelocationKind.call26, 283, 0),
     (ElfMachine.x64, 62, [0xe8, 0, 0, 0, 0], 1, RelocationKind.call32, 4, -4),
@@ -82,6 +83,38 @@ void main() {
       );
     });
   }
+}
+
+void _splitEntry() {
+  Fragment body(String name, int n) => Fragment(name, Uint8List(n), const []);
+  final caller = Fragment.assembled(
+    'small',
+    TextSection(
+      Uint8List(28),
+      const {},
+      [Relocation(4, .call26, 'start')],
+      [Safepoint(8, const [])],
+    ),
+  );
+  List<Fragment> group(int bytes) => [
+    body('start', 28),
+    caller,
+    body('middle', 12),
+    body('other', bytes),
+  ];
+  final functions = group(60);
+  ElfMachine.arm64.packFunctions(functions);
+  final text = TextSection.assemble(functions);
+  expect(text.symbols, {'start': 0, 'other': 28, 'middle': 88, 'small': 100});
+  expect(text.bytes.length, 128);
+  expect(text.relocations.single.offset, 104);
+  expect(text.safepoints.single.offset, 108);
+
+  // A different remainder would move the middle of the group within
+  // its block. Leave these functions alone.
+  final near = group(56);
+  ElfMachine.arm64.packFunctions(near);
+  expect(near[1], same(caller));
 }
 
 void _sameSection() {
