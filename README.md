@@ -300,6 +300,27 @@ neither API is reachable, unused supplies leave the executable bytes
 unchanged. [Mixed and legacy builds](https://github.com/medz/dartc/issues/369)
 still keep all supplies for a reachable `codeAsset` call.
 
+If you embed the compiler through `package:dartc_compiler/driver.dart`,
+migrate `buildProgram` calls that use `sdk.withAssets` to
+`buildExecutable`. Pass the same supplies to both backends. You can
+still take just the executable bytes.
+
+```dart
+final assets = AssetDemands(parseAssets(['package:app/ops.dart=process']));
+final build = await buildExecutable(
+  path,
+  sdk.withAssets(assets.placements),
+  options,
+  assets: assets,
+);
+final bytes = build.bytes;
+```
+
+For file supplies, check `assets.assemble(target.label)` before writing
+the executable. Call `placeBeside(outputPath)` on the resulting assembly
+to deploy its libraries. A placement without matching supplies raises
+`AssetFailure`.
+
 ### Native parallelism
 
 `--parallel` and `--parallel=auto` let the runtime choose a team on
