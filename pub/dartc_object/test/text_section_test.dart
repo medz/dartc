@@ -4,6 +4,8 @@ import 'package:dartc_object/dartc_object.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a loop stays within one line of code', _loops);
+
   test(
     'distinct placed bodies survive assembly without counting guards',
     _placed,
@@ -95,4 +97,46 @@ void _placed() {
     Fragment('shared', code, []),
   ], prefix: prefix);
   expect(text.inlineOnly, {'leaf'});
+}
+
+void _loops() {
+  Fragment body(String name, int bytes, [List<CodeSpan> loops = const []]) =>
+      Fragment.assembled(
+        name,
+        TextSection(Uint8List(bytes), const {}, const []),
+        loops: loops,
+      );
+  const loop = [(start: 0, end: 40)];
+  // The loop fits at 0 to 24 past a line. After 30 bytes it waits for the
+  // two functions that reach the next line, at 64.
+  final moved = TextSection.assemble([
+    body('first', 30),
+    body('loop', 40, loop),
+    body('a', 20),
+    body('b', 14),
+    body('last', 1),
+  ]);
+  expect(moved.symbols, {
+    'first': 0,
+    'a': 30,
+    'b': 50,
+    'loop': 64,
+    'last': 104,
+  });
+  expect(moved.alignment, 64);
+
+  // With nothing left to fill the gap, padding does.
+  final padded = TextSection.assemble([
+    body('first', 30),
+    body('loop', 40, loop),
+  ]);
+  expect(padded.symbols, {'first': 0, 'loop': 64});
+  expect(padded.bytes.sublist(30, 64), everyElement(0xcc));
+
+  // No place keeps all three loops whole, so they stay.
+  final apart = TextSection.assemble([
+    body('first', 30),
+    body('loops', 120, [...loop, (start: 40, end: 80), (start: 80, end: 120)]),
+  ]);
+  expect(apart.symbols, {'first': 0, 'loops': 30});
 }

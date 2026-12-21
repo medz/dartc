@@ -12,6 +12,7 @@ export 'bytes.dart' show ByteImage;
 part 'src/macho.dart';
 part 'src/native.dart';
 part 'src/pack.dart';
+part 'src/placement.dart';
 
 /// A `b` or `bl` at an offset in a fragment, awaiting the address of a function.
 extension type const CallSite._(({int offset, String symbol}) _site) {
@@ -41,8 +42,10 @@ final class Fragment._(
   final String symbol,
   final Uint8List code,
   final List<Relocation> relocations,
-  Iterable<Safepoint> safepoints,
-) {
+  Iterable<Safepoint> safepoints, {
+  final List<CodeSpan> loops = const [],
+  final bool _continues = false,
+}) {
   new(
     String symbol,
     Uint8List code,
@@ -57,8 +60,18 @@ final class Fragment._(
        );
 
   /// A single function with its references already expressed as relocations.
-  new assembled(String symbol, TextSection text)
-    : this._(symbol, text.bytes, text.relocations, text.safepoints);
+  /// Each of [loops] runs faster while it stays within one [codeLine].
+  new assembled(
+    String symbol,
+    TextSection text, {
+    List<CodeSpan> loops = const [],
+  }) : this._(
+         symbol,
+         text.bytes,
+         text.relocations,
+         text.safepoints,
+         loops: loops,
+       );
 
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
 
@@ -80,6 +93,8 @@ final class Fragment._(
         Uint8List.sublistView(code, 0, size).asUnmodifiableView(),
         .unmodifiable(relocations.where((other) => other != r)),
         safepoints,
+        loops: loops,
+        continues: true,
       );
     }
     return this;
@@ -145,6 +160,7 @@ final class TextSection.take(
   Iterable<Relocation> relocations, [
   Iterable<Safepoint> safepoints = const [],
   Map<(String, String), InlineSite> inlined = const {},
+  final int alignment = 1,
 ]) {
   new(
     Uint8List bytes,
@@ -207,6 +223,7 @@ final class TextSection.take(
   }();
 
   /// Places functions after [prefix], keeping their references symbolic.
+  /// A function whose loop would cross a [codeLine] can move behind others.
   /// Functions in [privateFunctions] are local to this image and have
   /// no users outside the supplied text. Only direct calls can share code.
   factory assemble(
@@ -252,7 +269,7 @@ final class TextSection.take(
           if (!r.kind.isCall || r.addend != 0) r.symbol,
     };
     late final offsets = <_PrivateBody, int>{};
-    for (final fragment in bodies) {
+    void place(Fragment fragment) {
       if (definitions.containsKey(fragment.symbol)) {
         throw StateError('Duplicate text symbol ${fragment.symbol}.');
       }
@@ -264,7 +281,7 @@ final class TextSection.take(
           ? offsets.putIfAbsent(_PrivateBody(fragment), () => text.length)
           : text.length;
       definitions[fragment.symbol] = at;
-      if (at < text.length) continue;
+      if (at < text.length) return;
       text.add(fragment.code);
       for (final r in fragment.relocations) {
         refs.add(Relocation(at + r.offset, r.kind, r.symbol, r.addend));
@@ -273,16 +290,25 @@ final class TextSection.take(
         record(at + point.offset, point);
       }
     }
-    // A symbolic address carries its full byte addend in the relocation.
+
+    final aligned = bodies.any((f) => f.loops.isNotEmpty);
+    aligned
+        ? _placeLoops(bodies, text, place, anchored: prefix == null)
+        : bodies.forEach(place);
     final bytes = text.toBytes();
-    final words = ByteData.sublistView(bytes);
-    for (final r in refs) {
-      if (r.kind != .pageOffset12 || r.addend == 0) continue;
-      final word = words.getUint32(r.offset, .little);
-      words.setUint32(r.offset, word & ~(0xfff << 10), .little);
-    }
+    _clearLows(ByteData.sublistView(bytes), refs);
     final sites = prefix?.inlined ?? const <(String, String), InlineSite>{};
-    return TextSection.take(bytes, definitions, refs, maps, sites);
+    final alignment = max(prefix?.alignment ?? 1, aligned ? codeLine : 1);
+    return .take(bytes, definitions, refs, maps, sites, alignment);
+  }
+}
+
+/// A symbolic address carries its full byte addend in the relocation.
+void _clearLows(ByteData words, List<Relocation> refs) {
+  for (final r in refs) {
+    if (r.kind != .pageOffset12 || r.addend == 0) continue;
+    final word = words.getUint32(r.offset, .little);
+    words.setUint32(r.offset, word & ~(0xfff << 10), .little);
   }
 }
 

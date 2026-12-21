@@ -5,6 +5,8 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a sum stays in its loop register and reports where it runs', _sum);
+
   test('binary64 reads go directly into SSE registers', () {
     const id = (library: 'test', name: 'difference');
     final f = WordBuilder(id), b = f.block(1);
@@ -80,4 +82,27 @@ void main() {
       0xc3,
     ]);
   });
+}
+
+void _sum() {
+  const id = (library: 'test', name: 'sum');
+  final f = WordBuilder(id), entry = f.block(2);
+  final [base, count] = entry.parameters;
+  final head = f.block(2), body = f.block(), done = f.block();
+  final [i, total] = head.parameters;
+  final zero = entry.number(0);
+  entry.end = Jump(Edge(head.id, [zero, zero]));
+  head.end = Branch(
+    head.add(SignedLessI64(i, count)),
+    Edge(body.id),
+    Edge(done.id),
+  );
+  final at = body.add(SubProductI64(base, i, body.number(-8)));
+  final sum = body.add(AddI64(total, body.add(LoadWord(at, .word))));
+  body.end = Jump(Edge(head.id, [body.add(AddI64(i, body.number(1))), sum]));
+  done.end = Return(total);
+  final fragment = compileFunction(f.finish(), id.name, (d) => d.name);
+  final (:start, :end) = fragment.loops.single;
+  // ADD total,[RDI + 8*i], INC i, CMP i,RSI and JL, with no move between.
+  expect(end - start, 12);
 }

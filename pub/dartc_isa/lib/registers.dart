@@ -60,6 +60,12 @@ extension on RegisterAllocation {
   /// edge. Either choice saves a move only if the register is available.
   int? _registerFor(ValueId value, List<int> pool, Set<int> busy) {
     bool available(int r) => pool.contains(r) && !busy.contains(r);
+    // Updating a loop's value in place saves a move on every trip. An ABI
+    // register would save just one after the loop.
+    if (locations[_nextTrips[value]] case final at?
+        when at.isRegister && available(at.register)) {
+      return at.register;
+    }
     if (_hints[value] case final hint? when available(hint)) return hint;
     // Prefer the bank of a single-use input's successor. If that successor
     // feeds a back edge, avoiding a move on every trip beats saving one on

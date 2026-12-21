@@ -94,3 +94,29 @@ final class _Layout(List<_Branch> branches) {
     return result;
   }
 }
+
+extension on _Emitter {
+  Fragment _finish(String symbol, List<BasicBlock<WordOp>> blocks) {
+    final length = a.offset;
+    final Assembly(:text, :finalOffset) = a.finish();
+    int at(int position) {
+      final offset = position < blocks.length
+          ? labels[blocks[position].id]!.offset
+          : length;
+      return finalOffset?.call(offset) ?? offset;
+    }
+
+    // A body placed in its caller has no position of its own.
+    final loops = fallThrough ? const <(int, int)>[] : innerLoops(blocks);
+    return Fragment.assembled(
+      symbol,
+      text,
+      loops: [
+        for (final (first, last) in loops)
+          if ((start: at(first), end: at(last + 1)) case final span
+              when span.end - span.start <= codeLine)
+            span,
+      ],
+    );
+  }
+}

@@ -131,7 +131,7 @@ final class _Emitter(
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id, comparison);
     }
-    return Fragment.assembled(symbol, a.finish().text);
+    return _finish(symbol, blocks);
   }
 
   Memory get _incoming =>

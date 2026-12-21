@@ -172,3 +172,39 @@ List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
       if (placed.contains(b.id)) ...?groups[b.id] else b,
   ];
 }
+
+/// The first and last position in [blocks] of each loop around no other.
+/// Blocks that rarely run are not part of it.
+Iterable<(int, int)> innerLoops(List<BasicBlock<WordOp>> blocks) sync* {
+  final at = {for (final (i, b) in blocks.indexed) b.id: i};
+  if (!blocks.indexed.any(
+    (b) => b.$2.end.edges.any((e) => at[e.block]! <= b.$1),
+  )) {
+    return;
+  }
+  final dominators = Dominators(blocks);
+  final sources = <BlockId, List<BlockId>>{};
+  final ends = <BlockId, List<BlockId>>{};
+  for (final b in blocks) {
+    if (!dominators.reaches(b.id)) continue;
+    for (final e in b.end.edges) {
+      (sources[e.block] ??= []).add(b.id);
+      if (dominators.dominates(e.block, b.id)) {
+        (ends[e.block] ??= []).add(b.id);
+      }
+    }
+  }
+  for (final MapEntry(key: header, value: pending) in ends.entries) {
+    final body = {header};
+    while (pending.isNotEmpty) {
+      final id = pending.removeLast();
+      if (body.add(id)) pending.addAll(sources[id]!);
+    }
+    if (body.any((id) => id != header && ends.containsKey(id))) continue;
+    final places = [
+      for (final id in body)
+        if (!blocks[at[id]!].cold) at[id]!,
+    ]..sort();
+    if (places.isNotEmpty) yield (places.first, places.last);
+  }
+}
