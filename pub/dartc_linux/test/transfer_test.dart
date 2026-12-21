@@ -8,7 +8,9 @@ import 'package:test/test.dart';
 
 typedef _Buffer = Pointer<Uint8>;
 typedef _Move = _Buffer Function(_Buffer, _Buffer, Size);
+typedef _Moves = _Buffer Function(_Buffer, _Buffer, int);
 typedef _Fill = _Buffer Function(_Buffer, Int32, Size);
+typedef _Fills = _Buffer Function(_Buffer, int, int);
 
 void main() {
   if (!Platform.isLinux) return;
@@ -16,29 +18,8 @@ void main() {
   test(
     'a byte transfer preserves its neighbours and returns its destination',
     () {
-      final machine = switch (Abi.current()) {
-        Abi.linuxArm64 => ElfMachine.arm64,
-        Abi.linuxX64 => ElfMachine.x64,
-        final other => throw UnsupportedError('$other'),
-      };
-      final object = NativeObject(
-        TextSection.assemble([
-          linuxByteTransfer(machine, 'move'),
-          linuxLeaf(machine, 'memset', 'set')!,
-        ]),
-        exports: const {'transfer': 'move', 'fill': 'set'},
-      );
-      final dir = Directory.systemTemp.createTempSync('dartc-transfer-');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final file = File(
-        '${dir.path}/transfer.so',
-      )..writeAsBytesSync(linkElfLibrary(object, machine, name: 'transfer.so'));
-      final library = DynamicLibrary.open(file.path);
-      addTearDown(library.close);
-      final move = library
-          .lookupFunction<_Move, _Buffer Function(_Buffer, _Buffer, int)>(
-            'transfer',
-          );
+      final library = _library();
+      final move = library.lookupFunction<_Move, _Moves>('transfer');
 
       // The host lends the same storage as source and destination. Check
       // every byte, including neighbours on either side of the destination.
@@ -55,8 +36,7 @@ void main() {
       final memory = allocate(original.length);
       addTearDown(() => release(memory));
       final bytes = memory.asTypedList(original.length);
-      final fill = library
-          .lookupFunction<_Fill, _Buffer Function(_Buffer, int, int)>('fill');
+      final fill = library.lookupFunction<_Fill, _Fills>('fill');
       for (final length in [
         0,
         1,
@@ -110,4 +90,26 @@ void main() {
       }
     },
   );
+}
+
+DynamicLibrary _library() {
+  final machine = switch (Abi.current()) {
+    Abi.linuxArm64 => ElfMachine.arm64,
+    Abi.linuxX64 => ElfMachine.x64,
+    final other => throw UnsupportedError('$other'),
+  };
+  final object = NativeObject(
+    TextSection.assemble([
+      linuxByteTransfer(machine, 'move'),
+      linuxLeaf(machine, 'memset', 'set')!,
+    ]),
+    exports: const {'transfer': 'move', 'fill': 'set'},
+  );
+  final dir = Directory.systemTemp.createTempSync('dartc-transfer-');
+  addTearDown(() => dir.deleteSync(recursive: true));
+  final file = File('${dir.path}/transfer.so')
+    ..writeAsBytesSync(linkElfLibrary(object, machine, name: 'transfer.so'));
+  final library = DynamicLibrary.open(file.path);
+  addTearDown(library.close);
+  return library;
 }
