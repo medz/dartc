@@ -10,7 +10,7 @@ import 'package:dartc_object/bytes.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/elf.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart'
-    show Memory, X64Assembler, X64Condition;
+    show Memory, WideVectors, X64Assembler, X64Condition;
 
 part 'src/start.dart';
 part 'src/providers.dart';

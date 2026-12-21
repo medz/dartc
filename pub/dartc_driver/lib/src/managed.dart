@@ -190,6 +190,7 @@ assembleProgram(
     zeroFill: {
       if (!embedded && state != 0) heapState: state,
       if (wrapper != null) threadPool: threadPoolBytes,
+      ...transferStorage(text.relocations),
     },
   );
 }

@@ -118,6 +118,9 @@ Fragment? transferFor(Target target) => switch (elfMachineFor(target)) {
   null => null,
 };
 
+Map<String, int> transferStorage(Iterable<Relocation> code) =>
+    linuxStorage(code);
+
 /// A linked command can be streamed to a file or read as a single buffer.
 final class CommandImage._(final ByteImage _file, final int functions) {
   Stream<Uint8List> get stream => _file.stream;

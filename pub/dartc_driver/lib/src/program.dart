@@ -31,7 +31,11 @@ NativeObject _closedObject(
   return object.including(
     functions,
     imports: imports,
-    zeroFill: {if (slots) linuxNativeSlots: linuxNativeBytes},
+    zeroFill: {
+      if (slots) linuxNativeSlots: linuxNativeBytes,
+      if (transferStorage(object.text.relocations).isEmpty)
+        for (final f in functions) ...transferStorage(f.relocations),
+    },
   );
 }
 

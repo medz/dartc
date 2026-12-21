@@ -12,6 +12,12 @@ typedef _Moves = _Buffer Function(_Buffer, _Buffer, int);
 typedef _Fill = _Buffer Function(_Buffer, Int32, Size);
 typedef _Fills = _Buffer Function(_Buffer, int, int);
 
+/// Around every size at which a transfer changes how it moves bytes.
+const _lengths = [
+  ...[0, 1, 2, 3, 4, 7, 8, 15, 16, 17],
+  ...[32, 33, 80, 81, 160, 272, 273, 600],
+];
+
 void main() {
   if (!Platform.isLinux) return;
 
@@ -32,28 +38,12 @@ void main() {
           .lookupFunction<Void Function(_Buffer), void Function(_Buffer)>(
             'free',
           );
-      final original = List.generate(256, (i) => i);
+      final original = List.generate(1024, (i) => i * 131 + (i >> 8) & 255);
       final memory = allocate(original.length);
       addTearDown(() => release(memory));
       final bytes = memory.asTypedList(original.length);
       final fill = library.lookupFunction<_Fill, _Fills>('fill');
-      for (final length in [
-        0,
-        1,
-        2,
-        3,
-        4,
-        7,
-        8,
-        15,
-        16,
-        17,
-        32,
-        33,
-        80,
-        81,
-        160,
-      ]) {
+      for (final length in _lengths) {
         bytes.setAll(0, original);
         expect(fill(memory + 5, -257, length), memory + 5);
         expect(
@@ -63,23 +53,7 @@ void main() {
         );
       }
       for (final delta in [-65, -16, -1, 0, 1, 16, 65]) {
-        for (final length in [
-          0,
-          1,
-          2,
-          3,
-          4,
-          7,
-          8,
-          15,
-          16,
-          17,
-          32,
-          33,
-          80,
-          81,
-          160,
-        ]) {
+        for (final length in _lengths) {
           final from = delta < 0 ? 1 - delta : 1, to = from + delta;
           bytes.setAll(0, original);
           expect(move(memory + to, memory + from, length), memory + to);
@@ -104,6 +78,7 @@ DynamicLibrary _library() {
       linuxLeaf(machine, 'memset', 'set')!,
     ]),
     exports: const {'transfer': 'move', 'fill': 'set'},
+    zeroFill: const {linuxVectors: 4},
   );
   final dir = Directory.systemTemp.createTempSync('dartc-transfer-');
   addTearDown(() => dir.deleteSync(recursive: true));

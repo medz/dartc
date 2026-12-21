@@ -1,5 +1,14 @@
 part of '../dartc_linux.dart';
 
+/// Whether the processor has AVX: zero until a long copy or fill asks, and
+/// then one or two. Threads that ask together store the same answer.
+const linuxVectors = 'linux.vectors';
+
+/// The zeroed storage that [code] needs besides what its image defines.
+Map<String, int> linuxStorage(Iterable<Relocation> code) => {
+  if (code.any((r) => r.symbol == linuxVectors)) linuxVectors: 4,
+};
+
 /// Workers and the serial overlap path call the same private routine. An
 /// embedding host is free to use its own memmove for its other calls.
 Fragment linuxByteTransfer(ElfMachine machine, String symbol) =>
@@ -157,6 +166,7 @@ TextSection _x64Bytes(bool fill, bool overlap) {
   const end = X64Assembler.r9;
   final a = X64Assembler();
   final small = a.label(), descend = a.label(), ends = a.label();
+  final detect = a.label();
   final last = fill ? 0 : 1;
   a.mov(ax, di);
   if (fill) {
@@ -186,7 +196,7 @@ TextSection _x64Bytes(bool fill, bool overlap) {
       ..binary(.cmp, cx, dx)
       ..jumpIf(.below, descend);
   }
-  _x64Groups(a, ends, fill: fill, down: false);
+  final wide = _x64Groups(a, ends, detect, fill: fill, down: false);
   a
     ..bind(ends)
     ..storeVector(0, const Memory(ax))
@@ -194,24 +204,31 @@ TextSection _x64Bytes(bool fill, bool overlap) {
     ..ret();
   if (overlap) {
     a.bind(descend);
-    _x64Groups(a, ends, fill: fill, down: true);
+    final wide = _x64Groups(a, ends, detect, fill: fill, down: true);
     a.jump(ends);
+    wide();
   }
   a.bind(small);
   _x64Small(a, fill);
+  wide();
+  a.bind(detect);
+  _x64Detect(a);
   return a.finish().text;
 }
 
 /// RDI is the aligned position in the destination, and RSI the distance
 /// from there to the source. RAX and R9 are the ends of the destination.
-void _x64Groups(
+/// The result emits the wide groups, which the caller puts out of the way.
+void Function() _x64Groups(
   X64Assembler a,
-  CodeLabel ends, {
+  CodeLabel ends,
+  CodeLabel detect, {
   required bool fill,
   required bool down,
 }) {
   const di = X64Assembler.rdi, si = X64Assembler.rsi, limit = X64Assembler.rcx;
   final group = a.label(), rest = a.label(), one = a.label();
+  final again = a.label(), long = a.label();
   final more = down ? X64Condition.above : X64Condition.below;
   final edge = down ? X64Assembler.rax : X64Assembler.r9;
   final sign = down ? -1 : 1;
@@ -234,9 +251,13 @@ void _x64Groups(
   a
     ..lea(di, Memory(down ? X64Assembler.r9 : di, offset: down ? -1 : 16))
     ..binaryImmediate(.and, di, -16)
+    ..bind(again)
     ..lea(limit, Memory(edge, offset: -sign * 64))
     ..binary(.cmp, di, limit)
     ..jumpIf(more, rest, holds: false)
+    ..lea(X64Assembler.r8, Memory(edge, offset: -sign * 256))
+    ..binary(.cmp, di, X64Assembler.r8)
+    ..jumpIf(more, long)
     ..bind(group);
   step(64);
   a
@@ -246,6 +267,76 @@ void _x64Groups(
     ..jumpIf(more, ends, holds: false)
     ..bind(one);
   step(16);
+  return () {
+    a.bind(long);
+    _x64Wide(a, group, detect, edge, fill: fill, down: down);
+    a.jump(again);
+  };
+}
+
+/// Moves groups of 128 bytes while at least one remains, or goes to
+/// [narrow] on a processor without AVX. A second alignment step keeps every
+/// store of 32 bytes within a line.
+void _x64Wide(
+  X64Assembler a,
+  CodeLabel narrow,
+  CodeLabel detect,
+  int edge, {
+  required bool fill,
+  required bool down,
+}) {
+  const di = X64Assembler.rdi, si = X64Assembler.rsi, limit = X64Assembler.rcx;
+  const state = X64Assembler.r8;
+  final known = a.label(), even = a.label(), group = a.label();
+  final sign = down ? -1 : 1;
+  a
+    ..loadWidth(.u32, state, const Memory.relative(linuxVectors))
+    ..test(state, state)
+    ..jumpIf(.notEqual, known)
+    ..callLabel(detect)
+    ..bind(known)
+    ..binaryImmediate(.cmp, state, 1)
+    ..jumpIf(.equal, narrow)
+    ..testByteImmediate(di, 16)
+    ..jumpIf(.equal, even);
+  if (down) a.binaryImmediate(.sub, di, 16);
+  if (!fill) a.loadVector(2, const Memory(di, index: si));
+  a.storeVector(fill ? 0 : 2, const Memory(di));
+  if (!down) a.binaryImmediate(.add, di, 16);
+  a.bind(even);
+  if (fill) a.repeatLow();
+  a
+    ..lea(limit, Memory(edge, offset: -sign * 128))
+    ..bind(group);
+  if (down) a.binaryImmediate(.sub, di, 128);
+  for (var i = 0; !fill && i < 4; i++) {
+    a.loadWide(2 + i, Memory(di, index: si, offset: 32 * i));
+  }
+  for (var i = 0; i < 4; i++) {
+    a.storeWide(fill ? 0 : 2 + i, Memory(di, offset: 32 * i));
+  }
+  if (!down) a.binaryImmediate(.add, di, 128);
+  a
+    ..binary(.cmp, di, limit)
+    ..jumpIf(down ? .above : .below, group)
+    ..endWide();
+}
+
+/// Leaves the answer in R8 and keeps every other register but RDX, which
+/// held the length that the ends of the destination replaced.
+void _x64Detect(X64Assembler a) {
+  const kept = [X64Assembler.rax, X64Assembler.rbx, X64Assembler.rcx];
+  const state = X64Assembler.r8;
+  final no = a.label();
+  kept.forEach(a.push);
+  a
+    ..constant(state, 1)
+    ..canUseWide(no: no)
+    ..constant(state, 2)
+    ..bind(no)
+    ..storeWidth(.u32, state, const Memory.relative(linuxVectors), scratch: 0);
+  kept.reversed.forEach(a.pop);
+  a.ret();
 }
 
 void _x64Small(X64Assembler a, bool fill) {

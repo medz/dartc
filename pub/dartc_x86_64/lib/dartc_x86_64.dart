@@ -15,6 +15,7 @@ part 'src/branches.dart';
 part 'src/emitter.dart';
 part 'src/opcodes.dart';
 part 'src/registers.dart';
+part 'src/vectors.dart';
 
 /// A base plus a scaled index and signed byte displacement, or a symbol
 /// relative to the end of the instruction.
