@@ -48,7 +48,10 @@ int main(void) {
       bits(root(-0.0)) != bits(-0.0)) return 3;
 
   double nan = root(-1), infinity = -logarithm(0);
-  if (!invalid(nan) || infinity <= DBL_MAX || !invalid(sine(infinity)) ||
+  if (!invalid(nan) || infinity <= DBL_MAX ||
+      angle(infinity, DBL_MAX) != pi / 2 || angle(DBL_MAX, infinity) != 0 ||
+      angle(infinity, -DBL_MAX) != pi / 2 || angle(DBL_MAX, -infinity) != pi ||
+      !invalid(sine(infinity)) ||
       !near(exponential(0.5), 0x1.a61298e1e069cp+0) ||
       !near(logarithm(DBL_MAX), 0x1.62e42fefa39efp+9) ||
       exponential(-infinity) != 0 || power(nan, -0.0) != 1 ||

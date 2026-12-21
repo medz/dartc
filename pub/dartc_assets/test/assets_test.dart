@@ -6,15 +6,38 @@ import 'package:dartc_assets/dartc_assets.dart';
 import 'package:test/test.dart';
 
 /// The start of an ELF shared library for [machine].
-Uint8List _elf(int machine, {int type = 3, int osAbi = 0}) {
-  final data = ByteData(64)
+Uint8List _elf(int machine, {int type = 3, int osAbi = 0, String? soname}) {
+  final name = utf8.encode('${soname ?? ''}\x00');
+  // A loaded segment at 0x1000 holds the file. Its dynamic section at 176
+  // gives the string table at 224 and the name's offset there.
+  final size = soname == null ? 64 : 224 + name.length;
+  final data = ByteData(size)
     ..setUint32(0, 0x7f454c46)
     ..setUint8(4, 2)
     ..setUint8(5, 1)
     ..setUint8(7, osAbi)
     ..setUint16(16, type, .little)
     ..setUint16(18, machine, .little);
-  return data.buffer.asUint8List();
+  if (soname == null) return data.buffer.asUint8List();
+  data
+    ..setUint64(32, 64, .little)
+    ..setUint16(56, 2, .little);
+  for (final (at, type, offset, length) in [
+    (64, 1, 0, size),
+    (120, 2, 176, 48),
+  ]) {
+    data
+      ..setUint32(at, type, .little)
+      ..setUint64(at + 8, offset, .little)
+      ..setUint64(at + 16, 0x1000 + offset, .little)
+      ..setUint64(at + 32, length, .little);
+  }
+  for (final (at, tag, value) in [(176, 14, 0), (192, 5, 0x1000 + 224)]) {
+    data
+      ..setUint64(at, tag, .little)
+      ..setUint64(at + 8, value, .little);
+  }
+  return data.buffer.asUint8List()..setAll(224, name);
 }
 
 /// The start of a Mach-O arm64 dynamic library, signed if [isSigned].
@@ -273,6 +296,16 @@ void _assembly() {
 }
 
 void _conflicts() {
+  test('a library for both Catalyst and macOS can load on macOS', () {
+    final bytes = _machO(platforms: [6, 1]);
+    final assembly = _assemble(
+      ['a'],
+      ['a=${_file('libx.dylib', bytes)}'],
+      'macos_arm64',
+    );
+    expect(assembly.files.keys, ['lib/libx.dylib']);
+  });
+
   test('a moved bundle cannot alias a different image by install name', () {
     const install = '/other app/lib/次.dylib';
     final arm = _machO(installName: install);
@@ -297,7 +330,26 @@ void _conflicts() {
           (e) => e.message,
           'conflicting claims',
           'Asset z (lib/one.dylib) declares install name $install, '
-              'which can replace asset a at lib/次.dylib after a move.',
+              'which can replace asset a at lib/次.dylib.',
+        ),
+      ),
+    );
+  });
+
+  test('a SONAME cannot stand for another placed library', () {
+    const soname = r'$ORIGIN/lib/b.so';
+    final a = _file('a.so', _elf(62, soname: soname));
+    final b = _file('b.so', _elf(62, soname: soname));
+    final supplies = ['a=$a', 'b=$b'];
+    expect(_assemble(['b'], supplies, 'linux_x64').files, hasLength(1));
+    expect(
+      () => _assemble(['a', 'b'], supplies, 'linux_x64'),
+      throwsA(
+        isA<AssetFailure>().having(
+          (e) => e.message,
+          'message',
+          'Asset a (lib/a.so) declares install name $soname, '
+              'which can replace asset b at lib/b.so.',
         ),
       ),
     );
@@ -334,6 +386,12 @@ void _headers() {
       'linux_x64',
       _elf(62, osAbi: 9),
       'ELF x86-64 for OS ABI 9',
+    ),
+    (
+      'a SONAME outside its segment',
+      'linux_x64',
+      _elf(62, soname: 'x')..[184] = 2,
+      'malformed ELF shared library',
     ),
     (
       'another architecture',
@@ -387,16 +445,6 @@ void _headers() {
       );
     });
   }
-
-  test('a library for both Catalyst and macOS can load on macOS', () {
-    final bytes = _machO(platforms: [6, 1]);
-    final assembly = _assemble(
-      ['a'],
-      ['a=${_file('libx.dylib', bytes)}'],
-      'macos_arm64',
-    );
-    expect(assembly.files.keys, ['lib/libx.dylib']);
-  });
 }
 
 void _placement() {

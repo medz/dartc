@@ -937,8 +937,10 @@ as another substitution. The loader expands the directory once. For
 Linux, [placement](pub/dartc_assets/lib/src/supply.dart) also changes
 the dollar sign of any such token in a bundled filename to `@`, retaining
 the byte length. Both backends and the report use the same name. A
-collision between different source names fails before writing. Only an
-uncaught error needs the directory for display. A failed open of an
+collision between different source names fails before writing. So does a
+library whose SONAME is the unexpanded name of another placed one, which
+glibc would accept in its place.
+Only an uncaught error needs the directory for display. A failed open of an
 explicit supply cannot try the process. Only a symbol miss after a
 successful open can do that.
 

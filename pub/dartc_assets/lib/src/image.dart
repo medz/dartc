@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 /// Why programs for [target], such as `macos_arm64`, cannot load [bytes] as
-/// a dynamic library called [name], or the install name of one they can.
+/// a dynamic library called [name], or the install name or SONAME of one they can.
 ({String? problem, String? installName}) inspectLibrary(
   Uint8List bytes,
   String name,
@@ -34,11 +34,11 @@ import 'dart:typed_data';
   );
 }
 
-sealed class _Header();
+sealed class const _Header();
 
 final class _Library(final String? installName) extends _Header;
 
-final class _Other(final String what) extends _Header;
+final class const _Other(final String what) extends _Header;
 
 final class _MissingSignature() extends _Header;
 
@@ -66,7 +66,48 @@ _Header _elf(ByteData data, int machine) {
   if (osAbi != 0 && osAbi != 3) {
     return _Other('ELF $architecture for OS ABI $osAbi');
   }
-  return _Library(null);
+  return _elfName(data);
+}
+
+/// The DT_SONAME of a shared library, found as the loader does.
+_Header _elfName(ByteData data) {
+  int word(int at) => data.getUint64(at, .little);
+  bool holds(int at, int size) =>
+      at >= 0 && size >= 0 && at <= data.lengthInBytes - size;
+  const malformed = _Other('a malformed ELF shared library');
+  final table = word(32), count = data.getUint16(56, .little);
+  if (!holds(table, 56 * count)) return malformed;
+  final loads = <(int, int, int)>[];
+  var dynamic = (0, 0);
+  for (var at = table; at < table + 56 * count; at += 56) {
+    final (file, address, size) = (word(at + 8), word(at + 16), word(at + 32));
+    if (!holds(file, size)) return malformed;
+    switch (data.getUint32(at, .little)) {
+      case 1: // PT_LOAD
+        loads.add((address, size, file));
+      case 2: // PT_DYNAMIC
+        dynamic = (file, size);
+    }
+  }
+  int? name, strings;
+  for (var at = dynamic.$1; at + 16 <= dynamic.$1 + dynamic.$2; at += 16) {
+    final tag = word(at);
+    if (tag == 0) break;
+    if (tag == 14) name = word(at + 8);
+    if (tag == 5) strings = word(at + 8);
+  }
+  if (name == null) return _Library(null);
+  for (final (address, size, file) in loads) {
+    final offset = (strings ?? -1) - address + name;
+    if (offset < 0 || offset >= size) continue;
+    final tail = Uint8List.sublistView(data, file + offset, file + size);
+    final end = tail.indexOf(0);
+    if (end < 0) break;
+    return _Library(
+      utf8.decode(Uint8List.sublistView(tail, 0, end), allowMalformed: true),
+    );
+  }
+  return malformed;
 }
 
 const _machOMagic = 0xfeedfacf, _universalMagic = 0xcafebabe;

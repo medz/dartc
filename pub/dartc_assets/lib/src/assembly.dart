@@ -178,6 +178,8 @@ AssetAssembly _assemble(AssetDemands demands, String target) {
   final files = <String, Uint8List>{};
   final owners = <String, String>{};
   final installNames = <String, String>{};
+  // How the names that can satisfy a placed library start.
+  final claim = target.startsWith('linux') ? r'$ORIGIN/lib/' : '/';
   final report = <String>[
     if (demands.anyId)
       'DynamicLibrary.codeAsset may name any asset, so every supply is placed.',
@@ -212,7 +214,7 @@ AssetAssembly _assemble(AssetDemands demands, String target) {
       throw AssetFailure('Asset $id: $reason (${supply.path})');
     }
     final name = 'lib/${supply.name}';
-    if (image.installName case final install? when install.startsWith('/')) {
+    if (image.installName case final install? when install.startsWith(claim)) {
       installNames[name] = install;
     }
     if (files[name] case final other?) {
@@ -234,9 +236,10 @@ AssetAssembly _assemble(AssetDemands demands, String target) {
     files[name] = bytes;
     owners[name] ??= id;
   }
-  // dyld can satisfy an absolute path from a resident image's install
-  // name, even when the requested file is absent. Moving the executable
-  // can make any absolute prefix the directory of this bundle.
+  // A loader can satisfy a path from a resident image's own name, even
+  // when the requested file is absent. dyld compares absolute paths, and
+  // moving the executable can make any prefix the directory of this bundle.
+  // glibc compares a SONAME with the unexpanded argument of dlopen.
   for (final MapEntry(key: file, value: install) in installNames.entries) {
     final at = install.lastIndexOf('/lib/');
     if (at < 0) continue;
@@ -244,7 +247,7 @@ AssetAssembly _assemble(AssetDemands demands, String target) {
     if (owners[path] case final id? when path != file) {
       throw AssetFailure(
         'Asset ${owners[file]} ($file) declares install name $install, '
-        'which can replace asset $id at $path after a move.',
+        'which can replace asset $id at $path.',
       );
     }
   }

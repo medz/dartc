@@ -183,10 +183,11 @@ extension on _Numbers {
     final sign = both(u, word(0x8000000000000000));
     final left = negative(v);
     final whole = literal(_pi).bits, quarter = literal(_pi / 2).bits;
-    final pair = both(equal(a.bits, infinity), equal(b.bits, infinity));
+    // Beside an infinity a finite number counts as zero.
     final one = literal(1.0).bits;
-    final y = add(SelectI64(pair, one, a.bits));
-    final x = add(SelectI64(pair, one, b.bits));
+    final (high, wide) = (equal(a.bits, infinity), equal(b.bits, infinity));
+    final y = add(SelectI64(high, one, add(SelectI64(wide, word(0), a.bits))));
+    final x = add(SelectI64(wide, one, add(SelectI64(high, word(0), b.bits))));
     // Subnormal numbers gain an ordinary exponent. No other pair needs
     // it, and its factor then only shortens an already decisive gap.
     final up = literal(18014398509481984.0);

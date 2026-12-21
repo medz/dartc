@@ -291,8 +291,8 @@ their braced forms. For bundled files only, dartc changes the opening
 would occupy the same path, the build reports both IDs. Use
 `--report-assets` to see the actual destination and the original path.
 
-On macOS a bundled library keeps its install name. If the install name of
-one library refers to the place of another, the build reports both IDs. The
+A bundled library keeps its install name or SONAME. If the loader could take
+one library for another by that name, the build reports both IDs. On macOS the
 program compares every placed library with what `DYLD_LIBRARY_PATH` and
 `DYLD_IMAGE_SUFFIX` would select, and reports a different file before any
 library code runs.
