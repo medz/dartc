@@ -166,6 +166,27 @@ void main() {
     }
   });
 
+  test('a counted while statement runs on a worker like a for', () async {
+    for (final (options, serial) in policies) {
+      final program = await build(
+        'test/parallel/whiles.dart',
+        options: options,
+      );
+      await observe(
+        program,
+        '1954913424\n',
+        args: ['24000000', '24000001'],
+        serial: serial,
+      );
+      await observe(
+        program,
+        '1656\n',
+        args: ['837799', 'steps', '9780657630'],
+        serial: true,
+      );
+    }
+  });
+
   test('scalar C calls stay ordered on the owner across a join', () async {
     const source = 'test/parallel/foreign.dart';
     for (final (options, serial) in policies) {

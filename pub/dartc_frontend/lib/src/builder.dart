@@ -42,7 +42,12 @@ final class _Builder(
       element is ConstructorElement ||
       element.returnType is VoidType ||
       sources._discardsResult(element);
-  _Iteration? _iteration;
+
+  /// The statements that a break or a continue can currently leave.
+  final _targets = <_Exits>[];
+
+  /// Each iteration of an enclosing loop has fresh bindings.
+  bool get _inLoop => _targets.any((t) => t.loop);
   _TestedReceiver? _tested;
   final _locals = <Element, ValueId>{};
   final _byteLists = <Element, _ByteList>{};
@@ -283,14 +288,17 @@ final class _Builder(
         return true;
       case ForStatement(:final forLoopParts)
           when forLoopParts is ForPartsWithDeclarations:
-        _for(statement, forLoopParts);
-        return false;
-      case ContinueStatement(label: null):
-        final loop = _iteration;
-        if (loop == null) throw const _OutsideSlice();
-        _lastUses(loop.retained);
-        loop.steps.add((_current, _values(loop.variables)));
-        return true;
+        return _for(statement, forLoopParts);
+      case WhileStatement():
+        return _while(statement);
+      case DoStatement():
+        return _do(statement);
+      case LabeledStatement():
+        return _labeled(statement);
+      case BreakStatement(:final target):
+        return _jump(target, breaking: true);
+      case ContinueStatement(:final target):
+        return _jump(target, breaking: false);
       case ExpressionStatement(:final expression):
         // Discarding an expression never inspects its result word.
         _expression(expression, passing: true);
@@ -566,33 +574,5 @@ final class _Builder(
       () => _joined(node.elseExpression, kind),
       _modified(node),
     );
-  }
-
-  ValueId _choose(
-    ValueId test,
-    ValueId Function() whenTrue,
-    ValueId Function() whenFalse, [
-    List<Element> variables = const [],
-  ]) => _arms(_decision(test), whenTrue, whenFalse, variables);
-
-  ValueId _arms(
-    _Decision test,
-    ValueId Function() whenTrue,
-    ValueId Function() whenFalse, [
-    List<Element> variables = const [],
-  ]) {
-    final yes = _block(), no = _block();
-    test(yes, no);
-    final before = _values(variables);
-    _current = yes;
-    final a = _normal(whenTrue), yesExit = _current;
-    final after = _values(variables);
-    _enter(no, variables, before);
-    final b = _normal(whenFalse);
-    if (a == null && b == null) throw const _Abrupt();
-    return _joinPaths(variables, [
-      if (a != null) (yesExit, [...after, a]),
-      if (b != null) (_current, [..._values(variables), b]),
-    ]).last;
   }
 }

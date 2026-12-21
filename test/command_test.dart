@@ -188,7 +188,7 @@ void main(List<String> args) => print(odds(args));
     () async {
       final program = '${work.path}/missing/program';
       final built = await command([
-        source('void main() { var s = 0; do { s++; } while (s < 3); }'),
+        source('void main() { var s = 0; switch (s) { default: s++; } }'),
         '--report-backend',
         '-o',
         program,
@@ -267,7 +267,7 @@ void main() => print(add(2, 3));
     ('an error', "void main() { int x = 'a'; }", 'main.dart:1:23: '),
     (
       'what pub/ does not support yet',
-      'void main() { var s = 0; do { s++; } while (s < 3); }',
+      'void main() { var s = 0; switch (s) { default: s++; } }',
       'main.dart:1:26: Not supported yet: ',
     ),
   ]) {
