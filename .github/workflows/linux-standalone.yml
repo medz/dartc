@@ -1,4 +1,4 @@
-name: Linux standalone compare SDK and dartc on complete callback clients
+name: Linux standalone measure indexed ARM64 transfers and byte tails
 
 on:
   push:
@@ -13,22 +13,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
+        runner: [ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 340
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
+          fetch-depth: 64
           path: fixed
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          ref: de9f6184d1ed532b771a0c02f069c9aecf6ec3cb
-          path: fixtures
+          ref: 8c95079106d8f133f20548ef1490724972584d97
+          path: controls
           persist-credentials: false
-          sparse-checkout: measure270/control
+          sparse-checkout: .github/issue-246
+      - uses: actions/checkout@v6
+        with:
+          ref: c5065317b528a4996e0ebedea924973c701c835b
+          path: base
+          persist-credentials: false
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: '3.14.0'
@@ -37,10 +42,14 @@ jobs:
         shell: bash
         run: |
           mkdir -p build/results
+          cp -R ../controls/.github/issue-246 build/control
           {
             set -euxo pipefail
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            git rev-parse --verify c5065317b528a4996e0ebedea924973c701c835b^{commit}
             git submodule update --init --depth=1 third_party/language
+            patch -d build/control -p1 < .github/standalone-witness/observe-linux.patch
+            shasum -a 256 .github/standalone-witness/observe-linux.patch build/control/{native,budget,crossover,parallel}.dart
             git rev-parse HEAD 'HEAD^{tree}' HEAD:src/sdk/std HEAD:pub HEAD:third_party/language HEAD:third_party/co19
             date -u
             uname -smr
@@ -81,6 +90,7 @@ jobs:
             if [[ $(uname) == Darwin ]]; then
               clang -O2 -dynamiclib test/parallel/observe.c -o build/observe
             else
+              clang -O2 -Wall -Werror test/parallel/linux.c -o build/trace
               clang -O2 -fPIC -shared test/parallel/observe.c -ldl -pthread -o build/observe
             fi
             mkdir -p build/seed
@@ -104,77 +114,166 @@ jobs:
             fi
             git diff --exit-code --stat
           } 2>&1 | tee build/results/prepare.log
-      - name: Verify and prepare the independent callback controls
+      - name: Prepare the baseline and both input hashes
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p build/callbacks build/results/callbacks
-          test "$(git -C ../fixtures rev-parse HEAD)" = de9f6184d1ed532b771a0c02f069c9aecf6ec3cb
-          cp -R ../fixtures/measure270/control build/callbacks/
-          c=build/callbacks/control
-          (
-            cd ../fixtures
-            git rev-parse HEAD 'HEAD:measure270/control'
-            grep -E '  (\./)?control/' measure270/SHA256SUMS > "$OLDPWD/build/results/callbacks/input-hashes"
-            cd measure270
-            shasum -a 256 -c ../../fixed/build/results/callbacks/input-hashes
-          )
-          git show 092fc24582b20e779477a8b57b3a041e4c2cb498:bench/native/heap_calls/clock.c | sed 's/^    if (setenv(.*HOT_PROBE, 1))/    if (setenv("DARTC_CALLBACK_CLOCK", "1", 1))/' > "$c/clock.c"
-          sed 's/getenv("DYLD_INSERT_LIBRARIES") || getenv("LD_PRELOAD")/getenv("DARTC_CALLBACK_CLOCK")/' ../fixtures/measure270/control/probe.c > "$c/probe.c"
-          grep -F DARTC_CALLBACK_CLOCK "$c/clock.c"
-          grep -F DARTC_CALLBACK_CLOCK "$c/probe.c"
-          sed -e "/^    for name in .*assert b'pthread_create'/s|assert \\(.*\\)$|assert (\\1) == mac|" -e "s|timer=root/'bench/native/heap_calls/clock.c'|timer=src/'clock.c'|" ../fixtures/measure270/control/measure.py > "$c/measure.py"
-          grep "timer=src/" "$c/measure.py"
-          # Keep compiler and application controls separate. Compare all
-          # modes, and repeat SDK as a timing control.
-          sed '
-            /^def clients()/,/^def lifetime()/ {
-              s/if name==.sdk. else \[dartc.*/if name in ("sdk","aa") else [dartc,entry,*(["--only-ssa"] if name=="dart" else []),"--report-backend"]/
-              s/if name==.dart.:/if name in ("dart","default"):/
-              /^            return ns,timed.cpu,rss/i\
-                      dump("client-images.jsonl",dict(case=prefix+("-clean" if dest.name=="program" else "-warm"),runner=name,image=info(dest),report=report.decode().strip()[:300]))
-              s/\[.sdk.,.dart.\],fresh/["sdk","dart","aa","default"],fresh/
-              s/\[.sdk.,.dart.\],warm/["sdk","dart","aa","default"],warm/
-              s/\[.sdk.,.dart.,.default.\],invoke/["sdk","dart","aa","default"],invoke/
-              s/+name,\*args\]/+("sdk" if name=="aa" else name),*args]/
-            }
-            /^def lifetime()/,$ {
-              s/timed(\[paths\[name\]\])/timed([paths["default" if name=="aa" else name]])/
-              s/\[.default.,.dart.\],invoke/["default","dart","aa"],invoke/
-            }
-          ' "$c/measure.py" > "$c/rotated.py"
-          mv "$c/rotated.py" "$c/measure.py"
-          grep -F '["sdk","dart","aa","default"],warm' "$c/measure.py"
-          grep -F '["default","dart","aa"],invoke' "$c/measure.py"
-          grep -F 'name in ("sdk","aa")' "$c/measure.py"
-          cp "$c"/{clock.c,probe.c,measure.py} build/results/callbacks/
-          cd build/callbacks
-          mkdir -p out
-          cp ../dartc out/dartc
-          git rev-parse HEAD > out/revision
-          shasum -a 256 out/dartc control/{clock.c,probe.c,measure.py}
-      - name: Build callback clients with both compilers and run all modes
+          {
+            set -euxo pipefail
+            cmp ../base/tool/build.dart tool/build.dart
+            cd ../base
+            test "$(git rev-parse HEAD)" = c5065317b528a4996e0ebedea924973c701c835b
+            dart pub get
+            dart run patchwork apply analyzer
+            cmp pubspec.lock ../fixed/pubspec.lock
+            mkdir -p build
+            ../fixed/build/clock ../fixed/build/dartc-build --with="$PWD/../fixed/build/seed/dartc" --checkout="$PWD" 2>&1 | tee ../fixed/build/results/before.txt
+            shasum -a 256 build/dartc ../fixed/build/dartc
+            wc -c build/dartc ../fixed/build/dartc
+          } 2>&1 | tee build/results/parent-bootstrap.log
+      - name: Extract emitted transfers and verify each caller
         working-directory: fixed
         shell: bash
         run: |
           set -euo pipefail
-          c=build/callbacks/control
-          out=build/callbacks/out
-          export INPUT_OFFSET=313781447
-          python3 -B "$c/measure.py" "$out" build 2>&1 | tee build/results/callbacks/controls.log
-          python3 -B "$c/measure.py" "$out" clients 2>&1 | tee build/results/callbacks/clients.log
-          python3 -B "$c/measure.py" "$out" lifetime 2>&1 | tee build/results/callbacks/lifetime.log
-      - name: Preserve the inputs, reports and listings
+          {
+            set -euxo pipefail
+            dir=build/results/move
+            mkdir -p "$dir"
+            cp .github/standalone-witness/move/* "$dir/"
+            sed -i -e 's/(73, 1,/(91, 1,/g' -e 's/(8388613, repeats,/(8388771, repeats,/g' -e 's/(4194303, repeats,/(4194291, repeats,/' -e 's/(4194309, repeats,/(4194387, repeats,/' -e 's/? 512 : 32/? 551 : 32/' "$dir/run.dart"
+            sed -i -e 's/(67, 1,/(71, 1,/' -e 's/(65, 1,/(82, 1,/' -e 's/(61, 1,/(75, 1,/' -e 's/(6291463, 49,/(6291612, 283,/' -e 's/(9437215, 35,/(9437311, 237,/' -e 's/(4194277, 51,/(4194236, 329,/' -e 's/(4194329, 47,/(4194403, 307,/' -e 's/(8388737, 41,/(8388849, 233,/' "$dir/revision.dart"
+            case "$(uname -m)" in aarch64) arch=arm64;; x86_64) arch=x64;; esac
+            cflags=(-O2 -g0 -Wall -Werror -fwrapv -Ibench/native/heap_calls)
+            clang "${cflags[@]}" test/parallel/linux.c -o "$dir/watch"
+            dart --enable-asserts "$dir/emit_move.dart" "$dir/leaf.o"
+            clang "${cflags[@]}" -c "$dir/move.c" -o "$dir/c.o"
+            clang "${cflags[@]}" -c "$dir/move.$arch.S" -o "$dir/asm.o"
+            for arm in c asm leaf; do
+              objdump -dr "$dir/$arm.o" > "$dir/$arm.S"
+              for n in 0 1;do
+                clang "${cflags[@]}" -DEXTRA=$n "$dir/caller.c" "$dir/$arm.o" -pthread -o "$dir/$arm-$n"
+              done
+            done
+            for policy in 0 auto 1,none;do
+              out="$dir/app-$policy"
+              build/dartc "$dir/program.dart" --parallel="$policy" --report-backend --symbols -o "$out" >"$out.build" 2>&1 || { head -n 16 "$out.build";exit 1; }
+              head -n 2 "$out.build"
+              grep -F "target=linux-$arch" "$out.build"
+              rc=0
+              build/dartc "$dir/program.dart" --parallel="$policy" --only-ssa --report-backend --symbols -o "$out-strict" > "$out.strict" 2>&1 || rc=$?
+              if [[ "$rc" != 0 ]];then
+                test "$rc" = 1 && test ! -e "$out-strict" || exit 1
+                grep -F 'Not supported yet:' "$out.strict"
+              else
+                cmp "$out" "$out-strict"
+              fi
+              nm -n "$out" > "$out.symbols"
+              readelf -WlSd "$out" >"$out.elf"
+              objdump -d "$out" >"$out.S"
+              if test "$policy" = 0;then
+                if grep -F 'linux.move' "$out.symbols";then exit 1;fi
+              else
+                for symbol in 'linux.move' 'dartc:runtime.moveMemory' 'dartc:runtime.runRanges' 'dartc:runtime.copyRange';do grep -F " $symbol" "$out.symbols";done
+                grep -E 'linux\.move$|dartc:runtime\.(copyRange|moveMemory|runRanges)$' "$out.symbols"
+                addr=$(awk '$3=="linux.move" {print $1}' "$out.symbols")
+                test -n "$addr"
+                start=$(objdump -h "$out"|awk '$2==".text"{print $4}')
+                at=$(objdump -h "$out"|awk '$2==".text"{print $6}')
+                n=$(wc -c < "$dir/leaf.o.bin")
+                dd if="$out" of="$out.move" bs=1 skip=$((16#$addr - 16#$start + 16#$at)) count="$n" status=none
+                cmp "$out.move" "$dir/leaf.o.bin"
+              fi
+            done
+            sha256sum "$dir/"{*.c,*.dart,*.o,*.bin,move.*.S,*.move} > "$dir/inputs.sha256"
+          } 2>&1 | tee build/results/commands.log
+      - name: Check guarded intervals and Linux scheduling
         working-directory: fixed
-        if: always()
         shell: bash
         run: |
-          set -eu
-          p=build/results/callbacks
-          mkdir -p "$p"
-          if test -d build/callbacks/out/metrics;then cp -R build/callbacks/out/metrics "$p/";fi
-          if test -f build/callbacks/out/probe;then cp build/callbacks/out/{probe,async-c,async-asm,sync-c,sync-asm} "$p/";fi
+          set -euo pipefail
+          {
+            mkdir -p build/results/abi
+            cp .github/standalone-witness/emit.dart build/results/abi/emit.dart
+            dart --enable-asserts build/results/abi/emit.dart build/results/abi/leaf.o
+            cd build/results/abi
+            readelf -Wrs leaf.o > leaf.elf
+            objdump -dr leaf.o > leaf.S
+            cc -std=gnu17 -O2 -Wall -Wextra -Werror -pthread ../../../.github/standalone-witness/abi_linux.c leaf.o -o abi-test
+            sha256sum emit.dart leaf.o leaf.S abi-test ../../../.github/standalone-witness/abi_linux.c | tee inputs.sha256
+            ./abi-test | tee result.log
+          } 2>&1 | tee build/results/abi.log
+          cd "$GITHUB_WORKSPACE/fixed"
+          dart test test/code_rules_test.dart test/parallel_test.dart test/linux_test.dart pub/dartc_aarch64/test pub/dartc_linux/test/transfer_test.dart test/collection_test.dart -r expanded 2>&1 |tee build/results/scheduling.log
+      - name: Alternate both revisions of the transfer and the program
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -eo pipefail
+          {
+            set -euxo pipefail
+            dir=build/results/move
+            prior="$dir/prior"
+            mkdir -p "$prior"
+            # Candidate and baseline see the same source URI inside the current workspace.
+            for policy in 0 auto 1,none; do
+              ../base/build/dartc "$dir/program.dart" --parallel="$policy" --report-backend --symbols -o "$prior/app-$policy" > "$prior/app-$policy.build" 2>&1
+              grep 'backend=' "$prior/app-$policy.build"
+              cmp "$dir/app-$policy.build" "$prior/app-$policy.build"
+              for variant in before after; do
+                if test "$variant" = before;then
+                  cli=../base/build/dartc
+                  target="$prior"
+                else
+                  cli=build/dartc
+                  target="$dir"
+                fi
+                app="$target/stripped-$policy"
+                "$cli" "$dir/program.dart" --parallel="$policy" --report-backend -o "$app" > "$app.build" 2>&1
+                cmp "$app.build" "$dir/app-$policy.build"
+                readelf -WldS "$app" > "$app.elf"
+                objcopy -O binary --only-section=.text "$app" "$app.raw"
+                objcopy -O binary --only-section=.text "$target/app-$policy" "$target/app-$policy.raw"
+                cmp "$app.raw" "$target/app-$policy.raw"
+              done
+              if [[ "$policy" = 0 ]];then
+                cmp "$prior/app-$policy" "$dir/app-$policy"
+                cmp "$prior/stripped-$policy" "$dir/stripped-$policy"
+              fi
+            done
+            cp "$dir/emit_move.dart" ../base/build/
+            (cd ../base && dart --enable-asserts build/emit_move.dart build/leaf.o)
+            cp ../base/build/leaf.o* "$prior/"
+            objdump -dr "$prior/leaf.o" > "$prior/leaf.S"
+            for policy in auto 1,none;do
+              out="$prior/app-$policy"
+              nm -n "$out" > "$out.symbols"
+              for slot in 'linux.move' 'dartc:runtime.moveMemory' 'dartc:runtime.runRanges' 'dartc:runtime.copyRange'; do grep -F " $slot" "$out.symbols"; done
+              addr=$(awk '$3=="linux.move"{print $1}' "$out.symbols")
+              start=$(objdump -h "$out"|awk '$2==".text"{print $4}')
+              bytes=$(wc -c < "$prior/leaf.o.bin")
+              dd if="$out.raw" of="$out.move" bs=1 skip=$((16#$addr - 16#$start)) count="$bytes" status=none
+              cmp "$out.move" "$prior/leaf.o.bin"
+            done
+            for n in 0 1; do
+              clang -O2 -g0 -Wall -Werror -fwrapv -Ibench/native/heap_calls -DEXTRA=$n "$dir/caller.c" "$prior/leaf.o" -pthread -o "$prior/leaf-$n"
+            done
+            sha256sum "$prior/"{*.move,*.o,*.bin,*.raw} "$dir/"*.raw > "$dir/revision.sha256"
+            du -b "$prior/leaf.o.bin" "$dir/leaf.o.bin"
+            for app in "$prior"/app-auto "$dir"/app-auto "$prior"/app-1,none "$dir"/app-1,none; do size -A "$app" |grep -F '.text'; wc -c "$app"; done
+          } 2>&1 | tee build/results/compare-inputs.log
+          export DARTC_BENCH_LOG="$PWD/build/results/revision.jsonl"
+          dart run build/results/move/revision.dart 2>&1 |tee build/results/revision.log
+      - name: Compare overlap and disjoint transfers against C and assembly
+        if: ${{ !cancelled() }}
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -eo pipefail
+          export DARTC_BENCH_LOG="$PWD/build/results/transfers.jsonl"
+          dart run build/results/move/run.dart --long 2>&1 | tee build/results/move.log
+          git diff --exit-code --stat
       - name: Tabulate each workload with the measured revision of bench/compare.dart
         working-directory: fixed
         shell: bash
@@ -186,11 +285,11 @@ jobs:
             awk '{ print } /^part .measurements[.]dart/ { print "part \"summary.dart\";" }' > build/row-report/compare.dart
           cp .github/standalone-witness/summary.inc build/row-report/summary.dart
           dart analyze build/row-report
-          dart run build/row-report/compare.dart - build/results/callbacks/metrics/{sdk,sdk-compile,lifetime}.jsonl >build/results/performance.tsv
+          dart run build/row-report/compare.dart - build/results/*.jsonl >build/results/performance.tsv
           wc -l build/results/performance.tsv
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: clients-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: stride-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error

@@ -246,15 +246,20 @@ int wordAtIndex(int t, int n, int m, {required bool words, bool load = true}) =>
 int byteAtIndex(int t, int n, int m, {required bool load}) =>
     0x38206800 | (load ? 1 << 22 : 0) | m << 16 | n << 5 | t;
 
-/// `str` or `ldr` of one register that moves [n] by [bytes] before or after.
+/// Transfer a register or a byte, moving [n] by [bytes] before or after.
 int indexed(
   int t,
   int n,
   int bytes, {
   required bool load,
   required bool before,
+  bool byte = false,
 }) =>
-    (t < d0 ? 0xf8000000 : 0xfc000000) |
+    (byte
+        ? 0x38000000
+        : t < d0
+        ? 0xf8000000
+        : 0xfc000000) |
     (load ? 1 << 22 : 0) |
     (bytes & 0x1ff) << 12 |
     (before ? 0xc00 : 0x400) |

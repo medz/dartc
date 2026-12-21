@@ -16,9 +16,7 @@ TextSection _bytes(
   // the destination starts inside the source at a higher address.
   final a = Arm64Assembler();
   final forward = a.label(), done = a.label();
-  a
-    ..mov(3, 0)
-    ..jumpIfZero(2, done);
+  a.mov(3, 0);
   if (overlap) {
     a
       ..sub(4, 0, 1)
@@ -27,7 +25,7 @@ TextSection _bytes(
       ..jumpIf(.hs, forward)
       ..add(3, 3, 2)
       ..add(1, 1, 2);
-    _armBytes(a, fill: false, backward: true);
+    _armBytes(a, fill: false, backward: true, align: true);
     a.bind(forward);
   }
   if (fill) {
@@ -36,47 +34,53 @@ TextSection _bytes(
       ..constant(5, 0x0101010101010101)
       ..mul(4, 4, 5);
   }
-  _armBytes(a, fill: fill, backward: false);
+  _armBytes(a, fill: fill, backward: false, align: overlap);
   a
     ..bind(done)
     ..ret();
   return a.finish().text;
 }
 
-void _armBytes(Arm64Assembler a, {required bool fill, required bool backward}) {
-  final pairs = a.label(),
-      tail = a.label(),
-      bytes = a.label(),
-      done = a.label();
-  void advance(int step) {
-    if (!fill) a.addSigned(1, 1, step);
-    a.addSigned(3, 3, step);
+void _armBytes(
+  Arm64Assembler a, {
+  required bool fill,
+  required bool backward,
+  required bool align,
+}) {
+  final start = a.label(), pairs = a.label(), tail = a.label();
+  final bytes = a.label(), done = a.label();
+  a.bind(start);
+  if (align) {
+    // A shifted view can put a store across a boundary in every group.
+    // Peel from the end we are copying until the destination is aligned.
+    a
+      ..andImmediate(5, 3, 15)
+      ..jumpIfZero(5, tail, isZero: false);
   }
-
-  // Load an entire group before writing any of it, even for a one-byte
-  // shift. No access extends to a byte beyond the requested interval.
+  // A whole group is read before either word is written. Pre-decrement
+  // from the exclusive end, or post-increment from the first byte.
   a
     ..bind(pairs)
     ..cmpImmediate(2, 16)
     ..jumpIf(.lo, tail);
-  if (backward) advance(-16);
-  if (!fill) a.pair(4, 5, 1, 0, load: true, float: false);
-  a.pair(4, fill ? 4 : 5, 3, 0, load: false, float: false);
-  if (!backward) advance(16);
+  if (!fill) a.stepPair(4, 5, 1, load: true, backward: backward);
   a
+    ..stepPair(4, fill ? 4 : 5, 3, load: false, backward: backward)
     ..addSigned(2, 2, -16)
     ..jump(pairs)
     ..bind(tail)
     ..jumpIfZero(2, done)
     ..bind(bytes);
-  if (backward) advance(-1);
-  if (!fill) a.loadWidth(.u8, 4, 1, 0);
-  a.storeWidth(.u8, 4, 3, 0, scratch: 6);
-  if (!backward) advance(1);
+  if (!fill) a.stepByte(4, 1, load: true, backward: backward);
   a
-    ..addSigned(2, 2, -1)
-    ..jumpIfZero(2, bytes, isZero: false)
-    ..bind(done);
+    ..stepByte(4, 3, load: false, backward: backward)
+    ..addSigned(2, 2, -1);
+  if (align) {
+    a.jump(start);
+  } else {
+    a.jumpIfZero(2, bytes, isZero: false);
+  }
+  a.bind(done);
   if (backward) a.ret();
 }
 

@@ -285,6 +285,43 @@ final class Arm64Assembler([super.calls]) extends Assembler {
     _emit(a64.pair(t + bank, u + bank, n, offset ~/ 8, load: load));
   }
 
+  /// Advance past a pair of 64-bit words, or step back to the preceding
+  /// pair before accessing it. The base is distinct from either value.
+  void stepPair(
+    int t,
+    int u,
+    int n, {
+    required bool load,
+    required bool backward,
+  }) {
+    assert(t != n && u != n && (!load || t != u));
+    _emit(
+      a64.pair(
+        t,
+        u,
+        n,
+        backward ? -2 : 2,
+        load: load,
+        writeback: backward ? .before : .after,
+      ),
+    );
+  }
+
+  /// As [stepPair] for one byte.
+  void stepByte(int t, int n, {required bool load, required bool backward}) {
+    assert(t != n);
+    _emit(
+      a64.indexed(
+        t,
+        n,
+        backward ? -1 : 1,
+        load: load,
+        before: backward,
+        byte: true,
+      ),
+    );
+  }
+
   static int _bank(Access width) =>
       width == .f32 || width == .f64 ? 1 << 26 : 0;
   static int _load(Access width, int t, int n, int scaled) =>

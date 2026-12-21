@@ -95,6 +95,10 @@ void _encodingTests() {
       ..store(11, 31, 32760, float: true)
       ..storeWidth(.f32, 11, 31, 4, scratch: 22)
       ..pair(12, 13, 31, -512, load: true, float: true)
+      ..stepPair(4, 5, 1, load: true, backward: true)
+      ..stepPair(4, 5, 3, load: false, backward: false)
+      ..stepByte(4, 1, load: true, backward: false)
+      ..stepByte(4, 3, load: false, backward: true)
       ..addSigned(7, 4, 0x123456);
     final bytes = ByteData.sublistView(a.finish().text.bytes);
     expect(
@@ -111,6 +115,10 @@ void _encodingTests() {
         0x1e624176,
         0xbd0007f6,
         0x6d6037ec,
+        0xa9ff1424,
+        0xa8811464,
+        0x38401424,
+        0x381ffc64,
         0x91448c87,
         0x911158e7,
       ],
