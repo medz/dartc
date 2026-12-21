@@ -412,20 +412,21 @@ void _placement() {
     Directory('${_work.path}/out').createSync();
   });
 
-  test('writes libraries to lib/ beside the executable', () {
-    assembly.placeBeside(executable);
-    expect(File('${_work.path}/out/lib/libx.so').readAsBytesSync(), _elf(62));
-  });
-
-  test('replaces a file of the same name', () {
-    File('${_work.path}/out/lib/libx.so')
+  test('replaces a file of the same name once the executable is out', () async {
+    final library = File('${_work.path}/out/lib/libx.so')
       ..createSync(recursive: true)
       ..writeAsStringSync('old');
-    assembly.placeBeside(executable);
-    expect(File('${_work.path}/out/lib/libx.so').readAsBytesSync(), _elf(62));
+    await expectLater(
+      assembly.placeBeside(executable, () async => throw StateError('full')),
+      throwsStateError,
+    );
+    expect(library.readAsStringSync(), 'old');
+    expect(library.parent.listSync(), hasLength(1));
+    await assembly.placeBeside(executable, () async {});
+    expect(library.readAsBytesSync(), _elf(62));
   });
 
-  test('distinct names must also be distinct on the output volume', () {
+  test('distinct names must also be distinct on the output volume', () async {
     Directory('${_work.path}/other').createSync();
     final upper = _file('other/LIBX.so', _elf(62)..[63] = 1);
     final both = _assemble(
@@ -435,36 +436,42 @@ void _placement() {
     );
     final directory = Directory('${_work.path}/out/lib');
     if (File('${_work.path}/LIBX.so').existsSync()) {
-      expect(() => both.placeBeside(executable), throwsA(isA<AssetFailure>()));
+      await expectLater(
+        both.placeBeside(executable, () async => fail('published')),
+        throwsA(isA<AssetFailure>()),
+      );
       expect(directory.listSync(), isEmpty);
     } else {
-      both.placeBeside(executable);
+      await both.placeBeside(executable, () async {});
       expect(File('${directory.path}/libx.so').readAsBytesSync().last, 0);
       expect(File('${directory.path}/LIBX.so').readAsBytesSync().last, 1);
     }
   });
 
-  test('a failed rename identifies the asset and leaves no staging file', () {
-    final destination = Directory('${_work.path}/out/lib/libx.so')
-      ..createSync(recursive: true);
-    expect(
-      () => assembly.placeBeside(executable),
-      throwsA(
-        isA<AssetFailure>().having(
-          (e) => e.message,
-          'message',
-          allOf(
-            startsWith('Asset a: '),
-            contains('lib/libx.so'),
-            contains(destination.path),
-            contains('OS Error'),
+  test(
+    'a failed rename identifies the asset and leaves no staging file',
+    () async {
+      final destination = Directory('${_work.path}/out/lib/libx.so')
+        ..createSync(recursive: true);
+      await expectLater(
+        assembly.placeBeside(executable, () async {}),
+        throwsA(
+          isA<AssetFailure>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              startsWith('Asset a: '),
+              contains('lib/libx.so'),
+              contains(destination.path),
+              contains('OS Error'),
+            ),
           ),
         ),
-      ),
-    );
-    expect(destination.parent.listSync().map((f) => f.path), [
-      destination.path,
-    ]);
-    expect(destination.existsSync(), isTrue);
-  });
+      );
+      expect(destination.parent.listSync().map((f) => f.path), [
+        destination.path,
+      ]);
+      expect(destination.existsSync(), isTrue);
+    },
+  );
 }

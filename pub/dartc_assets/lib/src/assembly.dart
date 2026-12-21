@@ -124,31 +124,46 @@ final class AssetAssembly._(
   final Map<String, String> _owners,
 ) {
   /// Writes the files beside [executable], replacing any of the same names.
-  void placeBeside(String executable) {
-    if (files.isEmpty) return;
+  /// [publish] writes the executable once every file is ready, so a failure
+  /// there or before it keeps the previous files.
+  Future<void> placeBeside(
+    String executable,
+    Future<void> Function() publish,
+  ) async {
+    if (files.isEmpty) return publish();
     final directory = File(executable).absolute.parent.path;
-    var name = files.keys.first;
-    try {
+    final stage = _placing(files.keys.first, directory, () {
       final lib = Directory('$directory/lib')..createSync(recursive: true);
+      return lib.createTempSync('.dartc-');
+    });
+    try {
       // Let the destination volume decide which names alias one another.
       // Claim all names in a private directory before replacing any library.
-      final stage = lib.createTempSync('.dartc-');
-      try {
-        final staged = <String, File>{};
-        for (final entry in files.entries) {
-          name = entry.key;
-          final leaf = name.substring(name.lastIndexOf('/') + 1);
-          staged[name] = File('${stage.path}/$leaf')
-            ..createSync(exclusive: true)
-            ..writeAsBytesSync(entry.value, flush: true);
-        }
-        for (final entry in staged.entries) {
-          name = entry.key;
-          entry.value.renameSync('$directory/$name');
-        }
-      } finally {
-        stage.deleteSync(recursive: true);
+      final staged = {
+        for (final MapEntry(key: name, value: bytes) in files.entries)
+          name: _placing(
+            name,
+            directory,
+            () =>
+                File(
+                    '${stage.path}/${name.substring(name.lastIndexOf('/') + 1)}',
+                  )
+                  ..createSync(exclusive: true)
+                  ..writeAsBytesSync(bytes, flush: true),
+          ),
+      };
+      await publish();
+      for (final MapEntry(key: name, value: file) in staged.entries) {
+        _placing(name, directory, () => file.renameSync('$directory/$name'));
       }
+    } finally {
+      stage.deleteSync(recursive: true);
+    }
+  }
+
+  T _placing<T>(String name, String directory, T Function() action) {
+    try {
+      return action();
     } on FileSystemException catch (error) {
       throw AssetFailure(
         'Asset ${_owners[name]}: cannot place $name ($directory/$name): '

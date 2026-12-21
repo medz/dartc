@@ -332,7 +332,10 @@ void main() { $body print(add(2, 3)); }
             ('unrelated', {'DYLD_LIBRARY_PATH': '${work.path}/unrelated'}),
             (
               'placed',
-              {'DYLD_LIBRARY_PATH': '@loader_path/lib:${work.path}/same'},
+              {
+                'DYLD_LIBRARY_PATH':
+                    '@rpath:@loader_pathX:@loader_path/lib:${work.path}/same',
+              },
             ),
             ('same', {'DYLD_LIBRARY_PATH': '/none:${work.path}/same'}),
             (

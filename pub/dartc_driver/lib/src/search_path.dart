@@ -185,7 +185,7 @@ LirFunction _eachPart(Declaration name, Declaration body) {
 }
 
 /// Check a library in one directory, first with the suffixes. Two tokens
-/// at its start stand for the executable's directory.
+/// stand for the executable's directory. dyld skips any other `@` name.
 LirFunction _directory() {
   final f = WordBuilder(_checkDirectory), b = f.block(4);
   final [given, suffixes, stem, own] = b.parameters;
@@ -194,17 +194,27 @@ LirFunction _directory() {
   final expanded = b.add(StackSpace(_pathMax)), size = b.number(_pathMax);
   var at = b;
   for (final token in _tokens) {
-    final match = f.block(), other = f.block();
+    final match = f.block(), longer = f.block();
+    final expand = f.block(), other = f.block();
     final n = at.number(token.length);
     final order = at.call(_strncmp, [given, at.text(token), n]);
     at.end = Branch(at.add(ZeroExtendI32(order)), other.edge(), match.edge());
-    match.call(_strlcpy, [expanded, own, size]);
-    match.call(_strlcat, [expanded, match.text('/..'), size]);
-    match.call(_strlcat, [expanded, match.add(AddI64(given, n)), size]);
-    match.end = Jump(open.edge([expanded]));
+    final after = match.add(LoadWord(given, .byte, token.length));
+    match.end = Branch(after, longer.edge(), expand.edge());
+    final slash = longer.add(XorI64(after, longer.number(0x2f)));
+    longer.end = Branch(slash, done.edge([longer.number(0)]), expand.edge());
+    expand.call(_strlcpy, [expanded, own, size]);
+    expand.call(_strlcat, [expanded, expand.text('/..'), size]);
+    expand.call(_strlcat, [expanded, expand.add(AddI64(given, n)), size]);
+    expand.end = Jump(open.edge([expanded]));
     at = other;
   }
-  at.end = Jump(open.edge([given]));
+  final first = at.add(LoadWord(given, .byte));
+  at.end = Branch(
+    at.add(XorI64(first, at.number(0x40))),
+    open.edge([given]),
+    done.edge([at.number(0)]),
+  );
   final directory = open.parameters.single;
   open.end = Branch(suffixes, suffixed.edge(), plain.edge());
   final found = suffixed.call(_suffixes, [suffixes, directory, stem, own]);
