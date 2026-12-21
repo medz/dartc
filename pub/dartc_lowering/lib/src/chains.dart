@@ -303,3 +303,38 @@ Map<ValueId, _Share> _groups(BasicBlock<MirOp> block) {
   finish();
   return groups;
 }
+
+/// The reference a block only tests for null, with the edge it takes when
+/// that reference is null and the other edge.
+(ValueId, Edge, Edge)? _nullTest(BasicBlock<MirOp> block) {
+  final ops = {for (final (id, op) in block.definitions) id: op};
+  if (!ops.values.every(_pureWord)) return null;
+  if (block.end case Branch(:final condition, :final yes, :final no)) {
+    if (ops[condition] case IsNull(:final value)) return (value, yes, no);
+    if (ops[condition] case WordEquals(:final left, :final right)) {
+      if ((ops[left], ops[right]) case (
+        IsNull(:final value),
+        IntLiteral(value: 0),
+      )) {
+        return (value, no, yes);
+      }
+    }
+  }
+  return null;
+}
+
+bool _sameEdge(Edge a, Edge b) =>
+    a.block == b.block &&
+    a.arguments.length == b.arguments.length &&
+    [for (final (i, v) in a.arguments.indexed) v == b.arguments[i]]
+        .every((same) => same);
+
+/// Computes a word without an effect or a failure.
+bool _pureWord(MirOp op) =>
+    op is IntLiteral ||
+    op is NullLiteral ||
+    op is IsNull ||
+    op is WordEquals ||
+    op is IntLess ||
+    op is IntAdd ||
+    op is IntSubtract;

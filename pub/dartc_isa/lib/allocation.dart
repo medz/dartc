@@ -73,6 +73,9 @@ base class RegisterAllocation(
   final _partners = <ValueId, List<ValueId>>{};
   final _loopUpdates = <ValueId>{};
 
+  /// The loop parameter that each value supplies for the next trip.
+  final _nextTrips = <ValueId, ValueId>{};
+
   this {
     _references();
     _count(immediateCopies);
@@ -426,6 +429,9 @@ base class RegisterAllocation(
           final parameter = blockParameters[edge.block]![i];
           final partners = _partners[argument] ??= [];
           partners.add(parameter);
+          if (_start[edge.block]! <= _start[block.id]!) {
+            _nextTrips[argument] = parameter;
+          }
           if (back[parameter] case final header?) partners.add(header);
           (_partners[parameter] ??= []).add(argument);
           if (_hints[parameter] case final hint?

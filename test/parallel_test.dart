@@ -442,6 +442,21 @@ void main() {
     },
   );
 
+  test(
+    'substring checks the range before lending the copy to workers',
+    () async {
+      for (final (options, serial) in policies) {
+        final program = await build(
+          'test/parallel/slices.dart',
+          options: options,
+        );
+        await observe(program, 'true\n', serial: serial);
+        await observe(program, '-1\n', args: ['past'], serial: true);
+        if (!serial) await observe(program, 'true\n', fail: true);
+      }
+    },
+  );
+
   test('only disjoint internal byte ranges can be split', () async {
     Future<String> compile(String name) => buildMixed(
       'test/parallel/$name.dart',

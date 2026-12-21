@@ -2,6 +2,7 @@ part of '../dartc_frontend.dart';
 
 final class _Iteration(final List<Element> variables, final int retained) {
   final steps = <(_Block, List<ValueId>)>[];
+  final exits = <(_Block, List<ValueId>)>[];
 }
 
 extension on _Builder {
@@ -115,44 +116,88 @@ extension on _Builder {
     return false;
   }
 
-  // §For Loop. A back edge supplies fresh values to the next test.
-  // The update belongs after both fallthrough and an unlabelled continue.
-  void _for(ForStatement statement, ForPartsWithDeclarations parts) {
-    final condition = parts.condition;
-    if (parts.variables.isLate || condition == null) {
-      throw const _OutsideSlice();
+  bool _leave(List<(_Block, List<ValueId>)>? paths) {
+    if (paths == null) throw const _OutsideSlice();
+    final loop = _iteration!;
+    _lastUses(loop.retained);
+    paths.add((_current, _values(loop.variables)));
+    return true;
+  }
+
+  bool _for(ForStatement statement, ForParts parts) {
+    final retained = _retained?.length ?? 0;
+    switch (parts) {
+      case ForPartsWithDeclarations(:final variables):
+        // Each iteration binds a captured variable to a fresh cell.
+        if (variables.isLate ||
+            variables.variables.any(
+              (v) => _cells.containsKey(v.declaredFragment!.element),
+            )) {
+          throw const _OutsideSlice();
+        }
+        _declare(variables);
+      case ForPartsWithExpression(:final initialization):
+        if (initialization != null) _expression(initialization, passing: true);
+      default:
+        throw const _OutsideSlice();
     }
-    for (final v in parts.variables.variables) {
-      final e = v.declaredFragment!.element;
-      if (!_int(e.type) || _cells.containsKey(e)) throw const _OutsideSlice();
-    }
-    _declare(parts.variables);
+    final returns = _loop(
+      statement,
+      statement.body,
+      parts.condition,
+      updates: parts.updaters,
+    );
+    if (!returns) _lastUses(retained);
+    _retained?.length = retained;
+    return returns;
+  }
+
+  // §Loops. A back edge supplies fresh values to the next iteration.
+  // Updates belong after both fallthrough and an unlabelled continue, as
+  // does the test of a do loop.
+  bool _loop(
+    Statement statement,
+    Statement body,
+    Expression? condition, {
+    List<Expression> updates = const [],
+    bool testsFirst = true,
+  }) {
     final variables = _modified(statement);
     final header = _block(variables.length);
     _current.end = Jump(Edge(header.id, _values(variables)));
     _enter(header, variables, header.parameters);
-    final test = _condition(condition);
-    final tested = _values(variables);
-    final body = _block();
-    _current = body;
+    // Without a test only a break leaves the loop.
+    (_Decision, _Block, List<ValueId>)? test() {
+      if (condition == null || condition is BooleanLiteral && condition.value) {
+        return null;
+      }
+      final decision = _condition(condition);
+      final values = _values(variables);
+      return (decision, _current = _block(), values);
+    }
+
+    var tested = testsFirst ? test() : null;
     final outer = _iteration;
     final loop = _iteration = _Iteration(variables, _retained?.length ?? 0);
-    if (!_statement(statement.body)) {
-      loop.steps.add((_current, _values(variables)));
-    }
+    if (!_statement(body)) loop.steps.add((_current, _values(variables)));
     _iteration = outer;
     if (loop.steps.isNotEmpty) {
       _joinPaths(variables, loop.steps);
-      final next = _normal(() {
-        for (final update in parts.updaters) {
-          _expression(update);
+      _normal(() {
+        for (final update in updates) {
+          _expression(update, passing: true);
         }
-        return _values(variables);
+        if (!testsFirst) tested = test();
+        _current.end = Jump(Edge(header.id, _values(variables)));
       });
-      if (next != null) _current.end = Jump(Edge(header.id, next));
     }
-    final exit = _block();
-    test(body, exit);
-    _enter(exit, variables, tested);
+    if (tested case (final decision, final next, final values)) {
+      final exit = _block();
+      decision(next, exit);
+      loop.exits.add((exit, values));
+    }
+    if (loop.exits.isEmpty) return true;
+    _joinPaths(variables, loop.exits);
+    return false;
   }
 }

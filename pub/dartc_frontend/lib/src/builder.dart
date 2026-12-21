@@ -47,6 +47,7 @@ final class _Builder(
   final _locals = <Element, ValueId>{};
   final _byteLists = <Element, _ByteList>{};
   Map<Element, ValueId>? _watches;
+  late final _unitViews = <Element, ValueId>{};
   late final _foreignFunctions = <Element, ForeignPrototype>{};
   Map<ValueId, Expression>? _nativeResults;
   final _kinds = <Element, _Kind>{};
@@ -281,16 +282,16 @@ final class _Builder(
       case ReturnStatement() when _void:
         _finishVoid();
         return true;
-      case ForStatement(:final forLoopParts)
-          when forLoopParts is ForPartsWithDeclarations:
-        _for(statement, forLoopParts);
-        return false;
+      case ForStatement(:final ForParts forLoopParts):
+        return _for(statement, forLoopParts);
+      case WhileStatement(:final condition, :final body):
+        return _loop(statement, body, condition);
+      case DoStatement(:final condition, :final body):
+        return _loop(statement, body, condition, testsFirst: false);
+      case BreakStatement(label: null):
+        return _leave(_iteration?.exits);
       case ContinueStatement(label: null):
-        final loop = _iteration;
-        if (loop == null) throw const _OutsideSlice();
-        _lastUses(loop.retained);
-        loop.steps.add((_current, _values(loop.variables)));
-        return true;
+        return _leave(_iteration?.steps);
       case ExpressionStatement(:final expression):
         // Discarding an expression never inspects its result word.
         _expression(expression, passing: true);
@@ -342,6 +343,7 @@ final class _Builder(
         if (_firstGuard(node) case final source?) {
           return _shorted(node, source);
         }
+        if (_stringExpression(node) case final value?) return value;
       }
       if (_argumentAccess(node) case final access?) {
         return _readArgument(access);

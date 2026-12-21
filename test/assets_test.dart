@@ -309,7 +309,7 @@ void main() {
         };
         for (final (backend, body) in [
           ('ssa', ''),
-          ('legacy', 'var s = 0; do { s++; } while (s < 3);'),
+          ('legacy', 'var s = 0; once: { s++; break once; }'),
         ]) {
           final program = '${work.path}/$backend/program';
           final built = await command([

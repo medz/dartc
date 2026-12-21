@@ -62,6 +62,7 @@ extension on _Codegen {
       [root],
       bodies,
       persistent: true,
+      transfers: parallel.maximum != 0 && bodies.values.any(_canSplitSlice),
       mode: _argumentsOf(bodies.values, needsCount),
       everyAllocation: collectsAlways,
       contract: contract,
@@ -125,4 +126,31 @@ extension on _Codegen {
           : batch;
     }
   }
+}
+
+/// A unit takes at most two bytes. Two full transfer grains are necessary
+/// even for a wide source. This excludes indexing and bounded short copies
+/// before linking any thread support. Larger copies still decide at runtime.
+bool _canSplitSlice(MirFunction body) {
+  if (!body.callees.contains(sliceString)) return false;
+  final ops = body.indexDefinitions();
+  for (final op in ops.values) {
+    if (op is! StaticCall || op.target != sliceString) continue;
+    final [text, start, end] = op.arguments;
+    if (ops[text] case ConstantReference(text: final s?)
+        when s.length < _transferBytes) {
+      continue;
+    }
+    final bound = switch (ops[end]) {
+      IntLiteral(:final value) => value,
+      IntAdd(:final left, :final right) when left == start =>
+        switch (ops[right]) {
+          IntLiteral(:final value) => value,
+          _ => null,
+        },
+      _ => null,
+    };
+    if (bound == null || bound >= _transferBytes) return true;
+  }
+  return false;
 }

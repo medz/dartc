@@ -211,6 +211,7 @@ const stringEquals = (library: 'dartc:runtime', name: 'stringEquals');
 const floatingString = (library: 'dartc:runtime', name: 'floatingString');
 const integerString = (library: 'dartc:runtime', name: 'integerString');
 const copyString = (library: 'dartc:runtime', name: 'copyString');
+const sliceString = (library: 'dartc:runtime', name: 'sliceString');
 const stringUtf8 = (library: 'dartc:runtime', name: 'stringUtf8');
 
 /// [stringUtf8] returns its argument when it is narrow ASCII, and otherwise a new UTF-8 copy with
@@ -220,11 +221,17 @@ const stringSignatures = {
   integerString: CallSignature(returnsReference: true),
   floatingString: CallSignature(returnsReference: true),
   copyString: CallSignature(references: {0, 2}),
+  sliceString: CallSignature(references: {0}, returnsReference: true),
   stringUtf8: CallSignature(references: {0}, returnsReference: true),
 };
 
 /// The services that allocate a String.
-const allocatingStringServices = {integerString, floatingString, stringUtf8};
+const allocatingStringServices = {
+  integerString,
+  floatingString,
+  stringUtf8,
+  sliceString,
+};
 
 /// The candidates whose dependencies are all available, callees first.
 /// Each ready declaration removes its edges once. Unknown callees and
@@ -400,5 +407,72 @@ final class const ForeignPrototype(
       resultBanks: composite ? result.banks : const [],
       resultStride: result.stride,
     );
+  }
+}
+
+/// The dominator tree of the blocks reachable from the first one.
+final class Dominators<O>(Iterable<BasicBlock<O>> body) {
+  final _parents = <BlockId, BlockId>{};
+  late final Map<BlockId, int> _rank;
+
+  this {
+    final blocks = {for (final b in body) b.id: b};
+    final predecessors = <BlockId, List<BlockId>>{};
+    for (final b in body) {
+      for (final edge in b.end.edges) {
+        (predecessors[edge.block] ??= []).add(b.id);
+      }
+    }
+    final entry = body.first.id;
+    final visited = <BlockId>{entry}, postorder = <BlockId>[];
+    final pending = [(entry, body.first.end.edges.iterator)];
+    while (pending.isNotEmpty) {
+      final (id, successors) = pending.last;
+      if (!successors.moveNext()) {
+        postorder.add(id);
+        pending.removeLast();
+      } else {
+        final next = successors.current.block;
+        if (visited.add(next)) {
+          pending.add((next, blocks[next]!.end.edges.iterator));
+        }
+      }
+    }
+    final rank = _rank = {for (final (i, id) in postorder.indexed) id: i};
+    BlockId commonParent(BlockId a, BlockId b) {
+      while (a != b) {
+        if (rank[a]! < rank[b]!) {
+          a = _parents[a]!;
+        } else {
+          b = _parents[b]!;
+        }
+      }
+      return a;
+    }
+
+    // Reverse postorder gives a known predecessor before every other block.
+    _parents[entry] = entry;
+    for (var changed = true; changed;) {
+      changed = false;
+      for (final block in postorder.reversed.skip(1)) {
+        final parent = predecessors[block]!
+            .where(_parents.containsKey)
+            .reduce(commonParent);
+        if (_parents[block] != parent) {
+          _parents[block] = parent;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  bool reaches(BlockId block) => _parents.containsKey(block);
+
+  bool dominates(BlockId ancestor, BlockId block) {
+    // A dominator finishes after everything it dominates.
+    while (_rank[block]! < _rank[ancestor]!) {
+      block = _parents[block]!;
+    }
+    return block == ancestor;
   }
 }

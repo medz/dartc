@@ -131,6 +131,9 @@ final class IntShiftLeft(super.left, super.right) extends BinaryWord;
 
 final class IntLess(super.left, super.right) extends BinaryWord;
 
+/// Unsigned comparison. A negative index exceeds every valid length.
+final class IntBelow(super.left, super.right) extends BinaryWord;
+
 /// Identity of two references, or equality of two unboxed scalar words.
 final class WordEquals(super.left, super.right) extends BinaryWord;
 
@@ -211,34 +214,21 @@ final class WriteByte(
   final ValueId value,
 ) extends ByteListOp;
 
-ByteListOp _mapByteList(
-  ByteListOp op,
-  ValueId Function(ValueId) value,
-) => switch (op) {
-  FillBits(:final list, :final start, :final last, :final step, :final bit) =>
-    FillBits(value(list), value(start), value(last), value(step), bit),
-  NewByteList(:final classTag, :final length) => NewByteList(
-    classTag,
-    value(length),
-  ),
-  ScanBytes(:final list, :final start, :final length) => ScanBytes(
-    value(list),
-    value(start),
-    value(length),
-    op.binary,
-  ),
-  CountZeroBytes(:final list, :final start, :final length) => CountZeroBytes(
-    value(list),
-    value(start),
-    value(length),
-  ),
-  ReadByte(:final list, :final index) => ReadByte(value(list), value(index)),
-  WriteByte(:final list, :final index, value: final id) => WriteByte(
-    value(list),
-    value(index),
-    value(id),
-  ),
-};
+ByteListOp _mapByteList(ByteListOp op, ValueId Function(ValueId) id) =>
+    switch (op) {
+      FillBits b => FillBits(
+        id(b.list),
+        id(b.start),
+        id(b.last),
+        id(b.step),
+        b.bit,
+      ),
+      NewByteList b => NewByteList(b.classTag, id(b.length)),
+      ScanBytes b => ScanBytes(id(b.list), id(b.start), id(b.length), b.binary),
+      CountZeroBytes b => CountZeroBytes(id(b.list), id(b.start), id(b.length)),
+      ReadByte b => ReadByte(id(b.list), id(b.index)),
+      WriteByte b => WriteByte(id(b.list), id(b.index), id(b.value)),
+    };
 
 extension AllocationSite on MirOp {
   bool get allocates =>
@@ -383,6 +373,7 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   IntDoubleEquals() ||
   WordEquals() ||
   IntLess() ||
+  IntBelow() ||
   IsNull() ||
   KeepAlive() ||
   NewInstance() ||
@@ -422,7 +413,9 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   ToGeneral(:final value) ||
   FromGeneral(:final value) ||
   ValueTag(:final value) ||
+  StringLength(:final value) ||
   WriteString(:final value) => [value],
+  StringUnit(:final value, :final index) => [value, index],
   NewChain(:final length) || NewByteList(:final length) => [length],
   ReadByte(:final list, :final index) => [list, index],
   ScanBytes(:final list, :final start, :final length) ||
@@ -537,6 +530,7 @@ BinaryWord _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
   IntAdd() => IntAdd(left, right),
   IntSubtract() => IntSubtract(left, right),
   IntLess() => IntLess(left, right),
+  IntBelow() => IntBelow(left, right),
   IntAnd() => IntAnd(left, right),
   DoubleEquals() => DoubleEquals(left, right),
   IntDoubleEquals() => IntDoubleEquals(left, right),
@@ -565,6 +559,16 @@ final class FromGeneral(final ValueId value, final Scalar to) extends GeneralOp;
 final class ValueTag(final ValueId value, final GeneralTags tags)
     extends GeneralOp;
 
+/// Length and checked reads count UTF-16 units, including lone surrogates.
+final class StringLength(final ValueId value, final int wideTag)
+    extends GeneralOp;
+
+final class StringUnit(
+  final ValueId value,
+  final ValueId index,
+  final int wideTag,
+) extends GeneralOp;
+
 /// A new immutable String containing the UTF-16 units of each input.
 /// Keep the parts separate until their last observer is known.
 final class JoinStrings(Iterable<ValueId> values, final GeneralTags tags)
@@ -587,12 +591,8 @@ GeneralOp _mapGeneral(GeneralOp op, ValueId Function(ValueId) value) =>
       ),
       FromGeneral(value: final v, :final to) => FromGeneral(value(v), to),
       ValueTag(value: final v, :final tags) => ValueTag(value(v), tags),
-      JoinStrings(:final values, :final tags) => JoinStrings(
-        values.map(value),
-        tags,
-      ),
-      WriteString(value: final v, :final error) => WriteString(
-        value(v),
-        error: error,
-      ),
+      StringLength s => StringLength(value(s.value), s.wideTag),
+      StringUnit s => StringUnit(value(s.value), value(s.index), s.wideTag),
+      JoinStrings s => JoinStrings(s.values.map(value), s.tags),
+      WriteString s => WriteString(value(s.value), error: s.error),
     };

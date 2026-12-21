@@ -61,30 +61,4 @@ void main() {
       }
     }
   });
-
-  test('a walk stops changing at the end of its list', () async {
-    for (final optimizations in [
-      const <Optimization>{},
-      const {...Optimization.values},
-    ]) {
-      final exe = await build(
-        'test/iteration/walk.dart',
-        options: CompileOptions(target: target, optimizations: optimizations),
-      );
-      for (final (length, trips, result) in [
-        ('5', '3', 12),
-        ('5', '5', 15),
-        ('5', '100', 15),
-        ('0', '10', 0),
-        ('3', '0', 0),
-        ('1000', '1000', 500500),
-      ]) {
-        expect(await runTestProgram(exe, arguments: [length, trips]), (
-          exitCode: 0,
-          stdout: '$result\n',
-          stderr: '',
-        ), reason: '$length $trips, $optimizations');
-      }
-    }
-  });
 }

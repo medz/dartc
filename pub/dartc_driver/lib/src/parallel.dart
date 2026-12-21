@@ -13,6 +13,16 @@ extension _NativeThreads on _Codegen {
     adaptive: parallel.maximum != parallel.resident,
   );
 
+  List<LirFunction> _threadRuntime(bool persistent) => threadServices(
+    linux: target.system == .linux,
+    symbol: _serviceSymbol,
+    persistent: persistent,
+    resident: parallel.resident,
+    maximum: parallel.maximum,
+    // A slow start stops further expansion for this batch.
+    launchNanos: 5 * _launchNanos,
+  );
+
   /// Analyze the exact bodies being emitted, including any loop formation.
   (Map<Declaration, MirFunction>, List<Fragment>) _parallelize(
     Map<Declaration, MirFunction> bodies,
@@ -57,15 +67,7 @@ extension _NativeThreads on _Codegen {
     ).schedule(bodies, work);
 
     if (entries.isEmpty && !transfers) return (bodies, const []);
-    final runtime = threadServices(
-      linux: target.system == .linux,
-      symbol: _serviceSymbol,
-      persistent: persistent,
-      resident: parallel.resident,
-      maximum: parallel.maximum,
-      // A slow start stops further expansion for this batch.
-      launchNanos: 5 * _launchNanos,
-    );
+    final runtime = _threadRuntime(persistent);
     if (open && entries.isNotEmpty) {
       _fitEntries(bodies, scheduled, entries, runtime);
     }

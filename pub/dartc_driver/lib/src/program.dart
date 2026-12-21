@@ -45,7 +45,11 @@ Iterable<LirFunction> _stringServices(
   GeneralTags tags,
 ) sync* {
   bool uses(Declaration id) => called.contains(_serviceSymbol(id));
-  if (uses(stringEquals)) yield stringEqualsService();
+  final slices = uses(sliceString);
+  if (uses(stringEquals)) {
+    yield stringEqualsService(wideTag: slices ? tags.wide : null);
+  }
+  if (slices) yield sliceStringService(tags, parallel: uses(moveMemory));
   if (uses(integerString)) yield integerStringService(tags);
   if (uses(floatingString)) {
     yield floatingStringService(tags);
@@ -87,6 +91,9 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
   final called = {
     if (events) _serviceSymbol(nextAttachment),
+    // The slice helper below can call the selected transfer directly.
+    for (final f in code.fragments)
+      if (f.symbol == _serviceSymbol(moveMemory)) f.symbol,
     for (final f in code.fragments)
       for (final r in f.relocations) r.symbol,
   };

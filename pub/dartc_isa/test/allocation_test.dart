@@ -4,6 +4,7 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('the selected load falls through to the loop test', _selectedLoad);
   _floatingTests();
   test('a call borrows a register only on a disjoint arm', _disjoint);
   test('a suspended frame owns its roots without saving the entire bank', () {
@@ -117,6 +118,43 @@ void _loopJoin() {
   expect(locations[v(2)]!.isRegister, isTrue);
   expect(locations[v(5)], locations[v(2)]);
   expect(locations[v(6)], locations[v(2)]);
+}
+
+void _selectedLoad() {
+  const b = BlockId.new, v = ValueId.new;
+  final fn = LirFunction(
+    (library: 'example', name: 'load'),
+    [
+      BasicBlock(
+        b(0),
+        [v(0), v(1), v(2)],
+        [(v(3), ConstI64(0))],
+        Jump(Edge(b(1), [v(3)])),
+      ),
+      BasicBlock(
+        b(1),
+        [v(4)],
+        [(v(5), SignedLessI64(v(4), v(1)))],
+        Branch(v(5), Edge(b(2)), Edge(b(6))),
+      ),
+      BasicBlock(b(2), [], [], Branch(v(2), Edge(b(3)), Edge(b(4)))),
+      BasicBlock(b(3), [], [
+        (v(6), LoadWord(v(0), .half)),
+      ], Jump(Edge(b(5), [v(6)]))),
+      BasicBlock(b(4), [], [
+        (v(7), LoadWord(v(0), .byte)),
+      ], Jump(Edge(b(5), [v(7)]))),
+      BasicBlock(
+        b(5),
+        [v(8)],
+        [(v(9), AddI64(v(4), v(8)))],
+        Jump(Edge(b(1), [v(9)])),
+      ),
+      BasicBlock(b(6), [], [], Return(v(4))),
+    ],
+  );
+  final blocks = RegisterAllocation(fn, _bank).layout();
+  expect(blocks.map((block) => block.id.index), [0, 4, 5, 1, 2, 3, 6]);
 }
 
 void _nativeLoop() {
