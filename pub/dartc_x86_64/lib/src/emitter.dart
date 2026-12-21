@@ -46,6 +46,7 @@ final class _Emitter(
     immediateCopies: true,
     frameRoots: frameRoots,
   );
+  late final _nonzeroScans = _guardedScans(function);
   late final relative = _relativeBases();
   late final labels = {
     for (final block in function.blocks) block.id: CodeLabel(),
@@ -417,7 +418,8 @@ final class _Emitter(
       case PopulationI64(:final value):
         _population(d, value);
       case CountZerosI64(:final value, :final trailing):
-        a._countZeros(d, _read(value, _tmp), _other, trailing: trailing);
+        final fallback = _nonzeroScans.contains(id) ? null : _other;
+        a._countZeros(d, _read(value, _tmp), fallback, trailing: trailing);
       case ZeroExtendI32(:final value) || SignExtendI32(:final value):
         a.extend32(d, _read(value, _tmp), signed: op is SignExtendI32);
       case AddI64(:final left, :final right):

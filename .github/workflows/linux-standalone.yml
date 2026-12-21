@@ -1,4 +1,4 @@
-name: Linux standalone verify allocation controls after callback integration
+name: Linux standalone check x64 bitmap scans under nonzero guards
 
 on:
   push:
@@ -31,7 +31,7 @@ jobs:
           sparse-checkout: .github/issue-246
       - uses: actions/checkout@v6
         with:
-          ref: 7fe29f13bb5f7226540de445a6cc4a9749497979
+          ref: 1444415eb2c01cad33bfeb416b3340411590791d
           path: base
           persist-credentials: false
       - uses: dart-lang/setup-dart@v1
@@ -46,7 +46,7 @@ jobs:
           {
             set -euxo pipefail
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-            git rev-parse --verify 7fe29f13bb5f7226540de445a6cc4a9749497979^{commit}
+            git rev-parse --verify 1444415eb2c01cad33bfeb416b3340411590791d^{commit}
             git submodule update --init --depth=1 third_party/language
             patch -d build/control -p1 < .github/standalone-witness/observe-linux.patch
             shasum -a 256 .github/standalone-witness/observe-linux.patch build/control/{native,budget,crossover,parallel}.dart
@@ -123,7 +123,7 @@ jobs:
             set -euxo pipefail
             cmp ../base/tool/build.dart tool/build.dart
             cd ../base
-            test "$(git rev-parse HEAD)" = 7fe29f13bb5f7226540de445a6cc4a9749497979
+            test "$(git rev-parse HEAD)" = 1444415eb2c01cad33bfeb416b3340411590791d
             dart pub get
             dart run patchwork apply analyzer
             cmp pubspec.lock ../fixed/pubspec.lock
@@ -133,6 +133,74 @@ jobs:
             wc -c build/dartc ../fixed/build/dartc
             cp -R ../fixed/.github/standalone-witness/startup ../fixed/build/results/
           } 2>&1 | tee build/results/parent-bootstrap.log
+      - name: Execute the same zero, complement and one-bit scans with each backend
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            set -euxo pipefail
+            test "$(uname -sm)" = 'Linux x86_64'
+            p=$PWD/build/results/scan
+            mkdir -p "$p"
+            cp .github/standalone-witness/scan/* "$p/"
+            for revision in base fixed;do
+              (
+                cd "../$revision"
+                dart --enable-asserts --packages=.dart_tool/package_config.json "$p/scan.dart" "$p/$revision.o"
+              )
+              clang -O2 -Wall -Werror "$p/scan.c" "$p/$revision.o" -o "$p/$revision"
+              objdump -dr "$p/$revision.o" >"$p/$revision.list"
+              readelf -hSW "$p/$revision.o"
+              "$p/$revision" |tee "$p/$revision.out"
+              printf '2600\n' |cmp - "$p/$revision.out"
+              test "$(grep -Ec '\bbs(f|r)q?\b' "$p/$revision.list")" = 10
+            done
+            test "$(grep -c cmove "$p/base.list")" = 10
+            test "$(grep -c cmove "$p/fixed.list")" = 8
+            (cd pub/dartc_x86_64 && dart test -r expanded)
+          } 2>&1 | tee build/results/scan.log
+      - name: Observe the terminal signal and a handler on the failing thread
+        if: runner.os == 'Linux'
+        working-directory: fixed
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            set -euxo pipefail
+            ulimit -c 0
+            out="$PWD/build/results/abort"
+            mkdir -p "$out"
+            cp .github/standalone-witness/abort-mask.c "$out/"
+            cp test/callbacks/host.c "$out/"
+            for mode in default strict plain;do
+              flags=(--report-backend --symbols)
+              if test "$mode" != default;then flags+=(--only-ssa);fi
+              if test "$mode" = plain;then flags+=(--no-simplify-mir);fi
+              build/dartc test/callbacks/local.dart "${flags[@]}" -o "$out/$mode" > "$out/$mode.build"
+              grep 'backend=ssa target=linux-' "$out/$mode.build"
+              readelf -hlWs "$out/$mode" >"$out/$mode.elf"
+              objdump -dr "$out/$mode" >"$out/$mode.dis"
+              wc -c "$out/$mode"
+            done
+            cd "$out"
+            cc -O2 -Wall -Werror abort-mask.c -o observe
+            for action in catch ignore return;do
+              case "$action" in
+                catch) cp host.c "$action.c";;
+                ignore) sed -e 's/signal(SIGABRT, aborted);/signal(SIGABRT, SIG_IGN);/' -e '/static void aborted(/d' host.c > "$action.c";;
+                return) sed 's/aborted(int signal) { _Exit(73);/aborted(int signal) { return;/' host.c > "$action.c";;
+              esac
+              cc -O2 -Wall -Werror -fPIC -shared -pthread "$action.c" -o "$action.so"
+              cp "$action.so" host
+              for mode in default strict plain;do
+                for mask in allow block;do
+                  event=$(./observe "./$mode" "$mask")
+                  printf '%s %s %s %s\n' "$mode" "$action" "$mask" "$event"
+                done
+              done
+            done | tee outcomes
+          } 2>&1 | tee build/results/abort.log
       - name: Build both caller modes and independent lifetime controls
         working-directory: fixed
         shell: bash
@@ -388,6 +456,8 @@ jobs:
             export DARTC_BENCH_LOG="$PWD/build/results/allocations.jsonl"
             cmp build/results/pair/pair-strict build/results/pair/pair-default
             sha256sum build/results/pair/{pair-strict,pair-plain,before}
+            sed -i 's/7100017/15880879/g' build/results/pair/time.dart
+            sha256sum build/results/pair/time.dart
             dart run build/results/pair/time.dart
           } 2>&1 | tee build/results/checks.log
       - name: Tabulate each workload with the measured revision of bench/compare.dart
@@ -406,6 +476,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: scan-base-${{ matrix.runner }}-${{ github.run_attempt }}
+          name: scan-${{ matrix.runner }}-${{ github.run_attempt }}
           path: fixed/build/results/
           if-no-files-found: error

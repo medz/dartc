@@ -404,10 +404,11 @@ final class X64Assembler([super.calls]) extends Assembler {
 
   // Both scans set ZF on zero with an undefined destination. After BSR
   // inverting the low six bits maps bit indices to counts and 127 to 64.
-  void _countZeros(int d, int m, int scratch, {required bool trailing}) {
-    constant(scratch, trailing ? 64 : 127);
+  // A proven nonzero input needs no fallback register.
+  void _countZeros(int d, int m, int? scratch, {required bool trailing}) {
+    if (scratch != null) constant(scratch, trailing ? 64 : 127);
     _reg(trailing ? 0x0fbc : 0x0fbd, d, m);
-    moveIf(.equal, d, scratch);
+    if (scratch != null) moveIf(.equal, d, scratch);
     if (!trailing) binaryImmediate(.xor, d, 63);
   }
 
