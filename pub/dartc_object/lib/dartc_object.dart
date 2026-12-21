@@ -261,13 +261,10 @@ final class TextSection.take(
     final bodies = privateFunctions.isEmpty || fragments is List<Fragment>
         ? fragments
         : fragments.toList();
-    late final distinct = {
-      for (final r in prefix?.relocations ?? const <Relocation>[])
-        if (!r.kind.isCall || r.addend != 0) r.symbol,
-      for (final f in bodies)
-        for (final r in f.relocations)
-          if (!r.kind.isCall || r.addend != 0) r.symbol,
-    };
+    late final distinct = _addressed([
+      ...?prefix?.relocations,
+      for (final f in bodies) ...f.relocations,
+    ]);
     late final offsets = <_PrivateBody, int>{};
     void place(Fragment fragment) {
       if (definitions.containsKey(fragment.symbol)) {
@@ -292,9 +289,14 @@ final class TextSection.take(
     }
 
     final aligned = bodies.any((f) => f.loops.isNotEmpty);
-    aligned
-        ? _placeLoops(bodies, text, place, anchored: prefix == null)
-        : bodies.forEach(place);
+    if (aligned) {
+      final anchor = definitions.containsKey(frames?.anchor)
+          ? null
+          : frames?.anchor;
+      _placeLoops(bodies, text, place, anchor: anchor);
+    } else {
+      bodies.forEach(place);
+    }
     final bytes = text.toBytes();
     _clearLows(ByteData.sublistView(bytes), refs);
     final sites = prefix?.inlined ?? const <(String, String), InlineSite>{};
@@ -302,6 +304,12 @@ final class TextSection.take(
     return .take(bytes, definitions, refs, maps, sites, alignment);
   }
 }
+
+/// Functions used other than by a direct call need their own address.
+Set<String> _addressed(List<Relocation> refs) => {
+  for (final r in refs)
+    if (!r.kind.isCall || r.addend != 0) r.symbol,
+};
 
 /// A symbolic address carries its full byte addend in the relocation.
 void _clearLows(ByteData words, List<Relocation> refs) {

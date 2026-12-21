@@ -413,6 +413,7 @@ final class const ForeignPrototype(
 /// The dominator tree of the blocks reachable from the first one.
 final class Dominators<O>(Iterable<BasicBlock<O>> body) {
   final _parents = <BlockId, BlockId>{};
+  late final Map<BlockId, int> _rank;
 
   this {
     final blocks = {for (final b in body) b.id: b};
@@ -437,7 +438,7 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
         }
       }
     }
-    final rank = {for (final (i, id) in postorder.indexed) id: i};
+    final rank = _rank = {for (final (i, id) in postorder.indexed) id: i};
     BlockId commonParent(BlockId a, BlockId b) {
       while (a != b) {
         if (rank[a]! < rank[b]!) {
@@ -468,7 +469,8 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
   bool reaches(BlockId block) => _parents.containsKey(block);
 
   bool dominates(BlockId ancestor, BlockId block) {
-    while (block != ancestor && _parents[block] != block) {
+    // A dominator finishes after everything it dominates.
+    while (_rank[block]! < _rank[ancestor]!) {
       block = _parents[block]!;
     }
     return block == ancestor;

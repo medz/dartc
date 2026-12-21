@@ -125,6 +125,37 @@ void _loops() {
   });
   expect(moved.alignment, 64);
 
+  // A function keeps its place directly before the one it runs on into.
+  final jump = Fragment.assembled(
+    'loop',
+    TextSection(
+      Uint8List.fromList([...Uint8List(40), 0xe9, 0, 0, 0, 0]),
+      const {},
+      [Relocation(41, .call32, 'next')],
+    ),
+    loops: loop,
+  ).before('next');
+  final chained = [body('first', 30), jump, body('next', 1), body('last', 34)];
+  expect(TextSection.assemble(chained).symbols, {
+    'first': 0,
+    'last': 30,
+    'loop': 64,
+    'next': 104,
+  });
+
+  // Frame maps count from the anchor, even behind an entry without a map.
+  final at = <int>[];
+  final mapped = Fragment.assembled(
+    'mapped',
+    TextSection(Uint8List(20), const {}, const [], const [Safepoint(4, [])]),
+  );
+  final framed = TextSection.assemble(
+    [body('entry', 30), body('anchor', 40, loop), mapped],
+    frames: (anchor: 'anchor', add: (pc, _, _, _) => at.add(pc)),
+  );
+  expect(framed.symbols, {'entry': 0, 'anchor': 30, 'mapped': 70});
+  expect(at, [44]);
+
   // With nothing left to fill the gap, padding does.
   final padded = TextSection.assemble([
     body('first', 30),
