@@ -1,9 +1,45 @@
 part of '../dartc_frontend.dart';
 
-final class _Iteration(final List<Element> variables, final int retained) {
-  final steps = <(_Block, List<ValueId>)>[];
-  final exits = <(_Block, List<ValueId>)>[];
+typedef _Paths = List<(_Block, List<ValueId>)>;
+
+/// A statement that a jump can leave, inside [outer]. A jump supplies the
+/// values of the [variables] it writes and drops what it bound after
+/// [retained]. Its body [repeats] if it or anything around it is a loop.
+final class _Breakable(
+  final Statement node,
+  final List<Element> variables,
+  final int retained,
+  final _Breakable? outer, {
+  required bool loop,
+}) {
+  final bool repeats = loop || (outer?.repeats ?? false);
+  final _Paths steps = [];
+  final _Paths exits = [];
 }
+
+/// [Flow analysis](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md)
+/// knows that a condition made of boolean literals, `!`, `&&` and `||` that
+/// is true never fails, so such a loop completes normally only through a
+/// break. It evaluates nothing. A condition that also has other operands,
+/// such as `f() || true`, keeps an exit edge that never runs.
+bool? _literalCondition(Expression node) => switch (node) {
+  BooleanLiteral(:final value) => value,
+  ParenthesizedExpression(:final expression) => _literalCondition(expression),
+  PrefixExpression(:final operator, :final operand)
+      when operator.lexeme == '!' =>
+    switch (_literalCondition(operand)) {
+      final value? => !value,
+      null => null,
+    },
+  BinaryExpression(:final operator, :final leftOperand, :final rightOperand)
+      when operator.lexeme == '&&' || operator.lexeme == '||' =>
+    switch ((_literalCondition(leftOperand), _literalCondition(rightOperand))) {
+      (final left?, final right?) =>
+        operator.lexeme == '&&' ? left && right : left || right,
+      _ => null,
+    },
+  _ => null,
+};
 
 extension on _Builder {
   ValueId _booleanValue(Expression node) => _arms(
@@ -79,10 +115,7 @@ extension on _Builder {
     }
   }
 
-  List<ValueId> _joinPaths(
-    List<Element> variables,
-    List<(_Block, List<ValueId>)> paths,
-  ) {
+  List<ValueId> _joinPaths(List<Element> variables, _Paths paths) {
     if (paths.length == 1) {
       final (block, values) = paths.single;
       _enter(block, variables, values);
@@ -116,12 +149,56 @@ extension on _Builder {
     return false;
   }
 
-  bool _leave(List<(_Block, List<ValueId>)>? paths) {
-    if (paths == null) throw const _OutsideSlice();
-    final loop = _iteration!;
-    _lastUses(loop.retained);
-    paths.add((_current, _values(loop.variables)));
+  /// A break or continue goes to the statement its label names, or else
+  /// to the innermost one it can leave.
+  bool _leave(AstNode? target, {required bool breaking}) {
+    final node = target is LabeledStatement ? target.unlabeled : target;
+    var left = _breakable;
+    while (left != null && left.node != node) {
+      left = left.outer;
+    }
+    if (left == null) throw const _OutsideSlice();
+    _lastUses(left.retained);
+    final paths = breaking ? left.exits : left.steps;
+    paths.add((_current, _values(left.variables)));
     return true;
+  }
+
+  /// A labelled loop is itself the target of its label. A break can also
+  /// leave any other labelled statement.
+  bool _labeled(LabeledStatement statement) {
+    final inner = statement.unlabeled;
+    if (inner is ForStatement ||
+        inner is WhileStatement ||
+        inner is DoStatement) {
+      return _statement(inner);
+    }
+    final variables = _modified(inner);
+    final (:left, :returns) = _inside(inner, variables, inner, loop: false);
+    if (!returns) left.exits.add((_current, _values(variables)));
+    if (left.exits.isEmpty) return true;
+    _joinPaths(variables, left.exits);
+    return false;
+  }
+
+  /// Builds [body] where jumps can leave [node].
+  ({_Breakable left, bool returns}) _inside(
+    Statement node,
+    List<Element> variables,
+    Statement body, {
+    required bool loop,
+  }) {
+    final outer = _breakable;
+    final left = _breakable = _Breakable(
+      node,
+      variables,
+      _retained?.length ?? 0,
+      outer,
+      loop: loop,
+    );
+    final returns = _statement(body);
+    _breakable = outer;
+    return (left: left, returns: returns);
   }
 
   bool _for(ForStatement statement, ForParts parts) {
@@ -168,7 +245,7 @@ extension on _Builder {
     _enter(header, variables, header.parameters);
     // Without a test only a break leaves the loop.
     (_Decision, _Block, List<ValueId>)? test() {
-      if (condition == null || condition is BooleanLiteral && condition.value) {
+      if (condition == null || _literalCondition(condition) == true) {
         return null;
       }
       final decision = _condition(condition);
@@ -177,10 +254,13 @@ extension on _Builder {
     }
 
     var tested = testsFirst ? test() : null;
-    final outer = _iteration;
-    final loop = _iteration = _Iteration(variables, _retained?.length ?? 0);
-    if (!_statement(body)) loop.steps.add((_current, _values(variables)));
-    _iteration = outer;
+    final (left: loop, :returns) = _inside(
+      statement,
+      variables,
+      body,
+      loop: true,
+    );
+    if (!returns) loop.steps.add((_current, _values(variables)));
     if (loop.steps.isNotEmpty) {
       _joinPaths(variables, loop.steps);
       _normal(() {

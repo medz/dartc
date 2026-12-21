@@ -204,6 +204,10 @@ int select(int d, int n, int m, Condition condition) =>
 int negateIf(int d, int n, Condition condition) =>
     0xda800400 | n << 16 | condition.inverse.bits << 12 | n << 5 | d;
 
+/// CSINC chooses n, or m plus one where [condition] does not hold.
+int selectIncrement(int d, int n, int m, Condition condition) =>
+    0x9a800400 | m << 16 | condition.bits << 12 | n << 5 | d;
+
 /// One where [condition] holds, and otherwise zero.
 int setIf(int d, Condition condition) =>
     0x9a800400 | zero << 16 | condition.inverse.bits << 12 | zero << 5 | d;

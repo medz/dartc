@@ -241,14 +241,14 @@ void main() {
       await expectRuns(control, output: output);
       final dir = Directory.systemTemp.createTempSync('dartc-objects-');
       addTearDown(() => dir.deleteSync(recursive: true));
-      // Only the outer caller uses a do loop. All dispatched methods, the
+      // Only the outer caller uses a switch. All dispatched methods, the
       // loop body and the objects it passes are shared with the SSA control.
       final source = File(path).readAsStringSync();
       final mixed = File('${dir.path}/caller.dart')
         ..writeAsStringSync(
           source.replaceFirst(
             'print(sum);',
-            'once: { print(sum); break once; }',
+            'switch (sum) { default: print(sum); }',
           ),
         );
       const bodies = {'area', 'side', 'larger', 'second', 'link'};
@@ -343,10 +343,10 @@ int _runningSum(int n) {
 }
 
 /// The caller observes each print through its own zone. Both variants
-/// compute the same answer. The mixed callees use a labelled block.
+/// compute the same answer. The mixed callees use a switch.
 String _source({required bool mixed}) {
   String once(String effect) =>
-      mixed ? 'once: { $effect break once; }' : effect;
+      mixed ? 'switch (0) { default: $effect }' : effect;
   final caller = (mixed ? _mixedCaller : _calls).replaceFirst(
     'observedValue(n)',
     mixed ? 'observedValue(n) as int' : 'observedValue(n)',
