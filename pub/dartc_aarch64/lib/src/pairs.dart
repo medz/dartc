@@ -109,7 +109,7 @@ extension on FunctionEmitter {
   bool _alters(ValueId id, WordOp first, ValueId out, SelectI64 choice) {
     final SelectI64(:condition, :ifTrue, :ifFalse) = choice;
     final constants = _allocation.constants;
-    if (condition == id) return false;
+    if (condition == id || ifTrue != id && ifFalse != id) return false;
     if (first is SubI64 &&
         constants[first.left] == 0 &&
         ifTrue == id &&
