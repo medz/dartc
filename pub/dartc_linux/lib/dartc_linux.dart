@@ -79,7 +79,7 @@ final class _ElfImage(
   ];
 
   late final ({ElfLayout layout, ElfBaseFixups? packed}) _image = () {
-    final fallback = _layout(null);
+    final fallback = _initialLayout();
     final packed =
         !_interpreted || fallback.data.address + data.memoryBytes >= 1 << 32
         ? null
@@ -179,14 +179,39 @@ final class _ElfImage(
             ..bytes(code.buildId))
           .finish();
 
-  ElfLayout _layout(ElfBaseFixups? packed, {ElfLayout? pageResidues}) {
+  // The ARM64 function order favors a 32-byte fetch block relative to
+  // the start of text. In a shared image, move existing padding in front
+  // of text only if neither the file nor its load mappings have to grow.
+  ElfLayout _initialLayout() {
+    final compact = _layout(null);
+    if (machine != ElfMachine.arm64 ||
+        name == null ||
+        compact.code.address % 32 == 0 ||
+        compact.data.offset - compact.constant.end < 16) {
+      return compact;
+    }
+    final grouped = _layout(null, textAlignment: 32);
+    return grouped.data.end == compact.data.end &&
+            grouped.segmentCount == compact.segmentCount &&
+            aligned(grouped.code.addressEnd, 4096) ==
+                aligned(compact.code.addressEnd, 4096) &&
+            grouped.constantEnd == compact.constantEnd
+        ? grouped
+        : compact;
+  }
+
+  ElfLayout _layout(
+    ElfBaseFixups? packed, {
+    ElfLayout? pageResidues,
+    int textAlignment = 16,
+  }) {
     final packedCount = packed?.sites.length ?? 0;
     return ElfLayout(
       pageBytes: max(
         machine.pageBytes,
         max(constants.alignment, max(constObjects.alignment, data.alignment)),
       ),
-      alignment: max(16, code.alignment),
+      alignment: max(textAlignment, code.alignment),
       constantAlignment: max(16, constants.alignment),
       objectAlignment: max(code.alignment, constObjects.alignment),
       dataAlignment: max(code.alignment, data.alignment),
