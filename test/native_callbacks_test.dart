@@ -54,12 +54,15 @@ void main() {
         stderr: '',
       ));
       if (name == 'local') {
-        final wrong = await runTestProgram(
-          exe,
-          arguments: ['wrong'],
-          workingDirectory: work,
-        );
-        expect(wrong?.exitCode, 73, reason: wrong?.stderr);
+        for (final block in [false, if (Platform.isLinux) true]) {
+          final wrong = await runTestProgram(
+            exe,
+            arguments: ['wrong'],
+            workingDirectory: work,
+            environment: {if (block) 'BLOCK_SIGABRT': '1'},
+          );
+          expect(wrong?.exitCode, 73, reason: wrong?.stderr);
+        }
       }
     });
   }

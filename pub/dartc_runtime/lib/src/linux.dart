@@ -1,6 +1,9 @@
 part of '../dartc_runtime.dart';
 
 const linuxThreadId = (library: 'linux', name: 'gettid');
+const _processId = (library: 'linux', name: 'getpid');
+const _sendSignal = (library: 'linux', name: 'tgkill');
+const _signalAction = (library: 'libc', name: 'rt_sigaction');
 const _tryLock = (library: 'libc', name: 'pthread_mutex_trylock');
 const _exchange = (library: 'linux', name: 'exchange');
 const _futex = (library: 'linux', name: 'futex');
@@ -9,6 +12,7 @@ const _notify = (library: 'linux', name: 'notify');
 /// Only these services can extend the worker dispatcher's call stack.
 /// All their other calls are frameless leaves.
 const linuxWorkerServices = {
+  abortProcess: _abortLinux,
   _mutexLock: _lockWord,
   _mutexUnlock: _unlockWord,
   _wait: _waitOnQueue,
@@ -172,6 +176,9 @@ LirFunction _releaseNative(bool slots) {
 }
 
 const linuxServiceCalls = {
+  _processId: 0,
+  _sendSignal: 3,
+  _signalAction: 4,
   linuxThreadId: 0,
   _exit: 1,
   _exitGroup: 1,
@@ -190,6 +197,29 @@ const linuxServiceCalls = {
   _signalMask: 4,
   _clone: 3,
 };
+
+/// Keep the caller's SIGABRT handler, including one that exits the process.
+/// It must run on the failing thread even if the thread inherited a blocked
+/// signal. If it returns, or the disposition was ignore, restore the default
+/// and signal this thread once more. Never resume a failed native entry.
+LirFunction _abortLinux() {
+  const sigabrt = 6, unblock = 1;
+  final f = WordBuilder(abortProcess), b = f.block();
+  final zero = b.number(0), bytes = b.number(8), signal = b.number(sigabrt);
+  final buffer = b.add(StackSpace(32));
+  b.write(buffer, 0, b.number(1 << (sigabrt - 1)));
+  b.call(_signalMask, [b.number(unblock), buffer, zero, bytes]);
+  final pid = b.call(_processId, []), tid = b.call(linuxThreadId, []);
+  b.call(_sendSignal, [pid, tid, signal]);
+  // SIG_DFL, flags, restorer and kernel signal mask are all zero.
+  for (final offset in [0, 8, 16, 24]) {
+    b.write(buffer, offset, zero);
+  }
+  b.call(_signalAction, [signal, buffer, zero, bytes]);
+  b.call(_sendSignal, [pid, tid, signal]);
+  b.end = Return(b.call(_exitGroup, [b.number(128 + sigabrt)]));
+  return f.finish();
+}
 
 const _waitPrivate = 128, _wakePrivate = 129;
 

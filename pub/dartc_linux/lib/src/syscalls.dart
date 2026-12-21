@@ -4,7 +4,6 @@ part of '../dartc_linux.dart';
 /// import a C routine of the same name, so the caller assigns the label.
 Fragment? linuxLeaf(ElfMachine machine, String name, String label) {
   final body = switch (name) {
-    'abort' => _abort(machine),
     'pthread_mutex_trylock' => _atomic(machine, tryLock: true),
     'linux.exchange' => _atomic(machine, tryLock: false),
     'linux.clone' => _clone(machine),
@@ -28,6 +27,8 @@ const _syscalls = {
   'munmap': _Call(215, 11),
   'linux.terminate': _exitGroup,
   'linux.exitGroup': _exitGroup,
+  'linux.getpid': _Call(172, 39),
+  'linux.tgkill': _Call(131, 234),
   'linux.gettid': _Call(178, 186),
   'linux.futex': _Call(98, 202, fourth: true),
   'linux.protect': _protect,
@@ -186,42 +187,4 @@ final class const _Call(
     }
     return a.finish().text;
   }
-}
-
-/// Allocation or an unrecoverable synchronization failure is fatal to the
-/// process. If a host blocks or handles SIGABRT, never resume the failed call.
-TextSection _abort(ElfMachine machine) {
-  const sigabrt = 6;
-  if (machine == .arm64) {
-    final a = Arm64Assembler()
-      ..constant(8, 178) // gettid
-      ..supervisorCall()
-      ..mov(1, 0)
-      ..constant(8, 172) // getpid
-      ..supervisorCall()
-      ..constant(2, sigabrt)
-      ..constant(8, 131) // tgkill
-      ..supervisorCall()
-      ..constant(0, 128 + sigabrt)
-      ..constant(8, _exitGroup.arm64)
-      ..supervisorCall()
-      ..breakpoint();
-    return a.finish().text;
-  }
-  const ax = X64Assembler.rax, di = X64Assembler.rdi;
-  final a = X64Assembler()
-    ..constant(ax, 186) // gettid
-    ..syscall()
-    ..mov(X64Assembler.rsi, ax)
-    ..constant(ax, 39) // getpid
-    ..syscall()
-    ..mov(di, ax)
-    ..constant(X64Assembler.rdx, sigabrt)
-    ..constant(ax, 234) // tgkill
-    ..syscall()
-    ..constant(di, 128 + sigabrt)
-    ..constant(ax, _exitGroup.x64)
-    ..syscall()
-    ..breakpoint();
-  return a.finish().text;
 }

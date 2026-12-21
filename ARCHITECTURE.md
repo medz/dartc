@@ -992,6 +992,18 @@ A [throw](third_party/language/specification/dartLangSpec.tex#L11747-L11790)
 first goes to any matching Dart handler. An exception reaching the native
 boundary returns the registered exceptional value.
 
+Calling the local entry on a different thread aborts the process.
+The [Linux abort path](pub/dartc_runtime/lib/src/linux.dart) unblocks
+only `SIGABRT` on that thread before sending it the signal with
+[`tgkill`](https://man7.org/linux/man-pages/man2/tgkill.2.html).
+The [host's handler](test/callbacks/host.c) can exit there. If the
+handler returns, or if the host ignores the signal, the entry restores
+the [default disposition and raises the signal again](https://man7.org/linux/man-pages/man3/abort.3.html).
+Exiting with status 134 would be observable as a normal exit. It is a
+last resort if signaling fails. The 32 bytes for the action also hold
+the eight-byte mask for the earlier unblock. Both the worker and command
+stack calculations include the abort frame.
+
 A [listener](src/sdk/std/lib/ffi/ffi.dart#L431-L450) has two entries.
 The native sender appends a word and its destination to a FIFO. Darwin
 uses 256-byte blocks. Linux maps a private block of 4096 bytes, the

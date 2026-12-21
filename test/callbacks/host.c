@@ -78,6 +78,11 @@ int64_t consume(int64_t *p) {
 static void aborted(int signal) { _Exit(73); }
 
 static void *wrong(void *data) {
+  if (getenv("BLOCK_SIGABRT")) {
+    sigset_t mask;
+    if (sigemptyset(&mask) || sigaddset(&mask, SIGABRT) ||
+        pthread_sigmask(SIG_BLOCK, &mask, NULL)) _Exit(75);
+  }
   (*(Local *)data)(42);
   return NULL;
 }
