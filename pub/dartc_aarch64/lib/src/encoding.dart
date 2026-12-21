@@ -112,7 +112,7 @@ int storeSized(int t, int n, int bytes, int scaled) =>
     n << 5 |
     (t & 31);
 
-/// Sets the S bit of a register or immediate ADD, recording NZCV.
+/// Sets the S bit of a register or immediate ADD or SUB, recording NZCV.
 int settingAddFlags(int add) => add | 1 << 29;
 
 /// AND and ANDS differ only in opc, for both immediate and register forms.

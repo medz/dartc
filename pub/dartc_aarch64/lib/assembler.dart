@@ -31,6 +31,7 @@ enum Neon(final int opcode) {
   fcmgt2d(0x6ee0e400),
   cmeq4s(0x6ea08c00),
   cmgt4s(0x4ea03400),
+  dup16b(0x4e010c00),
   dup4s(0x4e040400),
   neg4s(0x6ea0b800),
   sshl4s(0x4ea04400),
@@ -174,6 +175,12 @@ final class Arm64Assembler([super.calls]) extends Assembler {
           ? a64.compareNegated(n, -value)
           : a64.compareImmediate(n, value),
     );
+  }
+
+  /// Subtract an unsigned 12-bit value and set NZCV from the result.
+  void subsImmediate(int d, int n, int value) {
+    if (value < 0 || value >= 4096) throw RangeError.value(value);
+    _emit(a64.settingAddFlags(a64.subImmediate(d, n, value)));
   }
 
   static bool isAddable(int value) => value > -(1 << 24) && value < 1 << 24;
@@ -356,6 +363,9 @@ final class Arm64Assembler([super.calls]) extends Assembler {
   void storeIndexed(int t, int n, int m, {bool float = false}) =>
       _emit(_indexed(a64.store(float ? t + a64.d0 : t, n, 0), m, false));
 
+  void storeByteAt(int t, int n, int m) =>
+      _emit(a64.byteAtIndex(t, n, m, load: false));
+
   void storeWidth(
     Access width,
     int t,
@@ -374,6 +384,10 @@ final class Arm64Assembler([super.calls]) extends Assembler {
 
   void neon(Neon op, int d, int n, [int m = 0]) =>
       _registers(op.opcode, d, n, m);
+
+  /// STR of a 128-bit register at [n] plus an optional byte index.
+  void storeVector(int t, int n, {int? index}) =>
+      _registers(index == null ? 0x3d800000 : 0x3ca06800, t, n, index ?? 0);
 
   static bool vectorReaches(int offset) => offset.bitLength < 9;
 

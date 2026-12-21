@@ -11,6 +11,7 @@ TextSection _bytes(
   bool overlap = false,
 }) {
   if (machine == .x64) return _x64Bytes(fill, overlap);
+  if (fill) return _armFill();
   // x0 is the result. x3 advances with the destination and x1 with the
   // source. Unsigned subtraction selects a backwards copy precisely when
   // the destination starts inside the source at a higher address.
@@ -25,28 +26,46 @@ TextSection _bytes(
       ..jumpIf(.hs, forward)
       ..add(3, 3, 2)
       ..add(1, 1, 2);
-    _armBytes(a, fill: false, backward: true, align: true);
+    _armCopy(a, backward: true, align: true);
     a.bind(forward);
   }
-  if (fill) {
-    a
-      ..andImmediate(4, 1, 255)
-      ..constant(5, 0x0101010101010101)
-      ..mul(4, 4, 5);
-  }
-  _armBytes(a, fill: fill, backward: false, align: overlap);
+  _armCopy(a, backward: false, align: overlap);
   a
     ..bind(done)
     ..ret();
   return a.finish().text;
 }
 
-void _armBytes(
-  Arm64Assembler a, {
-  required bool fill,
-  required bool backward,
-  required bool align,
-}) {
+/// This private fill can write the same bytes twice. Cover the first 16
+/// bytes, then descend in whole vectors until the two ranges meet or
+/// overlap. Both paths write the low byte of w1 and return the original x0.
+TextSection _armFill() {
+  final a = Arm64Assembler();
+  final small = a.label(), groups = a.label(), bytes = a.label();
+  final done = a.label();
+  a
+    ..cmpImmediate(2, 16)
+    ..jumpIf(.lo, small)
+    ..neon(.dup16b, 0, 1)
+    ..storeVector(0, 0)
+    ..addSigned(2, 2, -16)
+    ..bind(groups)
+    ..storeVector(0, 0, index: 2)
+    ..subsImmediate(2, 2, 16)
+    ..jumpIf(.hi, groups)
+    ..bind(done)
+    ..ret()
+    ..bind(small)
+    ..jumpIfZero(2, done)
+    ..bind(bytes)
+    ..addSigned(2, 2, -1)
+    ..storeByteAt(1, 0, 2)
+    ..jumpIfZero(2, bytes, isZero: false)
+    ..ret();
+  return a.finish().text;
+}
+
+void _armCopy(Arm64Assembler a, {required bool backward, required bool align}) {
   final start = a.label(), pairs = a.label(), tail = a.label();
   final bytes = a.label(), done = a.label();
   a.bind(start);
@@ -62,17 +81,15 @@ void _armBytes(
   a
     ..bind(pairs)
     ..cmpImmediate(2, 16)
-    ..jumpIf(.lo, tail);
-  if (!fill) a.stepPair(4, 5, 1, load: true, backward: backward);
-  a
-    ..stepPair(4, fill ? 4 : 5, 3, load: false, backward: backward)
+    ..jumpIf(.lo, tail)
+    ..stepPair(4, 5, 1, load: true, backward: backward)
+    ..stepPair(4, 5, 3, load: false, backward: backward)
     ..addSigned(2, 2, -16)
     ..jump(pairs)
     ..bind(tail)
     ..jumpIfZero(2, done)
-    ..bind(bytes);
-  if (!fill) a.stepByte(4, 1, load: true, backward: backward);
-  a
+    ..bind(bytes)
+    ..stepByte(4, 1, load: true, backward: backward)
     ..stepByte(4, 3, load: false, backward: backward)
     ..addSigned(2, 2, -1);
   if (align) {

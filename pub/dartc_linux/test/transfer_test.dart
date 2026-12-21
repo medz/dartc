@@ -8,12 +8,13 @@ import 'package:test/test.dart';
 
 typedef _Buffer = Pointer<Uint8>;
 typedef _Move = _Buffer Function(_Buffer, _Buffer, Size);
+typedef _Fill = _Buffer Function(_Buffer, Int32, Size);
 
 void main() {
   if (!Platform.isLinux) return;
 
   test(
-    'a byte transfer reads the original range and returns its destination',
+    'a byte transfer preserves its neighbours and returns its destination',
     () {
       final machine = switch (Abi.current()) {
         Abi.linuxArm64 => ElfMachine.arm64,
@@ -21,8 +22,11 @@ void main() {
         final other => throw UnsupportedError('$other'),
       };
       final object = NativeObject(
-        TextSection.assemble([linuxByteTransfer(machine, 'move')]),
-        exports: const {'transfer': 'move'},
+        TextSection.assemble([
+          linuxByteTransfer(machine, 'move'),
+          linuxLeaf(machine, 'memset', 'set')!,
+        ]),
+        exports: const {'transfer': 'move', 'fill': 'set'},
       );
       final dir = Directory.systemTemp.createTempSync('dartc-transfer-');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -51,6 +55,17 @@ void main() {
       final memory = allocate(original.length);
       addTearDown(() => release(memory));
       final bytes = memory.asTypedList(original.length);
+      final fill = library
+          .lookupFunction<_Fill, _Buffer Function(_Buffer, int, int)>('fill');
+      for (final length in [0, 1, 15, 16, 17, 31, 32, 33, 47, 48, 49]) {
+        bytes.setAll(0, original);
+        expect(fill(memory + 5, -257, length), memory + 5);
+        expect(
+          bytes,
+          [...original]..fillRange(5, 5 + length, 255),
+          reason: 'fill $length',
+        );
+      }
       for (final delta in [-65, -16, -1, 0, 1, 16, 65]) {
         for (final length in [0, 1, 15, 16, 17, 63, 64, 65, 127, 128, 129]) {
           final from = delta < 0 ? 1 - delta : 1, to = from + delta;

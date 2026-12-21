@@ -99,6 +99,11 @@ void _encodingTests() {
       ..stepPair(4, 5, 3, load: false, backward: false)
       ..stepByte(4, 1, load: true, backward: false)
       ..stepByte(4, 3, load: false, backward: true)
+      ..neon(.dup16b, 0, 1)
+      ..storeVector(0, 0)
+      ..storeVector(0, 0, index: 2)
+      ..subsImmediate(2, 2, 16)
+      ..storeByteAt(1, 0, 2)
       ..addSigned(7, 4, 0x123456);
     final bytes = ByteData.sublistView(a.finish().text.bytes);
     expect(
@@ -119,6 +124,11 @@ void _encodingTests() {
         0xa8811464,
         0x38401424,
         0x381ffc64,
+        0x4e010c20,
+        0x3d800000,
+        0x3ca26800,
+        0xf1004042,
+        0x38226801,
         0x91448c87,
         0x911158e7,
       ],
@@ -127,15 +137,20 @@ void _encodingTests() {
     expect(() => a.load(0, 1, 7), throwsRangeError);
   });
 
-  test('a conditional branch cannot wrap past its positive limit', () {
-    final a = Arm64Assembler(), end = CodeLabel();
-    a.jumpIf(.eq, end);
-    while (a.offset < 1 << 20) {
-      a.ret();
-    }
-    a.bind(end);
-    expect(a.finish, throwsRangeError);
-  });
+  test(
+    'a conditional branch cannot wrap past its positive limit',
+    _branchLimit,
+  );
+}
+
+void _branchLimit() {
+  final a = Arm64Assembler(), end = CodeLabel();
+  a.jumpIf(.eq, end);
+  while (a.offset < 1 << 20) {
+    a.ret();
+  }
+  a.bind(end);
+  expect(a.finish, throwsRangeError);
 }
 
 void _reservation() {
