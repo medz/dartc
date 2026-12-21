@@ -35,6 +35,22 @@ void main() {
           },
         );
 
+        // [For](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18469-L18507),
+        // [while and do](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18696-L18771):
+        // a continue still runs the updates or a do loop's test, a break skips
+        // them, and an empty condition is true.
+        test(
+          'loops carry variables to the next test, strict $strict',
+          () async {
+            final exe = await _compile('loops', strict, optimize);
+            expect(await runTestProgram(exe), (
+              exitCode: 0,
+              stdout: '55\n25\n5\n-1\n5\n1\n127\n28\n51\n',
+              stderr: '',
+            ));
+          },
+        );
+
         test('dartc reports an uncaught marker, strict $strict', () async {
           final exe = await _compile('uncaught', strict, optimize);
           final run = (await runTestProgram(exe, arguments: ['x']))!;
