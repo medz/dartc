@@ -30,26 +30,26 @@ extension on _Builder {
   }
 
   void _declare(VariableDeclarationList variables) {
+    // A self-closing listener is bound by its single assignment below.
+    if (variables.isLate &&
+        variables.isFinal &&
+        _inspects &&
+        variables.variables.every(
+          (v) =>
+              v.initializer == null &&
+              _ffi(v.declaredFragment?.element.type, 'NativeCallable'),
+        )) {
+      return;
+    }
     for (final variable in variables.variables) {
       final element = variable.declaredFragment!.element;
       final init = variable.initializer;
       if (init == null) {
-        if (element.isLate ||
-            !this.element.library.typeSystem.isSubtypeOf(
-              this.element.library.typeProvider.nullType,
-              element.type,
-            )) {
-          throw const _OutsideSlice();
-        }
-        final kind =
-            objects.closed(element.type) ??
-            ((_inspects || _managed) && _valueType(element.type) != null
-                ? _Value.managed
-                : null);
-        if (kind == null) throw const _OutsideSlice();
-        _initialize(element, kind, _define(NullLiteral()));
+        _declareNull(element);
         continue;
       }
+      if (_inspects && executable && _localWatch(element, init)) continue;
+      if (element.isLate) throw const _OutsideSlice();
       if (executable &&
           init is InstanceCreationExpression &&
           _localBytes(element, init)) {
@@ -60,7 +60,17 @@ extension on _Builder {
               _inspects && _linkLocal(element, init))) {
         continue;
       }
+      if (_inspects && _localUnits(element, init)) continue;
       final original = _kind(init);
+      // A command argument is a borrowed word. Naming it does not turn it
+      // into a heap String. Keep the same restricted consumers as args[i].
+      if (original == _Value.argument &&
+          element.isFinal &&
+          element.type.isDartCoreString &&
+          !_cells.containsKey(element)) {
+        _bind(element, _Value.argument, _expression(init));
+        continue;
+      }
       if (_inspects && _representable(original)) {
         final arg = _evaluated(init, element.type);
         _initialize(element, arg.kind, arg.value);
@@ -86,6 +96,23 @@ extension on _Builder {
       );
       _initialize(element, kind, value);
     }
+  }
+
+  void _declareNull(VariableElement element) {
+    if (element.isLate ||
+        !this.element.library.typeSystem.isSubtypeOf(
+          this.element.library.typeProvider.nullType,
+          element.type,
+        )) {
+      throw const _OutsideSlice();
+    }
+    final kind =
+        objects.closed(element.type) ??
+        ((_inspects || _managed) && _valueType(element.type) != null
+            ? _Value.managed
+            : null);
+    if (kind == null) throw const _OutsideSlice();
+    _initialize(element, kind, _define(NullLiteral()));
   }
 
   /// Binds [v] to its first [value], in the word it keeps.
@@ -123,7 +150,9 @@ extension on _Builder {
   /// itself uses the representation common to all the variable's writes.
   ValueId _assignLocal(VariableElement v, Expression rhs) {
     final stored = _kinds[v]!;
-    if (stored == _Value.aggregate || stored == _Value.nativeAddress) {
+    if (stored == _Value.aggregate ||
+        stored == _Value.nativeAddress ||
+        stored == _Value.nativeLibrary) {
       if (_cells.containsKey(v) ||
           _kind(rhs) != stored ||
           !element.library.typeSystem.isSubtypeOf(rhs.staticType!, v.type)) {
@@ -190,4 +219,12 @@ extension on _Builder {
   }
 
   _Value? _returned(ExecutableElement e) => _resultKind(e, closed: _inspects);
+
+  ValueId _assign(SetterElement setter, Expression expression) {
+    final type = setter.formalParameters.single.type;
+    final (result: value, checked: arg) = _incoming(expression, type);
+    final word = _parameter(type, arg);
+    _staticCall(setter, [word.kind], [word.value]);
+    return value;
+  }
 }

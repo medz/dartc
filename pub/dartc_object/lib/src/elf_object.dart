@@ -36,7 +36,7 @@ final class _ElfObject(final NativeObject code, final ElfMachine machine) {
             ..add([for (final _ in code.taken.keys) ...machine.jump]))
           .toBytes(),
       _allocate | _execute,
-      max(machine.textAlignment, code.alignment),
+      max(machine.textAlignment, max(code.alignment, code.text.alignment)),
       code.text.symbols,
     ),
     for (final (name, data, flags) in [

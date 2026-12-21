@@ -44,8 +44,14 @@ extension on _Builder {
     _require(_define(WordEquals(negative, zero)), .range, 'RangeError');
   }
 
-  void _require(ValueId condition, _ExceptionKind kind, String name) {
+  void _require(
+    ValueId condition,
+    _ExceptionKind kind,
+    String name, {
+    bool cold = false,
+  }) {
     final pass = _block(), fail = _block();
+    fail.cold = cold;
     _current.end = Branch(condition, Edge(pass.id), Edge(fail.id));
     _current = fail;
     _failedCheck(kind, name);

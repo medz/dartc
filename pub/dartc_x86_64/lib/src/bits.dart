@@ -16,6 +16,44 @@ extension on MaskOperation {
 }
 
 extension on _Emitter {
+  void _multiply(int d, ValueId left, ValueId right) {
+    if (_immediate(right) case final n?) {
+      final value = _read(left, _tmp);
+      if (_shift(n - 1) case final shift? when shift <= 3) {
+        a.lea(d, Memory(value, index: value, shift: shift));
+      } else {
+        a.imulImmediate(d, value, n);
+      }
+      return;
+    }
+    final r = _read(right, _tmp);
+    if (d == r) {
+      a.imul(d, _read(left, _other));
+    } else {
+      _into(d, left);
+      a.imul(d, r);
+    }
+  }
+
+  void _floating(int d, BinaryF64 op) {
+    final BinaryF64(:operation, :left, :right) = op;
+    // SSE2 overwrites the first operand. Preserve a dying right
+    // operand when its register was assigned to this result.
+    var r = _read(right, _floatRight);
+    if (r == d && left != right) {
+      _copy(_floatRight, r);
+      r = _floatRight;
+    }
+    _into(d, left);
+    final code = switch (operation) {
+      .add => Sse.addsd,
+      .subtract => Sse.subsd,
+      .multiply => Sse.mulsd,
+      .divide => Sse.divsd,
+    };
+    a.sse(code, d - _xmm, r - _xmm);
+  }
+
   // Keep a shared base for repeated accesses on the hot path. A single
   // access can use RIP directly even if a cold arm also uses the base.
   Map<ValueId, String> _relativeBases() {
@@ -478,122 +516,5 @@ extension on _Emitter {
     }
     if ((j - i).isOdd) a.store(zero, at(j - 1), float: true);
     return j;
-  }
-
-  // POPCNT is optional on the baseline target. Sum pairs, nibbles,
-  // then bytes. Multiplication puts the total in the high byte.
-  void _population(int d, ValueId value) {
-    _into(d, value);
-    final shifted = d == _tmp ? _ax : _tmp;
-    if (d == _tmp) _copy(_floatTemp, _ax);
-    void part(int bits) {
-      a
-        ..mov(shifted, d)
-        ..shiftImmediate(.shr, shifted, bits);
-    }
-
-    part(1);
-    a
-      ..constant(_other, 0x5555555555555555)
-      ..binary(.and, shifted, _other)
-      ..binary(.sub, d, shifted);
-    part(2);
-    a
-      ..constant(_other, 0x3333333333333333)
-      ..binary(.and, shifted, _other)
-      ..binary(.and, d, _other)
-      ..binary(.add, d, shifted);
-    part(4);
-    a
-      ..binary(.add, d, shifted)
-      ..constant(_other, 0x0f0f0f0f0f0f0f0f)
-      ..binary(.and, d, _other)
-      ..constant(_other, 0x0101010101010101)
-      ..imul(d, _other)
-      ..shiftImmediate(.shr, d, 56);
-    if (d == _tmp) _copy(_ax, _floatTemp);
-  }
-
-  void _logic(int d, ValueId left, ValueId right, Alu kind) {
-    if (kind == .xor && _immediate(right) == -1) {
-      _into(d, left);
-      a._reg(0xf7, 2, d); // NOT r64
-    } else if (_immediate(right) case final n? when kind == Alu.and) {
-      if (n == 255) {
-        a.extendByte(d, _read(left, _tmp));
-      } else {
-        _into(d, left);
-        // A register AND saves at least three bytes per imm32. Two
-        // such uses pay for loading the six-byte scratch constant.
-        if (n > 127 && alloc.uses(right) > 2) {
-          if (a.literalOf(_other) != n) a.constant(_other, n);
-          a.binary(kind, d, _other);
-        } else {
-          a.binaryImmediate(kind, d, n);
-        }
-      }
-    } else if (alloc.locations[right] == Location.inRegister(d)) {
-      a.binary(kind, d, _read(left, _other));
-    } else {
-      _into(d, left);
-      a.binary(kind, d, _read(right, _other));
-    }
-  }
-
-  void _shiftLeft(int d, ValueId left, ValueId right) {
-    // A single bit needs no fixed count register. Negating it gives
-    // a high mask with the same number of low zeros.
-    final bits = alloc.constants[left];
-    if (bits == 1 || bits == -1) {
-      final index = _read(right, _other);
-      final target = index == d ? _tmp : d;
-      a.binary(.xor, target, target);
-      a.setBit(target, index);
-      if (bits == -1) a.neg(target);
-      _copy(d, target);
-      return;
-    }
-    const cx = X64Assembler.rcx;
-    final count = alloc.locations[right];
-    final save = d != cx && count != const Location.inRegister(cx);
-    // A dying count can share the result. Read it before writing the
-    // destination, unless moving it to RCX would overwrite the input.
-    final aliases = count == Location.inRegister(d);
-    final early =
-        aliases && alloc.locations[left] != const Location.inRegister(cx);
-    final result = d == cx || (aliases && !early) ? _tmp : d;
-    if (!early) _into(result, left);
-    if (save) _copy(_other, cx);
-    _into(cx, right);
-    if (early) _into(result, left);
-    a.shiftByCl(.shl, result);
-    if (save) _copy(cx, _other);
-    _copy(d, result);
-  }
-
-  void _subProduct(int d, ValueId id, SubProductI64 op) {
-    final SubProductI64(:from, :left, :right) = op;
-    if (alloc.constants[right] case final n?
-        when X64Assembler.isImmediate(-n)) {
-      final base = _read(from, _tmp), index = _read(left, _other);
-      final shift = _shift(-n);
-      if (shift != null && shift <= 3) {
-        a.lea(d, Memory(base, index: index, shift: shift));
-      } else if (shift != null &&
-          base != index &&
-          (index == _other || alloc.consumesWord(left, id))) {
-        a.shiftImmediate(.shl, index, shift);
-        if (d == base) return a.binary(.add, d, index);
-        if (d == index) return a.binary(.add, d, base);
-        a.lea(d, Memory(base, index: index));
-      } else {
-        a.imulImmediate(_other, index, -n);
-        a.lea(d, Memory(base, index: _other));
-      }
-    } else {
-      _multiply(_other, left, right);
-      _into(d, from);
-      a.binary(.sub, d, _other);
-    }
   }
 }

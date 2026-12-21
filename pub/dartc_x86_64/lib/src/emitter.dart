@@ -12,13 +12,17 @@ Fragment compileFunction(
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool frameRoots = false,
-}) =>
-    _Emitter(function, symbolOf, isolated, frameRoots: frameRoots).emit(symbol);
+}) => _Emitter(
+  separateProducts(function),
+  symbolOf,
+  isolated,
+  frameRoots: frameRoots,
+).emit(symbol);
 
 /// Supply the ordinary System V result without establishing a call frame.
 Fragment? inlineFragment(LirFunction function, Map<String, int> isolated) {
   final emitter = _Emitter(
-    function,
+    separateProducts(function),
     (d) => d.name,
     isolated,
     fallThrough: true,
@@ -128,7 +132,7 @@ final class _Emitter(
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id, comparison);
     }
-    return Fragment.assembled(symbol, a.finish().text);
+    return _finish(symbol, blocks);
   }
 
   Memory get _incoming =>
@@ -291,9 +295,10 @@ final class _Emitter(
 
   Memory? _indexed(ValueId id, SubProductI64 op, (ValueId, WordOp) next) {
     if (next
-        case (final out, LoadWord(:final address, width: .word, :final offset))
+        case (final out, LoadWord(:final address, :final width, :final offset))
         when address == id && alloc.uses(id) == 1 && alloc.uses(out) != 0) {
       final factor = alloc.constants[op.right];
+      if (width != .word && (width != .half || factor != -2)) return null;
       final shift = _shift(factor?.abs());
       if (shift == null || shift > 3) return null;
       final place = alloc.locations[out]!;
@@ -402,13 +407,12 @@ final class _Emitter(
       case SignedI64ToF64(:final value):
         a.intToFloat(d - _xmm, _read(value, _tmp));
       case ConvertFloat(:final value, :final narrow):
-        a.sse(
-          narrow ? .cvtsd2ss : .cvtss2sd,
-          d - _xmm,
-          _read(value, _floatTemp) - _xmm,
-        );
+        final from = _read(value, _floatTemp) - _xmm;
+        a.sse(narrow ? .cvtsd2ss : .cvtss2sd, d - _xmm, from);
       case SqrtF64(:final value):
         a.sse(.sqrtsd, d - _xmm, _read(value, _floatTemp) - _xmm);
+      case BinaryF64():
+        _floating(d, op);
       case RotateRightI64(:final value, :final bits):
         _into(d, value);
         a.shiftImmediate(.ror, d, bits);
@@ -452,6 +456,8 @@ final class _Emitter(
         _dataAddress(d, id, symbol);
       case FrameAddress():
         a.mov(d, _fp);
+      case LoadF64(:final address, :final offset):
+        a.load(d - _xmm, _access(address, offset), float: true);
       case ThreadPointer():
         a.threadPointer(d);
       case AcquireWord(:final address):
@@ -462,6 +468,7 @@ final class _Emitter(
           ReleaseWord() ||
           LoadWord() ||
           LoadAcquire32() ||
+          ProductF64() ||
           CallAddress() ||
           CallDirect() ||
           StoreWord() ||
@@ -482,25 +489,6 @@ final class _Emitter(
         .._reg(0x31, _dx, _dx, wide: false)
         ..divideUnsigned(_read(right, _other));
       _copy(d, _ax);
-    }
-  }
-
-  void _multiply(int d, ValueId left, ValueId right) {
-    if (_immediate(right) case final n?) {
-      final value = _read(left, _tmp);
-      if (_shift(n - 1) case final shift? when shift <= 3) {
-        a.lea(d, Memory(value, index: value, shift: shift));
-      } else {
-        a.imulImmediate(d, value, n);
-      }
-      return;
-    }
-    final r = _read(right, _tmp);
-    if (d == r) {
-      a.imul(d, _read(left, _other));
-    } else {
-      _into(d, left);
-      a.imul(d, r);
     }
   }
 

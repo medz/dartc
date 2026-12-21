@@ -29,18 +29,7 @@ void main() {
       probe,
     ]);
     expect(cc.exitCode, 0, reason: '${cc.stderr}');
-    if (Platform.isLinux) {
-      trace = '${work.path}/trace';
-      final built = await Process.run('cc', [
-        '-Wall',
-        '-Werror',
-        '-O2',
-        'test/parallel/linux.c',
-        '-o',
-        trace,
-      ]);
-      expect(built.exitCode, 0, reason: '${built.stderr}');
-    }
+    if (Platform.isLinux) trace = await buildTrace(work.path);
   });
 
   Future<void> observe(
@@ -111,62 +100,6 @@ void main() {
   ];
   final parallel = CompileOptions(target: target, parallel: .auto);
 
-  if (Platform.isLinux) {
-    for (final (name, entry, value, event) in [
-      ('owner', 'next.native0', 17, 'signal'),
-      ('inbox', 'receive.native0', 23, 'message'),
-    ]) {
-      test('a live $name sleeps until a $event without a C host', () async {
-        final source = File('test/callbacks/$name.dart').absolute;
-        final program = await build(
-          source.path,
-          options: CompileOptions(target: target, optimizations: {}),
-          contract: SsaExecutableContract(
-            requiredBodies: {
-              for (final fn in ['main', entry])
-                (library: source.uri.toString(), name: fn),
-            },
-          ),
-        );
-        final result = (await runTestProgram(
-          trace,
-          arguments: [program, 'hold'],
-          environment: {'TEST_OWNER_WAIT': '1'},
-        ))!;
-        expect(
-          (result.exitCode, result.stdout, result.stderr),
-          (
-            128 + ProcessSignal.sigterm.signalNumber,
-            '$value\n',
-            'waiting for a $event\n',
-          ),
-        );
-      });
-    }
-
-    test(
-      'a failed command reaps the worker before leaving the process',
-      () async {
-        final program = await build(
-          'test/parallel/shutdown.dart',
-          options: parallel,
-        );
-        final result = (await runTestProgram(
-          trace,
-          arguments: [program, '24000000', '24000001', 'bad'],
-          environment: {'TEST_CPUS': '2'},
-        ))!;
-        expect((result.exitCode, result.stdout), (1, '1954913424\n'));
-        expect(result.stderr, contains('FormatException'));
-        expect(
-          LineSplitter.split(result.stderr)
-              .where((s) => s.startsWith('joined ')),
-          hasLength(1),
-        );
-      },
-    );
-  }
-
   test('the owner sends repeated lines and reports the first error', () async {
     for (final (options, _) in policies) {
       final program = await build(
@@ -187,6 +120,40 @@ void main() {
         expect((run.exitCode, run.stdout), (1, ''));
         expect(run.stderr, matches(RegExp('\\b$error\\b')));
       }
+    }
+  });
+
+  test(
+    'independent calls can carry doubles through numeric services',
+    () async {
+      for (final (options, serial) in policies) {
+        final program = await build(
+          'test/parallel/powers.dart',
+          options: options,
+        );
+        // The two calls return 1/2 and 2. Chaining them takes an odd
+        // number of reciprocals and must stay on the originating thread.
+        await observe(program, '0.25\n', args: ['350001'], serial: serial);
+        await observe(program, '0.5\n', args: ['350001', 'then'], serial: true);
+      }
+    },
+  );
+
+  test('residue tests can branch inside independent counted loops', () async {
+    for (final (options, serial) in policies) {
+      final program = await build(
+        'test/parallel/intervals.dart',
+        options: options,
+      );
+      // In -8..7, 1 and 6 have remainder 1. The Euclidean residue 1.5
+      // occurs for -6, -1 and 4. Each full period therefore adds five.
+      await observe(program, '655360\n', args: ['1048576'], serial: serial);
+      await observe(
+        program,
+        '430080\n',
+        args: ['1048576', 'then'],
+        serial: true,
+      );
     }
   });
 
@@ -508,6 +475,21 @@ void main() {
         options: parallel,
       );
       await observe(program, '6026643383569069600\n', serial: true);
+    },
+  );
+
+  test(
+    'substring checks the range before lending the copy to workers',
+    () async {
+      for (final (options, serial) in policies) {
+        final program = await build(
+          'test/parallel/slices.dart',
+          options: options,
+        );
+        await observe(program, 'true\n', serial: serial);
+        await observe(program, '-1\n', args: ['past'], serial: true);
+        if (!serial) await observe(program, 'true\n', fail: true);
+      }
     },
   );
 

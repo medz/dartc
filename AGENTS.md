@@ -9,7 +9,7 @@ dart test                                     # the product's tests; each pub/ p
 dart test -P conformance                      # co19 through pub/ alone
 dart test -P conformance-mixed                # co19 in the default mixed build; tool/co19_report.dart totals the JSON reports
 dart test -P conformance-both                 # both builds per entry; CO19_SHARD=0/16 selects the first of 16 workers
-cd fuzz && dart run dartc_fuzz --seconds 600  # compares generated programs with the official dart
+cd fuzz && dart run dartc_fuzz --seconds 600  # finds differences from the official dart; the specification decides each
 seed=/absolute/path/to/verified/dartc
 mkdir -p build
 "$seed" tool/build.dart -o build/dartc-build
@@ -30,6 +30,8 @@ macOS ARM64, Linux ARM64 and Linux x64 all select SSA by default for supported e
 ## Rules
 
 - Ground a language requirement in a normative clause of the pinned specification or an adopted feature for the target version. Keep its conditions, including any freedom it gives implementations. For a public library guarantee, use its declaration and documentation comment in `src/sdk/std`, not notes there on how a platform implements it. For FFI, use the C ABI (`dart_api_dl.h`). The official documentation site, SDK examples, implementation notes and output from the official `dart` describe that implementation. Where the official `dart` differs from the specification, an issue decides and the test program tells why with `// official: …`.
+- Agreement with the official `dart` proves nothing, since its bugs agree too. Derive every expected result from a clause.
+- Match optimized C in speed and size. Beating it is not a goal.
 - Design from the language, never from `src/`. How `src/` represents values, calls, errors and the runtime follows the official implementation and is no reference. Code in `pub/` pays only for what the language requires of the program it compiles.
 - Correctness never depends on optimization or on facts about the whole program's heap. Every stage ends for a stated reason, not by a budget or timeout. Later stages never ask earlier ones to start again.
 - What is not supported is refused with its position (`Not supported yet: …`). Never generate code that may be wrong.

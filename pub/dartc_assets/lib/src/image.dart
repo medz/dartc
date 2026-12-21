@@ -1,8 +1,13 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 /// Why programs for [target], such as `macos_arm64`, cannot load [bytes] as
-/// a dynamic library called [name], or null if they can.
-String? libraryMismatch(Uint8List bytes, String name, String target) {
+/// a dynamic library called [name], or the install name or SONAME of one they can.
+({String? problem, String? installName}) inspectLibrary(
+  Uint8List bytes,
+  String name,
+  String target,
+) {
   final data = ByteData.sublistView(bytes);
   final label = target.replaceAll('_', '-');
   final (isMacos, arm64) = switch (target) {
@@ -17,25 +22,31 @@ String? libraryMismatch(Uint8List bytes, String name, String target) {
   final found = isMacos
       ? _machO(data)
       : _elf(data, arm64 ? _elfAarch64 : _elfX64);
-  return switch (found) {
-    null => null,
+  final problem = switch (found) {
+    _Library() => null,
     _MissingSignature() =>
       '$name has no code signature; sign it, for example with codesign -s -.',
     _Other(:final what) => '$name is $what; $label needs $wanted.',
   };
+  return (
+    problem: problem,
+    installName: found is _Library ? found.installName : null,
+  );
 }
 
-sealed class _Mismatch();
+sealed class const _Header();
 
-final class _Other(final String what) extends _Mismatch;
+final class _Library(final String? installName) extends _Header;
 
-final class _MissingSignature() extends _Mismatch;
+final class const _Other(final String what) extends _Header;
+
+final class _MissingSignature() extends _Header;
 
 const _elfX64 = 62, _elfAarch64 = 183;
 
 /// What is wrong with the ELF shared library in [data] for [machine].
-_Mismatch? _elf(ByteData data, int machine) {
-  if (data.lengthInBytes < 20 || data.getUint32(0) != 0x7f454c46) {
+_Header _elf(ByteData data, int machine) {
+  if (data.lengthInBytes < 64 || data.getUint32(0) != 0x7f454c46) {
     return _Other('not an ELF file');
   }
   if (data.getUint8(4) != 2 || data.getUint8(5) != 1) {
@@ -50,15 +61,62 @@ _Mismatch? _elf(ByteData data, int machine) {
   };
   if (found != machine) return _Other('ELF $architecture');
   if (type != 3) return _Other('an ELF $architecture file of type $type');
-  return null;
+  // EI_OSABI can be generic (System V) or name the GNU extensions on Linux.
+  final osAbi = data.getUint8(7);
+  if (osAbi != 0 && osAbi != 3) {
+    return _Other('ELF $architecture for OS ABI $osAbi');
+  }
+  return _elfName(data);
+}
+
+/// The DT_SONAME of a shared library, found as the loader does.
+_Header _elfName(ByteData data) {
+  int word(int at) => data.getUint64(at, .little);
+  bool holds(int at, int size) =>
+      at >= 0 && size >= 0 && at <= data.lengthInBytes - size;
+  const malformed = _Other('a malformed ELF shared library');
+  final table = word(32), count = data.getUint16(56, .little);
+  if (!holds(table, 56 * count)) return malformed;
+  final loads = <(int, int, int)>[];
+  var dynamic = (0, 0);
+  for (var at = table; at < table + 56 * count; at += 56) {
+    final (file, address, size) = (word(at + 8), word(at + 16), word(at + 32));
+    if (!holds(file, size)) return malformed;
+    switch (data.getUint32(at, .little)) {
+      case 1: // PT_LOAD
+        loads.add((address, size, file));
+      case 2: // PT_DYNAMIC
+        dynamic = (file, size);
+    }
+  }
+  int? name, strings;
+  for (var at = dynamic.$1; at + 16 <= dynamic.$1 + dynamic.$2; at += 16) {
+    final tag = word(at);
+    if (tag == 0) break;
+    if (tag == 14) name = word(at + 8);
+    if (tag == 5) strings = word(at + 8);
+  }
+  if (name == null) return _Library(null);
+  for (final (address, size, file) in loads) {
+    final offset = (strings ?? -1) - address + name;
+    if (offset < 0 || offset >= size) continue;
+    final tail = Uint8List.sublistView(data, file + offset, file + size);
+    final end = tail.indexOf(0);
+    if (end < 0) break;
+    return _Library(
+      utf8.decode(Uint8List.sublistView(tail, 0, end), allowMalformed: true),
+    );
+  }
+  return malformed;
 }
 
 const _machOMagic = 0xfeedfacf, _universalMagic = 0xcafebabe;
 const _arm64 = 0x0100000c, _dylib = 6, _codeSignature = 0x1d;
+const _buildVersion = 0x32, _macos = 1, _idDylib = 0xd;
 
 /// What is wrong with the Mach-O arm64 dynamic library in [data], which may
 /// be universal.
-_Mismatch? _machO(ByteData data) {
+_Header _machO(ByteData data) {
   if (data.lengthInBytes >= 8 && data.getUint32(0) == _universalMagic) {
     final count = data.getUint32(4);
     for (var i = 0; i < count; i++) {
@@ -74,7 +132,7 @@ _Mismatch? _machO(ByteData data) {
   return _thinMachO(data);
 }
 
-_Mismatch? _thinMachO(ByteData data) {
+_Header _thinMachO(ByteData data) {
   if (data.lengthInBytes < 32 || data.getUint32(0, .little) != _machOMagic) {
     return _Other('not a 64-bit Mach-O file');
   }
@@ -87,12 +145,55 @@ _Mismatch? _thinMachO(ByteData data) {
   final type = data.getUint32(12, .little);
   if (type != _dylib) return _Other('a Mach-O arm64 file of type $type');
   final count = data.getUint32(16, .little);
+  final end = 32 + data.getUint32(20, .little);
+  if (end > data.lengthInBytes) return _Other('a truncated Mach-O file');
+  var signed = false;
+  String? installName;
+  int? platform;
   var at = 32;
-  for (var i = 0; i < count && at + 8 <= data.lengthInBytes; i++) {
-    if (data.getUint32(at, .little) == _codeSignature) return null;
+  for (var i = 0; i < count; i++) {
+    if (at + 8 > end) return _Other('a truncated Mach-O load command');
+    final command = data.getUint32(at, .little);
     final size = data.getUint32(at + 4, .little);
-    if (size < 8) break;
+    final minimum = switch (command) {
+      _buildVersion || _idDylib => 24,
+      _codeSignature => 16,
+      _ => 8,
+    };
+    if (size < minimum || at + size > end) {
+      return _Other('a malformed Mach-O load command');
+    }
+    if (command == _codeSignature) signed = true;
+    if (command == _idDylib) {
+      // mach-o/loader.h, dylib_command. The offset of the name counts from
+      // the start of the command.
+      final offset = data.getUint32(at + 8, .little);
+      final length = offset < size
+          ? Uint8List.sublistView(data, at + offset, at + size).indexOf(0)
+          : -1;
+      if (length < 0) return _Other('a malformed Mach-O install name');
+      installName = utf8.decode(
+        Uint8List.sublistView(data, at + offset, at + offset + length),
+        allowMalformed: true,
+      );
+    }
+    // An image can target more than one platform. A macOS declaration
+    // suffices, regardless of its position relative to the signature.
+    if (platform != _macos) {
+      platform = switch (command) {
+        _buildVersion => data.getUint32(at + 8, .little),
+        // LC_VERSION_MIN_* precedes LC_BUILD_VERSION.
+        0x24 => _macos,
+        0x25 => 2, // iOS
+        0x2f => 3, // tvOS
+        0x30 => 4, // watchOS
+        _ => platform,
+      };
+    }
     at += size;
   }
-  return _MissingSignature();
+  if (platform != null && platform != _macos) {
+    return _Other('Mach-O arm64 for platform $platform');
+  }
+  return signed ? _Library(installName) : _MissingSignature();
 }

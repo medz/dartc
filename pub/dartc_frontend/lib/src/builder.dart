@@ -46,6 +46,8 @@ final class _Builder(
   _TestedReceiver? _tested;
   final _locals = <Element, ValueId>{};
   final _byteLists = <Element, _ByteList>{};
+  Map<Element, ValueId>? _watches;
+  late final _unitViews = <Element, ValueId>{};
   late final _foreignFunctions = <Element, ForeignPrototype>{};
   Map<ValueId, Expression>? _nativeResults;
   final _kinds = <Element, _Kind>{};
@@ -160,6 +162,8 @@ final class _Builder(
       throw const _OutsideSlice();
     }
     final kind = _kind(expression);
+    // The open/closed state of a library belongs to this activation.
+    if (kind == _Value.nativeLibrary) throw const _OutsideSlice();
     if (_managed && _representation(element.returnType) == .managed) {
       if (kind != _Value.managed &&
               kind is! _Instances &&
@@ -265,19 +269,8 @@ final class _Builder(
       case FunctionDeclarationStatement() when _inspects:
         // A local function uses this activation's context at each reference.
         return false;
-      case VariableDeclarationStatement(:final variables)
-          when !variables.isLate:
+      case VariableDeclarationStatement(:final variables):
         _declare(variables);
-        return false;
-      case VariableDeclarationStatement(:final variables)
-          when _inspects &&
-              variables.isFinal &&
-              variables.variables.every(
-                (v) =>
-                    v.initializer == null &&
-                    _ffi(v.declaredFragment?.element.type, 'NativeCallable'),
-              ):
-        // A self-closing listener is bound by its single assignment below.
         return false;
       case ReturnStatement(expression: final value?):
         if (_void) {
@@ -289,16 +282,16 @@ final class _Builder(
       case ReturnStatement() when _void:
         _finishVoid();
         return true;
-      case ForStatement(:final forLoopParts)
-          when forLoopParts is ForPartsWithDeclarations:
-        _for(statement, forLoopParts);
-        return false;
+      case ForStatement(:final ForParts forLoopParts):
+        return _for(statement, forLoopParts);
+      case WhileStatement(:final condition, :final body):
+        return _loop(statement, body, condition);
+      case DoStatement(:final condition, :final body):
+        return _loop(statement, body, condition, testsFirst: false);
+      case BreakStatement(label: null):
+        return _leave(_iteration?.exits);
       case ContinueStatement(label: null):
-        final loop = _iteration;
-        if (loop == null) throw const _OutsideSlice();
-        _lastUses(loop.retained);
-        loop.steps.add((_current, _values(loop.variables)));
-        return true;
+        return _leave(_iteration?.steps);
       case ExpressionStatement(:final expression):
         // Discarding an expression never inspects its result word.
         _expression(expression, passing: true);
@@ -350,6 +343,7 @@ final class _Builder(
         if (_firstGuard(node) case final source?) {
           return _shorted(node, source);
         }
+        if (_stringExpression(node) case final value?) return value;
       }
       if (_argumentAccess(node) case final access?) {
         return _readArgument(access);
@@ -358,8 +352,19 @@ final class _Builder(
       if (_byteLists.isNotEmpty && node is! SimpleIdentifier) {
         if (_byteExpression(node) case final value?) return value;
       }
+      if (_inspects && executable) {
+        if (_watches != null) {
+          if (_watchAccess(node) case final value?) return value;
+        }
+        if (node is MethodInvocation) {
+          if (_stderrLine(node) case final value?) return value;
+        }
+      }
       if (sources.foreign != null) {
         if (_foreignExpression(node) case final value?) return value;
+      }
+      if (_floatingRemainder(node) case (final fn, final x, final y)) {
+        return _define(NumericCall(fn, [_asDouble(x), _asDouble(y)]));
       }
       return _expressionBody(node);
     });
@@ -509,9 +514,13 @@ final class _Builder(
   ValueId _binary(BinaryExpression node) {
     final left = _expression(node.leftOperand);
     final right = _expression(node.rightOperand);
-    if (node.rightOperand.unParenthesized case IntegerLiteral(value: final d?)
-        when node.operator.lexeme == '%' && d > 0) {
-      return _define(IntModulo(left, right));
+    if (_current.definitions.lastOrNull
+        case (final id, IntLiteral(:final value))
+        when id == right && value > 0) {
+      if (node.operator.lexeme == '%') return _define(IntModulo(left, right));
+      if (node.operator.lexeme == '~/') {
+        return _define(IntQuotient(left, right));
+      }
     }
     if (node.operator.lexeme == '<<') {
       _nonnegative(right);
@@ -587,13 +596,5 @@ final class _Builder(
       if (a != null) (yesExit, [...after, a]),
       if (b != null) (_current, [..._values(variables), b]),
     ]).last;
-  }
-
-  ValueId _assign(SetterElement setter, Expression expression) {
-    final type = setter.formalParameters.single.type;
-    final (result: value, checked: arg) = _incoming(expression, type);
-    final word = _parameter(type, arg);
-    _staticCall(setter, [word.kind], [word.value]);
-    return value;
   }
 }

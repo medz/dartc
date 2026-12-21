@@ -15,7 +15,8 @@ extension on _Builder {
     Expression? first;
     while (node != _tested?.source) {
       switch (node) {
-        case PropertyAccess(target: final target?, :final isNullAware) ||
+        case IndexExpression(target: final target?, :final isNullAware) ||
+            PropertyAccess(target: final target?, :final isNullAware) ||
             MethodInvocation(target: final target?, :final isNullAware):
           if (isNullAware && target != _tested?.source) first = target;
           node = target;
@@ -26,8 +27,6 @@ extension on _Builder {
         case PrefixExpression(:final operand, :final operator)
             when operator.lexeme == '++' || operator.lexeme == '--':
           node = operand;
-        case IndexExpression(target: final target?):
-          node = target;
         case FunctionExpressionInvocation(:final function):
           node = function;
         default:

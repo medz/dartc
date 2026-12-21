@@ -39,7 +39,7 @@ Fragment _releaseHeap(Target target, _ExportPlan plan) {
     ..add(CallDirect(disposeHeap, []))
     ..end = Jump(done.edge());
   done.end = Return(done.number(0));
-  return _compileFunction(
+  return emitNativeFunction(
     target,
     builder.finish(),
     _releaseSymbol,
@@ -178,7 +178,7 @@ final class _CEntries(
       final lir = plan.order(body.lower(entry: entry), adapter: target);
       assert(_verifyEntry(lir, target, count));
       wrappers.add(
-        _compileFunction(
+        emitNativeFunction(
           platform,
           lir,
           symbol,

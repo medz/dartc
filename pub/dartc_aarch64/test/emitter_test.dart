@@ -21,6 +21,15 @@ List<int> _decode(Uint8List code) {
   return [for (var i = 0; i < code.length; i += 4) data.getUint32(i, .little)];
 }
 
+void _floatingTests() {
+  test(
+    'explicit fused products preserve the sign of the third term',
+    _products,
+  );
+  test('binary64 loads pair in the floating register bank', _floatingPair);
+  test('FMOV immediate requires the exact exponent and fraction', _immediate);
+}
+
 void main() {
   test('an indexed exclusive-or in memory preserves the other bits', _toggle);
   test(
@@ -28,6 +37,8 @@ void main() {
     _acquire,
   );
   test('the System V thread pointer comes from TPIDR_EL0', _thread);
+  test('a halfword index scales by two and zero extends', _indexHalfword);
+  _floatingTests();
 
   test('atomic increments return the ticket on both ARM64 baselines', _ticket);
 
@@ -69,32 +80,9 @@ void main() {
 
   test('a predicted hit falls through to the walk test', _walk);
 
-  test('a shifted sum may replace only a private product', () {
-    List<int> instructions(int factor, {bool keep = false}) {
-      const id = (library: 'test', name: 'scale');
-      const v = ValueId.new;
-      final fn = LirFunction(id, [
-        BasicBlock(
-          const BlockId(0),
-          [v(0), v(1)],
-          [
-            (v(2), ConstI64(factor)),
-            (v(3), MulI64(v(0), v(2))),
-            (v(4), AddI64(v(3), v(1))),
-            if (keep) (v(5), SubI64(v(4), v(3))),
-          ],
-          Return(v(keep ? 5 : 4)),
-        ),
-      ]);
-      return _words(fn);
-    }
+  test('a mask and a shift select a bit field in one operation', _fields);
 
-    // SUB X17, X1, X0 and ADD X0, X17, X0, LSL #5.
-    expect(instructions(31), [0xcb000031, 0x8b001620, 0xd65f03c0]);
-    expect(instructions(128), [0x8b001c20, 0xd65f03c0]); // ADD X0,X1,X0,LSL #7
-    expect(instructions(33).first, 0x8b001400); // ADD X0, X0, X0, LSL #5
-    expect(instructions(31, keep: true), isNot(contains(0xcb000031)));
-  });
+  test('a shifted sum may replace only a private product', _sums);
 }
 
 void _thread() {
@@ -398,4 +386,170 @@ void _acquire() {
   // LDAR Wt, [Xn] has no displacement. Relocate the ADD after ADRP.
   expect(words[1] & 0xffc00000, 0x91000000);
   expect(words.where((w) => w & 0xfffffc00 == 0x88dffc00), hasLength(2));
+}
+
+void _indexHalfword() {
+  const v = ValueId.new;
+  for (final scale in [-2, -1]) {
+    final f = LirFunction(
+      (library: 'test', name: 'unit'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1)],
+          [
+            (v(2), ConstI64(scale)),
+            (v(3), SubProductI64(v(0), v(1), v(2))),
+            (v(4), LoadWord(v(3), .half)),
+          ],
+          Return(v(4)),
+        ),
+      ],
+    );
+    // LDRH W0, [X0, X1, LSL #1] is invalid for a byte offset.
+    final words = _words(f);
+    if (scale == -2) {
+      expect(words, [0x78617800, 0xd65f03c0]);
+    } else {
+      expect(words, isNot(contains(0x78617800)));
+    }
+  }
+}
+
+void _floatingPair() {
+  const v = ValueId.new;
+  final f = LirFunction(
+    (library: 'test', name: 'difference'),
+    [
+      BasicBlock(
+        const BlockId(0),
+        [v(0)],
+        [
+          (v(1), LoadF64(v(0), 16)),
+          (v(2), LoadF64(v(0), 24)),
+          (v(3), BinaryF64(.subtract, v(1), v(2))),
+        ],
+        Return(v(3)),
+      ),
+    ],
+    signature: const CallSignature(returnsDouble: true),
+  );
+  // LDP D0,D1,[X0,#16] and FSUB D0,D0,D1.
+  expect(_words(f).take(2), [0x6d410400, 0x1e613800]);
+}
+
+void _immediate() {
+  const v = ValueId(0);
+  List<int> load(int bits) => _words(
+    LirFunction(
+      (library: 'test', name: 'literal'),
+      [
+        BasicBlock(const BlockId(0), [], [(v, ConstI64(bits))], Return(v)),
+      ],
+      signature: const CallSignature(returnsDouble: true),
+    ),
+  );
+
+  // The encodable range includes 1/8 and -31 but excludes 32.
+  expect(load(0x3fc0000000000000), [0x1e681000, 0xd65f03c0]);
+  expect(load(0xc03f000000000000), [0x1e77f000, 0xd65f03c0]);
+  expect(load(0x4040000000000000).length, greaterThan(2));
+  expect(load(0x3ff0000000000001).length, greaterThan(2));
+  expect(load(0), [0x9e6703e0, 0xd65f03c0]);
+  expect(load(1 << 63).length, greaterThan(2));
+}
+
+void _products() {
+  const v = ValueId.new;
+  for (final mode in ProductMode.values) {
+    final f = LirFunction(
+      (library: 'test', name: mode.name),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1), v(2)],
+          [(v(3), ProductF64(mode, v(0), v(1), v(2)))],
+          Return(v(3)),
+        ),
+      ],
+      signature: const CallSignature(doubles: {0, 1, 2}, returnsDouble: true),
+    );
+    // FMADD, FNMSUB and FMSUB D0,D0,D1,D2.
+    expect(_words(f), [
+      switch (mode) {
+        .accumulate => 0x1f410800,
+        .residual => 0x1f618800,
+        .correction => 0x1f418800,
+      },
+      0xd65f03c0,
+    ]);
+  }
+}
+
+void _fields() {
+  const v = ValueId.new;
+  List<int> field(List<(ValueId, WordOp)> ops) => _words(
+    LirFunction(
+      (library: 'test', name: 'field'),
+      [
+        BasicBlock(const BlockId(0), [v(0)], ops, Return(ops.last.$1)),
+      ],
+    ),
+  );
+  // UBFX X0, X0, #47, #5.
+  expect(
+    field([
+      (v(1), ConstI64(31)),
+      (v(2), ShiftRightI64(v(0), 47)),
+      (v(3), AndI64(v(2), v(1))),
+    ]),
+    [0xd36fcc00, 0xd65f03c0],
+  );
+  // A count uses its low six bits. UBFX X0, X0, #0, #1.
+  expect(
+    field([
+      (v(1), ConstI64(-1)),
+      (v(2), ShiftLeftI64(v(0), v(1))),
+      (v(3), ShiftRightI64(v(2), 63)),
+    ]),
+    [0xd3400000, 0xd65f03c0],
+  );
+  // UBFX X0, X0, #52, #11.
+  expect(
+    field([
+      (v(1), ConstI64(1)),
+      (v(2), ShiftLeftI64(v(0), v(1))),
+      (v(3), ShiftRightI64(v(2), 53)),
+    ]),
+    [0xd374f800, 0xd65f03c0],
+  );
+}
+
+void _sums() {
+  List<int> instructions(int factor, {bool keep = false}) {
+    const id = (library: 'test', name: 'scale');
+    const v = ValueId.new;
+    final fn = LirFunction(id, [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1)],
+        [
+          (v(2), ConstI64(factor)),
+          (v(3), MulI64(v(0), v(2))),
+          (v(4), AddI64(v(3), v(1))),
+          if (keep) (v(5), SubI64(v(4), v(3))),
+        ],
+        Return(v(keep ? 5 : 4)),
+      ),
+    ]);
+    return _words(fn);
+  }
+
+  // SUB X17, X1, X0 and ADD X0, X17, X0, LSL #5.
+  expect(instructions(31), [0xcb000031, 0x8b001620, 0xd65f03c0]);
+  expect(instructions(128), [0x8b001c20, 0xd65f03c0]); // ADD X0,X1,X0,LSL #7
+  expect(instructions(33).first, 0x8b001400); // ADD X0, X0, X0, LSL #5
+  // MOV X16, #40 and MADD X0, X0, X16, X1.
+  expect(instructions(40), [0xd2800510, 0x9b100400, 0xd65f03c0]);
+  expect(instructions(31, keep: true), isNot(contains(0xcb000031)));
 }

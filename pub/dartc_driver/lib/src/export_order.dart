@@ -102,7 +102,7 @@ Fragment _waitForOrder(Target target) {
     verifyLir(body, {exportLock: 1, exportUnlock: 1});
     return true;
   }());
-  return _compileFunction(
+  return emitNativeFunction(
     target,
     body,
     _serviceSymbol(_waitToPublish),

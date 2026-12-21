@@ -9,13 +9,13 @@ A program names its arguments on a first line `// Arguments: …`. `lists` and `
 [Native parallelism](parallel.md) records earlier measurements of the
 generated serial and threaded programs.
 
+[Native baseline at 1d1636be](native/baseline/README.md) records the
+four artifact kinds on each native host. It separates executed SSA
+bodies, mixed calls and refusals, and lists remaining performance gaps.
+
 [Mixed and strict calls](native/mixed_calls.md) covers state, collection,
 the many-object loop, local arithmetic and independent calls. It includes
 the inputs, C and assembly controls, and commands for each comparison.
-
-[Linux command and library dependencies](linux-standalone.md) records
-which generated programs can run in an empty file system, what a C host
-supplies and what the self-hosted compiler still imports.
 
 ## Native references
 

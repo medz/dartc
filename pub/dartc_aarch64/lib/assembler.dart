@@ -248,10 +248,14 @@ final class Arm64Assembler([super.calls]) extends Assembler {
   void orrImmediate(int d, int n, int value) => _logical(.orr, d, n, value);
   void eorImmediate(int d, int n, int value) => _logical(.eor, d, n, value);
 
-  void fadd(int d, int n, int m) => _registers(0x1e602800, d, n, m);
-  void fsub(int d, int n, int m) => _registers(0x1e603800, d, n, m);
-  void fmul(int d, int n, int m) => _registers(0x1e600800, d, n, m);
-  void fdiv(int d, int n, int m) => _registers(0x1e601800, d, n, m);
+  void fadd(int d, int n, int m) =>
+      _emit(a64.binaryDouble(.add, d + a64.d0, n + a64.d0, m + a64.d0));
+  void fsub(int d, int n, int m) =>
+      _emit(a64.binaryDouble(.subtract, d + a64.d0, n + a64.d0, m + a64.d0));
+  void fmul(int d, int n, int m) =>
+      _emit(a64.binaryDouble(.multiply, d + a64.d0, n + a64.d0, m + a64.d0));
+  void fdiv(int d, int n, int m) =>
+      _emit(a64.binaryDouble(.divide, d + a64.d0, n + a64.d0, m + a64.d0));
   void fneg(int d, int n) => _registers(0x1e614000, d, n);
   void fsqrt(int d, int n) => _emit(a64.sqrtDouble(d + a64.d0, n + a64.d0));
   void fmov(int d, int n) => _emit(a64.move(d + a64.d0, n + a64.d0));

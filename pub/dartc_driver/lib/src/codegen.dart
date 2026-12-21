@@ -10,11 +10,12 @@ final class _Codegen(
 }) {
   final symbols = <Declaration, String>{};
   final imports = <Declaration, String>{};
-  final _literals = <String, String>{};
+  final _literals = <StringData, String>{};
   Map<String, ConstantData> constants = const {};
   GeneralTags? general;
   final _scalars = <Declaration>{};
   late final Map<Declaration, int>? _signatures;
+  late final _Assets _assets = _Assets(_signatures);
 
   this {
     // Every compilation with asserts on checks its SSA, as tests do.
@@ -24,6 +25,7 @@ final class _Codegen(
     _signatures = verifies
         ? {
             ...libraryServices,
+            ...numericArities,
             _waitToPublish: 1,
             ...threadImports(host: _host, adaptive: false),
             nextTicket: 1,
@@ -62,8 +64,8 @@ final class _Codegen(
     }
   }
 
-  String _literal(String s) =>
-      _literals.putIfAbsent(s, () => 'dartc.string.${_literals.length}');
+  String _literal(StringData data) =>
+      _literals.putIfAbsent(data, () => 'dartc.string.${_literals.length}');
 
   Map<Declaration, int>? _entryArities(
     Map<Declaration, int>? base,
@@ -98,7 +100,7 @@ final class _Codegen(
   ) => (lir) {
     if (legal != null) verifyLir(lir, legal);
     grant?.inspect(lir);
-    final fragment = _compileFunction(
+    final fragment = emitNativeFunction(
       target,
       lir,
       symbol(lir.declaration),
@@ -291,37 +293,6 @@ Stream<MirFunction> _drain(Map<Declaration, MirFunction> bodies) async* {
     yield bodies.remove(id)!;
   }
 }
-
-Fragment _compileFunction(
-  Target target,
-  LirFunction function,
-  String symbol,
-  String Function(Declaration) symbolOf, {
-  Map<String, int> isolated = const {},
-  bool hostLinked = false,
-  bool frameRoots = false,
-}) => switch (target.architecture) {
-  .x64 => x64.compileFunction(
-    function,
-    symbol,
-    symbolOf,
-    isolated: isolated,
-    frameRoots: frameRoots,
-  ),
-  .arm64 => compileFunction(
-    function,
-    symbol,
-    symbolOf,
-    isolated: isolated,
-    frameRoots: frameRoots,
-    lse: target == .macosArm64,
-    // Only dartc's Mach-O layout starts the heap state on a page. A host
-    // linker places it anywhere, so each access names its low bits.
-    pageStarts: target == .macosArm64 && !hostLinked
-        ? const {heapState}
-        : const {},
-  ),
-};
 
 /// Inlining can leave the caller as the only reachable user of a tag.
 bool _readsTags(MirFunction body) => body.blocks.any(

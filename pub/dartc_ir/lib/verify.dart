@@ -176,7 +176,7 @@ void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
 
 final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
   final _definitions = <ValueId, (BlockId, int?)>{};
-  final _parents = <BlockId, BlockId>{};
+  late final Dominators<O> _dominators;
 
   Never fail(String reason, [BlockId? block, ValueId? value]) =>
       throw SsaVerificationError(
@@ -221,7 +221,6 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
         _define(value, id, _hasResult(op) ? position : null);
       }
     }
-    final predecessors = {for (final id in blocks.keys) id: <BlockId>[]};
     for (final block in body.blocks) {
       for (final edge in block.end.edges) {
         final target = blocks[edge.block];
@@ -230,10 +229,12 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
         }
         if (edge.block == entry) fail('edge enters the entry block', block.id);
         _checkEdge(block.id, edge, target);
-        predecessors[edge.block]!.add(block.id);
       }
     }
-    _findDominators(blocks, predecessors, entry);
+    _dominators = Dominators(body.blocks);
+    for (final id in blocks.keys) {
+      if (!_dominators.reaches(id)) fail('unreachable block', id);
+    }
     for (final block in body.blocks) {
       final id = block.id;
       for (final (position, (value, operation)) in block.definitions.indexed) {
@@ -254,7 +255,7 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
       for (final edge in block.end.edges) {
         if (structured &&
             order[edge.block]! <= order[id]! &&
-            !_dominates(edge.block, id)) {
+            !_dominators.dominates(edge.block, id)) {
           fail('back edge skips loop header ${edge.block.index}', id);
         }
       }
@@ -320,17 +321,10 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
     if (definedAt == null) fail('operation has no result', block, value);
     if (definedIn == block) {
       if (definedAt < position) return;
-    } else if (_dominates(definedIn, block)) {
+    } else if (_dominators.dominates(definedIn, block)) {
       return;
     }
     fail('definition does not dominate the use', block, value);
-  }
-
-  bool _dominates(BlockId ancestor, BlockId block) {
-    while (block != ancestor && _parents[block] != block) {
-      block = _parents[block]!;
-    }
-    return block == ancestor;
   }
 
   void call(
@@ -356,56 +350,6 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
   void callback(BlockId block, ValueId value, int actual) {
     if (actual != 1) {
       fail('a callback takes one argument, got $actual', block, value);
-    }
-  }
-
-  void _findDominators(
-    Map<BlockId, BasicBlock<O>> blocks,
-    Map<BlockId, List<BlockId>> predecessors,
-    BlockId entry,
-  ) {
-    final visited = <BlockId>{entry}, postorder = <BlockId>[];
-    final pending = [(entry, blocks[entry]!.end.edges.iterator)];
-    while (pending.isNotEmpty) {
-      final (id, successors) = pending.last;
-      if (!successors.moveNext()) {
-        postorder.add(id);
-        pending.removeLast();
-      } else {
-        final next = successors.current.block;
-        if (visited.add(next)) {
-          pending.add((next, blocks[next]!.end.edges.iterator));
-        }
-      }
-    }
-    for (final id in blocks.keys) {
-      if (!visited.contains(id)) fail('unreachable block', id);
-    }
-    final rank = {for (final (i, id) in postorder.indexed) id: i};
-    BlockId commonParent(BlockId a, BlockId b) {
-      while (a != b) {
-        if (rank[a]! < rank[b]!) {
-          a = _parents[a]!;
-        } else {
-          b = _parents[b]!;
-        }
-      }
-      return a;
-    }
-
-    // Reverse postorder gives a known predecessor before every non-entry block.
-    _parents[entry] = entry;
-    for (var changed = true; changed;) {
-      changed = false;
-      for (final block in postorder.reversed.skip(1)) {
-        final parent = predecessors[block]!
-            .where(_parents.containsKey)
-            .reduce(commonParent);
-        if (_parents[block] != parent) {
-          _parents[block] = parent;
-          changed = true;
-        }
-      }
     }
   }
 }

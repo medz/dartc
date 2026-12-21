@@ -58,7 +58,7 @@ members, and each package declares its own dependencies. In this layout,
 | `src/sdk/std/` | Pinned upstream library declarations and sources. Their final location is `std/` after #274. |
 | `third_party/` | Third-party checkouts. The `language/` submodule pins the Dart language specification and adopted feature specifications; `co19/` pins the official conformance suite. |
 | `tool/` | Workspace commands: building dartc with itself, packaging releases and generating library data. |
-| `fuzz/` | A workspace package that compares generated programs built by dartc with the official `dart`. |
+| `fuzz/` | A workspace package that runs generated programs through dartc and the official `dart`. A difference raises a question that the specification answers. |
 | `patches/` | Patches to Pub dependencies in Patchwork's format, including the analyzer patch. |
 | `bench/` | A workspace package that compares executable size, peak RSS and run time for fixed applications and small programs built by dartc and the Dart SDK. |
 | `test/` | co19 through `pub/`, programs that record decisions and regressions, and tests of the command and C callers. |
@@ -98,7 +98,7 @@ own instructions and SSA value types.
 | --- | --- |
 | `dartc_target` (planned) | Share layout, enabled features and calling conventions when the existing target and ABI interfaces need a common description. |
 | `dartc_isa` | Defines the interface that native backends implement for instruction selection and encoding. It describes register classes and aliases, operand constraints, and the registers an instruction reads or writes, including implicit operands. |
-| `dartc_assets` | Decides where executables find the code assets they reference: reads `--asset` supplies, checks each library against the target, and places it in `lib/` beside the executable for a lookup table that `dart:ffi` consults at run time. |
+| `dartc_assets` | Decides where executables find the code assets they reference: reads `--asset` supplies, checks each library against the target, and places it in `lib/` beside the executable for [native lookup](#code-assets). |
 | `dartc_hooks` | Runs the build hooks of the packages a program reaches, as `package:hooks` defines the protocol: finds them through pub's package config and graph, has dartc compile each hook for this machine, runs them in dependency order with metadata passed on, keeps executables and outputs while their sources, inputs and dependencies stay the same, and gives their code assets to `dartc_assets` as supplies. |
 | `dartc_ffi` | Describes the C-facing types, signatures and symbol names of foreign calls and native exports. It writes C headers from those declarations. Native call lowering uses the same signatures with the selected target ABI. |
 | `dartc_runtime` | Supplies target-program code and data for operations that need a runtime helper. Each helper identifies its dependencies. |
@@ -160,6 +160,9 @@ a skipped fixture or an uncalled symbol cannot establish native SSA execution.
 Keep these cases separate in the report. The [command](test/command_test.dart),
 [mixed](test/crossing_test.dart) and [library](test/library_test.dart) tests
 exercise the distinct contracts.
+
+Match equivalent optimized C in speed and size on each host. Beating it is
+not a goal.
 
 Deliver [native parallelism](https://github.com/medz/dartc/issues/392) with
 each capability. Demonstrate actual overlap on eligible work, a required
@@ -354,6 +357,25 @@ travel with function bodies and calls, so the allocator can pass a double in
 an FP register and preserve a live double across another call. The AArch64
 `root` object contains just `fsqrt d0, d0` and `ret`. [Native measurements](https://github.com/medz/dartc/pull/327)
 
+The other [elementary functions](src/sdk/std/lib/math/math.dart#L136)
+and floating [remainders](src/sdk/std/lib/core/num.dart#L126) have
+[Dart definitions](pub/dartc_runtime/lib/src/numbers.dart) that build scalar
+IR. Both emitters submit their existing `NativeObject` to
+[linkNativeExecutable or writeNativeLibrary](pub/dartc_driver/lib/src/output.dart).
+Each `dartc:math.<name>` call requests the target ABI of the corresponding
+[NumericFunction](pub/dartc_ir/lib/ssa.dart). The driver includes each
+reachable body and its read-only data once. Arithmetic has no system
+math library dependency or lookup. An integer power with a nonnegative
+integer exponent keeps its integer result. The runtime decides the sign of
+a variable integer exponent before boxing the result.
+
+Truncating division reduces the significands as integers. The Euclidean
+operation applies its sign and zero rules to that residue. Large angles
+use just the digits of 2/π that can affect the quadrant and reduced angle.
+The elementary functions use separate binary64 operations to preserve
+low terms during reduction and polynomial evaluation. They do not assume
+fused multiply-add or reassociation. [C boundary cases](test/library/numbers.c)
+
 The [driver](pub/dartc_driver/lib/src/codegen.dart) optimizes reachable
 MIR before [selecting native work](#native-parallelism). It emits fragments
 in declaration order. The analyzer, its AST and mutable compiler state stay
@@ -494,7 +516,12 @@ allows a negative answer even with matching fields. Both operands still run.
 code units. A [String object](pub/dartc_runtime/lib/src/strings.dart)
 holds a byte count and one byte per unit if every unit fits, otherwise two.
 Concatenation widens narrow parts as needed and preserves zero padding.
-This invariant lets equality compare tag, size and payload. A UTF-8 view
+This invariant lets equality compare tag, size and payload. A
+[slice](https://github.com/medz/dartc/blob/3c824c52/src/sdk/std/lib/core/string.dart#L354-L367)
+copies its units at the width of its source, so a wide slice can hold only
+narrow units, and a program with slices compares unequal widths by unit. A
+slice read only for its length and units [borrows](pub/dartc_optimize/lib/src/string_slices.dart)
+from its source. A UTF-8 view
 borrowed by a writer must keep its owner alive for the entire call.
 MIR retains the parts until lowering. A [single-use join](pub/dartc_optimize/lib/src/string_outputs.dart)
 of constants and integer conversions consumed only by a write can use
@@ -579,7 +606,6 @@ can still run independently. Its result takes its place in the call
 order at an aligned acquire read of the free lock after C conversion.
 A busy lock sends it through the same wait queue as an exclusive call.
 Other calls retain exclusive access throughout their observable work.
-See the [concurrent caller and counterexample](bench/linux-standalone.md#concurrent-calls-from-c).
 [Host contract](https://github.com/medz/dartc/issues/223) · [Darwin mutex initializers](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h)
 
 ### Whole-library MIR optimization
@@ -605,9 +631,12 @@ named fields in name order. Field expressions still run in source order.
 A counted loop that links each new instance to the previous one becomes a
 single [chain](pub/dartc_optimize/lib/src/chain_loops.dart). Code after the
 loop reads the chain and the counter through a join, never the header's
-entry values. A counted loop exits at a trip that
-[changes nothing](pub/dartc_optimize/lib/src/idle_trips.dart) but the
-counter: every later trip would do the same, so a list walk stops at null.
+entry values.
+
+A String never changes, so one read of its [length](pub/dartc_optimize/lib/src/string_lengths.dart)
+serves everything it dominates, and a read in a loop's header moves before
+the loop. A check that repeats the loop's own test against that length
+disappears.
 
 Lowering [counts](pub/dartc_lowering/lib/src/count_down.dart) a counter
 that only steps by one below an invariant bound down to zero. On AArch64
@@ -919,6 +948,13 @@ The pair occupies the same bytes. All later addresses stay fixed.
 Relocations and caller maps are assigned after placement. The [AMD EPYC 7003 optimization guide, §2.6.1](https://lsferreira.net/public/knowledge-base/x86/upos/amd_zen3.pdf#page=20)
 describes instruction fetch in aligned 16-byte blocks.
 
+x64 processors also deliver decoded instructions by the 64-byte line. A short
+loop that crosses into a second line took twice as long on two generations of
+EPYC. The emitter reports each innermost loop of at most one line, and
+[assembly](pub/dartc_object/lib/src/placement.dart) lets a function wait until
+a position keeps its loops whole. Padding is the last resort. Text with such a
+loop starts on a line.
+
 For a new target, [NativeTypes](pub/dartc_ffi/lib/src/native_types.dart)
 selects the C ABI and the [driver](pub/dartc_driver/lib/src/foreign.dart)
 supplies the loader options. The front end and
@@ -974,6 +1010,44 @@ handles it. A handler for ArgumentError also covers its subtype
 A scalar signature alone gives no ownership or thread-affinity guarantee.
 [Independent Dart work](test/parallel/foreign.dart) can still run on
 workers and join before the native call.
+
+### Code assets
+
+A closed command resolves [native calls](src/sdk/std/lib/ffi/ffi.dart#L2683-L2691)
+only after evaluating their arguments. A successful binding keeps its library
+alive and publishes its address. [Opening a code asset](src/sdk/std/lib/ffi/dynamic_library.dart#L37-L51)
+acquires a separate loader reference. A constant ID needs no index.
+For an argument supplied at run time, compare UTF-8 bytes against the
+referenced supply names and recheck the last match before a binary search.
+A [row](pub/dartc_driver/lib/src/asset_index.dart) holds two offsets
+relative to the start of the table. One selects the key. The other selects
+the flags, the name passed to the loader and a diagnostic. The process
+and bundle choices each need one flag byte only in tables that offer
+that kind of supply. Only a failed open reads the diagnostic.
+
+Bundled names in SSA commands start with `@executable_path/./` on macOS or
+[`$ORIGIN/`](https://gabi.xinuos.com/elf/08-dynamic.html#substitution-sequences)
+on Linux. Passing an already expanded absolute path to
+[`dlopen`](https://man7.org/linux/man-pages/man8/ld.so.8.html)
+would let the loader interpret an executable directory named `$LIB`
+as another substitution. The loader expands the directory once. For
+Linux, [placement](pub/dartc_assets/lib/src/supply.dart) also changes
+the dollar sign of any such token in a bundled filename to `@`, retaining
+the byte length. Both backends and the report use the same name. A
+collision between different source names fails before writing. So does a
+library whose SONAME is the unexpanded name of another placed one, which
+glibc would accept in its place.
+Only an uncaught error needs the directory for display. A failed open of an
+explicit supply cannot try the process. Only a symbol miss after a
+successful open can do that.
+
+dyld also looks for libraries by install name and in the directories of
+`DYLD_LIBRARY_PATH`, with the suffixes of `DYLD_IMAGE_SUFFIX`. No install
+name has the spelling above. A command with bundled libraries starts in a
+[check](pub/dartc_driver/lib/src/search_path.dart) that runs before both
+backends. It compares the device and inode of each file those variables
+select with the placed one and refuses to start if they differ. Without
+the variables it costs two `getenv` calls.
 
 ### Native callbacks
 

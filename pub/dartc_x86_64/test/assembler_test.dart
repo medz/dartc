@@ -3,6 +3,18 @@ import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('the accumulator takes a direct full-width immediate', () {
+    final a = X64Assembler()
+      ..binaryImmediate(.and, 0, -(1 << 27))
+      ..binaryImmediate(.and, 0, 255)
+      ..binaryImmediate(.cmp, 0, -128);
+    expect(a.finish().text.bytes, [
+      0x48, 0x25, 0, 0, 0, 0xf8, // AND RAX, -2^27
+      0x25, 255, 0, 0, 0, // AND EAX, 255
+      0x48, 0x83, 0xf8, 0x80, // CMP RAX, -128
+    ]);
+  });
+
   test('only adjacent stores to the result cover its fields', _reservation);
 
   test('leaf growth widens a jump and preserves a tail relocation', () {

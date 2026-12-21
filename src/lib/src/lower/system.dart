@@ -14,7 +14,6 @@ final systemFunctions = {
       },
     ),
   'exit': LirSignature([.i64]),
-  'fmod': LirSignature([.f64, .f64], .f64),
 
   /// write(descriptor, address, count).
   'write': LirSignature([.i64, .ptr, .i64], .i64),
@@ -29,22 +28,23 @@ final systemFunctions = {
   /// snprintf(address, size, format, digits, value), the number of bytes.
   'snprintf': LirSignature([.ptr, .i64, .ptr, .i64, .f64], .i64, true),
 
+  // The driver supplies these local definitions to both entry paths.
+  for (final name in const [
+    'sine',
+    'cosine',
+    'tangent',
+    'arcSine',
+    'arcCosine',
+    'arcTangent',
+    'exponential',
+    'logarithm',
+  ])
+    'dartc:math.$name': LirSignature([.f64], .f64),
+  for (final name in const ['arcTangent2', 'power', 'modulo'])
+    'dartc:math.$name': LirSignature([.f64, .f64], .f64),
+
   /// strtod(address, end).
   'strtod': LirSignature([.ptr, .ptr], .f64),
-
-  for (final name in const [
-    'sin',
-    'cos',
-    'tan',
-    'asin',
-    'acos',
-    'atan',
-    'exp',
-    'log',
-  ])
-    name: LirSignature([.f64], .f64),
-  'atan2': LirSignature([.f64, .f64], .f64),
-  'pow': LirSignature([.f64, .f64], .f64),
 
   /// clock_gettime_nsec_np(clock), nanoseconds.
   'clock_gettime_nsec_np': LirSignature([.i64], .i64),

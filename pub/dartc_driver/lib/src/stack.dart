@@ -20,13 +20,29 @@ _Frame _nativeFrame(MirFunction body, HeapCalls calls) {
       code,
       indirectBytes: 0,
       direct: (id) => switch (id) {
-        allocateObject || allocateBytes || rememberStore => _heapFrames[id]!,
+        allocateObject ||
+        allocateBytes ||
+        allocateString ||
+        rememberStore => _heapFrames[id]!,
         copyString => _commandServiceFrames[id]!,
+        _ when numericServices.containsKey(id) => _numericFrames[id]!,
         _ => 0,
       },
     ),
   );
 }
+
+final _numericFrames = callFrameBounds(
+  [for (final service in numericServices.values) service.build()],
+  indirectBytes: 0,
+  frameBytes: wordServiceFrameBound,
+);
+
+int _numericFrameBound(LirFunction code) => calleeFrameBound(
+  code,
+  indirectBytes: 0,
+  direct: (id) => numericServices.containsKey(id) ? _numericFrames[id]! : 0,
+);
 
 final class _IntegerFrames(final Map<Declaration, MirFunction> bodies) {
   final _frames = <Declaration, _Frame>{};
@@ -80,22 +96,54 @@ final _commandServiceFrames = <Declaration, int>{
       _heapFrames[allocateObject]!,
   detachEvents: wordServiceFrameBound(eventRemoval()),
   consoleLine: consoleFrameBound() + _failureFrames,
+  errorNumber: wordServiceFrameBound(
+    writeDecimalLine(linux: true, error: true),
+  ),
+  monotonicTime: wordServiceFrameBound(sampleClock()),
   decimalText: integerFrameBound(formatDecimal()),
-  stringEquals: wordServiceFrameBound(stringEqualsService()),
+  stringEquals: wordServiceFrameBound(
+    stringEqualsService(wideTag: _anyTags.wide),
+  ),
   copyString: wordServiceFrameBound(copyStringService(_anyTags)),
   integerString:
       wordServiceFrameBound(integerStringService(_anyTags)) +
-      _heapFrames[allocateBytes]!,
+      _heapFrames[allocateString]!,
   floatingString:
       wordServiceFrameBound(floatingStringService(_anyTags)) +
       max(
         wordServiceFrameBound(floatingDigitsService()),
-        _heapFrames[allocateBytes]!,
+        _heapFrames[allocateString]!,
       ),
   stringUtf8:
       wordServiceFrameBound(stringUtf8Service(_anyTags)) +
-      _heapFrames[allocateBytes]!,
+      _heapFrames[allocateString]!,
 };
+
+extension on _Codegen {
+  /// The allocation and copy run sequentially. Charge the dispatch path
+  /// for this target and policy, including its indirect call to a range.
+  Map<Declaration, int> _commandFrames(Iterable<MirFunction> bodies) {
+    if (!bodies.any((f) => f.callees.contains(sliceString))) {
+      return _commandServiceFrames;
+    }
+    final workers = parallel.maximum != 0 && bodies.any(_canSplitSlice);
+    var depth = _heapFrames[allocateString]!;
+    if (workers) {
+      final [move, range] = transferServices(_serviceSymbol, _transferBytes);
+      final bounds = callFrameBounds(
+        [move, range, ..._threadRuntime(true)],
+        indirectBytes: wordServiceFrameBound(range),
+        frameBytes: wordServiceFrameBound,
+      );
+      depth = max(depth, bounds[moveMemory]!);
+    }
+    final slice = sliceStringService(_anyTags, parallel: workers);
+    return {
+      ..._commandServiceFrames,
+      sliceString: wordServiceFrameBound(slice) + depth,
+    };
+  }
+}
 
 // Frame sizes do not depend on tag values.
 const GeneralTags _anyTags = (
@@ -135,6 +183,7 @@ Map<Declaration, int> _heapFrameBounds() {
           settleResources,
           closeResourcesAtExit,
           allocateBytes,
+          allocateString,
         },
       );
   final (:release, :services) = linuxCommandFrames();

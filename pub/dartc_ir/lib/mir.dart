@@ -34,9 +34,12 @@ sealed class MirOp();
 sealed class ForeignOp() extends MirOp;
 
 /// A process may itself provide [service] with the declared native ABI.
-/// The spelling alone says nothing about a named library's definition.
 final class ForeignName(final String text, {final Declaration? service})
     extends ForeignOp;
+
+/// A private zero word until first resolution. A successful address and
+/// its library then remain valid for the lifetime of the command.
+final class ForeignSlot(final String symbol) extends ForeignOp;
 
 final class ForeignRead(
   final ValueId base,
@@ -82,6 +85,12 @@ final class IntegerText(Iterable<String> literals, Iterable<ValueId> values)
 
 final class IntToDouble(final ValueId value) extends MirOp;
 
+final class NumericCall(final NumericFunction function, Iterable<ValueId> args)
+    extends MirOp {
+  final List<ValueId> arguments = .unmodifiable(args);
+  this : assert(args.length == function.arity);
+}
+
 /// The square root of a double under the dart:math contract.
 final class DoubleSqrt(final ValueId value) extends MirOp;
 
@@ -116,10 +125,16 @@ final class IntDoubleEquals(super.left, super.right) extends BinaryWord;
 /// Euclidean remainder. The divisor has been proved strictly positive.
 final class IntModulo(super.left, super.right) extends BinaryWord;
 
+/// Integer quotient rounded toward zero, with a strictly positive divisor.
+final class IntQuotient(super.left, super.right) extends BinaryWord;
+
 /// A checked, nonnegative count. Shifting out all bits yields zero.
 final class IntShiftLeft(super.left, super.right) extends BinaryWord;
 
 final class IntLess(super.left, super.right) extends BinaryWord;
+
+/// Unsigned comparison. A negative index exceeds every valid length.
+final class IntBelow(super.left, super.right) extends BinaryWord;
 
 /// Identity of two references, or equality of two unboxed scalar words.
 final class WordEquals(super.left, super.right) extends BinaryWord;
@@ -201,34 +216,21 @@ final class WriteByte(
   final ValueId value,
 ) extends ByteListOp;
 
-ByteListOp _mapByteList(
-  ByteListOp op,
-  ValueId Function(ValueId) value,
-) => switch (op) {
-  FillBits(:final list, :final start, :final last, :final step, :final bit) =>
-    FillBits(value(list), value(start), value(last), value(step), bit),
-  NewByteList(:final classTag, :final length) => NewByteList(
-    classTag,
-    value(length),
-  ),
-  ScanBytes(:final list, :final start, :final length) => ScanBytes(
-    value(list),
-    value(start),
-    value(length),
-    op.binary,
-  ),
-  CountZeroBytes(:final list, :final start, :final length) => CountZeroBytes(
-    value(list),
-    value(start),
-    value(length),
-  ),
-  ReadByte(:final list, :final index) => ReadByte(value(list), value(index)),
-  WriteByte(:final list, :final index, value: final id) => WriteByte(
-    value(list),
-    value(index),
-    value(id),
-  ),
-};
+ByteListOp _mapByteList(ByteListOp op, ValueId Function(ValueId) id) =>
+    switch (op) {
+      FillBits b => FillBits(
+        id(b.list),
+        id(b.start),
+        id(b.last),
+        id(b.step),
+        b.bit,
+      ),
+      NewByteList b => NewByteList(b.classTag, id(b.length)),
+      ScanBytes b => ScanBytes(id(b.list), id(b.start), id(b.length), b.binary),
+      CountZeroBytes b => CountZeroBytes(id(b.list), id(b.start), id(b.length)),
+      ReadByte b => ReadByte(id(b.list), id(b.index)),
+      WriteByte b => WriteByte(id(b.list), id(b.index), id(b.value)),
+    };
 
 extension AllocationSite on MirOp {
   bool get allocates =>
@@ -249,8 +251,11 @@ extension AllocationSite on MirOp {
   };
 }
 
-/// Scalar cells owned by this activation. The address may be lent to a callee.
-final class NewCells(final int count) extends MirOp;
+/// Frame cells disjoint from [live] areas borrowed across this allocation.
+final class NewCells(final int count, [Iterable<ValueId> live = const []])
+    extends MirOp {
+  final List<ValueId> live = live.isEmpty ? const [] : .unmodifiable(live);
+}
 
 final class ReadCell(final ValueId area, final int slot) extends MirOp;
 
@@ -364,10 +369,13 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   IntAnd() ||
   IntShiftLeft() ||
   IntModulo() ||
+  IntQuotient() ||
   DoubleEquals() ||
+  NumericCall() ||
   IntDoubleEquals() ||
   WordEquals() ||
   IntLess() ||
+  IntBelow() ||
   IsNull() ||
   KeepAlive() ||
   NewInstance() ||
@@ -390,9 +398,12 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
 
 /// The SSA values read by an operation, in order.
 Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
+  NumericCall(:final arguments) => arguments,
   ForeignRead(:final base) => [base],
   ForeignWrite(:final base, :final source) => [base, source],
   ForeignCall(:final address, :final arguments) => [address, ...arguments],
+  NewCells(:final live) => live,
+  ForeignSlot() ||
   ForeignName() ||
   IntLiteral() ||
   NullLiteral() ||
@@ -400,12 +411,13 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   ConstantReference() ||
   FunctionReference() ||
   NewInstance() ||
-  NewCells() ||
   ReadBinding() => const [],
   ToGeneral(:final value) ||
   FromGeneral(:final value) ||
   ValueTag(:final value) ||
+  StringLength(:final value) ||
   WriteString(:final value) => [value],
+  StringUnit(:final value, :final index) => [value, index],
   NewChain(:final length) || NewByteList(:final length) => [length],
   ReadByte(:final list, :final index) => [list, index],
   ScanBytes(:final list, :final start, :final length) ||
@@ -445,15 +457,14 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
 
 /// Rewrites SSA inputs while preserving the operation and its effects.
 MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
-  ForeignRead(:final base, :final offset, :final storage) => ForeignRead(
-    value(base),
-    offset,
-    storage,
-  ),
+  ForeignRead(:final base) => ForeignRead(value(base), op.offset, op.storage),
   ForeignWrite(:final base, :final offset, :final storage, :final source) =>
     ForeignWrite(value(base), offset, storage, value(source)),
   ForeignCall(:final address, :final prototype, :final arguments) =>
     ForeignCall(value(address), prototype, arguments.map(value)),
+  NewCells(:final count, :final live) =>
+    live.isEmpty ? op : NewCells(count, live.map(value)),
+  ForeignSlot() ||
   ForeignName() ||
   IntLiteral() ||
   NullLiteral() ||
@@ -461,7 +472,6 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   ConstantReference() ||
   FunctionReference() ||
   NewInstance() ||
-  NewCells() ||
   ReadBinding() => op,
   KeepAlive(value: final id) => KeepAlive(value(id)),
   NewChain(:final length, :final classTag, :final link, :final values) =>
@@ -490,17 +500,12 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
     WriteField(value(receiver), field, value(id), reference: reference),
   WriteBinding(:final word, value: final id) => WriteBinding(word, value(id)),
   IntToString(value: final arg) => IntToString(value(arg)),
-  IntegerText(:final literals, :final values) => IntegerText(
-    literals,
-    values.map(value),
-  ),
+  IntegerText() => IntegerText(op.literals, op.values.map(value)),
+  NumericCall() => NumericCall(op.function, op.arguments.map(value)),
   IntToDouble(value: final arg) => IntToDouble(value(arg)),
   DoubleSqrt(value: final arg) => DoubleSqrt(value(arg)),
   IsNull(value: final arg) => IsNull(value(arg)),
-  Invoke(:final function, :final arguments) => Invoke(
-    value(function),
-    arguments.map(value),
-  ),
+  Invoke() => Invoke(value(op.function), op.arguments.map(value)),
   BinaryWord(:final left, :final right) => _binary(
     op,
     value(left),
@@ -527,11 +532,13 @@ BinaryWord _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
   IntAdd() => IntAdd(left, right),
   IntSubtract() => IntSubtract(left, right),
   IntLess() => IntLess(left, right),
+  IntBelow() => IntBelow(left, right),
   IntAnd() => IntAnd(left, right),
   DoubleEquals() => DoubleEquals(left, right),
   IntDoubleEquals() => IntDoubleEquals(left, right),
   IntShiftLeft() => IntShiftLeft(left, right),
   IntModulo() => IntModulo(left, right),
+  IntQuotient() => IntQuotient(left, right),
   IntMultiply() => IntMultiply(left, right),
   WordEquals() => WordEquals(left, right),
 };
@@ -553,6 +560,16 @@ final class FromGeneral(final ValueId value, final Scalar to) extends GeneralOp;
 /// The class tag of any general value, including null, ints and bools.
 final class ValueTag(final ValueId value, final GeneralTags tags)
     extends GeneralOp;
+
+/// Length and checked reads count UTF-16 units, including lone surrogates.
+final class StringLength(final ValueId value, final int wideTag)
+    extends GeneralOp;
+
+final class StringUnit(
+  final ValueId value,
+  final ValueId index,
+  final int wideTag,
+) extends GeneralOp;
 
 /// A new immutable String containing the UTF-16 units of each input.
 /// Keep the parts separate until their last observer is known.
@@ -576,12 +593,8 @@ GeneralOp _mapGeneral(GeneralOp op, ValueId Function(ValueId) value) =>
       ),
       FromGeneral(value: final v, :final to) => FromGeneral(value(v), to),
       ValueTag(value: final v, :final tags) => ValueTag(value(v), tags),
-      JoinStrings(:final values, :final tags) => JoinStrings(
-        values.map(value),
-        tags,
-      ),
-      WriteString(value: final v, :final error) => WriteString(
-        value(v),
-        error: error,
-      ),
+      StringLength s => StringLength(value(s.value), s.wideTag),
+      StringUnit s => StringUnit(value(s.value), value(s.index), s.wideTag),
+      JoinStrings s => JoinStrings(s.values.map(value), s.tags),
+      WriteString s => WriteString(value(s.value), error: s.error),
     };

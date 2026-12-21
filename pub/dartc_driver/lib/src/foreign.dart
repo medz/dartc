@@ -111,7 +111,8 @@ extension on ObjectPlan {
 
 /// Resolve target-dependent facts while the analyzer session is alive.
 /// MIR keeps only offsets, widths and the value convention at each call.
-final class _ForeignTypes(Target target) implements ForeignTypes {
+final class _ForeignTypes(Target target, final _Assets assets)
+    implements ForeignTypes {
   final NativeTypes types = NativeTypes(target);
   CAbi get abi => types.abi;
 
@@ -121,6 +122,37 @@ final class _ForeignTypes(Target target) implements ForeignTypes {
     .macos => 0x02 | 0x04,
     .linux => 0x02,
   };
+
+  @override
+  void checkName(String name, AstNode at) {
+    if (nativeNameProblem(name) case final reason?) {
+      final (:path, :line, :column) = _position(at);
+      throw AssetFailure(
+        '$path:$line:$column: Not supported yet: a native name containing '
+        '$reason (${jsonEncode(name)}).',
+      );
+    }
+  }
+
+  @override
+  Declaration codeAsset(String? id) => assets.request(id);
+
+  @override
+  ({Declaration resolver, String slot, ForeignPrototype prototype})? binding(
+    ExecutableElement target,
+    AstNode at,
+  ) {
+    final note = nativeAnnotation(target);
+    if (note == null) return null;
+    checkName(note.symbol, at);
+    checkName(note.asset, at);
+    final type = nativeTypeOf(target);
+    if (type is! FunctionType) return null;
+    final prototype = lookup(type, target.type);
+    if (prototype == null) return null;
+    final resolver = assets.request(note.asset, symbol: note.symbol);
+    return (resolver: resolver, slot: _slot(resolver), prototype: prototype);
+  }
 
   @override
   ForeignStorage? storage(DartType type) {

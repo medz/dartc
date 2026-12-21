@@ -58,10 +58,11 @@ extension _BindingPlan on ObjectPlan {
       return f;
     });
     if (closed && _mir.generalTags != null) {
+      final strings = LeafInliner(locals);
       locals.updateAll((_, body) {
         var available = _uncheckedStackBytes;
         final output = projectStringOutputs(
-          body,
+          strings.borrowSlices(body, maxValues: _maxMirValues),
           locals,
           reserve: (text) {
             final size = textFrameBytes(text);
@@ -82,6 +83,7 @@ extension _BindingPlan on ObjectPlan {
   Map<Declaration, MirFunction> _select(
     Iterable<Declaration> roots, {
     bool scope = false,
+    AssetDemands? assets,
   }) {
     var candidates = _reachable(_functions, roots);
     // A handler omitted from MIR needs a proof on its original callee
@@ -138,7 +140,12 @@ extension _BindingPlan on ObjectPlan {
       final bounded = _integerReturns(
         bodies.values,
         frame: frames.at,
-        knownStackFrames: _mir.entry == null ? const {} : _commandServiceFrames,
+        knownStackFrames: _mir.entry == null
+            ? const {}
+            : {
+                ..._code._commandFrames(bodies.values),
+                ..._code._assets.frames(assets, _code.target),
+              },
       ).boundedStack;
       final unchecked = _references(
         bodies,

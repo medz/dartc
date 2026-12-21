@@ -186,9 +186,14 @@ extension on _Builder {
     _ => throw const _OutsideSlice(),
   };
 
-  ValueId _decimal(Declaration service, ValueId value) => _define(
-    StaticCall(service, [value], signature: stringSignatures[service]!),
-  );
+  ValueId _decimal(Declaration service, ValueId value) {
+    // Conversion allocates a narrow string even in a program without
+    // string constants or boxed arguments.
+    sources._generalTags;
+    return _define(
+      StaticCall(service, [value], signature: stringSignatures[service]!),
+    );
+  }
 
   ValueId _stringConstant(String text) => _define(sources._string(text));
 
@@ -369,15 +374,41 @@ bool _representable(_Kind? kind) =>
     }.contains(kind);
 
 extension on _Builder {
+  /// num.% and num.remainder both produce a double if either operand
+  /// is a double, even when the static result of the expression is num.
+  (NumericFunction, Expression, Expression)? _floatingRemainder(
+    Expression node,
+  ) => switch (node) {
+    BinaryExpression(:final leftOperand, :final rightOperand, :final operator)
+        when operator.lexeme == '%' &&
+            node.element?.library.isDartCore == true &&
+            (_kind(leftOperand) == _Value.floating ||
+                _kind(rightOperand) == _Value.floating) =>
+      (NumericFunction.modulo, leftOperand, rightOperand),
+    MethodInvocation(
+      target: final receiver?,
+      methodName: SimpleIdentifier(
+        name: 'remainder',
+        element: final MethodElement method,
+      ),
+      argumentList: ArgumentList(arguments: [final argument]),
+    )
+        when !node.isNullAware &&
+            !node.isCascaded &&
+            method.library.isDartCore &&
+            (_kind(receiver) == _Value.floating ||
+                _kind(argument.argumentExpression) == _Value.floating) =>
+      (NumericFunction.remainder, receiver, argument.argumentExpression),
+    _ => null,
+  };
+
   ValueId _expressionBody(Expression node) => switch (node) {
-    DoubleLiteral(:final value) when _inspects => _double(value),
-    IntegerLiteral(value: final n?)
-        when _inspects && _kind(node) == _Value.floating =>
+    // An unboxed binary64 word needs no knowledge of a caller's heap.
+    DoubleLiteral(:final value) => _double(value),
+    IntegerLiteral(value: final n?) when _kind(node) == _Value.floating =>
       _double(n.toDouble()),
     PrefixExpression(:final operator, :final operand)
-        when _inspects &&
-            operator.lexeme == '-' &&
-            _kind(operand) == _Value.floating =>
+        when operator.lexeme == '-' && _kind(operand) == _Value.floating =>
       _define(
         IntAdd(_expression(operand), _define(IntLiteral(-0x8000000000000000))),
       ),
@@ -427,6 +458,10 @@ extension on _Builder {
                   _Value.floating,
                 }.contains(_kind(expression)) =>
       _testGeneral(expression, type.type!, inverted: notOperator != null),
+    AsExpression(:final expression, :final type)
+        when _valueType(type.type) == _Value.floating &&
+            _kind(expression) == _Value.floating =>
+      _expression(expression),
     AsExpression(:final expression, :final type)
         when _inspects && _representable(_kind(expression)) =>
       _castGeneral(expression, type.type!),

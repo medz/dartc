@@ -248,7 +248,7 @@ void main() {
         ..writeAsStringSync(
           source.replaceFirst(
             'print(sum);',
-            'do { print(sum); } while (false);',
+            'once: { print(sum); break once; }',
           ),
         );
       const bodies = {'area', 'side', 'larger', 'second', 'link'};
@@ -343,10 +343,10 @@ int _runningSum(int n) {
 }
 
 /// The caller observes each print through its own zone. Both variants
-/// compute the same answer. The mixed callees use a single-trip do loop.
+/// compute the same answer. The mixed callees use a labelled block.
 String _source({required bool mixed}) {
   String once(String effect) =>
-      mixed ? 'do { $effect } while (false);' : effect;
+      mixed ? 'once: { $effect break once; }' : effect;
   final caller = (mixed ? _mixedCaller : _calls).replaceFirst(
     'observedValue(n)',
     mixed ? 'observedValue(n) as int' : 'observedValue(n)',

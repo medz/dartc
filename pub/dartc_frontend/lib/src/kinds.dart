@@ -182,8 +182,22 @@ extension on _Builder {
     if (_inspects) {
       if (node == _tested?.source) return _tested!.kind;
       if (_firstGuard(node) != null) return _Value.managed;
-      // A shortened access has a nullable result, but on this edge
-      // the field still supplies its own unboxed word.
+      // Shortening adds null to the result. On the present edge the
+      // member still supplies its declared word, including a raw unit.
+      if (node == _tested?.terminal) {
+        if (node
+            case MethodInvocation(
+              target: final source?,
+              methodName: SimpleIdentifier(element: final MethodElement method),
+            )
+            when _stringMember(source, method)) {
+          return _precise(method.returnType);
+        }
+        if (node case IndexExpression(element: final method?)
+            when method.library.isDartCore) {
+          return _precise(method.returnType);
+        }
+      }
       if (node
           case PropertyAccess(
                 propertyName: SimpleIdentifier(
@@ -220,6 +234,22 @@ extension on _Builder {
   };
 
   _Kind? _ordinaryKind(Expression node) => switch (node) {
+    // num.unary- preserves the receiver's numeric kind, including
+    // when a call with a num return type produced a scalar.
+    PrefixExpression(:final operand, :final operator)
+        when operator.lexeme == '-' && _kind(operand) == _Value.floating =>
+      _Value.floating,
+    BinaryExpression() ||
+    MethodInvocation() when _floatingRemainder(node) != null => _Value.floating,
+    MethodInvocation(
+      methodName: SimpleIdentifier(
+        element: final TopLevelFunctionElement method,
+      ),
+      :final argumentList,
+    )
+        when method.name == 'pow' &&
+            method.library.uri.toString() == 'dart:math' =>
+      _powerKind(argumentList),
     MethodInvocation(
       target: final source?,
       methodName: SimpleIdentifier(name: 'toString'),

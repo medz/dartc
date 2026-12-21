@@ -269,16 +269,28 @@ void _cpuList(
   );
 }
 
+/// Stopwatch measures elapsed time in nanoseconds. CLOCK_MONOTONIC_RAW
+/// is clock 4 on both Darwin and Linux. On Darwin the ordinary monotonic
+/// clock rounds to microseconds, losing short intervals entirely.
+LirFunction sampleClock() {
+  final f = WordBuilder(monotonicTime);
+  final entry = f.block();
+  entry.end = Return(_nanoseconds(entry, 4));
+  return f.finish();
+}
+
 /// The time the OS took to schedule a new branch matters sooner than the
 /// load average. Recheck at each split, with no global mutable history.
-ValueId _now(WordBlock block, bool linux) {
+ValueId _now(WordBlock block, bool linux) => _nanoseconds(block, linux ? 1 : 6);
+
+ValueId _nanoseconds(WordBlock block, int clock) {
   final sample = block.add(StackSpace(16)), zero = block.number(0);
   block.add(StoreWord(sample, zero, .word));
   block.add(StoreWord(sample, zero, .word, 8));
-  block.add(CallDirect(_clock, [block.number(linux ? 1 : 6), sample]));
+  block.add(CallDirect(_clock, [block.number(clock), sample]));
   final seconds = block.add(LoadWord(sample, .word));
   final nanos = block.add(LoadWord(sample, .word, 8));
   return block.add(
-    AddI64(block.add(MulI64(seconds, block.number(1000000000))), nanos),
+    AddI64(block.add(MulI64(seconds, block.number(ticksPerSecond))), nanos),
   );
 }

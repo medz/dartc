@@ -62,29 +62,24 @@ void main() {
     }
   });
 
-  test('a walk stops changing at the end of its list', () async {
+  // [For](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18469-L18507),
+  // [while and do](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18696-L18771):
+  // a continue still runs the updates or a do loop's test, a break skips
+  // them, and an empty condition is true.
+  test('every loop form carries its variables to the next test', () async {
     for (final optimizations in [
       const <Optimization>{},
       const {...Optimization.values},
     ]) {
       final exe = await build(
-        'test/iteration/walk.dart',
+        'test/iteration/loops.dart',
         options: CompileOptions(target: target, optimizations: optimizations),
       );
-      for (final (length, trips, result) in [
-        ('5', '3', 12),
-        ('5', '5', 15),
-        ('5', '100', 15),
-        ('0', '10', 0),
-        ('3', '0', 0),
-        ('1000', '1000', 500500),
-      ]) {
-        expect(await runTestProgram(exe, arguments: [length, trips]), (
-          exitCode: 0,
-          stdout: '$result\n',
-          stderr: '',
-        ), reason: '$length $trips, $optimizations');
-      }
+      expect(await runTestProgram(exe), (
+        exitCode: 0,
+        stdout: '55\n25\n5\n-1\n5\n1\n127\n28\n51\n',
+        stderr: '',
+      ), reason: '$optimizations');
     }
   });
 }

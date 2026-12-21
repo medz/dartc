@@ -9,89 +9,12 @@ import 'package:dartc_isa/moves.dart' as moves show left, right;
 import 'package:dartc_object/dartc_object.dart';
 
 part 'src/bits.dart';
+part 'src/words.dart';
 part 'src/calls.dart';
 part 'src/branches.dart';
 part 'src/emitter.dart';
+part 'src/opcodes.dart';
 part 'src/registers.dart';
-
-enum X64Condition(final int bits) {
-  below(2),
-  aboveOrEqual(3),
-  equal(4),
-  notEqual(5),
-  belowOrEqual(6),
-  above(7),
-  negative(8),
-  nonNegative(9),
-  parity(10),
-  noParity(11),
-  less(12),
-  greaterOrEqual(13),
-  lessOrEqual(14),
-  greater(15);
-
-  X64Condition get inverse => values[index ^ 1];
-}
-
-/// The same three bits select the register and immediate forms.
-enum Alu(final int bits) {
-  add(0),
-  or(1),
-  and(4),
-  sub(5),
-  xor(6),
-  cmp(7),
-}
-
-enum Shift(final int bits) {
-  ror(1),
-  shl(4),
-  shr(5),
-  sar(7),
-}
-
-/// Register instructions on XMM registers. The high byte of a three-byte
-/// opcode is the mandatory prefix, which precedes REX.
-enum Sse(final int opcode, [final int? predicate]) {
-  sqrtsd(0xf20f51),
-  addsd(0xf20f58),
-  mulsd(0xf20f59),
-  subsd(0xf20f5c),
-  divsd(0xf20f5e),
-  movapd(0x660f28),
-  xorpd(0x660f57),
-  ucomisd(0x660f2e),
-  cvtss2sd(0xf30f5a),
-  cvtsd2ss(0xf20f5a),
-  addps(0x0f58),
-  subps(0x0f5c),
-  mulps(0x0f59),
-  divps(0x0f5e),
-  sqrtps(0x0f51),
-  addpd(0x660f58),
-  subpd(0x660f5c),
-  mulpd(0x660f59),
-  divpd(0x660f5e),
-  sqrtpd(0x660f51),
-  paddd(0x660ffe),
-  psubd(0x660ffa),
-  pand(0x660fdb),
-  por(0x660feb),
-  pxor(0x660fef),
-  cmpeqps(0x0fc2, 0),
-  cmpltps(0x0fc2, 1),
-  cmpleps(0x0fc2, 2),
-  cmpneqps(0x0fc2, 4),
-  pcmpeqd(0x660f76),
-  pcmpgtd(0x660f66),
-  pslld(0x660ff2),
-  psrad(0x660fe2),
-  psrld(0x660fd2),
-  minps(0x0f5d),
-  maxps(0x0f5f),
-  minpd(0x660f5d),
-  maxpd(0x660f5f),
-}
 
 /// A base plus a scaled index and signed byte displacement, or a symbol
 /// relative to the end of the instruction.
@@ -298,7 +221,13 @@ final class X64Assembler([super.calls]) extends Assembler {
     final short = value.bitLength < 8;
     // A nonnegative sign-extended mask already clears the high word.
     // A 32-bit AND has the same result and sign and zero flags.
-    _reg(short ? 0x83 : 0x81, op.bits, d, wide: op != .and || value < 0);
+    final wide = op != .and || value < 0;
+    if (d == rax && !short) {
+      // The accumulator has its own imm32 opcode, without a ModR/M.
+      _opcode(op.bits << 3 | 5, 0, 0, wide: wide);
+    } else {
+      _reg(short ? 0x83 : 0x81, op.bits, d, wide: wide);
+    }
     short ? _byte(value) : _int32(value);
     if (op == .cmp && keepLiteral(at) && value == -1 && literalOf(d) != null) {
       _overflowTest = offset;
@@ -307,8 +236,8 @@ final class X64Assembler([super.calls]) extends Assembler {
 
   void shiftByCl(Shift op, int d) => _reg(0xd3, op.bits, d);
   void shiftImmediate(Shift op, int d, int count) {
-    _reg(0xc1, op.bits, d);
-    _byte(count);
+    _reg(count == 1 ? 0xd1 : 0xc1, op.bits, d);
+    if (count != 1) _byte(count);
   }
 
   void setBit(int d, int index) => _reg(0x0fab, index, d);
@@ -406,8 +335,7 @@ final class X64Assembler([super.calls]) extends Assembler {
   // inverting the low six bits maps bit indices to counts and 127 to 64.
   // A proven nonzero input needs no fallback register.
   void _countZeros(int d, int m, int? scratch, {required bool trailing}) {
-    // Older processors read TZCNT as BSF. The result agrees for every
-    // nonzero word. This path never consumes the instruction's flags.
+    // Older processors read TZCNT as BSF, equal for every nonzero word.
     if (trailing && scratch == null) return tzcnt(d, m);
     if (scratch != null) constant(scratch, trailing ? 64 : 127);
     _reg(trailing ? 0x0fbc : 0x0fbd, d, m);
@@ -539,8 +467,7 @@ final class X64Assembler([super.calls]) extends Assembler {
     _byte(0x05);
   }
 
-  /// CMPXCHG compares EAX with the word at [address]. XCHG with memory
-  /// is already atomic without the explicit LOCK prefix.
+  /// CMPXCHG compares EAX with the word at [address]. XCHG needs no LOCK.
   void compareExchange32(Memory address, int replacement) {
     _byte(0xf0);
     _memory(0x0fb1, replacement, address, wide: false);

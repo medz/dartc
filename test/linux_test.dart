@@ -1,6 +1,7 @@
 @Tags(['native'])
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -9,6 +10,13 @@ import 'support/compile.dart';
 
 void main() {
   if (!Platform.isLinux) return;
+  late final String trace;
+  setUpAll(() async {
+    await setUpFixtures();
+    final work = Directory.systemTemp.createTempSync('dartc-trace-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    trace = await buildTrace(work.path);
+  });
 
   // Inspect the compiler's file before a surrounding C program supplies
   // its own libc, loader or thread library. The library suite also enters
@@ -106,6 +114,59 @@ void main() {
       }
     });
   }
+
+  for (final (name, entry, value, event) in [
+    ('owner', 'next.native0', 17, 'signal'),
+    ('inbox', 'receive.native0', 23, 'message'),
+  ]) {
+    test('a live $name sleeps until a $event without a C host', () async {
+      final source = File('test/callbacks/$name.dart').absolute;
+      final program = await build(
+        source.path,
+        options: CompileOptions(target: target, optimizations: {}),
+        contract: SsaExecutableContract(
+          requiredBodies: {
+            for (final fn in ['main', entry])
+              (library: source.uri.toString(), name: fn),
+          },
+        ),
+      );
+      final result = (await runTestProgram(
+        trace,
+        arguments: [program, 'hold'],
+        environment: {'TEST_OWNER_WAIT': '1'},
+      ))!;
+      expect(
+        (result.exitCode, result.stdout, result.stderr),
+        (
+          128 + ProcessSignal.sigterm.signalNumber,
+          '$value\n',
+          'waiting for a $event\n',
+        ),
+      );
+    });
+  }
+
+  test(
+    'a failed command reaps the worker before leaving the process',
+    () async {
+      final program = await build(
+        'test/parallel/shutdown.dart',
+        options: CompileOptions(target: target, parallel: .auto),
+      );
+      final result = (await runTestProgram(
+        trace,
+        arguments: [program, '24000000', '24000001', 'bad'],
+        environment: {'TEST_CPUS': '2'},
+      ))!;
+      expect((result.exitCode, result.stdout), (1, '1954913424\n'));
+      expect(result.stderr, contains('FormatException'));
+      expect(
+        LineSplitter.split(result.stderr).where((s) => s.startsWith('joined ')),
+        hasLength(1),
+      );
+    },
+  );
 }
 
 Future<void> _order(String directory, String file) async {

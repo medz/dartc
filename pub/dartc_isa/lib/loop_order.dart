@@ -146,8 +146,22 @@ List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
           end.no.block == next.id && end.yes.block == exit)) {
         continue;
       }
-      // Prefer the header position if an inner branch can resume the loop.
-      groups[resumes.contains(step.id) ? test.id : step.id] = [step, test];
+      // A branch selecting the load for this iteration can also serve as
+      // the back edge. Fall through from the load to the step and test.
+      final arm = blocks[i - 1];
+      if (arm.end case Jump(:final edge)
+          when edge.block == step.id &&
+              i - 1 > j + 1 &&
+              !arm.cold &&
+              !placed.contains(arm.id) &&
+              resumes.contains(arm.id) &&
+              arm.definitions.lastOrNull?.$2 is LoadWord) {
+        groups[test.id] = [arm, step, test];
+        placed.add(arm.id);
+      } else {
+        // Prefer the header position if an inner branch can resume the loop.
+        groups[resumes.contains(step.id) ? test.id : step.id] = [step, test];
+      }
     }
     placed.add(step.id);
     placed.add(test.id);
@@ -157,4 +171,40 @@ List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
     for (final b in blocks)
       if (placed.contains(b.id)) ...?groups[b.id] else b,
   ];
+}
+
+/// The first and last position in [blocks] of each loop around no other.
+/// Blocks that rarely run are not part of it.
+Iterable<(int, int)> innerLoops(List<BasicBlock<WordOp>> blocks) sync* {
+  final at = {for (final (i, b) in blocks.indexed) b.id: i};
+  if (!blocks.indexed.any(
+    (b) => b.$2.end.edges.any((e) => at[e.block]! <= b.$1),
+  )) {
+    return;
+  }
+  final dominators = Dominators(blocks);
+  final sources = <BlockId, List<BlockId>>{};
+  final ends = <BlockId, List<BlockId>>{};
+  for (final b in blocks) {
+    if (!dominators.reaches(b.id)) continue;
+    for (final e in b.end.edges) {
+      (sources[e.block] ??= []).add(b.id);
+      if (dominators.dominates(e.block, b.id)) {
+        (ends[e.block] ??= []).add(b.id);
+      }
+    }
+  }
+  for (final MapEntry(key: header, value: pending) in ends.entries) {
+    final body = {header};
+    while (pending.isNotEmpty) {
+      final id = pending.removeLast();
+      if (body.add(id)) pending.addAll(sources[id]!);
+    }
+    if (body.any((id) => id != header && ends.containsKey(id))) continue;
+    final places = [
+      for (final id in body)
+        if (!blocks[at[id]!].cold) at[id]!,
+    ]..sort();
+    if (places.isNotEmpty) yield (places.first, places.last);
+  }
 }

@@ -286,7 +286,7 @@ Object? _step(
       _ => null,
     },
   ),
-  NullLiteral() || IntToDouble() || DoubleSqrt() => null,
+  NullLiteral() || IntToDouble() || DoubleSqrt() || NumericCall() => null,
   ConstructRecord(:final fields) => [for (final field in fields) values[field]],
   ProjectRecord(:final record, :final index) => _project(values[record], index),
   ReadBinding(:final word) => words.read(word),

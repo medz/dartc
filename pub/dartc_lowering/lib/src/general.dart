@@ -14,6 +14,8 @@ extension on _Lowering {
     FromGeneral(:final value, to: .integer) => _unboxInteger(id, value),
     FromGeneral(:final value, to: .boolean) => ShiftRightI64(value, 2),
     ValueTag(:final value, :final tags) => _valueTag(id, value, tags),
+    StringLength(:final value, :final wideTag) => _stringLength(value, wideTag),
+    StringUnit() => _stringUnit(id, op),
     JoinStrings() => _join(id, op),
     WriteString() => _writeString(id, op),
     ToGeneral(:final value, from: .floating, :final boxTag?) => CopyI64(
@@ -47,15 +49,21 @@ extension on _Lowering {
   // num.== accepts both signs of zero and rejects every NaN, even
   // when its complete word equals that of the other operand.
   WordOp _equalDoubles(ValueId a, ValueId b) {
+    // Every nonzero, non-NaN double has a unique representation.
+    final constant = switch ((_sources[a], _sources[b])) {
+      (IntLiteral(:final value), _) ||
+      (_, IntLiteral(:final value)) => value & 0x7fffffffffffffff,
+      _ => 0,
+    };
+    if (constant != 0 && constant <= 0x7ff0000000000000) return EqualI64(a, b);
     final magnitude = _number(0x7fffffffffffffff);
     final absolute = _add(AndI64(a, magnitude));
+    final numeric = UnsignedLessI64(absolute, _number(0x7ff0000000000001));
+    if (a == b) return numeric;
     final bothZero = _add(
       EqualI64(_add(AndI64(_add(OrI64(a, b)), magnitude)), _number(0)),
     );
-    final numeric = _add(
-      UnsignedLessI64(absolute, _number(0x7ff0000000000001)),
-    );
-    return OrI64(bothZero, _add(AndI64(numeric, _add(EqualI64(a, b)))));
+    return OrI64(bothZero, _add(AndI64(_add(numeric), _add(EqualI64(a, b)))));
   }
 
   // An integer converts exactly iff its magnitude spans at most 53
@@ -152,6 +160,50 @@ Map<ValueId, ({bool wide, int? units})> _stringParts(MirFunction body) => {
 };
 
 extension on _Lowering {
+  ({BlockId block, ValueId wide, ValueId? payload}) _view(
+    ValueId value,
+    int tag,
+  ) {
+    if (_stringViews[value] case final view?
+        when _dominators.dominates(view.block, _sourceBlock)) {
+      return view;
+    }
+    final header = _add(LoadWord(value, heapFormat.tagWidth));
+    return _stringViews[value] = (
+      block: _sourceBlock,
+      wide: _add(EqualI64(header, _number(tag))),
+      payload: _indexedStrings.contains(value) ? _payload(value) : null,
+    );
+  }
+
+  WordOp _stringLength(ValueId value, int tag) {
+    final known = _strings[value];
+    if (known?.units case final n?) return ConstI64(n);
+    final size = _add(LoadWord(value, .word, heapFormat.count));
+    if (known != null) {
+      return known.wide ? ShiftRightI64(size, 1) : CopyI64(size);
+    }
+    return SelectI64(_view(value, tag).wide, _down(size, 1), size);
+  }
+
+  WordOp? _stringUnit(ValueId id, StringUnit op) {
+    final known = _strings[op.value], i = op.index;
+    final view = known == null ? _view(op.value, op.wideTag) : null;
+    _add(RetainReference(op.value));
+    final base = view?.payload ?? _payload(op.value);
+    WordOp load(bool wide) {
+      final at = wide ? SubProductI64(base, i, _number(-2)) : AddI64(base, i);
+      return LoadWord(_add(at), wide ? .half : .byte);
+    }
+
+    if (view == null) return load(known!.wide);
+    final small = _label(), large = _label(), join = _label();
+    _split(Branch(view.wide, Edge(large), Edge(small)), large, []);
+    _split(Jump(Edge(join, [_add(load(true))])), small, []);
+    _split(Jump(Edge(join, [_add(load(false))])), join, [id]);
+    return null;
+  }
+
   /// Sum UTF-16 lengths, then convert offsets to bytes at the selected
   /// width. Each part is still an owning reference across the allocation.
   Null _join(ValueId id, JoinStrings op) {
@@ -194,7 +246,7 @@ extension on _Lowering {
         : test == null
         ? narrow
         : select(narrow, _number(tags.wide));
-    _definitions.add((id, _byteStorage(tag, bytes(total))));
+    _definitions.add((id, _storage(allocateString, tag, bytes(total))));
     _covered = {id};
     _allocation = null;
     for (final (i, part) in pieces.indexed) {

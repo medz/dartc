@@ -156,15 +156,22 @@ LirFunction _boundedLine(int maximum, {required bool linux}) {
   return _sendLine(f, append, buffer, length, linux);
 }
 
-LirFunction writeDecimalLine({required bool linux}) {
-  final f = WordBuilder(decimalLine);
+LirFunction writeDecimalLine({required bool linux, bool error = false}) {
+  final f = WordBuilder(error ? errorNumber : decimalLine);
   final start = f.block(1);
   final buffer = start.add(StackSpace(maxDecimalBytes + 1));
   final end = start.offset(buffer, maxDecimalBytes);
   start.add(StoreWord(end, start.number(10), .byte));
   final ready = decimalDigits(f, start, start.parameters.single, end);
   final first = ready.parameters.single;
-  return _sendLine(f, ready, first, ready.add(SubI64(end, first)), linux);
+  return _sendLine(
+    f,
+    ready,
+    first,
+    ready.add(SubI64(end, first)),
+    linux,
+    descriptor: error ? 2 : 1,
+  );
 }
 
 Map<Declaration, int> lineArities(bool linux) => {
@@ -270,9 +277,17 @@ LirFunction _sendLine(
   WordBlock ready,
   ValueId buffer,
   ValueId length,
-  bool linux,
-) {
-  final done = _sendBytes(f, ready, buffer, ready.offset(length, 1), linux);
+  bool linux, {
+  int descriptor = 1,
+}) {
+  final done = _sendBytes(
+    f,
+    ready,
+    buffer,
+    ready.offset(length, 1),
+    linux,
+    descriptor: descriptor,
+  );
   done.end = Return(done.number(0));
   return f.finish();
 }
@@ -285,13 +300,14 @@ WordBlock _sendBytes(
   bool linux, {
   bool owner = false,
   bool diagnostic = false,
+  int descriptor = 1,
 }) {
   final send = f.block(2), incomplete = f.block(), stalled = f.block();
   final done = f.block();
   final one = ready.number(1);
   ready.end = Jump(send.edge([buffer, length]));
   final [at, left] = send.parameters;
-  final fd = diagnostic ? send.number(2) : one;
+  final fd = descriptor == 1 ? one : send.number(descriptor);
   final wrote = send.add(CallDirect(_write, [fd, at, left]));
   final remainder = send.add(SubI64(left, wrote));
   send.end = Branch(remainder, incomplete.edge(), done.edge());
@@ -309,6 +325,7 @@ WordBlock _sendBytes(
     linux: linux,
     owner: owner,
     diagnostic: diagnostic,
+    descriptor: descriptor,
   );
   return done;
 }
@@ -317,7 +334,15 @@ LirFunction diagnosticWriter() {
   final f = WordBuilder(writeDiagnostic);
   final begin = f.block(2);
   final [buffer, length] = begin.parameters;
-  final done = _sendBytes(f, begin, buffer, length, true, diagnostic: true);
+  final done = _sendBytes(
+    f,
+    begin,
+    buffer,
+    length,
+    true,
+    descriptor: 2,
+    diagnostic: true,
+  );
   done.end = Return(done.number(0));
   return f.finish();
 }
@@ -333,6 +358,7 @@ void _resumeWrite(
   required bool linux,
   bool owner = false,
   bool diagnostic = false,
+  int descriptor = 1,
 }) {
   const eintr = 4, eio = 5, pollout = 4;
   final eagain = linux ? 11 : 35;
@@ -357,7 +383,6 @@ void _resumeWrite(
 
   // pollfd holds a 32-bit fd, 16-bit events and 16-bit revents.
   final fd = wait.add(StackSpace(8));
-  final descriptor = diagnostic ? 2 : 1;
   wait.add(StoreWord(fd, wait.number(descriptor | (pollout << 32)), .word));
   final ready = linux
       ? wait.add(

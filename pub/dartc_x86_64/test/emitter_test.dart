@@ -5,6 +5,51 @@ import 'package:dartc_isa/dartc_isa.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
+void _floatingTests() {
+  test('a dying left operand stays in the SSE2 destination', _difference);
+
+  test('a polynomial step uses baseline SSE2', () {
+    const id = (library: 'test', name: 'polynomial');
+    final f = WordBuilder(id);
+    final b = f.block(3);
+    final [a, x, c] = b.parameters;
+    b.end = Return(b.add(ProductF64(.accumulate, a, x, c)));
+    final body = f.finish(
+      signature: const CallSignature(doubles: {0, 1, 2}, returnsDouble: true),
+    );
+    final code = compileFunction(body, id.name, (d) => d.name).code;
+    // MULSD XMM0,XMM1 and ADDSD XMM0,XMM14 after preserving the product.
+    expect(code.take(4), [0xf2, 0xf, 0x59, 0xc1]);
+    expect(code.skip(code.length - 6), [0xf2, 0x41, 0xf, 0x58, 0xc6, 0xc3]);
+  });
+
+  test('a double stored as a word can feed a square root', () {
+    const fn = (library: 'test', name: 'root');
+    final builder = WordBuilder(fn), block = builder.block(2);
+    final [pointer, value] = block.parameters;
+    block.add(StoreWord(pointer, value, .word));
+    final bits = block.add(LoadWord(pointer, .word));
+    block.end = Return(block.add(SqrtF64(bits)));
+    final code = compileFunction(
+      builder.finish(
+        signature: const CallSignature(doubles: {1}, returnsDouble: true),
+      ),
+      fn.name,
+      (d) => d.name,
+    );
+
+    const at = Memory(X64Assembler.rdi);
+    final expected = X64Assembler()
+      ..floatToBits(X64Assembler.r11, 0)
+      ..store(X64Assembler.r11, at)
+      ..load(X64Assembler.rax, at)
+      ..bitsToFloat(15, X64Assembler.rax)
+      ..sse(.sqrtsd, 0, 15)
+      ..ret();
+    expect(code.code, expected.finish().text.bytes);
+  });
+}
+
 void _threadTests() {
   test('the System V thread pointer comes from FS at offset zero', () {
     final f = WordBuilder((library: 'test', name: 'thread'));
@@ -38,7 +83,6 @@ void _threadTests() {
 void main() {
   _threadTests();
   _integerTests();
-  _memoryTests();
 
   test('an acquire used as a branch compares the whole 32-bit word', () {
     const id = (library: 'test', name: 'read');
@@ -72,32 +116,7 @@ void main() {
     expect(fn.code.take(4), [0x0f, 0xb6, 0x47, 4]);
   });
 
-  test('a double stored as a word can feed a square root', () {
-    const fn = (library: 'test', name: 'root');
-    final builder = WordBuilder(fn), block = builder.block(2);
-    final [pointer, value] = block.parameters;
-    block.add(StoreWord(pointer, value, .word));
-    final bits = block.add(LoadWord(pointer, .word));
-    block.end = Return(block.add(SqrtF64(bits)));
-    final code = compileFunction(
-      builder.finish(
-        signature: const CallSignature(doubles: {1}, returnsDouble: true),
-      ),
-      fn.name,
-      (d) => d.name,
-    );
-
-    const at = Memory(X64Assembler.rdi);
-    final expected = X64Assembler()
-      ..floatToBits(X64Assembler.r11, 0)
-      ..store(X64Assembler.r11, at)
-      ..load(X64Assembler.rax, at)
-      ..bitsToFloat(15, X64Assembler.rax)
-      ..sse(.sqrtsd, 0, 15)
-      ..ret();
-    expect(code.code, expected.finish().text.bytes);
-  });
-
+  _floatingTests();
   test(
     'a field address can subtract a tag still live after the load',
     _liveIndex,
@@ -105,6 +124,7 @@ void main() {
 
   test('a field used after a product still has its own register', _liveProduct);
   test('a paired link load can separate a field from its sum', _pairedSum);
+  test('only a low byte mask can test the low argument byte', _byteMask);
   _referenceTests();
 }
 
@@ -395,68 +415,6 @@ void _scaled() {
   expect(code.take(4), [0x48, 0x8d, 0x04, 0x7f]);
 }
 
-void _memoryTests() {
-  test('a bitmap update can discard only a dead old word', () {
-    const id = (library: 'test', name: 'toggle');
-    List<int> code(bool readBack) {
-      final f = WordBuilder(id), b = f.block(2);
-      final [base, argument] = b.parameters;
-      final mask = b.add(XorI64(argument, b.number(-1)));
-      final old = b.add(LoadWord(base, .word));
-      final next = b.add(XorI64(old, mask));
-      b.add(StoreWord(base, next, .word));
-      b.end = Return(readBack ? old : base);
-      return compileFunction(f.finish(), id.name, (d) => d.name).code;
-    }
-
-    // NOT RDI and XOR [RAX], RDI. A live old value needs its own load.
-    expect(code(false).skip(6), [0x48, 0xf7, 0xd7, 0x48, 0x31, 0x38, 0xc3]);
-    expect(code(true).sublist(6, 9), [0x48, 0x8b, 0x37]);
-  });
-
-  test('an in-place update can consume the source word in the add', () {
-    const id = (library: 'test', name: 'advance');
-    final builder = WordBuilder(id), block = builder.block(2);
-    final [base, delta] = block.parameters;
-    final word = block.add(LoadWord(base, .word));
-    final sum = block.add(AddI64(word, delta));
-    block.add(StoreWord(base, sum, .word, 8));
-    block.end = Return(base);
-    final fn = compileFunction(builder.finish(), id.name, (d) => d.name);
-    // MOV RAX, RDI then ADD RSI, [RAX]. The pointer is still the result.
-    expect(fn.code.skip(3).take(3), [0x48, 0x03, 0x30]);
-  });
-
-  test('a zero store outside initialization stays separate', () {
-    const id = (library: 'test', name: 'publish');
-    final f = WordBuilder(id), b = f.block(1);
-    final p = b.parameters.single, zero = b.number(0);
-    b.add(InitializeWord(p, zero));
-    b.add(StoreWord(p, zero, .word, 8));
-    b.end = Return(p);
-    final bytes = compileFunction(f.finish(), id.name, (d) => d.name).code;
-    // The two scalar writes use the returned address in RAX.
-    expect(bytes.skip(3), [
-      0x48,
-      0xc7,
-      0x00,
-      0,
-      0,
-      0,
-      0,
-      0x48,
-      0xc7,
-      0x40,
-      8,
-      0,
-      0,
-      0,
-      0,
-      0xc3,
-    ]);
-  });
-}
-
 void _signChoice() {
   List<int> body({bool reverse = false, bool invert = false}) {
     const id = (library: 'test', name: 'choose');
@@ -508,6 +466,22 @@ void _integerTests() {
 
   test('the base and scaled index can name the same factor', _scaled);
 
+  test('a known shift count leaves the fourth argument in RCX', () {
+    const id = (library: 'test', name: 'shift');
+    final f = WordBuilder(id), b = f.block(4);
+    final shifted = b.add(ShiftLeftI64(b.parameters.first, b.number(66)));
+    b.end = Return(b.add(XorI64(shifted, b.parameters.last)));
+    final expected = X64Assembler()
+      ..mov(X64Assembler.rax, X64Assembler.rdi)
+      ..shiftImmediate(.shl, X64Assembler.rax, 2)
+      ..binary(.xor, X64Assembler.rax, X64Assembler.rcx)
+      ..ret();
+    expect(
+      compileFunction(f.finish(), id.name, (d) => d.name).code,
+      expected.finish().text.bytes,
+    );
+  });
+
   test('a shared multiplicand and addend need only the shift', () {
     const id = (library: 'test', name: 'scaled');
     final f = WordBuilder(id), b = f.block(1);
@@ -542,8 +516,6 @@ void _integerTests() {
       0xc3,
     ]);
   });
-
-  test('only a low byte mask can test the low argument byte', _byteMask);
 }
 
 void _byteMask() {
@@ -581,4 +553,19 @@ void _reversedImmediate() {
     ..ret();
   // XOR EAX, EAX clears the result before the flags are set.
   expect(code.code, [0x31, 0xc0, ...expected.finish().text.bytes]);
+}
+
+void _difference() {
+  const id = (library: 'test', name: 'ratio');
+  final f = WordBuilder(id);
+  final b = f.block(3);
+  final [x, y, z] = b.parameters;
+  final difference = b.add(BinaryF64(.subtract, z, y));
+  b.end = Return(b.add(BinaryF64(.divide, x, difference)));
+  final body = f.finish(
+    signature: const CallSignature(doubles: {0, 1, 2}, returnsDouble: true),
+  );
+  // SUBSD XMM2,XMM1 and DIVSD XMM0,XMM2. XMM0 stays live through SUBSD.
+  final code = compileFunction(body, id.name, (d) => d.name).code;
+  expect(code, [0xf2, 0xf, 0x5c, 0xd1, 0xf2, 0xf, 0x5e, 0xc2, 0xc3]);
 }

@@ -4,6 +4,7 @@ import 'package:dartc_object/dartc_object.dart' show Safepoint;
 
 part 'frame_bounds.dart';
 part 'loop_order.dart';
+part 'products.dart';
 part 'updates.dart';
 part 'registers.dart';
 
@@ -61,6 +62,7 @@ base class RegisterAllocation(
   final _calls = <ValueId>{};
   final _preserve = <ValueId>{};
   final _lastRead = <BlockId, Map<ValueId, int>>{};
+  late final _acrossBlocks = _blocksAcrossCalls();
   late final _liveIn = <BlockId, Set<ValueId>>{
     for (final block in function.blocks) block.id: {},
   };
@@ -71,7 +73,11 @@ base class RegisterAllocation(
   final _partners = <ValueId, List<ValueId>>{};
   final _loopUpdates = <ValueId>{};
 
+  /// The loop parameter that each value supplies for the next trip.
+  final _nextTrips = <ValueId, ValueId>{};
+
   this {
+    _references();
     _count(immediateCopies);
     bufferBytes = outgoingBytes;
     displacements = direct == null || isolated.isEmpty
@@ -91,7 +97,6 @@ base class RegisterAllocation(
     }
     // A callee can read storage borrowed from this frame until it returns.
     if (buffers.isNotEmpty) tailCalls.clear();
-    _references();
     _live();
     final inFrame = frameRoots && calls && references.isNotEmpty
         ? <ValueId>{}
@@ -197,6 +202,9 @@ base class RegisterAllocation(
   void _count(bool immediateCopies) {
     void use(ValueId value) => _uses[value] = uses(value) + 1;
     final tests = <ValueId, int>{};
+    late final floating = <ValueId, int>{};
+    bool floatingOnly(ValueId id) =>
+        floating[id] == uses(id) && !references.contains(id);
     void test(ValueId v) => tests[v] = (tests[v] ?? 0) + 1;
     for (final block in function.blocks) {
       if ((block.definitions.lastOrNull, block.end)
@@ -216,7 +224,11 @@ base class RegisterAllocation(
           outgoingBytes = operation.outgoing;
         }
         if (operation is SelectI64) test(operation.condition);
-        operandsOf(operation).forEach(use);
+        final fp = _readsDoubles(operation);
+        for (final v in operandsOf(operation)) {
+          use(v);
+          if (fp) floating[v] = (floating[v] ?? 0) + 1;
+        }
       }
       switch (block.end) {
         case Return(:final inputs):
@@ -234,6 +246,13 @@ base class RegisterAllocation(
     // A sign test needs only the original word. Keep that word live in
     // place of a boolean when every observer can test its sign directly.
     for (final block in function.blocks) {
+      // Internal values used only by scalar arithmetic can stay in
+      // floating registers. Entry parameters must retain their ABI.
+      if (doubles.isNotEmpty && block != function.blocks.first) {
+        for (final p in block.parameters) {
+          if (floatingOnly(p)) doubles.add(p);
+        }
+      }
       final tested = {
         for (final (_, operation) in block.definitions)
           if (operation case SelectI64(:final condition)) condition,
@@ -241,10 +260,14 @@ base class RegisterAllocation(
       };
       for (final (id, operation) in block.definitions) {
         if (operation case ConstI64(:final bits)) constants[id] = bits;
-        // Some targets can store a literal directly or synthesize a
-        // single-bit mask with the index alone.
-        if (immediateCopies && operation is CopyI64) {
-          if (constants[operation.value] case final bits?) constants[id] = bits;
+        if (operation is CopyI64) {
+          if (floatingOnly(id)) doubles.add(id);
+          // Some targets can store a literal directly or synthesize a
+          // single-bit mask with the index alone.
+          if (constants[operation.value] case final bits?
+              when immediateCopies) {
+            constants[id] = bits;
+          }
         }
         if (operation is CompareI64 &&
             (uses(id) == 1 && tested.contains(id) ||
@@ -372,8 +395,8 @@ base class RegisterAllocation(
     for (final block in function.blocks) {
       if (registers.memoryArithmetic) _memoryOperands(block.definitions);
       for (final (id, operation) in block.definitions) {
-        if (operation is CopyI64) {
-          (_partners[id] ??= []).add(operation.value);
+        if (registers._partner(operation) case final value?) {
+          (_partners[id] ??= []).add(value);
         }
         if (operation
             case CallDirect(:final arguments, :final signature) ||
@@ -407,6 +430,9 @@ base class RegisterAllocation(
           final parameter = blockParameters[edge.block]![i];
           final partners = _partners[argument] ??= [];
           partners.add(parameter);
+          if (_start[edge.block]! <= _start[block.id]!) {
+            _nextTrips[argument] = parameter;
+          }
           if (back[parameter] case final header?) partners.add(header);
           (_partners[parameter] ??= []).add(argument);
           if (_hints[parameter] case final hint?
@@ -417,25 +443,6 @@ base class RegisterAllocation(
             if (_hints[argument] case final hint?) _hints[parameter] = hint;
             if (_preserve.contains(argument)) _loopUpdates.add(parameter);
           }
-        }
-      }
-    }
-  }
-
-  /// A single-use word load can disappear if the following operation
-  /// reuses the other input's register. The scan still checks interference.
-  void _memoryOperands(List<(ValueId, WordOp)> ops) {
-    for (var i = 1; i < ops.length; i++) {
-      if (ops[i - 1] case (final field, LoadWord(width: .word))
-          when uses(field) == 1) {
-        if (ops[i]
-            case (
-              final out,
-              AddI64(:final left, :final right) ||
-                  MulI64(:final left, :final right),
-            )
-            when left == field || right == field) {
-          (_partners[out] ??= []).add(left == field ? right : left);
         }
       }
     }
@@ -550,6 +557,9 @@ base class RegisterAllocation(
           : (floating ? registers.doubles : registers.words);
       final register =
           _registerFor(value, pool, busy) ??
+          (crosses && !local
+              ? _shareRegister(value, pool, fixed, active)
+              : null) ??
           _evict(
             value,
             pool.where((r) => !fixed.contains(r)),
@@ -566,34 +576,5 @@ base class RegisterAllocation(
       active.add(value);
     }
     saved.sort();
-  }
-
-  /// Prefer an ABI argument or result, then an assigned neighbour on an
-  /// edge. Either choice saves a move only if the register is available.
-  int? _registerFor(ValueId value, List<int> pool, Set<int> busy) {
-    bool available(int r) => pool.contains(r) && !busy.contains(r);
-    if (_hints[value] case final hint? when available(hint)) return hint;
-    // Prefer the bank of a single-use input's successor. If that successor
-    // feeds a back edge, avoiding a move on every trip beats saving one on
-    // entry. Never spill to satisfy this preference.
-    final partners = _partners[value] ?? const <ValueId>[];
-    final saved = uses(value) == 1 && partners.any(_preserve.contains)
-        ? registers.preserved.where(available).firstOrNull
-        : null;
-    if (saved != null && _loopUpdates.contains(value)) return saved;
-    for (final partner in partners) {
-      if (locations[partner] case final at?
-          when at.isRegister && available(at.register)) {
-        return at.register;
-      }
-    }
-    // A register the function already preserves costs nothing more, and
-    // leaves an edge to a value that lives across a call nothing to move.
-    if (partners.any(_preserve.contains)) {
-      if (this.saved.where(available).firstOrNull case final kept?) {
-        return kept;
-      }
-    }
-    return saved ?? pool.where((r) => !busy.contains(r)).firstOrNull;
   }
 }

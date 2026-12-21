@@ -15,6 +15,16 @@ extension _NativeThreads on _Codegen {
     adaptive: parallel.maximum != parallel.resident,
   );
 
+  List<LirFunction> _threadRuntime(bool persistent) => threadServices(
+    host: _host,
+    symbol: _serviceSymbol,
+    persistent: persistent,
+    resident: parallel.resident,
+    maximum: parallel.maximum,
+    // A slow start stops further expansion for this batch.
+    launchNanos: 5 * _launchNanos,
+  );
+
   /// Analyze the exact bodies being emitted, including any loop formation.
   (Map<Declaration, MirFunction>, List<Fragment>) _parallelize(
     Map<Declaration, MirFunction> bodies,
@@ -27,7 +37,10 @@ extension _NativeThreads on _Codegen {
     final work = scalarWork(
       bodies.values,
       scalars: _scalars,
-      frameBytes: (body) => integerFrameBound(body.lower()),
+      frameBytes: (body) {
+        final code = body.lower();
+        return integerFrameBound(code) + _numericFrameBound(code);
+      },
     );
     final ranges = <Declaration, SumRange>{
       for (final MapEntry(key: id, value: bounds) in work.entries)
@@ -56,15 +69,7 @@ extension _NativeThreads on _Codegen {
     ).schedule(bodies, work);
 
     if (entries.isEmpty && !transfers) return (bodies, const []);
-    final runtime = threadServices(
-      host: _host,
-      symbol: _serviceSymbol,
-      persistent: persistent,
-      resident: parallel.resident,
-      maximum: parallel.maximum,
-      // A slow start stops further expansion for this batch.
-      launchNanos: 5 * _launchNanos,
-    );
+    final runtime = _threadRuntime(persistent);
     if (open && entries.isNotEmpty) {
       _fitEntries(bodies, scheduled, entries, runtime);
     }
@@ -178,7 +183,7 @@ extension _NativeThreads on _Codegen {
     return [
       ?move,
       for (final fn in services)
-        _compileFunction(target, fn, _serviceSymbol(fn.declaration), symbol),
+        emitNativeFunction(target, fn, _serviceSymbol(fn.declaration), symbol),
       if (private.isNotEmpty)
         ..._linuxFunctions(target, private, isolated: true),
     ];
@@ -200,7 +205,7 @@ extension _NativeThreads on _Codegen {
   String append(LirFunction body) {
     final name = _serviceSymbol(body.declaration);
     functions.add(
-      _compileFunction(
+      emitNativeFunction(
         target,
         body,
         name,

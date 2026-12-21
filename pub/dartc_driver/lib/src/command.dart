@@ -46,6 +46,7 @@ extension on _Codegen {
     Map<int, HeapLayout> heap, {
     required _Callbacks callbacks,
     required _Bindings bindings,
+    required AssetDemands? demands,
     required bool needsCount,
     required String identifier,
     required bool namesFunctions,
@@ -58,6 +59,67 @@ extension on _Codegen {
         ? maxUtf8Argument(bodies.values, consoleLine, 0)
         : null;
     if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
+    _batchCallback(root, bodies, callbacks);
+    final grant = simplifies && !collectsAlways && heap.isNotEmpty
+        ? InitialGrant(root, symbols[root]!)
+        : null;
+    final (code, mode, frames) = await _compile(
+      [root],
+      bodies,
+      persistent: true,
+      transfers: parallel.maximum != 0 && bodies.values.any(_canSplitSlice),
+      mode: _argumentsOf(bodies.values, needsCount),
+      everyAllocation: collectsAlways,
+      contract: contract,
+      bindings: bindings.offsets,
+      usesHeap: heap.isNotEmpty,
+      grant: grant,
+      callbacks: callbacks,
+    );
+    contract?._checkBodies(symbols, code.fragments, aliases);
+    String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
+    final assets = _assets.emit(
+      code,
+      demands,
+      target,
+      _literal,
+      (fn) => _compileService(target, fn, code.imports, symbol),
+    );
+    final (object, entry, capabilities) = _commandObject(
+      target,
+      code,
+      root,
+      symbol,
+      assets: assets,
+      mode: mode,
+      grant: grant,
+      lineBytes: lineBytes,
+      literals: _literals,
+      constants: constants,
+      callbacks: callbacks,
+      general: general,
+      bindings: bindings,
+      contract: contract,
+      layouts: heap.isEmpty || frames ? null : heap,
+      collectsAlways: collectsAlways,
+    );
+    return linkNativeExecutable(
+      _closedObject(object, target, command: true),
+      target,
+      entry: entry,
+      capabilities: capabilities,
+      identifier: identifier,
+      namesFunctions: namesFunctions,
+      assets: demands,
+    );
+  };
+
+  /// A listener's body takes a whole batch of messages at a time.
+  void _batchCallback(
+    Declaration root,
+    Map<Declaration, MirFunction> bodies,
+    _Callbacks callbacks,
+  ) {
     if (callbacks.single?.body case final body?) {
       final batch = deliverBatch(bodies[body]!);
       bodies[body] = simplifies && callbacks.count == 1
@@ -69,40 +131,32 @@ extension on _Codegen {
             )
           : batch;
     }
-    final grant = simplifies && !collectsAlways && heap.isNotEmpty
-        ? InitialGrant(root, symbols[root]!)
-        : null;
-    final (code, mode, frames) = await _compile(
-      [root],
-      bodies,
-      persistent: true,
-      mode: _argumentsOf(bodies.values, needsCount),
-      everyAllocation: collectsAlways,
-      contract: contract,
-      bindings: bindings.offsets,
-      usesHeap: heap.isNotEmpty,
-      grant: grant,
-      callbacks: callbacks,
-    );
-    contract?._checkBodies(symbols, code.fragments, aliases);
-    return _linkCommand(
-      target,
-      code,
-      root,
-      (id) => symbols[id] ?? _serviceSymbol(id),
-      mode: mode,
-      grant: grant,
-      lineBytes: lineBytes,
-      identifier: identifier,
-      namesFunctions: namesFunctions,
-      literals: _literals,
-      constants: constants,
-      callbacks: callbacks,
-      general: general,
-      bindings: bindings,
-      contract: contract,
-      layouts: heap.isEmpty || frames ? null : heap,
-      collectsAlways: collectsAlways,
-    );
-  };
+  }
+}
+
+/// A unit takes at most two bytes. Two full transfer grains are necessary
+/// even for a wide source. This excludes indexing and bounded short copies
+/// before linking any thread support. Larger copies still decide at runtime.
+bool _canSplitSlice(MirFunction body) {
+  if (!body.callees.contains(sliceString)) return false;
+  final ops = body.indexDefinitions();
+  for (final op in ops.values) {
+    if (op is! StaticCall || op.target != sliceString) continue;
+    final [text, start, end] = op.arguments;
+    if (ops[text] case ConstantReference(text: final s?)
+        when s.length < _transferBytes) {
+      continue;
+    }
+    final bound = switch (ops[end]) {
+      IntLiteral(:final value) => value,
+      IntAdd(:final left, :final right) when left == start =>
+        switch (ops[right]) {
+          IntLiteral(:final value) => value,
+          _ => null,
+        },
+      _ => null,
+    };
+    if (bound == null || bound >= _transferBytes) return true;
+  }
+  return false;
 }

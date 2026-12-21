@@ -7,6 +7,15 @@ import 'dart:ffi';
 @Native<Int64 Function(Int64, Int64)>()
 external int add(int x, int y);
 
+@Native<Int32 Function(Int32)>(symbol: 'abs')
+external int fromDefault(int x);
+
+@Native<Int32 Function(Int32)>(symbol: 'abs', assetId: 'explicit')
+external int fromExplicit(int x);
+
+@Native<Int32 Function(Int32)>(symbol: 'abs', assetId: 'unsupplied')
+external int fromProcess(int x);
+
 /// Not in that library, so found in the process, as `Native` documents.
 @Native<Int32 Function()>()
 external int getpid();
@@ -16,6 +25,11 @@ external int getpid();
 external void unused();
 
 void main() {
+  // All three declarations name abs, also in the process. A bad placement must
+  // fail before even the first call can fall back to the process.
+  print(fromDefault(-42));
+  print(fromExplicit(-42));
+  print(fromProcess(-42));
   print(add(2, 3));
   print(getpid() > 0);
 }
