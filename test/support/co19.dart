@@ -89,7 +89,8 @@ const _needsDartLauncher = {
 bool _readsChildArgument(String path) {
   final source = File(path).readAsStringSync();
   return RegExp(r'Platform\.script|\brun_main\b').hasMatch(source) &&
-      RegExp(r'lock_check_\d_lib|\bargs\[0\]|\bin args\b').hasMatch(source);
+      RegExp(r'lock_check_\d_lib|\barg(?:ument)?s\[0\]|\bin args\b')
+          .hasMatch(source);
 }
 
 /// Copies the files that the test at [path] looks for beside its script.
