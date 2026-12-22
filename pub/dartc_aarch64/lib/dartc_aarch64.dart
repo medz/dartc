@@ -8,6 +8,8 @@ import 'package:dartc_object/dartc_object.dart';
 import 'src/allocation.dart' show ordinaryRegisters;
 import 'src/emitter.dart';
 
+export 'src/allocation.dart' show ordinaryRegisters;
+
 /// Compiles [function] to the code of [symbol], following the AArch64
 /// procedure call standard. It calls each function by the symbol [symbolOf]
 /// gives. With [lse], an atomic exchange uses the architecture extension

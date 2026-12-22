@@ -82,6 +82,8 @@ enum X64Abi({
       ? [CodeFrame(0, text.bytes.length, steps)]
       : const [];
 
+  RegisterFile get registers => _files[(this, false)]!;
+
   RegisterFile _registers({required bool isolated}) {
     final kept = isolated
         ? preserved.sublist(0, preserved.length - 1)

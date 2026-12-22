@@ -6,6 +6,7 @@ import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_isa/allocation.dart' show RegisterFile;
 import 'package:dartc_linux/dartc_linux.dart';
 import 'package:dartc_macos/dartc_macos.dart';
 import 'package:dartc_object/coff.dart';
@@ -67,6 +68,11 @@ bool hasLse(Target target) => target.kernel == .darwin;
 CoffMachine _coffMachineFor(Target target) => switch (target.architecture) {
   .arm64 => .arm64,
   .x64 => .x64,
+};
+
+RegisterFile registersFor(Target target) => switch (target.architecture) {
+  .arm64 => ordinaryRegisters,
+  .x64 => x64AbiOf(target).registers,
 };
 
 ElfMachine? elfMachineFor(Target target) =>

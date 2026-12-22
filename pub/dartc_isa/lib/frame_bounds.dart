@@ -1,22 +1,30 @@
 part of 'allocation.dart';
 
 /// A frame record and at most one word per LIR value, for its spill or a
-/// distinct saved register, plus storage borrowed by callees. Count
-/// even tail transfers and frameless leaves as full calls for this bound.
-int integerFrameBound(LirFunction body) {
+/// distinct saved register, plus the storage that callees borrow. A bank that
+/// saves whole vectors has a second word for each. Count even tail transfers
+/// and frameless leaves as full calls for this bound.
+int integerFrameBound(LirFunction body, RegisterFile registers) {
   final function = separateProducts(body);
-  var bytes = 8 * function.valueLimit;
+  final RegisterFile(:bank, :homeWords) = registers;
+  var bytes = 8 * (function.valueLimit + bank.length - bank.toSet().length);
+  var outgoing = 8 * (homeWords ?? 0);
+  void pass(List<Location> places) {
+    for (final at in places) {
+      outgoing = max(outgoing, 8 * ((at.outgoingWord ?? -1) + 1));
+    }
+  }
+
   var captures = false;
   for (final block in function.blocks) {
     for (final (_, op) in block.definitions) {
-      if (op is StackArguments) bytes += op.outgoing;
+      if (op is StackArguments) outgoing = max(outgoing, op.outgoing);
       if (op is StackSpace) bytes += (op.bytes + 7) & -8;
-      if (op is CallDirect) {
-        // No bank passes fewer than six arguments or returns fewer than
-        // seven results in registers.
-        final arguments = op.arguments.length - 6;
-        final results = op.signature.resultLanes.length - 7;
-        bytes += 16 * ((max(0, max(arguments, results)) + 1) ~/ 2);
+      if (op
+          case CallDirect(:final arguments, :final signature) ||
+              CallAddress(:final arguments, abi: final signature?)) {
+        pass(registers.arguments(arguments.length, signature));
+        pass(registers.results(signature));
       }
       if (op is CallDirect && (op.capture?.isNotEmpty ?? true)) captures = true;
     }
@@ -24,7 +32,7 @@ int integerFrameBound(LirFunction body) {
   // Captured words can be live in the caller alone. The map has
   // sixteen save codes, one per preserved word register.
   if (captures) bytes += 16 * 8;
-  return 16 + ((bytes + 15) & -16);
+  return 16 + ((bytes + outgoing + 15) & -16);
 }
 
 bool _readsDoubles(WordOp op) =>

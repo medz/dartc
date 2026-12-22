@@ -45,7 +45,8 @@ extension _NativeThreads on _Codegen {
     final work = scalarWork(
       bodies.values,
       scalars: _scalars,
-      frameBytes: (body) => integerFrameBound(body.settleLoops().lower()),
+      frameBytes: (body) =>
+          integerFrameBound(body.settleLoops().lower(), registersFor(target)),
     );
     final ranges = <Declaration, SumRange>{
       for (final MapEntry(key: id, value: bounds) in work.entries)
