@@ -60,6 +60,12 @@ extension on _Builder {
         () => _boolean(_isFunction(value, kind.nonNull, type)),
       ).word;
     }
+    if (type case InterfaceType(
+      isDartAsyncFutureOr: true,
+      :final typeArguments,
+    )) {
+      return _hasType(value, typeArguments.single);
+    }
     if (type is! FunctionType && !type.isDartCoreFunction) return _literal(0);
     ValueId matches(_Builder f, ValueId object) {
       final targets = f._targetsOf(kind);

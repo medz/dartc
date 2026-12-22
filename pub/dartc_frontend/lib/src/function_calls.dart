@@ -381,7 +381,10 @@ extension on _Builder {
     if (a is _Instances && b is _Instances ||
         a is _Functions && b is _Functions ||
         a == b && (_comparesWords(a) || _isHidden(a))) {
-      return _define(WordEquals(left.word, right.word));
+      return [
+        for (final (i, word) in left.lanes.indexed)
+          _define(WordEquals(word, right.lanes[i])),
+      ].reduce((x, y) => _define(IntAnd(x, y)));
     }
     if (!executable) throw const _OutsideSlice();
     return _generalCall(_identicalGeneral, [

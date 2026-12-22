@@ -119,6 +119,12 @@ extension on _Builder {
         () => _boolean(_hasType(_as(value, kind.present), type)),
       ).word;
     }
+    if (type case InterfaceType(
+      isDartAsyncFutureOr: true,
+      :final typeArguments,
+    )) {
+      return _hasType(value, typeArguments.single);
+    }
     if (type is! RecordType || !_hasShape(kind, type)) return _literal(0);
     return _fieldTypes(type).indexed
         .map((f) => _hasType(_fieldOf(value, f.$1), f.$2))

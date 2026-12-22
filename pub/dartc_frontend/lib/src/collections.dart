@@ -104,7 +104,7 @@ extension on _Builder {
           () => leaves(node.thenElement),
           () => leaves(node.elseElement),
         );
-      case ForElement():
+      case ForElement(awaitKeyword: null):
         _for(node, node.forLoopParts, () => leaves(node.body));
       default:
         throw const _OutsideSlice();
