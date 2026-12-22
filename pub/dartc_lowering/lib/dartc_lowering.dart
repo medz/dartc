@@ -11,6 +11,7 @@ export 'src/widen.dart' show widenLoops;
 
 part 'src/arms.dart';
 part 'src/instance.dart';
+part 'src/last_calls.dart';
 part 'src/integers.dart';
 part 'src/negations.dart';
 part 'src/loads.dart';
@@ -218,9 +219,11 @@ final class _Lowering(
     );
     return LirFunction(
       function.declaration,
-      _adjacentLoads(
-        _branchesOnComparisons(
-          _openSpaces(_Sinking(_withWaysIn(blocks, _label)).build(), _fresh),
+      _lastCalls(
+        _adjacentLoads(
+          _branchesOnComparisons(
+            _openSpaces(_Sinking(_withWaysIn(blocks, _label)).build(), _fresh),
+          ),
         ),
       ),
       signature: signature,
