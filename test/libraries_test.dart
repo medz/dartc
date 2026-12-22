@@ -2,6 +2,7 @@
 @Timeout(Duration(minutes: 6))
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -37,6 +38,10 @@ const _programs = {
   'io/zlib': {'processes', 'compression'},
 };
 
+/// Those whose files and commands Windows does not have.
+/// `test/windows` says what is true there.
+const _ofPosix = {'io/directories', 'io/files', 'io/processes'};
+
 void main() {
   // Below the package, whose configuration names what the programs import.
   final work = Directory('.dart_tool').absolute.createTempSync('libraries-');
@@ -47,13 +52,15 @@ void main() {
     return buildByCommand(file.path, flags: ['--enable-asserts', '--symbols']);
   }
 
-  Future<Set<String>> servicesOf(String executable) async {
+  Future<void> expectServices(String executable, Set<String> expected) async {
+    // An executable of Windows has no names.
+    if (Platform.isWindows) return;
     final names = await Process.run('nm', [executable]);
     expect(names.exitCode, 0, reason: '${names.stderr}');
-    return {
+    expect({
       for (final MapEntry(key: service, value: name) in _services.entries)
         if ((names.stdout as String).contains(name)) service,
-    };
+    }, expected);
   }
 
   for (final MapEntry(key: name, value: services) in _programs.entries) {
@@ -70,8 +77,8 @@ void main() {
       );
       final result = await runTestProgram(executable);
       expect(result?.exitCode, 0, reason: result?.stderr);
-      expect(await servicesOf(executable), services);
-    });
+      await expectServices(executable, services);
+    }, testOn: _ofPosix.contains(name) ? '!windows' : null);
   }
 
   test('the standard input is read synchronously up to its end', () async {
@@ -90,22 +97,23 @@ void main() {
   stderr.writeln('error');
 }
 ''');
-    const input = r'one\r\ntwo\nth\303\251\n\nlast';
-    final run = await Process.run('sh', [
-      '-c',
-      'printf "\$1" | "\$0"',
-      executable,
-      input,
-    ]);
+    final process = await Process.start(executable, const []);
+    process.stdin.write('one\r\ntwo\nth\u00e9\n\nlast');
+    await process.stdin.close();
+    final (code, output, errors) = await (
+      process.exitCode,
+      process.stdout.transform(utf8.decoder).join(),
+      process.stderr.transform(utf8.decoder).join(),
+    ).wait;
     expect(
-      (run.exitCode, run.stdout, run.stderr),
+      (code, output.replaceAll('\r\n', '\n'), errors),
       (
         0,
         'one\n"two\\n"\n116\nh\u00e9\n\n[last, -1]\n[true, true]\n',
         'error\n',
       ),
     );
-    expect(await servicesOf(executable), isEmpty);
+    await expectServices(executable, const {});
   });
 
   // RFC 3986 leaves only the slashes of this path as they are.
@@ -120,14 +128,16 @@ void main() {
 }
 ''');
     final root = Uri.directory(work.resolveSymbolicLinksSync());
-    final directory = Directory('${work.path}/a b%é?#')..createSync();
-    const escaped = 'a%20b%25%C3%A9%3F%23';
+    // Windows has names for files with fewer signs.
+    final name = 'a b%é#${Platform.isWindows ? '' : '?'}';
+    final directory = Directory('${work.path}/$name')..createSync();
+    final escaped = 'a%20b%25%C3%A9%23${Platform.isWindows ? '' : '%3F'}';
     expect(await runTestProgram(executable, workingDirectory: directory.path), (
       exitCode: 0,
       stdout: 'true\n$root$escaped/\n$root$escaped/d%20e\n$root\n',
       stderr: '',
     ));
-    expect(await servicesOf(executable), isEmpty);
+    await expectServices(executable, const {});
   });
 
   // The HTML standard says what a parser makes of tags that are left out or
@@ -154,6 +164,6 @@ void main() {
           '[A & B]\n[1, \u00e9]\n[if (a < b) c();]\n',
       stderr: '',
     ));
-    expect(await servicesOf(executable), isEmpty);
+    await expectServices(executable, const {});
   });
 }

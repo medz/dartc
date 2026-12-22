@@ -11,13 +11,15 @@ import 'support/compile.dart';
 /// collects and when nothing is optimized.
 void main() {
   setUpAll(setUpFixtures);
+  // Windows has no `snprintf` that a program finds by its name.
+  const ofPosix = {'foreign.dart'};
   final programs = [
     for (final directory in ['objects', 'suspension'])
       for (final file in Directory('test/$directory').listSync())
         if (file.path.endsWith('.dart')) file.absolute.path,
   ]..sort();
   for (final path in programs) {
-    final name = path.split('/').last;
+    final name = Uri.file(path).pathSegments.last;
     test(name, () async {
       final expected = File(path.replaceFirst(RegExp(r'\.dart$'), '.out'))
           .readAsStringSync();
@@ -36,6 +38,6 @@ void main() {
         await expectRuns(program, output: expected);
       }
       await expectRuns(await buildByCommand(path), output: expected);
-    });
+    }, testOn: ofPosix.contains(name) ? '!windows' : null);
   }
 }

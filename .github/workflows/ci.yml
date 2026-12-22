@@ -56,10 +56,12 @@ jobs:
       - run: dart pub get
       - run: dart run patchwork apply
       - run: dart test pub/dartc_windows
-      - run: dart test test/windows_test.dart
-      # Grows to all that the other hosts run, with what is supported (#219).
+      # The suites that need only what this host has.
       - if: ${{ !cancelled() }}
         run: >-
           dart test --timeout 4x test/collection_test.dart
           test/isolate_test.dart test/iteration_test.dart
-          test/language_test.dart test/lists_test.dart test/values_test.dart
+          test/language_test.dart test/libraries_test.dart
+          test/lists_test.dart test/native_callbacks_test.dart
+          test/objects_test.dart test/programs_test.dart
+          test/values_test.dart test/windows_test.dart

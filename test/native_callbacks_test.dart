@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import 'support/c.dart';
 import 'support/compile.dart';
 
 void main() {
@@ -14,17 +15,9 @@ void main() {
     work = dir.path;
     addTearDown(() => dir.deleteSync(recursive: true));
     for (final name in ['host', 'api']) {
-      final cc = await Process.run('cc', [
-        '-Wall',
-        '-Werror',
-        '-pthread',
-        '-fPIC',
-        if (Platform.isMacOS) '-dynamiclib' else '-shared',
-        'test/callbacks/$name.c',
-        '-o',
-        '$work/$name',
-      ]);
-      expect(cc.exitCode, 0, reason: cc.stderr);
+      // The loader of Windows completes a name without an extension.
+      final library = Platform.isWindows ? '$name.dll' : name;
+      await compileSharedC('test/callbacks/$name.c', '$work/$library');
     }
   });
   for (final (name, bodies) in [
@@ -66,7 +59,9 @@ void main() {
             workingDirectory: work,
             environment: {if (block) 'BLOCK_SIGABRT': '1'},
           );
-          expect(wrong?.exitCode, 73, reason: wrong?.stderr);
+          // Windows has no signal for an abort, but a code.
+          final code = Platform.isWindows ? 3 : 73;
+          expect(wrong?.exitCode, code, reason: wrong?.stderr);
         }
       }
     });
