@@ -154,7 +154,7 @@ Set<int>? _errorLines(String source) {
   final marked = <int>{};
   var marks = 0;
   for (final (i, line) in source.split('\n').indexed) {
-    final text = line.trimLeft();
+    final text = line.replaceFirst(_indentation, '');
     if (!text.startsWith('//')) {
       marks = i + 1;
     } else if (_errorLine.firstMatch(text) case final match?) {
@@ -166,6 +166,9 @@ Set<int>? _errorLines(String source) {
   }
   return marked.isEmpty ? null : marked;
 }
+
+/// Not what else Unicode takes as white space: a test may name it as an error.
+final _indentation = RegExp(r'^[ \t]+');
 
 /// Markers after this comment are for the line it names, where no comment can
 /// follow the line itself.

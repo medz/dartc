@@ -433,7 +433,7 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..3d41065ced623f7cf4efb766beab90f0
 
      performance.getDataInt('cycleCount').increment();
 diff --git a/lib/src/dart/constant/evaluation.dart b/lib/src/dart/constant/evaluation.dart
-index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a5536a7ebe32686c223c3b309b2cf30cb38fab28 100644
+index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a65958a4e75ae148ee10788e932f0a9920d0fa48 100644
 --- a/lib/src/dart/constant/evaluation.dart
 +++ b/lib/src/dart/constant/evaluation.dart
 @@ -848,6 +848,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
@@ -444,7 +444,55 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a5536a7ebe32686c223c3b309b2cf30c
            !typeElement.isProperRename) {
          // The type alias is not a proper rename of the aliased class, so
          // the constructor tear-off is distinct from the associated
-@@ -2335,6 +2336,17 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+@@ -1465,16 +1466,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+             case InvalidConstant():
+               return value;
+             case DartObjectImpl():
+-              if (value.isNull) {
+-                continue;
+-              }
+-              var result = _buildListConstant(
+-                list,
+-                [element.value2],
+-                typeSystem,
+-                listType,
+-              );
+-              return result;
++              if (!value.isNull) list.add(value);
+           }
+         case CollectionElementImpl():
+           throw StateError('Impossible CollectionElementImpl instance');
+@@ -1566,6 +1558,11 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+                 case InvalidConstant():
+                   return valueResult;
+                 case DartObjectImpl():
++                  // A null-aware part that is null leaves out the entry.
++                  if (element.keyQuestion != null && keyResult.isNull ||
++                      element.valueQuestion != null && valueResult.isNull) {
++                    continue;
++                  }
+                   map[keyResult] = valueResult;
+               }
+           }
+@@ -1707,16 +1704,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+             case InvalidConstant():
+               return value;
+             case DartObjectImpl():
+-              if (value.isNull) {
+-                continue;
+-              }
+-              var result = _buildSetConstant(
+-                set,
+-                [element.value2],
+-                typeSystem,
+-                setType,
+-              );
+-              return result;
++              if (!value.isNull) set.add(value);
+           }
+         case CollectionElementImpl():
+           throw StateError('Impossible CollectionElementImpl instance');
+@@ -2335,6 +2323,17 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
        if (rightArgument is! DartObjectImpl) {
          return rightArgument;
        }
@@ -462,7 +510,7 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a5536a7ebe32686c223c3b309b2cf30c
        return _dartObjectComputer.isIdentical(node, leftArgument, rightArgument);
      }
      return _invalidConstantForMethodInvocation(node);
-@@ -2939,8 +2951,9 @@ class _ConstructorInvocationEvaluator {
+@@ -2939,8 +2938,9 @@ class _ConstructorInvocationEvaluator {
  
        if (definingClass == typeProvider.boolElement) {
          // Special cases: https://github.com/dart-lang/sdk/issues/50045
@@ -985,6 +1033,20 @@ index 72aec11ee3c3e13371aaa260a759689e1052d2a2..6799197d9dee68a8b45a2ddf5c97e9ba
        if (receiverTypeResolved is InterfaceTypeImpl) {
          _lookupInterfaceType(receiverTypeResolved);
          if (_hasGetterOrSetter) {
+diff --git a/lib/src/fasta/ast_builder.dart b/lib/src/fasta/ast_builder.dart
+index 078bd2e8d224ecc4ca7089fdc543be37d0ec13e4..4c3a65f0c5a1e1c85e3ef2dc46b331ffa06e70f4 100644
+--- a/lib/src/fasta/ast_builder.dart
++++ b/lib/src/fasta/ast_builder.dart
+@@ -3614,7 +3614,8 @@ class AstBuilder extends StackListener {
+   @override
+   void endTypeVariables(Token beginToken, Token endToken) {
+     assert(optional('<', beginToken));
+-    assert(optional('>', endToken));
++    // The parser does not split the closer of a list that it recovers.
++    assert(optional('>', endToken) || optional('>>', endToken));
+     debugEvent("TypeVariables");
+ 
+     var typeParameters = pop() as List<TypeParameterImpl>;
 diff --git a/lib/src/generated/ffi_verifier.dart b/lib/src/generated/ffi_verifier.dart
 index 9d0eaf326c07c622c50dc5687d8c5fb3facf9009..b2e91315ce07cf0a1a1e2a11085f265cc82e36ab 100644
 --- a/lib/src/generated/ffi_verifier.dart

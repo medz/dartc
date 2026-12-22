@@ -27,8 +27,8 @@ void main() {
       'initializers',
       {'main'},
       [
-        '9\n5\n3\n6\n88\n1\n7\n8\n2\n2\n2\n3\n0\n18\n-1\n',
-        '9\n5\n4\n8\n110\n5\n5\n6\n4\n4\n4\n5\n1\n18\n1\n-1\n',
+        '5\n9\n9\n5\n3\n6\n88\n1\n7\n8\n2\n2\n2\n3\n0\n18\n-1\n',
+        '5\n9\n9\n5\n4\n8\n110\n5\n5\n6\n4\n4\n4\n5\n1\n18\n1\n-1\n',
       ],
     ),
     (
