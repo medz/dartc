@@ -1200,8 +1200,11 @@ message without waiting for another. A message with objects is a
 [copy](pub/dartc_libraries/lib/isolate/copying.dart) of all that the root leads
 to, one object after the other, in memory outside every heap. The layouts of the
 collector tell where the references are, so no class needs code of its own.
-Constants keep their address. Bytes borrow an address in another object, and
-some objects belong to one isolate. The [front end](pub/dartc_frontend/lib/src/messages.dart)
+Constants of known words keep their address. A constant set or map is
+made where an isolate first asks for it, since it needs hash codes, and is
+copied like any other. [Transferable bytes](pub/dartc_libraries/lib/isolate/transferable.dart)
+belong to one object or one message, and die with it. Bytes borrow an address
+in another object, and some objects belong to one isolate. The [front end](pub/dartc_frontend/lib/src/messages.dart)
 tells which classes these are.
 
 ### Isolates
@@ -1344,7 +1347,8 @@ reachable, so marking continues until no new keys are found. Unreachable
 weak targets can then be cleared. The [libraries](pub/dartc_libraries/lib/core/weak.dart)
 build Expando, WeakReference and both finalizers from three such objects. Dart
 callbacks are discretionary. Native resource ownership must account for both
-collection and shutdown.
+collection and shutdown. When native bytes have grown by half since the last
+collection, the next object that the program makes brings a full trace.
 
 An object, static or shared library can allocate in its exported Dart bodies.
 C passes scalars, native addresses and by-value aggregates. It holds no

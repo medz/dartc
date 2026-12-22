@@ -53,9 +53,9 @@ const _budget = 80;
 // The bytes that this collection read apart from the objects it marked.
 const _scanned = 88;
 // Charge grants, independent of a region restoring an earlier cursor.
-const _top = 136, _spent = 144;
+const _top = 144, _spent = 152;
 // The bytes of the marked objects in which there are no references.
-const _untraced = 152, _collections = 160;
+const _untraced = 160, _collections = 168;
 
 const heapStateBytes = _collections + 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
@@ -130,10 +130,12 @@ final class HeapPlan(
   late final bool indexed =
       !_rootless && !everyAllocation && layouts.any((c) => c.stride != 0);
 
+  bool get _native => layouts.any((c) => c.weak?.native != null);
+
   int get bytes {
     if (_rootless) return youngGrant + 8;
     if (indexed || counted) return heapStateBytes;
-    if (layouts.any((c) => c.weak?.native != null)) return _releasing + 8;
+    if (_native) return _externalLimit + 8;
     if (layouts.any((c) => c.weak?.dartEvent == true)) return _deliveries + 8;
     return layouts.any((c) => c.weak != null) ? _waiting + 8 : _scanned + 8;
   }
@@ -399,13 +401,13 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
       return f.finish(signature: _returnsReference);
     }
 
-    final attempt = f.block(1), short = f.block(), fits = f.block();
+    final attempt = f.block(1), none = f.block(), fits = f.block();
     CallDirect collect() =>
         CallDirect(collectGarbage, [], collects: true, capture: capture);
     if (everyAllocation) entry.add(collect());
     heap = entry.add(DataAddress(heapState));
     entry.end = Jump(attempt.edge([entry.number(everyAllocation ? 1 : 0)]));
-    final (cursor, after, limit) = _claim(attempt, fits, short, heap, bytes);
+    final (cursor, after, limit) = _claim(attempt, fits, none, heap, bytes);
     if (everyAllocation) fits.add(StoreWord(heap, after, .word, _limit));
     _tag(fits, cursor, tag);
 
@@ -413,9 +415,18 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     again = f.block();
     grow = f.block();
     collected = attempt.parameters.single;
-    start = short.add(LoadWord(heap, .word, _start));
-    end = short.add(LoadWord(heap, .word, _end));
+    start = none.add(LoadWord(heap, .word, _start));
+    end = none.add(LoadWord(heap, .word, _end));
     retry = attempt.edge([collected]);
+    var short = none;
+    if (plan._native) {
+      short = f.block();
+      none.end = Branch(
+        none.add(LoadWord(heap, .word, _threshold)),
+        short.edge(),
+        again.edge(),
+      );
+    }
     if (reuse) {
       _tryRefill(short, later, exhausted, tag);
     } else {

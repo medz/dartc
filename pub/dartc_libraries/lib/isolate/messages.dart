@@ -50,7 +50,7 @@ void _post(int mailbox, int id, int root, Bytes copies, int length) {
   final isInside = length <= _mostInside;
   final size = _copiesStart + (isInside ? length : 0);
   final message = reserveMessage(queue, size);
-  if (message == 0) return;
+  if (message == 0) return _Transferable.refuse(addressOf(copies), length);
   final address = isInside ? message + _copiesStart : mapMemory(length);
   Bytes.at(address, length).copy(0, copies, 0, length);
   store64(message + 8, id);
@@ -82,8 +82,11 @@ abstract final class _LastWord() {
     );
   }
 
-  static void free(int word) =>
-      unmapMemory(word, _start + loadInt64(word + 32));
+  static void free(int word) {
+    final length = loadInt64(word + 32);
+    _Transferable.refuse(word + _start, length);
+    unmapMemory(word, _start + length);
+  }
 }
 
 Object? _open(int message) {
@@ -96,11 +99,12 @@ Object? _open(int message) {
   return value;
 }
 
-/// Gives back to C what a [message] has of it that nobody takes.
+/// Frees what a [message] took that nobody takes from it, or gives it back to C.
 void _refuse(int message) {
-  if (receivesFromC() && loadInt64(message + _rootStart) == _isFromC) {
-    _CReader(loadInt64(message + _addressStart), isDelivered: false).read();
-  }
+  final address = loadInt64(message + _addressStart);
+  receivesFromC() && loadInt64(message + _rootStart) == _isFromC
+      ? _CReader(address, isDelivered: false).read()
+      : _Transferable.refuse(address, loadInt64(message + _lengthStart));
   _discard(message);
 }
 

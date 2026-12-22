@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:developer' show UserTag;
 import 'dart:ffi' show DynamicLibrary, Finalizable;
+import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -192,6 +193,17 @@ Future<void> transfers() async {
   isSpent(bytes);
   check('${moved.materialize().asUint8List()}' == '[1, 2, 3, 0]', 'bytes');
   isSpent(moved);
+
+  // The bytes die with the object that has them, and with a message that
+  // nobody receives.
+  final megabytes = Uint8List(16 << 20)..fillRange(0, 16 << 20, 1);
+  final closed = ReceivePort()..close();
+  for (var i = 0; i < 64; i++) {
+    TransferableTypedData.fromList([megabytes]);
+    closed.sendPort.send(TransferableTypedData.fromList([megabytes]));
+    await sent(TransferableTypedData.fromList([megabytes]));
+  }
+  check(ProcessInfo.maxRss < 1 << 30, 'transferred bytes that nobody has');
 }
 
 Future<void> rawPorts() async {

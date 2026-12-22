@@ -11,6 +11,8 @@ const _waiting = 96, _deliveries = 104, _registered = 112;
 // One word holds two independent 32-bit fields. At most one registration
 // per two-word object fits in the reservation.
 const _external = 120, _releasing = 128;
+// How many external bytes make a full trace due.
+const _externalLimit = 136;
 
 extension on _Features {
   ValueId release(WordBlock b, int shutdown) =>
@@ -258,6 +260,21 @@ Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
         final old = b.add(LoadWord(h, .word, _external));
         final total = b.add(AddI64(old, b.parameters.single));
         b.add(StoreWord(h, total, .word, _external));
+        final due = f.block(), kept = f.block();
+        final limit = b.add(LoadWord(h, .word, _externalLimit));
+        b.end = Branch(
+          b.add(SignedLessI64(limit, total)),
+          due.edge(),
+          kept.edge(),
+        );
+        // The next object finds no space, and then the threshold.
+        due.add(StoreWord(h, due.number(0), .word, _threshold));
+        final cursor = due.add(LoadWord(h, .word, _cursor));
+        due.add(StoreWord(h, cursor, .word, _limit));
+        due.end = Jump(kept.edge());
+        kept.end = Return(kept.number(0));
+        yield f.finish();
+        continue;
       }
       b.end = Return(
         id == closeResourcesAtExit && features.native

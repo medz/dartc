@@ -28,8 +28,8 @@ final class _Copier(final Object? _root) {
   var _places = Bytes(32 * 16);
   var _count = 0;
 
-  /// The offsets of the transferable bytes among the copies.
-  final _transfers = <int>[];
+  /// The objects that lose their bytes to the copies.
+  final _givers = <_Transferable>[];
 
   /// What the last object asked of [messageShape] was.
   var _tag = -1;
@@ -48,13 +48,8 @@ final class _Copier(final Object? _root) {
       _follow(at);
       at += _aligned(objectSize(addressOf(_copies) + at));
     }
-    for (final at in _transfers) {
-      final ticket = _copies.getInt64(at + _fieldsStart + 3 * _wordBytes);
-      final owner = _copies.getInt64(at + _fieldsStart + 2 * _wordBytes);
-      if (!_Transferable.pass(owner, ticket, ticket + 1)) {
-        throw _Transferable._gone();
-      }
-      _copies.set64(at + _fieldsStart + 3 * _wordBytes, ticket + 1);
+    for (final giver in _givers) {
+      giver.give();
     }
     // The objects had to live until here.
     wordOf(object);
@@ -144,7 +139,13 @@ final class _Copier(final Object? _root) {
     final size = objectSize(address);
     final at = _reserve(size);
     _copies.copy(at, Bytes.at(address, size), 0, size);
-    if (tag == _Transferable.tag) _transfers.add(at);
+    final object = valueOf(address);
+    if (object is _Transferable) {
+      object.check();
+      _givers.add(object);
+      // What frees the bytes stays here. It is the last of the fields.
+      _copies.set64(at + size - _wordBytes, 0);
+    }
     return at;
   }
 
@@ -220,6 +221,7 @@ Object? _restore(int address, int length, int root) {
   final result = valueOf(restored(root));
   for (final object in objects) {
     if (object is HashTable<Object?>) object.enterAgain();
+    if (object is _Transferable) object.take();
   }
   return result;
 }

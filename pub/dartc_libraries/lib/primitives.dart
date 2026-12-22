@@ -316,6 +316,9 @@ external bool servesHandles();
 external int allocateMemory(int bytes);
 external void freeMemory(int address);
 
+/// The address of [freeMemory] for C.
+external int freeFunction();
+
 /// Stores the key of a new word for each thread at [address].
 external void makeThreadKey(int address);
 external void setThreadValue(int key, int value);

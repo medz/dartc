@@ -174,19 +174,17 @@ final class _Collector(
       trace.add(StoreWord(heap, trace.number(0), .word, _threshold));
       trace.end = Jump(again.edge());
     }
-    // Where all that young collections kept has died since, half as much as
-    // lives is the most to keep again. Where none has, tracing was in vain.
-    final died = due.add(SubI64(before, marked));
-    final spare = due.larger(
-      due.add(UnsignedDivideI64(live, due.number(2))),
-      due.smaller(live, due.add(SubI64(live, died))),
-    );
-    // Less than one budget cannot pay for a trace of its own.
-    final room = due.larger(spare, budget);
+    final room = _spare(due, live, before, marked, budget);
     due.add(StoreWord(heap, due.add(AddI64(live, room)), .word, _threshold));
     due.end = Jump(sized.edge());
 
     sized.add(StoreWord(heap, budget, .word, _budget));
+    if (features.native) {
+      final external = sized.add(LoadWord(heap, .word, _external));
+      final more = sized.larger(sized.shiftedRight(external, 1), budget);
+      final limit = sized.add(AddI64(external, more));
+      sized.add(StoreWord(heap, limit, .word, _externalLimit));
+    }
     final bytes = sized.smaller(
       sized.number(_reserve),
       sized.larger(current, wanted),
@@ -216,6 +214,22 @@ final class _Collector(
       }
     }
     finish.end = Return(youngOnly ?? finish.number(0));
+  }
+
+  /// How much young collections may add before the next full one. Where all
+  /// that they kept has died since, half as much as lives is the most to keep
+  /// again. Where none has, tracing was in vain. Less than one budget cannot
+  /// pay for a trace of its own.
+  ValueId _spare(
+    WordBlock b,
+    ValueId live,
+    ValueId before,
+    ValueId marked,
+    ValueId budget,
+  ) {
+    final died = b.add(SubI64(before, marked));
+    final most = b.smaller(live, b.add(SubI64(live, died)));
+    return b.larger(b.larger(b.shiftedRight(live, 1), most), budget);
   }
 
   /// Zeroes the words from [from] to [to], ending [at], then goes to [next].

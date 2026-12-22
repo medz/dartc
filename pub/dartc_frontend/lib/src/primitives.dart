@@ -394,6 +394,7 @@ extension on _Builder {
       ),
       'allocateMemory' => service(nativeAllocate, [word()]),
       'freeMemory' => _command(StaticCall(nativeFree, [word()])),
+      'freeFunction' => _integer(_define(FunctionReference(nativeFree))),
       'makeThreadKey' => _command(
         StaticCall(makeThreadKey, [word(), _literal(0)]),
       ),

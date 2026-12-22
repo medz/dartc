@@ -305,6 +305,7 @@ bool receivesFromC() => false;
 bool servesHandles() => false;
 int allocateMemory(int bytes) => _allocate(1, bytes).address;
 void freeMemory(int address) => throw UnsupportedError('Memory of C');
+int freeFunction() => throw UnsupportedError('Memory of C');
 void makeThreadKey(int address) => throw UnsupportedError('Threads');
 void setThreadValue(int key, int value) => throw UnsupportedError('Threads');
 void claimThread() => throw UnsupportedError('Threads');
