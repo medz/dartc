@@ -1,0 +1,239 @@
+import 'dart:async';
+
+import 'package:dartc_libraries/event_loop.dart';
+import 'package:test/test.dart';
+
+import '../../support/async.dart';
+
+void main() {
+  group('controllers', _controllers);
+  group('added', _added);
+  group('broadcasts', _broadcasts);
+  group('subscriptions', _subscriptions);
+}
+
+void _controllers() {
+  test('events wait for the listener and come in microtasks', () {
+    expect(
+      run((log) {
+        final controller = StreamController<int>(onListen: () => log('listen'))
+          ..add(1)
+          ..addError('x');
+        controller.stream.listen(log, onError: log, onDone: () => log('done'));
+        controller
+          ..add(2)
+          ..close().then((_) => log('closed'));
+        log('body');
+      }),
+      ['listen', 'body', 1, 'x', 2, 'done', 'closed'],
+    );
+  });
+
+  test('only one listener, and nothing after close', () {
+    final controller = StreamController<int>()..close();
+    controller.stream.listen(null);
+    expect(() => controller.stream.listen(null), throwsStateError);
+    expect(() => controller.add(1), throwsStateError);
+    expect(controller.isClosed, isTrue);
+    runEventLoop();
+  });
+
+  test('reports pauses once, and cancel waits for its callback', () {
+    expect(
+      run((log) {
+        final controller = StreamController<int>(
+          onPause: () => log('pause'),
+          onResume: () => log('resume'),
+          onCancel: () => Future(() => log('cancel')),
+        );
+        final subscription = controller.stream.listen(log);
+        controller.add(1);
+        subscription
+          ..pause()
+          ..pause()
+          ..resume();
+        expect(controller.isPaused, isTrue);
+        Timer.run(() {
+          log('timer');
+          subscription.resume();
+          Timer.run(() => subscription.cancel().then((_) => log('canceled')));
+        });
+      }),
+      ['pause', 'timer', 1, 'resume', 'cancel', 'canceled'],
+    );
+  });
+
+  test('a synchronous controller delivers before add returns', () {
+    expect(
+      run((log) {
+        final controller = StreamController<int>(sync: true);
+        controller.stream.listen((v) {
+          log(v);
+          if (v == 1) controller.add(2);
+          log('end $v');
+        });
+        controller.add(1);
+        log('body');
+      }),
+      [1, 'end 1', 'body', 2, 'end 2'],
+    );
+  });
+}
+
+void _added() {
+  test('addStream forwards a stream and then opens again', () {
+    expect(
+      run((log) {
+        final controller = StreamController<int>();
+        controller.stream.listen(log, onError: log, onDone: () => log('done'));
+        controller.addStream(Stream.fromIterable([1, 2])).then((_) {
+          controller
+            ..add(3)
+            ..close();
+        });
+        expect(() => controller.add(0), throwsStateError);
+      }),
+      [1, 2, 3, 'done'],
+    );
+  });
+
+  test('each listener of a multi-stream has its own controller', () {
+    var count = 0;
+    final stream = Stream<int>.multi((controller) {
+      controller
+        ..add(count++)
+        ..close();
+    });
+    expect(
+      [...events(() => stream), ...events(() => stream)],
+      [0, 'done', 1, 'done'],
+    );
+  });
+}
+
+void _broadcasts() {
+  test('an event reaches those who listen when it comes', () {
+    final others = <int>[];
+    expect(
+      run((log) {
+        final controller = StreamController<int>.broadcast(
+          onListen: () => log('listen'),
+          onCancel: () => log('cancel'),
+        )..add(0);
+        final first = controller.stream.listen((v) => log('a$v'));
+        controller.add(1);
+        final second = controller.stream.listen(others.add);
+        controller.add(2);
+        Timer.run(() {
+          first.cancel();
+          second.cancel();
+          controller.stream.listen(null, onDone: () => log('done'));
+          controller.close().then((_) => log('closed'));
+        });
+      }),
+      ['listen', 'a1', 'a2', 'cancel', 'listen', 'cancel', 'done', 'closed'],
+    );
+  });
+
+  test('a paused listener keeps its events, the others go on', () {
+    expect(
+      run((log) {
+        final controller = StreamController<int>.broadcast();
+        final slow = controller.stream.listen((v) => log('slow $v'))..pause();
+        controller.stream.listen(log);
+        controller
+          ..add(1)
+          ..close();
+        Timer.run(slow.resume);
+      }),
+      [1, 'slow 1'],
+    );
+  });
+
+  test('cannot send while it sends', () {
+    final controller = StreamController<int>.broadcast(sync: true);
+    controller.stream.listen(
+      (_) => expect(() => controller.add(2), throwsStateError),
+    );
+    controller.add(1);
+    expect(() => controller.onPause, throwsUnsupportedError);
+  });
+
+  test('asBroadcastStream shares one subscription', () {
+    expect(
+      run((log) {
+        final source = StreamController<int>(onListen: () => log('listen'));
+        final shared = source.stream.asBroadcastStream(
+          onCancel: (subscription) {
+            log('idle');
+            subscription.cancel();
+          },
+        );
+        shared.first.then((v) => log('first $v'));
+        shared.take(2).listen(log);
+        source
+          ..add(1)
+          ..add(2)
+          ..add(3);
+      }),
+      ['listen', 'first 1', 1, 2, 'idle'],
+    );
+  });
+}
+
+void _subscriptions() {
+  test('pause with a signal resumes when it completes', () {
+    expect(
+      run((log) {
+        Stream.fromIterable([1, 2]).listen(log).pause(Future(() => log('go')));
+      }),
+      ['go', 1, 2],
+    );
+  });
+
+  test('cancelOnError ends at the first error', () {
+    final controller = StreamController<int>()
+      ..add(1)
+      ..addError('x')
+      ..add(2);
+    expect(
+      run(
+        (log) =>
+            controller.stream.listen(log, onError: log, cancelOnError: true),
+      ),
+      [1, 'x'],
+    );
+  });
+
+  test('asFuture ends with the done event or an error', () {
+    expect(result(() => Stream.value(1).listen(null).asFuture<int>(5)), 5);
+    expect(result(() => Stream<int>.error('x').listen(null).asFuture<int>(5)), [
+      'x',
+    ]);
+    expect(
+      () => Stream.value(1).listen(null).asFuture<int>(),
+      throwsA(isA<TypeError>()),
+    );
+    runEventLoop();
+  });
+
+  test('an error without a handler is uncaught', () {
+    expect(() => run((_) => Stream<int>.error('x').listen(null)), throwsA('x'));
+  });
+
+  test('a stream iterator asks for one event at a time', () {
+    expect(
+      run((log) {
+        final iterator = StreamIterator(Stream.fromIterable([1, 2]));
+        void next(bool hasNext) {
+          log(hasNext ? iterator.current : 'end');
+          if (hasNext) iterator.moveNext().then(next);
+        }
+
+        iterator.moveNext().then(next);
+        expect(iterator.moveNext, throwsStateError);
+      }),
+      [1, 2, 'end'],
+    );
+  });
+}

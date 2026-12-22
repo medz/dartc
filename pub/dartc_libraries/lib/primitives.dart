@@ -204,3 +204,10 @@ external int systemCall(
 /// The address of the first byte of [bytes]. It is good until the next
 /// operation that may allocate, while [bytes] is alive.
 external int addressOf(Bytes bytes);
+
+/// What the program is compiled for: macOS or Linux, on ARM64 or x64.
+external bool get isMacOS;
+external bool get isArm64;
+
+/// Writes [line] and a line feed to standard output in UTF-8.
+external void writeLine(String line);

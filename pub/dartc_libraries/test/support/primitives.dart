@@ -2,6 +2,7 @@
 library;
 
 import 'dart:ffi';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -28,11 +29,25 @@ final class Storage<E>._(final List<Object?> _slots) {
       copy(start, Storage(end - start), 0, end - start);
 }
 
-final class Bytes._(final Uint8List _bytes) {
-  factory(int length) => Bytes._(Uint8List(length));
+@Native<Pointer<Uint8> Function(Size, Size)>(symbol: 'calloc')
+external Pointer<Uint8> _allocate(int count, int size);
+
+@Native<Void Function(Pointer<Void>)>(symbol: 'free')
+external void _free(Pointer<Void> bytes);
+
+/// Lives outside the heap of the VM, so that system calls can have its
+/// address.
+final class Bytes._(final int _address, final Uint8List _bytes) {
+  factory(int length) {
+    final address = _allocate(length + 1, 1);
+    return Bytes._(
+      address.address,
+      address.asTypedList(length, finalizer: Native.addressOf(_free)),
+    );
+  }
 
   factory at(int address, int length) =>
-      Bytes._(Pointer<Uint8>.fromAddress(address).asTypedList(length));
+      Bytes._(address, Pointer<Uint8>.fromAddress(address).asTypedList(length));
 
   late final _data = ByteData.sublistView(_bytes);
 
@@ -226,3 +241,32 @@ final _clock = Stopwatch()..start();
 int monotonicNanoseconds() =>
     _clock.elapsedTicks * 1000000000 ~/ _clock.frequency;
 int wallMicroseconds() => DateTime.now().microsecondsSinceEpoch;
+
+bool get isMacOS => Platform.isMacOS;
+bool get isArm64 =>
+    const {Abi.macosArm64, Abi.linuxArm64}.contains(Abi.current());
+
+void writeLine(String line) => print(line);
+
+@Native<
+  IntPtr Function(IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, IntPtr)
+>(symbol: 'syscall')
+external int _syscall(int number, int a, int b, int c, int d, int e, int f);
+
+@Native<Pointer<Int> Function()>(symbol: '__errno_location')
+external Pointer<Int> _errno();
+
+int systemCall(
+  int number, [
+  int a = 0,
+  int b = 0,
+  int c = 0,
+  int d = 0,
+  int e = 0,
+  int f = 0,
+]) {
+  final result = _syscall(number, a, b, c, d, e, f);
+  return result < 0 ? -_errno().value : result;
+}
+
+int addressOf(Bytes bytes) => bytes._address;
