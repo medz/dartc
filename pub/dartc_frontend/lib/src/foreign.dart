@@ -211,9 +211,7 @@ extension on _Builder {
       sources.foreign!.checkName(id, source);
       return _resolveAsset(sources.foreign!.codeAsset(id), []);
     }
-    final name = _expression(source);
-    if (name.kind != _Value.argument) throw const _OutsideSlice();
-    return _resolveAsset(sources.foreign!.codeAsset(null), [name.word]);
+    throw const _OutsideSlice();
   }
 
   ValueId _resolveAsset(Declaration target, List<ValueId> arguments) {

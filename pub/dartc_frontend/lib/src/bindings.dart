@@ -68,7 +68,8 @@ extension on LibraryMir {
           (entry != null ||
               kind is _Instances ||
               kind.lanes.every((lane) => !lane.traced)) ||
-      kind is _ListOf ||
+      kind is _Memory ||
+      kind is _Storage ||
       kind is _Record;
 
   List<_Word>? _initial(VariableDeclaration node, _Kind kind) {

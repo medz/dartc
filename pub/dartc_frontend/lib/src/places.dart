@@ -113,6 +113,7 @@ extension on _Builder {
     final receiver = _receiver(target);
     final kind = receiver.kind;
     if (kind is _Instances ||
+        kind == _Value.string ||
         _isExtension(assignment?.writeElement ?? node.element) ||
         target.staticType is DynamicType) {
       return _memberPlace(node, target, receiver, assignment);
@@ -122,33 +123,14 @@ extension on _Builder {
       return .readOnly(index.staticType!, () => value);
     }
     if (kind is _WeakHandle) return _propertyPlace(kind, receiver.word, index);
-    if (kind is! _ListOf &&
-        kind is! _Memory &&
-        kind is! _Bytes &&
-        kind != _Value.stringList &&
-        kind != _Value.string &&
-        kind != _Value.units) {
+    if (kind is! _Memory && kind is! _Storage) {
       throw const _OutsideSlice();
     }
     final types = library.typeProvider;
     final at = _as(_evaluated(index, types.intType), _Value.integer).word;
     return switch (kind) {
-      _ListOf() => _Place(
-        kind.element,
-        () => _readElement(kind, receiver.word, at),
-        (value) => _writeElement(kind, receiver.word, at, value),
-      ),
       _Memory() => _unitPlace(receiver, at),
-      _Bytes() => _bytePlace(kind, receiver, at),
-      _Value.stringList => .readOnly(
-        types.stringType,
-        () => _argumentAt(receiver.word, at),
-      ),
-      _Value.string => .readOnly(
-        types.stringType,
-        () => _unitText(receiver.word, at),
-      ),
-      _Value.units => .readOnly(types.intType, () => _unit(receiver.word, at)),
+      _Storage() => _slotPlace(kind, receiver.word, at),
       _ => throw const _OutsideSlice(),
     };
   }

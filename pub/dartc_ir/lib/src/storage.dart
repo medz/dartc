@@ -57,6 +57,16 @@ sealed class ArrayOp() extends MirOp {
       use(o.value),
       reference: o.reference,
     ),
+    ElementCount o => ElementCount(use(o.array), bytes: o.bytes),
+    MoveElements o => MoveElements(
+      use(o.to),
+      use(o.at),
+      use(o.from),
+      use(o.start),
+      use(o.count),
+      reference: o.reference,
+    ),
+    ClearElements o => ClearElements(use(o.array), use(o.start), use(o.count)),
   };
 
   @override
@@ -69,7 +79,14 @@ sealed class ArrayOp() extends MirOp {
       reads: const [.elements, .bytes],
     ),
     ReadElement() => const Effects(reads: [.elements]),
-    WriteElement() => const Effects(writes: [.elements], result: .none),
+    ElementCount() => .none,
+    MoveElements() => const Effects(
+      reads: [.elements],
+      writes: [.elements],
+      result: .none,
+    ),
+    WriteElement() ||
+    ClearElements() => const Effects(writes: [.elements], result: .none),
   };
 }
 
@@ -105,3 +122,27 @@ final class WriteElement(
   final ValueId value, {
   required final bool reference,
 }) extends ArrayOp;
+
+/// How many elements an array or a list of bytes has. An array of references
+/// counts them itself. Another one counts its bytes, of which each element
+/// has [bytes].
+final class ElementCount(final ValueId array, {required final int bytes})
+    extends ArrayOp;
+
+/// Moves [count] words of [from] to [at]. The ranges are in bounds, and may
+/// overlap if both arrays are the same.
+final class MoveElements(
+  final ValueId to,
+  final ValueId at,
+  final ValueId from,
+  final ValueId start,
+  final ValueId count, {
+  required final bool reference,
+}) extends ArrayOp;
+
+/// Sets [count] words of [array] to zero.
+final class ClearElements(
+  final ValueId array,
+  final ValueId start,
+  final ValueId count,
+) extends ArrayOp;

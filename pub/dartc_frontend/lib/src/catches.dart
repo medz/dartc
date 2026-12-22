@@ -11,24 +11,13 @@ enum _Failure(final String type, final String text, [final String? message]) {
     'IntegerDivisionByZeroException',
   ),
   assertion('AssertionError', 'Assertion failed'),
-  noElement('StateError', 'Bad state: No element', 'No element'),
   noMatch('StateError', 'Bad state: No pattern matches', 'No pattern matches'),
   closed('StateError', 'Bad state: Library is closed', 'Library is closed'),
-  format(
-    'FormatException',
-    'FormatException: Not an integer',
-    'Not an integer',
-  ),
   range('RangeError', 'RangeError: Index out of range', 'Index out of range'),
   unresolved(
     'ArgumentError',
     'Invalid argument(s): Library or symbol not found',
     'Library or symbol not found',
-  ),
-  unsupported(
-    'UnsupportedError',
-    'Unsupported operation: Cannot change this list',
-    'Cannot change this list',
   ),
 }
 

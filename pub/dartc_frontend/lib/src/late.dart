@@ -4,7 +4,7 @@ part of '../dartc_frontend.dart';
 /// of zero says that it has none, where that is no part of a [value].
 final class _Late(final _Kind value) implements _Kind {
   late final bool _flagged = switch (value) {
-    _Value.string || _Instances(nullable: false) || _ListOf() => false,
+    _Value.string || _Instances(nullable: false) => false,
     _Numbers(none: false) => false,
     _ => true,
   };

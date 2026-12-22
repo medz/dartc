@@ -192,50 +192,6 @@ extension on _Builder {
           ).word
         : present();
   }
-
-  /// The length behind the tag of a list.
-  _Typed? _shapeProperty(_Typed value, String name) =>
-      name == 'length' ? _integer(_define(ReadCell(value.word, 1))) : null;
-
-  _Shapes _shape(DartType type, {bool freshList = false}) {
-    final tags = sources._typeTags;
-    return _Shapes([
-      (
-        type: type,
-        tag: tags.putIfAbsent((type, freshList), () => tags.length),
-        freshList: freshList,
-      ),
-    ]);
-  }
-
-  _Shapes? _shapes(_Kind kind) => switch (kind) {
-    _Shapes() => kind,
-    _Value.nullValue => _shape(library.typeProvider.nullType),
-    _ => null,
-  };
-
-  _Typed _asShape(_Typed value, _Shapes to) {
-    final from = _shapes(value.kind) ?? (throw const _OutsideSlice());
-    if (!from.choices.every(to.choices.contains)) throw const _OutsideSlice();
-    return value.kind is _Shapes
-        ? value.as(to)
-        : _bundle(to, from.choices.single.tag, const []);
-  }
-
-  _Typed _bundle(_Shapes kind, int tag, List<ValueId> fields) {
-    final area = _define(NewCells(1 + fields.length));
-    _define(WriteCell(area, 0, _literal(tag)));
-    for (final (i, field) in fields.indexed) {
-      _define(WriteCell(area, i + 1, field));
-    }
-    return .of(kind, area);
-  }
-
-  /// What a promotion leaves of the possible shapes.
-  _Shapes _narrow(_Shapes shapes, DartType target) => _Shapes([
-    for (final c in shapes.choices)
-      if (library.typeSystem.isSubtypeOf(c.type, scope.resolve(target))) c,
-  ]);
 }
 
 extension on LibraryMir {

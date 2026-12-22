@@ -6,7 +6,7 @@ typedef _Paths = List<(_Block, List<ValueId>)>;
 /// values of the [variables] it writes and drops what it bound after
 /// [retained]. Its body [repeats] if it or anything around it is a loop.
 final class _Breakable(
-  final Statement node,
+  final AstNode node,
   final List<Element> variables,
   final int retained,
   final _Breakable? outer, {
@@ -130,23 +130,20 @@ extension on _Builder {
     return join.parameters;
   }
 
-  bool _if(IfStatement statement) {
-    final variables = _modified(statement);
-    final (:enters, :otherwise) = _selects(
-      statement.expression,
-      statement.caseClause,
-      variables,
-    );
+  /// Runs one of two parts of [node]. Each gives whether it returned.
+  bool _branch(
+    AstNode node,
+    Expression condition,
+    CaseClause? clause,
+    bool Function() then,
+    bool Function() other,
+  ) {
+    final variables = _modified(node);
+    final (:enters, :otherwise) = _selects(condition, clause, variables);
     final exits = <(_Block, List<ValueId>)>[
-      if (enters && !_statement(statement.thenStatement))
-        (_current, _values(variables)),
+      if (enters && !then()) (_current, _values(variables)),
     ];
-    if (otherwise()) {
-      final other = statement.elseStatement;
-      if (other == null || !_statement(other)) {
-        exits.add((_current, _values(variables)));
-      }
-    }
+    if (otherwise() && !other()) exits.add((_current, _values(variables)));
     if (exits.isEmpty) return true;
     _joinPaths(variables, exits);
     return false;
@@ -206,7 +203,12 @@ extension on _Builder {
       return _statement(inner);
     }
     final variables = _modified(inner);
-    final (:left, :returns) = _inside(inner, variables, inner, loop: false);
+    final (:left, :returns) = _inside(
+      inner,
+      variables,
+      () => _statement(inner),
+      loop: false,
+    );
     if (!returns) left.exits.add((_current, _values(variables)));
     if (left.exits.isEmpty) return true;
     _joinPaths(variables, left.exits);
@@ -215,9 +217,9 @@ extension on _Builder {
 
   /// Builds [body] where jumps can leave [node].
   ({_Breakable left, bool returns}) _inside(
-    Statement node,
+    AstNode node,
     List<Element> variables,
-    Statement body, {
+    bool Function() body, {
     required bool loop,
   }) {
     final outer = _breakable;
@@ -228,14 +230,15 @@ extension on _Builder {
       outer,
       loop: loop,
     );
-    final returns = _statement(body);
+    final returns = body();
     _breakable = outer;
     return (left: left, returns: returns);
   }
 
-  bool _for(ForStatement statement, ForParts parts) {
+  bool _for(AstNode node, ForLoopParts parts, bool Function() body) {
+    if (parts is ForEachParts) return _forEach(node, parts, body);
     final retained = _bindings;
-    switch (parts) {
+    switch (parts as ForParts) {
       case ForPartsWithDeclarations(:final variables):
         // Each iteration binds a captured variable to a fresh cell.
         if (variables.isLate ||
@@ -251,9 +254,9 @@ extension on _Builder {
         if (initialization != null) _expression(initialization);
     }
     final returns = _loop(
-      statement,
-      statement.body,
-      parts.condition,
+      node,
+      body,
+      () => _untilFalse(parts.condition),
       updates: parts.updaters,
     );
     if (!returns) _lastUses(retained);
@@ -261,38 +264,36 @@ extension on _Builder {
     return returns;
   }
 
+  /// Without a test only a break leaves the loop.
+  _Decision? _untilFalse(Expression? condition) =>
+      condition == null || _literalCondition(condition) == true
+      ? null
+      : _condition(condition);
+
   // §Loops. A back edge supplies fresh values to the next iteration.
   // Updates belong after both fallthrough and an unlabelled continue, as
   // does the test of a do loop.
   bool _loop(
-    Statement statement,
-    Statement body,
-    Expression? condition, {
+    AstNode node,
+    bool Function() body,
+    _Decision? Function() condition, {
     List<Expression> updates = const [],
     bool testsFirst = true,
   }) {
-    final variables = _modified(statement);
+    final variables = _modified(node);
     final initial = _values(variables);
     final header = _block(initial.length);
     _current.end = Jump(Edge(header.id, initial));
     _enter(header, variables, header.parameters);
-    // Without a test only a break leaves the loop.
     (_Decision, _Block, List<ValueId>)? test() {
-      if (condition == null || _literalCondition(condition) == true) {
-        return null;
-      }
-      final decision = _condition(condition);
+      final decision = condition();
+      if (decision == null) return null;
       final values = _values(variables);
       return (decision, _current = _block(), values);
     }
 
     var tested = testsFirst ? test() : null;
-    final (left: loop, :returns) = _inside(
-      statement,
-      variables,
-      body,
-      loop: true,
-    );
+    final (left: loop, :returns) = _inside(node, variables, body, loop: true);
     if (!returns) loop.steps.add((_current, _values(variables)));
     if (loop.steps.isNotEmpty) {
       _joinPaths(variables, loop.steps);

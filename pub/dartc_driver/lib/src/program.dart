@@ -31,7 +31,6 @@ List<LirFunction> _helpers(
   if (called.contains(_serviceSymbol(errorNumber)))
     writeDecimalLine(linux: target.system == .linux, error: true),
   if (called.contains(_serviceSymbol(monotonicTime))) sampleClock(),
-  if (called.contains(_serviceSymbol(parseArgument))) parseCommandInteger(),
   if (called.contains(_serviceSymbol(commandError)))
     failCommand(
       returnToOwner: direct,
@@ -83,18 +82,16 @@ SignalHost _signalHost(Target target) => signalHost(
 enum _Arguments() {
   direct,
   unused,
-  count,
   vector,
 }
 
-_Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
-  if (!needsCount) return .unused;
-  for (final f in bodies) {
-    for (final b in f.blocks) {
-      if (b.definitions.any((d) => d.$2 is ArgumentAt)) return .vector;
-    }
-  }
-  return .count;
+/// Whether [main] reads what the process gives it.
+_Arguments _argumentsOf(MirFunction main) {
+  final [...given] = main.parameters;
+  final reads = main.blocks.any(
+    (b) => b.definitions.any((d) => d.$2.inputs.any(given.contains)),
+  );
+  return reads ? .vector : .unused;
 }
 
 (Fragment?, Set<String>) _commandServices(
@@ -346,7 +343,7 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
 }
 
 /// The C entry receives int argc and char **argv. Exclude the executable
-/// name when passing the count or the borrowed vector to the Dart entry.
+/// name when passing the count and the borrowed vector to the Dart entry.
 LirFunction? _commandEntry(
   Declaration main,
   Target target,
@@ -435,16 +432,12 @@ List<ValueId> _commandArguments(
     final count = block.add(AddI64(argc, block.number(-1)));
     final negative = block.add(SignedLessI64(count, zero));
     final length = block.add(SelectI64(negative, zero, count));
-    if (mode == .vector) {
-      final list = block.add(StackSpace(16));
-      block.add(StoreWord(list, length, .word));
-      block.add(
-        StoreWord(list, block.offset(block.parameters.last, 8), .word, 8),
-      );
-      arguments.add(list);
-    } else {
-      arguments.add(length);
-    }
+    final list = block.add(StackSpace(16));
+    block.add(StoreWord(list, length, .word));
+    block.add(
+      StoreWord(list, block.offset(block.parameters.last, 8), .word, 8),
+    );
+    arguments.add(list);
   }
   return arguments;
 }
@@ -461,7 +454,7 @@ List<ValueId> _commandArguments(
 lineCommand(
   CallInputs inputs, {
   required bool linux,
-  required bool vector,
+  required _Arguments mode,
   required bool watches,
 }) {
   final root = inputs.roots.singleOrNull;
@@ -471,11 +464,6 @@ lineCommand(
   if (loop == null) return null;
   final producers = decimalProducers(inputs, owner, loop.call.target);
   if (producers == null) return null;
-  final mode = owner.parameters.isEmpty
-      ? _Arguments.unused
-      : vector
-      ? _Arguments.vector
-      : _Arguments.count;
   final f = WordBuilder(owner.declaration);
   final first = f.block(2);
   if (watches) first.add(CallDirect(watchStack, []));

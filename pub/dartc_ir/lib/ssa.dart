@@ -396,8 +396,6 @@ const errorNumber = (library: 'dartc:runtime', name: 'errorNumber');
 const monotonicTime = (library: 'dartc:runtime', name: 'monotonicTime');
 const ticksPerSecond = 1000000000;
 
-/// A command borrows its zero-terminated argument bytes until it exits.
-const parseArgument = (library: 'dartc:runtime', name: 'parseArgument');
 const commandError = (library: 'dartc:runtime', name: 'commandError');
 
 /// The first field of either the owner or a registration is its successor.

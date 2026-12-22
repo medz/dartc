@@ -167,7 +167,8 @@ Set<int>? _storedParameters(
       final kept = switch (op) {
         Invoke() || WriteBinding() => false,
         WriteField(:final receiver, reference: true) ||
-        WriteElement(array: final receiver, reference: true) => into(receiver),
+        WriteElement(array: final receiver, reference: true) ||
+        MoveElements(to: final receiver, reference: true) => into(receiver),
         StaticCall(:final target, :final arguments) =>
           writes[target]?.every((j) => into(arguments[j])) ?? false,
         _ => true,

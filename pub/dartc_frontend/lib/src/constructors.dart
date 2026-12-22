@@ -33,12 +33,13 @@ extension on _Builder {
           return _createHandle(kind, list);
         case _Value.nativeLibrary when node is InstanceCreationExpression:
           return _newLibrary(node);
-        case final _ListOf kind when c.library.isDartCore:
-          final name = c.name == 'new' ? null : c.name;
-          return _createList(kind, name, list);
         default:
           break;
       }
+    }
+    if (_declared(node.staticType) case final _Storage kind) {
+      final args = [for (final a in _arguments(list)) a.value];
+      return _createStorage(kind, c.name, args);
     }
     if (_MemoryType.named(c.enclosingElement.name) case final type?
         when _isPrimitive(c)) {
@@ -318,14 +319,22 @@ extension on _Builder {
 
   /// A captured parameter is in the context already.
   List<FormalParameterElement> _bodyParameters(_Routine target) {
-    final named = _Names();
-    sources._declarations.constructors[target.element]!.body!.accept(named);
+    final named = _names(
+      sources._declarations.constructors[target.element]!.body!,
+    );
     final captured = closures.plan(target).slots;
     return [
       for (final p in target.element.formalParameters)
-        if (named.elements.contains(p) && !captured.containsKey(p)) p,
+        if (named.contains(p) && !captured.containsKey(p)) p,
     ];
   }
+}
+
+/// The elements that [node] names.
+Set<Element> _names(AstNode node) {
+  final names = _Names();
+  node.accept(names);
+  return names.elements;
 }
 
 final class _Names() extends RecursiveAstVisitor<void> {

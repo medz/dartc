@@ -33,10 +33,10 @@ extension on _Builder {
     if (from is _Memory && to is _Memory && from.type == to.type) {
       return value.as(to);
     }
+    if (from is _Storage && to is _Storage) return _asStorage(value, from, to);
     if (from is _Functions && to is _Functions) {
       return _asFunction(value, from, to);
     }
-    if (to is _Shapes) return _asShape(value, to);
     if (from == _Value.nullValue && to is! _Numbers) {
       return to.lanes.length == 1 && to.lanes.single.traced ||
               to == _Value.optionalBoolean
@@ -194,10 +194,6 @@ extension on _Builder {
     if (a is _Record && b is _Record && a.shape == b.shape) {
       if (_joinRecords(a, b) case final record?) return record;
     }
-    if (a is _Shapes || b is _Shapes) {
-      if ((_shapes(a), _shapes(b)) case (final x?, final y?)) return x.union(y);
-      return null;
-    }
     for (final (one, other) in [(a, b), (b, a)]) {
       final optional = one == _Value.nullValue;
       switch (other) {
@@ -259,9 +255,8 @@ extension on _Builder {
     type = scope.resolve(type);
     final kind = value.kind;
     if (kind is _Instances) return value.as(_promoted(kind, type));
-    if (kind is _Shapes) return value.as(_narrow(kind, type));
     final to = _declared(type);
-    if (to == null || to == _Value.managed || to is _ListOf) return value;
+    if (to == null || to == _Value.managed) return value;
     final narrows = switch (kind) {
       _Value.managed => true,
       _Value.nullValue => library.typeSystem.isNonNullable(type),
@@ -312,10 +307,27 @@ extension on _Builder {
         _assignable(type, kind)) {
       return value;
     }
-    final fails = _coreType(kind) != null;
-    if (fails) _fail(.typeError);
-    _require(_hasType(value, type), .typeError);
-    return _refined(value, type);
+    final test = _hasType(value, type);
+    if (_current.definitions.lastOrNull case (final id, IntLiteral(value: 0))
+        when id == test) {
+      _fail(.typeError);
+    }
+    _require(test, .typeError);
+    return _sharesValues(kind, _declared(type)) ? _refined(value, type) : _null;
+  }
+
+  /// Whether [from] and [to] have more in common than null.
+  bool _sharesValues(_Kind from, _Kind? to) {
+    if (from == _Value.managed || to == null || to == _Value.managed) {
+      return true;
+    }
+    int family(_Kind kind) => switch (kind) {
+      _Instances() => 0,
+      _Value.string || _Value.optionalString => 1,
+      _Value.boolean || _Value.optionalBoolean => 2,
+      _ => _numbers(kind) == null ? 4 : 3,
+    };
+    return family(from) == family(to);
   }
 
   /// [Assignment](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15920-L15965)
@@ -351,10 +363,9 @@ extension on _Builder {
         (nullable || !none) &&
             _isPrimitive(type.element) &&
             type.element!.name == own.name,
-      _ListOf(type: final own) => fits(own),
+      _Storage(type: final own) => fits(own),
       final _Record record => _recordFits(record, type),
       _Functions(targets: []) => fits(library.typeProvider.functionType),
-      _Shapes(:final choices) => choices.every((c) => fits(c.type)),
       _Functions(:final targets) => targets.every(
         (t) => fits(t.routine.resolve(t.element.type)),
       ),
@@ -371,10 +382,6 @@ extension on _Builder {
       _Value.optionalString =>
         nullable && fits(library.typeProvider.stringType),
       _Value.optionalBoolean => nullable && fits(library.typeProvider.boolType),
-      _Value.argument => fits(library.typeProvider.stringType),
-      _Value.stringList => fits(
-        library.typeProvider.listType(library.typeProvider.stringType),
-      ),
       _Value.managed =>
         type is DynamicType ||
             type is VoidType ||

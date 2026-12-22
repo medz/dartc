@@ -1,30 +1,5 @@
 part of '../dartc_frontend.dart';
 
-/// A type witnessed by a value constructor. Tags are local to this compilation.
-typedef _Witness = ({DartType type, int tag, bool freshList});
-
-/// The borrowed address of a tag, followed by a list's length or a record's
-/// fields. It serves a list literal in a library or a constant one, and a
-/// value that is one of several records.
-final class _Shapes(final List<_Witness> choices) implements _Kind {
-  @override
-  List<Lane> get lanes => const [.address];
-
-  @override
-  String get key => 'types[${choices.map((c) => c.tag).join(',')}]';
-
-  _Shapes union(_Shapes other) => _Shapes(
-    ({...choices, ...other.choices}.toList())
-      ..sort((a, b) => a.tag.compareTo(b.tag)),
-  );
-
-  @override
-  bool operator ==(Object other) => other is _Shapes && other.key == key;
-
-  @override
-  int get hashCode => key.hashCode;
-}
-
 /// Tests against types.
 /// [Type test](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17845-L17892)
 extension on _Builder {
@@ -66,13 +41,9 @@ extension on _Builder {
         return orNull(provider.boolType);
       case _Record():
         return _isRecord(value, kind, type);
-      case _Shapes():
-        return _anyOf(_define(ReadCell(value.word, 0)), {
-          for (final c in kind.choices) c.tag: fits(c.type),
-        });
       // A function is an instance of its function type and Function only.
       case _Functions() when type is! FunctionType:
-      case _ListOf() || _Invocation():
+      case _Storage() || _Invocation():
         return _literal(0);
       default:
         if (_coreType(kind) == null) throw const _OutsideSlice();
@@ -83,6 +54,11 @@ extension on _Builder {
   /// An instance that can be of a class not known yet is tested by a
   /// function that is built when all are.
   ValueId _isInstance(_Typed value, _Instances kind, DartType type) {
+    if (!_sharesValues(kind, _declared(type))) {
+      return kind.nullable && library.typeSystem.isNullable(type)
+          ? _define(IsNull(value.word))
+          : _literal(0);
+    }
     if (kind.types.isNotEmpty) {
       return _defer(
         (library: 'dartc:types', name: '${kind.key} is ${_typeKey(type)}'),

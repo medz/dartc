@@ -25,6 +25,7 @@ extension on _Builder {
     AdjacentStrings() ||
     StringInterpolation() => _literalValue(node),
     ListLiteral() => _listLiteral(node),
+    SetOrMapLiteral() => _setOrMapLiteral(node),
     RecordLiteral() => _recordLiteral(node),
     SimpleIdentifier() ||
     PrefixedIdentifier() ||
@@ -176,19 +177,15 @@ extension on _Builder {
         type: type,
       );
     }
-    if ((resolved?.library?.isInSdk ?? true) || receiver.kind is _Memory) {
+    if ((resolved?.library?.isInSdk ?? true) || _isPrimitive(resolved)) {
       final known = switch (receiver.kind) {
         _Registration(:final action) => _registered(action, name),
         _Value.watch => _watched(receiver.word, name),
-        _Value.stringList => _argumentProperty(receiver.word, name),
-        _Value.string || _Value.units => _stringProperty(receiver, name),
-        final _ListOf list => _listProperty(list, receiver.word, name),
         _Memory(type: .bytes) when name == 'length' => _integer(
           receiver.lanes[1],
         ),
-        _Bytes() => name == 'length' ? _integer(receiver.lanes.last) : null,
+        final _Storage kind => _integer(_slotCount(kind, receiver.word)),
         _Record() => _recordProperty(receiver, name),
-        _Shapes() => _shapeProperty(receiver, name),
         _Value.integer => _parity(receiver.word, name),
         _WeakHandle() => _handleProperty(receiver, name),
         final _Invocation shape => _invocationProperty(shape, receiver, name),

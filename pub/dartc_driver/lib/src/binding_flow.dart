@@ -44,7 +44,10 @@ Map<Declaration, MirFunction> _bindReads(
       }
       if (op is StaticCall &&
           !(observed.contains(op.target) && bound.contains(op.target))) {
-        enter(op.target, bound);
+        // A throw also leads to the report of an object that nothing catches.
+        for (final target in op.callees) {
+          enter(target, bound);
+        }
       }
       return op;
     });

@@ -38,7 +38,7 @@ final class _Changes() {
     switch (op) {
       case WriteField(:final field):
         _fields.add(field);
-      case WriteElement():
+      case WriteElement() || MoveElements() || ClearElements():
         _elements = true;
       // The collector may clear a weak field at any allocation.
       case NewByteList() || NewArray() || ExtendArray():
@@ -46,6 +46,7 @@ final class _Changes() {
       case ReadField(:final field):
         _read.add(field);
       case ReadElement() ||
+          ElementCount() ||
           ClassTag() ||
           ValueTag() ||
           FromGeneral() ||

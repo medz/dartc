@@ -9,11 +9,6 @@ extension on _Builder {
   /// captured one, since a closure knows only the declared type.
   _Kind _storage(VariableElement v, _Kind initial) {
     if (_cells[v] case final cell?) {
-      // The process arguments have the type of a list but not its layout.
-      if (initial == _Value.stringList) {
-        at = closures.plan(routine).uses[v];
-        throw const _OutsideSlice();
-      }
       return cell.kind;
     }
     if (v.isLate) return initial;
@@ -42,11 +37,6 @@ extension on _Builder {
         continue;
       }
 
-      if (executable &&
-          init is InstanceCreationExpression &&
-          _localBytes(v, init)) {
-        continue;
-      }
       if (sources.foreign != null &&
           (_bindPointer(v, init) || executable && _linkLocal(v, init))) {
         continue;

@@ -25,7 +25,7 @@ void main() {
     ),
     (
       'places',
-      {'Shelf.put', 'ones', 'marked', 'main'},
+      {'Shelf.put', 'marked', 'main'},
       [
         '1002 500\n1002 8\n6\n2\n3 3 2\n1 12\n2 true false\ntrue false\n3 8 3\n',
         '1003 500\n1003 8\n6\n2\n3 3 2\n1 12\n1 true false\ntrue false\n3 8 3\n',

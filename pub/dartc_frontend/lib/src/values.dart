@@ -30,12 +30,10 @@ enum _Value(@override final List<Lane> lanes) implements _Kind {
   /// What a constructor returns, which nothing reads.
   nothing([.word]),
 
-  /// The arguments of the command, and one of them.
-  stringList([.address]),
-  argument([.address]),
+  /// Where the count of the arguments of the command is, and after it their
+  /// address.
+  arguments([.word]),
 
-  /// The code units of a String, viewed through it.
-  units([.pointer]),
   allocate([.address]),
   free([.address]),
   aggregate([.address]),

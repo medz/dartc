@@ -4,13 +4,13 @@
 /// A call that fails returns the negated error code.
 library;
 
-import 'dart:convert';
 import 'dart:ffi' hide Size;
 import 'dart:math' show max, min;
 
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/system/c_string.dart';
 import 'package:dartc_libraries/system/calendar.dart';
+import 'package:dartc_libraries/utf8.dart';
 
 part 'directories.dart';
 part 'environment.dart';

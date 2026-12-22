@@ -330,6 +330,7 @@ extension on _Builder {
       'leadingZeros' => _integer(_define(BitCount(.leadingZeros, word()))),
       'trailingZeros' => _integer(_define(BitCount(.trailingZeros, word()))),
       'oneBits' => _integer(_define(BitCount(.ones, word()))),
+      'length' => _integer(_define(StringLength(args.single.word, _tags.wide))),
       'instanceText' => _instanceTextOf(args.single),
       'isNarrow' => _boolean(_isNarrow(args.single.word)),
       'narrowUnitAt' => _integer(

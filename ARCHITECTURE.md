@@ -530,36 +530,26 @@ Each issue owns its remaining public operations.
 
 ### Lists
 
-A closed command keeps a [list](pub/dartc_frontend/lib/src/lists.dart) as one
-object with a capacity, a reference to its storage and a length. Growth
-replaces the storage, so every alias sees the same elements. Fixed-length,
-growable and unmodifiable lists have the same fields and different class
-tags. Reading an element checks only the index. A change also tests the tag.
-`List` requires a [growable list](src/sdk/std/lib/core/list.dart) to append
-and `UnsupportedError` reports an operation that a list does not allow.
+Lists, sets and maps are [Dart classes](pub/dartc_libraries/lib/core/list.dart)
+over a [storage](pub/dartc_libraries/lib/primitives.dart), whose slots the
+compiler reads and writes at the representation of their type. The front end
+knows the classes only where a
+[literal](pub/dartc_frontend/lib/src/collections.dart) creates one. Growth
+replaces the storage, so every alias sees the same elements.
 
 The collector takes any word of traced storage for a reference. Integers and
-doubles therefore use untraced words and Booleans use one byte each. All
-other elements are general values. Unused traced capacity is null, and
-`removeLast` clears the traced slot it leaves, so storage never keeps a
-removed element alive. Appending to a full list doubles its capacity and
-adds one. The appends to a list that starts empty copy fewer than twice
-their number of elements. A
-[runtime service](pub/dartc_runtime/lib/src/heap.dart) allocates the new
-storage, copies the old elements as one block and clears only the rest.
+doubles therefore use untraced words and Booleans use one byte each. A
+nullable number takes two words. All other elements are references or general
+values. A slot that is cleared never keeps its element alive.
 
 The collector never moves an object. A loop therefore computes the address
 of a list's first element [once](pub/dartc_lowering/lib/src/arrays.dart),
 while the storage itself stays a root.
 
-The front end knows the exact element type of each list expression. A list
-crosses calls, fields, captures and other lists only at that type. A write
-through a [covariant](https://github.com/medz/dartc/issues/226) type and a
-list as an [`Object`, `dynamic` or nullable value](https://github.com/medz/dartc/issues/420)
-are refused. So are a choice between lists of different types and a
-constant list that a nested function reads. A local `bool` list that is only indexed keeps its
-[private storage](pub/dartc_frontend/lib/src/bytes.dart) and needs no list
-object. [Measurements and controls](bench/list_operations.md)
+A constant list is read-only data. The hash codes of keys are not known to
+the compiler, so a [constant set or map](pub/dartc_frontend/lib/src/constants.dart),
+and what holds one, is made when it is first evaluated and kept.
+[Measurements and controls](bench/list_operations.md)
 
 ### Top-level integer bindings
 
@@ -795,25 +785,10 @@ the information its loader needs to bind the call. [First linked executable](htt
 
 For an executable the driver starts from the resolved `main`. When it owns
 every reachable body, it can compile a synchronous `void` entry, ordinary
-helpers and command argument reads across calls. A use check on MIR follows
-the list through the closed group. An unused list needs no entry code.
-Length alone takes one word. For checked element access the entry borrows
-the process vector and passes the count and first argument address in
-two stack words. The checked access stays in the caller. `ArgumentAt` reads
-the vector pointer and one selected word. A constant index that fits the
-scaled load needs no index register. A borrowed string can feed default-radix
-`int.parse`.
-It cannot escape or stand for a managed Dart string. This path follows
-the public contracts of [Iterable](src/sdk/std/lib/core/iterable.dart#L655),
-[List](src/sdk/std/lib/core/list.dart#L375) and
-[int.parse](src/sdk/std/lib/core/int.dart#L425), including the hexadecimal
-literal syntax in [lines 9249–9261](third_party/language/specification/dartLangSpec.tex#L9249).
-The prefix selects the radix and the quotient and remainder of the maximum
-magnitude. In the shared loop a digit offset must be nonnegative and no
-greater than the last offset. For letters that last offset is the radix
-minus eleven, so decimal has no letters. Before multiplying, an accumulated
-prefix below the quotient always fits and an equal prefix accepts at most
-the remainder. Each accepted digit advances one byte.
+helpers and members of the libraries. If `main` takes the arguments, a
+[library function](pub/dartc_libraries/lib/core/arguments.dart) makes their
+list from the vector of the process. A `main` that ignores them needs no entry
+code.
 On macOS, LC_MAIN names the C entry directly. On Linux the
 [entry](pub/dartc_linux/lib/src/start.dart) depends on the imports left
 after binding the services of the reachable program. A hosted command

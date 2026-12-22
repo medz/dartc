@@ -423,7 +423,7 @@ final class _Ranges(final MirFunction _body) {
         return within(0, 1);
       case ReadByte():
         return within(0, 255);
-      case StringLength() || ListLength():
+      case StringLength() || ElementCount():
         return within(0, _longest);
       default:
         return false;

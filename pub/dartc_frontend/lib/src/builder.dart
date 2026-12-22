@@ -184,7 +184,12 @@ final class _Builder(
     if (routine.hasReceiver) _receive(values.first);
     _contexts(values);
     for (final (i, p) in element.formalParameters.indexed) {
-      _initialize(p, values[i + offset]);
+      final value = values[i + offset];
+      if (value.kind != _Value.arguments) {
+        _initialize(p, value);
+      } else if (_names(sources._bodyOf(element)!).contains(p)) {
+        _initialize(p, _commandArguments(value));
+      }
     }
   }
 
@@ -215,7 +220,11 @@ final class _Builder(
     final kind = _result;
     if (_void) {
       final value = _expression(expression);
-      return kind == _Value.managed ? _exit(_toGeneral(value)) : _finishVoid();
+      // The libraries never let their memory out.
+      final hidden = value.kind is _Memory || value.kind is _Storage;
+      return kind == _Value.managed && !hidden
+          ? _exit(_toGeneral(value))
+          : _finishVoid();
     }
     _exit(_as(_evaluated(expression, element.returnType), kind));
   }

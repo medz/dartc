@@ -2,9 +2,8 @@ part of 'system.dart';
 
 /// The text of [bytes] from [start] to [end]. What is not UTF-8 becomes
 /// U+FFFD.
-String textOf(Bytes bytes, int start, int end) => utf8.decode([
-  for (var i = start; i < end; i++) bytes.getUint8(i),
-], allowMalformed: true);
+String textOf(Bytes bytes, int start, int end) =>
+    utf8Text(bytes, start, end, true, false);
 
 /// The text at [address] up to a zero.
 String textAt(int address) {

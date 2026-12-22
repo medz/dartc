@@ -25,6 +25,10 @@ final class _Constants() {
   // Visit that child once. Distinct expressions still use the structural
   // key in add, including the exact bits of each numeric field.
   final objects = Map<DartObject, _Word>.identity();
+  final isData = Map<DartObject, bool>.identity();
+
+  /// The functions that make the other objects when they are first asked for.
+  final made = <DartObject, Declaration>{};
 
   String add(int tag, List<_Word> fields, {String? text}) {
     final key = text ?? fields.map((v) => v.reference ?? v.bits).join(',');
@@ -110,8 +114,46 @@ extension on LibraryMir {
 
   _Class _constantClass(DartObject value) {
     final type = value.type;
-    if (type is! InterfaceType) throw const _OutsideSlice();
-    return _objects.at(type);
+    if (type is! InterfaceType || !_isData(value)) throw const _OutsideSlice();
+    return value.toListValue() == null
+        ? _objects.at(type)
+        : _objects.own('_UnmodifiableList', type.typeArguments);
+  }
+
+  /// Whether [value] is made of words that are known now. The hash codes of
+  /// the keys in a set or map are not.
+  bool _isData(DartObject value) => _constants.isData.putIfAbsent(value, () {
+    if (value.toSetValue() != null || value.toMapValue() != null) return false;
+    if (value.toListValue() case final elements?) {
+      return elements.every(_isData);
+    }
+    if (value.toRecordValue() case (:final positional, :final named)) {
+      return positional.followedBy(named.values).every(_isData);
+    }
+    return value.type is! InterfaceType ||
+        _constantParts(value).values.every(_isData);
+  });
+
+  /// The storage of a constant list, set or map.
+  _Word _constantSlots(_Storage kind, List<DartObject> values) {
+    final words = [
+      for (final value in values) ..._constantField(value, kind.held),
+    ];
+    if (kind.elements != .bytes) {
+      final count = kind.traced ? words.length : 8 * words.length;
+      return _address(_constants.add(0, [_bits(0), _bits(count), ...words]));
+    }
+    final bytes = Uint8List((words.length + 7) & ~7);
+    for (final (i, word) in words.indexed) {
+      bytes[i] = word.bits;
+    }
+    return _address(
+      _constants.add(0, [
+        _bits(0),
+        _bits(words.length),
+        for (final word in bytes.buffer.asInt64List()) _bits(word),
+      ]),
+    );
   }
 
   _Word _constantObject(_Class c, DartObject value, {bool general = false}) {
@@ -121,10 +163,38 @@ extension on LibraryMir {
 
   _Word _instanceData(_Class c, DartObject value) {
     _objects.created.add(c);
+    if (value.toListValue() case final elements?) {
+      return _address(
+        _constants.add(c.tag, [
+          for (final MapEntry(key: field, value: place) in c.fields.entries)
+            field.name == '_slots'
+                ? _constantSlots(place.kind as _Storage, elements)
+                : _bits(elements.length),
+        ]),
+      );
+    }
+    final given = _constantParts(value);
+    return _address(
+      _constants.add(c.tag, [
+        if (c.element is EnumElement) _bits(_enumIndex(value)),
+        for (final MapEntry(key: field, value: place) in c.fields.entries)
+          ..._constantField(given[field]!, place.kind),
+      ]),
+    );
+  }
+
+  int _enumIndex(DartObject value) =>
+      value.getField('index')?.toIntValue() ??
+      _enumIndex(value.getField(_ofSuperclass)!);
+
+  /// The values of the fields of an object.
+  Map<FieldElement, DartObject> _constantParts(DartObject value) {
     final given = <FieldElement, DartObject>{};
+    final type = value.type as InterfaceType;
+    if (_hasOwnKind(type.element)) return given;
     // The evaluator keeps what each class declares apart, by name.
     DartObject? part = value;
-    for (_Class? own = c; own != null; own = own.parent) {
+    for (_Class? own = _objects.at(type); own != null; own = own.parent) {
       // It passes named arguments on by position there.
       if (own.element
           case ClassElement(isMixinApplication: true, :final constructors)
@@ -138,14 +208,7 @@ extension on LibraryMir {
       }
       part = part!.getField(_ofSuperclass);
     }
-    return _address(
-      _constants.add(c.tag, [
-        if (c.element is EnumElement)
-          _bits(part!.getField('index')!.toIntValue()!),
-        for (final MapEntry(key: field, value: place) in c.fields.entries)
-          ..._constantField(given[field]!, place.kind),
-      ]),
-    );
+    return given;
   }
 }
 
@@ -171,8 +234,87 @@ extension on _Builder {
           ..._as(_constant(f), kind.fields[i]).lanes,
       ]);
     }
+    if (!sources._isData(value)) return _madeConstant(value);
     final c = sources._constantClass(value);
     final word = sources._constantObject(c, value);
     return .of(c.kind, _define(ConstantReference(word.reference!)));
+  }
+
+  /// Every evaluation gives the same object, so a variable keeps it.
+  _Typed _madeConstant(DartObject value) {
+    final made = sources._constants.made;
+    final id = made[value] ??= (
+      library: 'dartc:constants',
+      name: '${made.length}',
+    );
+    final type = value.type as InterfaceType;
+    final kind = sources._constantOwner(value, type).kind;
+    final BindingWord word = (getter: id, lane: 0, traced: true);
+    return _defer(id, const [], kind, (f, _) {
+      final known = f._define(ReadBinding(word));
+      return f._choose(known, () => .of(kind, known), () {
+        final object = f._makeConstant(value, type);
+        f._define(WriteBinding(word, object.word));
+        return object;
+      });
+    });
+  }
+
+  _Typed _makeConstant(DartObject value, InterfaceType type) {
+    final cls = sources._constantOwner(value, type);
+    _Typed slots(DartType element, Iterable<DartObject> values) =>
+        _madeSlots(_slotsOf(element), values.toList());
+    if (value.toListValue() case final elements?) {
+      final storage = slots(type.typeArguments.single, elements);
+      return _newList(cls, storage, _literal(elements.length));
+    }
+    final map = value.toMapValue();
+    final keys = map?.keys ?? value.toSetValue();
+    if (keys == null) {
+      return _newObject(cls, {
+        for (final MapEntry(:key, :value)
+            in sources._constantParts(value).entries)
+          key: _constant(value),
+      });
+    }
+    final create = cls.element.getNamedConstructor('_')!;
+    final object = _instantiate(_Routine(create, type.typeArguments), [
+      slots(type.typeArguments.first, keys.cast()),
+      _number(keys.length),
+    ]);
+    if (map == null) return object;
+    final values = cls.fields.entries.firstWhere(
+      (f) => f.key.name == '_values',
+    );
+    final given = slots(type.typeArguments.last, map.values.cast());
+    _writeField(object.word, values.value, given);
+    return object;
+  }
+
+  _Typed _madeSlots(_Storage kind, List<DartObject> values) {
+    if (values.every(sources._isData)) {
+      final word = sources._constantSlots(kind, values);
+      return .of(kind, _define(ConstantReference(word.reference!)));
+    }
+    final slots = _createStorage(kind, null, [_number(values.length)]);
+    for (final (i, value) in values.indexed) {
+      _writeSlot(kind, slots.word, _literal(i), _constant(value));
+    }
+    return slots;
+  }
+}
+
+extension on LibraryMir {
+  _Class _constantOwner(DartObject value, InterfaceType type) {
+    final name = value.toListValue() != null
+        ? '_UnmodifiableList'
+        : value.toSetValue() != null
+        ? 'ConstantSet'
+        : value.toMapValue() != null
+        ? 'ConstantMap'
+        : null;
+    return name == null
+        ? _objects.at(type)
+        : _objects.own(name, type.typeArguments);
   }
 }

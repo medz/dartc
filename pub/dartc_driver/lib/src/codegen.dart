@@ -43,10 +43,10 @@ final class _Codegen(
             currentThread: 0,
             if (target.system == .linux) ...linuxCallbackCalls,
             sameThread: 2,
-            moveBytes: 3,
-            fillBytes: 3,
             decimalLine: 1,
             decimalText: 2,
+            moveBytes: 3,
+            fillBytes: 3,
             for (final e in HeapEntry.values) e.declaration: e.words,
           }
         : null;
@@ -183,7 +183,6 @@ final class _Codegen(
             callbackThread: callbacks?.thread ?? .darwin,
             bindings: bindings,
             needsClassTags: needsClassTags,
-            argumentVector: mode == .vector,
             everyAllocation: everyAllocation,
             heapCalls: heapCalls,
             inputs: inputs,
@@ -242,7 +241,7 @@ final class _Codegen(
         ? lineCommand(
             inputs,
             linux: target.system == .linux,
-            vector: mode == .vector,
+            mode: mode,
             watches: watches,
           )
         : null;

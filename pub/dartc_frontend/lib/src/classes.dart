@@ -11,7 +11,6 @@ const _ownKinds = {
   'String',
   'Function',
   'Record',
-  'List',
   'Symbol',
   'Invocation',
   'WeakReference',
@@ -365,6 +364,19 @@ final class _Objects(final LibraryMir sources) {
   /// What the libraries declare for the values of [type], which have no
   /// class of their own here.
   _Class core(InterfaceType type) => _generic[type] ??= _Class(type, -1, this);
+
+  final _own = <String, ClassElement>{};
+
+  /// The class [name], which the libraries keep to themselves.
+  _Class own(String name, List<DartType> arguments) => at(
+    (_own[name] ??=
+            sources._declarations.standard
+                .map((library) => library.getClass(name))
+                .nonNulls
+                .firstOrNull ??
+            (throw const _OutsideSlice()))
+        .instantiate(typeArguments: arguments, nullabilitySuffix: .none),
+  );
 
   _Class at(InterfaceType type) {
     if (sources.entry != null && type.isDartCoreObject) {

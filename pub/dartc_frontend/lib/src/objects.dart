@@ -40,6 +40,11 @@ extension on _Builder {
         types: node.typeArgumentTypes,
       );
     }
+    if (receiver.kind case final _Storage kind) {
+      return _storageCall(kind, receiver.word, node.methodName.name, [
+        for (final a in _arguments(node.argumentList)) a.value,
+      ]);
+    }
     if (receiver.kind is _Memory) {
       return _memoryCall(receiver, node.methodName.name, [
         for (final a in _arguments(node.argumentList)) a.value,
@@ -76,10 +81,6 @@ extension on _Builder {
           _arguments(list),
           dynamicCall: type is! FunctionType,
         );
-      case final _ListOf kind:
-        return _listCall(kind, receiver.word, name, _arguments(list));
-      case _Value.string when name == 'codeUnitAt' || name == 'substring':
-        return _stringCall(receiver.word, name, _arguments(list));
       case final _WeakHandle kind:
         return _eventCall(kind, receiver.word, name, list);
       case _Registration(:final action) when name == 'close':
@@ -127,13 +128,14 @@ extension on _Builder {
       : null;
 
   /// Calls the member that the class of [receiver] has for [message], which
-  /// gives a value of the type [result].
+  /// gives a value of the type [result], held as [held] if given.
   _Typed _send(
     _Typed receiver,
     _Message message,
     List<_Argument> args,
     DartType result, {
     InterfaceElement? after,
+    _Kind? held,
   }) {
     final kind = receiver.kind;
     if (kind is _Instances && kind.types.isNotEmpty) {
@@ -145,11 +147,14 @@ extension on _Builder {
           c.member(message, after: after) ??
           (after == null ? _handling(c) : null) ??
           (throw const _OutsideSlice()),
-      (member, self) =>
-          member.routine.element.name == 'noSuchMethod' &&
-              message.name != 'noSuchMethod'
-          ? _missing(member.routine, self, message, args)
-          : _access(member, self, args),
+      (member, self) {
+        final value =
+            member.routine.element.name == 'noSuchMethod' &&
+                message.name != 'noSuchMethod'
+            ? _missing(member.routine, self, message, args)
+            : _access(member, self, args);
+        return held == null ? value : _as(value, held);
+      },
     );
   }
 
@@ -198,6 +203,7 @@ extension on _Builder {
           ],
           f.library.typeProvider.voidType,
           after: after,
+          held: result,
         );
       },
     );

@@ -27,10 +27,9 @@ part 'src/operators.dart';
 part 'src/loops.dart';
 part 'src/arguments.dart';
 part 'src/stopwatch.dart';
-part 'src/bytes.dart';
-part 'src/lists.dart';
+part 'src/collections.dart';
+part 'src/storages.dart';
 part 'src/text.dart';
-part 'src/strings.dart';
 part 'src/places.dart';
 part 'src/variables.dart';
 part 'src/late.dart';
@@ -115,7 +114,6 @@ final class LibraryMir(
   final _constants = _Constants();
   Map<String, ConstantData> get constants => _constants.data;
   final declarations = <Declaration, ExecutableElement>{};
-  final listParameters = <Declaration, Set<int>>{};
 
   /// Traced closure environments. Their slots have no user-visible accessors.
 
@@ -163,7 +161,6 @@ final class LibraryMir(
   void _represent(Declaration id, _Routine routine, List<_Kind> types) {
     var lane = 0;
     for (final type in types) {
-      if (type == _Value.stringList) (listParameters[id] ??= {}).add(lane);
       lane += type.lanes.length;
     }
     signatures?[id] = lane;
@@ -189,7 +186,7 @@ final class LibraryMir(
       if (offset != 0) types.first.key,
       for (final (i, p) in routine.element.formalParameters.indexed)
         if (_specializes(_declared(routine.typeOf(p))!) &&
-            types[i + offset] != _Value.stringList)
+            types[i + offset] != _Value.arguments)
           types[i + offset].key,
     ];
     return facts.isEmpty
@@ -263,7 +260,6 @@ final class LibraryMir(
       }
       if (_pending.isEmpty && domain == _domain && count == needed.length) {
         yield* Stream.fromIterable(built);
-        yield* Stream.fromIterable(_listGrowth.map(_growth));
         for (final action in _callbacks.values) {
           if (action.listener) yield action.sender();
         }
@@ -277,8 +273,6 @@ final class LibraryMir(
 
   /// Where the program first asked for each declaration that it uses.
   final uses = <Declaration, AstNode>{};
-
-  final _typeTags = <(DartType, bool), int>{};
 
   /// The reference fields of each constructed class, by class tag.
   final layouts = <int, InstanceEdges>{};
@@ -315,16 +309,8 @@ final class LibraryMir(
   );
 
   late final _byteList = _tag(heap: true);
-  late final _ListTags _listTags = (
-    fixed: _tag(heap: true),
-    growable: _tag(heap: true),
-    unmodifiable: _tag(heap: true),
-    references: _tag(heap: true),
-    words: _tag(heap: true),
-  );
-
-  /// The storage that some growable list has to grow.
-  final _listGrowth = <_Elements>{};
+  late final _references = _tag(heap: true);
+  late final _words = _tag(heap: true);
   late final _weakReference = _traced((
     strong: const [],
     weak: WeakFields.reference(0),

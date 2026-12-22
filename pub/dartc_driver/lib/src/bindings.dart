@@ -13,7 +13,7 @@ extension _BindingPlan on ObjectPlan {
       {for (final (i, word) in ordered.indexed) word: 8 * i},
       [
         for (final (:getter, :lane, traced: _) in ordered)
-          _mir.variables[getter]!.initial?[lane] ?? (bits: 0, reference: null),
+          _mir.variables[getter]?.initial?[lane] ?? (bits: 0, reference: null),
       ],
     );
   }

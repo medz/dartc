@@ -10,7 +10,6 @@ export 'ssa.dart'
         propertyRead,
         propertyUpdate,
         consoleLine,
-        parseArgument,
         commandError,
         eventOwner,
         eventEntry,

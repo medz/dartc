@@ -177,7 +177,7 @@ final class _Numbers(final MirFunction _body) {
       IntToDouble(:final value) ||
       DoubleSqrt(:final value) => (op.runtimeType, value, null),
       StringLength(:final value) => (StringLength, value, null),
-      ListLength(:final list) => (ListLength, list, null),
+      ElementCount(:final array) => (ElementCount, array, null),
       FromGeneral(:final value, :final to) => (FromGeneral, value, to),
       ProjectRecord(:final record, :final index) => (
         ProjectRecord,

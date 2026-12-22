@@ -131,8 +131,7 @@ final class _Groups(
       if (op is IntLiteral) _literals[id] = op.value;
       final bounds = op is StaticCall ? work[op.target] : null;
       final inputs = op.inputs;
-      if ((op is ScalarOp || op is ListLength || bounds != null) &&
-          !inputs.any(ordered.contains)) {
+      if ((op is ScalarOp || bounds != null) && !inputs.any(ordered.contains)) {
         if (pending case final group?
             when inputs.any(group.dependent.contains)) {
           if (op is StaticCall) {

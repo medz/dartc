@@ -429,8 +429,14 @@ extension on _Builder {
     _ReadKey key,
   ) {
     final list = _narrowed(m, pattern, value, pattern.requiredType!);
-    final kind = list.kind, elements = pattern.elements;
-    if (kind is! _ListOf) throw const _OutsideSlice();
+    final elements = pattern.elements, type = pattern.requiredType!;
+    final provider = library.typeProvider;
+    _Typed call(String name, List<_Typed> args, DartType result) => _send(
+      list,
+      _message(name == 'length' ? .getter : .method, name),
+      [for (final a in args) (name: null, value: a)],
+      result,
+    );
     final rest = elements.indexWhere((e) => e is RestPatternElement);
     final fixed = elements.length - (rest < 0 ? 0 : 1);
     ValueId? length;
@@ -438,7 +444,7 @@ extension on _Builder {
       length = _once(
         m,
         _readKey(key, 'length'),
-        () => _listProperty(kind, list.word, 'length')!,
+        () => call('length', const [], provider.intType),
       ).word;
       final count = _literal(fixed);
       _pass(
@@ -456,12 +462,23 @@ extension on _Builder {
       if (item == null || item is WildcardPattern && item.type == null) {
         continue;
       }
-      if (i == rest) throw const _OutsideSlice();
       final element = _once(m, read, () {
-        final at = rest < 0 || i < rest
-            ? _literal(i)
-            : _define(IntSubtract(length!, _literal(elements.length - i)));
-        return _readElement(kind, list.word, at);
+        _Typed fromEnd(int count) => count == 0
+            ? _integer(length!)
+            : _integer(_define(IntSubtract(length!, _literal(count))));
+        if (i == rest) {
+          return call('sublist', [
+            _number(i),
+            if (i < fixed) fromEnd(fixed - i),
+          ], type);
+        }
+        return call(
+          '[]',
+          [rest < 0 || i < rest ? _number(i) : fromEnd(elements.length - i)],
+          list.kind is _Instances
+              ? (scope.resolve(type) as InterfaceType).typeArguments.single
+              : provider.dynamicType,
+        );
       });
       _match(m, item, element, read);
     }
@@ -544,6 +561,11 @@ extension on _Builder {
   /// [Pattern assignment](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2587-L2603)
   _Typed _destructure(DartPattern pattern, Expression expression) {
     final value = _expression(expression);
+    _destructured(pattern, value);
+    return value;
+  }
+
+  void _destructured(DartPattern pattern, _Typed value) {
     final m = _Matching(
       const [],
       refuted: .throws,
@@ -553,7 +575,6 @@ extension on _Builder {
     for (final (v, value) in m.assigned) {
       _variablePlace(v).write(value);
     }
-    return value;
   }
 
   /// Matches [value] and then tests the guard. Gives false if no value does

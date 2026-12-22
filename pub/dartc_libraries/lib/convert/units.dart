@@ -7,18 +7,6 @@ const _tops = 0x80 * _ones;
 int _unitAt(String text, int index) =>
     isNarrow(text) ? narrowUnitAt(text, index) : wideUnitAt(text, index);
 
-/// The first byte from [at] on that is not ASCII, or [end].
-int _asciiEnd(Bytes bytes, int at, int end) {
-  for (; at + 8 <= end; at += 8) {
-    final tops = bytes.getInt64(at) & _tops;
-    if (tops != 0) return at + (trailingZeros(tops) >>> 3);
-  }
-  while (at < end && bytes.getUint8(at) < 0x80) {
-    at++;
-  }
-  return at;
-}
-
 /// A word in which the lowest top bit marks the first byte of [word] that is
 /// [value].
 int _marks(int word, int value) {

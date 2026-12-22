@@ -32,12 +32,21 @@ extension on _Builder {
       case ReturnStatement() when _void:
         _finishVoid();
         return true;
-      case ForStatement(:final ForParts forLoopParts):
-        return _for(statement, forLoopParts);
+      case ForStatement(:final forLoopParts, :final body, awaitKeyword: null):
+        return _for(statement, forLoopParts, () => _statement(body));
       case WhileStatement(:final condition, :final body):
-        return _loop(statement, body, condition);
+        return _loop(
+          statement,
+          () => _statement(body),
+          () => _untilFalse(condition),
+        );
       case DoStatement(:final condition, :final body):
-        return _loop(statement, body, condition, testsFirst: false);
+        return _loop(
+          statement,
+          () => _statement(body),
+          () => _untilFalse(condition),
+          testsFirst: false,
+        );
       case LabeledStatement():
         return _labeled(statement);
       case BreakStatement(:final target):
@@ -48,7 +57,16 @@ extension on _Builder {
         _expression(expression);
         return false;
       case IfStatement():
-        return _if(statement);
+        return _branch(
+          statement,
+          statement.expression,
+          statement.caseClause,
+          () => _statement(statement.thenStatement),
+          () => switch (statement.elseStatement) {
+            final other? => _statement(other),
+            null => false,
+          },
+        );
       case SwitchStatement():
         return _switch(statement);
       case PatternVariableDeclarationStatement(:final declaration):

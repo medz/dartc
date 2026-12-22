@@ -7,12 +7,12 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 
 part 'src/access.dart';
-part 'src/arguments.dart';
 part 'src/barrier.dart';
 part 'src/capacity.dart';
 part 'src/callbacks.dart';
 part 'src/circular.dart';
 part 'src/collector.dart';
+part 'src/diagnostics.dart';
 part 'src/exponent.dart';
 part 'src/floating.dart';
 part 'src/frames.dart';
@@ -87,7 +87,6 @@ const libraryServices = {
   sliceString: 3,
   stringUtf8: 1,
 
-  parseArgument: 2,
   commandError: 1,
   consoleLine: 1,
   errorNumber: 1,

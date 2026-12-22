@@ -224,8 +224,6 @@ extension on _Builder {
         case 'identical':
           final [a, b] = _arguments(list);
           return _boolean(_identical(a.value, b.value));
-        case 'parse' when target.enclosingElement?.name == 'int':
-          return _parseInt(_arguments(list));
       }
     }
     if (target.library.uri.toString() == 'dart:math') {
@@ -294,18 +292,10 @@ extension on _Builder {
         )) {
       return _functionEquals(a, left.word, b, right.word);
     }
-    if (a is _Shapes &&
-        b is _Shapes &&
-        a.choices.every((c) => c.freshList) &&
-        b.choices.every((c) => c.freshList)) {
-      return _define(WordEquals(left.word, right.word));
-    }
     if (_numbers(a) != null && _numbers(b) != null) {
       return _sameLanes(left, right);
     }
-    if (a is _Instances && b is _Instances ||
-        a is _ListOf && b is _ListOf ||
-        a == b && _comparesWords(a)) {
+    if (a is _Instances && b is _Instances || a == b && _comparesWords(a)) {
       return _define(WordEquals(left.word, right.word));
     }
     if (!executable) throw const _OutsideSlice();

@@ -22,9 +22,6 @@ extension on _Lowering {
     StringUnit() => _stringUnit(id, op),
     JoinStrings() => _join(id, op),
     WriteString() => _writeString(id, op),
-    ListLength(:final list) =>
-      argumentVector ? LoadWord(list, .word) : CopyI64(list),
-    ArgumentAt(:final list, :final index) => _argument(list, index),
   };
 
   Null _writeString(ValueId id, WriteString op) {
@@ -153,9 +150,7 @@ Map<Declaration, MirFunction>? decimalProducers(
     final body = inputs[target];
     if (body == null || !seen.add(target)) return null;
     chain.add(body);
-    final next = body.callees
-        .where((d) => d != commandError && d != parseArgument)
-        .singleOrNull;
+    final next = body.callees.where((d) => d != commandError).singleOrNull;
     if (next == null) return null;
     target = next;
   }
@@ -263,7 +258,7 @@ MirFunction? _producer(MirFunction f, Map<Declaration, int> projections) {
         continue;
       }
       switch (op) {
-        case StaticCall(:final target) when target != parseArgument:
+        case StaticCall(:final target):
           result = id;
           if (target != commandError) {
             if (produced) return null;
@@ -277,11 +272,8 @@ MirFunction? _producer(MirFunction f, Map<Declaration, int> projections) {
             IntLiteral() ||
             NullLiteral() ||
             StringLiteral() ||
-            ListLength() ||
-            ArgumentAt() ||
             NewCells() ||
-            ReadCell() ||
-            StaticCall(target: parseArgument):
+            ReadCell():
           break;
         default:
           return null;

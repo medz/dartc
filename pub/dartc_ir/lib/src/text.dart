@@ -11,8 +11,6 @@ sealed class TextOp() extends MirOp {
     StringUnit o => StringUnit(use(o.value), use(o.index), o.wideTag),
     JoinStrings o => JoinStrings(o.values.map(use), o.tags),
     WriteString o => WriteString(use(o.value), error: o.error),
-    ListLength o => ListLength(use(o.list)),
-    ArgumentAt o => ArgumentAt(use(o.list), use(o.index)),
   };
 
   @override
@@ -23,11 +21,7 @@ sealed class TextOp() extends MirOp {
     ]),
     WriteString() => const Effects(writes: [.output], collects: true),
     IntToString() || IntegerText() => .local,
-    StringLiteral() ||
-    StringLength() ||
-    StringUnit() ||
-    ListLength() ||
-    ArgumentAt() => .none,
+    StringLiteral() || StringLength() || StringUnit() => .none,
   };
 
   @override
@@ -71,8 +65,3 @@ final class WriteString(final ValueId value, {final bool error = false})
     extends TextOp {
   Declaration get target => error ? commandError : consoleLine;
 }
-
-final class ListLength(final ValueId list) extends TextOp;
-
-/// Borrowed string after the caller's count and index checks.
-final class ArgumentAt(final ValueId list, final ValueId index) extends TextOp;

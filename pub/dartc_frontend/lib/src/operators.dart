@@ -288,10 +288,6 @@ extension on _Builder {
         ], signature: stringSignatures[stringEquals]!),
       );
     }
-    // [Lists are equal only to themselves](https://github.com/medz/dartc/blob/e20eb0e9/src/sdk/std/lib/core/list.dart#L897-L906).
-    if (a is _ListOf && b is _ListOf) {
-      return _define(WordEquals(left.word, right.word));
-    }
     if (a is _Functions && b is _Functions) {
       return _functionEquals(a, left.word, b, right.word);
     }
@@ -349,9 +345,7 @@ extension on _Builder {
       kind == _Value.optionalBoolean ||
       kind == _Value.symbol;
 
-  ValueId _nullTest(_Typed value) => value.kind is _Shapes
-      ? _hasType(value, library.typeProvider.nullType)
-      : _isNull(value) ?? _literal(0);
+  ValueId _nullTest(_Typed value) => _isNull(value) ?? _literal(0);
 
   /// The words of null are both zero. So an int or null needs no branch.
   ValueId _equalNumbers(_Typed left, _Numbers a, _Typed right, _Numbers b) {

@@ -14,7 +14,37 @@ extension on _Lowering {
     ExtendArray() => _extend(id, op),
     ReadElement() => _readElement(op),
     WriteElement() => _writeElement(id, op),
+    ElementCount(:final array, :final bytes) => _count(array, bytes),
+    MoveElements() => _move(id, op),
+    ClearElements(:final array, :final start, :final count) => _onSpans([
+      array,
+    ], CallDirect(fillBytes, [_place(array, start), _number(0), _size(count)])),
   };
+
+  WordOp _count(ValueId array, int bytes) {
+    final count = LoadWord(array, .word, heapFormat.count);
+    return bytes == 1 ? count : ShiftRightI64(_add(count), bytes.bitLength - 1);
+  }
+
+  ValueId _size(ValueId count) => _add(MulI64(count, _number(8)));
+
+  ValueId _place(ValueId array, ValueId index) =>
+      _add(SubProductI64(_payload(array), index, _number(-8)));
+
+  // The elements may be younger than the array that they come to.
+  Null _move(ValueId id, MoveElements op) {
+    final MoveElements(:to, :from) = op;
+    final arguments = [
+      _place(to, op.at),
+      _place(from, op.start),
+      _size(op.count),
+    ];
+    _definitions.add((
+      id,
+      _onSpans([to, from], CallDirect(moveBytes, arguments)),
+    ));
+    if (op.reference) _add(CallDirect(rememberStore, [to]));
+  }
 
   // The copy may be old while the elements it takes over are young.
   Null _extend(ValueId id, ExtendArray op) {
@@ -67,14 +97,6 @@ extension on _Lowering {
     return op.reference
         ? LoadReference(address, offset)
         : LoadWord(address, .word, offset);
-  }
-
-  WordOp _argument(ValueId list, ValueId index) {
-    final data = _add(LoadWord(list, .word, 8));
-    if (_bounds.literal(index) case final i? when i < 4096) {
-      return LoadWord(data, .word, i * 8);
-    }
-    return LoadWord(_add(SubProductI64(data, index, _number(-8))), .word);
   }
 
   Null _writeElement(ValueId id, WriteElement op) {

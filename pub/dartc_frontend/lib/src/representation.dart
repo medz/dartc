@@ -47,6 +47,11 @@ extension on LibraryMir {
       return _objects.declared(type);
     }
     if (_isPrimitive(type.element)) {
+      if (type.element.name == 'Storage') {
+        return nullable
+            ? null
+            : _Storage.of(type, _declared(type.typeArguments.single));
+      }
       final memory = _MemoryType.named(type.element.name);
       return memory == null ? null : _Memory(memory, nullable: nullable);
     }
@@ -69,7 +74,6 @@ extension on LibraryMir {
     if (_ffi(type, 'DynamicLibrary')) return _Value.nativeLibrary;
     if (_ffi(type, 'NativeFinalizer')) return _WeakHandle(type);
     if (!type.element.library.isDartCore) return null;
-    if (type.isDartCoreList) return entry == null ? null : _listOf(type);
     return switch (type.element.name) {
       'WeakReference' || 'Expando' || 'Finalizer' =>
         _objects.declared(type.typeArguments.single) == null
@@ -88,7 +92,7 @@ extension on LibraryMir {
       final kind = _declared(t);
       if (kind == null ||
           !_representable(kind) &&
-              kind is! _ListOf &&
+              kind is! _Storage &&
               kind is! _Memory &&
               kind is! _Record) {
         return null;
@@ -119,22 +123,12 @@ extension on LibraryMir {
         : null;
   }
 
-  _ListOf? _listOf(DartType type) {
-    if (type is! InterfaceType || !type.isDartCoreList) return null;
-    if (type.nullabilitySuffix != .none) return null;
-    final item = _declared(type.typeArguments.single);
-    return item is _ListOf || item != null && _representable(item)
-        ? _ListOf(type, item!)
-        : null;
-  }
-
   /// Whether a parameter or local of [kind] keeps the facts of its argument,
   /// so that a body is built for each.
   bool _specializes(_Kind kind) =>
       kind is _Instances ||
       kind is _WeakHandle ||
       kind is _Functions ||
-      kind is _ListOf ||
       kind == _Value.invocation ||
       kind == _Value.managed;
 
@@ -172,8 +166,8 @@ extension on LibraryMir {
     if (kind == _Value.integer || kind is _Instances) return kind;
     return entry != null &&
             kind != null &&
-            (kind is _ListOf ||
-                kind is _Memory ||
+            (kind is _Memory ||
+                kind is _Storage ||
                 kind is _Record ||
                 _representable(kind))
         ? kind
@@ -188,8 +182,8 @@ extension on LibraryMir {
     final scalar = kind.lanes.every((lane) => !lane.traced);
     final held =
         _representable(kind) && (scalar || entry != null) ||
-        kind is _ListOf ||
         kind is _Memory ||
+        kind is _Storage ||
         kind is _Record;
     if (!held) return null;
     return late ? _Late(kind) : kind;
@@ -217,8 +211,8 @@ extension on LibraryMir {
       _Record() => true,
       final kind when command =>
         _representable(kind) ||
-            kind is _ListOf ||
             kind is _Memory ||
+            kind is _Storage ||
             kind is _WeakHandle ||
             kind is _Functions,
       _Value.integer ||
@@ -237,7 +231,7 @@ extension on LibraryMir {
   List<_Kind>? _entryKinds(ExecutableElement e) {
     final kinds = <_Kind>[];
     for (final p in e.formalParameters) {
-      final kind = _isArguments(p.type) ? _Value.stringList : _declared(p.type);
+      final kind = _isArguments(p.type) ? _Value.arguments : _declared(p.type);
       if (kind == null || _specializes(kind)) return null;
       kinds.add(kind);
     }

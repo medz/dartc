@@ -136,24 +136,12 @@ final class ObjectPlan(
     );
   }
 
-  Future<bool> _accept(
-    Stream<MirFunction> functions, {
-    Declaration? root,
-  }) async {
-    var needsCount = false;
+  Future<void> _accept(Stream<MirFunction> functions) async {
     await for (final candidate in functions) {
       _code._verifyMir(candidate, .frontend, structured: true);
       final body = _pruneIntegerBranches(candidate);
       if (!identical(body, candidate)) {
         _code._verifyMir(body, .bindingPruning, structured: true);
-      }
-      if (_mir.entry != null) {
-        final use = listUse(body, _mir.listParameters);
-        if (use == .other) {
-          _excluded[body.declaration] = 'this use of a list of strings';
-          continue;
-        }
-        if (body.declaration == root) needsCount = use == .length;
       }
       final id = body.declaration;
       _functions[id] = body;
@@ -162,7 +150,6 @@ final class ObjectPlan(
         () => 'ssa.${_code.symbols.length}.${id.name}',
       );
     }
-    return needsCount;
   }
 
   /// Bodies with a source declaration. A dispatcher of general words has
@@ -198,7 +185,7 @@ final class ObjectPlan(
     final entry = _mir.entry;
     if (entry == null) throw SsaRefusal('no entry point');
     final root = declarationOf(entry);
-    final needsCount = await _accept(_mir.command(), root: root);
+    await _accept(_mir.command());
     if (!_functions.containsKey(root)) {
       throw _unbuilt(root);
     }
@@ -259,7 +246,6 @@ final class ObjectPlan(
       ),
       bindings: _bindingLayout(selected.values),
       demands: assets,
-      needsCount: needsCount,
       identifier: identifier,
       namesFunctions: namesFunctions,
       collectsAlways: collectsAlways,
