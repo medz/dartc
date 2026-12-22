@@ -1,4 +1,4 @@
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -25,6 +25,7 @@ part 'src/members.dart';
 part 'src/parallel.dart';
 part 'src/pressure.dart';
 part 'src/projections.dart';
+part 'src/ranges.dart';
 part 'src/reductions.dart';
 part 'src/scalars.dart';
 part 'src/scopes.dart';
@@ -41,7 +42,7 @@ extension MirOptimization on MirFunction {
         _foldLocalValues(_mergeCounters(_shareReads(_numberValues(this)))),
       ),
     );
-    final branches = _foldBooleanReturns(_byteLoops(locals));
+    final branches = _foldBooleanReturns(_byteLoops(_decideRanges(locals)));
     final loops = constructInLoops(chainLoops(accumulateSums(branches)));
     final folded = foldIntegerLoops(loops, addShift);
     final live = folded.withBlocks(pruneScalars(folded.blocks));
@@ -425,12 +426,14 @@ void forwardVoidExits(
   // A batched command returns an error to its owner. Only the standalone
   // service exits the process, so only it can end a caller's continuation.
   final exits = <Declaration>{
-    if (exitsProcess)
+    if (exitsProcess) ...{
+      terminates,
       for (final f in bodies.values)
         if (_exitsThrough(f, terminates)) f.declaration,
+    },
   };
   bodies.updateAll(
-    (_, f) => _forwardVoid(_shareFailures(f, terminates), known, exits),
+    (_, f) => _shareFailures(_forwardVoid(f, known, exits), terminates),
   );
 }
 
