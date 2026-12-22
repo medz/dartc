@@ -1240,6 +1240,23 @@ index d55f3b77c41e9fcedebd3306d71b1d9ca48ed772..e3c46e4762c7f96bf87e874b7f8afccd
                )
                .at(node.operator),
          );
+diff --git a/lib/src/dart/resolver/body_inference_context.dart b/lib/src/dart/resolver/body_inference_context.dart
+index 369f309a844d5c308ca5f5c5be94032447363ec4..0c1af9985659578cb7a032110d67566a8c7f8abe 100644
+--- a/lib/src/dart/resolver/body_inference_context.dart
++++ b/lib/src/dart/resolver/body_inference_context.dart
+@@ -156,10 +156,10 @@ class BodyInferenceContext implements SharedBodyInferenceContext {
+   /// Let `T` be the **actual returned type** of a function literal.
+   TypeImpl _clampToContextType(TypeImpl T) {
+     // Let `R` be the greatest closure of the typing context `K`.
+-    var R = contextType;
+-    if (R == null) {
++    if (contextType == null) {
+       return T;
+     }
++    var R = _typeSystem.greatestClosureOfSchema(contextType!);
+ 
+     // If `R` is `void`, or the function literal is marked `async` and `R` is
+     // `FutureOr<void>`, let `S` be `void`.
 diff --git a/lib/src/dart/resolver/extension_member_resolver.dart b/lib/src/dart/resolver/extension_member_resolver.dart
 index 0d58c1319041a02c2e56655bb042f110c9fb5471..dceb37a78dd1b5b69c1fc8102f0f22d0980cb8da 100644
 --- a/lib/src/dart/resolver/extension_member_resolver.dart

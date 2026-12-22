@@ -37,15 +37,10 @@ DartType? narrowed(DartType type) =>
     type is TypeParameterTypeImpl ? type.promotedBound : null;
 
 /// The type that stands at run time for all types that mean the same as
-/// [type]. An extension type is its representation. What inference left open
-/// in the type of a function literal is anything.
-/// [Function literal return type](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L356-L357) ·
+/// [type]. An extension type is its representation.
 /// [Normalization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/normalization.md)
-DartType normalize(DartType type, TypeSystem system) {
-  system as TypeSystemImpl;
-  final erased = type.extensionTypeErasure as TypeImpl;
-  return system.normalize(system.greatestClosureOfSchema(erased));
-}
+DartType normalize(DartType type, TypeSystem system) =>
+    (system as TypeSystemImpl).normalize(type.extensionTypeErasure as TypeImpl);
 
 /// What [parameters] stand for where nothing says so.
 /// [Instantiation to bound](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L7882-L7888)
