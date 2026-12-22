@@ -1,6 +1,7 @@
 // Two sums that depend on nothing else can share the work wherever they stand.
 // What a program can see of the code around them stays in order.
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math';
 
 int fold(int end, int seed) {
@@ -80,6 +81,11 @@ void widened(int n, List<num> to) {
 void prefixes(int n, String text) {
   final a = fold(n, 37), b = fold(n + 1, 53);
   print('$a$b'.startsWith(text) || text.startsWith(Asked(), a & 1));
+  try {
+    text.startsWith(Asked(), b);
+  } on RangeError {
+    print('range');
+  }
 }
 
 void iterated(int n, Iterable<int> values) {
@@ -94,6 +100,37 @@ List<int> literal(int n, Iterable<int> values) => [
   for (final value in values) value,
   show('last'),
 ];
+
+/// The first element that throws ends a literal.
+void broken(int n, Iterable<int> values) {
+  try {
+    print({
+      show('key'): fold(n, 37) + fold(n + 1, 53),
+      for (final value in values) value: 1 ~/ value,
+      show('never'): 0,
+    });
+  } on UnsupportedError {
+    print('error');
+  }
+}
+
+/// A key whose hash is work that can be shared, though what compares is seen.
+final class Costly(final int n) {
+  @override
+  bool operator ==(Object other) {
+    print('compare');
+    return other is Costly && other.n == n;
+  }
+
+  @override
+  int get hashCode => fold(n, 37) + fold(n + 1, 53);
+}
+
+void hashed(int n) {
+  final set = HashSet<Costly>()..add(Costly(n));
+  print(set.contains(Costly(n)));
+  print(Costly(n).hashCode);
+}
 
 void keys(int n, Map<Object, int> map) {
   final a = fold(n, 37), b = fold(n + 1, 53);
@@ -158,6 +195,30 @@ Stream<int> streamed(int n) async* {
   }
 }
 
+/// A stream that delegates waits for its listener between two events, also
+/// with those of the other stream.
+Stream<int> delegated(int n) async* {
+  print('before');
+  yield* streamed(n).take(2);
+  print('after');
+  yield 0;
+}
+
+Future<void> paused(int n) async {
+  final done = Completer<void>(), events = <int>[];
+  late final StreamSubscription<int> subscription;
+  subscription = delegated(n).listen((event) {
+    events.add(event);
+    subscription.pause();
+    Timer.run(() {
+      print('resume');
+      subscription.resume();
+    });
+  }, onDone: done.complete);
+  await done.future;
+  print(events);
+}
+
 void zoned(int n) => runZoned(
   () {
     Timer.run(() => print('timer'));
@@ -191,6 +252,10 @@ void main(List<String> args) async {
       iterated(n, Steps());
     case 'literal':
       print(literal(n, Steps()));
+    case 'broken':
+      broken(n, Steps());
+    case 'hashed':
+      hashed(n);
     case 'keys':
       keys(n, {});
     case 'text':
@@ -210,6 +275,8 @@ void main(List<String> args) async {
         print(sum);
         break;
       }
+    case 'paused':
+      await paused(n);
     case 'zoned':
       zoned(n);
     case 'ordered':

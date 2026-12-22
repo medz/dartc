@@ -1474,7 +1474,8 @@ For a tail recursion that passes its own accumulator,
 each slice starts at zero and the caller adds the initial value once.
 The partial sums combine with [wrapping 64-bit addition](src/sdk/std/lib/core/int.dart#L7-L10).
 A recurrence that uses a previous result to compute the next term keeps
-its original order.
+its original order. So does a comparison of two Strings: it ends at the first
+difference, and nothing then bounds its work from below to pay for a launch.
 
 Before scheduling, the same recurrence analysis can eliminate two adjacent
 sums. With equal seeds and invariant arguments, `S(n) - S(n - 1)` is the

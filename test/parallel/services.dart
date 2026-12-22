@@ -53,6 +53,25 @@ void files(int n) {
   }
 }
 
+/// Each entry is told once, the failure of another listing in its own turn.
+Future<void> listing(int n) async {
+  for (final name in ['one', 'two', 'three']) {
+    File(name).createSync();
+  }
+  final entries = <String>[], sums = <int>{};
+  await for (final entry in Directory('.').list()) {
+    sums.add(both(n));
+    entries.add(entry.uri.pathSegments.last);
+  }
+  try {
+    await for (final _ in Directory('none').list()) {
+      entries.add('never');
+    }
+  } on FileSystemException {
+    print('$sums ${entries..sort()}');
+  }
+}
+
 /// The decoder keeps a part of a character, and tells the first wrong byte.
 void text(int n) {
   final parts = <String>[];
@@ -128,6 +147,38 @@ Future<void> sockets(int n) async {
   print('$sum ${await utf8.decodeStream(peer)}');
   peer.destroy();
   await client.drain<void>();
+}
+
+/// A full buffer takes a part of the bytes, and the rest follows it.
+Future<void> partial(int n) async {
+  final server = await RawServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  final client = await RawSocket.connect(server.address, server.port);
+  final peer = await server.first;
+  final part = Uint8List(1 << 20);
+  for (var i = 0; i < part.length; i++) {
+    part[i] = i % 251;
+  }
+  var at = part.length, count = 0;
+  for (; at == part.length; count += part.length) {
+    at = client.write(part);
+  }
+  final sum = both(n);
+  client.listen((event) {
+    if (event != .write || at == part.length) return;
+    at += client.write(part, at);
+    client.writeEventsEnabled = at < part.length;
+    if (at == part.length) client.shutdown(.send);
+  });
+  var received = 0, inOrder = true;
+  await for (final event in peer) {
+    if (event == .readClosed) break;
+    if (event != .read) continue;
+    for (final byte in peer.read() ?? const <int>[]) {
+      inOrder &= byte == received++ % part.length % 251;
+    }
+  }
+  await client.close();
+  print('$sum ${received == count} $inOrder');
 }
 
 /// Nothing arrives once a subscription is over, though another gets it.
@@ -209,11 +260,13 @@ const services = <String, FutureOr<void> Function(int)>{
   'base': base,
   'bytes': bytes,
   'files': files,
+  'listing': listing,
   'text': text,
   'json': json,
   'weak': weak,
   'processes': processes,
   'sockets': sockets,
+  'partial': partial,
   'changes': changes,
   'compression': compression,
   'tracing': tracing,
