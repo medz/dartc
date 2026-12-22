@@ -270,7 +270,7 @@ void main() {
     ),
     (
       'late',
-      {'step', 'sum', 'main'},
+      {'sum', 'main'},
       [
         '0\n'
             '2 2 1\n'

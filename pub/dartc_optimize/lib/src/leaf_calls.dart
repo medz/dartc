@@ -250,7 +250,7 @@ final class LeafInliner(
                     op.arguments.any(localCells.contains)) &&
                 (expose && _uses[op.target] == 1 ||
                     moves ||
-                    inner.length <= 2 + op.arguments.length)) {
+                    _size(inner) <= 2 + op.arguments.length)) {
           final (definitions, result) = callee.expand(op.arguments, nextValue);
           expansions[id] = definitions;
           aliases[id] = result;
@@ -279,6 +279,27 @@ final class LeafInliner(
             tails: tails,
           );
     return moved.isEmpty ? small : _moveBodies(small, moved);
+  }
+
+  /// What [definitions] cost, one for each. A small number to add, to compare
+  /// with or to shift by is part of the instruction that reads it.
+  static int _size(List<(ValueId, MirOp)> definitions) {
+    final small = {
+      for (final (id, op) in definitions)
+        if (op case IntLiteral(:final value) when value.bitLength <= 12) id,
+    };
+    for (final (_, op) in definitions) {
+      small.removeAll(switch (op) {
+        IntAdd(:final left) ||
+        IntSubtract(:final left) ||
+        IntLess(:final left) ||
+        WordEquals(:final left) ||
+        IntShiftLeft(:final left) ||
+        IntShiftRight(:final left) => [left],
+        _ => op.inputs,
+      });
+    }
+    return definitions.length - small.length;
   }
 
   /// The blocks that run on every trip of a loop or on some of them, unless

@@ -7,6 +7,8 @@ const _name = (library: 'test', name: 'numbers');
 const _call = (library: 'test', name: 'other');
 
 void main() {
+  test('a small number costs a body only as an operand in a register', _small);
+
   test('literals decide a sum, a comparison and its branch', () {
     final f = MirFunction(_name, [
       BasicBlock(
@@ -81,6 +83,46 @@ void main() {
       expect(f.blocks.where((b) => b.end is Branch), hasLength(branches));
     }
   });
+}
+
+void _small() {
+  expect(_callsOf(IntAdd.new).whereType<StaticCall>(), isEmpty);
+  expect(_callsOf(IntMultiply.new).whereType<StaticCall>(), hasLength(2));
+}
+
+/// What a function that calls [_call] twice does, if the body of [_call]
+/// applies [op] with a small number three times.
+Iterable<MirOp> _callsOf(MirOp Function(ValueId, ValueId) op) {
+  final callee = MirFunction(_call, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [
+        for (var i = 0; i < 3; i++) ...[
+          (v(2 * i + 1), IntLiteral(i + 3)),
+          (v(2 * i + 2), op(v(2 * i), v(2 * i + 1))),
+        ],
+      ],
+      Return(v(6)),
+    ),
+  ]);
+  final caller = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [
+        (v(2), StaticCall(_call, [v(0)])),
+        (v(3), StaticCall(_call, [v(1)])),
+        (v(4), IntAdd(v(2), v(3))),
+      ],
+      Return(v(4)),
+    ),
+  ]);
+  return LeafInliner({_call: callee, _name: caller})
+      .inline(caller, maxValues: 100)
+      .blocks
+      .expand((b) => b.definitions)
+      .map((d) => d.$2);
 }
 
 ValueId v(int i) => ValueId(i);
