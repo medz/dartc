@@ -282,7 +282,11 @@ extension on _Builder {
       },
       _ => false,
     };
-    return narrows ? _as(value, to) : value;
+    if (narrows) return _as(value, to);
+    // Each kind of argument has a body of its own, and this one cannot get
+    // here.
+    if (_coreType(kind) != null && !_assignable(type, kind)) _unreachable();
+    return value;
   }
 
   /// A source promotion can narrow dispatch, never change a word.

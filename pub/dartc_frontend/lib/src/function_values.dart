@@ -255,9 +255,6 @@ extension on _Builder {
 
   /// The same method has one target, whatever is known of its receiver.
   _Typed _boundMethod(_Routine routine, _Typed receiver) {
-    if (routine.element.isExternal && routine.library.isInSdk) {
-      throw const _OutsideSlice();
-    }
     final kind = _receiverKind(routine);
     return _functionObject(closures.target(routine, kind), [
       _as(receiver, kind),

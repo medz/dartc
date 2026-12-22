@@ -378,6 +378,7 @@ extension on _Builder {
       if (name == '==') return _sameObject(self, args.single.value);
       if (name == 'toString') return _objectText(self);
     }
+    if (field != null) _connect(routine.element);
     if (field == null || field.kind is _Late) {
       return _callMember(routine, self, args, dynamicCall: dynamicCall);
     }

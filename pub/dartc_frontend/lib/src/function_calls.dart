@@ -343,8 +343,32 @@ extension on _Builder {
     return _staticCall(routine, _bindArguments(routine, _arguments(list)));
   }
 
+  /// [An external function that has no body](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2816-L2821)
+  /// throws. Only the libraries and C can give one.
+  void _connect(ExecutableElement target) {
+    final (external, metadata) = switch (target) {
+      PropertyAccessorElement(
+        isOriginVariable: true,
+        variable: FieldElement(:final isExternal, :final metadata) ||
+            TopLevelVariableElement(:final isExternal, :final metadata),
+      ) =>
+        (isExternal, metadata),
+      _ => (target.isExternal, target.metadata),
+    };
+    if (!external || _isPrimitive(target)) return;
+    if (!executable ||
+        target.library.isInSdk ||
+        metadata.annotations.any(
+          (a) => _ffi(a.computeConstantValue()?.type, 'Native'),
+        )) {
+      throw const _OutsideSlice();
+    }
+    _absentMember();
+  }
+
   /// Calls [target] with one value for each of its parameters.
   _Typed _staticCall(_Routine target, List<_Typed> args) {
+    _connect(target.element);
     final result = sources._resultOf(target);
     final id = request(target, [for (final a in args) a.kind]);
     return _calling(id, args, result);

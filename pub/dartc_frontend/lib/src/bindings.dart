@@ -50,11 +50,6 @@ extension on LibraryMir {
     if (variables[getter] case final known?) return known;
     final node = _declarations.variables[variable];
     final kind = _declared(variable.type);
-    if (variable
-        case TopLevelVariableElement(isExternal: true) ||
-            FieldElement(isExternal: true)) {
-      throw const _OutsideSlice();
-    }
     if (node == null || kind == null || !_stored(kind)) {
       throw const _OutsideSlice();
     }
@@ -119,6 +114,7 @@ extension on _Builder {
   }
 
   LibraryVariable? _startsBound(PropertyAccessorElement accessor) {
+    _connect(accessor);
     if (!_binding(accessor) ||
         !sources._declarations.complete(accessor.library)) {
       return null;
