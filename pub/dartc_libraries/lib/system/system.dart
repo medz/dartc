@@ -39,6 +39,7 @@ part 'time_zone.dart';
 part 'windows.dart';
 part 'windows_directories.dart';
 part 'windows_files.dart';
+part 'windows_input.dart';
 part 'windows_machine.dart';
 part 'windows_network.dart';
 part 'windows_processes.dart';

@@ -473,3 +473,9 @@ external int _protectPages(int address, int size, int access, int before);
 
 @Native<Int32 Function(IntPtr, IntPtr, IntPtr)>(symbol: 'FlushInstructionCache')
 external int _flushCode(int process, int address, int size);
+
+@Native<Uint32 Function()>(symbol: 'GetACP')
+external int _codePage();
+
+@Native<Int32 Function(Uint8)>(symbol: 'IsDBCSLeadByte')
+external int _isLead(int byte);

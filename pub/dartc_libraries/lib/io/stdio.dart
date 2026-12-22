@@ -297,22 +297,3 @@ class const StdinException(final String message, [final OSError? osError])
       _describe('StdinException', message, null) +
       (osError == null ? '' : ' ($osError)');
 }
-
-/// The encoding of text for the system, which is UTF-8 on all targets.
-const SystemEncoding systemEncoding = SystemEncoding();
-
-/// The encoding that the system uses.
-final class const SystemEncoding() extends Encoding {
-  @override
-  String get name => 'system';
-
-  @override
-  List<int> encode(String input) => encoder.convert(input);
-  @override
-  String decode(List<int> encoded) => decoder.convert(encoded);
-
-  @override
-  Converter<String, List<int>> get encoder => const Utf8Encoder();
-  @override
-  Converter<List<int>, String> get decoder => const Utf8Decoder();
-}

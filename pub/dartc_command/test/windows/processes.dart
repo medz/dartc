@@ -10,6 +10,8 @@ Future<void> main(List<String> arguments) async {
       stdout.write(jsonEncode([rest, Directory.current.path]));
       stderr.write(Platform.environment['tOlD']);
       exitCode = 0x12345678;
+    case ['print']:
+      print('one\ntwo');
     case ['repeat']:
       await stdout.addStream(stdin);
     case ['fill']:
@@ -22,11 +24,17 @@ Future<void> main(List<String> arguments) async {
     default:
       // Unless all is done.
       exitCode = 1;
-      await _results();
-      await _conversation();
-      await _failures();
-      await _ends();
-      await _pipes();
+      for (final (name, step) in [
+        ('results', _results),
+        ('conversation', _conversation),
+        ('failures', _failures),
+        ('ends', _ends),
+        ('pipes', _pipes),
+        ('encoding', _encoding),
+      ]) {
+        stderr.writeln(name);
+        await step();
+      }
       assert(ProcessInfo.currentRss > 1 << 20);
       exitCode = 0;
   }
@@ -67,6 +75,8 @@ Future<void> _results() async {
       assert(result.stderr == 'ü=1', '${result.stderr}');
     }
   }
+  final printed = Process.runSync(_program, ['print']).stdout as String;
+  assert(printed == 'one\r\ntwo\r\n', jsonEncode(printed));
   // More than a pipe holds on both streams at once.
   for (final result in [
     await Process.run(_program, ['fill']),
@@ -125,6 +135,18 @@ Future<void> _pipes() async {
   pipe.write.write('x' * 200000);
   await pipe.write.close();
   assert(await text == 'x' * 200000);
+}
+
+/// The active code page has these on every machine, if in different bytes.
+Future<void> _encoding() async {
+  const text = 'a~Z';
+  final bytes = systemEncoding.encode(text);
+  assert(systemEncoding.decode(bytes) == text);
+  final parts = Stream.fromIterable([
+    for (final byte in bytes) [byte],
+  ]);
+  assert(await parts.transform(systemEncoding.decoder).join() == text);
+  assert(systemEncoding.encode('\u{1f600}').isNotEmpty);
 }
 
 Future<void> _fails<E>(Future<Object?> Function() action) async {

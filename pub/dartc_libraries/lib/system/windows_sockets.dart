@@ -9,14 +9,14 @@ int _socketOf(int file) => file - _socketMark;
 /// The outcome of a call of Winsock that gives -1 if it fails.
 int _asked(int result) => result == -1 ? -_lastError() : result;
 
-/// Each isolate starts Winsock once and never ends it.
-final bool _hasWinsock = () {
+/// The outcome of the start of Winsock, which each isolate needs once.
+final int _winsock = () {
   const version = 0x202;
-  return _startWinsock(version, addressOf(Bytes(408))) == 0;
+  return -_startWinsock(version, addressOf(Bytes(408)));
 }();
 
 int _openWindowsSocket(AddressFamily family, SocketKind kind) {
-  assert(_hasWinsock);
+  if (_winsock < 0) return _winsock;
   final file = _adoptSocket(
     _newSocket(family.code, kind.index + 1, 0, 0, 0, _socketFlags),
   );

@@ -78,6 +78,9 @@ int _readWindowsFile(int file, Bytes bytes, int at, int count) {
       _receive(_socketOf(file), addressOf(bytes) + at, count, 0, 0, 0),
     );
   }
+  if (file == 0 && _input != 0) {
+    return _readInput(_input, addressOf(bytes) + at, count);
+  }
   final handle = _handleOf(file);
   final done = Bytes(4);
   if (file == 0 && _consoleMode(handle, addressOf(done)) != 0) {
@@ -126,7 +129,7 @@ var _typedAt = 0;
 /// Reads what the user types, which the console gives as text.
 int _readTyped(int console, Bytes bytes, int at, int count) {
   if (_typedAt == _typed.length) {
-    const most = 4096;
+    const most = _typedUnits;
     final text = Bytes(2 * most);
     final done = Bytes(4);
     final result = _called(
@@ -135,8 +138,8 @@ int _readTyped(int console, Bytes bytes, int at, int count) {
     if (result < 0) return result;
     final length = done.getUint32(0);
     // Ctrl+Z at the start of a line ends the input.
-    if (length == 0 || text.getUint16(0) == 0x1a) return 0;
-    _typed = _narrow(text, 0, length);
+    if (length == 0 || text.getUint16(0) == _endOfTyped) return 0;
+    _typed = _narrow(text, 0, length, _activePage);
     _typedAt = 0;
   }
   final taken = min(count, _typed.length - _typedAt);

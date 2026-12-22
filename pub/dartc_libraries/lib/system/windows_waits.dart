@@ -27,6 +27,9 @@ const _writerKind = 2;
 /// Something else sets its event.
 const _eventKind = 3;
 
+/// Another thread reads the standard input.
+const _inputKind = 4;
+
 const _isPending = 997;
 const _forever = 0xffffffff;
 const _heldBytes = 1 << 16;
@@ -50,6 +53,13 @@ int _openRecord(int kind, int object, [int? event]) {
 bool _isRecord(int file) => file > 2 && file & 3 == _recordMark;
 
 int _recordOf(int file) => file - _recordMark;
+
+/// What to wait for to use [file], or zero if that waits itself.
+int _recordFor(int file) => _isRecord(file)
+    ? _recordOf(file)
+    : file == 0
+    ? _openInput()
+    : 0;
 
 /// An event that stays set until it is cleared.
 int _newEvent() => _createEvent(0, 1, 0, 0);
@@ -136,6 +146,7 @@ void _beginWait(int record) {
       kind == _eventKind ||
       loadInt64(record + _recordBusy) != 0)
     return;
+  if (kind == _inputKind) return _beginInput(record);
   if (kind == _readerKind) {
     // A read of nothing ends when there is something.
     final result = _called(
@@ -246,13 +257,14 @@ List<bool> _waitForRecords(
     return [_pollSocket(file, forWriting: forWriting, most: most)];
   }
   final events = Bytes(8 * files.length);
-  for (final (i, file) in files.indexed) {
-    if (!_isRecord(file)) return List.filled(files.length, true);
-    _beginWait(_recordOf(file));
-    events.set64(8 * i, loadInt64(_recordOf(file)));
+  final records = [for (final file in files) _recordFor(file)];
+  for (final (i, record) in records.indexed) {
+    if (record == 0) return List.filled(files.length, true);
+    _beginWait(record);
+    events.set64(8 * i, loadInt64(record));
   }
   _waitForObjects(files.length, addressOf(events), 0, _millisecondsOf(most));
-  return [for (final file in files) _isReady(_recordOf(file))];
+  return records.map(_isReady).toList();
 }
 
 /// Milliseconds for a wait, of which a part counts as a whole.
@@ -315,8 +327,8 @@ bool _changePort(
     );
   }
   final isWatched = forReading || forWriting;
-  if (!_isRecord(file)) return false;
-  final record = _recordOf(file);
+  final record = _recordFor(file);
+  if (record == 0) return false;
   _disarmRecord(record);
   store64(record + _recordToken, token);
   store64(record + _recordPort, isWatched ? port : 0);

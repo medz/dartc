@@ -1,6 +1,8 @@
 @TestOn('windows')
+@Timeout(Duration(minutes: 6))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -26,45 +28,14 @@ const _libraryTests = [
 
 /// The programs that the suites of the other hosts run, which reach `pub/`
 /// through `src/`. That knows no Windows. Each prints what its `.out` file
-/// holds, with the line endings that `print` has here, or nothing.
+/// holds or nothing.
 void main() {
   final checkout = Directory('pub').existsSync()
       ? Directory.current.uri
       : Directory.current.uri.resolve('../../');
   final libraries = StandardLibraries.read(checkout);
 
-  // The calls between them and C, from the threads of both.
-  test('callbacks', () async {
-    final sources = Directory.fromUri(checkout.resolve('test/callbacks/'));
-    final work = Directory.systemTemp.createTempSync('dartc-callbacks-');
-    addTearDown(() => work.deleteSync(recursive: true));
-    for (final name in ['host', 'api']) {
-      final cc = Process.runSync('gcc', [
-        '-shared',
-        '-static',
-        '${sources.path}$name.c',
-        '-o',
-        '${work.path}\\$name.dll',
-      ]);
-      expect(cc.exitCode, 0, reason: '${cc.stderr}');
-    }
-    final failed = <String>[];
-    for (final file in sources.listSync()) {
-      if (!file.path.endsWith('.out')) continue;
-      final program = file.path.replaceFirst(RegExp(r'out$'), 'dart');
-      try {
-        await _check(
-          libraries,
-          program,
-          expected: _printed(file as File),
-          directory: work.path,
-        );
-      } on TestFailure catch (failure) {
-        failed.add('$program: ${failure.message}');
-      }
-    }
-    expect(failed, isEmpty);
-  });
+  _callbacks(checkout, libraries);
 
   // What these say on the Dart VM, as `test/libraries_test.dart` has it.
   for (final name in _libraryTests) {
@@ -108,15 +79,47 @@ void main() {
         await _check(
           libraries,
           path,
-          expected: expected.existsSync() ? _printed(expected) : '',
+          expected: expected.existsSync() ? expected.readAsStringSync() : '',
         );
       });
     }
   }
 }
 
-/// What [file] holds, with the line endings that `print` has here.
-String _printed(File file) => file.readAsStringSync().replaceAll('\n', '\r\n');
+/// Calls between programs and C, from the threads of both.
+void _callbacks(Uri checkout, StandardLibraries libraries) {
+  test('callbacks', () async {
+    final sources = Directory.fromUri(checkout.resolve('test/callbacks/'));
+    final work = Directory.systemTemp.createTempSync('dartc-callbacks-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    for (final name in ['host', 'api']) {
+      final cc = Process.runSync('gcc', [
+        '-shared',
+        '-static',
+        '${sources.path}$name.c',
+        '-o',
+        '${work.path}\\$name.dll',
+      ]);
+      expect(cc.exitCode, 0, reason: '${cc.stderr}');
+    }
+    final failed = <String>[];
+    for (final file in sources.listSync()) {
+      if (!file.path.endsWith('.out')) continue;
+      final program = file.path.replaceFirst(RegExp(r'out$'), 'dart');
+      try {
+        await _check(
+          libraries,
+          program,
+          expected: (file as File).readAsStringSync(),
+          directory: work.path,
+        );
+      } on TestFailure catch (failure) {
+        failed.add('$program: ${failure.message}');
+      }
+    }
+    expect(failed, isEmpty);
+  });
+}
 
 /// Builds the program at [path] and runs it.
 Future<void> _check(
@@ -129,20 +132,25 @@ Future<void> _check(
   addTearDown(() => work.deleteSync(recursive: true));
   final executable = '${work.path}\\program.exe';
   final told = StringBuffer();
-  final code = await runCommand(
+  final built = await runCommand(
     [path, '--enable-asserts', '-o', executable],
     libraries,
     output: told,
     errors: told,
   );
-  expect(code, 0, reason: '$told');
-  final result = await Process.run(
+  expect(built, 0, reason: '$told');
+  final process = await Process.start(
     executable,
     const [],
     workingDirectory: directory,
-    stdoutEncoding: utf8,
-    stderrEncoding: utf8,
   );
-  expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
-  expect(result.stdout, expected);
+  final output = process.stdout.transform(utf8.decoder).join();
+  final errors = process.stderr.transform(utf8.decoder).join();
+  final watch = Timer(const Duration(minutes: 1), process.kill);
+  final code = await process.exitCode;
+  watch.cancel();
+  // Only `print` ends its lines as Windows does.
+  final printed = (await output).replaceAll('\r\n', '\n');
+  expect(code, 0, reason: '$printed${await errors}');
+  expect(printed, expected);
 }

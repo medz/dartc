@@ -26,19 +26,11 @@ Bytes _wide(Bytes text) {
   return wide;
 }
 
-/// The [count] units of UTF-16 from [start] in [wide] as UTF-8.
-Bytes _narrow(Bytes wide, int start, int count) {
+/// The [count] units of UTF-16 from [start] in [wide] in the code [page].
+Bytes _narrow(Bytes wide, int start, int count, [int page = _utf8Page]) {
   if (count == 0) return Bytes(0);
-  int convert(int to, int size) => _wideToMultiByte(
-    _utf8Page,
-    0,
-    addressOf(wide) + start,
-    count,
-    to,
-    size,
-    0,
-    0,
-  );
+  int convert(int to, int size) =>
+      _wideToMultiByte(page, 0, addressOf(wide) + start, count, to, size, 0, 0);
   final bytes = Bytes(convert(0, 0));
   convert(addressOf(bytes), bytes.length);
   return bytes;
@@ -125,4 +117,33 @@ String _windowsMessage(int code) {
   return length == 0
       ? 'Unknown error $code'
       : _wideText(text, 0, length).trimRight();
+}
+
+/// Stands for the code page that is active for this program.
+const _activePage = 0;
+
+/// Whether the active code page of Windows is UTF-8.
+bool get usesUtf8 => _codePage() == _utf8Page;
+
+/// Which bytes start a character of two bytes there.
+final List<bool> pageLeads = [
+  for (var byte = 0; byte < 256; byte++) _isLead(byte) != 0,
+];
+
+Bytes encodeForPage(String text) =>
+    _narrow(_wideString(text), 0, text.length, _activePage);
+
+String decodeFromPage(Bytes bytes, int start, int count) {
+  if (count == 0) return '';
+  // No byte gives more than one unit.
+  final wide = Bytes(2 * count);
+  final units = _multiByteToWide(
+    _activePage,
+    0,
+    addressOf(bytes) + start,
+    count,
+    addressOf(wide),
+    count,
+  );
+  return _wideText(wide, 0, units);
 }

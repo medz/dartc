@@ -102,7 +102,7 @@ void _links(Directory directory) {
   final link = Link('${directory.path}/link')..createSync(target.path);
   assert(FileSystemEntity.isLinkSync(link.path), '19');
   assert(FileSystemEntity.isDirectorySync(link.path), '20');
-  assert(link.targetSync() == target.path, '21');
+  assert(link.targetSync() == target.path.replaceAll('/', r'\'), '21');
   assert(File('${link.path}/inside').existsSync(), '22');
   assert(
     FileSystemEntity.identicalSync(
