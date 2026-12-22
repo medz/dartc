@@ -202,7 +202,7 @@ final class LeafInliner(
         if (op is! StaticCall || block.catches(id)) continue;
         final callee = select(op);
         if (callee == null) continue;
-        final moves = !expose && !block.cold && _movable(op, callee);
+        final moves = !expose && _movable(op, callee);
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
           saved += 2 + op.arguments.length;
@@ -320,6 +320,7 @@ MirFunction _substitute(
         block.parameters,
         definitions,
         Jump(Edge(ids[tail.blocks.first.id]!)),
+        cold: block.cold,
       ),
     );
     for (final b in tail.blocks) {
@@ -332,6 +333,7 @@ MirFunction _substitute(
               (value(id), op.withInputs(value)),
           ],
           mapTransfer(b.end, value, (id) => ids[id]!),
+          cold: b.cold || block.cold,
         ),
       );
     }

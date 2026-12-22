@@ -92,7 +92,9 @@ void _moves() {
         if (edge.block.index <= block.id.index) edge.block,
   ];
   expect(back, [b(1)]);
-  expect(inline(caller(cold: true)).callees, [larger]);
+  final aside = inline(caller(cold: true));
+  expect(aside.callees, isEmpty);
+  expect(aside.blocks.where((b) => b.cold), hasLength(5));
   expect(inline(caller(calls: 2)).callees, [larger]);
   expect(inline(caller(), const {_sum, larger}).callees, [larger]);
 }
