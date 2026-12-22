@@ -45,6 +45,14 @@ void main() {
   print(top<int> == top<int>);
   final same = loc;
   print('${same<int> == loc<int>} ${same<int>.hashCode == loc<int>.hashCode}');
+  // Where inference leaves the element open, the literal gives any iterable.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/inference.md#L356-L357
+  print(first((x) => x));
+}
+
+Object? first<T>(Iterable<T> Function(dynamic) f) {
+  print(f is Iterable<int> Function(Object?));
+  return f([6]).first;
 }
 
 void gen(T Function<T>(T) f) {
