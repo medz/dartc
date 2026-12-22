@@ -62,11 +62,11 @@ final class Bytes {
   external void fill(int start, int end, int byte);
 }
 
-/// Text of [length] units under construction, with one byte for each. Its
+/// Text under construction, with one byte for each unit. Its
 /// units are undefined until they are written. [finish] makes it a String
 /// without a copy, and nothing writes it after that.
 final class NarrowText {
-  external factory NarrowText(int length);
+  external factory(int length);
 
   external int operator [](int index);
   external void operator []=(int index, int unit);
@@ -81,7 +81,7 @@ final class NarrowText {
 
 /// As [NarrowText] with two bytes for each unit.
 final class WideText {
-  external factory WideText(int length);
+  external factory(int length);
 
   external int operator [](int index);
   external void operator []=(int index, int unit);
@@ -113,8 +113,8 @@ external double doubleFromBits(int bits);
 external int singleBits(double value);
 external double singleFromBits(int bits);
 
-/// Rounds toward zero. [value] is finite, and a result out of range is the
-/// nearest int.
+/// Rounds toward zero. A result out of range is the nearest int. A NaN gives
+/// some int.
 external int truncated(double value);
 
 /// The upper 64 bits of the product of two unsigned words.

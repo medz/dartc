@@ -1,38 +1,65 @@
 part of 'core.dart';
 
+/// An [int] or a [double]. An operator whose operands differ in kind works on
+/// doubles, except that comparisons are exact.
 sealed class num implements Comparable<num> {
-  bool operator ==(Object other);
-  int get hashCode;
-  int compareTo(num other);
-  num operator +(num other);
-  num operator -(num other);
-  num operator *(num other);
-  num operator %(num other);
-  double operator /(num other);
-  int operator ~/(num other);
+  static num parse(
+    String input, [
+    @deprecated num Function(String input)? onError,
+  ]) =>
+      tryParse(input) ??
+      (onError ?? (throw FormatException('Not a number', input)))(input);
+  static num? tryParse(String input) =>
+      _parseInt(input, null) ?? _parseDouble(input);
+
+  external bool operator ==(Object other);
+  external num operator +(num other);
+  external num operator -(num other);
+  external num operator *(num other);
+  external num operator %(num other);
+  external double operator /(num other);
+  external int operator ~/(num other);
+  external bool operator <(num other);
+  external bool operator <=(num other);
+  external bool operator >(num other);
+  external bool operator >=(num other);
+
   num operator -();
   num remainder(num other);
-  bool operator <(num other);
-  bool operator <=(num other);
-  bool operator >(num other);
-  bool operator >=(num other);
+  int get hashCode;
+  int compareTo(num other);
+
   bool get isNaN;
   bool get isNegative;
   bool get isInfinite;
   bool get isFinite;
+
   num abs();
   num get sign;
   int round();
   int floor();
   int ceil();
   int truncate();
+  int toInt();
   double roundToDouble();
   double floorToDouble();
   double ceilToDouble();
   double truncateToDouble();
-  num clamp(num lowerLimit, num upperLimit);
-  int toInt();
   double toDouble();
+
+  num clamp(num lowerLimit, num upperLimit) {
+    if (lowerLimit.compareTo(upperLimit) > 0) {
+      throw ArgumentError.value(
+        lowerLimit,
+        'lowerLimit',
+        'Must not be above the upper limit $upperLimit',
+      );
+    }
+    if (compareTo(lowerLimit) < 0) return lowerLimit;
+    if (compareTo(upperLimit) > 0) return upperLimit;
+    return this;
+  }
+
   String toStringAsFixed(int fractionDigits) =>
       _doubleFixedText(toDouble(), fractionDigits);
   String toStringAsExponential([int? fractionDigits]) =>
@@ -40,10 +67,4 @@ sealed class num implements Comparable<num> {
   String toStringAsPrecision(int precision) =>
       _doublePrecisionText(toDouble(), precision);
   String toString();
-
-  static num parse(String input, [@deprecated num onError(String input)?]) =>
-      tryParse(input) ??
-      (onError ?? (throw FormatException('Not a number', input)))(input);
-  static num? tryParse(String input) =>
-      _parseInt(input, null) ?? _parseDouble(input);
 }

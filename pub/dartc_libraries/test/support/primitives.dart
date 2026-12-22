@@ -24,7 +24,8 @@ final class Storage<E>._(final List<Object?> _slots) {
   void copy(int at, Storage<E> source, int start, int count) =>
       _slots.setRange(at, at + count, source._slots, start);
 
-  void clear(int start, int end) => _slots.fillRange(start, end);
+  void clear(int start, int end) =>
+      copy(start, Storage(end - start), 0, end - start);
 }
 
 final class Bytes._(final Uint8List _bytes) {
@@ -135,7 +136,9 @@ double doubleFromBits(int bits) => (_number..set64(0, bits)).getFloat64(0);
 int singleBits(double value) => (_number..setFloat32(0, value)).getUint32(0);
 double singleFromBits(int bits) => (_number..set32(0, bits)).getFloat32(0);
 
-int truncated(double value) => value.truncate();
+int truncated(double value) => value.isNaN
+    ? 0
+    : value.clamp(-double.maxFinite, double.maxFinite).truncate();
 
 int multiplyHigh(int a, int b) =>
     ((BigInt.from(a).toUnsigned(64) * BigInt.from(b).toUnsigned(64)) >> 64)
@@ -155,6 +158,30 @@ int oneBits(int value) {
 double squareRoot(double value) => math.sqrt(value);
 
 int identityHash(Object object) => identityHashCode(object);
+int classTag(Object object) => object.runtimeType.hashCode;
+String instanceText(Object object) => "Instance of '${object.runtimeType}'";
+
+final class WeakSlot<T extends Object>._(final WeakReference<T> _reference) {
+  factory(T target) => WeakSlot._(WeakReference(target));
+
+  T? get target => _reference.target;
+}
+
+final class Ephemeron<K extends Object, V extends Object>._(
+  final WeakReference<K> _key,
+) {
+  final _value = Expando<V>();
+
+  factory(K key, V value) =>
+      Ephemeron._(WeakReference(key)).._value[key] = value;
+
+  K? get key => _key.target;
+  V? get value => switch (key) {
+    final key? => _value[key],
+    null => null,
+  };
+  set value(V? value) => _value[key!] = value;
+}
 
 final _clock = Stopwatch()..start();
 int monotonicNanoseconds() =>
