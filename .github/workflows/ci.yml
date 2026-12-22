@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   native:
     strategy:
@@ -20,6 +16,10 @@ jobs:
       matrix:
         runner: [macos-latest, ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
+    # Each host has its own queue, so none waits for the runners of another.
+    concurrency:
+      group: ci-${{ matrix.runner }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -30,3 +30,19 @@ jobs:
       - run: dart pub get
       - run: dart run patchwork apply analyzer
       - run: dart test --tags native
+
+  windows:
+    runs-on: windows-latest
+    concurrency:
+      group: ci-windows-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - run: dart pub get
+      - run: dart test pub/dartc_windows

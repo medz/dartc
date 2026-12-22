@@ -129,7 +129,8 @@ registers, stack alignment and final image layout.
 | `dartc_windows` | Applies the Windows ABI, selects COFF for objects and writes PE executables and DLLs from the linker's layout. [PE/COFF format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format) |
 | `dartc_wasm` | Translates LIR to structured WebAssembly code, places values in locals or on the operand stack, and writes a module with its imports and exports. [WebAssembly execution and modules](https://webassembly.github.io/spec/core/intro/overview.html) |
 
-Windows and WebAssembly are planned backends. The current release targets are
+WebAssembly is a planned backend. `dartc_windows` writes objects and images, and
+the driver cannot select it yet. The current release targets are
 macOS ARM64, Linux ARM64 and Linux x64. [Supported platforms](README.md#supported-platforms)
 
 ## Native acceptance
@@ -815,6 +816,15 @@ starts at zero, the last [load segment](pub/dartc_linux/lib/dartc_linux.dart)
 extends beyond its file bytes. RELRO ends at a page boundary and the first
 writable word starts there. Initialized writable bytes keep a separate
 mapping. [ELF program headers](https://gabi.xinuos.com/elf/07-pheader.html)
+
+A PE image keeps everything that the loader reads and never changes later in
+`.rdata`: the import slots, constants, both name tables and the
+[unwind descriptions](pub/dartc_object/lib/src/coff_unwind.dart). `.reloc`
+exists only for words that hold addresses. Windows finds callers in tables
+rather than frame records, so each function with a frame lists the
+instructions that enter it. The [image](pub/dartc_windows/lib/src/image.dart)
+and the object writer encode the same list.
+[Exception handling on x64](https://learn.microsoft.com/en-us/cpp/build/exception-handling-x64)
 
 When `dartc_aarch64` emits a `bl` to an external function, it supplies the
 instruction bytes and a call relocation with the section offset and target

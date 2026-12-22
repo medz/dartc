@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -9,6 +9,7 @@ import 'macho_symbols.dart';
 
 export 'bytes.dart' show ByteImage;
 
+part 'src/frames.dart';
 part 'src/macho.dart';
 part 'src/native.dart';
 part 'src/pack.dart';
@@ -46,6 +47,7 @@ final class Fragment._(
   final List<CodeSpan> loops = const [],
   final FrameExit? exit,
   final List<HandlerSite> handlers = const [],
+  final List<CodeFrame> frames = const [],
   final bool _continues = false,
 }) {
   new(
@@ -73,6 +75,7 @@ final class Fragment._(
     List<CodeSpan> loops = const [],
     FrameExit? exit,
     List<HandlerSite> handlers = const [],
+    List<CodeFrame> frames = const [],
   }) : this._(
          symbol,
          text.bytes,
@@ -81,6 +84,7 @@ final class Fragment._(
          loops: loops,
          exit: exit,
          handlers: handlers,
+         frames: frames,
        );
 
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
@@ -106,6 +110,9 @@ final class Fragment._(
         loops: loops,
         exit: exit,
         handlers: handlers,
+        frames: [
+          for (final f in frames) CodeFrame(f.start, min(f.end, size), f.steps),
+        ],
         continues: true,
       );
     }
@@ -141,6 +148,7 @@ final class Fragment._(
         for (final (:returned, :handler) in rest.handlers)
           (returned: at + returned, handler: at + handler),
       ],
+      frames: [...first.frames, for (final f in rest.frames) f.at(at)],
     );
   }
 
@@ -217,6 +225,7 @@ final class TextSection.take(
   Iterable<Relocation> relocations, [
   Iterable<Safepoint> safepoints = const [],
   final int alignment = 1,
+  Iterable<CodeFrame> frames = const [],
 ]) {
   new(
     Uint8List bytes,
@@ -229,6 +238,9 @@ final class TextSection.take(
   final Map<String, int> symbols = .unmodifiable(symbols);
   final List<Relocation> relocations = .unmodifiable(relocations);
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
+
+  /// In the order of their addresses.
+  final List<CodeFrame> frames = .unmodifiable(frames);
 
   /// The ADRP feeding a low relocation can have its own addend. Fragments
   /// always name the symbol's page, even for loads beyond that page.
@@ -285,7 +297,7 @@ final class TextSection.take(
     final definitions = {...?prefix?.symbols};
     final refs = [...?prefix?.relocations];
     final skip = leaves.isEmpty ? const <int>{} : _leafReturns(refs, leaves);
-    final maps = <Safepoint>[];
+    final maps = <Safepoint>[], entries = [...?prefix?.frames];
     late final origin = definitions[frames!.anchor]!;
     void record(int pc, Safepoint p) {
       if (frames == null) {
@@ -325,6 +337,7 @@ final class TextSection.take(
       for (final point in fragment.safepoints) {
         record(at + point.offset, point);
       }
+      entries.addAll(fragment.frames.map((f) => f.at(at)));
       if ((unwinding, fragment.exit) case (final output?, final exit?)) {
         final start = at - definitions[output.anchor]!;
         output.enter(start, exit);
@@ -345,7 +358,7 @@ final class TextSection.take(
     final bytes = text.toBytes();
     _clearLows(ByteData.sublistView(bytes), refs);
     final alignment = max(prefix?.alignment ?? 1, aligned ? codeLine : 1);
-    return .take(bytes, definitions, refs, maps, alignment);
+    return .take(bytes, definitions, refs, maps, alignment, entries);
   }
 }
 

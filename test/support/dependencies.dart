@@ -105,6 +105,14 @@ const _imports = <String, Set<String>>{
     'dartc_ir/word_builder.dart',
   },
   'dartc_sources': {'analyzer/', 'dartc/compiler_api.dart'},
+  'dartc_windows': {
+    'dartc_isa/dartc_isa.dart',
+    'dartc_linker/dartc_linker.dart',
+    'dartc_object/bytes.dart',
+    'dartc_object/coff.dart',
+    'dartc_object/dartc_object.dart',
+    'dartc_x86_64/dartc_x86_64.dart',
+  },
   'dartc_x86_64': {
     'dartc_ir/lir.dart',
     'dartc_ir/ssa.dart',

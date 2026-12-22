@@ -4,11 +4,18 @@ import 'dart:typed_data';
 
 import 'bytes.dart';
 import 'dartc_object.dart';
+import 'src/common_archive.dart';
 
-part 'src/elf_archive.dart';
 part 'src/elf_headers.dart';
 part 'src/elf_object.dart';
 part 'src/elf_symbols.dart';
+
+/// A library of one ELF [object] file called [name] that has [symbols].
+Uint8List writeElfArchive(
+  Uint8List object,
+  String name,
+  Iterable<String> symbols,
+) => writeCommonArchive([(name: name, bytes: object, symbols: symbols)]);
 
 /// ELF machine numbers, relocation codes and the branch to a function
 /// whose address is taken in a relocatable object.
