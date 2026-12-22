@@ -37,7 +37,38 @@ notes, build `build/dartc` from the current commit and run
 [example](lists.md) names the fenced blocks for the program, expected
 stdout, common caller, C function and two assembly variants. Only run
 trusted notes. The tool builds the sources in a temporary directory, checks
-both SSA executables and measures the strict one.
+both executables and measures the strict one. A first line `// Arguments: …`
+gives the input of all the programs. If `--only-ssa` refuses the program, the
+tool reports the refusal, checks the default executable and measures the
+controls alone. The linker drops functions that a control does not call.
+
+For a directory it runs all the notes in it. The [mechanisms](mechanisms/)
+are fixed targets for what general code has to do well:
+
+```sh
+dart run bench/compare.dart --references HEAD^ bench/mechanisms
+```
+
+| Notes | Work |
+| --- | --- |
+| [dispatch](mechanisms/dispatch.md) | one call site with receivers of three classes |
+| [generic](mechanisms/generic.md) | one container of integers and of objects |
+| [closure](mechanisms/closure.md) | a loop that calls a capturing closure |
+| [links](mechanisms/links.md) | a search tree built, walked and dropped |
+| [nullable](mechanisms/nullable.md) | `int?` and `double?` stored, passed and returned |
+| [pairs](mechanisms/pairs.md) | a growable list of pairs of integers |
+| [exceptions](mechanisms/exceptions.md) | objects thrown through eight calls and caught by class |
+| [maps](mechanisms/maps.md) | counting by integer and by string |
+| [text](mechanisms/text.md) | lines of text with numbers in a `StringBuffer` |
+| [generator](mechanisms/generator.md) | a loop over a `sync*` function |
+| [covariant](mechanisms/covariant.md) | writes checked against the element type of a list |
+
+Each of the notes derives its output, and tells which checks and calls remain
+in the C for the three targets with clang 21 and where the assembly differs.
+The controls take memory in order from [one reservation](mechanisms/control.h)
+and check its limit. They give it back when the objects of a round are dead.
+They have no collector, and an object names its class only where the program
+depends on it.
 
 [Native sources](native/) pair a common caller with a C or assembly kernel.
 Compile both with `clang -O2 -g0 -fwrapv` and select `arm64.S` or `x64.S` for the

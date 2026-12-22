@@ -1,7 +1,6 @@
 import 'dart:io';
 
-/// The programs in [directory], in name order, with the
-/// arguments a `// Arguments:` line at the top of each names.
+/// The programs in [directory], in name order, with their arguments.
 List<({String name, Uri uri, List<String> arguments})> benchPrograms(
   Uri directory,
 ) {
@@ -17,12 +16,15 @@ List<({String name, Uri uri, List<String> arguments})> benchPrograms(
       (
         name: file.uri.pathSegments.last.replaceFirst('.dart', ''),
         uri: file.uri,
-        arguments: [
-          ...?RegExp(
-            r'^// Arguments: (.*)$',
-            multiLine: true,
-          ).firstMatch(file.readAsStringSync())?[1]?.split(' '),
-        ],
+        arguments: programArguments(file),
       ),
   ];
 }
+
+/// What the `// Arguments:` line of [program] names.
+List<String> programArguments(File program) => [
+  ...?RegExp(
+    r'^// Arguments: (.*)$',
+    multiLine: true,
+  ).firstMatch(program.readAsStringSync())?[1]?.split(' '),
+];

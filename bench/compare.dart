@@ -28,7 +28,7 @@ part 'measurements.dart';
 const _usage =
     'Usage: dart run bench/compare.dart --with=<seed> <before> [after] [--runs=<n>] '
     '[--conformance] [-- <dartc options>]\n'
-    '       dart run bench/compare.dart --references <before> <notes.md>\n'
+    '       dart run bench/compare.dart --references <before> <notes.md or directory>\n'
     '       dart run bench/compare.dart --references <before> <program> <c> '
     '<assembly> <expected-output> [arguments] [-- <dartc options>]';
 
@@ -129,8 +129,9 @@ void _receipt(
   print('\n```dartc-benchmark\n$block\n```');
 }
 
-/// All four programs share the same arguments and output oracle. A second
-/// copy of C measures run-to-run noise in the same rotation.
+/// All the programs share the same arguments and output oracle. A second
+/// copy of C measures run-to-run noise in the same rotation. With a
+/// [refusal] there is no [program] to run beside the controls.
 Map<String, double> compareReferences(
   String base,
   String program,
@@ -139,6 +140,7 @@ Map<String, double> compareReferences(
   String oracle, {
   List<String> arguments = const [],
   required List<String> options,
+  String? refusal,
   String? nativeTimer,
   int work = 1,
 }) {
@@ -163,11 +165,11 @@ Map<String, double> compareReferences(
     }
     final paths = [
       original.path,
-      File(program).absolute.path,
+      if (refusal == null) File(program).absolute.path,
       File(assembly).absolute.path,
       original.copySync('${scratch.path}/control').path,
     ];
-    const names = ['c', 'dartc', 'assembly', 'control'];
+    final names = ['c', if (refusal == null) 'dartc', 'assembly', 'control'];
     final name = File(program).uri.pathSegments.last;
     final samples = _references(
       paths,
@@ -181,7 +183,11 @@ Map<String, double> compareReferences(
     final times = {
       for (final (i, name) in names.indexed) name: samples[i].median,
     };
-    _receipt(before, after, options, {'program': name, 'microseconds': times});
+    _receipt(before, after, options, {
+      'program': name,
+      'refusal': ?refusal,
+      'microseconds': times,
+    });
     print(
       'Work/s: ${names.indexed.map((e) => "${e.$2} ${(work * 1000000 / samples[e.$1].median).round()}").join(", ")}',
     );

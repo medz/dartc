@@ -1,8 +1,10 @@
 part of 'compare.dart';
 
 void _referenceCommand(List<String> own, int split, List<String> options) {
-  if (own case [_, final base, final notes] when split < 0) {
-    _fromNotes(base, notes);
+  if (own case [_, final base, final path] when split < 0) {
+    for (final notes in _notes(path)) {
+      _fromNotes(base, notes);
+    }
   } else if (own case [
     _,
     final base,
@@ -27,6 +29,14 @@ void _referenceCommand(List<String> own, int split, List<String> options) {
   }
 }
 
+/// The notes at [path], or all of those in it if it is a directory.
+List<String> _notes(String path) => FileSystemEntity.isDirectorySync(path)
+    ? ([
+        for (final entry in Directory(path).listSync())
+          if (entry.path.endsWith('.md')) entry.path,
+      ]..sort())
+    : [path];
+
 /// Extract the named sources of a trusted native comparison.
 String Function(String) referenceSources(String notes, Directory directory) {
   final text = File(notes).readAsStringSync().replaceAll('\r\n', '\n');
@@ -42,7 +52,8 @@ String Function(String) referenceSources(String notes, Directory directory) {
   };
 }
 
-/// Rebuilds one published reference on the current native host.
+/// Rebuilds one published reference on the current native host. A program
+/// that SSA refuses leaves the native controls to measure.
 void _fromNotes(String base, String notes) {
   final target = _target();
   final directory = Directory.systemTemp.createTempSync('dartc-probe-');
@@ -54,23 +65,27 @@ void _fromNotes(String base, String notes) {
     final asm = extract('${target.split('-').last}.S');
     final source = extract('program.dart');
     final expected = extract('stdout');
-    final program = path(
-      'dartc-${File(notes).uri.pathSegments.last.split('.').first}',
-    );
+    final arguments = programArguments(File(source));
+    final answer = ExpectedOutput(File(expected).readAsStringSync());
+    final name = File(notes).uri.pathSegments.last.split('.').first;
+    final program = path('dartc-$name');
     const options = ['--only-ssa', '--report-backend'];
-    for (final strict in [false, true]) {
-      final out = strict ? program : path('default');
-      final report = _run('build/dartc', [
-        source,
-        if (strict) ...options else '--report-backend',
-        '-o',
-        out,
-      ], _repository()).stdout;
-      print('${strict ? 'strict' : 'default'}: ${report.toString().trim()}');
-      if (report != 'backend=ssa target=$target\n' ||
-          _run(out, [], null).stdout != File(expected).readAsStringSync()) {
-        throw StateError('$target did not run the requested SSA program.');
-      }
+    final build = ['${_repository()}/build/dartc', source];
+    print('\n### $name\n');
+    final refusal = _probe([...build, ...options], program, arguments, answer);
+    final report = _run(build.first, [
+      source,
+      '--report-backend',
+      '-o',
+      path('default'),
+    ], null);
+    print('strict: ${refusal ?? 'backend=ssa target=$target'}');
+    print('default: ${_first(report)}');
+    _checkReport(report, strict: refusal == null);
+    if (!answer.accepts(
+      _run(path('default'), arguments, null).stdout as String,
+    )) {
+      throw StateError('Unexpected default output for $notes');
     }
 
     print(_first(_run('clang', ['--version'], null)));
@@ -79,6 +94,15 @@ void _fromNotes(String base, String notes) {
         '-O2',
         '-g0',
         '-fwrapv',
+        // A control counts only the shared functions that it calls.
+        if (Platform.isMacOS)
+          '-Wl,-dead_strip'
+        else ...[
+          '-ffunction-sections',
+          '-Wl,--gc-sections',
+        ],
+        '-I',
+        File(notes).parent.path,
         caller,
         work,
         '-o',
@@ -91,7 +115,9 @@ void _fromNotes(String base, String notes) {
       path('c'),
       path('assembly'),
       expected,
+      arguments: arguments,
       options: options,
+      refusal: refusal,
     );
   } finally {
     directory.deleteSync(recursive: true);
@@ -117,8 +143,9 @@ bool compareSdk(
   final previous = [compilers.previous, source, ...options];
   final strict = options.contains('--only-ssa');
   final refusal = strict
-      ? _probeBaseline(previous, app('before'), arguments, answer)
+      ? _probe(previous, app('before'), arguments, answer)
       : null;
+  if (refusal != null) print('Baseline SSA refusal: $refusal');
   final commands = {
     'dartc': dartc,
     'SDK': [Platform.resolvedExecutable, 'compile', 'exe', source],
@@ -183,8 +210,8 @@ void _checkReport(ProcessResult result, {required bool strict}) {
   }
 }
 
-// The baseline warm-up doubles as its capability check. A refusal has no time.
-String? _probeBaseline(
+// The warm-up doubles as the capability check. A refusal has no time.
+String? _probe(
   List<String> command,
   String output,
   List<String> arguments,
@@ -202,12 +229,13 @@ String? _probeBaseline(
         .where((s) => s.contains('Not supported yet:'))
         .firstOrNull;
     if (refusal == null) throw StateError(message);
-    print('Baseline SSA refusal: $refusal');
-    return refusal;
+    // The compiler names the file that a link leads to.
+    final source = File(command[1]).resolveSymbolicLinksSync();
+    return refusal.replaceFirst('$source:', '');
   }
   _checkReport(result, strict: true);
   if (!answer.accepts(_run(output, arguments, null).stdout as String)) {
-    throw StateError('Unexpected baseline output for ${command[1]}');
+    throw StateError('Unexpected SSA output for ${command[1]}');
   }
   return null;
 }

@@ -100,7 +100,9 @@ List<_Sample> _references(
         label,
         paths[i],
         samples[i],
-        i == 0 || i == 3 ? '' : _verdict(samples[0], samples[i], samples[3]),
+        i == 0 || i == labels.length - 1
+            ? ''
+            : _verdict(samples.first, samples[i], samples.last),
       );
     }
   }
@@ -108,7 +110,7 @@ List<_Sample> _references(
   final initial = run(1);
   show(initial);
   if (timer == null ||
-      _verdict(initial[0], initial[1], initial[3]) != 'inconclusive') {
+      _verdict(initial.first, initial[1], initial.last) != 'inconclusive') {
     return initial;
   }
   final period = 2 * paths.length;
