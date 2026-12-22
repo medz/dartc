@@ -1,9 +1,16 @@
 part of '../dartc_frontend.dart';
 
 /// Types as values. Every type that a program names or asks an object for is
-/// known when it is compiled, so each is a constant.
+/// known when it is compiled, so each is a constant. Only that of a record
+/// comes from its fields.
 extension on LibraryMir {
   _Class get _typeClass => _objects.own('_RuntimeType', const []);
+  _Class get _recordTypeClass => _objects.own('_RecordType', const []);
+
+  _Class _typeClassOf(DartType type) =>
+      type.extensionTypeErasure is RecordType && type.nullabilitySuffix == .none
+      ? _recordTypeClass
+      : _typeClass;
 
   /// The constant for [type]. Types that are subtypes of each other in their
   /// normal form are equal.
@@ -16,18 +23,37 @@ extension on LibraryMir {
   ]) {
     if (_isOpen(type)) throw const _OutsideSlice();
     final normal = normalize(type.extensionTypeErasure, library.typeSystem);
-    final c = _typeClass;
+    final c = _typeClassOf(type);
     _objects.created.add(c);
-    return _runtimeTypes.putIfAbsent(
-      _typeKey(normal),
-      () => _address(
-        _constants.add(c.tag, [
+    final key = _typeKey(normal);
+    if (_runtimeTypes[key] case final known?) return known;
+    final fields = c == _recordTypeClass
+        ? [
+            for (final t in _fieldTypes(normal as RecordType))
+              _typeObject(t, library),
+          ]
+        : null;
+    return _runtimeTypes[key] = _address(
+      _constants.add(c.tag, [
+        if (fields != null)
+          _constantList(library.typeProvider.typeType, fields)
+        else
           _bits(_runtimeTypes.length * _hashFactor),
-          _address(_string(typeText(normal, function)).symbol),
-        ]),
-      ),
+        _address(
+          _string(
+            fields == null
+                ? typeText(normal, function)
+                : _namesText([
+                    for (final f in (normal as RecordType).namedFields) f.name,
+                  ]),
+          ).symbol,
+        ),
+      ]),
     );
   }
+
+  /// The names of the last fields of a record, each after a space.
+  String _namesText(List<String> names) => names.map((n) => ' $n').join();
 }
 
 /// An odd number of evenly spread bits, so the hashes of types differ in every
@@ -38,13 +64,13 @@ extension on _Builder {
   /// The object for [type], which is that of [function] if given.
   _Typed _typeValue(DartType type, [ExecutableElement? function]) => _object(
     sources._typeObject(scope.resolve(type), library, function),
-    sources._typeClass,
+    sources._typeClassOf(scope.resolve(type)),
   );
 
   /// The class of [value] with its type arguments, as Object.runtimeType
   /// gives it.
   _Typed _runtimeType(_Typed value) {
-    final kind = value.kind;
+    final kind = value.kind, type = library.typeProvider.typeType;
     if (_coreType(kind) case final core?) return _typeValue(core);
     if (kind == _Value.nullValue) {
       return _typeValue(library.typeProvider.nullType);
@@ -56,6 +82,12 @@ extension on _Builder {
         sources._typeClass.kind,
         (f, words) =>
             f._runtimeType(words.single.as(_Functions(f._targetsOf(kind)))),
+      ),
+      _Instances(types: [_, ...], nullable: false) => _defer(
+        (library: 'dartc:members', name: '${kind.key}.runtimeType'),
+        [value],
+        sources._typeClass.kind,
+        (f, words) => f._runtimeType(words.single.as(f.objects.whole(kind))),
       ),
       _Functions(targets: []) ||
       _Instances(classes: [], types: []) => _unreachable(),
@@ -72,6 +104,23 @@ extension on _Builder {
         () => _define(ClassTag(value.word)),
         (i) => classes[i].tag,
         (lo, hi) => hi == lo + 1 ? _typeValue(classes[lo].type) : null,
+      ),
+      _Record(nullable: false, :final fields, :final names) => _newObject(
+        sources._recordTypeClass,
+        {
+          for (final (i, key) in sources._recordTypeClass.fields.keys.indexed)
+            key: i == 0
+                ? _filledList('_UnmodifiableList', type, [
+                    for (final (i, _) in fields.indexed)
+                      _send(
+                        _fieldOf(value, i),
+                        _message(.getter, 'runtimeType'),
+                        const [],
+                        type,
+                      ),
+                  ])
+                : _text(sources._namesText(names)),
+        },
       ),
       _ => throw const _OutsideSlice(),
     };

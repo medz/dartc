@@ -4,11 +4,9 @@ import 'dart:typed_data';
 
 int bits(double value) => (ByteData(8)..setFloat64(0, value)).getInt64(0);
 
-double single(int bits) =>
-    (ByteData(4)..setUint32(0, bits, Endian.little)).getFloat32(
-      0,
-      Endian.little,
-    );
+double single(int bits) => (ByteData(
+  4,
+)..setUint32(0, bits, Endian.little)).getFloat32(0, Endian.little);
 
 /// The last value that a loop leaves in each part.
 int mixed(int n) {

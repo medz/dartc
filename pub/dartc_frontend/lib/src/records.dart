@@ -61,7 +61,7 @@ extension on _Builder {
   _Typed? _recordCall(_Typed value, _Message message, List<_Argument> args) =>
       switch ((message.access, message.name)) {
         (.getter, 'hashCode') => _recordHash(value),
-        (.getter, 'runtimeType') => throw const _OutsideSlice(),
+        (.getter, 'runtimeType') => _runtimeType(value),
         (.getter, final name) => _recordProperty(value, name),
         (.method, 'toString') when args.isEmpty => _recordText(value),
         (.method, '==') => _boolean(_equality(value, args.single.value)),
