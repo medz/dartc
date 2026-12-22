@@ -216,8 +216,27 @@ final class _Lowering(
   ValueId _number(int n) => _add(ConstI64(n));
   ValueId _offset(ValueId base, int n) => _add(AddI64(base, _number(n)));
 
+  /// The numbers that lowering itself has made.
+  final _numbers = <ValueId, int>{};
+
+  int? _knownNumber(ValueId v) => switch (_sources[v]) {
+    IntLiteral(:final value) => value,
+    _ => _numbers[v],
+  };
+
   ValueId _add(WordOp op) {
+    if (op case AddI64(:final left, :final right)) {
+      switch ((_knownNumber(left), _knownNumber(right))) {
+        case (final a?, final b?):
+          return _number(a + b);
+        case (_, 0):
+          return left;
+        case (0, _):
+          return right;
+      }
+    }
     final id = _fresh();
+    if (op case ConstI64(:final bits)) _numbers[id] = bits;
     _definitions.add((id, op));
     return id;
   }
