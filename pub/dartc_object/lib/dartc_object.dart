@@ -269,19 +269,21 @@ final class TextSection.take(
     final bodies = privateFunctions.isEmpty || fragments is List<Fragment>
         ? fragments
         : fragments.toList();
-    late final distinct = _distinct(prefix, bodies);
-    late final offsets = <_PrivateBody, int>{};
+    final shared = privateFunctions.isEmpty
+        ? const <String, int>{}
+        : _shared(
+            privateFunctions.difference(_distinct(prefix, bodies)),
+            bodies,
+          );
+    final offsets = <int, int>{};
     void place(Fragment fragment) {
       if (definitions.containsKey(fragment.symbol)) {
         throw StateError('Duplicate text symbol ${fragment.symbol}.');
       }
-      final share =
-          privateFunctions.contains(fragment.symbol) &&
-          fragment.code.isNotEmpty &&
-          !distinct.contains(fragment.symbol);
-      final at = share
-          ? offsets.putIfAbsent(_PrivateBody(fragment), () => text.length)
-          : text.length;
+      final at = switch (shared[fragment.symbol]) {
+        final body? => offsets.putIfAbsent(body, () => text.length),
+        null => text.length,
+      };
       definitions[fragment.symbol] = at;
       if (at < text.length) return;
       text.add(fragment.code);
@@ -334,6 +336,28 @@ Set<String> _distinct(TextSection? prefix, Iterable<Fragment> bodies) => {
     if (chain.length > 1)
       for (final f in chain) f.symbol,
 };
+
+/// Numbers the bodies of the [private] functions, with one number for equal
+/// ones. All start as equal, and each round separates those that differ or call
+/// functions of different numbers. Recursion so keeps no two apart.
+Map<String, int> _shared(Set<String> private, Iterable<Fragment> bodies) {
+  var numbers = {for (final symbol in private) symbol: 0}, count = 0;
+  final candidates = [
+    for (final f in bodies)
+      if (private.contains(f.symbol) && f.code.isNotEmpty)
+        _PrivateBody(f, (symbol) => numbers[symbol] ?? symbol),
+  ];
+  while (true) {
+    final groups = <_PrivateBody, int>{};
+    final next = {
+      for (final body in candidates)
+        body.f.symbol: groups.putIfAbsent(body, () => groups.length),
+    };
+    numbers = next;
+    if (groups.length == count) return numbers;
+    count = groups.length;
+  }
+}
 
 /// Functions used other than by a direct call need their own address.
 Set<String> _addressed(List<Relocation> refs) => {
@@ -391,11 +415,14 @@ final class ImageError(final String message) implements Exception {
   String toString() => 'ImageError: $message';
 }
 
-/// Ignore the name of a private function, never its outgoing references
-/// or the roots at any call. The hash only selects candidates.
-final class _PrivateBody(final Fragment f) {
+/// Ignore the name of a private function, never the [target] of an outgoing
+/// reference or the roots at any call. The hash only selects candidates.
+final class _PrivateBody(
+  final Fragment f,
+  final Object Function(String) target,
+) {
   @override
-  int get hashCode => Object.hashAll(f.code);
+  late final int hashCode = Object.hashAll(f.code);
 
   static bool _words(List<int> a, List<int> b) {
     if (a.length != b.length) return false;
@@ -419,7 +446,7 @@ final class _PrivateBody(final Fragment f) {
     for (var i = 0; i < f.relocations.length; i++) {
       final a = f.relocations[i], b = g.relocations[i];
       if (a.kind != b.kind ||
-          a.symbol != b.symbol ||
+          target(a.symbol) != target(b.symbol) ||
           a.offset != b.offset ||
           a.addend != b.addend) {
         return false;

@@ -69,6 +69,8 @@ void main() {
     expect(text.relocations.map((r) => r.offset), [0, 4, 8, 16, 24]);
     expect(text.safepoints.map((p) => p.offset), [12, 20, 28]);
   });
+
+  test('functions that differ only in equal callees share a body', _callees);
 }
 
 Fragment _body(String name, int bytes, [List<CodeSpan> loops = const []]) =>
@@ -77,6 +79,35 @@ Fragment _body(String name, int bytes, [List<CodeSpan> loops = const []]) =>
       TextSection(Uint8List(bytes), const {}, const []),
       loops: loops,
     );
+
+void _callees() {
+  Fragment calling(String name, String callee, [int code = 0]) => Fragment(
+    name,
+    Uint8List.fromList([code, 0, 0, 0x94]),
+    [CallSite(0, callee)],
+  );
+  // Each of the first two calls the other's caller, so neither comes first.
+  final functions = [
+    calling('even', 'odd'),
+    calling('odd', 'even'),
+    calling('a', 'even'),
+    calling('b', 'other'),
+    calling('other', 'outside'),
+    calling('c', 'even', 1),
+  ];
+  final text = TextSection.assemble(
+    functions,
+    privateFunctions: {for (final f in functions) f.symbol},
+  );
+  expect(text.symbols, {
+    'even': 0,
+    'odd': 0,
+    'a': 0,
+    'b': 4,
+    'other': 8,
+    'c': 12,
+  });
+}
 
 const _loop = [(start: 0, end: 40)];
 
