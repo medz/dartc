@@ -523,7 +523,7 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a65958a4e75ae148ee10788e932f0a99
              typeSystem,
              typeProvider.boolType,
 diff --git a/lib/src/dart/constant/value.dart b/lib/src/dart/constant/value.dart
-index 8761b8429b9baf34820dc74add17c10c121c53f2..6fc61b3bb97db46b90b2fa1231e59095ffed13ee 100644
+index 8761b8429b9baf34820dc74add17c10c121c53f2..a0a2e409ff4d5ec30980c404cb0f90e566029a93 100644
 --- a/lib/src/dart/constant/value.dart
 +++ b/lib/src/dart/constant/value.dart
 @@ -1037,8 +1037,15 @@ class DartObjectImpl implements DartObject, Constant {
@@ -681,7 +681,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..6fc61b3bb97db46b90b2fa1231e59095
    @override
    NumState minus(InstanceState rightOperand) {
      assertNumOrNull(rightOperand);
-@@ -1401,7 +1323,15 @@ class FunctionState extends InstanceState {
+@@ -1401,7 +1323,18 @@ class FunctionState extends InstanceState {
  
    /// Initialize a newly created state to represent the function with the given
    /// [element].
@@ -695,10 +695,13 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..6fc61b3bb97db46b90b2fa1231e59095
 +
 +  /// The generic alias constructor function before type instantiation.
 +  final FunctionTypeImpl? genericAliasType;
++
++  /// The alias whose type parameters this function has, if not its own.
++  TypeAliasElementImpl? get viaTypeAlias => _viaTypeAlias;
  
    @override
    int get hashCode => element.hashCode;
-@@ -2012,6 +1942,7 @@ class IntState extends NumState {
+@@ -2012,6 +1945,7 @@ class IntState extends NumState {
    static IntState UNKNOWN_VALUE = IntState(null);
  
    /// The value of this instance.
@@ -706,7 +709,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..6fc61b3bb97db46b90b2fa1231e59095
    final int? value;
  
    /// Initialize a newly created state to represent an int with the given
-@@ -2145,50 +2076,6 @@ class IntState extends NumState {
+@@ -2145,50 +2079,6 @@ class IntState extends NumState {
      throw EvaluationException(diag.constEvalThrowsException);
    }
  
@@ -757,7 +760,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..6fc61b3bb97db46b90b2fa1231e59095
    @override
    bool hasPrimitiveEquality(FeatureSet featureSet) => true;
  
-@@ -2243,50 +2130,6 @@ class IntState extends NumState {
+@@ -2243,50 +2133,6 @@ class IntState extends NumState {
      return BoolState.FALSE_STATE;
    }
  
@@ -808,7 +811,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..6fc61b3bb97db46b90b2fa1231e59095
    @override
    IntState logicalShiftRight(InstanceState rightOperand) {
      assertIntOrNull(rightOperand);
-@@ -2838,9 +2681,63 @@ abstract class NumState extends InstanceState {
+@@ -2838,9 +2684,63 @@ abstract class NumState extends InstanceState {
    @override
    bool get isBoolNumStringOrNull => true;
  
@@ -873,7 +876,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..6fc61b3bb97db46b90b2fa1231e59095
    }
  }
  
-@@ -2903,7 +2800,10 @@ class RecordState extends InstanceState {
+@@ -2903,7 +2803,10 @@ class RecordState extends InstanceState {
  
    @override
    BoolState equalEqual(TypeSystemImpl typeSystem, InstanceState rightOperand) {
@@ -885,7 +888,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..6fc61b3bb97db46b90b2fa1231e59095
    }
  
    /// Returns the value of the field with the given [name].
-@@ -2926,10 +2826,10 @@ class RecordState extends InstanceState {
+@@ -2926,10 +2829,10 @@ class RecordState extends InstanceState {
  
    @override
    BoolState isIdentical(TypeSystemImpl typeSystem, InstanceState rightOperand) {
@@ -900,7 +903,7 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..6fc61b3bb97db46b90b2fa1231e59095
    }
  
    @override
-@@ -2968,6 +2868,30 @@ class RecordState extends InstanceState {
+@@ -2968,6 +2871,30 @@ class RecordState extends InstanceState {
      buffer.write(')');
      return buffer.toString();
    }

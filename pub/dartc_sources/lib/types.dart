@@ -120,6 +120,10 @@ List<DartType> instantiation(DartObject function) =>
     ((function as DartObjectImpl).state as FunctionState).typeArguments ??
     const [];
 
+/// The alias that gives a constant function object its type parameters.
+TypeAliasElement? aliasOf(DartObject function) =>
+    ((function as DartObjectImpl).state as FunctionState).viaTypeAlias;
+
 /// Whether the parameter at [index] is covariant by declaration or by class,
 /// here or in a class that [method] overrides one of.
 /// [Covariant parameters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2573-L2623)

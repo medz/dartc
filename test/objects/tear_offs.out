@@ -38,3 +38,6 @@ true
 [true, false, false]
 1
 null
+true
+[[3]]
+[true, true]

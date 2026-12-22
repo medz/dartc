@@ -122,8 +122,7 @@ extension on LibraryMir {
     final e = value.toFunctionValue()?.baseElement, type = value.type;
     if (e == null || type is! FunctionType) return null;
     if (type.typeParameters.isNotEmpty) {
-      if (type != _functionTypeOf(e)) throw const _OutsideSlice();
-      return _Routine(e, const []);
+      return _Routine(e, const [], alias: aliasOf(value));
     }
     return _Routine(e, [
       for (final t in instantiation(value)) normalize(t, e.library.typeSystem),

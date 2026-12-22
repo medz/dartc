@@ -110,4 +110,14 @@ void main() {
   const same = identical;
   print([same(2, 2), same(2, 2.5), same('a', null)]);
   [1, null].forEach(print);
+  const apply = Function.apply;
+  print(apply(same, [1, 1]));
+
+  // A constant keeps the type parameters of the alias that it came through.
+  const lists = ListList.filled, numbers = NList<int>.empty;
+  print(lists<int>(1, [3]));
+  print([
+    identical(lists, ListList.filled),
+    identical(numbers, List<int>.empty),
+  ]);
 }
