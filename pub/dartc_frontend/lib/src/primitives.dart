@@ -348,6 +348,7 @@ extension on _Builder {
         _define(ValueTag(_toGeneral(args.single).word, _tags)),
       ),
       'addressOf' => _integer(args.single.lanes.first),
+      'name' => _enumName(args.single),
       'writeLine' => _writeLine(args.single.word),
       _ => throw const _OutsideSlice(),
     };

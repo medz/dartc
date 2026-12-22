@@ -163,15 +163,40 @@ extension on _Builder {
 
   _Typed _classText(_Class c, _Typed receiver) {
     if (c.element case final EnumElement e) {
-      return _selectByTag(
+      return _constantName(e, receiver, '${e.name}.');
+    }
+    return _text("Instance of '${c.type.getDisplayString()}'");
+  }
+
+  _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) =>
+      _selectByTag(
         e.constants.length,
         () => _define(ReadField(receiver.word, 0)),
         (i) => i,
         (lo, hi) =>
-            hi == lo + 1 ? _text('${e.name}.${e.constants[lo].name}') : null,
+            hi == lo + 1 ? _text('$prefix${e.constants[lo].name}') : null,
+      );
+
+  /// The name of an enum value of any class.
+  _Typed _enumName(_Typed value) {
+    final kind = value.kind as _Instances;
+    if (kind.nullable) throw const _OutsideSlice();
+    if (kind.types.isNotEmpty) {
+      return _defer(
+        (library: 'dartc:members', name: '${kind.key}.name'),
+        [value],
+        _Value.string,
+        (f, words) => f._enumName(words.single.as(f.objects.whole(kind))),
       );
     }
-    return _text("Instance of '${c.type.getDisplayString()}'");
+    return _selectByTag(
+      kind.classes.length,
+      () => _define(ClassTag(value.word)),
+      (i) => kind.classes[i].tag,
+      (lo, hi) => hi == lo + 1
+          ? _constantName(kind.classes[lo].element as EnumElement, value)
+          : null,
+    );
   }
 
   /// What the toString of Object tells of any instance.

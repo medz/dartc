@@ -46,18 +46,11 @@ extension on LibraryMir {
     );
   }
 
-  String _enumConstant(FieldElement field) {
-    final owner = field.enclosingElement as EnumElement;
-    final cls = _objects.at(owner.thisType);
-    if (cls.fields.isNotEmpty) throw const _OutsideSlice();
-    _objects.created.add(cls);
-    return _constants.add(cls.tag, [_bits(owner.constants.indexOf(field))]);
-  }
-
   /// The words of [value] in the lanes of a field of [kind].
   List<_Word> _constantField(DartObject value, _Kind kind) {
     if (kind is _Record) {
       final (:positional, :named) = value.toRecordValue()!;
+      print(value);
       final fields = [
         ...positional,
         for (final f in kind.type.namedFields) named[f.name]!,
@@ -112,32 +105,40 @@ extension on LibraryMir {
 
   _Word _constantObject(_Class c, DartObject value, {bool general = false}) {
     if (general) _generalInstances = _generalInstances.union(c.kind);
-    if (c.element is EnumElement) {
-      if (value.variable
-          case FieldElement(isEnumConstant: true) && final field) {
-        return _address(_enumConstant(field));
-      }
-      throw const _OutsideSlice();
-    }
     return _constants.objects.putIfAbsent(value, () => _instanceData(c, value));
   }
 
   _Word _instanceData(_Class c, DartObject value) {
     _objects.created.add(c);
-    final fields = <_Word>[];
-    final names = <String>{};
-    for (final MapEntry(key: field, value: (:kind, slot: _, size: _, type: _))
-        in c.fields.entries) {
-      // The constant evaluator exposes fields by name, so a shadowed
-      // superclass field cannot be recovered unambiguously.
-      if (!names.add(field.name!)) throw const _OutsideSlice();
-      final data = value.getField(field.name!);
-      if (data == null) throw const _OutsideSlice();
-      fields.addAll(_constantField(data, kind));
+    final given = <FieldElement, DartObject>{};
+    // The evaluator keeps what each class declares apart, by name.
+    DartObject? part = value;
+    for (_Class? own = c; own != null; own = own.parent) {
+      // It passes named arguments on by position there.
+      if (own.element
+          case ClassElement(isMixinApplication: true, :final constructors)
+          when constructors.any(
+            (c) => c.formalParameters.any((p) => p.isNamed),
+          )) {
+        throw const _OutsideSlice();
+      }
+      for (final f in _instanceFields(own.element)) {
+        given[f] = part!.getField(f.name!) ?? (throw const _OutsideSlice());
+      }
+      part = part!.getField(_ofSuperclass);
     }
-    return _address(_constants.add(c.tag, fields));
+    return _address(
+      _constants.add(c.tag, [
+        if (c.element is EnumElement)
+          _bits(part!.getField('index')!.toIntValue()!),
+        for (final MapEntry(key: field, value: place) in c.fields.entries)
+          ..._constantField(given[field]!, place.kind),
+      ]),
+    );
   }
 }
+
+const _ofSuperclass = '(super)';
 
 extension on _Builder {
   /// A constant has the kind of its value, whatever its variable declares.
@@ -153,9 +154,4 @@ extension on _Builder {
     final word = sources._constantObject(c, value);
     return .of(c.kind, _define(ConstantReference(word.reference!)));
   }
-
-  _Typed _enumValue(FieldElement field) => .of(
-    objects.at((field.enclosingElement as EnumElement).thisType).kind,
-    _define(ConstantReference(sources._enumConstant(field))),
-  );
 }

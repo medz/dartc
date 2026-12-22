@@ -93,9 +93,7 @@ extension on _Builder {
   /// A variable whose value is known before the program starts needs no call.
   _Typed _global(GetterElement get) {
     if (get.variable case final constant when constant.isConst) {
-      return executable && constant is FieldElement && constant.isEnumConstant
-          ? _enumValue(constant)
-          : _constant(constant.computeConstantValue());
+      return _constant(constant.computeConstantValue());
     }
     return switch (_startsBound(get)) {
       final variable? => _load(variable),

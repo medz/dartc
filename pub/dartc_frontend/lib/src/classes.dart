@@ -173,6 +173,9 @@ final class _Class(
   /// one [after] a layer.
   /// [Lookup](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3361-L3386)
   _Member? member(_Message message, {InterfaceElement? after}) {
+    if (message.access == .getter && message.name == 'index') {
+      if (_index case final index?) return index;
+    }
     var found = after == null;
     for (final layer in layers) {
       if (found) {
@@ -195,6 +198,20 @@ final class _Class(
       }
     }
     return null;
+  }
+
+  /// The index of every enum value is its first word. No declaration tells so.
+  _Member? get _index {
+    if (element is! EnumElement) return null;
+    final index = element.lookUpGetter(
+      name: 'index',
+      library: element.library,
+    )!;
+    final type = index.returnType, routine = _Routine(index.baseElement);
+    return (
+      routine: routine,
+      field: (slot: 0, kind: _Value.integer, type: type, size: 1),
+    );
   }
 
   static ExecutableElement? _declared(InterfaceElement e, _Message message) {
@@ -316,6 +333,10 @@ final class _Objects(final LibraryMir sources) {
       ? kind.classes
       : ({...kind.classes, for (final t in kind.types) ...within(t)}.toList()
           ..sort((a, b) => a.tag.compareTo(b.tag)));
+
+  /// [kind] with its classes, once all are known.
+  _Instances whole(_Instances kind) =>
+      _Instances(all(kind), nullable: kind.nullable);
 
   /// What a reference of [type] can denote, if the program declares it.
   _Instances? declared(DartType type) {
