@@ -176,12 +176,10 @@ final class _MaskedUpdates(final MirFunction body) {
         defs.add((id, move == null ? op : op.withInputs((v) => move[v] ?? v)));
       }
     }
-    return BasicBlock(
-      b.id,
-      parameters[b.id] ?? b.parameters,
-      defs,
-      args == null ? b.end : Jump(Edge((b.end as Jump).edge.block, args)),
-      cold: b.cold,
+    return b.changed(
+      parameters: parameters[b.id] ?? b.parameters,
+      definitions: defs,
+      end: args == null ? b.end : Jump(Edge((b.end as Jump).edge.block, args)),
     );
   }
 }
@@ -251,13 +249,7 @@ MirFunction foldIntegerLoops(MirFunction f, int addShift) {
     );
     if (replacement == null) continue;
     changes[entry.id] = replacement;
-    changes[header.id] = BasicBlock(
-      header.id,
-      header.parameters,
-      header.definitions,
-      Jump(test.no),
-      cold: header.cold,
-    );
+    changes[header.id] = header.changed(end: Jump(test.no));
   }
   if (changes.isEmpty) {
     return updates == null || updates.jumps.isEmpty
@@ -339,12 +331,9 @@ BasicBlock<MirOp>? _enterLast(
     if (mask != -1) value = append(IntAnd(value, append(IntLiteral(mask))));
   }
   args[1 - index] = value;
-  return BasicBlock(
-    entry.id,
-    entry.parameters,
-    [...entry.definitions, ...extra],
-    Jump(Edge(edge.block, args)),
-    cold: entry.cold,
+  return entry.changed(
+    definitions: [...entry.definitions, ...extra],
+    end: Jump(Edge(edge.block, args)),
   );
 }
 

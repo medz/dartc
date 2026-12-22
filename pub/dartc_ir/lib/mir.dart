@@ -29,12 +29,8 @@ sealed class MirOp() implements Operation {
   /// The same operation on other values, or itself where they are its own.
   MirOp withInputs(ValueId Function(ValueId) use) {
     final own = inputs, read = [for (final value in own) use(value)];
+    if (!_isItsForm && sameValues(read, own)) return this;
     var next = 0;
-    while (next < own.length && read[next] == own[next]) {
-      next++;
-    }
-    if (next == own.length && !_isItsForm) return this;
-    next = 0;
     return _reading((_) => read[next++]).._inputs = read;
   }
 
@@ -69,4 +65,17 @@ sealed class MirOp() implements Operation {
 
   /// The functions it names.
   List<Declaration> get callees => const [];
+}
+
+extension MirReading on BasicBlock<MirOp> {
+  /// This block with what [use] gives for each value that it reads.
+  BasicBlock<MirOp> reading(ValueId Function(ValueId) use) {
+    List<(ValueId, MirOp)>? read;
+    for (final (i, (id, op)) in definitions.indexed) {
+      final next = op.withInputs(use);
+      if (read == null && identical(next, op)) continue;
+      (read ??= definitions.sublist(0, i)).add((id, next));
+    }
+    return changed(definitions: read, end: mapTransfer(end, use));
+  }
 }

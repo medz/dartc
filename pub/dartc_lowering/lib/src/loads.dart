@@ -6,14 +6,7 @@ part of '../dartc_lowering.dart';
 /// is defined before the first load, so the moved load sees the same
 /// memory and still precedes its uses.
 List<BasicBlock<WordOp>> _adjacentLoads(List<BasicBlock<WordOp>> blocks) => [
-  for (final b in blocks)
-    BasicBlock(
-      b.id,
-      b.parameters,
-      _pairLoads(b.definitions),
-      b.end,
-      cold: b.cold,
-    ),
+  for (final b in blocks) b.changed(definitions: _pairLoads(b.definitions)),
 ];
 
 /// One pass: each load joins the earliest unpaired load before it from a

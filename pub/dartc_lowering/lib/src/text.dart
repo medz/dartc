@@ -126,7 +126,7 @@ Map<Declaration, MirFunction> decimalOutputs(Iterable<MirFunction> bodies) {
         if (edge.arguments.any(digits.containsKey)) return const {};
         repeats |= edge.block.index <= b.id.index;
       }
-      blocks.add(BasicBlock(b.id, b.parameters, defs, b.end, cold: b.cold));
+      blocks.add(b.changed(definitions: defs));
     }
     // A loop might execute a writer more often than its conversion.
     if (remaining.isNotEmpty || apart && repeats) return const {};
@@ -190,22 +190,25 @@ Map<Declaration, MirFunction>? decimalProducers(
 /// Every producer path is forward and the call chain ends at the writer.
 bool _unsignedLines(CallInputs inputs) {
   final sources = inputs._incoming;
-  final pending = <_Input>[], masks = <_Input, IntAnd>{};
+  final pending = <int>[], masks = <int, (int, int)>{};
   for (final body in inputs.bodies) {
+    final own = inputs._values[body.declaration];
     for (final block in body.blocks) {
       for (final (id, op) in block.definitions) {
-        if (op is IntAnd) masks[(body.declaration, id)] = op;
+        if (op case IntAnd(:final left, :final right)) {
+          masks[own + id.index] = (own + left.index, own + right.index);
+        }
         if (op case StaticCall(target: decimalLine, :final arguments)) {
-          pending.add((body.declaration, arguments.single));
+          pending.add(own + arguments.single.index);
         }
       }
     }
   }
-  bool fits(_Input key) => switch (inputs._literals[key]) {
+  bool fits(int key) => switch (inputs._literals[key]) {
     final n? => n >= 0 && n <= 0xffffffff,
     _ => false,
   };
-  final seen = <_Input>{};
+  final seen = <int>{};
   var bounded = false;
   while (pending.isNotEmpty) {
     final key = pending.removeLast();
@@ -215,9 +218,7 @@ bool _unsignedLines(CallInputs inputs) {
       continue;
     }
     final mask = masks[key];
-    if (mask == null
-        ? !fits(key)
-        : !fits((key.$1, mask.left)) && !fits((key.$1, mask.right))) {
+    if (mask == null ? !fits(key) : !fits(mask.$1) && !fits(mask.$2)) {
       return false;
     }
     bounded = true;
@@ -288,12 +289,9 @@ MirFunction? _producer(MirFunction f, Map<Declaration, int> projections) {
       return null;
     }
     blocks.add(
-      BasicBlock(
-        b.id,
-        b.parameters,
-        defs,
-        result == null ? b.end : Return(result),
-        cold: b.cold,
+      b.changed(
+        definitions: defs,
+        end: result == null ? b.end : Return(result),
       ),
     );
   }

@@ -48,7 +48,7 @@ final class _Form(
   Object _formOf(MirOp op) => switch (op) {
     StaticCall(:final target, :final signature) when target == _self => (
       StaticCall,
-      signature.form,
+      signature,
     ),
     _ => op.form,
   };
@@ -102,13 +102,12 @@ MirFunction _shareEqual(MirFunction body) {
   return body.withBlocks([
     for (final b in body.blocks)
       if (!shared.containsKey(b.id))
-        BasicBlock(b.id, b.parameters, b.definitions, switch (mapTransfer(
-          b.end,
-          (v) => v,
-          place,
-        )) {
-          Branch(:final yes, :final no) when _isSame(yes, no) => Jump(yes),
-          final end => end,
-        }, cold: b.cold && !warm.contains(b.id)),
+        b.changed(
+          end: switch (mapTransfer(b.end, (v) => v, place)) {
+            Branch(:final yes, :final no) when _isSame(yes, no) => Jump(yes),
+            final end => end,
+          },
+          cold: b.cold && !warm.contains(b.id),
+        ),
   ]);
 }

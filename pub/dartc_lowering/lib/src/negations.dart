@@ -28,15 +28,12 @@ BasicBlock<WordOp>? _swapped(BasicBlock<WordOp> block, Map<ValueId, int> uses) {
         _ => (null, null),
       };
       if (tested != null && ops[tested] is CompareI64) {
-        return BasicBlock(
-          block.id,
-          block.parameters,
-          [
+        return block.changed(
+          definitions: [
             for (final (id, op) in block.definitions)
               if (id != condition && (id != zero || uses[zero] != 1)) (id, op),
           ],
-          Branch(tested, no, yes),
-          cold: block.cold,
+          end: Branch(tested, no, yes),
         );
       }
     }

@@ -121,7 +121,7 @@ final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
 /// way if at most one of them does not know it. That one reads it instead.
 final class _KnownReads(final MirFunction _source) {
   late final _graph = _LoopGraph(_source);
-  late final _loops = _Loops(_graph, Dominators(_source.blocks));
+  late final _loops = _Loops(_graph, _source.dominators);
   final aliases = <ValueId, ValueId>{};
   final _out = <BlockId, Map<_Place, ValueId>>{};
   final _parameters = <BlockId, Map<_Place, ValueId>>{};
@@ -135,17 +135,15 @@ final class _KnownReads(final MirFunction _source) {
       ? _source
       : _source.withBlocks([
           for (final b in _source.blocks)
-            BasicBlock(
-              b.id,
-              [...b.parameters, ...?_parameters[b.id]?.values],
-              [
+            b.changed(
+              parameters: [...b.parameters, ...?_parameters[b.id]?.values],
+              definitions: [
                 ...b.definitions,
                 for (final (v, op)
                     in _ahead[b.id] ?? const <(ValueId, MirOp)>[])
                   if (_passed(b, v)) (v, op),
               ],
-              _passing(b),
-              cold: b.cold,
+              end: _passing(b),
             ),
         ]);
 
@@ -228,10 +226,12 @@ final class _KnownReads(final MirFunction _source) {
   /// What a block reads before anything in it changes the place, of owners
   /// that were there before.
   Map<_Place, MirOp> _firstReads(BlockId id) {
+    final definitions = _graph.blocks[id]!.definitions;
+    if (!definitions.any((d) => _readPlace(d.$2) != null)) return const {};
     final reads = <_Place, MirOp>{};
     final before = _Changes(_loops);
     bool earlier(ValueId? v) => v == null || _loops._places[v]!.$1 != id;
-    for (final (_, op) in _graph.blocks[id]!.definitions) {
+    for (final (_, op) in definitions) {
       if (_readPlace(op) case final read?) {
         final place = _named(read);
         if (earlier(place.owner) &&

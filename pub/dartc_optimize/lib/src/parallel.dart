@@ -181,13 +181,7 @@ final class _Groups(
       definitions.add((id, op));
     }
     flush();
-    return BasicBlock(
-      block.id,
-      block.parameters,
-      definitions,
-      block.end,
-      cold: block.cold,
-    );
+    return block.changed(definitions: definitions);
   }
 
   void _emit(_Group group, List<(ValueId, MirOp)> definitions) {

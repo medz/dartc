@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math' show max, min;
+import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
@@ -114,7 +115,7 @@ final class _Lowering(
     return counts;
   }();
 
-  late final _dominators = Dominators(function.blocks);
+  late final _dominators = function.dominators;
 
   /// Arms whose work their branch already does.
   final _absorbed = <BlockId>{};

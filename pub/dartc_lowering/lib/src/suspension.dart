@@ -76,9 +76,7 @@ MirFunction _activations(MirFunction body, Map<Declaration, _Split> splits) {
         }
       }
     }
-    blocks.add(
-      BasicBlock(b.id, b.parameters, definitions, b.end, cold: b.cold),
-    );
+    blocks.add(b.changed(definitions: definitions));
   }
   return body.withBlocks(blocks);
 }

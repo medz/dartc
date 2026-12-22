@@ -90,9 +90,9 @@ final class LeafInliner(
     }
     return body.withBlocks([
       for (final b in body.blocks)
-        _ending(b, [
-          for (final (id, op) in b.definitions) (id, named(op)),
-        ], b.end),
+        b.changed(
+          definitions: [for (final (id, op) in b.definitions) (id, named(op))],
+        ),
     ]);
   }
 
@@ -112,7 +112,7 @@ final class LeafInliner(
     ]
         when value == id &&
             target != body.declaration &&
-            signature.form == body.signature.form &&
+            signature == body.signature &&
             arguments.length == parameters.length &&
             arguments.indexed.every((a) => a.$2 == parameters[a.$1]) =>
       target,
@@ -132,7 +132,7 @@ final class LeafInliner(
       _failing.add(id);
     }
     if (roots.contains(id) || _activated.contains(id)) return;
-    final form = _Form(body.blocks, signature: body.signature.form, self: id);
+    final form = _Form(body.blocks, signature: body.signature, self: id);
     final first = _passedOn(body) ?? _forms.putIfAbsent(form, () => id);
     if (first == id) return;
     uses[first] = (uses[first] ?? 0) + (uses[id] ?? 0);
@@ -423,9 +423,8 @@ final class LeafInliner(
       for (final b in function.blocks)
         if (b.cold) b.id,
     };
-    return {
-      for (final loop in Dominators(function.blocks).loops.values) ...loop,
-    }.difference(cold);
+    return {for (final loop in function.dominators.loops.values) ...loop}
+        .difference(cold);
   }
 
   int _tailCost(StaticCall call, MirFunction caller) {
@@ -468,6 +467,15 @@ MirFunction _substitute(
   final blocks = <BasicBlock<MirOp>>[];
   var nextBlock = function.blockLimit;
   for (final block in function.blocks) {
+    if (!block.definitions.any(
+      (d) =>
+          aliases.containsKey(d.$1) ||
+          expansions.containsKey(d.$1) ||
+          tails.containsKey(d.$1),
+    )) {
+      blocks.add(aliases.isEmpty ? block : block.reading(use));
+      continue;
+    }
     final definitions = [
       for (final (id, op) in block.definitions)
         if (expansions[id] case final inner?)
@@ -478,12 +486,9 @@ MirFunction _substitute(
     final tail = tails[block.definitions.lastOrNull?.$1];
     if (tail == null) {
       blocks.add(
-        BasicBlock(
-          block.id,
-          block.parameters,
-          definitions,
-          aliases.isEmpty ? block.end : mapTransfer(block.end, use, (id) => id),
-          cold: block.cold,
+        block.changed(
+          definitions: definitions,
+          end: aliases.isEmpty ? block.end : mapTransfer(block.end, use),
         ),
       );
       continue;
@@ -495,12 +500,9 @@ MirFunction _substitute(
     };
     ValueId value(ValueId id) => arguments[id] ?? ValueId(offset + id.index);
     blocks.add(
-      BasicBlock(
-        block.id,
-        block.parameters,
-        definitions,
-        Jump(Edge(ids[tail.blocks.first.id]!)),
-        cold: block.cold,
+      block.changed(
+        definitions: definitions,
+        end: Jump(Edge(ids[tail.blocks.first.id]!)),
       ),
     );
     for (final b in tail.blocks) {

@@ -37,42 +37,56 @@ int? maxUtf8Argument(
   return maximum;
 }
 
-typedef _Input = (Declaration, ValueId);
+/// A number for each value of every function in a program.
+final class _Values(final Map<Declaration, MirFunction> bodies) {
+  final _first = <Declaration, int>{};
+  late final int count;
 
-// Both escape analysis and length inference follow arguments back
-// through parameters. Index resolved calls here and let the analysis
-// handle calls outside the program along with other local definitions.
-Map<_Input, List<_Input>> _argumentSources(
-  Map<Declaration, MirFunction> bodies,
-  void Function(Declaration, BlockId, ValueId, MirOp) visitLocal,
-) {
-  final incoming = <_Input, List<_Input>>{};
-  for (final body in bodies.values) {
-    final from = body.declaration;
-    void connect(Declaration target, List<ValueId> ps, List<ValueId> vs) {
-      for (final (i, v) in vs.indexed) {
-        (incoming[(target, ps[i])] ??= []).add((from, v));
-      }
+  this {
+    var next = 0;
+    for (final MapEntry(:key, :value) in bodies.entries) {
+      _first[key] = next;
+      next += value.valueLimit;
     }
-
-    final blocks = body.indexBlocks();
-    for (final b in body.blocks) {
-      for (final (id, op) in b.definitions) {
-        if (op case StaticCall(:final target, :final arguments)) {
-          final f = bodies[target];
-          if (f != null) {
-            connect(target, f.parameters, arguments);
-            continue;
-          }
-        }
-        visitLocal(from, b.id, id, op);
-      }
-      for (final e in b.end.edges) {
-        connect(from, blocks[e.block]!.parameters, e.arguments);
-      }
-    }
+    count = next;
   }
-  return incoming;
+
+  int operator [](Declaration owner) => _first[owner]!;
+
+  int of(Declaration owner, ValueId id) => _first[owner]! + id.index;
+
+  /// What each parameter of a block or function gets, from edges and calls in
+  /// the program. Both escape analysis and length inference follow arguments
+  /// back this way. [visit] gets every other operation of each block, with the
+  /// number of the first value of its function.
+  List<List<int>?> sources(void Function(int, BlockId, ValueId, MirOp) visit) {
+    final sources = List<List<int>?>.filled(count, null);
+    for (final body in bodies.values) {
+      final from = _first[body.declaration]!;
+      void connect(int target, List<ValueId> ps, List<ValueId> vs) {
+        for (var i = 0; i < vs.length; i++) {
+          (sources[target + ps[i].index] ??= []).add(from + vs[i].index);
+        }
+      }
+
+      final blocks = body.indexBlocks();
+      for (final b in body.blocks) {
+        for (final (id, op) in b.definitions) {
+          if (op case StaticCall(:final target, :final arguments)) {
+            if (bodies[target] case final callee?) {
+              connect(_first[target]!, callee.parameters, arguments);
+              continue;
+            }
+          }
+          visit(from, b.id, id, op);
+        }
+        for (final e in b.end.edges) {
+          connect(from, blocks[e.block]!.parameters, e.arguments);
+        }
+      }
+    }
+    return sources;
+  }
 }
 
 /// Trace an input through the incoming edges of block and function
@@ -94,7 +108,9 @@ final class CallInputs(
           for (final block in body.blocks)
             for (final (_, op) in block.definitions)
               if (op case NewChain(:final length))
-                (body.declaration, length): ?_length(body.declaration, length),
+                (body.declaration, length): ?_length(
+                  _values.of(body.declaration, length),
+                ),
       },
     );
   }
@@ -102,18 +118,19 @@ final class CallInputs(
   Iterable<MirFunction> get bodies => _functions.values;
   MirFunction? operator [](Declaration id) => _functions[id];
 
+  late final _values = _Values(_functions);
   late final _incoming = _index();
-  final _literals = <_Input, int>{};
+  final _literals = <int, int>{};
 
-  Map<_Input, List<_Input>> _index() {
+  List<List<int>?> _index() {
     final unknown = roots.toSet();
-    final incoming = _argumentSources(_functions, (from, _, id, op) {
+    final incoming = _values.sources((from, _, id, op) {
       if (op case FunctionOp(:final named)) unknown.addAll(named);
-      if (op is IntLiteral) _literals[(from, id)] = op.value;
+      if (op is IntLiteral) _literals[from + id.index] = op.value;
     });
     for (final f in unknown) {
       for (final p in this[f]?.parameters ?? const <ValueId>[]) {
-        incoming.remove((f, p));
+        incoming[_values.of(f, p)] = null;
       }
     }
     return incoming;
@@ -121,9 +138,9 @@ final class CallInputs(
 
   /// The largest of the nonnegative lengths reaching this value, and
   /// whether all agree. Visit each source list at most once.
-  ({int maximum, bool fixed})? _length(Declaration owner, ValueId id) {
+  ({int maximum, bool fixed})? _length(int value) {
     final sources = _incoming;
-    final pending = [(owner, id)], seen = <_Input>{};
+    final pending = [value], seen = <int>{};
     int? maximum;
     var fixed = true;
     while (pending.isNotEmpty) {
@@ -144,7 +161,7 @@ final class CallInputs(
 
 final class LoweringPlan._(
   final Map<Declaration, int>? _destinations,
-  final Map<_Input, ({int maximum, bool fixed})> _lengths,
+  final Map<(Declaration, ValueId), ({int maximum, bool fixed})> _lengths,
 ) {
   /// All storage for this closed command dies with its owning calls.
   bool get frameOnly => _destinations != null;

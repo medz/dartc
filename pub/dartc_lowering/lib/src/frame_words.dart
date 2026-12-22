@@ -370,14 +370,13 @@ final class _FrameWords(
     final isFirst = block.id == _blocks.first.id;
     Iterable<(ValueId, _Slot)> joined(BlockId id) =>
         (_given[id] ?? const []).where((g) => !_same.containsKey(g.$1));
-    return BasicBlock(
-      block.id,
-      [
+    return block.changed(
+      parameters: [
         ...block.parameters,
         if (!isFirst)
           for (final (id, _) in joined(block.id)) id,
       ],
-      [
+      definitions: [
         // Nothing has written these bytes yet.
         if (isFirst)
           for (final (id, _) in given) (id, ConstI64(0)),
@@ -385,14 +384,13 @@ final class _FrameWords(
           if (_same.containsKey(id)) (id, CopyI64(_last(id))),
         ...definitions,
       ],
-      block.end.mapEdges(
+      end: block.end.mapEdges(
         (edge) => Edge(edge.block, [
           ...edge.arguments,
           for (final (_, slot) in joined(edge.block))
             _last(_leaves(block.id, slot)),
         ]),
       ),
-      cold: block.cold,
     );
   }
 }
@@ -426,12 +424,8 @@ List<BasicBlock<WordOp>> _withoutUnused(List<BasicBlock<WordOp>> blocks) {
   }
   return [
     for (final b in blocks)
-      BasicBlock(
-        b.id,
-        b.parameters,
-        b.definitions.where((d) => !unused.contains(d.$1)),
-        b.end,
-        cold: b.cold,
+      b.changed(
+        definitions: b.definitions.where((d) => !unused.contains(d.$1)),
       ),
   ];
 }

@@ -39,14 +39,7 @@ final class _Sinking(final List<BasicBlock<WordOp>> _blocks) {
       }
     }
     return [
-      for (final b in _blocks)
-        BasicBlock(
-          b.id,
-          b.parameters,
-          _definitions[b.id]!,
-          b.end,
-          cold: b.cold,
-        ),
+      for (final b in _blocks) b.changed(definitions: _definitions[b.id]!),
     ];
   }
 

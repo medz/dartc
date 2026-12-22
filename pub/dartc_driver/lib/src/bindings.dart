@@ -114,10 +114,8 @@ extension _BindingPlan on ObjectPlan {
         body.withBlocks([
           body.blocks.first,
           for (final b in body.blocks.skip(1))
-            BasicBlock(
-              b.id,
-              b.parameters,
-              [
+            b.changed(
+              definitions: [
                 for (final (id, op) in b.definitions)
                   (
                     id,
@@ -126,8 +124,6 @@ extension _BindingPlan on ObjectPlan {
                         : op,
                   ),
               ],
-              b.end,
-              cold: b.cold,
             ),
         ]),
       );

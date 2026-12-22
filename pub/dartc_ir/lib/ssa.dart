@@ -96,17 +96,33 @@ final class const CallSignature({
         resultLanes: results.length == 1 ? const [] : results,
       );
 
-  /// Equal for signatures that say the same.
-  Object get form => (
-    doubles.join(' '),
+  @override
+  int get hashCode => Object.hash(
+    doubles.length,
     returnsDouble,
-    references.join(' '),
+    references.length,
     returnsReference,
     indirectResult,
     context,
-    resultLanes.map((lane) => lane.index).join(' '),
+    resultLanes.length,
     changes,
   );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CallSignature &&
+          returnsDouble == other.returnsDouble &&
+          returnsReference == other.returnsReference &&
+          indirectResult == other.indirectResult &&
+          context == other.context &&
+          changes == other.changes &&
+          doubles.length == other.doubles.length &&
+          doubles.containsAll(other.doubles) &&
+          references.length == other.references.length &&
+          references.containsAll(other.references) &&
+          resultLanes.length == other.resultLanes.length &&
+          resultLanes.indexed.every((l) => l.$2 == other.resultLanes[l.$1]);
 
   /// Whether the call returns a record or a C aggregate, lane by lane.
   bool get returnsLanes => resultLanes.isNotEmpty;
@@ -138,6 +154,8 @@ final class FunctionBody<O>(
       for (final (id, op) in b.definitions) id: op,
   };
 
+  late final Dominators<O> dominators = Dominators(blocks);
+
   /// First block number available to a transformation.
   int get blockLimit {
     var limit = 0;
@@ -166,15 +184,40 @@ final class FunctionBody<O>(
 
 /// A [cold] block is rarely run: it keeps its place for analyses, and code
 /// for it comes after the rest of the function.
-final class BasicBlock<O>(
+final class BasicBlock<O>._(
   final BlockId id,
-  Iterable<ValueId> parameters,
-  Iterable<(ValueId, O)> definitions,
-  final Transfer end, {
-  final bool cold = false,
-}) {
-  final List<ValueId> parameters = .unmodifiable(parameters);
-  final List<(ValueId, O)> definitions = .unmodifiable(definitions);
+  final List<ValueId> parameters,
+  final List<(ValueId, O)> definitions,
+  final Transfer end,
+  final bool cold,
+) {
+  new(
+    BlockId id,
+    Iterable<ValueId> parameters,
+    Iterable<(ValueId, O)> definitions,
+    Transfer end, {
+    bool cold = false,
+  }) : this._(
+         id,
+         .unmodifiable(parameters),
+         .unmodifiable(definitions),
+         end,
+         cold,
+       );
+
+  /// This block with what is given in place of its own.
+  BasicBlock<O> changed({
+    Iterable<ValueId>? parameters,
+    Iterable<(ValueId, O)>? definitions,
+    Transfer? end,
+    bool? cold,
+  }) => ._(
+    id,
+    parameters == null ? this.parameters : .unmodifiable(parameters),
+    definitions == null ? this.definitions : .unmodifiable(definitions),
+    end ?? this.end,
+    cold ?? this.cold,
+  );
 
   /// Whether [id] is a call here whose exceptions go to a handler. Only the
   /// call itself can end the block, so no body can take its place.
@@ -232,13 +275,13 @@ final class Return(final ValueId value, [final List<ValueId> rest = const []])
 
 final class Jump(final Edge edge) extends Transfer {
   @override
-  List<Edge> get edges => [edge];
+  late final List<Edge> edges = [edge];
 }
 
 final class Branch(final ValueId condition, final Edge yes, final Edge no)
     extends Transfer {
   @override
-  List<Edge> get edges => [yes, no];
+  late final List<Edge> edges = [yes, no];
 }
 
 /// Ends a block after [call], its last definition. When that throws, control
@@ -247,33 +290,46 @@ final class Branch(final ValueId condition, final Edge yes, final Edge no)
 final class Catch(final ValueId call, final Edge next, final Edge handler)
     extends Transfer {
   @override
-  List<Edge> get edges => [next, handler];
+  late final List<Edge> edges = [next, handler];
 }
 
-/// Rewrites the values and block destinations of a control transfer.
+/// Rewrites the values and block destinations of a control transfer. What
+/// stays the same is not copied.
 Transfer mapTransfer(
   Transfer end,
-  ValueId Function(ValueId) value,
-  BlockId Function(BlockId) block,
-) {
-  Edge edge(Edge e) => Edge(block(e.block), e.arguments.map(value));
-  return switch (end) {
-    Return(value: final id, :final rest) => Return(
-      value(id),
-      rest.map(value).toList(),
-    ),
-    Jump(edge: final e) => Jump(edge(e)),
-    Branch(:final condition, :final yes, :final no) => Branch(
-      value(condition),
-      edge(yes),
-      edge(no),
-    ),
-    Catch(:final call, :final next, :final handler) => Catch(
-      value(call),
-      edge(next),
-      edge(handler),
-    ),
-  };
+  ValueId Function(ValueId) value, [
+  BlockId Function(BlockId)? block,
+]) {
+  Edge edge(Edge e) {
+    final arguments = e.arguments.map(value).toList();
+    final to = block?.call(e.block) ?? e.block;
+    return to == e.block && sameValues(arguments, e.arguments)
+        ? e
+        : Edge(to, arguments);
+  }
+
+  switch (end) {
+    case Return(value: final id, :final rest):
+      return Return(value(id), rest.map(value).toList());
+    case Jump(edge: final e):
+      final next = edge(e);
+      return identical(next, e) ? end : Jump(next);
+    case Branch(:final condition, :final yes, :final no):
+      final test = value(condition), a = edge(yes), b = edge(no);
+      return test == condition && identical(a, yes) && identical(b, no)
+          ? end
+          : Branch(test, a, b);
+    case Catch(:final call, :final next, :final handler):
+      return Catch(value(call), edge(next), edge(handler));
+  }
+}
+
+/// Whether two lists of one length hold the same values.
+bool sameValues(List<ValueId> a, List<ValueId> b) {
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
 
 /// A general value is one word that can hold any value a program passes

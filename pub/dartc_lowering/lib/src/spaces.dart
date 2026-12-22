@@ -38,16 +38,12 @@ List<BasicBlock<WordOp>> _openSpaces(
   if (moved.isEmpty) return blocks;
   return [
     for (final b in blocks)
-      BasicBlock(
-        b.id,
-        b.parameters,
-        [
+      b.changed(
+        definitions: [
           for (final d in b.definitions)
             if (!moved.contains(d.$1)) d,
           ...?opened[b.id],
         ],
-        b.end,
-        cold: b.cold,
       ),
   ];
 }

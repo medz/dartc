@@ -31,12 +31,10 @@ MirFunction readConstantFields(
   if (found.isEmpty) return body;
   return body.withBlocks([
     for (final block in body.blocks)
-      BasicBlock(
-        block.id,
-        block.parameters,
-        [for (final (id, op) in block.definitions) (id, found[id] ?? op)],
-        block.end,
-        cold: block.cold,
+      block.changed(
+        definitions: [
+          for (final (id, op) in block.definitions) (id, found[id] ?? op),
+        ],
       ),
   ]);
 }

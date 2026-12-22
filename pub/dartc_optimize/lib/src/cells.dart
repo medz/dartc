@@ -53,7 +53,7 @@ MirFunction _nonNullPaths(
         when values.containsKey(condition)) {
       end = Jump(values[condition] == 0 ? no : yes);
     }
-    blocks.add(BasicBlock(b.id, b.parameters, defs, end, cold: b.cold));
+    blocks.add(b.changed(definitions: defs, end: end));
   }
   final live = pruneScalars(_reachable(blocks).toList());
   // The reads below compare values by name, so each has only one by then.
@@ -203,16 +203,14 @@ MirFunction _forwardCells(
       }
       if (known != null) transfer = Jump(known ? yes : no);
     }
-    return mapTransfer(transfer, use, (id) => id);
+    return mapTransfer(transfer, use);
   }
 
   return graph.body.withBlocks(
     _reachable([
       for (final b in graph.body.blocks)
-        BasicBlock(
-          b.id,
-          b.parameters,
-          [
+        b.changed(
+          definitions: [
             for (final (id, op) in b.definitions)
               if (!cells.containsKey(id) &&
                   !aliases.containsKey(id) &&
@@ -224,8 +222,7 @@ MirFunction _forwardCells(
                   }))
                 (id, op.withInputs(use)),
           ],
-          end(b),
-          cold: b.cold,
+          end: end(b),
         ),
     ]),
   );
@@ -390,15 +387,14 @@ final class _CaptureFlow(
           if (!aliases.containsKey(value))
             stores[b.id]![slot] ?? incoming[b.id]![slot]!,
     ]);
-    return BasicBlock(
-      b.id,
-      [
+    return b.changed(
+      parameters: [
         ...b.parameters,
         if (incoming[b.id] case final slots?)
           for (final value in slots.values)
             if (!aliases.containsKey(value)) value,
       ],
-      [
+      definitions: [
         for (final d in b.definitions)
           if (known[d.$1] case final n?)
             (d.$1, IntLiteral(n))
@@ -406,8 +402,7 @@ final class _CaptureFlow(
             d,
         ...?extra[b.id],
       ],
-      b.end.mapEdges(pass),
-      cold: b.cold,
+      end: b.end.mapEdges(pass),
     );
   }
 }

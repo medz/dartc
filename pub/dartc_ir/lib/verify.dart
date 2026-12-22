@@ -233,7 +233,7 @@ final class _Verifier<O extends Operation>(
         _checkEdge(block.id, edge, target);
       }
     }
-    _dominators = Dominators(body.blocks);
+    _dominators = body.dominators;
     for (final block in body.blocks) {
       if (!_dominators.reaches(block.id)) fail('unreachable block', block.id);
       if (block.end case final Catch end) _checkCatch(block, end, entered);

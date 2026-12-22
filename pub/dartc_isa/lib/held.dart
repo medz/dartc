@@ -97,12 +97,10 @@ final class _HeldConstants(
     Iterable<(ValueId, WordOp)> definitions,
     Transfer end, {
     Iterable<ValueId> parameters = const [],
-  }) => _blocks[b.id] = BasicBlock(
-    b.id,
-    [...b.parameters, ...parameters],
-    definitions,
-    end,
-    cold: b.cold,
+  }) => _blocks[b.id] = b.changed(
+    parameters: [...b.parameters, ...parameters],
+    definitions: definitions,
+    end: end,
   );
 }
 
@@ -148,7 +146,7 @@ Iterable<MapEntry<BlockId, Set<BlockId>>> _quietLoops(LirFunction f) sync* {
       if (b.definitions.any((d) => d.$2 is CallOp)) b.id,
   };
   final inside = <BlockId>{};
-  for (final loop in Dominators(f.blocks).loops.entries) {
+  for (final loop in f.dominators.loops.entries) {
     final MapEntry(key: header, value: blocks) = loop;
     if (inside.contains(header) ||
         header == f.blocks.first.id ||

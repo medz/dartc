@@ -38,7 +38,7 @@ base class RegisterAllocation(
   late final blockParameters = {
     for (final block in function.blocks) block.id: block.parameters,
   };
-  late final _dominators = Dominators(function.blocks);
+  late final _dominators = function.dominators;
   final constants = <ValueId, int>{};
   final comparisons = <ValueId, CompareI64>{};
   late final Map<ValueId, int> displacements;

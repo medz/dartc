@@ -253,31 +253,23 @@ MirFunction _carryBindings(MirFunction body, int maxValues) {
         for (final word in loads.keys) (ValueId(next++), ReadBinding(word)),
       ];
       final moved = loads.values.toSet();
-      changed[before.id] = BasicBlock(
-        before.id,
-        before.parameters,
-        [...before.definitions, ...start],
-        Jump(Edge(head.id, [...entry.arguments, for (final d in start) d.$1])),
-        cold: before.cold,
+      changed[before.id] = before.changed(
+        definitions: [...before.definitions, ...start],
+        end: Jump(
+          Edge(head.id, [...entry.arguments, for (final d in start) d.$1]),
+        ),
       );
-      changed[head.id] = BasicBlock(
-        head.id,
-        [...head.parameters, ...moved],
-        head.definitions,
-        head.end,
-        cold: head.cold,
+      changed[head.id] = head.changed(
+        parameters: [...head.parameters, ...moved],
       );
-      changed[step.id] = BasicBlock(
-        step.id,
-        step.parameters,
-        step.definitions.where((d) => !moved.contains(d.$1)),
-        Jump(
+      changed[step.id] = step.changed(
+        definitions: step.definitions.where((d) => !moved.contains(d.$1)),
+        end: Jump(
           Edge(head.id, [
             ...back.arguments,
             for (final w in loads.keys) stores[w]!,
           ]),
         ),
-        cold: step.cold,
       );
     }
   }
@@ -344,15 +336,12 @@ MirFunction _reuseReads(MirFunction body, Set<Declaration> reads) {
   if (aliases.isEmpty) return body;
   return body.withBlocks([
     for (final b in body.blocks)
-      BasicBlock(
-        b.id,
-        b.parameters,
-        [
+      b.changed(
+        definitions: [
           for (final (id, op) in b.definitions)
             if (!aliases.containsKey(id)) (id, op.withInputs(use)),
         ],
-        mapTransfer(b.end, use, (id) => id),
-        cold: b.cold,
+        end: mapTransfer(b.end, use),
       ),
   ]);
 }

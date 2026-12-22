@@ -26,7 +26,8 @@ Map<Declaration, MirFunction> _bindReads(
   }
   if (observed.isEmpty) return bodies;
   final out = _bindingsOnReturn(bodies, observed, calls);
-  final entries = <Declaration, Set<Declaration>>{}, pending = <Declaration>{};
+  final entries = <Declaration, Set<Declaration>>{};
+  final pending = _Pending(const []);
   void enter(Declaration id, Set<Declaration> bound) {
     if (!bodies.containsKey(id)) return;
     if (_meet(entries, id, bound)) pending.add(id);
@@ -36,8 +37,7 @@ Map<Declaration, MirFunction> _bindReads(
     enter(root, const {});
   }
   while (pending.isNotEmpty) {
-    final id = pending.first;
-    pending.remove(id);
+    final id = pending.next();
     _bindingFlow(bodies[id]!, entries[id]!, out, observed, (op, bound) {
       if (op case FunctionOp(:final named)) {
         for (final target in named) {
@@ -77,10 +77,9 @@ Map<Declaration, Set<Declaration>> _bindingsOnReturn(
     for (final id in bodies.keys) id: {},
   };
   for (final component in _calleeFirst(calls, users)) {
-    final pending = {...component};
+    final pending = _Pending(component);
     while (pending.isNotEmpty) {
-      final id = pending.first;
-      pending.remove(id);
+      final id = pending.next();
       final bound = _bindingFlow(
         bodies[id]!,
         const {},
@@ -90,10 +89,27 @@ Map<Declaration, Set<Declaration>> _bindingsOnReturn(
       ).bound;
       if (bound.length == out[id]!.length) continue;
       out[id] = bound;
-      pending.addAll((users[id] ?? const {}).where(component.contains));
+      (users[id] ?? const {}).where(component.contains).forEach(pending.add);
     }
   }
   return out;
+}
+
+/// Bodies to look at again, first come first served, each at most once.
+final class _Pending(Iterable<Declaration> first) {
+  final _queue = Queue.of(first), _waiting = first.toSet();
+
+  bool get isNotEmpty => _queue.isNotEmpty;
+
+  void add(Declaration id) {
+    if (_waiting.add(id)) _queue.add(id);
+  }
+
+  Declaration next() {
+    final id = _queue.removeFirst();
+    _waiting.remove(id);
+    return id;
+  }
 }
 
 Map<Declaration, Set<Declaration>> _callers(
@@ -208,17 +224,7 @@ MirFunction _pruneIntegerBranches(MirFunction body) {
         }
       }
     }
-    blocks.add(
-      identical(end, block.end)
-          ? block
-          : BasicBlock(
-              block.id,
-              block.parameters,
-              block.definitions,
-              end,
-              cold: block.cold,
-            ),
-    );
+    blocks.add(identical(end, block.end) ? block : block.changed(end: end));
   }
   return changed ? body.withBlocks(pruneScalars(blocks)) : body;
 }
@@ -269,16 +275,20 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
     body.blocks.first.id: {...entry},
   };
   final blocks = <BasicBlock<MirOp>>[];
+  var changed = false;
   Set<Declaration>? returns;
   for (final block in body.blocks) {
     final at = inputs[block.id];
     if (at == null) continue;
-    final definitions = <(ValueId, MirOp)>[];
+    List<(ValueId, MirOp)>? definitions;
     var thrown = at;
-    for (final (id, op) in block.definitions) {
+    for (final (i, (id, op)) in block.definitions.indexed) {
       // A call that throws can stop before it binds anything.
       if (block.catches(id)) thrown = {...at};
-      definitions.add((id, visit(op, at)));
+      final next = visit(op, at);
+      if (definitions != null || !identical(next, op)) {
+        (definitions ??= block.definitions.sublist(0, i)).add((id, next));
+      }
       switch (op) {
         case StaticCall(:final target):
           if (observed.contains(target)) {
@@ -294,7 +304,8 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
     }
     // A read of a word throws nothing, so it leaves its handler.
     final end = switch (block.end) {
-      Catch(:final next) when !definitions.last.$2.effects.calls => Jump(next),
+      Catch(:final next) when definitions?.last.$2.effects.calls == false =>
+        Jump(next),
       final end => end,
     };
     if (end is Return) {
@@ -309,15 +320,16 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
         _meet(inputs, edge.block, caught ? thrown : at);
       }
     }
+    changed |= definitions != null;
     blocks.add(
-      BasicBlock(
-        block.id,
-        block.parameters,
-        definitions,
-        end,
-        cold: block.cold,
-      ),
+      definitions == null
+          ? block
+          : block.changed(definitions: definitions, end: end),
     );
   }
-  return (bound: returns ?? const {}, body: body.withBlocks(blocks));
+  changed |= blocks.length != body.blocks.length;
+  return (
+    bound: returns ?? const {},
+    body: changed ? body.withBlocks(blocks) : body,
+  );
 }

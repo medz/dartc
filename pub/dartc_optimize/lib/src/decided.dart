@@ -14,7 +14,7 @@ MirFunction _passDecided(MirFunction body) {
 
 final class _Decided(final MirFunction _body) {
   late final _graph = _LoopGraph(_body);
-  late final _dominators = Dominators(_body.blocks);
+  late final _dominators = _body.dominators;
   late final _readers = _findReaders();
   late var _next = _body.valueLimit;
 
@@ -160,18 +160,11 @@ final class _Decided(final MirFunction _body) {
             final end = edges == null
                 ? b.end
                 : b.end.mapEdges((e) => edges[e.block] ?? e);
-            return BasicBlock(
-              b.id,
-              [...b.parameters, ...?_added[b.id]?.values],
-              names.isEmpty
-                  ? b.definitions
-                  : [
-                      for (final (id, op) in b.definitions)
-                        (id, op.withInputs(use)),
-                    ],
-              names.isEmpty ? end : mapTransfer(end, use, (id) => id),
-              cold: b.cold,
+            final led = b.changed(
+              parameters: [...b.parameters, ...?_added[b.id]?.values],
+              end: end,
             );
+            return names.isEmpty ? led : led.reading(use);
           }(),
       ]),
     );

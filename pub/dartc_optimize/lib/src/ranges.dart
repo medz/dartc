@@ -26,10 +26,8 @@ MirFunction _decideRanges(MirFunction body) {
   var next = body.valueLimit;
   final live = _reachable([
     for (final b in body.blocks)
-      BasicBlock(
-        b.id,
-        b.parameters,
-        [
+      b.changed(
+        definitions: [
           for (final (id, op) in b.definitions)
             if (shifts[id] case final distance?) ...[
               (ValueId(next), IntLiteral(distance)),
@@ -37,8 +35,7 @@ MirFunction _decideRanges(MirFunction body) {
             ] else
               (id, op),
         ],
-        ends[b.id] ?? b.end,
-        cold: b.cold,
+        end: ends[b.id] ?? b.end,
       ),
   ]);
   return body.withBlocks(pruneScalars(live.toList()));
@@ -66,15 +63,13 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
     final op = tests.remove(pending.removeLast());
     if (op != null) pending.addAll(op.inputs);
   }
+  if (tests.isEmpty) return blocks;
+  bool unused((ValueId, MirOp) definition) => tests.containsKey(definition.$1);
   return [
     for (final b in blocks)
-      BasicBlock(
-        b.id,
-        b.parameters,
-        b.definitions.where((d) => !tests.containsKey(d.$1)),
-        b.end,
-        cold: b.cold,
-      ),
+      b.definitions.any(unused)
+          ? b.changed(definitions: b.definitions.where((d) => !unused(d)))
+          : b,
   ];
 }
 
@@ -87,11 +82,16 @@ enum _Stage() {
   no,
 }
 
-typedef _Point = (BlockId, _Stage);
+extension type const _Point._(int _word) {
+  new(BlockId block, _Stage stage) : this._(block.index << 2 | stage.index);
+
+  BlockId get block => BlockId(_word >> 2);
+  int get stage => _word & 3;
+}
 
 /// A value lies at or below a base plus an offset, or at or above it. Without a
 /// base it is a number. The bound holds from its point on.
-typedef _Bound = ({_Point point, ValueId? base, int offset});
+final class _Bound(final _Point point, final ValueId? base, final int offset);
 
 /// Whether a value is at most (or at least) another value plus a distance.
 /// Without another value the distance is the bound.
@@ -111,7 +111,7 @@ const _longest = 1 << 62;
 /// is proved not to wrap.
 final class _Ranges(final MirFunction _body) {
   late final _graph = _LoopGraph(_body);
-  late final _dominators = Dominators(_body.blocks);
+  late final _dominators = _body.dominators;
   final _homes = <ValueId, BlockId>{};
   final _upper = <ValueId, List<_Bound>>{};
   final _lower = <ValueId, List<_Bound>>{};
@@ -146,7 +146,7 @@ final class _Ranges(final MirFunction _body) {
       }
       for (final (id, op) in b.definitions) {
         _homes[id] = b.id;
-        final point = (b.id, _Stage.end);
+        final point = _Point(b.id, .end);
         if (op case NewArray(:final length) || NewByteList(:final length)) {
           _between(length, point, 0, _longest);
         }
@@ -155,9 +155,9 @@ final class _Ranges(final MirFunction _body) {
           when yes.block != no.block) {
         for (final (edge, stage) in [(yes, _Stage.yes), (no, _Stage.no)]) {
           final holds = stage == .yes;
-          _learn((b.id, stage), condition, holds);
+          _learn(_Point(b.id, stage), condition, holds);
           if (_graph.incoming[edge.block]!.length == 1) {
-            _learn((edge.block, .start), condition, holds);
+            _learn(_Point(edge.block, .start), condition, holds);
           }
         }
       }
@@ -170,7 +170,7 @@ final class _Ranges(final MirFunction _body) {
     _Point point,
     ValueId? base,
     int offset,
-  ) => (side[v] ??= []).add((point: point, base: base, offset: offset));
+  ) => (side[v] ??= []).add(_Bound(point, base, offset));
 
   void _between(ValueId v, _Point point, int low, int high) {
     _bound(_lower, v, point, null, low);
@@ -222,7 +222,7 @@ final class _Ranges(final MirFunction _body) {
   /// The distance of the shift that computes [op] exactly or, for a dividend
   /// that is not negative, rounds down as toward zero.
   int? _shifts(BlockId block, IntQuotient op) {
-    final n = _literal(op.right), at = (block, _Stage.start);
+    final n = _literal(op.right), at = _Point(block, .start);
     if (n == null || n <= 0 || n & (n - 1) != 0) return null;
     final exact = (_zeros[op.left] ?? const <(_Point, int)>[]).any(
       (z) => z.$2 & (n - 1) == n - 1 && _reaches(z.$1, at),
@@ -231,7 +231,7 @@ final class _Ranges(final MirFunction _body) {
   }
 
   bool? _decides(BlockId block, ValueId condition) {
-    final at = (block, _Stage.end);
+    final at = _Point(block, .end);
     switch (_graph.ops[condition]) {
       case WordEquals(:final left, :final right)
           when _literalIs(_graph.ops[right], 0):
@@ -382,11 +382,11 @@ final class _Ranges(final MirFunction _body) {
   /// still on its way.
   bool _stopsShort(_Claim claim, int distance) {
     final (v, _, :above, :at) = claim;
-    final start = (_homes[v]!, _Stage.start);
+    final start = _Point(_homes[v]!, .start);
     if (at == start || _graph.ops.containsKey(v)) return false;
     for (final (point, other) in _others[v] ?? const <(_Point, ValueId)>[]) {
       if (_reaches(point, at) &&
-          _known(other, start.$1) &&
+          _known(other, start.block) &&
           _through(other, above ? 1 : -1, claim, distance) &&
           _holds((v, other, above: above, at: start), 0)) {
         return true;
@@ -396,11 +396,10 @@ final class _Ranges(final MirFunction _body) {
   }
 
   bool _reaches(_Point from, _Point at) {
-    final (block, stage) = from;
-    if (block == at.$1) {
-      return stage == at.$2 || stage.index < 2 && stage.index < at.$2.index;
+    if (from.block == at.block) {
+      return from == at || from.stage < 2 && from.stage < at.stage;
     }
-    return stage.index < 2 && _dominators.dominates(block, at.$1);
+    return from.stage < 2 && _dominators.dominates(from.block, at.block);
   }
 
   /// What the operation says that computes the value.
@@ -501,10 +500,11 @@ final class _Ranges(final MirFunction _body) {
   bool _arrives(_Claim claim, int distance) {
     final (v, base, :above, :at) = claim;
     final home = _homes[v]!;
-    if (at != (home, _Stage.start)) {
+    final start = _Point(home, .start);
+    if (at != start) {
       return !_graph.ops.containsKey(v) &&
           _known(base, home) &&
-          _holds((v, base, above: above, at: (home, .start)), distance);
+          _holds((v, base, above: above, at: start), distance);
     }
     final parameters = _graph.blocks[home]!.parameters;
     final index = parameters.indexOf(v), entry = _body.blocks.first.id;
@@ -525,7 +525,7 @@ final class _Ranges(final MirFunction _body) {
           next.$1,
           next.$2,
           above: above,
-          at: (from.id, stage),
+          at: _Point(from.id, stage),
         ), distance)) {
           return false;
         }

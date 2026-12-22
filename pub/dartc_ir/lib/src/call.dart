@@ -30,11 +30,11 @@ sealed class FunctionOp() extends MirOp {
     FunctionReference(:final target) => (FunctionReference, target),
     SelectedFunction(:final targets) => (SelectedFunction, targets.join(' ')),
     CaughtObject() || FrameRecord() || FunctionNames() => runtimeType,
-    Invoke(:final signature) => (Invoke, signature.form),
+    Invoke(:final signature) => (Invoke, signature),
     StaticCall(:final target, :final signature) => (
       StaticCall,
       target,
-      signature.form,
+      signature,
     ),
     Activate() || Suspend() => this,
   };

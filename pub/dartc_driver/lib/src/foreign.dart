@@ -43,7 +43,7 @@ extension on ObjectPlan {
             defs.add(d);
           }
         }
-        return BasicBlock(b.id, b.parameters, defs, b.end, cold: b.cold);
+        return b.changed(definitions: defs);
       }
 
       final wrapped = body.withBlocks(body.blocks.map(wrap));

@@ -10,7 +10,7 @@ MirFunction _shareReads(MirFunction body) {
   )) {
     return body;
   }
-  final dominators = Dominators(body.blocks);
+  final dominators = body.dominators;
   final known = _KnownReads(_enterHeaders(body, dominators));
   final entered = known.body;
   final reads = <(ValueId, int), List<(BlockId, ValueId)>>{};
@@ -43,6 +43,7 @@ MirFunction _shareReads(MirFunction body) {
 /// with one field also has all the fields before it, so another block's read
 /// can follow. Inner headers come first and a read can leave every loop.
 MirFunction _enterHeaders(MirFunction body, Dominators<MirOp> dominators) {
+  if (dominators.loops.isEmpty) return body;
   final loops = _Loops(_LoopGraph(body), dominators);
   final homes = <ValueId, BlockId>{
     for (final b in body.blocks) ...{
@@ -90,7 +91,6 @@ MirFunction _enterHeaders(MirFunction body, Dominators<MirOp> dominators) {
   }
   if (!changed) return body;
   return body.withBlocks([
-    for (final b in body.blocks)
-      BasicBlock(b.id, b.parameters, definitions[b.id]!, b.end, cold: b.cold),
+    for (final b in body.blocks) b.changed(definitions: definitions[b.id]!),
   ]);
 }

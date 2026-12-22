@@ -60,13 +60,7 @@ LirFunction _publishResult(LirFunction f) {
   return f.withBlocks([
     for (final b in f.blocks)
       if (b.end case Return(:final value, rest: []))
-        BasicBlock(
-          b.id,
-          b.parameters,
-          b.definitions,
-          Jump(Edge(check, [value])),
-          cold: b.cold,
-        )
+        b.changed(end: Jump(Edge(check, [value])))
       else
         b,
     BasicBlock(

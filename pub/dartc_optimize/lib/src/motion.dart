@@ -51,7 +51,7 @@ MirFunction _stepProducts(MirFunction body) {
 /// is to run on those edges.
 final class _Entered(final MirFunction body) {
   late final graph = _LoopGraph(body);
-  late final dominators = Dominators(body.blocks);
+  late final dominators = body.dominators;
   final before = <BlockId, List<(ValueId, MirOp)>>{};
   late var next = body.valueLimit;
 
@@ -133,12 +133,10 @@ final class _Entered(final MirFunction body) {
 
       final end = b.end.mapEdges(pass);
       rebuilt.add(
-        BasicBlock(
-          b.id,
-          [...b.parameters, ...?parameters?.call(b.id)],
-          own,
-          end,
-          cold: b.cold,
+        b.changed(
+          parameters: [...b.parameters, ...?parameters?.call(b.id)],
+          definitions: own,
+          end: end,
         ),
       );
     }

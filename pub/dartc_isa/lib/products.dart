@@ -55,13 +55,7 @@ LirFunction separateProducts(LirFunction function) {
       final value = op is ProductF64 ? product(op) : op;
       ops.add((id, value));
     }
-    return BasicBlock(
-      block.id,
-      block.parameters,
-      ops,
-      block.end,
-      cold: block.cold,
-    );
+    return block.changed(definitions: ops);
   }
 
   return function.withBlocks(function.blocks.map(expand));

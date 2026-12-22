@@ -156,7 +156,7 @@ Set<ValueId> _arraysToAddress(MirFunction body) {
   }
   if (!words) return arrays;
   final blocks = body.indexBlocks();
-  for (final loop in Dominators(body.blocks).loops.values) {
+  for (final loop in body.dominators.loops.values) {
     final own = {
       for (final id in loop) ...[
         ...blocks[id]!.parameters,

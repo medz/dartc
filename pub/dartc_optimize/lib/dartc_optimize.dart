@@ -132,15 +132,7 @@ extension MirOptimization on MirFunction {
         case Return() || Catch():
           break;
       }
-      forwarded.add(
-        BasicBlock(
-          block.id,
-          block.parameters,
-          definitions,
-          end,
-          cold: block.cold,
-        ),
-      );
+      forwarded.add(block.changed(definitions: definitions, end: end));
     }
     return withBlocks(_reachable(forwarded));
   }
@@ -321,17 +313,14 @@ MirFunction _foldLocalValues(MirFunction body) {
 
   final projected = body.withBlocks([
     for (final block in body.blocks)
-      BasicBlock(
-        block.id,
-        block.parameters,
-        [
+      block.changed(
+        definitions: [
           for (final (id, op) in block.definitions)
             if ((op is! ConstructRecord || retained.contains(id)) &&
                 !aliases.containsKey(id))
               (id, op.withInputs(use)),
         ],
-        mapTransfer(block.end, use, (id) => id),
-        cold: block.cold,
+        end: mapTransfer(block.end, use),
       ),
   ]);
   return cells.isEmpty ? projected : _promoteCells(projected, cells);
@@ -385,13 +374,7 @@ BasicBlock<MirOp> _continued(
     definitions.addAll(b.definitions);
     end = b.end;
   }
-  return BasicBlock(
-    first.id,
-    first.parameters,
-    definitions,
-    end,
-    cold: first.cold,
-  );
+  return first.changed(definitions: definitions, end: end);
 }
 
 Iterable<BasicBlock<MirOp>> _reachable(Iterable<BasicBlock<MirOp>> blocks) {
@@ -485,13 +468,7 @@ MirFunction _forwardVoid(
       }
       if (exits.contains(target)) failures.add(b.id);
       changed ??= [...f.blocks];
-      changed[i] = BasicBlock(
-        b.id,
-        b.parameters,
-        defs.take(last + 1),
-        Return(id),
-        cold: b.cold,
-      );
+      changed[i] = b.changed(definitions: defs.take(last + 1), end: Return(id));
     }
   }
   if (changed == null) return f;

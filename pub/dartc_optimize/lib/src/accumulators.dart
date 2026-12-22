@@ -38,12 +38,10 @@ MirFunction accumulateSums(MirFunction body, {bool some = false}) {
             final other => other.mapEdges((edge) => carry(edge, sum)),
           };
         }
-        return BasicBlock(
-          block.id,
-          [...block.parameters, sum],
-          definitions,
-          end,
-          cold: block.cold,
+        return block.changed(
+          parameters: [...block.parameters, sum],
+          definitions: definitions,
+          end: end,
         );
       }(),
   ]);
@@ -128,12 +126,9 @@ MirFunction _walkTails(MirFunction body) {
     BasicBlock(BlockId(body.blockLimit), args, [], Jump(Edge(first.id, args))),
     for (final b in body.blocks)
       if (again(b) case final end?)
-        BasicBlock(
-          b.id,
-          b.parameters,
-          b.definitions.take(b.definitions.length - 1),
-          end,
-          cold: b.cold,
+        b.changed(
+          definitions: b.definitions.take(b.definitions.length - 1),
+          end: end,
         )
       else
         b,

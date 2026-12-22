@@ -42,21 +42,20 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
     BasicBlock<O> first,
     List<BasicBlock<O>?> blocks,
   ) {
-    final visited = List.filled(blocks.length, false);
+    // How often the walk looked at each block for its next edge. It looks at a
+    // block as soon as it gets there.
+    final taken = Int32List(blocks.length);
     final postorder = <BlockId>[];
-    final pending = [(first.id, first.end.edges.iterator)];
-    visited[first.id.index] = true;
+    final pending = [first];
     while (pending.isNotEmpty) {
-      final (id, successors) = pending.last;
-      if (!successors.moveNext()) {
-        postorder.add(id);
+      final block = pending.last, edges = block.end.edges;
+      final i = taken[block.id.index]++;
+      if (i == edges.length) {
+        postorder.add(block.id);
         pending.removeLast();
       } else {
-        final next = successors.current.block;
-        if (!visited[next.index]) {
-          visited[next.index] = true;
-          pending.add((next, blocks[next.index]!.end.edges.iterator));
-        }
+        final next = edges[i].block.index;
+        if (taken[next] == 0) pending.add(blocks[next]!);
       }
     }
     return postorder.reversed.toList();
@@ -180,8 +179,6 @@ List<BasicBlock<O>> coolDominated<O>(List<BasicBlock<O>> blocks) {
   }
   return [
     for (final b in blocks)
-      b.cold || !cold.contains(b.id)
-          ? b
-          : BasicBlock(b.id, b.parameters, b.definitions, b.end, cold: true),
+      b.cold || !cold.contains(b.id) ? b : b.changed(cold: true),
   ];
 }

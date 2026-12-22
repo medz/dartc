@@ -17,19 +17,22 @@ MirFunction _endFailures(
           final last = b.definitions[at].$1;
           final definitions = b.definitions.take(at + 1).toList();
           if (!body.signature.returnsLanes) {
-            return _ending(b, definitions, Return(last));
+            return b.changed(definitions: definitions, end: Return(last));
           }
           final zero = ValueId(next++), record = ValueId(next++);
-          return _ending(b, [
-            ...definitions,
-            (zero, IntLiteral(0)),
-            (
-              record,
-              ConstructRecord([
-                for (final _ in body.signature.resultLanes) zero,
-              ]),
-            ),
-          ], Return(record));
+          return b.changed(
+            definitions: [
+              ...definitions,
+              (zero, IntLiteral(0)),
+              (
+                record,
+                ConstructRecord([
+                  for (final _ in body.signature.resultLanes) zero,
+                ]),
+              ),
+            ],
+            end: Return(record),
+          );
         }()
       else
         b,
@@ -51,13 +54,6 @@ int? _failureIn(BasicBlock<MirOp> b, Set<Declaration> failing) {
   return at < 0 ? null : at;
 }
 
-BasicBlock<MirOp> _ending(
-  BasicBlock<MirOp> b,
-  Iterable<(ValueId, MirOp)> definitions,
-  Transfer end, {
-  bool? cold,
-}) => BasicBlock(b.id, b.parameters, definitions, end, cold: cold ?? b.cold);
-
 /// A block belongs to the diagnostic only if all its continuations do. One
 /// reverse walk suffices, leaving any back edge at its original temperature.
 void _cool(List<BasicBlock<MirOp>> blocks, Set<BlockId> failures) {
@@ -67,7 +63,7 @@ void _cool(List<BasicBlock<MirOp>> blocks, Set<BlockId> failures) {
         b.end is! Return &&
             b.end.edges.every((e) => failures.contains(e.block))) {
       failures.add(b.id);
-      blocks[i] = _ending(b, b.definitions, b.end, cold: true);
+      blocks[i] = b.changed(cold: true);
     }
   }
 }

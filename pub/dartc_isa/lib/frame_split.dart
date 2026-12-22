@@ -70,7 +70,7 @@ final class _FrameSplit(
   final Set<BlockId> _framed,
 ) {
   late final _blocks = _function.indexBlocks();
-  late final _tree = Dominators(_function.blocks);
+  late final _tree = _function.dominators;
 
   Set<BlockId> _reached(BlockId from, [BlockId? without]) {
     final reached = {from}, pending = [from];
@@ -157,14 +157,10 @@ final class _FrameSplit(
       first: _function.withBlocks([
         for (final b in _function.blocks)
           if (before.contains(b.id))
-            BasicBlock(
-              b.id,
-              b.parameters,
-              b.definitions,
-              b.end.mapEdges(
+            b.changed(
+              end: b.end.mapEdges(
                 (e) => e.block == start ? Edge(last, e.arguments) : e,
               ),
-              cold: b.cold,
             ),
         BasicBlock(last, header.parameters, [
           (results.first, CallDirect(rest, passed, signature: passing)),

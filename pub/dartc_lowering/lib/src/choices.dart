@@ -73,7 +73,7 @@ extension on _Lowering {
     }
 
     choose(mask.bits, 0);
-    return BasicBlock(b.id, b.parameters, defs, b.end, cold: b.cold);
+    return b.changed(definitions: defs);
   }
 
   // When a hot call requires a frame, a second return also needs a
@@ -268,12 +268,6 @@ extension on _Lowering {
         }
       }
     }
-    return BasicBlock(
-      root.id,
-      root.parameters,
-      defs,
-      fold.end,
-      cold: root.cold,
-    );
+    return root.changed(definitions: defs, end: fold.end);
   }
 }

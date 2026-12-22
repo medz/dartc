@@ -29,7 +29,7 @@ final class _WithNumber(
 ) extends _Simpler;
 
 final class _Numbers(final MirFunction _body) {
-  late final _dominators = Dominators(_body.blocks);
+  late final _dominators = _body.dominators;
   late final _graph = _LoopGraph(_body);
   final _names = <ValueId, ValueId>{};
   final _ops = <ValueId, MirOp>{};
@@ -355,22 +355,21 @@ final class _Numbers(final MirFunction _body) {
       for (final b in _body.blocks)
         b.id: [for (final p in b.parameters) !_names.containsKey(p)],
     };
-    Transfer renamed(Transfer end) =>
-        mapTransfer(end, _use, (id) => id).mapEdges(
-          (e) => Edge(e.block, [
-            for (final (i, v) in e.arguments.indexed)
-              if (kept[e.block]![i]) v,
-          ]),
-        );
+    Transfer renamed(Transfer end) => mapTransfer(end, _use).mapEdges(
+      (e) => Edge(e.block, [
+        for (final (i, v) in e.arguments.indexed)
+          if (kept[e.block]![i]) v,
+      ]),
+    );
     final blocks = _reachable([
       for (final b in _body.blocks)
         if (_definitions[b.id] case final definitions?)
-          BasicBlock(
-            b.id,
-            b.parameters.where((p) => !_names.containsKey(p)),
-            [for (final (v, op) in definitions) (v, op.withInputs(_use))],
-            renamed(_ends[b.id] ?? b.end),
-            cold: b.cold,
+          b.changed(
+            parameters: b.parameters.where((p) => !_names.containsKey(p)),
+            definitions: [
+              for (final (v, op) in definitions) (v, op.withInputs(_use)),
+            ],
+            end: renamed(_ends[b.id] ?? b.end),
           ),
     ]);
     return _body.withBlocks(pruneScalars(blocks.toList()));

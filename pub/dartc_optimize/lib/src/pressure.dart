@@ -4,7 +4,7 @@ part of '../dartc_optimize.dart';
 /// step are one variable. A list built by one addition per iteration has
 /// such a length beside the counter.
 MirFunction _mergeCounters(MirFunction body) {
-  final loops = Dominators(body.blocks).loops;
+  final loops = body.dominators.loops;
   if (loops.isEmpty) return body;
   final graph = _LoopGraph(body);
   final aliases = <ValueId, ValueId>{};
@@ -76,12 +76,9 @@ MirFunction _withoutParameters(
   };
   final shorter = body.withBlocks([
     for (final b in body.blocks)
-      BasicBlock(
-        b.id,
-        b.parameters.where((p) => !aliases.containsKey(p)),
-        b.definitions,
-        b.end.mapEdges(pass),
-        cold: b.cold,
+      b.changed(
+        parameters: b.parameters.where((p) => !aliases.containsKey(p)),
+        end: b.end.mapEdges(pass),
       ),
   ]);
   return _substitute(shorter, const {}, shorter.valueLimit, aliases: aliases);

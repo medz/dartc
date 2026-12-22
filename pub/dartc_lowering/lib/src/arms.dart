@@ -38,22 +38,14 @@ MirFunction _shareArms(MirFunction body) {
   if (shared.isEmpty) return body;
   ValueId use(ValueId v) => shared[v] ?? v;
   return body.withBlocks([
-    for (final BasicBlock(:id) in body.blocks)
-      if (byId[id] case final b?)
-        BasicBlock(
-          id,
-          b.parameters,
-          [for (final (v, op) in b.definitions) (v, op.withInputs(use))],
-          mapTransfer(b.end, use, (id) => id),
-          cold: b.cold,
-        ),
+    for (final BasicBlock(:id) in body.blocks) ?byId[id]?.reading(use),
   ]);
 }
 
 BasicBlock<MirOp> _withDefinitions(
   BasicBlock<MirOp> b,
   Iterable<(ValueId, MirOp)> definitions,
-) => BasicBlock(b.id, b.parameters, definitions, b.end, cold: b.cold);
+) => b.changed(definitions: definitions);
 
 /// Whether [b] does what [a] does, where [use] gives the value of [a] that
 /// stands for one of [b].

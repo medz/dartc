@@ -179,7 +179,9 @@ MirFunction _countingDown(
     final parameters = b == header
         ? ([...b.parameters]..[at] = remaining)
         : b.parameters;
-    blocks.add(BasicBlock(b.id, parameters, definitions, end, cold: b.cold));
+    blocks.add(
+      b.changed(parameters: parameters, definitions: definitions, end: end),
+    );
   }
   return f.withBlocks(blocks);
 }
@@ -331,7 +333,7 @@ MirFunction _rotateCall(
             ],
             part == body
                 ? Jump(Edge(check, after))
-                : mapTransfer(part.end, local, (id) => id),
+                : mapTransfer(part.end, local),
           ),
         BasicBlock(
           check,

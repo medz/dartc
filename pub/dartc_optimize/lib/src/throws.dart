@@ -77,22 +77,19 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
       id: body.withBlocks(
         _reachable([
           for (final block in body.blocks)
-            BasicBlock(
-              block.id,
-              block.parameters,
-              [
+            block.changed(
+              definitions: [
                 for (final (value, op)
                     in _guarded.contains(id)
                         ? _passOn(block.definitions)
                         : _report(block.definitions, failures))
                   (value, readsTraces ? op : _untraced(op, failures)),
               ],
-              switch (block.end) {
+              end: switch (block.end) {
                 Catch(:final next) when !_throws(block.definitions.last.$2) =>
                   Jump(next),
                 final end => end,
               },
-              cold: block.cold,
             ),
         ]),
       ),

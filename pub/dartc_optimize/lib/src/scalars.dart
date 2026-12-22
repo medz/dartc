@@ -142,7 +142,7 @@ bool _within(MirOp? op, int low, int high) =>
 /// the cost of an unconditional call from its entry block. Use a lower
 /// bound rather than adding counts that can overflow a native word.
 _Count? _iterations(MirFunction body, Map<Declaration, ScalarWork> work) {
-  final dominators = Dominators(body.blocks);
+  final dominators = body.dominators;
   final ending = _returnsOfEnding(body, dominators);
   final seen = <BlockId>{}, blocks = {for (final b in body.blocks) b.id: b};
   var ends = true, forward = true;
@@ -402,7 +402,7 @@ Map<BlockId, _Path>? _follow(
 ]) {
   final paths = <BlockId, _Path>{};
   final blocks = {for (final b in body.blocks) b.id: b};
-  for (final id in Dominators(body.blocks).order.reversed) {
+  for (final id in body.dominators.order.reversed) {
     final block = blocks[id]!;
     if (block == header && continues == null) break;
     final path = _step(
