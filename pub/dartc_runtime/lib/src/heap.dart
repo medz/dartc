@@ -120,10 +120,14 @@ final class HeapPlan(
   required final bool everyAllocation,
   final FrameUses? frames,
   final HeapRoots roots = const HeapRoots(),
+
+  /// Whether the program asks how many collections there were.
+  final bool counted = false,
 }) {
   // No root can survive a call. A full trace would yield one free run.
   final bool _rootless =
       !everyAllocation &&
+      !counted &&
       frames != null &&
       !frames._saves &&
       !frames._slots &&
@@ -136,7 +140,7 @@ final class HeapPlan(
 
   int get bytes {
     if (_rootless) return youngGrant + 8;
-    if (indexed) return heapStateBytes;
+    if (indexed || counted) return heapStateBytes;
     if (layouts.any((c) => c.weak?.native != null)) return _releasing + 8;
     if (layouts.any((c) => c.weak?.dartEvent == true)) return _deliveries + 8;
     return layouts.any((c) => c.weak != null) ? _waiting + 8 : _budget + 8;

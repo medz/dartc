@@ -57,13 +57,14 @@ final class ManagedHeap(
   static const format = heapFormat;
   static const storage = heapState;
   static const bindings = bindingData;
-  late HeapPlan _plan = _planFor(null);
+  late HeapPlan _plan = _planFor(null, const {});
 
-  HeapPlan _planFor(FrameUses? frames) => HeapPlan(
+  HeapPlan _planFor(FrameUses? frames, Set<Declaration> calls) => HeapPlan(
     classes.values,
     everyAllocation: everyAllocation,
     roots: roots,
     frames: frames,
+    counted: calls.contains(countCollections),
   );
 
   int get bytes => _plan.bytes;
@@ -88,8 +89,8 @@ final class ManagedHeap(
     FrameUses? frames, {
     InitialGrant? grant,
   }) {
-    _plan = _planFor(frames);
     final calls = _entries(used);
+    _plan = _planFor(frames, calls);
     if (calls.isEmpty) return const [];
     final pages = _pagesOf(target);
     final functions = _plan.services(
