@@ -89,18 +89,31 @@ extension on _Builder {
     final name = node.methodName.name;
     if ((name, node.argumentList.arguments) case (
       'write' || 'writeln',
-      [final StringInterpolation text],
+      [final Expression argument],
     )) {
       _Typed send(String name, List<_Argument> args) => _send(
         buffer,
-        _message(.method, name),
+        (
+          access: .method,
+          name: name,
+          library: library.typeProvider.objectElement.library,
+          types: const [],
+        ),
         args,
         library.typeProvider.voidType,
       );
-      for (final part in _interpolated(text)) {
+      for (final part
+          in argument is StringInterpolation
+              ? _interpolated(argument)
+              : [_expression(argument)]) {
         if (part == '') continue;
         final value = part is _Typed ? part : _text(part as String);
-        send('write', [(name: null, value: value)]);
+        final writer = switch (value.kind) {
+          _Value.integer => '_writeInt',
+          _Value.string => '_writeText',
+          _ => 'write',
+        };
+        send(writer, [(name: null, value: value)]);
       }
       return name == 'write' ? _null : send('writeln', const []);
     }
