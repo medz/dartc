@@ -1,33 +1,80 @@
 part of 'core.dart';
 
+/// Elements in order, found by their index. Every list that the language or a
+/// constructor here creates is a [_List].
 abstract interface class List<E> implements Iterable<E> {
-  external factory List.filled(int length, E fill, {bool growable = false});
-  external factory List.empty({bool growable = false});
-  external factory List.from(
-    Iterable<Object?> elements, {
-    bool growable = true,
-  });
-  external factory List.of(Iterable<E> elements, {bool growable = true});
-  external factory List.generate(
+  factory List.filled(int length, E fill, {bool growable = false}) {
+    final slots = Storage<E>(RangeError.checkNotNegative(length, 'length'));
+    for (var i = 0; i < length; i++) {
+      slots[i] = fill;
+    }
+    return _List<E>._sized(slots, length, growable);
+  }
+
+  factory List.empty({bool growable = false}) =>
+      _List<E>._sized(Storage<E>.empty(), 0, growable);
+
+  factory List.from(Iterable<Object?> elements, {bool growable = true}) =>
+      elements is Iterable<E>
+      ? List<E>.of(elements, growable: growable)
+      : List<E>.of(CastIterable<Object?, E>(elements), growable: growable);
+
+  factory List.of(Iterable<E> elements, {bool growable = true}) {
+    if (elements is _List<E>) {
+      final length = elements._length;
+      final slots = Storage<E>(length)..copy(0, elements._slots, 0, length);
+      return _List<E>._sized(slots, length, growable);
+    }
+    final list = _GrowableList<E>(Storage<E>.empty(), 0)..addAll(elements);
+    return growable ? list : _FixedList<E>(list._slots, list._length);
+  }
+
+  factory List.generate(
     int length,
-    E generator(int index), {
+    E Function(int index) generator, {
     bool growable = true,
-  });
-  external factory List.unmodifiable(Iterable elements);
-  external factory List.unmodifiableOf(Iterable<E> elements);
-  external static List<T> castFrom<S, T>(List<S> source);
-  external static void copyRange<T>(
+  }) {
+    final slots = Storage<E>(RangeError.checkNotNegative(length, 'length'));
+    for (var i = 0; i < length; i++) {
+      slots[i] = generator(i);
+    }
+    return _List<E>._sized(slots, length, growable);
+  }
+
+  factory List.unmodifiable(Iterable elements) =>
+      List<E>.unmodifiableOf(List<E>.from(elements, growable: false));
+
+  factory List.unmodifiableOf(Iterable<E> elements) {
+    final list = List<E>.of(elements, growable: false) as _List<E>;
+    return _UnmodifiableList<E>(list._slots, list._length);
+  }
+
+  static List<T> castFrom<S, T>(List<S> source) => CastList<S, T>(source);
+
+  static void copyRange<T>(
     List<T> target,
     int at,
     List<T> source, [
     int? start,
     int? end,
-  ]);
-  external static void writeIterable<T>(
-    List<T> target,
-    int at,
-    Iterable<T> source,
-  );
+  ]) {
+    final from = start ?? 0;
+    final to = RangeError.checkValidRange(from, end, source.length);
+    if (at < 0 || at + (to - from) > target.length) {
+      throw ArgumentError.value(target, 'target', 'No room at $at');
+    }
+    target.setRange(at, at + (to - from), source, from);
+  }
+
+  static void writeIterable<T>(List<T> target, int at, Iterable<T> source) {
+    RangeError.checkValueInInterval(at, 0, target.length, 'at');
+    var index = at;
+    for (final element in source) {
+      IndexError.check(index, target.length, indexable: target);
+      target[index++] = element;
+    }
+  }
+
   List<R> cast<R>();
   E operator [](int index);
   void operator []=(int index, E value);
@@ -38,11 +85,11 @@ abstract interface class List<E> implements Iterable<E> {
   void add(E value);
   void addAll(Iterable<E> iterable);
   Iterable<E> get reversed;
-  void sort([int compare(E a, E b)?]);
+  void sort([int Function(E a, E b)? compare]);
   void shuffle([Random? random]);
   int indexOf(E element, [int start = 0]);
-  int indexWhere(bool test(E element), [int start = 0]);
-  int lastIndexWhere(bool test(E element), [int? start]);
+  int indexWhere(bool Function(E element) test, [int start = 0]);
+  int lastIndexWhere(bool Function(E element) test, [int? start]);
   int lastIndexOf(E element, [int? start]);
   void clear();
   void insert(int index, E element);
@@ -51,8 +98,8 @@ abstract interface class List<E> implements Iterable<E> {
   bool remove(Object? value);
   E removeAt(int index);
   E removeLast();
-  void removeWhere(bool test(E element));
-  void retainWhere(bool test(E element));
+  void removeWhere(bool Function(E element) test);
+  void retainWhere(bool Function(E element) test);
   List<E> operator +(List<E> other);
   List<E> sublist(int start, [int? end]);
   Iterable<E> getRange(int start, int end);
@@ -62,4 +109,186 @@ abstract interface class List<E> implements Iterable<E> {
   void replaceRange(int start, int end, Iterable<E> replacements);
   Map<int, E> asMap();
   bool operator ==(Object other);
+}
+
+/// A list over one storage, of which it uses the first [_length] slots. Reads
+/// are the same for every subclass, so a call to one needs no dispatch.
+abstract final class _List<E> extends ListBase<E> {
+  Storage<E> _slots;
+  int _length;
+
+  _List(this._slots, this._length);
+
+  factory _List._sized(Storage<E> slots, int length, bool isGrowable) =>
+      isGrowable
+      ? _GrowableList<E>(slots, length)
+      : _FixedList<E>(slots, length);
+
+  int get length => _length;
+
+  E operator [](int index) {
+    if (index < 0 || index >= _length) throw _outOfRange(index);
+    return _slots[index];
+  }
+
+  void operator []=(int index, E value) {
+    if (index < 0 || index >= _length) throw _outOfRange(index);
+    _slots[index] = value;
+  }
+
+  IndexError _outOfRange(int index) =>
+      IndexError.withLength(index, _length, indexable: this, name: 'index');
+
+  E elementAt(int index) => this[index];
+
+  /// Elements that are in a [_List] move as a block.
+  void setRange(int start, int end, Iterable<E> iterable, [int skipCount = 0]) {
+    if (iterable is! _List<E>) {
+      return super.setRange(start, end, iterable, skipCount);
+    }
+    RangeError.checkValidRange(start, end, _length);
+    RangeError.checkNotNegative(skipCount, 'skipCount');
+    final count = end - start;
+    if (iterable._length - skipCount < count)
+      throw StateError('Too few elements');
+    _slots.copy(start, iterable._slots, skipCount, count);
+  }
+
+  List<E> sublist(int start, [int? end]) {
+    final count = RangeError.checkValidRange(start, end, _length) - start;
+    final slots = Storage<E>(count)..copy(0, _slots, start, count);
+    return _GrowableList<E>(slots, count);
+  }
+
+  List<E> operator +(List<E> other) =>
+      _GrowableList<E>(Storage<E>(_length + other.length), 0)
+        ..addAll(this)
+        ..addAll(other);
+
+  void sort([int Function(E a, E b)? compare]) {
+    if (compare != null) return sortSlots(_slots, _length, compare);
+    sortNaturally(_slots, _length);
+  }
+}
+
+/// What `[]` creates. It grows by doubling, so an append takes constant time
+/// on average.
+final class _GrowableList<E> extends _List<E> {
+  _GrowableList(super._slots, super._length);
+
+  set length(int newLength) {
+    RangeError.checkNotNegative(newLength, 'length');
+    if (newLength > _length) {
+      // Fails if the new elements cannot be null.
+      null as E;
+      _reserve(newLength);
+    } else {
+      _slots.clear(newLength, _length);
+    }
+    _length = newLength;
+  }
+
+  void _reserve(int capacity) {
+    if (capacity <= _slots.length) return;
+    final doubled = 2 * _slots.length + 2;
+    _slots = Storage<E>(capacity > doubled ? capacity : doubled)
+      ..copy(0, _slots, 0, _length);
+  }
+
+  void add(E value) {
+    final length = _length;
+    if (length == _slots.length) _reserve(length + 1);
+    _slots[length] = value;
+    _length = length + 1;
+  }
+
+  void addAll(Iterable<E> iterable) {
+    if (iterable is _List<E>) {
+      final start = _length;
+      final count = iterable._length;
+      _reserve(start + count);
+      _slots.copy(start, iterable._slots, 0, count);
+      _length = start + count;
+      return;
+    }
+    if (isSized(iterable)) _reserve(_length + iterable.length);
+    for (final element in iterable) {
+      final length = _length;
+      add(element);
+      // An iterable over this list may see the change before it ends.
+      if (_length != length + 1) throw ConcurrentModificationError(this);
+    }
+  }
+
+  void insert(int index, E element) {
+    RangeError.checkValueInInterval(index, 0, _length, 'index');
+    _open(index, 1);
+    _slots[index] = element;
+  }
+
+  void insertAll(int index, Iterable<E> iterable) =>
+      replaceRange(index, index, iterable);
+
+  /// Moves the elements from [index] on by [count] slots.
+  void _open(int index, int count) {
+    _reserve(_length + count);
+    _slots.copy(index + count, _slots, index, _length - index);
+    _length += count;
+  }
+
+  /// Moves the elements from [end] on to [start].
+  void _close(int start, int end) {
+    final length = _length - (end - start);
+    _slots.copy(start, _slots, end, _length - end);
+    _slots.clear(length, _length);
+    _length = length;
+  }
+
+  void replaceRange(int start, int end, Iterable<E> newContents) {
+    RangeError.checkValidRange(start, end, _length);
+    // The new elements may come from this list, so they are read first.
+    final added = newContents is _List<E> && !identical(newContents, this)
+        ? newContents
+        : List<E>.of(newContents) as _List<E>;
+    final count = added._length;
+    final after = start + count;
+    if (after > end) _open(end, after - end);
+    if (after < end) _close(after, end);
+    _slots.copy(start, added._slots, 0, count);
+  }
+
+  E removeAt(int index) {
+    final element = this[index];
+    _close(index, index + 1);
+    return element;
+  }
+
+  E removeLast() {
+    final last = _length - 1;
+    if (last < 0) throw _outOfRange(last);
+    final element = _slots[last];
+    _slots.clear(last, last + 1);
+    _length = last;
+    return element;
+  }
+
+  void removeRange(int start, int end) {
+    RangeError.checkValidRange(start, end, _length);
+    if (start < end) _close(start, end);
+  }
+
+  void clear() {
+    _slots.clear(0, _length);
+    _length = 0;
+  }
+}
+
+final class _FixedList<E> extends _List<E> with FixedLength<E> {
+  _FixedList(super._slots, super._length);
+}
+
+/// A constant list, or one that [List.unmodifiable] creates.
+final class _UnmodifiableList<E> extends _List<E>
+    with FixedLength<E>, UnmodifiableElements<E> {
+  _UnmodifiableList(super._slots, super._length);
 }

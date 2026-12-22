@@ -9,6 +9,7 @@ import 'dart:convert' show Encoding, utf8;
 import 'dart:math' show Random;
 import 'dart:typed_data' show Uint8List;
 
+import 'package:dartc_libraries/iterables/iterables.dart';
 import 'package:dartc_libraries/primitives.dart';
 
 export 'dart:async'

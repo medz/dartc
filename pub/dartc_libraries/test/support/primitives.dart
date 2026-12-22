@@ -7,14 +7,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 final class Storage<E>._(final List<Object?> _slots) {
-  factory(int length) => Storage._(
-    List.filled(length, switch (E) {
-      const (int) => 0,
-      const (double) => 0.0,
-      const (bool) => false,
-      _ => null,
-    }),
-  );
+  factory(int length) => Storage._(List.filled(length, null));
+  factory empty() => Storage(0);
 
   int get length => _slots.length;
   E operator [](int index) => _slots[index] as E;
@@ -25,8 +19,7 @@ final class Storage<E>._(final List<Object?> _slots) {
   void copy(int at, Storage<E> source, int start, int count) =>
       _slots.setRange(at, at + count, source._slots, start);
 
-  void clear(int start, int end) =>
-      copy(start, Storage(end - start), 0, end - start);
+  void clear(int start, int end) => _slots.fillRange(start, end, null);
 }
 
 @Native<Pointer<Uint8> Function(Size, Size)>(symbol: 'calloc')

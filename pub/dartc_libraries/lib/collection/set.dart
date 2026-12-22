@@ -1,6 +1,11 @@
 part of 'collection.dart';
 
+/// A [Set] over `add`, `contains`, `lookup`, `remove`, `iterator`, `length` and
+/// `toSet`.
 abstract mixin class const SetBase<E>() implements Set<E> {
+  /// Handles a set that holds itself.
+  static String setToString(Set set) => fullText(set, '{', '}');
+
   @override
   bool add(E value);
   @override
@@ -15,117 +20,136 @@ abstract mixin class const SetBase<E>() implements Set<E> {
   Set<E> toSet();
   @override
   int get length;
+
   @override
-  external bool get isEmpty;
+  bool get isEmpty => length == 0;
   @override
-  external bool get isNotEmpty;
+  bool get isNotEmpty => length != 0;
+
   @override
-  external Set<R> cast<R>();
+  void clear() => removeAll(toList(growable: false));
+
   @override
-  external Iterable<E> followedBy(Iterable<E> other);
+  void addAll(Iterable<E> elements) {
+    for (final element in elements) {
+      add(element);
+    }
+  }
+
   @override
-  external Iterable<T> whereType<T>();
+  void removeAll(Iterable<Object?> elements) {
+    for (final element in elements) {
+      remove(element);
+    }
+  }
+
   @override
-  external void clear();
+  void retainAll(Iterable<Object?> elements) =>
+      removeAll(toSet()..removeAll(elements));
+
   @override
-  external void addAll(Iterable<E> elements);
+  void removeWhere(bool Function(E element) test) =>
+      removeAll(where(test).toList(growable: false));
   @override
-  external void removeAll(Iterable<Object?> elements);
+  void retainWhere(bool Function(E element) test) =>
+      removeWhere((element) => !test(element));
+
   @override
-  external void retainAll(Iterable<Object?> elements);
+  bool containsAll(Iterable<Object?> other) => other.every(contains);
   @override
-  external void removeWhere(bool Function(E element) test);
+  Set<E> union(Set<E> other) => toSet()..addAll(other);
   @override
-  external void retainWhere(bool Function(E element) test);
+  Set<E> intersection(Set<Object?> other) =>
+      toSet()..retainWhere(other.contains);
   @override
-  external bool containsAll(Iterable<Object?> other);
+  Set<E> difference(Set<Object?> other) => toSet()..removeWhere(other.contains);
+
   @override
-  external Set<E> union(Set<E> other);
+  Set<R> cast<R>() => Set.castFrom<E, R>(this);
   @override
-  external Set<E> intersection(Set<Object?> other);
+  List<E> toList({bool growable = true}) =>
+      List<E>.of(this, growable: growable);
   @override
-  external Set<E> difference(Set<Object?> other);
+  String toString() => setToString(this);
+
+  /// Gives what an iterable makes of its iterator alone.
+  Iterable<E> get _elements => _Elements<E>(this);
+
   @override
-  external List<E> toList({bool growable = true});
+  Iterable<E> followedBy(Iterable<E> other) =>
+      FollowedByIterable<E>(this, other);
   @override
-  external Iterable<T> map<T>(T Function(E element) f);
+  Iterable<T> whereType<T>() => WhereTypeIterable<T>(this);
   @override
-  external E get single;
+  Iterable<T> map<T>(T Function(E element) f) => MappedIterable<E, T>(this, f);
   @override
-  external String toString();
+  Iterable<E> where(bool Function(E element) f) => WhereIterable<E>(this, f);
   @override
-  external Iterable<E> where(bool Function(E element) f);
+  Iterable<T> expand<T>(Iterable<T> Function(E element) f) =>
+      ExpandIterable<E, T>(this, f);
   @override
-  external Iterable<T> expand<T>(Iterable<T> Function(E element) f);
+  Iterable<E> take(int n) => _elements.take(n);
   @override
-  external void forEach(void Function(E element) f);
+  Iterable<E> takeWhile(bool Function(E value) test) =>
+      TakeWhileIterable<E>(this, test);
   @override
-  external E reduce(E Function(E value, E element) combine);
+  Iterable<E> skip(int n) => _elements.skip(n);
   @override
-  external T fold<T>(
-    T initialValue,
-    T Function(T previousValue, E element) combine,
-  );
+  Iterable<E> skipWhile(bool Function(E value) test) =>
+      SkipWhileIterable<E>(this, test);
   @override
-  external bool every(bool Function(E element) f);
+  void forEach(void Function(E element) f) => _elements.forEach(f);
   @override
-  external String join([String separator = ""]);
+  E reduce(E Function(E value, E element) combine) => _elements.reduce(combine);
   @override
-  external bool any(bool Function(E element) test);
+  T fold<T>(T initialValue, T Function(T previousValue, E element) combine) =>
+      _elements.fold<T>(initialValue, combine);
   @override
-  external Iterable<E> take(int n);
+  bool every(bool Function(E element) f) => _elements.every(f);
   @override
-  external Iterable<E> takeWhile(bool Function(E value) test);
+  bool any(bool Function(E element) test) => _elements.any(test);
   @override
-  external Iterable<E> skip(int n);
+  String join([String separator = '']) => _elements.join(separator);
   @override
-  external Iterable<E> skipWhile(bool Function(E value) test);
+  E get single => _elements.single;
   @override
-  external E get first;
+  E get first => _elements.first;
   @override
-  external E get last;
+  E get last => _elements.last;
   @override
-  external E firstWhere(bool Function(E value) test, {E Function()? orElse});
+  E firstWhere(bool Function(E value) test, {E Function()? orElse}) =>
+      _elements.firstWhere(test, orElse: orElse);
   @override
-  external E lastWhere(bool Function(E value) test, {E Function()? orElse});
+  E lastWhere(bool Function(E value) test, {E Function()? orElse}) =>
+      _elements.lastWhere(test, orElse: orElse);
   @override
-  external E singleWhere(bool Function(E value) test, {E Function()? orElse});
+  E singleWhere(bool Function(E value) test, {E Function()? orElse}) =>
+      _elements.singleWhere(test, orElse: orElse);
   @override
-  external E elementAt(int index);
-  external static String setToString(Set set);
+  E elementAt(int index) => _elements.elementAt(index);
+}
+
+final class _Elements<E>(final Set<E> _source) extends Iterable<E> {
+  @override
+  Iterator<E> get iterator => _source.iterator;
 }
 
 typedef SetMixin<E> = SetBase<E>;
 
-mixin _UnmodifiableSetMixin<E> implements Set<E> {
-  @override
-  external bool add(E value);
-  @override
-  external void clear();
-  @override
-  external void addAll(Iterable<E> elements);
-  @override
-  external void removeAll(Iterable<Object?> elements);
-  @override
-  external void retainAll(Iterable<Object?> elements);
-  @override
-  external void removeWhere(bool Function(E element) test);
-  @override
-  external void retainWhere(bool Function(E element) test);
-  @override
-  external bool remove(Object? value);
-}
+/// A view of a set that cannot be changed through it.
+class UnmodifiableSetView<E>(Set<E> source)
+    extends SetBase<E>
+    with UnmodifiableElementsOfSet<E> {
+  final Set<E> _source = source;
 
-class UnmodifiableSetView<E> extends SetBase<E> with _UnmodifiableSetMixin<E> {
-  external new(Set<E> source);
   @override
-  external bool contains(Object? element);
+  bool contains(Object? element) => _source.contains(element);
   @override
-  external E? lookup(Object? element);
+  E? lookup(Object? element) => _source.lookup(element);
   @override
-  external int get length;
+  int get length => _source.length;
   @override
-  external Iterator<E> get iterator;
+  Iterator<E> get iterator => _source.iterator;
   @override
-  external Set<E> toSet();
+  Set<E> toSet() => _source.toSet();
 }

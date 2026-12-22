@@ -13,7 +13,7 @@ const _package = 'package:dartc_libraries';
 /// are written out again with other names. A class of ours without code yet is
 /// taken from the VM.
 final class VmPrograms._(final File _config, final AnalysisSession _session) {
-  static const _names = {'core', 'collection'};
+  static const _names = {'core', 'collection', 'iterables'};
 
   static Future<VmPrograms> create(AnalysisSession session) async {
     final programs = VmPrograms._(await openOnVm(), session);
@@ -37,7 +37,9 @@ final class VmPrograms._(final File _config, final AnalysisSession _session) {
     directory
       ..deleteSync(recursive: true)
       ..createSync();
-    final library = await _session.getLibraryByUri('dart:$name');
+    final library = await _session.getLibraryByUri(
+      name == 'iterables' ? '$_package/$name/$name.dart' : 'dart:$name',
+    );
     final resolved = await _session.getResolvedLibraryByElement(
       (library as LibraryElementResult).element,
     );

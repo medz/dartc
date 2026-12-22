@@ -1,15 +1,13 @@
 part of 'core.dart';
 
 abstract interface class Set<E> implements Iterable<E> {
-  external factory Set();
-  external factory Set.identity();
-  external factory Set.from(Iterable elements);
-  external factory Set.of(Iterable<E> elements);
-  external factory Set.unmodifiable(Iterable<E> elements);
-  external static Set<T> castFrom<S, T>(
-    Set<S> source, {
-    Set<R> Function<R>()? newSet,
-  });
+  factory Set() = LinkedHashSet<E>;
+  factory Set.identity() = LinkedHashSet<E>.identity;
+  factory Set.from(Iterable elements) = LinkedHashSet<E>.from;
+  factory Set.of(Iterable<E> elements) = LinkedHashSet<E>.of;
+  factory Set.unmodifiable(Iterable<E> elements) => ConstantSet<E>.of(elements);
+  static Set<T> castFrom<S, T>(Set<S> source, {Set<R> Function<R>()? newSet}) =>
+      CastSet<S, T>(source, newSet);
   Set<R> cast<R>();
   Iterator<E> get iterator;
   bool contains(Object? value);

@@ -1,35 +1,124 @@
 part of 'collection.dart';
 
-base class LinkedList<E extends LinkedListEntry<E>> extends Iterable<E> {
-  external new();
-  external void addFirst(E entry);
-  external void add(E entry);
-  external void addAll(Iterable<E> entries);
-  external bool remove(E entry);
+/// Elements that hold their own links, so each is in one list at most.
+base class LinkedList<E extends LinkedListEntry<E>>() extends Iterable<E> {
+  E? _first;
+  E? _last;
+  int _length = 0;
+
+  /// Tells an iterator that the links changed.
+  int _changes = 0;
+
+  void addFirst(E entry) => _insert(null, entry, _first);
+  void add(E entry) => _insert(_last, entry, null);
+  void addAll(Iterable<E> entries) => entries.forEach(add);
+
+  void _insert(E? previous, E entry, E? next) {
+    if (entry._list != null) throw StateError('The entry is in a list');
+    entry
+      .._list = this
+      .._previous = previous
+      .._next = next;
+    _join(previous, entry);
+    _join(entry, next);
+    _length++;
+    _changes++;
+  }
+
+  void _join(E? previous, E? next) {
+    if (previous == null) {
+      _first = next;
+    } else {
+      previous._next = next;
+    }
+    if (next == null) {
+      _last = previous;
+    } else {
+      next._previous = previous;
+    }
+  }
+
+  bool remove(E entry) {
+    if (!contains(entry)) return false;
+    entry.unlink();
+    return true;
+  }
+
+  void _remove(LinkedListEntry<E> entry) {
+    _join(entry._previous, entry._next);
+    entry._leave();
+    _length--;
+    _changes++;
+  }
+
+  void clear() {
+    for (E? entry = _first; entry != null;) {
+      final next = entry._next;
+      entry._leave();
+      entry = next;
+    }
+    _first = null;
+    _last = null;
+    _length = 0;
+    _changes++;
+  }
+
   @override
-  external bool contains(Object? element);
+  bool contains(Object? element) =>
+      element is LinkedListEntry && identical(element.list, this);
   @override
-  external Iterator<E> get iterator;
+  Iterator<E> get iterator => _LinkedListIterator<E>(this);
   @override
-  external int get length;
-  external void clear();
+  int get length => _length;
   @override
-  external E get first;
+  bool get isEmpty => _length == 0;
   @override
-  external E get last;
+  E get first => _first ?? (throw noElement());
   @override
-  external E get single;
+  E get last => _last ?? (throw noElement());
   @override
-  external void forEach(void Function(E entry) action);
+  E get single => _length > 1 ? throw tooMany() : first;
+}
+
+final class _LinkedListIterator<E extends LinkedListEntry<E>>(
+  final LinkedList<E> _list,
+) implements Iterator<E> {
+  final int _changes = _list._changes;
+  E? _next = _list._first;
+  E? _current;
+
   @override
-  external bool get isEmpty;
+  bool moveNext() {
+    if (_list._changes != _changes) throw ConcurrentModificationError(_list);
+    final entry = _current = _next;
+    _next = entry?._next;
+    return entry != null;
+  }
+
+  @override
+  E get current => _current as E;
 }
 
 abstract base mixin class LinkedListEntry<E extends LinkedListEntry<E>>() {
-  external LinkedList<E>? get list;
-  external void unlink();
-  external E? get next;
-  external E? get previous;
-  external void insertAfter(E entry);
-  external void insertBefore(E entry);
+  LinkedList<E>? _list;
+  E? _next;
+  E? _previous;
+
+  LinkedList<E>? get list => _list;
+  E? get next => _next;
+  E? get previous => _previous;
+
+  void unlink() => _listOrThrow._remove(this);
+  void insertAfter(E entry) => _listOrThrow._insert(this as E, entry, _next);
+  void insertBefore(E entry) =>
+      _listOrThrow._insert(_previous, entry, this as E);
+
+  LinkedList<E> get _listOrThrow =>
+      _list ?? (throw StateError('The entry is not in a list'));
+
+  void _leave() {
+    _list = null;
+    _next = null;
+    _previous = null;
+  }
 }

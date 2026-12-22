@@ -153,6 +153,15 @@ final class _Rewriter(
   }
 
   @override
+  void visitFunctionDeclaration(FunctionDeclaration node) {
+    if (node.externalKeyword == null) {
+      super.visitFunctionDeclaration(node);
+    } else {
+      _replace(node.offset, node.end, '');
+    }
+  }
+
+  @override
   void visitClassDeclaration(ClassDeclaration node) {
     final element = node.declaredFragment!.element;
     switch (_modeOf(element)) {

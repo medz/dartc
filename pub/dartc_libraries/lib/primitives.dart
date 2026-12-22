@@ -7,11 +7,14 @@
 /// Dart VM, so a library can run before the compiler builds it.
 library;
 
-/// An array of [length] values, each in the representation of [E]. A slot of
-/// a scalar starts as zero. A slot of another type must be written before it
-/// is read as an [E], unless null is one.
+/// An array of [length] values, each in the representation of [E]. A slot
+/// starts as null if [E] has null. Another slot must be written before it is
+/// read.
 final class Storage<E> {
   external factory(int length);
+
+  /// The storage of no values, which takes no memory.
+  external factory empty();
 
   external int get length;
   external E operator [](int index);
@@ -22,10 +25,12 @@ final class Storage<E> {
   external bool isUnset(int index);
 
   /// Moves [count] values from [start] of [source] to [at]. The ranges may
-  /// overlap.
+  /// overlap. If [source] was created for a subtype of [E], its values may be
+  /// in another representation, and then they are converted.
   external void copy(int at, Storage<E> source, int start, int count);
 
-  /// Returns the slots from [start] to [end] to their first state.
+  /// Returns the slots from [start] to [end] to their first state, so they
+  /// keep no object alive.
   external void clear(int start, int end);
 }
 
