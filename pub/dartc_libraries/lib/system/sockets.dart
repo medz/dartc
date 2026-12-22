@@ -8,6 +8,7 @@ enum AddressFamily() {
 
   int get code => switch (this) {
     .ipv4 => 2,
+    .ipv6 when isWindows => 23,
     .ipv6 => isDarwin ? 30 : 10,
     .unix => 1,
   };
@@ -95,6 +96,7 @@ enum SocketKind() {
 
 /// Makes a socket that never waits.
 int openSocket(AddressFamily family, SocketKind kind) {
+  if (isWindows) return _openWindowsSocket(family, kind);
   final type = kind.index + 1;
   if (!isDarwin) {
     return systemCall(
@@ -119,6 +121,7 @@ int _prepareSocket(int socket) {
 }
 
 int connectSocket(int socket, SocketAddress address) {
+  if (isWindows) return _connectWindows(socket, address);
   final bytes = address._encode();
   return isDarwin
       ? _checked(_connect(socket, addressOf(bytes), address._size))
@@ -129,15 +132,20 @@ int bindSocket(int socket, SocketAddress address) {
   final bytes = address._encode();
   return isDarwin
       ? _checked(_bind(socket, addressOf(bytes), address._size))
+      : isWindows
+      ? _asked(_bindSocket(_socketOf(socket), addressOf(bytes), address._size))
       : systemCall(_Call.bind, socket, addressOf(bytes), address._size);
 }
 
 int listenSocket(int socket, int backlog) => isDarwin
     ? _checked(_listen(socket, backlog))
+    : isWindows
+    ? _asked(_listenSocket(_socketOf(socket), backlog))
     : systemCall(_Call.listen, socket, backlog);
 
 /// Takes a connection that waits.
 int acceptSocket(int socket) => _retried(() {
+  if (isWindows) return _adoptSocket(_acceptSocket(_socketOf(socket), 0, 0));
   if (!isDarwin) {
     final flags = OpenFlags.nonBlocking | OpenFlags.closeOnExec;
     return systemCall(_Call.accept, socket, 0, 0, flags);
@@ -147,6 +155,7 @@ int acceptSocket(int socket) => _retried(() {
 });
 
 int duplicateSocket(int socket) {
+  if (isWindows) return _duplicateWindows(socket);
   final duplicateWithClose = isDarwin ? 67 : 1030;
   return _control(socket, duplicateWithClose, 0);
 }
@@ -154,12 +163,16 @@ int duplicateSocket(int socket) {
 SocketAddress? localAddress(int socket) => _addressOf(
   (address, size) => isDarwin
       ? _checked(_getsockname(socket, address, size))
+      : isWindows
+      ? _asked(_socketName(_socketOf(socket), address, size))
       : systemCall(_Call.socketName, socket, address, size),
 );
 
 SocketAddress? remoteAddress(int socket) => _addressOf(
   (address, size) => isDarwin
       ? _checked(_getpeername(socket, address, size))
+      : isWindows
+      ? _asked(_peerName(_socketOf(socket), address, size))
       : systemCall(_Call.peerName, socket, address, size),
 );
 
@@ -177,12 +190,17 @@ int shutdownSocket(int socket, {required bool reads, required bool writes}) {
   final how = reads ? (writes ? 2 : 0) : 1;
   return isDarwin
       ? _checked(_shutdown(socket, how))
+      : isWindows
+      ? _asked(_shutdownSocket(_socketOf(socket), how))
       : systemCall(_Call.shutdown, socket, how);
 }
 
+/// Windows has the numbers that macOS has.
+bool get _isBsd => isDarwin || isWindows;
+
 /// The levels of the options of a socket.
 abstract final class SocketLevel() {
-  static int get socket => isDarwin ? 0xffff : 1;
+  static int get socket => _isBsd ? 0xffff : 1;
   static const ipv4 = 0;
   static const tcp = 6;
   static const udp = 17;
@@ -192,23 +210,26 @@ abstract final class SocketLevel() {
 /// The options that the libraries use themselves.
 abstract final class SocketOptionCode() {
   static const noDelay = 1;
-  static int get error => isDarwin ? 0x1007 : 4;
-  static int get reuseAddress => isDarwin ? 4 : 2;
-  static int get reusePort => isDarwin ? 0x200 : 15;
-  static int get broadcast => isDarwin ? 0x20 : 6;
-  static int get onlyIpv6 => isDarwin ? 27 : 26;
-  static int get hops => isDarwin ? 4 : 2;
-  static int get ipv6Hops => isDarwin ? 4 : 16;
-  static int get multicastInterface => isDarwin ? 9 : 32;
-  static int get multicastHops => isDarwin ? 10 : 33;
-  static int get multicastLoop => isDarwin ? 11 : 34;
-  static int get join => isDarwin ? 12 : 35;
-  static int get leave => isDarwin ? 13 : 36;
-  static int get ipv6MulticastInterface => isDarwin ? 9 : 17;
-  static int get ipv6MulticastHops => isDarwin ? 10 : 18;
-  static int get ipv6MulticastLoop => isDarwin ? 11 : 19;
-  static int get ipv6Join => isDarwin ? 12 : 20;
-  static int get ipv6Leave => isDarwin ? 13 : 21;
+  static int get error => _isBsd ? 0x1007 : 4;
+  static int get reuseAddress => _isBsd ? 4 : 2;
+
+  /// Only Windows has it, where the other one takes a port from its owner.
+  static const exclusiveAddress = ~4;
+  static int get reusePort => _isBsd ? 0x200 : 15;
+  static int get broadcast => _isBsd ? 0x20 : 6;
+  static int get onlyIpv6 => _isBsd ? 27 : 26;
+  static int get hops => _isBsd ? 4 : 2;
+  static int get ipv6Hops => _isBsd ? 4 : 16;
+  static int get multicastInterface => _isBsd ? 9 : 32;
+  static int get multicastHops => _isBsd ? 10 : 33;
+  static int get multicastLoop => _isBsd ? 11 : 34;
+  static int get join => _isBsd ? 12 : 35;
+  static int get leave => _isBsd ? 13 : 36;
+  static int get ipv6MulticastInterface => _isBsd ? 9 : 17;
+  static int get ipv6MulticastHops => _isBsd ? 10 : 18;
+  static int get ipv6MulticastLoop => _isBsd ? 11 : 19;
+  static int get ipv6Join => _isBsd ? 12 : 20;
+  static int get ipv6Leave => _isBsd ? 13 : 21;
 }
 
 int setSocketOption(
@@ -220,6 +241,16 @@ int setSocketOption(
   int size,
 ) => isDarwin
     ? _checked(_setsockopt(socket, level, option, addressOf(value) + at, size))
+    : isWindows
+    ? _asked(
+        _setOption(
+          _socketOf(socket),
+          level,
+          option,
+          addressOf(value) + at,
+          size,
+        ),
+      )
     : systemCall(
         _Call.setSocketOption,
         socket,
@@ -241,6 +272,10 @@ int getSocketOption(int socket, int level, int option, Bytes value) {
   final place = addressOf(bytes);
   final result = isDarwin
       ? _checked(_getsockopt(socket, level, option, place, place + length))
+      : isWindows
+      ? _asked(
+          _getOption(_socketOf(socket), level, option, place, place + length),
+        )
       : systemCall(
           _Call.getSocketOption,
           socket,
@@ -272,10 +307,12 @@ int takeSocketError(int socket) {
 
 /// How many bytes wait to be read.
 int availableBytes(int socket) {
-  final request = isDarwin ? 0x4004667f : 0x541b;
+  final request = _isBsd ? 0x4004667f : 0x541b;
   final count = Bytes(4);
   final result = isDarwin
       ? _checked(_ioctl(socket, request, addressOf(count)))
+      : isWindows
+      ? _asked(_setSocketMode(_socketOf(socket), request, addressOf(count)))
       : systemCall(_Call.deviceControl, socket, request, addressOf(count));
   return result < 0 ? 0 : count.getInt32(0);
 }
@@ -292,6 +329,8 @@ int isAtEnd(int socket) {
   final result = _retried(
     () => isDarwin
         ? _checked(_recvfrom(socket, addressOf(byte), 1, _peek, 0, 0))
+        : isWindows
+        ? _asked(_receive(_socketOf(socket), addressOf(byte), 1, _peek, 0, 0))
         : systemCall(
             _Call.receiveFrom,
             socket,
@@ -310,7 +349,8 @@ int isAtEnd(int socket) {
 }
 
 /// Writes up to [count] bytes from [at] in [bytes].
-int writeSocket(int socket, Bytes bytes, int at, int count) => isDarwin
+int writeSocket(int socket, Bytes bytes, int at, int count) =>
+    isDarwin || isWindows
     ? writeFile(socket, bytes, at, count)
     : _retried(
         () => systemCall(
@@ -338,6 +378,17 @@ int sendDatagram(
         ? _checked(
             _sendto(
               socket,
+              addressOf(bytes) + at,
+              count,
+              0,
+              addressOf(target),
+              address._size,
+            ),
+          )
+        : isWindows
+        ? _asked(
+            _send(
+              _socketOf(socket),
               addressOf(bytes) + at,
               count,
               0,
@@ -374,6 +425,8 @@ int sendDatagram(
                 size,
               ),
             )
+          : isWindows
+          ? _receivedFrom(socket, bytes, 0, address, size)
           : systemCall(
               _Call.receiveFrom,
               socket,

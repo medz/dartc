@@ -22,15 +22,19 @@ Future<void> main() async {
   await datagrams();
   await handles();
   await waiting();
-  final before = Directory('/dev/fd').listSync().length;
+  final before = openFiles();
   for (var i = 0; i < 3; i++) {
     await conversation();
     await failures();
     await datagrams();
   }
-  assert(Directory('/dev/fd').listSync().length <= before);
+  assert(openFiles() <= before);
   exitCode = 0;
 }
+
+/// Windows does not list what a process has open.
+int openFiles() =>
+    Platform.isWindows ? 0 : Directory('/dev/fd').listSync().length;
 
 Future<bool> fails<T>(FutureOr<Object?> Function() body) async {
   try {
@@ -171,10 +175,11 @@ Future<void> conversation() async {
   for (final host in [
     InternetAddress.loopbackIPv4,
     InternetAddress.loopbackIPv6,
-    InternetAddress(
-      '${Directory.systemTemp.path}/s$pid',
-      type: InternetAddressType.unix,
-    ),
+    if (!Platform.isWindows)
+      InternetAddress(
+        '${Directory.systemTemp.path}/s$pid',
+        type: InternetAddressType.unix,
+      ),
   ]) {
     final server = await ServerSocket.bind(host, 0);
     server.listen(
@@ -405,6 +410,7 @@ Future<void> datagrams() async {
 
 /// Descriptors go from one side to the other.
 Future<void> handles() async {
+  if (Platform.isWindows) return noMessages();
   final path = '${Directory.systemTemp.path}/h$pid';
   final host = InternetAddress(path, type: InternetAddressType.unix);
   final server = await RawServerSocket.bind(host, 0);
@@ -435,6 +441,15 @@ Future<void> handles() async {
   await other.close();
   file.deleteSync();
   File(path).deleteSync();
+}
+
+Future<void> noMessages() async {
+  final server = await RawServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  final client = await RawSocket.connect(server.address, server.port);
+  assert(await fails<UnsupportedError>(() => client.sendMessage([], [1])));
+  assert(await fails<UnsupportedError>(client.readMessage));
+  await client.close();
+  await server.close();
 }
 
 /// The operations of a synchronous socket wait, so the other side is another

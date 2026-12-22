@@ -24,6 +24,9 @@ const _wakeKind = 0;
 const _readerKind = 1;
 const _writerKind = 2;
 
+/// Something else sets its event.
+const _eventKind = 3;
+
 const _isPending = 997;
 const _forever = 0xffffffff;
 const _heldBytes = 1 << 16;
@@ -44,7 +47,7 @@ int _openRecord(int kind, int object, [int? event]) {
   return record | _recordMark;
 }
 
-bool _isRecord(int file) => file > 2 && file & _recordMark != 0;
+bool _isRecord(int file) => file > 2 && file & 3 == _recordMark;
 
 int _recordOf(int file) => file - _recordMark;
 
@@ -71,8 +74,8 @@ void _clearRecord(int file) {
   _resetEvent(event);
 }
 
-/// Makes a pipe whose ends do not wait themselves. An end for another program
-/// waits, and that program can inherit it.
+/// Makes a pipe whose ends do not wait themselves, unless one is for another
+/// program.
 (int, int) _makeWindowsPipe({
   required bool givesReader,
   required bool givesWriter,
@@ -90,9 +93,6 @@ void _clearRecord(int file) {
   const isAlone = 0x80000;
   const refusesRemote = 8;
   const overlapped = 0x40000000;
-  final inherited = Bytes(24)
-    ..set32(0, 24)
-    ..set32(16, 1);
   final reader = _createNamedPipe(
     addressOf(path),
     inbound | isAlone | (givesReader ? 0 : overlapped),
@@ -101,14 +101,14 @@ void _clearRecord(int file) {
     _heldBytes,
     _heldBytes,
     0,
-    givesReader ? addressOf(inherited) : 0,
+    0,
   );
   if (reader == -1) return _failedPipe();
   final writer = _createFile(
     addressOf(path),
     _writeAccess | readsAttributes,
     0,
-    givesWriter ? addressOf(inherited) : 0,
+    0,
     _openExisting,
     givesWriter ? 0 : overlapped,
     0,
@@ -132,7 +132,10 @@ void _clearRecord(int file) {
 /// Starts what sets the event of [record] once it is ready.
 void _beginWait(int record) {
   final kind = loadInt64(record + _recordKind);
-  if (kind == _wakeKind || loadInt64(record + _recordBusy) != 0) return;
+  if (kind == _wakeKind ||
+      kind == _eventKind ||
+      loadInt64(record + _recordBusy) != 0)
+    return;
   if (kind == _readerKind) {
     // A read of nothing ends when there is something.
     final result = _called(
@@ -198,13 +201,7 @@ int _writeRecord(int file, Bytes bytes, int at, int count) {
   }
   final held = loadInt64(record + _recordHeld);
   final size = min(count, _heldBytes);
-  var copied = 0;
-  for (; copied + 8 <= size; copied += 8) {
-    store64(held + copied, bytes.getInt64(at + copied));
-  }
-  for (; copied < size; copied++) {
-    store8(held + copied, bytes.getUint8(at + copied));
-  }
+  Bytes.at(held, _heldBytes).copy(0, bytes, at, size);
   final result = _called(
     _writeFile(
       loadInt64(record + _recordObject),
@@ -219,7 +216,8 @@ int _writeRecord(int file, Bytes bytes, int at, int count) {
   return -ErrorCode.again;
 }
 
-int _closeRecord(int file) {
+/// Closes what [file] stands for too, unless another thread still uses it.
+int _closeRecord(int file, {bool closes = true}) {
   final record = _recordOf(file);
   final object = loadInt64(record + _recordObject);
   if (loadInt64(record + _recordBusy) != 0) {
@@ -234,12 +232,19 @@ int _closeRecord(int file) {
     store64(record + at, 0);
   }
   _records.add(record);
-  return _called(_closeHandle(object));
+  return closes ? _called(_closeHandle(object)) : 0;
 }
 
-/// Waits for one of [files], each of which is a record or waits by itself, and
-/// gives which are ready.
-List<bool> _waitForRecords(List<int> files, int most) {
+/// Waits for one of [files], each of which is a record or waits by itself, or
+/// for a socket alone, and gives which are ready.
+List<bool> _waitForRecords(
+  List<int> files, {
+  required bool forWriting,
+  required int most,
+}) {
+  if (files case [final file] when _isSocket(file)) {
+    return [_pollSocket(file, forWriting: forWriting, most: most)];
+  }
   final events = Bytes(8 * files.length);
   for (final (i, file) in files.indexed) {
     if (!_isRecord(file)) return List.filled(files.length, true);
@@ -292,7 +297,24 @@ void _tellPort(int record, int _) {
 
 int _openPort() => _createPort(-1, 0, 0, 1);
 
-bool _changePort(int port, int file, int token, {required bool isWatched}) {
+/// Changes what [port] tells of [file]. False if it cannot tell anything.
+bool _changePort(
+  int port,
+  int file,
+  int token, {
+  required bool forReading,
+  required bool forWriting,
+}) {
+  if (_isSocket(file)) {
+    return _watchSocket(
+      port,
+      file,
+      token,
+      forReading: forReading,
+      forWriting: forWriting,
+    );
+  }
+  final isWatched = forReading || forWriting;
   if (!_isRecord(file)) return false;
   final record = _recordOf(file);
   _disarmRecord(record);
@@ -302,7 +324,8 @@ bool _changePort(int port, int file, int token, {required bool isWatched}) {
   return true;
 }
 
-/// Takes the events of a completion port. Each is the address of a record.
+/// Takes the events of a completion port. Each has the address of a record or
+/// the number of a socket, which is odd.
 final class _PortEvents(final int _most) {
   static const _size = 32;
   late final _bytes = Bytes(_most * _size);
@@ -333,6 +356,9 @@ final class _PortEvents(final int _most) {
   /// An event may be from before the last change of its record.
   (int, bool, bool) at(int index) {
     final record = _bytes.getInt64(index * _size);
+    if (record.isOdd) {
+      return _socketEvent(record, _bytes.getUint32(index * _size + 24));
+    }
     final isReady = loadInt64(record + _recordPort) != 0 && _isReady(record);
     if (isReady) _told.add(record);
     final writes = loadInt64(record + _recordKind) == _writerKind;

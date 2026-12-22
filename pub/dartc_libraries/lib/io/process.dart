@@ -194,17 +194,9 @@ _Started _launch(
   bool runsInShell,
   ProcessStartMode mode,
 ) {
-  if (runsInShell) {
-    String quoted(String text) => "'${text.replaceAll("'", r"'\''")}'";
-    arguments = [
-      '-c',
-      [executable, ...arguments].map(quoted).join(' '),
-    ];
-    executable = '/bin/sh';
-  }
   Never fail(int code) =>
       throw ProcessException(executable, arguments, errorMessage(code), code);
-  final program = findProgram(executable);
+  final program = runsInShell ? executable : findProgram(executable);
   if (program == null) fail(ErrorCode.noFile);
 
   final hasPipes =
@@ -221,24 +213,32 @@ _Started _launch(
     return file;
   }
 
-  (int, int) pipe() {
-    final (from, to) = makePipe();
+  (int, int) pipe({bool givesReader = false, bool givesWriter = false}) {
+    final (from, to) = makePipe(
+      givesReader: givesReader,
+      givesWriter: givesWriter,
+    );
     return (open(from), open(to));
   }
 
   (int, int, int)? theirs;
   (int, int, int)? ours;
   if (hasPipes) {
-    final (input, toInput) = pipe();
-    final (fromOutput, output) = pipe();
-    final (fromError, error) = pipe();
+    final (input, toInput) = pipe(givesReader: true);
+    final (fromOutput, output) = pipe(givesWriter: true);
+    final (fromError, error) = pipe(givesWriter: true);
     theirs = (input, output, error);
     ours = (toInput, fromOutput, fromError);
   } else if (identical(mode, ProcessStartMode.detached)) {
-    final nothing = open(openFile(toCString('/dev/null'), OpenFlags.readWrite));
+    final nothing = open(
+      openFile(
+        toCString(system.isWindows ? 'NUL' : '/dev/null'),
+        OpenFlags.readWrite,
+      ),
+    );
     theirs = (nothing, nothing, nothing);
   }
-  final process = ProcessStart(
+  final process = startProcess(
     program: program,
     arguments: arguments,
     environment: {if (includesOurs) ...system.environment, ...?environment},
@@ -247,7 +247,8 @@ _Started _launch(
     isDetached:
         !identical(mode, ProcessStartMode.normal) &&
         !identical(mode, ProcessStartMode.inheritStdio),
-  ).start();
+    runsInShell: runsInShell,
+  );
   if (process < 0) {
     opened.forEach(closeFile);
     fail(-process);

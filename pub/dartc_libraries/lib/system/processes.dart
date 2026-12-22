@@ -19,12 +19,15 @@ Never exitProgram(int status) {
 
 int sendSignal(int process, int signal) => isDarwin
     ? _checked(_kill(process, signal))
+    : isWindows
+    ? _endWindowsProcess(process)
     : systemCall(_Call.kill, process, signal);
 
 /// The program as the system finds it for [name]: a name without a slash is in
-/// one of the directories of `PATH`. Null if there is none.
+/// one of the directories of `PATH`. Null if there is none. Windows looks for
+/// it when it starts.
 String? findProgram(String name) {
-  if (name.contains('/')) return name;
+  if (isWindows || name.contains('/')) return name;
   final directories = environment['PATH'] ?? '/usr/bin:/bin';
   for (final directory in directories.split(':')) {
     final path = directory.isEmpty ? name : '$directory/$name';
@@ -39,9 +42,60 @@ String? findProgram(String name) {
   return null;
 }
 
+/// Starts [program] and gives the number of its process, or an error code. It
+/// gets [files] as 0, 1 and 2, or those of this program if that is null, and a
+/// session of its own if it [isDetached].
+int startProcess({
+  required String program,
+  required List<String> arguments,
+  required Map<String, String> environment,
+  required String? directory,
+  required (int, int, int)? files,
+  required bool isDetached,
+  required bool runsInShell,
+}) {
+  final given = [
+    program,
+    ...arguments,
+    for (final MapEntry(:key, :value) in environment.entries) '$key=$value',
+    ?directory,
+  ];
+  if (given.where((text) => text.contains('\x00')).firstOrNull
+      case final text?) {
+    throw ArgumentError.value(text, 'text', 'Contains a zero');
+  }
+  if (isWindows) {
+    return _startWindowsProcess(
+      program: program,
+      arguments: arguments,
+      environment: environment,
+      directory: directory,
+      files: files,
+      isDetached: isDetached,
+      runsInShell: runsInShell,
+    );
+  }
+  if (runsInShell) {
+    String quoted(String text) => "'${text.replaceAll("'", r"'\''")}'";
+    arguments = [
+      '-c',
+      [program, ...arguments].map(quoted).join(' '),
+    ];
+    program = '/bin/sh';
+  }
+  return _ProcessStart(
+    program: program,
+    arguments: arguments,
+    environment: environment,
+    directory: directory,
+    files: files,
+    isDetached: isDetached,
+  )._start();
+}
+
 /// What a new process starts with. One block holds it all, since addresses of
 /// blocks may change.
-final class ProcessStart._(
+final class _ProcessStart._(
   final Bytes _bytes,
 
   // Offsets in the block. That of the directory is -1 if there is none.
@@ -71,10 +125,6 @@ final class ProcessStart._(
       for (final MapEntry(:key, :value) in environment.entries) '$key=$value',
       ?directory,
     ];
-    if (texts.where((text) => text.contains('\x00')).firstOrNull
-        case final text?) {
-      throw ArgumentError.value(text, 'text', 'Contains a zero');
-    }
     final encoded = utf8.encode(texts.map((text) => '$text\x00').join());
     // The first argument is the name of the program itself.
     final tables = (texts.length + 3) * 8;
@@ -119,7 +169,7 @@ final class ProcessStart._(
   }
 
   /// Starts the process and gives its number, or an error code.
-  int start() => isDarwin ? _spawn() : _fork();
+  int _start() => isDarwin ? _spawn() : _fork();
 
   int _spawn() {
     const defaultSignals = 0x4;
@@ -220,6 +270,7 @@ final class ProcessStart._(
 /// Waits until [process] is over and gives what it ended with: its status, or
 /// the negated number of the signal that ended it.
 int waitForProcess(int process) {
+  if (isWindows) return _waitForWindowsProcess(process);
   final status = Bytes(4);
   final result = _retried(
     () => isDarwin
@@ -235,6 +286,7 @@ int waitForProcess(int process) {
 /// A descriptor that can be read once [process] is over, or an error code if
 /// it is already.
 int openProcess(int process) {
+  if (isWindows) return _openWindowsProcess(process);
   if (!isDarwin) return systemCall(_Call.openProcess, process);
   const onExit = 0x80000000;
   return _openFilter(process, _processFilter, onExit);

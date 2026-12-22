@@ -14,6 +14,8 @@ abstract class NameQuery._() {
   /// Asks for the addresses or, for [NameRecord.pointer], the name of [name].
   factory(String name, int type) => isDarwin
       ? _ServiceQuery(name, type)
+      : isWindows
+      ? _WindowsQuery(name, type)
       : isMobile
       ? _NetworkQuery(name, type)
       : _PacketQuery(_Resolution.system, name, type);

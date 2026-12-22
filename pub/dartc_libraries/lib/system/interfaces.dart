@@ -19,9 +19,12 @@ const _hasBroadcast = 2;
 const _isLoopback = 8;
 
 /// The addresses of all interfaces.
-List<InterfaceEntry> listInterfaces() =>
+List<InterfaceEntry> listInterfaces() => isWindows
+    ? _windowsInterfaces()
     // The kernel does not tell the apps of Android about links.
-    isDarwin || isMobile ? _hostInterfaces() : _LinuxInterfaces().read();
+    : isDarwin || isMobile
+    ? _hostInterfaces()
+    : _LinuxInterfaces().read();
 
 /// Asks the C library.
 List<InterfaceEntry> _hostInterfaces() {

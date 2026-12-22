@@ -23,6 +23,7 @@ void _setSignalHandler(int signal, int handler) {
 /// A descriptor that can be read whenever [signal] arrived, which no longer has
 /// its usual effect.
 int openSignal(int signal) {
+  if (isWindows) return _openWindowsSignal(signal);
   if (isDarwin) {
     final file = _openFilter(signal, _signalFilter);
     if (file >= 0) _setSignalHandler(signal, _ignore);
@@ -42,7 +43,9 @@ int openSignal(int signal) {
 /// Takes what [file] of [openSignal] has. The same signal may have arrived more
 /// than once.
 void readSignal(int file) {
-  if (isDarwin) {
+  if (isWindows) {
+    _clearRecord(file);
+  } else if (isDarwin) {
     PollerEvents(1).wait(file, 0);
   } else {
     readFile(file, Bytes(128), 0, 128);
@@ -51,7 +54,9 @@ void readSignal(int file) {
 
 /// Gives [signal] its usual effect again.
 void closeSignal(int file, int signal) {
+  if (isWindows) _closeWindowsSignal(file);
   closeFile(file);
+  if (isWindows) return;
   if (isDarwin) return _setSignalHandler(signal, _default);
   final signals = Bytes(8)..set64(0, 1 << signal - 1);
   systemCall(_Call.setMask, 1, addressOf(signals), 0, 8);

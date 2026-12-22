@@ -386,3 +386,82 @@ external int _writeFile(
   int done,
   int overlapped,
 );
+
+@Native<
+  Int32 Function(
+    IntPtr,
+    IntPtr,
+    IntPtr,
+    IntPtr,
+    Int32,
+    Uint32,
+    IntPtr,
+    IntPtr,
+    IntPtr,
+    IntPtr,
+  )
+>(symbol: 'CreateProcessW')
+external int _createProcess(
+  int program,
+  int command,
+  int security,
+  int threadSecurity,
+  int inherits,
+  int flags,
+  int variables,
+  int directory,
+  int start,
+  int made,
+);
+
+@Native<Int32 Function(IntPtr, Uint32, Uint32, IntPtr)>(
+  symbol: 'InitializeProcThreadAttributeList',
+)
+external int _makeList(int list, int count, int flags, int size);
+
+@Native<Int32 Function(IntPtr, Uint32, IntPtr, IntPtr, IntPtr, IntPtr, IntPtr)>(
+  symbol: 'UpdateProcThreadAttribute',
+)
+external int _updateList(
+  int list,
+  int flags,
+  int attribute,
+  int value,
+  int size,
+  int before,
+  int beforeSize,
+);
+
+@Native<Void Function(IntPtr)>(symbol: 'DeleteProcThreadAttributeList')
+external void _deleteList(int list);
+
+@Native<Int32 Function(IntPtr, IntPtr, IntPtr, IntPtr, Uint32, Int32, Uint32)>(
+  symbol: 'DuplicateHandle',
+)
+external int _duplicateHandle(
+  int process,
+  int handle,
+  int target,
+  int made,
+  int access,
+  int inherits,
+  int options,
+);
+
+@Native<IntPtr Function(Uint32, Int32, Uint32)>(symbol: 'OpenProcess')
+external int _openProcess(int access, int inherits, int process);
+
+@Native<Int32 Function(IntPtr, Uint32)>(symbol: 'TerminateProcess')
+external int _terminateProcess(int process, int status);
+
+@Native<Int32 Function(IntPtr, IntPtr)>(symbol: 'GetExitCodeProcess')
+external int _exitCode(int process, int to);
+
+@Native<Int32 Function(IntPtr, Int32)>(symbol: 'SetConsoleCtrlHandler')
+external int _setConsoleHandler(int handler, int adds);
+
+@Native<Void Function(Uint32)>(symbol: 'Sleep')
+external void _pause(int milliseconds);
+
+@Native<Int32 Function(IntPtr, IntPtr, Uint32)>(symbol: 'QueueUserWorkItem')
+external int _queueWork(int code, int argument, int flags);

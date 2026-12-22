@@ -365,7 +365,7 @@ external int trampolines();
 /// The address of what the isolate has for itself, in a program that starts any.
 external int currentIsolate();
 
-/// The address of a word that all isolates share. It starts with zero.
+/// The address of three words that all isolates share. They start with zeros.
 external int sharedWord();
 
 /// Enters the kernel on Linux with the number and arguments of a system call.

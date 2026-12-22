@@ -105,6 +105,8 @@ int _checkPart(List<int> buffer, int offset, int? count) {
   return RangeError.checkValidRange(offset, end, buffer.length);
 }
 
+const _noMessages = 'The sockets of Windows have no messages';
+
 /// A socket of the system.
 abstract base class _EventSocket(int file) extends _SocketEvents {
   this {
@@ -202,6 +204,7 @@ final class _RawSocket(
 
   @override
   SocketMessage? readMessage([int? count]) {
+    if (system.isWindows) throw UnsupportedError(_noMessages);
     if (count != null && count < 0) throw ArgumentError.value(count, 'count');
     if (_isClosed || _isReadOver || count == 0) return null;
     final (length, bytes, controls) = receiveMessage(
@@ -238,6 +241,7 @@ final class _RawSocket(
     int offset = 0,
     int? count,
   ]) {
+    if (system.isWindows) throw UnsupportedError(_noMessages);
     final end = _checkPart(data, offset, count);
     if (end == offset) throw ArgumentError.value(count, 'count', 'No bytes');
     if (_isClosed || _isWriteOver) return 0;

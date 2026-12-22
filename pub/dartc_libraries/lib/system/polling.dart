@@ -19,7 +19,13 @@ bool changePoller(
   required bool forWriting,
 }) {
   if (isWindows) {
-    return _changePort(queue, file, token, isWatched: forReading || forWriting);
+    return _changePort(
+      queue,
+      file,
+      token,
+      forReading: forReading,
+      forWriting: forWriting,
+    );
   }
   if (isDarwin) {
     var isWatched = true;

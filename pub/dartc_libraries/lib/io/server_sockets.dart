@@ -95,8 +95,11 @@ Future<int> _listenAt(
   try {
     if (target.family != .unix) {
       final level = SocketLevel.socket;
-      setSocketNumber(file, level, SocketOptionCode.reuseAddress, 1);
-      if (isShared) {
+      final option = system.isWindows && !isShared
+          ? SocketOptionCode.exclusiveAddress
+          : SocketOptionCode.reuseAddress;
+      setSocketNumber(file, level, option, 1);
+      if (isShared && !system.isWindows) {
         setSocketNumber(file, level, SocketOptionCode.reusePort, 1);
       }
     }

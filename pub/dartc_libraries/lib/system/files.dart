@@ -40,9 +40,7 @@ int openFile(Bytes path, int flags, [int mode = 0]) {
 int closeFile(int file) => isDarwin
     ? _checked(_close(file))
     : isWindows
-    ? (_isRecord(file)
-          ? _closeRecord(file)
-          : _called(_closeHandle(_handleOf(file))))
+    ? _closeWindowsFile(file)
     : systemCall(_Call.close, file);
 
 /// Reads up to [count] bytes to [at] in [bytes]. Gives 0 at the end.
@@ -168,10 +166,10 @@ int lockFile(
 }
 
 /// Makes a pipe and gives the ends for reading and for writing, or an error in
-/// both.
-(int, int) makePipe() {
+/// both. Another program may get one of them.
+(int, int) makePipe({bool givesReader = false, bool givesWriter = false}) {
   if (isWindows) {
-    return _makeWindowsPipe(givesReader: false, givesWriter: false);
+    return _makeWindowsPipe(givesReader: givesReader, givesWriter: givesWriter);
   }
   final files = Bytes(8);
   final result = isDarwin
@@ -278,7 +276,8 @@ List<bool> _waitForAny(
   bool forWriting = false,
   int most = -1,
 }) {
-  if (isWindows) return _waitForRecords(files, most);
+  if (isWindows)
+    return _waitForRecords(files, forWriting: forWriting, most: most);
   // Each is a `struct pollfd` with the file, the events to wait for and those
   // that happened.
   const input = 1;

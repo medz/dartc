@@ -65,8 +65,19 @@ int _openWindowsFile(Bytes path, int flags) {
   return _openHandle(_widePath(path), access, disposition, normal);
 }
 
+int _closeWindowsFile(int file) => _isRecord(file)
+    ? _closeRecord(file)
+    : _isSocket(file)
+    ? _closeWindowsSocket(file)
+    : _called(_closeHandle(_handleOf(file)));
+
 int _readWindowsFile(int file, Bytes bytes, int at, int count) {
   if (_isRecord(file)) return _readRecord(file, bytes, at, count);
+  if (_isSocket(file)) {
+    return _asked(
+      _receive(_socketOf(file), addressOf(bytes) + at, count, 0, 0, 0),
+    );
+  }
   final handle = _handleOf(file);
   final done = Bytes(4);
   if (file == 0 && _consoleMode(handle, addressOf(done)) != 0) {
@@ -90,6 +101,11 @@ const _mostAtOnce = 1 << 30;
 /// The runtime writes to the standard files, which can be a console.
 int _writeWindowsFile(int file, Bytes bytes, int at, int count) {
   if (_isRecord(file)) return _writeRecord(file, bytes, at, count);
+  if (_isSocket(file)) {
+    return _asked(
+      _send(_socketOf(file), addressOf(bytes) + at, count, 0, 0, 0),
+    );
+  }
   if (file < 3) return _writeBytes(file, addressOf(bytes) + at, count);
   final done = Bytes(4);
   final result = _called(
