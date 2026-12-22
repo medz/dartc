@@ -7,19 +7,20 @@ const terminateCommand = (library: 'linux', name: 'terminate');
 LirFunction failCommand({
   required bool resources,
   bool returnToOwner = false,
-  bool linux = false,
+  required Host host,
 }) {
+  final own = host.hasOwnServices;
   final f = WordBuilder(commandError);
   final b = f.block(1);
   final message = b.parameters.single;
   b.add(
-    CallDirect(linux ? writeDiagnostic : (library: 'libc', name: 'write'), [
-      if (!linux) b.number(2),
+    CallDirect(own ? writeDiagnostic : (library: 'libc', name: 'write'), [
+      if (!own) b.number(2),
       b.offset(message, 8),
       b.add(LoadWord(message, .word)),
     ]),
   );
-  if (resources && (!linux || returnToOwner)) {
+  if (resources && (!own || returnToOwner)) {
     b.add(CallDirect(closeResourcesAtExit, []));
   }
   if (returnToOwner) {
@@ -27,7 +28,7 @@ LirFunction failCommand({
     return f.finish();
   }
   final status = b.number(1);
-  final exit = linux ? terminateCommand : (library: 'libc', name: 'exit');
+  final exit = own ? terminateCommand : (library: 'libc', name: 'exit');
   b.add(CallDirect(exit, [status]));
   b.end = Return(status);
   return f.finish();

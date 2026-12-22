@@ -37,7 +37,8 @@ enum CallbackThread() {
   linuxHost,
   linuxKernel;
 
-  bool get linux => this != darwin;
+  /// Whether equal identities are equal words.
+  bool get isWord => this != darwin;
 
   WordOp get identity => switch (this) {
     darwin => CallDirect(currentThread, []),

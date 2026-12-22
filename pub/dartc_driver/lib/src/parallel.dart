@@ -12,7 +12,7 @@ const _transferBytes = 2 * 1024 * 1024;
 const _taskStackBytes = 16 * 1024;
 
 extension _NativeThreads on _Codegen {
-  WorkerHost get _host => target.kernel == .linux ? .linux : .darwin;
+  Host get _host => hostOf(target);
 
   Map<Declaration, int> get _threadImports => threadImports(
     host: _host,
@@ -141,7 +141,7 @@ extension _NativeThreads on _Codegen {
 String? _startup(Target target, String? entry, List<Fragment> functions) {
   final dispatch = _serviceSymbol(runRanges);
   if (entry == null || !functions.any((f) => f.symbol == dispatch)) return null;
-  final body = threadEntry(_serviceSymbol, linux: target.kernel == .linux);
+  final body = threadEntry(_serviceSymbol, host: hostOf(target));
   final name = _serviceSymbol(body.declaration);
   functions.add(
     emitNativeFunction(

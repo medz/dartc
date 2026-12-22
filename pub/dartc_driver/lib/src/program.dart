@@ -22,25 +22,25 @@ List<LirFunction> _helpers(
   if (general != null) ..._stringServices(called, general),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
-    writeDecimalLine(linux: target.kernel == .linux),
+    writeDecimalLine(host: hostOf(target)),
   for (final (id, clock) in const [(monotonicTime, 4), (wallTime, 0)])
     if (called.contains(_serviceSymbol(id))) sampleClock(id, clock),
   if (called.contains(_serviceSymbol(commandError)))
     failCommand(
       returnToOwner: direct,
       resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
-      linux: target.kernel == .linux,
+      host: hostOf(target),
     ),
   if (called.contains(_serviceSymbol(consoleLine)))
-    writeConsoleLine(lineBytes, linux: target.kernel == .linux),
-  if (target.kernel == .linux &&
+    writeConsoleLine(lineBytes, host: hostOf(target)),
+  if (hostOf(target).hasOwnServices &&
       [
         commandError,
         consoleLine,
         decimalLine,
         writeDiagnostic,
       ].any((id) => called.contains(_serviceSymbol(id))))
-    diagnosticWriter(),
+    diagnosticWriter(hostOf(target)),
 ];
 
 Iterable<LirFunction> _stringServices(
@@ -466,7 +466,7 @@ List<ValueId> _commandArguments(
 })?
 lineCommand(
   CallInputs inputs, {
-  required bool linux,
+  required Host host,
   required _Arguments mode,
   required bool watches,
 }) {
@@ -480,7 +480,7 @@ lineCommand(
   final f = WordBuilder(owner.declaration);
   final first = f.block(2);
   if (watches) first.add(CallDirect(watchStack, []));
-  final args = _commandArguments(first, mode, linux);
+  final args = _commandArguments(first, mode, host == .linux);
   final actual = [
     for (final v in loop.call.arguments)
       if (loop.literals[v] case final value?)
@@ -488,11 +488,11 @@ lineCommand(
       else
         args[owner.parameters.indexOf(v)],
   ];
-  emitLineRun(f, first, loop.count, loop.call.target, actual, linux: linux);
+  emitLineRun(f, first, loop.count, loop.call.target, actual, host: host);
   return (
     entry: f.finish(),
     producers: producers,
-    arities: {root: 2, watchStack: 0, ...lineArities(linux)},
+    arities: {root: 2, watchStack: 0, ...lineArities(host)},
   );
 }
 

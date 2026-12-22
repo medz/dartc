@@ -19,7 +19,7 @@ extension on _Lowering {
     final thread = _add(callbackThread.identity);
     final owner = _add(LoadWord(_add(DataAddress(callbackOwner)), .word));
     var same = _add(EqualI64(thread, owner));
-    if (!callbackThread.linux) {
+    if (!callbackThread.isWord) {
       final compare = _label();
       _split(Branch(same, Edge(enter), Edge(compare)), compare, const []);
       final check = _add(CallDirect(sameThread, [thread, owner]));
@@ -29,7 +29,7 @@ extension on _Lowering {
       Branch(same, Edge(enter), Edge(stop)),
       stop,
       const [],
-      cold: !callbackThread.linux,
+      cold: !callbackThread.isWord,
     );
     _add(CallDirect(abortProcess, []));
     _split(Jump(Edge(stop)), enter, const [], cold: true);

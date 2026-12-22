@@ -47,6 +47,11 @@ Fragment emitNativeFunction(
   ),
 };
 
+Host hostOf(Target target) => switch (target.kernel) {
+  .darwin => .darwin,
+  .linux => .linux,
+};
+
 ElfMachine? elfMachineFor(Target target) =>
     switch ((target.kernel, target.architecture)) {
       (.darwin, _) => null,

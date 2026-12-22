@@ -14,10 +14,10 @@ const _capacity = (library: 'dartc:runtime', name: 'capacity');
   WordBuilder f,
   WordBlock own,
   ValueId pool,
-  bool linux,
+  Host host,
 ) {
   final sample = f.block(), choose = f.block(1);
-  final now = _now(own, linux);
+  final now = _now(own, host);
   own.end = Branch(
     own.add(SignedLessI64(now, own.read(pool, _nextSample))),
     choose.edge([own.read(pool, _available)]),
@@ -32,7 +32,7 @@ const _capacity = (library: 'dartc:runtime', name: 'capacity');
 
 /// Estimate extra workers separately from the running caller. Scale the
 /// CPU set by the host's share of runnable work under contention.
-LirFunction _capacityOf(WorkerHost host) {
+LirFunction _capacityOf(Host host) {
   final f = WordBuilder(_capacity);
   final begin = f.block(), serial = f.block();
   final zero = begin.number(0);
@@ -281,7 +281,8 @@ LirFunction sampleClock(Declaration id, int clock) {
 
 /// The time the OS took to schedule a new branch matters sooner than the
 /// load average. Recheck at each split, with no global mutable history.
-ValueId _now(WordBlock block, bool linux) => _nanoseconds(block, linux ? 1 : 6);
+ValueId _now(WordBlock block, Host host) =>
+    _nanoseconds(block, host == .darwin ? 6 : 1);
 
 ValueId _nanoseconds(WordBlock block, int clock) {
   final sample = block.add(StackSpace(16)), zero = block.number(0);

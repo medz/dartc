@@ -5,11 +5,17 @@ const _serial = (library: 'dartc:runtime', name: 'serialBatch');
 const _submit = (library: 'dartc:runtime', name: 'submit');
 const _drain = (library: 'dartc:runtime', name: 'drain');
 
-/// The worker receives scalar arguments or a checked byte range. Neither
-/// needs host thread-local state, even if the caller belongs to a C host.
-enum WorkerHost() {
+/// Whose services a program uses.
+enum Host() {
+  /// Those of libSystem.
   darwin,
-  linux,
+
+  /// System calls and services of this package.
+  linux;
+
+  /// Whether this package implements what C programs find in a C library. A
+  /// call that fails then gives the negated error, so there is no `errno`.
+  bool get hasOwnServices => this != darwin;
 }
 
 const _synchronization = {
@@ -36,7 +42,7 @@ const _adaptiveImports = {..._teamImports, _sysconf: 1, _clock: 2};
 
 /// The same declarations name the imports and check calls in a team.
 Map<Declaration, int> threadImports({
-  required WorkerHost host,
+  required Host host,
   required bool adaptive,
 }) {
   if (host == .linux) {
@@ -66,7 +72,7 @@ const _context = 0, _first = 8, _past = 16, _recordSize = 24;
 /// [resident] and [maximum] count extra threads. Fixed teams need neither
 /// pressure sampling nor clock queries.
 List<LirFunction> threadServices({
-  required WorkerHost host,
+  required Host host,
   required String Function(Declaration) symbol,
   required int launchNanos,
   required bool persistent,
@@ -87,8 +93,8 @@ List<LirFunction> threadServices({
   if (maximum != resident && host == .linux) _onlineCpus(),
   _dispatch(persistent),
   _serialBatch(),
-  _submitBatch(resident, maximum, persistent, host != .darwin),
-  _drainBatch(linux: host == .linux),
+  _submitBatch(resident, maximum, persistent, host),
+  _drainBatch(host),
 ];
 
 /// Size each job by complete grains of work. An ordinary call is one
@@ -173,7 +179,7 @@ LirFunction _submitBatch(
   int resident,
   int? maximum,
   bool persistent,
-  bool linux,
+  Host host,
 ) {
   final f = WordBuilder(_submit), start = f.block(4);
   final own = f.block(), serial = f.block();
@@ -194,7 +200,7 @@ LirFunction _submitBatch(
   final (size, available) = maximum == resident
       ? (own, floor)
       : persistent
-      ? _sampleCapacity(f, own, pool, linux)
+      ? _sampleCapacity(f, own, pool, host)
       : (own, own.call(_capacity, []));
   final budget = maximum == resident ? floor : _max(size, floor, available);
   final target = _min(size, budget, limit);
@@ -216,7 +222,7 @@ LirFunction _submitBatch(
   publish.write(pool, _batch, table);
   publish.write(pool, _unclaimed, count);
   publish.write(pool, _outstanding, zero);
-  final caller = _publish(f, publish, pool, helpers, live, linux);
+  final caller = _publish(f, publish, pool, helpers, live, host);
   // The caller reserves the first slice before releasing the mutex.
   caller.call(_drain, [pool]);
   caller.end = Jump(check.edge());
@@ -239,9 +245,9 @@ WordBlock _publish(
   ValueId pool,
   ValueId helpers,
   ValueId live,
-  bool linux,
+  Host host,
 ) {
-  if (linux) {
+  if (host == .linux) {
     publish.wake(pool, _ready, limit: helpers);
     return publish;
   }
@@ -262,7 +268,7 @@ WordBlock _publish(
 /// Claim a suffix under the mutex. The quotient leaves at least one item
 /// per remaining slice. A final claim consumes even an indivisible job.
 /// Only the worker's private slice and immutable arguments leave the lock.
-LirFunction _drainBatch({required bool linux}) {
+LirFunction _drainBatch(Host host) {
   final f = WordBuilder(_drain), start = f.block(1);
   final claim = f.block(), advance = f.block(), run = f.block();
   final check = f.block(), signal = f.block(), exit = f.block();
@@ -303,7 +309,7 @@ LirFunction _drainBatch({required bool linux}) {
   run.write(pool, _outstanding, left);
   run.end = Branch(run.read(pool, _unclaimed), claim.edge(), check.edge());
   check.end = Branch(left, exit.edge(), signal.edge());
-  if (linux) {
+  if (host == .linux) {
     signal.wake(pool, _done, limit: signal.number(1));
   } else {
     signal.call(_signal, [signal.offset(pool, _done)]);
