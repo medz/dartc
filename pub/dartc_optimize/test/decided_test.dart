@@ -40,6 +40,8 @@ void main() {
 
   test('ways that decide a test can share an arm with others', _sharedArm);
 
+  test('a choice by a word that each way knows is made on the way', _choice);
+
   test('a loop does not ask for a state that each way to it knows', _states);
 
   test('the lanes of a body that moves go on as words', () {
@@ -95,6 +97,41 @@ void _sharedArm() {
     (b) => b.end.edges.any((e) => e.block == BlockId(2)),
   );
   expect(decided.end.edges.map((e) => e.block), contains(b(5)));
+}
+
+void _choice() {
+  const v = ValueId.new, b = BlockId.new;
+  // The read between the join and the choice serves both arms.
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1), v(2)],
+      [(v(3), IntLess(v(1), v(2)))],
+      Branch(v(3), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [
+      (v(4), StaticCall(_step, [v(1)])),
+      (v(5), IntLiteral(1)),
+    ], Jump(Edge(b(3), [v(5)]))),
+    BasicBlock(b(2), [], [(v(6), IntLiteral(0))], Jump(Edge(b(3), [v(6)]))),
+    BasicBlock(
+      b(3),
+      [v(7)],
+      [(v(8), ReadField(v(0), 0))],
+      Branch(v(7), Edge(b(4), [v(1)]), Edge(b(4), [v(2)])),
+    ),
+    BasicBlock(
+      b(4),
+      [v(9)],
+      [
+        (v(10), StaticCall(_next, [v(8), v(9)])),
+      ],
+      Return(v(10)),
+    ),
+  ], signature: const CallSignature(references: {0})).optimize();
+  expect(f.blocks.where((b) => b.end is Branch), hasLength(1));
+  final reads = f.blocks.expand((b) => b.definitions.map((d) => d.$2));
+  expect(reads.whereType<ReadField>(), hasLength(1));
 }
 
 void _states() {
