@@ -375,6 +375,19 @@ extension on _Builder {
       'callFunction' => _command(
         ForeignCall(word(), _takesWords, [word(1), word(2)]),
       ),
+      'allocateMemory' => service(nativeAllocate, [word()]),
+      'freeMemory' => _command(StaticCall(nativeFree, [word()])),
+      'makeThreadKey' => _command(
+        StaticCall(makeThreadKey, [word(), _literal(0)]),
+      ),
+      'setThreadValue' => _command(
+        StaticCall(setThreadValue, [word(), word(1)]),
+      ),
+      'claimThread' => _command(StaticCall(claimCallbacks, const [])),
+      'isReleasing' => _boolean(
+        _define(_not(_isZero(_define(StaticCall(runningFinalizer, const []))))),
+      ),
+      'returnFromC' => _command(StaticCall(returnFromC, const [])),
       'compareExchange' => service(compareExchange, [
         for (var i = 0; i < 3; i++) word(i),
       ]),

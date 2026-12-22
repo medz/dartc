@@ -6,6 +6,9 @@ int nativePortOf(SendPort port) {
   return placeForC(_mailbox, _id);
 }
 
+/// The port that C knows as [place].
+SendPort portOf(int place) => _SendPort(loadInt64(place), loadInt64(place + 8));
+
 /// `Dart_NewNativePort`. The port gets an isolate of its own, which calls
 /// [handler] for one message after the other.
 int openNativePort(int name, int handler, int _) {

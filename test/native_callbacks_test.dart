@@ -13,17 +13,19 @@ void main() {
     final dir = Directory.systemTemp.createTempSync('dartc-callbacks-');
     work = dir.path;
     addTearDown(() => dir.deleteSync(recursive: true));
-    final cc = await Process.run('cc', [
-      '-Wall',
-      '-Werror',
-      '-pthread',
-      '-fPIC',
-      if (Platform.isMacOS) '-dynamiclib' else '-shared',
-      'test/callbacks/host.c',
-      '-o',
-      '$work/host',
-    ]);
-    expect(cc.exitCode, 0, reason: cc.stderr);
+    for (final name in ['host', 'api']) {
+      final cc = await Process.run('cc', [
+        '-Wall',
+        '-Werror',
+        '-pthread',
+        '-fPIC',
+        if (Platform.isMacOS) '-dynamiclib' else '-shared',
+        'test/callbacks/$name.c',
+        '-o',
+        '$work/$name',
+      ]);
+      expect(cc.exitCode, 0, reason: cc.stderr);
+    }
   });
   for (final (name, expected, bodies) in [
     ('local', '4193\n-1\n256\n', {'respond'}),
@@ -40,6 +42,14 @@ void main() {
       'ports',
       '2\ntrue\n[null, true, -3, -9223372036854775808, 0.5, h\u00e9]\ntrue\n'
           '[[1, 65535], [7, 8, 9], true]\n5\ntrue\n[1, 0, 0]\n',
+      <String>{},
+    ),
+    (
+      'handles',
+      '2041\n[true, true, true, true, true, true]\n[true, false]\nnull\n255\n'
+          'given\n[8, 2, kept!]\n[(a, 1), FormatException: 5]\n1240.0\n'
+          '[true, 0]\n[false, 11]\ntrue\n[true, false, [1, b]]\n-7\nfalse\n'
+          '[1, 2, 2]\n[true, 6]\n',
       <String>{},
     ),
     (

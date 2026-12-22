@@ -101,12 +101,28 @@ extension on _Lowering {
     );
   }
 
+  Null _none(ValueId _) => null;
+
+  /// The word for the isolate that the thread is in. Returns if there is none.
+  ValueId _enteredByThread() {
+    final place = _add(DataAddress(symbol!(sharedWord)));
+    // The word after the shared one is one more than the key.
+    final key = _add(SubI64(_add(LoadWord(place, .word, 8)), _number(1)));
+    final isolate = _add(CallDirect(threadValue, [key]));
+    final stop = _label(), live = _label();
+    _split(Branch(isolate, Edge(live), Edge(stop)), stop, const []);
+    _split(Return(_number(0)), live, const [], cold: true);
+    return isolate;
+  }
+
   /// Takes the lock before anything reads heap state, then notes where
   /// young memory stands.
   void _enter(CEntry entry) {
     // C can have used the register for something else.
     final isolate = switch (entry.isolate) {
       .current => null,
+      .ofThread => CopyI64(_enteredByThread()),
+      .ofOnlyThread => _none(_enteredByThread()),
       .ofContext => LoadWord(
         function.blocks.first.parameters.last,
         .word,

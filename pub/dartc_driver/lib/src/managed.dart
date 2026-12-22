@@ -203,7 +203,7 @@ assembleProgram(
       if (wrapper != null) threadPool: threadPoolBytes,
       // A handler can outlive all that threw to it.
       if (names(caughtObject)) caughtObject: 8,
-      if (names(_serviceSymbol(sharedWord))) _serviceSymbol(sharedWord): 8,
+      if (names(_serviceSymbol(sharedWord))) _serviceSymbol(sharedWord): 16,
       ...transferStorage(text.relocations),
     },
   );

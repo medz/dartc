@@ -11,18 +11,17 @@ final class Dart_CObject() extends Opaque {}
 // ignore: camel_case_types
 typedef Dart_NativeMessageHandler = Void Function(Int64, Pointer<Dart_CObject>);
 
-/// A function of C that calls [function] with the words that it gets. It must
-/// not touch an object or a variable, since the thread can be one that no
-/// isolate knows.
-external Pointer<NativeFunction<T>> _onAnyThread<T extends Function>(
-  Function function,
-);
+// Code that C calls with words, which the static [function] takes and gives.
 
-/// As [_onAnyThread] for any [function], which has an isolate of its own until
-/// it returns.
-external Pointer<NativeFunction<T>> _asVisitor<T extends Function>(
-  Function function,
-);
+/// It must not touch an object or a variable, since the thread can be one that
+/// no isolate knows.
+external int _codeAnywhere<T extends Function>(Function function);
+
+/// It runs in the isolate that the thread is in, and gives 0 if that is none.
+external int _codeInIsolate<T extends Function>(Function function);
+
+/// It has an isolate of its own until it returns.
+external int _codeOfVisitor<T extends Function>(Function function);
 
 /// What `dart_api_dl.h` needs from the program.
 abstract final class NativeApi() {
@@ -30,7 +29,7 @@ abstract final class NativeApi() {
   static int get minorVersion => 7;
 
   static Pointer<NativeFunction<Int8 Function(Int64, Pointer<Dart_CObject>)>>
-  get postCObject => _onAnyThread(internal.postCObject);
+  get postCObject => ._(_codeAnywhere<_Take2>(internal.postCObject));
 
   static Pointer<
     NativeFunction<
@@ -41,10 +40,10 @@ abstract final class NativeApi() {
       )
     >
   >
-  get newNativePort => _asVisitor(openNativePort);
+  get newNativePort => ._(_codeOfVisitor<_Take3>(openNativePort));
 
   static Pointer<NativeFunction<Int8 Function(Int64)>> get closeNativePort =>
-      _asVisitor(internal.closeNativePort);
+      ._(_codeOfVisitor<_Take1>(internal.closeNativePort));
 
-  external static Pointer<Void> get initializeApiDLData;
+  static Pointer<Void> get initializeApiDLData => _apiData;
 }

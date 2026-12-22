@@ -394,6 +394,9 @@ final class LibraryMir(
   /// Whether some code can read the trace of a throw.
   bool readsTraces = false;
 
+  /// Whether C has functions for handles, which can also throw.
+  bool servesHandles = false;
+
   /// Whether C can send objects to a port.
   bool receivesFromC = false;
 

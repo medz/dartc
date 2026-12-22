@@ -144,6 +144,8 @@ List<String> _calls(MirFunction body) {
         ReadCell(:final area, :final slot) => cells[(read(area), slot)] ?? 0,
         WriteCell(:final area, :final slot, :final value) =>
           cells[(read(area), slot)] = read(value),
+        // They do nothing in a program without handles.
+        StaticCall(target: (library: 'dartc:callbacks', name: _)) => 0,
         StaticCall(:final target, :final arguments) => call(
           target.name,
           arguments,

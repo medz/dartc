@@ -86,6 +86,9 @@ int placeForC(int mailbox, int number) {
 /// What the second word of a [placeForC] is after its receiver.
 const noReceiver = -2;
 
+/// The number of a receiver that no mailbox ever has.
+const noSuchReceiver = 1 << 62;
+
 /// Tells C that the receiver [number] is gone. Whether it was there.
 bool forgetPlace(int mailbox, int number) {
   for (

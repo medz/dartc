@@ -12,6 +12,9 @@ extension on _Builder {
     final provider = library.typeProvider, foreign = sources.foreign!;
     DartType held(DartType type) {
       if (_isForeignObject(type)) return type;
+      if (_ffi(type, 'Handle')) {
+        return provider.objectQuestionType;
+      }
       if (_ffi(type, 'Void')) return provider.voidType;
       if (_ffi(type, 'Bool')) return provider.boolType;
       return switch (foreign.storage(type)?.format) {
@@ -27,8 +30,11 @@ extension on _Builder {
   }
 
   /// How C passes a value of [type].
-  _Kind _fromCKind(DartType type) =>
-      _isForeignObject(type) ? _Value.address : _declared(type)!;
+  _Kind _fromCKind(DartType type) => _isForeignObject(type)
+      ? _Value.address
+      : _isObject(type)
+      ? _Value.integer
+      : _declared(type)!;
 
   /// Defines what C enters for a function of the type [native]. With
   /// [hasContext] the last value that [emit] gets is the address of the words
@@ -181,17 +187,25 @@ extension on _Builder {
           for (final (i, p) in type.formalParameters.indexed)
             (name: null, value: _fromC(words[i].word, p.type)),
         ], type.returnType);
-        _end(
-          type.returnType is VoidType ? _zero(_result) : _as(result, _result),
-        );
+        _end(switch (type.returnType) {
+          VoidType() => _zero(_result),
+          final given when _isObject(given) => _callOwn('_newLocal', const [], [
+            result,
+          ]),
+          _ => _as(result, _result),
+        });
       });
       return true;
     });
     if (handler.throws.isEmpty) return;
-    _handle(handler);
+    final caught = _handle(handler);
     _current.cold = true;
     _end(switch (type.returnType) {
       VoidType() => _zero(_result),
+      final given when _isObject(given) => _callOwn('_thrownHandle', const [], [
+        .of(_Value.managed, caught.object),
+        .of(_Value.managed, caught.trace),
+      ]),
       final given when !_ffi(given, 'Pointer') && _isForeignObject(given) =>
         .of(_result, _emptyCompound(given)),
       _ => .of(_result, failure()),
@@ -209,8 +223,7 @@ extension on _Builder {
     [function, _codeOf(_reader(native)), _codeOf(_sender(native))],
   );
 
-  /// A function of C that calls the static [function] with the words that it
-  /// gets, on whatever thread.
+  /// Code that C calls with words, which the static [function] gets.
   _Typed _wordFunction(
     FunctionType native,
     _Typed function,
@@ -219,6 +232,7 @@ extension on _Builder {
     final target = (function.kind as _Functions).targets.single;
     if (isolate == .fresh) sources.startsIsolates = true;
     if (isolate == .current) sources.receivesFromC = true;
+    if (isolate == .ofThread) sources.servesHandles = true;
     final entry = _entry(
       target.routine.declaration.name,
       native,
@@ -231,7 +245,7 @@ extension on _Builder {
         f._end(.of(f._result, result.word));
       },
     );
-    return _callOwn('_functionAt', [native], [_codeOf(entry)]);
+    return _codeOf(entry);
   }
 
   /// Where each argument starts in a message, in words, and how many words
@@ -256,7 +270,11 @@ extension on _Builder {
     native,
     hasContext: true,
     emit: (f, type, words) {
-      if (type.returnType is! VoidType) throw const _OutsideSlice();
+      // A handle belongs to the thread that made it.
+      if (type.returnType is! VoidType ||
+          type.formalParameters.any((p) => _isObject(p.type))) {
+        throw const _OutsideSlice();
+      }
       final (places, count) = _places(type);
       final context = words.last.word;
       final mailbox = f._integer(f._define(ReadCell(context, 2)));

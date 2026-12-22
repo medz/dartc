@@ -27,6 +27,40 @@ Fragment x64Throw(String symbol, {required String search}) {
   return Fragment.assembled(symbol, a.finish().text);
 }
 
+// The link of the suspended frames leads to the second word of a record.
+const _link = 11, _notedAt = noted - 1;
+
+/// [enterC], which leaves no frame, so that C returns to the program.
+/// [suspended] is where an isolate has the link, if there are several.
+Fragment x64EnterC(String symbol, {required int? suspended}) {
+  final a = X64Assembler().._loadLink(suspended);
+  for (final (i, r) in [...preservedWords, _fp, _sp].indexed) {
+    a.store(r, _word(i));
+  }
+  a
+    ..load(10, Memory(_sp))
+    ..store(10, _word(preservedWords.length + 2))
+    ..load(10, _word(-1))
+    ..jumpRegister(10);
+  return Fragment.assembled(symbol, a.finish().text);
+}
+
+/// [returnFromC].
+Fragment x64ReturnFromC(String symbol, {required int? suspended}) {
+  final a = X64Assembler().._loadLink(suspended);
+  for (final (i, r) in [...preservedWords, _fp, _sp].indexed) {
+    a.load(r, _word(i));
+  }
+  a
+    ..load(10, _word(preservedWords.length + 2))
+    ..binaryImmediate(.add, _sp, 8)
+    ..constant(_ax, 0)
+    ..jumpRegister(10);
+  return Fragment.assembled(symbol, a.finish().text);
+}
+
+Memory _word(int i) => Memory(_link, offset: 8 * (_notedAt + i));
+
 /// The [trampolines]: LEA and an indirect JMP for each.
 Fragment x64Trampolines(String symbol) {
   final a = X64Assembler();
@@ -41,6 +75,13 @@ Fragment x64Trampolines(String symbol) {
 }
 
 extension on X64Assembler {
+  void _loadLink(int? suspended) => load(
+    _link,
+    suspended == null
+        ? Memory.relative(suspendedFrames)
+        : Memory(_isolate, offset: suspended),
+  );
+
   /// LOCK CMPXCHG writes RDX to the word at RDI if that is RSI, and gives the
   /// old word in RAX.
   void _exchangeWord() {

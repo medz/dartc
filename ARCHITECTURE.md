@@ -1108,6 +1108,18 @@ A command with only listeners needs no suspended Dart frame across a C call.
 `NativeCallable.isolateGroupBound` is refused, as is every callback of a
 library, which C enters only by its exports.
 
+`NativeApi.initializeApiDLData` leads C to all functions of `dart_api_dl.h`,
+[written in Dart](pub/dartc_libraries/lib/ffi/api.dart). A handle is a place in
+a [table](pub/dartc_libraries/lib/ffi/handles.dart), and a call of C has a scope
+for it. A thread-specific value tells which isolate C is in. A finalizer runs in
+the collector. A handle that it deletes there leaves the table later.
+
+`Dart_PropagateError` leaves the functions of C. In a program with these
+functions, each call of C goes through `enterC`, which keeps the preserved
+registers and the return address in the record of the suspended frame. Going back
+there, the caller finds the error and throws it. An error without an exception
+ends the program instead, since no Dart code may catch it.
+
 The [resource caller](test/callbacks/resources.dart) borrows a C release
 function for the lifetime of its [native finalizer](src/sdk/std/lib/ffi/native_finalizer.dart#L345-L410).
 It detaches one token before explicit release. A second attachment survives

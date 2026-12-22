@@ -14,7 +14,13 @@ import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart'
     show CompileFailure, SourceProblem, Target;
 import 'package:dartc_aarch64/assembler.dart'
-    show arm64Bank, arm64CompareExchange, arm64Throw, arm64Trampolines;
+    show
+        arm64Bank,
+        arm64CompareExchange,
+        arm64EnterC,
+        arm64ReturnFromC,
+        arm64Throw,
+        arm64Trampolines;
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
@@ -182,6 +188,26 @@ final class ObjectPlan(
           id,
   };
 
+  /// How C enters each of the [selected] bodies that it calls.
+  Map<Declaration, CEntry> _callbackEntries(
+    Map<Declaration, MirFunction> selected, {
+    required bool hasIsolates,
+  }) => {
+    for (final MapEntry(:key, :value) in _mir.entries.entries)
+      if (selected.containsKey(key))
+        key: (
+          prototype: value.prototype,
+          mutex: null,
+          reentrantHeap: false,
+          rewinds: false,
+          isolate: hasIsolates
+              ? value.isolate
+              : value.isolate == .ofThread
+              ? .ofOnlyThread
+              : .current,
+        ),
+  };
+
   /// Selects the reachable command or throws [SsaRefusal] at its first unsupported declaration.
   Future<EmitCommand> command({
     required String identifier,
@@ -223,7 +249,8 @@ final class ObjectPlan(
     _code._split(selected, _mir.layouts);
     final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
     // A listener only posts a message, which runs outside the foreign call.
-    if (heap.isNotEmpty && reached.contains(checkCallbackThread)) {
+    if (heap.isNotEmpty &&
+        (_mir.servesHandles || reached.contains(checkCallbackThread))) {
       _nativeExits(selected);
     }
     final bindings = _bindingLayout(selected.values);
@@ -240,17 +267,7 @@ final class ObjectPlan(
             )
           : null,
       thread: thread,
-      entered: {
-        for (final MapEntry(:key, :value) in _mir.entries.entries)
-          if (selected.containsKey(key))
-            key: (
-              prototype: value.prototype,
-              mutex: null,
-              reentrantHeap: false,
-              rewinds: false,
-              isolate: hasIsolates ? value.isolate : .current,
-            ),
-      },
+      entered: _callbackEntries(selected, hasIsolates: hasIsolates),
       bindings: bindings,
       demands: assets,
       identifier: identifier,

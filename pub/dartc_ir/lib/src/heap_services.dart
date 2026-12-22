@@ -2,6 +2,9 @@ part of '../ssa.dart';
 
 // Functions of the collector that the libraries call.
 
+/// Whether the collector calls a function of C.
+const runningFinalizer = (library: 'dartc:runtime', name: 'insideRelease');
+
 /// Keeps a native registration until its target dies.
 const registerResource = (library: 'dartc:runtime', name: 'retainRegistration');
 

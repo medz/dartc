@@ -25,10 +25,8 @@ enum CAbi() {
   sysvX64;
 
   /// Classify both sides of a prototype. Darwin passes variable arguments in
-  /// words of the stack, the others like named ones. Handle lifetimes do not
-  /// follow the rules for these calls.
+  /// words of the stack, the others like named ones.
   NativeCall? classify(NativeSignature signature) {
-    if (signature.hasHandles) return null;
     final result = _classify(signature.result, result: true);
     if (result == null) return null;
     final arguments = <Placement>[];

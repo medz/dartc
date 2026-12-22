@@ -1,6 +1,7 @@
 /// SSA control flow shared by Dart MIR and native LIR.
 library;
 
+part 'src/c_values.dart';
 part 'src/heap_services.dart';
 part 'src/operation.dart';
 part 'src/throws.dart';
@@ -392,6 +393,9 @@ const commandError = (library: 'dartc:runtime', name: 'commandError');
 
 const nativeAllocate = (library: 'libc', name: 'malloc');
 const nativeFree = (library: 'libc', name: 'free');
+const makeThreadKey = (library: 'libc', name: 'pthread_key_create');
+const setThreadValue = (library: 'libc', name: 'pthread_setspecific');
+const threadValue = (library: 'libc', name: 'pthread_getspecific');
 
 const openLibrary = (library: 'libc', name: 'dlopen');
 const findSymbol = (library: 'libc', name: 'dlsym');
@@ -430,80 +434,6 @@ const trampolineDistance = 1 << 16;
 /// the third if it is the second, and returns the old value. The one step
 /// both acquires and releases.
 const compareExchange = (library: 'dartc:atomic', name: 'compareExchange');
-
-/// A C object at a byte offset. Its address is never a managed root.
-enum ForeignFormat() {
-  signed,
-  unsigned,
-  floating,
-  aggregate,
-  pointer,
-  none,
-}
-
-final class const ForeignStorage(final ForeignFormat format, final int bytes);
-
-/// The caller and callee see the same projection of a resolved C prototype.
-/// Each bank is floating (true) or integer (false), in memory order.
-final class const ForeignValue(
-  final ForeignStorage storage,
-  final List<bool> banks, {
-  required final int stride,
-  required final int? stack,
-  required final bool indirect,
-});
-
-/// What a function that C calls has as its isolate.
-enum EntryIsolate() {
-  /// The function runs where C got it, or needs none.
-  current,
-
-  /// The words of a trampoline lead to it.
-  ofContext,
-
-  /// It lasts as long as the call.
-  fresh,
-}
-
-final class const ForeignPrototype(
-  final List<ForeignValue> arguments,
-  final ForeignValue result,
-  final int stackBytes, {
-
-  /// Whether some arguments have no parameter that names them.
-  final bool variadic = false,
-
-  /// Whether C can run nothing of the program before it returns.
-  final bool leaf = false,
-
-  /// As [CallSignature.context].
-  final bool context = false,
-}) {
-  ForeignPrototype withContext() =>
-      ForeignPrototype(arguments, result, stackBytes, context: true);
-
-  int get arity =>
-      arguments.fold(0, (n, p) => n + p.banks.length) +
-      (result.indirect ? 1 : 0) +
-      (context ? 1 : 0);
-
-  CallSignature get registers {
-    final inputs = arguments.expand((p) => p.banks);
-    final composite = result.storage.format == .aggregate;
-    return CallSignature(
-      doubles: {
-        for (final (i, fp) in inputs.indexed)
-          if (fp) i,
-      },
-      returnsDouble: result.banks.firstOrNull ?? false,
-      indirectResult: result.indirect,
-      context: context,
-      resultLanes: composite
-          ? [for (final fp in result.banks) fp ? .floating : .word]
-          : const [],
-    );
-  }
-}
 
 /// The dominator tree of the blocks reachable from the first one.
 final class Dominators<O>(Iterable<BasicBlock<O>> body) {

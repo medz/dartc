@@ -40,6 +40,7 @@ final class _Codegen(
             ...threadImports(host: _host, adaptive: false),
             throwObject: 1,
             suspendNative: 1,
+            threadValue: 1,
             resumeNative: 1,
             currentThread: 0,
             if (target.system == .linux) linuxThreadId: 0,

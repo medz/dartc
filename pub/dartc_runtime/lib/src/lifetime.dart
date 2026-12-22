@@ -3,7 +3,6 @@ part of '../dartc_runtime.dart';
 /// A native registration owes one call until its release.
 /// A Dart delivery is optional and only becomes available to the event loop.
 const nextAttachment = (library: 'dartc:runtime', name: 'popDelivery');
-const runningFinalizer = (library: 'dartc:runtime', name: 'insideRelease');
 const closeResourcesAtExit = (library: 'dartc:runtime', name: 'shutdown');
 const _liveReference = (library: 'dartc:runtime', name: 'liveReference');
 const _releaseDue = (library: 'dartc:runtime', name: 'release');

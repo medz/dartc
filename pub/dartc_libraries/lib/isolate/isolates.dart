@@ -95,6 +95,7 @@ final class Isolate {
     );
     final mailbox = makeMailbox();
     start.send(mailbox, _controlId);
+    if (servesHandles()) joinThread();
     if (!startIsolate(mailbox)) {
       throw IsolateSpawnException('The system gives no thread');
     }

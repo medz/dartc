@@ -257,10 +257,10 @@ final class Release {
   // ignore_for_file: unused_field
   Object? _target;
   int _callback;
-  final int _token;
+  final int token;
   int _size;
 
-  Release._(this._target, this._callback, this._token, this._size);
+  Release._(this._target, this._callback, this.token, this._size);
 
   /// Calls the function at [callback] with [token] once: when [target] is not
   /// alive any more, or else when the program ends. [size] tells the collector
@@ -271,6 +271,9 @@ final class Release {
     addExternalBytes(size);
     return release;
   }
+
+  /// Whether the call is still to come.
+  bool get isDue => _callback != 0;
 
   void cancel() {
     addExternalBytes(-_size);
@@ -302,6 +305,27 @@ external int compareExchange(int address, int expected, int value);
 
 /// Whether some code of the program lets C send objects.
 external bool receivesFromC();
+
+/// Whether some code of the program lets C have handles.
+external bool servesHandles();
+
+/// Memory of C, which stays until [freeMemory].
+external int allocateMemory(int bytes);
+external void freeMemory(int address);
+
+/// Stores the key of a new word for each thread at [address].
+external void makeThreadKey(int address);
+external void setThreadValue(int key, int value);
+
+/// Lets C call this isolate back on the current thread, and on no other.
+external void claimThread();
+
+/// Whether the collector calls C right now.
+external bool isReleasing();
+
+/// Leaves this function and those of C that it is called from, up to where the
+/// program has called C.
+external Never returnFromC();
 
 /// Calls the function of C at [address], which must not call the program back in
 /// this isolate.

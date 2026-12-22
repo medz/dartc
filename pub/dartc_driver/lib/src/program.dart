@@ -192,6 +192,16 @@ void _addHelpers(
           : x64.x64Trampolines(adapters),
     );
   }
+  final suspended = isolates?.offsets[suspendedFrames];
+  for (final (id, arm, x) in [
+    (enterC, arm64EnterC, x64.x64EnterC),
+    (returnFromC, arm64ReturnFromC, x64.x64ReturnFromC),
+  ]) {
+    final symbol = _serviceSymbol(id);
+    if (!called.contains(symbol)) continue;
+    final make = target.architecture == .arm64 ? arm : x;
+    addService(make(symbol, suspended: suspended));
+  }
   if (target.system == .linux) {
     // The kernel's frame returns through an address, not through a call.
     if (called.contains(_serviceSymbol(watchStack))) {

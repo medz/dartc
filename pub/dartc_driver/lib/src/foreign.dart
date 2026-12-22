@@ -13,17 +13,32 @@ extension on ObjectPlan {
       // Successive exits from one activation never overlap. A nested entry
       // gets its own frame and record.
       final record = ValueId(next++);
+      final leaves = _mir.servesHandles;
+      final words = leaves ? noted + _preservedBank(_code.target).words + 3 : 3;
       BasicBlock<MirOp> wrap(BasicBlock<MirOp> b) {
         final first = b == body.blocks.first;
         if (!first && !calls(b)) return b;
-        final defs = <(ValueId, MirOp)>[if (first) (record, NewCells(3))];
+        final defs = <(ValueId, MirOp)>[if (first) (record, NewCells(words))];
         for (final d in b.definitions) {
           if (_callsBack(d.$2)) {
             final previous = ValueId(next++);
-            defs
-              ..add((previous, StaticCall(suspendNative, [record])))
-              ..add(d)
-              ..add((ValueId(next++), StaticCall(resumeNative, [previous])));
+            defs.add((previous, StaticCall(suspendNative, [record])));
+            if (leaves) {
+              final call = d.$2 as ForeignCall, through = ValueId(next++);
+              defs
+                ..add((
+                  ValueId(next++),
+                  WriteCell(record, noted - 1, call.address),
+                ))
+                ..add((through, FunctionReference(enterC)))
+                ..add((
+                  d.$1,
+                  ForeignCall(through, call.prototype, call.arguments),
+                ));
+            } else {
+              defs.add(d);
+            }
+            defs..add((ValueId(next++), StaticCall(resumeNative, [previous])));
           } else {
             defs.add(d);
           }
@@ -157,6 +172,7 @@ final class _ForeignTypes(Target target, final _Assets assets)
     NativeInteger() || NativeBoolean() => .unsigned,
     NativeFloating() => .floating,
     NativeCompound() => .aggregate,
+    NativeHandle() => .handle,
     NativePointer() => .pointer,
     NativeArray() || NativeVoid() => .none,
   }, t.size);

@@ -146,6 +146,7 @@ final class _Life._(
 // ignore: unused_element
 void _runIsolate(int mailbox) {
   adoptMailbox(mailbox);
+  if (servesHandles()) joinThread();
   onControl = (message) {
     final start = _open(message) as _Start;
     final life = _Life._known = _Life._(false, start.name);

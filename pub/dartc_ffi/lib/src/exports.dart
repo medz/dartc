@@ -61,7 +61,7 @@ List<CExport<T>> readCExports<T>(
           annotation.getField('symbol')?.toStringValue() ??
           function.displayName;
       final signature = _fixed(types, native);
-      if (signature == null) {
+      if (signature == null || signature.hasHandles) {
         reject('exporting a function of type $native');
       }
       final isPlain =
@@ -170,9 +170,9 @@ NativeSignature? lookupSignature(
 /// Whether a value of [native] is one of [type] in Dart.
 bool _fits(NativeType native, DartType declaration, DartType type) =>
     declaration.nullabilitySuffix == .none &&
-    type.nullabilitySuffix == .none &&
+    (type.nullabilitySuffix == .none || native is NativeHandle) &&
     switch (native) {
-      NativeHandle() => false,
+      NativeHandle() => type.isDartCoreObject,
       NativeVoid() => type is VoidType,
       NativeInteger() => type.isDartCoreInt,
       NativeBoolean() => type.isDartCoreBool,

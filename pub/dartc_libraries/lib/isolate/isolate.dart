@@ -3,4 +3,10 @@
 library dart.isolate;
 
 export 'package:dartc_libraries/isolate/internal.dart'
-    hide closeNativePort, nativePortOf, openNativePort, postCObject;
+    hide
+        closeNativePort,
+        nativePortOf,
+        openNativePort,
+        portOf,
+        postCObject,
+        postInteger;

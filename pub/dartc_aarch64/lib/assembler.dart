@@ -1,6 +1,8 @@
 import 'package:dartc_ir/ssa.dart'
     show
         compareExchange,
+        noted,
+        suspendedFrames,
         trampolineBytes,
         trampolineCount,
         trampolineDataBytes,
@@ -414,31 +416,70 @@ const arm64Bank = (words: 17, step: 8);
 /// what the handler's frame holds in the registers' place.
 Fragment arm64Throw(String symbol, {required String search}) {
   final a = Arm64Assembler();
-  void bank({required bool load}) {
-    void pair(int t, int u, int at) =>
-        a._emit(a64.pair(t, u, a64.sp, at, load: load));
-    for (var i = 0; i < 8; i += 2) {
-      pair(19 + i, 20 + i, i);
-      pair(a64.d0 + 8 + i, a64.d0 + 9 + i, 9 + i);
-    }
-    a._emit((load ? a64.loadWord : a64.store)(27, a64.sp, 8));
-  }
-
   a
     ..pushFrame()
     .._emit(a64.addImmediate(a64.frame, a64.sp, 0))
     .._emit(a64.subImmediate(a64.sp, a64.sp, 160));
-  bank(load: false);
+  a._bank(a64.sp, 0, load: false);
   a
     .._emit(a64.addImmediate(1, a64.sp, 0))
     ..mov(2, a64.frame)
     ..call(search);
-  bank(load: true);
+  a._bank(a64.sp, 0, load: true);
   a
     .._emit(a64.pair(a64.frame, 1, a64.sp, 17, load: true))
     .._emit(a64.addImmediate(a64.sp, 1, 0))
     ..jumpRegister(0);
   return Fragment.assembled(symbol, a.finish().text);
+}
+
+// The link of the suspended frames leads to the second word of a record.
+const _link = 17, _notedAt = noted - 1;
+
+/// [enterC], which leaves no frame, so that C returns to the program.
+/// [suspended] is where an isolate has the link, if there are several.
+Fragment arm64EnterC(String symbol, {required int? suspended}) {
+  final a = Arm64Assembler().._loadLink(suspended);
+  a._bank(_link, _notedAt, load: false);
+  a
+    .._emit(a64.addImmediate(16, a64.sp, 0))
+    .._emit(a64.pair(a64.frame, 16, _link, _notedAt + 17, load: false))
+    .._emit(a64.store(30, _link, _notedAt + 19))
+    ..load(16, _link, 8 * (_notedAt - 1))
+    ..jumpRegister(16);
+  return Fragment.assembled(symbol, a.finish().text);
+}
+
+/// [returnFromC].
+Fragment arm64ReturnFromC(String symbol, {required int? suspended}) {
+  final a = Arm64Assembler().._loadLink(suspended);
+  a._bank(_link, _notedAt, load: true);
+  a
+    .._emit(a64.pair(a64.frame, 16, _link, _notedAt + 17, load: true))
+    .._emit(a64.addImmediate(a64.sp, 16, 0))
+    ..load(30, _link, 8 * (_notedAt + 19))
+    ..constant(0, 0)
+    ..ret();
+  return Fragment.assembled(symbol, a.finish().text);
+}
+
+extension on Arm64Assembler {
+  void _loadLink(int? suspended) {
+    if (suspended == null) address(_link, suspendedFrames);
+    load(_link, suspended == null ? _link : 28, suspended ?? 0);
+  }
+
+  /// Moves the preserved registers to or from the words after [first] at
+  /// [base].
+  void _bank(int base, int first, {required bool load}) {
+    void pair(int t, int u, int at) =>
+        _emit(a64.pair(t, u, base, first + at, load: load));
+    for (var i = 0; i < 8; i += 2) {
+      pair(19 + i, 20 + i, i);
+      pair(a64.d0 + 8 + i, a64.d0 + 9 + i, 9 + i);
+    }
+    _emit((load ? a64.loadWord : a64.store)(27, base, first + 8));
+  }
 }
 
 /// [compareExchange] for every ARMv8-A processor. LSE has one instruction for

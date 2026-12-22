@@ -76,6 +76,9 @@ bool _isForeignObject(DartType type) =>
         type.nullabilitySuffix == .none &&
         _isCompound(type.element);
 
+/// Whether C has a handle for a value of [type].
+bool _isObject(DartType type) => type is InterfaceType && type.isDartCoreObject;
+
 /// Values that C and Dart hold differently.
 extension on _Builder {
   _Field _foreignField(_Class cls, String name) => cls.fields.entries
@@ -115,6 +118,7 @@ extension on _Builder {
   /// to outlive the call is [kept].
   ValueId _toC(_Typed value, DartType type, List<ValueId> kept) {
     final taken = _parameter(type, value);
+    if (_isObject(type)) return _callOwn('_newLocal', const [], [taken]).word;
     if (_ffi(type, 'Pointer')) return _readForeign(taken, 'address').word;
     if (_isForeignObject(type)) {
       final (:owner, :address) = _compoundSpan(taken);
@@ -127,6 +131,9 @@ extension on _Builder {
   /// The value of the type [type] that C gives in [word].
   _Typed _fromC(ValueId word, DartType type) {
     if (type is VoidType || type.isDartCoreNull) return _null;
+    if (_isObject(type)) {
+      return _callOwn('_objectOf', const [], [_integer(word)]);
+    }
     if (_ffi(type, 'Pointer')) return _pointerTo(type, word);
     if (!_isForeignObject(type)) {
       return .of(_declared(type) ?? (throw const _OutsideSlice()), word);
@@ -156,6 +163,13 @@ extension on _Builder {
     List<_Typed> args,
   ) {
     final kept = <ValueId>[];
+    final hasHandles =
+        prototype.result.isHandle || prototype.arguments.any((a) => a.isHandle);
+    final scopes = hasHandles
+        ? _callOwn('_enterC', const [], const [])
+        : prototype.leaf
+        ? null
+        : _aroundC('_enterC', const [], _Value.integer);
     final words = [
       for (final (i, a) in args.indexed)
         _toC(a, type.formalParameters[i].type, kept),
@@ -164,8 +178,33 @@ extension on _Builder {
     for (final owner in kept) {
       _define(KeepAlive(owner));
     }
+    if (prototype.result.isHandle) {
+      final object = _callOwn('_leaveWith', const [], [
+        _integer(result),
+        scopes!,
+      ]);
+      return _checked(type.returnType, object);
+    }
+    if (hasHandles) {
+      _callOwn('_leaveC', const [], [scopes!]);
+    } else if (scopes != null) {
+      _aroundC('_leaveC', [scopes], _Value.nullValue);
+    }
     return _fromC(result, type.returnType);
   }
+
+  /// Calls the function [name] of the library if C has functions for handles,
+  /// which a call without any can use too.
+  _Typed _aroundC(String name, List<_Typed> args, _Kind result) => _defer(
+    (library: 'dartc:callbacks', name: name),
+    args,
+    result,
+    (f, given) => f.sources._servesHandles
+        ? f._callOwn(name, const [], given)
+        : result == _Value.integer
+        ? f._number(0)
+        : f._null,
+  );
 
   /// Reads the [field] of C that starts [at] so many bytes into [bytes], or
   /// writes [value] there.
@@ -333,12 +372,21 @@ extension on _Builder {
         isCallable: target.name == 'isolateLocal',
       ),
       'listener' => _listener(type as FunctionType, args.first),
-      '_onAnyThread' => _wordFunction(
+      '_codeAnywhere' => _wordFunction(
         type as FunctionType,
         args.first,
         .current,
       ),
-      '_asVisitor' => _wordFunction(type as FunctionType, args.first, .fresh),
+      '_codeInIsolate' => _wordFunction(
+        type as FunctionType,
+        args.first,
+        .ofThread,
+      ),
+      '_codeOfVisitor' => _wordFunction(
+        type as FunctionType,
+        args.first,
+        .fresh,
+      ),
       '_sizeOf' => _number(_sizeOf(type)),
       '_isSigned' => _flag(sources.foreign!.storage(type)?.format == .signed),
       '_compoundAt' => _compoundAt(type, args[0], args[1]),
