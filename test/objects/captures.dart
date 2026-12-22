@@ -179,4 +179,19 @@ void main(List<String> args) {
         if ((i, limit) case (final x, final y) when x.isEven) () => x * y + i,
   ];
   print([for (final read in readers()) read()]);
+  loopsOver();
+}
+
+/// A loop can assign each element to a variable that was there before.
+void loopsOver() {
+  int? n;
+  final loop = () {
+    for (n in [5, 6]) {}
+  };
+  loop();
+  var last = 0;
+  for (last in [1, 2, 3]) {
+    if (last == 2) break;
+  }
+  print('$n $last');
 }

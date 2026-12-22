@@ -414,6 +414,12 @@ final class _CapturePlan(final Element root, final _Closures closures)
       _write(node.element, node);
 
   @override
+  void visitForEachPartsWithIdentifier(ForEachPartsWithIdentifier node) {
+    _write(node.identifier.element, node);
+    super.visitForEachPartsWithIdentifier(node);
+  }
+
+  @override
   void visitFunctionExpression(FunctionExpression node) {
     final child = node.declaredFragment?.element;
     if (child is! LocalFunctionElement) return;
