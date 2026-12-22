@@ -158,37 +158,32 @@ extension on _Emitter {
     final (id, op) = ops[i];
     final next = ops[i + 1];
     if (op is SubProductI64) return _indexed(id, op, next);
-    if (alloc.byteAddress(ops[i], next) case (final base, final index)) {
-      return Memory(base, index: index);
-    }
-    return null;
+    return switch (alloc.indexedAccess(ops[i], next)) {
+      (:final base, :final index, width: _, :final offset) => Memory(
+        base,
+        index: index,
+        offset: offset,
+      ),
+      null => null,
+    };
   }
 
   Memory? _indexed(ValueId id, SubProductI64 op, (ValueId, WordOp) next) {
     final (out, access) = next;
-    final (address, width, offset) = switch (access) {
-      LoadWord(:final address, :final width, :final offset) => (
-        address,
-        width,
-        offset,
-      ),
-      LoadReference(:final address, :final offset) => (
-        address,
-        AccessWidth.word,
-        offset,
-      ),
+    final (address, offset) = switch (access) {
+      LoadWord(:final address, :final offset) ||
+      LoadReference(:final address, :final offset) => (address, offset),
       // A spilled index and the stored value would share one scratch register.
-      StoreWord(:final address, width: .word, :final offset)
+      StoreWord(:final address, :final offset)
           when alloc.locations[op.left]?.isRegister ?? false =>
-        (address, AccessWidth.word, offset),
-      _ => (null, null, 0),
+        (address, offset),
+      _ => (null, 0),
     };
     if (address == id && alloc.uses(id) == 1) {
       final store = access is StoreWord;
       if (!store && alloc.uses(out) == 0) return null;
       final factor = alloc.constants[op.right];
       if (store && factor != null && factor > 0) return null;
-      if (width != .word && (width != .half || factor != -2)) return null;
       final shift = _shift(factor?.abs());
       if (shift == null || shift > 3) return null;
       final place = store ? null : alloc.locations[out]!;

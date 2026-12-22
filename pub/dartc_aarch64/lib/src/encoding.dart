@@ -288,20 +288,23 @@ int pair(
     n << 5 |
     (t1 & 31);
 
-/// `ldr Xt, [Xn, Xm, lsl #3]` for a word index, or no shift for bytes.
-int wordAtIndex(int t, int n, int m, {required bool words, bool load = true}) =>
-    0xf8206800 |
+/// Loads or stores the low [bytes] bytes of [t] at [n] plus [m], which counts
+/// accesses where [scaled] and otherwise bytes. A load clears the rest.
+int atIndex(
+  int t,
+  int n,
+  int m,
+  int bytes, {
+  required bool load,
+  bool scaled = false,
+}) =>
+    0x38206800 |
+    (bytes.bitLength - 1) << 30 |
     (load ? 1 << 22 : 0) |
     m << 16 |
-    (words ? 1 << 12 : 0) |
+    (scaled ? 1 << 12 : 0) |
     n << 5 |
     t;
-
-int byteAtIndex(int t, int n, int m, {required bool load}) =>
-    0x38206800 | (load ? 1 << 22 : 0) | m << 16 | n << 5 | t;
-
-/// `ldrh Wt, [Xn, Xm, lsl #1]` zero extends one halfword.
-int halfAtIndex(int t, int n, int m) => 0x78607800 | m << 16 | n << 5 | t;
 
 /// `str` or `ldr` of one register that moves [n] by [bytes] before or after.
 int indexed(

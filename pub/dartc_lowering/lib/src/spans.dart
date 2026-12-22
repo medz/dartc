@@ -39,7 +39,8 @@ extension on _Lowering {
   AccessWidth _widthOf(int bytes) =>
       AccessWidth.values.firstWhere((width) => width.bytes == bytes);
 
-  // The address may be all that is left of an object otherwise.
+  // The address may be all that is left of an object otherwise. What is the
+  // same for each access goes into its offset.
   (ValueId, int) _spanPlace(
     ValueId owner,
     ValueId address,
@@ -55,14 +56,14 @@ extension on _Lowering {
       ),
       _ => (address, 0),
     };
-    final at = start + (_bounds.literal(index) ?? _farOffset) * scale;
-    if (at < _farOffset) return (base, at);
+    final (from, count) = _distance(index);
+    final at = start + count * scale, isNear = at >= 0 && at < _farOffset;
+    if (isNear && from == null) return (base, at);
+    final (to, by, offset) = isNear ? (base, from!, at) : (address, index, 0);
     final place = _add(
-      scale == 1
-          ? AddI64(address, index)
-          : SubProductI64(address, index, _number(-scale)),
+      scale == 1 ? AddI64(to, by) : SubProductI64(to, by, _number(-scale)),
     );
-    return (place, 0);
+    return (place, offset);
   }
 
   WordOp _writeSpan(WriteSpan op) {

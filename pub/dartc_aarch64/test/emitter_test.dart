@@ -37,7 +37,7 @@ void main() {
     _acquire,
   );
   test('the System V thread pointer comes from TPIDR_EL0', _thread);
-  test('a halfword index scales by two and zero extends', _indexHalfword);
+  test('an access of any width takes its index in a register', _indexed);
   _floatingTests();
 
   test(
@@ -406,30 +406,37 @@ void _acquire() {
   expect(words.where((w) => w & 0xfffffc00 == 0x88dffc00), hasLength(2));
 }
 
-void _indexHalfword() {
+void _indexed() {
   const v = ValueId.new;
-  for (final scale in [-2, -1]) {
-    final f = LirFunction(
-      (library: 'test', name: 'unit'),
-      [
-        BasicBlock(
-          const BlockId(0),
-          [v(0), v(1)],
-          [
-            (v(2), ConstI64(scale)),
-            (v(3), SubProductI64(v(0), v(1), v(2))),
-            (v(4), LoadWord(v(3), .half)),
-          ],
-          Return(v(4)),
+  final all = [v(0), v(1), v(2)];
+  // LDR and STR of X0 plus X1, which counts accesses where bit 12 is set.
+  for (final (width, scale, load, store) in [
+    (AccessWidth.half, 2, 0x78617800, 0x78217802),
+    (AccessWidth.word32, 1, 0xb8616800, 0xb8216802),
+    (AccessWidth.word32, 4, 0xb8617800, 0xb8217802),
+    (AccessWidth.word, 1, 0xf8616800, 0xf8216802),
+  ]) {
+    for (final (access, word) in [
+      (LoadWord(v(4), width), load),
+      (StoreWord(v(4), v(2), width), store),
+    ]) {
+      final definitions = [
+        (v(3), ConstI64(-scale)),
+        (
+          v(4),
+          scale == 1 ? AddI64(v(0), v(1)) : SubProductI64(v(0), v(1), v(3)),
         ),
-      ],
-    );
-    // LDRH W0, [X0, X1, LSL #1] is invalid for a byte offset.
-    final words = _words(f);
-    if (scale == -2) {
-      expect(words, [0x78617800, 0xd65f03c0]);
-    } else {
-      expect(words, isNot(contains(0x78617800)));
+        (v(5), access),
+      ];
+      final result = access is LoadWord ? v(5) : v(2);
+      final block = BasicBlock(
+        const BlockId(0),
+        all,
+        definitions,
+        Return(result),
+      );
+      final f = LirFunction((library: 'test', name: 'at'), [block]);
+      expect(_words(f).first, word);
     }
   }
 }

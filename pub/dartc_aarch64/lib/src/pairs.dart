@@ -33,10 +33,12 @@ extension on FunctionEmitter {
       .and => Logic.and,
       .xor => Logic.eor,
     };
+    int word({required bool load}) =>
+        atIndex(_left, u.base, u.index, 8, load: load, scaled: u.words);
     _words
-      ..add(wordAtIndex(_left, u.base, u.index, words: u.words))
+      ..add(word(load: true))
       ..add(change.registers(_left, _left, u.mask))
-      ..add(wordAtIndex(_left, u.base, u.index, words: u.words, load: false));
+      ..add(word(load: false));
   }
 
   int _combine(List<(ValueId, WordOp)> defs, int i) {
@@ -378,14 +380,18 @@ extension on FunctionEmitter {
     final (firstId, first) = current;
     final (second, op) = next;
     if (_clearBits(current, next)) return true;
-    if (_allocation.byteAddress(current, next) case (final base, final index)) {
+    if (_allocation.indexedAccess(current, next) case (
+      :final base,
+      :final index,
+      :final width,
+      offset: 0,
+    )) {
       if (op is StoreWord) {
-        _words.add(
-          byteAtIndex(_wordRegister(op.value), base, index, load: false),
-        );
+        final value = _wordRegister(op.value);
+        _words.add(atIndex(value, base, index, width.bytes, load: false));
       } else {
         final d = _target(second);
-        _words.add(byteAtIndex(d, base, index, load: true));
+        _words.add(atIndex(d, base, index, width.bytes, load: true));
         _write(second, d);
       }
       return true;
@@ -396,22 +402,17 @@ extension on FunctionEmitter {
     return _pairAt(current, next);
   }
 
-  /// One word or halfword at a scaled index. A spilled index and a spilled
-  /// value would need the same scratch register.
+  /// An access at a scaled index. A spilled index and a spilled value would
+  /// need the same scratch register.
   bool _atIndex(ValueId at, SubProductI64 sum, ValueId id, WordOp op) {
-    final scale = _allocation.constants[sum.right];
     final (address, width) = switch (op) {
-      LoadWord(:final address, :final width, offset: 0) => (address, width),
+      LoadWord(:final address, :final width, offset: 0) ||
+      StoreWord(:final address, :final width, offset: 0) => (address, width),
       LoadReference(:final address, offset: 0) => (address, AccessWidth.word),
-      StoreWord(:final address, width: .word, offset: 0) => (
-        address,
-        AccessWidth.word,
-      ),
-      _ => (null, null),
+      _ => (null, AccessWidth.word),
     };
-    final half = width == .half && scale == -2;
-    if (address != at ||
-        !half && (width != .word || scale != -8 && scale != -1)) {
+    final bytes = width.bytes;
+    if (address != at || _allocation.constants[sum.right] != -bytes) {
       return false;
     }
     if (op case StoreWord(:final value)) {
@@ -424,25 +425,14 @@ extension on FunctionEmitter {
         return false;
       }
       final base = _read(sum.from, _left), index = _read(sum.left, _right);
-      _words.add(
-        wordAtIndex(
-          _wordRegister(value),
-          base,
-          index,
-          words: scale == -8,
-          load: false,
-        ),
-      );
+      final t = _wordRegister(value);
+      _words.add(atIndex(t, base, index, bytes, load: false, scaled: true));
       return true;
     }
     if (_allocation.uses(id) == 0) return false;
     final d = _target(id);
     final base = _read(sum.from, _left), index = _read(sum.left, _right);
-    _words.add(
-      half
-          ? halfAtIndex(d, base, index)
-          : wordAtIndex(d, base, index, words: scale == -8),
-    );
+    _words.add(atIndex(d, base, index, bytes, load: true, scaled: true));
     _write(id, d);
     return true;
   }
