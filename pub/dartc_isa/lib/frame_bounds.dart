@@ -15,7 +15,7 @@ int integerFrameBound(LirFunction body) {
         // No bank passes fewer than six arguments or returns fewer than
         // seven results in registers.
         final arguments = op.arguments.length - 6;
-        final results = op.signature.resultBanks.length - 7;
+        final results = op.signature.resultLanes.length - 7;
         bytes += 16 * ((max(0, max(arguments, results)) + 1) ~/ 2);
       }
       if (op is CallDirect && (op.capture?.isNotEmpty ?? true)) captures = true;

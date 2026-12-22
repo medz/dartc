@@ -15,7 +15,12 @@ enum _ExceptionKind() {
   int get bit => 1 << index;
 }
 
+/// The exceptions that a caller can take back, and the frame cells that
+/// tell it which one there was.
 final class _CatchMode(final int bits) implements _Kind {
+  @override
+  List<Lane> get lanes => const [.address];
+
   @override
   String get key => 'catch$bits';
 }
@@ -63,11 +68,16 @@ extension on _Builder {
       h.throws.add((_current, [..._values(h.variables), value]));
     } else if (_callback?.exceptional case final result?) {
       _current.cold = true;
-      _current.end = Return(_define(IntLiteral(result)));
+      _current.end = Return(_literal(result));
     } else if (_inherited & kind.bit != 0) {
-      _define(WriteCell(_exceptionOut!, 0, _define(IntLiteral(kind.tag))));
+      _define(WriteCell(_exceptionOut!, 0, _literal(kind.tag)));
       _define(WriteCell(_exceptionOut!, 1, value));
-      _current.end = Return(_define(IntLiteral(0)));
+      final result = _zero(sources._resultOf(element));
+      _current.end = Return(
+        result.lanes.length == 1
+            ? result.word
+            : _define(ConstructRecord(result.lanes)),
+      );
     } else {
       throw const _OutsideSlice();
     }
@@ -79,22 +89,21 @@ extension on _Builder {
   }
 
   Never _sourceThrow(Expression e) {
-    final kind = _kind(e);
+    final value = _expression(e), kind = value.kind;
     if (kind == _Value.integer &&
         _catchBits & _ExceptionKind.integer.bit != 0) {
-      _raise(_ExceptionKind.integer, _expression(e));
+      _raise(_ExceptionKind.integer, value.word);
     }
     if (_catchBits & _ExceptionKind.other.bit != 0 &&
         const {_Value.boolean, _Value.floating, _Value.string}.contains(kind)) {
-      // None of the typed handlers match these values. Evaluation still
-      // precedes the throw, but the native caller cannot see its payload.
-      _expression(e);
-      _raise(_ExceptionKind.other, _define(IntLiteral(0)));
+      // None of the typed handlers match these values, and the native caller
+      // cannot see the payload.
+      _raise(_ExceptionKind.other, _literal(0));
     }
     if (!executable || _catchBits != 0 && kind != _Value.integer) {
       throw const _OutsideSlice();
     }
-    _uncaught(e);
+    _uncaught(value);
   }
 
   /// A [wildcard](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.7/wildcard-variables/feature-specification.md#L116-L138)
@@ -139,14 +148,14 @@ extension on _Builder {
       ..addAll(outer);
     for (final h in own.values.toSet()) {
       if (h.throws.isEmpty) continue;
-      final block = _block(variables.length + 1);
+      final block = _block(h.throws.first.$2.length);
       for (final (from, args) in h.throws) {
         from.end = Jump(Edge(block.id, args));
       }
       _enter(block, variables, block.parameters);
       final p = h.clause.exceptionParameter?.declaredFragment?.element;
       if (p != null && _int(p.type)) {
-        _initialize(p, _Value.integer, block.parameters.last);
+        _initialize(p, _integer(block.parameters.last));
       } else if (_cells.containsKey(p)) {
         throw const _OutsideSlice();
       }
@@ -159,42 +168,43 @@ extension on _Builder {
     return false;
   }
 
-  ValueId _staticCall(
-    ExecutableElement target,
-    List<_Kind> types,
-    List<ValueId> args,
-  ) {
-    final factory = _valueType(target.returnType) == _Value.function;
-    if (factory) {
-      closures.factory(target);
+  /// Calls [target] with one value for each of its parameters.
+  _Typed _staticCall(ExecutableElement target, List<_Typed> args) {
+    final result = sources._resultOf(target);
+    if (result is _Functions) {
       final plan = closures.plan(target);
-      final area = _newContext(plan);
-      types = [...types, plan.traced ? _Value.heapContext : _Value.context];
-      args = [...args, area];
+      args = [
+        ...args,
+        .of(
+          plan.traced ? _Value.heapContext : _Value.context,
+          _newContext(plan),
+        ),
+      ];
     }
+    final types = [for (final a in args) a.kind];
+    final words = [for (final a in args) ...a.lanes];
+    final signature = _callSignature(types, result);
     if (_binding(target) && _catchBits != 0) {
       sources.caughtGetters.add(declarationOf(target));
     }
-    final bits = target.library.isInSdk || _binding(target) ? 0 : _catchBits;
-    if (bits == 0 || sources._nonthrowingLeaf(target)) {
-      return _define(
-        StaticCall(
-          request(target, types),
-          args,
-          signature: _callSignature(target, types, executable: executable),
-        ),
-      );
-    }
-    if (target.returnType.isDartCoreDouble ||
-        _recordWidth(target.returnType) != 0) {
-      throw const _OutsideSlice();
-    }
-    return _catching(
-      request(target, [...types, _CatchMode(bits)]),
-      args,
-      _callSignature(target, types, executable: executable),
-      bits,
-    );
+    final bits = _binding(target) ? 0 : _catchBits;
+    final call = bits == 0 || sources._nonthrowingLeaf(target)
+        ? _define(
+            StaticCall(request(target, types), words, signature: signature),
+          )
+        : _catching(
+            request(target, [...types, _CatchMode(bits)]),
+            words,
+            signature,
+            bits,
+          );
+    final width = result.lanes.length;
+    return _Typed(result, [
+      if (width == 1)
+        call
+      else
+        for (var i = 0; i < width; i++) _define(ProjectRecord(call, i)),
+    ]);
   }
 
   ValueId _catching(
@@ -206,7 +216,7 @@ extension on _Builder {
     // The payload comes back in the status cells, so the result register
     // holds only what the call returns.
     final status = _define(NewCells(2));
-    _define(WriteCell(status, 0, _define(IntLiteral(0))));
+    _define(WriteCell(status, 0, _literal(0)));
     final value = _define(
       StaticCall(id, [...args, status], signature: signature),
     );
@@ -225,7 +235,7 @@ extension on _Builder {
         if (bits & k.bit != 0) k,
     ];
     for (final k in failures) {
-      final test = _define(WordEquals(tag, _define(IntLiteral(k.tag))));
+      final test = _define(WordEquals(tag, _literal(k.tag)));
       final yes = _block(), no = _block();
       _current.end = Branch(test, Edge(yes.id), Edge(no.id));
       _current = yes;
@@ -246,32 +256,27 @@ extension on _Builder {
     }
   }
 
-  /// No handler can catch [e] outside every try statement of a closed
+  /// No handler can catch [value] outside every try statement of a closed
   /// program, so the isolate ends with the text of the thrown object.
   /// [Throw](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11747-L11790)
-  Never _uncaught(Expression e) {
+  Never _uncaught(_Typed value) {
     if (_tries != 0) throw const _OutsideSlice();
-    final kind = _kind(e);
-    final value = _expression(e);
-    if (kind == _Value.managed || kind is _Instances && kind.nullable) {
-      final present = _define(
-        WordEquals(_define(IsNull(value)), _define(IntLiteral(0))),
-      );
-      _require(present, .typeError, 'TypeError');
+    if (_isNull(value) case final absent?) {
+      _require(_define(_isZero(absent)), .typeError, 'TypeError');
     }
-    if (kind == _Value.integer) {
+    if (value.kind == _Value.integer) {
       final text = _define(
-        IntegerText(['Unhandled exception:\n', '\n'], [value]),
+        IntegerText(['Unhandled exception:\n', '\n'], [value.word]),
       );
-      _exit(_define(StaticCall(commandError, [text])));
+      _stop(_define(StaticCall(commandError, [text])));
       throw const _Abrupt();
     }
     final message = _concatenate([
-      _stringConstant('Unhandled exception:\n'),
-      _stringOf(value, kind),
-      _stringConstant('\n'),
+      _text('Unhandled exception:\n').word,
+      _stringOf(value).word,
+      _text('\n').word,
     ]);
-    _exit(_define(WriteString(message, error: true)));
+    _stop(_define(WriteString(message.word, error: true)));
     throw const _Abrupt();
   }
 }

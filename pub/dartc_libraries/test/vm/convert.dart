@@ -155,7 +155,7 @@ void _checkBase64() {
   }
   expect(base64.normalize('-_%2BA'), '+/+A');
   expect(base64.normalize('AA%3d%3D'), 'AA==');
-  expect(base64.normalize('AAA'), 'AAA=');
+  expect(base64.normalize('x_AA*', 1, 4), 'x/AA=*');
   expect(() => base64.normalize('AA='), throwsFormatException);
 }
 

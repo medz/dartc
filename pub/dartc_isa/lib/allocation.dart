@@ -155,10 +155,17 @@ base class RegisterAllocation(
     for (var changed = true; changed;) {
       final before = references.length;
       for (final block in function.blocks) {
+        var lanes = const <Lane>[];
         for (final (id, operation) in block.definitions) {
+          if (operation
+              case CallDirect(:final signature) ||
+                  CallAddress(abi: final signature?)) {
+            lanes = signature.resultLanes;
+          }
           if (switch (operation) {
             LoadReference() || ObjectAddress() => true,
             CallDirect(:final signature) => signature.returnsReference,
+            ResultLane(:final index) => lanes[index].traced,
             CopyI64(:final value) => references.contains(value),
             SelectI64(:final ifTrue, :final ifFalse) =>
               references.contains(ifTrue) || references.contains(ifFalse),

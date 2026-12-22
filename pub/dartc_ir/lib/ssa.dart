@@ -12,6 +12,35 @@ extension type const ValueId(int index) {}
 /// Identifies a control-flow destination within a function.
 extension type const BlockId(int index) {}
 
+/// Scalar binary64 arithmetic. Each operation rounds separately, including
+/// a product whose result is added to another value.
+enum FloatArithmetic() {
+  add,
+  subtract,
+  multiply,
+  divide,
+}
+
+/// What a word is to the register allocator and the collector.
+enum Lane() {
+  /// Bits that only the operations on them interpret.
+  word,
+
+  /// The bits of a double.
+  floating,
+
+  /// An object, or zero.
+  pointer,
+
+  /// Any value in one word, which can be an object.
+  general,
+
+  /// An address that keeps nothing alive.
+  address;
+
+  bool get traced => this == pointer || this == general;
+}
+
 /// Logical register classes for a call. Dart signatures also describe
 /// records and managed roots. A C prototype supplies the result lanes
 /// or an indirect result. The ISA assigns physical registers, and words of
@@ -19,14 +48,30 @@ extension type const BlockId(int index) {}
 final class const CallSignature({
   final Set<int> doubles = const {},
   final bool returnsDouble = false,
-  final Map<int, int> recordParameters = const {},
-  final int recordResult = 0,
   final Set<int> references = const {},
   final bool returnsReference = false,
   final bool indirectResult = false,
-  final List<bool> resultBanks = const [],
+  final List<Lane> resultLanes = const [],
 }) {
-  bool get carriesRecords => recordResult != 0 || recordParameters.isNotEmpty;
+  /// The call that passes [parameters] and returns [results]. What it returns
+  /// in [returnsDouble] and [returnsReference] is the first of several.
+  new lanes(List<Lane> parameters, List<Lane> results)
+    : this(
+        doubles: {
+          for (final (i, lane) in parameters.indexed)
+            if (lane == .floating) i,
+        },
+        references: {
+          for (final (i, lane) in parameters.indexed)
+            if (lane.traced) i,
+        },
+        returnsDouble: results.firstOrNull == .floating,
+        returnsReference: results.firstOrNull?.traced ?? false,
+        resultLanes: results.length == 1 ? const [] : results,
+      );
+
+  /// Whether the call returns a record or a C aggregate, lane by lane.
+  bool get returnsLanes => resultLanes.isNotEmpty;
 }
 
 /// Value numbers are local to one function. Each parameter and definition
@@ -452,7 +497,9 @@ final class const ForeignPrototype(
       },
       returnsDouble: result.banks.firstOrNull ?? false,
       indirectResult: result.indirect,
-      resultBanks: composite ? result.banks : const [],
+      resultLanes: composite
+          ? [for (final fp in result.banks) fp ? .floating : .word]
+          : const [],
     );
   }
 }

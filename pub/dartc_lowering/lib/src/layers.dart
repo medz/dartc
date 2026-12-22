@@ -21,7 +21,7 @@ final class _Layers(final int tag, final int fields) {
   static _Layers? recognize(MirFunction body) {
     if (body.parameters.length != 1 ||
         !body.signature.returnsReference ||
-        body.signature.carriesRecords ||
+        body.signature.returnsLanes ||
         body.signature.references.isNotEmpty ||
         body.signature.doubles.isNotEmpty) {
       return null;

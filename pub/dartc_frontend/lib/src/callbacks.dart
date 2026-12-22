@@ -28,6 +28,15 @@ final class _Callback(
   }
 }
 
+/// A NativeCallable. The registration itself is known, so it has no word.
+final class _Registration(final _Callback action) implements _Kind {
+  @override
+  List<Lane> get lanes => const [];
+
+  @override
+  String get key => 'native${action.slot}';
+}
+
 extension on _Builder {
   /// A registration in a loop must close before the next iteration. Only a
   /// straight-line tail up to the close establishes that property here.
@@ -54,7 +63,7 @@ extension on _Builder {
     return false;
   }
 
-  (ExecutableElement, _Value, int?) _callbackSignature(
+  (ExecutableElement, _Kind, int?) _callbackSignature(
     InstanceCreationExpression init,
     DartType native,
     bool listener,
@@ -73,11 +82,11 @@ extension on _Builder {
     };
     if (native is! FunctionType ||
         target.isExternal ||
-        !_signature(target, true) ||
+        !sources._supports(target) ||
         target.formalParameters.length != 1) {
       throw const _OutsideSlice();
     }
-    final argument = _valueType(target.formalParameters.single.type);
+    final argument = sources._declared(target.formalParameters.single.type);
     if (argument != _Value.integer && argument != _Value.nativeAddress) {
       throw const _OutsideSlice();
     }
@@ -106,7 +115,7 @@ extension on _Builder {
     return (target, argument!, exceptional);
   }
 
-  ValueId _register(VariableElement variable, InstanceCreationExpression init) {
+  _Typed _register(VariableElement variable, InstanceCreationExpression init) {
     final creation = init.constructorName;
     final type = init.staticType;
     if (element != sources.entry ||
@@ -157,15 +166,16 @@ extension on _Builder {
         target is LocalFunctionElement && closures.plan(element).traced
         ? _context
         : null;
-    return _define(
+    _define(
       StaticCall(openCallback, [
-        _define(IntLiteral(slot)),
-        context ?? _define(NullLiteral()),
+        _literal(slot),
+        context ?? _null.word,
       ], signature: const CallSignature(references: {1})),
     );
+    return _Typed(_Registration(action), const []);
   }
 
-  ValueId? _assignCallback(Expression node) {
+  _Typed? _assignCallback(Expression node) {
     if (node
         case AssignmentExpression(
           leftHandSide: SimpleIdentifier(),
@@ -194,67 +204,37 @@ extension on _Builder {
     return null;
   }
 
-  ValueId? _callbackAccess(Expression node) {
-    if (node is AssignmentExpression) {
-      if (_assignCallback(node) case final value?) return value;
-    }
-    if (node
-        case PrefixedIdentifier(
-              prefix: final receiver,
-              identifier: SimpleIdentifier(:final name),
-            ) ||
-            PropertyAccess(
-              target: final SimpleIdentifier receiver,
-              propertyName: SimpleIdentifier(:final name),
-              isNullAware: false,
-            )) {
-      final action = _handles[receiver.element];
-      if (action != null) {
-        if (name == 'nativeFunction') {
-          return _define(FunctionReference(action.pointer));
-        }
-        if (name == 'keepIsolateAlive') {
-          return _define(
-            StaticCall(callbackKeepsAlive, [_define(IntLiteral(action.slot))]),
-          );
-        }
-      }
-    }
-    if (node
-        case AssignmentExpression(
-          leftHandSide: PrefixedIdentifier(
-            prefix: SimpleIdentifier(:final element),
-            identifier: SimpleIdentifier(name: 'keepIsolateAlive'),
-          ),
-          :final rightHandSide,
-        )
-        when node.operator.lexeme == '=' &&
-            _handles.containsKey(element) &&
-            _kind(rightHandSide) == _Value.boolean) {
-      final keep = _expression(rightHandSide);
-      _define(
+  _Typed? _registered(_Callback action, String name) => switch (name) {
+    'nativeFunction' => .of(
+      _Value.nativeAddress,
+      _define(FunctionReference(action.pointer)),
+    ),
+    'keepIsolateAlive' => _boolean(
+      _define(StaticCall(callbackKeepsAlive, [_literal(action.slot)])),
+    ),
+    _ => null,
+  };
+
+  _Place _registrationPlace(_Callback action, String name) {
+    if (name != 'keepIsolateAlive') throw const _OutsideSlice();
+    return _Place(
+      element.library.typeProvider.boolType,
+      () => _registered(action, name)!,
+      (value) => _define(
         StaticCall(keepCallbackAlive, [
-          _define(IntLiteral(_handles[element]!.slot)),
-          keep,
+          _literal(action.slot),
+          _as(value, _Value.boolean).word,
         ]),
-      );
-      return keep;
-    }
-    if (node case MethodInvocation(
-      target: SimpleIdentifier(:final element),
-      methodName: SimpleIdentifier(name: 'close'),
-      isNullAware: false,
-      isCascaded: false,
-    )) {
-      final action = _handles[element];
-      if (action != null) {
-        return _define(
-          StaticCall(action.listener ? closeListener : closeCallback, [
-            _define(IntLiteral(action.slot)),
-          ]),
-        );
-      }
-    }
-    return null;
+      ),
+    );
+  }
+
+  _Typed _closeCallback(_Callback action) {
+    _define(
+      StaticCall(action.listener ? closeListener : closeCallback, [
+        _literal(action.slot),
+      ]),
+    );
+    return _null;
   }
 }

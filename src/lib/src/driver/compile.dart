@@ -184,7 +184,8 @@ ObjectPlan _plan(
     maximum: options.parallel.maximum,
   ),
   entry: entry,
-  verifiesSsa: verifiesSsa,
+  standard: program.standard,
+  verifiesSsa: verifiesSsa, checksAssertions: options.checksAssertions,
   collectsAlways: options.collectsAlways,
 );
 

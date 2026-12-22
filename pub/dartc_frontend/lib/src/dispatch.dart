@@ -1,5 +1,12 @@
 part of '../dartc_frontend.dart';
 
+/// Services that a value of any class can need. Each program has its own.
+const _equalsGeneral = (library: 'dartc:general', name: '==');
+const _identicalGeneral = (library: 'dartc:general', name: 'identical');
+const _toStringGeneral = (library: 'dartc:general', name: 'toString');
+const _twoWords = CallSignature(references: {0, 1});
+const _oneWord = CallSignature(references: {0}, returnsReference: true);
+
 extension on LibraryMir {
   /// Calls through an unknown receiver still bind defaults, check covariance
   /// and propagate exceptions in the caller's mode, like any other call.
@@ -31,13 +38,22 @@ extension on LibraryMir {
 }
 
 extension on _Builder {
-  ValueId _number(int n) => _define(IntLiteral(n));
+  ValueId _generalCall(Declaration op, List<ValueId> args) {
+    final bits = op == _identicalGeneral ? 0 : _catchBits;
+    final id = bits == 0
+        ? op
+        : (library: op.library, name: '${op.name}.catch$bits');
+    sources._generalCalls[id] = (op, bits);
+    final signature = op == _toStringGeneral ? _oneWord : _twoWords;
+    if (bits == 0) return _define(StaticCall(id, args, signature: signature));
+    return _catching(id, args, signature, bits);
+  }
 
   /// Continues in a block taken when [tags] include the [tag] value.
-  void _test(ValueId tag, Iterable<int> tags, void Function() matched) {
-    var hit = _number(0);
+  void _onTag(ValueId tag, Iterable<int> tags, void Function() matched) {
+    var hit = _literal(0);
     for (final t in tags) {
-      hit = _define(IntAdd(hit, _define(WordEquals(tag, _number(t)))));
+      hit = _define(IntAdd(hit, _define(WordEquals(tag, _literal(t)))));
     }
     final yes = _block(), no = _block();
     _current.end = Branch(hit, Edge(yes.id), Edge(no.id));
@@ -55,43 +71,38 @@ extension on _Builder {
     return m == null || m.library.isInSdk ? null : m;
   }
 
-  ValueId _invoke(
-    _Class c,
-    ExecutableElement m,
-    ValueId receiver, [
-    ValueId? other,
-  ]) {
+  _Typed _invoke(ExecutableElement m, _Typed receiver, [ValueId? other]) {
     at = sources._bodyOf(m);
-    if (other != null && !m.formalParameters.single.isCovariant) {
+    final operand = other == null ? null : _Typed.of(_Value.managed, other);
+    if (operand != null && !m.formalParameters.single.isCovariant) {
       // Both operands are non-null and Object accepts every such value.
-      return _staticCall(m, [c.type, _Value.managed], [receiver, other]);
+      return _staticCall(m, [receiver, operand]);
     }
-    return _callMember(m, c.type, receiver, [
-      if (other != null) (name: null, kind: _Value.managed, value: other),
+    return _callMember(m, receiver, [
+      if (operand != null) (name: null, value: operand),
     ]);
   }
 
-  List<(int, Scalar)> get _numbers => [
+  List<(int, Scalar)> get _generalNumbers => [
     if (sources._generalScalars.contains(Scalar.integer))
       (_tags.integer, Scalar.integer),
     if (sources._generalScalars.contains(Scalar.floating))
       (_tags.floating, Scalar.floating),
   ];
 
-  ValueId _instanceText(_Class c, ValueId receiver) {
+  _Typed _instanceText(_Class c, _Typed receiver) {
     final method = _sourceMember(c, 'toString');
-    if (method != null) return _invoke(c, method, receiver);
+    if (method != null) return _invoke(method, receiver);
     if (c.element case final EnumElement e) {
       return _selectByTag(
         e.constants.length,
-        () => _define(ReadField(receiver, 0)),
+        () => _define(ReadField(receiver.word, 0)),
         (i) => i,
-        (lo, hi) => hi == lo + 1
-            ? _stringConstant('${e.name}.${e.constants[lo].name}')
-            : null,
+        (lo, hi) =>
+            hi == lo + 1 ? _text('${e.name}.${e.constants[lo].name}') : null,
       );
     }
-    return _stringConstant("Instance of '${c.element.name}'");
+    return _text("Instance of '${c.element.name}'");
   }
 
   void _toStringBody() {
@@ -99,28 +110,22 @@ extension on _Builder {
 
     final value = _current.parameters.first;
     final tag = _define(ValueTag(value, tags));
-    ValueId text(String s) => _define(sources._string(s));
-    _test(tag, [tags.narrow, tags.wide], () => _exit(value));
+    _onTag(tag, [
+      tags.narrow,
+      tags.wide,
+    ], () => _exit(.of(_Value.string, value)));
     for (final (type, kind, service) in [
       if (sources._generalScalars.contains(Scalar.integer))
         (tags.integer, Scalar.integer, integerString),
       if (sources._generalScalars.contains(Scalar.floating))
         (tags.floating, Scalar.floating, floatingString),
     ]) {
-      _test(
-        tag,
-        [type],
-        () => _exit(
-          _define(
-            StaticCall(service, [
-              _define(FromGeneral(value, kind)),
-            ], signature: stringSignatures[service]!),
-          ),
-        ),
-      );
+      _onTag(tag, [
+        type,
+      ], () => _exit(_decimal(service, _define(FromGeneral(value, kind)))));
     }
     if (sources._generalScalars.contains(Scalar.boolean)) {
-      _test(tag, [tags.boolean], () {
+      _onTag(tag, [tags.boolean], () {
         final yes = _block(), no = _block();
         _current.end = Branch(
           _define(FromGeneral(value, .boolean)),
@@ -128,16 +133,16 @@ extension on _Builder {
           Edge(no.id),
         );
         _current = yes;
-        _exit(text('true'));
+        _exit(_text('true'));
         _current = no;
-        _exit(text('false'));
+        _exit(_text('false'));
       });
     }
     for (final c in _covered) {
-      _test(tag, [c.tag], () => _exit(_instanceText(c, value)));
+      _onTag(tag, [c.tag], () => _exit(_instanceText(c, .of(c.type, value))));
     }
     // The only remaining inhabitant is null.
-    _exit(text('null'));
+    _exit(_text('null'));
   }
 
   /// [Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16459-L16471)
@@ -145,25 +150,24 @@ extension on _Builder {
     final tags = _tags;
 
     final [a, b, ...] = _current.parameters;
-    final zero = _number(0);
     final present = _block();
     final absent = _block();
     _current.end = Branch(a, Edge(present.id), Edge(absent.id));
     _current = absent;
-    _exit(_define(WordEquals(b, zero)));
+    _exit(_boolean(_define(_isZero(b))));
     _current = present;
     final both = _block(), missing = _block();
     _current.end = Branch(b, Edge(both.id), Edge(missing.id));
     _current = missing;
-    _exit(zero);
+    _exit(_flag(false));
     _current = both;
     final left = _define(ValueTag(a, tags));
     final right = _define(ValueTag(b, tags));
-    for (final (tag, kind) in _numbers) {
-      _test(left, [tag], () {
+    for (final (tag, kind) in _generalNumbers) {
+      _onTag(left, [tag], () {
         final x = _define(FromGeneral(a, kind));
-        for (final (other, k) in _numbers) {
-          _test(right, [other], () {
+        for (final (other, k) in _generalNumbers) {
+          _onTag(right, [other], () {
             final y = _define(FromGeneral(b, k));
             final MirOp equals = kind == k
                 ? kind == Scalar.integer
@@ -172,34 +176,36 @@ extension on _Builder {
                 : kind == Scalar.integer
                 ? IntDoubleEquals(x, y)
                 : IntDoubleEquals(y, x);
-            _exit(_define(equals));
+            _exit(_boolean(_define(equals)));
           });
         }
-        _exit(zero);
+        _exit(_flag(false));
       });
     }
-    _test(left, [tags.narrow, tags.wide], () {
-      _test(
+    _onTag(left, [tags.narrow, tags.wide], () {
+      _onTag(
         right,
         [tags.narrow, tags.wide],
         () => _exit(
-          _define(
-            StaticCall(stringEquals, [
-              a,
-              b,
-            ], signature: stringSignatures[stringEquals]!),
+          _boolean(
+            _define(
+              StaticCall(stringEquals, [
+                a,
+                b,
+              ], signature: stringSignatures[stringEquals]!),
+            ),
           ),
         ),
       );
-      _exit(zero);
+      _exit(_flag(false));
     });
     for (final c in _covered) {
       if (_sourceMember(c, '==') case final m?) {
-        _test(left, [c.tag], () => _exit(_invoke(c, m, a, b)));
+        _onTag(left, [c.tag], () => _exit(_invoke(m, .of(c.type, a), b)));
       }
     }
     // Booleans and the remaining classes keep Object's identity.
-    _exit(_define(WordEquals(a, b)));
+    _exit(_boolean(_define(WordEquals(a, b))));
   }
 
   /// [Identity](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8567-L8618)
@@ -214,28 +220,30 @@ extension on _Builder {
       Edge(differ.id),
     );
     _current = same;
-    _exit(_number(1));
+    _exit(_flag(true));
     _current = differ;
     // Separate boxes for the same integer or binary64 bits are identical.
     final left = _define(ValueTag(a, tags));
     final right = _define(ValueTag(b, tags));
-    for (final (tag, kind) in _numbers) {
-      _test(left, [tag], () {
-        _test(
+    for (final (tag, kind) in _generalNumbers) {
+      _onTag(left, [tag], () {
+        _onTag(
           right,
           [tag],
           () => _exit(
-            _define(
-              WordEquals(
-                _define(FromGeneral(a, kind)),
-                _define(FromGeneral(b, kind)),
+            _boolean(
+              _define(
+                WordEquals(
+                  _define(FromGeneral(a, kind)),
+                  _define(FromGeneral(b, kind)),
+                ),
               ),
             ),
           ),
         );
-        _exit(_number(0));
+        _exit(_flag(false));
       });
     }
-    _exit(_number(0));
+    _exit(_flag(false));
   }
 }

@@ -1,0 +1,281 @@
+part of '../dartc_frontend.dart';
+
+/// Translates an expression by the class of its node. An operand gives a
+/// typed value first, then its kind selects the family that goes on.
+extension on _Builder {
+  _Typed _expression(Expression node) => _building(node, () {
+    if (_tested case final tested? when node == tested.source) {
+      return tested.value;
+    }
+    if (executable) {
+      if (_firstGuard(node) case final source?) return _shorted(node, source);
+    }
+    final value = _translate(node);
+    return _neverCompletes(node) ? _unreachable() : value;
+  });
+
+  _Typed _translate(Expression node) => switch (node) {
+    ParenthesizedExpression(:final expression) => _expression(expression),
+    IntegerLiteral() ||
+    DoubleLiteral() ||
+    BooleanLiteral() ||
+    ast.NullLiteral() ||
+    SymbolLiteral() ||
+    SimpleStringLiteral() ||
+    AdjacentStrings() ||
+    StringInterpolation() => _literalValue(node),
+    ListLiteral() => _listLiteral(node),
+    RecordLiteral() => _recordLiteral(node),
+    SimpleIdentifier() ||
+    PrefixedIdentifier() ||
+    PropertyAccess() ||
+    DotShorthandPropertyAccess() => _named(node),
+    IndexExpression() => _indexed(node),
+    ThisExpression() || SuperExpression() => _receiver(node),
+    AssignmentExpression(:final leftHandSide, :final rightHandSide) => _update(
+      node,
+      leftHandSide,
+      node.operator.lexeme,
+      rightHandSide,
+    ),
+    PostfixExpression(:final operand, :final operator)
+        when operator.lexeme == '!' =>
+      _nonNull(operand, node.staticType!),
+    PrefixExpression(:final operand, :final operator) ||
+    PostfixExpression(:final operand, :final operator)
+        when node is CompoundAssignmentExpression &&
+            const {'++', '--'}.contains(operator.lexeme) =>
+      _update(node, operand, operator.lexeme),
+    PrefixExpression() => _prefix(node),
+    BinaryExpression() => _binary(node),
+    ConditionalExpression() => _arms(
+      _condition(node.condition),
+      () => _expression(node.thenExpression),
+      () => _expression(node.elseExpression),
+      _modified(node),
+    ),
+    IsExpression(:final expression, :final type, :final notOperator) => _test(
+      _expression(expression),
+      type.type!,
+      inverted: notOperator != null,
+    ),
+    AsExpression(:final expression, :final type) => _refined(
+      _evaluated(expression, type.type!),
+      type.type!,
+    ),
+    ThrowExpression(:final expression) => _sourceThrow(expression),
+    InstanceCreationExpression() => _construct(node),
+    FunctionExpression() || ConstructorReference() => _functionValue(node),
+    FunctionExpressionInvocation() => _applied(node),
+    MethodInvocation() => _invocation(node),
+    DotShorthandInvocation(:final memberName, :final argumentList)
+        when memberName.element is MethodElement =>
+      _call(memberName.element as MethodElement, argumentList),
+    DotShorthandConstructorInvocation() => _constructed(
+      node.constructorName.element as ConstructorElement?,
+      node,
+      node.argumentList,
+      constant: node.isConst,
+    ),
+    CascadeExpression() => _cascade(node),
+    SwitchExpression() => _switched(node),
+    PatternAssignment(:final pattern, :final expression) => _destructure(
+      pattern,
+      expression,
+    ),
+    _ => throw const _OutsideSlice(),
+  };
+
+  _Typed _literalValue(Expression node) => switch (node) {
+    IntegerLiteral(:final value?) =>
+      node.staticType!.isDartCoreDouble
+          ? _double(value.toDouble())
+          : _number(value),
+    DoubleLiteral(:final value) => _double(value),
+    BooleanLiteral(:final value) => _flag(value),
+    ast.NullLiteral() => _null,
+    SymbolLiteral() => .of(
+      _Value.symbol,
+      _literal(objects.symbol(_symbolText(node), element.library)),
+    ),
+    SimpleStringLiteral(:final value) => _text(value),
+    AdjacentStrings() || StringInterpolation() => _composedString(node),
+    _ => throw const _OutsideSlice(),
+  };
+
+  /// The source of a member and its name. A null source is the enclosing
+  /// scope, or `this` for an instance member.
+  (Expression?, SimpleIdentifier) _selection(Expression node) => switch (node) {
+    SimpleIdentifier() => (null, node),
+    PrefixedIdentifier(:final prefix, :final identifier) => (
+      prefix,
+      identifier,
+    ),
+    PropertyAccess(:final propertyName, :final isNullAware)
+        when !isNullAware || _targetOf(node) == _tested?.source =>
+      (_targetOf(node), propertyName),
+    DotShorthandPropertyAccess(:final propertyName) => (null, propertyName),
+    _ => throw const _OutsideSlice(),
+  };
+
+  /// The value that a name denotes: a variable, a function or a member.
+  _Typed _named(Expression node) {
+    if (node case SimpleIdentifier(:final element?)) {
+      if (_handles[element] case final action?) {
+        return _Typed(_Registration(action), const []);
+      }
+      final variable = _shared(element);
+      if (_bound(variable)) {
+        return _refined(_readVariable(variable), node.staticType!);
+      }
+    }
+    if (_nativePlace(node, null) case final place?) return place.read();
+    final (source, member) = _selection(node);
+    switch (member.element) {
+      case TopLevelFunctionElement() || LocalFunctionElement():
+        return _functionValue(node);
+      case GetterElement(enclosingElement: LibraryElement()) && final get:
+        if (!_directReceiver(source)) throw const _OutsideSlice();
+        return _global(get);
+      case GetterElement(isStatic: true, variable: final field)
+          when field.isConst:
+        if (source is PrefixedIdentifier && !_directReceiver(source.prefix)) {
+          throw const _OutsideSlice();
+        }
+        return executable && field is FieldElement && field.isEnumConstant
+            ? _enumValue(field)
+            : _constant(field.computeConstantValue());
+    }
+    final value = _property(
+      _receiver(source),
+      source,
+      member.name,
+      member.element,
+    );
+    return _refined(value, node.staticType!);
+  }
+
+  _Typed _receiver(Expression? node) {
+    if (node == null || node is SuperExpression || node is ThisExpression) {
+      return _hasReceiver(element) ? _this : throw const _OutsideSlice();
+    }
+    return _expression(node);
+  }
+
+  /// Members that the libraries of the language declare are part of the
+  /// value's kind. Others are looked up in its classes.
+  _Typed _property(
+    _Typed receiver,
+    Expression? source,
+    String name,
+    Element? resolved,
+  ) {
+    if (resolved?.library?.isInSdk ?? true) {
+      final known = switch (receiver.kind) {
+        _Registration(:final action) => _registered(action, name),
+        _Value.watch => _watched(receiver.word, name),
+        _Value.stringList => _argumentProperty(receiver.word, name),
+        _Value.string || _Value.units => _stringProperty(receiver, name),
+        final _ListOf list => _listProperty(list, receiver.word, name),
+        _Bytes() => name == 'length' ? _integer(receiver.lanes.last) : null,
+        _Record() => _recordProperty(receiver, name),
+        _Shapes() => _shapeProperty(receiver, name),
+        _Value.integer => _parity(receiver.word, name),
+        _WeakHandle() => _handleProperty(receiver, name),
+        final _Invocation shape => _invocationProperty(shape, receiver, name),
+        final _ArgumentView view => _viewProperty(view, name),
+        _ => null,
+      };
+      if (known != null) return known;
+    }
+    switch (resolved) {
+      case null when executable && source?.staticType is DynamicType:
+        return _dynamicField(receiver, name);
+      case final GetterElement get when _instanceMember(get):
+        return _field(receiver, source, get);
+      case final MethodElement method when _instanceMember(method):
+        return _extracted(receiver, source, method);
+      default:
+        throw const _OutsideSlice();
+    }
+  }
+
+  /// An extension type's members are not those of the object it wraps.
+  bool _instanceMember(ExecutableElement e) =>
+      _hasReceiver(e) && e.enclosingElement is! ExtensionTypeElement;
+
+  _Typed? _parity(ValueId value, String name) {
+    if (name != 'isEven' && name != 'isOdd') return null;
+    final bit = _define(IntAnd(value, _literal(1)));
+    return _boolean(name == 'isOdd' ? bit : _define(_isZero(bit)));
+  }
+
+  // A deferred prefix needs a load check before argument evaluation.
+  bool _directReceiver(Expression? receiver) => switch (receiver) {
+    null => true,
+    SimpleIdentifier(element: PrefixElement(:final fragments)) =>
+      !fragments.any((f) => f.isDeferred),
+    _ => false,
+  };
+
+  /// An element of the receiver, by the family the receiver belongs to.
+  _Typed _indexed(IndexExpression node) {
+    if (_nativePlace(node, null) case final place?) return place.read();
+    return _refined(_elementPlace(node).read(), node.staticType!);
+  }
+
+  /// [Null shorting](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1446-L1510).
+  /// Find the first conditional receiver in evaluation order. Selectors
+  /// continue a chain. A parenthesized expression starts a new one.
+  Expression? _firstGuard(Expression node) {
+    Expression? first;
+    while (node != _tested?.source) {
+      switch (node) {
+        case IndexExpression(target: final target?, :final isNullAware) ||
+            PropertyAccess(target: final target?, :final isNullAware) ||
+            MethodInvocation(target: final target?, :final isNullAware):
+          if (isNullAware && target != _tested?.source) first = target;
+          node = target;
+        case AssignmentExpression(:final leftHandSide):
+          node = leftHandSide;
+        case PostfixExpression(:final operand):
+          node = operand;
+        case PrefixExpression(:final operand, :final operator)
+            when operator.lexeme == '++' || operator.lexeme == '--':
+          node = operand;
+        case FunctionExpressionInvocation(:final function):
+          node = function;
+        default:
+          return first;
+      }
+    }
+    return first;
+  }
+
+  /// Bind the receiver once, before evaluating any arguments. Each
+  /// continuation consumes a guard, even for a statically non-null value.
+  _Typed _shorted(Expression node, Expression source) {
+    final value = _expression(source);
+    if (value.kind == _Value.nullValue) return _null;
+    final absent = _isNull(value);
+    _Typed present() {
+      final outside = _tested;
+      final type = element.library.typeSystem.promoteToNonNull(
+        source.staticType!,
+      );
+      _tested = (source: source, value: _present(value, type));
+      try {
+        return _expression(node);
+      } finally {
+        _tested = outside;
+      }
+    }
+
+    return absent == null
+        ? present()
+        : _choose(absent, () => _null, present, _modified(node));
+  }
+}
+
+/// The receiver of the innermost null-aware access that was not null.
+typedef _TestedReceiver = ({Expression source, _Typed value});

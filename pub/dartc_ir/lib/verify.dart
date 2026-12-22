@@ -29,16 +29,13 @@ final class SsaVerificationError(
 }
 
 Map<ValueId, int> _recordWidths(MirFunction body) => {
-  for (final p in body.signature.recordParameters.entries)
-    body.parameters[p.key]: p.value,
   for (final block in body.blocks)
     for (final (value, operation) in block.definitions)
       if (operation case ConstructRecord(:final fields))
         value: fields.length
-      else if (operation
-          case StaticCall(signature: CallSignature(:final recordResult))
-          when recordResult != 0)
-        value: recordResult,
+      else if (operation case StaticCall(:final signature)
+          when signature.returnsLanes)
+        value: signature.resultLanes.length,
 };
 
 void verifyMir(
@@ -55,10 +52,7 @@ void verifyMir(
     value,
     operation,
   ) {
-    if (records.isNotEmpty &&
-        operation is! ProjectRecord &&
-        operation is! StaticCall &&
-        operation is! Invoke) {
+    if (records.isNotEmpty && operation is! ProjectRecord) {
       for (final input in operation.inputs.where(records.containsKey)) {
         verifier.fail('expected a scalar operand', block, input);
       }
@@ -76,18 +70,7 @@ void verifyMir(
             value,
           );
         }
-      case StaticCall(:final target, :final arguments, :final signature):
-        if (records.isNotEmpty || signature.recordParameters.isNotEmpty) {
-          for (final (i, argument) in arguments.indexed) {
-            if (records[argument] != signature.recordParameters[i]) {
-              verifier.fail(
-                'record width disagrees with parameter $i of ${target.name}',
-                block,
-                argument,
-              );
-            }
-          }
-        }
+      case StaticCall(:final target, :final arguments):
         verifier.call(
           block,
           value,
@@ -114,11 +97,11 @@ void _verifyRecordResults(
   Map<ValueId, int> records,
   _Verifier<MirOp> verifier,
 ) {
-  if (records.isEmpty && body.signature.recordResult == 0) return;
+  if (records.isEmpty && !body.signature.returnsLanes) return;
   for (final block in body.blocks) {
     final end = block.end;
     if (end case Return(:final value)
-        when (records[value] ?? 0) != body.signature.recordResult) {
+        when (records[value] ?? 0) != body.signature.resultLanes.length) {
       verifier.fail('record width disagrees with the result', block.id, value);
     }
     final outputs = [
@@ -135,23 +118,10 @@ void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
   final verifier = _Verifier(body, SsaPhase.lowering);
   final arity = signatures[body.declaration];
   final lanes = _checkLanes(body, verifier);
-  int extra(CallSignature signature) =>
-      signature.recordParameters.values.fold(0, (sum, n) => sum + n - 1);
-  verifier.verify(false, arity == null ? null : arity + extra(body.signature), (
-    block,
-    value,
-    operation,
-  ) {
+  verifier.verify(false, arity, (block, value, operation) {
     switch (operation) {
-      case CallDirect(:final target, :final arguments, :final signature):
-        verifier.call(
-          block,
-          value,
-          target,
-          arguments.length - extra(signature),
-          signatures,
-          true,
-        );
+      case CallDirect(:final target, :final arguments):
+        verifier.call(block, value, target, arguments.length, signatures, true);
       case CallAddress(:final arguments, abi: null):
         verifier.callback(block, value, arguments.length);
       case CallAddress(:final arguments, abi: final abi?):
@@ -178,7 +148,7 @@ Set<ValueId> _checkLanes(LirFunction body, _Verifier<WordOp> verifier) {
         case ResultLane(call: final of, :final index):
           if (of == call && index > 0 && index < results) lanes.add(id);
         case CallDirect(:final signature) || CallAddress(abi: final signature?):
-          (call, results) = (id, signature.resultBanks.length);
+          (call, results) = (id, signature.resultLanes.length);
         default:
           call = null;
       }
@@ -264,8 +234,10 @@ final class _Verifier<O extends Operation>(
         }
         checkOperation(id, value, operation);
       }
-      if (block.end case Return(:final value, :final rest)) {
-        final results = body.signature.resultBanks;
+      // A MIR record is one value until lowering.
+      if (block.end case Return(:final value, :final rest)
+          when phase == .lowering) {
+        final results = body.signature.resultLanes;
         if (rest.length != (results.isEmpty ? 0 : results.length - 1)) {
           fail('wrong number of native result words', id, value);
         }

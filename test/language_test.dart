@@ -118,6 +118,29 @@ void main() {
         });
       }
 
+      test('assertions are evaluated only when they are enabled', () async {
+        final source = File('test/language/asserts.dart').absolute.path;
+        final [unchecked, checked] = [
+          for (final checks in [false, true])
+            await build(
+              source,
+              options: CompileOptions(
+                target: target,
+                optimizations: {
+                  for (final o in Optimization.values)
+                    if (optimize || o != Optimization.simplifyMir) o,
+                },
+                checksAssertions: checks,
+              ),
+            ),
+        ];
+        await expectRuns(unchecked, output: '0\n0\n');
+        await expectRuns(checked, output: '1\n4\n');
+        final failed = (await runTestProgram(checked, arguments: ['x']))!;
+        expect((failed.exitCode, failed.stdout), (1, '1\n'));
+        expect(failed.stderr, contains('message 3'));
+      });
+
       test('an untyped catch gives the object thrown', () async {
         final exe = await _built('marker', optimize);
         expect(await runTestProgram(exe, arguments: ['x']), (

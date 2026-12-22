@@ -1,5 +1,33 @@
 part of '../dartc_frontend.dart';
 
+/// The types of dart:core whose values are no objects with fields.
+const _ownKinds = {
+  'Object',
+  'Null',
+  'num',
+  'int',
+  'double',
+  'bool',
+  'String',
+  'Function',
+  'Record',
+  'List',
+  'Symbol',
+  'Invocation',
+  'WeakReference',
+  'Expando',
+  'Finalizer',
+};
+
+bool _hasOwnKind(InterfaceElement element) =>
+    element.library.isDartCore && _ownKinds.contains(element.name) ||
+    '${element.library.uri}' == 'dart:ffi' ||
+    _isPrimitive(element);
+
+bool _isPrimitive(Element? element) =>
+    element?.library?.uri.toString() ==
+    'package:dartc_libraries/primitives.dart';
+
 /// The concrete classes a reference can denote, and whether it can be null.
 /// Construction supplies a singleton, a conditional takes the union, and calls
 /// carry that evidence. A reference of unknown origin can denote every class
@@ -8,6 +36,9 @@ final class _Instances(
   final List<_Class> classes, {
   final bool nullable = false,
 }) implements _Kind {
+  @override
+  List<Lane> get lanes => const [.pointer];
+
   @override
   String get key =>
       '${classes.map((c) => '${c.element.name}@${c.tag}').join('|')}'
@@ -22,50 +53,33 @@ final class _Instances(
   int get hashCode => key.hashCode;
 }
 
-/// Null is the zero word of a general value.
-bool _managedAndNull(_Kind? a, _Kind? b) =>
-    a == _Value.managed && b == _Value.nullValue ||
-    b == _Value.managed && a == _Value.nullValue;
-
-_Kind? _joinKinds(_Kind? a, _Kind? b) {
-  if (a == b) return a;
-  if (_managedAndNull(a, b)) return _Value.managed;
-  if (a is _Functions && b is _Functions) {
-    return _functions([...a.targets, ...b.targets]);
-  }
-  if (a == _Value.nullValue && b is _Instances) {
-    return _Instances(b.classes, nullable: true);
-  }
-  if (b == _Value.nullValue && a is _Instances) {
-    return _Instances(a.classes, nullable: true);
-  }
-  if (a is! _Instances || b is! _Instances) return null;
-  return _Instances(
-    ({...a.classes, ...b.classes}.toList())
-      ..sort((a, b) => a.tag.compareTo(b.tag)),
-    nullable: a.nullable || b.nullable,
-  );
-}
-
 final class _Class(
   final InterfaceElement element,
-  final List<ClassMember> members,
   final int tag,
-  final _Objects objects, [
-  final ClassNamePart? namePart,
-]) {
-  late final type = _Instances([this]);
-  late final fields = _fields();
+  final _Objects objects,
+) {
+  /// Known once the library of the class has been read.
+  _ClassSource? get source => objects.sources._declarations.classes[element];
 
-  /// The slots of fields that hold references.
+  late final type = _Instances([this]);
+
+  /// The first slot of each field. A field takes one word for each lane.
+  late final fields = _fields();
+  late final int size = fields.keys.fold(
+    0,
+    (n, f) => n + objects.fieldKind(f).lanes.length,
+  );
+
+  /// The slots that hold objects.
   late final references = [
     for (final MapEntry(key: field, value: slot) in fields.entries)
-      if (objects.traced(field)) slot,
+      for (final (i, lane) in objects.fieldKind(field).lanes.indexed)
+        if (lane.traced) slot + i,
   ];
   late final constructors = {
-    for (final c in members.whereType<ConstructorDeclaration>())
+    for (final c in [...?source?.members].whereType<ConstructorDeclaration>())
       c.declaredFragment!.element: (body: c.body, initializers: c.initializers),
-    if (namePart case final PrimaryConstructorDeclaration c)
+    if (source?.namePart case final PrimaryConstructorDeclaration c)
       c.declaredFragment!.element: (
         body: c.body?.body,
         initializers: c.body?.initializers ?? const <ConstructorInitializer>[],
@@ -84,23 +98,19 @@ final class _Class(
       if (_instanceFields(element).isNotEmpty) throw const _OutsideSlice();
       return {};
     }
-    final slots = {
-      if (!parent.isDartCoreObject) ...objects.of(parent.element).fields,
-    };
+    final base = parent.isDartCoreObject ? null : objects.of(parent.element);
+    final slots = {...?base?.fields};
+    var next = base?.size ?? 0;
     for (final f in _instanceFields(element)) {
-      if (f.isLate || f.isExternal || objects.fieldKind(f) == null) {
-        throw const _OutsideSlice();
-      }
-      slots[f] = slots.length;
+      if (f.isLate || f.isExternal) throw const _OutsideSlice();
+      slots[f] = next;
+      next += objects.fieldKind(f).lanes.length;
     }
     return slots;
   }
 }
 
-final class _Objects(
-  final Iterable<CompilationUnit> units, {
-  final int Function()? newTag,
-}) {
+final class _Objects(final LibraryMir sources) {
   late final _finalizable = <InterfaceElement, bool>{};
 
   // dart:ffi Finalizable includes nullable types and FutureOr recursively.
@@ -122,31 +132,38 @@ final class _Objects(
 
   late final classes = _classes();
 
+  /// The classes of the program come first, so their tags do not depend on
+  /// the libraries it uses.
   Map<InterfaceElement, _Class> _classes() {
-    final declarations = units.expand((u) => u.declarations);
-    final types = <InterfaceElement, _Class>{};
-    for (final node in declarations.whereType<ClassDeclaration>()) {
-      final element = node.declaredFragment!.element;
-      types[element] = _Class(
-        element,
-        node.body.members,
-        types.length,
-        this,
-        node.namePart,
-      );
-    }
-    for (final node in declarations.whereType<EnumDeclaration>()) {
-      final element = node.declaredFragment!.element;
-      types[element] = _Class(element, node.body.members, types.length, this);
-    }
-    return types;
+    final own = {
+      for (final unit in sources.units) unit.declaredFragment!.element,
+    };
+    final elements = [
+      for (final library in own) ...library.classes,
+      for (final library in own) ...library.enums,
+      for (final library in sources._declarations.standard) ...[
+        ...library.classes.where((c) => !_hasOwnKind(c)),
+        ...library.enums,
+      ],
+    ];
+    return {
+      for (final (tag, element) in elements.indexed)
+        element: _Class(element, tag, this),
+    };
   }
 
-  late final methods = {
-    for (final c in classes.values)
-      for (final m in c.members.whereType<MethodDeclaration>())
-        m.declaredFragment!.element: m,
-  };
+  /// The classes of the objects that the program can make.
+  final created = <_Class>{};
+
+  /// The classes of the program, and those of the libraries that it creates
+  /// as far as is known.
+  Iterable<_Class> get possible => classes.values.where(
+    (c) => !_isStandard(c.element) || created.contains(c),
+  );
+
+  bool _isStandard(InterfaceElement element) =>
+      sources._declarations.standard.contains(element.library);
+
   final _symbols = <(String, String), int>{};
   int symbol(String name, LibraryElement library) => _symbols.putIfAbsent((
     name.startsWith('_') ? '${library.uri}' : '',
@@ -186,32 +203,14 @@ final class _Objects(
   _Class? _root;
 
   _Class of(InterfaceElement element) {
-    if (newTag != null && element.thisType.isDartCoreObject) {
-      return _root ??= _Class(element, const [], newTag!(), this);
+    if (sources.entry != null && element.thisType.isDartCoreObject) {
+      return _root ??= _Class(element, sources._tag(heap: true), this);
     }
     return classes[element] ?? (throw const _OutsideSlice());
   }
 
-  /// The word a field holds: a raw int or bool, or a traced reference that
-  /// is general in a command unless its type is a source class.
-  _Kind? fieldKind(FieldElement f) {
-    if (_int(f.type)) return _Value.integer;
-    if (declared(f.type) case final instances?) return instances;
-    if (newTag == null) return null;
-    if (_listOf(f.type) case final list?) return list;
-    return switch (_valueType(f.type)) {
-      _Value.boolean => _Value.boolean,
-      _Value.floating => _Value.floating,
-      _Value.string => _Value.string,
-      _Value.managed || _Value.object || _Value.dynamicValue => _Value.managed,
-      _ => null,
-    };
-  }
-
-  bool traced(FieldElement f) => switch (fieldKind(f)) {
-    _Value.integer || _Value.boolean || _Value.floating => false,
-    _ => true,
-  };
+  _Kind fieldKind(FieldElement f) =>
+      sources._fieldKind(f) ?? (throw const _OutsideSlice());
 
   int slot(FieldElement f) =>
       of(f.enclosingElement as InterfaceElement).fields[f.baseElement] ??
@@ -219,5 +218,5 @@ final class _Objects(
 
   /// How many fields every object with the field [f] has at least.
   int sizeWith(FieldElement f) =>
-      of(f.enclosingElement as InterfaceElement).fields.length;
+      of(f.enclosingElement as InterfaceElement).size;
 }

@@ -103,7 +103,9 @@ final class ObjectPlan(
   bool simplifies = true,
   ({int resident, int? maximum}) parallel = (resident: 0, maximum: 0),
   TopLevelFunctionElement? entry,
+  StandardSources? standard,
   bool? verifiesSsa,
+  bool checksAssertions = false,
   final bool collectsAlways = false,
 }) {
   final _functions = <Declaration, MirFunction>{};
@@ -124,10 +126,12 @@ final class ObjectPlan(
     _foreign = _ForeignTypes(target, _code._assets);
     _mir = LibraryMir(
       units,
+      standard: standard,
       foreign: _foreign,
       entry: entry,
       signatures: _code._signatures,
       scalarFunctions: _code._scalars,
+      checksAssertions: checksAssertions,
     );
   }
 
@@ -341,7 +345,7 @@ final class ObjectPlan(
         throw _unbuilt(id, export.element);
       }
       final abi = _foreign.classify(export.signature);
-      if (abi == null || _functions[id]!.signature.carriesRecords) {
+      if (abi == null || _functions[id]!.signature.returnsLanes) {
         throw _at(id, 'exporting this signature', export.element);
       }
       exports[id] = export.name;

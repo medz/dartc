@@ -29,6 +29,31 @@ void main() {
     expect((sum as IntAdd).left, v(0));
   });
 
+  test('only the same operation gives the same word', () {
+    for (final (second, results) in [
+      (FloatArithmetic.subtract, 2),
+      (FloatArithmetic.add, 1),
+    ]) {
+      final f = MirFunction(
+        _name,
+        [
+          BasicBlock(
+            b(0),
+            [v(0), v(1)],
+            [
+              (v(2), DoubleArithmetic(.add, v(0), v(1))),
+              (v(3), DoubleArithmetic(second, v(0), v(1))),
+              (v(4), DoubleArithmetic(.multiply, v(2), v(3))),
+            ],
+            Return(v(4)),
+          ),
+        ],
+        signature: const CallSignature(doubles: {0, 1}, returnsDouble: true),
+      ).optimize();
+      expect(f.blocks.single.definitions, hasLength(results + 1));
+    }
+  });
+
   test('a test holds on the path it chose and only there', () {
     for (final (inside, branches) in [(true, 1), (false, 2)]) {
       // The second block repeats the test, on the path of the first or

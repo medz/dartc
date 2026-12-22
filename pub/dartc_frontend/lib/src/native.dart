@@ -38,6 +38,7 @@ extension on _Builder {
   // These exact process signatures pair allocation with release. A closed
   // command can provide the pair itself. Neither function address escapes.
   Declaration? _processSymbol(MethodInvocation call) {
+    if (!executable) return null;
     if (call.target case InstanceCreationExpression(:final constructorName)
         when _directConstructor(constructorName) &&
             _ffi(call.target!.staticType, 'DynamicLibrary') &&
@@ -48,14 +49,14 @@ extension on _Builder {
         final types = call.typeArguments?.arguments;
         if (call.methodName.name == 'lookup' &&
             value == nativeFree.name &&
-            _valueType(call.staticType) == _Value.nativeCallback) {
+            sources._declared(call.staticType) == _Value.nativeCallback) {
           return nativeFree;
         }
         if (call.methodName.name == 'lookupFunction' &&
             types != null &&
             types.length == 2) {
           final id = _resourceFunction(types.first.type);
-          final result = _valueType(types.last.type);
+          final result = sources._declared(types.last.type);
           if (id != null &&
               id.name == value &&
               result == (id == nativeFree ? _Value.free : _Value.allocate)) {
@@ -67,41 +68,39 @@ extension on _Builder {
     return null;
   }
 
-  ValueId _attachNative(ArgumentList list, ValueId owner, ValueId watched) {
-    final token = list.arguments[1].argumentExpression;
-    if (_kind(token) != _Value.nativeAddress) throw const _OutsideSlice();
-    final address = _expression(token);
+  void _attachNative(ArgumentList list, ValueId owner, ValueId watched) {
+    final token = _expression(list.arguments[1].argumentExpression);
+    if (token.kind != _Value.nativeAddress) throw const _OutsideSlice();
     ValueId? key, charge;
     for (final arg in list.arguments.skip(2)) {
       final value = arg.argumentExpression;
       if (arg is! NamedArgument) throw const _OutsideSlice();
       if (value is ast.NullLiteral) continue;
-      switch (arg.name.lexeme) {
-        case 'externalSize' when value is IntegerLiteral && value.value! >= 0:
-          charge = _expression(value);
-        case 'detach' when _kind(value) is _Instances:
-          key = _expression(value);
+      switch ((arg.name.lexeme, _expression(value))) {
+        case ('externalSize', _Typed(:final word))
+            when value is IntegerLiteral && value.value! >= 0:
+          charge = word;
+        case ('detach', _Typed(kind: _Instances(), :final word)):
+          key = word;
         default:
           throw const _OutsideSlice();
       }
     }
     final callback = _define(ReadField(owner, 0));
-    final detach = key ?? _define(NullLiteral());
-    final bytes = charge ?? _define(IntLiteral(0));
+    final detach = key ?? _null.word;
+    final bytes = charge ?? _literal(0);
     final entry = _define(NewInstance(sources._resource, 6, storage: .heap));
     _putReference(entry, resourceEntry.target, watched);
     _putReference(entry, resourceEntry.detach, detach);
     _putReference(entry, resourceEntry.owner, owner);
     _define(WriteField(entry, resourceEntry.callback, callback));
-    _define(WriteField(entry, resourceEntry.token, address));
+    _define(WriteField(entry, resourceEntry.token, token.word));
     _define(WriteField(entry, resourceEntry.charge, bytes));
-    final retained = _define(
+    _define(
       StaticCall(registerResource, [
         entry,
       ], signature: const CallSignature(references: {0})),
     );
-    return charge == null
-        ? retained
-        : _define(StaticCall(accountExternal, [charge]));
+    if (charge != null) _define(StaticCall(accountExternal, [charge]));
   }
 }

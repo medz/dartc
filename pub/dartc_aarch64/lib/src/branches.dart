@@ -7,7 +7,7 @@ extension on FunctionEmitter {
   /// arguments where they arrive, and the entry's other successor follows
   /// the frame's setup. The block, the constant and that successor.
   ({BlockId exit, ValueId value, BlockId rest})? _earlyReturn() {
-    if (function.signature.resultBanks.length > 1 ||
+    if (function.signature.resultLanes.length > 1 ||
         _allocation.incoming.any((at) => !at.isRegister)) {
       return null;
     }

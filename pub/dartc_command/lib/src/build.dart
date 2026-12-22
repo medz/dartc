@@ -92,7 +92,9 @@ ObjectPlan _plan(
     resident: options.parallel.resident,
     maximum: options.parallel.maximum,
   ),
+  standard: program.standard,
   entry: isExecutable ? program.library.entryPoint : null,
+  checksAssertions: options.checksAssertions,
   collectsAlways: options.collectsAlways,
 );
 
