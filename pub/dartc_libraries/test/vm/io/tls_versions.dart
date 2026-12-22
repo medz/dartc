@@ -301,13 +301,14 @@ Future<void> trustsSystem(int port) async {
 /// Neither an end nor a failure keeps a descriptor. The program would not end
 /// if a library still worked for a connection.
 Future<void> release(String home) async {
-  // Windows has no such directory.
-  if (Platform.isWindows) return;
   final peer = await Peer.start(home, const []);
-  int open() => Directory('/dev/fd').listSync(followLinks: false).length;
+  int open() => Platform.isWindows
+      ? 0 // It has no such directory.
+      : Directory('/dev/fd').listSync(followLinks: false).length;
   Future<void> all() async {
     await ask(await peer.connect(trusting(home)));
-    (await peer.connect(trusting(home))).destroy();
+    final gone = (await peer.connect(trusting(home)))..destroy();
+    assert(gone.selectedProtocol == 'http/1.1');
     assert(await failure(peer.connect(null)) is CertificateException);
   }
 

@@ -112,6 +112,7 @@ final class _SchannelIdentity(final TlsIdentity _identity) {
 
     const forServer = 1;
     const forClient = 2;
+    final given = lent.bytes(data);
     final package = wideText('Microsoft Unified Security Protocol Provider');
     final credential = allocateMemory(16);
     final expiry = Bytes(8);
@@ -120,7 +121,7 @@ final class _SchannelIdentity(final TlsIdentity _identity) {
       addressOf(package),
       isServer ? forServer : forClient,
       0,
-      lent.bytes(data),
+      given,
       0,
       0,
       credential,

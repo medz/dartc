@@ -105,6 +105,7 @@ final class _RawSecureSocket(
         final isDone = _session.shakeHands();
         _flush();
         if (!isDone) return;
+        selectedProtocol = _session.protocol;
         _handshake.complete(this);
       }
       _decrypt();
@@ -310,7 +311,7 @@ final class _RawSecureSocket(
     _session.certificate,
   );
   @override
-  late final String? selectedProtocol = _session.protocol;
+  late final String? selectedProtocol;
 
   @override
   void renegotiate({

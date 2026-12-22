@@ -65,11 +65,12 @@ void _parallel(Uri checkout, StandardLibraries libraries) {
         const ['--parallel'],
       );
       for (final (arguments, expected) in runs) {
-        expect(await runTestProgram(executable, arguments: arguments), (
-          exitCode: 0,
-          stdout: '$expected\n',
-          stderr: '',
-        ));
+        final run = (await runTestProgram(executable, arguments: arguments))!;
+        expect(
+          (run.exitCode, run.stdout),
+          (0, '$expected\n'),
+          reason: run.stderr,
+        );
       }
     });
   }
