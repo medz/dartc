@@ -99,6 +99,7 @@ header.
 | [compression](mechanisms/compression.md) | gzip of small and of sustained input | [#268](https://github.com/medz/dartc/issues/268) |
 | [tracing](mechanisms/tracing.md) | `Timeline.timeSync` without a tool | [#272](https://github.com/medz/dartc/issues/272) |
 | [isolates](mechanisms/isolates.md) | messages copied and moved, and isolates that start | [#243](https://github.com/medz/dartc/issues/243) |
+| [retained](mechanisms/retained.md) | a growing list, a queue and slots that are replaced | [#225](https://github.com/medz/dartc/issues/225) |
 | [packages](mechanisms/packages.md) | package URIs with and without a configuration | [#379](https://github.com/medz/dartc/issues/379) |
 
 Each of the notes derives its output, and tells which checks and calls remain

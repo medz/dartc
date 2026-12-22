@@ -20,31 +20,21 @@ for results.
 
 ## Native measurements
 
-On [56260b61](https://github.com/medz/dartc/commit/56260b61c1d95ea0dbd809bfc5f1bd3f52e6678b),
-both default and strict executables reported SSA on all three native hosts.
-All outputs matched. The strict executable took longer than the C program
-on each host. Each time is the median of 11 launches. Compare within a row.
-The job links include the control run, spread, toolchain and peak RSS.
+At [11ccff41](https://github.com/medz/dartc/commit/11ccff41) on an Apple M3
+Max, with Linux in a virtual machine there. The time is that of the processor:
+the median of 21 runs on macOS and the least of 7 on Linux.
 
-**Allocation differs.** The C and assembly programs request 24,000 bytes once
-and reuse 1,000 slots each round. In all three SSA images, `build` allocates
-a [temporary holder](https://github.com/medz/dartc/blob/56260b61c1d95ea0dbd809bfc5f1bd3f52e6678b/pub/dartc_optimize/lib/src/constructions.dart#L3-L11)
-and 1,000 nodes, checking the allocation limit each time. After `sum`,
-`repeat` [restores the region](https://github.com/medz/dartc/blob/56260b61c1d95ea0dbd809bfc5f1bd3f52e6678b/pub/dartc_lowering/lib/src/regions.dart#L118-L151)
-using the collection count. The controls know the capacity in advance
-and omit both checks. To inspect these operations, compile with `--symbols`
-and look for `build` and `repeat` in `llvm-objdump -d` output.
+| Host | dartc | C | Assembly | Text bytes (dartc / C / assembly) |
+| --- | ---: | ---: | ---: | ---: |
+| macOS ARM64 | 22.6 ms | 25.1 ms | 26.1 ms | 736 / 444 / 192 |
+| Linux ARM64 | 21 ms | 24 ms | 24 ms | |
 
-| Host | Strict SSA | C | Assembly | Extra elapsed time vs C | Text bytes (SSA / C / assembly) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| [macos-arm64](https://github.com/medz/dartc/actions/runs/49111393911/job/151071756701) | 113.83 ms | 31.25 ms | 31.57 ms | +264.3% | 2436 / 444 / 192 |
-| [linux-arm64](https://github.com/medz/dartc/actions/runs/49111393911/job/151071757048) | 163.59 ms | 101.52 ms | 84.58 ms | +61.1% | 2604 / 744 / 484 |
-| [linux-x64](https://github.com/medz/dartc/actions/runs/49111393911/job/151071757016) | 139.16 ms | 95.76 ms | 96.16 ms | +45.3% | 3576 / 656 / 405 |
-
-The percentages compare whole processes, including startup and the
-different allocation strategies. They cannot isolate the cost of code
-generation or collection. A comparison of the allocators themselves
-needs matching allocation, checks and release work.
+All take 1.5 MB on macOS. dartc builds each list in one loop in a region that
+the round gives back, as the controls do, and checks the limit. Its text holds
+`print`, for which the controls call the C library. No collection takes place,
+so this tells nothing about the collector, which
+[objects that stay](mechanisms/retained.md) measure. Linux x64 has not been
+measured again since the lists have such a region.
 
 ## Program and expected output
 
