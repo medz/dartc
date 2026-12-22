@@ -241,6 +241,7 @@ void main() {
         'changes': '$sum watched/new 0',
         'compression': '$sum onetwo\ndamaged',
         'tracing': '$sum [sum, error]',
+        'throws': '[first, $sum, second] false true',
       }.entries) {
         await observe(
           program,

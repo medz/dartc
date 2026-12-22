@@ -157,6 +157,15 @@ void main() {
               'fault 4 given given\ntrue\n',
           stderr: '',
         ));
+        expect(await runTestProgram(exe, arguments: ['value']), (
+          exitCode: 0,
+          stdout: 'bottom\n',
+          stderr: '',
+        ));
+        final shown = (await runTestProgram(exe, arguments: ['trace']))!;
+        expect((shown.exitCode, shown.stderr), (0, ''));
+        // A function that was inlined is not in it.
+        expect(shown.stdout, matches(r'^bottom\n#0 dig\n(#. \w+\n)*#. main\n'));
       });
 
       test('a program ends with the exit code that it set', () async {

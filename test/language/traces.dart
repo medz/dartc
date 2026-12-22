@@ -24,7 +24,17 @@ StackTrace? caught(void Function() run) {
   return null;
 }
 
-void main() {
+/// The argument decides whether anyone reads the trace.
+void show(String wish) {
+  try {
+    dig(2);
+  } catch (error, trace) {
+    print(wish == 'trace' ? '$error\n$trace' : error);
+  }
+}
+
+void main(List<String> args) {
+  if (args.isNotEmpty) return show(args.first);
   try {
     dig(2);
   } catch (error, trace) {

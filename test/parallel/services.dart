@@ -182,6 +182,29 @@ void tracing(int n) {
   }
 }
 
+/// The work before a throw is done, and that after it never starts. The error
+/// keeps the trace of its first throw.
+void throws(int n) {
+  final effects = <String>[], error = StateError('late');
+  int fail(String name) {
+    effects.add(name);
+    throw error;
+  }
+
+  StackTrace? first;
+  try {
+    print(both(n) + fail('first') + fail('never'));
+  } on StateError catch (_, trace) {
+    first = trace;
+  }
+  try {
+    effects.add('${both(n)}');
+    fail('second');
+  } on StateError catch (_, trace) {
+    print('$effects ${identical(first, trace)} ${error.stackTrace == first}');
+  }
+}
+
 const services = <String, FutureOr<void> Function(int)>{
   'base': base,
   'bytes': bytes,
@@ -194,6 +217,7 @@ const services = <String, FutureOr<void> Function(int)>{
   'changes': changes,
   'compression': compression,
   'tracing': tracing,
+  'throws': throws,
 };
 
 Future<void> main(List<String> args) async {

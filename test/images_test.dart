@@ -46,6 +46,22 @@ void main(List<String> args) => print(Random($seed).nextInt(9));
     },
   );
 
+  test('a program that handles only the value has no names', () async {
+    for (final (clause, reads) in [('error', false), ('error, trace', true)]) {
+      final bytes = await image('''
+int burrow(int n) => n == 0 ? throw 'bottom' : 1 + burrow(n - 1);
+void main(List<String> args) {
+  try {
+    print(burrow(args.length));
+  } catch ($clause) {
+    print(${reads ? r"'$error $trace'" : 'error'});
+  }
+}
+''');
+      expect(latin1.decode(bytes).contains('burrow'), reads);
+    }
+  });
+
   test('a client of TCP alone knows no library of TLS', () async {
     for (final (type, uses) in [('Socket', false), ('SecureSocket', true)]) {
       final bytes = latin1.decode(
