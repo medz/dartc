@@ -339,7 +339,7 @@ extension on _Builder {
       'classTag' => _integer(
         _define(ValueTag(_toGeneral(args.single).word, _tags)),
       ),
-      'addressOf' => _integer(args.single.lanes.first),
+      'addressOf' => _addressOf(args.single),
       'name' => _enumName(args.single),
       'frameRecord' => _integer(_define(FrameRecord())),
       'functionNames' => _functionNames(),
@@ -351,6 +351,12 @@ extension on _Builder {
       'runtimeType' => _runtimeType(args.single),
       _ => _systemPrimitive(name, args),
     };
+  }
+
+  /// The number alone would not keep the owner of [bytes] until here.
+  _Typed _addressOf(_Typed bytes) {
+    _define(KeepAlive(bytes.lanes.last));
+    return _integer(bytes.lanes.first);
   }
 
   _Typed _systemPrimitive(String name, List<_Typed> args) {
