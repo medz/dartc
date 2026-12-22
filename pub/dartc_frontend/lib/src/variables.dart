@@ -7,7 +7,7 @@ extension on _Builder {
   _Kind _storage(VariableElement v, _Kind initial) {
     if (v.isLate) return initial;
     if (!closures.boxed.contains(v) &&
-        !closures.plan(routine.element).writes.containsKey(v)) {
+        !closures.plan(declaring).writes.containsKey(v)) {
       return initial;
     }
     return _declared(v.type) ?? (throw const _OutsideSlice());

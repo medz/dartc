@@ -190,7 +190,7 @@ extension on _Builder {
             _ffi(v.type, 'NativeCallable') &&
             node.operator.lexeme == '=' &&
             node.parent is ExpressionStatement &&
-            closures.plan(element).writes[v]?.length == 1) {
+            closures.plan(declaring).writes[v]?.length == 1) {
       // Every subsequent use must be dominated by the unique assignment.
       // In particular the declaration cannot outlive an iteration.
       final block = node.parent?.parent;

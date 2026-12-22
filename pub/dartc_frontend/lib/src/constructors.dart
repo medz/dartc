@@ -144,14 +144,18 @@ extension on _Builder {
 
   /// Reads source of [inner] while [run] does.
   T _within<T>(_Scope inner, T Function() run) {
-    final outer = (routine, scope);
+    final outer = (routine, scope, declaring);
     scope = inner;
-    if (inner is _Routine) routine = inner;
+    if (inner is _Routine) {
+      routine = inner;
+      declaring = inner.element;
+    }
     try {
       return run();
     } finally {
       routine = outer.$1;
       scope = outer.$2;
+      declaring = outer.$3;
     }
   }
 
@@ -250,7 +254,10 @@ extension on _Builder {
       final field = v.declaredFragment!.element as FieldElement;
       if (v.initializer case final init? when !field.isLate) {
         closures.plan(field);
+        final outer = declaring;
+        declaring = field;
         _building(init, () => _assignField(parts, field, init));
+        declaring = outer;
       }
     }
   }

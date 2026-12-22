@@ -108,7 +108,7 @@ extension on _Builder {
   // where it is and never becomes a block parameter.
   List<Element> _modified(AstNode node) => [
     for (final MapEntry(:key, value: writes)
-        in closures.plan(element).writes.entries)
+        in closures.plan(declaring).writes.entries)
       if (_locals[key] case _Typed(:final kind)
           when kind is! _Box &&
               writes.any((i) => node.offset <= i && i < node.end))

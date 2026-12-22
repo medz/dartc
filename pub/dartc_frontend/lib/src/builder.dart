@@ -43,6 +43,10 @@ final class _Builder(
   /// What types and private names mean in the source being read.
   late _Scope scope = routine;
   ExecutableElement get element => routine.element;
+
+  /// What the code read now belongs to: [element], or the variable that an
+  /// initializer is for.
+  late Element declaring = element;
   LibraryElement get library => scope.library;
 
   _Objects get objects => sources._objects;

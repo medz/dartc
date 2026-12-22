@@ -77,7 +77,7 @@ extension on _Builder {
 
   _LateSlot _localSlot(VariableElement v) => (
     variable: v,
-    initializer: closures.plan(element).lateInitializers[v],
+    initializer: closures.plan(declaring).lateInitializers[v],
     load: () => _loadLocal(v),
     store: (value) => _storeLocal(v, value),
   );

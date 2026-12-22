@@ -158,6 +158,7 @@ extension on _Builder {
         ? _fieldSlot(_this!, variable as FieldElement)
         : _bindingSlot(global);
     final known = global?.initial != null;
+    declaring = variable;
     if (!known) closures.plan(variable);
     if (element is GetterElement) {
       _exit(known ? slot.load() : _readLate(slot));

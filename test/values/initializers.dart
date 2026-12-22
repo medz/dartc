@@ -68,7 +68,16 @@ void show(Parts p) {
   print(p.n);
 }
 
+/// A loop in an initializer changes its variable as one in a body does.
+final class Rows() {
+  final squares = [for (var i = 0; i < 4; i++) i * i];
+}
+
+final odd = [for (var i = 1; i < 6; i += 2) i];
+
 void main(List<String> args) {
+  print(Rows().squares.last);
+  print(odd.last);
   final n = args.length;
   show(Parts.written(Cell(n)));
   show(Parts.chosen(7, n > 0));

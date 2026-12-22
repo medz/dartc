@@ -56,7 +56,7 @@ extension on _Builder {
         variable.type != dart ||
         variable.isLate ||
         closures.captured.contains(variable) ||
-        closures.plan(element).writes.containsKey(variable)) {
+        closures.plan(declaring).writes.containsKey(variable)) {
       throw const _OutsideSlice();
     }
     final pointee = pointer.typeArguments.single;
@@ -102,7 +102,7 @@ extension on _Builder {
       if (variable.type != dart ||
           init.isCascaded ||
           init.isNullAware ||
-          closures.plan(element).writes.containsKey(variable)) {
+          closures.plan(declaring).writes.containsKey(variable)) {
         throw const _OutsideSlice();
       }
       final prototype = sources.foreign!.lookup(native, dart);
