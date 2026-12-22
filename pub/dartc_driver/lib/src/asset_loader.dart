@@ -68,7 +68,8 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     final helpers = <LirFunction>[];
     for (final MapEntry(key: (:id, :symbol), :value) in live.entries) {
       if (symbol != null) {
-        uses.ids.add(id!);
+        // What the libraries of Dart look up is no asset of the program.
+        if (!id!.startsWith('dart:')) uses.ids.add(id);
         final supply = supplies[id] ?? const InProcess();
         loader.storage[_slot(value)] = 8;
         final acquire = supply is InProcess ? null : open(id);
