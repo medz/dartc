@@ -98,6 +98,17 @@ typedef PageServices = ({
 
 const releaseAtUnload = (library: 'libc', name: 'atexit');
 
+/// The services that keep a reference across an allocation. The frame uses of
+/// a [HeapPlan] include theirs, so they are compiled before it.
+List<LirFunction> extensionServices(
+  PageServices pages,
+  Set<Declaration> entries,
+) => [
+  if (entries.contains(extendBytes)) _extension(pages, extendBytes, 1),
+  if (entries.contains(extendReferences))
+    _extension(pages, extendReferences, 8),
+];
+
 /// The complete set of layouts and root sources determines both the
 /// reserved bytes and the code that may access them.
 final class HeapPlan(
@@ -147,9 +158,6 @@ final class HeapPlan(
         _array(pages, allocateBytes, 1, alone),
       if (entries.contains(allocateReferences))
         _array(pages, allocateReferences, 8, alone),
-      if (entries.contains(extendBytes)) _extension(pages, extendBytes, 1),
-      if (entries.contains(extendReferences))
-        _extension(pages, extendReferences, 8),
       _Allocator(pages, this).build(
         grant?.bytes != null &&
             entries.length == 1 &&

@@ -215,7 +215,6 @@ NativeObject _libraryObject(
       : ManagedHeap(
           layouts,
           everyAllocation: collectsAlways,
-          frames: _frameUses(code.fragments),
           roots: HeapRoots(
             suspended: entries.plan.reentrant ? suspendedFrames : null,
             globals: bindings.roots,

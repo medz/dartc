@@ -311,7 +311,6 @@ Fragment _compileService(
         : ManagedHeap(
             layouts,
             everyAllocation: collectsAlways,
-            frames: _frameUses(fragments),
             roots: callbacks.roots(called, bindings),
           ),
     grant: grant,

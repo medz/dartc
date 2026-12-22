@@ -51,13 +51,14 @@ final class ManagedHeap(
   final Map<int, HeapLayout> classes, {
   final bool everyAllocation = false,
   final String? release,
-  HeapRoots roots = const HeapRoots(),
-  FrameUses? frames,
+  final HeapRoots roots = const HeapRoots(),
 }) {
   static const format = heapFormat;
   static const storage = heapState;
   static const bindings = bindingData;
-  final HeapPlan _plan = HeapPlan(
+  late HeapPlan _plan = _planFor(null);
+
+  HeapPlan _planFor(FrameUses? frames) => HeapPlan(
     classes.values,
     everyAllocation: everyAllocation,
     roots: roots,
@@ -66,19 +67,30 @@ final class ManagedHeap(
 
   int get bytes => _plan.bytes;
 
+  PageServices _pagesOf(Target target) {
+    final linux = target.system == .linux;
+    return _pages(linux: linux, release: linux ? null : release);
+  }
+
+  List<LirFunction> _extensions(Target target, Set<String> used) =>
+      extensionServices(_pagesOf(target), _entries(used));
+
+  static Set<Declaration> _entries(Set<String> used) => {
+    for (final e in HeapEntry.values)
+      if (used.contains(e.symbol)) e.declaration,
+  };
+
   Iterable<LirFunction> _services(
     Target target,
     Set<String> used,
-    String anchor, {
+    String anchor,
+    FrameUses? frames, {
     InitialGrant? grant,
   }) {
-    final calls = {
-      for (final e in HeapEntry.values)
-        if (used.contains(e.symbol)) e.declaration,
-    };
+    _plan = _planFor(frames);
+    final calls = _entries(used);
     if (calls.isEmpty) return const [];
-    final linux = target.system == .linux;
-    final pages = _pages(linux: linux, release: linux ? null : release);
+    final pages = _pagesOf(target);
     final functions = _plan.services(
       pages,
       anchor: anchor,
@@ -87,9 +99,9 @@ final class ManagedHeap(
       grant: grant,
       ownsCursor: !used.contains(heapState),
     );
-    assert(_verifiedHeap(functions, pages));
+    assert(_verifiedHeap([...functions, ..._extensions(target, used)], pages));
     final bodies = {for (final f in functions) f.declaration: f};
-    final work = calls.toList();
+    final work = calls.where(bodies.containsKey).toList();
     while (work.isNotEmpty) {
       final f = bodies[work.removeLast()]!;
       for (final b in f.blocks) {
@@ -141,28 +153,31 @@ assembleProgram(
   bool hostLinked = false,
 }) {
   final fragments = code.fragments;
+  final place = (
+    hosted: prefix != null,
+    hostLinked: hostLinked,
+    isolated: isolated,
+  );
+  final early = heap?._extensions(target, _requested(code, prefix));
+  _appendServices(target, code, early ?? const [], place);
+  // The frames of a prefix are not known here.
+  final uses = prefix == null ? _frameUses(fragments) : null;
   final used = _requested(code, prefix);
   final stack = used.contains(linuxMainStack)
       ? linuxMainStackQuery(target)
       : null;
   final unwinding = _throws(fragments) ? UnwindTable(anchor) : null;
-  final leaves = _appendServices(
-    target,
-    code,
-    [
-      ...?stack?.bodies,
-      if (unwinding != null) ...unwindServices(_preservedBank(target), anchor),
-      if (heap != null) ...heap._services(target, used, anchor, grant: grant),
-    ],
-    hosted: prefix != null,
-    hostLinked: hostLinked,
-    isolated: isolated,
-  );
+  final leaves = _appendServices(target, code, [
+    ...?stack?.bodies,
+    if (unwinding != null) ...unwindServices(_preservedBank(target), anchor),
+    if (heap != null)
+      ...heap._services(target, used, anchor, uses, grant: grant),
+  ], place);
   if (unwinding != null) fragments.add(_throwEntry(target));
   final wrapper = _startup(target, entry, fragments);
   late final frames = FrameTable(
     target.architecture == .arm64 ? 4 : 1,
-    uses: heap!._plan.frames,
+    uses: uses,
   );
   final text = TextSection.assemble(
     fragments,
@@ -217,11 +232,10 @@ Fragment _throwEntry(Target target) => switch (target.architecture) {
 Set<String> _appendServices(
   Target target,
   CompiledCode code,
-  List<LirFunction> functions, {
-  required bool hosted,
-  required bool hostLinked,
-  required Map<String, int> isolated,
-}) {
+  List<LirFunction> functions,
+  ({bool hosted, bool hostLinked, Map<String, int> isolated}) place,
+) {
+  final (:hosted, :hostLinked, :isolated) = place;
   final local = hosted && target.system == .linux ? <String>{} : null;
   final leaves = <String>{};
   for (final fn in functions) {

@@ -32,6 +32,7 @@ void main() {
       'disjoint subtrees and a retained root',
       '5\n26\n89\n278\n845\n',
     ),
+    ('growth', 'the storage of a growing list', '65\n'),
     ('leases', 'native resources kept across scalar work', '202\n'),
     (
       'lengths',
