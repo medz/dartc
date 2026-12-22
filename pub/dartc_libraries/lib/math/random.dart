@@ -3,10 +3,10 @@ part of 'math.dart';
 /// A source of random numbers.
 abstract interface class Random {
   /// Numbers that look random. A [seed] always gives the same ones.
-  factory Random([int? seed]) = _SeededRandom;
+  factory([int? seed]) = _SeededRandom;
 
   /// Numbers that nobody can predict, from the operating system.
-  factory Random.secure() = _SecureRandom;
+  factory secure() = _SecureRandom;
 
   /// A number from 0 to [max] - 1, each as likely. [max] is at most 2^32.
   int nextInt(int max);
@@ -18,7 +18,7 @@ abstract interface class Random {
 }
 
 /// What a source of random words makes of them.
-abstract base class _WordRandom implements Random {
+abstract base class _WordRandom() implements Random {
   int _nextWord();
 
   @override
@@ -46,10 +46,10 @@ abstract base class _WordRandom implements Random {
 
 /// SplitMix64 by Guy Steele, Doug Lea and Christine Flood: a counter that
 /// passes through all words, each mixed by two multiplications.
-final class _SeededRandom extends _WordRandom {
+final class _SeededRandom([int? seed]) extends _WordRandom {
   int _state;
 
-  _SeededRandom([int? seed]) : _state = seed ?? _SecureRandom()._nextWord();
+  this : _state = seed ?? _SecureRandom()._nextWord();
 
   @override
   int _nextWord() {
@@ -61,7 +61,7 @@ final class _SeededRandom extends _WordRandom {
 }
 
 /// Words from the operating system, which are read 32 at a time.
-final class _SecureRandom extends _WordRandom {
+final class _SecureRandom() extends _WordRandom {
   final Bytes _bytes = Bytes(256);
   int _used = 256;
 

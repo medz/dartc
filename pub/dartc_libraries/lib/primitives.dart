@@ -70,6 +70,25 @@ final class Bytes {
   external void fill(int start, int end, int byte);
 }
 
+/// Values in memory that no object owns, at [address] in the byte order of the
+/// machine.
+external int loadInt8(int address);
+external int loadUint8(int address);
+external int loadInt16(int address);
+external int loadUint16(int address);
+external int loadInt32(int address);
+external int loadUint32(int address);
+external int loadInt64(int address);
+external double loadFloat32(int address);
+external double loadFloat64(int address);
+
+external void store8(int address, int value);
+external void store16(int address, int value);
+external void store32(int address, int value);
+external void store64(int address, int value);
+external void storeFloat32(int address, double value);
+external void storeFloat64(int address, double value);
+
 /// Text under construction, with one byte for each unit. Its
 /// units are undefined until they are written. [finish] makes it a String
 /// without a copy, and nothing writes it after that.
@@ -189,6 +208,16 @@ final class Ephemeron<K extends Object, V extends Object> {
   external set value(V? value);
 }
 
+/// A call of a function of C that is due when an object dies.
+final class Release {
+  /// Calls the function at [callback] with [token] once: when [target] is not
+  /// alive any more, or else when the program ends. [size] tells the collector
+  /// how many bytes that frees.
+  external factory(Object target, int callback, int token, int size);
+
+  external void cancel();
+}
+
 /// Nanoseconds of a clock that never goes back, and microseconds since the
 /// start of 1970 in UTC.
 external int monotonicNanoseconds();
@@ -216,3 +245,14 @@ external bool get isArm64;
 
 /// Writes [line] and a line feed to standard output in UTF-8.
 external void writeLine(String line);
+
+/// Opens the library that the bytes at [path] name up to a zero, or the process
+/// for the address 0. Gives its handle, or 0 if that fails.
+external int openLibrary(int path);
+
+/// As [openLibrary] for the code asset [id] of a build hook.
+external int openAsset(String id);
+
+/// The address of the symbol that the bytes at [name] name up to a zero, or 0.
+external int findSymbol(int handle, int name);
+external void closeLibrary(int handle);

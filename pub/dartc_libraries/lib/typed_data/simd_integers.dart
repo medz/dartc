@@ -1,4 +1,4 @@
-part of 'typed_data.dart';
+part of 'views.dart';
 
 /// Four signed 32-bit integers.
 final class Int32x4._(final int x, final int y, final int z, final int w) {

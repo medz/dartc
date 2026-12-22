@@ -1,9 +1,7 @@
 part of 'math.dart';
 
 /// A rectangle along the axes, with [left] and [top] its least coordinates.
-abstract class _RectangleBase<T extends num> {
-  const _RectangleBase();
-
+abstract class const _RectangleBase<T extends num>() {
   T get left;
   T get top;
   T get width;
@@ -72,22 +70,23 @@ abstract class _RectangleBase<T extends num> {
 }
 
 /// A rectangle that does not change. A negative width or height becomes zero.
-class Rectangle<T extends num> extends _RectangleBase<T> {
-  @override
-  final T left;
-  @override
-  final T top;
+class const Rectangle<T extends num>(
+  @override final T left,
+  @override final T top,
+  T width,
+  T height,
+) extends _RectangleBase<T> {
   @override
   final T width;
   @override
   final T height;
 
-  const Rectangle(this.left, this.top, T width, T height)
+  this
     : width = width < 0 ? (width is int ? 0 : 0.0) as T : width,
       height = height < 0 ? (height is int ? 0 : 0.0) as T : height;
 
   /// The least rectangle that contains [a] and [b].
-  factory Rectangle.fromPoints(Point<T> a, Point<T> b) {
+  factory fromPoints(Point<T> a, Point<T> b) {
     final left = min(a.x, b.x), top = min(a.y, b.y);
     return Rectangle<T>(
       left,
@@ -99,20 +98,18 @@ class Rectangle<T extends num> extends _RectangleBase<T> {
 }
 
 /// A rectangle that can move and change its size.
-class MutableRectangle<T extends num> extends _RectangleBase<T>
-    implements Rectangle<T> {
-  @override
-  T left;
-  @override
-  T top;
+class MutableRectangle<T extends num>(
+  @override var T left,
+  @override var T top,
+  T width,
+  T height,
+) extends _RectangleBase<T> implements Rectangle<T> {
   T _width;
   T _height;
 
-  MutableRectangle(this.left, this.top, T width, T height)
-    : _width = _notNegative(width),
-      _height = _notNegative(height);
+  this : _width = _notNegative(width), _height = _notNegative(height);
 
-  factory MutableRectangle.fromPoints(Point<T> a, Point<T> b) {
+  factory fromPoints(Point<T> a, Point<T> b) {
     final left = min(a.x, b.x), top = min(a.y, b.y);
     return MutableRectangle<T>(
       left,

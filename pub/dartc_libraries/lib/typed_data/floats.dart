@@ -1,4 +1,4 @@
-part of 'typed_data.dart';
+part of 'views.dart';
 
 abstract final class _TypedFloatList() implements TypedDataList<double> {
   @override

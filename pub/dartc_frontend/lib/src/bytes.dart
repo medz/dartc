@@ -47,7 +47,10 @@ extension on _Builder {
         !(args.last as BooleanLiteral).value) {
       booleans = true;
     } else if (type.element.name == 'Uint8List' &&
-        type.element.library.uri.toString() == 'dart:typed_data' &&
+        const {
+          'dart:typed_data',
+          'package:dartc_libraries/typed_data/views.dart',
+        }.contains('${type.element.library.uri}') &&
         (name == null || name == 'new') &&
         args.length == 1) {
       booleans = false;

@@ -1,12 +1,7 @@
 part of 'math.dart';
 
 /// A position in two dimensions.
-class Point<T extends num> {
-  final T x;
-  final T y;
-
-  const Point(this.x, this.y);
-
+class const Point<T extends num>(final T x, final T y) {
   @override
   String toString() => 'Point($x, $y)';
 

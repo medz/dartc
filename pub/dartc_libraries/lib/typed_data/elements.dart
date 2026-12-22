@@ -1,4 +1,4 @@
-part of 'typed_data.dart';
+part of 'views.dart';
 
 /// A list of fixed-size elements over bytes.
 abstract final class TypedDataList<E>() implements TypedData, List<E> {}

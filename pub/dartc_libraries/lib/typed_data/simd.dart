@@ -1,4 +1,4 @@
-part of 'typed_data.dart';
+part of 'views.dart';
 
 /// Four 32-bit floating-point numbers.
 ///

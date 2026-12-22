@@ -1,4 +1,4 @@
-part of 'typed_data.dart';
+part of 'views.dart';
 
 /// Whether the elements of [list] from [start] to [end] have the same bytes as
 /// those of [other] from [otherStart]. Integers are equal exactly then.

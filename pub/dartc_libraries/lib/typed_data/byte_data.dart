@@ -1,4 +1,4 @@
-part of 'typed_data.dart';
+part of 'views.dart';
 
 /// The order of the bytes of a number.
 final class const Endian._(final bool _littleEndian) {

@@ -1,4 +1,4 @@
-part of 'typed_data.dart';
+part of 'views.dart';
 
 /// Collects bytes into one list.
 abstract interface class BytesBuilder {
