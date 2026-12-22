@@ -16,7 +16,7 @@ const _isAbandoned = 2;
 /// waits, so that another thread does it.
 final class _WindowsQuery(String name, final int _type) extends NameQuery {
   this : super._() {
-    final text = _wideString(name);
+    final text = wideText(name);
     final event = _newEvent();
     _question = allocateMemory(_askedName + text.length);
     store64(_question, _isAsking);

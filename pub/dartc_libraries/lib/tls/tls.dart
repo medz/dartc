@@ -1,6 +1,6 @@
 /// Secure connections with the libraries of the system: Network.framework and
-/// Secure Transport on macOS and OpenSSL on Linux. They work on memory, so that
-/// others move the bytes.
+/// Secure Transport on macOS, OpenSSL on Linux and Schannel on Windows. They work
+/// on memory, so that others move the bytes.
 library;
 
 import 'dart:convert';
@@ -15,10 +15,11 @@ import 'package:dartc_libraries/system/c_string.dart';
 import 'package:dartc_libraries/system/core_foundation.dart' as cf;
 import 'package:dartc_libraries/system/poller.dart';
 import 'package:dartc_libraries/system/system.dart'
-    show keepMemory, parseAddress, textAt;
+    show errorMessage, fillRandom, keepMemory, parseAddress, textAt, wideText;
 
 part 'abilities.dart';
 part 'certificate.dart';
+part 'ciphers.dart';
 part 'common_crypto.dart';
 part 'der.dart';
 part 'keys.dart';
@@ -27,10 +28,14 @@ part 'network_framework.dart';
 part 'network_functions.dart';
 part 'openssl.dart';
 part 'openssl_functions.dart';
+part 'schannel.dart';
+part 'schannel_identity.dart';
 part 'secure_transport.dart';
 part 'secure_transport_functions.dart';
 part 'security.dart';
 part 'security_functions.dart';
+part 'windows_calls.dart';
+part 'windows_crypto.dart';
 
 /// Why there is no secure connection, or why a key or certificate is of no use.
 final class const TlsFailure(
@@ -90,6 +95,8 @@ abstract final class TlsLibrary() {
   /// Those that this system has.
   static final List<TlsLibrary> all = isDarwin
       ? [?_NetworkFramework.load(), _SecureTransport()]
+      : isWindows
+      ? [_Schannel()]
       : [?OpenSsl.load()];
 
   /// Reads keys and certificates.
@@ -122,6 +129,16 @@ abstract final class TlsLibrary() {
   Object _prepare(TlsIdentity identity);
   TlsSession _connect(TlsIdentity identity, Object native, TlsRequest request);
 }
+
+/// What [create] writes to a pointer that it gets the address of.
+int _written(void Function(int place) create) {
+  store64(_result, 0);
+  create(_result);
+  return loadInt64(_result);
+}
+
+// An object could move when [create] looks a function up.
+final _result = keepMemory(8);
 
 /// One side of a connection.
 abstract base class TlsSession() {

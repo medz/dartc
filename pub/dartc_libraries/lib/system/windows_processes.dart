@@ -5,7 +5,7 @@ part of 'system.dart';
 final _children = <int, int>{};
 
 /// The text in UTF-16 with a zero at the end.
-Bytes _wideString(String text) {
+Bytes wideText(String text) {
   final wide = Bytes(2 * text.length + 2);
   for (var i = 0; i < text.length; i++) {
     wide.set16(2 * i, text.codeUnitAt(i));
@@ -44,7 +44,7 @@ Bytes _variableBlock(Map<String, String> variables) {
       key.toUpperCase(): '$key=$value\x00',
   };
   final names = entries.keys.toList()..sort();
-  return _wideString('${names.map((name) => entries[name]!).join()}\x00');
+  return wideText('${names.map((name) => entries[name]!).join()}\x00');
 }
 
 int _startWindowsProcess({
@@ -56,13 +56,13 @@ int _startWindowsProcess({
   required bool isDetached,
   required bool runsInShell,
 }) {
-  final command = _wideString(
+  final command = wideText(
     runsInShell
         ? _shellCommand(program, arguments)
         : [program, ...arguments].map(_quotedArgument).join(' '),
   );
   final variables = _variableBlock(environment);
-  final place = directory == null ? Bytes(0) : _wideString(directory);
+  final place = directory == null ? Bytes(0) : wideText(directory);
   final (input, output, error) = files ?? (0, 1, 2);
   final handles = [
     for (final file in [input, output, error]) _duplicate(_handleOf(file)),

@@ -131,7 +131,7 @@ final List<bool> pageLeads = [
 ];
 
 Bytes encodeForPage(String text) =>
-    _narrow(_wideString(text), 0, text.length, _activePage);
+    _narrow(wideText(text), 0, text.length, _activePage);
 
 String decodeFromPage(Bytes bytes, int start, int count) {
   if (count == 0) return '';

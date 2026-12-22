@@ -20,7 +20,10 @@ const _libraryTests = [
   'elementary',
   'math',
   'typed_data',
+  'io/http',
   'io/sockets',
+  'io/tls',
+  'io/tls_versions',
   'io/web_sockets',
   'io/zlib',
 ];

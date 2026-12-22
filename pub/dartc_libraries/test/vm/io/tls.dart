@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartc_libraries/digests.dart';
+import 'package:dartc_libraries/digests.dart' show sha1;
 import 'package:dartc_libraries/tls/tls.dart';
 
 /// What the documentation comments of dart:io say about secure connections,
@@ -11,7 +11,6 @@ import 'package:dartc_libraries/tls/tls.dart';
 Future<void> main() async {
   // Unless all is done.
   exitCode = 1;
-  digests();
   final home = Directory.systemTemp.createTempSync();
   try {
     final files = Files(home.path);
@@ -33,27 +32,6 @@ Future<void> main() async {
   exitCode = 0;
 }
 
-void digests() {
-  String hex(List<int> bytes) =>
-      [for (final byte in bytes) byte.toRadixString(16).padLeft(2, '0')].join();
-  // The examples of the two documents.
-  assert(hex(md5(const [])) == 'd41d8cd98f00b204e9800998ecf8427e');
-  assert(hex(md5(utf8.encode('abc'))) == '900150983cd24fb0d6963f7d28e17f72');
-  assert(
-    hex(sha1(utf8.encode('abc'))) == 'a9993e364706816aba3e25717850c26c9cd0d89d',
-  );
-  assert(
-    hex(
-          sha1(
-            utf8.encode(
-              'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq',
-            ),
-          ),
-        ) ==
-        '84983e441c3bd26ebaae4aa1f95129e5e54670f1',
-  );
-}
-
 /// Certificates of an authority for this system.
 final class Files(final String home) {
   this {
@@ -61,6 +39,7 @@ final class Files(final String home) {
       'subjectAltName=DNS:localhost,IP:127.0.0.1\n'
       'extendedKeyUsage=serverAuth,clientAuth\n',
     );
+    File('$home/ca').writeAsStringSync('basicConstraints=critical,CA:TRUE\n');
     run(
       'req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 9 '
       '-subj /CN=Authority',
@@ -70,9 +49,19 @@ final class Files(final String home) {
       '-subj /C=DE/O=Test/CN=localhost',
     );
     sign('rsa');
+    // An authority that nobody else knows stands behind this one.
+    run(
+      'req -newkey rsa:2048 -nodes -keyout middle.key -out middle.csr '
+      '-subj /CN=Middle',
+    );
+    sign('middle', names: 'ca');
     run('ecparam -name prime256v1 -genkey -noout -out ec.key');
     run('req -new -key ec.key -out ec.csr -subj /CN=localhost');
-    sign('ec');
+    sign('ec', by: 'middle');
+    File('$home/ec.pem').writeAsStringSync(
+      File('$home/middle.pem').readAsStringSync(),
+      mode: .append,
+    );
     run(
       'pkcs8 -topk8 -v2 aes-256-cbc -in rsa.key -out secret.key '
       '-passout pass:secret',
@@ -80,6 +69,10 @@ final class Files(final String home) {
     run(
       'pkcs12 -export -in rsa.pem -inkey rsa.key -certfile ca.pem -keypbe '
       'aes-256-cbc -certpbe aes-256-cbc -out rsa.p12 -passout pass:secret',
+    );
+    run(
+      'pkcs12 -export -in rsa.pem -inkey rsa.key -certfile ca.pem -keypbe '
+      'PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -out old.p12 -passout pass:secret',
     );
   }
 
@@ -92,9 +85,9 @@ final class Files(final String home) {
     assert(result.exitCode == 0, '$arguments: ${result.stderr}');
   }
 
-  void sign(String name) => run(
-    'x509 -req -in $name.csr -CA ca.pem -CAkey ca.key -CAcreateserial '
-    '-days 9 -extfile names -out $name.pem',
+  void sign(String name, {String by = 'ca', String names = 'names'}) => run(
+    'x509 -req -in $name.csr -CA $by.pem -CAkey $by.key -CAcreateserial '
+    '-days 9 -extfile $names -out $name.pem',
   );
 
   SecurityContext server([String name = 'rsa']) => SecurityContext()
@@ -160,8 +153,8 @@ Future<void> conversation(Files files) async {
     final now = DateTime.now();
     assert(!certificate.startValidity.isAfter(now));
     assert(certificate.endValidity.difference(now).inDays == 8);
-    final pem = File('${files.home}/$name.pem').readAsStringSync();
-    assert(certificate.pem == pem);
+    final pem = File('${files.home}/$name.pem').readAsLinesSync().join('\n');
+    assert('$pem\n'.startsWith(certificate.pem));
     assert('${certificate.sha1}' == '${sha1(certificate.der)}');
   }
 }
@@ -171,10 +164,17 @@ Future<void> formats(Files files) async {
     ..useCertificateChain('${files.home}/rsa.pem')
     ..usePrivateKey('${files.home}/secret.key', password: 'secret');
   await echo(secret, files.client);
-  final bundle = SecurityContext()
-    ..useCertificateChain('${files.home}/rsa.p12', password: 'secret')
-    ..usePrivateKey('${files.home}/rsa.p12', password: 'secret');
-  await echo(bundle, files.client);
+  for (final name in ['rsa', 'old']) {
+    final bundle = File('${files.home}/$name.p12').readAsBytesSync();
+    // Some programs mark the end of a value instead of telling its length.
+    final marked = [0x30, 0x80, ...bundle.skip(4), 0, 0];
+    await echo(
+      SecurityContext()
+        ..useCertificateChainBytes(bundle, password: 'secret')
+        ..usePrivateKeyBytes(marked, password: 'secret'),
+      files.client,
+    );
+  }
   for (final wrong in <void Function(SecurityContext)>[
     (c) => c.usePrivateKey('${files.home}/secret.key', password: 'other'),
     (c) => c.usePrivateKey('${files.home}/rsa.p12', password: 'other'),
@@ -414,10 +414,10 @@ Future<void> otherSides(Files files) async {
   final heard = server.stdout.transform(utf8.decoder).join();
   server.stdin.writeln('from openssl');
   await server.stdin.flush();
-  assert(utf8.decode(await socket.first) == 'from openssl\n');
+  assert(utf8.decode(await socket.first).trimRight() == 'from openssl');
   await socket.close();
   // The server ends with its only connection.
-  assert(await heard == 'from us\n');
+  assert((await heard).trimRight() == 'from us');
 
   final listening = await SecureServerSocket.bind(
     '127.0.0.1',
@@ -435,7 +435,7 @@ Future<void> otherSides(Files files) async {
   await client.stdin.flush();
   other.write('answer');
   final question = await other.first;
-  assert(utf8.decode(question) == 'question\n');
+  assert(utf8.decode(question).trimRight() == 'question');
   await other.close();
   assert((await utf8.decodeStream(client.stdout)).endsWith('answer'));
   client.kill();

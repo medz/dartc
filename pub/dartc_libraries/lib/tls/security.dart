@@ -1,15 +1,5 @@
 part of 'tls.dart';
 
-/// What [create] writes to a pointer that it gets the address of.
-int _written(void Function(int place) create) {
-  store64(_result, 0);
-  create(_result);
-  return loadInt64(_result);
-}
-
-// An object could move when [create] looks a function up.
-final _result = keepMemory(8);
-
 TlsFailure _securityFailure(int code, String message) {
   final text = _securityText(code, 0);
   final reason = text == 0 ? '' : cf.readString(text);
@@ -21,91 +11,8 @@ void _checkSecurity(int code, String message) {
   if (code != 0) throw _securityFailure(code, message);
 }
 
-/// What both libraries of macOS have in common: keys, certificates and trust.
-abstract base class _SecurityLibrary() extends TlsLibrary {
-  @override
-  Uint8List decryptKey(PemPart pem, String password) {
-    final cipher = pem.headers.isEmpty
-        ? _KeyCipher.ofPkcs8(pem.data, password)
-        : _KeyCipher.ofPem(pem, password);
-    return cipher?.decrypt() ?? _importKey(pem.text, password);
-  }
-
-  /// Lets the system read a key with one of the ciphers of old files.
-  Uint8List _importKey(String pem, String password) {
-    final data = cf.makeData(utf8.encode(pem));
-    final secret = cf.makeString(password);
-    final canLeave = cf.makeArray([
-      cf.retain(cf.constant(_security, 'kSecAttrIsExtractable')),
-    ]);
-    final parameters = Bytes(56)
-      ..set64(8, secret)
-      ..set64(48, canLeave);
-    var status = 0;
-    final items = _written((place) {
-      status = _itemImport(data, 0, 0, 0, 0, addressOf(parameters), 0, place);
-    });
-    [data, secret, canLeave].forEach(cf.release);
-    if (items == 0) throw _securityFailure(status, _wrongPassword.message);
-    final key = _exportKey(cf.readArray(items).first);
-    cf.release(items);
-    return key;
-  }
-
-  static Uint8List _exportKey(int key) {
-    final data = _keyData(key, 0);
-    if (data == 0) throw const TlsFailure('The key cannot be read');
-    final bytes = cf.readData(data);
-    cf.release(data);
-    return bytes;
-  }
-
-  @override
-  (List<Uint8List>, Uint8List?) readBundle(Uint8List data, String password) {
-    const onlyMemory = 'kSecImportToMemoryOnly';
-    if (!_security.providesSymbol(onlyMemory)) {
-      throw const TlsFailure(
-        'Before macOS 15 the system keeps what it reads from PKCS #12. '
-        'Use PEM instead',
-      );
-    }
-    final bundle = cf.makeData(data);
-    final secret = cf.makeString(password);
-    final options = cf.makeDictionary({
-      cf.constant(_security, 'kSecImportExportPassphrase'): secret,
-      cf.constant(_security, onlyMemory): cf.constant(
-        cf.foundation,
-        'kCFBooleanTrue',
-      ),
-    });
-    var status = 0;
-    final items = _written((place) {
-      status = _bundleImport(bundle, options, place);
-    });
-    [bundle, secret, options].forEach(cf.release);
-    if (status != 0) throw _securityFailure(status, 'Cannot read PKCS #12');
-
-    final certificates = <Uint8List>[];
-    Uint8List? key;
-    for (final item in cf.readArray(items)) {
-      final chain = cf.dictionaryValue(
-        item,
-        cf.constant(_security, 'kSecImportItemCertChain'),
-      );
-      if (chain != 0) certificates.addAll(_certificatesOf(chain));
-      final identity = cf.dictionaryValue(
-        item,
-        cf.constant(_security, 'kSecImportItemIdentity'),
-      );
-      if (identity == 0) continue;
-      final reference = _written((place) => _identityKey(identity, place));
-      key = _exportKey(reference);
-      cf.release(reference);
-    }
-    cf.release(items);
-    return (certificates, key);
-  }
-
+/// What both libraries of macOS have in common: certificates and trust.
+abstract base class _SecurityLibrary() extends _OwnFormats {
   static List<Uint8List> _certificatesOf(int array) => [
     for (final certificate in cf.readArray(array))
       _certificateBytes(certificate),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dartc_libraries/digests.dart';
 import 'package:dartc_libraries/tls/tls.dart';
 
 /// Which library, version and protocol a connection gets, against the program
@@ -10,6 +11,7 @@ Future<void> main(List<String> arguments) async {
   if (arguments case [final port]) return trustsSystem(int.parse(port));
   // Unless all is done.
   exitCode = 1;
+  digests();
   choice();
   final home = Directory.systemTemp.createTempSync();
   try {
@@ -30,6 +32,27 @@ Future<void> main(List<String> arguments) async {
     home.deleteSync(recursive: true);
   }
   exitCode = 0;
+}
+
+void digests() {
+  String hex(List<int> bytes) =>
+      [for (final byte in bytes) byte.toRadixString(16).padLeft(2, '0')].join();
+  // The examples of the two documents.
+  assert(hex(md5(const [])) == 'd41d8cd98f00b204e9800998ecf8427e');
+  assert(hex(md5(utf8.encode('abc'))) == '900150983cd24fb0d6963f7d28e17f72');
+  assert(
+    hex(sha1(utf8.encode('abc'))) == 'a9993e364706816aba3e25717850c26c9cd0d89d',
+  );
+  assert(
+    hex(
+          sha1(
+            utf8.encode(
+              'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq',
+            ),
+          ),
+        ) ==
+        '84983e441c3bd26ebaae4aa1f95129e5e54670f1',
+  );
 }
 
 /// The choice follows from what the libraries can do alone.
@@ -69,7 +92,11 @@ void choice() {
   final chosen = TlsLibrary.choose(any, plain);
   assert(
     chosen.abilities(isServer: false)!.library ==
-        (Platform.isMacOS ? 'Network.framework' : 'OpenSSL'),
+        (Platform.isMacOS
+            ? 'Network.framework'
+            : Platform.isWindows
+            ? 'Schannel'
+            : 'OpenSSL'),
   );
   assert(identical(TlsLibrary.choose(strict, plain), chosen));
 }
@@ -82,8 +109,14 @@ final class Peer(final Process _process, final int port) {
     final port = free.port;
     await free.close();
     // The input ends with this program, however that ends.
-    final process = await Process.start('sh', [
-      ...['-c', r'openssl s_server "$@" & cat; kill $!', 'sh'],
+    final process = await Process.start(Platform.isWindows ? 'openssl' : 'sh', [
+      if (Platform.isWindows)
+        's_server'
+      else ...[
+        '-c',
+        r'openssl s_server "$@" & cat; kill $!',
+        'sh',
+      ],
       ...['-accept', '$port', '-www', '-alpn', 'http/1.1'],
       ...['-cert', 'cert.pem', '-key', 'key.pem', ...flags],
     ], workingDirectory: home);
@@ -106,7 +139,7 @@ final class Peer(final Process _process, final int port) {
     supportedProtocols: ['h2', 'http/1.1'],
   );
 
-  void stop() => _process.stdin.close();
+  void stop() => Platform.isWindows ? _process.kill() : _process.stdin.close();
 }
 
 /// The version that the server saw, and how many connections it got so far.
@@ -165,7 +198,7 @@ Future<void> keyLogs(String home) async {
     final peer = await Peer.start(home, flags);
     final lines = <String>[];
     final connecting = peer.connect(trusting(home), keyLog: lines.add);
-    if (Platform.isMacOS) {
+    if (!Platform.isLinux) {
       final error = await failure(connecting);
       assert(error is TlsException && error.message.contains('keys'));
     } else {
@@ -173,15 +206,15 @@ Future<void> keyLogs(String home) async {
       assert(lines.any((line) => line.startsWith(label)));
     }
     final (_, count) = await ask(await peer.connect(trusting(home)));
-    assert(count == (Platform.isMacOS ? 1 : 2));
+    assert(count == (Platform.isLinux ? 2 : 1));
     peer.stop();
   }
 }
 
 /// The roots of the system count unless the program names its own. Those of
-/// macOS belong to an administrator, so only Linux can have one more here.
+/// the others belong to an administrator, so only Linux can have one more here.
 Future<void> systemRoots(String home) async {
-  if (Platform.isMacOS) return;
+  if (!Platform.isLinux) return;
   final peer = await Peer.start(home, const []);
   final result = await Process.run(
     Platform.resolvedExecutable,
@@ -206,6 +239,8 @@ Future<void> trustsSystem(int port) async {
 /// Neither an end nor a failure keeps a descriptor. The program would not end
 /// if a library still worked for a connection.
 Future<void> release(String home) async {
+  // Windows has no such directory.
+  if (Platform.isWindows) return;
   final peer = await Peer.start(home, const []);
   int open() => Directory('/dev/fd').listSync(followLinks: false).length;
   Future<void> all() async {

@@ -45,8 +45,26 @@ final _providers = {
         'VirtualFree VirtualProtect WaitForMultipleObjects '
         'WaitForSingleObject WakeAllConditionVariable WakeConditionVariable '
         'WideCharToMultiByte WriteConsoleW WriteFile',
+    'CRYPT32.dll':
+        'CertAddEncodedCertificateToStore CertCloseStore '
+        'CertCreateCertificateChainEngine CertFreeCertificateChain '
+        'CertFreeCertificateChainEngine CertFreeCertificateContext '
+        'CertGetCertificateChain CertOpenStore '
+        'CertSetCertificateContextProperty CertVerifyCertificateChainPolicy '
+        'CryptAcquireCertificatePrivateKey',
+    'ncrypt.dll':
+        'NCryptDeleteKey NCryptFreeObject NCryptImportKey '
+        'NCryptOpenStorageProvider',
+    'SECUR32.dll':
+        'AcceptSecurityContext AcquireCredentialsHandleW ApplyControlToken '
+        'DecryptMessage DeleteSecurityContext EncryptMessage '
+        'FreeContextBuffer FreeCredentialsHandle InitializeSecurityContextW '
+        'QueryContextAttributesW',
     'ntdll.dll': 'RtlGetVersion',
-    'bcrypt.dll': 'BCryptGenRandom',
+    'bcrypt.dll':
+        'BCryptCloseAlgorithmProvider BCryptDecrypt BCryptDeriveKeyPBKDF2 '
+        'BCryptDestroyKey BCryptGenRandom BCryptGenerateSymmetricKey '
+        'BCryptOpenAlgorithmProvider BCryptSetProperty',
     'DNSAPI.dll': 'DnsFree DnsQuery_W',
     'IPHLPAPI.DLL': 'GetAdaptersAddresses',
     'WS2_32.dll':

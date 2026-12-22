@@ -52,35 +52,8 @@ final _keyCreate = _security
       IntPtr Function(IntPtr, IntPtr, IntPtr),
       int Function(int, int, int)
     >('SecKeyCreateWithData');
-final _keyData = _security
-    .lookupFunction<IntPtr Function(IntPtr, IntPtr), int Function(int, int)>(
-      'SecKeyCopyExternalRepresentation',
-    );
 final _identityCreate = _security
     .lookupFunction<
       IntPtr Function(IntPtr, IntPtr, IntPtr),
       int Function(int, int, int)
     >('SecIdentityCreate');
-final _identityKey = _security
-    .lookupFunction<Int32 Function(IntPtr, IntPtr), int Function(int, int)>(
-      'SecIdentityCopyPrivateKey',
-    );
-final _bundleImport = _security
-    .lookupFunction<
-      Int32 Function(IntPtr, IntPtr, IntPtr),
-      int Function(int, int, int)
-    >('SecPKCS12Import');
-final _itemImport = _security
-    .lookupFunction<
-      Int32 Function(
-        IntPtr,
-        IntPtr,
-        IntPtr,
-        IntPtr,
-        Uint32,
-        IntPtr,
-        IntPtr,
-        IntPtr,
-      ),
-      int Function(int, int, int, int, int, int, int, int)
-    >('SecItemImport');

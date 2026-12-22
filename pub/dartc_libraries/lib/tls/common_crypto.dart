@@ -1,84 +1,53 @@
 part of 'tls.dart';
 
-/// The numbers of CommonCrypto for the digests of a derivation.
-const _sha1Code = 1;
-const _digests = {
-  '1.2.840.113549.2.7': _sha1Code,
-  '1.2.840.113549.2.8': 2,
-  '1.2.840.113549.2.9': 3,
-  '1.2.840.113549.2.10': 4,
-  '1.2.840.113549.2.11': 5,
-};
+// The ciphers of macOS.
 
-/// A cipher of blocks, each of which depends on the one before.
-enum _Cipher(final int _code, final int _keySize) {
-  aes128(0, 16),
-  aes192(0, 24),
-  aes256(0, 32),
-  tripleDes(2, 24);
-
-  /// The object identifiers and the names of OpenSSL.
-  static const names = {
-    '2.16.840.1.101.3.4.1.2': aes128,
-    '2.16.840.1.101.3.4.1.22': aes192,
-    '2.16.840.1.101.3.4.1.42': aes256,
-    '1.2.840.113549.3.7': tripleDes,
-    'AES-128-CBC': aes128,
-    'AES-192-CBC': aes192,
-    'AES-256-CBC': aes256,
-    'DES-EDE3-CBC': tripleDes,
-  };
-
-  /// Null if the end is not as the cipher leaves it.
-  Uint8List? decrypt(Uint8List data, Uint8List key, Uint8List block) {
-    const decrypts = 1;
-    const withPadding = 1;
-    final result = Bytes(data.length);
-    final length = Bytes(8);
-    final status = _ccCrypt(
-      decrypts,
-      _code,
-      withPadding,
-      startOf(key),
-      key.length,
-      startOf(block),
-      startOf(data),
-      data.length,
-      addressOf(result),
-      result.length,
-      addressOf(length),
-    );
-    if (status != 0) return null;
-    final size = length.getInt64(0);
-    return Uint8List.sublistView(
-      listOf(result, result.length) as Uint8List,
-      0,
-      size,
-    );
-  }
-}
-
-Uint8List _deriveKey(
+void _deriveOnMacos(
+  _Digest digest,
   Uint8List password,
   Uint8List salt,
   int rounds,
-  int digest,
-  int size,
+  Bytes key,
 ) {
   const pkcs5 = 2;
-  final key = Bytes(size);
   _ccKeyDerivation(
     pkcs5,
     startOf(password),
     password.length,
     startOf(salt),
     salt.length,
-    digest,
+    digest._code,
     rounds,
     addressOf(key),
-    size,
+    key.length,
   );
-  return listOf(key, size) as Uint8List;
+}
+
+/// Gives how many bytes of [result] are the text, or null.
+int? _decryptOnMacos(
+  _Cipher cipher,
+  Uint8List data,
+  Uint8List key,
+  Uint8List block,
+  Bytes result,
+) {
+  const decrypts = 1;
+  const withPadding = 1;
+  final length = Bytes(8);
+  final status = _ccCrypt(
+    decrypts,
+    cipher._code,
+    withPadding,
+    startOf(key),
+    key.length,
+    startOf(block),
+    startOf(data),
+    data.length,
+    addressOf(result),
+    result.length,
+    addressOf(length),
+  );
+  return status == 0 ? length.getInt64(0) : null;
 }
 
 @Native<
