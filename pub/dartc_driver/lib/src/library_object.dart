@@ -1,6 +1,9 @@
 part of '../dartc_driver.dart';
 
 const exportMutex = 'dartc.export.mutex';
+
+// A slim lock of Windows is a word, of which a futex takes half.
+const _lockBytes = 8;
 const _release = (library: 'dartc', name: 'release');
 const _tryLock = (library: 'libc', name: 'pthread_mutex_trylock');
 final _releaseSymbol = _serviceSymbol(_release);
@@ -61,7 +64,7 @@ final class _ExportPlan(
   required bool heap,
   required bool bindings,
   required bool allReturn,
-  required final bool linux,
+  required final Host host,
   required Set<Declaration> pure,
 }) {
   /// A call that never returns can keep subsequent host calls from
@@ -80,15 +83,22 @@ final class _ExportPlan(
   /// Only export boundaries own a recursive mutex. Helpers such as a
   /// parallel worker pool keep their ordinary locks and wait queues.
   String service(Declaration id) => _serviceSymbol(
-    linux && reentrant
+    host.hasOwnServices && reentrant
         ? switch (id) {
-            exportLock => linuxRecursiveLock,
-            exportUnlock => linuxRecursiveUnlock,
-            _tryLock => linuxRecursiveTry,
+            exportLock => systemRecursiveLock,
+            exportUnlock => systemRecursiveUnlock,
+            _tryLock => systemRecursiveTry,
             _ => id,
           }
         : id,
   );
+
+  /// The lock of [service] before its first use.
+  Uint8List lock(Target target) => host.hasOwnServices
+      ? Uint8List(reentrant ? systemRecursiveBytes : _lockBytes)
+      : reentrant
+      ? recursiveMutexFor(target)
+      : mutexFor(target);
 
   LirFunction order(LirFunction f, {Declaration? adapter}) {
     final id = adapter ?? f.declaration;
@@ -114,7 +124,10 @@ final class _ExportPlan(
     // A nested call must recognize the current owner. Waiting for an
     // outer call on this very thread to finish would deadlock.
     ordered =
-        linux && !reentrant && !allReturn && roots.any(independent.contains)
+        host == .linux &&
+            !reentrant &&
+            !allReturn &&
+            roots.any(independent.contains)
         ? _wordResults(bodies, abis, independent)
         : const {};
     final called = {for (final body in bodies.values) ...body.callees};
@@ -246,7 +259,7 @@ extension on _Codegen {
     final object = NativeObject(
       image.text,
       exports: {for (final name in names) name: entries.names[name]!},
-      finalizer: heap != null && target.kernel == .linux
+      finalizer: heap != null && hostOf(target).hasOwnServices
           ? _releaseSymbol
           : null,
       constants: plain,
@@ -260,11 +273,7 @@ extension on _Codegen {
         ...pointers,
         if (entries.plan.serialized)
           exportMutex: DataFragment(
-            target.kernel == .linux
-                ? Uint8List(entries.plan.reentrant ? linuxRecursiveBytes : 4)
-                : entries.plan.reentrant
-                ? recursiveMutexFor(target)
-                : mutexFor(target),
+            entries.plan.lock(target),
             const {},
             alignment: 8,
             writable: true,

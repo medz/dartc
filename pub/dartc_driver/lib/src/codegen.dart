@@ -43,7 +43,7 @@ final class _Codegen(
             threadValue: 1,
             resumeNative: 1,
             currentThread: 0,
-            if (target.kernel == .linux) linuxThreadId: 0,
+            if (target.kernel == .linux) systemThreadId: 0,
             sameThread: 2,
             decimalLine: 1,
             decimalText: 2,

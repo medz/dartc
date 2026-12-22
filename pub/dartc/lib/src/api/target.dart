@@ -8,6 +8,9 @@ enum Kernel() {
 
   /// System calls, and ELF.
   linux,
+
+  /// The Windows API, and COFF with PE images.
+  windows,
 }
 
 enum OperatingSystem(final Kernel kernel, {final bool isMobile = false}) {
@@ -17,7 +20,8 @@ enum OperatingSystem(final Kernel kernel, {final bool isMobile = false}) {
   /// The iOS that Xcode runs on a Mac. Its files name another platform.
   iosSimulator(.darwin, isMobile: true),
   linux(.linux),
-  android(.linux, isMobile: true);
+  android(.linux, isMobile: true),
+  windows(.windows);
 
   String get label => this == .iosSimulator ? 'ios_simulator' : name;
 }
@@ -39,7 +43,8 @@ enum Target(final OperatingSystem system, final Architecture architecture) {
   linuxArm64(.linux, .arm64),
   linuxX64(.linux, .x64),
   androidArm64(.android, .arm64),
-  androidX64(.android, .x64);
+  androidX64(.android, .x64),
+  windowsX64(.windows, .x64);
 
   Kernel get kernel => system.kernel;
 

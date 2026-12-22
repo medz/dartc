@@ -8,10 +8,12 @@ import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_linux/dartc_linux.dart';
 import 'package:dartc_macos/dartc_macos.dart';
+import 'package:dartc_object/coff.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/elf.dart';
 import 'package:dartc_object/macho_archive.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
+import 'package:dartc_windows/dartc_windows.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
 
 import 'search_path.dart';
@@ -31,6 +33,7 @@ Fragment emitNativeFunction(
     symbolOf,
     isolated: isolated,
     frameRoots: frameRoots,
+    abi: x64AbiOf(target),
   ),
   .arm64 => compileFunction(
     function,
@@ -50,11 +53,15 @@ Fragment emitNativeFunction(
 Host hostOf(Target target) => switch (target.kernel) {
   .darwin => .darwin,
   .linux => .linux,
+  .windows => .windows,
 };
+
+x64.X64Abi x64AbiOf(Target target) =>
+    target.kernel == .windows ? .windows : .systemV;
 
 ElfMachine? elfMachineFor(Target target) =>
     switch ((target.kernel, target.architecture)) {
-      (.darwin, _) => null,
+      (.darwin || .windows, _) => null,
       (.linux, .arm64) => .arm64,
       (.linux, .x64) => .x64,
     };
@@ -68,7 +75,7 @@ MachoPlatform _platformOf(Target target) => switch (target.system) {
   .macos => .macos,
   .ios => .ios,
   .iosSimulator => .iosSimulator,
-  .linux || .android => throw ArgumentError.value(target),
+  .linux || .android || .windows => throw ArgumentError.value(target),
 };
 
 /// The unit of protection of writable data in an image for macOS.
@@ -79,7 +86,7 @@ void packFunctions(Target target, List<Fragment> functions) =>
     switch ((target.kernel, target.architecture)) {
       (_, .x64) => packX64Functions(functions),
       (.linux, .arm64) => packArm64Functions(functions),
-      (.darwin, .arm64) => null,
+      (.darwin || .windows, .arm64) => null,
     };
 
 Uint8List mutexFor(Target target) => switch (elfMachineFor(target)) {
@@ -92,8 +99,12 @@ Uint8List recursiveMutexFor(Target target) => switch (elfMachineFor(target)) {
   null => macosRecursiveMutex(),
 };
 
-Fragment? linuxLeafFor(Target target, String name, String label) =>
-    linuxLeaf(elfMachineFor(target)!, name, label);
+/// The code of the service [name], if that is no body in SSA.
+Fragment? serviceLeafFor(Target target, String name, String label) =>
+    switch (elfMachineFor(target)) {
+      final machine? => linuxLeaf(machine, name, label),
+      null => null,
+    };
 
 Fragment? transferFor(Target target) => switch (elfMachineFor(target)) {
   final machine? => linuxByteTransfer(machine, 'linux.move'),
@@ -128,18 +139,24 @@ CommandImage linkNativeExecutable(
       entry = searchPathEntry;
     }
   }
-  return ._(switch (elfMachineFor(target)) {
-    final machine? => linkLinuxCommand(
+  return ._(switch (target.kernel) {
+    .linux => linkLinuxCommand(
       code,
-      machine,
+      elfMachineFor(target)!,
       main: entry,
       namesFunctions: namesFunctions,
     ),
-    null => linkMacho(
+    .darwin => linkMacho(
       code,
       _machoMachineFor(target),
       entry: entry,
       identifier: identifier,
+      namesFunctions: namesFunctions,
+    ),
+    .windows => linkPe(
+      code,
+      .x64,
+      entry: entry,
       namesFunctions: namesFunctions,
     ),
   });
@@ -173,7 +190,7 @@ NativeObject _withSearchCheck(
 
 /// Relocatable objects keep references for the host linker. A shared
 /// library resolves them here, using the same layout as an executable.
-/// All three library formats include the local arithmetic definitions
+/// All of them include the local arithmetic definitions
 /// requested by call relocations as in [linkNativeExecutable].
 Uint8List writeNativeLibrary(
   NativeObject code,
@@ -184,29 +201,59 @@ Uint8List writeNativeLibrary(
   String? installName,
 }) {
   final file = Uri.file(name).pathSegments.last;
-  final machine = elfMachineFor(target);
-  if (kind == .shared) {
-    return machine == null
-        ? linkMachoLibrary(
-            code,
-            _machoMachineFor(target),
-            name: installName ?? File(name).absolute.path,
-            identifier: file,
-            namesFunctions: namesFunctions,
-          )
-        : linkElfLibrary(
-            code,
-            machine,
-            target.system == .android ? .bionic : .glibc,
-            name: file,
-            namesFunctions: namesFunctions,
-          );
+  final names = code.exports.keys;
+  switch (target.kernel) {
+    case .darwin:
+      final machine = _machoMachineFor(target);
+      if (kind == .shared) {
+        return linkMachoLibrary(
+          code,
+          machine,
+          name: installName ?? File(name).absolute.path,
+          identifier: file,
+          namesFunctions: namesFunctions,
+        );
+      }
+      final object = writeMachoObject(code, machine, _platformOf(target));
+      return kind == .object ? object : writeArchive(object, '$file.o', names);
+    case .linux:
+      final machine = elfMachineFor(target)!;
+      if (kind == .shared) {
+        return linkElfLibrary(
+          code,
+          machine,
+          target.system == .android ? .bionic : .glibc,
+          name: file,
+          namesFunctions: namesFunctions,
+        );
+      }
+      final object = writeElfObject(code, machine);
+      return kind == .object
+          ? object
+          : writeElfArchive(object, '$file.o', names);
+    case .windows:
+      if (kind == .shared) {
+        return linkPeLibrary(
+          code,
+          .x64,
+          name: file,
+          namesFunctions: namesFunctions,
+        );
+      }
+      final object = writeCoffObject(code, .x64);
+      return kind == .object
+          ? object
+          : writeCoffArchive(object, '$file.obj', names);
   }
-  final object = machine == null
-      ? writeMachoObject(code, _machoMachineFor(target), _platformOf(target))
-      : writeElfObject(code, machine);
-  if (kind == .object) return object;
-  return machine == null
-      ? writeArchive(object, '$file.o', code.exports.keys)
-      : writeElfArchive(object, '$file.o', code.exports.keys);
 }
+
+/// What linkers need to bind a program to the shared library called [name],
+/// if they do not read that itself.
+Uint8List? writeLinkedNames(NativeObject code, Target target, String name) =>
+    target.kernel == .windows
+    ? writeImportLibrary(
+        .x64,
+        Uri.file(name).pathSegments.last,
+        code.exports.keys,
+      )
+    : null;

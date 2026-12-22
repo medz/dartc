@@ -210,7 +210,7 @@ final class _IsolateThreads(
   ) {
     final (b, stack) = _map(f, open, _isolateStackBytes, release);
     b
-      ..call(_protect, [stack, b.number(_guard), b.number(0)])
+      ..call(protectPages, [stack, b.number(_guard), b.number(0)])
       ..write(block, _stack, stack);
     final top = b.offset(stack, _isolateStackBytes - 16);
     b.write(top, 0, block);

@@ -11,7 +11,10 @@ enum Host() {
   darwin,
 
   /// System calls and services of this package.
-  linux;
+  linux,
+
+  /// The Windows API and services of this package.
+  windows;
 
   /// Whether this package implements what C programs find in a C library. A
   /// call that fails then gives the negated error, so there is no `errno`.

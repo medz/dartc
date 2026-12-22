@@ -41,8 +41,12 @@ LirFunction _capacityOf(Host host) {
     final load = _permittedCpus(f, begin, serial);
     return _scaleCapacity(f, load, null, zero, true);
   }
-  final query = f.block();
   final online = begin.call(_sysconf, [begin.number(58)]);
+  if (host == .windows) {
+    begin.end = Return(online);
+    return f.finish();
+  }
+  final query = f.block();
   begin.end = Branch(
     begin.add(SignedLessI64(zero, online)),
     query.edge(),

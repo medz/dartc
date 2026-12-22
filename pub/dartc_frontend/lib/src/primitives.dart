@@ -379,6 +379,7 @@ extension on _Builder {
     return switch (name) {
       'isDarwin' => _flag(sources.machine.isDarwin),
       'isMobile' => _flag(sources.machine.isMobile),
+      'isWindows' => _flag(sources.machine.isWindows),
       'isArm64' => _flag(sources.machine.isArm64),
       'monotonicNanoseconds' => service(monotonicTime, []),
       'wallMicroseconds' => _integer(
@@ -419,9 +420,11 @@ extension on _Builder {
       ),
       'addExternalBytes' => _command(StaticCall(accountExternal, [word()])),
       'writeLine' => _writeLine(args.single.word),
-      'systemCall' when !sources.machine.isDarwin => service(enterKernel, [
-        for (var i = 0; i < 7; i++) i < args.length ? word(i) : _literal(0),
-      ]),
+      'systemCall'
+          when !sources.machine.isDarwin && !sources.machine.isWindows =>
+        service(enterKernel, [
+          for (var i = 0; i < 7; i++) i < args.length ? word(i) : _literal(0),
+        ]),
       'openLibrary' => service(openLibrary, [
         word(),
         _literal(sources.foreign!.localBinding),

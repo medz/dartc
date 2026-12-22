@@ -41,6 +41,8 @@ void checkOutput(Target target, LibraryKind? kind) {
 }
 
 extension on _Codegen {
+  String _symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
+
   EmitCommand _command(
     Declaration root,
     Map<Declaration, MirFunction> bodies,
@@ -66,13 +68,14 @@ extension on _Codegen {
         ? InitialGrant(root, symbols[root]!)
         : null;
     final watches = _nestsWithoutLimit(bodies);
+    final arguments = _argumentsOf(bodies[root]!);
     final (code, mode, frames) = await _compile(
       [root],
       bodies,
       persistent: true,
       watches: watches,
       transfers: parallel.maximum != 0 && bodies.values.any(_movesMuch),
-      mode: _argumentsOf(bodies[root]!),
+      mode: arguments,
       everyAllocation: collectsAlways,
       contract: contract,
       bindings: bindings.offsets,
@@ -83,19 +86,18 @@ extension on _Codegen {
       entered: entered,
     );
     contract?._checkBodies(symbols, code.fragments, aliases);
-    String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
     final assets = _assets.emit(
       code,
       demands,
       target,
       _literal,
-      (fn) => _compileService(target, fn, code.imports, symbol),
+      (fn) => _compileService(target, fn, code.imports, _symbol),
     );
-    final (object, entry) = _commandObject(
+    final (object, main) = _commandObject(
       target,
       code,
       root,
-      symbol,
+      _symbol,
       assets: assets,
       mode: mode,
       isolates: isolates,
@@ -111,8 +113,9 @@ extension on _Codegen {
       layouts: heap.isEmpty || frames ? null : heap,
       collectsAlways: collectsAlways,
     );
+    final (closed, entry) = _started(object, target, main, arguments);
     return linkNativeExecutable(
-      _closedObject(object, target),
+      closed,
       target,
       entry: entry,
       identifier: identifier,
@@ -120,6 +123,29 @@ extension on _Codegen {
       assets: demands,
     );
   };
+}
+
+/// The program with all its services, and where the system starts it. Windows
+/// gives no arguments and expects a program to end the process.
+(NativeObject, String) _started(
+  NativeObject object,
+  Target target,
+  String main,
+  _Arguments arguments,
+) {
+  if (target.kernel != .windows) return (_closedObject(object, target), main);
+  final readsArguments = arguments == .vector;
+  const called = (library: 'dartc', name: 'command');
+  final body = startWindows(called, readsArguments: readsArguments);
+  final entry = _serviceSymbol(windowsStart);
+  final imports = <String>{};
+  final code = emitNativeFunction(target, body, entry, (id) {
+    if (id == called) return main;
+    imports.add(_serviceSymbol(id));
+    return _serviceSymbol(id);
+  });
+  final started = object.including([code], imports: imports);
+  return (_closedObject(started, target), entry);
 }
 
 /// Whether [body] moves a range that a worker could share. A bounded copy

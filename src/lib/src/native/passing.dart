@@ -19,7 +19,8 @@ CallPassing passingOf(NativeSignature signature, Target target) {
     .iosArm64 ||
     .iosSimulatorArm64 ||
     .androidArm64 ||
-    .androidX64 => throw UnsupportedError(target.label),
+    .androidX64 ||
+    .windowsX64 => throw UnsupportedError(target.label),
   };
   // Where a result goes may be passed before the parameters.
   final result = convention.result(signature.result);

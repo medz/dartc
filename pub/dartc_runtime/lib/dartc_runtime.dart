@@ -13,6 +13,7 @@ part 'src/callbacks.dart';
 part 'src/collector.dart';
 part 'src/diagnostics.dart';
 part 'src/frames.dart';
+part 'src/growth.dart';
 part 'src/heap.dart';
 part 'src/initial.dart';
 part 'src/isolates.dart';
@@ -27,6 +28,8 @@ part 'src/strings.dart';
 part 'src/threads.dart';
 part 'src/transfers.dart';
 part 'src/unwinding.dart';
+part 'src/windows.dart';
+part 'src/windows_libraries.dart';
 
 /// A closed program owns one zero-filled block for its root isolate.
 const bindingData = 'dartc.bindings';

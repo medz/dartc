@@ -1,7 +1,9 @@
 part of '../dartc_driver.dart';
 
 String _serviceSymbol(Declaration d) =>
-    d.library == 'libc' ? d.name : '${d.library}.${d.name}';
+    d.library == 'libc' || d.library == windowsLibrary
+    ? d.name
+    : '${d.library}.${d.name}';
 
 const _start = (library: 'dartc', name: 'start');
 
@@ -14,11 +16,13 @@ List<LirFunction> _helpers(
   IsolateLayout? isolates,
 }) => [
   if (called.contains(_serviceSymbol(watchStack)))
-    ...stackServices(
-      _signalHost(target),
-      symbol: _serviceSymbol,
-      isolates: isolates,
-    ),
+    ...target.kernel == .windows
+        ? windowsStackServices(_serviceSymbol)
+        : stackServices(
+            _signalHost(target),
+            symbol: _serviceSymbol,
+            isolates: isolates,
+          ),
   if (general != null) ..._stringServices(called, general),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
@@ -112,7 +116,7 @@ _Arguments _argumentsOf(MirFunction main) {
   if (isolates != null) {
     final services = isolateServices(
       isolates,
-      _pages(linux: target.kernel == .linux),
+      _pages(hostOf(target)),
       signals: _signalHost(target),
       watches: watches,
       resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
@@ -190,14 +194,18 @@ void _addHelpers(
     );
   }
   final suspended = isolates?.offsets[suspendedFrames];
+  final abi = x64AbiOf(target);
   for (final (id, arm, x) in [
     (enterC, arm64EnterC, x64.x64EnterC),
     (returnFromC, arm64ReturnFromC, x64.x64ReturnFromC),
   ]) {
     final symbol = _serviceSymbol(id);
     if (!called.contains(symbol)) continue;
-    final make = target.architecture == .arm64 ? arm : x;
-    addService(make(symbol, suspended: suspended));
+    addService(
+      target.architecture == .arm64
+          ? arm(symbol, suspended: suspended)
+          : x(symbol, suspended: suspended, abi: abi),
+    );
   }
   if (target.kernel == .linux) {
     // The kernel's frame returns through an address, not through a call.
@@ -496,10 +504,11 @@ lineCommand(
   );
 }
 
-PageServices _pages({required bool linux, String? release}) => (
+PageServices _pages(Host host, {String? release}) => (
   map: (library: 'libc', name: 'mmap'),
   abort: (library: 'libc', name: 'abort'),
-  anonymous: linux ? 0x20 : 0x1000, // MAP_ANONYMOUS
+  anonymous: host == .linux ? 0x20 : 0x1000, // MAP_ANONYMOUS
+  commit: host == .windows ? protectPages : null,
   release: release,
 );
 

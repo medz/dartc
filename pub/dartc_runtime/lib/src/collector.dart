@@ -103,6 +103,16 @@ final class _Collector(
 
   void _open(WordBlock mapped, ValueId block) {
     final last = mapped.offset(block, _chunk);
+    if (pages.commit case final commit?) {
+      if (reuse) {
+        mapped.call(commit, [
+          mapped.offset(block, _reserve),
+          mapped.number(_indexBytes),
+          mapped.number(3),
+        ]);
+      }
+      mapped.call(_extendHeap, [block, block, last]);
+    }
     mapped.grant(heap, block);
     // Collecting before every allocation keeps the limit at the cursor.
     mapped.add(StoreWord(heap, everyAllocation ? block : last, .word, _limit));
@@ -199,6 +209,7 @@ final class _Collector(
       );
     }
     final stop = finish.add(AddI64(start, bytes));
+    if (pages.commit != null) finish.call(_extendHeap, [start, end, stop]);
     finish.add(StoreWord(heap, stop, .word, _end));
     if (reuse) {
       finish.add(StoreWord(heap, finish.number(0), .word, _top));

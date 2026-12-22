@@ -119,7 +119,8 @@ final class _PeImage(
       at += section.fileBytes;
     }
 
-    for (final section in loaded) {
+    // An empty one has a place for the symbols of what it could hold.
+    for (final section in [_text, _constants, _data]) {
       if (section.alignment > _pageBytes) {
         throw ImageError('Cannot align a section to ${section.alignment}.');
       }

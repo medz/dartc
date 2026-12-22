@@ -78,7 +78,7 @@ void _slots() {
     _large,
     fixedCount: 4,
   );
-  final call = CAbi.windowsX64.classify(signature)!;
+  final call = NativeTypes(.windowsX64).abi.classify(signature)!;
   expect(call.result.indirect, isTrue);
   final arguments = call.arguments;
   expect(arguments.take(3).map((p) => p.floating), [
@@ -90,7 +90,8 @@ void _slots() {
   expect(arguments.map((p) => p.indirect), [false, false, false, true, false]);
   expect(call.arguments.last.type.size, 8);
   expect(call.stackBytes, 48);
-  final short = CAbi.windowsX64.classify(NativeSignature([_word], small))!;
+  final short = NativeTypes(.windowsX64).abi
+      .classify(NativeSignature([_word], small))!;
   expect(short.result.floating, [false]);
   expect(short.stackBytes, 32);
 }

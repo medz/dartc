@@ -40,7 +40,7 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     };
     if (live.isEmpty) return none;
     final uses = demands ?? AssetDemands();
-    final loader = _AssetLoader(target.kernel == .darwin, literal);
+    final loader = _AssetLoader(hostOf(target), literal);
     final helpers = _helpers(
       loader,
       live,
@@ -100,11 +100,12 @@ const _writeError = (library: 'libc', name: 'write');
 
 typedef _Description = void Function(WordBlock, String);
 
-String? _lookupName(CodeSupply supply, String root) => switch (supply) {
-  LibraryFile(:final name) => '${root}lib/$name',
-  SystemLibrary(:final name) => name,
-  InProcess() => null,
-};
+String? _lookupName(CodeSupply supply, String Function(String) bundled) =>
+    switch (supply) {
+      LibraryFile(:final name) => bundled(name),
+      SystemLibrary(:final name) => name,
+      InProcess() => null,
+    };
 
 String _placement(CodeSupply supply) => switch (supply) {
   LibraryFile(:final name) => 'placed at lib/$name',
@@ -115,7 +116,7 @@ String _placement(CodeSupply supply) => switch (supply) {
 String _loadMessage(String id, CodeSupply supply) =>
     "Couldn't load asset $id, ${_placement(supply)}";
 
-const _loaderCalls = {
+final _loaderCalls = {
   _bundleDirectory: 2,
   _imageInfo: 2,
   _readLink: 3,
@@ -124,12 +125,14 @@ const _loaderCalls = {
   _textLength: 1,
   _loadError: 0,
   _writeError: 3,
+  windowsLastError: 0,
+  windowsDirectory: 0,
 };
 
 /// A closed command has one owner. Foreign effects and all accesses to
 /// these slots are on that thread. No address here points into a Dart heap.
 final class _AssetLoader(
-  final bool macos,
+  final Host host,
   final String Function(StringData) literal,
 ) {
   final storage = <String, int>{};
@@ -144,10 +147,18 @@ final class _AssetLoader(
   // directory name as tokens (ELF gABI 8.4.1 and ld.so(8)).
   // dyld also compares the argument with the install names of other
   // images. None of them has this spelling.
-  String get _root => macos ? '@executable_path/./' : r'$ORIGIN/';
+  // The runtime itself puts the directory before a name for Windows.
+  String get _root => switch (host) {
+    .darwin => '@executable_path/./',
+    .linux => r'$ORIGIN/',
+    .windows => '',
+  };
+
+  String _bundled(String name) =>
+      host == .windows ? 'lib\\$name' : '${_root}lib/$name';
 
   ValueId? _path(WordBlock block, CodeSupply supply) {
-    final name = _lookupName(supply, _root);
+    final name = _lookupName(supply, _bundled);
     return name == null ? null : _name(block, name);
   }
 
@@ -188,7 +199,7 @@ final class _AssetLoader(
     // Native documents process resolution after a symbol miss. Failure
     // to load an explicit placement never takes this edge. Look only in
     // the current global scope, without adding any libraries to it.
-    final global = process.number(macos ? -2 : 0); // RTLD_DEFAULT
+    final global = process.number(host == .darwin ? -2 : 0); // RTLD_DEFAULT
     final address = process.add(CallDirect(findSymbol, [global, name]));
     process.end = Branch(address, done.edge([address]), missing.edge());
     final message =
@@ -239,11 +250,14 @@ final class _AssetLoader(
     ValueId Function(WordBlock)? bundleFlag,
   }) {
     // RTLD_LAZY | RTLD_LOCAL. The native loader owns reference counts.
+    final mode = switch (host) {
+      .darwin => load.number(5),
+      .linux => load.number(1),
+      // Whether the library lies beside the executable.
+      .windows => bundleFlag?.call(load) ?? load.number(0),
+    };
     final handle = load.add(
-      CallDirect(openLibrary, [
-        path ?? load.number(0),
-        load.number(macos ? 5 : 1),
-      ]),
+      CallDirect(openLibrary, [path ?? load.number(0), mode]),
     );
     final done = f.block(), error = f.block()..cold = true;
     load.end = Branch(handle, done.edge(), error.edge());
@@ -280,9 +294,12 @@ final class _AssetLoader(
     ValueId? path,
     ValueId Function(WordBlock)? bundleFlag,
   }) {
-    final b = f.block()..cold = true;
+    var b = f.block()..cold = true;
     start.end = Branch(report, b.edge(), failed.edge());
-    final cause = b.add(CallDirect(_loadError, []));
+    final windows = host == .windows;
+    final cause = b.add(
+      CallDirect(windows ? windowsLastError : _loadError, []),
+    );
     describe(b, path == null ? ': ' : ' (');
     if (path != null) {
       if (bundleFlag != null) {
@@ -292,7 +309,16 @@ final class _AssetLoader(
       _write(b, path);
       _text(b, '): ');
     }
-    _write(b, b.add(SelectI64(cause, cause, _name(b, 'no address'))));
+    if (windows) {
+      _text(b, 'error ');
+      final end = b.offset(b.add(StackSpace(16)), 16);
+      final code = b.add(ZeroExtendI32(cause));
+      b = decimalDigits(f, b, code, end, narrow: true);
+      final digits = b.parameters.single;
+      _write(b, digits, b.add(SubI64(end, digits)));
+    } else {
+      _write(b, b.add(SelectI64(cause, cause, _name(b, 'no address'))));
+    }
     _text(b, '\n');
     b.end = Jump(failed.edge());
   }
@@ -314,6 +340,14 @@ final class _AssetLoader(
     final file = f.block(), other = f.block();
     start.end = Branch(bundled, file.edge(), other.edge());
     other.end = Return(path);
+    if (host == .windows) {
+      final directory = file.add(CallDirect(windowsDirectory, []));
+      _write(file, directory);
+      file.add(CallDirect(nativeFree, [directory]));
+      file.end = Return(path);
+      return f.finish();
+    }
+    final macos = host == .darwin;
     final WordBlock write;
     final ValueId image;
     if (macos) {

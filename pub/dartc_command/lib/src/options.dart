@@ -6,8 +6,8 @@ Usage: dartc <source.dart> -o <output> [options]
 
   --kind <kind>        exe, which is the default, object, static or shared
   --target <target>    macos-arm64, macos-x64, linux-arm64, linux-x64,
-                       ios-arm64, ios-simulator-arm64, android-arm64 or
-                       android-x64; iOS takes objects and static libraries, and
+                       windows-x64, ios-arm64, ios-simulator-arm64,
+                       android-arm64 or android-x64; iOS takes objects and static libraries, and
                        Android libraries of every kind
   --install-name <id>  name used to load a macOS shared library
   --header <file.h>    where to write declarations for C

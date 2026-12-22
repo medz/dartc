@@ -325,7 +325,7 @@ LirFunction diagnosticWriter(Host host) {
 }
 
 /// Resumes the same remaining bytes after an interruption or when stdout
-/// becomes writable. Linux lets the program outlive its stdout reader.
+/// becomes writable. Only a program of macOS dies with its stdout reader.
 void _resumeWrite(
   WordBuilder f,
   WordBlock stalled,
@@ -337,12 +337,52 @@ void _resumeWrite(
   bool diagnostic = false,
   int descriptor = 1,
 }) {
-  final linux = host == .linux;
+  final fail = f.block(1);
+  if (host == .windows) {
+    // Its writes wait, and succeed or fail as a whole.
+    const writeFault = 29;
+    final error = stalled.add(SubI64(stalled.number(0), written));
+    final code = SelectI64(written, error, stalled.number(writeFault));
+    stalled.end = Jump(fail.edge([stalled.add(code)]));
+  } else {
+    _awaitOutput(f, stalled, written, retry, fail, descriptor, host == .linux);
+  }
+  if (diagnostic) {
+    fail.end = Jump(done.edge());
+    return;
+  }
+  if (host.hasOwnServices) {
+    const epipe = 32;
+    final closed = host == .windows ? windowsBrokenPipe : epipe;
+    final report = f.block(), code = fail.parameters.single;
+    fail.end = Branch(fail.offset(code, -closed), report.edge(), done.edge());
+    _reportError(f, report, code, owner, host);
+    return;
+  }
+  fail.end = Return(
+    fail.add(
+      CallDirect(_errc, [
+        fail.number(1),
+        fail.parameters.single,
+        fail.number(0),
+      ]),
+    ),
+  );
+}
+
+void _awaitOutput(
+  WordBuilder f,
+  WordBlock stalled,
+  ValueId written,
+  Edge retry,
+  WordBlock fail,
+  int descriptor,
+  bool linux,
+) {
   const eintr = 4, eio = 5, pollout = 4;
   final eagain = linux ? 11 : 35;
   final readError = f.block(linux ? 1 : 0), check = f.block(), wait = f.block();
   Edge errorOf(ValueId value) => readError.edge([if (linux) value]);
-  final fail = f.block(1);
   stalled.end = Branch(
     written,
     errorOf(written),
@@ -380,38 +420,24 @@ void _resumeWrite(
     errorOf(ready),
     retry,
   );
-  if (diagnostic) {
-    fail.end = Jump(done.edge());
-    return;
-  }
-  if (linux) {
-    const epipe = 32;
-    final report = f.block(), code = fail.parameters.single;
-    fail.end = Branch(fail.offset(code, -epipe), report.edge(), done.edge());
-    _reportError(f, report, code, owner);
-    return;
-  }
-  fail.end = Return(
-    fail.add(
-      CallDirect(_errc, [
-        fail.number(1),
-        fail.parameters.single,
-        fail.number(0),
-      ]),
-    ),
-  );
 }
 
 /// Preserve the precise kernel error, even in a process without a locale.
-void _reportError(WordBuilder f, WordBlock report, ValueId code, bool owner) {
+void _reportError(
+  WordBuilder f,
+  WordBlock report,
+  ValueId code,
+  bool owner,
+  Host host,
+) {
   // Linux errors are in 1..4095. Allow eight prefix bytes, digits and LF.
   final end = report.offset(report.add(StackSpace(16)), 15);
   report.add(StoreWord(end, report.number(10), .byte));
   final ready = decimalDigits(f, report, code, end, narrow: true);
   final start = ready.offset(ready.parameters.single, -8);
-  ready.add(
-    StoreWord(start, ready.number(0x203d206f6e727265), .word),
-  ); // "errno = "
+  // "error = " or "errno = "
+  final name = host == .windows ? 0x203d20726f727265 : 0x203d206f6e727265;
+  ready.add(StoreWord(start, ready.number(name), .word));
   final length = ready.offset(ready.add(SubI64(end, start)), 1);
   ready.add(CallDirect(writeDiagnostic, [start, length]));
   final status = ready.number(1);

@@ -82,6 +82,7 @@ Target? get hostTarget => switch (Abi.current()) {
   .macosX64 => .macosX64,
   .linuxArm64 => .linuxArm64,
   .linuxX64 => .linuxX64,
+  .windowsX64 => .windowsX64,
   _ => null,
 };
 

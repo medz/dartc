@@ -37,6 +37,8 @@ dependencies:
     path: ../dartc_runtime
   dartc_sources:
     path: ../dartc_sources
+  dartc_windows:
+    path: ../dartc_windows
   dartc_x86_64:
     path: ../dartc_x86_64
 

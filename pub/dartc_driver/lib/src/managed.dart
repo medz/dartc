@@ -56,21 +56,27 @@ final class ManagedHeap(
   static const format = heapFormat;
   static const storage = heapState;
   static const bindings = bindingData;
-  late HeapPlan _plan = _planFor(null, const {});
+  late HeapPlan _plan = _planFor(null, const {}, overcommits: true);
 
-  HeapPlan _planFor(FrameUses? frames, Set<Declaration> calls) => HeapPlan(
+  HeapPlan _planFor(
+    FrameUses? frames,
+    Set<Declaration> calls, {
+    required bool overcommits,
+  }) => HeapPlan(
     classes.values,
     everyAllocation: everyAllocation,
     roots: roots,
     frames: frames,
     counted: calls.contains(countCollections),
+    overcommits: overcommits,
   );
 
   int get bytes => _plan.bytes;
 
   PageServices _pagesOf(Target target) {
-    final linux = target.kernel == .linux;
-    return _pages(linux: linux, release: linux ? null : release);
+    final host = hostOf(target);
+    // An image of the other systems has an entry for its end.
+    return _pages(host, release: host == .darwin ? release : null);
   }
 
   static Set<Declaration> _entries(Set<String> used) => {
@@ -86,9 +92,9 @@ final class ManagedHeap(
     InitialGrant? grant,
   }) {
     final calls = _entries(used);
-    _plan = _planFor(frames, calls);
-    if (calls.isEmpty) return const [];
     final pages = _pagesOf(target);
+    _plan = _planFor(frames, calls, overcommits: pages.commit == null);
+    if (calls.isEmpty) return const [];
     final functions = _plan.services(
       pages,
       anchor: anchor,
@@ -225,13 +231,17 @@ LirFunction _unwinding(Target target, String anchor, List<Fragment> fragments) {
 
 PreservedBank _preservedBank(Target target) => switch (target.architecture) {
   .arm64 => arm64Bank,
-  .x64 => x64.X64Abi.systemV.bank,
+  .x64 => x64AbiOf(target).bank,
 };
 
-Fragment _throwEntry(Target target) => switch (target.architecture) {
-  .arm64 => arm64Throw,
-  .x64 => x64.x64Throw,
-}(_serviceSymbol(throwObject), search: _serviceSymbol(findHandler));
+Fragment _throwEntry(Target target) {
+  final symbol = _serviceSymbol(throwObject);
+  final search = _serviceSymbol(findHandler);
+  return switch (target.architecture) {
+    .arm64 => arm64Throw(symbol, search: search),
+    .x64 => x64.x64Throw(symbol, search: search, abi: x64AbiOf(target)),
+  };
+}
 
 /// Stack discovery and heap management also use the worker's syscall
 /// leaves. Only include a shared leaf once in the entire image.
@@ -260,8 +270,8 @@ Set<String> _appendServices(
   }
   if (local != null && local.isNotEmpty) {
     final labels = {for (final fn in code.fragments) fn.symbol};
-    local.removeWhere((name) => labels.contains(_localLinux(name)));
-    code.fragments.addAll(_linuxFunctions(target, local, isolated: true));
+    local.removeWhere((name) => labels.contains(_localService(name)));
+    code.fragments.addAll(_ownFunctions(target, local, isolated: true));
   }
   return leaves;
 }
@@ -285,6 +295,7 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
   final signatures = {
     for (final fn in functions) fn.declaration: fn.parameters.length,
     pages.map: 6,
+    ?pages.commit: 3,
     pages.abort: 0,
     (library: 'libc', name: 'memcpy'): 3,
     (library: 'libc', name: 'memset'): 3,

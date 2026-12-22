@@ -10,19 +10,14 @@ import 'dart:typed_data';
 ) {
   final data = ByteData.sublistView(bytes);
   final label = target.replaceAll('_', '-');
-  final (isMacos, arm64) = switch (target) {
-    'macos_arm64' => (true, true),
-    'macos_x64' => (true, false),
-    'linux_arm64' => (false, true),
-    'linux_x64' => (false, false),
+  final (wanted, found) = switch (target) {
+    'macos_arm64' => ('a Mach-O arm64 dynamic library', _machO(data, _arm64)),
+    'macos_x64' => ('a Mach-O x86-64 dynamic library', _machO(data, _x64)),
+    'linux_arm64' => ('an ELF AArch64 shared library', _elf(data, _elfAarch64)),
+    'linux_x64' => ('an ELF x86-64 shared library', _elf(data, _elfX64)),
+    'windows_x64' => ('an x86-64 DLL', _dll(data, _peX64)),
     _ => throw ArgumentError.value(target, 'target'),
   };
-  final wanted = isMacos
-      ? 'a Mach-O ${_cpus[arm64 ? _arm64 : _x64]} dynamic library'
-      : 'an ELF ${arm64 ? 'AArch64' : 'x86-64'} shared library';
-  final found = isMacos
-      ? _machO(data, arm64 ? _arm64 : _x64)
-      : _elf(data, arm64 ? _elfAarch64 : _elfX64);
   final problem = switch (found) {
     _Library() => null,
     _MissingSignature() =>
@@ -42,6 +37,28 @@ final class _Library(final String? installName) extends _Header;
 final class const _Other(final String what) extends _Header;
 
 final class _MissingSignature() extends _Header;
+
+const _peX64 = 0x8664;
+
+/// What is wrong with the DLL for [machine] in [data]. Windows tells libraries
+/// apart by their paths, so names inside of them do not matter.
+_Header _dll(ByteData data, int machine) {
+  const isLibrary = 0x2000;
+  final header = data.lengthInBytes < 64 ? -1 : data.getUint32(60, .little);
+  if (header < 0 ||
+      data.getUint16(0) != 0x4d5a ||
+      header + 24 > data.lengthInBytes ||
+      data.getUint32(header) != 0x50450000) {
+    return _Other('not a PE file');
+  }
+  final found = data.getUint16(header + 4, .little);
+  if (found != machine) {
+    return _Other('PE for machine 0x${found.toRadixString(16)}');
+  }
+  return data.getUint16(header + 22, .little) & isLibrary == 0
+      ? _Other('a PE program')
+      : _Library(null);
+}
 
 const _elfX64 = 62, _elfAarch64 = 183;
 

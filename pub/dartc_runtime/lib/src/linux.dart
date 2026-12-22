@@ -1,6 +1,6 @@
 part of '../dartc_runtime.dart';
 
-const linuxThreadId = (library: 'linux', name: 'gettid');
+const systemThreadId = (library: 'system', name: 'gettid');
 const _processId = (library: 'linux', name: 'getpid');
 const _sendSignal = (library: 'linux', name: 'tgkill');
 const _signalAction = (library: 'libc', name: 'rt_sigaction');
@@ -31,14 +31,15 @@ Map<Declaration, LirFunction Function()> linuxServices({
   required bool resources,
 }) => {
   ...linuxWorkerServices,
-  linuxRecursiveLock: () => _enterRecursive(tryOnly: false),
-  linuxRecursiveTry: () => _enterRecursive(tryOnly: true),
-  linuxRecursiveUnlock: _leaveRecursive,
+  systemRecursiveLock: () => _enterRecursive(tryOnly: false),
+  systemRecursiveTry: () => _enterRecursive(tryOnly: true),
+  systemRecursiveUnlock: _leaveRecursive,
   // A foreign library can return a pointer for a process free or consume
   // one from a process malloc. Never cross allocator families.
   if (!foreign) ...{nativeAllocate: _reserveNative, nativeFree: _releaseNative},
   if (workers || resources || foreign)
-    terminateCommand: () => _terminate(workers, resources, foreign),
+    terminateCommand: () =>
+        _terminate(foreign ? _exit : _exitGroup, workers, resources),
 };
 
 const _exitGroup = (library: 'linux', name: 'exitGroup');
@@ -47,11 +48,11 @@ const _exit = (library: 'libc', name: 'exit');
 /// A fatal command error and a failed print can both bypass threadMain's
 /// return. The owner has joined the current batch before either effect.
 /// A hosted process also owes its native libraries their exit handlers.
-LirFunction _terminate(bool workers, bool resources, bool foreign) {
+LirFunction _terminate(Declaration exit, bool workers, bool resources) {
   final f = WordBuilder(terminateCommand), b = f.block(1);
   if (resources) b.call(closeResourcesAtExit, []);
   if (workers) b.call(_close, [b.add(DataAddress(threadPool))]);
-  b.end = Return(b.call(foreign ? _exit : _exitGroup, b.parameters));
+  b.end = Return(b.call(exit, b.parameters));
   return f.finish();
 }
 
@@ -106,7 +107,7 @@ const linuxServiceCalls = {
   _processId: 0,
   _sendSignal: 3,
   _signalAction: 4,
-  linuxThreadId: 0,
+  systemThreadId: 0,
   _exit: 1,
   _exitGroup: 1,
   _close: 1,
@@ -119,7 +120,7 @@ const linuxServiceCalls = {
   ..._stackCalls,
   _map: 6,
   _unmap: 2,
-  _protect: 3,
+  protectPages: 3,
   _signalMask: 4,
   _clone: 3,
 };
@@ -135,7 +136,7 @@ LirFunction _abortLinux() {
   final buffer = b.add(StackSpace(32));
   b.write(buffer, 0, b.number(1 << (sigabrt - 1)));
   b.call(_signalMask, [b.number(unblock), buffer, zero, bytes]);
-  final pid = b.call(_processId, []), tid = b.call(linuxThreadId, []);
+  final pid = b.call(_processId, []), tid = b.call(systemThreadId, []);
   b.call(_sendSignal, [pid, tid, signal]);
   // SIG_DFL, flags, restorer and kernel signal mask are all zero.
   for (final offset in [0, 8, 16, 24]) {
@@ -221,17 +222,17 @@ LirFunction _unlockWord() {
 // image before its first call has finished. The low word remains the
 // ordinary waitable mutex. Only its live owner can observe a matching
 // kernel TID. It alone touches the depth of the nested calls.
-const linuxRecursiveLock = (library: 'linux', name: 'recursiveLock');
-const linuxRecursiveTry = (library: 'linux', name: 'recursiveTry');
-const linuxRecursiveUnlock = (library: 'linux', name: 'recursiveUnlock');
+const systemRecursiveLock = (library: 'system', name: 'recursiveLock');
+const systemRecursiveTry = (library: 'system', name: 'recursiveTry');
+const systemRecursiveUnlock = (library: 'system', name: 'recursiveUnlock');
 const _holder = 8, _nesting = 16;
-const linuxRecursiveBytes = _nesting + 8;
+const systemRecursiveBytes = _nesting + 8;
 
 LirFunction _enterRecursive({required bool tryOnly}) {
-  final f = WordBuilder(tryOnly ? linuxRecursiveTry : linuxRecursiveLock);
+  final f = WordBuilder(tryOnly ? systemRecursiveTry : systemRecursiveLock);
   final start = f.block(1), check = f.block(), fail = f.block()..cold = true;
   final lock = start.parameters.single;
-  final tid = start.call(linuxThreadId, []);
+  final tid = start.call(systemThreadId, []);
   // A denied syscall cannot identify an owner.
   start.end = Branch(
     start.add(SignedLessI64(tid, start.number(1))),
@@ -269,7 +270,7 @@ LirFunction _enterRecursive({required bool tryOnly}) {
 }
 
 LirFunction _leaveRecursive() {
-  final f = WordBuilder(linuxRecursiveUnlock);
+  final f = WordBuilder(systemRecursiveUnlock);
   final start = f.block(1), nested = f.block(), release = f.block();
   final lock = start.parameters.single;
   final depth = start.read(lock, _nesting);

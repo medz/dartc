@@ -86,8 +86,8 @@ LirFunction threadEntry(
 LirFunction _openPool(Host host) {
   final f = WordBuilder(_open), start = f.block(1);
   final pool = start.parameters.single, zero = start.number(0);
-  if (host == .linux) {
-    // An unlocked futex and two empty waiter lists own no kernel resources.
+  if (host.hasOwnServices) {
+    // An unlocked lock and two empty waiter lists own no resources.
     for (final field in [
       0,
       _ready,

@@ -15,6 +15,7 @@ sealed class SystemCalls(final Target target, final LirModule output) {
   factory of(Target target, LirModule output) => switch (target.kernel) {
     .darwin => MacosCalls(target, output),
     .linux => LinuxCalls(target, output),
+    .windows => throw UnsupportedError(target.label),
   };
 
   bool _usesFormat = false;

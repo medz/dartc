@@ -1,7 +1,7 @@
 part of '../dartc_runtime.dart';
 
 const _map = (library: 'libc', name: 'mmap');
-const _protect = (library: 'linux', name: 'protect');
+const protectPages = (library: 'system', name: 'protect');
 const _signalMask = (library: 'linux', name: 'signalMask');
 const _clone = (library: 'linux', name: 'clone');
 const _mapWorker = (library: 'linux', name: 'mapWorker');
@@ -38,7 +38,7 @@ LirFunction _reserveWorker() {
     zero,
   ]);
   start.end = Branch(start.offset(base, 1), protect.edge(), fail.edge());
-  final status = protect.call(_protect, [
+  final status = protect.call(protectPages, [
     protect.offset(base, _guard),
     protect.number(_workerBytes - _guard),
     protect.number(3),

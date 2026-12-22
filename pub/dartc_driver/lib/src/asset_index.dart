@@ -9,7 +9,7 @@ const _rowShift = 4;
 /// report the placement without keeping the search state across dlopen.
 ({Uint8List bytes, bool bundled, bool process}) _indexAssets(
   Map<String, CodeSupply> choices,
-  String root,
+  String Function(String) bundled,
 ) {
   final sorted = [
     for (final entry in choices.entries) (entry, utf8.encode(entry.key)),
@@ -25,22 +25,22 @@ const _rowShift = 4;
   }
 
   final process = choices.values.any((s) => s is InProcess);
-  final bundled = choices.values.any((s) => s is LibraryFile);
+  final placed = choices.values.any((s) => s is LibraryFile);
   for (final (i, (entry, key)) in sorted.indexed) {
     final at = i << _rowShift;
     final supply = entry.value;
     rows.setUint64(at, append(key), .little);
-    final name = _lookupName(supply, root);
+    final name = _lookupName(supply, bundled);
     rows.setUint64(at + 8, rows.lengthInBytes + strings.length, .little);
     if (process) strings.addByte(name == null ? 0 : 1);
-    if (bundled) strings.addByte(supply is LibraryFile ? 1 : 0);
+    if (placed) strings.addByte(supply is LibraryFile ? 1 : 0);
     append(utf8.encode(name ?? 'process'));
     append(utf8.encode(_loadMessage(entry.key, supply)));
   }
   final data = BytesBuilder(copy: false)
     ..add(rows.buffer.asUint8List())
     ..add(strings.takeBytes());
-  return (bytes: data.takeBytes(), bundled: bundled, process: process);
+  return (bytes: data.takeBytes(), bundled: placed, process: process);
 }
 
 /// strcmp orders unsigned bytes. UTF-16 ordering would disagree for some
@@ -80,7 +80,7 @@ extension on _AssetLoader {
       match.end = Return(match.add(CallDirect(open(key), [report])));
       return f.finish();
     }
-    final table = _indexAssets(choices, _root);
+    final table = _indexAssets(choices, _bundled);
     index = table.bytes;
     final base = start.add(DataAddress(_assetIndex));
     final (found, row) = _search(f, start, missing, id, base, choices.length);

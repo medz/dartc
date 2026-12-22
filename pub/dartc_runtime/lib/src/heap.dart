@@ -100,6 +100,9 @@ typedef PageServices = ({
   Declaration map,
   Declaration abort,
   int anonymous,
+
+  /// Makes pages usable, on a system that counts all that could be used.
+  Declaration? commit,
   String? release,
 });
 
@@ -115,9 +118,13 @@ final class HeapPlan(
 
   /// Whether the program asks how many collections there were.
   final bool counted = false,
+
+  /// Whether pages take memory from others only once they are used.
+  final bool overcommits = true,
 }) {
   // No root can survive a call. A full trace would yield one free run.
   final bool _rootless =
+      overcommits &&
       !everyAllocation &&
       !counted &&
       frames != null &&
@@ -169,6 +176,7 @@ final class HeapPlan(
       if (indexed) _Refill().build() else if (!_rootless) _hole(),
       frameLookup(instructionBytes),
       _Collector(pages, anchor, features).build(),
+      if (pages.commit case final commit?) _extend(features, commit, pages),
       ..._lifetimeServices(features),
       if (entries.contains(hashAddress)) _identity(),
       if (entries.contains(countCollections)) _countCollections(),
@@ -524,6 +532,13 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
       grown.charge(heap, base, rounded);
       grown.add(StoreWord(heap, rounded, .word, _scan));
     }
+    if (pages.commit != null) {
+      grown.call(_extendHeap, [
+        start,
+        grown.add(LoadWord(heap, .word, _end)),
+        rounded,
+      ]);
+    }
     grown.add(StoreWord(heap, rounded, .word, _end));
     grown.add(StoreWord(heap, rounded, .word, _limit));
     grown.end = Jump(retry);
@@ -535,7 +550,8 @@ ValueId _mapPages(WordBlock block, PageServices pages, ValueId bytes) =>
       CallDirect(pages.map, [
         block.number(0),
         bytes,
-        block.number(3), // PROT_READ | PROT_WRITE
+        // PROT_READ | PROT_WRITE
+        block.number(pages.commit == null ? 3 : 0),
         block.number(2 | pages.anonymous), // MAP_PRIVATE
         block.number(-1),
         block.number(0),

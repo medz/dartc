@@ -68,7 +68,7 @@ export 'src/runtime_sources.dart' show readRuntimePatches;
 part 'src/binding_flow.dart';
 part 'src/asset_index.dart';
 part 'src/asset_loader.dart';
-part 'src/linux_functions.dart';
+part 'src/own_services.dart';
 part 'src/linux_stack.dart';
 part 'src/bindings.dart';
 part 'src/command.dart';
@@ -137,6 +137,7 @@ final class ObjectPlan(
       machine: (
         isDarwin: target.kernel == .darwin,
         isMobile: target.system.isMobile,
+        isWindows: target.kernel == .windows,
         isArm64: target.architecture == .arm64,
       ),
       standard: standard,
@@ -280,8 +281,10 @@ final class ObjectPlan(
   }
 
   CallbackThread _callbackThread(Iterable<MirFunction> bodies) =>
-      _code.target.kernel != .linux
+      _code.target.kernel == .darwin
       ? .darwin
+      : _code.target.kernel == .windows
+      ? .windows
       : bodies.any((f) => f.callees.contains(openLibrary))
       ? .linuxHost
       : .linuxKernel;
@@ -442,7 +445,7 @@ final class ObjectPlan(
       heap: heap.isNotEmpty,
       bindings: layout.length > 0,
       allReturn: allReturn,
-      linux: linux,
+      host: hostOf(_code.target),
       pure: pure,
     );
     final (code, _, _) = await _code._compile(

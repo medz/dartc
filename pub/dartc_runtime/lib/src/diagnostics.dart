@@ -1,7 +1,7 @@
 part of '../dartc_runtime.dart';
 
 const writeDiagnostic = (library: 'dartc:runtime', name: 'writeDiagnostic');
-const terminateCommand = (library: 'linux', name: 'terminate');
+const terminateCommand = (library: 'system', name: 'terminate');
 
 /// An uncaught command error reports the exception and terminates the owner.
 LirFunction failCommand({

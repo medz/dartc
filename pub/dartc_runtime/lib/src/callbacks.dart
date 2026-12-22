@@ -35,14 +35,15 @@ const sameThread = (library: 'libc', name: 'pthread_equal');
 enum CallbackThread() {
   darwin,
   linuxHost,
-  linuxKernel;
+  linuxKernel,
+  windows;
 
   /// Whether equal identities are equal words.
   bool get isWord => this != darwin;
 
   WordOp get identity => switch (this) {
     darwin => CallDirect(currentThread, []),
-    linuxHost => ThreadPointer(),
-    linuxKernel => CallDirect(linuxThreadId, []),
+    linuxHost || windows => ThreadPointer(),
+    linuxKernel => CallDirect(systemThreadId, []),
   };
 }

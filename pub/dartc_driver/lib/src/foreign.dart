@@ -68,6 +68,8 @@ final class _ForeignTypes(Target target, final _Assets assets)
   int get localBinding => switch (types.target.kernel) {
     .darwin => 0x02 | 0x04,
     .linux => 0x02,
+    // LoadLibrary has no such setting.
+    .windows => 0,
   };
 
   @override

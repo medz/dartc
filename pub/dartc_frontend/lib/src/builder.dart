@@ -159,6 +159,7 @@ final class _Builder(
         ]);
         _void ? _finishVoid() : _exit(_as(result, _result));
       case EmptyFunctionBody() when _isNative(element):
+        at = body;
         final result = _callExternal(element, [
           for (final p in element.formalParameters) _readVariable(p),
         ]);

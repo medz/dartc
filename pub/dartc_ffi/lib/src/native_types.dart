@@ -23,6 +23,7 @@ final class NativeTypes(final Target target) {
     (.darwin, .arm64) => .darwinArm64,
     (.linux, .arm64) => .aapcs64,
     (.darwin || .linux, .x64) => .sysvX64,
+    (.windows, _) => .windowsX64,
   };
 
   final _compounds = <InterfaceElement, NativeCompound?>{};
