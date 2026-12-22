@@ -48,6 +48,14 @@ final class FunctionEmitter(
   late final _entries = _branchEntries();
   final _words = <int>[];
   (ValueId value, int word, int Function(int) setFlags)? _flagSource;
+
+  /// The value whose low half needs only the low halves of its operands, and
+  /// the word that makes it.
+  (ValueId value, int word)? _lowSource;
+
+  /// The value that holds one bit of another, the word that selects it, the
+  /// register and the bit.
+  (ValueId value, int word, int register, int bit)? _bitSource;
   final _labels = <Object, int>{};
   final _fixups = <(int, Object, int, int Function(int))>[];
   final _calls = <CallSite>[];
@@ -377,6 +385,7 @@ final class FunctionEmitter(
           _words.add(addRegisters(d, _read(left, _left), _read(right, _right)));
         }
         _flagSource = (id, _words.length - 1, settingAddFlags);
+        _lowSource = (id, _words.length - 1);
         _write(id, d);
       case CompareI64():
         final d = _target(id);
@@ -486,16 +495,16 @@ final class FunctionEmitter(
       case XorI64(:final left, :final right):
         _logic(.eor, d, left, right);
       case AndI64(:final left, :final right):
-        _logic(.and, d, left, right);
-        _flagSource = (id, _words.length - 1, settingAndFlags);
+        _mask(id, d, left, right);
       case ShiftLeftI64(:final left, :final right):
         _shift(d, left, right);
       case SubI64(:final left, :final right):
         if (_subtract(d, left, right)) {
           _flagSource = (id, _words.length - 1, settingAddFlags);
+          _lowSource = (id, _words.length - 1);
         }
       case MulI64():
-        _multiply(d, op);
+        if (_multiply(d, op)) _lowSource = (id, _words.length - 1);
       case UnsignedDivideI64(:final left, :final right):
         _words.add(switch (_power(right)) {
           final shift? => shiftRight(d, _read(left, _left), shift),

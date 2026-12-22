@@ -118,13 +118,6 @@ List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
       groups[step.id] = [step, test, next];
       placed.add(next.id);
     } else {
-      // A counted indirect call also benefits from falling directly into
-      // its decrement and test, without an extra taken branch on each trip.
-      if (!test.definitions.any((d) => d.$2 is SignedLessI64) &&
-          !(step.definitions.any((d) => d.$2 is CallAddress) &&
-              test.definitions.any((d) => d.$2 is EqualI64))) {
-        continue;
-      }
       if (!(end.yes.block == next.id && end.no.block == exit ||
           end.no.block == next.id && end.yes.block == exit)) {
         continue;

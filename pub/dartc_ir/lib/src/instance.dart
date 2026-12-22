@@ -14,12 +14,18 @@ sealed class InstanceOp() extends MirOp {
     ),
     ClassTag o => ClassTag(use(o.receiver)),
     IdentityHash o => IdentityHash(use(o.receiver)),
-    ReadField o => ReadField(use(o.receiver), o.field, reference: o.reference),
+    ReadField o => ReadField(
+      use(o.receiver),
+      o.field,
+      reference: o.reference,
+      size: o.size,
+    ),
     WriteField o => WriteField(
       use(o.receiver),
       o.field,
       use(o.value),
       reference: o.reference,
+      size: o.size,
     ),
     KeepAlive o => KeepAlive(use(o.value)),
   };
@@ -87,21 +93,31 @@ final class ClassTag(final ValueId receiver) extends InstanceOp;
 /// The identity hash of a non-null object with a stable address.
 final class IdentityHash(final ValueId receiver) extends InstanceOp;
 
-/// Reads a field, which holds a heap [reference] or a scalar.
-final class ReadField(
+/// An access to a field of an object that has at least [size] fields.
+sealed class FieldAccess(
   final ValueId receiver,
   final int field, {
-  final bool reference = false,
+  required final bool reference,
+  required final int size,
 }) extends InstanceOp;
+
+/// Reads a field, which holds a heap [reference] or a scalar.
+final class ReadField(
+  super.receiver,
+  super.field, {
+  super.reference = false,
+  super.size = 0,
+}) extends FieldAccess;
 
 /// A store of a reference must tell the collector when an old object comes
 /// to name a young one.
 final class WriteField(
-  final ValueId receiver,
-  final int field,
+  super.receiver,
+  super.field,
   final ValueId value, {
-  final bool reference = false,
-}) extends InstanceOp;
+  super.reference = false,
+  super.size = 0,
+}) extends FieldAccess;
 
 /// A lexical use after the last expression in a Finalizable scope.
 final class KeepAlive(final ValueId value) extends InstanceOp;

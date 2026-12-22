@@ -104,36 +104,42 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
   return recursive.isEmpty || calls != recursive.length ? null : recursive;
 }
 
-/// Carry references on the back edge, including an unchanged owner.
-/// No address borrowed from this frame may survive its reuse.
+/// Every call to the function itself whose result it returns becomes a jump,
+/// which keeps the frame. Other calls to itself stay. No address borrowed
+/// from this frame may survive its reuse. A function of scalars alone keeps
+/// its calls, by which the thread planner measures it.
 MirFunction _walkTails(MirFunction body) {
-  final first = body.blocks.first;
   if (body.signature.references.isEmpty ||
       body.signature.carriesRecords ||
-      first.end is! Branch) {
+      _makesFrameStorage(body)) {
     return body;
   }
-  final ends = <BlockId, BasicBlock<MirOp>>{};
-  for (final b in body.blocks) {
-    final defs = b.definitions;
-    for (final (id, op) in defs) {
-      if (op is! StaticCall || op.target != body.declaration) continue;
-      final end = b.end;
-      if (defs.last.$1 != id || end is! Return || end.value != id) return body;
-      ends[b.id] = BasicBlock(
-        b.id,
-        b.parameters,
-        defs.take(defs.length - 1),
-        Jump(Edge(first.id, op.arguments)),
-        cold: b.cold,
-      );
-    }
-  }
-  if (ends.isEmpty || _makesFrameStorage(body)) return body;
+  final first = body.blocks.first;
+  Transfer? again(BasicBlock<MirOp> b) =>
+      switch ((b.definitions.lastOrNull, b.end)) {
+        (
+          (final id, StaticCall(:final target, :final arguments)),
+          Return(:final value),
+        )
+            when id == value && target == body.declaration =>
+          Jump(Edge(first.id, arguments)),
+        _ => null,
+      };
+  if (!body.blocks.any((b) => again(b) != null)) return body;
   var next = body.valueLimit;
   final args = [for (final _ in first.parameters) ValueId(next++)];
   return body.withBlocks([
     BasicBlock(BlockId(body.blockLimit), args, [], Jump(Edge(first.id, args))),
-    for (final b in body.blocks) ends[b.id] ?? b,
+    for (final b in body.blocks)
+      if (again(b) case final end?)
+        BasicBlock(
+          b.id,
+          b.parameters,
+          b.definitions.take(b.definitions.length - 1),
+          end,
+          cold: b.cold,
+        )
+      else
+        b,
   ]);
 }

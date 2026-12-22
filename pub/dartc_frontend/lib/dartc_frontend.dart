@@ -31,6 +31,7 @@ part 'src/objects.dart';
 part 'src/weak.dart';
 part 'src/native.dart';
 part 'src/callbacks.dart';
+part 'src/fields.dart';
 part 'src/foreign.dart';
 part 'src/signatures.dart';
 part 'src/invocations.dart';

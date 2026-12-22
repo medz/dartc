@@ -112,8 +112,8 @@ int logicalRight(int word) => word | 1 << 22;
 int subRegisters(int d, int n, int m, [int shift = 0]) =>
     0xcb000000 | m << 16 | shift << 10 | n << 5 | d;
 int multiply(int d, int n, int m) => addProduct(d, n, m, zero);
-int addProduct(int d, int n, int m, int a, {bool narrow = false}) =>
-    (narrow ? 0x1b000000 : 0x9b000000) | m << 16 | a << 10 | n << 5 | d;
+int addProduct(int d, int n, int m, int a) =>
+    0x9b000000 | m << 16 | a << 10 | n << 5 | d;
 int divideUnsigned(int d, int n, int m) => 0x9ac00800 | m << 16 | n << 5 | d;
 int subtractProduct(int d, int n, int m, int a) =>
     0x9b008000 | m << 16 | a << 10 | n << 5 | d;
@@ -333,13 +333,21 @@ int call(int distance) => 0x94000000 | distance & 0x3ffffff;
 int branchIf(Condition condition, int distance) =>
     0x54000000 | (distance & 0x7ffff) << 5 | condition.bits;
 
+/// An addition, subtraction or multiply-add on 32-bit registers, into [d].
+int narrowed(int word, int d) => word & 0x7fffffe0 | d;
+
+/// TBNZ where [set], or TBZ, with a signed 14-bit instruction offset.
+int branchOnBit(int t, int bit, int distance, {required bool set}) =>
+    0x36000000 |
+    (bit >> 5) << 31 |
+    (set ? 1 << 24 : 0) |
+    (bit & 31) << 19 |
+    (distance & 0x3fff) << 5 |
+    t;
+
 /// `cbnz`, or `cbz` where not [ifNonzero].
 int branchIfZero(int t, int distance, {required bool ifNonzero}) =>
     (ifNonzero ? 0xb5000000 : 0xb4000000) | (distance & 0x7ffff) << 5 | t;
-
-/// TBNZ or TBZ on bit 63 with a signed 14-bit instruction offset.
-int branchOnSign(int t, int distance, {required bool negative}) =>
-    (negative ? 0xb7f80000 : 0xb6f80000) | (distance & 0x3fff) << 5 | t;
 
 /// The instructions that make [value] in register [d].
 List<int> materialize(int d, int value) {

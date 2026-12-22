@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show max, min;
 
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
@@ -6,11 +7,13 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
 part 'src/areas.dart';
+part 'src/arms.dart';
 part 'src/instance.dart';
 part 'src/integers.dart';
 part 'src/layers.dart';
 part 'src/negations.dart';
 part 'src/loads.dart';
+part 'src/fields.dart';
 part 'src/count_down.dart';
 part 'src/layer_sums.dart';
 part 'src/chains.dart';
@@ -59,7 +62,7 @@ extension MirLowering on MirFunction {
     LoweringPlan? inputs,
     CEntry? entry,
   }) => _Lowering(
-    _countDownLoops(this),
+    _shareArms(_countDownLoops(this)),
     literal,
     symbol,
     bindings,
@@ -103,6 +106,22 @@ final class _Lowering(
   final _payloads = <ValueId, ValueId>{};
   late final _borrowed = function.borrowedArguments.toSet();
   late final _sources = function.indexDefinitions();
+
+  late final _sourceBlocks = function.indexBlocks();
+  late final _entries = () {
+    final counts = <BlockId, int>{};
+    for (final b in function.blocks) {
+      for (final edge in b.end.edges) {
+        counts[edge.block] = (counts[edge.block] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }();
+
+  late final _dominators = Dominators(function.blocks);
+
+  /// Arms whose work their branch already does.
+  final _absorbed = <BlockId>{};
 
   late final _regions = function.regions(heapCalls);
   late final _youngIn = _youngAtEntry();
@@ -219,6 +238,7 @@ final class _Lowering(
   }
 
   void _block(BasicBlock<MirOp> block) {
+    if (_absorbed.contains(block.id)) return;
     _sourceBlock = block.id;
     _coldSource = block.cold;
     _begin(
@@ -284,7 +304,7 @@ final class _Lowering(
 
   /// Ends the current block where [source] leaves the one it came from.
   void _finishBlock(Transfer source) {
-    var end = _lowerTransfer(source, _add);
+    var end = _lowerTransfer(_chooseField(source), _add);
     end = _carryCursor(end);
     end = _walk(end);
     if ((_entered, end) case (final entered?, final Return exit)) {

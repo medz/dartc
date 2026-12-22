@@ -63,10 +63,12 @@ extension on _Lowering {
   }
 
   /// Checks the edge's trip against the instance below the current one,
-  /// when the edge carries the next reference this block loaded. The miss
+  /// when the edge carries the next reference this block loaded. A call
+  /// after the load has already given it the time to arrive. The miss
   /// receives the edge's own arguments.
   Branch Function(BlockId miss)? _walked(Edge edge) {
-    for (final (value, op) in _definitions) {
+    for (final (value, op) in _definitions.reversed) {
+      if (op is CallDirect || op is CallAddress) return null;
       if (op is! LoadReference) continue;
       final i = edge.arguments.indexOf(value);
       if (i < 0) continue;
