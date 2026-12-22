@@ -54,10 +54,58 @@ final class _Numbers(final MirFunction _body) {
   var changed = false;
 
   this {
+    _unite();
     _dropParameters();
     for (final id in _dominators.order) {
       _enter(id);
     }
+  }
+
+  /// Makes one of the parameters of a block that are always equal, such as the
+  /// counter of a loop and the length of a list that it fills. All of them
+  /// count as equal until an edge gives two of them values that are not.
+  void _unite() {
+    final groups = {
+      for (final b in _body.blocks.skip(1))
+        for (final p in b.parameters)
+          if (_graph.arguments.containsKey(p)) p: b.id.index,
+    };
+    Object operand(ValueId v) =>
+        groups[v] ??
+        switch (_graph.ops[v]) {
+          IntLiteral(:final form) || NullLiteral(:final form) => form,
+          _ => v,
+        };
+    Object given(ValueId v) => switch (_graph.ops[v]) {
+      BinaryWord(:final form, :final left, :final right) => (
+        form,
+        operand(left),
+        operand(right),
+      ),
+      _ => operand(v),
+    };
+    for (var count = 0; ;) {
+      final next = <(int, Object?), int>{};
+      int numbered(int group, Object? value) =>
+          next.putIfAbsent((group, value), () => next.length);
+      final split = {
+        for (final MapEntry(key: p, value: group) in groups.entries)
+          p: _graph.arguments[p]!
+              .map(given)
+              .fold(numbered(group, null), numbered),
+      };
+      groups.addAll(split);
+      final now = split.values.toSet().length;
+      if (now == count) break;
+      count = now;
+    }
+    final first = <int, ValueId>{};
+    groups.forEach((p, group) {
+      final same = first.putIfAbsent(group, () => p);
+      if (same == p) return;
+      _names[p] = same;
+      changed = true;
+    });
   }
 
   /// A parameter that every edge gives the same value is that value. If each

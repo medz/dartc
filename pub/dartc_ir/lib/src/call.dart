@@ -127,8 +127,15 @@ final class Suspend(final ValueId value, {final bool toOne = false})
 /// All that a call can write that was there before: each field with the index
 /// of the argument that has it, or null for any object, and [elements]. One
 /// that [repeats] has no other effect either, and another call with the same
-/// arguments gives the same result until something is written.
-typedef CallWrites = ({Set<(int?, int)> fields, bool elements, bool repeats});
+/// arguments gives the same result until something is written. The fields it
+/// [reads] are told in the same way, or not at all if it can throw, since what
+/// catches that can read any.
+typedef CallWrites = ({
+  Set<(int?, int)> fields,
+  bool elements,
+  bool repeats,
+  Set<(int?, int)>? reads,
+});
 
 /// Calls a top-level function with positional arguments. It can write anything
 /// unless [writes] tells more. If it returns, it gives an object of [classTag],

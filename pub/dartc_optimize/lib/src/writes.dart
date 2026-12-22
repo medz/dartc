@@ -9,10 +9,22 @@ CallWrites? _writesOf(MirFunction body) {
       for (final (id, op) in b.definitions)
         if (op is NewInstance || op is NewArray) id,
   };
-  final fields = <(int?, int)>{};
-  var elements = false, repeats = true;
-  void write(ValueId owner, int field) {
-    if (!made.contains(owner)) fields.add((parameters[owner], field));
+  final fields = <(int?, int)>{}, reads = <(int?, int)>{};
+  var elements = false, repeats = true, throws = false;
+  void touch(Set<(int?, int)> places, ValueId owner, int field) {
+    if (!made.contains(owner)) places.add((parameters[owner], field));
+  }
+
+  void pass(
+    Set<(int?, int)> from,
+    Set<(int?, int)> to,
+    List<ValueId> arguments,
+  ) {
+    for (final (argument, field) in from) {
+      argument == null
+          ? to.add((null, field))
+          : touch(to, arguments[argument], field);
+    }
   }
 
   for (final b in body.blocks) {
@@ -23,28 +35,40 @@ CallWrites? _writesOf(MirFunction body) {
     for (final (_, op) in b.definitions) {
       switch (op) {
         case WriteField(:final receiver, :final field):
-          write(receiver, field);
+          touch(fields, receiver, field);
+        case ReadField(:final receiver, :final field):
+          touch(reads, receiver, field);
         case WriteElement(:final array) ||
             MoveElements(to: final array) ||
             ClearElements(:final array):
           elements |= !made.contains(array);
         case StaticCall(:final arguments, :final writes?):
-          for (final (argument, field) in writes.fields) {
-            argument == null
-                ? fields.add((null, field))
-                : write(arguments[argument], field);
-          }
+          pass(writes.fields, fields, arguments);
           elements |= writes.elements;
+          writes.reads == null
+              ? throws = true
+              : pass(writes.reads!, reads, arguments);
         case StaticCall(:final target) when endings.contains(target):
-          break;
+          throws = true;
         default:
           if (op.effects.calls) return null;
           elements |= op.effects.writes.contains(MemoryKind.elements);
       }
     }
   }
-  return (fields: fields, elements: elements, repeats: repeats);
+  return (
+    fields: fields,
+    elements: elements,
+    repeats: repeats,
+    reads: throws ? null : reads,
+  );
 }
+
+/// What is known of the calls into the runtime. The storage it takes back has
+/// no elements any more.
+const _runtimeWrites = <Declaration, CallWrites>{
+  releaseStorage: (fields: {}, elements: true, repeats: false, reads: {}),
+};
 
 /// Whether [op] gives the same again until something is written, and writes
 /// nothing itself. The collector clears weak fields and C has threads.

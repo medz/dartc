@@ -54,7 +54,7 @@ final class LeafInliner(
   ];
 
   /// What a call to each function can write.
-  final _writes = <Declaration, CallWrites>{};
+  final _writes = {..._runtimeWrites};
 
   /// The class of every object that each function returns.
   final _classes = <Declaration, int>{};

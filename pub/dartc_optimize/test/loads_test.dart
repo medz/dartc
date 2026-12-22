@@ -29,6 +29,8 @@ void main() {
 
   test('only a rare call in a loop reads its field again', _coldRead);
 
+  test('a loop leaves the stores to its end and to a rare call', _writtenBack);
+
   test('the collector can clear a weak field between two reads', _weakField);
 
   test('a root is not replaced by an untraced read of its slot', () {
@@ -96,7 +98,12 @@ void _joinedRead() {
           StaticCall(
             _call,
             const [],
-            writes: const (fields: {}, elements: false, repeats: false),
+            writes: const (
+              fields: {},
+              elements: false,
+              repeats: false,
+              reads: {},
+            ),
           ),
         ),
       ], Jump(Edge(b(3)))),
@@ -142,6 +149,40 @@ void _coldRead() {
   ], signature: const CallSignature(references: {0})).optimize();
   final reading = f.blocks.where((block) => _fields(block).isNotEmpty);
   expect(reading.single.cold, isTrue);
+}
+
+void _writtenBack() {
+  for (final rare in [true, false]) {
+    final f = MirFunction(_name, [
+      BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1)))),
+      BasicBlock(b(1), [], [
+        (v(2), ReadField(v(0), 0)),
+        (v(3), IntLess(v(2), v(1))),
+      ], Branch(v(3), Edge(b(2)), Edge(b(5)))),
+      BasicBlock(b(2), [], [
+        (v(4), IntAdd(v(2), v(1))),
+        (v(5), WriteField(v(0), 0, v(4))),
+        (v(6), WordEquals(v(4), v(1))),
+      ], Branch(v(6), Edge(b(3)), Edge(b(4)))),
+      BasicBlock(
+        b(3),
+        [],
+        [(v(7), StaticCall(_call, const []))],
+        Jump(Edge(b(4))),
+        cold: rare,
+      ),
+      BasicBlock(b(4), [], [], Jump(Edge(b(1)))),
+      BasicBlock(b(5), [], [], Return(v(2))),
+    ], signature: const CallSignature(references: {0})).optimize();
+    final settled = f.settleLoops();
+    final loop = settled.dominators.loops.values.single;
+    final storing = {
+      for (final block in settled.blocks)
+        if (block.definitions.any((d) => d.$2 is WriteField)) block,
+    };
+    expect(storing.any((b) => loop.contains(b.id) && !b.cold), !rare);
+    expect(storing, hasLength(rare ? 2 : 1));
+  }
 }
 
 void _laterObject() {

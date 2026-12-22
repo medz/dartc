@@ -32,7 +32,7 @@ _Place? _readPlace(MirOp op) => switch (op) {
 /// so a store changes the same field of every owner that is not known to be
 /// another one. An element of an array is never a field of an instance.
 final class _Changes(final _Loops _loops) {
-  final _written = <int, Set<ValueId>>{}, _read = <int>{};
+  final _written = <int, Set<ValueId>>{};
 
   /// Fields that change in objects that no value here names.
   final _elsewhere = <int>{};
@@ -42,8 +42,6 @@ final class _Changes(final _Loops _loops) {
     switch (op) {
       case WriteField(:final field, :final receiver):
         (_written[field] ??= {}).add(receiver);
-      case ReadField(:final field):
-        _read.add(field);
       case StaticCall(:final arguments, :final writes?):
         for (final (argument, field) in writes.fields) {
           if (argument == null) {
@@ -95,6 +93,13 @@ final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
     },
   };
 
+  /// The fields that the function reads.
+  late final _read = {
+    for (final b in graph.body.blocks)
+      for (final (_, op) in b.definitions)
+        if (op case ReadField(:final field)) field,
+  };
+
   /// Whether two values name different objects because one was there before
   /// the other was made.
   bool differ(ValueId a, ValueId b) => _made(a, after: b) || _made(b, after: a);
@@ -128,7 +133,7 @@ final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
 /// Reads that find what an earlier read or store of the same place left.
 /// At a join only what every path agrees on is known. A loop first drops
 /// what any of its blocks can change. If every way to its header still knows
-/// such a field, a parameter carries the field from one iteration to the next.
+/// such a field, a parameter carries it from one iteration to the next.
 /// A block that reads a place first of all takes it from its edges in the same
 /// way if at most one of them does not know it. That one reads it instead.
 /// A cold way to a join in a loop reads again what it lost, the others still
@@ -211,7 +216,7 @@ final class _KnownReads(final MirFunction _source) {
         changes?.keeps(place) != false && others.every((o) => o?[place] == v);
     if (propose && sources.isNotEmpty) {
       if (changes != null) {
-        for (final place in known.carried(others, changes)) {
+        for (final place in known.carried(others, changes, _loops._read)) {
           _carry(id, place);
         }
       }

@@ -28,7 +28,6 @@ part 'src/loads.dart';
 part 'src/local_objects.dart';
 part 'src/members.dart';
 part 'src/parallel.dart';
-part 'src/pressure.dart';
 part 'src/projections.dart';
 part 'src/ranges.dart';
 part 'src/reductions.dart';
@@ -37,6 +36,7 @@ part 'src/rotation.dart';
 part 'src/scalars.dart';
 part 'src/throws.dart';
 part 'src/values.dart';
+part 'src/write_backs.dart';
 part 'src/writes.dart';
 
 extension MirOptimization on MirFunction {
@@ -47,9 +47,7 @@ extension MirOptimization on MirFunction {
     final known = _nonNullPaths(
       _numberValues(
         _foldLocalValues(
-          _mergeCounters(
-            _shareCalls(_shareReads(_numberValues(_endFailures(this)))),
-          ),
+          _shareCalls(_shareReads(_numberValues(_endFailures(this)))),
         ),
       ),
     );
@@ -65,11 +63,12 @@ extension MirOptimization on MirFunction {
   }
 
   /// Turns the last of several calls to the function itself into a loop, and
-  /// takes out of each loop what only the first iteration has to compute.
+  /// takes out of each loop what only the first iteration has to compute and
+  /// only the last one has to write.
   /// Threads divide the calls and loops of [optimize], so this follows them.
   MirFunction settleLoops() {
     final turned = _walkTails(accumulateSums(this, some: true));
-    final stepped = _stepProducts(_moveOut(_testAhead(turned)));
+    final stepped = _stepProducts(_moveOut(_testAhead(_writeBack(turned))));
     return identical(stepped, this) ? this : _numberValues(stepped);
   }
 

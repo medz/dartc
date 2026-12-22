@@ -83,12 +83,16 @@ final class _Known._(
     }
   }
 
-  /// The places of fields that a loop with [changes] reads and changes while
-  /// all the ways to it know them, in the order in which they were found.
-  Iterable<_Place> carried(List<_Known?> others, _Changes changes) {
+  /// The places of the fields in [read] that a loop with [changes] changes
+  /// while all the ways to it know them, in the order in which they were found.
+  Iterable<_Place> carried(
+    List<_Known?> others,
+    _Changes changes,
+    Set<int> read,
+  ) {
     final found = [
       for (final MapEntry(key: kind, value: facts) in _facts.entries)
-        if (changes._read.contains(kind.number) && changes.reaches(kind))
+        if (read.contains(kind.number) && changes.reaches(kind))
           for (final MapEntry(key: place, value: (_, time)) in facts.entries)
             if (!changes.keeps(place) && others.every((o) => o?[place] != null))
               (place, time),

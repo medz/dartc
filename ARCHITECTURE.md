@@ -745,9 +745,10 @@ values on, so none of them stays live past its block and the sum keeps one
 register.
 
 [Each pure word](pub/dartc_optimize/lib/src/values.dart) is computed once on
-the paths that repeat it. Literals and the branches already taken decide
-what follows from them at compile time. A comparison of an earlier block is
-made again where its result is needed, because a branch keeps only flags.
+the paths that repeat it, and parameters of a block that are always equal are
+one. Literals and the branches already taken decide what follows from them at
+compile time. A comparison of an earlier block is made again where its result
+is needed, because a branch keeps only flags.
 
 [An object whose address never leaves its function](pub/dartc_optimize/lib/src/cells.dart)
 is not allocated. Its fields are values, and a loop carries those it writes.
@@ -758,7 +759,10 @@ Two values can name one object, so a store changes that field of every
 owner. An array element is never a field. A call or an allocation can change
 everything. What a loop cannot change is read before it. A field that every
 way to the loop's header knows, although the loop stores it, travels in a
-block parameter. The stores stay in place.
+block parameter. Of its stores, those of a word
+[wait](pub/dartc_optimize/lib/src/write_backs.dart) for the end of the loop and
+for the calls in cold blocks that may read them, if nothing else in the loop
+does.
 
 A check goes where the paths to it [prove](pub/dartc_optimize/lib/src/ranges.dart)
 its answer. The proof follows sums that cannot wrap and the tests on the way,
