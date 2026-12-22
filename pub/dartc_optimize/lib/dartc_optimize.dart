@@ -4,6 +4,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 
 part 'src/accumulators.dart';
+part 'src/bodies.dart';
 part 'src/affine.dart';
 part 'src/checked_updates.dart';
 part 'src/cells.dart';

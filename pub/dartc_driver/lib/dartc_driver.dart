@@ -184,6 +184,21 @@ final class ObjectPlan(
         declarationOf(e): _code.symbols[id]!,
   };
 
+  /// The bodies that [contract] wants to find in the code.
+  Set<Declaration> _named(
+    Iterable<Declaration> ids,
+    SsaCodeContract? contract,
+  ) => {
+    if (contract case SsaCodeContract(:final requiredBodies))
+      for (final id in ids)
+        if (requiredBodies.contains(id) ||
+            switch (_mir.declarations[id]) {
+              final e? => requiredBodies.contains(declarationOf(e)),
+              null => false,
+            })
+          id,
+  };
+
   /// Selects the reachable command or throws [SsaRefusal] at its first unsupported declaration.
   Future<EmitCommand> command({
     required String identifier,
@@ -223,7 +238,7 @@ final class ObjectPlan(
       throw _unbuilt(missing);
     }
     _functions.clear();
-    _code._prepare([root], selected);
+    _code._prepare([root], selected, named: _named(selected.keys, contract));
     _code.general = _mir.generalTags;
     _code.constants = _mir.constants;
     final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
@@ -373,6 +388,7 @@ final class ObjectPlan(
     _code._prepare(
       roots,
       bodies,
+      named: _named(bodies.keys, contract),
       returningEntries: linux && !allReturn ? roots.toSet() : const {},
     );
     final heap = _heapLayouts(bodies.values, _mir.layouts);

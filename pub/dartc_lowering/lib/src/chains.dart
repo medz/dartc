@@ -124,6 +124,15 @@ extension on _Lowering {
   /// A batch contains only complete objects. Its fields cannot be observed
   /// until construction finishes. Only the head crosses a collecting call.
   Null _chain(ValueId result, NewChain chain) {
+    final base = _heapBase;
+    _links(result, chain);
+    // An empty chain passes by the reservation and the address it uses.
+    _heapBase = base;
+    _covered = {result};
+    _allocation = null;
+  }
+
+  void _links(ValueId result, NewChain chain) {
     final miss = _label(), loop = _label(), more = _label(), done = _label();
     final size = heapFormat.allocationSize(chain.values.length);
     final n = chain.length, zero = _number(0);

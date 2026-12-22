@@ -1,11 +1,19 @@
 part of '../dartc_optimize.dart';
 
-/// Inlines calls using the original MIR bodies available during library optimization.
+/// Inlines calls to the bodies it is given. [update] makes the result for one
+/// function the body that its callers see.
 final class LeafInliner(
   final Map<Declaration, MirFunction> _bodies, {
 
   /// Entries that must regain control after their last call.
   final Set<Declaration> returningEntries = const {},
+
+  /// Functions that something other than a call in a body can enter.
+  final Set<Declaration> roots = const {},
+
+  /// Whether the terms of a recursive sum stay calls. The thread planner
+  /// reads a term as one block.
+  final bool plansThreads = false,
 }) {
   final _leaves = <Declaration, _Leaf?>{};
 
@@ -14,33 +22,45 @@ final class LeafInliner(
   Map<Declaration, int> _callCounts() {
     final counts = <Declaration, int>{};
     for (final body in _bodies.values) {
-      for (final b in body.blocks) {
-        for (final (_, op) in b.definitions) {
-          if (op
-              case StaticCall(:final target) ||
-                  FunctionReference(:final target)) {
-            counts[target] = (counts[target] ?? 0) + 1;
-          }
-        }
+      for (final target in _calls(body)) {
+        counts[target] = (counts[target] ?? 0) + 1;
       }
     }
     return counts;
   }
 
+  static Iterable<Declaration> _calls(MirFunction body) => [
+    for (final b in body.blocks)
+      for (final (_, op) in b.definitions)
+        if (op
+            case StaticCall(:final target) || FunctionReference(:final target))
+          target,
+  ];
+
+  /// Replaces the body of a function. One that nothing names any longer takes
+  /// its own calls with it.
+  void update(MirFunction body) {
+    final id = body.declaration, old = _bodies[id]!;
+    _bodies[id] = body;
+    _leaves.remove(id);
+    if (identical(old, body)) return;
+    for (final target in _calls(body)) {
+      _uses[target] = (_uses[target] ?? 0) + 1;
+    }
+    final released = [..._calls(old)];
+    while (released.isNotEmpty) {
+      final target = released.removeLast();
+      final left = _uses[target] = _uses[target]! - 1;
+      if (left == 0 && !roots.contains(target)) {
+        if (_bodies[target] case final unused?) released.addAll(_calls(unused));
+      }
+    }
+  }
+
+  /// A function that calls itself has no last copy to inline.
   _Leaf? _leaf(Declaration target) => _leaves.putIfAbsent(target, () {
     final body = _bodies[target];
-    if (body == null ||
-        body.blocks.any(
-          (b) => b.definitions.any(
-            (d) =>
-                d.$2 is StaticCall ||
-                d.$2 is Invoke ||
-                d.$2 is FunctionReference,
-          ),
-        )) {
-      return null;
-    }
-    return _Leaf(body.optimize());
+    return body == null || body.callees.contains(target) ? null : _Leaf(body);
   });
 
   /// Bring a fresh result into its sole caller before placement. Leave
@@ -127,7 +147,17 @@ final class LeafInliner(
     return result;
   }
 
-  /// Inlines small leaf bodies at ordinary and tail calls.
+  /// Whether the call to [callee] is the only way into it, so that inlining
+  /// moves the body and saves the call. A loop makes up for its own call and
+  /// can run on other threads as a function.
+  bool _movable(StaticCall call, _Leaf callee) =>
+      _uses[call.target] == 1 &&
+      !roots.contains(call.target) &&
+      !call.signature.carriesRecords &&
+      !callee.loops;
+
+  /// Inlines bodies that take no more room than the call, or that no other
+  /// call needs.
   MirFunction inline(MirFunction function, {required int maxValues}) =>
       _inline(function, maxValues, (call) => _leaf(call.target));
 
@@ -139,7 +169,7 @@ final class LeafInliner(
   }) {
     final aliases = <ValueId, ValueId>{};
     final expansions = <ValueId, List<(ValueId, MirOp)>>{};
-    final tails = <ValueId, MirFunction>{};
+    final tails = <ValueId, MirFunction>{}, moved = <ValueId, MirFunction>{};
     var nextValue = function.valueLimit, tailValues = 0;
     for (final block in function.blocks) {
       final tail = switch (block.end) {
@@ -150,22 +180,13 @@ final class LeafInliner(
       // An ordinary call saves its argument bindings, call and return.
       // Expansion copies only the callee's definitions.
       var saved = 0;
-      // Expose a loop recurrence when its arithmetic has one caller.
-      // Inlining replaces the sole copy of the update.
-      final carried = switch (block.end) {
-        Jump(:final edge) when edge.block.index <= block.id.index =>
-          edge.arguments,
-        _ => const <ValueId>[],
-      };
       final localCells = <ValueId>{};
-      ValueId? latest;
       for (final (id, op) in block.definitions) {
-        final fresh = latest;
-        latest = op is NewInstance ? id : null;
         if (op is NewCells) localCells.add(id);
         if (op is! StaticCall) continue;
         final callee = select(op);
         if (callee == null) continue;
+        final moves = !expose && !block.cold && _movable(op, callee);
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
           saved += 2 + op.arguments.length;
@@ -179,34 +200,36 @@ final class LeafInliner(
                     op.signature.carriesRecords ||
                     op.arguments.any(localCells.contains)) &&
                 (expose && _uses[op.target] == 1 ||
-                    inner.length <= 2 + op.arguments.length ||
-                    _uses[op.target] == 1 &&
-                        carried.contains(id) &&
-                        inner.every((d) => d.$2 is ScalarOp) ||
-                    fresh != null &&
-                        op.arguments.firstOrNull == fresh &&
-                        callee.initializes &&
-                        _uses[op.target] == 1)) {
+                    moves ||
+                    inner.length <= 2 + op.arguments.length)) {
           final (definitions, result) = callee.expand(op.arguments, nextValue);
           expansions[id] = definitions;
           aliases[id] = result;
           nextValue += callee.body.valueLimit;
         } else if (!expose &&
             id == tail &&
-            callee.cost <= saved + _tailCost(op, function)) {
+            (moves || callee.cost <= saved + _tailCost(op, function))) {
           tails[id] = callee.body;
+          tailValues += callee.body.valueLimit;
+        } else if (moves && id != tail) {
+          moved[id] = callee.body;
           tailValues += callee.body.valueLimit;
         }
       }
     }
-    if (aliases.isEmpty && tails.isEmpty) return function;
-    return _substitute(
-      function,
-      expansions,
-      nextValue,
-      aliases: aliases,
-      tails: tails,
-    );
+    if (plansThreads && function.callees.contains(function.declaration)) {
+      moved.clear();
+    }
+    final small = aliases.isEmpty && tails.isEmpty
+        ? function
+        : _substitute(
+            function,
+            expansions,
+            nextValue,
+            aliases: aliases,
+            tails: tails,
+          );
+    return moved.isEmpty ? small : _moveBodies(small, moved);
   }
 
   int _tailCost(StaticCall call, MirFunction caller) {
@@ -302,17 +325,6 @@ MirFunction _substitute(
 }
 
 final class _Leaf(final MirFunction body) {
-  // A single call just after allocation can absorb a sequence of stores.
-  // The caller no longer has to clear these fields before entering a leaf.
-  late final initializes = body.blocks.single.definitions.every(
-    (d) => switch (d.$2) {
-      IntLiteral() || NullLiteral() => true,
-      WriteField(:final receiver, reference: false) =>
-        receiver == body.parameters.first,
-      _ => false,
-    },
-  );
-
   /// The callee's parameters already have values at the call site.
   (List<(ValueId, MirOp)>, ValueId) expand(
     List<ValueId> arguments,
@@ -339,6 +351,10 @@ final class _Leaf(final MirFunction body) {
       body.parameters.indexOf(value),
     _ => null,
   };
+
+  late final loops = body.blocks.any(
+    (b) => b.end.edges.any((e) => e.block.index <= b.id.index),
+  );
 
   // Each definition and each control transfer contributes one unit of MIR.
   late final cost = body.blocks.fold(
