@@ -77,18 +77,23 @@ abstract mixin class const Stream<T>() {
         _Map(convert, onData, onError, onDone, cancelsOnError),
   );
 
-  Stream<E> asyncMap<E>(FutureOr<E> Function(T event) convert) =>
-      _DerivedStream<T, E>(
-        this,
-        (onData, onError, onDone, cancelsOnError) =>
-            _AsyncMap(convert, onData, onError, onDone, cancelsOnError),
-      );
+  Stream<E> asyncMap<E>(FutureOr<E> Function(T event) convert) => _derivedOnce(
+    this,
+    _DerivedStream<T, E>(
+      this,
+      (onData, onError, onDone, cancelsOnError) =>
+          _AsyncMap(convert, onData, onError, onDone, cancelsOnError),
+    ),
+  );
 
   Stream<E> asyncExpand<E>(Stream<E>? Function(T event) convert) =>
-      _DerivedStream<T, E>(
+      _derivedOnce(
         this,
-        (onData, onError, onDone, cancelsOnError) =>
-            _AsyncExpand(convert, onData, onError, onDone, cancelsOnError),
+        _DerivedStream<T, E>(
+          this,
+          (onData, onError, onDone, cancelsOnError) =>
+              _AsyncExpand(convert, onData, onError, onDone, cancelsOnError),
+        ),
       );
 
   Stream<T> handleError(

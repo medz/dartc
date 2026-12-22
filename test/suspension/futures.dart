@@ -55,6 +55,7 @@ class Box<T> {
 
 Future<int> chain(int n) async => n == 0 ? 0 : 1 + await chain(n - 1);
 Future<int> forward() async => one();
+FutureOr<Object> either() async => 5;
 Future<Object?> dyn(dynamic d) async => await d;
 Future<(int, String)> rec() async {
   final (a, b) = await rec2();
@@ -77,6 +78,7 @@ Future<void> waits(Object? Function() f) async {
 }
 
 void main() async {
+  print('${either() is Future<Object>} ${await either()}');
   print('start');
   final h = half(4);
   print('before');

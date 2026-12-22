@@ -161,7 +161,8 @@ extension on _Builder {
       ),
       _ => provider.objectQuestionType,
     };
-    return valueOf(routine.returnType);
+    // The normal form of FutureOr<Object> no longer says what it is.
+    return routine.resolve(valueOf(routine.element.returnType));
   }
 
   /// Builds [id], which is one of the functions for a body with `async`.

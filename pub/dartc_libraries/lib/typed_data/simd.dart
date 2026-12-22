@@ -324,7 +324,7 @@ final class Float32x4._(
   Float32x4 abs() => Float32x4._(x.abs(), y.abs(), z.abs(), w.abs());
 
   Float32x4 clamp(Float32x4 lowerLimit, Float32x4 upperLimit) =>
-      max(lowerLimit).min(upperLimit);
+      min(upperLimit).max(lowerLimit);
 
   int get signMask => _sign(x) | _sign(y) << 1 | _sign(z) << 2 | _sign(w) << 3;
 
@@ -421,7 +421,7 @@ final class Float64x2._(final double x, final double y) {
   Float64x2 abs() => Float64x2._(x.abs(), y.abs());
 
   Float64x2 clamp(Float64x2 lowerLimit, Float64x2 upperLimit) =>
-      max(lowerLimit).min(upperLimit);
+      min(upperLimit).max(lowerLimit);
 
   int get signMask => _sign(x) | _sign(y) << 1;
 
