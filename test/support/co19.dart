@@ -187,7 +187,8 @@ final _reference = RegExp(
 
 /// The 1-based lines that [source] marks as errors, or null if it marks none.
 /// An empty set accepts an error on any line. A static warning is not an
-/// error, so a program with one still runs.
+/// error, so a program with one still runs. What the common front end does not
+/// report anywhere in the file is a warning too.
 /// [Errors and warnings](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1319-L1324)
 Set<int>? _errorLines(String source) {
   if (source.contains('@compile-error')) return {};
@@ -204,7 +205,7 @@ Set<int>? _errorLines(String source) {
       marked.add(marks);
     }
   }
-  return marked.isEmpty ? null : marked;
+  return marked.isEmpty || !source.contains('// [cfe]') ? null : marked;
 }
 
 /// Not what else Unicode takes as white space: a test may name it as an error.
