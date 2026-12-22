@@ -33,83 +33,83 @@ abstract base class Union() extends _Compound implements SizedNativeType {
 final class const Packed(final int memberAlignment);
 
 extension StructPointer<T extends Struct> on Pointer<T> {
-  T get ref => this[0];
+  T get ref => _compoundAt(.at(address, _sizeOf<T>()), 0);
   set ref(T value) => this[0] = value;
 
   T refWithFinalizer(
     Pointer<NativeFinalizerFunction> finalizer, {
     Pointer<Void>? token,
   }) => _compoundAt(
-    bytesOf(_externalBuffer(address, sizeOf<T>(), finalizer, token)),
+    bytesOf(_externalBuffer(address, _sizeOf<T>(), finalizer, token)),
     0,
   );
 
   T operator [](int index) =>
-      _compoundAt(.at(address + index * sizeOf<T>(), sizeOf<T>()), 0);
+      _compoundAt(.at(address + index * _sizeOf<T>(), _sizeOf<T>()), 0);
 
   void operator []=(int index, T value) => Bytes.at(
-    address + index * sizeOf<T>(),
-    sizeOf<T>(),
-  ).copy(0, value._bytes, value._offset, sizeOf<T>());
+    address + index * _sizeOf<T>(),
+    _sizeOf<T>(),
+  ).copy(0, value._bytes, value._offset, _sizeOf<T>());
 
   @Deprecated('Use operator + instead')
   Pointer<T> elementAt(int index) => this + index;
-  Pointer<T> operator +(int offset) => ._(address + offset * sizeOf<T>());
-  Pointer<T> operator -(int offset) => ._(address - offset * sizeOf<T>());
+  Pointer<T> operator +(int offset) => ._(address + offset * _sizeOf<T>());
+  Pointer<T> operator -(int offset) => ._(address - offset * _sizeOf<T>());
 }
 
 extension StructArray<T extends Struct> on Array<T> {
-  T operator [](int index) => _compoundAt(_bytes, _at(index, sizeOf<T>()));
+  T operator [](int index) => _compoundAt(_bytes, _at(index, _sizeOf<T>()));
 
   List<T> get elements => _ArrayElements(
     _length,
-    (i) => this[i],
+    (i) => _compoundAt(_bytes, _at(i, _sizeOf<T>())),
     (i, value) => _bytes.copy(
-      _at(i, sizeOf<T>()),
+      _at(i, _sizeOf<T>()),
       value._bytes,
       value._offset,
-      sizeOf<T>(),
+      _sizeOf<T>(),
     ),
   );
 }
 
 extension UnionPointer<T extends Union> on Pointer<T> {
-  T get ref => this[0];
+  T get ref => _compoundAt(.at(address, _sizeOf<T>()), 0);
   set ref(T value) => this[0] = value;
 
   T refWithFinalizer(
     Pointer<NativeFinalizerFunction> finalizer, {
     Pointer<Void>? token,
   }) => _compoundAt(
-    bytesOf(_externalBuffer(address, sizeOf<T>(), finalizer, token)),
+    bytesOf(_externalBuffer(address, _sizeOf<T>(), finalizer, token)),
     0,
   );
 
   T operator [](int index) =>
-      _compoundAt(.at(address + index * sizeOf<T>(), sizeOf<T>()), 0);
+      _compoundAt(.at(address + index * _sizeOf<T>(), _sizeOf<T>()), 0);
 
   void operator []=(int index, T value) => Bytes.at(
-    address + index * sizeOf<T>(),
-    sizeOf<T>(),
-  ).copy(0, value._bytes, value._offset, sizeOf<T>());
+    address + index * _sizeOf<T>(),
+    _sizeOf<T>(),
+  ).copy(0, value._bytes, value._offset, _sizeOf<T>());
 
   @Deprecated('Use operator + instead')
   Pointer<T> elementAt(int index) => this + index;
-  Pointer<T> operator +(int offset) => ._(address + offset * sizeOf<T>());
-  Pointer<T> operator -(int offset) => ._(address - offset * sizeOf<T>());
+  Pointer<T> operator +(int offset) => ._(address + offset * _sizeOf<T>());
+  Pointer<T> operator -(int offset) => ._(address - offset * _sizeOf<T>());
 }
 
 extension UnionArray<T extends Union> on Array<T> {
-  T operator [](int index) => _compoundAt(_bytes, _at(index, sizeOf<T>()));
+  T operator [](int index) => _compoundAt(_bytes, _at(index, _sizeOf<T>()));
 
   List<T> get elements => _ArrayElements(
     _length,
-    (i) => this[i],
+    (i) => _compoundAt(_bytes, _at(i, _sizeOf<T>())),
     (i, value) => _bytes.copy(
-      _at(i, sizeOf<T>()),
+      _at(i, _sizeOf<T>()),
       value._bytes,
       value._offset,
-      sizeOf<T>(),
+      _sizeOf<T>(),
     ),
   );
 }

@@ -254,7 +254,7 @@ final class _AsyncMap<S, T>(
 ) extends _Derivation<S, T> {
   @override
   void _onSourceData(S value) {
-    final Object result = _convert(value);
+    final result = _convert(value) as Object?;
     if (result is! Future<T>) return _add(result as T);
     _source.pause();
     _watch(

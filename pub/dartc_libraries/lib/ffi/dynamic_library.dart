@@ -59,5 +59,5 @@ extension DynamicLibraryExtension on DynamicLibrary {
   F lookupFunction<T extends Function, F extends Function>(
     String symbolName, {
     bool isLeaf = false,
-  }) => lookup<NativeFunction<T>>(symbolName).asFunction<F>(isLeaf: isLeaf);
+  }) => _function<T, F>(lookup<NativeFunction<T>>(symbolName).address, isLeaf);
 }

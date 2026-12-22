@@ -156,8 +156,8 @@ extension ArrayArray<T extends NativeType> on Array<Array<T>> {
 
 extension AbiSpecificIntegerArray<T extends AbiSpecificInteger> on Array<T> {
   int operator [](int index) {
-    final at = _at(index, sizeOf<T>());
-    return switch (sizeOf<T>()) {
+    final at = _at(index, _sizeOf<T>());
+    return switch (_sizeOf<T>()) {
       1 => _isSigned<T>() ? _bytes.getInt8(at) : _bytes.getUint8(at),
       2 => _isSigned<T>() ? _bytes.getInt16(at) : _bytes.getUint16(at),
       4 => _isSigned<T>() ? _bytes.getInt32(at) : _bytes.getUint32(at),
@@ -166,8 +166,8 @@ extension AbiSpecificIntegerArray<T extends AbiSpecificInteger> on Array<T> {
   }
 
   void operator []=(int index, int value) {
-    final at = _at(index, sizeOf<T>());
-    switch (sizeOf<T>()) {
+    final at = _at(index, _sizeOf<T>());
+    switch (_sizeOf<T>()) {
       case 1:
         _bytes.set8(at, value);
       case 2:

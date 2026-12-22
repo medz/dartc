@@ -60,8 +60,8 @@ extension AbiSpecificIntegerPointer<T extends AbiSpecificInteger>
   set value(int value) => this[0] = value;
 
   int operator [](int index) {
-    final at = address + index * sizeOf<T>();
-    return switch (sizeOf<T>()) {
+    final at = address + index * _sizeOf<T>();
+    return switch (_sizeOf<T>()) {
       1 => _isSigned<T>() ? loadInt8(at) : loadUint8(at),
       2 => _isSigned<T>() ? loadInt16(at) : loadUint16(at),
       4 => _isSigned<T>() ? loadInt32(at) : loadUint32(at),
@@ -70,8 +70,8 @@ extension AbiSpecificIntegerPointer<T extends AbiSpecificInteger>
   }
 
   void operator []=(int index, int value) {
-    final at = address + index * sizeOf<T>();
-    switch (sizeOf<T>()) {
+    final at = address + index * _sizeOf<T>();
+    switch (_sizeOf<T>()) {
       case 1:
         store8(at, value);
       case 2:
@@ -85,8 +85,8 @@ extension AbiSpecificIntegerPointer<T extends AbiSpecificInteger>
 
   @Deprecated('Use operator + instead')
   Pointer<T> elementAt(int index) => this + index;
-  Pointer<T> operator +(int offset) => ._(address + offset * sizeOf<T>());
-  Pointer<T> operator -(int offset) => ._(address - offset * sizeOf<T>());
+  Pointer<T> operator +(int offset) => ._(address + offset * _sizeOf<T>());
+  Pointer<T> operator -(int offset) => ._(address - offset * _sizeOf<T>());
 }
 
 /// Gives and takes back memory of C.
@@ -97,5 +97,5 @@ abstract class Allocator._() {
 
 extension AllocatorAlloc on Allocator {
   Pointer<T> call<T extends SizedNativeType>([int count = 1]) =>
-      allocate<T>(sizeOf<T>() * count);
+      allocate<T>(_sizeOf<T>() * count);
 }

@@ -3,7 +3,7 @@
 /// The members that are `external` are those whose code depends on a native
 /// type, which the compiler knows at each use. All others are written with
 /// them.
-library;
+library dart.ffi;
 
 import 'dart:collection';
 import 'dart:isolate' show SendPort;
@@ -27,7 +27,10 @@ part 'numbers.dart';
 part 'pointers.dart';
 
 /// How many bytes a [T] takes, with its padding.
-external int sizeOf<T extends SizedNativeType>();
+int sizeOf<T extends SizedNativeType>() => _sizeOf<T>();
+
+/// As [sizeOf], whose argument the analyzer wants to be a constant type.
+external int _sizeOf<T extends NativeType>();
 
 /// Whether the integer [T] is signed.
 external bool _isSigned<T extends AbiSpecificInteger>();

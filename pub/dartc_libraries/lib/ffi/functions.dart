@@ -2,8 +2,15 @@ part of 'ffi.dart';
 
 extension NativeFunctionPointer<NF extends Function>
     on Pointer<NativeFunction<NF>> {
-  external DF asFunction<DF extends Function>({bool isLeaf = false});
+  DF asFunction<DF extends Function>({bool isLeaf = false}) =>
+      _function<NF, DF>(address, isLeaf);
 }
+
+/// The function of C at [address] with the type [T] there and [F] here.
+external F _function<T extends Function, F extends Function>(
+  int address,
+  bool isLeaf,
+);
 
 /// A function of C that calls one of the program.
 abstract final class NativeCallable<T extends Function> {
