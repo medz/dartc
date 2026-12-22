@@ -14,8 +14,10 @@ Future<void> main() async {
   await detached();
   await pipes();
   await nothingRemains();
-  assert(ProcessInfo.currentRss > 1 << 20);
-  assert(ProcessInfo.maxRss >= ProcessInfo.currentRss);
+  // Reading either may itself take memory, so the greatest comes last.
+  final memory = ProcessInfo.currentRss;
+  assert(memory > 1 << 20);
+  assert(ProcessInfo.maxRss >= memory);
   exitCode = 0;
 }
 
