@@ -122,6 +122,7 @@ base class RegisterAllocation(
   final _interruptions = <ValueId, List<CallSignature>>{};
   final _shelves = <ValueId, int>{};
   late final _reads = _countReads();
+  late final _saving = _countSaving();
   final _lastRead = <BlockId, Map<ValueId, int>>{};
   late final _blocksOf = _liveBlocks();
   late final _liveIn = <BlockId, Set<ValueId>>{

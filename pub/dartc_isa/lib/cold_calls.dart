@@ -68,10 +68,22 @@ extension ColdCalls on RegisterAllocation {
           .where((signature) => !registers.keeps(register, signature))
           .length;
 
+  /// How many stores and loads it takes to save a register. The returns share
+  /// their loads, but each tail call has its own.
+  int _countSaving() {
+    final returns = function.blocks.any(
+      (b) => switch (b.end) {
+        Return(:final value) => !tailCalls.contains(value),
+        _ => false,
+      },
+    );
+    return 1 + tailCalls.length + (returns ? 1 : 0);
+  }
+
   /// A register for a value that only cold calls interrupt: one that they
   /// leave alone and that needs no saving in this function, or else one that
-  /// one of them changes. That takes no more room than to save another, and
-  /// only the call pays for it.
+  /// some of them change if these take no more stores and loads than to save
+  /// another. Only the calls pay for them.
   int? _interruptedRegister(ValueId value, List<int> pool, Set<int> busy) {
     int? where(bool Function(int) suits) =>
         _registerFor(value, pool.where(suits).toList(), busy);
@@ -80,7 +92,9 @@ extension ColdCalls on RegisterAllocation {
               ? saved.contains(r)
               : _losses(value, r) == 0,
         ) ??
-        where((r) => !registers.preserves(r) && _losses(value, r) == 1) ??
+        where(
+          (r) => !registers.preserves(r) && 2 * _losses(value, r) <= _saving,
+        ) ??
         where(registers.preserves) ??
         _registerFor(value, pool, busy);
   }
