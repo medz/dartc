@@ -6,10 +6,10 @@ List<BasicBlock<WordOp>> _withWaysIn(
   List<BasicBlock<WordOp>> blocks,
   BlockId Function() label,
 ) {
-  final loops = Dominators(blocks).loops;
+  final dominators = Dominators(blocks);
   bool crosses(BlockId from, BlockId to) =>
-      loops[to]?.contains(from) == false &&
-      loops.values.any((loop) => loop.contains(from) && !loop.contains(to));
+      dominators.loops[to]?.contains(from) == false &&
+      dominators.around(from).any((loop) => !loop.contains(to));
   final out = <BasicBlock<WordOp>>[];
   for (final b in blocks) {
     final ways = <BasicBlock<WordOp>>[];

@@ -25,6 +25,9 @@ final class _Codegen(
   /// count from.
   ({Declaration? base, Map<Declaration, String> names})? labels;
   final _scalars = <Declaration>{};
+
+  /// The number of each function that a table names.
+  final _targets = <String, int>{};
   late final Map<Declaration, int>? _signatures;
   late final _Assets _assets = _Assets(_signatures);
 
@@ -86,7 +89,10 @@ final class _Codegen(
     String Function(Declaration) symbol,
   ) => (targets) {
     final names = [for (final t in targets) symbol(t)];
-    final name = 'dartc.functions.${names.join(' ')}';
+    final key = names
+        .map((n) => _targets.putIfAbsent(n, () => _targets.length))
+        .join(' ');
+    final name = 'dartc.functions.$key';
     constants[name] ??= (
       tag: 0,
       text: null,

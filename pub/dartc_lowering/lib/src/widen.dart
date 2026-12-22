@@ -16,16 +16,13 @@ LirFunction widenLoops(LirFunction function) {
         ?_Loop.at(function, header, body),
   ];
   if (wide.isEmpty) return function;
-  var blocks = function.blocks;
   final names = _Names(function.valueLimit, function.blockLimit);
-  for (final loop in wide) {
-    blocks = _Widening(loop, names).apply(blocks) ?? blocks;
-  }
-  return LirFunction(
-    function.declaration,
-    blocks,
-    signature: function.signature,
-  );
+  final ways = {
+    for (final loop in wide) loop.before.id: _Widening(loop, names).build(),
+  };
+  return LirFunction(function.declaration, [
+    for (final b in function.blocks) ...ways[b.id] ?? [b],
+  ], signature: function.signature);
 }
 
 final class _Names(var int _value, var int _block) {
@@ -61,7 +58,7 @@ typedef _Access = ({_Linear place, bool writes});
 /// A loop whose trips all take the same way through its [body] and count one
 /// up, and what every trip tests.
 final class _Loop._(
-  final BlockId before,
+  final BasicBlock<WordOp> before,
   final Edge entry,
   final BasicBlock<WordOp> header,
   final List<BasicBlock<WordOp>> body,
@@ -79,13 +76,9 @@ final class _Loop._(
 
   static _Loop? at(LirFunction f, BlockId id, Set<BlockId> inside) {
     final blocks = f.blockTable;
-    final entries = [
-      for (final b in f.blocks)
-        if (!inside.contains(b.id))
-          for (final e in b.end.edges)
-            if (e.block == id) (b, e),
-    ];
-    if (entries.length != 1 || entries.single.$1.end is! Jump) return null;
+    final entries = f.incoming[id]!.where((b) => !inside.contains(b.id));
+    final before = entries.singleOrNull;
+    if (before == null || before.end is! Jump) return null;
     final way = <BasicBlock<WordOp>>[];
     Edge? next = Edge(id);
     do {
@@ -98,8 +91,8 @@ final class _Loop._(
       if (next == null) return null;
     } while (next.block != id);
     if (way.length != inside.length) return null;
-    final (before, entry) = entries.single;
-    final loop = _Loop._(before.id, entry, blocks[id]!, way, f.operations);
+    final entry = before.end.edges.single;
+    final loop = _Loop._(before, entry, blocks[id]!, way, f.operations);
     return loop._counts(next.arguments) && loop._tests() ? loop : null;
   }
 
@@ -218,7 +211,9 @@ final class _Widening(final _Loop _loop, final _Names _names) {
   /// The bytes that each access has moved on by.
   late final _counter = _names.value();
 
-  List<BasicBlock<WordOp>>? apply(List<BasicBlock<WordOp>> blocks) {
+  /// What goes in the place of the block before the loop, or null if one trip
+  /// has to follow the other.
+  List<BasicBlock<WordOp>>? build() {
     final definitions = _loop.body.expand((b) => b.definitions);
     final store = definitions.map((d) => d.$2).whereType<StoreWord>();
     if (store.isEmpty) return null;
@@ -236,10 +231,7 @@ final class _Widening(final _Loop _loop, final _Names _names) {
         }
       }
     }
-    return [
-      for (final b in blocks)
-        if (b.id == _loop.before) ..._enter(b, distances) else b,
-    ];
+    return _enter(_loop.before, distances);
   }
 
   /// Whether a trip can reach what the first of two accesses that far apart
