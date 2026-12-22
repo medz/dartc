@@ -22,11 +22,15 @@ Map<Declaration, MirFunction> placeInstances(
 bool _needsPlacement(MirFunction body) => body.blocks.any(
   (b) => b.definitions.any(
     (d) => switch (d.$2) {
-      NewInstance(storage: .unlessEscaping) => true,
+      NewInstance(storage: .unlessEscaping) ||
+      NewByteList(storage: .unlessEscaping) => true,
       _ => false,
     },
   ),
 );
+
+/// A longer list costs more to clear than to allocate, and frames stay small.
+const _frameBytes = 256;
 
 MirFunction _placed(
   MirFunction body,
@@ -37,13 +41,30 @@ MirFunction _placed(
   final suspends = body.blocks.any(
     (b) => b.definitions.any((d) => d.$2 is Suspend),
   );
+  final bounds = _LoopBounds(body);
+  bool leaves(ValueId id) =>
+      suspends || escaping.contains((body.declaration, id));
   MirOp place(ValueId id, MirOp op) {
+    if (op case NewByteList(
+      :final classTag,
+      :final length,
+      storage: .unlessEscaping,
+    )) {
+      final bytes = bounds.literal(length);
+      return NewByteList(
+        classTag,
+        length,
+        storage: leaves(id) || bytes == null || bytes > _frameBytes
+            ? .heap
+            : .frame,
+      );
+    }
     if (op case NewInstance(
       :final classTag,
       :final fields,
       storage: .unlessEscaping,
     )) {
-      return suspends || escaping.contains((body.declaration, id))
+      return leaves(id)
           ? NewInstance(classTag, fields, storage: .heap)
           : NewInstance(
               classTag,
@@ -69,7 +90,8 @@ MirFunction _placed(
 /// Which values can outlive the frame of the function that has them: those
 /// that it returns, stores or passes on to code outside the program. A field
 /// written right after its object was made lives as long as that object does,
-/// or what reads the field.
+/// or what reads the field. An address within an object is good only as long
+/// as something keeps the object, so it does not count.
 ///
 /// Each value enters each queue at most once, even when several functions call
 /// one another.
@@ -145,6 +167,14 @@ final class _Escapes(final Map<Declaration, MirFunction> _bodies) {
           ClassTag() ||
           IdentityHash() ||
           KeepAlive() ||
+          PayloadOf() ||
+          ReadSpan() ||
+          WriteSpan() ||
+          CopySpan() ||
+          FillSpan() ||
+          ReadByte() ||
+          WriteByte() ||
+          ElementCount() ||
           FromGeneral() ||
           ValueTag() ||
           ScalarOp():

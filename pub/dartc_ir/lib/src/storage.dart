@@ -3,13 +3,14 @@ part of '../mir.dart';
 sealed class ByteListOp() extends MirOp {
   @override
   ByteListOp withInputs(ValueId Function(ValueId) use) => switch (this) {
-    NewByteList o => NewByteList(o.classTag, use(o.length)),
+    NewByteList o => NewByteList(o.classTag, use(o.length), storage: o.storage),
     ReadByte o => ReadByte(use(o.list), use(o.index)),
     WriteByte o => WriteByte(use(o.list), use(o.index), use(o.value)),
   };
 
   @override
   Effects get effects => switch (this) {
+    NewByteList(storage: .frame) => .local,
     NewByteList(:final classTag) => .allocation([
       (tag: classTag, fields: 0, stride: 1),
     ]),
@@ -20,8 +21,12 @@ sealed class ByteListOp() extends MirOp {
 
 /// A fixed count of zeroed bytes with no outgoing edges. A successful
 /// allocation fits the address space, including the header and padding.
-final class NewByteList(final int classTag, final ValueId length)
-    extends ByteListOp;
+/// One in the frame has a constant length.
+final class NewByteList(
+  final int classTag,
+  final ValueId length, {
+  final InstanceStorage storage = .heap,
+}) extends ByteListOp;
 
 /// Index checks precede access. Stores truncate to the low byte.
 final class ReadByte(final ValueId list, final ValueId index)

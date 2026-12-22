@@ -11,6 +11,7 @@ part 'src/instance.dart';
 part 'src/integers.dart';
 part 'src/negations.dart';
 part 'src/loads.dart';
+part 'src/frame_words.dart';
 part 'src/fields.dart';
 part 'src/count_down.dart';
 part 'src/chains.dart';
@@ -183,6 +184,7 @@ final class _Lowering(
   late var _nextBlock = function.blockLimit;
 
   LirFunction build() {
+    final signature = entry?.prototype?.registers ?? function.signature;
     function.blocks.forEach(_block);
     for (final (at, id, parameters, definitions, end) in _cold.reversed) {
       _blocks.insert(
@@ -190,10 +192,15 @@ final class _Lowering(
         BasicBlock(id, parameters, definitions, end, cold: true),
       );
     }
+    final blocks = _FrameWords(
+      _carriedChoices().toList(),
+      signature,
+      _fresh,
+    ).build();
     return LirFunction(
       function.declaration,
-      _adjacentLoads(_branchesOnComparisons(_carriedChoices())),
-      signature: entry?.prototype?.registers ?? function.signature,
+      _adjacentLoads(_branchesOnComparisons(blocks)),
+      signature: signature,
     );
   }
 

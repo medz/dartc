@@ -114,10 +114,16 @@ extension on _Builder {
     if (type != .bytes) {
       final wide = type == .wide;
       final size = wide ? _define(IntAdd(length, length)) : length;
-      final text = NewByteList(wide ? _tags.wide : _tags.narrow, size);
+      final text = NewByteList(
+        wide ? _tags.wide : _tags.narrow,
+        size,
+        storage: .unlessEscaping,
+      );
       return .of(_Memory(type), _define(text));
     }
-    final owner = _define(NewByteList(sources._byteList, length));
+    final owner = _define(
+      NewByteList(sources._byteList, length, storage: .unlessEscaping),
+    );
     return _Typed(_Memory(type), [_define(PayloadOf(owner)), length, owner]);
   }
 

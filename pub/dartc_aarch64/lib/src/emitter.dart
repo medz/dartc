@@ -427,10 +427,10 @@ final class FunctionEmitter(
         _words.add(select(d, a, b, holds));
         _write(id, d);
       case StoreWord(:final address, :final value, :final width, :final offset):
-        final (base, scaled) = _memory(address, offset, width);
+        final (base, place) = _memory(address, offset, width);
         _emitAccess(
           address,
-          storeSized(_wordRegister(value), base, width.bytes, scaled),
+          storeSized(_wordRegister(value), base, width.bytes, 0) + place,
         );
       case CallAddress():
         _indirectCall(id, operation);
@@ -490,12 +490,12 @@ final class FunctionEmitter(
         _words.add(pageAddress(d));
         if (page == null) _words.add(addImmediate(d, d, 0));
       case LoadWord(:final address, :final width, :final offset):
-        final (base, scaled) = _memory(address, offset, width);
-        _emitAccess(address, loadSized(d, base, width.bytes, scaled));
+        final (base, place) = _memory(address, offset, width);
+        _emitAccess(address, loadSized(d, base, width.bytes, 0) + place);
       case LoadF64(:final address, :final offset):
       case LoadReference(:final address, :final offset):
-        final (base, scaled) = _memory(address, offset, .word);
-        _emitAccess(address, loadSized(d, base, 8, scaled));
+        final (base, place) = _memory(address, offset, .word);
+        _emitAccess(address, loadSized(d, base, 8, 0) + place);
       case FrameAddress():
         _words.add(addImmediate(d, frame, 0));
       case AcquireWord(:final address):
@@ -543,12 +543,17 @@ final class FunctionEmitter(
     _words.add(instruction);
   }
 
-  /// A base register and an unsigned 12-bit scaled displacement.
+  /// A base register and what a displacement adds to the instruction: an
+  /// unsigned scaled one of 12 bits, or a signed one of nine that has another
+  /// form.
   (int, int) _memory(ValueId address, int offset, AccessWidth width) {
     final base = _read(address, _left);
     offset = _allocation.offsetOf(address, offset);
     if (Allocation.fitsOffset(offset, width)) {
-      return (base, offset ~/ width.bytes);
+      return (base, offset ~/ width.bytes << 10);
+    }
+    if (offset >= -256 && offset < 256) {
+      return (base, ((offset & 511) << 12) - (1 << 24));
     }
     _words
       ..addAll(materialize(8, offset))

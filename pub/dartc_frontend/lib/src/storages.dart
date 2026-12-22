@@ -81,7 +81,11 @@ extension on _Builder {
       _define(switch (elements) {
         .references => NewArray(sources._references, length, reference: true),
         .words => NewArray(sources._words, length, reference: false),
-        .bytes => NewByteList(sources._byteList, length),
+        .bytes => NewByteList(
+          sources._byteList,
+          length,
+          storage: .unlessEscaping,
+        ),
       });
 
   ValueId _readWord(_Elements elements, ValueId storage, ValueId index) =>

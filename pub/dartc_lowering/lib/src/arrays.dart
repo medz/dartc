@@ -7,8 +7,9 @@ extension on _Lowering {
       _number(classTag),
       length,
     ),
-    NewArray(:final classTag, :final length) => _bytes(
-      classTag,
+    NewArray(:final classTag, :final length) => _storage(
+      allocateBytes,
+      _number(classTag),
       _wordBytes(length),
     ),
     ExtendArray() => _extend(id, op),

@@ -32,9 +32,10 @@ extension on RegisterAllocation {
         }
         if (operation is SelectI64) test(operation.condition);
         final fp = _readsDoubles(operation);
-        for (final v in operation.inputs) {
+        final passed = _doublesOf(operation);
+        for (final (i, v) in operation.inputs.indexed) {
           use(v);
-          if (fp) floating[v] = (floating[v] ?? 0) + 1;
+          if (fp || passed.contains(i)) floating[v] = (floating[v] ?? 0) + 1;
         }
       }
       switch (block.end) {
@@ -42,7 +43,14 @@ extension on RegisterAllocation {
           if (_tail(block.definitions, end) case final call?) {
             tailCalls.add(call);
           }
-          inputs.forEach(use);
+          for (final (i, v) in inputs.indexed) {
+            use(v);
+            if (function.signature.returnsDouble ||
+                function.signature.resultLanes.elementAtOrNull(i) ==
+                    .floating) {
+              floating[v] = (floating[v] ?? 0) + 1;
+            }
+          }
         case Branch(:final condition):
           test(condition);
           use(condition);
@@ -138,3 +146,10 @@ extension on RegisterAllocation {
     return null;
   }
 }
+
+/// The inputs of [op] that a call takes in registers for doubles.
+Set<int> _doublesOf(WordOp op) => switch (op) {
+  CallDirect(:final signature) => signature.doubles,
+  CallAddress(:final abi?) => {for (final i in abi.doubles) i + 1},
+  _ => const {},
+};

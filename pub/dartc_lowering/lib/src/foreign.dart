@@ -149,13 +149,12 @@ extension on _Lowering {
   }
 
   void _copyNative(ValueId dest, int at, ValueId source, int bytes) {
-    var n = 0;
-    for (final width in AccessWidth.values.reversed) {
-      while (n + width.bytes <= bytes) {
-        final word = _add(LoadWord(source, width, n));
-        _add(StoreWord(dest, word, width, at + n));
-        n += width.bytes;
-      }
+    final parts = [
+      for (final (width, n) in _pieces(bytes))
+        (width, n, _add(LoadWord(source, width, n))),
+    ];
+    for (final (width, n, word) in parts) {
+      _add(StoreWord(dest, word, width, at + n));
     }
   }
 
