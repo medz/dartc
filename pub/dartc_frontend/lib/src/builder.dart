@@ -26,9 +26,19 @@ typedef _Cell = ({_Kind kind, ValueId area, int slot, bool heap});
 /// is known of an operand is read from that value and never from the source
 /// a second time.
 final class _Builder(
-  final ExecutableElement element,
-  final LibraryMir sources,
-) {
+  /// The function whose source is being read. It changes while a superclass
+  /// initializes its part of an object.
+  var _Routine routine,
+  final LibraryMir sources, {
+
+  /// The instance that whatever this body asks for comes from.
+  var Declaration? origin,
+}) {
+  /// What types and private names mean in the source being read.
+  late _Scope scope = routine;
+  ExecutableElement get element => routine.element;
+  LibraryElement get library => scope.library;
+
   _Objects get objects => sources._objects;
 
   /// Only a command has general words, text and a way to report an error. A
@@ -45,24 +55,21 @@ final class _Builder(
   /// The innermost node being built, where a refusal stops.
   AstNode? at;
 
-  /// Whether the body depends on which classes the program creates.
-  bool open = false;
+  /// What the function under construction gives.
+  late _Kind _result;
 
-  /// The classes that an object of any type can have. More of them can turn
-  /// up while other bodies are built, and then this one is built again.
-  Iterable<_Class> get _possible {
-    open = true;
-    return objects.possible;
-  }
+  /// The kind that holds every value of [type] here.
+  _Kind? _declared(DartType? type) =>
+      type == null ? null : sources._declared(scope.resolve(type));
 
-  Declaration request(ExecutableElement target, List<_Kind> types) {
-    final id = sources._request(target, types);
+  Declaration request(_Routine target, List<_Kind> types) {
+    final id = sources._request(target, types, origin);
     if (at case final at?) sources.uses.putIfAbsent(id, () => at);
     return id;
   }
 
   bool get _void =>
-      _initializes(element) ||
+      routine.isBody ||
       element.returnType is VoidType ||
       sources._discardsResult(element);
   _Breakable? _breakable;
@@ -118,8 +125,8 @@ final class _Builder(
           if (_void) {
             _finishVoid();
           } else if (executable &&
-              element.library.typeSystem.isNullable(element.returnType)) {
-            _exit(_as(_null, sources._resultOf(element)));
+              library.typeSystem.isNullable(routine.returnType)) {
+            _exit(_as(_null, _result));
           } else {
             throw const _OutsideSlice();
           }
@@ -131,30 +138,35 @@ final class _Builder(
     return _finish(declaration);
   }
 
-  void _parameters(List<_Kind> types) {
+  /// Starts a function that takes values of [types].
+  List<_Typed> _begin(List<_Kind> types, [_Kind? result]) {
     _types = types;
+    _result = result ?? sources._resultOf(routine);
     _current = _block(types.fold(0, (n, t) => n + t.lanes.length));
     final values = _typed(types, _current.parameters);
-    final offset =
-        _hasReceiver(element) ||
-            element is LocalFunctionElement && _callback == null
-        ? 1
-        : 0;
-    if (_callback case final action?) {
-      if (!action.listener) _define(StaticCall(checkCallbackThread, []));
-      _handles[action.variable] = action;
-    }
-    if (_hasReceiver(element)) {
-      _this = values.first;
-      if (_this.kind case _Instances(:final classes)
-          when classes.any((c) => objects.finalizable(c.element))) {
-        (_retained ??= []).add(null);
-      }
-    }
     if (types.lastOrNull case final _CatchMode mode) {
       _inherited = mode.bits;
       _exceptionOut = values.last.word;
     }
+    return values;
+  }
+
+  void _receive(_Typed value) {
+    _this = value;
+    if (_this.kind case _Instances(:final bounds)
+        when bounds.any((t) => objects.finalizable(t.element))) {
+      (_retained ??= []).add(null);
+    }
+  }
+
+  void _parameters(List<_Kind> types) {
+    final values = _begin(types);
+    final offset = _callback == null ? routine.offset : 0;
+    if (_callback case final action?) {
+      if (!action.listener) _define(StaticCall(checkCallbackThread, []));
+      _handles[action.variable] = action;
+    }
+    if (routine.hasReceiver) _receive(values.first);
     _contexts(values);
     for (final (i, p) in element.formalParameters.indexed) {
       _initialize(p, values[i + offset]);
@@ -171,26 +183,21 @@ final class _Builder(
   }
 
   MirFunction _finish(Declaration declaration, {CallSignature? signature}) =>
-      MirFunction(
-        declaration,
-        [
-          for (final block in _blocks)
-            BasicBlock(
-              block.id,
-              block.parameters,
-              block.definitions,
-              block.end,
-              cold: block.cold,
-            ),
-        ],
-        signature:
-            signature ?? _callSignature(_types, sources._resultOf(element)),
-      );
+      MirFunction(declaration, [
+        for (final block in _blocks)
+          BasicBlock(
+            block.id,
+            block.parameters,
+            block.definitions,
+            block.end,
+            cold: block.cold,
+          ),
+      ], signature: signature ?? _callSignature(_types, _result));
 
   /// A cast may observe the object that an expression gives, even through a
   /// void result.
   void _return(Expression expression) {
-    final kind = sources._resultOf(element);
+    final kind = _result;
     if (_void) {
       final value = _expression(expression);
       return kind == _Value.managed ? _exit(_toGeneral(value)) : _finishVoid();
@@ -211,14 +218,13 @@ final class _Builder(
 
   /// Ends a path that control cannot reach.
   Never _unreachable() {
-    _exit(_zero(sources._resultOf(element)));
+    _exit(_zero(_result));
     throw const _Abrupt();
   }
 
   /// Ends the path with the service call [last], which does not return.
   void _stop(ValueId last) {
-    final result = sources._resultOf(element);
-    _exit(result.lanes.length == 1 ? .of(result, last) : _zero(result));
+    _exit(_result.lanes.length == 1 ? .of(_result, last) : _zero(_result));
   }
 
   void _lastUses([int from = 0]) {

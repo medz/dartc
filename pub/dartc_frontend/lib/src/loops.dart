@@ -84,7 +84,7 @@ extension on _Builder {
         right(yes, no);
       };
     }
-    final test = _evaluated(node, element.library.typeProvider.boolType);
+    final test = _evaluated(node, library.typeProvider.boolType);
     return _decision(_as(test, _Value.boolean).word);
   }
 
@@ -96,7 +96,7 @@ extension on _Builder {
   // Only locals already in scope can reach a join. Captured writes use
   // the enclosing activation's cells and never become block parameters.
   List<Element> _modified(AstNode node) => [
-    for (final MapEntry(:key, :value) in closures.plan(element).writes.entries)
+    for (final MapEntry(:key, :value) in closures.plan(routine).writes.entries)
       if (_locals.containsKey(key) &&
           !_cells.containsKey(key) &&
           value.any((i) => node.offset <= i && i < node.end))

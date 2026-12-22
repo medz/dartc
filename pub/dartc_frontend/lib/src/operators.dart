@@ -1,6 +1,7 @@
 part of '../dartc_frontend.dart';
 
-/// Operators on numbers, booleans and null.
+/// Operators. Those of numbers, booleans and text are operations, and the
+/// others are members.
 extension on _Builder {
   _Typed _double(double n) => .of(_Value.floating, _literal(_doubleBits(n)));
 
@@ -12,13 +13,16 @@ extension on _Builder {
       case '??':
         return _ifNull(node);
     }
-    final left = _expression(node.leftOperand);
-    final right = _expression(node.rightOperand);
+    final own = node.leftOperand;
+    final left = _receiver(own), right = _expression(node.rightOperand);
+    final after = _after(own);
     if (op == '==' || op == '!=') {
-      final equal = _equality(left, right);
+      final equal = _equality(left, right, after: after);
       return _boolean(op == '==' ? equal : _define(_isZero(equal)));
     }
-    return _operate(node.element, op, left, right);
+    return after == null
+        ? _operate(node.element, op, left, right)
+        : _operatorCall(node.element, op, left, [right], after: after);
   }
 
   /// A binary operator that [method] implements. Without one the left operand
@@ -37,30 +41,37 @@ extension on _Builder {
     if (left.kind == _Value.string && right.kind == _Value.string) {
       return _concatenate([left.word, right.word]);
     }
-    if (method == null) throw const _OutsideSlice();
-    return _operatorCall(op, left, [(name: null, value: right)]);
+    return _operatorCall(method, op, left, [right]);
   }
 
-  _Typed _operatorCall(String name, _Typed self, List<_Argument> args) =>
-      _dispatch(
-        self,
-        (c) =>
-            c.lookUpConcreteMethod(name, element.library) ??
-            (throw const _OutsideSlice()),
-        (target, self) => _callMember(target, self, args),
-      );
+  /// Calls the operator [name], which [method] declares unless [self] is
+  /// dynamic.
+  _Typed _operatorCall(
+    MethodElement? method,
+    String name,
+    _Typed self,
+    List<_Typed> operands, {
+    InterfaceElement? after,
+  }) {
+    final args = [for (final o in operands) (name: null, value: o)];
+    final message = _message(.method, name);
+    return method == null
+        ? _dynamicSend(self, message, args)
+        : _send(self, message, args, method.returnType, after: after);
+  }
 
   _Typed _prefix(PrefixExpression node) {
     final op = node.operator.lexeme, operand = node.operand;
     if (op == '-' && operand is IntegerLiteral) return _negated(operand);
     if (op == '!') {
-      final value = _evaluated(operand, element.library.typeProvider.boolType);
+      final value = _evaluated(operand, library.typeProvider.boolType);
       final word = _as(value, _Value.boolean).word;
       return _boolean(_define(_isZero(word)));
     }
-    final value = _expression(operand);
-    if (_numbers(value.kind) == null) {
-      return _operatorCall(op == '-' ? 'unary-' : op, value, const []);
+    final value = _receiver(operand), after = _after(operand);
+    if (after != null || _numbers(value.kind) == null) {
+      final name = op == '-' ? 'unary-' : op;
+      return _operatorCall(node.element, name, value, const [], after: after);
     }
     if (op == '-') return _negative(value);
     final word = _as(value, _Value.integer).word;
@@ -117,9 +128,9 @@ extension on _Builder {
     }
     final x = _asDouble(left), y = _asDouble(right);
     if (op == '~/') {
-      return _operatorCall(op, .of(_Value.floating, x), [
+      return _send(.of(_Value.floating, x), _message(.method, op), [
         (name: null, value: .of(_Value.floating, y)),
-      ]);
+      ], library.typeProvider.intType);
     }
     return .of(
       _Value.floating,
@@ -232,7 +243,8 @@ extension on _Builder {
   }
 
   /// `==` with the null rule, then the left operand's operator.
-  ValueId _equality(_Typed left, _Typed right) {
+  /// [Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16459-L16471)
+  ValueId _equality(_Typed left, _Typed right, {InterfaceElement? after}) {
     final a = left.kind, b = right.kind;
     // Only null is equal to null.
     if (a == _Value.nullValue) return _nullTest(right);
@@ -266,11 +278,44 @@ extension on _Builder {
         ),
       );
     }
+    if (a is _Instances) return _equalInstances(left, a, right, after);
     if (!executable) throw const _OutsideSlice();
     return _generalCall(_equalsGeneral, [
       _toGeneral(left).word,
       _toGeneral(right).word,
     ]);
+  }
+
+  ValueId _equalInstances(
+    _Typed left,
+    _Instances kind,
+    _Typed right,
+    InterfaceElement? after,
+  ) {
+    if (_isNull(left) case final absent?) {
+      return _choose(
+        absent,
+        () => _boolean(_nullTest(right)),
+        () => _boolean(
+          _equalInstances(left.as(kind.nonNull), kind.nonNull, right, after),
+        ),
+      ).word;
+    }
+    _Typed call(_Typed other) => _send(
+      left,
+      _message(.method, '=='),
+      [(name: null, value: other)],
+      library.typeProvider.boolType,
+      after: after,
+    );
+    final absent = _isNull(right);
+    if (absent == null) return call(right).word;
+    final type = library.typeProvider.objectType;
+    return _choose(
+      absent,
+      () => _flag(false),
+      () => call(_present(right, type)),
+    ).word;
   }
 
   /// Kinds whose equal values have the same word.
@@ -281,7 +326,7 @@ extension on _Builder {
 
   ValueId _nullTest(_Typed value) =>
       value.kind is _Shapes || value.kind is _Record
-      ? _hasType(value, element.library.typeProvider.nullType)
+      ? _hasType(value, library.typeProvider.nullType)
       : _isNull(value) ?? _literal(0);
 
   /// The words of null are both zero. So an int or null needs no branch.
@@ -322,7 +367,7 @@ extension on _Builder {
     if (left.kind == _Value.nullValue) return fallback();
     final absent = _isNull(left);
     if (absent == null) return left;
-    final type = element.library.typeSystem.promoteToNonNull(
+    final type = library.typeSystem.promoteToNonNull(
       node.leftOperand.staticType!,
     );
     return _choose(

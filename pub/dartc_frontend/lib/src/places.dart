@@ -35,7 +35,7 @@ extension on _Builder {
     if (op == '??=') {
       final absent = _isNull(old);
       if (absent == null) return old;
-      final type = element.library.typeSystem.promoteToNonNull(node.readType!);
+      final type = library.typeSystem.promoteToNonNull(node.readType!);
       return _choose(
         absent,
         assign,
@@ -70,7 +70,7 @@ extension on _Builder {
       return _variablePlace(setter);
     }
     if (_nativePlace(target, setter) case final place?) return place;
-    if (target is IndexExpression) return _elementPlace(target);
+    if (target is IndexExpression) return _elementPlace(target, node);
     final (source, member) = _selection(target);
     if (setter is SetterElement && _ownerless(setter)) {
       if (!_staticSource(source)) throw const _OutsideSlice();
@@ -82,7 +82,7 @@ extension on _Builder {
     }
     if (setter == null && executable && source?.staticType is DynamicType) {
       return _Place(
-        element.library.typeProvider.dynamicType,
+        library.typeProvider.dynamicType,
         () => _dynamicField(receiver, name),
         (value) => _dynamicField(receiver, name, value),
       );
@@ -100,20 +100,27 @@ extension on _Builder {
     );
   }
 
-  /// An element of the receiver that [node] indexes.
-  _Place _elementPlace(IndexExpression node) {
+  /// An element of the receiver that [node] indexes, for [assignment] or to
+  /// read it.
+  _Place _elementPlace(
+    IndexExpression node, [
+    CompoundAssignmentExpression? assignment,
+  ]) {
     final target = _targetOf(node), index = node.index;
     if (target == null || node.isNullAware && target != _tested?.source) {
       throw const _OutsideSlice();
     }
-    final receiver = _expression(target);
+    final receiver = _receiver(target);
     final kind = receiver.kind;
+    if (kind is _Instances || target.staticType is DynamicType) {
+      return _memberPlace(node, target, receiver, assignment);
+    }
     if (kind is _ArgumentView) {
       final value = _viewed(kind, receiver, index);
       return .readOnly(index.staticType!, () => value);
     }
     if (kind is _WeakHandle) return _propertyPlace(kind, receiver.word, index);
-    final types = element.library.typeProvider;
+    final types = library.typeProvider;
     final at = _as(_evaluated(index, types.intType), _Value.integer).word;
     return switch (kind) {
       _ListOf() => _Place(
@@ -134,5 +141,35 @@ extension on _Builder {
       _Value.units => .readOnly(types.intType, () => _unit(receiver.word, at)),
       _ => throw const _OutsideSlice(),
     };
+  }
+
+  /// The element that the operators `[]` and `[]=` give and take.
+  _Place _memberPlace(
+    IndexExpression node,
+    Expression target,
+    _Typed receiver,
+    CompoundAssignmentExpression? assignment,
+  ) {
+    final reads = switch (assignment) {
+      null => node.element,
+      CompoundAssignmentExpression(:final readElement) => readElement,
+    };
+    final writes = assignment?.writeElement as MethodElement?;
+    final key = _expression(node.index), after = _after(target);
+    _Typed taken(_Typed value, MethodElement? method, int i) => method == null
+        ? value
+        : _parameter(method.formalParameters[i].type, value);
+    return _Place(
+      writes?.formalParameters.last.type ?? library.typeProvider.dynamicType,
+      () {
+        final method = reads as MethodElement?;
+        final operands = [taken(key, method, 0)];
+        return _operatorCall(method, '[]', receiver, operands, after: after);
+      },
+      (value) {
+        final operands = [taken(key, writes, 0), taken(value, writes, 1)];
+        _operatorCall(writes, '[]=', receiver, operands, after: after);
+      },
+    );
   }
 }

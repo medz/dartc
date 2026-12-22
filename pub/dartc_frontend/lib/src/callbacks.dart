@@ -82,11 +82,11 @@ extension on _Builder {
     };
     if (native is! FunctionType ||
         target.isExternal ||
-        !sources._supports(target) ||
+        !sources._supports(_Routine(target)) ||
         target.formalParameters.length != 1) {
       throw const _OutsideSlice();
     }
-    final argument = sources._declared(target.formalParameters.single.type);
+    final argument = _declared(target.formalParameters.single.type);
     if (argument != _Value.integer && argument != _Value.nativeAddress) {
       throw const _OutsideSlice();
     }
@@ -144,7 +144,7 @@ extension on _Builder {
     final slot = sources.callbackCount;
     final name = target is LocalFunctionElement
         ? (
-            library: element.library.uri.toString(),
+            library: library.uri.toString(),
             name: '${element.name}.${variable.name}',
           )
         : declarationOf(target);
@@ -161,9 +161,13 @@ extension on _Builder {
     sources.declarations[id] = target;
     sources.signatures?[id] = 1;
     sources.signatures?[action.pointer] = 1;
-    sources._pending.add((id, [argument]));
+    final body = target is LocalFunctionElement
+        ? _Routine(target, routine.types)
+        : _Routine(target);
+    sources._origins[id] = (body, origin);
+    sources._pending.add((id, body, [argument]));
     final context =
-        target is LocalFunctionElement && closures.plan(element).traced
+        target is LocalFunctionElement && closures.plan(routine).traced
         ? _context
         : null;
     _define(
@@ -187,7 +191,7 @@ extension on _Builder {
             _ffi(v.type, 'NativeCallable') &&
             node.operator.lexeme == '=' &&
             node.parent is ExpressionStatement &&
-            closures.plan(element).writes[v]?.length == 1) {
+            closures.plan(routine).writes[v]?.length == 1) {
       // Every subsequent use must be dominated by the unique assignment.
       // In particular the declaration cannot outlive an iteration.
       final block = node.parent?.parent;
@@ -218,7 +222,7 @@ extension on _Builder {
   _Place _registrationPlace(_Callback action, String name) {
     if (name != 'keepIsolateAlive') throw const _OutsideSlice();
     return _Place(
-      element.library.typeProvider.boolType,
+      library.typeProvider.boolType,
       () => _registered(action, name)!,
       (value) => _define(
         StaticCall(keepCallbackAlive, [

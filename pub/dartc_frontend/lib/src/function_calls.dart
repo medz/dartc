@@ -55,9 +55,7 @@ extension on _Builder {
     var i = 0;
     final slots = <int?>[];
     for (final p in target.formalParameters) {
-      if (p.isNamed &&
-          p.name!.startsWith('_') &&
-          target.library != element.library) {
+      if (p.isNamed && p.name!.startsWith('_') && target.library != library) {
         throw const _OutsideSlice();
       }
       final slot = p.isNamed
@@ -73,28 +71,29 @@ extension on _Builder {
   /// requiredness belong to the selected function, including its override.
   /// [Binding actuals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13330-L13369)
   List<_Typed> _bindArguments(
-    ExecutableElement target,
+    _Routine target,
     List<_Argument> args, {
     bool dynamicCall = false,
   }) {
-    final slots = _argumentSlots(target, args.map((a) => a.name));
+    final slots = _argumentSlots(target.element, args.map((a) => a.name));
     if (slots == null) {
       if (dynamicCall) _absentMember();
       throw const _OutsideSlice();
     }
-    final parameters = target.formalParameters;
+    final parameters = target.element.formalParameters;
     final actual = [
       for (final (i, slot) in slots.indexed)
         slot == null ? _default(parameters[i]) : args[slot].value,
     ];
     return [
-      for (final (i, p) in parameters.indexed) _parameter(p.type, actual[i]),
+      for (final (i, p) in parameters.indexed)
+        _parameter(target.typeOf(p), actual[i]),
     ];
   }
 
   /// [value] as a parameter of [type] takes it.
   _Typed _parameter(DartType type, _Typed value) {
-    final formal = sources._declared(type);
+    final formal = _declared(type);
     if (formal == null) throw const _OutsideSlice();
     final checked = _checked(type, value);
     return sources._specializes(formal) ? checked : _as(checked, formal);
@@ -117,14 +116,10 @@ extension on _Builder {
       throw const _OutsideSlice();
     }
     return _selectTarget(kind.targets, function.word, (t) => t.tag, (t) {
-      final target = t.element;
-      if (!_initializes(target) && !sources._supports(target)) {
-        throw const _OutsideSlice();
-      }
+      final target = t.routine;
+      if (!sources._supports(target)) throw const _OutsideSlice();
       final bound = _bindArguments(target, args, dynamicCall: dynamicCall);
-      if (target is ConstructorElement && target.isGenerative) {
-        return _instantiate(target, bound);
-      }
+      if (t.element is ConstructorElement) return _instantiate(target, bound);
       final context = _contextKind(t);
       return _staticCall(target, [
         if (context != null)
@@ -147,9 +142,9 @@ extension on _Builder {
 
   /// What a function value carries besides its code, or null for nothing.
   _Kind? _contextKind(_Target target) => switch (target) {
-    _Target(:final receiver?) => receiver.type,
-    _Target(element: final LocalFunctionElement e) =>
-      closures.traced(e) ? _Value.heapContext : _Value.context,
+    _Target(:final receiver?) => receiver.kind,
+    _Target(element: LocalFunctionElement(), :final routine) =>
+      closures.traced(routine) ? _Value.heapContext : _Value.context,
     _ => null,
   };
 
@@ -196,7 +191,11 @@ extension on _Builder {
     (literal.staticType as InterfaceType).typeArguments.last,
   );
 
-  _Typed _call(ExecutableElement target, ArgumentList list) {
+  _Typed _call(
+    ExecutableElement target,
+    ArgumentList list, [
+    List<DartType>? types,
+  ]) {
     if (executable && target.isExternal) {
       if (sources.foreign?.binding(target, list) case final binding?) {
         return _boundCall(target, list, binding);
@@ -221,8 +220,11 @@ extension on _Builder {
         for (final a in _arguments(list)) a.value,
       ]);
     }
-    if (!sources._supports(target)) throw const _OutsideSlice();
-    return _staticCall(target, _bindArguments(target, _arguments(list)));
+    final routine = _Routine(target.baseElement, [
+      for (final t in types ?? const <DartType>[]) scope.resolve(t),
+    ]);
+    if (!sources._supports(routine)) throw const _OutsideSlice();
+    return _staticCall(routine, _bindArguments(routine, _arguments(list)));
   }
 
   bool _onlyRecords(_Kind kind) =>

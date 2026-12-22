@@ -49,14 +49,14 @@ extension on _Builder {
         final types = call.typeArguments?.arguments;
         if (call.methodName.name == 'lookup' &&
             value == nativeFree.name &&
-            sources._declared(call.staticType) == _Value.nativeCallback) {
+            _declared(call.staticType) == _Value.nativeCallback) {
           return nativeFree;
         }
         if (call.methodName.name == 'lookupFunction' &&
             types != null &&
             types.length == 2) {
           final id = _resourceFunction(types.first.type);
-          final result = sources._declared(types.last.type);
+          final result = _declared(types.last.type);
           if (id != null &&
               id.name == value &&
               result == (id == nativeFree ? _Value.free : _Value.allocate)) {

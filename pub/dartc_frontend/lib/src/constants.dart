@@ -48,7 +48,7 @@ extension on LibraryMir {
 
   String _enumConstant(FieldElement field) {
     final owner = field.enclosingElement as EnumElement;
-    final cls = _objects.of(owner);
+    final cls = _objects.at(owner.thisType);
     if (cls.fields.isNotEmpty) throw const _OutsideSlice();
     _objects.created.add(cls);
     return _constants.add(cls.tag, [_bits(owner.constants.indexOf(field))]);
@@ -106,14 +106,12 @@ extension on LibraryMir {
 
   _Class _constantClass(DartObject value) {
     final type = value.type;
-    if (type is! InterfaceType || type.typeArguments.isNotEmpty) {
-      throw const _OutsideSlice();
-    }
-    return _objects.of(type.element);
+    if (type is! InterfaceType) throw const _OutsideSlice();
+    return _objects.at(type);
   }
 
   _Word _constantObject(_Class c, DartObject value, {bool general = false}) {
-    if (general) _generalClasses.add(c);
+    if (general) _generalInstances = _generalInstances.union(c.kind);
     if (c.element is EnumElement) {
       if (value.variable
           case FieldElement(isEnumConstant: true) && final field) {
@@ -128,13 +126,14 @@ extension on LibraryMir {
     _objects.created.add(c);
     final fields = <_Word>[];
     final names = <String>{};
-    for (final field in c.fields.keys) {
+    for (final MapEntry(key: field, value: (:kind, slot: _, size: _, type: _))
+        in c.fields.entries) {
       // The constant evaluator exposes fields by name, so a shadowed
       // superclass field cannot be recovered unambiguously.
       if (!names.add(field.name!)) throw const _OutsideSlice();
       final data = value.getField(field.name!);
       if (data == null) throw const _OutsideSlice();
-      fields.addAll(_constantField(data, _objects.fieldKind(field)));
+      fields.addAll(_constantField(data, kind));
     }
     return _address(_constants.add(c.tag, fields));
   }
@@ -152,11 +151,11 @@ extension on _Builder {
     if (value.toStringValue() case final text?) return _text(text);
     final c = sources._constantClass(value);
     final word = sources._constantObject(c, value);
-    return .of(c.type, _define(ConstantReference(word.reference!)));
+    return .of(c.kind, _define(ConstantReference(word.reference!)));
   }
 
   _Typed _enumValue(FieldElement field) => .of(
-    objects.of(field.enclosingElement as EnumElement).type,
+    objects.at((field.enclosingElement as EnumElement).thisType).kind,
     _define(ConstantReference(sources._enumConstant(field))),
   );
 }

@@ -99,7 +99,7 @@ extension on _Builder {
     }
     return switch (_startsBound(get)) {
       final variable? => _load(variable),
-      null => _staticCall(get, []),
+      null => _staticCall(_Routine(get), []),
     };
   }
 
@@ -110,7 +110,7 @@ extension on _Builder {
       if (_startsBound(setter) case final variable?) {
         _store(variable, taken);
       } else {
-        _staticCall(setter, [taken]);
+        _staticCall(_Routine(setter), [taken]);
       }
     });
   }
@@ -151,7 +151,7 @@ extension on _Builder {
     _parameters(types);
     final global = _nonlocal(variable) ? sources._variable(variable) : null;
     final slot = global == null
-        ? _fieldSlot(_this.word, variable as FieldElement)
+        ? _fieldSlot(_this, variable as FieldElement)
         : _bindingSlot(global);
     final known = global?.initial != null;
     if (element is GetterElement) {

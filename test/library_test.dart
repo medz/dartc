@@ -276,7 +276,7 @@ void main() {
     final built = await command(arguments(false));
     expect(built.code, 0, reason: built.errors);
     // The C entry is an async function's caller, which SSA leaves out.
-    final problem = '$source:8:3: Not supported yet: ';
+    final problem = '$source:8:13: Not supported yet: ';
     expect(
       built.output,
       startsWith(

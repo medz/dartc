@@ -1,0 +1,185 @@
+part of '../dartc_frontend.dart';
+
+/// What the type parameters in some source text stand for, and the library
+/// that its private names belong to.
+sealed class _Scope(
+  final List<TypeParameterElement> parameters,
+  final List<DartType> types,
+  final LibraryElement library,
+) {
+  /// [type] without type parameters.
+  DartType resolve(DartType type) =>
+      types.isEmpty ? type : substitute(type, parameters, types);
+}
+
+/// The body of a class, for what no function encloses.
+final class _ClassScope(InterfaceType type) extends _Scope {
+  this
+    : super(
+        type.element.typeParameters,
+        type.typeArguments,
+        type.element.library,
+      );
+}
+
+/// A function with the types that its type parameters stand for: those of
+/// the class or function around it first, then its own.
+///
+/// A generative constructor gives a new object. Its [isBody] part is a
+/// function of its own, which runs on that object.
+final class _Routine(
+  final ExecutableElement element, [
+  List<DartType> types = const [],
+  final bool isBody = false,
+]) extends _Scope {
+  this : super(_parametersOf(element), types, element.library);
+
+  static List<TypeParameterElement> _parametersOf(ExecutableElement e) => [
+    if (e is LocalFunctionElement)
+      ..._parametersOf(_localOwner(e))
+    else if (e.enclosingElement case final InstanceElement owner
+        when !e.isStatic || e is ConstructorElement)
+      ...owner.typeParameters,
+    ...e.typeParameters,
+  ];
+
+  bool get hasReceiver =>
+      isBody || element is! ConstructorElement && _hasReceiver(element);
+
+  /// How many arguments precede those of the parameters.
+  int get offset => hasReceiver || element is LocalFunctionElement ? 1 : 0;
+
+  DartType get returnType => resolve(element.returnType);
+
+  DartType typeOf(FormalParameterElement parameter) => resolve(parameter.type);
+
+  /// The function around a local one.
+  _Routine get outer {
+    final owner = _localOwner(element as LocalFunctionElement);
+    return _Routine(owner, types.sublist(0, _parametersOf(owner).length));
+  }
+
+  /// The libraries whose source the code of this function reads. An object
+  /// gets its fields from every class that it extends.
+  Set<LibraryElement> get sources => {
+    library,
+    if (element is ConstructorElement)
+      for (final t
+          in (element.enclosingElement as InterfaceElement).allSupertypes)
+        t.element.library,
+  };
+
+  _Routine get body => _Routine(element, types, true);
+  _Routine get whole => isBody ? _Routine(element, types) : this;
+
+  Declaration get declaration {
+    final id = declarationOf(element);
+    final arguments = types.isEmpty ? '' : '[${types.map(_typeKey).join(',')}]';
+    return arguments.isEmpty && !isBody
+        ? id
+        : (
+            library: id.library,
+            name: '${id.name}$arguments${isBody ? '.body' : ''}',
+          );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _Routine &&
+      other.element == element &&
+      other.isBody == isBody &&
+      other.types.length == types.length &&
+      other.types.indexed.every((t) => t.$2 == types[t.$1]);
+
+  @override
+  int get hashCode => Object.hash(element, isBody, Object.hashAll(types));
+}
+
+/// A name that no other type has, whichever library declares its parts.
+String _typeKey(DartType type) {
+  final suffix = type.nullabilitySuffix == .none ? '' : '?';
+  String list(Iterable<DartType> types) => types.map(_typeKey).join(',');
+  return switch (type) {
+    InterfaceType(:final element, :final typeArguments) =>
+      '${element.name}${element.library.isInSdk ? '' : '@${element.library.uri}'}'
+          '${typeArguments.isEmpty ? '' : '<${list(typeArguments)}>'}$suffix',
+    RecordType(:final positionalFields, :final namedFields) =>
+      '(${list(positionalFields.map((f) => f.type))};'
+          '${namedFields.map((f) => '${f.name}:${_typeKey(f.type)}').join(',')}'
+          ')$suffix',
+    FunctionType(
+      :final typeParameters,
+      :final formalParameters,
+      :final returnType,
+    ) =>
+      '${_typeKey(returnType)} Function<${typeParameters.map((p) => switch (p.bound) {
+            final bound? => '${p.name}:${_typeKey(bound)}',
+            null => p.name,
+          }).join(',')}>('
+          '${formalParameters.map((p) => [if (p.isNamed) p.name, if (p.isRequired) '!', _typeKey(p.type)].join(' ')).join(',')})$suffix',
+    _ => type.getDisplayString(),
+  };
+}
+
+/// Whether [type] names a type parameter that no function type in it binds.
+bool _isOpen(DartType type, [Set<TypeParameterElement> bound = const {}]) =>
+    switch (type) {
+      TypeParameterType(:final element) => !bound.contains(element),
+      InterfaceType(:final typeArguments) => typeArguments.any(
+        (t) => _isOpen(t, bound),
+      ),
+      RecordType(:final positionalFields, :final namedFields) => [
+        ...positionalFields,
+        ...namedFields,
+      ].any((f) => _isOpen(f.type, bound)),
+      FunctionType(
+        :final typeParameters,
+        :final formalParameters,
+        :final returnType,
+      ) =>
+        () {
+          final all = {...bound, ...typeParameters};
+          return _isOpen(returnType, all) ||
+              formalParameters.any((p) => _isOpen(p.type, all));
+        }(),
+      _ => false,
+    };
+
+/// How many parts [type] has.
+int _typeSize(DartType type) =>
+    1 + _typeParts(type).fold(0, (n, t) => n + _typeSize(t));
+
+List<DartType> _typeParts(DartType type) => switch (type) {
+  InterfaceType(:final typeArguments) => typeArguments,
+  RecordType(:final positionalFields, :final namedFields) => [
+    for (final f in [...positionalFields, ...namedFields]) f.type,
+  ],
+  FunctionType(:final formalParameters, :final returnType) => [
+    returnType,
+    for (final p in formalParameters) p.type,
+  ],
+  _ => const [],
+};
+
+/// Whether [small] is what is left of [large] without some of its parts. Of
+/// infinitely many types over finitely many classes, one always is what is
+/// left of a later one, by Kruskal's theorem.
+bool _embeds(DartType small, DartType large) {
+  final parts = _typeParts(large);
+  if (parts.any((p) => _embeds(small, p))) return true;
+  final head = switch ((small, large)) {
+    (InterfaceType(element: final a), InterfaceType(element: final b)) =>
+      a == b,
+    (RecordType(), RecordType()) || (FunctionType(), FunctionType()) => true,
+    _ => small == large,
+  };
+  if (!head) return false;
+  var at = 0;
+  for (final part in _typeParts(small)) {
+    while (at < parts.length && !_embeds(part, parts[at])) {
+      at++;
+    }
+    if (at++ >= parts.length) return false;
+  }
+  return true;
+}

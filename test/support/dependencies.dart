@@ -54,6 +54,7 @@ const _imports = <String, Set<String>>{
     'analyzer/dart/',
     'dartc_ir/mir.dart',
     'dartc_ir/ssa.dart',
+    'dartc_sources/types.dart',
   },
   'dartc_hooks': {
     'code_assets/code_assets.dart',

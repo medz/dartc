@@ -72,7 +72,7 @@ extension on _Builder {
     } else if (_inherited & kind.bit != 0) {
       _define(WriteCell(_exceptionOut!, 0, _literal(kind.tag)));
       _define(WriteCell(_exceptionOut!, 1, value));
-      final result = _zero(sources._resultOf(element));
+      final result = _zero(_result);
       _current.end = Return(
         result.lanes.length == 1
             ? result.word
@@ -114,7 +114,7 @@ extension on _Builder {
       c.exceptionType == null &&
       c.stackTraceParameter == null &&
       c.exceptionParameter?.name.lexeme == '_' &&
-      element.library.featureSet.isEnabled(Feature.wildcard_variables);
+      library.featureSet.isEnabled(Feature.wildcard_variables);
 
   bool _tryBody(TryStatement node) {
     if (node.finallyBlock != null) throw const _OutsideSlice();
@@ -169,8 +169,8 @@ extension on _Builder {
   }
 
   /// Calls [target] with one value for each of its parameters.
-  _Typed _staticCall(ExecutableElement target, List<_Typed> args) {
-    final result = sources._resultOf(target);
+  _Typed _staticCall(_Routine target, List<_Typed> args) {
+    final result = sources._resultOf(target), element = target.element;
     if (result is _Functions) {
       final plan = closures.plan(target);
       args = [
@@ -184,20 +184,27 @@ extension on _Builder {
     final types = [for (final a in args) a.kind];
     final words = [for (final a in args) ...a.lanes];
     final signature = _callSignature(types, result);
-    if (_binding(target) && _catchBits != 0) {
-      sources.caughtGetters.add(declarationOf(target));
+    if (_binding(element) && _catchBits != 0) {
+      sources.caughtGetters.add(declarationOf(element));
     }
-    final bits = _binding(target) ? 0 : _catchBits;
-    final call = bits == 0 || sources._nonthrowingLeaf(target)
-        ? _define(
-            StaticCall(request(target, types), words, signature: signature),
-          )
-        : _catching(
-            request(target, [...types, _CatchMode(bits)]),
-            words,
-            signature,
-            bits,
-          );
+    final bits = _binding(element) || sources._nonthrowingLeaf(element)
+        ? 0
+        : _catchBits;
+    final id = request(target, [...types, if (bits != 0) _CatchMode(bits)]);
+    return _calling(id, words, result, signature, bits);
+  }
+
+  /// Calls [id] and takes back the exceptions of [bits].
+  _Typed _calling(
+    Declaration id,
+    List<ValueId> words,
+    _Kind result,
+    CallSignature signature,
+    int bits,
+  ) {
+    final call = bits == 0
+        ? _define(StaticCall(id, words, signature: signature))
+        : _catching(id, words, signature, bits);
     final width = result.lanes.length;
     return _Typed(result, [
       if (width == 1)

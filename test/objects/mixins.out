@@ -1,0 +1,33 @@
+init 2
+init 1
+S body 4 3
+A body
+A(M(S))
+2
+22
+init 2
+init 1
+S body 6 8
+M(S)
+10
+14
+init 3
+init 2
+init 1
+S body 5 9
+12
+M(N)
+4
+x
+N
+A(M(S))
+M(N)
+6
+8
+42
+2
+true
+false
+true
+false
+true

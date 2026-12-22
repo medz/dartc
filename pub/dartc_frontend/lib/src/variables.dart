@@ -11,14 +11,14 @@ extension on _Builder {
     if (_cells[v] case final cell?) {
       // The process arguments have the type of a list but not its layout.
       if (initial == _Value.stringList) {
-        at = closures.plan(element).uses[v];
+        at = closures.plan(routine).uses[v];
         throw const _OutsideSlice();
       }
       return cell.kind;
     }
     if (v.isLate) return initial;
-    if (!closures.plan(element).writes.containsKey(v)) return initial;
-    return sources._declared(v.type) ?? (throw const _OutsideSlice());
+    if (!closures.plan(routine).writes.containsKey(v)) return initial;
+    return _declared(v.type) ?? (throw const _OutsideSlice());
   }
 
   void _declare(VariableDeclarationList variables) {
@@ -58,13 +58,10 @@ extension on _Builder {
   /// Without an initializer a variable is null, or the program assigns it
   /// before each read.
   void _declareEmpty(VariableElement v) {
-    final kind = sources._declared(v.type);
+    final kind = _declared(v.type);
     if (kind == null) throw const _OutsideSlice();
     if (v.isLate) return _initialize(v, _zero(_Late(kind)));
-    _initialize(
-      v,
-      element.library.typeSystem.isNullable(v.type) ? _null : _zero(kind),
-    );
+    _initialize(v, library.typeSystem.isNullable(v.type) ? _null : _zero(kind));
   }
 
   /// Binds [v] to its first [value], in the words it keeps.

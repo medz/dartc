@@ -39,7 +39,7 @@ extension on _Builder {
   /// [Arguments](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13051-L13057)
   /// are all evaluated before checking the half-open interval.
   _Typed _stringCall(ValueId text, String name, List<_Argument> args) {
-    final intType = element.library.typeProvider.intType;
+    final intType = library.typeProvider.intType;
     ValueId position(_Typed value) =>
         _as(_checked(intType, value), _Value.integer).word;
     final start = position(args.first.value);

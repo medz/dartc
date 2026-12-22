@@ -94,8 +94,10 @@ extension on _Builder {
           _Value.optionalBoolean ||
           _Value.nullValue:
         return value.as(_Value.managed);
-      case _Instances(:final classes):
-        sources._generalClasses.addAll(classes);
+      case final _Instances kind:
+        sources._generalInstances = sources._generalInstances.union(
+          kind.nonNull,
+        );
         return value.as(_Value.managed);
       case _Value.floating:
         return .of(_Value.managed, box(.floating, _tags.floating));
@@ -189,7 +191,7 @@ extension on _Builder {
         for (final (i, f) in a.fields.indexed) ?_joinKinds(f, b.fields[i]),
       ];
       if (fields.length == a.fields.length) {
-        final type = element.library.typeSystem.leastUpperBound(a.type, b.type);
+        final type = library.typeSystem.leastUpperBound(a.type, b.type);
         return _Record(type as RecordType, fields);
       }
     }
@@ -204,7 +206,7 @@ extension on _Builder {
             when optional || one is _Memory && one.type == type:
           return _Memory(type, nullable: true);
         case _Instances() when optional:
-          return _Instances(other.classes, nullable: true);
+          return other.orNull;
         case _Value.boolean || _Value.optionalBoolean
             when optional || one == _Value.boolean:
           return _Value.optionalBoolean;
@@ -215,13 +217,7 @@ extension on _Builder {
           break;
       }
     }
-    if (a is _Instances && b is _Instances) {
-      return _Instances(
-        ({...a.classes, ...b.classes}.toList())
-          ..sort((a, b) => a.tag.compareTo(b.tag)),
-        nullable: a.nullable || b.nullable,
-      );
-    }
+    if (a is _Instances && b is _Instances) return a.union(b);
     return executable && _representable(a) && _representable(b)
         ? _Value.managed
         : null;
@@ -257,14 +253,15 @@ extension on _Builder {
   /// to agree with its static type, even when this particular specialization
   /// cannot reach the arm.
   _Typed _refined(_Typed value, DartType type) {
+    type = scope.resolve(type);
     final kind = value.kind;
     if (kind is _Instances) return value.as(_promoted(kind, type));
     if (kind is _Shapes) return value.as(_narrow(kind, type));
-    final to = sources._declared(type);
+    final to = _declared(type);
     if (to == null || to == _Value.managed || to is _ListOf) return value;
     final narrows = switch (kind) {
       _Value.managed => true,
-      _Value.nullValue => element.library.typeSystem.isNonNullable(type),
+      _Value.nullValue => library.typeSystem.isNonNullable(type),
       _Value.optionalBoolean => to == _Value.boolean,
       _Value.optionalString => to == _Value.string,
       _Memory(nullable: true) => to is _Memory && !to.nullable,
@@ -279,23 +276,34 @@ extension on _Builder {
 
   /// A source promotion can narrow dispatch, never change a word.
   _Instances _promoted(_Instances original, DartType type) {
-    final system = element.library.typeSystem;
+    final system = library.typeSystem;
     final nullable = original.nullable && !system.isNonNullable(type);
-    if (type is! InterfaceType || !objects.classes.containsKey(type.element)) {
+    if (type is! InterfaceType || objects.declared(type) == null) {
       return nullable ? original : original.nonNull;
     }
-    return _Instances([
-      for (final c in original.classes)
-        if (system.isSubtypeOf(c.element.thisType, type)) c,
-    ], nullable: nullable);
+    final within = [
+      for (final t in original.types)
+        if (_isSubtype(t, type)) t,
+    ];
+    final exact = _Instances(
+      [
+        for (final c in original.classes)
+          if (_isSubtype(c.type, type)) c,
+      ],
+      types: within,
+      nullable: nullable,
+    );
+    return within.length == original.types.length
+        ? exact
+        : exact.union(objects.declared(type)!.nonNull);
   }
 
   /// If the source did not establish assignability, check it before the
   /// first unboxing, including dynamic arguments and covariant overrides.
   _Typed _checked(DartType type, _Typed value, {DartType? source}) {
+    type = scope.resolve(type);
     final kind = value.kind;
-    if (source != null &&
-            element.library.typeSystem.isSubtypeOf(source, type) ||
+    if (source != null && library.typeSystem.isSubtypeOf(source, type) ||
         _assignable(type, kind)) {
       return value;
     }
@@ -315,7 +323,14 @@ extension on _Builder {
     final value = _expression(rhs);
     return (
       result: value,
-      checked: _checked(type, value, source: rhs.staticType),
+      checked: _checked(
+        type,
+        value,
+        source: switch (rhs.staticType) {
+          final own? => scope.resolve(own),
+          null => null,
+        },
+      ),
     );
   }
 
@@ -324,9 +339,10 @@ extension on _Builder {
 
   /// Whether every value of [actual] has the type [type].
   bool _assignable(DartType type, _Kind actual) {
-    final system = element.library.typeSystem;
+    type = scope.resolve(type);
+    final system = library.typeSystem;
     bool fits(DartType own) => system.isSubtypeOf(own, type);
-    final nullable = fits(element.library.typeProvider.nullType);
+    final nullable = fits(library.typeProvider.nullType);
     return switch (actual) {
       _WeakHandle(type: final own) => own == type,
       _Memory(type: final own, nullable: final none) =>
@@ -335,30 +351,27 @@ extension on _Builder {
             type.element!.name == own.name,
       _ListOf(type: final own) => fits(own),
       _Record(type: final own) => fits(own),
-      _Functions(targets: []) => fits(
-        element.library.typeProvider.functionType,
-      ),
+      _Functions(targets: []) => fits(library.typeProvider.functionType),
       _Shapes(:final choices) => choices.every((c) => fits(c.type)),
-      _Functions(:final targets) => targets.every((t) => fits(t.element.type)),
+      _Functions(:final targets) => targets.every(
+        (t) => fits(t.routine.resolve(t.element.type)),
+      ),
       _Invocation() =>
         type is DynamicType ||
             type.isDartCoreObject ||
-            sources._declared(type) == _Value.invocation,
-      _Instances(:final classes, nullable: final none) =>
-        (nullable || !none) && classes.every((c) => fits(c.element.thisType)),
+            _declared(type) == _Value.invocation,
+      _Instances(:final bounds, nullable: final none) =>
+        (nullable || !none) && bounds.every(fits),
       _Numbers(:final none, :final integer, :final floating) =>
         (nullable || !none) &&
-            (!integer || fits(element.library.typeProvider.intType)) &&
-            (!floating || fits(element.library.typeProvider.doubleType)),
+            (!integer || fits(library.typeProvider.intType)) &&
+            (!floating || fits(library.typeProvider.doubleType)),
       _Value.optionalString =>
-        nullable && fits(element.library.typeProvider.stringType),
-      _Value.optionalBoolean =>
-        nullable && fits(element.library.typeProvider.boolType),
-      _Value.argument => fits(element.library.typeProvider.stringType),
+        nullable && fits(library.typeProvider.stringType),
+      _Value.optionalBoolean => nullable && fits(library.typeProvider.boolType),
+      _Value.argument => fits(library.typeProvider.stringType),
       _Value.stringList => fits(
-        element.library.typeProvider.listType(
-          element.library.typeProvider.stringType,
-        ),
+        library.typeProvider.listType(library.typeProvider.stringType),
       ),
       _Value.managed =>
         type is DynamicType ||
@@ -366,14 +379,14 @@ extension on _Builder {
             type.isDartCoreObject && nullable,
       _ => switch (_coreType(actual)) {
         final core? => fits(core),
-        null => sources._declared(type) == actual,
+        null => _declared(type) == actual,
       },
     };
   }
 
   /// The type of a value whose kind alone says it.
   InterfaceType? _coreType(_Kind kind) {
-    final provider = element.library.typeProvider;
+    final provider = library.typeProvider;
     return switch (kind) {
       _Value.nullValue => provider.nullType,
       _Value.integer => provider.intType,

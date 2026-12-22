@@ -7,31 +7,28 @@ extension on _Builder {
       if (_stderrLine(node) case final value?) return value;
     }
     if (_processSymbol(node) case final symbol?) {
-      final kind = sources._declared(node.staticType)!;
+      final kind = _declared(node.staticType)!;
       return .of(kind, _define(FunctionReference(symbol)));
     }
     final target = _targetOf(node), resolved = node.methodName.element;
-    // The type argument of a symbol lookup is part of its static type.
-    if (node.typeArguments != null &&
-            !_ffi(target?.staticType, 'DynamicLibrary') ||
-        node.isNullAware && target != _tested?.source) {
+    if (node.isNullAware && target != _tested?.source) {
       throw const _OutsideSlice();
     }
     switch (resolved) {
-      case LocalFunctionElement():
+      case LocalFunctionElement(typeParameters: []):
         return _callFunction(
           _functionValue(node.methodName),
           _arguments(node.argumentList),
         );
       case final TopLevelFunctionElement function when _directReceiver(target):
-        return _call(function, node.argumentList);
+        return _call(function, node.argumentList, node.typeArgumentTypes);
       case MethodElement(isStatic: true) && final method:
         final direct =
             target is! PrefixedIdentifier || _directReceiver(target.prefix);
         if (!direct) throw const _OutsideSlice();
         return _isApply(method)
             ? _apply(node)
-            : _call(method, node.argumentList);
+            : _call(method, node.argumentList, node.typeArgumentTypes);
     }
     final receiver = _receiver(target);
     if (receiver.kind is _Memory) {
@@ -90,53 +87,127 @@ extension on _Builder {
   _Typed _method(_Typed receiver, MethodInvocation call) {
     final resolved = call.methodName.element, name = call.methodName.name;
     final args = _arguments(call.argumentList);
-    if (!executable &&
-        resolved == null &&
-        args.any((a) => a.value.kind != _Value.integer)) {
+    if (resolved == null &&
+        (executable || args.any((a) => a.value.kind != _Value.integer))) {
       throw const _OutsideSlice();
     }
-    return _dispatch(receiver, (c) => _lookupMethod(c, call), (target, self) {
-      if (target.name == name) return _callMember(target, self, args);
-      if (resolved != null) throw const _OutsideSlice();
-      return _missing(target, self, name, args);
-    });
+    final result = switch (call.staticInvokeType) {
+      FunctionType(:final returnType) => returnType,
+      _ => library.typeProvider.dynamicType,
+    };
+    return _send(
+      receiver,
+      _message(.method, name, call.typeArgumentTypes),
+      args,
+      result,
+      after: _after(call.target),
+    );
   }
 
-  ExecutableElement _lookupMethod(InterfaceElement c, MethodInvocation call) {
-    final name = call.methodName.name, library = element.library;
-    if (call.methodName.element case final MethodElement m
-        when call.target is SuperExpression) {
-      return m;
+  _Message _message(_Access access, String name, [List<DartType>? types]) => (
+    access: access,
+    name: name,
+    library: library,
+    types: [for (final t in types ?? const <DartType>[]) scope.resolve(t)],
+  );
+
+  /// The class after which a call with [receiver] looks for its member, or
+  /// null for any but a super call.
+  InterfaceElement? _after(Expression? receiver) => receiver is SuperExpression
+      ? element.enclosingElement as InterfaceElement
+      : null;
+
+  /// Calls the member that the class of [receiver] has for [message], which
+  /// gives a value of the type [result].
+  _Typed _send(
+    _Typed receiver,
+    _Message message,
+    List<_Argument> args,
+    DartType result, {
+    InterfaceElement? after,
+  }) {
+    final kind = receiver.kind;
+    if (kind is _Instances && kind.types.isNotEmpty) {
+      return _sendLater(receiver, message, args, _declared(result), after);
     }
-    final target = c.lookUpConcreteMethod(name, library);
-    if (target != null &&
-        (!executable ||
-            call.methodName.element != null ||
-            _applies(target, call))) {
-      return target;
-    }
-    if (target == null &&
-        c.lookUpGetter(name: name, library: library) != null) {
+    return _dispatch(
+      receiver,
+      (c) =>
+          c.member(message, after: after) ??
+          (after == null ? _handling(c) : null) ??
+          (throw const _OutsideSlice()),
+      (member, self) =>
+          member.routine.element.name == 'noSuchMethod' &&
+              message.name != 'noSuchMethod'
+          ? _missing(member.routine, self, message, args)
+          : _access(member, self, args),
+    );
+  }
+
+  /// The noSuchMethod of [c].
+  _Member? _handling(_Class c) => c.member(_message(.method, 'noSuchMethod'));
+
+  /// What tells a call with [message] and [args] from others.
+  String _messageKey(_Message message, List<_Argument> args) {
+    final (:access, :name, library: from, :types) = message;
+    final private = name.startsWith('_') ? '${from.uri} ' : '';
+    final given = args.map((a) => '${a.name ?? ''}:${a.value.kind.key}');
+    return '${access.name} $private$name[${types.map(_typeKey).join(',')}]'
+        '(${given.join(',')})';
+  }
+
+  /// Leaves the choice to a function that knows every class.
+  _Typed _sendLater(
+    _Typed receiver,
+    _Message message,
+    List<_Argument> args,
+    _Kind? result,
+    InterfaceElement? after,
+  ) {
+    final kind = receiver.kind as _Instances;
+    if (kind.nullable || result == null || result is _Functions) {
       throw const _OutsideSlice();
     }
-    return c.lookUpConcreteMethod('noSuchMethod', library) ??
-        (throw const _OutsideSlice());
+    final values = [receiver, for (final a in args) a.value];
+    final key = [
+      _messageKey(message, args),
+      result.key,
+      if (after != null) 'after ${after.library.uri} ${after.name}',
+    ].join(' ');
+    return _defer(
+      (library: 'dartc:members', name: '${kind.key}.$key'),
+      values,
+      result,
+      (f, words) {
+        final classes = f.objects.all(kind);
+        return f._send(
+          words.first.as(_Instances(classes)),
+          message,
+          [
+            for (final (i, a) in args.indexed)
+              (name: a.name, value: words[i + 1]),
+          ],
+          f.library.typeProvider.voidType,
+          after: after,
+        );
+      },
+    );
   }
 
   _Typed _callMember(
-    ExecutableElement target,
+    _Routine target,
     _Typed receiver,
     List<_Argument> args, {
     bool dynamicCall = false,
   }) {
     final values = [receiver, for (final a in args) a.value];
-    if (target.isExternal) return _primitive(target.name!, values);
-    if (target.library.isDartCore && target.name == 'remainder') {
+    if (target.element.isExternal) {
+      return _primitive(target.element.name!, values);
+    }
+    if (target.library.isDartCore && target.element.name == 'remainder') {
       if (_floatingRemainder(values) case final result?) return result;
     }
-    if (!_initializes(target) && !sources._supports(target)) {
-      throw const _OutsideSlice();
-    }
+    if (!sources._supports(target)) throw const _OutsideSlice();
     return _staticCall(target, [
       receiver,
       ..._bindArguments(target, args, dynamicCall: dynamicCall),
@@ -155,8 +226,8 @@ extension on _Builder {
   /// Class-tag tests partition receivers without repeating argument effects.
   _Typed _dispatch(
     _Typed receiver,
-    ExecutableElement Function(InterfaceElement) lookup,
-    _Typed Function(ExecutableElement target, _Typed self) emit,
+    _Member Function(_Class) lookup,
+    _Typed Function(_Member target, _Typed self) emit,
   ) {
     final kind = receiver.kind;
     if (kind case final _Numbers numbers when !numbers.none) {
@@ -167,12 +238,15 @@ extension on _Builder {
       );
     }
     if (_coreType(kind) case final core?) {
-      return emit(lookup(core.element).baseElement, receiver);
+      return emit(lookup(objects.core(core)), receiver);
     }
     // A null receiver reached through dynamic needs noSuchMethod.
-    if (kind is! _Instances || kind.nullable) throw const _OutsideSlice();
+    if (kind is! _Instances || kind.nullable || kind.types.isNotEmpty) {
+      throw const _OutsideSlice();
+    }
     final classes = kind.classes;
-    final targets = [for (final c in classes) lookup(c.element).baseElement];
+    if (classes.isEmpty) _unreachable();
+    final targets = [for (final c in classes) lookup(c)];
     return _selectByTag(
       targets.length,
       () => _define(ClassTag(receiver.word)),
@@ -182,11 +256,29 @@ extension on _Builder {
         if (!targets.getRange(lo + 1, hi).every((t) => t == first)) return null;
         return emit(
           first,
-          lo == 0 && hi == targets.length
-              ? receiver
-              : receiver.as(_Instances(classes.sublist(lo, hi))),
+          receiver.as(_shared(classes.sublist(lo, hi), first)),
         );
       },
+    );
+  }
+
+  /// What the implementation [member] of several [classes] knows of `this`.
+  /// More generic classes can turn up later, so it does not name them.
+  _Instances _shared(List<_Class> classes, _Member member) {
+    final generic = classes.any((c) => c.type.typeArguments.isNotEmpty);
+    final owner = member.routine.element.enclosingElement;
+    if (classes.length == 1 || !generic || owner is! InterfaceElement) {
+      return _Instances(classes);
+    }
+    final count = owner.typeParameters.length;
+    return _Instances(
+      const [],
+      types: [
+        owner.instantiate(
+          typeArguments: member.routine.types.sublist(0, count),
+          nullabilitySuffix: .none,
+        ),
+      ],
     );
   }
 
@@ -214,63 +306,69 @@ extension on _Builder {
     Expression? source,
     PropertyAccessorElement resolved, [
     _Typed? value,
-  ]) {
-    final name = resolved.name!, library = element.library;
-    return _dispatch(
-      receiver,
-      (c) {
-        if (source is SuperExpression) return resolved;
-        final member = value == null
-            ? c.lookUpGetter(name: name, library: library)
-            : c.lookUpSetter(name: name, library: library);
-        return member ?? (throw const _OutsideSlice());
-      },
-      (target, self) => _access(target as PropertyAccessorElement, self, value),
-    );
-  }
+  ]) => _send(
+    receiver,
+    _message(value == null ? .getter : .setter, resolved.name!),
+    [if (value != null) (name: null, value: value)],
+    resolved.returnType,
+    after: _after(source),
+  );
 
-  _Typed _access(PropertyAccessorElement accessor, _Typed self, _Typed? value) {
-    if (accessor case GetterElement(
-      name: 'hashCode',
+  _Typed _access(
+    _Member member,
+    _Typed self,
+    List<_Argument> args, {
+    bool dynamicCall = false,
+  }) {
+    final (:routine, :field) = member;
+    if (routine.element case ExecutableElement(
+      :final name,
       enclosingElement: ClassElement(isDartCoreObject: true),
     )) {
-      return _integer(_define(IdentityHash(self.word)));
+      if (name == 'hashCode') {
+        return _integer(_define(IdentityHash(self.word)));
+      }
+      if (name == '==') return _sameObject(self, args.single.value);
+      if (name == 'toString') return _objectText(self);
     }
-    final field = accessor.variable;
-    if (field is! FieldElement || !accessor.isOriginVariable || field.isLate) {
-      return _callMember(accessor, self, [
-        if (value != null) (name: null, value: value),
-      ]);
+    if (field == null || field.kind is _Late) {
+      return _callMember(routine, self, args, dynamicCall: dynamicCall);
     }
-    if (value == null) return _readField(self.word, field);
-    _writeField(self.word, field, _checked(field.type, value));
+    if (args.isEmpty) return _readField(self.word, field);
+    _writeField(self.word, field, _checked(field.type, args.single.value));
     return _null;
   }
 
+  /// Whether [other] is the object [self]. No other kind of value is.
+  _Typed _sameObject(_Typed self, _Typed other) =>
+      other.kind is _Instances || other.kind == _Value.managed
+      ? _boolean(_define(WordEquals(self.word, other.word)))
+      : _flag(false);
+
   // The size lets another field of the same object be read before a test
   // selects it.
-  _Typed _readField(ValueId receiver, FieldElement field) {
-    final kind = objects.fieldKind(field), slot = objects.slot(field);
-    final size = objects.sizeWith(field);
-    return _Typed(kind, [
-      for (final (i, lane) in kind.lanes.indexed)
-        _define(
-          ReadField(receiver, slot + i, reference: lane.traced, size: size),
+  _Typed _readField(ValueId receiver, _Field field) => _Typed(field.kind, [
+    for (final (i, lane) in field.kind.lanes.indexed)
+      _define(
+        ReadField(
+          receiver,
+          field.slot + i,
+          reference: lane.traced,
+          size: field.size,
         ),
-    ]);
-  }
+      ),
+  ]);
 
-  void _writeField(ValueId receiver, FieldElement field, _Typed value) {
-    final kind = objects.fieldKind(field), slot = objects.slot(field);
-    final words = _as(value, kind).lanes, size = objects.sizeWith(field);
-    for (final (i, lane) in kind.lanes.indexed) {
+  void _writeField(ValueId receiver, _Field field, _Typed value) {
+    final words = _as(value, field.kind).lanes;
+    for (final (i, lane) in field.kind.lanes.indexed) {
       _define(
         WriteField(
           receiver,
-          slot + i,
+          field.slot + i,
           words[i],
           reference: lane.traced,
-          size: size,
+          size: field.size,
         ),
       );
     }

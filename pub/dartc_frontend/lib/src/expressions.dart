@@ -96,7 +96,7 @@ extension on _Builder {
     ast.NullLiteral() => _null,
     SymbolLiteral() => .of(
       _Value.symbol,
-      _literal(objects.symbol(_symbolText(node), element.library)),
+      _literal(objects.symbol(_symbolText(node), library)),
     ),
     SimpleStringLiteral(:final value) => _text(value),
     AdjacentStrings() || StringInterpolation() => _composedString(node),
@@ -266,9 +266,7 @@ extension on _Builder {
     final absent = _isNull(value);
     _Typed present() {
       final outside = _tested;
-      final type = element.library.typeSystem.promoteToNonNull(
-        source.staticType!,
-      );
+      final type = library.typeSystem.promoteToNonNull(source.staticType!);
       _tested = (source: source, value: _present(value, type));
       try {
         return _expression(node);

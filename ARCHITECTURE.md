@@ -373,12 +373,22 @@ With optimization disabled, lowering copies the selected field. Neither mode
 allocates the record. A program with escaping records or calls with
 unsupported exceptional control flow uses the existing compiler. [Record evaluation and field getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L657-L680)
 
-For a nonescaping ordinary object with integer fields, a generative constructor
-initializes a distinct instance in its caller's frame. Dart callees can borrow
-the reference, and aliases share field writes. Construction supplies concrete
+A function or class is built once for each choice of the
+[types](pub/dartc_frontend/lib/src/routines.dart) that its type parameters
+stand for, so a `Box<int>` holds a raw word. The tag of an object tells its
+class and those types, which take no room in it. A
+[constructor](pub/dartc_frontend/lib/src/constructors.dart) evaluates every
+initializer, of its superclasses too, before it makes the object. A collection
+never sees part of one, and storing the fields needs no barrier. Then the
+bodies run on the object, that of the superclass first. An object that no
+other owner can reach stays in its caller's frame. Construction supplies concrete
 receiver classes, conditional expressions join them, and a call carries them to its
 callee. A single implementation is called directly. Multiple implementations
-use a class-tag branch after evaluating the receiver and arguments. A missing
+use a class-tag branch after evaluating the receiver and arguments. Where
+the static type admits generic classes, only the end tells which of them the
+program creates. The branch is then a function of its own, built when that is
+known. It converts results to what the caller expects and checks a covariant
+argument against the types of the object. A missing
 dynamic method passes its selector, argument names and evaluated integer
 values to the receiver's Dart `noSuchMethod`. The callee can inspect the
 public `Invocation` or forward it during the same call. Escaping references

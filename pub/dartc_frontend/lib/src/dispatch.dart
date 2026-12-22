@@ -4,49 +4,83 @@ part of '../dartc_frontend.dart';
 const _equalsGeneral = (library: 'dartc:general', name: '==');
 const _identicalGeneral = (library: 'dartc:general', name: 'identical');
 const _toStringGeneral = (library: 'dartc:general', name: 'toString');
-const _twoWords = CallSignature(references: {0, 1});
-const _oneWord = CallSignature(references: {0}, returnsReference: true);
+
+/// A function whose code depends on the classes that the program creates, so
+/// it is built when they are known. It reads names as [scope] does and takes
+/// back the exceptions of [catches]. Its [emit] gives the result, or null if
+/// it returned on each path.
+final class _Deferred(
+  final _Routine scope,
+  final List<_Kind> kinds,
+  final _Kind result,
+  final int catches,
+  final _Typed? Function(_Builder builder, List<_Typed> arguments) emit,
+);
 
 extension on LibraryMir {
   /// Calls through an unknown receiver still bind defaults, check covariance
   /// and propagate exceptions in the caller's mode, like any other call.
-  MirFunction? _dispatcher(Declaration id) {
-    final (op, bits) = _generalCalls[id]!;
-    final signature = op == _toStringGeneral ? _oneWord : _twoWords;
-    final count = signature.references.length + (bits == 0 ? 0 : 1);
-    final f = _Builder(entry!, this);
-    f._current = f._block(count);
-    if (bits != 0) {
-      f._inherited = bits;
-      f._exceptionOut = f._current.parameters.last;
-    }
+  MirFunction? _complete(Declaration id) {
+    final call = _deferred[id]!;
+    final f = _Builder(call.scope, this);
+    final arguments = f._begin(call.kinds, call.result);
     try {
-      if (op == _toStringGeneral) {
-        f._toStringBody();
-      } else if (op == _equalsGeneral) {
-        f._equalsBody();
-      } else {
-        f._identicalBody();
+      if (call.emit(f, arguments) case final result?) {
+        f._exit(f._as(result, call.result));
       }
+    } on _Abrupt {
+      // The last path ended in a throw.
     } on _OutsideSlice {
       if (f.at case final at?) refusals[id] = at;
       return null;
     }
-    signatures?[id] = count;
-    return f._finish(id, signature: signature);
+    signatures?[id] = f._blocks.first.parameters.length;
+    return f._finish(id);
   }
 }
 
 extension on _Builder {
-  ValueId _generalCall(Declaration op, List<ValueId> args) {
-    final bits = op == _identicalGeneral ? 0 : _catchBits;
-    final id = bits == 0
-        ? op
-        : (library: op.library, name: '${op.name}.catch$bits');
-    sources._generalCalls[id] = (op, bits);
-    final signature = op == _toStringGeneral ? _oneWord : _twoWords;
-    if (bits == 0) return _define(StaticCall(id, args, signature: signature));
-    return _catching(id, args, signature, bits);
+  /// Calls the deferred function [id], which [emit] writes.
+  _Typed _defer(
+    Declaration id,
+    List<_Typed> arguments,
+    _Kind result,
+    _Typed? Function(_Builder builder, List<_Typed> arguments) emit, {
+    bool throws = true,
+  }) {
+    final bits = throws ? _catchBits : 0;
+    if (bits != 0) id = (library: id.library, name: '${id.name}.catch$bits');
+    final kinds = [
+      for (final a in arguments) a.kind,
+      if (bits != 0) _CatchMode(bits),
+    ];
+    sources._deferred[id] ??= _Deferred(routine, kinds, result, bits, emit);
+    if (at case final at?) sources.uses.putIfAbsent(id, () => at);
+    return _calling(
+      id,
+      [for (final a in arguments) ...a.lanes],
+      result,
+      _callSignature([for (final a in arguments) a.kind], result),
+      bits,
+    );
+  }
+
+  ValueId _generalCall(Declaration op, List<ValueId> words) {
+    final (result, emit) = switch (op) {
+      _toStringGeneral => (_Value.string, (_Builder f) => f._toStringBody()),
+      _equalsGeneral => (_Value.boolean, (_Builder f) => f._equalsBody()),
+      _ => (_Value.boolean, (_Builder f) => f._identicalBody()),
+    };
+    return _defer(
+      op,
+      [for (final word in words) .of(_Value.managed, word)],
+      result,
+      (f, _) {
+        emit(f);
+        return null;
+      },
+      throws: op != _identicalGeneral,
+    ).word;
   }
 
   /// Continues in a block taken when [tags] include the [tag] value.
@@ -62,19 +96,18 @@ extension on _Builder {
     _current = no;
   }
 
-  List<_Class> get _covered =>
-      sources._generalClasses.toList()..sort((a, b) => a.tag.compareTo(b.tag));
+  List<_Class> get _covered => objects.all(sources._generalInstances);
 
   /// The source method [name] of [c], or null for the one in dart:core.
-  ExecutableElement? _sourceMember(_Class c, String name) {
-    final m = c.element.lookUpConcreteMethod(name, c.element.library);
-    return m == null || m.library.isInSdk ? null : m;
+  _Routine? _sourceMember(_Class c, String name) {
+    final m = c.member(_message(.method, name))?.routine;
+    return m == null || m.element.library.isInSdk ? null : m;
   }
 
-  _Typed _invoke(ExecutableElement m, _Typed receiver, [ValueId? other]) {
-    at = sources._bodyOf(m);
+  _Typed _invoke(_Routine m, _Typed receiver, [ValueId? other]) {
+    at = sources._bodyOf(m.element);
     final operand = other == null ? null : _Typed.of(_Value.managed, other);
-    if (operand != null && !m.formalParameters.single.isCovariant) {
+    if (operand != null && !m.element.formalParameters.single.isCovariant) {
       // Both operands are non-null and Object accepts every such value.
       return _staticCall(m, [receiver, operand]);
     }
@@ -92,7 +125,24 @@ extension on _Builder {
 
   _Typed _instanceText(_Class c, _Typed receiver) {
     final method = _sourceMember(c, 'toString');
-    if (method != null) return _invoke(method, receiver);
+    return method == null ? _objectText(receiver) : _invoke(method, receiver);
+  }
+
+  /// What the toString of Object, or of Enum, tells of [receiver].
+  _Typed _objectText(_Typed receiver) {
+    final kind = receiver.kind;
+    if (kind is! _Instances || kind.types.isNotEmpty) {
+      throw const _OutsideSlice();
+    }
+    return _selectByTag(
+      kind.classes.length,
+      () => _define(ClassTag(receiver.word)),
+      (i) => kind.classes[i].tag,
+      (lo, hi) => hi == lo + 1 ? _classText(kind.classes[lo], receiver) : null,
+    );
+  }
+
+  _Typed _classText(_Class c, _Typed receiver) {
     if (c.element case final EnumElement e) {
       return _selectByTag(
         e.constants.length,
@@ -102,13 +152,11 @@ extension on _Builder {
             hi == lo + 1 ? _text('${e.name}.${e.constants[lo].name}') : null,
       );
     }
-    return _text("Instance of '${c.element.name}'");
+    return _text("Instance of '${c.type.getDisplayString()}'");
   }
 
   void _toStringBody() {
-    final tags = _tags;
-
-    final value = _current.parameters.first;
+    final tags = _tags, value = _current.parameters.first;
     final tag = _define(ValueTag(value, tags));
     _onTag(tag, [
       tags.narrow,
@@ -139,7 +187,7 @@ extension on _Builder {
       });
     }
     for (final c in _covered) {
-      _onTag(tag, [c.tag], () => _exit(_instanceText(c, .of(c.type, value))));
+      _onTag(tag, [c.tag], () => _exit(_instanceText(c, .of(c.kind, value))));
     }
     // The only remaining inhabitant is null.
     _exit(_text('null'));
@@ -201,7 +249,7 @@ extension on _Builder {
     });
     for (final c in _covered) {
       if (_sourceMember(c, '==') case final m?) {
-        _onTag(left, [c.tag], () => _exit(_invoke(m, .of(c.type, a), b)));
+        _onTag(left, [c.tag], () => _exit(_invoke(m, .of(c.kind, a), b)));
       }
     }
     // Booleans and the remaining classes keep Object's identity.

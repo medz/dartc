@@ -19,8 +19,8 @@ extension on _Builder {
   }
 
   void _contexts(List<_Typed> parameters) {
-    if (element case final LocalFunctionElement local) {
-      final plan = closures.plan(_localOwner(local));
+    if (element is LocalFunctionElement) {
+      final plan = closures.plan(routine.outer);
       final callback = _callback;
       if (callback == null) {
         _enclosingContext = parameters.first.word;
@@ -35,14 +35,10 @@ extension on _Builder {
       }
       if (_enclosingContext case final area?) _bindContext(plan, area);
     }
-    final plan = closures.plan(element);
-    if (!_initializes(element) &&
-        sources._declared(element.returnType) is _Functions) {
-      closures.factory(element);
-      final offset = _hasReceiver(element) || element is LocalFunctionElement
-          ? 1
-          : 0;
-      _context = parameters[element.formalParameters.length + offset].word;
+    final plan = closures.plan(routine);
+    if (_result is _Functions) {
+      final index = element.formalParameters.length + routine.offset;
+      _context = parameters[index].word;
     } else if (plan.slots.isNotEmpty) {
       _context = _newContext(plan);
     }
@@ -71,7 +67,7 @@ extension on _Builder {
             !_directConstructor(constructorName)) {
           throw const _OutsideSlice();
         }
-        return _code(e.baseElement);
+        return _code(_Routine(e.baseElement));
       case FunctionExpression(:final declaredFragment?):
         final e = declaredFragment.element;
         if (e is! LocalFunctionElement) throw const _OutsideSlice();
@@ -89,18 +85,22 @@ extension on _Builder {
         e,
         _context,
       ),
-      final TopLevelFunctionElement e when _directReceiver(source) => _code(e),
+      final TopLevelFunctionElement e when _directReceiver(source) => _code(
+        _Routine(e),
+      ),
       _ => throw const _OutsideSlice(),
     };
   }
 
   /// A function without a context. The target alone identifies it.
-  _Typed _code(ExecutableElement e) =>
+  _Typed _code(_Routine e) =>
       .of(_Functions([closures.target(e)]), _literal(0));
 
   _Typed _closure(LocalFunctionElement e, ValueId? context) {
     if (!closures.literals.containsKey(e)) throw const _OutsideSlice();
-    return .of(_Functions([closures.target(e)]), context ?? _literal(0));
+    if (e.typeParameters.isNotEmpty) throw const _OutsideSlice();
+    final target = closures.target(_Routine(e, routine.types));
+    return .of(_Functions([target]), context ?? _literal(0));
   }
 
   bool _sibling(LocalFunctionElement target) =>
@@ -110,14 +110,19 @@ extension on _Builder {
   /// A method read from its receiver, which becomes its context.
   _Typed _extracted(_Typed receiver, Expression? source, MethodElement method) {
     final kind = receiver.kind;
-    if (kind is! _Instances || kind.nullable) throw const _OutsideSlice();
-    _Target target(_Class c) {
-      final e = source is SuperExpression
-          ? method
-          : c.element.lookUpConcreteMethod(method.name!, element.library);
-      if (e == null) throw const _OutsideSlice();
-      return closures.target(e.baseElement, c);
+    if (kind is! _Instances ||
+        kind.nullable ||
+        kind.types.isNotEmpty ||
+        method.typeParameters.isNotEmpty) {
+      throw const _OutsideSlice();
     }
+    _Target target(_Class c) => switch (c.member(
+      _message(.method, method.name!),
+      after: _after(source),
+    )) {
+      final member? => closures.target(member.routine, c),
+      null => throw const _OutsideSlice(),
+    };
 
     final result = _functions(kind.classes.map(target));
     if (result.targets.length == 1) return receiver.as(result);

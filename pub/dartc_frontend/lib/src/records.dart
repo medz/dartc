@@ -3,7 +3,7 @@ part of '../dartc_frontend.dart';
 /// Records, held as the lanes of their fields.
 extension on _Builder {
   _Typed _recordLiteral(RecordLiteral literal) {
-    final kind = sources._declared(literal.staticType);
+    final kind = _declared(literal.staticType);
     if (kind is! _Record) throw const _OutsideSlice();
     final positional = <_Typed>[], named = <String, _Typed>{};
     for (final field in literal.fields) {
@@ -47,7 +47,7 @@ extension on _Builder {
           ? _integer(_define(ReadCell(value.word, 1)))
           : null;
     }
-    final kind = sources._declared(choices.singleOrNull?.type);
+    final kind = _declared(choices.singleOrNull?.type);
     if (kind is! _Record) return null;
     final index = _fieldIndex(kind.type, name);
     if (index == null) return null;
@@ -69,7 +69,7 @@ extension on _Builder {
   /// Only a record whose fields' types are exact has its static type.
   _Shapes? _shapes(_Kind kind) => switch (kind) {
     _Shapes() => kind,
-    _Value.nullValue => _shape(element.library.typeProvider.nullType),
+    _Value.nullValue => _shape(library.typeProvider.nullType),
     _Record(:final fields)
         when fields.every(
           (f) => f is _Value && f.lanes.length == 1 && _coreType(f) != null,
@@ -98,10 +98,7 @@ extension on _Builder {
   /// What a promotion leaves of the possible shapes.
   _Shapes _narrow(_Shapes shapes, DartType target) => _Shapes([
     for (final c in shapes.choices)
-      if (element.library.typeSystem.isSubtypeOf(
-        c.type,
-        target.extensionTypeErasure,
-      ))
+      if (library.typeSystem.isSubtypeOf(c.type, target.extensionTypeErasure))
         c,
   ]);
 }

@@ -50,7 +50,7 @@ extension on LibraryMir {
   /// Doubling keeps the copies of n additions below 2n words. One more
   /// element lets an empty list grow.
   MirFunction _growth(_Elements elements) {
-    final f = _Builder(entry!, this);
+    final f = _Builder(_Routine(entry!), this);
     f._current = f._block(1);
     final list = f._current.parameters.single;
     final old = f._define(ReadField(list, _capacityField));
@@ -271,7 +271,7 @@ extension on _Builder {
 
   /// A list in a library or a constant one shows only its type and length.
   _Typed _listLiteral(ListLiteral node) {
-    final kind = node.isConst ? null : sources._declared(node.staticType);
+    final kind = node.isConst ? null : _declared(node.staticType);
     final type = (node.staticType as InterfaceType).typeArguments.single;
     final words = <ValueId>[];
     for (final item in node.elements) {
@@ -316,7 +316,7 @@ extension on _Builder {
       case ('empty', []):
         return .of(list, _newList(tag, _literal(0), _null.word));
       case ('filled', [final length, final fill]):
-        final intType = element.library.typeProvider.intType;
+        final intType = library.typeProvider.intType;
         final n = _as(_evaluated(length, intType), _Value.integer).word;
         final word = _elementWord(list, _evaluated(fill, list.element));
         final zero = _current.definitions.any(

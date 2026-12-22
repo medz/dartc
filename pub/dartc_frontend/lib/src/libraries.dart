@@ -11,7 +11,10 @@ typedef StandardSources = ({
   Future<List<CompilationUnit>> Function(LibraryElement) read,
 });
 
-typedef _ClassSource = ({List<ClassMember> members, ClassNamePart? namePart});
+typedef _ConstructorSource = ({
+  FunctionBody? body,
+  List<ConstructorInitializer> initializers,
+});
 
 /// The declarations in the files read so far. Those of the program come
 /// first. A `dart:` library is read when a body of it is built.
@@ -22,7 +25,10 @@ final class _Declarations(
   final functions = <ExecutableElement, FunctionDeclaration>{};
   final methods = <ExecutableElement, MethodDeclaration>{};
   final variables = <VariableElement, VariableDeclaration>{};
-  final classes = <InterfaceElement, _ClassSource>{};
+  final constructors = <ConstructorElement, _ConstructorSource>{};
+
+  /// The instance variables that each class declares.
+  final fields = <InterfaceElement, List<VariableDeclaration>>{};
   final _read = <LibraryElement>{};
 
   this {
@@ -50,7 +56,9 @@ final class _Declarations(
           _addVariables(group);
         case ClassDeclaration(:final body, :final namePart):
           _addClass(node.declaredFragment!.element, body.members, namePart);
-        case EnumDeclaration(:final body):
+        case EnumDeclaration(:final body, :final namePart):
+          _addClass(node.declaredFragment!.element, body.members, namePart);
+        case MixinDeclaration(:final body):
           _addClass(node.declaredFragment!.element, body.members, null);
         default:
           break;
@@ -69,13 +77,25 @@ final class _Declarations(
     List<ClassMember> members,
     ClassNamePart? namePart,
   ) {
-    classes[element] = (members: members, namePart: namePart);
+    final own = fields[element] = [];
+    if (namePart case final PrimaryConstructorDeclaration c) {
+      constructors[c.declaredFragment!.element] = (
+        body: c.body?.body,
+        initializers: c.body?.initializers ?? const [],
+      );
+    }
     for (final m in members) {
       switch (m) {
         case MethodDeclaration():
           methods[m.declaredFragment!.element] = m;
-        case FieldDeclaration(:final fields):
+        case ConstructorDeclaration(:final body, :final initializers):
+          constructors[m.declaredFragment!.element] = (
+            body: body,
+            initializers: initializers,
+          );
+        case FieldDeclaration(:final fields, :final isStatic):
           _addVariables(fields);
+          if (!isStatic) own.addAll(fields.variables);
         default:
           break;
       }

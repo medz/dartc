@@ -11,7 +11,7 @@ extension on LibraryMir {
     NeverType() => _Value.nullValue,
     FunctionType() => _functionType(type),
     RecordType(nullabilitySuffix: .none) => _recordKind(type),
-    InterfaceType() => _interfaceKind(type),
+    InterfaceType() when !_isOpen(type) => _interfaceKind(type),
     _ => null,
   };
 
@@ -38,9 +38,8 @@ extension on LibraryMir {
     if (type.isDartCoreString) {
       return nullable ? _Value.optionalString : _Value.string;
     }
-    if (_objects.classes.containsKey(type.element)) {
+    if (_objects.elements.contains(type.element)) {
       if (_admitsText(type)) return _Value.managed;
-      if (type.typeArguments.isNotEmpty) return null;
       final base = type.element.supertype;
       if (!nullable && (_ffi(base, 'Struct') || _ffi(base, 'Union'))) {
         return _Value.aggregate;
@@ -132,12 +131,16 @@ extension on LibraryMir {
   /// through a void result, which a library has no general words for.
   /// [Function execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12713-L12714)
   /// [Void](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22873-L22880)
-  _Kind _resultOf(ExecutableElement e) {
-    if (_initializes(e)) return _Value.nothing;
-    final kind = _declared(e.returnType);
-    if (kind is _Functions) return _Functions([_closures.factory(e)]);
+  _Kind _resultOf(_Routine routine) {
+    final e = routine.element, type = routine.returnType;
+    if (routine.isBody) return _Value.nothing;
+    if (e is ConstructorElement && !e.isFactory) {
+      return _objects.at(type as InterfaceType).kind;
+    }
+    final kind = _declared(type);
+    if (kind is _Functions) return _Functions([_closures.factory(routine)]);
     if (kind == _Value.managed && entry == null) {
-      if (e.returnType is VoidType) return _Value.nullValue;
+      if (type is VoidType) return _Value.nullValue;
       if (e is MethodElement) return _Value.integer;
       throw const _OutsideSlice();
     }
@@ -146,13 +149,13 @@ extension on LibraryMir {
 
   /// The word or words a field holds. A library has no general words, text
   /// or lists, so its objects hold ints and other objects.
-  _Kind? _fieldKind(FieldElement f) {
-    final kind = _fieldValue(f);
-    return f.isLate && kind != null ? _Late(kind) : kind;
+  _Kind? _fieldKind(DartType type, {required bool late}) {
+    final kind = _fieldValue(type);
+    return late && kind != null ? _Late(kind) : kind;
   }
 
-  _Kind? _fieldValue(FieldElement f) {
-    final kind = _declared(f.type);
+  _Kind? _fieldValue(DartType type) {
+    final kind = _declared(type);
     if (kind == _Value.integer || kind is _Instances) return kind;
     return entry != null &&
             kind != null &&
@@ -164,10 +167,10 @@ extension on LibraryMir {
         : null;
   }
 
-  /// What the captured variable [v] holds in the shared environment. A
+  /// What a captured variable of [type] holds in the shared environment. A
   /// library has only scalars there.
-  _Kind? _captureKind(VariableElement v) {
-    final kind = _declared(v.type);
+  _Kind? _captureKind(DartType type, {required bool late}) {
+    final kind = _declared(type);
     if (kind == null) return null;
     final scalar = kind.lanes.every((lane) => !lane.traced);
     final held =
@@ -176,24 +179,27 @@ extension on LibraryMir {
         kind is _Memory ||
         kind is _Record;
     if (!held) return null;
-    return v.isLate ? _Late(kind) : kind;
+    return late ? _Late(kind) : kind;
   }
 
-  /// Whether [e] has parameters and a result this front end builds.
-  bool _supports(ExecutableElement e, {bool resultUnused = false}) {
-    final command = entry != null;
-    bool parameter(FormalParameterElement p) => switch (_declared(p.type)) {
-      null => false,
-      _ when command => true,
-      _Value.integer => true,
-      _Value.floating ||
-      _Value.invocation ||
-      _Value.managed ||
-      _Functions() ||
-      _Instances() => p.isRequired,
-      final kind => p.isRequired && kind is _Record,
-    };
-    bool result() => switch (_declared(e.returnType)) {
+  /// Whether [routine] has parameters and a result this front end builds.
+  bool _supports(_Routine routine, {bool resultUnused = false}) {
+    final command = entry != null, e = routine.element;
+    if (e is ConstructorElement && !e.isFactory) return true;
+    final type = routine.returnType;
+    bool parameter(FormalParameterElement p) =>
+        switch (_declared(routine.typeOf(p))) {
+          null => false,
+          _ when command => true,
+          _Value.integer => true,
+          _Value.floating ||
+          _Value.invocation ||
+          _Value.managed ||
+          _Functions() ||
+          _Instances() => p.isRequired,
+          final kind => p.isRequired && kind is _Record,
+        };
+    bool result() => switch (_declared(type)) {
       null => false,
       _Record() => true,
       final kind when command =>
@@ -207,12 +213,10 @@ extension on LibraryMir {
       _Value.boolean ||
       _Functions() ||
       _Instances() => true,
-      _Value.managed => e.returnType is VoidType || e is MethodElement,
+      _Value.managed => type is VoidType || e is MethodElement,
       _ => false,
     };
-    return e.typeParameters.isEmpty &&
-        (resultUnused || result()) &&
-        e.formalParameters.every(parameter);
+    return (resultUnused || result()) && e.formalParameters.every(parameter);
   }
 
   /// The kinds that [e] is built for with no caller here: those of its

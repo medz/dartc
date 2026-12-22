@@ -47,7 +47,7 @@ extension on _Builder {
     final bool booleans;
     if (type.isDartCoreList &&
         name == 'filled' &&
-        sources._declared(type.typeArguments.single) == _Value.boolean &&
+        _declared(type.typeArguments.single) == _Value.boolean &&
         args.length == 2 &&
         args.last is BooleanLiteral &&
         !(args.last as BooleanLiteral).value) {
@@ -62,7 +62,7 @@ extension on _Builder {
       return false;
     }
     final size = args.first as Expression;
-    final intType = element.library.typeProvider.intType;
+    final intType = library.typeProvider.intType;
     final count = _as(_evaluated(size, intType), _Value.integer).word;
     _nonnegative(count);
     // Only length and indexed accesses can name this private storage.
@@ -79,7 +79,7 @@ extension on _Builder {
       _require(_define(IntLess(index, count)), .range, 'RangeError');
     }
 
-    final types = element.library.typeProvider;
+    final types = library.typeProvider;
     final item = kind.booleans ? _Value.boolean : _Value.integer;
     return _Place(
       kind.booleans ? types.boolType : types.intType,

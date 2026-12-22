@@ -60,14 +60,14 @@ extension on _Builder {
       throw const _OutsideSlice();
     }
     final action = arg.element as TopLevelFunctionElement;
-    if (!sources._supports(action) ||
+    if (!sources._supports(_Routine(action)) ||
         action.returnType is! VoidType ||
         action.formalParameters.length != 1 ||
         action.formalParameters.single.type != token) {
       throw const _OutsideSlice();
     }
     final callback = _define(
-      FunctionReference(request(action, [objects.declared(token)!])),
+      FunctionReference(request(_Routine(action), [objects.declared(token)!])),
     );
     final owner = _define(NewInstance(sources._finalizer, 2, storage: .heap));
     _putReference(owner, eventOwner.next, _null.word);
@@ -104,10 +104,8 @@ extension on _Builder {
   }
 
   /// What a read through [handle] gives, or null once it is gone.
-  _Instances _referent(_WeakHandle handle) => _Instances(
-    objects.declared(handle.type.typeArguments.single)!.classes,
-    nullable: true,
-  );
+  _Instances _referent(_WeakHandle handle) =>
+      objects.declared(handle.type.typeArguments.single)!.orNull;
 
   // Evaluate the receiver and all arguments before reading the chain.
   // A callback becomes eligible through collection, never through attach.
@@ -169,11 +167,7 @@ extension on _Builder {
     }
     final kind = _referent(handle);
     return _Place(
-      handle.type
-          .lookUpMethod('[]=', element.library)!
-          .formalParameters
-          .last
-          .type,
+      handle.type.lookUpMethod('[]=', library)!.formalParameters.last.type,
       () => .of(
         kind,
         _define(

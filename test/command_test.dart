@@ -308,7 +308,7 @@ void main(List<String> args) => stderr.writeln(args.length);
     () async {
       final program = '${work.path}/missing/program';
       final built = await command([
-        source('void main() { var s = 0; switch (s) { default: s++; } }'),
+        source('Future<void> main() async {}'),
         '--report-backend',
         '-o',
         program,
@@ -385,16 +385,10 @@ void main() => print(add(2, 3));
   for (final (name, text, told) in [
     ('an error', "void main() { int x = 'a'; }", 'main.dart:1:23: '),
     (
-      'what pub/ does not support yet',
-      'void main() { var s = 0; switch (s) { default: s++; } }',
-      'main.dart:1:26: Not supported yet: a switch statement on a value of '
-          'type int: `switch (s)',
-    ),
-    (
       'a member of a library without a body',
-      "void main() { helper(); }\nvoid helper() { Uri.parse('/a'); }",
-      'main.dart:2:17: Not supported yet: calling Uri.parse: '
-          "`Uri.parse('/a')`.",
+      "import 'dart:isolate';\nvoid main() { helper(); }\n"
+          'void helper() { Isolate.exit(); }',
+      'main.dart:3:17: Not supported yet: calling Isolate.exit: ',
     ),
     (
       'a function that suspends',

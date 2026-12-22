@@ -14,10 +14,12 @@ ExecutableElement _localOwner(LocalFunctionElement local) {
 /// A target identifies executable code. Its context is the receiver or a
 /// particular activation of the function that declared the captured variables.
 final class _Target(
-  final ExecutableElement element,
+  final _Routine routine,
   final _Class? receiver,
   final int tag,
-) {}
+) {
+  ExecutableElement get element => routine.element;
+}
 
 /// The functions that a value can be, or none if they are not known. One
 /// target needs only its context. With more, the word is an object whose
@@ -42,8 +44,8 @@ _Functions _functions(Iterable<_Target> targets) => _Functions(
 
 final class _Closures(final LibraryMir sources) {
   final literals = <LocalFunctionElement, FunctionExpression>{};
-  final _targets = <(ExecutableElement, _Class?), _Target>{};
-  final _plans = <ExecutableElement, _CapturePlan>{};
+  final _targets = <(_Routine, _Class?), _Target>{};
+  final _plans = <_Routine, _CapturePlan>{};
   final _environments = <_CapturePlan, int>{};
 
   /// An all-scalar context stays in its caller's frame. Other contexts
@@ -61,33 +63,32 @@ final class _Closures(final LibraryMir sources) {
     )),
   );
 
-  bool traced(ExecutableElement e) =>
-      e is LocalFunctionElement && plan(_localOwner(e)).traced;
+  bool traced(_Routine routine) =>
+      routine.element is LocalFunctionElement && plan(routine.outer).traced;
 
-  _Target target(ExecutableElement element, [_Class? receiver]) =>
-      _targets.putIfAbsent(
-        (element, receiver),
-        () => _Target(
-          element,
-          receiver,
-          sources._tag(heap: receiver != null || traced(element)),
-        ),
-      );
+  _Target target(_Routine routine, [_Class? receiver]) => _targets.putIfAbsent(
+    (routine, receiver),
+    () => _Target(
+      routine,
+      receiver,
+      sources._tag(heap: receiver != null || traced(routine)),
+    ),
+  );
 
   /// One activation of a constructor evaluates the initializing expressions of
   /// the fields, then runs its initializer list and its body. The plan leaves
   /// out the expressions. They cannot assign a parameter, and a closure in one
   /// is refused, since its target would need an owner for each constructor.
   /// [Execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4473-L4511)
-  _CapturePlan plan(ExecutableElement owner) => _plans.putIfAbsent(owner, () {
+  _CapturePlan plan(_Routine part) => _plans.putIfAbsent(part.whole, () {
+    final routine = part.whole;
+    final owner = routine.element;
     if (!sources._declarations.complete(owner.library)) {
       throw const _OutsideSlice();
     }
-    final result = _CapturePlan(owner, literals, sources);
+    final result = _CapturePlan(routine, literals, sources);
     if (owner is ConstructorElement && owner.isGenerative) {
-      final source = sources._objects
-          .of(owner.enclosingElement)
-          .constructors[owner];
+      final source = sources._declarations.constructors[owner];
       for (final node in [...?source?.initializers, ?source?.body]) {
         node.accept(result);
       }
@@ -99,15 +100,15 @@ final class _Closures(final LibraryMir sources) {
 
   /// A factory initializes storage provided by its caller. Its return must
   /// denote a closure created in this activation with the known capture layout.
-  _Target factory(ExecutableElement e) {
-    final p = plan(e);
+  _Target factory(_Routine routine) {
+    final p = plan(routine);
     final returned = {
       for (final expression in p.returns) p.literal(expression),
     };
     if (returned.length != 1 || returned.single == null) {
       throw const _OutsideSlice();
     }
-    return target(returned.single!);
+    return target(_Routine(returned.single!, routine.types));
   }
 }
 
@@ -141,10 +142,11 @@ abstract class _ReachableVisitor() extends RecursiveAstVisitor<void> {
 }
 
 final class _CapturePlan(
-  final ExecutableElement owner,
+  final _Routine routine,
   final Map<LocalFunctionElement, FunctionExpression> literals,
   final LibraryMir sources,
 ) extends _ReachableVisitor {
+  ExecutableElement get owner => routine.element;
   bool native = false;
 
   /// The declared kind of each captured variable and its first word, once
@@ -165,7 +167,7 @@ final class _CapturePlan(
       // A closure cannot evaluate an initializer in the scope around it.
       final kind = lateInitializers.containsKey(v)
           ? null
-          : sources._captureKind(v);
+          : sources._captureKind(routine.resolve(v.type), late: v.isLate);
       result[v] = (kind: kind, slot: next);
       next += kind?.lanes.length ?? 0;
     }

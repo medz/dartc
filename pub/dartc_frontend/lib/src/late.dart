@@ -80,15 +80,18 @@ extension on _Builder {
 
   _LateSlot _localSlot(VariableElement v) => (
     variable: v,
-    initializer: closures.plan(element).lateInitializers[v],
+    initializer: closures.plan(routine).lateInitializers[v],
     load: () => _loadLocal(v),
     store: (value) => _storeLocal(v, value),
   );
 
-  _LateSlot _fieldSlot(ValueId receiver, FieldElement field) => (
-    variable: field,
-    initializer: sources._declarations.variables[field]?.initializer,
-    load: () => _readField(receiver, field),
-    store: (value) => _writeField(receiver, field, value),
-  );
+  _LateSlot _fieldSlot(_Typed receiver, FieldElement field) {
+    final place = objects.place(receiver.kind as _Instances, field);
+    return (
+      variable: field,
+      initializer: sources._declarations.variables[field]?.initializer,
+      load: () => _readField(receiver.word, place),
+      store: (value) => _writeField(receiver.word, place, value),
+    );
+  }
 }

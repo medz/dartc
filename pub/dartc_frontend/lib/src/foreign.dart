@@ -56,7 +56,7 @@ extension on _Builder {
         variable.type != dart ||
         variable.isLate ||
         _cells.containsKey(variable) ||
-        closures.plan(element).writes.containsKey(variable)) {
+        closures.plan(routine).writes.containsKey(variable)) {
       throw const _OutsideSlice();
     }
     final pointee = pointer.typeArguments.single;
@@ -102,7 +102,7 @@ extension on _Builder {
       if (variable.type != dart ||
           init.isCascaded ||
           init.isNullAware ||
-          closures.plan(element).writes.containsKey(variable)) {
+          closures.plan(routine).writes.containsKey(variable)) {
         throw const _OutsideSlice();
       }
       final prototype = sources.foreign!.lookup(native, dart);
@@ -193,7 +193,7 @@ extension on _Builder {
         _define(StaticCall(closeLibrary, [handle]));
         return _null;
       case ('lookup', [final SimpleStringLiteral name])
-          when sources._declared(node.staticType) == _Value.nativeCallback:
+          when _declared(node.staticType) == _Value.nativeCallback:
         // nativeCallback has the free ABI. Match the name separately and
         // leave the handle check ahead of any local binding.
         final symbol = _cString(name, signature: nativeFree);
@@ -264,7 +264,7 @@ extension on _Builder {
 
   /// The one word that C takes for a value of the Dart type [type].
   ValueId _foreignWord(Expression value, DartType type) {
-    final kind = sources._declared(type);
+    final kind = _declared(type);
     if (kind == null) throw const _OutsideSlice();
     return _as(_evaluated(value, type), kind).word;
   }
@@ -281,7 +281,7 @@ extension on _Builder {
     if (prototype.result.storage.format == .aggregate) {
       (_nativeResults ??= {})[id] = site;
     }
-    return .of(sources._declared(type)!, id);
+    return .of(_declared(type)!, id);
   }
 
   /// Native memory that [node] reads, or that an assignment through [setter]
@@ -295,7 +295,7 @@ extension on _Builder {
       MethodElement(:final formalParameters) => formalParameters.last.type,
       _ => node.staticType!,
     };
-    final kind = sources._declared(type) ?? (throw const _OutsideSlice());
+    final kind = _declared(type) ?? (throw const _OutsideSlice());
     final (:base, :offset, type: storage) = place;
     return _Place(
       type,
@@ -340,7 +340,7 @@ extension on _Builder {
     }
     if (access is! PropertyAccessorElement ||
         access.variable is! FieldElement ||
-        sources._declared(type) != _Value.aggregate) {
+        _declared(type) != _Value.aggregate) {
       return null;
     }
     final field = sources.foreign!.field(access.variable as FieldElement);
@@ -370,7 +370,7 @@ extension on _Builder {
         when i >= 0 && i <= 0x7fffffff ~/ storage.bytes) {
       return (base: pointer, offset: i * storage.bytes, type: storage);
     }
-    final intType = element.library.typeProvider.intType;
+    final intType = library.typeProvider.intType;
     final i = _as(_evaluated(index, intType), _Value.integer).word;
     final offset = _define(IntMultiply(i, _literal(storage.bytes)));
     final base = _define(IntAdd(pointer, offset));

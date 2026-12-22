@@ -43,12 +43,11 @@ extension on _Builder {
   /// needs no test.
   /// [Extension type tests](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.3/extension-types/feature-specification.md#L1446-L1449)
   ValueId _hasType(_Typed value, DartType type) {
-    type = type.extensionTypeErasure;
+    type = scope.resolve(type).extensionTypeErasure;
     final kind = value.kind;
     if (_assignable(type, kind)) return _literal(1);
-    final provider = element.library.typeProvider;
-    bool fits(DartType own) =>
-        element.library.typeSystem.isSubtypeOf(own, type);
+    final provider = library.typeProvider;
+    bool fits(DartType own) => library.typeSystem.isSubtypeOf(own, type);
     // Not both null and the rest have the type, or it would be assignable.
     ValueId orNull(DartType present) {
       final absent = _define(IsNull(value.word));
@@ -60,7 +59,7 @@ extension on _Builder {
       case _Value.managed:
         return _isGeneral(value.word, type);
       case _Instances():
-        return _isInstance(value, kind, fits);
+        return _isInstance(value, kind, type);
       case _Numbers():
         return _anyOf(value.lanes.first, {
           if (kind.none) _Numbers.nullLane: fits(provider.nullType),
@@ -87,21 +86,34 @@ extension on _Builder {
     }
   }
 
-  ValueId _isInstance(
-    _Typed value,
-    _Instances kind,
-    bool Function(DartType) fits,
-  ) {
+  /// An instance that can be of a class not known yet is tested by a
+  /// function that is built when all are.
+  ValueId _isInstance(_Typed value, _Instances kind, DartType type) {
+    if (kind.types.isNotEmpty) {
+      return _defer(
+        (library: 'dartc:types', name: '${kind.key} is ${_typeKey(type)}'),
+        [value],
+        _Value.boolean,
+        (f, words) => f._boolean(
+          f._isInstance(
+            words.single,
+            _Instances(f.objects.all(kind), nullable: kind.nullable),
+            type,
+          ),
+        ),
+        throws: false,
+      ).word;
+    }
     ValueId matches() => _matchTags(
       [for (final c in kind.classes) c.tag],
       () => _define(ClassTag(value.word)),
       {
         for (final c in kind.classes)
-          if (fits(c.element.thisType)) c.tag,
+          if (_isSubtype(c.type, type)) c.tag,
       },
     ).word;
     if (!kind.nullable) return matches();
-    final none = fits(element.library.typeProvider.nullType);
+    final none = library.typeSystem.isNullable(type);
     return _choose(
       _define(IsNull(value.word)),
       () => _flag(none),
@@ -158,25 +170,40 @@ extension on _Builder {
   /// program's classes can have instances, so the test lists every one.
   ValueId _isGeneral(ValueId value, DartType type) {
     if (!executable) throw const _OutsideSlice();
-    final system = element.library.typeSystem;
-    final provider = element.library.typeProvider;
-    bool fits(DartType source) => system.isSubtypeOf(source, type);
     if (type.isDartCoreObject) return _define(_isZero(_define(IsNull(value))));
     if (type is! InterfaceType && type is! NeverType) {
       throw const _OutsideSlice();
     }
-    final tags = _tags;
+    if (type is! InterfaceType || !objects.isOpen(type.element)) {
+      return _isOneOf(value, type, objects.declared(type)?.classes ?? const []);
+    }
+    return _defer(
+      (library: 'dartc:types', name: 'is ${_typeKey(type)}'),
+      [.of(_Value.managed, value)],
+      _Value.boolean,
+      (f, words) => f._boolean(
+        f._isOneOf(words.single.word, type, f.objects.within(_plain(type))),
+      ),
+      throws: false,
+    ).word;
+  }
+
+  InterfaceType _plain(InterfaceType type) =>
+      library.typeSystem.promoteToNonNull(type) as InterfaceType;
+
+  ValueId _isOneOf(ValueId value, DartType type, List<_Class> classes) {
+    final provider = library.typeProvider, tags = _tags;
+    bool fits(DartType source) => library.typeSystem.isSubtypeOf(source, type);
     final accepted = [
       if (fits(provider.nullType)) tags.none,
       if (fits(provider.intType)) tags.integer,
       if (fits(provider.doubleType)) tags.floating,
       if (fits(provider.boolType)) tags.boolean,
       if (fits(provider.stringType)) ...[tags.narrow, tags.wide],
-      for (final c in _possible)
-        if (fits(c.element.thisType)) c.tag,
+      for (final c in classes) c.tag,
     ];
-    final tag = _define(ValueTag(value, tags));
     if (accepted.isEmpty) return _literal(0);
+    final tag = _define(ValueTag(value, tags));
     ValueId matches(int t) => _define(WordEquals(tag, _literal(t)));
     return accepted.map(matches).reduce((a, b) => _define(IntAdd(a, b)));
   }
