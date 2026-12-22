@@ -1,5 +1,5 @@
 @Tags(['native'])
-@Timeout(Duration(minutes: 4))
+@Timeout.factor(8)
 library;
 
 import 'dart:convert';

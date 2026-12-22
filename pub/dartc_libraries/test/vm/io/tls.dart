@@ -78,8 +78,8 @@ final class Files(final String home) {
       '-passout pass:secret',
     );
     run(
-      'pkcs12 -export -in rsa.pem -inkey rsa.key -certfile ca.pem '
-      '-out rsa.p12 -passout pass:secret',
+      'pkcs12 -export -in rsa.pem -inkey rsa.key -certfile ca.pem -keypbe '
+      'aes-256-cbc -certpbe aes-256-cbc -out rsa.p12 -passout pass:secret',
     );
   }
 
