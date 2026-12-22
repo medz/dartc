@@ -1,0 +1,41 @@
+/// The operations of lib/event_loop.dart on the events of the Dart VM, for the
+/// libraries above dart:async.
+library;
+
+import 'dart:async';
+import 'dart:io' as io;
+
+abstract class Task() {
+  void run();
+}
+
+void schedule(Task task) => scheduleMicrotask(task.run);
+
+/// The microtasks run once the VM gets its turn.
+void runTasks() {}
+
+abstract class EventSource() {
+  var _awaited = 0;
+  Timer? _timer;
+
+  bool get isActive => _awaited > 0;
+
+  void begin() {
+    _awaited++;
+    _timer ??= .periodic(const Duration(milliseconds: 1), (timer) {
+      if (isActive) return poll(0);
+      timer.cancel();
+      _timer = null;
+    });
+  }
+
+  void end() => _awaited--;
+
+  void poll(int nanoseconds);
+}
+
+EventSource? eventSource;
+void Function()? afterCollection;
+
+int get exitStatus => io.exitCode;
+set exitStatus(int status) => io.exitCode = status;

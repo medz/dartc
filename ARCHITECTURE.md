@@ -294,19 +294,12 @@ before [binding names and filling defaults](https://github.com/dart-lang/languag
 For example, `work` in [calls.dart](test/language/calls.dart) evaluates
 `low` before `high`, calls `relay` and then reads a binding that `relay`
 just changed. Dispatch selects the method on the actual receiver. A
-[body](pub/dartc_frontend/lib/dartc_frontend.dart) is keyed by the resolved
+[body](pub/dartc_frontend/lib/src/entries.dart) is keyed by the resolved
 declaration and the representations of its arguments. The receiver
 precedes the parameters in declaration order.
 
-The static type of a value decides its
-[lanes](pub/dartc_frontend/lib/src/representation.dart). An `int`, `bool` or
-`double` is one scalar. A `num` or a nullable number is two, first which of
-null, an int and a double it is, then its bits. A record has the lanes of its
-fields. A string, a list, an instance or a function is one reference, or zero
-for null, and `Object` or `dynamic` is one general word. Each expression is
-translated once, to a value that names its representation, and only
-[conversions](pub/dartc_frontend/lib/src/conversions.dart) change one into
-another. An
+Non-nullable `int`, `bool` and `double` use scalar words or floating-point
+registers. A general Dart value occupies a traced reference slot. An
 opaque argument can be returned or forwarded without inspecting its
 representation. A local specialization can still use more precise types.
 A [return expression](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12713-L12727) is observable
@@ -411,7 +404,7 @@ code, build a message and throw. Both paths must work before optimization.
 At a closed call, preserve the known scalar signatures above. When different
 representations meet, [MIR](pub/dartc_ir/lib/mir.dart) makes the conversion
 explicit. A parameter, result, block argument, field or captured variable
-whose static type is wider than its numbers and records then holds one [general word](pub/dartc_ir/lib/ssa.dart). `Object` excludes
+then holds one [general word](pub/dartc_ir/lib/ssa.dart). `Object` excludes
 null. `Object?` and `dynamic` admit it. The static type still determines
 which member checks are required. A function and its
 [`call` method](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22484-L22488)
@@ -616,9 +609,10 @@ of targets keep their dispatch semantics. [Dart libraries and parts](https://git
 For a private helper in a part that returns `(x, y)`, the optimizer substitutes
 the evaluated arguments into the helper's MIR. Reading `_pair(x, y).$1`
 then emits the same object as returning `x`. When a record crosses a surviving
-call, each field comes back in its own registers, or in the caller's frame
-when those run out. Positional fields precede named fields, which are in name
-order. Field expressions still run in source order.
+call, the caller supplies space for the result. A Dart callback can borrow the
+fields for the duration of its call. The native backends handle
+flat records of non-nullable Dart integers, with positional fields followed by
+named fields in name order. Field expressions still run in source order.
 [C caller, generated code and compiler cost](https://github.com/medz/dartc/pull/330)
 
 ### Loops
@@ -652,9 +646,6 @@ register.
 the paths that repeat it. Literals and the branches already taken decide
 what follows from them at compile time. A comparison of an earlier block is
 made again where its result is needed, because a branch keeps only flags.
-
-[An object whose address never leaves its function](pub/dartc_optimize/lib/src/cells.dart)
-is not allocated. Its fields are values, and a loop carries those it writes.
 
 A field, class tag or array element that nothing has changed since it was
 last [read or stored](pub/dartc_optimize/lib/src/loads.dart) keeps its value.

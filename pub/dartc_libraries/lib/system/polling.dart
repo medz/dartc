@@ -1,0 +1,149 @@
+part of 'system.dart';
+
+/// A new queue of events, which ends with the program.
+int openPoller() => isMacOS
+    ? _checked(_kqueue())
+    : systemCall(_Call.makePoller, OpenFlags.closeOnExec);
+
+/// Changes what [queue] waits for at [file]. Its events carry [token]. False
+/// if the system cannot wait for such a file.
+bool changePoller(
+  int queue,
+  int file,
+  int token, {
+  required bool wasReading,
+  required bool wasWriting,
+  required bool forReading,
+  required bool forWriting,
+}) {
+  if (isMacOS) {
+    var isWatched = true;
+    if (wasReading != forReading) {
+      isWatched = _changeFilter(queue, file, _readFilter, token, forReading);
+    }
+    if (wasWriting != forWriting) {
+      isWatched =
+          _changeFilter(queue, file, _writeFilter, token, forWriting) &&
+          isWatched;
+    }
+    return isWatched;
+  }
+  final event = _epollEvent(
+    (forReading ? _epollIn : 0) | (forWriting ? _epollOut : 0),
+    token,
+  );
+  const add = 1;
+  const remove = 2;
+  const modify = 3;
+  final operation = !wasReading && !wasWriting
+      ? add
+      : forReading || forWriting
+      ? modify
+      : remove;
+  return systemCall(
+        _Call.controlPoller,
+        queue,
+        operation,
+        file,
+        addressOf(event),
+      ) >=
+      0;
+}
+
+const _readFilter = -1;
+const _writeFilter = -2;
+const _processFilter = -5;
+const _signalFilter = -6;
+
+/// Adds or removes one filter of a kqueue. A `struct kevent` has the number of
+/// what it is for, the filter, flags, flags of the filter, data and a token.
+bool _changeFilter(
+  int queue,
+  int id,
+  int filter,
+  int token,
+  bool isAdded, [
+  int filterFlags = 0,
+]) {
+  const add = 1;
+  const remove = 2;
+  final change = Bytes(32)
+    ..set64(0, id)
+    ..set16(8, filter)
+    ..set16(10, isAdded ? add : remove)
+    ..set32(12, filterFlags)
+    ..set64(24, token);
+  return _checked(_kevent(queue, addressOf(change), 1, 0, 0, 0)) >= 0;
+}
+
+const _epollIn = 1;
+const _epollOut = 4;
+const _epollError = 8;
+const _epollHangUp = 16;
+
+/// On x64 the kernel leaves out the padding of a `struct epoll_event`.
+int get _epollEventSize => isArm64 ? 16 : 12;
+
+Bytes _epollEvent(int events, int token) => Bytes(16)
+  ..set32(0, events)
+  ..set64(_epollEventSize - 8, token);
+
+/// Room for [_most] events at a time.
+final class PollerEvents(final int _most) {
+  late final _bytes = Bytes(_most * 32);
+
+  /// Waits for the first event, but no longer than [nanoseconds] unless it is
+  /// negative. Gives the number of events that came.
+  int wait(int queue, int nanoseconds) {
+    final int count;
+    if (isMacOS) {
+      final time = Bytes(16);
+      if (nanoseconds >= 0) {
+        time
+          ..set64(0, nanoseconds ~/ 1000000000)
+          ..set64(8, nanoseconds % 1000000000);
+      }
+      count = _kevent(
+        queue,
+        0,
+        0,
+        addressOf(_bytes),
+        _most,
+        nanoseconds < 0 ? 0 : addressOf(time),
+      );
+    } else {
+      // Milliseconds, of which a part counts as a whole.
+      final left = nanoseconds < 0 ? -1 : (nanoseconds + 999999) ~/ 1000000;
+      count = systemCall(
+        _Call.waitPoller,
+        queue,
+        addressOf(_bytes),
+        _most,
+        left < 0x7fffffff ? left : 0x7fffffff,
+      );
+    }
+    // A signal ends the wait without an event.
+    return count < 0 ? 0 : count;
+  }
+
+  /// The token of an event, and whether its file can be read and written.
+  (int, bool, bool) at(int index) {
+    if (isMacOS) {
+      final at = index * 32;
+      final filter = _bytes.getInt16(at + 8);
+      return (
+        _bytes.getInt64(at + 24),
+        filter != _writeFilter,
+        filter == _writeFilter,
+      );
+    }
+    final at = index * _epollEventSize;
+    final events = _bytes.getUint32(at);
+    final isOver = events & (_epollError | _epollHangUp) != 0;
+    return (
+      _bytes.getInt64(at + _epollEventSize - 8),
+      isOver || events & _epollIn != 0,
+      isOver || events & _epollOut != 0,
+    );
+  }
+}

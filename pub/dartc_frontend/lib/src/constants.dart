@@ -50,31 +50,19 @@ extension on LibraryMir {
     final owner = field.enclosingElement as EnumElement;
     final cls = _objects.of(owner);
     if (cls.fields.isNotEmpty) throw const _OutsideSlice();
-    _objects.created.add(cls);
     return _constants.add(cls.tag, [_bits(owner.constants.indexOf(field))]);
-  }
-
-  /// The words of [value] in the lanes of a field of [kind].
-  List<_Word> _constantField(DartObject value, _Kind kind) {
-    if (kind is! _Numbers) return [_constantWord(value, kind)];
-    final (lane, bits) = switch ((value.toIntValue(), value.toDoubleValue())) {
-      (final n?, _) => (_Numbers.integerLane, n),
-      (_, final n?) => (_Numbers.floatingLane, _doubleBits(n)),
-      _ => (_Numbers.nullLane, 0),
-    };
-    return [_bits(lane), _bits(bits)];
   }
 
   /// Preserve the variable's declared representation, including singletons
   /// and the low bits of a small integer in a general field.
-  _Word _constantWord(DartObject value, _Kind kind) {
+  _Word _constantField(DartObject value, _Kind kind) {
     if (value.isNull) return _bits(0);
     if (value.toStringValue() case final text?) {
       return _address(_string(text).symbol);
     }
     final general = kind == _Value.managed;
     if (value.toBoolValue() case final flag?) {
-      if (kind == _Value.boolean) return _bits(flag ? 1 : 0);
+      if (!general) return _bits(flag ? 1 : 0);
       _generalScalars.add(.boolean);
       return _bits(flag ? trueWord : falseWord);
     }
@@ -90,18 +78,11 @@ extension on LibraryMir {
       _generalScalars.add(.floating);
       return _address(_constants.add(_generalTags.floating, [bits]));
     }
-    return _constantObject(_constantClass(value), value, general: general);
-  }
-
-  _Class _constantClass(DartObject value) {
     final type = value.type;
     if (type is! InterfaceType || type.typeArguments.isNotEmpty) {
       throw const _OutsideSlice();
     }
-    return _objects.of(type.element);
-  }
-
-  _Word _constantObject(_Class c, DartObject value, {bool general = false}) {
+    final c = _objects.of(type.element);
     if (general) _generalClasses.add(c);
     if (c.element is EnumElement) {
       if (value.variable
@@ -114,7 +95,6 @@ extension on LibraryMir {
   }
 
   _Word _instanceData(_Class c, DartObject value) {
-    _objects.created.add(c);
     final fields = <_Word>[];
     final names = <String>{};
     for (final field in c.fields.keys) {
@@ -123,29 +103,23 @@ extension on LibraryMir {
       if (!names.add(field.name!)) throw const _OutsideSlice();
       final data = value.getField(field.name!);
       if (data == null) throw const _OutsideSlice();
-      fields.addAll(_constantField(data, _objects.fieldKind(field)));
+      fields.add(_constantField(data, _objects.fieldKind(field)!));
     }
     return _address(_constants.add(c.tag, fields));
   }
 }
 
 extension on _Builder {
-  /// A constant has the kind of its value, whatever its variable declares.
-  _Typed _constant(DartObject? value) {
-    if (value == null) throw const _OutsideSlice();
-    if (value.isNull) return _null;
-    if (value.toBoolValue() case final flag?) return _flag(flag);
-    if (value.toIntValue() case final n?) return _number(n);
-    if (value.toDoubleValue() case final n?) return _double(n);
-    if (!executable) throw const _OutsideSlice();
-    if (value.toStringValue() case final text?) return _text(text);
-    final c = sources._constantClass(value);
-    final word = sources._constantObject(c, value);
-    return .of(c.type, _define(ConstantReference(word.reference!)));
+  ValueId _constant(DartObject? value, _Kind? kind) {
+    if (value == null || kind == null || !_representable(kind)) {
+      throw const _OutsideSlice();
+    }
+    if (value.isNull) return _define(NullLiteral());
+    if (value.toStringValue() case final text?) return _stringConstant(text);
+    final word = sources._constantField(value, kind);
+    if (word.reference case final symbol?) {
+      return _define(ConstantReference(symbol));
+    }
+    return _define(IntLiteral(word.bits));
   }
-
-  _Typed _enumValue(FieldElement field) => .of(
-    objects.of(field.enclosingElement as EnumElement).type,
-    _define(ConstantReference(sources._enumConstant(field))),
-  );
 }

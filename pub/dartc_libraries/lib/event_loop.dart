@@ -120,8 +120,14 @@ void _sink(Alarm alarm) {
 
 /// Waits for descriptors, processes, signals or other isolates.
 abstract class EventSource() {
+  var _awaited = 0;
+
   /// Whether something can still happen, so that the program must wait.
-  bool get isActive;
+  bool get isActive => _awaited > 0;
+
+  /// Counts one more thing that the program waits for.
+  void begin() => _awaited++;
+  void end() => _awaited--;
 
   /// Handles what is ready. Waits until something is, but no longer than
   /// [nanoseconds] if it is not negative.
@@ -145,6 +151,9 @@ void _noticeCollections() {
   _collections = count;
   handle();
 }
+
+/// What the program ends with once nothing is left to do.
+var exitStatus = 0;
 
 /// Runs until nothing is left to do.
 void runEventLoop() {

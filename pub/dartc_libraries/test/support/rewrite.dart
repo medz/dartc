@@ -258,8 +258,7 @@ final class _Rewriter(
     final mode = _modeOf(node.element);
     final parent = node.parent;
     final names = switch (parent) {
-      ExtendsClause() => mode != _Mode.extension,
-      ImplementsClause() || WithClause() => true,
+      ExtendsClause() || ImplementsClause() || WithClause() => true,
       MixinOnClause() || ClassTypeAlias() => true,
       ConstructorName(:final element?) =>
         mode != _Mode.extension || _isWritten(element),

@@ -120,12 +120,14 @@ void main() => print((one(), nothing));
   });
 
   test('our dart: libraries have bodies, std gives declarations', () async {
-    final path = _write('main.dart', "import 'dart:io';\nvoid main() {}\n");
+    final path = _write('main.dart', "import 'dart:isolate';\nvoid main() {}\n");
     final program = await Program.load(path, _standard);
-    final (:libraries, :read) = program.standard;
-    final core = libraries.singleWhere((library) => library.isDartCore);
-    expect(await read(core), isNotEmpty);
-    expect(libraries.map((l) => '${l.uri}'), isNot(contains('dart:io')));
+    final libraries = {
+      for (final library in program.library.firstFragment.importedLibraries)
+        '${library.uri}': await program.bodiesOf(library),
+    };
+    expect(libraries['dart:core'], isNotEmpty);
+    expect(libraries['dart:isolate'], isEmpty);
   });
 
   test('packed libraries keep their code and its lines', () async {
@@ -136,7 +138,7 @@ void main() => print((one(), nothing));
       final program = await Program.load(path, libraries);
       final core = program.library.firstFragment.importedLibraries.single;
       return [
-        for (final unit in await program.standard.read(core))
+        for (final unit in await program.bodiesOf(core))
           for (final declaration in unit.declarations)
             unit.lineInfo
                 .getLocation(

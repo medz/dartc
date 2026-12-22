@@ -49,7 +49,6 @@ final environment = readEnvironment();
 
 /// The current directory, or null if it is gone or out of reach.
 String? readCurrentDirectory() {
-  const outOfRange = 34;
   for (var size = 256; ; size *= 2) {
     final bytes = Bytes(size);
     final int result;
@@ -59,12 +58,8 @@ String? readCurrentDirectory() {
     } else {
       result = systemCall(_Call.getCurrentDirectory, addressOf(bytes), size);
     }
-    if (result == -outOfRange) continue;
+    if (result == -ErrorCode.outOfRange) continue;
     if (result < 0) return null;
-    var length = 0;
-    while (bytes.getUint8(length) != 0) {
-      length++;
-    }
-    return textOf(bytes, 0, length);
+    return _textIn(bytes, 0);
   }
 }

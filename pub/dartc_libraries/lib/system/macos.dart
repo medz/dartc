@@ -1,5 +1,8 @@
 part of 'system.dart';
 
+/// The directory that relative paths start at, for the calls that take one.
+const _macCurrentDirectory = -2;
+
 // The functions of libSystem. Addresses are integers, because the memory
 // behind them may belong to the collector.
 
@@ -32,3 +35,178 @@ external void _tzset();
 
 @Native<IntPtr Function(IntPtr, IntPtr)>(symbol: 'localtime_r')
 external int _localtime(int time, int result);
+
+@Native<IntPtr Function(Int)>(symbol: 'strerror')
+external int _strerror(int code);
+
+@Native<IntPtr Function(Int, IntPtr, IntPtr)>(symbol: 'write')
+external int _write(int file, int buffer, int count);
+
+@Native<Int64 Function(Int, Int64, Int)>(symbol: 'lseek')
+external int _lseek(int file, int offset, int origin);
+
+@Native<Int Function(Int, Int64)>(symbol: 'ftruncate')
+external int _ftruncate(int file, int length);
+
+@Native<Int Function(Int)>(symbol: 'fsync')
+external int _fsync(int file);
+
+@Native<Int Function(Int, Int, VarArgs<(IntPtr,)>)>(symbol: 'fcntl')
+external int _fcntl(int file, int command, int argument);
+
+@Native<Int Function(Int, UnsignedLong, VarArgs<(IntPtr,)>)>(symbol: 'ioctl')
+external int _ioctl(int file, int request, int argument);
+
+@Native<Int Function(Int, IntPtr)>(symbol: 'fstat')
+external int _fstat(int file, int result);
+
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'stat')
+external int _stat(int path, int result);
+
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'lstat')
+external int _lstat(int path, int result);
+
+@Native<Int Function(Int, IntPtr, IntPtr, Int)>(symbol: 'utimensat')
+external int _utimensat(int directory, int path, int times, int flags);
+
+@Native<Int Function(IntPtr)>(symbol: 'unlink')
+external int _unlink(int path);
+
+@Native<Int Function(IntPtr)>(symbol: 'rmdir')
+external int _rmdir(int path);
+
+@Native<Int Function(IntPtr, UnsignedShort)>(symbol: 'mkdir')
+external int _mkdir(int path, int mode);
+
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'rename')
+external int _rename(int from, int to);
+
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'symlink')
+external int _symlink(int target, int path);
+
+@Native<IntPtr Function(IntPtr, IntPtr, IntPtr)>(symbol: 'readlink')
+external int _readlink(int path, int buffer, int size);
+
+@Native<IntPtr Function(IntPtr, IntPtr)>(symbol: 'realpath')
+external int _realpath(int path, int result);
+
+@Native<Int Function(IntPtr)>(symbol: 'chdir')
+external int _chdir(int path);
+
+@Native<Int Function(IntPtr)>(symbol: 'pipe')
+external int _pipe(int files);
+
+@Native<IntPtr Function(IntPtr)>(symbol: 'opendir')
+external int _opendir(int path);
+
+@Native<IntPtr Function(IntPtr)>(symbol: 'readdir')
+external int _readdir(int directory);
+
+@Native<Int Function(IntPtr)>(symbol: 'closedir')
+external int _closedir(int directory);
+
+@Native<Int Function(IntPtr, UnsignedInt, Int)>(symbol: 'poll')
+external int _poll(int entries, int count, int milliseconds);
+
+@Native<Int Function()>(symbol: 'kqueue')
+external int _kqueue();
+
+@Native<Int Function(Int, IntPtr, Int, IntPtr, Int, IntPtr)>(symbol: 'kevent')
+external int _kevent(
+  int queue,
+  int changes,
+  int changeCount,
+  int events,
+  int eventCount,
+  int time,
+);
+
+@Native<Int Function(Int, Int, IntPtr, UnsignedInt)>(symbol: 'fcopyfile')
+external int _fcopyfile(int from, int to, int state, int flags);
+
+@Native<Int Function()>(symbol: 'getpid')
+external int _getpid();
+
+@Native<Void Function(Int)>(symbol: 'exit')
+external void _exit(int status);
+
+@Native<Int Function(Int, Int)>(symbol: 'kill')
+external int _kill(int process, int signal);
+
+@Native<Int Function(Int, IntPtr, Int)>(symbol: 'waitpid')
+external int _waitpid(int process, int status, int options);
+
+@Native<IntPtr Function(Int, IntPtr)>(symbol: 'signal')
+external int _signal(int signal, int handler);
+
+@Native<Long Function(Int)>(symbol: 'sysconf')
+external int _sysconf(int name);
+
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'gethostname')
+external int _gethostname(int name, int size);
+
+@Native<Int Function(IntPtr, IntPtr, IntPtr, IntPtr, IntPtr)>(
+  symbol: 'sysctlbyname',
+)
+external int _sysctlbyname(
+  int name,
+  int value,
+  int size,
+  int newValue,
+  int newSize,
+);
+
+@Native<Int Function(IntPtr, IntPtr)>(symbol: '_NSGetExecutablePath')
+external int _executablePath(int path, int size);
+
+@Native<IntPtr Function()>(symbol: '_NSGetArgv')
+external int _argumentsPointer();
+
+@Native<Int Function(UnsignedInt, Int, IntPtr, IntPtr)>(symbol: 'task_info')
+external int _taskInfo(int task, int kind, int information, int count);
+
+@Native<Int Function(IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, IntPtr)>(
+  symbol: 'posix_spawn',
+)
+external int _posixSpawn(
+  int process,
+  int program,
+  int actions,
+  int attributes,
+  int arguments,
+  int environment,
+);
+
+@Native<Int Function(IntPtr)>(symbol: 'posix_spawn_file_actions_init')
+external int _posixSpawnFileActionsInit(int actions);
+
+@Native<Int Function(IntPtr)>(symbol: 'posix_spawn_file_actions_destroy')
+external int _posixSpawnFileActionsDestroy(int actions);
+
+@Native<Int Function(IntPtr, Int, Int)>(
+  symbol: 'posix_spawn_file_actions_adddup2',
+)
+external int _posixSpawnFileActionsAdddup2(int actions, int from, int to);
+
+@Native<Int Function(IntPtr, IntPtr)>(
+  symbol: 'posix_spawn_file_actions_addchdir_np',
+)
+external int _posixSpawnFileActionsAddchdir(int actions, int path);
+
+@Native<Int Function(IntPtr)>(symbol: 'posix_spawnattr_init')
+external int _posixSpawnattrInit(int attributes);
+
+@Native<Int Function(IntPtr)>(symbol: 'posix_spawnattr_destroy')
+external int _posixSpawnattrDestroy(int attributes);
+
+@Native<Int Function(IntPtr, Short)>(symbol: 'posix_spawnattr_setflags')
+external int _posixSpawnattrSetflags(int attributes, int flags);
+
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'posix_spawnattr_setsigdefault')
+external int _posixSpawnattrSetsigdefault(int attributes, int signals);
+
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'posix_spawnattr_setsigmask')
+external int _posixSpawnattrSetsigmask(int attributes, int signals);
+
+@Native<UnsignedInt>(symbol: 'mach_task_self_')
+external final int _ownTask;

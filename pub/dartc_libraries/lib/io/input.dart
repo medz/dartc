@@ -1,0 +1,107 @@
+part of 'io.dart';
+
+/// The most that one read gives.
+const _blockSize = 65536;
+
+/// Reads up to [most] bytes of what [file] has now. Gives an error code if it
+/// has none or fails, and no bytes at the end.
+(Uint8List, int) _readBlock(int file, [int most = _blockSize]) {
+  final bytes = Bytes(most);
+  final length = readFile(file, bytes, 0, most);
+  if (length <= 0) return (Uint8List(0), length);
+  // A small part must not keep the whole block.
+  final block = length > most >> 1
+      ? bytes
+      : (Bytes(length)..copy(0, bytes, 0, length));
+  return (listOf(block, length) as Uint8List, length);
+}
+
+/// What is left of [file], but no more than [most] bytes if that is not null.
+/// Closes the file at the end.
+Stream<List<int>> _inputOf(int file, String path, [int? most]) {
+  if (FileStatus.ofFile(file)?.kind == .file) {
+    return _fileInput(file, path, most);
+  }
+  final input = _Input(file, path).stream;
+  return most == null ? input : _limited(input, most);
+}
+
+/// The files of a file system are always ready, so that the wait is for the
+/// other events alone.
+Stream<List<int>> _fileInput(int file, String path, int? most) async* {
+  try {
+    var left = most ?? _blockSize;
+    while (left > 0) {
+      final (bytes, result) = await _later(
+        () => _readBlock(file, left < _blockSize ? left : _blockSize),
+      );
+      _checked(result, 'Cannot read file', path);
+      if (result == 0) return;
+      yield bytes;
+      if (most != null) left -= result;
+    }
+  } finally {
+    closeFile(file);
+  }
+}
+
+Stream<List<int>> _limited(Stream<List<int>> input, int most) async* {
+  var left = most;
+  if (left == 0) return;
+  await for (final bytes in input) {
+    if (bytes.length >= left) {
+      yield _bytesFrom(bytes, 0, left);
+      return;
+    }
+    yield bytes;
+    left -= bytes.length;
+  }
+}
+
+/// Reads a pipe, terminal or other device whenever it has something.
+final class _Input(
+  super.file,
+  final String _path, [
+
+  /// Whether the end of the stream closes the file. Others may still use the
+  /// standard input.
+  final bool _closes = true,
+]) extends Watcher {
+  late final _controller = StreamController<List<int>>(
+    onListen: _resume,
+    onPause: unwatch,
+    onResume: _resume,
+    onCancel: _end,
+    sync: true,
+  );
+
+  Stream<List<int>> get stream => _controller.stream;
+
+  var _isOver = false;
+
+  void _resume() {
+    if (!_isOver) watch(forReading: true, forWriting: false);
+  }
+
+  void _end() {
+    if (_isOver) return;
+    _isOver = true;
+    unwatch();
+    if (_closes) closeFile(file);
+  }
+
+  @override
+  void onReadable() {
+    final (bytes, result) = _readBlock(file);
+    if (result == -ErrorCode.again) return;
+    if (result > 0) return _controller.add(bytes);
+    _end();
+    if (result < 0) {
+      _controller.addError(_failure(-result, 'Cannot read file', _path));
+    }
+    _controller.close();
+  }
+
+  @override
+  void onWritable() {}
+}

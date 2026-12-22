@@ -60,7 +60,7 @@ bool _sameEffect(MirOp a, MirOp b, ValueId Function(ValueId) use) {
   final alike = switch ((a, b)) {
     (IntLiteral x, IntLiteral y) => x.value == y.value,
     (NullLiteral(), NullLiteral()) || (IsNull(), IsNull()) => true,
-    (BinaryWord x, BinaryWord y) => x.function == y.function,
+    (BinaryWord(), BinaryWord()) => a.runtimeType == b.runtimeType,
     (NewInstance x, NewInstance y) =>
       x.classTag == y.classTag &&
           x.fields == y.fields &&

@@ -93,6 +93,15 @@ final class ConvertFloat(final ValueId value, {required final bool narrow})
 
 final class SqrtF64(final ValueId value) extends ComputeOp;
 
+/// Scalar binary64 arithmetic. Each operation rounds separately, including
+/// a product whose result is added to another value.
+enum FloatArithmetic() {
+  add,
+  subtract,
+  multiply,
+  divide,
+}
+
 final class BinaryF64(
   final FloatArithmetic operation,
   final ValueId left,

@@ -80,7 +80,7 @@ final class LeafInliner(
       final id = f.declaration;
       if (id == root ||
           !f.signature.returnsReference ||
-          f.signature.returnsLanes ||
+          f.signature.carriesRecords ||
           _uses[id] != 1) {
         continue;
       }
@@ -160,7 +160,7 @@ final class LeafInliner(
   bool _movable(StaticCall call, _Leaf callee) =>
       _uses[call.target] == 1 &&
       !roots.contains(call.target) &&
-      !call.signature.returnsLanes &&
+      !call.signature.carriesRecords &&
       !(callee.loops && (plansThreads || (_shapes[callee.shape] ?? 0) > 1));
 
   /// Inlines bodies that take no more room than the call, or that no other
@@ -204,7 +204,7 @@ final class LeafInliner(
             case [BasicBlock(definitions: final inner, end: Return())]
             when (expose ||
                     id != tail ||
-                    op.signature.returnsLanes ||
+                    op.signature.carriesRecords ||
                     op.arguments.any(localCells.contains)) &&
                 (expose && _uses[op.target] == 1 ||
                     moves ||
@@ -373,12 +373,8 @@ final class _Leaf(final MirFunction body) {
     for (final b in body.blocks) {
       text.write('\n${label(b.id)}${b.parameters.map(number)}');
       for (final (id, op) in b.definitions) {
-        final kind = switch (op) {
-          IntLiteral(:final value) => value,
-          BinaryWord(:final function) => function,
-          _ => op.runtimeType,
-        };
-        text.write('${number(id)}=$kind');
+        final literal = op is IntLiteral ? op.value : '';
+        text.write('${number(id)}=${op.runtimeType}$literal');
         text.write('${op.inputs.map(number)}${op.callees}');
       }
       text.write('${b.end.inputs.map(number)}');

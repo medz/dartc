@@ -77,7 +77,7 @@ MirFunction constructInLoops(MirFunction body) {
 })?
 _constructedCalls(MirFunction body) {
   final signature = body.signature;
-  if (signature.returnsLanes ||
+  if (signature.carriesRecords ||
       !signature.returnsReference ||
       _makesFrameStorage(body)) {
     return null;
@@ -158,7 +158,7 @@ MirFunction? _countedConstruction(MirFunction body) {
   final entry = body.blocks.first;
   final signature = body.signature;
   if (entry.parameters.length != 1 ||
-      signature.returnsLanes ||
+      signature.carriesRecords ||
       !signature.returnsReference ||
       signature.references.isNotEmpty ||
       signature.doubles.isNotEmpty) {

@@ -7,7 +7,7 @@ final class _LayerSum(final int arity, final int leaf, final int inner) {
     if (body.parameters.length != 1 ||
         body.signature.returnsReference ||
         body.signature.returnsDouble ||
-        body.signature.returnsLanes ||
+        body.signature.carriesRecords ||
         body.signature.references.isEmpty) {
       return null;
     }

@@ -11,24 +11,22 @@ import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/system/c_string.dart';
 import 'package:dartc_libraries/system/calendar.dart';
 
+part 'directories.dart';
 part 'environment.dart';
+part 'errors.dart';
+part 'file_status.dart';
 part 'files.dart';
 part 'linux.dart';
 part 'macos.dart';
+part 'machine.dart';
+part 'polling.dart';
+part 'processes.dart';
 part 'random.dart';
+part 'signals.dart';
+part 'terminal.dart';
 part 'time_zone.dart';
 part 'zone_file.dart';
 part 'zone_rule.dart';
-
-/// Error codes that the libraries tell apart. Both systems share them.
-abstract final class ErrorCode() {
-  static const interrupted = 4;
-  static const exists = 17;
-}
-
-/// The outcome of a libSystem call that returned [result].
-int _checked(int result) =>
-    result < 0 ? -loadInt32(_errorLocation().address) : result;
 
 /// Waits for [nanoseconds], or less if a signal arrives.
 void sleep(int nanoseconds) {

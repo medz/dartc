@@ -235,7 +235,7 @@ bool _unsignedLines(CallInputs inputs) {
 /// either happens on the first invocation or can never happen.
 MirFunction? _producer(MirFunction f, Map<Declaration, int> projections) {
   final sig = f.signature;
-  if (sig.returnsLanes ||
+  if (sig.carriesRecords ||
       sig.returnsReference ||
       sig.returnsDouble ||
       sig.doubles.isNotEmpty) {

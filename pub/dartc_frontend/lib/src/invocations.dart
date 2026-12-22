@@ -14,9 +14,11 @@ final class _Invocation(
   final List<int?> names,
   final List<_Kind> kinds,
 ) implements _Kind {
-  @override
-  List<Lane> get lanes => const [.pointer];
-
+  bool traced(int i) => _referenceKind(kinds[i]) || kinds[i] == _Value.string;
+  late final references = [
+    for (var i = 0; i < kinds.length; i++)
+      if (traced(i)) i,
+  ];
   late final positional = [
     for (final (i, name) in names.indexed)
       if (name == null) i,
@@ -35,21 +37,18 @@ String _symbolText(SymbolLiteral node) {
   return parts.map((p) => p.lexeme).join('.');
 }
 
-/// The arguments of an Invocation by position or by name.
-final class _ArgumentView(final _Invocation shape, final String property)
-    implements _Kind {
-  @override
-  List<Lane> get lanes => const [.pointer];
-
-  @override
-  String get key => '${shape.key}.$property';
-}
+typedef _ArgumentView = ({
+  Expression invocation,
+  _Invocation shape,
+  String property,
+});
 
 extension on _Builder {
   /// [Ordinary method invocation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L14603-L14629)
-  _Typed _missing(
+  ValueId _missing(
     ExecutableElement handler,
-    _Typed receiver,
+    _Instances receivers,
+    ValueId receiver,
     String name,
     List<_Argument> args, {
     _Access access = .method,
@@ -57,12 +56,10 @@ extension on _Builder {
     if (executable && handler.library.isDartCore) _absentMember();
     if (handler.library.isInSdk ||
         handler.formalParameters.length != 1 ||
-        sources._declared(handler.formalParameters.single.type) !=
-            _Value.invocation ||
+        _valueType(handler.formalParameters.single.type) != _Value.invocation ||
         args.any(
-          (a) => executable
-              ? !_representable(a.value.kind)
-              : a.value.kind != _Value.integer,
+          (a) =>
+              executable ? !_representable(a.kind) : a.kind != _Value.integer,
         )) {
       throw const _OutsideSlice();
     }
@@ -73,78 +70,138 @@ extension on _Builder {
         for (final a in args)
           a.name == null ? null : objects.symbol(a.name!, element.library),
       ],
-      [for (final a in args) a.value.kind],
+      [for (final a in args) a.kind],
     );
     // A scalar-only invocation stays in the caller's frame. A handler
     // may pass it on or collect before reading any of the arguments.
-    final lanes = [for (final kind in shape.kinds) ...kind.lanes];
-    final refs = [
-      for (final (i, lane) in lanes.indexed)
-        if (lane.traced) i,
-    ];
+    final refs = shape.references;
     final tag = refs.isEmpty
         ? null
         : sources._traced((strong: refs, weak: null));
     final invocation = _define(
-      NewInstance(tag, lanes.length, storage: tag == null ? .frame : .heap),
+      NewInstance(tag, args.length, storage: tag == null ? .frame : .heap),
     );
-    final words = [for (final a in args) ...a.value.lanes];
-    for (final (i, lane) in lanes.indexed) {
-      _define(WriteField(invocation, i, words[i], reference: lane.traced));
+    for (final (i, a) in args.indexed) {
+      _define(WriteField(invocation, i, a.value, reference: shape.traced(i)));
     }
-    return _callMember(handler, receiver, [
-      (name: null, value: .of(shape, invocation)),
+    return _callMember(handler, receivers, receiver, [
+      (name: null, kind: shape, value: invocation),
     ]);
   }
 
-  _Typed? _invocationProperty(_Invocation shape, _Typed value, String name) =>
-      switch (name) {
-        'memberName' => .of(_Value.symbol, _literal(shape.member)),
-        'isMethod' => _flag(shape.access == .method),
-        'isGetter' => _flag(shape.access == .getter),
-        'isSetter' => _flag(shape.access == .setter),
-        'isAccessor' => _flag(shape.access != .method),
-        'positionalArguments' ||
-        'namedArguments' ||
-        'typeArguments' => value.as(_ArgumentView(shape, name)),
-        _ => null,
-      };
+  _Kind? _dynamicKind(Expression node) {
+    if (node is MethodInvocation && _isApply(node)) {
+      final fn = node.argumentList.arguments.firstOrNull?.argumentExpression;
+      if (fn != null) {
+        if (_kind(fn) case final _Functions f) return _invokedKind(f);
+      }
+    }
+    if (node is IndexExpression) {
+      final view = _view(node.target);
+      if (view == null) return null;
+      final i = _argumentIndex(view, node.index);
+      return i == null ? _Value.nullValue : view.shape.kinds[i];
+    }
+    if (node case MethodInvocation(target: final target?)) {
+      final kind = _kind(target);
+      if (kind is _Instances) {
+        final results = {
+          for (final c in kind.classes) _functionResult(_lookupMethod(c, node)),
+        };
+        if (results.length == 1 && results.single != _Value.dynamicValue) {
+          return results.single;
+        }
+      }
+    }
+    if (executable &&
+        (node is MethodInvocation ||
+            node is BinaryExpression && node.operator.lexeme == '??' ||
+            node is PropertyAccess ||
+            node is PrefixedIdentifier ||
+            node is SimpleIdentifier && node.element is GetterElement)) {
+      return _Value.managed;
+    }
+    return null;
+  }
 
-  _Typed? _viewProperty(_ArgumentView view, String name) {
+  _ArgumentView? _view(Expression? node) {
+    if (node is ParenthesizedExpression) return _view(node.expression);
+    if (node is! PrefixedIdentifier &&
+        (node is! PropertyAccess || node.isNullAware)) {
+      return null;
+    }
+    final (target, member) = _property(node!);
+    if (target == null) return null;
+    final shape = _kind(target);
+    if (shape is! _Invocation ||
+        !const {
+          'positionalArguments',
+          'namedArguments',
+          'typeArguments',
+        }.contains(member.name)) {
+      return null;
+    }
+    return (invocation: target, shape: shape, property: member.name);
+  }
+
+  int? _argumentIndex(_ArgumentView view, Expression index) {
+    if (view.property == 'namedArguments' && index is SymbolLiteral) {
+      return view.shape.named[objects.symbol(
+        _symbolText(index),
+        element.library,
+      )];
+    }
+    if (view.property == 'positionalArguments' && index is IntegerLiteral) {
+      final n = index.value;
+      if (n != null && n >= 0 && n < view.shape.positional.length) {
+        return view.shape.positional[n];
+      }
+    }
+    throw const _OutsideSlice();
+  }
+
+  ValueId _invocationIndex(IndexExpression index) {
+    final view = _view(index.target);
+    if (view == null || index.isNullAware) throw const _OutsideSlice();
+    final receiver = _expression(view.invocation);
+    final slot = _argumentIndex(view, index.index);
+    return _define(
+      slot == null
+          ? NullLiteral()
+          : ReadField(receiver, slot, reference: view.shape.traced(slot)),
+    );
+  }
+
+  ValueId? _invocationProperty(Expression target, String name) {
+    if (_kind(target) case final _Invocation shape) {
+      _expression(target);
+      return _define(
+        IntLiteral(switch (name) {
+          'memberName' => shape.member,
+          'isMethod' => shape.access == .method ? 1 : 0,
+          'isGetter' => shape.access == .getter ? 1 : 0,
+          'isSetter' => shape.access == .setter ? 1 : 0,
+          'isAccessor' => shape.access != .method ? 1 : 0,
+          _ => throw const _OutsideSlice(),
+        }),
+      );
+    }
+    final view = _view(target);
+    if (view == null) return null;
+    _expression(view.invocation);
     final count = switch (view.property) {
       'namedArguments' => view.shape.named.length,
       'positionalArguments' => view.shape.positional.length,
       _ => 0,
     };
-    return switch (name) {
-      'length' => _number(count),
-      'isEmpty' => _flag(count == 0),
-      'isNotEmpty' => _flag(count != 0),
-      _ => null,
-    };
-  }
-
-  /// The argument that a literal [index] selects. A name that the call did
-  /// not give reads as null.
-  _Typed _viewed(_ArgumentView view, _Typed value, Expression index) {
-    final shape = view.shape;
-    int? slot;
-    if (view.property == 'namedArguments' && index is SymbolLiteral) {
-      slot = shape.named[objects.symbol(_symbolText(index), element.library)];
-      if (slot == null) return _null;
-    } else if (view.property == 'positionalArguments' &&
-        index is IntegerLiteral) {
-      slot = shape.positional.elementAtOrNull(index.value ?? -1);
-    }
-    if (slot == null) throw const _OutsideSlice();
-    final first = shape.kinds
-        .take(slot)
-        .fold(0, (n, kind) => n + kind.lanes.length);
-    final kind = shape.kinds[slot];
-    return _Typed(kind, [
-      for (final (i, lane) in kind.lanes.indexed)
-        _define(ReadField(value.word, first + i, reference: lane.traced)),
-    ]);
+    return _define(
+      IntLiteral(switch (name) {
+        'length' => count,
+        'isEmpty' => count == 0 ? 1 : 0,
+        'isNotEmpty' => count == 0 ? 0 : 1,
+        _ => throw const _OutsideSlice(),
+      }),
+    );
   }
 }
 
@@ -153,18 +210,18 @@ extension on _Builder {
 extension on _Builder {
   Never _absentMember() => _callError(.missingMethod, 'NoSuchMethodError');
 
-  _Typed _dynamicTargets(
-    _Typed receiver,
+  _Instances _dynamicTargets(
+    _Kind? kind,
+    ValueId receiver,
     ExecutableElement? Function(InterfaceElement) member,
   ) {
-    final kind = receiver.kind;
     final provider = element.library.typeProvider;
-    if (_coreType(kind) case final core?) {
-      if (member(core.element) != null) throw const _OutsideSlice();
+    if (kind is! _Instances && kind != _Value.managed) {
+      final core = _coreType(kind);
+      if (core == null || member(core.element) != null) {
+        throw const _OutsideSlice();
+      }
       _absentMember();
-    }
-    if (kind is! _Instances && !_representable(kind)) {
-      throw const _OutsideSlice();
     }
     for (final type in [
       if (kind is! _Instances || kind.nullable) provider.nullType,
@@ -178,26 +235,26 @@ extension on _Builder {
       if (member(type.element) != null) throw const _OutsideSlice();
     }
     final selected = <_Class>[];
-    for (final c in kind is _Instances ? kind.classes : _possible) {
+    for (final c
+        in kind is _Instances ? kind.classes : objects.classes.values) {
       if (c.element case ClassElement(isAbstract: true)) continue;
       if (member(c.element) != null) {
         selected.add(c);
       }
     }
     if (selected.isEmpty) _absentMember();
-    final word = _toGeneral(receiver).word;
     if (kind is! _Instances ||
         kind.nullable ||
         kind.classes.length != selected.length) {
-      final tag = _define(ValueTag(word, _tags));
-      var found = _literal(0);
+      final tag = _define(ValueTag(receiver, _tags));
+      var found = _define(IntLiteral(0));
       for (final c in selected) {
-        final match = _define(WordEquals(tag, _literal(c.tag)));
+        final match = _define(WordEquals(tag, _define(IntLiteral(c.tag))));
         found = _define(IntAdd(found, match));
       }
       _require(found, .missingMethod, 'NoSuchMethodError');
     }
-    return .of(_Instances(selected), word);
+    return _Instances(selected);
   }
 
   MethodElement? _handler(InterfaceElement e) {
@@ -215,8 +272,10 @@ extension on _Builder {
           ) !=
           null;
 
-  /// Evaluate the arguments before looking up the method.
-  _Typed _dynamicMethod(_Typed receiver, MethodInvocation node) {
+  /// Evaluate the receiver and arguments before looking up the method.
+  ValueId _dynamicMethod(MethodInvocation node) {
+    final target = node.target!;
+    final receiver = _expression(target);
     final args = _arguments(node.argumentList);
     final name = node.methodName.name;
     MethodElement? method(InterfaceElement e) {
@@ -232,20 +291,25 @@ extension on _Builder {
       return _handler(e);
     }
 
-    return _dispatch(
-      _dynamicTargets(receiver, method),
-      (c) => method(c)!,
-      (m, self) => _applies(m, node)
-          ? _callMember(m, self, args, dynamicCall: true)
-          : _missing(m, self, name, args),
-    );
+    final domain = _dynamicTargets(_kind(target), receiver, method);
+    return _dispatch(domain, receiver, (c) => method(c.element)!, (m, types) {
+      final value = _applies(m, node)
+          ? _callMember(m, types, receiver, args, dynamicCall: true)
+          : _missing(m, types, receiver, name, args);
+      return _adjustResult(m, value, _kind(node));
+    });
   }
 
   /// [Getter lookup](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15113-L15135)
   /// [Setter lookup](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15936-L15957)
-  _Typed _dynamicField(_Typed receiver, String name, [_Typed? value]) {
+  ValueId _dynamicField(Expression source, String name, [Expression? rhs]) {
+    if (source.staticType is! DynamicType) throw const _OutsideSlice();
+    final receiver = _expression(source);
+    final kind = rhs == null ? _Value.integer : _kind(rhs);
+    if (kind == null) throw const _OutsideSlice();
+    final value = rhs == null ? null : _expression(rhs);
     ExecutableElement? field(InterfaceElement e) {
-      if (value != null) {
+      if (rhs != null) {
         return e.lookUpSetter(name: name, library: element.library) ??
             _handler(e);
       }
@@ -258,14 +322,25 @@ extension on _Builder {
       return get ?? _handler(e);
     }
 
-    return _dispatch(
-      _dynamicTargets(receiver, field),
-      (c) => field(c)!,
-      (accessor, self) => accessor is PropertyAccessorElement
-          ? _access(accessor, self, value)
-          : _missing(accessor, self, name, [
-              if (value != null) (name: null, value: value),
-            ], access: value == null ? .getter : .setter),
-    );
+    final domain = _dynamicTargets(_kind(source), receiver, field);
+    return _dispatch(domain, receiver, (c) => field(c.element)!, (
+      accessor,
+      types,
+    ) {
+      if (accessor is PropertyAccessorElement) {
+        return _accessor(
+          accessor,
+          types,
+          receiver,
+          _Value.managed,
+          value,
+          kind,
+        );
+      }
+      final result = _missing(accessor, types, receiver, name, [
+        if (value != null) (name: null, kind: kind, value: value),
+      ], access: value == null ? .getter : .setter);
+      return value ?? _adjustResult(accessor, result, _Value.managed);
+    });
   }
 }

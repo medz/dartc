@@ -4,8 +4,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:dartc_ir/lir.dart' show ProductMode;
-import 'package:dartc_ir/ssa.dart' show FloatArithmetic;
+import 'package:dartc_ir/lir.dart' show FloatArithmetic, ProductMode;
 
 /// Both emitters write instruction words in little-endian order.
 Uint8List instructionBytes(List<int> words) {

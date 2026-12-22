@@ -20,7 +20,7 @@ extension MemberCalls on LeafInliner {
     ];
     final guards = {
       for (final f in _bodies.values)
-        if (!f.signature.returnsLanes &&
+        if (!f.signature.carriesRecords &&
             f.signature.references.isNotEmpty &&
             _uses[f.declaration] == 1 &&
             !f.callees.contains(f.declaration) &&
@@ -95,7 +95,7 @@ bool _smallRead(MirFunction f) {
 }
 
 bool _member(MirFunction f, Set<Declaration> initialized, bool bindings) {
-  if (f.signature.returnsLanes) return false;
+  if (f.signature.carriesRecords) return false;
   final wraps =
       f.signature.returnsReference &&
       f.blocks.any((b) => b.definitions.any((d) => d.$2 is ToGeneral));

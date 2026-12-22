@@ -23,10 +23,10 @@ extension on _Builder {
     // Constructing a stopped watch reads no clock. A cascade can have a
     // visible start time, so it cannot be moved ahead of a late read.
     if (init is CascadeExpression && v.isLate) throw const _OutsideSlice();
-    final area = _define(NewCells(3)), zero = _literal(0);
+    final area = _define(NewCells(3)), zero = _define(IntLiteral(0));
     _define(WriteCell(area, 0, zero));
     _define(WriteCell(area, 2, zero));
-    _bind(v, .of(_Value.watch, area));
+    (_watches ??= {})[v] = area;
     if (init is CascadeExpression) {
       for (final section in init.cascadeSections) {
         if (section is! MethodInvocation ||
@@ -35,9 +35,7 @@ extension on _Builder {
             section.argumentList.arguments.isNotEmpty) {
           throw const _OutsideSlice();
         }
-        if (_controlWatch(area, section.methodName.name) == null) {
-          throw const _OutsideSlice();
-        }
+        _controlWatch(area, section.methodName.name);
       }
     }
     return true;
@@ -52,57 +50,80 @@ extension on _Builder {
     return _define(IntAdd(previous, delta));
   }
 
-  _Typed? _controlWatch(ValueId area, String operation) {
+  ValueId _controlWatch(ValueId area, String operation) {
     final running = _define(ReadCell(area, 2));
-    final zero = _literal(0);
+    final zero = _define(IntLiteral(0));
     switch (operation) {
       case 'start':
-        return _choose(running, () => _null, () {
+        return _choose(running, () => zero, () {
           _define(WriteCell(area, 1, _sampleTime()));
-          _define(WriteCell(area, 2, _literal(1)));
-          return _null;
+          _define(WriteCell(area, 2, _define(IntLiteral(1))));
+          return zero;
         });
       case 'stop':
         return _choose(running, () {
           _define(WriteCell(area, 0, _runningTime(area)));
           _define(WriteCell(area, 2, zero));
-          return _null;
-        }, () => _null);
+          return zero;
+        }, () => zero);
       case 'reset':
         _define(WriteCell(area, 0, zero));
         return _choose(running, () {
           _define(WriteCell(area, 1, _sampleTime()));
-          return _null;
-        }, () => _null);
+          return zero;
+        }, () => zero);
       default:
-        return null;
+        throw const _OutsideSlice();
     }
   }
 
-  _Typed? _watched(ValueId area, String name) {
-    if (name == 'frequency') return _number(ticksPerSecond);
-    final running = _define(ReadCell(area, 2));
-    if (name == 'isRunning') return _boolean(running);
-    final divisor = switch (name) {
-      'elapsedTicks' => 1,
-      'elapsedMicroseconds' => 1000,
-      'elapsedMilliseconds' => 1000000,
-      _ => null,
+  ValueId? _watchAccess(Expression node) {
+    final (receiver, member) = switch (node) {
+      PrefixedIdentifier(:final prefix, :final identifier) => (
+        prefix,
+        identifier,
+      ),
+      PropertyAccess(target: final SimpleIdentifier v, :final propertyName) => (
+        v,
+        propertyName,
+      ),
+      MethodInvocation(target: final SimpleIdentifier v, :final methodName)
+          when !node.isCascaded &&
+              !node.isNullAware &&
+              node.argumentList.arguments.isEmpty =>
+        (v, methodName),
+      _ => (null, null),
     };
-    if (divisor == null) return null;
+    if (receiver == null || member?.element?.library?.isDartCore != true) {
+      return null;
+    }
+    final area = _watches![receiver.element];
+    if (area == null) return null;
+    final name = member!.name;
+    if (node is MethodInvocation) return _controlWatch(area, name);
+    if (name == 'frequency') return _define(IntLiteral(ticksPerSecond));
+    final running = _define(ReadCell(area, 2));
+    if (name == 'isRunning') return running;
     final ticks = _choose(
       running,
-      () => _integer(_runningTime(area)),
-      () => _integer(_define(ReadCell(area, 0))),
+      () => _runningTime(area),
+      () => _define(ReadCell(area, 0)),
     );
-    return divisor == 1
-        ? ticks
-        : _integer(_define(IntQuotient(ticks.word, _literal(divisor))));
+    return switch (name) {
+      'elapsedTicks' => ticks,
+      'elapsedMicroseconds' => _define(
+        IntQuotient(ticks, _define(IntLiteral(1000))),
+      ),
+      'elapsedMilliseconds' => _define(
+        IntQuotient(ticks, _define(IntLiteral(1000000))),
+      ),
+      _ => throw const _OutsideSlice(),
+    };
   }
 
   /// Stdout is a blocking sink. Write an int through the same decimal
   /// formatter and partial-write handling as a line on standard output.
-  _Typed? _stderrLine(MethodInvocation node) {
+  ValueId? _stderrLine(MethodInvocation node) {
     if (node.methodName.name != 'writeln' ||
         node.isCascaded ||
         node.isNullAware ||
@@ -119,12 +140,13 @@ extension on _Builder {
         getter.name != 'stderr' ||
         getter.enclosingElement is! LibraryElement ||
         getter.library.uri.toString() != 'dart:io' ||
-        !_directReceiver(target is PrefixedIdentifier ? target.prefix : null)) {
+        !_directBinding(target!)) {
       return null;
     }
-    final value = _arguments(node.argumentList).single.value;
-    if (value.kind != _Value.integer) throw const _OutsideSlice();
-    _define(StaticCall(errorNumber, [value.word]));
-    return _null;
+    if (node.argumentList.arguments case [final Expression arg]
+        when _kind(arg) == _Value.integer) {
+      return _define(StaticCall(errorNumber, [_expression(arg)]));
+    }
+    throw const _OutsideSlice();
   }
 }

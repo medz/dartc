@@ -54,7 +54,6 @@ void main() {
   test('observed affine steps can share one running difference', _prefixes);
   test('a reference stays live once the container escapes', _references);
   test('a new receiver is non-null after forwarding its field', _assertion);
-  test('a field that a loop writes becomes a value of the loop', _loopObject);
   test('a dispatched read survives only independent stores', _dispatch);
   test('all paths must agree on a fresh field', _freshJoin);
   test('only a shared tag survives a constant join', _constantTags);
@@ -240,39 +239,11 @@ void _references() {
       Return(v(3)),
     ),
   ]);
-  final local = dissolveObjects(chain(false), maxValues: 9).blocks.single;
+  final local = promotePrivateFields(chain(false), {4}).blocks.single;
   expect(local.definitions, isEmpty);
   expect((local.end as Return).value, v(0));
   final escaped = chain(true);
-  expect(dissolveObjects(escaped, maxValues: 9), same(escaped));
-}
-
-void _loopObject() {
-  const v = ValueId.new, b = BlockId.new;
-  MirFunction loop(bool escape) => MirFunction(_sum, [
-    BasicBlock(
-      b(0),
-      [v(0)],
-      [(v(1), NewInstance(4, 1)), (v(2), WriteField(v(1), 0, v(0)))],
-      Jump(Edge(b(1))),
-    ),
-    BasicBlock(b(1), [], [
-      (v(3), ReadField(v(1), 0)),
-    ], Branch(v(3), Edge(b(2)), Edge(b(3)))),
-    BasicBlock(b(2), [], [
-      (v(4), StaticCall(_sum, [escape ? v(1) : v(3)])),
-      (v(5), WriteField(v(1), 0, v(4))),
-    ], Jump(Edge(b(1)))),
-    BasicBlock(b(3), [], [(v(6), ClassTag(v(1)))], Return(v(6))),
-  ]);
-  final local = dissolveObjects(loop(false), maxValues: 20);
-  final ops = local.indexDefinitions();
-  expect(ops.values.whereType<NewInstance>(), isEmpty);
-  expect(local.blocks[1].parameters, hasLength(1));
-  expect((local.blocks[2].end as Jump).edge.arguments, [v(4)]);
-  expect((ops[v(6)] as IntLiteral).value, 4);
-  final escaped = loop(true);
-  expect(dissolveObjects(escaped, maxValues: 20), same(escaped));
+  expect(promotePrivateFields(escaped, {4}), same(escaped));
 }
 
 void _assertion() {
@@ -296,14 +267,10 @@ void _assertion() {
     BasicBlock(b(1), [], [(v(9), ReadField(v(5), 0))], Return(v(9))),
     BasicBlock(b(2), [], [(v(10), IntLiteral(-1))], Return(v(10))),
   ]);
-  final local = dissolveObjects(
-    read(true),
-    maxValues: 20,
-  ).optimize().blocks.single;
+  final local = promotePrivateFields(read(true), {4}).blocks.single;
   expect(local.definitions, isEmpty);
   expect((local.end as Return).value, v(0));
-  final unknown = dissolveObjects(read(false), maxValues: 20).optimize();
-  expect(unknown.blocks, hasLength(3));
+  expect(promotePrivateFields(read(false), {4}).blocks, hasLength(3));
 }
 
 void _dispatch() {

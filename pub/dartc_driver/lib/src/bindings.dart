@@ -42,11 +42,14 @@ extension _BindingPlan on ObjectPlan {
           if (e.value.constant != null) e.key,
       },
     );
+    final private = _mir.classTags.toSet();
+    final captures = _mir.captureTags.toSet();
     locals.updateAll((id, body) {
-      final local = dissolveObjects(body, maxValues: _maxInlined);
-      final f = _mir.generalTags == null
+      final local = promoteCaptures(body, captures, maxValues: _maxInlined);
+      final projected = _mir.generalTags == null
           ? local
           : projectGeneralWords(local, locals, (s) => _mir.constants[s]?.tag);
+      final f = promotePrivateFields(projected, private);
       if (!identical(f, bodies[id])) {
         _code._verifyMir(f, .libraryOptimization, structured: true);
       }

@@ -1,13 +1,7 @@
 class Cell(var Object? value);
 
-// The returned Cell has no other owner once this call returns. The loop keeps
-// it a call, whose result has to be allocated.
-Object? make(int n) {
-  while (n < 0) {
-    n = -n;
-  }
-  return Cell(n);
-}
+// The returned Cell has no other owner once this call returns.
+Object? make(int n) => Cell(n);
 
 int decode(Object? x) => (x as Cell).value as int;
 

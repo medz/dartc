@@ -1,53 +1,259 @@
 part of 'system.dart';
 
-/// How a file is opened. The systems differ in all but the first.
+/// How a file is opened. The systems differ in all but the first three.
 abstract final class OpenFlags() {
   static const read = 0;
+  static const write = 1;
+  static const readWrite = 2;
+  static int get create => isMacOS ? 0x200 : 0x40;
+  static int get exclusive => isMacOS ? 0x800 : 0x80;
+  static int get truncate => isMacOS ? 0x400 : 0x200;
+  static int get append => isMacOS ? 8 : 0x400;
+  static int get nonBlocking => isMacOS ? 4 : 0x800;
   static int get closeOnExec => isMacOS ? 0x1000000 : 0x80000;
+
+  /// Refuses what is no directory.
+  static int get directory => isMacOS
+      ? 0x100000
+      : isArm64
+      ? 0x4000
+      : 0x10000;
 }
 
-int openFile(Bytes path, int flags, [int mode = 0]) => isMacOS
-    ? _checked(_open(addressOf(path), flags, mode))
-    : systemCall(
-        _Call.openAt,
-        _linuxCurrentDirectory,
-        addressOf(path),
-        flags,
-        mode,
-      );
+/// Opens the file at [path]. No other program that this one starts gets it.
+int openFile(Bytes path, int flags, [int mode = 0]) {
+  final all = flags | OpenFlags.closeOnExec;
+  return _retried(
+    () => isMacOS
+        ? _checked(_open(addressOf(path), all, mode))
+        : systemCall(
+            _Call.openAt,
+            _linuxCurrentDirectory,
+            addressOf(path),
+            all,
+            mode,
+          ),
+  );
+}
 
 int closeFile(int file) =>
     isMacOS ? _checked(_close(file)) : systemCall(_Call.close, file);
 
 /// Reads up to [count] bytes to [at] in [bytes]. Gives 0 at the end.
-int readFile(int file, Bytes bytes, int at, int count) {
-  while (true) {
-    final result = isMacOS
-        ? _checked(_read(file, addressOf(bytes) + at, count))
-        : systemCall(_Call.read, file, addressOf(bytes) + at, count);
-    if (result != -ErrorCode.interrupted) return result;
+int readFile(int file, Bytes bytes, int at, int count) => _retried(
+  () => isMacOS
+      ? _checked(_read(file, addressOf(bytes) + at, count))
+      : systemCall(_Call.read, file, addressOf(bytes) + at, count),
+);
+
+/// Writes up to [count] bytes from [at] in [bytes] and gives their number.
+int writeFile(int file, Bytes bytes, int at, int count) => _retried(
+  () => isMacOS
+      ? _checked(_write(file, addressOf(bytes) + at, count))
+      : systemCall(_Call.write, file, addressOf(bytes) + at, count),
+);
+
+/// Writes all [count] bytes to a file that waits for them. Gives 0.
+int writeWholeFile(int file, Bytes bytes, int at, int count) {
+  for (var done = 0; done < count;) {
+    final result = writeFile(file, bytes, at + done, count - done);
+    if (result == -ErrorCode.again) {
+      waitForFile(file, forWriting: true);
+    } else if (result < 0) {
+      return result;
+    } else {
+      done += result;
+    }
   }
+  return 0;
+}
+
+enum SeekFrom() {
+  start,
+  current,
+  end,
+}
+
+int seekFile(int file, int offset, SeekFrom from) => isMacOS
+    ? _checked(_lseek(file, offset, from.index))
+    : systemCall(_Call.seek, file, offset, from.index);
+
+int truncateFile(int file, int length) => _retried(
+  () => isMacOS
+      ? _checked(_ftruncate(file, length))
+      : systemCall(_Call.truncate, file, length),
+);
+
+/// Waits until the device has what was written.
+int synchronizeFile(int file) => _retried(
+  () => isMacOS ? _checked(_fsync(file)) : systemCall(_Call.synchronize, file),
+);
+
+int _control(int file, int command, int argument) => isMacOS
+    ? _checked(_fcntl(file, command, argument))
+    : systemCall(_Call.control, file, command, argument);
+
+int setNonBlocking(int file, {required bool isNonBlocking}) {
+  const getFlags = 3;
+  const setFlags = 4;
+  final flags = _control(file, getFlags, 0);
+  if (flags < 0) return flags;
+  final flag = OpenFlags.nonBlocking;
+  return _control(file, setFlags, isNonBlocking ? flags | flag : flags & ~flag);
+}
+
+enum LockKind() {
+  shared,
+  exclusive,
+  none,
+}
+
+/// Locks [length] bytes from [start] for this process, or all after them if
+/// [length] is 0. Waits for others only if [waits].
+int lockFile(
+  int file,
+  LockKind kind,
+  int start,
+  int length, {
+  required bool waits,
+}) {
+  final Bytes lock;
+  final int command;
+  if (isMacOS) {
+    // off_t start, off_t length, pid_t, short type, short whence.
+    lock = Bytes(24)
+      ..set64(0, start)
+      ..set64(8, length)
+      ..set16(20, const [1, 3, 2][kind.index]);
+    command = waits ? 9 : 8;
+  } else {
+    // short type, short whence, off_t start, off_t length, pid_t.
+    lock = Bytes(32)
+      ..set16(0, kind.index)
+      ..set64(8, start)
+      ..set64(16, length);
+    command = waits ? 7 : 6;
+  }
+  return _retried(() => _control(file, command, addressOf(lock)));
+}
+
+/// Makes a pipe and gives the ends for reading and for writing, or an error in
+/// both.
+(int, int) makePipe() {
+  final files = Bytes(8);
+  final result = isMacOS
+      ? _checked(_pipe(addressOf(files)))
+      : systemCall(_Call.pipe, addressOf(files), OpenFlags.closeOnExec);
+  if (result < 0) return (result, result);
+  ignoreBrokenPipes();
+  final ends = (files.getInt32(0), files.getInt32(4));
+  if (isMacOS) {
+    const setFlags = 2;
+    _control(ends.$1, setFlags, 1);
+    _control(ends.$2, setFlags, 1);
+  }
+  return ends;
 }
 
 /// The whole file at [path] and how many bytes it has, or null if it cannot be
 /// read. For files of the system, some of which do not tell their size.
 (Bytes, int)? readSystemFile(String path) {
-  final file = openFile(
-    toCString(path),
-    OpenFlags.read | OpenFlags.closeOnExec,
-  );
+  final file = openFile(toCString(path), OpenFlags.read);
   if (file < 0) return null;
-  var bytes = Bytes(4096);
-  var length = 0;
-  while (true) {
-    final count = readFile(file, bytes, length, bytes.length - length);
-    if (count <= 0) {
-      closeFile(file);
-      return count < 0 ? null : (bytes, length);
+  final contents = readRest(file, 4096);
+  closeFile(file);
+  return contents.$2 < 0 ? null : contents;
+}
+
+/// What is left of [file], and how many bytes that is or an error. [expected]
+/// tells how many are likely.
+(Bytes, int) readRest(int file, int expected) {
+  // One byte more finds the end without another block.
+  final contents = _Contents(file, expected + 1);
+  while (contents.readMore()) {
+    if (contents._isEmpty) waitForFile(file, forWriting: false);
+  }
+  return contents.result;
+}
+
+/// What is left of each of [files], which are read as they become ready.
+/// Closes them.
+List<(Bytes, int)> readAll(List<int> files) {
+  final all = [for (final file in files) _Contents(file, 4096)];
+  final open = [...all];
+  while (open.isNotEmpty) {
+    final entries = Bytes(8 * open.length);
+    for (final (i, contents) in open.indexed) {
+      entries
+        ..set32(8 * i, contents._file)
+        ..set16(8 * i + 4, _pollIn);
     }
-    length += count;
-    if (length == bytes.length) {
-      bytes = Bytes(2 * length)..copy(0, bytes, 0, length);
+    _waitForAny(entries);
+    for (var i = open.length - 1; i >= 0; i--) {
+      if (entries.getInt16(8 * i + 6) == 0 || open[i].readMore()) continue;
+      closeFile(open.removeAt(i)._file);
     }
   }
+  return [for (final contents in all) contents.result];
+}
+
+/// What was read of a file so far.
+final class _Contents(final int _file, int size) {
+  var _bytes = Bytes(size);
+  var _length = 0;
+  var _error = 0;
+
+  /// Whether the file had nothing at the last attempt.
+  var _isEmpty = false;
+
+  /// Reads once. False at the end or after an error.
+  bool readMore() {
+    if (_length == _bytes.length) {
+      final larger = _length < 65536 ? 65536 : 2 * _length;
+      _bytes = Bytes(larger)..copy(0, _bytes, 0, _length);
+    }
+    final count = readFile(_file, _bytes, _length, _bytes.length - _length);
+    _isEmpty = count == -ErrorCode.again;
+    if (_isEmpty) return true;
+    if (count < 0) _error = count;
+    if (count <= 0) return false;
+    _length += count;
+    return true;
+  }
+
+  (Bytes, int) get result => (_bytes, _error < 0 ? _error : _length);
+}
+
+/// Replaces what [target] holds by what [source] does.
+int copyContents(int source, int target) {
+  final result = truncateFile(target, 0);
+  if (result < 0) return result;
+  if (isMacOS) {
+    const onlyData = 8;
+    return _checked(_fcopyfile(source, target, 0, onlyData));
+  }
+  while (true) {
+    final count = systemCall(_Call.sendFile, target, source, 0, 1 << 30);
+    if (count <= 0) return count;
+  }
+}
+
+const _pollIn = 1;
+const _pollOut = 4;
+
+/// Waits until [file] can be read or written, for descriptors that do not wait
+/// themselves.
+void waitForFile(int file, {required bool forWriting}) => _waitForAny(
+  Bytes(8)
+    ..set32(0, file)
+    ..set16(4, forWriting ? _pollOut : _pollIn),
+);
+
+/// Waits for one of [entries]. Each is a `struct pollfd` with the file, the
+/// events to wait for and those that happened.
+void _waitForAny(Bytes entries) {
+  final count = entries.length >> 3;
+  isMacOS
+      ? _poll(addressOf(entries), count, -1)
+      : systemCall(_Call.poll, addressOf(entries), count, 0, 0);
 }

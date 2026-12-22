@@ -273,7 +273,7 @@ bool _returnsSum(Map<BlockId, BasicBlock<MirOp>> blocks, Edge edge) {
     if (a is! StaticCall || b is! StaticCall || a.target != b.target) continue;
     final target = bodies[a.target];
     if (target == null ||
-        target.signature.returnsLanes ||
+        target.signature.carriesRecords ||
         target.signature.returnsReference ||
         target.signature.references.isNotEmpty) {
       continue;

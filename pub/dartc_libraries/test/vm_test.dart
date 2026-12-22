@@ -6,13 +6,19 @@ import 'support/vm.dart';
 
 /// Runs each file in test/vm against our libraries on the Dart VM.
 Future<void> main() async {
-  final config = await openOnVm();
-  tearDownAll(() => config.parent.deleteSync(recursive: true));
+  final alone = await openOnVm();
+  final onEvents = await openOnVm(withEvents: true);
+  tearDownAll(() {
+    for (final config in [alone, onEvents]) {
+      config.parent.deleteSync(recursive: true);
+    }
+  });
 
   final programs =
       Directory('test/vm').listSync(recursive: true).whereType<File>().toList()
         ..sort((a, b) => a.path.compareTo(b.path));
   for (final program in programs) {
+    final config = program.path.startsWith('test/vm/io/') ? onEvents : alone;
     test(program.path, () async {
       final run = await Process.run(Platform.resolvedExecutable, [
         '--packages=${config.path}',

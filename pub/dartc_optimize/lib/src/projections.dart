@@ -18,7 +18,7 @@ MirFunction projectGeneralWords(
       if (op case StaticCall(:final target, arguments: [final word])
           when op.signature.references.contains(0) &&
               !op.signature.returnsReference &&
-              !op.signature.returnsLanes) {
+              !op.signature.carriesRecords) {
         final f = functions[target];
         if (f != null && f.parameters.length == 1) {
           (observers[word] ??= []).add((id, f));

@@ -205,19 +205,6 @@ final class SplayTreeSet<E>([super.compare, super.isValidKey])
 
   @override
   bool remove(Object? object) => _remove(object) != null;
-
-  /// What [elements] do not find goes even if this set could not find it.
-  @override
-  void retainAll(Iterable<Object?> elements) {
-    final kept = SplayTreeSet<E>(_compare, _isValidKey);
-    for (final element in elements) {
-      if (_findAny(element) case final own?) kept.add(own.key);
-    }
-    _root = kept._root;
-    _length = kept._length;
-    _changes++;
-  }
-
   @override
   void clear() => _clear();
   @override

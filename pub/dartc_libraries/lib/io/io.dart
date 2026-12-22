@@ -1,0 +1,49 @@
+/// Files, processes, sockets and the network.
+library dart.io;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:dartc_libraries/bytes.dart';
+import 'package:dartc_libraries/event_loop.dart';
+import 'package:dartc_libraries/primitives.dart' hide isMacOS;
+import 'package:dartc_libraries/system/c_string.dart';
+import 'package:dartc_libraries/system/poller.dart';
+import 'package:dartc_libraries/system/system.dart' hide sleep;
+import 'package:dartc_libraries/system/system.dart'
+    as system
+    show sleep, environment;
+import 'package:dartc_libraries/primitives.dart' as system show isMacOS;
+
+export 'dart:typed_data' show BytesBuilder;
+
+part 'addresses.dart';
+part 'common.dart';
+part 'datagrams.dart';
+part 'directory.dart';
+part 'entities.dart';
+part 'events.dart';
+part 'file.dart';
+part 'http_client.dart';
+part 'http_date.dart';
+part 'http_headers.dart';
+part 'http_server.dart';
+part 'http_status.dart';
+part 'input.dart';
+part 'link.dart';
+part 'output.dart';
+part 'overrides.dart';
+part 'pipe.dart';
+part 'platform.dart';
+part 'process.dart';
+part 'random_access.dart';
+part 'secure_sockets.dart';
+part 'signal.dart';
+part 'sink.dart';
+part 'sockets.dart';
+part 'stdio.dart';
+part 'synchronous_socket.dart';
+part 'web_socket.dart';
+part 'zlib.dart';

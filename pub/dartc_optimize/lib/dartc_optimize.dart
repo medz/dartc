@@ -44,7 +44,9 @@ extension MirOptimization on MirFunction {
     final branches = _foldBooleanReturns(_byteLoops(locals));
     final loops = constructInLoops(chainLoops(accumulateSums(branches)));
     final folded = foldIntegerLoops(loops, addShift);
-    final live = folded.withBlocks(pruneScalars(folded.blocks));
+    final live = identical(folded, loops)
+        ? loops
+        : folded.withBlocks(pruneScalars(folded.blocks));
     return _sinkSums(_walkTails(_joinPaths(live).shortcutTransfers()));
   }
 
@@ -312,7 +314,8 @@ MirFunction _foldLocalValues(MirFunction body) {
   }
 
   final retained = {
-    if (body.signature.returnsLanes)
+    ...body.borrowedArguments,
+    if (body.signature.recordResult != 0)
       for (final block in body.blocks)
         if (block.end case Return(:final value)) value,
   };
@@ -484,7 +487,7 @@ bool _exitsThrough(MirFunction f, Declaration terminates) {
 
 // A proven null uses the same word and return register for both a
 // reference and a scalar. A void declaration alone says nothing about it.
-bool _wordResult(CallSignature s) => !s.returnsDouble && !s.returnsLanes;
+bool _wordResult(CallSignature s) => !s.returnsDouble && s.recordResult == 0;
 
 bool _voidExit(BasicBlock<MirOp> b, [Declaration? terminates]) =>
     switch ((b.definitions.lastOrNull, b.end)) {

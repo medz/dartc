@@ -67,38 +67,13 @@ final class Program._(
   Iterable<String> get paths =>
       libraries.expand((library) => library.units.map((unit) => unit.path));
 
-  /// The libraries below [libraries] that `pub/` compiles too, and how to
-  /// resolve the files of one. Another `dart:` library has declarations only.
-  late final standard = (
-    libraries: _standard(),
-    read: (LibraryElement library) async => [
-      for (final unit in (await _sources._reach(library)).units) unit.unit,
-    ],
-  );
-
-  Set<LibraryElement> _standard() {
-    final seen = {for (final result in libraries) result.element};
-    final pending = [...seen];
-    final found = <LibraryElement>{};
-    while (pending.isNotEmpty) {
-      for (final next in _reachedBy(pending.removeLast())) {
-        if (!seen.add(next)) continue;
-        pending.add(next);
-        if (next.firstFragment.source.fullName.startsWith(
-          StandardLibraries.own,
-        )) {
-          found.add(next);
-        }
-      }
-    }
-    return found;
-  }
+  /// The files of [library], one of the `dart:` libraries, or none if only
+  /// its declarations are there. Each is resolved when first asked for.
+  Future<List<CompilationUnit>> bodiesOf(LibraryElement library) async =>
+      library.firstFragment.source.fullName.startsWith(StandardLibraries.own)
+      ? [for (final unit in (await _sources._reach(library)).units) unit.unit]
+      : const [];
 }
-
-Iterable<LibraryElement> _reachedBy(LibraryElement library) => [
-  for (final fragment in library.fragments) ...fragment.importedLibraries,
-  ...library.exportedLibraries,
-];
 
 /// The files around `root`, a file or directory, taken as they are at the
 /// first use of each. Programs loaded from here share what they import.
@@ -203,7 +178,10 @@ final class Sources(
     final seen = {entry.element};
     for (var i = 0; i < found.length; i++) {
       final library = found[i].element;
-      for (final next in _reachedBy(library)) {
+      for (final next in [
+        for (final fragment in library.fragments) ...fragment.importedLibraries,
+        ...library.exportedLibraries,
+      ]) {
         if (!next.isInSdk && seen.add(next)) {
           found.add(await _reach(next));
         }

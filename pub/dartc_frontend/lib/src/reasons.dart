@@ -19,11 +19,11 @@ String unsupportedReason(AstNode node) => switch (node) {
   FunctionBody() => 'this function body',
   Statement() => _statementReason(node),
   Expression() => _expressionReason(node),
-  VariableDeclaration(:final declaredFragment) => _ofType(
+  VariableDeclaration(:final declaredFragment) => _typed(
     'a variable',
     declaredFragment?.element.type,
   ),
-  FormalParameter(:final declaredFragment) => _ofType(
+  FormalParameter(:final declaredFragment) => _typed(
     'a parameter',
     declaredFragment?.element.type,
   ),
@@ -60,14 +60,20 @@ String _functionReason(FunctionBody body, ExecutableElement? element) {
   }
   if (element == null) return 'this function';
   if (element.typeParameters.isNotEmpty) return 'a generic function';
-  return _ofType('a function with a result', element.returnType);
+  for (final parameter in element.formalParameters) {
+    final type = _valueType(parameter.type);
+    if (type == null) {
+      return _typed('a parameter', parameter.type);
+    }
+  }
+  return _typed('a function with a result', element.returnType);
 }
 
 String _statementReason(Statement node) => switch (node) {
   AssertStatement() => 'an assert statement',
   ForStatement(forLoopParts: ForEachParts(), awaitKeyword: _?) =>
     'an await for statement',
-  ForStatement(forLoopParts: ForEachParts(:final iterable)) => _ofType(
+  ForStatement(forLoopParts: ForEachParts(:final iterable)) => _typed(
     'a for-in loop over a value',
     iterable.staticType,
   ),
@@ -75,17 +81,17 @@ String _statementReason(Statement node) => switch (node) {
   FunctionDeclarationStatement() => 'a local function',
   IfStatement(caseClause: _?) => 'an if-case statement',
   PatternVariableDeclarationStatement() => 'a pattern variable declaration',
-  ReturnStatement(expression: final value?) => _ofType(
+  ReturnStatement(expression: final value?) => _typed(
     'returning a value',
     value.staticType,
   ),
-  SwitchStatement(:final expression) => _ofType(
+  SwitchStatement(:final expression) => _typed(
     'a switch statement on a value',
     expression.staticType,
   ),
   TryStatement(finallyBlock: _?) => 'a finally clause',
   TryStatement() => 'this try statement',
-  VariableDeclarationStatement(:final variables) => _ofType(
+  VariableDeclarationStatement(:final variables) => _typed(
     'a ${variables.isLate ? 'late ' : ''}local variable',
     variables.variables.first.declaredFragment?.element.type,
   ),
@@ -100,7 +106,7 @@ String _expressionReason(Expression node) => switch (node) {
   PrefixExpression(
     writeElement: final ExecutableElement target,
   ) => _use(target, 'assigning to'),
-  AssignmentExpression(:final rightHandSide) => _ofType(
+  AssignmentExpression(:final rightHandSide) => _typed(
     'assigning a value',
     rightHandSide.staticType,
   ),
@@ -109,7 +115,7 @@ String _expressionReason(Expression node) => switch (node) {
     'the operator ${operator.lexeme} on these operands',
   BinaryExpression(:final element?) => _use(element, 'calling'),
   CascadeExpression() => 'this cascade',
-  ConditionalExpression() => _ofType(
+  ConditionalExpression() => _typed(
     'a conditional expression with a value',
     node.staticType,
   ),
@@ -123,7 +129,7 @@ String _expressionReason(Expression node) => switch (node) {
       null => 'this constructor call',
     },
   IsExpression(:final type) => 'a test for ${_typeName(type.type)}',
-  ListLiteral() => _ofType('a list literal', node.staticType),
+  ListLiteral() => _typed('a list literal', node.staticType),
   MethodInvocation(methodName: SimpleIdentifier(:final element)) =>
     switch (element) {
       final ExecutableElement target => _use(target, 'calling'),
@@ -135,7 +141,7 @@ String _expressionReason(Expression node) => switch (node) {
   RecordLiteral() => 'this record',
   StringInterpolation() => 'this string interpolation',
   SwitchExpression() => 'a switch expression',
-  ThrowExpression(:final expression) => _ofType(
+  ThrowExpression(:final expression) => _typed(
     'throwing a value',
     expression.staticType,
   ),
@@ -144,9 +150,9 @@ String _expressionReason(Expression node) => switch (node) {
   PrefixedIdentifier(identifier: SimpleIdentifier(:final element)) ||
   SimpleIdentifier(:final element) => switch (element) {
     final ExecutableElement target => _use(target, 'using'),
-    _ => _ofType('a use of a value', node.staticType),
+    _ => _typed('a use of a value', node.staticType),
   },
-  _ => _ofType('an expression with a value', node.staticType),
+  _ => _typed('an expression with a value', node.staticType),
 };
 
 String _use(ExecutableElement element, String how) {
@@ -172,16 +178,16 @@ String _use(ExecutableElement element, String how) {
   return switch (target) {
     MethodElement() || TopLevelFunctionElement() || LocalFunctionElement() =>
       '$how $article $kind returning ${_typeName(target.returnType)}',
-    SetterElement() => _ofType(
+    SetterElement() => _typed(
       '$how $article $kind',
       target.formalParameters.firstOrNull?.type,
     ),
-    _ => _ofType('$how $article $kind', target.returnType),
+    _ => _typed('$how $article $kind', target.returnType),
   };
 }
 
 /// Follows [what] with the kind of [type].
-String _ofType(String what, DartType? type) => '$what of ${_typeName(type)}';
+String _typed(String what, DartType? type) => '$what of ${_typeName(type)}';
 
 String _typeName(DartType? type) => switch (type) {
   null => 'unknown type',

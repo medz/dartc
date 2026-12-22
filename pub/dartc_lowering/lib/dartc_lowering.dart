@@ -200,7 +200,8 @@ final class _Lowering(
     return LirFunction(
       function.declaration,
       _adjacentLoads(_branchesOnComparisons(_carriedChoices())),
-      signature: entry?.prototype?.registers ?? function.signature,
+      signature:
+          entry?.prototype?.registers ?? _laneSignature(function.signature),
     );
   }
 
@@ -239,7 +240,7 @@ final class _Lowering(
     _begin(
       block.id,
       block.id == function.blocks.first.id
-          ? [...block.parameters, ?_result]
+          ? [..._spread(block.parameters, function.signature), ?_result]
           : block.parameters,
     );
     _bindingBase = null;
@@ -308,7 +309,7 @@ final class _Lowering(
         end = _send(abi.result, end as Return);
       }
     }
-    if (end is Return && function.signature.returnsLanes) {
+    if (end is Return && function.signature.recordResult != 0) {
       final fields = _fields(end.value);
       end = Return(fields.first, fields.sublist(1));
     }

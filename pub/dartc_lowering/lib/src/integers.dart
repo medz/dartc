@@ -173,7 +173,6 @@ extension on _Lowering {
       _number(0),
     ),
     WordEquals() => EqualI64(left, right),
-    DoubleArithmetic(:final operation) => BinaryF64(operation, left, right),
     DoubleEquals() => _equalDoubles(left, right),
     IntDoubleEquals() => _equalIntDouble(left, right),
     IntLess() => SignedLessI64(left, right),

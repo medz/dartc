@@ -44,6 +44,11 @@ final class Bytes._(final int _address, final Uint8List _bytes) {
 
   factory over(ByteBuffer buffer) => Bytes._(0, buffer.asUint8List());
 
+  Uint8List list(int length) => Uint8List.sublistView(_bytes, 0, length);
+
+  /// What the system can read of a list that the VM may move.
+  late final Bytes _copy = Bytes(length)..copy(0, this, 0, length);
+
   late final _data = ByteData.sublistView(_bytes);
 
   int get length => _bytes.length;
@@ -260,7 +265,8 @@ int systemCall(
   return result < 0 ? -_errno().value : result;
 }
 
-int addressOf(Bytes bytes) => bytes._address;
+int addressOf(Bytes bytes) =>
+    bytes._address == 0 ? bytes._copy._address : bytes._address;
 
 int loadInt8(int address) => Pointer<Int8>.fromAddress(address).value;
 int loadUint8(int address) => Pointer<Uint8>.fromAddress(address).value;

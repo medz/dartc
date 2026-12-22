@@ -25,12 +25,11 @@ final class const Base64Codec._(final Base64Encoder _encoder)
   @override
   Uint8List decode(String encoded) => decoder.convert(encoded);
 
-  /// [source] with the bytes from [start] to [end] in the first alphabet, with
-  /// padding and without `%`-escapes. Throws a [FormatException] if that part
-  /// encodes no bytes.
+  /// The same bytes in the first alphabet, with padding and without
+  /// `%`-escapes. Throws a [FormatException] if [source] encodes no bytes.
   String normalize(String source, [int start = 0, int? end]) {
     final last = RangeError.checkValidRange(start, end, source.length);
-    final result = StringBuffer(source.substring(0, start));
+    final result = StringBuffer();
     var padding = 0;
     for (var at = start; at < last;) {
       final escape = _unitAt(source, at) == 0x25;
@@ -48,14 +47,11 @@ final class const Base64Codec._(final Base64Encoder _encoder)
       }
       at += escape ? 3 : 1;
     }
-    final missing = start - result.length & 3;
+    final missing = -result.length & 3;
     if (missing == 3 || padding != 0 && padding != missing) {
       throw FormatException('Wrong length or padding of base64', source, last);
     }
-    result
-      ..write('=' * missing)
-      ..write(source.substring(last));
-    return result.toString();
+    return (result..write('=' * missing)).toString();
   }
 
   /// The unit that the three characters at [at] stand for.

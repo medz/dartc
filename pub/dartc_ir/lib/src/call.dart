@@ -17,7 +17,7 @@ sealed class FunctionOp() extends MirOp {
   Effects get effects => switch (this) {
     FunctionReference() => .none,
     CaughtObject() => const Effects(reads: [.variables]),
-    StaticCall(:final signature) when signature.returnsLanes =>
+    StaticCall(:final signature) when signature.recordResult != 0 =>
       const Effects.call(result: .frame),
     Invoke() || StaticCall() => const Effects.call(),
   };
@@ -53,6 +53,24 @@ final class StaticCall(
 }
 
 extension MirCalls on MirFunction {
+  /// Record arguments whose fields a direct or indirect callee can read.
+  Iterable<ValueId> get borrowedArguments sync* {
+    for (final block in blocks) {
+      for (final (_, op) in block.definitions) {
+        switch (op) {
+          case StaticCall(:final signature, :final arguments):
+            for (final i in signature.recordParameters.keys) {
+              yield arguments[i];
+            }
+          case Invoke(:final arguments):
+            yield* arguments;
+          default:
+            break;
+        }
+      }
+    }
+  }
+
   Iterable<BindingWord> get bindingWords sync* {
     for (final block in blocks) {
       for (final (_, op) in block.definitions) {

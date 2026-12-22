@@ -19,11 +19,6 @@ sealed class ScalarOp() extends MirOp {
     IntLess o => IntLess(use(o.left), use(o.right)),
     IntBelow o => IntBelow(use(o.left), use(o.right)),
     WordEquals o => WordEquals(use(o.left), use(o.right)),
-    DoubleArithmetic o => DoubleArithmetic(
-      o.operation,
-      use(o.left),
-      use(o.right),
-    ),
     DoubleEquals o => DoubleEquals(use(o.left), use(o.right)),
     IntDoubleEquals o => IntDoubleEquals(use(o.left), use(o.right)),
   };
@@ -50,11 +45,7 @@ final class DoubleSqrt(final ValueId value) extends ScalarOp;
 final class IsNull(final ValueId value) extends ScalarOp;
 
 sealed class BinaryWord(final ValueId left, final ValueId right)
-    extends ScalarOp {
-  /// Which function of its operands this is. Two operations with equal ones
-  /// give the same word for the same operands.
-  Object get function => runtimeType;
-}
+    extends ScalarOp;
 
 /// The sum, wrapped to 64 bits.
 final class IntAdd(super.left, super.right) extends BinaryWord;
@@ -64,16 +55,6 @@ final class IntSubtract(super.left, super.right) extends BinaryWord;
 final class IntMultiply(super.left, super.right) extends BinaryWord;
 
 final class IntAnd(super.left, super.right) extends BinaryWord;
-
-/// One operation of binary64 arithmetic, rounded to nearest.
-final class DoubleArithmetic(
-  final FloatArithmetic operation,
-  super.left,
-  super.right,
-) extends BinaryWord {
-  @override
-  Object get function => operation;
-}
 
 final class DoubleEquals(super.left, super.right) extends BinaryWord;
 

@@ -5,7 +5,10 @@ import 'dart:isolate';
 /// A copy of this package that runs on the Dart VM: its libraries with
 /// test/support/primitives.dart in place of the operations that only the
 /// compiler has. Returns the package configuration that names the copy.
-Future<File> openOnVm() async {
+///
+/// With [withEvents], the VM runs the events, so that a library can use
+/// dart:async of the VM. Without, dart:async itself is ours.
+Future<File> openOnVm({bool withEvents = false}) async {
   final copy = Directory.systemTemp.createTempSync('dartc_libraries_vm_');
   final lib = Directory('${copy.path}/lib')..createSync();
   final replaced = {
@@ -13,6 +16,7 @@ Future<File> openOnVm() async {
     'bytes.dart': 'bytes.dart',
     'async/future_or.dart': 'future_or.dart',
     'core/core.dart': 'core.dart',
+    if (withEvents) 'event_loop.dart': 'event_loop.dart',
   };
   for (final file in Directory('lib').listSync(recursive: true)) {
     final name = file.path.substring('lib/'.length);
