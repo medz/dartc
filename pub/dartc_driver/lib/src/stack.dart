@@ -184,6 +184,7 @@ Map<Declaration, int> _heapFrameBounds() {
           settleResources,
           closeResourcesAtExit,
           allocateBytes,
+          allocateReferences,
           allocateString,
         },
       );

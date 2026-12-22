@@ -79,6 +79,15 @@ void main() {
       }
     });
   }
+
+  test('a program that SSA cannot finish keeps its lists', () async {
+    final dir = await Directory.systemTemp.createTemp('dartc-lists-');
+    addTearDown(() => dir.delete(recursive: true));
+    final exe = '${dir.path}/list';
+    final result = await command(['test/lists/fallback.dart', '-o', exe]);
+    expect((result.code, result.errors), (0, ''));
+    await _check(exe, ['a!b!\n']);
+  });
 }
 
 const _mixed = '1\ntwo\nnull\n2.5\n4611686018427387904\ntrue\ntrue 3\n';

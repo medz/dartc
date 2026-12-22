@@ -560,9 +560,10 @@ The copies of any number of appends stay below twice that number.
 The front end knows the exact element type of each list expression. A list
 crosses calls, fields, captures and other lists only at that type. A write
 through a [covariant](https://github.com/medz/dartc/issues/226) type and a
-list as an `Object`, `dynamic` or nullable value are refused. A local `bool`
-list that is only indexed keeps its [private storage](pub/dartc_frontend/lib/src/bytes.dart)
-and needs no list object.
+list as an [`Object`, `dynamic` or nullable value](https://github.com/medz/dartc/issues/420)
+are refused. A local `bool` list that is only indexed keeps its
+[private storage](pub/dartc_frontend/lib/src/bytes.dart) and needs no list
+object. [Measurements and controls](bench/list_operations.md)
 
 ### Top-level integer bindings
 
@@ -657,7 +658,7 @@ single [chain](pub/dartc_optimize/lib/src/chain_loops.dart). Code after the
 loop reads the chain and the counter through a join, never the header's
 entry values.
 
-A String never changes, so one read of its [length](pub/dartc_optimize/lib/src/string_lengths.dart)
+A String never changes, so one read of its [length](pub/dartc_optimize/lib/src/reads.dart)
 serves everything it dominates, and a read in a loop's header moves before
 the loop. A check that repeats the loop's own test against that length
 disappears.

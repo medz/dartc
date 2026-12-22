@@ -246,8 +246,8 @@ final class LibraryMir(
           domain == _domainSize &&
           needed == dispatchers.length) {
         yield* Stream.fromIterable(built);
-        yield* Stream.fromIterable(_listGrowth.map(_growth));
         if (_closed) {
+          yield* Stream.fromIterable(_listGrowth.map(_growth));
           for (final action in _callbacks.values) {
             if (action.listener) yield action.sender();
           }

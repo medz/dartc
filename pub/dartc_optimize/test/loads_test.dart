@@ -23,6 +23,24 @@ void main() {
     expect(called.blocks.skip(1).expand(_fields), [2, 1]);
   });
 
+  test('a root is not replaced by an untraced read of its slot', () {
+    // Paths for two classes, one with an integer where the other has a
+    // reference.
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [
+          (v(1), ReadField(v(0), 1)),
+          (v(2), ReadField(v(0), 1, reference: true)),
+          (v(3), StaticCall(_call, [v(1)])),
+        ],
+        Return(v(2)),
+      ),
+    ], signature: const CallSignature(references: {0})).optimize();
+    expect(f.blocks.expand(_fields), [1, 1]);
+  });
+
   test('a field stored on every iteration travels in a parameter', () {
     for (final (calls, reads) in [(false, 0), (true, 1)]) {
       final f = MirFunction(_name, [

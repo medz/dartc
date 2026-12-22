@@ -1,20 +1,29 @@
 part of '../dartc_optimize.dart';
 
-/// A field, an array element, or with neither the class of the owner.
-typedef _Place = ({ValueId owner, int? field, ValueId? index});
+/// A field, an array element, or with neither the class of the owner. A guard
+/// can leave a read of one class in a path of another, whose field in the same
+/// slot is not a reference. Only a reference read is a root.
+typedef _Place = ({ValueId owner, int? field, ValueId? index, bool reference});
 
 _Place? _readPlace(MirOp op) => switch (op) {
-  ReadField(:final receiver, :final field) => (
+  ReadField(:final receiver, :final field, :final reference) => (
     owner: receiver,
     field: field,
     index: null,
+    reference: reference,
   ),
-  ReadElement(:final array, :final index) => (
+  ReadElement(:final array, :final index, :final reference) => (
     owner: array,
     field: null,
     index: index,
+    reference: reference,
   ),
-  ClassTag(:final receiver) => (owner: receiver, field: null, index: null),
+  ClassTag(:final receiver) => (
+    owner: receiver,
+    field: null,
+    index: null,
+    reference: false,
+  ),
   _ => null,
 };
 
@@ -141,6 +150,7 @@ final class _KnownReads(final MirFunction _source) {
       final index? => _use(index),
       null => null,
     },
+    reference: p.reference,
   );
 
   void _follow({required bool propose}) {
@@ -189,16 +199,30 @@ final class _KnownReads(final MirFunction _source) {
       final change = _Changes()..add(op);
       known.removeWhere((place, _) => !change.keeps(place));
     }
-    switch (op) {
-      case WriteField(:final receiver, :final field, :final value):
-        known[(owner: _use(receiver), field: field, index: null)] = _use(value);
-      case WriteElement(:final array, :final index, :final value):
-        known[(owner: _use(array), field: null, index: _use(index))] = _use(
+    final (place, value) = switch (op) {
+      WriteField(
+        :final receiver,
+        :final field,
+        :final value,
+        :final reference,
+      ) =>
+        (
+          (owner: receiver, field: field, index: null, reference: reference),
           value,
-        );
-      default:
-        break;
-    }
+        ),
+      WriteElement(
+        :final array,
+        :final index,
+        :final value,
+        :final reference,
+      ) =>
+        (
+          (owner: array, field: null, index: index, reference: reference),
+          value,
+        ),
+      _ => (null, null),
+    };
+    if (place != null) known[_named(place)] = _use(value!);
   }
 
   bool _retract() {
