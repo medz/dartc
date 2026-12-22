@@ -465,3 +465,11 @@ external void _pause(int milliseconds);
 
 @Native<Int32 Function(IntPtr, IntPtr, Uint32)>(symbol: 'QueueUserWorkItem')
 external int _queueWork(int code, int argument, int flags);
+
+@Native<Int32 Function(IntPtr, IntPtr, Uint32, IntPtr)>(
+  symbol: 'VirtualProtect',
+)
+external int _protectPages(int address, int size, int access, int before);
+
+@Native<Int32 Function(IntPtr, IntPtr, IntPtr)>(symbol: 'FlushInstructionCache')
+external int _flushCode(int process, int address, int size);

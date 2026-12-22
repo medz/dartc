@@ -118,7 +118,11 @@ final class Trampoline._(final int code, final int _data) {
 
   static void _add() {
     final code = mapMemory(2 * _distance);
-    final start = isDarwin ? _shareCode(code) : _copyCode(code);
+    final start = isDarwin
+        ? _shareCode(code)
+        : isWindows
+        ? _writeCode(code)
+        : _copyCode(code);
     for (var i = _count - 1; i >= 0; i--) {
       _free.add(._(start + i * _codeBytes, start + _distance + i * _dataBytes));
     }
@@ -149,6 +153,18 @@ final class Trampoline._(final int code, final int _data) {
     );
     if (error != 0) _abort();
     return target + source - first;
+  }
+
+  /// Fills the pages at [target], which nothing can change afterwards.
+  static int _writeCode(int target) {
+    const own = -1;
+    const bytes = _count * _codeBytes;
+    const executeRead = 0x20;
+    Bytes.at(target, bytes).copy(0, Bytes.at(trampolines(), bytes), 0, bytes);
+    final before = addressOf(Bytes(4));
+    if (_protectPages(target, bytes, executeRead, before) == 0) _abort();
+    _flushCode(own, target, bytes);
+    return target;
   }
 
   /// Maps a file with the code at [target], as the loader does.

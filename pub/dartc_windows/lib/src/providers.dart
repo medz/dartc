@@ -16,10 +16,10 @@ final _providers = {
         'DeleteFileW DeleteProcThreadAttributeList DeviceIoControl '
         'DuplicateHandle ExitProcess ExitThread FileTimeToSystemTime '
         'FindClose FindFirstFileW FindNextFileW FlushFileBuffers '
-        'FormatMessageW FreeEnvironmentStringsW FreeLibrary '
-        'GetActiveProcessorCount GetCommandLineW GetComputerNameExW '
-        'GetConsoleMode GetConsoleScreenBufferInfo GetCurrentDirectoryW '
-        'GetCurrentProcessId GetCurrentThreadId '
+        'FlushInstructionCache FormatMessageW FreeEnvironmentStringsW '
+        'FreeLibrary GetActiveProcessorCount GetCommandLineW '
+        'GetComputerNameExW GetConsoleMode GetConsoleScreenBufferInfo '
+        'GetCurrentDirectoryW GetCurrentProcessId GetCurrentThreadId '
         'GetDynamicTimeZoneInformation GetEnvironmentStringsW '
         'GetExitCodeProcess GetFileAttributesW GetFileInformationByHandle '
         'GetFileInformationByHandleEx GetFileType GetFinalPathNameByHandleW '
@@ -42,9 +42,9 @@ final _providers = {
         'SystemTimeToTzSpecificLocalTimeEx TerminateProcess TlsAlloc '
         'TlsGetValue TlsSetValue TryAcquireSRWLockExclusive UnlockFileEx '
         'UnregisterWaitEx UpdateProcThreadAttribute VirtualAlloc '
-        'VirtualFree WaitForMultipleObjects WaitForSingleObject '
-        'WakeAllConditionVariable WakeConditionVariable WideCharToMultiByte '
-        'WriteConsoleW WriteFile',
+        'VirtualFree VirtualProtect WaitForMultipleObjects '
+        'WaitForSingleObject WakeAllConditionVariable WakeConditionVariable '
+        'WideCharToMultiByte WriteConsoleW WriteFile',
     'ntdll.dll': 'RtlGetVersion',
     'bcrypt.dll': 'BCryptGenRandom',
     'DNSAPI.dll': 'DnsFree DnsQuery_W',

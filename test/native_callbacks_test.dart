@@ -27,38 +27,19 @@ void main() {
       expect(cc.exitCode, 0, reason: cc.stderr);
     }
   });
-  for (final (name, expected, bodies) in [
-    ('local', '4193\n-1\n256\n', {'respond'}),
-    ('listener', '0\n1\n13\n42\n', {'onOwner'}),
-    ('batch', '0\n8192\n8193\n', <String>{}),
-    (
+  for (final (name, bodies) in [
+    ('local', {'respond'}),
+    ('listener', {'onOwner'}),
+    for (final name in [
+      'batch',
       'isolates',
-      '42\n${[for (var n = 1; n <= 8; n++) '[true, true, ${99 * n + 101}]\n'].join()}'
-          '0\n',
-      <String>{},
-    ),
-    ('sequence', '1\n63\n', <String>{}),
-    (
+      'sequence',
       'ports',
-      '2\ntrue\n[null, true, -3, -9223372036854775808, 0.5, h\u00e9]\ntrue\n'
-          '[[1, 65535], [7, 8, 9], true]\n5\ntrue\n[1, 0, 0]\n',
-      <String>{},
-    ),
-    (
       'handles',
-      '2041\n[true, true, true, true, true, true]\n[true, false]\nnull\n255\n'
-          'given\n[8, 2, kept!]\n[(a, 1), FormatException: 5]\n1240.0\n'
-          '[true, 0]\n[false, 11]\ntrue\n[true, false, [1, b]]\n-7\nfalse\n'
-          '[1, 2, 2]\n[true, 6]\n',
-      <String>{},
-    ),
-    (
       'values',
-      '[5, 4, 3, 1, -1]\n5\n5.0\n3.75\n20100\n1.5 0.25 -3\n'
-          '-3.0 -1.75 0\n150\n0\n2811562.5 1092 1000 67477500\n',
-      <String>{},
-    ),
-    ('resources', '2\nreleased 3072\n', {'exercise'}),
+    ])
+      (name, <String>{}),
+    ('resources', {'exercise'}),
   ]) {
     test('native $name through SSA', () async {
       final file = File('test/callbacks/$name.dart').absolute;
@@ -74,7 +55,7 @@ void main() {
       );
       expect(await runTestProgram(exe, workingDirectory: work), (
         exitCode: 0,
-        stdout: expected,
+        stdout: File('test/callbacks/$name.out').readAsStringSync(),
         stderr: '',
       ));
       if (name == 'local') {

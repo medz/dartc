@@ -87,11 +87,13 @@ static _Thread_local _Atomic int rejected;
 static void aborted(int signal) { _Exit(rejected ? 73 : 76); }
 
 static void *wrong(void *data) {
+#ifndef _WIN32
   if (getenv("BLOCK_SIGABRT")) {
     sigset_t mask;
     if (sigemptyset(&mask) || sigaddset(&mask, SIGABRT) ||
         pthread_sigmask(SIG_BLOCK, &mask, NULL)) _Exit(75);
   }
+#endif
   rejected = 1;
   (*(Local *)data)(42);
   return NULL;

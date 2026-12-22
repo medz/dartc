@@ -33,6 +33,39 @@ void main() {
       : Directory.current.uri.resolve('../../');
   final libraries = StandardLibraries.read(checkout);
 
+  // The calls between them and C, from the threads of both.
+  test('callbacks', () async {
+    final sources = Directory.fromUri(checkout.resolve('test/callbacks/'));
+    final work = Directory.systemTemp.createTempSync('dartc-callbacks-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    for (final name in ['host', 'api']) {
+      final cc = Process.runSync('gcc', [
+        '-shared',
+        '-static',
+        '${sources.path}$name.c',
+        '-o',
+        '${work.path}\\$name.dll',
+      ]);
+      expect(cc.exitCode, 0, reason: '${cc.stderr}');
+    }
+    final failed = <String>[];
+    for (final file in sources.listSync()) {
+      if (!file.path.endsWith('.out')) continue;
+      final program = file.path.replaceFirst(RegExp(r'out$'), 'dart');
+      try {
+        await _check(
+          libraries,
+          program,
+          expected: _printed(file as File),
+          directory: work.path,
+        );
+      } on TestFailure catch (failure) {
+        failed.add('$program: ${failure.message}');
+      }
+    }
+    expect(failed, isEmpty);
+  });
+
   // What these say on the Dart VM, as `test/libraries_test.dart` has it.
   for (final name in _libraryTests) {
     test(name, () async {
@@ -75,20 +108,22 @@ void main() {
         await _check(
           libraries,
           path,
-          expected: expected.existsSync()
-              ? expected.readAsStringSync().replaceAll('\n', '\r\n')
-              : '',
+          expected: expected.existsSync() ? _printed(expected) : '',
         );
       });
     }
   }
 }
 
+/// What [file] holds, with the line endings that `print` has here.
+String _printed(File file) => file.readAsStringSync().replaceAll('\n', '\r\n');
+
 /// Builds the program at [path] and runs it.
 Future<void> _check(
   StandardLibraries libraries,
   String path, {
   String expected = '',
+  String? directory,
 }) async {
   final work = Directory.systemTemp.createTempSync('dartc-windows-');
   addTearDown(() => work.deleteSync(recursive: true));
@@ -104,6 +139,7 @@ Future<void> _check(
   final result = await Process.run(
     executable,
     const [],
+    workingDirectory: directory,
     stdoutEncoding: utf8,
     stderrEncoding: utf8,
   );

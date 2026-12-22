@@ -164,6 +164,13 @@ Map<Declaration, LirFunction Function()> windowsServices({
   systemThreadId: () => _wrap(systemThreadId, 0, (b, _) {
     return b.add(ZeroExtendI32(b.call(_threadId, [])));
   }),
+  makeThreadKey: () => _wrap(makeThreadKey, 2, (b, p) {
+    final [address, _] = p;
+    b.write(address, 0, b.call(_makeKey, []));
+    return b.number(0);
+  }),
+  setThreadValue: () => _wrap(setThreadValue, 2, (b, p) => b.call(_setKey, p)),
+  threadValue: () => _wrap(threadValue, 1, (b, p) => b.call(_readKey, p)),
   systemRecursiveLock: () => _enterRecursive(tryOnly: false),
   systemRecursiveTry: () => _enterRecursive(tryOnly: true),
   systemRecursiveUnlock: _leaveRecursive,
