@@ -19,7 +19,9 @@ typedef _Exit = ({int saved, int distance, int frame});
 /// The counts of handlers and of functions come first. The handlers follow
 /// by return address, then the functions by start, each with the offset of
 /// what it saves: the registers by bit, the bytes from the frame record down
-/// to the first and those down to the stack pointer. Zero ends the text.
+/// to the first and those down to the stack pointer. The offset is odd where
+/// a function has a handler, so that other frames need one search. Zero ends
+/// the text.
 final class UnwindTable(final String anchor) {
   final _handlers = <int>[], _functions = <int>[], _exits = <int>[];
   final _shared = <_Exit, int>{};
@@ -41,11 +43,14 @@ final class UnwindTable(final String anchor) {
       _exits.addAll([saved, distance, frame]);
       return _shared.length;
     });
-    _functions.addAll([start, index]);
+    _functions.addAll([start, 12 * index]);
   }
 
-  void _handle(({int returned, int handler}) site) =>
-      _handlers.addAll([site.returned, site.handler]);
+  /// The function entered last has the call of [site].
+  void _handle(({int returned, int handler}) site) {
+    _handlers.addAll([site.returned, site.handler]);
+    _functions.last |= 1;
+  }
 
   /// The text of [length] bytes defines [symbols].
   Uint8List finish(Map<String, int> symbols, int length) {
@@ -56,7 +61,7 @@ final class UnwindTable(final String anchor) {
       ..._handlers,
       for (var i = 0; i < _functions.length; i += 2) ...[
         _functions[i],
-        exits + 12 * _functions[i + 1],
+        exits + _functions[i + 1],
       ],
       ...[length - symbols[anchor]!, 0],
       ..._exits,
@@ -85,7 +90,8 @@ LirFunction _handlerSearch(
   required bool reports,
 }) {
   final f = WordBuilder(findHandler), entry = f.block(3);
-  final walk = f.block(1), known = f.block(), leave = f.block();
+  final walk = f.block(1), known = f.block(), leave = f.block(1);
+  final search = f.block();
   final restore = f.block(2), word = f.block();
   final caught = f.block();
   final [object, bank, record] = entry.parameters;
@@ -112,18 +118,22 @@ LirFunction _handlerSearch(
   }
 
   final exit = known.add(AddI64(table, offset));
-  final site = known.add(CallDirect(_findEntry, [sites, handlers, pc]));
-  final returned = known.add(LoadWord(site, .word32));
-  known.end = Branch(
-    known.add(EqualI64(returned, pc)),
+  final catches = known.add(AndI64(offset, known.number(1)));
+  known.end = Branch(catches, search.edge(), leave.edge([exit]));
+  final marked = search.offset(exit, -1);
+  final site = search.add(CallDirect(_findEntry, [sites, handlers, pc]));
+  final returned = search.add(LoadWord(site, .word32));
+  search.end = Branch(
+    search.add(EqualI64(returned, pc)),
     caught.edge(),
-    leave.edge(),
+    leave.edge([marked]),
   );
 
-  final first = leave.add(LoadWord(exit, .word32, 4));
+  final [saves] = leave.parameters;
+  final first = leave.add(LoadWord(saves, .word32, 4));
   leave.end = Jump(
     restore.edge([
-      leave.add(LoadWord(exit, .word32)),
+      leave.add(LoadWord(saves, .word32)),
       leave.add(SubI64(frame, first)),
     ]),
   );
@@ -138,7 +148,7 @@ LirFunction _handlerSearch(
     ]),
   );
 
-  final below = caught.add(LoadWord(exit, .word32, 8));
+  final below = caught.add(LoadWord(marked, .word32, 8));
   caught.write(bank, 8 * registers.words, frame);
   caught.write(bank, 8 * registers.words + 8, caught.add(SubI64(frame, below)));
   final handler = caught.add(LoadWord(site, .word32, 4));
