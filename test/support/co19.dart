@@ -144,22 +144,25 @@ final _reference = RegExp(
 /// [Errors and warnings](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1319-L1324)
 Set<int>? _errorLines(String source) {
   if (source.contains('@compile-error')) return {};
-  final lines = source.split('\n');
   final marked = <int>{};
-  for (final (i, line) in lines.indexed) {
-    final marker = line.trimLeft();
-    if (!marker.startsWith('// [analyzer]') ||
-        marker.contains('STATIC_WARNING')) {
-      continue;
+  var marks = 0;
+  for (final (i, line) in source.split('\n').indexed) {
+    final text = line.trimLeft();
+    if (!text.startsWith('//')) {
+      marks = i + 1;
+    } else if (_errorLine.firstMatch(text) case final match?) {
+      marks = int.parse(match[1]!);
+    } else if (text.startsWith('// [analyzer]') &&
+        !text.contains('STATIC_WARNING')) {
+      marked.add(marks);
     }
-    var code = i - 1;
-    while (lines[code].trimLeft().startsWith('//')) {
-      code--;
-    }
-    marked.add(code + 1);
   }
   return marked.isEmpty ? null : marked;
 }
+
+/// Markers after this comment are for the line it names, where no comment can
+/// follow the line itself.
+final _errorLine = RegExp(r'^// \[error line (\d+), column \d+');
 
 Future<void> _refused(
   Future<Object> build,
