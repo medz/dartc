@@ -105,6 +105,11 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
         header: _loop(header, pending),
   };
 
+  /// The blocks of the loop at [header] in the order of [order].
+  Iterable<BlockId> inOrder(BlockId header) => ([
+    for (final id in loops[header]!) _places[id.index],
+  ]..sort()).map((place) => order[place]);
+
   /// The loops that [block] is in, from the outermost one.
   List<Set<BlockId>> around(BlockId block) =>
       _around[_places[block.index]] ?? const [];

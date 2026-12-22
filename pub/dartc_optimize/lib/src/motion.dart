@@ -161,7 +161,7 @@ final class _Motion(final _Entered _loops) {
     final loop = _loops.loop(header), calls = _loops.calls(header);
     final outside = _loops.entering(header)!.id;
     final moved = <(ValueId, MirOp)>[];
-    for (final id in _loops.dominators.order.where(loop.contains)) {
+    for (final id in _loops.dominators.inOrder(header)) {
       if (graph.blocks[id]!.cold) continue;
       final stay = <(ValueId, MirOp)>[];
       for (final (v, op) in definitions[id]!) {
@@ -268,7 +268,7 @@ final class _Steps._(
         }
       }
     }
-    for (final id in _loops.dominators.order.where(_loop.contains)) {
+    for (final id in _loops.dominators.inOrder(header.id)) {
       final always = _loops.dominators.dominates(id, latch.id);
       for (final (v, op) in _loops.graph.blocks[id]!.definitions) {
         final product = _multiplied(op);

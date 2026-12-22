@@ -107,12 +107,8 @@ extension on _Builder {
   // Only locals already in scope can reach a join. A shared variable stays
   // where it is and never becomes a block parameter.
   List<Element> _modified(AstNode node) => [
-    for (final MapEntry(:key, value: writes)
-        in closures.plan(declaring).writes.entries)
-      if (_locals[key] case _Typed(:final kind)
-          when kind is! _Box &&
-              writes.any((i) => node.offset <= i && i < node.end))
-        key,
+    for (final v in closures.plan(declaring).writtenIn(node))
+      if (_locals[v] case _Typed(:final kind) when kind is! _Box) v,
   ];
 
   List<ValueId> _values(List<Element> variables) => [
@@ -253,7 +249,7 @@ extension on _Builder {
 
   bool _for(AstNode node, ForLoopParts parts, bool Function() body) {
     if (parts is ForEachParts) return _forEach(node, parts, body);
-    final retained = _bindings, outside = {..._locals.keys};
+    final retained = _bindings, outside = _locals.length;
     switch (parts as ForParts) {
       case ForPartsWithDeclarations(:final variables):
         if (variables.isLate) throw const _OutsideSlice();
@@ -269,8 +265,8 @@ extension on _Builder {
       () => _untilFalse(parts.condition),
       updates: parts.updaters,
       fresh: [
-        for (final MapEntry(:key, :value) in _locals.entries)
-          if (!outside.contains(key) && value.kind is _Box) key,
+        for (final MapEntry(:key, :value) in _locals.entries.skip(outside))
+          if (value.kind is _Box) key,
       ],
     );
     if (!returns) _lastUses(retained);

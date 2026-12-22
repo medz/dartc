@@ -298,6 +298,32 @@ final class _CapturePlan(final Element root, final _Closures closures)
   final _lateReads = <(VariableElement, int)>[];
   final _inside = <LocalFunctionElement>[];
 
+  /// The places of all writes in order, each with its variable by the number
+  /// in [writes]. Nothing is added once the plan is finished.
+  late final _places = [
+    for (final (i, places) in writes.values.indexed)
+      for (final at in places) (at: at, variable: i),
+  ]..sort((a, b) => a.at - b.at);
+  late final _written = writes.keys.toList();
+
+  /// The variables that [node] writes, in the order of [writes].
+  Iterable<VariableElement> writtenIn(AstNode node) {
+    var low = 0, high = _places.length;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      if (_places[middle].at < node.offset) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    final found = <int>{};
+    for (var i = low; i < _places.length && _places[i].at < node.end; i++) {
+      found.add(_places[i].variable);
+    }
+    return (found.toList()..sort()).map((i) => _written[i]);
+  }
+
   void finish() {
     _shareInitializers();
     _countReads();
