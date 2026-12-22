@@ -51,10 +51,11 @@ SignalHost signalHost({required bool linux, required bool arm64}) => linux
         // A page without access is a bus error on Darwin.
         signals: const [10, 11],
         address: 24,
-        stackPointer: 264,
-        counter: 272,
-        isolate: 240,
-        returnBytes: 0,
+        // After __darwin_*_exception_state64.
+        stackPointer: arm64 ? 264 : 72,
+        counter: arm64 ? 272 : 144,
+        isolate: arm64 ? 240 : 136,
+        returnBytes: arm64 ? 0 : 8,
       );
 
 /// Arities of the calls of [stackServices].

@@ -17,6 +17,20 @@ part 'src/opcodes.dart';
 part 'src/registers.dart';
 part 'src/vectors.dart';
 
+/// Jumps to [count] imports through consecutive slots, from [address] on.
+const x64StubBytes = 8;
+Uint8List x64Stubs(int count, int address, int slots) {
+  final code = ByteData(count * x64StubBytes);
+  for (var i = 0; i < count; i++) {
+    final at = i * x64StubBytes;
+    code
+      ..setUint16(at, 0x25ff, .little) // jmp [rip + ..]
+      ..setInt32(at + 2, slots + i * 8 - (address + at + 6), .little)
+      ..setUint16(at + 6, 0x9090); // nop
+  }
+  return code.buffer.asUint8List();
+}
+
 /// A base plus a scaled index and signed byte displacement, or a symbol
 /// relative to the end of the instruction.
 final class const Memory._(

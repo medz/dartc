@@ -79,6 +79,7 @@ final class const CompileOptions({
 /// What this machine runs, if it is supported.
 Target? get hostTarget => switch (Abi.current()) {
   .macosArm64 => .macosArm64,
+  .macosX64 => .macosX64,
   .linuxArm64 => .linuxArm64,
   .linuxX64 => .linuxX64,
   _ => null,

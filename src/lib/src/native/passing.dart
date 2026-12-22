@@ -15,7 +15,7 @@ CallPassing passingOf(NativeSignature signature, Target target) {
   final convention = switch (target) {
     .macosArm64 => Arm64Passing(isApple: true),
     .linuxArm64 => Arm64Passing(isApple: false),
-    .linuxX64 => X64Passing(),
+    .macosX64 || .linuxX64 => X64Passing(),
   };
   // Where a result goes may be passed before the parameters.
   final result = convention.result(signature.result);

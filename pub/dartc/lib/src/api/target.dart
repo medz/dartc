@@ -24,6 +24,7 @@ enum Architecture() {
 /// target is one more value here if its kernel and architecture are known.
 enum Target(final OperatingSystem system, final Architecture architecture) {
   macosArm64(.macos, .arm64),
+  macosX64(.macos, .x64),
   linuxArm64(.linux, .arm64),
   linuxX64(.linux, .x64);
 

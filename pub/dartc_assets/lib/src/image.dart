@@ -12,15 +12,16 @@ import 'dart:typed_data';
   final label = target.replaceAll('_', '-');
   final (isMacos, arm64) = switch (target) {
     'macos_arm64' => (true, true),
+    'macos_x64' => (true, false),
     'linux_arm64' => (false, true),
     'linux_x64' => (false, false),
     _ => throw ArgumentError.value(target, 'target'),
   };
   final wanted = isMacos
-      ? 'a Mach-O arm64 dynamic library'
+      ? 'a Mach-O ${_cpus[arm64 ? _arm64 : _x64]} dynamic library'
       : 'an ELF ${arm64 ? 'AArch64' : 'x86-64'} shared library';
   final found = isMacos
-      ? _machO(data)
+      ? _machO(data, arm64 ? _arm64 : _x64)
       : _elf(data, arm64 ? _elfAarch64 : _elfX64);
   final problem = switch (found) {
     _Library() => null,
@@ -111,39 +112,38 @@ _Header _elfName(ByteData data) {
 }
 
 const _machOMagic = 0xfeedfacf, _universalMagic = 0xcafebabe;
-const _arm64 = 0x0100000c, _dylib = 6, _codeSignature = 0x1d;
+const _arm64 = 0x0100000c, _x64 = 0x01000007;
+const _cpus = {_arm64: 'arm64', _x64: 'x86-64'};
+const _dylib = 6, _codeSignature = 0x1d;
 const _buildVersion = 0x32, _macos = 1, _idDylib = 0xd;
 
-/// What is wrong with the Mach-O arm64 dynamic library in [data], which may
-/// be universal.
-_Header _machO(ByteData data) {
+/// What is wrong with the Mach-O dynamic library for [cpu] in [data], which
+/// may be universal.
+_Header _machO(ByteData data, int cpu) {
   if (data.lengthInBytes >= 8 && data.getUint32(0) == _universalMagic) {
     final count = data.getUint32(4);
     for (var i = 0; i < count; i++) {
       final at = 8 + 20 * i;
       if (at + 20 > data.lengthInBytes) break;
-      if (data.getUint32(at) != _arm64) continue;
+      if (data.getUint32(at) != cpu) continue;
       final offset = data.getUint32(at + 8), size = data.getUint32(at + 12);
       if (offset + size > data.lengthInBytes) break;
-      return _thinMachO(ByteData.sublistView(data, offset, offset + size));
+      return _thinMachO(ByteData.sublistView(data, offset, offset + size), cpu);
     }
-    return _Other('a universal file without arm64');
+    return _Other('a universal file without ${_cpus[cpu]}');
   }
-  return _thinMachO(data);
+  return _thinMachO(data, cpu);
 }
 
-_Header _thinMachO(ByteData data) {
+_Header _thinMachO(ByteData data, int wanted) {
   if (data.lengthInBytes < 32 || data.getUint32(0, .little) != _machOMagic) {
     return _Other('not a 64-bit Mach-O file');
   }
   final cpu = data.getUint32(4, .little);
-  if (cpu != _arm64) {
-    return _Other(
-      cpu == 0x01000007 ? 'Mach-O x86-64' : 'Mach-O of CPU type $cpu',
-    );
-  }
+  final name = _cpus[cpu] ?? 'of CPU type $cpu';
+  if (cpu != wanted) return _Other('Mach-O $name');
   final type = data.getUint32(12, .little);
-  if (type != _dylib) return _Other('a Mach-O arm64 file of type $type');
+  if (type != _dylib) return _Other('a Mach-O $name file of type $type');
   final count = data.getUint32(16, .little);
   final end = 32 + data.getUint32(20, .little);
   if (end > data.lengthInBytes) return _Other('a truncated Mach-O file');
@@ -193,7 +193,8 @@ _Header _thinMachO(ByteData data) {
     at += size;
   }
   if (platform != null && platform != _macos) {
-    return _Other('Mach-O arm64 for platform $platform');
+    return _Other('Mach-O $name for platform $platform');
   }
-  return signed ? _Library(installName) : _MissingSignature();
+  // The x64 system also runs code that nobody signed, as its linker leaves it.
+  return signed || cpu == _x64 ? _Library(installName) : _MissingSignature();
 }

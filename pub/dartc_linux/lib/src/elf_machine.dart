@@ -15,18 +15,8 @@ extension on ElfMachine {
       ? ElfBaseFixups.arm64(at, table)
       : ElfBaseFixups.x64(at, table);
 
-  int get stubBytes => this == .arm64 ? arm64StubBytes : 8;
-  Uint8List stubs(List<String> names, int address, int slots) {
-    if (this == .arm64) return arm64Stubs(names, address, slots);
-    final out = ByteWriter(.little);
-    for (var i = 0; i < names.length; i++) {
-      final at = address + i * stubBytes, slot = slots + i * 8;
-      out
-        ..u8(0xff) // jmp [rip + ..]
-        ..u8(0x25)
-        ..u32(slot - (at + 6))
-        ..u16(0x9090); // nop
-    }
-    return out.finish();
-  }
+  int get stubBytes => this == .arm64 ? arm64StubBytes : x64StubBytes;
+  Uint8List stubs(List<String> names, int address, int slots) => this == .arm64
+      ? arm64Stubs(names, address, slots)
+      : x64Stubs(names.length, address, slots);
 }

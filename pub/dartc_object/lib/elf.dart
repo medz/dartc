@@ -44,59 +44,12 @@ enum ElfMachine(
   ),
   x64(
     62,
-    textAlignment: 16,
+    textAlignment: x64Block,
     absoluteRelocation: 1,
     distanceRelocation: 2,
     addend: -4,
     jump: [0xe9, 0, 0, 0, 0],
     jumpOffset: 1,
     jumpRelocation: 4,
-  );
-
-  /// Pack whole, independently callable functions before assigning PCs.
-  /// On x64 a different-sized neighbor can fill a partial block exactly.
-  /// The end of the pair stays at the same address in either order.
-  void packFunctions(List<Fragment> functions) {
-    if (this == .arm64) return _groupEntries(functions);
-    var offset = 0;
-    for (var i = 0; i + 1 < functions.length; i++) {
-      final first = functions[i], second = functions[i + 1];
-      final size = first.code.length;
-      final remaining = -offset % textAlignment;
-      if (remaining != 0 &&
-          second.code.length == remaining &&
-          size != remaining &&
-          size > 0 &&
-          size <= textAlignment) {
-        functions[i] = second;
-        functions[i + 1] = first;
-      }
-      offset += functions[i].code.length;
-    }
-  }
-
-  // Favor short ARM64 entries within a 32-byte fetch block. A longer
-  // body can trade places if both lengths have the same remainder.
-  // Intervening functions move by whole blocks for any section address.
-  // Estimate the split relative to the start of text. Requiring the C
-  // linker to align that start can add padding to the final program.
-  void _groupEntries(List<Fragment> functions) {
-    const block = 32;
-    final split = <int, int>{};
-    var offset = 0;
-    for (final (i, f) in functions.indexed) {
-      final bytes = f.code.length;
-      final part = bytes % block;
-      if (offset % block + part > block) {
-        if (bytes < block) split.putIfAbsent(bytes, () => i);
-      } else if (bytes > block) {
-        final earlier = split.remove(part);
-        if (earlier != null) {
-          functions[i] = functions[earlier];
-          functions[earlier] = f;
-        }
-      }
-      offset += bytes;
-    }
-  }
+  ),
 }

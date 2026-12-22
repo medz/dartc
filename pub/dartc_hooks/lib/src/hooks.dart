@@ -112,6 +112,7 @@ Future<HookAssets> runBuildHooks(
 CodeAssetExtension _codeFor(String target) {
   final (os, architecture) = switch (target) {
     'macos_arm64' => (OS.macOS, Architecture.arm64),
+    'macos_x64' => (OS.macOS, Architecture.x64),
     'linux_arm64' => (OS.linux, Architecture.arm64),
     'linux_x64' => (OS.linux, Architecture.x64),
     _ => throw ArgumentError.value(target, 'target'),

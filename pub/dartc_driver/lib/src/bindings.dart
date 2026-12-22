@@ -203,7 +203,7 @@ final class _Bindings(
     if (_areZero) return (null, null);
     if (mode != .direct &&
         target.kernel == .darwin &&
-        4 * (2 + 5 * offsets.length) < macho.pageBytes) {
+        4 * (2 + 5 * offsets.length) < dataPageBytes(target)) {
       return (null, this);
     }
     // Backed words precede zero-fill. The next symbol may be the heap,

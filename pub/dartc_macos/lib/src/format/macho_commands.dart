@@ -62,8 +62,8 @@ void writeCommands(
   final isLibrary = kind is MachoLibrary;
   out
     ..u32(0xfeedfacf)
-    ..u32(0x0100000c) // ARM64.
-    ..u32(0)
+    ..u32(layout.machine.type)
+    ..u32(layout.machine.subtype)
     ..u32(isLibrary ? 6 : 2)
     ..u32(count)
     ..u32(end - _headerBytes)
@@ -79,7 +79,7 @@ void writeCommands(
     out,
     '__LINKEDIT',
     address: base + layout.linkAddress,
-    memoryBytes: pageAlign(linkBytes),
+    memoryBytes: layout.machine.pageAlign(linkBytes),
     fileOffset: layout.linkOffset,
     fileBytes: linkBytes,
     protection: 1,
@@ -173,7 +173,7 @@ void _writeText(ByteWriter out, MachoLayout layout, int base) {
     base: base,
     offset: layout.textOffset,
     bytes: layout.textEnd - layout.textOffset,
-    alignment: 4,
+    alignment: layout.textAlignment.bitLength - 1,
     flags: 0x80000400, // Only instructions.
   );
   if (!layout.hasConstants) return;
@@ -195,9 +195,9 @@ void _writeDataConst(ByteWriter out, MachoLayout layout, int base) {
     out,
     '__DATA_CONST',
     address: base + layout.dataConstOffset,
-    memoryBytes: pageAlign(layout.dataConstBytes),
+    memoryBytes: layout.machine.pageAlign(layout.dataConstBytes),
     fileOffset: zeroFill ? 0 : layout.dataConstOffset,
-    fileBytes: zeroFill ? 0 : pageAlign(layout.dataConstBytes),
+    fileBytes: zeroFill ? 0 : layout.machine.pageAlign(layout.dataConstBytes),
     protection: 3,
     sections: hasImports && hasObjects ? 2 : 1,
     flags: 0x10, // Read-only once filled in.
@@ -233,9 +233,9 @@ void _writeData(ByteWriter out, MachoLayout layout, int base) {
     out,
     '__DATA',
     address: base + layout.dataOffset,
-    memoryBytes: pageAlign(layout.dataBytes),
+    memoryBytes: layout.machine.pageAlign(layout.dataBytes),
     fileOffset: backed ? layout.dataOffset : 0,
-    fileBytes: pageAlign(layout.dataFileBytes),
+    fileBytes: layout.machine.pageAlign(layout.dataFileBytes),
     protection: 3,
     sections: (backed ? 1 : 0) + (layout.hasBss ? 1 : 0),
   );

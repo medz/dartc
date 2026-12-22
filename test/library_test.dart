@@ -113,7 +113,7 @@ void main() {
       final extension = switch (kind) {
         .object => 'o',
         .static => 'a',
-        .shared => target == .macosArm64 ? 'dylib' : 'so',
+        .shared => target.system == .macos ? 'dylib' : 'so',
       };
       final library = '${work.path}/$program.$extension';
       final (:bytes, :header, backend: _, fallback: _) = await buildLibrary(
@@ -214,13 +214,13 @@ void main() {
     final work = Directory.systemTemp.createTempSync('dartc-library-');
     addTearDown(() => work.deleteSync(recursive: true));
     final library =
-        '${work.path}/steps.${target == .macosArm64 ? 'dylib' : 'so'}';
+        '${work.path}/steps.${target.system == .macos ? 'dylib' : 'so'}';
     final loader = '${work.path}/loader';
     final cc = await Process.run('cc', [
       '-Wall',
       '-Werror',
       File('test/library/loader.c').absolute.path,
-      if (target != .macosArm64) '-ldl',
+      if (target.system != .macos) '-ldl',
       '-o',
       loader,
     ]);
@@ -249,7 +249,7 @@ void main() {
     }
     // A host's own library that links the object returns the heap too.
     final object = '${work.path}/steps.o',
-        host = '${work.path}/host.${target == .macosArm64 ? 'dylib' : 'so'}';
+        host = '${work.path}/host.${target.system == .macos ? 'dylib' : 'so'}';
     expect(
       (await command([
         'test/library/steps.dart',
@@ -274,7 +274,7 @@ void main() {
   for (final (kind, extension) in [
     ('object', 'o'),
     ('static', 'a'),
-    ('shared', target == .macosArm64 ? 'dylib' : 'so'),
+    ('shared', target.system == .macos ? 'dylib' : 'so'),
   ]) {
     test(
       'the end of an export runs what it scheduled or threw, $kind',

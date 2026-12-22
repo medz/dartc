@@ -101,7 +101,7 @@ final class Trampoline._(final int code, final int _data) {
 
   /// Maps the signed pages of the program once more, at [target].
   static int _shareCode(int target) {
-    const pageBytes = 1 << 14;
+    final pageBytes = isArm64 ? 1 << 14 : 1 << 12;
     final source = trampolines();
     final first = source & -pageBytes;
     final end = source + _count * _codeBytes;

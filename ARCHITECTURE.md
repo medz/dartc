@@ -114,9 +114,9 @@ own instructions and SSA value types.
 
 A native target pairs an instruction set architecture (ISA) with a platform.
 The driver supplies their implementations to code generation.
-On ARM64, macOS and Linux use `dartc_aarch64`. Linux x64 uses
+On ARM64, macOS and Linux use `dartc_aarch64`. On x64, both use
 `dartc_x86_64`. [Output selection](pub/dartc_driver/lib/src/output.dart)
-chooses Mach-O for macOS and ELF for both Linux targets. The ISA and
+chooses Mach-O for both macOS targets and ELF for both Linux targets. The ISA and
 platform contracts together determine argument locations, reserved
 registers, stack alignment and final image layout.
 
@@ -124,14 +124,20 @@ registers, stack alignment and final image layout.
 | --- | --- |
 | `dartc_aarch64` | Selects AArch64 instructions, describes register constraints and emits machine code with relocation requests. |
 | `dartc_x86_64` | Selects x86-64 instructions and addressing modes, describes register constraints and emits machine code with relocation requests. |
-| `dartc_macos` | Applies the Darwin ABI, selects Mach-O for objects and writes Mach-O executables and dynamic libraries from the linker's layout. |
+| `dartc_macos` | Applies the Darwin ABI, selects Mach-O for objects and writes Mach-O executables and dynamic libraries from the linker's layout. macOS ARM64 pairs it with `dartc_aarch64`, and macOS x64 with `dartc_x86_64`. |
 | `dartc_linux` | Applies the Linux ABI and selects ELF for objects and final images. Linux ARM64 pairs it with `dartc_aarch64`, and Linux x64 with `dartc_x86_64`. |
 | `dartc_windows` | Applies the Windows ABI, selects COFF for objects and writes PE executables and DLLs from the linker's layout. [PE/COFF format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format) |
 | `dartc_wasm` | Translates LIR to structured WebAssembly code, places values in locals or on the operand stack, and writes a module with its imports and exports. [WebAssembly execution and modules](https://webassembly.github.io/spec/core/intro/overview.html) |
 
 WebAssembly is a planned backend. `dartc_windows` writes objects and images, and
-the driver cannot select it yet. The current release targets are
-macOS ARM64, Linux ARM64 and Linux x64. [Supported platforms](README.md#supported-platforms)
+the driver cannot select it yet. The current targets are
+macOS ARM64, macOS x64, Linux ARM64 and Linux x64. [Supported platforms](README.md#supported-platforms)
+
+macOS x64 has SSA alone. A program that SSA refuses is refused, since `src/`
+builds for the other three targets only. An image for it uses pages of
+4 KiB, for its segments and its signature. Darwin's x64 functions that give
+64-bit inode numbers have names of their own, such as `stat$INODE64`.
+[Mach-O machines](pub/dartc_object/lib/src/macho.dart)
 
 ## Native acceptance
 
@@ -269,7 +275,7 @@ by the preceding segment.
 
 The SSA driver follows the resolved call edges from the Dart entry or C
 exports before any optional optimization. Functions pass unboxed words in
-the C calling convention. AArch64 uses AAPCS64. Linux x64 uses System V AMD64,
+the C calling convention. AArch64 uses AAPCS64. x64 uses System V AMD64,
 with six integer and eight floating-point argument registers. A record is
 passed as its fields. Its lanes come back in the argument registers on
 AArch64 and in seven integer and eight floating-point registers on x64, two
@@ -1434,7 +1440,7 @@ path or query code without a call from Linux command entry.
 
 ## Native parallelism
 
-On macOS ARM64, Linux ARM64 and Linux x64, `--parallel` enables the same
+On every target, `--parallel` enables the same
 [analysis](pub/dartc_optimize/lib/src/scalars.dart) on optimized MIR.
 The [front end](pub/dartc_frontend/lib/dartc_frontend.dart) identifies
 scalar signatures. An integer register alone could hold an address.

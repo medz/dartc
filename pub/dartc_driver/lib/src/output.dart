@@ -54,6 +54,22 @@ ElfMachine? elfMachineFor(Target target) =>
       (.linux, .x64) => .x64,
     };
 
+MachoMachine _machoMachineFor(Target target) => switch (target.architecture) {
+  .arm64 => .arm64,
+  .x64 => .x64,
+};
+
+/// The unit of protection of writable data in an image for macOS.
+int dataPageBytes(Target target) => _machoMachineFor(target).pageBytes;
+
+/// Orders the functions of a library, which a host linker places.
+void packFunctions(Target target, List<Fragment> functions) =>
+    switch ((target.kernel, target.architecture)) {
+      (_, .x64) => packX64Functions(functions),
+      (.linux, .arm64) => packArm64Functions(functions),
+      (.darwin, .arm64) => null,
+    };
+
 Uint8List mutexFor(Target target) => switch (elfMachineFor(target)) {
   final machine? => linuxMutex(machine),
   null => macosMutex(),
@@ -109,6 +125,7 @@ CommandImage linkNativeExecutable(
     ),
     null => linkMacho(
       code,
+      _machoMachineFor(target),
       entry: entry,
       identifier: identifier,
       namesFunctions: namesFunctions,
@@ -125,17 +142,19 @@ NativeObject _withSearchCheck(
   Map<String, String> libraries,
 ) {
   final (:functions, :constants) = guardSearchPath(libraries);
+  // The x64 name without a suffix has 32-bit inode numbers.
+  final status = target.architecture == .x64 ? r'stat$INODE64' : 'stat';
+  String symbol(Declaration id) => switch (id) {
+    guardedEntry => entry,
+    fileStatus => status,
+    _ => searchPathSymbol(id),
+  };
   return code.including(
     [
       for (final f in functions)
-        emitNativeFunction(
-          target,
-          f,
-          searchPathSymbol(f.declaration),
-          (id) => id == guardedEntry ? entry : searchPathSymbol(id),
-        ),
+        emitNativeFunction(target, f, symbol(f.declaration), symbol),
     ],
-    imports: searchPathImports,
+    imports: searchPathImports.map(symbol),
     constants: constants,
   );
 }
@@ -158,6 +177,7 @@ Uint8List writeNativeLibrary(
     return machine == null
         ? linkMachoLibrary(
             code,
+            _machoMachineFor(target),
             name: installName ?? File(name).absolute.path,
             identifier: file,
             namesFunctions: namesFunctions,
@@ -170,7 +190,7 @@ Uint8List writeNativeLibrary(
           );
   }
   final object = machine == null
-      ? writeMachoObject(code)
+      ? writeMachoObject(code, _machoMachineFor(target))
       : writeElfObject(code, machine);
   if (kind == .object) return object;
   return machine == null

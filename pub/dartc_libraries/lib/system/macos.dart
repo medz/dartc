@@ -57,15 +57,6 @@ external int _fcntl(int file, int command, int argument);
 @Native<Int Function(Int, UnsignedLong, VarArgs<(IntPtr,)>)>(symbol: 'ioctl')
 external int _ioctl(int file, int request, int argument);
 
-@Native<Int Function(Int, IntPtr)>(symbol: 'fstat')
-external int _fstat(int file, int result);
-
-@Native<Int Function(IntPtr, IntPtr)>(symbol: 'stat')
-external int _stat(int path, int result);
-
-@Native<Int Function(IntPtr, IntPtr)>(symbol: 'lstat')
-external int _lstat(int path, int result);
-
 @Native<Int Function(Int, IntPtr, IntPtr, Int)>(symbol: 'utimensat')
 external int _utimensat(int directory, int path, int times, int flags);
 
@@ -95,12 +86,6 @@ external int _chdir(int path);
 
 @Native<Int Function(IntPtr)>(symbol: 'pipe')
 external int _pipe(int files);
-
-@Native<IntPtr Function(IntPtr)>(symbol: 'opendir')
-external int _opendir(int path);
-
-@Native<IntPtr Function(IntPtr)>(symbol: 'readdir')
-external int _readdir(int directory);
 
 @Native<Int Function(IntPtr)>(symbol: 'closedir')
 external int _closedir(int directory);
@@ -365,3 +350,50 @@ external int _vmRemap(
 
 @Native<Void Function()>(symbol: 'abort', isLeaf: true)
 external void _abortProcess();
+
+// The x64 names without a suffix give and take records with 32-bit inode
+// numbers, which ARM64 never had.
+
+int _fstat(int file, int result) =>
+    isArm64 ? _armFstat(file, result) : _x64Fstat(file, result);
+
+@Native<Int Function(Int, IntPtr)>(symbol: 'fstat')
+external int _armFstat(int file, int result);
+
+@Native<Int Function(Int, IntPtr)>(symbol: r'fstat$INODE64')
+external int _x64Fstat(int file, int result);
+
+int _stat(int path, int result) =>
+    isArm64 ? _armStat(path, result) : _x64Stat(path, result);
+
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'stat')
+external int _armStat(int path, int result);
+
+@Native<Int Function(IntPtr, IntPtr)>(symbol: r'stat$INODE64')
+external int _x64Stat(int path, int result);
+
+int _lstat(int path, int result) =>
+    isArm64 ? _armLstat(path, result) : _x64Lstat(path, result);
+
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'lstat')
+external int _armLstat(int path, int result);
+
+@Native<Int Function(IntPtr, IntPtr)>(symbol: r'lstat$INODE64')
+external int _x64Lstat(int path, int result);
+
+int _opendir(int path) => isArm64 ? _armOpendir(path) : _x64Opendir(path);
+
+@Native<IntPtr Function(IntPtr)>(symbol: 'opendir')
+external int _armOpendir(int path);
+
+@Native<IntPtr Function(IntPtr)>(symbol: r'opendir$INODE64')
+external int _x64Opendir(int path);
+
+int _readdir(int directory) =>
+    isArm64 ? _armReaddir(directory) : _x64Readdir(directory);
+
+@Native<IntPtr Function(IntPtr)>(symbol: 'readdir')
+external int _armReaddir(int directory);
+
+@Native<IntPtr Function(IntPtr)>(symbol: r'readdir$INODE64')
+external int _x64Readdir(int directory);

@@ -95,6 +95,7 @@ const _imports = <String, Set<String>>{
     'dartc_object/bytes.dart',
     'dartc_object/dartc_object.dart',
     'dartc_object/macho_symbols.dart',
+    'dartc_x86_64/dartc_x86_64.dart',
   },
   'dartc_object': {'crypto/crypto.dart'},
   'dartc_optimize': {'dartc_ir/mir.dart', 'dartc_ir/ssa.dart'},

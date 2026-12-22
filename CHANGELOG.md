@@ -2,6 +2,7 @@
 
 ### Compiler
 
+- `--target macos-x64` and `Target.macosX64` build executables, objects, static and shared libraries for Intel Macs. SSA alone builds for them, so what it does not support is refused. ([#220](https://github.com/medz/dartc/issues/220))
 - **Breaking change.** Use `--only-ssa` in place of `--require-ssa` for executables. Remove `--no-ssa`, `--experimental-ssa` and the `ssa` argument to `CompileOptions`. The compiler selects SSA for supported code on macOS ARM64, Linux ARM64 and Linux x64. Use `--report-backend` to see which backend built an executable.
 - SSA builds supported shared libraries on macOS ARM64, Linux ARM64 and Linux x64, as it does object files and static libraries. `--only-ssa` and `--report-backend` now apply to every kind of output. ([#404](https://github.com/medz/dartc/issues/404))
 - SSA builds `while` and `do` statements, `break`, labeled `continue`, labeled statements and `for` statements without a condition. Functions using them no longer fall back to the existing compiler. ([#238](https://github.com/medz/dartc/issues/238))

@@ -427,6 +427,12 @@ void _headers() {
       'libx is Mach-O x86-64',
     ),
     (
+      'a Mach-O file for ARM64',
+      'macos_x64',
+      _machO(),
+      'libx is Mach-O arm64; macos-x64 needs a Mach-O x86-64 dynamic library.',
+    ),
+    (
       'a signed iOS library for the right CPU',
       'macos_arm64',
       _machO(platforms: [2]),

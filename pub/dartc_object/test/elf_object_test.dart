@@ -24,7 +24,7 @@ void main() {
       leaf('fit', 10),
       leaf('after', 1),
     ];
-    ElfMachine.x64.packFunctions(functions);
+    packX64Functions(functions);
     final text = TextSection.assemble(functions);
     expect(text.symbols, {'start': 0, 'fit': 6, 'caller': 16, 'after': 22});
     expect(text.bytes.length, 23);
@@ -103,7 +103,7 @@ void _splitEntry() {
     body('other', bytes),
   ];
   final functions = group(60);
-  ElfMachine.arm64.packFunctions(functions);
+  packArm64Functions(functions);
   final text = TextSection.assemble(functions);
   expect(text.symbols, {'start': 0, 'other': 28, 'middle': 88, 'small': 100});
   expect(text.bytes.length, 128);
@@ -113,7 +113,7 @@ void _splitEntry() {
   // A different remainder would move the middle of the group within
   // its block. Leave these functions alone.
   final near = group(56);
-  ElfMachine.arm64.packFunctions(near);
+  packArm64Functions(near);
   expect(near[1], same(caller));
 }
 

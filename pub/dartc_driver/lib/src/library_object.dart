@@ -228,7 +228,7 @@ extension on _Codegen {
     code.fragments.addAll(entries.wrappers);
     if (heap != null) code.fragments.add(_releaseHeap(target, entries.plan));
     final (called, places) = _serveLibrary(code);
-    elfMachineFor(target)?.packFunctions(code.fragments);
+    packFunctions(target, code.fragments);
     final image = assembleProgram(
       target,
       code,

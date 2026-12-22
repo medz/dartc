@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dartc/compiler_api.dart';
-import 'package:dartc_compiler/driver.dart' show sdkFor;
+import 'package:dartc_compiler/driver.dart' show legacyTargets, sdkFor;
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
 import 'package:dartc_sources/dartc_sources.dart';
@@ -73,7 +73,8 @@ Future<void> main(List<String> arguments) async {
   await _compile(seed.path, [command.path, '-o', output]);
   if (!release) return;
   final library = _writeLibraryEntry(compiler);
-  for (final target in Target.values) {
+  // `src/` still builds the compiler itself.
+  for (final target in legacyTargets) {
     final label = target.label;
     final mac = target.system == OperatingSystem.macos;
     final name = mac ? 'libdartc.dylib' : 'libdartc.so';

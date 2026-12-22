@@ -212,6 +212,7 @@ Functions exported by name are top-level, synchronous and not generic, and have 
 | Operating system | CPU architecture | Target |
 | --- | --- | --- |
 | macOS | Apple Silicon / ARM64 | `macos-arm64` |
+| macOS | Intel / x86-64 | `macos-x64` |
 | Linux, glibc 2.34 or later | ARM64 | `linux-arm64` |
 | Linux, glibc 2.34 or later | x86-64 | `linux-x64` |
 
@@ -223,6 +224,8 @@ dartc math.dart --kind shared \
   --target linux-arm64 -o build/libmath.so
 ```
 
+For `macos-x64`, dartc refuses a program that [SSA](ARCHITECTURE.md#native-acceptance) cannot build completely. There is no release of dartc itself for Intel Macs yet.
+
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
 
 In the Dart API, pass `CompileOptions(target: hostTarget!)` to
@@ -230,9 +233,9 @@ In the Dart API, pass `CompileOptions(target: hostTarget!)` to
 or the `target` argument currently selects `Target.macosArm64`, including
 on Linux. [Target options](pub/dartc/lib/src/api/options.dart)
 
-On all three targets, dartc uses SSA by default for each executable, object,
-static library or shared library that it supports completely. The existing
-compiler builds every other one, also completely. Use `--report-backend` to
+dartc uses SSA by default for each executable, object, static library or
+shared library that it supports completely. The existing compiler builds
+every other one, also completely, on the targets that it supports. Use `--report-backend` to
 see which compiler built the output. To refuse a program that SSA cannot
 build, combine it with `--only-ssa`. [Backend checks](ARCHITECTURE.md#native-acceptance)
 
@@ -364,7 +367,7 @@ older one. A placement without matching supplies raises
 ### Native parallelism
 
 `--parallel` and `--parallel=auto` let the runtime choose a team on
-macOS ARM64, Linux ARM64 and Linux x64. It starts helpers only when the
+every target. It starts helpers only when the
 compiler proved independence and the program has enough work. Counts
 exclude the caller, which also works. These options configure the generated
 program and its build hooks.

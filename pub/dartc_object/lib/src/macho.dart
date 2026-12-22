@@ -1,12 +1,49 @@
 part of '../dartc_object.dart';
 
-// Kinds of relocations.
+// Kinds of relocations. X86_64_RELOC_SIGNED shares its number with
+// ARM64_RELOC_SUBTRACTOR.
 const _unsigned = 0,
-    _subtractor = 1,
+    _signedDisplacement = 1,
     _branch = 2,
     _page = 3,
     _pageOffset = 4,
     _addend = 10;
+
+/// The processors of Mach-O files, with the unit of memory protection and of
+/// signatures, and the jump to a function whose address an object takes.
+enum MachoMachine(
+  final int type,
+  final int subtype, {
+
+  /// The least alignment of an object's code.
+  required final int textAlignment,
+  required final int pageBits,
+  required final List<int> jump,
+  required final int jumpOffset,
+  required final int subtractor,
+}) {
+  arm64(
+    0x0100000c,
+    0,
+    textAlignment: 4,
+    pageBits: 14,
+    jump: [0, 0, 0, 0x14],
+    jumpOffset: 0,
+    subtractor: 1,
+  ),
+  x64(
+    0x01000007,
+    3, // Every x86-64 processor.
+    textAlignment: x64Block,
+    pageBits: 12,
+    jump: [0xe9, 0, 0, 0, 0],
+    jumpOffset: 1,
+    subtractor: 5,
+  );
+
+  int get pageBytes => 1 << pageBits;
+  int pageAlign(int value) => aligned(value, pageBytes);
+}
 
 /// A section of an object file.
 final class _Section(
@@ -42,9 +79,9 @@ final class _Section(
 }
 
 /// Only references that survive local branch binding need local symbols.
-Uint8List writeMachoObject(NativeObject code) {
+Uint8List writeMachoObject(NativeObject code, MachoMachine machine) {
   code.checkPageOffsets();
-  return _ObjectWriter(code).write();
+  return _ObjectWriter(code, machine).write();
 }
 
 /// Objects and linked images target the same macOS ABI on every build host.
@@ -56,18 +93,20 @@ void writeMachoBuildVersion(ByteWriter out) => out
   ..u32(27 << 16 | 3 << 8) // Target SDK.
   ..u32(0);
 
-final class _ObjectWriter(final NativeObject code) {
+final class _ObjectWriter(final NativeObject code, final MachoMachine machine) {
   late final _references = [
     for (final r in code.text.relocations)
-      if (r.kind != .call26 || !code.text.symbols.containsKey(r.symbol)) r,
+      if (!r.kind.isCall || !code.text.symbols.containsKey(r.symbol)) r,
   ]..sort((a, b) => b.offset.compareTo(a.offset));
 
   late final _text = _Section(
     '__text',
     '__TEXT',
-    Uint8List(code.text.bytes.length + code.taken.length * 4)
-      ..setAll(0, code.text.bytes),
-    code.alignment,
+    (BytesBuilder(copy: false)
+          ..add(code.text.bytes)
+          ..add([for (final _ in code.taken.keys) ...machine.jump]))
+        .takeBytes(),
+    max(machine.textAlignment, max(code.alignment, code.text.alignment)),
     {
       for (final r in _references) r.symbol: ?code.text.symbols[r.symbol],
       for (final d in code.constants.differences)
@@ -76,7 +115,7 @@ final class _ObjectWriter(final NativeObject code) {
         for (final name in section.pointers.values)
           name: ?code.text.symbols[name],
       for (final MapEntry(key: name, value: index) in code.taken.entries)
-        _stub(name): code.text.bytes.length + index * 4,
+        _stub(name): _stubAt(index),
     },
     flags: 0x80000400,
   );
@@ -106,6 +145,8 @@ final class _ObjectWriter(final NativeObject code) {
   };
 
   static String _stub(String name) => '.stub.$name';
+  int _stubAt(int index) =>
+      code.text.bytes.length + index * machine.jump.length;
 
   /// What local symbols are called, which linkers leave out.
   String _local(String name) => 'l.$name';
@@ -153,16 +194,24 @@ final class _ObjectWriter(final NativeObject code) {
   void _addRelocations() {
     // Linkers expect what comes last first.
     final words = ByteData.sublistView(_text.bytes);
-    for (final r in code.text.relocations) {
-      if (r.kind != .call26) continue;
-      if (code.text.symbols[r.symbol] case final at?) {
-        bindArm64Branch(words, r.offset, at + r.addend, r.symbol);
+    for (final Relocation(:offset, :kind, :symbol, :addend)
+        in code.text.relocations) {
+      if (!kind.isCall) continue;
+      if (code.text.symbols[symbol] case final at?) {
+        if (kind == .call26) {
+          bindArm64Branch(words, offset, at + addend, symbol);
+        } else {
+          words.setInt32(offset, at + addend - (offset + 4), .little);
+        }
       }
     }
     for (final Relocation(:offset, :kind, :symbol, :addend) in _references) {
       final isTaken = !kind.isCall && code.taken.containsKey(symbol);
       final number = isTaken ? _number(_stub(symbol)) : _number(symbol);
-      if (addend != 0) {
+      if (kind == .relative32) {
+        // The linker counts from the end of the displacement as well.
+        words.setInt32(offset, addend, .little);
+      } else if (addend != 0) {
         if (addend < -0x800000 || addend > 0x7fffff) {
           throw ImageError(
             'Mach-O relocation addend is out of range: $addend.',
@@ -180,18 +229,17 @@ final class _ObjectWriter(final NativeObject code) {
         offset,
         number,
         switch (kind) {
-          .call26 => _branch,
+          .call26 || .call32 => _branch,
           .page21 => _page,
           .pageOffset12 => _pageOffset,
-          _ => throw ImageError('No relocation for ${kind.name}.'),
+          .relative32 => _signedDisplacement,
         },
         length: 2,
         isRelative: kind != .pageOffset12,
       );
     }
     for (final (i, name) in code.taken.keys.indexed) {
-      final at = code.text.bytes.length + i * 4;
-      words.setUint32(at, 0x14000000, .little);
+      final at = _stubAt(i) + machine.jumpOffset;
       _text.relocate(at, _number(name), _branch, length: 2, isRelative: true);
     }
   }
@@ -201,7 +249,7 @@ final class _ObjectWriter(final NativeObject code) {
       final data = section.data!;
       for (final (:offset, :base, :target) in data.differences) {
         section
-          ..relocate(offset, _number(base), _subtractor, length: 2)
+          ..relocate(offset, _number(base), machine.subtractor, length: 2)
           ..relocate(offset, _number(target), _unsigned, length: 2);
       }
       data.pointers.forEach((at, target) {
@@ -212,7 +260,7 @@ final class _ObjectWriter(final NativeObject code) {
 
   Uint8List write() {
     final commandBytes = 72 + 80 * _sections.length + 24 + 24 + 80;
-    _place(aligned(32 + commandBytes, code.alignment));
+    _place(aligned(32 + commandBytes, _text.alignment));
     _addRelocations();
     _dataRelocations();
     final last = _sections.last;
@@ -225,8 +273,8 @@ final class _ObjectWriter(final NativeObject code) {
     final (:symbols, :names) = encodeSymbols(_symbols);
     final out = ByteWriter(.little)
       ..u32(0xfeedfacf)
-      ..u32(0x0100000c) // ARM64.
-      ..u32(0)
+      ..u32(machine.type)
+      ..u32(machine.subtype)
       ..u32(1) // An object.
       ..u32(4)
       ..u32(commandBytes)

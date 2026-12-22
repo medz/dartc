@@ -21,8 +21,8 @@ void main() {
           },
         );
         final image = library
-            ? linkMachoLibrary(code, name: 'lib', identifier: 'lib')
-            : linkMacho(code, entry: 'entry', identifier: 'app').bytes;
+            ? linkMachoLibrary(code, .arm64, name: 'lib', identifier: 'lib')
+            : linkMacho(code, .arm64, entry: 'entry', identifier: 'app').bytes;
         final data = ByteData.sublistView(image);
         int field(int at) => data.getUint32(at, .little);
         final commands = <int, int>{};
@@ -36,7 +36,10 @@ void main() {
         // Only executables have __PAGEZERO before __TEXT.
         final index = library ? 1 : 2;
         final got = segments[index];
-        expect(data.getUint64(got + 48, .little), initialized ? pageBytes : 0);
+        expect(
+          data.getUint64(got + 48, .little),
+          initialized ? MachoMachine.arm64.pageBytes : 0,
+        );
         expect(field(got + 68), 0x10); // SG_READ_ONLY
         expect(field(got + 72 + 64), initialized ? 0 : 1); // S_ZEROFILL
         const info = 0x80000022, chains = 0x80000034;
