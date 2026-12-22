@@ -53,8 +53,11 @@ final class LeafInliner(
   /// What a call to each function can write.
   final _writes = <Declaration, CallWrites>{};
 
+  /// The class of every object that each function returns.
+  final _classes = <Declaration, int>{};
+
   /// Names in [body] the function that each one it names became, and tells
-  /// what each call can write.
+  /// what each call can write and gives.
   MirFunction _named(MirFunction body) {
     MirOp named(MirOp op) => switch (op) {
       StaticCall(:final target, :final arguments, :final signature) =>
@@ -63,6 +66,7 @@ final class LeafInliner(
           arguments,
           signature: signature,
           writes: _writes[target],
+          classTag: _classes[target],
         ),
       FunctionReference(:final target) => FunctionReference(
         _equals[target] ?? target,
@@ -74,7 +78,10 @@ final class LeafInliner(
       _ => op,
     };
     if (!body.callees.any(
-      (id) => _equals.containsKey(id) || _writes.containsKey(id),
+      (id) =>
+          _equals.containsKey(id) ||
+          _writes.containsKey(id) ||
+          _classes.containsKey(id),
     )) {
       return body;
     }
@@ -86,14 +93,38 @@ final class LeafInliner(
     ]);
   }
 
-  /// Tells the callers of [body] that come later what it can write, and lets
-  /// them call an equal function.
+  /// The function that [body] only calls with its own parameters.
+  static Declaration? _passedOn(MirFunction body) => switch (body.blocks) {
+    [
+      BasicBlock(
+        :final parameters,
+        definitions: [
+          (
+            final id,
+            StaticCall(:final target, :final arguments, :final signature),
+          ),
+        ],
+        end: Return(:final value),
+      ),
+    ]
+        when value == id &&
+            target != body.declaration &&
+            signature.form == body.signature.form &&
+            arguments.length == parameters.length &&
+            arguments.indexed.every((a) => a.$2 == parameters[a.$1]) =>
+      target,
+    _ => null,
+  };
+
+  /// Tells the callers of [body] that come later what it does, and lets
+  /// them call an equal function, or the one that it passes its call on to.
   void _unite(MirFunction body) {
     final id = body.declaration, uses = _uses;
     if (_writesOf(body) case final writes?) _writes[id] = writes;
+    if (_classOf(body) case final tag?) _classes[id] = tag;
     if (roots.contains(id) || _activated.contains(id)) return;
     final form = _Form(body.blocks, signature: body.signature.form, self: id);
-    final first = _forms.putIfAbsent(form, () => id);
+    final first = _passedOn(body) ?? _forms.putIfAbsent(form, () => id);
     if (first == id) return;
     uses[first] = (uses[first] ?? 0) + (uses[id] ?? 0);
     _equals[id] = first;

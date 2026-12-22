@@ -165,7 +165,8 @@ final class _Numbers(final MirFunction _body) {
         },
       },
       ClassTag(:final receiver) => switch (_ops[receiver]) {
-        NewInstance(:final classTag?) => _Number(classTag),
+        NewInstance(:final classTag?) ||
+        StaticCall(:final classTag?) => _Number(classTag),
         _ => null,
       },
       _ => null,

@@ -41,3 +41,22 @@ CallWrites? _writesOf(MirFunction body) {
   }
   return (fields: fields, elements: elements);
 }
+
+/// The class of the object that [body] gives on every path that returns.
+int? _classOf(MirFunction body) {
+  final results = {
+    for (final b in body.blocks)
+      if (b.end case Return(:final value)) value,
+  };
+  final classes = <int?>{};
+  for (final b in body.blocks) {
+    for (final (id, op) in b.definitions) {
+      if (!results.remove(id)) continue;
+      classes.add(switch (op) {
+        NewInstance(:final classTag) || StaticCall(:final classTag) => classTag,
+        _ => null,
+      });
+    }
+  }
+  return results.isEmpty ? classes.singleOrNull : null;
+}

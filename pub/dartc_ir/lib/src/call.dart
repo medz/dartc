@@ -21,6 +21,7 @@ sealed class FunctionOp() extends MirOp {
       o.arguments.map(use),
       signature: o.signature,
       writes: o.writes,
+      classTag: o.classTag,
     ),
   };
 
@@ -127,12 +128,14 @@ final class Suspend(final ValueId value, {final bool toOne = false})
 typedef CallWrites = ({Set<(int?, int)> fields, bool elements});
 
 /// Calls a top-level function with positional arguments. It can write anything
-/// unless [writes] tells more.
+/// unless [writes] tells more. If it returns, it gives an object of [classTag],
+/// where that is known.
 final class StaticCall(
   final Declaration target,
   Iterable<ValueId> arguments, {
   final CallSignature signature = const CallSignature(),
   final CallWrites? writes,
+  final int? classTag,
 }) extends FunctionOp {
   final List<ValueId> arguments = .unmodifiable(arguments);
 }

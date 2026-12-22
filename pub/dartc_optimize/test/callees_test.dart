@@ -56,6 +56,65 @@ void main() {
   });
 
   test('a call leaves the fields that its function does not write', _writes);
+  test('a function that passes its call on is the one it calls', _passes);
+  test('a call tells the class that its function always gives', _gives);
+}
+
+void _passes() {
+  for (final (arguments, named) in [
+    ([_v(0), _v(1)], _other),
+    ([_v(1), _v(0)], _first),
+  ]) {
+    final f = _optimized([
+      MirFunction(_first, [
+        BasicBlock(
+          _b(0),
+          [_v(0), _v(1)],
+          [(_v(2), StaticCall(_other, arguments))],
+          Return(_v(2)),
+        ),
+      ]),
+      MirFunction(_caller, [
+        BasicBlock(_b(0), [], [
+          (_v(0), FunctionReference(_first)),
+        ], Return(_v(0))),
+      ]),
+    ]);
+    expect(f.callees, {named});
+  }
+}
+
+void _gives() {
+  const reference = CallSignature(returnsReference: true);
+  for (final (tag, tests) in [(7, 0), (9, 1)]) {
+    final f = _optimized([
+      MirFunction(_first, [
+        BasicBlock(_b(0), [_v(0)], [], Branch(_v(0), Edge(_b(1)), Edge(_b(2)))),
+        BasicBlock(_b(1), [], [
+          (_v(1), NewInstance(7, 1, storage: .heap)),
+          (_v(2), WriteField(_v(1), 0, _v(0))),
+        ], Return(_v(1))),
+        BasicBlock(_b(2), [], [
+          (_v(3), NewInstance(tag, 1, storage: .heap)),
+        ], Return(_v(3))),
+      ], signature: reference),
+      MirFunction(_caller, [
+        BasicBlock(
+          _b(0),
+          [_v(0), _v(1)],
+          [
+            (_v(2), StaticCall(_first, [_v(0)], signature: reference)),
+            (_v(3), StaticCall(_first, [_v(1)], signature: reference)),
+            (_v(4), ClassTag(_v(2))),
+            (_v(5), StaticCall(_other, [_v(3), _v(4)])),
+          ],
+          Return(_v(5)),
+        ),
+      ]),
+    ]);
+    final all = f.blocks.expand((b) => b.definitions).map((d) => d.$2);
+    expect(all.whereType<ClassTag>(), hasLength(tests));
+  }
 }
 
 void _writes() {
