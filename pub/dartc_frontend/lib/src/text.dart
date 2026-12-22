@@ -34,7 +34,7 @@ extension on _Builder {
       () => _text('null'),
       () => value.as(_Value.string),
     ),
-    _Instances(classes: [final c], nullable: false) => _instanceText(c, value),
+    _Instances(classes: [_], nullable: false) => _instanceText(value),
     _Value.managed || _Value.optionalBoolean || _Instances() => .of(
       _Value.string,
       _generalCall(_toStringGeneral, [_toGeneral(value).word]),

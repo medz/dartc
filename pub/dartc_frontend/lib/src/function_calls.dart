@@ -228,12 +228,9 @@ extension on _Builder {
   }) {
     if (targets.isEmpty) _unreachable();
     return _selectByTag(
-      targets.length,
+      [for (final t in targets) (t.tag, t)],
       () => _define(ClassTag(function)),
-      (i) => targets[i].tag,
-      (lo, hi) {
-        if (lo + 1 < hi) return null;
-        final t = targets[lo];
+      (t, _, _) {
         final code = dynamicCall
             ? _dynamicTarget(t.routine, types)
             : _bounding(t.routine.instantiate(types));

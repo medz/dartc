@@ -85,18 +85,16 @@ extension on _Builder {
     if (targets.isEmpty) _unreachable();
     final count = _lengthOf(positional), names = _lengthOf(named);
     return _selectByTag(
-      targets.length,
+      [for (final t in targets) (t.tag, t)],
       () => _define(ClassTag(function)),
-      (i) => targets[i].tag,
-      (lo, hi) {
-        if (lo + 1 < hi) return null;
-        final code = _dynamicTarget(targets[lo].routine, const []);
+      (t, _, _) {
+        final code = _dynamicTarget(t.routine, const []);
         final args = _collected(
           code.element.formalParameters,
           (positional, count),
           (named, names),
         );
-        final self = _boundIn(function, targets[lo]);
+        final self = _boundIn(function, t);
         return _as(
           _enterFunction(code, self, args, dynamicCall: true, isOpen: true),
           _Value.managed,

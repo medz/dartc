@@ -101,6 +101,9 @@ class ArgumentError extends Error {
 
   String get _title => 'Invalid argument';
 
+  /// The title where neither a name nor a value is known.
+  String get _general => 'Invalid argument(s)';
+
   /// What [toString] adds after the value.
   String get _limits => '';
 
@@ -108,8 +111,7 @@ class ArgumentError extends Error {
     final where = name == null ? '' : ' ($name)';
     final what = message == null ? '' : ': $message';
     if (!_hasValue) {
-      final title = where.isEmpty ? '$_title(s)' : '$_title$where';
-      return '$title$what';
+      return name == null ? '$_general$what' : '$_title$where$what';
     }
     final value = Error.safeToString(invalidValue);
     return '$_title$where$what$_limits: $value';
@@ -146,6 +148,7 @@ class RangeError extends ArgumentError {
   num? get invalidValue => super.invalidValue;
 
   String get _title => 'RangeError';
+  String get _general => _title;
 
   String get _limits => switch ((start, end)) {
     (null, null) => '',
@@ -157,12 +160,6 @@ class RangeError extends ArgumentError {
       ': Only valid value is $first',
     (final first, final last) => ': Not in inclusive range $first..$last',
   };
-
-  String toString() => _hasValue || name != null
-      ? super.toString()
-      : message == null
-      ? _title
-      : '$_title: $message';
 
   static int checkValueInInterval(
     int value,

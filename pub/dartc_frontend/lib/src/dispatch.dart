@@ -112,25 +112,21 @@ extension on _Builder {
     ],
   );
 
-  /// The method [name] of [c], or null for the one of Object.
-  _Routine? _sourceMember(_Class c, String name) {
-    final m = c.member(_message(.method, name))?.routine;
-    return switch (m?.element.enclosingElement) {
+  /// The equality of [c], or null for the one of Object.
+  _Member? _ownEquals(_Class c) {
+    final m = c.member(_message(.method, '=='));
+    return switch (m?.routine.element.enclosingElement) {
       null || ClassElement(isDartCoreObject: true) => null,
       _ => m,
     };
   }
 
-  _Typed _invoke(_Routine m, _Typed receiver, [ValueId? other]) {
-    at = sources._bodyOf(m.element);
-    final operand = other == null ? null : _Typed.of(_Value.managed, other);
-    if (operand != null && !m.element.formalParameters.single.isCovariant) {
-      // Both operands are non-null and Object accepts every such value.
-      return _staticCall(m, [receiver, operand]);
-    }
-    return _callMember(m, receiver, [
-      if (operand != null) (name: null, value: operand),
-    ]);
+  _Typed _compare(_Routine equals, _Typed receiver, _Typed other) {
+    at = sources._bodyOf(equals.element);
+    return equals.element.formalParameters.single.isCovariant
+        ? _callMember(equals, receiver, [(name: null, value: other)])
+        // Both operands are non-null and Object accepts every such value.
+        : _staticCall(equals, [receiver, other]);
   }
 
   List<(int, Scalar)> get _generalNumbers => [
@@ -140,10 +136,13 @@ extension on _Builder {
       (_tags.floating, Scalar.floating),
   ];
 
-  _Typed _instanceText(_Class c, _Typed receiver) {
-    final method = _sourceMember(c, 'toString');
-    return method == null ? _objectText(receiver) : _invoke(method, receiver);
-  }
+  _Typed _instanceText(_Typed receiver) => _send(
+    receiver,
+    _message(.method, 'toString'),
+    const [],
+    library.typeProvider.stringType,
+    held: _Value.string,
+  );
 
   /// What the toString of Object, or of Enum, tells of [receiver].
   _Typed _objectText(_Typed receiver) {
@@ -152,10 +151,9 @@ extension on _Builder {
       throw const _OutsideSlice();
     }
     return _selectByTag(
-      kind.classes.length,
+      [for (final c in kind.classes) (c.tag, c)],
       () => _define(ClassTag(receiver.word)),
-      (i) => kind.classes[i].tag,
-      (lo, hi) => hi == lo + 1 ? _classText(kind.classes[lo], receiver) : null,
+      (c, _, _) => _classText(c, receiver),
     );
   }
 
@@ -168,11 +166,9 @@ extension on _Builder {
 
   _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) =>
       _selectByTag(
-        e.constants.length,
+        e.constants.indexed.toList(),
         () => _define(ReadField(receiver.word, 0)),
-        (i) => i,
-        (lo, hi) =>
-            hi == lo + 1 ? _text('$prefix${e.constants[lo].name}') : null,
+        (constant, _, _) => _text('$prefix${constant.name}'),
       );
 
   /// The name of an enum value of any class.
@@ -188,12 +184,9 @@ extension on _Builder {
       );
     }
     return _selectByTag(
-      kind.classes.length,
+      [for (final c in kind.classes) (c.tag, c.element as EnumElement)],
       () => _define(ClassTag(value.word)),
-      (i) => kind.classes[i].tag,
-      (lo, hi) => hi == lo + 1
-          ? _constantName(kind.classes[lo].element as EnumElement, value)
-          : null,
+      (e, _, _) => _constantName(e, value),
     );
   }
 
@@ -209,8 +202,11 @@ extension on _Builder {
         return null;
       });
 
-  void _toStringBody() =>
-      _perFamily(_current.parameters.first, (single) => _stringOf(single));
+  void _toStringBody() => _perFamily(
+    _current.parameters.first,
+    (single) =>
+        single.kind is _Instances ? _instanceText(single) : _stringOf(single),
+  );
 
   /// [Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16459-L16471)
   void _equalsBody() {
@@ -262,11 +258,19 @@ extension on _Builder {
       );
       _exit(_flag(false));
     });
-    for (final c in _covered()) {
-      if (_sourceMember(c, '==') case final m?) {
-        _onTag(left, [c.tag], () => _exit(_invoke(m, .of(c.kind, a), b)));
-      }
-    }
+    final comparing = [
+      for (final c in _covered())
+        if (_ownEquals(c) != null) c,
+    ];
+    _onTag(left, [for (final c in comparing) c.tag], () {
+      _exit(
+        _dispatch(
+          .of(_Instances(comparing), a),
+          (c) => _ownEquals(c)!,
+          (m, self) => _compare(m.routine, self, .of(_Value.managed, b)),
+        ),
+      );
+    });
     _onRecords(a, b, left, right, _equality);
     final bound = sources._ask(
       () => [

@@ -92,18 +92,14 @@ extension on _Builder {
       _Functions(targets: []) ||
       _Instances(classes: [], types: []) => _unreachable(),
       _Functions(nullable: false, :final targets) => _selectByTag(
-        targets.length,
+        [for (final t in targets) (t.tag, t)],
         () => _define(ClassTag(value.word)),
-        (i) => targets[i].tag,
-        (lo, hi) => hi == lo + 1
-            ? _typeValue(targets[lo].type, targets[lo].element)
-            : null,
+        (t, _, _) => _typeValue(t.type, t.element),
       ),
       _Instances(:final classes, types: [], nullable: false) => _selectByTag(
-        classes.length,
+        [for (final c in classes) (c.tag, c.type)],
         () => _define(ClassTag(value.word)),
-        (i) => classes[i].tag,
-        (lo, hi) => hi == lo + 1 ? _typeValue(classes[lo].type) : null,
+        (type, _, _) => _typeValue(type),
       ),
       _Record(nullable: false, :final fields, :final names) => _newObject(
         sources._recordTypeClass,

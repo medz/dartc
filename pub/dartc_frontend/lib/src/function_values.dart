@@ -173,10 +173,9 @@ extension on _Builder {
     final targets = kind.targets;
     if (targets.isEmpty) _unreachable();
     return _selectByTag(
-      targets.length,
+      [for (final t in targets) (t.tag, t)],
       () => _define(ClassTag(function.word)),
-      (i) => targets[i].tag,
-      (lo, hi) => hi == lo + 1 ? instance(targets[lo]) : null,
+      (t, _, _) => instance(t),
     );
   }
 
@@ -393,18 +392,19 @@ extension on _Builder {
     final targets = kind.targets;
     if (targets.isEmpty) _unreachable();
     return _selectByTag(
-      targets.length,
+      [
+        for (final t in targets)
+          (
+            t.tag,
+            (
+              compares: t.comparesBound,
+              kind: t.comparesBound && !t.bindsAddress ? t.bound : null,
+            ),
+          ),
+      ],
       () => _define(ClassTag(function.word)),
-      (i) => targets[i].tag,
-      (lo, hi) {
-        _Kind? value(_Target t) =>
-            t.comparesBound && !t.bindsAddress ? t.bound : null;
-        final compares = targets[lo].comparesBound, kind = value(targets[lo]);
-        if (targets
-            .getRange(lo, hi)
-            .any((t) => t.comparesBound != compares || value(t) != kind)) {
-          return null;
-        }
+      (bound, _, _) {
+        final (:compares, :kind) = bound;
         if (kind != null) {
           final core = library.typeProvider.objectType.element.library;
           final hash = core.getTopLevelFunction('identityHashCode')!;

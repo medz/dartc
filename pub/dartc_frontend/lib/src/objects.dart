@@ -171,7 +171,7 @@ extension on _Builder {
             result,
             (f, member, words) {
               f._bounding(member.routine);
-              final own = f._shared([
+              final own = f._sharing([
                 for (final c in kind.classes)
                   if (lookup(c) == member) c,
               ], member);
@@ -313,29 +313,27 @@ extension on _Builder {
     }
     final classes = kind.classes;
     if (classes.isEmpty) _unreachable();
-    final targets = [for (final c in classes) lookup(c)];
     return _selectByTag(
-      targets.length,
+      [for (final c in classes) (c.tag, lookup(c))],
       () => _define(ClassTag(receiver.word)),
-      (i) => classes[i].tag,
-      (lo, hi) {
-        final first = targets[lo];
-        if (!targets.getRange(lo + 1, hi).every((t) => t == first)) return null;
-        return emit(
-          first,
-          receiver.as(_shared(classes.sublist(lo, hi), first)),
-        );
-      },
+      (target, from, to) => emit(
+        target,
+        receiver.as(_sharing(classes.sublist(from, to), target)),
+      ),
     );
   }
 
   /// What the implementation [member] of several [classes] knows of `this`.
-  /// More generic classes can turn up later, so it does not name them.
-  _Instances _shared(List<_Class> classes, _Member member) {
+  /// More generic classes can turn up later, so it does not name them. What
+  /// Object declares is no code that could be built once for all.
+  _Instances _sharing(List<_Class> classes, _Member member) {
     final generic = classes.any((c) => c.type.typeArguments.isNotEmpty);
     final code = member.handler ?? member.routine;
     final owner = code.element.enclosingElement;
-    if (classes.length == 1 || !generic || owner is! InterfaceElement) {
+    if (classes.length == 1 ||
+        !generic ||
+        owner is! InterfaceElement ||
+        owner is ClassElement && owner.isDartCoreObject) {
       return _Instances(classes);
     }
     final count = owner.typeParameters.length;
@@ -350,22 +348,30 @@ extension on _Builder {
     );
   }
 
-  /// A whole range can share one implementation. Only a split needs the tag.
-  _Typed _selectByTag(
-    int count,
+  /// Selects among [cases] by tag. An [arm] is for all neighbours that share
+  /// an answer, from one place up to another. Only a split needs the tag.
+  _Typed _selectByTag<T>(
+    List<(int tag, T answer)> cases,
     ValueId Function() readTag,
-    int Function(int) tagAt,
-    _Typed? Function(int, int) arm,
+    _Typed Function(T answer, int from, int to) arm,
   ) {
+    final starts = [
+      for (final (i, (_, answer)) in cases.indexed)
+        if (i == 0 || cases[i - 1].$2 != answer) i,
+      cases.length,
+    ];
     ValueId? tag;
     _Typed select(int lo, int hi) {
-      if (arm(lo, hi) case final result?) return result;
+      final from = starts[lo];
+      if (hi == lo + 1) return arm(cases[from].$2, from, starts[hi]);
       final mid = (lo + hi) ~/ 2;
-      final test = _define(IntLess(tag ??= readTag(), _literal(tagAt(mid))));
+      final test = _define(
+        IntLess(tag ??= readTag(), _literal(cases[starts[mid]].$1)),
+      );
       return _choose(test, () => select(lo, mid), () => select(mid, hi));
     }
 
-    return select(0, count);
+    return select(0, starts.length - 1);
   }
 
   /// Reads the member that [resolved] names, or writes [value] to it.

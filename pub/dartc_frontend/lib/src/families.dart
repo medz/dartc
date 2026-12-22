@@ -2,7 +2,7 @@ part of '../dartc_frontend.dart';
 
 /// Members of a receiver that can be a value of any kind. A function that is
 /// built last tells the kinds apart and does for each what a receiver of that
-/// kind alone would.
+/// kind alone would. The classes of objects are one kind.
 extension on _Builder {
   /// Runs [each] with [value] as each of the kinds that the program makes
   /// general, unless [admits] excludes that. It gives a result unless it
@@ -40,8 +40,9 @@ extension on _Builder {
       final single = FromGeneral(value, scalar);
       on([own], objects.core(type), () => .of(kind, _define(single)));
     }
-    for (final c in _covered(admits)) {
-      on([c.tag], c, () => .of(c.kind, value));
+    if (_covered(admits) case [final first, ...] && final classes) {
+      final kind = _Instances(classes);
+      on([for (final c in classes) c.tag], first, () => .of(kind, value));
     }
     for (final r in sources._shapes) {
       on([r.tag], objects.core(types.recordType), () => _unbox(value, r.kind));
@@ -69,7 +70,8 @@ extension on _Builder {
     message,
     args,
     _declared(result),
-    (f, single, args) => f._send(single, message, args, result),
+    (f, single, args) =>
+        f._send(single, message, args, result, held: _declared(result)),
     admits: (c) => c.member(message) != null,
   );
 
@@ -117,22 +119,58 @@ extension on _Builder {
     if (kind case _Functions(nullable: false)) {
       return _functionMember(receiver, message, args) ?? _absentMember();
     }
-    final c = switch (kind) {
-      _Instances(classes: [final single], types: [], nullable: false) => single,
-      _ => switch (_coreType(kind)) {
-        final core? => objects.core(core),
-        null => null,
-      },
-    };
-    if (c == null) {
-      return _amongFamilies(
-        receiver,
-        message,
-        args,
-        _Value.managed,
-        (f, single, args) => f._dynamicSend(single, message, args),
-      );
+    if (kind case _Instances(:final classes, types: [], nullable: false)) {
+      return _dynamicObject(classes, receiver, message, args);
     }
+    if (_coreType(kind) case final core?) {
+      return _dynamicMember(objects.core(core), receiver, message, args);
+    }
+    return _amongFamilies(
+      receiver,
+      message,
+      args,
+      _Value.managed,
+      (f, single, args) => f._dynamicSend(single, message, args),
+    );
+  }
+
+  /// Neighbours among [classes] that answer [message] with the same members
+  /// share the call.
+  _Typed _dynamicObject(
+    List<_Class> classes,
+    _Typed receiver,
+    _Message message,
+    List<_Argument> args,
+  ) {
+    final (:access, :name, library: _, types: _) = message;
+    (_Member?, _Member?, _Member?, _Routine?) answer(_Class c) => (
+      c.member(message),
+      access == .setter ? null : c.member(_message(.getter, name)),
+      access == .setter ? null : c.member(_message(.method, name)),
+      c.handler,
+    );
+    return _selectByTag(
+      [for (final c in classes) (c.tag, answer(c))],
+      () => _define(ClassTag(receiver.word)),
+      (answer, from, to) {
+        final own = classes.sublist(from, to);
+        final self = switch (answer.$1) {
+          final member? => _sharing(own, member),
+          null => _Instances(own),
+        };
+        return _dynamicMember(own.first, receiver.as(self), message, args);
+      },
+    );
+  }
+
+  /// Calls what [c] has for [message]. Every class that [receiver] can have
+  /// answers in the same way.
+  _Typed _dynamicMember(
+    _Class c,
+    _Typed receiver,
+    _Message message,
+    List<_Argument> args,
+  ) {
     final (:access, :name, library: _, :types) = message;
     final found = switch (c.member(message)) {
       final generic? when types.isEmpty => _bounded(generic),
