@@ -297,6 +297,60 @@ void main() {
             'b\n',
       ],
     ),
+    (
+      'extensions',
+      {'find', 'main'},
+      [
+        '6 5 23 110 6 1 1\n'
+            'a3! true\n'
+            'none\n'
+            '7 4\n'
+            '9 8\n'
+            '10\n'
+            '11\n'
+            '22 -11 13 22\n'
+            '12 13\n'
+            '38\n'
+            'null\n'
+            '2\n'
+            '3 2 2.5 3 x\n'
+            '7 8 false 21 false true 100\n'
+            '3 1 4 8\n'
+            'true true true 8 7\n'
+            '3 null true\n'
+            '14.0 7.0 4.5 3\n'
+            't3 t3 3 2.5\n'
+            '25 5 6\n'
+            '49\n'
+            '0 3\n'
+            '3 4\n'
+            'small 7\n',
+        '8 6 24 001 8 1 1\n'
+            'a4! true\n'
+            'some\n'
+            '8 4\n'
+            '9 8\n'
+            '10\n'
+            '11\n'
+            '22 -11 13 22\n'
+            '12 13\n'
+            '38\n'
+            '39\n'
+            '39\n'
+            '4 2 2.5 4 x\n'
+            '8 9 false 24 false true 100\n'
+            '4 1 4 9\n'
+            'true true true 9 8\n'
+            '4 null true\n'
+            '18.0 9.0 5.5 4\n'
+            't4 t4 4 2.5\n'
+            '25 5 6\n'
+            '49\n'
+            '0 4\n'
+            '4 5\n'
+            'big 8\n',
+      ],
+    ),
   ]) {
     final source = File('test/values/$name.dart').absolute;
     test(

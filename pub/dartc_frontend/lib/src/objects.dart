@@ -31,6 +31,15 @@ extension on _Builder {
             : _call(method, node.argumentList, node.typeArgumentTypes);
     }
     final receiver = _receiver(target);
+    if (resolved case final MethodElement method when _isExtension(method)) {
+      return _extensionCall(
+        method,
+        receiver,
+        _arguments(node.argumentList),
+        source: target,
+        types: node.typeArgumentTypes,
+      );
+    }
     if (receiver.kind is _Memory) {
       return _memoryCall(receiver, node.methodName.name, [
         for (final a in _arguments(node.argumentList)) a.value,

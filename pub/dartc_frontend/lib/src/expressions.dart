@@ -79,6 +79,9 @@ extension on _Builder {
       constant: node.isConst,
     ),
     CascadeExpression() => _cascade(node),
+    ExtensionOverride(:final argumentList) => _expression(
+      argumentList.arguments.single.argumentExpression,
+    ),
     SwitchExpression() => _switched(node),
     PatternAssignment(:final pattern, :final expression) => _destructure(
       pattern,
@@ -161,8 +164,18 @@ extension on _Builder {
     _Typed receiver,
     Expression? source,
     String name,
-    Element? resolved,
-  ) {
+    Element? resolved, {
+    DartType? type,
+  }) {
+    if (resolved case final GetterElement get when _isExtension(get)) {
+      return _extensionCall(
+        get,
+        receiver,
+        const [],
+        source: source,
+        type: type,
+      );
+    }
     if ((resolved?.library?.isInSdk ?? true) || receiver.kind is _Memory) {
       final known = switch (receiver.kind) {
         _Registration(:final action) => _registered(action, name),
@@ -196,9 +209,8 @@ extension on _Builder {
     }
   }
 
-  /// An extension type's members are not those of the object it wraps.
   bool _instanceMember(ExecutableElement e) =>
-      _hasReceiver(e) && e.enclosingElement is! ExtensionTypeElement;
+      _hasReceiver(e) && !_isExtension(e);
 
   _Typed? _parity(ValueId value, String name) {
     if (name != 'isEven' && name != 'isOdd') return null;
@@ -267,7 +279,7 @@ extension on _Builder {
     final absent = _isNull(value);
     _Typed present() {
       final outside = _tested;
-      final type = library.typeSystem.promoteToNonNull(source.staticType!);
+      final type = library.typeSystem.promoteToNonNull(_receiverType(source));
       _tested = (source: source, value: _present(value, type));
       try {
         return _expression(node);

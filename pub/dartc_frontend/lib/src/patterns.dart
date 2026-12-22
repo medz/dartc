@@ -399,7 +399,13 @@ extension on _Builder {
     for (final f in pattern.fields) {
       final read = _fieldKey(key, f);
       final field = _once(m, read, () {
-        final given = _property(object, null, f.effectiveName!, f.element);
+        final given = _property(
+          object,
+          null,
+          f.effectiveName!,
+          f.element,
+          type: pattern.type.type,
+        );
         return _refined(given, f.pattern.matchedValueType!);
       });
       _match(m, f.pattern, field, read);

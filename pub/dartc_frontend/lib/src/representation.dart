@@ -134,7 +134,9 @@ extension on LibraryMir {
   _Kind _resultOf(_Routine routine) {
     final e = routine.element, type = routine.returnType;
     if (routine.isBody) return _Value.nothing;
-    if (e is ConstructorElement && !e.isFactory) {
+    if (e is ConstructorElement &&
+        !e.isFactory &&
+        e.enclosingElement is! ExtensionTypeElement) {
       return _objects.at(type as InterfaceType).kind;
     }
     final kind = _declared(type);

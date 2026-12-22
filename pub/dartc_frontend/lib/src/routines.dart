@@ -7,9 +7,11 @@ sealed class _Scope(
   final List<DartType> types,
   final LibraryElement library,
 ) {
-  /// [type] without type parameters.
+  /// [type] without type parameters or extension types, which are types of
+  /// the source only.
   DartType resolve(DartType type) =>
-      types.isEmpty ? type : substitute(type, parameters, types);
+      (types.isEmpty ? type : substitute(type, parameters, types))
+          .extensionTypeErasure;
 }
 
 /// The body of a class, for what no function encloses.

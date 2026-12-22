@@ -59,6 +59,7 @@ extension on _Builder {
       },
       old,
       right,
+      type: node.readType,
     );
     place.write(_checked(place.type, value));
     return node is PostfixExpression ? old : value;
@@ -87,16 +88,15 @@ extension on _Builder {
         (value) => _dynamicField(receiver, name, value),
       );
     }
-    if (setter is! SetterElement || !_instanceMember(setter)) {
-      throw const _OutsideSlice();
-    }
+    if (setter is! SetterElement) throw const _OutsideSlice();
     return _Place(
       setter.formalParameters.single.type,
-      () => switch (node.readElement) {
-        final GetterElement get => _field(receiver, source, get),
-        _ => throw const _OutsideSlice(),
-      },
-      (value) => _field(receiver, source, setter, value),
+      () => _property(receiver, source, name, node.readElement),
+      (value) => _isExtension(setter)
+          ? _extensionCall(setter, receiver, [
+              (name: null, value: value),
+            ], source: source)
+          : _field(receiver, source, setter, value),
     );
   }
 
@@ -112,7 +112,9 @@ extension on _Builder {
     }
     final receiver = _receiver(target);
     final kind = receiver.kind;
-    if (kind is _Instances || target.staticType is DynamicType) {
+    if (kind is _Instances ||
+        _isExtension(assignment?.writeElement ?? node.element) ||
+        target.staticType is DynamicType) {
       return _memberPlace(node, target, receiver, assignment);
     }
     if (kind is _ArgumentView) {
@@ -164,20 +166,21 @@ extension on _Builder {
     };
     final writes = assignment?.writeElement as MethodElement?;
     final key = _expression(node.index), after = _after(target);
-    _Typed taken(_Typed value, MethodElement? method, int i) => method == null
-        ? value
-        : _parameter(method.formalParameters[i].type, value);
+    _Typed call(MethodElement? method, String name, List<_Typed> values) {
+      if (method != null && _isExtension(method)) {
+        final args = [for (final v in values) (name: null, value: v)];
+        return _extensionCall(method, receiver, args, source: target);
+      }
+      return _operatorCall(method, name, receiver, [
+        for (final (i, v) in values.indexed)
+          method == null ? v : _parameter(method.formalParameters[i].type, v),
+      ], after: after);
+    }
+
     return _Place(
       writes?.formalParameters.last.type ?? library.typeProvider.dynamicType,
-      () {
-        final method = reads as MethodElement?;
-        final operands = [taken(key, method, 0)];
-        return _operatorCall(method, '[]', receiver, operands, after: after);
-      },
-      (value) {
-        final operands = [taken(key, writes, 0), taken(value, writes, 1)];
-        _operatorCall(writes, '[]=', receiver, operands, after: after);
-      },
+      () => call(reads as MethodElement?, '[]', [key]),
+      (value) => call(writes, '[]=', [key, value]),
     );
   }
 }

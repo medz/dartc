@@ -21,13 +21,29 @@ extension on _Builder {
       return _boolean(op == '==' ? equal : _define(_isZero(equal)));
     }
     return after == null
-        ? _operate(node.element, op, left, right)
+        ? _operate(node.element, op, left, right, source: own)
         : _operatorCall(node.element, op, left, [right], after: after);
   }
 
   /// A binary operator that [method] implements. Without one the left operand
   /// is dynamic, and its kind says whether it is a number.
-  _Typed _operate(MethodElement? method, String op, _Typed left, _Typed right) {
+  _Typed _operate(
+    MethodElement? method,
+    String op,
+    _Typed left,
+    _Typed right, {
+    Expression? source,
+    DartType? type,
+  }) {
+    if (method != null && _isExtension(method)) {
+      return _extensionCall(
+        method,
+        left,
+        [(name: null, value: right)],
+        source: source,
+        type: type,
+      );
+    }
     if (_numbers(left.kind) != null) return _arithmetic(op, left, right);
     if (left.kind == _Value.boolean && right.kind == _Value.boolean) {
       return _boolean(
@@ -54,6 +70,7 @@ extension on _Builder {
     InterfaceElement? after,
   }) {
     final args = [for (final o in operands) (name: null, value: o)];
+
     final message = _message(.method, name);
     return method == null
         ? _dynamicSend(self, message, args)
@@ -69,6 +86,9 @@ extension on _Builder {
       return _boolean(_define(_isZero(word)));
     }
     final value = _receiver(operand), after = _after(operand);
+    if (node.element case final method? when _isExtension(method)) {
+      return _extensionCall(method, value, const [], source: operand);
+    }
     if (after != null || _numbers(value.kind) == null) {
       final name = op == '-' ? 'unary-' : op;
       return _operatorCall(node.element, name, value, const [], after: after);

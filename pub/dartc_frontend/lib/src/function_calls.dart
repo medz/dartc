@@ -9,8 +9,24 @@ bool _isApply(MethodElement e) =>
 /// Calls of functions, whatever names or holds them.
 extension on _Builder {
   _Typed _applied(FunctionExpressionInvocation node) {
-    if (node.typeArguments != null) throw const _OutsideSlice();
     final function = _expression(node.function);
+    if (node.element case final MethodElement call) {
+      final args = _arguments(node.argumentList);
+      return _isExtension(call)
+          ? _extensionCall(
+              call,
+              function,
+              args,
+              source: node.function,
+              types: node.typeArgumentTypes,
+            )
+          : _send(
+              function,
+              _message(.method, 'call', node.typeArgumentTypes),
+              args,
+              (node.staticInvokeType as FunctionType).returnType,
+            );
+    }
     final type = node.function.staticType!;
     switch (function.kind) {
       case final _ForeignFunction kind:

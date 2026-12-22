@@ -2,7 +2,7 @@ part of '../dartc_frontend.dart';
 
 /// The fields of an object that does not exist yet, and what runs on it once
 /// it does, from the last superclass to the class itself.
-final class _Construction(final _Class created) {
+final class _Construction(final Map<FieldElement, _Field> places) {
   final fields = <FieldElement, _Typed>{};
   final bodies = <void Function(_Typed object)>[];
 }
@@ -45,7 +45,10 @@ extension on _Builder {
       final args = [for (final a in _arguments(list)) a.value];
       return _newMemory(type, c.name, args);
     }
-    final target = _constructor(c, scope.resolve(node.staticType!));
+    final target = _constructor(c, [
+      for (final t in (node.staticType as InterfaceType).typeArguments)
+        scope.resolve(t),
+    ]);
     return _instantiate(target, _bindArguments(target, _arguments(list)));
   }
 
@@ -55,11 +58,10 @@ extension on _Builder {
         prefix is PrefixElement && !prefix.fragments.any((f) => f.isDeferred);
   }
 
-  /// What a call of [c] for the class [type] runs. A redirecting factory
+  /// What a call of [c] for a class with [arguments] runs. A redirecting factory
   /// hands its arguments on, and the defaults are those of its target.
   /// [Redirecting factories](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4738-L4751)
-  _Routine _constructor(ConstructorElement c, DartType type) {
-    var arguments = (type as InterfaceType).typeArguments;
+  _Routine _constructor(ConstructorElement c, List<DartType> arguments) {
     while (c.isFactory) {
       final next = c.redirectedConstructor;
       if (next == null) break;
@@ -79,8 +81,9 @@ extension on _Builder {
   _Typed _instantiate(_Routine target, List<_Typed> args) {
     final c = target.element as ConstructorElement;
     if (c.isFactory) return _staticCall(target, args);
-    final type = target.returnType as InterfaceType;
-    if (type.isDartCoreObject) return _newObject(objects.at(type), const {});
+    final type = target.returnType;
+    if (type is InterfaceType && type.isDartCoreObject)
+      return _newObject(objects.at(type), const {});
     return sources._isPlain(c)
         ? _createObject(target, args)
         : _staticCall(target, args);
@@ -98,14 +101,34 @@ extension on _Builder {
   /// part of one and no store needs a barrier.
   /// [Execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4473-L4511)
   _Typed _createObject(_Routine target, List<_Typed> args) {
-    final cls = objects.at(target.returnType as InterfaceType);
-    final parts = _Construction(cls);
+    final type = target.returnType, owner = target.element.enclosingElement;
+    final cls = owner is ExtensionTypeElement
+        ? null
+        : objects.at(type as InterfaceType);
+    final parts = _Construction(cls?.fields ?? _representation(target));
     _within(target, () => _initializeWith(target, args, parts));
-    final object = _newObject(cls, parts.fields);
+    final object = cls == null
+        ? parts.fields.values.single
+        : _newObject(cls, parts.fields);
     for (final body in parts.bodies) {
       body(object);
     }
     return object;
+  }
+
+  /// The representation variable of an extension type, as its only field.
+  Map<FieldElement, _Field> _representation(_Routine target) {
+    final owner = target.element.enclosingElement as ExtensionTypeElement;
+    final kind = _declared(target.returnType);
+    if (kind == null) throw const _OutsideSlice();
+    return {
+      owner.representation: (
+        slot: 0,
+        kind: kind,
+        type: target.returnType,
+        size: 0,
+      ),
+    };
   }
 
   /// Reads source of [inner] while [run] does.
@@ -151,7 +174,7 @@ extension on _Builder {
         _within(next, () => _initializeWith(next, bound, parts));
       });
     }
-    _initializeFields(target.returnType as InterfaceType, parts);
+    _initializeFields(c.enclosingElement, parts);
     for (final p
         in c.formalParameters.whereType<FieldFormalParameterElement>()) {
       _setField(parts, p.field!, _readVariable(p));
@@ -164,7 +187,10 @@ extension on _Builder {
     for (final init in initializers) {
       _building(init, () => _initializer(init, parts, superArgs));
     }
-    _initializeSuper(c, target.returnType as InterfaceType, superArgs, parts);
+    if (c.enclosingElement is! ExtensionTypeElement) {
+      final type = target.returnType as InterfaceType;
+      _initializeSuper(c, type, superArgs, parts);
+    }
     if (source?.body case BlockFunctionBody(:final block)
         when block.statements.isNotEmpty) {
       final words = [for (final p in _bodyParameters(target)) _readVariable(p)];
@@ -202,7 +228,10 @@ extension on _Builder {
     _Construction parts,
   ) {
     for (final mixin in type.mixins.reversed) {
-      _within(_ClassScope(mixin), () => _initializeFields(mixin, parts));
+      _within(
+        _ClassScope(mixin),
+        () => _initializeFields(mixin.element, parts),
+      );
     }
     final parent = c.superConstructor?.baseElement, base = type.superclass;
     if (parent == null || base == null) throw const _OutsideSlice();
@@ -212,11 +241,10 @@ extension on _Builder {
     _within(next, () => _initializeWith(next, bound, parts));
   }
 
-  /// The initializing expressions of the fields that [type] itself declares.
-  void _initializeFields(InterfaceType type, _Construction parts) {
+  /// The initializing expressions of the fields that [e] itself declares.
+  void _initializeFields(InterfaceElement e, _Construction parts) {
     for (final v
-        in sources._declarations.fields[type.element] ??
-            const <VariableDeclaration>[]) {
+        in sources._declarations.fields[e] ?? const <VariableDeclaration>[]) {
       final field = v.declaredFragment!.element as FieldElement;
       if (v.initializer case final init? when !field.isLate) {
         _building(init, () => _assignField(parts, field, init));
@@ -231,12 +259,12 @@ extension on _Builder {
   ) => _setField(
     parts,
     field,
-    _evaluated(value, parts.created.fields[field.baseElement]!.type),
+    _evaluated(value, parts.places[field.baseElement]!.type),
   );
 
   void _setField(_Construction parts, FieldElement field, _Typed value) {
     final base = field.baseElement;
-    parts.fields[base] = _as(value, parts.created.fields[base]!.kind);
+    parts.fields[base] = _as(value, parts.places[base]!.kind);
   }
 
   /// A fresh object with [values], and null in its other fields.
@@ -345,8 +373,10 @@ extension on LibraryMir {
             _ => false,
           },
         ) &&
-        parent != null &&
-        (parent.enclosingElement.thisType.isDartCoreObject || _isPlain(parent));
+        (c.enclosingElement is ExtensionTypeElement ||
+            parent != null &&
+                (parent.enclosingElement.thisType.isDartCoreObject ||
+                    _isPlain(parent)));
   }
 
   bool _isMove(Expression? e) => switch (e) {

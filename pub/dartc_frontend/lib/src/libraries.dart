@@ -60,6 +60,10 @@ final class _Declarations(
           _addClass(node.declaredFragment!.element, body.members, namePart);
         case MixinDeclaration(:final body):
           _addClass(node.declaredFragment!.element, body.members, null);
+        case ExtensionTypeDeclaration(:final body, :final namePart):
+          _addClass(node.declaredFragment!.element, body.members, namePart);
+        case ExtensionDeclaration(:final body):
+          _addMembers(body.members);
         default:
           break;
       }
@@ -77,13 +81,18 @@ final class _Declarations(
     List<ClassMember> members,
     ClassNamePart? namePart,
   ) {
-    final own = fields[element] = [];
     if (namePart case final PrimaryConstructorDeclaration c) {
       constructors[c.declaredFragment!.element] = (
         body: c.body?.body,
         initializers: c.body?.initializers ?? const [],
       );
     }
+    fields[element] = _addMembers(members);
+  }
+
+  /// Gives the instance variables among [members].
+  List<VariableDeclaration> _addMembers(List<ClassMember> members) {
+    final own = <VariableDeclaration>[];
     for (final m in members) {
       switch (m) {
         case MethodDeclaration():
@@ -100,6 +109,7 @@ final class _Declarations(
           break;
       }
     }
+    return own;
   }
 }
 

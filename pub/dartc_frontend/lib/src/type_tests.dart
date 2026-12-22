@@ -43,7 +43,7 @@ extension on _Builder {
   /// needs no test.
   /// [Extension type tests](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.3/extension-types/feature-specification.md#L1446-L1449)
   ValueId _hasType(_Typed value, DartType type) {
-    type = scope.resolve(type).extensionTypeErasure;
+    type = scope.resolve(type);
     final kind = value.kind;
     if (_assignable(type, kind)) return _literal(1);
     final provider = library.typeProvider;

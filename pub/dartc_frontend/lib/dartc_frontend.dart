@@ -34,6 +34,7 @@ part 'src/strings.dart';
 part 'src/places.dart';
 part 'src/variables.dart';
 part 'src/late.dart';
+part 'src/extensions.dart';
 part 'src/bindings.dart';
 part 'src/routines.dart';
 part 'src/classes.dart';
@@ -75,17 +76,20 @@ Declaration declarationOf(ExecutableElement element) {
     SetterElement() => 'set:${element.displayName}',
     _ => element.displayName,
   };
-  final owner = element.enclosingElement;
   return (
     library: '${element.library.uri}',
-    name: owner is InterfaceElement && element is! ConstructorElement
-        ? '${owner.displayName}.$member'
-        : member,
+    name: switch (element.enclosingElement) {
+      final InterfaceElement owner when element is! ConstructorElement =>
+        '${owner.displayName}.$member',
+      ExtensionElement(:final library) && final owner =>
+        'extension${library.extensions.indexOf(owner)}.$member',
+      _ => member,
+    },
   );
 }
 
 bool _hasReceiver(ExecutableElement e) =>
-    e.enclosingElement is InterfaceElement && !e.isStatic;
+    e.enclosingElement is InstanceElement && !e.isStatic;
 
 /// The bodies that a command or a C library reaches, and no others. Each
 /// specialization enters the queue once, including refused bodies.
@@ -407,7 +411,7 @@ final class LibraryMir(
     LocalFunctionElement() => _closures.literals[e]?.body,
     ConstructorElement() =>
       e.isFactory ? _declarations.constructors[e]?.body : null,
-    _ when e.enclosingElement is InterfaceElement =>
+    _ when e.enclosingElement is InstanceElement =>
       _declarations.methods[e]?.body,
     _ => _declarations.functions[e]?.functionExpression.body,
   };
