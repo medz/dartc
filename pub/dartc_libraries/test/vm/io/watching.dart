@@ -19,6 +19,8 @@ Future<void> main() async {
   exitCode = 0;
 }
 
+final slash = Platform.pathSeparator;
+
 extension on StreamIterator<FileSystemEvent> {
   /// The next event that [test] accepts.
   Future<FileSystemEvent> until(bool Function(FileSystemEvent) test) async {
@@ -32,7 +34,7 @@ extension on StreamIterator<FileSystemEvent> {
 Future<void> children(Directory directory) async {
   final events = StreamIterator(directory.watch());
   final first = events.until((event) => event is FileSystemCreateEvent);
-  final path = '${directory.path}/a';
+  final path = '${directory.path}${slash}a';
   final file = File(path)..createSync();
   final created = await first;
   assert(created.path == path && !created.isDirectory);
@@ -42,18 +44,20 @@ Future<void> children(Directory directory) async {
   final written = await events.until((event) => event is FileSystemModifyEvent);
   assert(written.path == path);
 
-  file.renameSync('${directory.path}/b');
+  file.renameSync('${directory.path}${slash}b');
   final moved = await events.until((event) => event is FileSystemMoveEvent);
   assert(moved.path == path);
-  assert((moved as FileSystemMoveEvent).destination == '${directory.path}/b');
+  assert(
+    (moved as FileSystemMoveEvent).destination == '${directory.path}${slash}b',
+  );
 
-  File('${directory.path}/b').deleteSync();
+  File('${directory.path}${slash}b').deleteSync();
   final gone = await events.until((event) => event is FileSystemDeleteEvent);
-  assert(gone.path == '${directory.path}/b');
+  assert(gone.path == '${directory.path}${slash}b');
 
-  Directory('${directory.path}/c').createSync();
+  Directory('${directory.path}${slash}c').createSync();
   final inner = await events.until((event) => event is FileSystemCreateEvent);
-  assert(inner.path == '${directory.path}/c' && inner.isDirectory);
+  assert(inner.path == '${directory.path}${slash}c' && inner.isDirectory);
   await events.cancel();
 }
 
@@ -62,15 +66,25 @@ Future<void> kinds(Directory directory) async {
   final stream = directory.watch(events: FileSystemEvent.delete);
   assert(stream.isBroadcast);
   final both = [for (var i = 0; i < 2; i++) stream.first];
-  File('${directory.path}/a')
+  File('${directory.path}${slash}a')
     ..writeAsStringSync('text')
     ..deleteSync();
   for (final event in await Future.wait(both)) {
-    assert(event is FileSystemDeleteEvent && event.path.endsWith('/a'));
+    assert(event is FileSystemDeleteEvent && event.path.endsWith('${slash}a'));
   }
 }
 
 Future<void> one(File file) async {
+  // As declared.
+  if (Platform.isWindows) {
+    try {
+      await file.watch().first;
+      assert(false, 'No error');
+    } on FileSystemException catch (error) {
+      assert(error.path == file.path);
+    }
+    return;
+  }
   final events = file.watch().toList();
   file.writeAsStringSync('text');
   await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -82,7 +96,8 @@ Future<void> one(File file) async {
 }
 
 Future<void> tree(Directory directory) async {
-  final inner = Directory('${directory.path}/a/b')..createSync(recursive: true);
+  final inner = Directory('${directory.path}${slash}a${slash}b')
+    ..createSync(recursive: true);
   if (Platform.isLinux) {
     try {
       directory.watch(recursive: true);
@@ -95,7 +110,7 @@ Future<void> tree(Directory directory) async {
   final flat = <FileSystemEvent>[];
   final subscription = directory.watch().listen(flat.add);
   final events = StreamIterator(directory.watch(recursive: true));
-  final path = '${inner.path}/c';
+  final path = '${inner.path}${slash}c';
   final created = events.until((event) => event.path == path);
   File(path).createSync();
   assert(await created is FileSystemCreateEvent);
@@ -105,7 +120,7 @@ Future<void> tree(Directory directory) async {
 }
 
 Future<void> endings(Directory directory) async {
-  final inner = Directory('${directory.path}/a')..createSync();
+  final inner = Directory('${directory.path}${slash}a')..createSync();
   final events = inner.watch().toList();
   inner.deleteSync();
   final last = (await events).last;
@@ -124,16 +139,18 @@ Future<void> pending(Directory directory) async {
   final subscription = directory.watch().listen(seen.add);
   final events = StreamIterator(directory.watch());
   final created = events.until((event) => event is FileSystemCreateEvent);
-  File('${directory.path}/a').createSync();
+  File('${directory.path}${slash}a').createSync();
   await subscription.cancel();
-  assert((await created).path == '${directory.path}/a');
+  assert((await created).path == '${directory.path}${slash}a');
   assert(seen.isEmpty);
   await events.cancel();
 }
 
 /// A watch that nobody listens to holds nothing, and can start again.
 Future<void> descriptors(Directory directory) async {
-  int count() => Directory('/dev/fd').listSync().length;
+  // Windows has no such directory.
+  int count() =>
+      Platform.isWindows ? 0 : Directory('/dev/fd').listSync().length;
   Future<void> watch() async {
     final events = StreamIterator(directory.watch());
     final next = events.until((event) => event is FileSystemCreateEvent);

@@ -8,7 +8,7 @@ const _recordMark = 1;
 
 // The words of a record: the event, the completion port that hears of it or
 // zero, the token there, a registered wait, what the record is for, its kind,
-// whether an operation goes on, and that with what a write holds.
+// whether an operation goes on, and that with the memory that it uses.
 const _recordPort = 8;
 const _recordToken = 16;
 const _recordWait = 24;
@@ -29,6 +29,10 @@ const _eventKind = 3;
 
 /// Another thread reads the standard input.
 const _inputKind = 4;
+
+/// A directory, alone or with those within, whose changes the system tells.
+const _directoryKind = 5;
+const _treeKind = 6;
 
 const _isPending = 997;
 const _forever = 0xffffffff;
@@ -147,6 +151,7 @@ void _beginWait(int record) {
       loadInt64(record + _recordBusy) != 0)
     return;
   if (kind == _inputKind) return _beginInput(record);
+  if (kind >= _directoryKind) return _askRecord(record);
   if (kind == _readerKind) {
     // A read of nothing ends when there is something.
     final result = _called(
@@ -169,6 +174,9 @@ bool _isReady(int record) => _waitForObject(loadInt64(record), 0) == 0;
 
 int _readRecord(int file, Bytes bytes, int at, int count) {
   final record = _recordOf(file);
+  if (loadInt64(record + _recordKind) >= _directoryKind) {
+    return _takeChanges(record, bytes, at, count);
+  }
   if (loadInt64(record + _recordBusy) != 0) {
     if (!_isReady(record)) return -ErrorCode.again;
     store64(record + _recordBusy, 0);
@@ -198,6 +206,14 @@ int _finishOperation(int record) {
   return result < 0 ? result : done.getUint32(0);
 }
 
+/// Memory for the operations of [record], which lasts until it is closed.
+int _heldBy(int record) {
+  if (loadInt64(record + _recordHeld) == 0) {
+    store64(record + _recordHeld, mapMemory(_heldBytes));
+  }
+  return loadInt64(record + _recordHeld);
+}
+
 /// Writes a copy, since a write goes on when this returns. That gives
 /// [ErrorCode.again], and the same bytes again learn how it ended.
 int _writeRecord(int file, Bytes bytes, int at, int count) {
@@ -207,10 +223,7 @@ int _writeRecord(int file, Bytes bytes, int at, int count) {
     store64(record + _recordBusy, 0);
     return _finishOperation(record);
   }
-  if (loadInt64(record + _recordHeld) == 0) {
-    store64(record + _recordHeld, mapMemory(_heldBytes));
-  }
-  final held = loadInt64(record + _recordHeld);
+  final held = _heldBy(record);
   final size = min(count, _heldBytes);
   Bytes.at(held, _heldBytes).copy(0, bytes, at, size);
   final result = _called(
@@ -231,7 +244,7 @@ int _writeRecord(int file, Bytes bytes, int at, int count) {
 int _closeRecord(int file, {bool closes = true}) {
   final record = _recordOf(file);
   final object = loadInt64(record + _recordObject);
-  if (loadInt64(record + _recordBusy) != 0) {
+  if (loadInt64(record + _recordBusy) > 0) {
     _cancelOperation(object, record + _operation);
     _finishOperation(record);
   }

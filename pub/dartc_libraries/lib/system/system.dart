@@ -37,6 +37,7 @@ part 'sockets.dart';
 part 'terminal.dart';
 part 'time_zone.dart';
 part 'windows.dart';
+part 'windows_changes.dart';
 part 'windows_directories.dart';
 part 'windows_files.dart';
 part 'windows_input.dart';

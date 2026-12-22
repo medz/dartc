@@ -1,5 +1,5 @@
-/// Tells of changes in the file system: with the events of macOS and with
-/// inotify on Linux.
+/// Tells of changes in the file system: with the events of macOS, with inotify
+/// on Linux and with the changes of a directory on Windows.
 library;
 
 import 'dart:ffi';
@@ -14,6 +14,7 @@ import 'package:dartc_libraries/system/system.dart';
 part 'file_events.dart';
 part 'notices.dart';
 part 'run_loop.dart';
+part 'windows_notices.dart';
 
 enum ChangeKind() {
   create,
@@ -49,7 +50,7 @@ final class const WatchFailure(final int code);
 /// that it gives is called, or until the listener hears of the end.
 ///
 /// [isRecursive] asks for the changes within the directories of a directory,
-/// which only macOS tells.
+/// which Linux does not tell. Windows only watches directories.
 void Function() watchChanges(
   Bytes path,
   ChangeListener listener, {
@@ -58,6 +59,14 @@ void Function() watchChanges(
   final status = FileStatus.ofPath(path, followsLinks: true);
   if (status == null) throw const WatchFailure(ErrorCode.noFile);
   final isDirectory = status.kind == .directory;
+  if (isWindows) {
+    if (!isDirectory) throw WatchFailure(ErrorCode.noDirectory);
+    return _DirectoryNotifier(
+      listener,
+      path,
+      _checked(openDirectoryChanges(path, isRecursive: isRecursive)),
+    ).stop;
+  }
   return isDarwin
       ? _EventStream(
           listener,

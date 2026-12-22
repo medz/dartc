@@ -69,7 +69,7 @@ final class FileSystemMoveEvent(
 }
 
 Stream<FileSystemEvent> _watch(String path, int events, bool recursive) {
-  if (recursive && !system.isDarwin) {
+  if (recursive && !system.isDarwin && !system.isWindows) {
     throw UnsupportedError('Linux does not watch directories recursively');
   }
   return _ChangeWatcher(path, events, recursive)._controller.stream;

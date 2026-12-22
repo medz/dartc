@@ -24,6 +24,7 @@ const _libraryTests = [
   'io/sockets',
   'io/tls',
   'io/tls_versions',
+  'io/watching',
   'io/web_sockets',
   'io/zlib',
 ];
