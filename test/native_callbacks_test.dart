@@ -26,13 +26,15 @@ void main() {
     expect(cc.exitCode, 0, reason: cc.stderr);
   });
   for (final (name, expected, bodies) in [
-    ('local', '4193\n-1\n256\n', {'respond.native0', 'main.captured.native1'}),
-    ('listener', '0\n1\n13\n42\n', {'onOwner', 'main.listener.native0'}),
-    ('batch', '0\n8192\n8193\n', {'main.listener.native0'}),
+    ('local', '4193\n-1\n256\n', {'respond'}),
+    ('listener', '0\n1\n13\n42\n', {'onOwner'}),
+    ('batch', '0\n8192\n8193\n', <String>{}),
+    ('sequence', '1\n63\n', <String>{}),
     (
-      'sequence',
-      '1\n63\n',
-      {'main.start.native0', 'main.first.native1', 'main.second.native2'},
+      'values',
+      '[5, 4, 3, 1, -1]\n5\n5.0\n3.75\n20100\n1.5 0.25 -3\n'
+          '-3.0 -1.75 0\n150\n0\n2811562.5 1092 1000 67477500\n',
+      <String>{},
     ),
     ('resources', '1\nreleased 2048\n', {'exercise'}),
   ]) {
@@ -66,4 +68,30 @@ void main() {
       }
     });
   }
+
+  // Its function may run while the program runs, and then sees only fields
+  // that every isolate shares. The program has none.
+  test('a callback for any thread is refused', () async {
+    final file = File('$work/group.dart')
+      ..writeAsStringSync('''
+import 'dart:ffi';
+int twice(int n) => 2 * n;
+void main() {
+  NativeCallable<Int64 Function(Int64)>.isolateGroupBound(
+    twice,
+    exceptionalReturn: 0,
+  ).close();
+}
+''');
+    await expectLater(
+      build(file.path),
+      throwsA(
+        isA<CompileFailure>().having(
+          (e) => '$e',
+          'where',
+          contains('group.dart:4:3: Not supported yet'),
+        ),
+      ),
+    );
+  });
 }

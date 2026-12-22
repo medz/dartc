@@ -323,8 +323,16 @@ extension on _Builder {
       );
     }
     final args = [for (final a in _arguments(list)) a.value];
+    if (target.name == '_deliver') return _deliver(args);
     final [type, ...] = types;
     return switch (target.name) {
+      'isolateLocal' || 'fromFunction' => _localCallback(
+        type as FunctionType,
+        args.first,
+        _failure(list.arguments.elementAtOrNull(1)),
+        isCallable: target.name == 'isolateLocal',
+      ),
+      'listener' => _listener(type as FunctionType, args.first),
       '_sizeOf' => _number(_sizeOf(type)),
       '_isSigned' => _flag(sources.foreign!.storage(type)?.format == .signed),
       '_compoundAt' => _compoundAt(type, args[0], args[1]),

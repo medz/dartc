@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:dartc_aarch64/assembler.dart' show arm64Ticket;
+import 'package:dartc_aarch64/assembler.dart' show arm64CompareExchange;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -40,7 +40,10 @@ void main() {
   test('a halfword index scales by two and zero extends', _indexHalfword);
   _floatingTests();
 
-  test('atomic increments return the ticket on both ARM64 baselines', _ticket);
+  test(
+    'atomic increments return the ticket on both ARM64 baselines',
+    _exchange,
+  );
 
   test('an indirect call protects the address from argument moves', _indirect);
 
@@ -121,37 +124,29 @@ void _toggle() {
   expect(words.take(3), [0xf8616810, 0xca020210, 0xf8216810]);
 }
 
-void _ticket() {
+void _exchange() {
   const v = ValueId.new;
-  final args = [v(0)];
+  final args = [v(0), v(1), v(2)];
   final fn = LirFunction(
-    (library: 'test', name: 'claim'),
+    (library: 'test', name: 'exchange'),
     [
       BasicBlock(const BlockId(0), args, [
-        (v(1), CallDirect(nextTicket, args)),
-      ], Return(v(1))),
+        (v(3), CallDirect(compareExchange, args)),
+      ], Return(v(3))),
     ],
   );
-  const lse = [0xd2800021, 0xf8e10000, 0xd65f03c0];
-  expect(_words(fn, lse: true), lse);
+  // CASAL x1, x2, [x0], MOV x0, x1, RET
+  expect(_words(fn, lse: true), [0xc8e1fc02, 0xaa0103e0, 0xd65f03c0]);
   final call = compileFunction(fn, 'caller', (d) => d.name);
-  expect(call.relocations.single.symbol, nextTicket.name);
-  final service = arm64Ticket(
-    nextTicket.name,
-    capabilities: 'features',
-    lseMask: 1 << 8,
-  );
-  // LDR x3, [x3], AND x3, x3, #256, CBZ x3 past the LSE return.
-  expect(_decode(service.code).skip(2), [
-    0xf9400063,
-    0x92780063,
-    0xb4000083,
-    ...lse,
-    0xc85ffc02,
-    0x91000441,
-    0xc803fc01,
-    0xb5ffffa3,
-    0xaa0203e0,
+  expect(call.relocations.single.symbol, compareExchange.name);
+  // The loop ends once the word differs or STLXR has stored.
+  expect(_decode(arm64CompareExchange(compareExchange.name).code), [
+    0xc85ffc03,
+    0xeb01007f,
+    0x54000061,
+    0xc804fc02,
+    0xb5ffff84,
+    0xaa0303e0,
     0xd65f03c0,
   ]);
 
@@ -161,17 +156,13 @@ void _ticket() {
       BasicBlock(
         const BlockId(0),
         [v(0)],
-        [
-          (v(1), AcquireWord(v(0))),
-          (v(2), SpinHint()),
-          (v(3), ReleaseWord(v(0), v(1))),
-        ],
+        [(v(1), AcquireWord(v(0))), (v(2), ReleaseWord(v(0), v(1)))],
         Return(v(0)),
       ),
     ],
   );
-  // LDAR x1, [x0], YIELD, STLR x1, [x0], RET
-  expect(_words(release), [0xc8dffc01, 0xd503203f, 0xc89ffc01, 0xd65f03c0]);
+  // LDAR x1, [x0], STLR x1, [x0], RET
+  expect(_words(release), [0xc8dffc01, 0xc89ffc01, 0xd65f03c0]);
 }
 
 void _shifts() {

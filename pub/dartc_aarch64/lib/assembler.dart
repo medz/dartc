@@ -1,3 +1,11 @@
+import 'package:dartc_ir/ssa.dart'
+    show
+        compareExchange,
+        trampolineBytes,
+        trampolineCount,
+        trampolineDataBytes,
+        trampolineDistance,
+        trampolines;
 import 'package:dartc_isa/dartc_isa.dart';
 import 'package:dartc_object/dartc_object.dart';
 
@@ -433,25 +441,24 @@ Fragment arm64Throw(String symbol, {required String search}) {
   return Fragment.assembled(symbol, a.finish().text);
 }
 
-/// A shared atomic increment for targets that can run on either Armv8.0 or
-/// LSE hardware. The process sets [capabilities] before publishing any
-/// entry that may call this function. Both paths return the old word in x0.
-Fragment arm64Ticket(
-  String symbol, {
-  required String capabilities,
-  required int lseMask,
-}) {
-  final fallback = CodeLabel();
-  final a = Arm64Assembler()
-    ..address(3, capabilities)
-    ..load(3, 3, 0)
-    ..andImmediate(3, 3, lseMask)
-    ..jumpIfZero(3, fallback);
-  a64.takeTicket(lse: true).forEach(a._emit);
-  a
-    ..ret()
-    ..bind(fallback);
-  a64.takeTicket(lse: false).forEach(a._emit);
+/// [compareExchange] for every ARMv8-A processor. LSE has one instruction for
+/// it.
+Fragment arm64CompareExchange(String symbol) {
+  final a = Arm64Assembler();
+  a64.exchangeWord(lse: false).forEach(a._emit);
   a.ret();
+  return Fragment.assembled(symbol, a.finish().text);
+}
+
+/// The [trampolines]: ADR, LDR and BR for each.
+Fragment arm64Trampolines(String symbol) {
+  final a = Arm64Assembler();
+  for (var i = 0; i < trampolineCount; i++) {
+    const step = trampolineDataBytes - trampolineBytes;
+    a
+      .._emit(a64.nearAddress(15, trampolineDistance + step * i))
+      ..load(16, 15, 0)
+      ..jumpRegister(16);
+  }
   return Fragment.assembled(symbol, a.finish().text);
 }

@@ -27,19 +27,6 @@ extension on _Builder {
       _define(ReadField(object, slot + i, reference: lane.traced)),
   ]);
 
-  /// The object that a native call of the function under construction finds
-  /// where it was registered.
-  _Typed _registeredObject(_Callback callback) => .of(
-    _Functions([closures.target(routine)]),
-    closures.captures(routine).isEmpty
-        ? _null.word
-        : _define(
-            StaticCall(callbackContext, [
-              _literal(callback.slot),
-            ], signature: const CallSignature(returnsReference: true)),
-          ),
-  );
-
   _Typed _functionValue(Expression node) {
     switch (node) {
       case ConstructorReference(:final constructorName):
@@ -169,14 +156,6 @@ extension on _Builder {
       (i) => targets[i].tag,
       (lo, hi) => hi == lo + 1 ? instance(targets[lo]) : null,
     );
-  }
-
-  /// What a native call of [e] has to find again, or null for nothing.
-  ValueId _registration(LocalFunctionElement e) {
-    final object = _locals[e] ?? _closure(e);
-    return closures.captures(_Routine(e, routine.types)).isEmpty
-        ? _null.word
-        : object.word;
   }
 
   /// A closure copies what cannot change and shares the rest.

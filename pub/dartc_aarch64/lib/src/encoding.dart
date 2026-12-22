@@ -328,15 +328,23 @@ const popFrame = 0xa8c17bfd;
 
 const returnToLink = 0xd65f03c0;
 
-/// Increment the word at x0 and return its old value in x0.
-List<int> takeTicket({required bool lse}) => lse
-    ? [moveWide(1, 1, 0), 0xf8e10000] // LDADDAL x1, x0, [x0]
+/// `adr`: the address [distance] bytes ahead.
+int nearAddress(int d, int distance) =>
+    0x10000000 | (distance & 3) << 29 | (distance >> 2 & 0x7ffff) << 5 | d;
+
+/// Writes x2 to the word at x0 if that is x1. Gives the old word in x0.
+List<int> exchangeWord({required bool lse}) => lse
+    ? [
+        0xc8e1fc02, // CASAL x1, x2, [x0]
+        move(0, 1),
+      ]
     : [
-        0xc85ffc02, // LDAXR x2, [x0]
-        addImmediate(1, 2, 1),
-        0xc803fc01, // STLXR w3, x1, [x0]
-        branchIfZero(3, -3, ifNonzero: true),
-        move(0, 2),
+        0xc85ffc03, // LDAXR x3, [x0]
+        compareRegisters(3, 1),
+        branchIf(.ne, 3),
+        0xc804fc02, // STLXR w4, x2, [x0]
+        branchIfZero(4, -4, ifNonzero: true),
+        move(0, 3),
       ];
 
 /// A branch, a call or a conditional branch to [distance] words ahead.

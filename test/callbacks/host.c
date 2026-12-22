@@ -119,3 +119,44 @@ void release(void *token) {
 }
 
 int64_t outstanding(void) { return acquired - released; }
+
+struct reading { double value; float weight; int8_t kind; };
+struct wide { int64_t parts[5]; };
+
+double fold(double (*step)(double, float), int n) {
+  double total = 0;
+  for (int i = 0; i < n; ++i) total = step(total, i);
+  return total;
+}
+
+int count(_Bool (*test)(uint8_t), int from, int to) {
+  int n = 0;
+  for (int i = from; i < to; ++i) n += test((uint8_t)i);
+  return n;
+}
+
+struct reading adjust(struct reading (*change)(struct reading, int16_t)) {
+  return change((struct reading){1.5, 0.25f, -3}, -2);
+}
+
+int64_t total(struct wide (*make)(struct wide)) {
+  struct wide w = make((struct wide){{1, 2, 3, 4, 5}});
+  int64_t n = 0;
+  for (int i = 0; i < 5; ++i) n += w.parts[i];
+  return n;
+}
+
+typedef void (*Report)(struct reading, _Bool, struct wide, float);
+
+static void *report(void *data) {
+  for (int i = 0; i < 3000; ++i) {
+    ((Report)data)((struct reading){i, 0.5f, (int8_t)i}, i % 3 == 0,
+                   (struct wide){{i, 2 * i, 3 * i, 4 * i, 5 * i}}, 1.25f);
+  }
+  return NULL;
+}
+
+void reports(Report send) {
+  pthread_t t;
+  if (pthread_create(&t, NULL, report, (void *)send) || pthread_join(t, NULL)) abort();
+}

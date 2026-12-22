@@ -269,6 +269,15 @@ external int _syscall(int number, int a, int b, int c, int d, int e, int f);
 @Native<Pointer<Int> Function()>(symbol: '__errno_location')
 external Pointer<Int> _errno();
 
+// Only one thread runs a test.
+int compareExchange(int address, int expected, int value) {
+  final old = loadInt64(address);
+  if (old == expected) store64(address, value);
+  return old;
+}
+
+int trampolines() => throw UnsupportedError('Code of the compiler');
+
 int systemCall(
   int number, [
   int a = 0,

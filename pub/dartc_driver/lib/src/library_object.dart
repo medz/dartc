@@ -303,7 +303,6 @@ extension on _Codegen {
       compile,
       lineBytes: null,
       direct: false,
-      sites: 0,
       general: general,
     );
     return (called, places);

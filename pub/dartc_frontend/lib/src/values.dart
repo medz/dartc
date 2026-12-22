@@ -139,9 +139,6 @@ final class _Typed(final _Kind kind, final List<ValueId> lanes) {
 /// An evaluated argument of a call.
 typedef _Argument = ({String? name, _Typed value});
 
-bool _int(DartType? type) =>
-    type != null && type.isDartCoreInt && type.nullabilitySuffix == .none;
-
 bool _neverCompletes(Expression expression) =>
     expression.staticType is NeverType &&
     expression.staticType!.nullabilitySuffix == .none;

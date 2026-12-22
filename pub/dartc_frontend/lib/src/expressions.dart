@@ -125,9 +125,6 @@ extension on _Builder {
   /// The value that a name denotes: a variable, a function or a member.
   _Typed _named(Expression node) {
     if (node case SimpleIdentifier(:final element?)) {
-      if (_handles[element] case final action?) {
-        return _Typed(_Registration(action), const []);
-      }
       final variable = _shared(element);
       if (variable is VariableElement && _locals.containsKey(variable)) {
         return _refined(_readVariable(variable), node.staticType!);
@@ -192,7 +189,6 @@ extension on _Builder {
     }
     if ((resolved?.library?.isInSdk ?? true) || _isPrimitive(resolved)) {
       final known = switch (receiver.kind) {
-        _Registration(:final action) => _registered(action, name),
         _Memory(type: .bytes) when name == 'length' => _integer(
           receiver.lanes[1],
         ),

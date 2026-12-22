@@ -31,6 +31,10 @@ extension on _Builder {
       final id = list.arguments.single.argumentExpression;
       if (_codeAsset(node.staticType!, id) case final known?) return known;
     }
+    if (_isForeign(c) && c.isExternal) {
+      final made = scope.resolve(node.staticType!) as InterfaceType;
+      return _foreignCall(c, made.typeArguments, list);
+    }
     if (_declared(node.staticType) case final _Storage kind) {
       final args = [for (final a in _arguments(list)) a.value];
       return _createStorage(kind, c.name, args);

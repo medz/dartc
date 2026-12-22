@@ -45,13 +45,19 @@ abstract interface class SharedWait() {
     ..end();
 }
 
-final class _Poller._(final int _queue) extends EventSource {
+/// Keeps the program waiting for events until [letProgramEnd].
+void holdProgram() => _Poller.instance.begin();
+
+void letProgramEnd() => _Poller.instance.end();
+
+final class _Poller._() extends EventSource {
   static final instance = () {
-    final poller = _Poller._(openPoller());
+    final poller = _Poller._();
     eventSource = poller;
     return poller;
   }();
 
+  late final _queue = openPoller();
   final _watchers = <Watcher?>[];
   final _free = <int>[];
 

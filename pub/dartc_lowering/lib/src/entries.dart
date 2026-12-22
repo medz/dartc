@@ -49,6 +49,12 @@ extension on _Lowering {
 
   WordOp? _call(ValueId id, StaticCall call) {
     switch (call.target) {
+      case claimCallbacks:
+        return StoreWord(
+          _add(DataAddress(callbackOwner)),
+          _add(callbackThread.identity),
+          .word,
+        );
       case checkCallbackThread:
         return _checkOwner();
       case resumeNative:
@@ -86,12 +92,8 @@ extension on _Lowering {
         final closed = _add(EqualI64(frames, _number(releasedFrames)));
         final stop = _label(), live = _label();
         _split(Branch(closed, Edge(stop), Edge(live)), stop, const []);
-        _split(
-          Return(_add(CallDirect(abortProcess, []))),
-          live,
-          const [],
-          cold: true,
-        );
+        _add(CallDirect(abortProcess, []));
+        _split(Jump(Edge(stop)), live, const [], cold: true);
       }
     }
     final heap = entry.rewinds ? _add(DataAddress(heapState)) : null;

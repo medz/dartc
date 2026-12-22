@@ -37,6 +37,7 @@ RegisterFile _registers({bool isolated = false}) {
     wordArguments: _words,
     floatingArguments: _floats,
     resultArea: _words.first,
+    context: _ax,
     // More results than a C function has use other volatile registers.
     wordResults: const [
       _ax,

@@ -7,8 +7,8 @@ extension on FunctionEmitter {
     _moveAll(_allocation.shelve(id));
     _moveAll(_allocation.argumentMoves(arguments, signature));
     if (tail) _restoreFrame();
-    if (lse && target == nextTicket) {
-      _words.addAll(takeTicket(lse: true));
+    if (lse && target == compareExchange) {
+      _words.addAll(exchangeWord(lse: true));
       if (tail) _words.add(returnToLink);
     } else {
       _calls.add(CallSite(_words.length * 4, symbolOf(target)));

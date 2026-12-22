@@ -251,7 +251,7 @@ void main() {
           options: options,
           contract: SsaExecutableContract(
             requiredBodies: {
-              for (final name in ['main', 'respond.native0'])
+              for (final name in ['main', 'respond'])
                 (library: File(source).absolute.uri.toString(), name: name),
             },
           ),

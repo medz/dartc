@@ -28,23 +28,13 @@ ByteImage linkElf(
 );
 
 /// Both entries pass the kernel's argc and argv to [main]. Only a hosted
-/// command takes a finalizer from the dynamic loader. If an ARM64 command
-/// names a zero-initialized [capabilities] word, save AT_HWCAP there before
-/// user code or a native constructor can replace the environment.
+/// command takes a finalizer from the dynamic loader.
 ByteImage linkLinuxCommand(
   NativeObject code,
   ElfMachine machine, {
   required String main,
   required bool namesFunctions,
-  String? capabilities,
-}) => _executable(
-  code,
-  machine,
-  main,
-  namesFunctions,
-  raw: false,
-  capabilities: capabilities,
-);
+}) => _executable(code, machine, main, namesFunctions, raw: false);
 
 ByteImage _executable(
   NativeObject code,
@@ -52,9 +42,8 @@ ByteImage _executable(
   String target,
   bool namesFunctions, {
   required bool raw,
-  String? capabilities,
 }) {
-  final init = _Entry(code, target, raw, capabilities);
+  final init = _Entry(code, target, raw);
   // An interpreter performs relocation before a caller's own entry. The
   // kernel can enter it directly if the image needs no initialization.
   final start = init.direct ? target : init.start;
@@ -76,40 +65,14 @@ ByteImage _executable(
 
 const _libcStart = '__libc_start_main';
 
-// The kernel supplies argv[argc] == NULL, a null-terminated environment
-// and finally tag/value pairs ending at AT_NULL. Keep argc, argv and the
-// loader's finalizer intact. A missing tag leaves the baseline ISA selected.
-void _armCapabilities(Arm64Assembler a, String? word, int argc, int argv) {
-  if (word == null) return;
-  final env = a.label(), aux = a.label(), done = a.label();
-  a
-    ..addScaled(9, argv, argc, 3)
-    ..bind(env)
-    ..load(10, 9, 8)
-    ..addSigned(9, 9, 8)
-    ..jumpIfZero(10, env, isZero: false)
-    ..bind(aux)
-    ..load(10, 9, 8)
-    ..jumpIfZero(10, done)
-    ..addSigned(9, 9, 16)
-    ..addSigned(10, 10, -16) // AT_HWCAP
-    ..jumpIfZero(10, aux, isZero: false)
-    ..load(10, 9, 0)
-    ..address(9, word)
-    ..store(10, 9, 0)
-    ..bind(done);
-}
-
-TextSection _armStart(String main, String? capabilities) {
+TextSection _armStart(String main) {
   const sp = Arm64Assembler.stack;
   final a = Arm64Assembler()
     ..constant(Arm64Assembler.frame, 0)
     ..constant(30, 0)
     ..mov(5, 0)
     ..load(1, sp, 0)
-    ..addSigned(2, sp, 8);
-  _armCapabilities(a, capabilities, 1, 2);
-  a
+    ..addSigned(2, sp, 8)
     ..addSigned(6, sp, 0)
     ..address(0, main)
     ..constant(3, 0)

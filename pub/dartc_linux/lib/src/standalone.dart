@@ -6,7 +6,6 @@ final class _Entry(
   final NativeObject code,
   final String target,
   final bool raw,
-  final String? capabilities,
 ) {
   final int count = code.readOnly.pointers.length + code.data.pointers.length;
   final bool seal = code.readOnly.bytes.isNotEmpty;
@@ -34,7 +33,7 @@ final class _Entry(
   }
 
   TextSection assemble(ElfMachine machine) => switch ((hosted, machine)) {
-    (true, .arm64) => _armStart(target, capabilities),
+    (true, .arm64) => _armStart(target),
     (true, .x64) => _x64Start(target),
     (false, .arm64) => _armEntry(),
     (false, .x64) => _x64Entry(),
@@ -89,9 +88,8 @@ final class _Entry(
     }
     a
       ..load(0, sp, 0)
-      ..addSigned(1, sp, 8);
-    _armCapabilities(a, capabilities, 0, 1);
-    a.call(target);
+      ..addSigned(1, sp, 8)
+      ..call(target);
     if (finalizer != null) {
       // There is no loader to run DT_FINI. x19 survives the final call.
       a

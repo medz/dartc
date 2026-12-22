@@ -96,11 +96,11 @@ void main() {
     });
   }
 
-  for (final (name, entry, value, event) in [
-    ('owner', 'next.native0', 17, 'signal'),
-    ('inbox', 'receive.native0', 23, 'message'),
+  for (final (name, entry, value) in [
+    ('owner', 'next', 17),
+    ('inbox', 'receive', 23),
   ]) {
-    test('a live $name sleeps until a $event without a C host', () async {
+    test('a live $name sleeps without a C host', () async {
       final source = File('test/callbacks/$name.dart').absolute;
       final program = await build(
         source.path,
@@ -122,7 +122,7 @@ void main() {
         (
           128 + ProcessSignal.sigterm.signalNumber,
           '$value\n',
-          'waiting for a $event\n',
+          'waiting for an event\n',
         ),
       );
     });

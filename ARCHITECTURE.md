@@ -769,8 +769,7 @@ target so a Linux host writes the same command as a macOS host.
 The [driver](pub/dartc_driver/lib/src/output.dart) selects the format using
 the requested target. Object writers emit data sections only for definitions
 they contain. Final linkers assign addresses to the same sections, including
-zero-filled storage. A command that only loads C functions and starts with
-empty callback state needs writable addresses but no initial pointer bytes.
+zero-filled storage. A command that only loads C functions needs writable addresses but no initial pointer bytes.
 
 On Mach-O, when the only initial words between the code and the link tables
 are consecutive imports, [bind instructions](pub/dartc_macos/lib/src/format/fixups.dart)
@@ -1059,21 +1058,31 @@ the variables it costs two `getenv` calls.
 
 ### Native callbacks
 
-The [C caller](test/callbacks/host.c) borrows the address of a
-[`NativeCallable`](src/sdk/std/lib/ffi/ffi.dart#L370-L396). A local callback
-must run on the creating thread. Its entry checks that thread before it
-loads a Dart reference. A Linux command entered directly by the kernel
-compares [thread IDs](https://man7.org/linux/man-pages/man2/gettid.2.html).
+A [`NativeCallable`](pub/dartc_libraries/lib/ffi/callables.dart) gives C the
+address of a function that calls one of the program. The front end
+[builds that function](pub/dartc_frontend/lib/src/callbacks.dart) for the
+native type, and C enters it as it enters an export. It makes Dart values of
+the arguments, and a throw that reaches it gives C the exceptional value.
+
+A callback that needs nothing but its code, such as a top-level function, has a
+C function of its own that calls it directly. Any other shares one C function
+with all of the same native type and gets a
+[trampoline](pub/dartc_libraries/lib/system/memory.dart): a few instructions
+that put the address of the data next to them in a register without an argument
+(x15 or RAX) and go on with the shared function. The data tells which callback
+to run. New callbacks take new pages of the same instructions. macOS maps the
+signed page of the program once more. Linux maps a file in memory that holds a
+copy, as a loader does. No page is ever both writable and executable.
+
+A local callback must run on the creating thread, which its C function checks
+before it loads a Dart reference. A Linux command entered directly by the
+kernel compares [thread IDs](https://man7.org/linux/man-pages/man2/gettid.2.html).
 Two live threads have distinct IDs even without a thread control block.
 A command that opens native code has a host-initialized System V thread
 pointer in
 [TPIDR_EL0](https://github.com/ARM-software/abi-aa/blob/main/sysvabi64/sysvabi64.rst#106aarch64-tls-systemv-design-choices)
 or [%fs:0](https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/master/low-level-sys-info.tex).
 Darwin uses `pthread_self` and `pthread_equal`.
-A [throw](third_party/language/specification/dartLangSpec.tex#L11747-L11790)
-first goes to any matching Dart handler. An exception reaching the native
-boundary returns the registered exceptional value.
-
 Calling the local entry on a different thread aborts the process.
 The [Linux abort path](pub/dartc_runtime/lib/src/linux.dart) unblocks
 only `SIGABRT` on that thread before sending it the signal with
@@ -1085,59 +1094,26 @@ Exiting with status 134 would be observable as a normal exit. It is a
 last resort if signaling fails. The 32 bytes for the action also hold
 the eight-byte mask for the earlier unblock.
 
-A [listener](src/sdk/std/lib/ffi/ffi.dart#L431-L450) has two entries.
-The native sender appends a word and its destination to a FIFO. Darwin
-uses 256-byte blocks. Linux maps a private block of 4096 bytes, the
-smallest page on either target. Only the queue owns the block. A pointer
-in a message can still belong to a different allocator.
-An atomic fetch-add gives each sender and owner drain a ticket. Each waits for its turn with an acquire load, appends or detaches,
-then publishes the next turn with a release store. A sender keeps its
-turn through block allocation. Each participating thread holds at most
-one ticket, so two outstanding tickets cannot coincide on wraparound.
+The C function of a listener runs on any thread. It copies its arguments into
+the [mailbox](pub/dartc_libraries/lib/mailbox.dart) of the thread that made the
+listener and touches nothing else of the program. A mailbox is a chain of
+chunks. A sender takes room at the end of the last chunk with one
+compare-and-exchange, writes, and marks the message as complete with another.
+No sender waits for another, and the order of taking room is the order of the
+messages. The owner reads up to the first incomplete message, whose sender
+wakes it later: a sender that finds the owner asleep writes to a pipe among the
+descriptors that the event loop waits for. The owner unmaps each chunk that it
+has read.
 
-The owner holds the condition mutex from the empty check through the
-wait. After handing off its turn, the first sender into an empty queue
-takes the mutex and signals. This order prevents a missed wakeup while
-allowing the owner to take its turn under the mutex. The owner releases
-both before invoking Dart. Only the owner waits for messages.
-Linux initializes the private mutex and its wait chain to zero. A sender
-wakes at most one waiter on that chain. A [local registration](test/callbacks/owner.dart)
-without listeners keeps its owner asleep in
-[`ppoll`](https://man7.org/linux/man-pages/man2/poll.2.html) with no descriptors.
-The [ARM64 entry](pub/dartc_linux/lib/src/start.dart) reads
-[`AT_HWCAP`](https://docs.kernel.org/arch/arm64/elf_hwcaps.html) from the initial
-stack before calling any host startup code. The ticket operation uses LDADDAL when the kernel advertises
-[`HWCAP_ATOMICS`](https://github.com/torvalds/linux/blob/master/arch/arm64/include/uapi/asm/hwcap.h#L32)
-and exclusive loads and stores otherwise.
-
-A [single destination](test/callbacks/batch.dart) omits the code address.
-After two header words, a block holds 30 payloads on Darwin or 510 on Linux.
-A pointer in the payload still belongs to the
-caller until delivery completes. The [example](test/callbacks/listener.dart)
-arranges to free it in the receiving callback. The sender never reads the
-Dart heap. A command with only listeners needs no suspended Dart frame
-across a C call. Its owner can drain the queue only after returning from C.
-
-[`close`](src/sdk/std/lib/ffi/ffi.dart#L502-L530) removes the keep-alive
-contribution once, including inside the callback. With one registration
-site, its low flag bit is the entire keep-alive count. The [owner](pub/dartc_runtime/lib/src/callbacks.dart)
-keeps the function of each listener through the last drain. Closing a handle cannot clear a context needed by a
-detached batch or a sender paused at entry.
-
-The sender's ticket starts the [send](src/sdk/std/lib/isolate/isolate.dart#L895-L899).
-An empty drain with no keep-alive hands off its turn and reads the issued
-count with acquire ordering. A ticket issued behind that drain makes the owner
-drain again. The last unchanged count marks shutdown. Every send observed
-by then is delivered, even if its native call has yet to return. A thread
-paused before any shared action cannot keep an otherwise finished owner
-alive. A caller that needs a final delivery can close from that delivery
-as in [the batch example](test/callbacks/batch.dart).
-
-Commands use one static entry per site in `main`. Each listener site
-can open only once. A synchronous site clears its root at close and must
-close before the next loop iteration. The admitted signatures take a
-word-sized integer or pointer and return a word-sized integer or void.
-Listeners return void. No writable executable storage is needed.
+An open callable keeps the program waiting unless `keepIsolateAlive` is false.
+Closing a listener sends a last message, so that every one sent before
+[is delivered](test/callbacks/sequence.dart) and only then its trampoline
+serves again. A caller that needs a final delivery can close from that delivery
+as in [the batch example](test/callbacks/batch.dart). A pointer in a message
+belongs to the sender until the callback [frees it](test/callbacks/listener.dart).
+A command with only listeners needs no suspended Dart frame across a C call.
+`NativeCallable.isolateGroupBound` is refused, as is every callback of a
+library, which C enters only by its exports.
 
 The [resource caller](test/callbacks/resources.dart) borrows a C release
 function for the lifetime of its [native finalizer](src/sdk/std/lib/ffi/native_finalizer.dart#L345-L410).

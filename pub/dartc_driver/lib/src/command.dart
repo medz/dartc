@@ -1,37 +1,15 @@
 part of '../dartc_driver.dart';
 
-typedef _Callbacks = ({
-  CallbackThread thread,
-  int count,
-  ({Declaration sender, Declaration body})? single,
-});
+HeapRoots _heapRoots(Set<String> called, _Bindings bindings) => HeapRoots(
+  suspended: called.contains(suspendedFrames) ? suspendedFrames : null,
+  globals: bindings.roots,
+);
 
-extension on _Callbacks {
-  LirFunction? sender(Declaration id) => single?.sender == id
-      ? postMessage(linux: thread.linux, sender: id)
-      : null;
-
-  HeapRoots roots(Set<String> called, _Bindings bindings) => HeapRoots(
-    suspended: called.contains(suspendedFrames) ? suspendedFrames : null,
-    globals: [
-      ...bindings.roots,
-      if (called.contains(callbackRoots))
-        (symbol: callbackRoots, first: 0, count: count),
-    ],
-  );
-
-  Map<String, int> storage(Set<String> called) => {
-    if (called.contains(suspendedFrames)) suspendedFrames: 8,
-    if (called.contains(callbackRoots)) callbackRoots: count * 8,
-    if (called.contains(_serviceSymbol(openCallback)))
-      callbackState: callbackBytes(count)
-    else if (called.contains(callbackState))
-      callbackState: 8,
-    if (called.contains(callbackInbox)) callbackInbox: callbackInboxBytes,
-    if (called.contains(_hwcap)) _hwcap: 8,
-    if (called.contains(signalStack)) signalStack: signalStackBytes,
-  };
-}
+Map<String, int> _runtimeStorage(Set<String> called) => {
+  if (called.contains(suspendedFrames)) suspendedFrames: 8,
+  if (called.contains(callbackOwner)) callbackOwner: 8,
+  if (called.contains(signalStack)) signalStack: signalStackBytes,
+};
 
 /// Consumes the selected bodies once, without retaining source units.
 typedef EmitCommand = Future<CommandImage> Function();
@@ -46,7 +24,8 @@ extension on _Codegen {
     Declaration root,
     Map<Declaration, MirFunction> bodies,
     Map<int, HeapLayout> heap, {
-    required _Callbacks callbacks,
+    required CallbackThread thread,
+    required Map<Declaration, CEntry> entered,
     required _Bindings bindings,
     required AssetDemands? demands,
     required String identifier,
@@ -60,7 +39,6 @@ extension on _Codegen {
         ? maxUtf8Argument(bodies.values, consoleLine, 0)
         : null;
     if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
-    _batchCallback(bodies, callbacks);
     final grant = simplifies && !collectsAlways && heap.isNotEmpty
         ? InitialGrant(root, symbols[root]!)
         : null;
@@ -77,7 +55,8 @@ extension on _Codegen {
       bindings: bindings.offsets,
       usesHeap: heap.isNotEmpty,
       grant: grant,
-      callbacks: callbacks,
+      thread: thread,
+      entered: entered,
     );
     contract?._checkBodies(symbols, code.fragments, aliases);
     String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
@@ -88,7 +67,7 @@ extension on _Codegen {
       _literal,
       (fn) => _compileService(target, fn, code.imports, symbol),
     );
-    final (object, entry, capabilities) = _commandObject(
+    final (object, entry) = _commandObject(
       target,
       code,
       root,
@@ -99,7 +78,6 @@ extension on _Codegen {
       lineBytes: lineBytes,
       literals: _literals,
       constants: constants,
-      callbacks: callbacks,
       general: general,
       labels: _functionLabels,
       bindings: bindings,
@@ -112,22 +90,11 @@ extension on _Codegen {
       _closedObject(object, target),
       target,
       entry: entry,
-      capabilities: capabilities,
       identifier: identifier,
       namesFunctions: namesFunctions,
       assets: demands,
     );
   };
-
-  /// A listener's body takes a whole batch of messages at a time.
-  void _batchCallback(
-    Map<Declaration, MirFunction> bodies,
-    _Callbacks callbacks,
-  ) {
-    if (callbacks.single?.body case final body?) {
-      bodies[body] = deliverBatch(bodies[body]!);
-    }
-  }
 }
 
 /// Whether [body] moves a range that a worker could share. A bounded copy

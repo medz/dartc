@@ -348,7 +348,6 @@ final class _CapturePlan(final Element root, final _Closures closures)
       case LocalFunctionElement():
         _use(e, _localOwner(e));
       case VariableElement() when e is LocalElement:
-        if (_ffi(e.type, 'NativeCallable')) return;
         final v = _shared(e) as VariableElement;
         if (lateInitializers.containsKey(v)) _lateReads.add((v, node.offset));
         _use(v, _declarerOf(v));

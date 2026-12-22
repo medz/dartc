@@ -10,7 +10,7 @@ import 'src/emitter.dart';
 
 /// Compiles [function] to the code of [symbol], following the AArch64
 /// procedure call standard. It calls each function by the symbol [symbolOf]
-/// gives. With [lse], atomic increments use the architecture extension
+/// gives. With [lse], an atomic exchange uses the architecture extension
 /// inline. Otherwise they call the target's atomic increment service.
 Fragment compileFunction(
   LirFunction function,

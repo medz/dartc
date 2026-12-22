@@ -256,7 +256,9 @@ final class NativeTypes(final Target target) {
 ///
 /// The ID is the annotation's `assetId`, else the `@DefaultAsset` of the
 /// library, else the library's URI, as `Native.assetId` documents.
-({String symbol, String asset})? nativeAnnotation(Element element) {
+({String symbol, String asset, bool isLeaf})? nativeAnnotation(
+  Element element,
+) {
   for (final annotation in element.metadata.annotations) {
     final value = annotation.computeConstantValue();
     if (!NativeTypes._isNative(value?.type?.element)) continue;
@@ -264,6 +266,7 @@ final class NativeTypes(final Target target) {
     final library = element.library!;
     return (
       symbol: symbol ?? element.displayName,
+      isLeaf: value.getField('isLeaf')!.toBoolValue()!,
       asset:
           value.getField('assetId')?.toStringValue() ??
           _defaultAsset(library) ??

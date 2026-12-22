@@ -25,7 +25,6 @@ part 'src/projections.dart';
 part 'src/ranges.dart';
 part 'src/reductions.dart';
 part 'src/scalars.dart';
-part 'src/scopes.dart';
 part 'src/throws.dart';
 part 'src/values.dart';
 

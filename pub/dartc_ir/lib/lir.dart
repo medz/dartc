@@ -10,7 +10,6 @@ sealed class WordOp() implements Operation {
     StackSpace() ||
     StackArguments() ||
     DataAddress() ||
-    SpinHint() ||
     ThreadPointer() ||
     FrameAddress() => const [],
     RetainReference(:final value) ||
@@ -76,7 +75,7 @@ sealed class WordOp() implements Operation {
       reads: MemoryKind.values,
       writes: MemoryKind.values,
     ),
-    SpinHint() || RetainReference() => const Effects(result: .none),
+    RetainReference() => const Effects(result: .none),
     CallOp(collects: true) => const Effects.call(),
     CallOp() => const Effects.call(collects: false),
   };
@@ -248,9 +247,6 @@ final class AcquireWord(final ValueId address) extends WordOp;
 /// Publish a naturally aligned native word with release ordering.
 final class ReleaseWord(final ValueId address, final ValueId value)
     extends WordOp;
-
-/// Hint that the processor is retrying a short synchronization operation.
-final class SpinHint() extends WordOp;
 
 enum AccessWidth(final int bytes) {
   byte(1),

@@ -18,7 +18,6 @@ extension on _Builder {
     String op, [
     Expression? rhs,
   ]) {
-    if (_assignCallback(node) case final value?) return value;
     final place = _placeOf(target, node);
     _Typed assign() {
       final (:result, :checked) = _incoming(rhs!, place.type);
@@ -73,9 +72,6 @@ extension on _Builder {
       return _globalPlace(setter, node.readElement);
     }
     final receiver = _receiver(source), name = member.name;
-    if (receiver.kind case _Registration(:final action)) {
-      return _registrationPlace(action, name);
-    }
     if (setter == null && source?.staticType is DynamicType) {
       return _Place(
         library.typeProvider.dynamicType,

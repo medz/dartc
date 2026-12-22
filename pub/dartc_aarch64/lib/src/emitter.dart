@@ -365,8 +365,6 @@ final class FunctionEmitter(
   void _operation(ValueId id, WordOp operation) {
     if (!_allocation.needed(id, operation)) return;
     switch (operation) {
-      case SpinHint():
-        _words.add(0xd503203f); // YIELD
       case ReleaseWord(:final address, :final value):
         final base = _read(address, _left);
         _words.add(0xc89ffc00 | (base << 5) | _read(value, _right)); // STLR

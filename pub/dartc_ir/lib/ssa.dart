@@ -52,6 +52,10 @@ final class const CallSignature({
   final Set<int> references = const {},
   final bool returnsReference = false,
   final bool indirectResult = false,
+
+  /// Whether the last argument is one that C does not know of. It comes in a
+  /// register that takes no other.
+  final bool context = false,
   final List<Lane> resultLanes = const [],
 
   /// How many registers the callee may change, in the order in which the ISA
@@ -403,25 +407,29 @@ const openLibrary = (library: 'libc', name: 'dlopen');
 const findSymbol = (library: 'libc', name: 'dlsym');
 const closeLibrary = (library: 'libc', name: 'dlclose');
 
-/// The C entry has no hidden Dart arguments. Its registration owns the
-/// environment until the last call can return.
-const openCallback = (library: 'dartc:runtime', name: 'openCallback');
-const closeListener = (library: 'dartc:runtime', name: 'closeListener');
-const closeCallback = (library: 'dartc:runtime', name: 'closeCallback');
-const callbackKeepsAlive = (
-  library: 'dartc:runtime',
-  name: 'callbackKeepsAlive',
-);
-const keepCallbackAlive = (library: 'dartc:runtime', name: 'keepCallbackAlive');
-const callbackContext = (library: 'dartc:runtime', name: 'callbackContext');
+/// Lets C call back on the current thread from now on, and on no other.
+const claimCallbacks = (library: 'dartc:runtime', name: 'claimCallbacks');
+
+/// Ends the process on any other thread.
 const checkCallbackThread = (
   library: 'dartc:runtime',
   name: 'checkCallbackThread',
 );
-const postCallback = (library: 'dartc:runtime', name: 'postCallback');
 
-/// Atomically increment a naturally aligned word and return the old value.
-const nextTicket = (library: 'dartc:atomic', name: 'nextTicket');
+/// The code of [trampolineCount] functions that C can call. Each has an
+/// address of its own for the arguments of C to go on with, whose place is
+/// [trampolineDistance] bytes after the first function. There are
+/// [trampolineDataBytes] for each, which start with the address to go to.
+const trampolines = (library: 'dartc:runtime', name: 'trampolines');
+const trampolineCount = 64;
+const trampolineBytes = 12;
+const trampolineDataBytes = 32;
+const trampolineDistance = 1 << 16;
+
+/// Replaces a naturally aligned word, whose address is the first argument, by
+/// the third if it is the second, and returns the old value. The one step
+/// both acquires and releases.
+const compareExchange = (library: 'dartc:atomic', name: 'compareExchange');
 
 /// A C object at a byte offset. Its address is never a managed root.
 enum ForeignFormat() {
@@ -452,10 +460,20 @@ final class const ForeignPrototype(
 
   /// Whether some arguments have no parameter that names them.
   final bool variadic = false,
+
+  /// Whether C can run nothing of the program before it returns.
+  final bool leaf = false,
+
+  /// As [CallSignature.context].
+  final bool context = false,
 }) {
+  ForeignPrototype withContext() =>
+      ForeignPrototype(arguments, result, stackBytes, context: true);
+
   int get arity =>
       arguments.fold(0, (n, p) => n + p.banks.length) +
-      (result.indirect ? 1 : 0);
+      (result.indirect ? 1 : 0) +
+      (context ? 1 : 0);
 
   CallSignature get registers {
     final inputs = arguments.expand((p) => p.banks);
@@ -467,6 +485,7 @@ final class const ForeignPrototype(
       },
       returnsDouble: result.banks.firstOrNull ?? false,
       indirectResult: result.indirect,
+      context: context,
       resultLanes: composite
           ? [for (final fp in result.banks) fp ? .floating : .word]
           : const [],

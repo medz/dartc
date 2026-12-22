@@ -6,10 +6,6 @@ import 'package:test/test.dart';
 const _sum = (library: 'test', name: 'sum');
 
 void main() {
-  test(
-    'only a balanced, unobserved callback lifetime can disappear',
-    _callbacks,
-  );
   test('a test used only on the back edge keeps its operands', _backEdge);
 
   test('a block that only returned what the recursive arms add is removed '
@@ -63,28 +59,6 @@ void main() {
     'binding aliases follow dominance even in reverse block order',
     _reverseAliases,
   );
-}
-
-void _callbacks() {
-  const v = ValueId.new;
-  Map<Declaration, MirFunction> program({int close = 0, bool reads = false}) =>
-      {
-        _sum: MirFunction(_sum, [
-          BasicBlock(const BlockId(0), [], [
-            (v(0), IntLiteral(0)),
-            (v(1), NullLiteral()),
-            (v(2), StaticCall(openCallback, [v(0), v(1)])),
-            (v(3), StaticCall(checkCallbackThread, [])),
-            if (reads) (v(4), StaticCall(callbackKeepsAlive, [v(0)])),
-            (v(5), IntLiteral(close)),
-            (v(6), StaticCall(closeCallback, [v(5)])),
-          ], Return(v(1))),
-        ]),
-      };
-  expect(scopeCallbacks(_sum, program())[_sum]!.callees, {checkCallbackThread});
-  for (final input in [program(close: 1), program(reads: true)]) {
-    expect(scopeCallbacks(_sum, input), same(input));
-  }
 }
 
 void _backEdge() {

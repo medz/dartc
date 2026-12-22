@@ -256,6 +256,14 @@ external int collections();
 external int monotonicNanoseconds();
 external int wallMicroseconds();
 
+/// Stores [value] at the [address] of a word that eight divides if [expected]
+/// is there. Gives what was there. Another thread that finds the value with
+/// this also finds everything written before it.
+external int compareExchange(int address, int expected, int value);
+
+/// The address of the code that `Trampoline` copies.
+external int trampolines();
+
 /// Enters the kernel on Linux with the number and arguments of a system call.
 /// The result is negative for an error, whose code it negates.
 external int systemCall(

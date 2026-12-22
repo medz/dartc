@@ -21,6 +21,7 @@ part 'interfaces.dart';
 part 'linux.dart';
 part 'macos.dart';
 part 'machine.dart';
+part 'memory.dart';
 part 'messages.dart';
 part 'name_packets.dart';
 part 'names.dart';

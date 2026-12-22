@@ -7,7 +7,7 @@ extension on ObjectPlan {
   void _nativeExits(Map<Declaration, MirFunction> bodies) {
     bodies.updateAll((id, body) {
       bool calls(BasicBlock<MirOp> b) =>
-          b.definitions.any((d) => d.$2 is ForeignCall);
+          b.definitions.any((d) => _callsBack(d.$2));
       if (!body.blocks.any(calls)) return body;
       var next = body.valueLimit;
       // Successive exits from one activation never overlap. A nested entry
@@ -18,7 +18,7 @@ extension on ObjectPlan {
         if (!first && !calls(b)) return b;
         final defs = <(ValueId, MirOp)>[if (first) (record, NewCells(3))];
         for (final d in b.definitions) {
-          if (d.$2 is ForeignCall) {
+          if (_callsBack(d.$2)) {
             final previous = ValueId(next++);
             defs
               ..add((previous, StaticCall(suspendNative, [record])))
@@ -37,6 +37,9 @@ extension on ObjectPlan {
     });
   }
 }
+
+/// Whether [op] can run a function of the program before it returns.
+bool _callsBack(MirOp op) => op is ForeignCall && !op.prototype.leaf;
 
 /// Resolve target-dependent facts while the analyzer session is alive.
 /// MIR keeps only offsets, widths and the value convention at each call.
@@ -79,7 +82,11 @@ final class _ForeignTypes(Target target, final _Assets assets)
   @override
   ForeignPrototype? prototype(ExecutableElement target) =>
       switch (nativeTypeOf(target)) {
-        final FunctionType type => lookup(type, target.type),
+        final FunctionType type => _lookup(
+          type,
+          target.type,
+          isLeaf: nativeAnnotation(target)!.isLeaf,
+        ),
         _ => null,
       };
 
@@ -114,12 +121,19 @@ final class _ForeignTypes(Target target, final _Assets assets)
     FunctionType native,
     FunctionType dart, {
     bool callback = false,
+  }) => _lookup(native, dart, callback: callback);
+
+  ForeignPrototype? _lookup(
+    FunctionType native,
+    FunctionType dart, {
+    bool callback = false,
+    bool isLeaf = false,
   }) {
     final signature = lookupSignature(types, native, dart, callback: callback);
-    return signature == null ? null : classify(signature);
+    return signature == null ? null : classify(signature, isLeaf: isLeaf);
   }
 
-  ForeignPrototype? classify(NativeSignature signature) {
+  ForeignPrototype? classify(NativeSignature signature, {bool isLeaf = false}) {
     final call = abi.classify(signature);
     if (call == null) return null;
     ForeignValue value(Placement p) => ForeignValue(
@@ -134,6 +148,7 @@ final class _ForeignTypes(Target target, final _Assets assets)
       value(call.result),
       call.stackBytes,
       variadic: signature.fixedCount != null,
+      leaf: isLeaf,
     );
   }
 

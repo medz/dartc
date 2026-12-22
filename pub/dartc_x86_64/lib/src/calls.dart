@@ -27,21 +27,26 @@ Fragment x64Throw(String symbol, {required String search}) {
   return Fragment.assembled(symbol, a.finish().text);
 }
 
-extension on X64Assembler {
-  /// LOCK XADD increments the counter and returns its old value in RAX.
-  void _takeTicket(int base) {
-    if (base == X64Assembler.rax) {
-      mov(_tmp, base);
-      base = _tmp;
-    }
-    constant(X64Assembler.rax, 1);
-    _byte(0xf0);
-    _memory(0x0fc1, X64Assembler.rax, Memory(base));
+/// The [trampolines]: LEA and an indirect JMP for each.
+Fragment x64Trampolines(String symbol) {
+  final a = X64Assembler();
+  for (var i = 0; i < trampolineCount; i++) {
+    const step = trampolineDataBytes - trampolineBytes;
+    // LEA RAX, [RIP + distance] and JMP [RAX].
+    const [0x48, 0x8d, 0x05].forEach(a._byte);
+    a._int32(trampolineDistance + step * i - 7);
+    const [0xff, 0x20, 0xcc, 0xcc, 0xcc].forEach(a._byte);
   }
+  return Fragment.assembled(symbol, a.finish().text);
+}
 
-  void _pause() {
-    _byte(0xf3);
-    _byte(0x90);
+extension on X64Assembler {
+  /// LOCK CMPXCHG writes RDX to the word at RDI if that is RSI, and gives the
+  /// old word in RAX.
+  void _exchangeWord() {
+    mov(_ax, _words[1]);
+    _byte(0xf0);
+    _memory(0x0fb1, _words[2], Memory(_words[0]));
   }
 }
 

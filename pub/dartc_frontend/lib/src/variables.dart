@@ -14,26 +14,11 @@ extension on _Builder {
   }
 
   void _declare(VariableDeclarationList variables) {
-    // A self-closing listener is bound by its single assignment below.
-    if (variables.isLate &&
-        variables.isFinal &&
-        variables.variables.every(
-          (v) =>
-              v.initializer == null &&
-              _ffi(v.declaredFragment?.element.type, 'NativeCallable'),
-        )) {
-      return;
-    }
     for (final variable in variables.variables) {
       final v = variable.declaredFragment!.element;
       final init = variable.initializer;
       if (init == null || v.isLate) {
         _declareEmpty(v);
-        continue;
-      }
-      if (init is InstanceCreationExpression &&
-          _ffi(init.staticType, 'NativeCallable')) {
-        _register(v, init);
         continue;
       }
       _initialize(v, _evaluated(init, v.type));

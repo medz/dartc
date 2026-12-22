@@ -13,12 +13,11 @@ AccessWidth _width(int bytes) => switch (bytes) {
 };
 
 extension on _Lowering {
-  /// Compare the still-live owner before any
-  /// context read. Darwin leaves comparison of unequal handles to POSIX.
+  /// Darwin leaves the comparison of unequal handles to POSIX.
   Null _checkOwner() {
     final stop = _label(), enter = _label();
     final thread = _add(callbackThread.identity);
-    final owner = _add(LoadWord(_add(DataAddress(callbackState)), .word));
+    final owner = _add(LoadWord(_add(DataAddress(callbackOwner)), .word));
     var same = _add(EqualI64(thread, owner));
     if (!callbackThread.linux) {
       final compare = _label();
@@ -32,12 +31,8 @@ extension on _Lowering {
       const [],
       cold: !callbackThread.linux,
     );
-    _split(
-      Return(_add(CallDirect(abortProcess, []))),
-      enter,
-      const [],
-      cold: true,
-    );
+    _add(CallDirect(abortProcess, []));
+    _split(Jump(Edge(stop)), enter, const [], cold: true);
     return null;
   }
 
@@ -110,6 +105,7 @@ extension on _Lowering {
       }
     }
     if (abi.result.indirect) _resultArea = lane();
+    if (abi.context) params.add(function.parameters.last);
     _segmentParameters = params;
   }
 

@@ -292,9 +292,6 @@ final class _Emitter(
 
   void _operation(ValueId id, WordOp op) {
     switch (op) {
-      case SpinHint():
-        a._pause();
-        return;
       case ReleaseWord(:final address, :final value):
         // An aligned store is a release on x86-64.
         _storeAt(value, .word, Memory(_read(address, _tmp)));
@@ -318,18 +315,17 @@ final class _Emitter(
         :final variadic,
       ):
         _moveAll(alloc.shelve(id));
-        if (target == nextTicket) {
-          a._takeTicket(_read(arguments.single, _tmp));
+        _moveAll(alloc.argumentMoves(arguments, signature));
+        if (target == compareExchange) {
+          a._exchangeWord();
           if (alloc.tailCalls.contains(id)) {
             _leave();
             a.ret();
           } else {
-            _write(id, _ax);
-            _moveAll(alloc.unshelve(id));
+            _called(id, signature);
           }
           return;
         }
-        _moveAll(alloc.argumentMoves(arguments, signature));
         if (variadic) a.constant(_ax, signature.doubles.length);
         if (alloc.tailCalls.contains(id)) {
           _leave();

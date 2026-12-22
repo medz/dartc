@@ -51,9 +51,6 @@ final class _Builder(
 
   _Objects get objects => sources._objects;
 
-  _Callback? _callback;
-  late final _handles = <Element, _Callback>{};
-
   /// Where a throw goes, or null if it leaves this body.
   _Handler? _handler;
 
@@ -137,19 +134,7 @@ final class _Builder(
     List<_Kind> types,
   ) {
     _parameters(types);
-    if (_callback?.exceptional case final result?) {
-      final (handler, _) = _guarded(const [], () {
-        _normal(() => _body(body));
-        return true;
-      });
-      if (handler.throws.isNotEmpty) {
-        _handle(handler);
-        _current.cold = true;
-        _end(_number(result));
-      }
-    } else {
-      _body(body);
-    }
+    _body(body);
     return _finish(declaration);
   }
 
@@ -231,17 +216,10 @@ final class _Builder(
 
   List<_Typed> _parameters(List<_Kind> types, [_Kind? result]) {
     final values = _begin(types, result);
-    var offset = routine.offset;
-    if (_callback case final action?) {
-      if (!action.listener) _define(StaticCall(checkCallbackThread, []));
-      _handles[action.variable] = action;
-      offset = 0;
-    }
+    final offset = routine.offset;
     closures.plan(element);
     if (routine.hasReceiver) _receive(values.first);
-    if (element is LocalFunctionElement) {
-      _captures(offset == 0 ? _registeredObject(_callback!) : values.first);
-    }
+    if (element is LocalFunctionElement) _captures(values.first);
     for (final (i, p) in element.formalParameters.indexed) {
       final value = values[i + offset];
       if (value.kind == _Value.address) {

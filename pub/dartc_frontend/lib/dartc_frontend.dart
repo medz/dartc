@@ -134,21 +134,17 @@ final class LibraryMir(
     _pending.addAll(_printing);
   }
 
-  final _callbacks = <Declaration, _Callback>{};
-
   /// The parts of the functions that can suspend.
   final _parts = <Declaration, _Part>{};
 
   /// The class tags of their calls.
   final _activationTags = <Declaration, int>{};
-  int get callbackCount => _callbacks.length;
-  ({Declaration sender, Declaration body})? get singleListener {
-    final action = _callbacks.values.where((c) => c.listener).singleOrNull;
-    return action == null ? null : (sender: action.pointer, body: action.body);
-  }
 
   /// The C entries whose result C takes as an address.
   final _lending = <Declaration>{};
+
+  /// How C calls the functions that it gets the addresses of.
+  final entries = <Declaration, ForeignPrototype>{};
 
   final _constants = _Constants();
   Map<String, ConstantData> get constants => _constants.data;
@@ -318,9 +314,6 @@ final class LibraryMir(
       for (final id in called) {
         if (_deferred[id]?.body case final body?) yield body;
       }
-      for (final action in _callbacks.values) {
-        if (action.listener) yield action.sender();
-      }
       return;
     }
   }
@@ -407,7 +400,6 @@ final class LibraryMir(
     final (id, routine, types) = instance;
     final element = routine.element;
     final builder = _Builder(routine, this, origin: id);
-    builder._callback = _callbacks[id];
     MirFunction function;
     try {
       if (element

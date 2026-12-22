@@ -364,6 +364,10 @@ extension on _Builder {
       'wallMicroseconds' => _integer(
         _define(IntQuotient(_define(StaticCall(wallTime, [])), _literal(1000))),
       ),
+      'compareExchange' => service(compareExchange, [
+        for (var i = 0; i < 3; i++) word(i),
+      ]),
+      'trampolines' => _integer(_define(FunctionReference(trampolines))),
       'collections' => service(countCollections, []),
       'addRelease' => _command(
         StaticCall(registerResource, [

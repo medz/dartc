@@ -11,7 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ptrace.h>
-#include <linux/futex.h>
 #include <linux/ptrace.h>
 #include <sys/syscall.h>
 #include <sys/sysinfo.h>
@@ -199,13 +198,8 @@ static void sample(int64_t result) {
 // still running after a delay could just be spinning or not yet scheduled.
 static void held(void) {
   const __u64 *args = call.entry.args;
-  if (call.entry.nr == SYS_ppoll && !args[1] && !args[2])
-    fputs("waiting for a signal\n", stderr);
-  else if (call.entry.nr == SYS_futex && args[1] == FUTEX_WAIT_PRIVATE &&
-           !args[3])
-    fputs("waiting for a message\n", stderr);
-  else
-    return;
+  if (call.entry.nr != SYS_epoll_pwait || (int)args[3] != -1) return;
+  fputs("waiting for an event\n", stderr);
   if (kill(owner, SIGTERM)) fail("stop waiting owner");
 }
 

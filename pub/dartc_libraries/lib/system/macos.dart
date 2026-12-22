@@ -39,7 +39,7 @@ external int _localtime(int time, int result);
 @Native<IntPtr Function(Int)>(symbol: 'strerror')
 external int _strerror(int code);
 
-@Native<IntPtr Function(Int, IntPtr, IntPtr)>(symbol: 'write')
+@Native<IntPtr Function(Int, IntPtr, IntPtr)>(symbol: 'write', isLeaf: true)
 external int _write(int file, int buffer, int count);
 
 @Native<Int64 Function(Int, Int64, Int)>(symbol: 'lseek')
@@ -314,3 +314,54 @@ external int _dnsServiceProcessResult(int reference);
 
 @Native<Void Function(IntPtr)>(symbol: 'DNSServiceRefDeallocate')
 external void _dnsServiceRefDeallocate(int reference);
+
+@Native<IntPtr Function(IntPtr, IntPtr, Int, Int, Int, Int64)>(
+  symbol: 'mmap',
+  isLeaf: true,
+)
+external int _mmap(
+  int address,
+  int size,
+  int protection,
+  int flags,
+  int file,
+  int offset,
+);
+
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'munmap', isLeaf: true)
+external int _munmap(int address, int size);
+
+@Native<UnsignedInt>(symbol: 'mach_task_self_')
+external int _task;
+
+@Native<
+  Int Function(
+    UnsignedInt,
+    IntPtr,
+    Uint64,
+    Uint64,
+    Int,
+    UnsignedInt,
+    Uint64,
+    Int,
+    IntPtr,
+    IntPtr,
+    UnsignedInt,
+  )
+>(symbol: 'mach_vm_remap')
+external int _vmRemap(
+  int targetTask,
+  int target,
+  int size,
+  int mask,
+  int flags,
+  int sourceTask,
+  int source,
+  int isCopy,
+  int rights,
+  int mostRights,
+  int inheritance,
+);
+
+@Native<Void Function()>(symbol: 'abort', isLeaf: true)
+external void _abortProcess();

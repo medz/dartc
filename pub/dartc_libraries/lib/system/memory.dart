@@ -1,0 +1,137 @@
+part of 'system.dart';
+
+// Protections and flags of `mmap`.
+const _readable = 1;
+const _writable = 2;
+const _executable = 4;
+const _private = 2;
+const _fixed = 0x10;
+int get _anonymous => isMacOS ? 0x1000 : 0x20;
+
+/// New memory of [bytes] that holds zeros and does not belong to the collector.
+/// It starts at a multiple of [alignment], a power of two.
+int mapMemory(int bytes, {int alignment = 1}) {
+  final size = alignment == 1 ? bytes : bytes + alignment;
+  final flags = _private | _anonymous;
+  final start = _map(0, size, _readable | _writable, flags, -1);
+  if (alignment == 1) return start;
+  final address = (start + alignment - 1) & -alignment;
+  if (address > start) unmapMemory(start, address - start);
+  if (address < start + alignment) {
+    unmapMemory(address + bytes, start + alignment - address);
+  }
+  return address;
+}
+
+void unmapMemory(int address, int bytes) {
+  isMacOS ? _munmap(address, bytes) : systemCall(_Call.unmap, address, bytes);
+}
+
+/// Nothing can go on without this memory.
+int _map(int address, int bytes, int protection, int flags, int file) {
+  final result = isMacOS
+      ? _mmap(address, bytes, protection, flags, file, 0)
+      : systemCall(_Call.map, address, bytes, protection, flags, file, 0);
+  if (result < 0 && result >= -4095) _abort();
+  return result;
+}
+
+/// What one thread waits for at the first descriptor, until another calls
+/// [wake] with the second.
+(int, int) openWait() => makePipe();
+
+/// Sends the byte at [place], whose value does not matter.
+void wake(int signal, int place) {
+  isMacOS
+      ? _write(signal, place, 1)
+      : systemCall(_Call.write, signal, place, 1);
+}
+
+void clearWait(int signal) => readFile(signal, Bytes(8), 0, 8);
+
+/// A function of C, made while the program runs, that goes on with another
+/// one. That finds a number and the address of a mailbox in a register that
+/// has no argument.
+///
+/// The processor gives code no address but its own, so each function needs a
+/// copy of [trampolines] with other data next to it.
+final class Trampoline._(final int code, final int _data) {
+  static const _count = 64;
+  static const _codeBytes = 12;
+  static const _dataBytes = 32;
+
+  /// How far behind the first function the data is.
+  static const _distance = 1 << 16;
+
+  static final _free = <Trampoline>[];
+
+  factory open(int target, int index, int mailbox) {
+    if (_free.isEmpty) _add();
+    final trampoline = _free.removeLast();
+    store64(trampoline._data, target);
+    store64(trampoline._data + 8, index);
+    store64(trampoline._data + 16, mailbox);
+    return trampoline;
+  }
+
+  void close() => _free.add(this);
+
+  static void _add() {
+    final code = mapMemory(2 * _distance);
+    final start = isMacOS ? _shareCode(code) : _copyCode(code);
+    for (var i = _count - 1; i >= 0; i--) {
+      _free.add(._(start + i * _codeBytes, start + _distance + i * _dataBytes));
+    }
+  }
+
+  /// Maps the signed pages of the program once more, at [target].
+  static int _shareCode(int target) {
+    const pageBytes = 1 << 14;
+    final source = trampolines();
+    final first = source & -pageBytes;
+    final end = source + _count * _codeBytes;
+    final place = Bytes(8)..set64(0, target);
+    final rights = Bytes(8);
+    const replaces = 0x4000;
+    const sharedByChildren = 0;
+    final error = _vmRemap(
+      _task,
+      addressOf(place),
+      end - first,
+      0,
+      replaces,
+      _task,
+      first,
+      0,
+      addressOf(rights),
+      addressOf(rights) + 4,
+      sharedByChildren,
+    );
+    if (error != 0) _abort();
+    return target + source - first;
+  }
+
+  /// Maps a file with the code at [target], as the loader does.
+  static int _copyCode(int target) {
+    const closeOnExec = 1;
+    const bytes = _count * _codeBytes;
+    final name = toCString('dartc');
+    final file = systemCall(_Call.makeMemoryFile, addressOf(name), closeOnExec);
+    if (systemCall(_Call.write, file, trampolines(), bytes) != bytes) {
+      _abort();
+    }
+    _map(target, bytes, _readable | _executable, _private | _fixed, file);
+    systemCall(_Call.close, file);
+    return target;
+  }
+}
+
+Never _abort() {
+  if (isMacOS) {
+    _abortProcess();
+  } else {
+    const aborted = 6;
+    systemCall(_Call.kill, systemCall(_Call.processId), aborted);
+  }
+  throw StateError('The process goes on after a signal to abort.');
+}

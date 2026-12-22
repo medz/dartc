@@ -305,6 +305,7 @@ final _bank = RegisterFile(
   wordArguments: [0, 1, 2, 3, 4],
   floatingArguments: [],
   resultArea: 4,
+  context: 1,
   wordResults: [0],
   floatingResults: [],
 );

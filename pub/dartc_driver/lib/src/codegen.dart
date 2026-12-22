@@ -36,12 +36,11 @@ final class _Codegen(
             ...numericArities,
             _waitToPublish: 1,
             ...threadImports(host: _host, adaptive: false),
-            nextTicket: 1,
             throwObject: 1,
             suspendNative: 1,
             resumeNative: 1,
             currentThread: 0,
-            if (target.system == .linux) ...linuxCallbackCalls,
+            if (target.system == .linux) linuxThreadId: 0,
             sameThread: 2,
             decimalLine: 1,
             decimalText: 2,
@@ -80,12 +79,12 @@ final class _Codegen(
 
   Map<Declaration, int>? _entryArities(
     Map<Declaration, int>? base,
-    _ExportPlan? exports,
-  ) => base == null || exports == null || exports.entered.isEmpty
+    Map<Declaration, CEntry> entered,
+  ) => base == null || entered.isEmpty
       ? base
       : {
           ...base,
-          for (final MapEntry(:key, :value) in exports.entered.entries)
+          for (final MapEntry(:key, :value) in entered.entries)
             if (value.prototype case final p?) key: p.arity,
         };
 
@@ -139,8 +138,9 @@ final class _Codegen(
     bool transfers = false,
     bool watches = false,
     bool hostLinked = false,
+    Map<Declaration, CEntry> entered = const {},
     _ExportPlan? exports,
-    _Callbacks? callbacks,
+    CallbackThread thread = .darwin,
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap ? _heapCalls(prepared) : noHeapCalls;
@@ -165,7 +165,7 @@ final class _Codegen(
       mode: mode,
       watches: watches,
     );
-    final legal = _entryArities(arities, exports);
+    final legal = _entryArities(arities, entered);
     final libraries = helpers.isEmpty
         ? <String>{}
         : _workerImports(transfers, persistent);
@@ -177,19 +177,17 @@ final class _Codegen(
     final emit = _emitter(legal, grant, symbol, hostLinked, suspends);
 
     LirFunction lower(MirFunction body) {
-      final lir =
-          callbacks?.sender(body.declaration) ??
-          body.lower(
-            literal: _literal,
-            symbol: symbol,
-            callbackThread: callbacks?.thread ?? .darwin,
-            bindings: bindings,
-            needsClassTags: needsClassTags,
-            everyAllocation: everyAllocation,
-            heapCalls: heapCalls,
-            inputs: inputs,
-            entry: exports?.entered[body.declaration],
-          );
+      final lir = body.lower(
+        literal: _literal,
+        symbol: symbol,
+        callbackThread: thread,
+        bindings: bindings,
+        needsClassTags: needsClassTags,
+        everyAllocation: everyAllocation,
+        heapCalls: heapCalls,
+        inputs: inputs,
+        entry: entered[body.declaration],
+      );
       return exports?.order(lir) ?? lir;
     }
 

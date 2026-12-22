@@ -169,6 +169,9 @@ final class RegisterFile({
 
   /// Receives the address of an indirect result.
   required final int resultArea,
+
+  /// Receives what a trampoline adds to the arguments of C.
+  required final int context,
   required final List<int> wordResults,
   required final List<int> floatingResults,
 
@@ -191,6 +194,7 @@ final class RegisterFile({
     wordArguments: wordArguments,
     floatingArguments: const [],
     resultArea: resultArea,
+    context: context,
     wordResults: wordResults,
     floatingResults: const [],
     memoryArithmetic: memoryArithmetic,
@@ -213,12 +217,12 @@ final class RegisterFile({
     _ => null,
   };
 
-  /// Where a caller puts [count] arguments. The last one is the address of an
-  /// indirect result.
+  /// Where a caller puts [count] arguments. The last ones are the address of
+  /// an indirect result and the context.
   List<Location> arguments(int count, CallSignature signature) => [
     ..._places(
       [
-        for (var i = 0; i < count - (signature.indirectResult ? 1 : 0); i++)
+        for (var i = 0; i < count - _hidden(signature); i++)
           signature.doubles.contains(i),
       ],
       signature.indirectResult
@@ -227,7 +231,11 @@ final class RegisterFile({
       floatingArguments,
     ),
     if (signature.indirectResult) .inRegister(resultArea),
+    if (signature.context) .inRegister(context),
   ];
+
+  static int _hidden(CallSignature signature) =>
+      (signature.indirectResult ? 1 : 0) + (signature.context ? 1 : 0);
 
   /// Where a caller finds the results.
   List<Location> results(CallSignature signature) =>

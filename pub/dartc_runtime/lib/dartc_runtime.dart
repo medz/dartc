@@ -101,14 +101,10 @@ const libraryServices = {
   openLibrary: 2,
   findSymbol: 2,
   closeLibrary: 1,
-  openCallback: 2,
-  closeCallback: 1,
-  closeListener: 1,
-  callbackKeepsAlive: 1,
-  keepCallbackAlive: 2,
-  callbackContext: 1,
+  claimCallbacks: 0,
   checkCallbackThread: 0,
-  postCallback: 2,
+  compareExchange: 3,
+  trampolines: 0,
 };
 const decimalLine = (library: 'dartc:runtime', name: 'decimalLine');
 const decimalText = (library: 'dartc:runtime', name: 'decimalText');

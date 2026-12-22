@@ -10,7 +10,10 @@ import 'package:analyzer/dart/element/type_system.dart';
 import 'package:analyzer/src/dart/constant/value.dart'
     show DartObjectImpl, FunctionState;
 import 'package:analyzer/src/dart/element/element.dart'
-    show TypeAliasElementImpl, TypeParameterElementImpl;
+    show
+        FormalParameterElementImpl,
+        TypeAliasElementImpl,
+        TypeParameterElementImpl;
 import 'package:analyzer/src/dart/element/extensions.dart'
     show FormalParameterElementMixinExtension;
 import 'package:analyzer/src/dart/element/type.dart'
@@ -19,6 +22,7 @@ import 'package:analyzer/src/dart/element/type_algebra.dart' show Substitution;
 import 'package:analyzer/src/dart/element/type_system.dart' show TypeSystemImpl;
 import 'package:analyzer/src/dart/resolver/applicable_extensions.dart'
     show ExtensionsExtensions;
+import 'package:analyzer/src/generated/utilities_dart.dart' show ParameterKind;
 
 /// [type] with each of [parameters] replaced by the one of [arguments] at the
 /// same place.
@@ -36,6 +40,23 @@ DartType? narrowed(DartType type) =>
 /// [Normalization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/normalization.md)
 DartType normalize(DartType type, TypeSystem system) =>
     (system as TypeSystemImpl).normalize(type as TypeImpl);
+
+/// The type of a function that takes values of the types [parameters] and
+/// gives a [result].
+FunctionType functionType(DartType result, List<DartType> parameters) =>
+    FunctionTypeImpl(
+      typeParameters: const [],
+      formalParameters: [
+        for (final p in parameters)
+          FormalParameterElementImpl.synthetic(
+            null,
+            p as TypeImpl,
+            ParameterKind.REQUIRED,
+          ),
+      ],
+      returnType: result as TypeImpl,
+      nullabilitySuffix: .none,
+    );
 
 /// The type of a function object made from the instance [method]. A covariant
 /// parameter takes any [object].

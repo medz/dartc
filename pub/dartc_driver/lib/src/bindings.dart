@@ -22,10 +22,7 @@ extension _BindingPlan on ObjectPlan {
     Declaration root,
     Map<Declaration, MirFunction> reached,
   ) {
-    final scopes = _mir.callbackCount == 0
-        ? reached
-        : scopeCallbacks(root, reached);
-    final products = LeafInliner(scopes)
+    final products = LeafInliner(reached)
         .inlineProducts(root, maxValues: _maxInlined);
     for (final MapEntry(:key, :value) in products.entries) {
       if (!identical(value, reached[key])) {

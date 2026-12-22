@@ -15,7 +15,7 @@ import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart'
     show CompileFailure, SourceProblem, Target;
 import 'package:dartc_aarch64/assembler.dart'
-    show arm64Bank, arm64Throw, arm64Ticket;
+    show arm64Bank, arm64CompareExchange, arm64Throw, arm64Trampolines;
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
@@ -195,10 +195,6 @@ final class ObjectPlan(
     if (!_functions.containsKey(root)) {
       throw _unbuilt(root);
     }
-    if (_mir.callbackCount != 0 &&
-        _functions.values.any((body) => body.callees.contains(root))) {
-      throw _at(root, 'recursive registration of a native callback');
-    }
     final selected = _select(
       [root],
       scope: _code.simplifies && !collectsAlways,
@@ -224,28 +220,29 @@ final class ObjectPlan(
     _code.constants = _mir.constants;
     _code.labels = _mir.labels;
     final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
-    // Only a synchronous callback can enter Dart while C holds this stack.
-    // A listener only posts. Its owner drains outside the foreign call.
+    // A listener only posts a message, which runs outside the foreign call.
     if (heap.isNotEmpty && reached.contains(checkCallbackThread)) {
       _nativeExits(selected);
     }
-    // The consumer owns the environment. A unique destination therefore
-    // needs only the payloads in its queue, including for traced captures.
-    final listener = _mir.singleListener;
-    final single = listener != null && selected.containsKey(listener.sender);
     return _code._command(
       root,
       selected,
       heap,
-      callbacks: (
-        thread: _code.target.system != .linux
-            ? .darwin
-            : selected.values.any((f) => f.callees.contains(openLibrary))
-            ? .linuxHost
-            : .linuxKernel,
-        count: _mir.callbackCount,
-        single: single ? listener : null,
-      ),
+      thread: _code.target.system != .linux
+          ? .darwin
+          : selected.values.any((f) => f.callees.contains(openLibrary))
+          ? .linuxHost
+          : .linuxKernel,
+      entered: {
+        for (final MapEntry(:key, :value) in _mir.entries.entries)
+          if (selected.containsKey(key))
+            key: (
+              prototype: value,
+              mutex: null,
+              reentrantHeap: false,
+              rewinds: false,
+            ),
+      },
       bindings: _bindingLayout(selected.values),
       demands: assets,
       identifier: identifier,
@@ -423,6 +420,7 @@ final class ObjectPlan(
       usesHeap: heap.isNotEmpty,
       everyAllocation: collectsAlways,
       hostLinked: true,
+      entered: plan.entered,
       exports: plan,
     );
     contract?._checkBodies(_code.symbols, code.fragments, aliases);
