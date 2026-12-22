@@ -87,10 +87,10 @@ extension on _Builder {
   };
 
   _Typed _literalValue(Expression node) => switch (node) {
-    IntegerLiteral(:final value?) =>
-      node.staticType!.isDartCoreDouble
-          ? _double(value.toDouble())
-          : _number(value),
+    IntegerLiteral() when node.staticType!.isDartCoreDouble => _double(
+      _exactDouble(node),
+    ),
+    IntegerLiteral(:final value?) => _number(value),
     DoubleLiteral(:final value) => _double(value),
     BooleanLiteral(:final value) => _flag(value),
     ast.NullLiteral() => _null,

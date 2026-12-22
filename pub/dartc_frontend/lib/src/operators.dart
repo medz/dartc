@@ -80,13 +80,18 @@ extension on _Builder {
 
   _Typed _negated(IntegerLiteral literal) {
     if (literal.staticType!.isDartCoreDouble) {
-      return _double(-literal.value!.toDouble());
+      return _double(-_exactDouble(literal));
     }
     if (literal.value case final magnitude?) return _number(-magnitude);
     // The signed spelling can fit even when its positive magnitude cannot.
     final digits = literal.literal.lexeme.replaceAll('_', '');
     return _number(int.tryParse('-$digits') ?? (throw const _OutsideSlice()));
   }
+
+  /// The number that the digits say. It can be more than an int holds.
+  /// [Integer literals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9327-L9331)
+  double _exactDouble(IntegerLiteral literal) =>
+      BigInt.parse(literal.literal.lexeme.replaceAll('_', '')).toDouble();
 
   _Typed _negative(_Typed value) => switch (value.kind) {
     _Value.integer => _integer(_define(IntSubtract(_literal(0), value.word))),

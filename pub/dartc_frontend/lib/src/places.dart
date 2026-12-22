@@ -120,6 +120,14 @@ extension on _Builder {
       return .readOnly(index.staticType!, () => value);
     }
     if (kind is _WeakHandle) return _propertyPlace(kind, receiver.word, index);
+    if (kind is! _ListOf &&
+        kind is! _Memory &&
+        kind is! _Bytes &&
+        kind != _Value.stringList &&
+        kind != _Value.string &&
+        kind != _Value.units) {
+      throw const _OutsideSlice();
+    }
     final types = library.typeProvider;
     final at = _as(_evaluated(index, types.intType), _Value.integer).word;
     return switch (kind) {

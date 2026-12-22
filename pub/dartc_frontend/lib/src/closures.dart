@@ -55,8 +55,9 @@ final class _Closures(final LibraryMir sources) {
     plan,
     () => sources._traced((
       strong: [
+        // Binding the context refuses a variable without a kind.
         for (final (:kind, :slot) in plan.slots.values)
-          for (final (i, lane) in kind!.lanes.indexed)
+          for (final (i, lane) in (kind?.lanes ?? const <Lane>[]).indexed)
             if (lane.traced) slot + i,
       ],
       weak: null,

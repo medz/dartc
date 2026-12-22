@@ -98,10 +98,13 @@ extension on _Builder {
 
   List<_Class> get _covered => objects.all(sources._generalInstances);
 
-  /// The source method [name] of [c], or null for the one in dart:core.
+  /// The method [name] of [c], or null for the one of Object.
   _Routine? _sourceMember(_Class c, String name) {
     final m = c.member(_message(.method, name))?.routine;
-    return m == null || m.element.library.isInSdk ? null : m;
+    return switch (m?.element.enclosingElement) {
+      null || ClassElement(isDartCoreObject: true) => null,
+      _ => m,
+    };
   }
 
   _Typed _invoke(_Routine m, _Typed receiver, [ValueId? other]) {

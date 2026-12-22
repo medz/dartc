@@ -300,8 +300,9 @@ extension on _Builder {
 
   /// If the source did not establish assignability, check it before the
   /// first unboxing, including dynamic arguments and covariant overrides.
+  /// An extension type is its representation at run time.
   _Typed _checked(DartType type, _Typed value, {DartType? source}) {
-    type = scope.resolve(type);
+    type = scope.resolve(type).extensionTypeErasure;
     final kind = value.kind;
     if (source != null && library.typeSystem.isSubtypeOf(source, type) ||
         _assignable(type, kind)) {
