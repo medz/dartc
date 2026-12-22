@@ -170,6 +170,7 @@ final class _Codegen(
       roots.followedBy(contract?.requiredBodies ?? const []),
       transfers: transfers,
       persistent: persistent,
+      hasIsolates: isolates != null,
     );
     if (!identical(scheduled, prepared)) prepared.clear();
     if (simplifies) {

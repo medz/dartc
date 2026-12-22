@@ -18,17 +18,6 @@ void main() {
     await expectRuns(await buildByCommand('test/isolates/lives.dart'));
   });
 
-  // Each isolate has a thread, so its loops share no work with helpers.
-  test('a program with isolates has no helpers of its own', () async {
-    Future<List<int>> image(String policy) async => File(
-      await buildByCommand(
-        'test/isolates/messages.dart',
-        flags: ['--parallel=$policy'],
-      ),
-    ).readAsBytes();
-    expect(await image('auto'), await image('0'));
-  });
-
   test('packages are where the configuration says', () async {
     final program = await buildByCommand('test/isolates/packages.dart');
     final work = Directory(

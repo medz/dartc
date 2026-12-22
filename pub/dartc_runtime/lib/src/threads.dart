@@ -3,6 +3,7 @@ part of '../dartc_runtime.dart';
 const runRanges = (library: 'dartc:runtime', name: 'runRanges');
 const _serial = (library: 'dartc:runtime', name: 'serialBatch');
 const _submit = (library: 'dartc:runtime', name: 'submit');
+const _stackClaim = (library: 'dartc:runtime', name: 'claimStack');
 const _drain = (library: 'dartc:runtime', name: 'drain');
 
 /// Whose services a program uses.
@@ -73,12 +74,14 @@ const _action = 0, _result = 8, _upper = 16, _pieces = 24, _args = 32;
 const _context = 0, _first = 8, _past = 16, _recordSize = 24;
 
 /// [resident] and [maximum] count extra threads. Fixed teams need neither
-/// pressure sampling nor clock queries.
+/// pressure sampling nor clock queries. A caller whose exhausted stack ends only
+/// its isolate needs [reservedBytes] before it takes the pool from the others.
 List<LirFunction> threadServices({
   required Host host,
   required String Function(Declaration) symbol,
   required int launchNanos,
   required bool persistent,
+  required int reservedBytes,
   required int resident,
   required int? maximum,
 }) => [
@@ -94,7 +97,8 @@ List<LirFunction> threadServices({
   _workerLoop(),
   if (maximum != resident) _capacityOf(host),
   if (maximum != resident && host == .linux) _onlineCpus(),
-  _dispatch(persistent),
+  if (reservedBytes > 0) _claimStack(reservedBytes),
+  _dispatch(persistent, reserves: reservedBytes > 0),
   _serialBatch(),
   _submitBatch(resident, maximum, persistent, host),
   _drainBatch(host),
@@ -102,7 +106,7 @@ List<LirFunction> threadServices({
 
 /// Size each job by complete grains of work. An ordinary call is one
 /// indivisible item. The initial demand discounts calls below the cutoff.
-LirFunction _dispatch(bool persistent) {
+LirFunction _dispatch(bool persistent, {required bool reserves}) {
   final f = WordBuilder(runRanges);
   final start = f.block(4), prepare = f.block(3), check = f.block();
   final query = f.block(),
@@ -134,6 +138,7 @@ LirFunction _dispatch(bool persistent) {
     serial.edge(),
     query.edge(),
   );
+  if (reserves) query.call(_stackClaim, []);
   final pool = persistent
       ? query.add(DataAddress(threadPool))
       : query.add(StackSpace(threadPoolBytes));
@@ -146,6 +151,14 @@ LirFunction _dispatch(bool persistent) {
   launch.end = Branch(ran, done.edge(), serial.edge());
   serial.end = Return(serial.call(_serial, [table, count]));
   done.end = Return(zero);
+  return f.finish();
+}
+
+/// An exhausted stack is found here, where nothing is shared yet.
+LirFunction _claimStack(int bytes) {
+  final f = WordBuilder(_stackClaim), b = f.block(), zero = b.number(0);
+  b.write(b.add(StackSpace(bytes)), 0, zero);
+  b.end = Return(zero);
   return f.finish();
 }
 

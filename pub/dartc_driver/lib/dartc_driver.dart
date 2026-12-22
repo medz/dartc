@@ -246,7 +246,6 @@ final class ObjectPlan(
     _code.constants = .of(_mir.constants);
     _code.labels = _mir.labels;
     final hasIsolates = _mir.startsIsolates;
-    if (hasIsolates) _code.parallel = (resident: 0, maximum: 0);
     _code._prepare([root], selected, named: _named(selected.keys, contract));
     _code._split(selected, _mir.layouts);
     final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);

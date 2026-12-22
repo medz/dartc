@@ -19,10 +19,14 @@ extension _NativeThreads on _Codegen {
     adaptive: parallel.maximum != parallel.resident,
   );
 
-  List<LirFunction> _threadRuntime(bool persistent) => threadServices(
+  List<LirFunction> _threadRuntime({
+    required bool persistent,
+    required bool hasIsolates,
+  }) => threadServices(
     host: _host,
     symbol: _serviceSymbol,
     persistent: persistent,
+    reservedBytes: hasIsolates ? 2 * _taskStackBytes : 0,
     resident: parallel.resident,
     maximum: parallel.maximum,
     // A slow start stops further expansion for this batch.
@@ -35,6 +39,7 @@ extension _NativeThreads on _Codegen {
     Iterable<Declaration> roots, {
     required bool transfers,
     required bool persistent,
+    required bool hasIsolates,
   }) {
     if (parallel.maximum == 0) return (bodies, const []);
     final work = scalarWork(
@@ -69,7 +74,10 @@ extension _NativeThreads on _Codegen {
     ).schedule(bodies, work);
 
     if (entries.isEmpty && !transfers) return (bodies, const []);
-    final runtime = _threadRuntime(persistent);
+    final runtime = _threadRuntime(
+      persistent: persistent,
+      hasIsolates: hasIsolates,
+    );
     // An adapter for a range bypasses the original function. Keep that
     // function only if another caller or an external entry still needs it.
     if (entries.keys.any(ranges.containsKey)) {

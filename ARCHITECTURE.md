@@ -1220,7 +1220,10 @@ image and has that register for values.
 
 C can use the register before it calls back. Each function that such a program
 gives to C is therefore a trampoline, whose data has the address of the block.
-Loops share no work with helper threads there, since each isolate has a thread.
+All isolates share the one [pool of helpers](#scheduling-and-lifetime). A loop of
+one that finds it in use runs alone. Before an isolate takes the pool it touches
+the stack that it needs until it gives it back, so one that ends with an exhausted
+stack never keeps it.
 
 A new isolate finds its first message in its mailbox, with the function to call
 as a closure like in any message. Commands for an isolate come through a second

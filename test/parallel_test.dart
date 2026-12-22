@@ -292,6 +292,23 @@ void main() {
     },
   );
 
+  test('isolates share one pool of helpers', () async {
+    for (final (options, serial) in policies) {
+      final program = await build(
+        'test/parallel/isolates.dart',
+        options: options,
+      );
+      const n = '24000000', sum = '1954913424';
+      await observe(program, '$sum\n', args: [n], serial: serial);
+      // One of them has the helpers, and the others work alone.
+      final many = (await runTestProgram(program, arguments: [n, 'many']))!;
+      expect((many.exitCode, many.stdout), (0, '{$sum}\n'));
+      // An isolate that has no stack left does not keep them.
+      final after = await runTestProgram(program, arguments: [n, 'exhausted']);
+      expect((after!.exitCode, after.stdout), (0, '$sum\n'));
+    }
+  });
+
   test('a scalar pair joins or runs serially when starting fails', () async {
     const source = 'test/parallel/pair.dart';
     const output = '4722960623380085505\n';
