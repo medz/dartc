@@ -263,14 +263,6 @@ extension on LibraryMir {
     // The evaluator keeps what each class declares apart, by name.
     DartObject? part = value;
     for (_Class? own = _objects.at(type); own != null; own = own.parent) {
-      // It passes named arguments on by position there.
-      if (own.element
-          case ClassElement(isMixinApplication: true, :final constructors)
-          when constructors.any(
-            (c) => c.formalParameters.any((p) => p.isNamed),
-          )) {
-        throw const _OutsideSlice();
-      }
       for (final f in _instanceFields(own.element)) {
         given[(field: f, nth: 0)] =
             part!.getField(f.name!) ?? (throw const _OutsideSlice());
