@@ -60,8 +60,13 @@ extension on _Builder {
   }
 
   /// The type that the elements of a generator have.
+  /// [Element type](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2165-L2198)
   DartType get _elementType {
-    final type = routine.returnType, provider = library.typeProvider;
+    final provider = library.typeProvider;
+    var type = library.typeSystem.promoteToNonNull(routine.returnType);
+    while (type is InterfaceType && type.isDartAsyncFutureOr) {
+      type = library.typeSystem.promoteToNonNull(type.typeArguments.single);
+    }
     return type is InterfaceType
         ? type.asInstanceOf(provider.iterableElement)?.typeArguments.single ??
               provider.dynamicType

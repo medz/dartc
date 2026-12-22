@@ -89,7 +89,7 @@ Map<Declaration, Set<Declaration>> _bindingsOnReturn(
         const {},
         out,
         observed,
-        null,
+        (op, _) => op,
       ).bound;
       if (bound.length == out[id]!.length) continue;
       out[id] = bound;
@@ -235,7 +235,7 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
   Set<Declaration> entry,
   Map<Declaration, Set<Declaration>> out,
   Set<Declaration> observed,
-  MirOp Function(MirOp, Set<Declaration>)? visit,
+  MirOp Function(MirOp, Set<Declaration>) visit,
 ) {
   final inputs = {
     body.blocks.first.id: {...entry},
@@ -250,7 +250,7 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
     for (final (id, op) in block.definitions) {
       // A call that throws can stop before it binds anything.
       if (block.catches(id)) thrown = {...at};
-      if (visit != null) definitions.add((id, visit(op, at)));
+      definitions.add((id, visit(op, at)));
       switch (op) {
         case StaticCall(:final target):
           if (observed.contains(target)) {
@@ -264,26 +264,32 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
           break;
       }
     }
-    if (block.end is Return) {
+    // A read of a word throws nothing, so it leaves its handler.
+    final end = switch (block.end) {
+      Catch(:final next) when !definitions.last.$2.effects.calls => Jump(next),
+      final end => end,
+    };
+    if (end is Return) {
       (returns ??= {...at}).retainAll(at);
     } else {
-      for (final edge in block.end.edges) {
+      for (final edge in end.edges) {
         if (edge.block.index <= block.id.index) continue;
-        final caught = switch (block.end) {
+        final caught = switch (end) {
           Catch(:final handler) => edge == handler,
           _ => false,
         };
         _meet(inputs, edge.block, caught ? thrown : at);
       }
     }
-    if (visit != null) {
-      blocks.add(
-        BasicBlock(block.id, block.parameters, definitions, block.end),
-      );
-    }
+    blocks.add(
+      BasicBlock(
+        block.id,
+        block.parameters,
+        definitions,
+        end,
+        cold: block.cold,
+      ),
+    );
   }
-  return (
-    bound: returns ?? const {},
-    body: visit == null ? body : body.withBlocks(blocks),
-  );
+  return (bound: returns ?? const {}, body: body.withBlocks(blocks));
 }
