@@ -29,7 +29,7 @@ final _floatingArguments = [for (var i = 0; i < 8; i++) d0 + i];
 
 // Reserve a third scratch lane only for bodies that may need three
 // floating operands at once, all of which could have been spilled.
-final _registers = _bank(_doubleRegisters);
+final ordinaryRegisters = _bank(_doubleRegisters);
 final _products = _bank([
   for (final r in _doubleRegisters)
     if (r != d0 + 29) r,
@@ -56,7 +56,7 @@ final class Allocation(
   this
     : super(
         function,
-        usesProducts(function) ? _products : _registers,
+        usesProducts(function) ? _products : ordinaryRegisters,
         isolate: 28,
         direct: fitsOffset,
       ) {

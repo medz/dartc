@@ -112,6 +112,38 @@ final class Fragment._(
     return this;
   }
 
+  /// This function with [rest] behind it, to which its end leads.
+  Fragment followedBy(Fragment rest) {
+    final first = before(rest.symbol), at = first.code.length;
+    return Fragment._(
+      symbol,
+      (BytesBuilder(copy: false)
+            ..add(first.code)
+            ..add(rest.code))
+          .takeBytes()
+          .asUnmodifiableView(),
+      .unmodifiable([
+        ...first.relocations,
+        for (final r in rest.relocations)
+          Relocation(at + r.offset, r.kind, r.symbol, r.addend),
+      ]),
+      [
+        ...first.safepoints,
+        for (final p in rest.safepoints) p.at(at + p.offset),
+      ],
+      loops: [
+        ...first.loops,
+        for (final (:start, :end) in rest.loops)
+          (start: at + start, end: at + end),
+      ],
+      exit: rest.exit,
+      handlers: [
+        for (final (:returned, :handler) in rest.handlers)
+          (returned: at + returned, handler: at + handler),
+      ],
+    );
+  }
+
   static Iterable<Relocation> _arm64(
     Uint8List code,
     Iterable<CallSite> calls,

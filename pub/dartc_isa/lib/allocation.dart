@@ -2,12 +2,14 @@ import 'dart:math' show max, min;
 
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
-import 'package:dartc_object/dartc_object.dart' show FrameExit, Safepoint;
+import 'package:dartc_object/dartc_object.dart'
+    show Fragment, FrameExit, Safepoint;
 
 import 'moves.dart' show Move;
 
 part 'cold_calls.dart';
 part 'frame_bounds.dart';
+part 'frame_split.dart';
 part 'held.dart';
 part 'loop_order.dart';
 part 'products.dart';
@@ -497,25 +499,30 @@ base class RegisterAllocation(
   /// The slot [value] lives in, if any.
   int? _slotOf(ValueId value) => _shelves[value] ?? locations[value]?.slot;
 
+  List<ValueId> _scanOrder() {
+    // A value takes the same place whatever its number, if it is passed.
+    final passed = {for (final (i, p) in function.parameters.indexed) p: i};
+    int rank(ValueId v) => passed[v] ?? passed.length + v.index;
+    return _intervals.keys.toList()..sort((a, b) {
+      final byStart = _intervals[a]!.$1.compareTo(_intervals[b]!.$1);
+      if (byStart != 0) return byStart;
+      // Give a block parameter with an incoming register the first
+      // chance to keep it. A literal can be written anywhere.
+      bool incoming(ValueId v) =>
+          _partners[v]?.any(_hints.containsKey) ?? false;
+      final x = incoming(a), y = incoming(b);
+      if (x != y) return x ? -1 : 1;
+      return rank(a).compareTo(rank(b));
+    });
+  }
+
   /// Gives each live value a register for its whole interval, or a slot.
   /// Values live across a call can use preserved registers unless their
   /// frame must describe them after control has passed to a native caller.
   void _scan(Set<ValueId>? slotRoots) {
-    final order = _intervals.keys.toList()
-      ..sort((a, b) {
-        final byStart = _intervals[a]!.$1.compareTo(_intervals[b]!.$1);
-        if (byStart != 0) return byStart;
-        // Give a block parameter with an incoming register the first
-        // chance to keep it. A literal can be written anywhere.
-        bool incoming(ValueId v) =>
-            _partners[v]?.any(_hints.containsKey) ?? false;
-        final x = incoming(a), y = incoming(b);
-        if (x != y) return x ? -1 : 1;
-        return a.index.compareTo(b.index);
-      });
     final active = <ValueId>[];
     var division = 0;
-    for (final value in order) {
+    for (final value in _scanOrder()) {
       if (locations.containsKey(value)) continue;
       final (start, end) = _intervals[value]!;
       active.removeWhere((other) => _intervals[other]!.$2 < start);

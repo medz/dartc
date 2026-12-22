@@ -30,11 +30,12 @@ bool needsRegister(int bits, {required bool floating}) => floating
 /// procedure call standard. Calls are made to the symbols [symbolOf] gives.
 ///
 /// Where [far], a conditional branch skips over a branch to its target, which
-/// reaches 128 MiB instead of 1 MiB.
+/// reaches 128 MiB instead of 1 MiB. The block [last] comes behind all others.
 final class FunctionEmitter(
   final LirFunction function,
   final String symbol,
   final String Function(Declaration) symbolOf, {
+  final BlockId? last,
   final bool far = false,
   final bool lse = false,
   final bool frameRoots = false,
@@ -78,13 +79,6 @@ final class FunctionEmitter(
   final _handlers = <(int, Edge)>[];
   var _returned = 0;
 
-  /// The registers parameters arrive in, read while the guard of an early
-  /// return runs before the frame is built.
-  Map<ValueId, Location>? _incoming;
-
-  /// Whether the block being emitted returns without a frame to restore.
-  var _frameless = false;
-
   /// The frame's restore and return, which later returns branch to.
   Object? _epilogue;
 
@@ -101,17 +95,13 @@ final class FunctionEmitter(
   /// The code, or null where a conditional branch does not reach its target
   /// and the function needs to be [far].
   Fragment? emit() {
-    final early = _earlyReturn();
-    final blocks = _allocation.layout(earlyExit: early?.exit);
+    final blocks = _allocation.layout(last: last);
     for (final (i, block) in blocks.indexed) {
       _flagSource = null;
       _flags = null;
       _labels[block.id.index] = _words.length;
       _moveAll(_arrivals(block.id));
-      if (i == 0) {
-        if (early != null) _guard(block.end as Branch, early.rest);
-        _enter();
-      }
+      if (i == 0) _enter();
       final definitions = block.definitions;
       for (var d = 0; d < definitions.length; d++) {
         final (id, operation) = definitions[d];
@@ -122,14 +112,7 @@ final class FunctionEmitter(
           d += consumed - 1;
         }
       }
-      _frameless = !_framed || block.id == early?.exit;
-      _transfer(switch (early) {
-        (:final rest, exit: _, value: _) when i == 0 => Jump(Edge(rest)),
-        (:final exit, :final value, rest: _) when exit == block.id => Return(
-          value,
-        ),
-        _ => block.end,
-      }, blocks.elementAtOrNull(i + 1)?.id);
+      _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id);
     }
     final handlers = [
       for (final (returned, edge) in _handlers)
@@ -340,7 +323,7 @@ final class FunctionEmitter(
       _constant(scratch, bits);
       return scratch;
     }
-    final at = _incoming?[value] ?? _allocation.locations[value]!;
+    final at = _allocation.locations[value]!;
     if (at.isRegister) {
       if ((at.register < d0) == (scratch < d0)) return at.register;
       _words.add(move(scratch, at.register));

@@ -1,83 +1,6 @@
 part of 'emitter.dart';
 
 extension on FunctionEmitter {
-  /// A block that only returns a constant, directly or through a block that
-  /// returns its parameter, and that only the entry's branch on parameters
-  /// reaches, returns before the frame is built. The guard tests the
-  /// arguments where they arrive, and the entry's other successor follows
-  /// the frame's setup. The block, the constant and that successor.
-  ({BlockId exit, ValueId value, BlockId rest})? _earlyReturn() {
-    if (function.signature.resultLanes.length > 1 ||
-        _allocation.incoming.any((at) => !at.isRegister)) {
-      return null;
-    }
-    if (!_framed && !_smallFrame) return null;
-    final blocks = function.blocks, entry = blocks.first;
-    final constants = _allocation.constants;
-    final comparisons = _allocation.comparisons;
-    if (entry.end case Branch(:final condition, :final yes, :final no)
-        when yes.arguments.isEmpty &&
-            no.arguments.isEmpty &&
-            yes.block != no.block) {
-      final parameters = function.parameters.toSet();
-      final tested = switch (comparisons[condition]) {
-        final comparison? => comparison.inputs,
-        null => [condition],
-      };
-      final quiet = entry.definitions.every(
-        (d) => constants.containsKey(d.$1) || comparisons.containsKey(d.$1),
-      );
-      if (!quiet ||
-          !tested.every(
-            (v) => parameters.contains(v) || constants.containsKey(v),
-          )) {
-        return null;
-      }
-      for (final (exit, rest) in [
-        (yes.block, no.block),
-        (no.block, yes.block),
-      ]) {
-        final block = blocks.firstWhere((b) => b.id == exit);
-        final reached = blocks.where(
-          (b) => b.end.edges.any((edge) => edge.block == exit),
-        );
-        final value = switch (block.end) {
-          Return(:final value) => value,
-          Jump(:final edge) => _passedOn(edge, blocks),
-          Branch() || Catch() => null,
-        };
-        if (exit != entry.id &&
-            reached.length == 1 &&
-            block.parameters.isEmpty &&
-            block.definitions.every((d) => constants.containsKey(d.$1)) &&
-            constants.containsKey(value)) {
-          return (exit: exit, value: value!, rest: rest);
-        }
-      }
-    }
-    return null;
-  }
-
-  /// The argument [edge] passes to a block that only returns it.
-  ValueId? _passedOn(Edge edge, List<BasicBlock<WordOp>> blocks) {
-    final target = blocks.firstWhere((b) => b.id == edge.block);
-    if ((target.definitions, target.end) case ([], Return(:final value))) {
-      final i = target.parameters.indexOf(value);
-      if (i >= 0) return edge.arguments[i];
-    }
-    return null;
-  }
-
-  /// Branches to the early return on the arguments as they arrive.
-  void _guard(Branch end, BlockId rest) {
-    _incoming = {
-      for (final (i, at) in _allocation.incoming.indexed)
-        function.parameters[i]: at,
-    };
-    _branch(end.condition, end.yes, end.no, rest);
-    _incoming = null;
-  }
-
   /// What an equality with zero fused into a branch tests.
   ValueId? _zeroTested(ValueId condition) {
     final constants = _allocation.constants;
@@ -293,7 +216,7 @@ extension on FunctionEmitter {
       case Return(:final value):
         if (_allocation.tailCalls.contains(value)) return;
         _moveAll(_allocation.returnMoves(end));
-        if (_frameless) {
+        if (!_framed) {
           _words.add(returnToLink);
         } else if (_epilogue case final shared?) {
           _jump(shared);

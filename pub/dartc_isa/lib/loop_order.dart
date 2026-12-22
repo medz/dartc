@@ -10,8 +10,8 @@ extension LeafLayout on RegisterAllocation {
 
   /// Let a reference walk fall through to its test. A jump back to the
   /// test followed by a taken branch otherwise costs two transfers per link.
-  /// Keep the entry and any exit served before its prologue in place.
-  List<BasicBlock<WordOp>> layout({BlockId? earlyExit}) {
+  /// Keep the entry in place, and [last] behind all others.
+  List<BasicBlock<WordOp>> layout({BlockId? last}) {
     final blocks = function.blocks;
     final walks = <BlockId, BasicBlock<WordOp>>{};
     final defaults = <BlockId>{};
@@ -42,7 +42,7 @@ extension LeafLayout on RegisterAllocation {
         if (b.end case Jump(:final edge) || Branch(yes: final edge)
             when edge.block != b.id &&
                 !b.cold &&
-                b.id != earlyExit &&
+                b.id != last &&
                 b.definitions.any((d) => d.$2 is LoadReference)) {
           walks[edge.block] = b;
         }
@@ -56,7 +56,7 @@ extension LeafLayout on RegisterAllocation {
           !before.containsKey(step.id) &&
           !moved.contains(header) &&
           !header.cold &&
-          header.id != earlyExit &&
+          header.id != last &&
           header.end is Branch &&
           header.end.edges.any((e) => e.block == step.id)) {
         before[header.id] = step;
@@ -68,16 +68,16 @@ extension LeafLayout on RegisterAllocation {
     final ordered = _loopOrder(
       _stepsFirst([
         for (final b in blocks)
-          if (!after(b) && b.id != earlyExit && !moved.contains(b)) ...[
+          if (!after(b) && b.id != last && !moved.contains(b)) ...[
             ?before[b.id],
             b,
           ],
         for (final b in blocks)
-          if (after(b) && b.id != earlyExit) b,
-        if (earlyExit != null) blocks.firstWhere((b) => b.id == earlyExit),
+          if (after(b) && b.id != last) b,
+        if (last != null) blocks.firstWhere((b) => b.id == last),
       ]),
     );
-    return _fallThrough(ordered, fixed: earlyExit);
+    return _fallThrough(ordered, fixed: last);
   }
 
   /// The moves of conditional back edges as blocks of their own. Each stands

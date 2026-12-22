@@ -2,9 +2,10 @@ import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
-import 'package:dartc_isa/allocation.dart' show holdConstants;
+import 'package:dartc_isa/allocation.dart' show emitSplit, holdConstants;
 import 'package:dartc_object/dartc_object.dart';
 
+import 'src/allocation.dart' show ordinaryRegisters;
 import 'src/emitter.dart';
 
 /// Compiles [function] to the code of [symbol], following the AArch64
@@ -20,26 +21,26 @@ Fragment compileFunction(
   bool lse = false,
   bool frameRoots = false,
 }) {
-  function = holdConstants(function, needsRegister);
-  return FunctionEmitter(
-        function,
-        symbol,
-        symbolOf,
-        pageStarts: pageStarts,
-        lse: lse,
-        frameRoots: frameRoots,
-        isolated: isolated,
-      ).emit() ??
-      FunctionEmitter(
-        function,
-        symbol,
-        symbolOf,
-        pageStarts: pageStarts,
-        lse: lse,
-        frameRoots: frameRoots,
-        isolated: isolated,
-        far: true,
-      ).emit()!;
+  return emitSplit(function, ordinaryRegisters, symbol, symbolOf, (
+    function,
+    symbol,
+    symbolOf,
+    last,
+  ) {
+    final held = holdConstants(function, needsRegister);
+    Fragment? emit({required bool far}) => FunctionEmitter(
+      held,
+      symbol,
+      symbolOf,
+      last: last,
+      pageStarts: pageStarts,
+      lse: lse,
+      frameRoots: frameRoots,
+      isolated: isolated,
+      far: far,
+    ).emit();
+    return emit(far: false) ?? emit(far: true)!;
+  });
 }
 
 /// A dynamic import jumps through its eight-byte slot, using the ABI's x16.

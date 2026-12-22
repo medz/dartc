@@ -12,12 +12,19 @@ Fragment compileFunction(
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool frameRoots = false,
-}) => _Emitter(
-  holdConstants(separateProducts(function), _needsRegister),
+}) => emitSplit(
+  separateProducts(function),
+  _ordinary,
+  symbol,
   symbolOf,
-  isolated,
-  frameRoots: frameRoots,
-).emit(symbol);
+  (function, symbol, symbolOf, last) => _Emitter(
+    holdConstants(function, _needsRegister),
+    symbolOf,
+    isolated,
+    last: last,
+    frameRoots: frameRoots,
+  ).emit(symbol),
+);
 
 /// A constant beyond 32 bits is no immediate, and a double never is one.
 bool _needsRegister(int bits, {required bool floating}) =>
@@ -27,6 +34,7 @@ final class _Emitter(
   final LirFunction function,
   final String Function(Declaration) symbolOf,
   final Map<String, int> isolated, {
+  final BlockId? last,
   final bool frameRoots = false,
 }) {
   final a = X64Assembler();
@@ -40,7 +48,7 @@ final class _Emitter(
   );
   late final _nonzeroScans = _guardedScans(function);
   late final relative = _relativeBases();
-  late final blocks = alloc.layout();
+  late final blocks = alloc.layout(last: last);
   late final labels = {for (final block in blocks) block.id: CodeLabel()};
   late final bytes =
       (8 * (alloc.saved.length + alloc.slots) + alloc.bufferBytes + 15) & -16;
