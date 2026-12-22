@@ -102,7 +102,9 @@ extension _BindingPlan on ObjectPlan {
         .where((d) => _mir.initializers[d]!.constant == null)
         .toSet();
     final bodies = _bindReads(selected, roots, lazy);
-    for (final id in _references(bodies, roots).where(lazy.contains)) {
+    // The caller refuses a getter that has no body.
+    final built = lazy.where(bodies.containsKey).toSet();
+    for (final id in _references(bodies, roots).where(built.contains)) {
       final init = _mir.initializers[id]!;
       if (init.isFinal) _bindOnce(id, init, bodies);
       if (_mir.caughtGetters.contains(id)) _checkNonthrowing(id, init, bodies);
