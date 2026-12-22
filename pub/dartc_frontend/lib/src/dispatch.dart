@@ -241,6 +241,9 @@ extension on _Builder {
     for (final c in _covered) {
       _onTag(tag, [c.tag], () => _exit(_instanceText(c, .of(c.kind, value))));
     }
+    for (final r in sources._records.values) {
+      _onTag(tag, [r.tag], () => _exit(_recordText(_unbox(value, r.kind))));
+    }
     // The only remaining inhabitant is null.
     _exit(_text('null'));
   }
@@ -303,6 +306,15 @@ extension on _Builder {
       if (_sourceMember(c, '==') case final m?) {
         _onTag(left, [c.tag], () => _exit(_invoke(m, .of(c.kind, a), b)));
       }
+    }
+    for (final (:kind, :tag) in sources._records.values) {
+      _onTag(left, [tag], () {
+        _onTag(right, [tag], () {
+          final x = _unbox(a, kind), y = _unbox(b, kind);
+          _exit(_boolean(_equalFields(x, y)));
+        });
+        _exit(_flag(false));
+      });
     }
     // Booleans and the remaining classes keep Object's identity.
     _exit(_boolean(_define(WordEquals(a, b))));

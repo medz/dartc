@@ -84,10 +84,11 @@ extension on LibraryMir {
 }
 
 extension on _Builder {
-  /// How the storage holds an element. A number that needs two lanes is one
-  /// general word there.
-  _Kind _stored(_ListOf list) =>
-      list.item is _Numbers ? _Value.managed : list.item;
+  /// How the storage holds an element. A value that can need more lanes is
+  /// one general word there.
+  _Kind _stored(_ListOf list) => list.item is _Numbers || list.item is _Record
+      ? _Value.managed
+      : list.item;
 
   _Elements _elements(_ListOf list) => switch (_stored(list)) {
     _Value.integer || _Value.floating => .words,

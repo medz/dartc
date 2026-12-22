@@ -225,8 +225,15 @@ final class LibraryMir(
   _Instances _generalInstances = _Instances(const []);
   final _generalScalars = <Scalar>{};
   final _deferred = <Declaration, _Deferred>{};
-  Object get _domain =>
-      (_generalInstances, _generalScalars.length, _objects.created.length);
+
+  /// The shapes of the records that can be general words, each with its tag.
+  final _records = <String, ({_Record kind, int tag})>{};
+  Object get _domain => (
+    _generalInstances,
+    _generalScalars.length,
+    _records.length,
+    _objects.created.length,
+  );
 
   /// Deferred functions cover all classes once the queue is empty. Building
   /// one can request bodies that create more, which only happens finitely

@@ -16,6 +16,12 @@ extension on _Builder {
       () => _text('false'),
     ),
     _Value.nullValue => _text('null'),
+    _Record(nullable: true, :final present) => _choose(
+      _define(IsNull(value.lanes.first)),
+      () => _text('null'),
+      () => _recordText(_as(value, present)),
+    ),
+    _Record() => _recordText(value),
     final _Numbers numbers => _perNumber(value, numbers, _stringOf),
     _Value.optionalString => _choose(
       _define(IsNull(value.word)),

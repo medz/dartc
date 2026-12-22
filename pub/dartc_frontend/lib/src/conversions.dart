@@ -38,7 +38,8 @@ extension on _Builder {
     }
     if (to is _Shapes) return _asShape(value, to);
     if (from == _Value.nullValue && to is! _Numbers) {
-      return to.lanes.every((l) => l.traced) || to == _Value.optionalBoolean
+      return to.lanes.length == 1 && to.lanes.single.traced ||
+              to == _Value.optionalBoolean
           ? value.as(to)
           : _zero(to);
     }
@@ -54,17 +55,6 @@ extension on _Builder {
     }
     return _asNumber(value, to);
   }
-
-  _Typed _asRecord(_Typed value, _Record from, _Record to) {
-    if (from.fields.length != to.fields.length) throw const _OutsideSlice();
-    return _Typed(to, [
-      for (final i in from.fields.indexed)
-        ..._as(_fieldOf(value, i.$1), to.fields[i.$1]).lanes,
-    ]);
-  }
-
-  _Typed _fieldOf(_Typed record, int index) =>
-      _typed((record.kind as _Record).fields, record.lanes)[index];
 
   _Typed _asNumber(_Typed value, _Kind to) {
     final from = _numbers(value.kind);
@@ -110,6 +100,14 @@ extension on _Builder {
           numbers,
           (single) => _as(single, _Value.managed),
         );
+      case final _Record kind when kind.nullable:
+        return _choose(
+          _define(IsNull(value.lanes.first)),
+          () => _null.as(_Value.managed),
+          () => _box(_as(value, kind.present)),
+        );
+      case _Record():
+        return _box(value);
       default:
         throw const _OutsideSlice();
     }
@@ -173,6 +171,14 @@ extension on _Builder {
           () => _as(_null, numbers),
           present,
         );
+      case final _Record kind when kind.nullable:
+        return _choose(
+          _define(IsNull(value)),
+          () => _as(_null, kind),
+          () => _as(_unbox(value, kind.present), kind),
+        );
+      case final _Record kind:
+        return _unbox(value, kind);
       default:
         throw const _OutsideSlice();
     }
@@ -185,16 +191,10 @@ extension on _Builder {
       return _functions([...a.targets, ...b.targets]);
     }
     if ((_numbers(a), _numbers(b)) case (final x?, final y?)) return x.union(y);
-    if (a is _Record && b is _Record && _sameShape(a.type, b.type)) {
-      final fields = [
-        for (final (i, f) in a.fields.indexed) ?_joinKinds(f, b.fields[i]),
-      ];
-      if (fields.length == a.fields.length) {
-        final type = library.typeSystem.leastUpperBound(a.type, b.type);
-        return _Record(type as RecordType, fields);
-      }
+    if (a is _Record && b is _Record && a.shape == b.shape) {
+      if (_joinRecords(a, b) case final record?) return record;
     }
-    if (a is _Shapes || b is _Shapes || a is _Record || b is _Record) {
+    if (a is _Shapes || b is _Shapes) {
       if ((_shapes(a), _shapes(b)) case (final x?, final y?)) return x.union(y);
       return null;
     }
@@ -205,6 +205,8 @@ extension on _Builder {
             when optional || one is _Memory && one.type == type:
           return _Memory(type, nullable: true);
         case _Instances() when optional:
+          return other.orNull;
+        case _Record() when optional:
           return other.orNull;
         case _Value.boolean || _Value.optionalBoolean
             when optional || one == _Value.boolean:
@@ -226,12 +228,13 @@ extension on _Builder {
   ValueId? _isNull(_Typed value) => switch (value.kind) {
     _Value.nullValue => _literal(1),
     _Instances(nullable: false) || _Numbers(none: false) => null,
-    _Memory(nullable: false) => null,
+    _Memory(nullable: false) || _Record(nullable: false) => null,
     _Value.managed ||
     _Value.optionalString ||
     _Value.optionalBoolean ||
     _Memory() ||
     _Instances() ||
+    _Record() ||
     _Numbers() => _define(IsNull(value.lanes.first)),
     _ => null,
   };
@@ -241,6 +244,7 @@ extension on _Builder {
     final _Instances kind => value.as(kind.nonNull),
     _Numbers(none: true, :final present) => _as(value, present),
     _Memory(:final type) => value.as(_Memory(type)),
+    _Record(:final present) => _as(value, present),
     _Value.optionalString => _as(value, _Value.string),
     _Value.optionalBoolean => _as(value, _Value.boolean),
     _Value.managed || _Value.nullValue => _refined(value, type),
@@ -264,6 +268,7 @@ extension on _Builder {
       _Value.optionalBoolean => to == _Value.boolean,
       _Value.optionalString => to == _Value.string,
       _Memory(nullable: true) => to is _Memory && !to.nullable,
+      _Record(nullable: true) => to is _Record && !to.nullable,
       final _Numbers wide => switch (_numbers(to)) {
         final narrow? => narrow != wide && wide.union(narrow) == wide,
         null => false,
@@ -347,7 +352,7 @@ extension on _Builder {
             _isPrimitive(type.element) &&
             type.element!.name == own.name,
       _ListOf(type: final own) => fits(own),
-      _Record(type: final own) => fits(own),
+      final _Record record => _recordFits(record, type),
       _Functions(targets: []) => fits(library.typeProvider.functionType),
       _Shapes(:final choices) => choices.every((c) => fits(c.type)),
       _Functions(:final targets) => targets.every(

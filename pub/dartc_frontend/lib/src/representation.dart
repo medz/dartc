@@ -10,7 +10,7 @@ extension on LibraryMir {
     DynamicType() || VoidType() => _Value.managed,
     NeverType() => _Value.nullValue,
     FunctionType() => _functionType(type),
-    RecordType(nullabilitySuffix: .none) => _recordKind(type),
+    RecordType() => _recordKind(type),
     InterfaceType() when !_isOpen(type) => _interfaceKind(type),
     _ => null,
   };
@@ -18,7 +18,7 @@ extension on LibraryMir {
   _Kind? _interfaceKind(InterfaceType type) {
     final nullable = type.nullabilitySuffix != .none;
     if (type.isDartCoreNull) return _Value.nullValue;
-    if (type.isDartCoreObject) return _Value.managed;
+    if (type.isDartCoreObject || type.isDartCoreRecord) return _Value.managed;
     if (type.isDartCoreInt) {
       return nullable
           ? const _Numbers(none: true, integer: true)
@@ -84,12 +84,23 @@ extension on LibraryMir {
 
   _Kind? _recordKind(RecordType type) {
     final fields = <_Kind>[];
-    for (final f in [...type.positionalFields, ...type.namedFields]) {
-      final kind = _declared(f.type);
-      if (kind == null || !_representable(kind)) return null;
+    for (final t in _fieldTypes(type)) {
+      final kind = _declared(t);
+      if (kind == null ||
+          !_representable(kind) &&
+              kind is! _ListOf &&
+              kind is! _Memory &&
+              kind is! _Record) {
+        return null;
+      }
       fields.add(kind);
     }
-    return fields.isEmpty ? null : _Record(type, fields);
+    return _Record(
+      type.positionalFields.length,
+      [for (final f in type.namedFields) f.name],
+      fields,
+      nullable: type.nullabilitySuffix != .none,
+    );
   }
 
   _Kind? _functionType(FunctionType type) {

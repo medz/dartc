@@ -370,23 +370,33 @@ extension on _Builder {
     _Typed value,
     _ReadKey key,
   ) {
-    final named = {for (final f in pattern.fields) ?f.effectiveName};
-    final count = pattern.fields.length - named.length;
-    bool shaped(DartType? t) =>
-        t is RecordType &&
-        t.nullabilitySuffix == .none &&
-        t.positionalFields.length == count &&
-        t.namedFields.length == named.length &&
-        t.namedFields.every((f) => named.contains(f.name));
-    if (!shaped(pattern.matchedValueType) || value.kind is! _Record) {
-      throw const _OutsideSlice();
-    }
+    final names = [for (final f in pattern.fields) ?f.effectiveName]..sort();
+    final shape = _Record(pattern.fields.length - names.length, names, [
+      for (final _ in pattern.fields) _Value.managed,
+    ]);
+    final record = _shaped(m, value, shape);
     var position = 0;
     for (final f in pattern.fields) {
       final name = f.effectiveName ?? '\$${++position}';
-      final field = _recordProperty(value, name)!;
+      final field = _recordProperty(record, name)!;
       _match(m, f.pattern, field, _fieldKey(key, f));
     }
+  }
+
+  /// [value] as a record of the shape that a pattern has. Its fields keep
+  /// what is known of them.
+  _Typed _shaped(_Matching m, _Typed value, _Record shape) {
+    final kind = value.kind;
+    if (kind is _Record && kind.shape == shape.shape) {
+      if (kind.nullable) _pass(m, _define(_isZero(_isNull(value)!)));
+      return _as(value, kind.present);
+    }
+    if (kind != _Value.managed) {
+      _pass(m, _literal(0));
+      _unreachable();
+    }
+    _pass(m, _hasTag(value.word, sources._recordTag(shape)));
+    return _unbox(value.word, shape);
   }
 
   void _matchObject(

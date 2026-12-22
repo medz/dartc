@@ -25,12 +25,6 @@ final class _Shapes(final List<_Witness> choices) implements _Kind {
   int get hashCode => key.hashCode;
 }
 
-/// Whether two record types have as many positional fields and the same names.
-bool _sameShape(RecordType a, RecordType b) =>
-    a.positionalFields.length == b.positionalFields.length &&
-    a.namedFields.length == b.namedFields.length &&
-    a.namedFields.indexed.every((f) => f.$2.name == b.namedFields[f.$1].name);
-
 /// Tests against types.
 /// [Type test](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L17845-L17892)
 extension on _Builder {
@@ -120,21 +114,6 @@ extension on _Builder {
     ).word;
   }
 
-  /// A record has the type if it has the shape and each field has its type.
-  /// [Subtyping](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L517-L530)
-  ValueId _isRecord(_Typed value, _Record kind, DartType type) {
-    final own = kind.type;
-    if (type is! RecordType || !_sameShape(type, own)) return _literal(0);
-    final tests = [
-      for (final (i, f) in [
-        ...type.positionalFields,
-        ...type.namedFields,
-      ].indexed)
-        _hasType(_fieldOf(value, i), f.type),
-    ];
-    return tests.reduce((a, b) => _define(IntAnd(a, b)));
-  }
-
   /// Whether [word] is one of the keys of [answers] that say so. It is always
   /// one of the keys.
   ValueId _anyOf(ValueId word, Map<int, bool> answers) =>
@@ -169,10 +148,12 @@ extension on _Builder {
   /// program's classes can have instances, so the test lists every one.
   ValueId _isGeneral(ValueId value, DartType type) {
     if (type.isDartCoreObject) return _define(_isZero(_define(IsNull(value))));
+    if (type is RecordType) return _isBoxed(value, type);
     if (type is! InterfaceType && type is! NeverType) {
       throw const _OutsideSlice();
     }
-    if (type is! InterfaceType || !objects.isOpen(type.element)) {
+    if (type is! InterfaceType ||
+        !type.isDartCoreRecord && !objects.isOpen(type.element)) {
       return _isOneOf(value, type, objects.declared(type)?.classes ?? const []);
     }
     return _defer(
@@ -197,6 +178,7 @@ extension on _Builder {
       if (fits(provider.doubleType)) tags.floating,
       if (fits(provider.boolType)) tags.boolean,
       if (fits(provider.stringType)) ...[tags.narrow, tags.wide],
+      if (type.isDartCoreRecord) ...sources._records.values.map((r) => r.tag),
       for (final c in classes) c.tag,
     ];
     if (accepted.isEmpty) return _literal(0);

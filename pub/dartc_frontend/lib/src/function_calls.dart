@@ -275,17 +275,16 @@ extension on _Builder {
     ]);
   }
 
-  bool _onlyRecords(_Kind kind) =>
-      kind is _Record ||
-      kind is _Shapes && kind.choices.every((c) => c.type is RecordType);
-
   /// [Identity](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8567-L8598)
   ValueId _identical(_Typed left, _Typed right) {
     final a = left.kind, b = right.kind;
     // Unboxed records have no stable object identity. Even on matching
     // fields, identity is optional.
     // [Records](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L773-L782)
-    if (_onlyRecords(a) || _onlyRecords(b)) return _literal(0);
+    if (a is _Record || b is _Record) {
+      final (x, y) = (_isNull(left), _isNull(right));
+      return x == null || y == null ? _literal(0) : _define(IntAnd(x, y));
+    }
     if (a is _Functions &&
         b is _Functions &&
         [...a.targets, ...b.targets].every(

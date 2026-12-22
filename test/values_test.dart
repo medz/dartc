@@ -351,6 +351,56 @@ void main() {
             'big 8\n',
       ],
     ),
+    (
+      'general_records',
+      {'find', 'move', 'wide', 'main'},
+      [
+        '(1, name: zero) int 1 named zero\n'
+            '(1, 2.5) int 1 double 2.5\n'
+            '() empty\n'
+            'text other text\n'
+            '(x: 1, y: 3)\n'
+            '1\n'
+            'true false true false true (1, n1)\n'
+            'true false true true true (Eq0, 1)\n'
+            'true false 0.5\n'
+            'true\n'
+            'true false true true true 0.5\n'
+            '(0, (1, in), null) nested 1 null\n'
+            'null true true\n'
+            '(9, nine)\n'
+            '(55, 89)\n'
+            'c (0, b) 3\n'
+            'null null null\n'
+            '(6, s: six)\n'
+            '1 0 2\n'
+            'none\n'
+            '(1, name: (c, 2.5)) c true\n'
+            'true (0, up)\n',
+        '(1, name: zero) int 1 named zero\n'
+            '(1, 2.5) int 1 double 2.5\n'
+            '() empty\n'
+            'text other text\n'
+            '(x: 2, y: 3)\n'
+            '2\n'
+            'true false true true true (1, n1)\n'
+            'true false true true true (Eq1, 1)\n'
+            'true false 1.5\n'
+            'false\n'
+            'true false true true true 1.5\n'
+            '(1, (2, in), null) nested 2 null\n'
+            'n1 true false\n'
+            '(9, nine)\n'
+            '(55, 89)\n'
+            'c (1, b) 3\n'
+            '(4, s: null) null 4\n'
+            '(4, s: null)\n'
+            '2 1 3\n'
+            '(1, 2)\n'
+            '(1, name: (c, 2.5)) c true\n'
+            'true (1, up)\n',
+      ],
+    ),
   ]) {
     final source = File('test/values/$name.dart').absolute;
     test(

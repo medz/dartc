@@ -49,13 +49,10 @@ extension on LibraryMir {
   /// The words of [value] in the lanes of a field of [kind].
   List<_Word> _constantField(DartObject value, _Kind kind) {
     if (kind is _Record) {
-      final (:positional, :named) = value.toRecordValue()!;
-      print(value);
-      final fields = [
-        ...positional,
-        for (final f in kind.type.namedFields) named[f.name]!,
-      ];
+      if (value.isNull) return [for (final _ in kind.lanes) _bits(0)];
+      final fields = _constantFields(value, kind);
       return [
+        if (kind._flagged) _bits(1),
         for (final (i, f) in fields.indexed)
           ..._constantField(f, kind.fields[i]),
       ];
@@ -67,6 +64,11 @@ extension on LibraryMir {
       _ => (_Numbers.nullLane, 0),
     };
     return [_bits(lane), _bits(bits)];
+  }
+
+  List<DartObject> _constantFields(DartObject value, _Record kind) {
+    final (:positional, :named) = value.toRecordValue()!;
+    return [...positional, for (final name in kind.names) named[name]!];
   }
 
   /// Preserve the variable's declared representation, including singletons
@@ -93,6 +95,15 @@ extension on LibraryMir {
       if (!general) return bits;
       _generalScalars.add(.floating);
       return _address(_constants.add(_generalTags.floating, [bits]));
+    }
+    if (value.type case final RecordType type) {
+      final kind = (_declared(type) as _Record).general;
+      return _address(
+        _constants.add(_recordTag(kind), [
+          for (final f in _constantFields(value, kind))
+            _constantWord(f, _Value.managed),
+        ]),
+      );
     }
     return _constantObject(_constantClass(value), value, general: general);
   }
@@ -150,6 +161,16 @@ extension on _Builder {
     if (value.toDoubleValue() case final n?) return _double(n);
     if (!executable) throw const _OutsideSlice();
     if (value.toStringValue() case final text?) return _text(text);
+    if (value.type case final RecordType type) {
+      final kind = _declared(type);
+      if (kind is! _Record) throw const _OutsideSlice();
+      final fields = sources._constantFields(value, kind);
+      return _Typed(kind, [
+        if (kind._flagged) _literal(1),
+        for (final (i, f) in fields.indexed)
+          ..._as(_constant(f), kind.fields[i]).lanes,
+      ]);
+    }
     final c = sources._constantClass(value);
     final word = sources._constantObject(c, value);
     return .of(c.kind, _define(ConstantReference(word.reference!)));

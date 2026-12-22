@@ -99,15 +99,37 @@ _Numbers? _numbers(_Kind kind) => switch (kind) {
   _ => null,
 };
 
-/// The lanes of each field, positional fields first and then by name.
-final class _Record(final RecordType type, final List<_Kind> fields)
-    implements _Kind {
+/// The lanes of each field, [positional] ones first and then those with
+/// [names]. A word before them says whether there is a record at all. The
+/// empty record has only that word.
+final class _Record(
+  final int positional,
+  final List<String> names,
+  final List<_Kind> fields, {
+  final bool nullable = false,
+}) implements _Kind {
+  bool get _flagged => nullable || fields.isEmpty;
+
   @override
-  late final List<Lane> lanes = [for (final f in fields) ...f.lanes];
+  late final List<Lane> lanes = [
+    if (_flagged) .word,
+    for (final f in fields) ...f.lanes,
+  ];
+
+  /// What a type test finds first: how many fields there are, and the names.
+  late final String shape = '$positional{${names.join(',')}}';
 
   @override
   late final String key =
-      '(${type.getDisplayString()}:${fields.map((f) => f.key).join(',')})';
+      '($shape:${fields.map((f) => f.key).join(',')})${nullable ? '?' : ''}';
+
+  _Record get present => nullable ? _Record(positional, names, fields) : this;
+  _Record get orNull => _Record(positional, names, fields, nullable: true);
+
+  /// The same shape with a general word for each field.
+  late final _Record general = _Record(positional, names, [
+    for (final _ in fields) _Value.managed,
+  ]);
 
   @override
   bool operator ==(Object other) => other is _Record && other.key == key;
@@ -115,6 +137,11 @@ final class _Record(final RecordType type, final List<_Kind> fields)
   @override
   int get hashCode => key.hashCode;
 }
+
+List<DartType> _fieldTypes(RecordType type) => [
+  for (final f in type.positionalFields) f.type,
+  for (final f in type.namedFields) f.type,
+];
 
 /// The value of an expression: what holds it, and its words.
 final class _Typed(final _Kind kind, final List<ValueId> lanes) {
@@ -140,6 +167,7 @@ bool _neverCompletes(Expression expression) =>
 bool _representable(_Kind kind) =>
     kind is _Instances ||
     kind is _Numbers ||
+    kind is _Record && kind.fields.every(_representable) ||
     const {
       _Value.integer,
       _Value.floating,

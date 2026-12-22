@@ -273,6 +273,7 @@ extension on _Builder {
     if ((_numbers(a), _numbers(b)) case (final x?, final y?)) {
       return _equalNumbers(left, x, right, y);
     }
+    if (a is _Record && b is _Record) return _equalRecords(left, right);
     if (a == b && _comparesWords(a)) {
       return _define(WordEquals(left.word, right.word));
     }
@@ -345,8 +346,7 @@ extension on _Builder {
       kind == _Value.optionalBoolean ||
       kind == _Value.symbol;
 
-  ValueId _nullTest(_Typed value) =>
-      value.kind is _Shapes || value.kind is _Record
+  ValueId _nullTest(_Typed value) => value.kind is _Shapes
       ? _hasType(value, library.typeProvider.nullType)
       : _isNull(value) ?? _literal(0);
 
