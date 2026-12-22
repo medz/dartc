@@ -91,15 +91,22 @@ LirFunction _publishResult(LirFunction f) {
 
 /// Contention includes an active nonreturning call or a completed heap
 /// release. Use the existing lock's wait queue, including its wake chain.
-Fragment _waitForOrder(Target target) {
+/// The lock was busy, so a word lock is taken as a contender, and its
+/// release wakes the next one.
+Fragment _waitForOrder(Target target, {required bool wordLock}) {
   final f = WordBuilder(_waitToPublish), b = f.block(1);
   final mutex = b.add(DataAddress(exportMutex));
-  b.add(CallDirect(exportLock, [mutex]));
-  b.add(CallDirect(exportUnlock, [mutex]));
+  b.add(CallDirect(wordLock ? linuxContend : exportLock, [mutex]));
+  b.add(CallDirect(wordLock ? linuxWakeContender : exportUnlock, [mutex]));
   b.end = Return(b.parameters.single);
   final body = f.finish();
   assert(() {
-    verifyLir(body, {exportLock: 1, exportUnlock: 1});
+    verifyLir(body, {
+      exportLock: 1,
+      exportUnlock: 1,
+      linuxContend: 1,
+      linuxWakeContender: 1,
+    });
     return true;
   }());
   return emitNativeFunction(

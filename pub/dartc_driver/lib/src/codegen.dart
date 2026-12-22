@@ -32,7 +32,10 @@ final class _Codegen(
             suspendNative: 1,
             resumeNative: 1,
             currentThread: 0,
-            if (target.system == .linux) ...linuxCallbackCalls,
+            if (target.system == .linux) ...{
+              ...linuxCallbackCalls,
+              ...linuxEntryCalls,
+            },
             sameThread: 2,
             decimalLine: 1,
             decimalText: 2,

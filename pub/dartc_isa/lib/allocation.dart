@@ -187,6 +187,8 @@ base class RegisterAllocation(
       op is StoreWord ||
       op is LoadAcquire32 ||
       op is ReleaseWord ||
+      op is TryLock32 ||
+      op is ReleaseLock32 ||
       op is SpinHint ||
       op is RetainReference ||
       uses(id) != 0 &&
@@ -305,6 +307,15 @@ base class RegisterAllocation(
     }
   }
 
+  /// A compare-exchange compares with and returns through the register of
+  /// a division's quotient, so nothing else may occupy that pair there.
+  void _exchangeThroughResult(ValueId id, int position) {
+    final bank = registers.division;
+    if (bank == null) return;
+    _divides.add(position);
+    _hints[id] = bank.quotient;
+  }
+
   /// Numbers each point of the function and finds where each value is live.
   void _live() {
     var position = 0;
@@ -334,6 +345,8 @@ base class RegisterAllocation(
         if (needed(id, operation)) {
           if (operation is UnsignedDivideI64) {
             _divide(block.definitions, i, position);
+          } else if (operation is TryLock32) {
+            _exchangeThroughResult(id, position);
           }
           for (final value in operandsOf(operation).expand(_read)) {
             reads[value] = position;

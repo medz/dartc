@@ -2,9 +2,13 @@ part of '../dartc_lowering.dart';
 
 /// How C enters a function directly: under the export mutex at `mutex`,
 /// and with `rewinds`, reusing the young memory a call allocated once it
-/// returns, unless a refill replaced the grant meanwhile.
+/// returns, unless a refill replaced the grant meanwhile. With `wordLock`
+/// the mutex is a private 32-bit word that is zero when free, one when
+/// held and two when a contender waits. The entry takes and releases it in
+/// line and calls out only to wait or to wake.
 typedef CEntry = ({
   String? mutex,
+  bool wordLock,
   bool reentrantHeap,
   bool rewinds,
   ForeignPrototype? prototype,
@@ -13,7 +17,12 @@ typedef CEntry = ({
 const exportLock = (library: 'libc', name: 'pthread_mutex_lock');
 const exportUnlock = (library: 'libc', name: 'pthread_mutex_unlock');
 
-typedef _Entered = ({String? mutex, ValueId? cursor, ValueId? grant});
+typedef _Entered = ({
+  String? mutex,
+  bool wordLock,
+  ValueId? cursor,
+  ValueId? grant,
+});
 
 extension on _Lowering {
   WordOp? _call(ValueId id, StaticCall call) {
@@ -45,7 +54,12 @@ extension on _Lowering {
   /// young memory stands.
   void _enter(CEntry entry) {
     if (entry.mutex case final mutex?) {
-      _add(CallDirect(exportLock, [_add(DataAddress(mutex))]));
+      final lock = _add(DataAddress(mutex));
+      if (entry.wordLock) {
+        _takeWord(lock);
+      } else {
+        _add(CallDirect(exportLock, [lock]));
+      }
       if (entry.reentrantHeap) {
         // A recursive lock alone cannot keep its owner out after unloading.
         final frames = _add(
@@ -65,6 +79,7 @@ extension on _Lowering {
     final heap = entry.rewinds ? _add(DataAddress(heapState)) : null;
     _entered = (
       mutex: entry.mutex,
+      wordLock: entry.wordLock,
       cursor: heap == null ? null : _add(LoadWord(heap, .word, youngCursor)),
       grant: heap == null ? null : _add(LoadWord(heap, .word, youngGrant)),
     );
@@ -85,8 +100,35 @@ extension on _Lowering {
       _split(Jump(Edge(exit)), exit, const []);
     }
     if (entered.mutex case final mutex?) {
-      _add(CallDirect(exportUnlock, [_add(DataAddress(mutex))]));
+      final lock = _add(DataAddress(mutex));
+      if (entered.wordLock) {
+        _releaseWord(lock);
+      } else {
+        _add(CallDirect(exportUnlock, [lock]));
+      }
     }
     return end;
+  }
+
+  /// Takes a free word lock. A held one sends the entry to wait for it as
+  /// a contender.
+  void _takeWord(ValueId lock) {
+    final found = _add(TryLock32(lock));
+    final wait = _label(), held = _label();
+    _split(Branch(found, Edge(wait), Edge(held)), wait, const []);
+    // A short branch over the call takes fewer bytes than a cold block.
+    _add(CallDirect(linuxContend, [lock]));
+    _split(Jump(Edge(held)), held, const []);
+  }
+
+  /// Frees the word lock. One becomes zero. Two, which a waiting contender
+  /// left, becomes one, and only then must the release finish freeing the
+  /// word and wake a contender.
+  void _releaseWord(ValueId lock) {
+    final left = _add(ReleaseLock32(lock));
+    final wake = _label(), done = _label();
+    _split(Branch(left, Edge(wake), Edge(done)), wake, const []);
+    _add(CallDirect(linuxWakeContender, [lock]));
+    _split(Jump(Edge(done)), done, const []);
   }
 }

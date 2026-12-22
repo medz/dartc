@@ -481,6 +481,21 @@ final class X64Assembler([super.calls]) extends Assembler {
   void exchange32(Memory address, int value) =>
       _memory(0x87, value, address, wide: false);
 
+  /// LOCK DEC leaves ZF set when the word reaches zero.
+  void decrement32(Memory address) {
+    _byte(0xf0);
+    _memory(0xff, 1, address, wide: false);
+  }
+
+  /// LOCK XADD adds [value] to the word at [address] and leaves the word it
+  /// found in [value].
+  void exchangeAdd32(Memory address, int value) {
+    _byte(0xf0);
+    _memory(0x0fc1, value, address, wide: false);
+  }
+
+  void lea32(int d, Memory at) => _memory(0x8d, d, at, wide: false);
+
   void call(String symbol) {
     noteRequest(symbol, rsi, rax, 5);
     _byte(0xe8);

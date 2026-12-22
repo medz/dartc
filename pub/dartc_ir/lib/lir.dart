@@ -149,6 +149,16 @@ final class ReleaseWord(final ValueId address, final ValueId value)
 /// Hint that the processor is retrying a short synchronization operation.
 final class SpinHint() extends WordOp;
 
+/// Replace the aligned 32-bit word at [address] with one only if it is
+/// zero, as one atomic access with acquire ordering. Its value is the word
+/// found there, zero extended: zero when this access took the lock.
+final class TryLock32(final ValueId address) extends WordOp;
+
+/// Subtract one from the aligned 32-bit word at [address] as one atomic
+/// access with release ordering. Its value is the word left there, zero
+/// extended: zero when the lock it released had no contender.
+final class ReleaseLock32(final ValueId address) extends WordOp;
+
 enum AccessWidth(final int bytes) {
   byte(1),
   half(2),
@@ -259,6 +269,8 @@ List<ValueId> operandsOf(WordOp operation) => switch (operation) {
   ProductF64(:final left, :final right, :final term) => [left, right, term],
   SubProductI64(:final from, :final left, :final right) => [from, left, right],
   LoadAcquire32(:final address) ||
+  TryLock32(:final address) ||
+  ReleaseLock32(:final address) ||
   AcquireWord(:final address) ||
   LoadWord(:final address) ||
   LoadF64(:final address) ||

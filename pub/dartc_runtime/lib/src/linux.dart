@@ -14,6 +14,7 @@ const _notify = (library: 'linux', name: 'notify');
 const linuxWorkerServices = {
   abortProcess: _abortLinux,
   _mutexLock: _lockWord,
+  linuxContend: _contend,
   _mutexUnlock: _unlockWord,
   _wait: _waitOnQueue,
   _notify: _notifyWaiters,
@@ -35,6 +36,7 @@ Map<Declaration, LirFunction Function()> linuxServices({
   linuxRecursiveLock: () => _enterRecursive(tryOnly: false),
   linuxRecursiveTry: () => _enterRecursive(tryOnly: true),
   linuxRecursiveUnlock: _leaveRecursive,
+  linuxWakeContender: _wakeContender,
   // A foreign library can return a pointer for a process free or consume
   // one from a process malloc. Never cross allocator families.
   if (!foreign) ...{
@@ -190,6 +192,7 @@ const linuxServiceCalls = {
   ..._synchronization,
   _notify: 2,
   _tryLock: 1,
+  linuxContend: 1,
   _exchange: 2,
   _futex: 4,
   ..._stackCalls,
@@ -243,11 +246,15 @@ void _sleepOn(
     expected,
     zero,
   ]);
-  final interrupted = b.add(EqualI64(result, b.number(-4)));
-  final changed = b.add(EqualI64(result, b.number(-11)));
-  final ok = b.add(OrI64(interrupted, changed));
-  final failed = f.block()..cold = true;
-  b.end = Branch(b.add(SelectI64(ok, zero, result)), failed.edge(), retry);
+  // EINTR and EAGAIN retry as a wake does. Any other error aborts.
+  final changed = f.block(), other = f.block(), failed = f.block()..cold = true;
+  b.end = Branch(b.add(EqualI64(result, b.number(-4))), retry, changed.edge());
+  changed.end = Branch(
+    changed.add(EqualI64(result, changed.number(-11))),
+    retry,
+    other.edge(),
+  );
+  other.end = Branch(result, failed.edge(), retry);
   failed.end = Return(failed.call(abortProcess, []));
 }
 
@@ -269,9 +276,22 @@ void _wakeOne(WordBuilder f, WordBlock b, ValueId address, Edge next) {
 /// acquires as two so the remaining waiters continue to make progress.
 LirFunction _lockWord() {
   final f = WordBuilder(_mutexLock), start = f.block(1);
-  final slow = f.block(), wait = f.block(), done = f.block();
+  final slow = f.block(), done = f.block();
   final lock = start.parameters.single;
   start.end = Branch(start.call(_tryLock, [lock]), slow.edge(), done.edge());
+  slow.end = Return(slow.call(linuxContend, [lock]));
+  done.end = Return(done.number(0));
+  return f.finish();
+}
+
+/// Marks a held word with two and sleeps until a release hands it over.
+/// Its retries wait on the kernel, so their code needs no line of its own.
+LirFunction _contend() {
+  final f = WordBuilder(linuxContend), start = f.block(1);
+  final slow = f.block()..cold = true, wait = f.block()..cold = true;
+  final done = f.block();
+  final lock = start.parameters.single;
+  start.end = Jump(slow.edge());
   final two = slow.number(2);
   slow.end = Branch(
     slow.call(_exchange, [lock, two]),
@@ -279,6 +299,27 @@ LirFunction _lockWord() {
     done.edge(),
   );
   _sleepOn(f, wait, lock, two, slow.edge());
+  done.end = Return(done.number(0));
+  return f.finish();
+}
+
+/// An entry that found its word lock held waits here as a contender.
+const linuxContend = (library: 'linux', name: 'contend');
+
+/// An entry that released its word lock in line and found that a contender
+/// had marked it with two. The decrement left one, so no other entry can
+/// take the word until this frees it.
+const linuxWakeContender = (library: 'linux', name: 'wakeContender');
+
+/// The calls of a C entry that takes its word lock in line.
+const linuxEntryCalls = {linuxContend: 1, linuxWakeContender: 1};
+
+LirFunction _wakeContender() {
+  final f = WordBuilder(linuxWakeContender), start = f.block(1);
+  final done = f.block();
+  final lock = start.parameters.single;
+  start.call(_exchange, [lock, start.number(0)]);
+  _wakeOne(f, start, lock, done.edge());
   done.end = Return(done.number(0));
   return f.finish();
 }

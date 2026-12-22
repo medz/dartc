@@ -62,6 +62,7 @@ final class _ExportPlan(
   required bool bindings,
   required bool allReturn,
   required final bool linux,
+  required final bool inlineLocks,
   required Set<Declaration> pure,
 }) {
   /// A call that never returns can keep subsequent host calls from
@@ -69,6 +70,9 @@ final class _ExportPlan(
   late final bool reentrant;
   late final bool serialized;
   late final Set<Declaration> ordered;
+
+  /// On x64 each entry takes and releases the plain Linux word lock itself.
+  bool get wordLocks => linux && inlineLocks && !reentrant;
 
   /// C can enter a body no Dart code calls directly in one frame.
   final entered = <Declaration, CEntry>{};
@@ -124,6 +128,7 @@ final class _ExportPlan(
       final CEntry entry = (
         prototype: _direct(abi) ? null : abi,
         mutex: exclusive && !observe ? exportMutex : null,
+        wordLock: wordLocks,
         reentrantHeap: heap && reentrant,
         rewinds: rewinds.contains(id),
       );
@@ -155,7 +160,9 @@ final class _CEntries(
   final wrappers = <Fragment>[];
 
   void standalone() {
-    if (plan.ordered.isNotEmpty) wrappers.add(_waitForOrder(platform));
+    if (plan.ordered.isNotEmpty) {
+      wrappers.add(_waitForOrder(platform, wordLock: plan.wordLocks));
+    }
     for (final MapEntry(key: target, value: name) in exports.entries) {
       final adapter = plan.adapters[target];
       if (adapter == null) {
@@ -195,6 +202,8 @@ final class _CEntries(
       target: count,
       exportLock: 1,
       exportUnlock: 1,
+      linuxContend: 1,
+      linuxWakeContender: 1,
       _waitToPublish: 1,
       abortProcess: 0,
     });
@@ -266,8 +275,13 @@ NativeObject _libraryObject(
     externals: {
       ...imports,
       if (entries.plan.serialized) ...[
-        entries.plan.service(exportLock),
-        entries.plan.service(exportUnlock),
+        if (entries.plan.wordLocks) ...[
+          entries.plan.service(linuxContend),
+          entries.plan.service(linuxWakeContender),
+        ] else ...[
+          entries.plan.service(exportLock),
+          entries.plan.service(exportUnlock),
+        ],
       ],
       if (heap != null) entries.plan.service(_tryLock),
       if (heap != null && entries.plan.reentrant) abortProcess.name,

@@ -31,6 +31,28 @@ int _skip(_Chain chain, int at) {
   return 0;
 }
 
+/// Bit `o` is set when every loop of [chain] stays within a line if the
+/// chain starts at offset `o` within a line.
+int _fitting(_Chain chain) {
+  final loops = <CodeSpan>[];
+  var offset = 0;
+  for (final f in chain) {
+    for (final (:start, :end) in f.loops) {
+      loops.add((start: offset + start, end: offset + end - 1));
+    }
+    offset += f.code.length;
+  }
+  var mask = 0;
+  for (var o = 0; o < codeLine; o++) {
+    if (loops.every(
+      (l) => (o + l.start) ~/ codeLine == (o + l.end) ~/ codeLine,
+    )) {
+      mask |= 1 << o;
+    }
+  }
+  return mask;
+}
+
 Iterable<_Chain> _chains(Iterable<Fragment> functions) sync* {
   var chain = <Fragment>[];
   for (final f in functions) {
@@ -44,38 +66,110 @@ Iterable<_Chain> _chains(Iterable<Fragment> functions) sync* {
 
 /// Let functions change places so that padding is needed only when no
 /// other function can fill the gap. Offsets in frame maps start from
-/// [anchor], so everything up to it keeps its place.
+/// [anchor], so everything up to it keeps its place. A function that
+/// [shares] the bytes of one placed before it adds none.
+///
+/// Two orders are worked out. One places each function as soon as its
+/// loops fit. The other keeps functions without loops or call maps, apart
+/// from the first, back to fill a gap before a loop. Moving a call map
+/// would lengthen the frame table between its neighbours. The text takes
+/// the order that needs fewer padding bytes.
 void _placeLoops(
   Iterable<Fragment> functions,
   BytesBuilder text,
   void Function(Fragment) place, {
   required String? anchor,
+  required Object? Function(Fragment) shares,
 }) {
-  final waiting = <_Chain>[];
-  var fixed = anchor != null;
-  for (final chain in _chains(functions)) {
-    if (!fixed && _skip(chain, text.length) != 0) {
-      waiting.add(chain);
-      continue;
-    }
+  final chains = _chains(functions).toList();
+  final eager = _arrange(chains, text.length, anchor, shares, fill: false);
+  final filled = _arrange(chains, text.length, anchor, shares, fill: true);
+  final plan = filled.padding < eager.padding ? filled : eager;
+  for (final (skip, chain) in plan.steps) {
+    // Nothing runs between functions. INT3 stops anything that would.
+    if (skip != 0) text.add(Uint8List(skip)..fillRange(0, skip, 0xcc));
     chain.forEach(place);
+  }
+}
+
+typedef _Plan = ({List<(int, _Chain)> steps, int padding});
+
+_Plan _arrange(
+  List<_Chain> chains,
+  int start,
+  String? anchor,
+  Object? Function(Fragment) shares, {
+  required bool fill,
+}) {
+  var at = start, padding = 0;
+  final seen = <Object>{}, steps = <(int, _Chain)>[];
+  int bytes(_Chain chain) {
+    final keys = <Object>{};
+    var n = 0;
+    for (final f in chain) {
+      final key = shares(f);
+      if (key == null || !seen.contains(key) && keys.add(key)) {
+        n += f.code.length;
+      }
+    }
+    return n;
+  }
+
+  void put(_Chain chain, [int skip = 0]) {
+    final n = bytes(chain);
+    for (final f in chain) {
+      if (shares(f) case final key?) seen.add(key);
+    }
+    padding += skip;
+    at += skip + n;
+    steps.add((skip, chain));
+  }
+
+  final waiting = <_Chain>[], fillers = <_Chain>[], fits = <_Chain, int>{};
+  var fixed = anchor != null;
+  for (final chain in chains) {
+    if (!fixed) {
+      if (fill &&
+          steps.isNotEmpty &&
+          chain.every((f) => f.loops.isEmpty && f.safepoints.isEmpty)) {
+        fillers.add(chain);
+        continue;
+      }
+      if (_skip(chain, at) != 0) {
+        waiting.add(chain);
+        continue;
+      }
+    }
+    put(chain);
     fixed = fixed && chain.every((f) => f.symbol != anchor);
     while (!fixed) {
-      final i = waiting.indexWhere((w) => _skip(w, text.length) == 0);
+      final i = waiting.indexWhere((w) => _skip(w, at) == 0);
       if (i < 0) break;
-      waiting.removeAt(i).forEach(place);
+      put(waiting.removeAt(i));
     }
   }
   while (waiting.isNotEmpty) {
     var best = 0;
     for (var i = 1; i < waiting.length; i++) {
-      if (_skip(waiting[i], text.length) < _skip(waiting[best], text.length)) {
-        best = i;
+      if (_skip(waiting[i], at) < _skip(waiting[best], at)) best = i;
+    }
+    final skip = _skip(waiting[best], at);
+    if (skip != 0 && fillers.isNotEmpty) {
+      // Only the line offset a filler ends at matters.
+      var ends = 0;
+      for (final w in waiting) {
+        ends |= fits[w] ??= _fitting(w);
+      }
+      final gap = fillers.indexWhere(
+        (f) => ends >> ((at + bytes(f)) % codeLine) & 1 != 0,
+      );
+      if (gap >= 0) {
+        put(fillers.removeAt(gap));
+        continue;
       }
     }
-    final next = waiting.removeAt(best), skip = _skip(next, text.length);
-    // Nothing runs between functions. INT3 stops anything that would.
-    text.add(Uint8List(skip)..fillRange(0, skip, 0xcc));
-    next.forEach(place);
+    put(waiting.removeAt(best), skip);
   }
+  fillers.forEach(put);
+  return (steps: steps, padding: padding);
 }

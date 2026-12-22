@@ -286,7 +286,18 @@ final class TextSection.take(
     if (aligned) {
       final anchor = frames?.anchor;
       final placed = definitions.containsKey(anchor);
-      _placeLoops(bodies, text, place, anchor: placed ? null : anchor);
+      _placeLoops(
+        bodies,
+        text,
+        place,
+        anchor: placed ? null : anchor,
+        shares: (f) =>
+            privateFunctions.contains(f.symbol) &&
+                f.code.isNotEmpty &&
+                !distinct.contains(f.symbol)
+            ? _PrivateBody(f)
+            : null,
+      );
     } else {
       bodies.forEach(place);
     }
