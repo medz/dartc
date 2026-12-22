@@ -114,7 +114,6 @@ extension on _Builder {
         target.staticType is DynamicType) {
       return _memberPlace(node, target, receiver, assignment);
     }
-    if (kind is _WeakHandle) return _propertyPlace(kind, receiver.word, index);
     if (kind is! _Memory && kind is! _Storage) {
       throw const _OutsideSlice();
     }

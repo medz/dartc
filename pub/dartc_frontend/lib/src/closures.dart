@@ -421,6 +421,7 @@ bool _isUnqualified(Identifier node) => switch (node.parent) {
   PrefixedIdentifier(:final identifier) => identifier != node,
   MethodInvocation(:final methodName, :final realTarget) =>
     methodName != node || realTarget == null,
+  ConstructorName() => false,
   _ => true,
 };
 

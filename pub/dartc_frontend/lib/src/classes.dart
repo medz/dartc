@@ -11,15 +11,12 @@ const _ownKinds = {
   'String',
   'Function',
   'Record',
-  'WeakReference',
-  'Expando',
-  'Finalizer',
 };
 
 bool _hasOwnKind(InterfaceElement element) =>
     element.library.isDartCore && _ownKinds.contains(element.name) ||
     '${element.library.uri}' == 'dart:ffi' ||
-    _isPrimitive(element);
+    _isPrimitive(element) && _Observer.of(element) == null;
 
 bool _isPrimitive(Element? element) =>
     element?.library?.uri.toString() ==
@@ -134,7 +131,10 @@ final class _Class(
   /// Where each field is. A field takes one word for each lane.
   late final fields = _layout();
   late final int size = fields.values.lastOrNull?.size ?? _reserved;
-  int get _reserved => parent?.size ?? (element is EnumElement ? 1 : 0);
+  int get _reserved =>
+      parent?.size ?? _observer?.size ?? (element is EnumElement ? 1 : 0);
+  late final _observer = _Observer.of(element);
+  late final InstanceEdges edges = (strong: references, weak: _observer?.weak);
 
   /// The slots that hold objects.
   late final references = [

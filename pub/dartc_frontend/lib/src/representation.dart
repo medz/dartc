@@ -80,14 +80,7 @@ extension on LibraryMir {
     }
     if (_ffi(type, 'DynamicLibrary')) return _Value.nativeLibrary;
     if (_ffi(type, 'NativeFinalizer')) return _WeakHandle(type);
-    if (!type.element.library.isDartCore) return null;
-    return switch (type.element.name) {
-      'WeakReference' || 'Expando' || 'Finalizer' =>
-        _objects.declared(type.typeArguments.single) == null
-            ? null
-            : _WeakHandle(type),
-      _ => null,
-    };
+    return null;
   }
 
   _Kind? _recordKind(RecordType type) {

@@ -12,7 +12,6 @@ List<LirFunction> _helpers(
   Set<String> called,
   int? lineBytes, {
   required bool direct,
-  required bool local,
   required int sites,
   GeneralTags? general,
 }) => [
@@ -38,11 +37,6 @@ List<LirFunction> _helpers(
       resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
       linux: target.system == .linux,
     ),
-  if (called.contains(_serviceSymbol(readProperty)))
-    propertyAccess(write: false),
-  if (called.contains(_serviceSymbol(updateProperty)))
-    propertyAccess(write: true, local: local),
-  if (called.contains(_serviceSymbol(detachEvents))) eventRemoval(local: local),
   if (called.contains(_serviceSymbol(consoleLine)))
     writeConsoleLine(lineBytes, linux: target.system == .linux),
   if (target.system == .linux &&
@@ -106,13 +100,15 @@ _Arguments _argumentsOf(MirFunction main) {
   _Callbacks callbacks, {
   required bool watches,
 }) {
-  final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
   final called = {
-    if (events) _serviceSymbol(nextAttachment),
     for (final f in code.fragments)
       for (final r in f.relocations) r.symbol,
   };
-  for (final symbol in [nativeAllocate.name, nativeFree.name]) {
+  for (final symbol in [
+    nativeAllocate.name,
+    nativeFree.name,
+    _serviceSymbol(enterKernel),
+  ]) {
     if (called.contains(symbol)) code.imports.add(symbol);
   }
   if (called.contains(_serviceSymbol(registerResource))) {
@@ -123,7 +119,6 @@ _Arguments _argumentsOf(MirFunction main) {
     target,
     called,
     mode: mode,
-    events: events,
     callbacks: callbacks,
     initial: initial,
     watches: watches,
@@ -144,7 +139,6 @@ _Arguments _argumentsOf(MirFunction main) {
     called,
     lineBytes,
     direct: mode == .direct,
-    local: layouts == null,
     sites: callbacks.count,
     general: general,
   );
@@ -345,7 +339,6 @@ LirFunction? _commandEntry(
   Target target,
   Set<String> called, {
   required _Arguments mode,
-  required bool events,
   required _Callbacks callbacks,
   required _Bindings? initial,
   required bool watches,
@@ -365,7 +358,6 @@ LirFunction? _commandEntry(
       single != null || called.contains(_serviceSymbol(postCallback));
   if (mode == .unused &&
       !ignoreBrokenPipes &&
-      !events &&
       !registered &&
       !local &&
       !resources &&
@@ -407,9 +399,8 @@ LirFunction? _commandEntry(
           single: single,
         )
       : invoke;
-  final end = events ? deliverEvents(builder, owner) : owner;
-  if (resources) end.add(CallDirect(closeResourcesAtExit, []));
-  end.end = Return(result);
+  if (resources) owner.add(CallDirect(closeResourcesAtExit, []));
+  owner.end = Return(result);
   return builder.finish();
 }
 

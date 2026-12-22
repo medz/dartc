@@ -89,8 +89,8 @@ extension on _Builder {
           types: node.typeArgumentTypes ?? const [],
           dynamicCall: type is! FunctionType,
         );
-      case final _WeakHandle kind:
-        return _eventCall(kind, receiver.word, name, list);
+      case _WeakHandle():
+        return _handleCall(receiver.word, name, list);
       case _Registration(:final action) when name == 'close':
         return _closeCallback(action);
       case _Value.nativeLibrary:
@@ -227,6 +227,9 @@ extension on _Builder {
   }) {
     final values = [receiver, for (final a in args) a.value];
     if (target.element.isExternal) {
+      if (_Observer.of(target.element.enclosingElement) != null) {
+        return _observing(target, values);
+      }
       if (!target.library.isInSdk && !_isPrimitive(target.element)) {
         throw const _OutsideSlice();
       }

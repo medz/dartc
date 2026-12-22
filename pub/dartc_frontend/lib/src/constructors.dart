@@ -46,6 +46,10 @@ extension on _Builder {
       final args = [for (final a in _arguments(list)) a.value];
       return _newMemory(type, c.name, args);
     }
+    if (_Observer.of(c.enclosingElement) != null) {
+      final cls = objects.at(scope.resolve(node.staticType!) as InterfaceType);
+      return _observe(cls, [for (final a in _arguments(list)) a.value]);
+    }
     final target = _Routine(c, [
       for (final t in (node.staticType as InterfaceType).typeArguments)
         scope.resolve(t),
@@ -265,13 +269,23 @@ extension on _Builder {
     parts.fields[base] = _as(value, parts.places[base]!.kind);
   }
 
+  ValueId _allocate(_Class cls) {
+    final edges = sources.layouts[cls.tag] = cls.edges;
+    objects.created.add(cls);
+    return _define(
+      NewInstance(
+        cls.tag,
+        cls.size,
+        storage: edges.strong.isEmpty && edges.weak == null
+            ? .unlessEscaping
+            : .heap,
+      ),
+    );
+  }
+
   /// A fresh object with [values], and null in its other fields.
   _Typed _newObject(_Class cls, Map<FieldElement, _Typed> values) {
-    sources.layouts[cls.tag] = (strong: cls.references, weak: null);
-    objects.created.add(cls);
-    final object = _define(
-      NewInstance(cls.tag, cls.size, storage: .unlessEscaping),
-    );
+    final object = _allocate(cls);
     for (final MapEntry(key: field, value: place) in cls.fields.entries) {
       if (values[field] case final value?) {
         _writeField(object, place, value);

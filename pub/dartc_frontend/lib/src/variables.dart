@@ -85,9 +85,7 @@ extension on _Builder {
   }
 
   _Typed _readVariable(Element v) {
-    if (v is! LocalVariableElement || !v.isLate) {
-      return _loadLocal(v);
-    }
+    if (v is! LocalVariableElement || !v.isLate) return _loadLocal(v);
     final slot = _localSlot(v), init = slot.initializer;
     return _readLate(
       slot,

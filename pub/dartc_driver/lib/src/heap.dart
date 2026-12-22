@@ -46,7 +46,6 @@ Set<Declaration> _collecting(Map<Declaration, MirFunction> bodies) {
   }
   final pending = [
     if (callers.containsKey(suspendNative)) suspendNative,
-    if (callers.containsKey(updateProperty)) updateProperty,
     ...allocatingStringServices.where(callers.containsKey),
     for (final MapEntry(key: id, value: body) in bodies.entries)
       if (body.blocks.any(

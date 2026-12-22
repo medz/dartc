@@ -7,6 +7,7 @@ Fragment? linuxLeaf(ElfMachine machine, String name, String label) {
     'pthread_mutex_trylock' => _atomic(machine, tryLock: true),
     'linux.exchange' => _atomic(machine, tryLock: false),
     'linux.clone' => _clone(machine),
+    'linux.enter' => _enter(machine),
     'memcpy' => _bytes(machine, fill: false),
     'memmove' => _bytes(machine, fill: false, overlap: true),
     'memset' => _bytes(machine, fill: true),
@@ -46,6 +47,34 @@ const _syscalls = {
 };
 const _exitGroup = _Call(94, 231);
 const _protect = _Call(226, 10);
+
+/// Any call of the kernel: its number and then six arguments, of which x86-64
+/// passes the last on the stack.
+TextSection _enter(ElfMachine machine) {
+  if (machine == .arm64) {
+    final a = Arm64Assembler()..mov(8, 0);
+    for (var i = 0; i < 6; i++) {
+      a.mov(i, i + 1);
+    }
+    a
+      ..supervisorCall()
+      ..ret();
+    return a.finish().text;
+  }
+  const ax = X64Assembler.rax, di = X64Assembler.rdi, si = X64Assembler.rsi;
+  const dx = X64Assembler.rdx, r8 = X64Assembler.r8, r9 = X64Assembler.r9;
+  final a = X64Assembler()
+    ..mov(ax, di)
+    ..mov(di, si)
+    ..mov(si, dx)
+    ..mov(dx, X64Assembler.rcx)
+    ..mov(X64Assembler.r10, r8)
+    ..mov(r8, r9)
+    ..load(r9, const Memory(X64Assembler.rsp, offset: 8))
+    ..syscall()
+    ..ret();
+  return a.finish().text;
+}
 
 /// The child has a new stack, so it cannot return through its parent.
 /// The second argument is both its initial SP and the worker record. Keep

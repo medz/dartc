@@ -34,7 +34,6 @@ enum _Value(@override final List<Lane> lanes) implements _Kind {
   free([.address]),
   aggregate([.address]),
 
-  /// The private state of a Stopwatch.
   nativeAddress([.address]),
   nativeLibrary([.address]),
   nativeCallback([.address]);

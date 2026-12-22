@@ -134,7 +134,9 @@ extension on _Builder {
     if (_nativePlace(node, null) case final place?) return place.read();
     final (source, member) = _selection(node);
     switch (member.element) {
-      case TopLevelFunctionElement() || LocalFunctionElement():
+      case TopLevelFunctionElement() ||
+          LocalFunctionElement() ||
+          MethodElement(isStatic: true):
         return _functionValue(node);
       case final GetterElement get when _ownerless(get):
         if (!_staticSource(source)) throw const _OutsideSlice();

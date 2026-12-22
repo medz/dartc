@@ -162,14 +162,7 @@ final class LoweringPlan._(
 /// the scalar worker table, must be local to the activation using it.
 bool _privateCalls(CallInputs inputs) {
   final collecting = inputs.closed.collecting;
-  const services = {
-    consoleLine,
-    decimalLine,
-    readProperty,
-    updateProperty,
-    detachEvents,
-    runRanges,
-  };
+  const services = {consoleLine, decimalLine, runRanges};
   for (final f in inputs.bodies) {
     if (f.signature.returnsLanes) return false;
     final tracked = collecting.contains(f.declaration);
@@ -182,8 +175,7 @@ bool _privateCalls(CallInputs inputs) {
           case ToGeneral(boxTag: _?) || JoinStrings() || WriteString():
           case NewInstance(storage: .heap) when !tracked:
           case StaticCall(:final target)
-              when (!tracked && collecting.contains(target)) ||
-                  (target == updateProperty && !collecting.contains(target)):
+              when !tracked && collecting.contains(target):
             return false;
           case NewCells():
             cells.add(id);
@@ -224,10 +216,7 @@ Map<Declaration, int>? _frameDestinations(CallInputs inputs, int available) {
     (id) => inputs[id]!.callees.where(local.contains),
   );
   if (order.length != local.length) return null;
-  final borrowed = {
-    if (collecting.contains(updateProperty))
-      updateProperty: heapFormat.allocationSize(3),
-  };
+  final borrowed = <Declaration, int>{};
   for (final id in order) {
     final f = inputs[id]!;
     var bytes = 0;

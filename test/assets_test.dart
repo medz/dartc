@@ -307,64 +307,59 @@ void main() {
                       ..writeAsBytesSync(File(library).readAsBytesSync()))
                     .path,
         };
-        for (final (backend, body) in [
-          ('ssa', ''),
-          ('legacy', '() async {}();'),
-        ]) {
-          final program = '${work.path}/$backend/program';
-          final built = await command([
-            source('''
+        final program = '${work.path}/ssa/program';
+        final built = await command([
+          source('''
 import 'dart:ffi';
 @Native<Int64 Function(Int64, Int64)>(assetId: 'add')
 external int add(int x, int y);
-void main() { $body print(add(2, 3)); }
+void main() { print(add(2, 3)); }
 '''),
-            '--asset',
-            'add=$library',
-            '--no-hooks',
-            '--report-backend',
-            '-o',
+          '--asset',
+          'add=$library',
+          '--no-hooks',
+          '--report-backend',
+          '-o',
+          program,
+        ]);
+        expect(built.output, startsWith('backend=ssa '));
+        final root = File(program).parent.resolveSymbolicLinksSync();
+        for (final (found, environment) in [
+          ('unrelated', {'DYLD_LIBRARY_PATH': '${work.path}/unrelated'}),
+          (
+            'placed',
+            {
+              'DYLD_LIBRARY_PATH':
+                  '@rpath:@loader_pathX:@loader_path/lib:${work.path}/same',
+            },
+          ),
+          ('same', {'DYLD_LIBRARY_PATH': '/none:${work.path}/same'}),
+          (
+            'suffix',
+            {
+              'DYLD_LIBRARY_PATH': '@loader_path/../suffix',
+              'DYLD_IMAGE_SUFFIX': '_debug',
+            },
+          ),
+        ]) {
+          final run = await Process.run(
             program,
-          ]);
-          expect(built.output, startsWith('backend=$backend '));
-          final root = File(program).parent.resolveSymbolicLinksSync();
-          for (final (found, environment) in [
-            ('unrelated', {'DYLD_LIBRARY_PATH': '${work.path}/unrelated'}),
-            (
-              'placed',
-              {
-                'DYLD_LIBRARY_PATH':
-                    '@rpath:@loader_pathX:@loader_path/lib:${work.path}/same',
-              },
-            ),
-            ('same', {'DYLD_LIBRARY_PATH': '/none:${work.path}/same'}),
-            (
-              'suffix',
-              {
-                'DYLD_LIBRARY_PATH': '@loader_path/../suffix',
-                'DYLD_IMAGE_SUFFIX': '_debug',
-              },
-            ),
-          ]) {
-            final run = await Process.run(
-              program,
-              const [],
-              environment: environment,
-            );
-            if (found == 'unrelated' || found == 'placed') {
-              expect((run.exitCode, run.stdout, run.stderr), (0, '5\n', ''));
-              continue;
-            }
-            expect((run.exitCode, run.stdout), (1, ''));
-            final path = found == 'same'
-                ? others[found]!
-                : '$root/lib/../../suffix/${others[found]!.split('/').last}';
-            expect(
-              run.stderr,
-              'Asset add: $path would replace $root/lib/$original '
-              'because of a DYLD_ variable.\n',
-            );
+            const [],
+            environment: environment,
+          );
+          if (found == 'unrelated' || found == 'placed') {
+            expect((run.exitCode, run.stdout, run.stderr), (0, '5\n', ''));
+            continue;
           }
+          expect((run.exitCode, run.stdout), (1, ''));
+          final path = found == 'same'
+              ? others[found]!
+              : '$root/lib/../../suffix/${others[found]!.split('/').last}';
+          expect(
+            run.stderr,
+            'Asset add: $path would replace $root/lib/$original '
+            'because of a DYLD_ variable.\n',
+          );
         }
       },
       tags: 'native',

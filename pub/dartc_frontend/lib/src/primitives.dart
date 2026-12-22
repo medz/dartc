@@ -348,6 +348,25 @@ extension on _Builder {
       ),
       'collections' => _integer(_define(StaticCall(countCollections, []))),
       'writeLine' => _writeLine(args.single.word),
+      'systemCall' when !sources.machine.isMacOS => _integer(
+        _define(
+          StaticCall(enterKernel, [
+            for (var i = 0; i < 7; i++) i < args.length ? word(i) : _literal(0),
+          ]),
+        ),
+      ),
+      'openLibrary' => _integer(
+        _define(
+          StaticCall(openLibrary, [
+            word(),
+            _literal(sources.foreign!.localBinding),
+          ]),
+        ),
+      ),
+      'findSymbol' => _integer(
+        _define(StaticCall(findSymbol, [word(), word(1)])),
+      ),
+      'closeLibrary' => _integer(_define(StaticCall(closeLibrary, [word()]))),
       _ => _doublePrimitive(name, args),
     };
   }

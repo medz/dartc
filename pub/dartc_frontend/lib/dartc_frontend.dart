@@ -361,25 +361,8 @@ final class LibraryMir(
   late final _byteList = _tag(heap: true);
   late final _references = _tag(heap: true);
   late final _words = _tag(heap: true);
-  late final _weakReference = _traced((
-    strong: const [],
-    weak: WeakFields.reference(0),
-  ));
-  late final _property = _traced((
-    strong: [propertyEntry.next],
-    weak: WeakFields.property(propertyEntry.key, propertyEntry.value),
-  ));
-  late final _finalizer = _traced((strong: [eventOwner.next], weak: null));
   late final _nativeFinalizer = _traced(const (strong: [], weak: null));
   late final _resource = _traced((strong: const [], weak: resourceFields));
-  late final _event = _traced((
-    strong: [eventEntry.next, eventEntry.token],
-    weak: WeakFields.event(
-      eventEntry.target,
-      eventEntry.detach,
-      eventEntry.owner,
-    ),
-  ));
 
   late final _objects = _Objects(this);
   late final _closures = _Closures(this);

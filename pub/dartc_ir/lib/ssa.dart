@@ -378,26 +378,17 @@ final class WeakFields {
   bool get dartEvent => slots.length == 3 && native == null;
 }
 
-/// An Expando and its successors each hold one conditional property.
-const propertyEntry = (key: 0, value: 1, next: 2);
-const readProperty = (library: 'dartc:runtime', name: 'readProperty');
-const updateProperty = (library: 'dartc:runtime', name: 'updateProperty');
-const propertyRead = CallSignature(references: {0, 1}, returnsReference: true);
-const propertyUpdate = CallSignature(references: {0, 1, 2});
-
 /// Write one UTF-8 string followed by a line feed in the root zone.
 const consoleLine = (library: 'dartc:runtime', name: 'consoleLine');
 const errorNumber = (library: 'dartc:runtime', name: 'errorNumber');
 const monotonicTime = (library: 'dartc:runtime', name: 'monotonicTime');
 const wallTime = (library: 'dartc:runtime', name: 'wallTime');
+
+/// Enters the kernel of Linux with a number and six arguments.
+const enterKernel = (library: 'linux', name: 'enter');
 const ticksPerSecond = 1000000000;
 
 const commandError = (library: 'dartc:runtime', name: 'commandError');
-
-/// The first field of either the owner or a registration is its successor.
-const eventOwner = (next: 0, callback: 1);
-const eventEntry = (next: 0, token: 1, target: 2, detach: 3, owner: 4);
-const detachEvents = (library: 'dartc:runtime', name: 'detachEvents');
 
 /// A native registration owns an untraced address and a charge. Neither
 /// the owner nor the key keeps the watched object alive.
