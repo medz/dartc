@@ -8,12 +8,18 @@ sealed class _Scope(
   final LibraryElement library,
 ) {
   /// [type] without type parameters or extension types, which are types of
-  /// the source only.
-  DartType resolve(DartType type) =>
-      (types.isEmpty
-              ? type
-              : substitute(type, parameters.sublist(0, types.length), types))
-          .extensionTypeErasure;
+  /// the source only. A narrowed type parameter gives the narrower type.
+  DartType resolve(DartType type) {
+    final own = types.isEmpty
+        ? type
+        : substitute(type, parameters.sublist(0, types.length), types);
+    final result = own.extensionTypeErasure;
+    if (narrowed(type) case final bound?) {
+      final other = resolve(bound);
+      if (!library.typeSystem.isSubtypeOf(result, other)) return other;
+    }
+    return result;
+  }
 }
 
 /// The body of a class, for what no function encloses.

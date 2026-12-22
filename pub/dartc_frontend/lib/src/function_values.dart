@@ -78,7 +78,7 @@ extension on _Builder {
         _code(_Routine(member.element as ExecutableElement, const [])),
       final ConstructorElement e => _constructorValue(
         e.baseElement,
-        node.staticType!,
+        constructorType(e.baseElement),
       ),
       _ => throw const _OutsideSlice(),
     };

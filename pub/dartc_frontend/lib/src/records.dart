@@ -1,5 +1,8 @@
 part of '../dartc_frontend.dart';
 
+/// Whether two values are equal, or identical.
+typedef _Sameness = ValueId Function(_Typed left, _Typed right);
+
 /// Records, held as the lanes of their fields.
 extension on _Builder {
   _Typed _recordLiteral(RecordLiteral literal) {
@@ -141,11 +144,12 @@ extension on _Builder {
 
   /// Two records are equal if they have the same shape and equal fields.
   /// [Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L705-L725)
-  ValueId _equalRecords(_Typed left, _Typed right) {
+  /// Whether two records have the same shape and fields that are the [same].
+  ValueId _sameRecords(_Typed left, _Typed right, _Sameness same) {
     final a = left.kind as _Record, b = right.kind as _Record;
     final x = _isNull(left), y = _isNull(right);
     ValueId fields() => a.shape == b.shape
-        ? _equalFields(_as(left, a.present), _as(right, b.present))
+        ? _sameFields(_as(left, a.present), _as(right, b.present), same)
         : _literal(0);
     if (x == null && y == null) return fields();
     final none = x ?? _literal(0), other = y ?? _literal(0);
@@ -156,13 +160,18 @@ extension on _Builder {
     ).word;
   }
 
-  ValueId _equalFields(_Typed left, _Typed right, [int from = 0]) {
+  ValueId _sameFields(
+    _Typed left,
+    _Typed right,
+    _Sameness same, [
+    int from = 0,
+  ]) {
     if (from == (left.kind as _Record).fields.length) return _literal(1);
-    final first = _equality(_fieldOf(left, from), _fieldOf(right, from));
+    final first = same(_fieldOf(left, from), _fieldOf(right, from));
     if (from + 1 == (left.kind as _Record).fields.length) return first;
     return _choose(
       first,
-      () => _boolean(_equalFields(left, right, from + 1)),
+      () => _boolean(_sameFields(left, right, same, from + 1)),
       () => _flag(false),
     ).word;
   }

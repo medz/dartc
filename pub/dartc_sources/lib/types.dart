@@ -14,7 +14,7 @@ import 'package:analyzer/src/dart/element/element.dart'
 import 'package:analyzer/src/dart/element/extensions.dart'
     show FormalParameterElementMixinExtension;
 import 'package:analyzer/src/dart/element/type.dart'
-    show FunctionTypeImpl, TypeImpl;
+    show FunctionTypeImpl, TypeImpl, TypeParameterTypeImpl;
 import 'package:analyzer/src/dart/element/type_algebra.dart' show Substitution;
 import 'package:analyzer/src/dart/element/type_system.dart' show TypeSystemImpl;
 import 'package:analyzer/src/dart/resolver/applicable_extensions.dart'
@@ -27,6 +27,10 @@ DartType substitute(
   List<TypeParameterElement> parameters,
   List<DartType> arguments,
 ) => Substitution.fromPairs2(parameters, arguments).substituteType(type);
+
+/// What a test narrowed a variable of the type parameter [type] to.
+DartType? narrowed(DartType type) =>
+    type is TypeParameterTypeImpl ? type.promotedBound : null;
 
 /// The type that stands for all types that mean the same as [type].
 /// [Normalization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/normalization.md)

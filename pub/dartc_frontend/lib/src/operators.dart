@@ -300,7 +300,9 @@ extension on _Builder {
     if ((_numbers(a), _numbers(b)) case (final x?, final y?)) {
       return _equalNumbers(left, x, right, y);
     }
-    if (a is _Record && b is _Record) return _equalRecords(left, right);
+    if (a is _Record && b is _Record) {
+      return _sameRecords(left, right, _equality);
+    }
     if (a == b && _comparesWords(a)) {
       return _define(WordEquals(left.word, right.word));
     }

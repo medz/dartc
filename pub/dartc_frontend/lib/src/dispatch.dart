@@ -271,15 +271,7 @@ extension on _Builder {
         _onTag(left, [c.tag], () => _exit(_invoke(m, .of(c.kind, a), b)));
       }
     }
-    for (final (:kind, :tag) in sources._shapes) {
-      _onTag(left, [tag], () {
-        _onTag(right, [tag], () {
-          final x = _unbox(a, kind), y = _unbox(b, kind);
-          _exit(_boolean(_equalFields(x, y)));
-        });
-        _exit(_flag(false));
-      });
-    }
+    _onRecords(a, b, left, right, _equality);
     final bound = sources._ask(
       () => [
         for (final t in closures.opened)
@@ -329,6 +321,26 @@ extension on _Builder {
         _exit(_flag(false));
       });
     }
+    _onRecords(a, b, left, right, _identical);
     _exit(_flag(false));
+  }
+
+  /// Leaves with whether [a] and [b] are the [same] if [a] is a record.
+  void _onRecords(
+    ValueId a,
+    ValueId b,
+    ValueId left,
+    ValueId right,
+    _Sameness same,
+  ) {
+    for (final (:kind, :tag) in sources._shapes) {
+      _onTag(left, [tag], () {
+        _onTag(right, [tag], () {
+          final x = _unbox(a, kind), y = _unbox(b, kind);
+          _exit(_boolean(_sameFields(x, y, same)));
+        });
+        _exit(_flag(false));
+      });
+    }
   }
 }
