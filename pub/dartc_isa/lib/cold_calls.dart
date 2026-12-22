@@ -26,6 +26,23 @@ extension ColdCalls on RegisterAllocation {
       (from: to, bits: null, to: from!),
   ];
 
+  /// The call that alone needs a frame, if it rarely runs. The frame is then
+  /// built before it and gone after it, and the other paths have none.
+  ValueId? _callWithFrame() {
+    if (_calls.length != 1 ||
+        saved.isNotEmpty ||
+        bufferBytes != 0 ||
+        _addressesFrame ||
+        [...incoming, ...locations.values].any((at) => !at.isRegister)) {
+      return null;
+    }
+    final call = _calls.single;
+    final block = function.blocks.firstWhere(
+      (b) => b.definitions.any((d) => d.$1 == call),
+    );
+    return block.cold && !block.catches(call) ? call : null;
+  }
+
   /// Notes that [live] are needed after [call]. The handler of a caught call
   /// finds only what the frame or a preserved register holds.
   void _interrupt(

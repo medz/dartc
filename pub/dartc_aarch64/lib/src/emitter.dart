@@ -50,7 +50,9 @@ final class FunctionEmitter(
         ? pageStarts
         : {...pageStarts, ...isolated.keys},
   );
-  late final _framed = _allocation.needsFrame;
+
+  /// Whether the function has its frame from the start to the end.
+  late final _framed = _allocation.needsFrame && _allocation.framedCall == null;
   late final _bufferBase = 8 * (_allocation.saved.length + _allocation.slots);
   late final _outgoing = _allocation.outgoingBytes;
   late final _extra =
@@ -101,7 +103,10 @@ final class FunctionEmitter(
       _flags = null;
       _labels[block.id.index] = _words.length;
       _moveAll(_arrivals(block.id));
-      if (i == 0) _enter();
+      if (i == 0) {
+        if (_framed) _enter();
+        _moveAll(_allocation.entryMoves);
+      }
       final definitions = block.definitions;
       for (var d = 0; d < definitions.length; d++) {
         final (id, operation) = definitions[d];
@@ -132,7 +137,7 @@ final class FunctionEmitter(
       _calls,
       addresses: _addresses,
       safepoints: _safepoints,
-      exit: _framed
+      exit: _allocation.needsFrame
           ? _allocation.frameExit(distance: _extra, frame: recordOffset)
           : null,
       handlers: handlers,
@@ -206,7 +211,7 @@ final class FunctionEmitter(
       for (final group in _savedGroups.skip(_folded ? 1 : 0)) {
         _words.add(_access(group, load: false));
       }
-    } else if (_framed) {
+    } else {
       _words
         ..add(pushFrame)
         ..add(addImmediate(frame, sp, 0));
@@ -216,7 +221,6 @@ final class FunctionEmitter(
       }
     }
     _reserve(_outgoing);
-    _moveAll(_allocation.entryMoves);
   }
 
   // Touch pages in order so a large frame meets the guard page.
@@ -248,7 +252,7 @@ final class FunctionEmitter(
               )
             : addImmediate(sp, sp, _extra + 16),
       );
-    } else if (_framed) {
+    } else {
       for (final group in _savedGroups) {
         _words.add(_access(group, load: true));
       }

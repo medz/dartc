@@ -106,7 +106,11 @@ void _coldCall() {
     for (final (:from, bits: _, :to) in aside.shelve(v(4))) (to, from),
   ]);
 
+  // The frame stands only around the call.
+  expect(aside.framedCall, v(4));
+
   final hot = plan(cold: false);
+  expect(hot.framedCall, isNull);
   expect(hot.saved, hasLength(2));
   expect(hot.shelve(v(4)), isEmpty);
 

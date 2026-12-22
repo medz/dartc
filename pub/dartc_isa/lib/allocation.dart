@@ -97,6 +97,7 @@ base class RegisterAllocation(
   var bufferBytes = 0, outgoingBytes = 0;
   bool get calls => _calls.isNotEmpty;
   bool _addressesFrame = false;
+  late final ValueId? framedCall = _callWithFrame();
   bool get needsFrame =>
       calls ||
       _addressesFrame ||

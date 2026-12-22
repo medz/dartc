@@ -583,6 +583,8 @@ The interfaces of the libraries leave these open.
 - An interpolation makes the text of each value in order and then copies all of
   them once. A [StringBuffer](pub/dartc_libraries/lib/core/string_buffer.dart)
   copies at each write into a block that doubles, and once more for the result.
+  A write takes the parts of an interpolation one by one, and the digits of an
+  int need no text of their own.
   It is for text of many parts, where joining again at each step would copy
   what is already there. A program that never uses it holds none of it.
 - [Random](pub/dartc_libraries/lib/math/random.dart) is an ordinary object whose
@@ -600,7 +602,8 @@ The interfaces of the libraries leave these open.
 ### Suspension
 
 A body that can stop is [split](pub/dartc_lowering/lib/src/suspension.dart)
-after the optimizer has seen it whole. Its call is an object with the function
+after the optimizer has seen it whole, and the parts are optimized once more.
+Its call is an object with the function
 that goes on, the number of the place and the values that the rest needs. Two
 values share a field if no place needs both, and what is cheap to make again
 is not kept. For `sync*` the
@@ -681,7 +684,9 @@ no more room than the call, not counting what [rarely runs](pub/dartc_libraries/
 or when no other call needs the body. Failures are found, and a library names
 the growth of its tables and buffers. A call there stays a call. A new object
 that [only calls take](pub/dartc_optimize/lib/src/local_objects.dart) brings
-their bodies with it, so that its fields become values. A loop
+their bodies with it, so that its fields become values. If a field holds a call
+that has stopped, the body that goes on comes too. An iterator over a generator
+is then no object, and the generator's variables are those of the loop. A loop
 stays a function where threads could run it or another function is equal to
 it, since the linker keeps one copy of those. The same rules apply to an imported constructor and a local one. A declaration with only an interface
 cannot be inlined. Native exports keep their ABI, and calls with an open set
@@ -786,7 +791,9 @@ the allocatable and preserved registers and the argument and result locations.
 The x64 emitter reserves RDX and RAX for a hardware divide and spills values
 live across a call when their register class has no preserved registers.
 A value that only [cold calls](pub/dartc_isa/lib/cold_calls.dart) interrupt may
-stay in a register that they change. Each of them stores and loads it.
+stay in a register that they change. Each of them stores and loads it. A single
+such call can also have the frame to itself, which the other paths then need
+not build. The tables of Windows allow a frame only from the start.
 
 AArch64 can write an add to a third register. On x64, LEA can compute a sum
 without overwriting either input. The two-operand IMUL needs one input in

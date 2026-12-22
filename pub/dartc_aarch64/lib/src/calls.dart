@@ -4,9 +4,10 @@ extension on FunctionEmitter {
   void _directCall(ValueId id, CallDirect site) {
     final CallDirect(:target, :arguments, :signature) = site;
     final tail = _allocation.tailCalls.contains(id);
+    if (id == _allocation.framedCall) _enter();
     _moveAll(_allocation.shelve(id));
     _moveAll(_allocation.argumentMoves(arguments, signature));
-    if (tail) _restoreFrame();
+    if (tail && _framed) _restoreFrame();
     if (lse && target == compareExchange) {
       _words.addAll(exchangeWord(lse: true));
       if (tail) _words.add(returnToLink);
@@ -18,6 +19,7 @@ extension on FunctionEmitter {
     if (tail) return;
     _moveAll(_allocation.resultMoves(id, signature));
     _moveAll(_allocation.unshelve(id));
+    if (id == _allocation.framedCall) _restoreFrame();
   }
 
   void _indirectCall(ValueId id, CallAddress site) {
@@ -28,11 +30,13 @@ extension on FunctionEmitter {
       site,
       signature.indirectResult ? _right : 8,
     );
+    if (id == _allocation.framedCall) _enter();
     _moveAll(_allocation.shelve(id));
     _moveAll(moves);
     _words.add(callRegister(target));
     _return(id);
     _moveAll(_allocation.resultMoves(id, signature));
     _moveAll(_allocation.unshelve(id));
+    if (id == _allocation.framedCall) _restoreFrame();
   }
 }

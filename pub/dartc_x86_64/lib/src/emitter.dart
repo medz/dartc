@@ -62,7 +62,11 @@ final class _Emitter(
   late final bytes =
       (8 * (_savedWords + alloc.slots) + alloc.bufferBytes + 15) & -16;
   late final localBytes = bytes - 8 * _savedWords;
-  late final framed = alloc.needsFrame;
+
+  /// Whether the function has its frame from the start to the end, as the
+  /// tables of Windows describe it.
+  late final framed =
+      alloc.needsFrame && (abi == .windows || alloc.framedCall == null);
 
   /// The instructions that build the frame.
   final _steps = <FrameStep>[];
@@ -74,7 +78,8 @@ final class _Emitter(
   var _returned = 0;
 
   Fragment emit(String symbol) {
-    _enter();
+    if (framed) _enter();
+    _moveAll(alloc.entryMoves);
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
       _zero = null;
@@ -290,12 +295,13 @@ final class _Emitter(
         :final signature,
         :final variadic,
       ):
+        if (!framed && id == alloc.framedCall) _enter();
         _moveAll(alloc.shelve(id));
         _moveAll(alloc.argumentMoves(arguments, signature));
         if (target == compareExchange) {
           a._exchangeWord();
           if (alloc.tailCalls.contains(id)) {
-            _leave();
+            if (framed) _leave();
             a.ret();
           } else {
             _called(id, signature);
@@ -304,7 +310,7 @@ final class _Emitter(
         }
         if (variadic) _nameFloats(signature);
         if (alloc.tailCalls.contains(id)) {
-          _leave();
+          if (framed) _leave();
           a.tailCall(symbolOf(target));
           return;
         }
@@ -479,7 +485,7 @@ final class _Emitter(
           // Restoring the saved bank and returning take at least five
           // bytes, even when two pops need no stack adjustment.
           if (alloc.saved.isNotEmpty) a.bind(_epilogue = CodeLabel());
-          _leave();
+          if (framed) _leave();
           a.ret();
         }
       case Jump(:final edge):

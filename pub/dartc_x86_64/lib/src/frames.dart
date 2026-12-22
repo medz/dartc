@@ -8,22 +8,19 @@ const _pageBytes = 4096, _listedPages = 4;
 /// the storage that callees borrow.
 extension on _Emitter {
   void _enter() {
-    if (framed) {
-      _steps.add(a._pushed(_fp));
-      a.mov(_fp, _sp);
-      final vectors = _vectors.length * _vectorBytes;
-      if (vectors != 0) _steps.add(a._reserved(vectors));
-      for (final r in _saved) {
-        _steps.add(a._pushed(r));
-      }
-      _reserve();
-      for (final (i, r) in _vectors.indexed) {
-        final at = _vectorAt(i);
-        a.storeVector(r - _xmm, at);
-        _steps.add(VectorStep(a.offset, r - _xmm, bytes + at.offset));
-      }
+    _steps.add(a._pushed(_fp));
+    a.mov(_fp, _sp);
+    final vectors = _vectors.length * _vectorBytes;
+    if (vectors != 0) _steps.add(a._reserved(vectors));
+    for (final r in _saved) {
+      _steps.add(a._pushed(r));
     }
-    _moveAll(alloc.entryMoves);
+    _reserve();
+    for (final (i, r) in _vectors.indexed) {
+      final at = _vectorAt(i);
+      a.storeVector(r - _xmm, at);
+      _steps.add(VectorStep(a.offset, r - _xmm, bytes + at.offset));
+    }
   }
 
   static const _vectorBytes = 16;
@@ -57,7 +54,6 @@ extension on _Emitter {
   }
 
   void _leave() {
-    if (!framed) return;
     for (final (i, r) in _vectors.indexed) {
       a.loadVector(r - _xmm, _vectorAt(i));
     }
