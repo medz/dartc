@@ -14,10 +14,10 @@ part 'src/throws.dart';
 typedef Declaration = ({String library, String name});
 
 /// Identifies a definition or parameter within a function.
-extension type const ValueId(int index) {}
+extension type const ValueId(int index) implements Object {}
 
 /// Identifies a control-flow destination within a function.
-extension type const BlockId(int index) {}
+extension type const BlockId(int index) implements Object {}
 
 /// How a product that the libraries add to a term is rounded. The operators of
 /// double round each step.
@@ -162,16 +162,23 @@ final class FunctionBody<O extends Operation>(
 
   /// The blocks, what defines each value and the blocks with an edge to each
   /// one, once for each edge.
-  late final BlockTable<BasicBlock<O>> blockTable = _blockTable();
+  late final BlockTable<BasicBlock<O>> blockTable = tableOf(blocks);
   late final ValueTable<O> operations = _operations();
   late final BlockTable<List<BasicBlock<O>>> incoming = _incoming();
 
-  BlockTable<BasicBlock<O>> _blockTable() {
-    final table = BlockTable<BasicBlock<O>>(blockLimit);
+  /// The blocks that read each value.
+  late final Map<ValueId, Set<BlockId>> readers = _readers();
+
+  Map<ValueId, Set<BlockId>> _readers() {
+    final readers = <ValueId, Set<BlockId>>{};
     for (final b in blocks) {
-      table[b.id] = b;
+      void read(ValueId v) => (readers[v] ??= {}).add(b.id);
+      for (final (_, op) in b.definitions) {
+        op.inputs.forEach(read);
+      }
+      b.end.inputs.forEach(read);
     }
-    return table;
+    return readers;
   }
 
   ValueTable<O> _operations() {

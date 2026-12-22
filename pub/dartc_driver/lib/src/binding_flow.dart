@@ -25,74 +25,41 @@ Map<Declaration, MirFunction> _bindReads(
     }
   }
   if (observed.isEmpty) return bodies;
-  final out = _bindingsOnReturn(bodies, observed, calls);
-  final entries = <Declaration, Set<Declaration>>{};
+  final flow = _BindingFlow(bodies, observed)..findReturns(calls);
+  final entries = <Declaration, _Bound>{};
   final pending = _Pending(const []);
-  void enter(Declaration id, Set<Declaration> bound) {
+  void enter(Declaration id, _Bound bound) {
     if (!bodies.containsKey(id)) return;
-    if (_meet(entries, id, bound)) pending.add(id);
+    final prior = entries[id];
+    if (prior == null) entries[id] = _Bound.of(bound);
+    if (prior == null || prior.meet(bound)) pending.add(id);
   }
 
   for (final root in roots) {
-    enter(root, const {});
+    enter(root, flow.nothing);
   }
   while (pending.isNotEmpty) {
     final id = pending.next();
-    _bindingFlow(bodies[id]!, entries[id]!, out, observed, (op, bound) {
+    flow.follow(bodies[id]!, entries[id]!, (_, op, bound) {
       if (op case FunctionOp(:final named)) {
         for (final target in named) {
-          enter(target, const {});
+          enter(target, flow.nothing);
         }
       }
-      if (op is StaticCall &&
-          !(observed.contains(op.target) && bound.contains(op.target))) {
+      if (op is StaticCall && !flow.binds(op, bound)) {
         // A throw also leads to the report of an object that nothing catches.
         for (final target in op.callees) {
           enter(target, bound);
         }
       }
-      return op;
+      return false;
     });
   }
   return {
     for (final body in bodies.values)
       if (entries[body.declaration] case final bound?)
-        body.declaration: _bindingFlow(body, bound, out, observed, (op, at) {
-          if (op case StaticCall(:final target)
-              when observed.contains(target) && at.contains(target)) {
-            return ReadBinding(lazy[target]!);
-          }
-          return op;
-        }).body,
+        body.declaration: flow.read(body, bound, lazy),
   };
-}
-
-Map<Declaration, Set<Declaration>> _bindingsOnReturn(
-  Map<Declaration, MirFunction> bodies,
-  Set<Declaration> observed,
-  Map<Declaration, Set<Declaration>> calls,
-) {
-  final users = _callers(calls);
-  final out = <Declaration, Set<Declaration>>{
-    for (final id in bodies.keys) id: {},
-  };
-  for (final component in _calleeFirst(calls, users)) {
-    final pending = _Pending(component);
-    while (pending.isNotEmpty) {
-      final id = pending.next();
-      final bound = _bindingFlow(
-        bodies[id]!,
-        const {},
-        out,
-        observed,
-        (op, _) => op,
-      ).bound;
-      if (bound.length == out[id]!.length) continue;
-      out[id] = bound;
-      (users[id] ?? const {}).where(component.contains).forEach(pending.add);
-    }
-  }
-  return out;
 }
 
 /// Bodies to look at again, first come first served, each at most once.
@@ -250,73 +217,171 @@ int? _integerValue(MirOp op, int? Function(ValueId) read) => switch (op) {
   _ => null,
 };
 
-bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
-  final prior = entries[key];
-  if (prior == null) {
-    entries[key] = {...bound};
-    return true;
+/// Some of the getters that the flow observes, by their numbers.
+extension type _Bound._(Uint32List _words) implements Object {
+  new(int count) : this._(Uint32List((count + 31) >> 5));
+  new of(_Bound other) : this._(.fromList(other._words));
+
+  bool contains(int i) => _words[i >> 5] >> (i & 31) & 1 != 0;
+  void add(int i) => _words[i >> 5] |= 1 << (i & 31);
+
+  void addAll(_Bound other) {
+    for (var i = 0; i < _words.length; i++) {
+      _words[i] |= other._words[i];
+    }
   }
-  final length = prior.length;
-  prior.retainAll(bound);
-  return prior.length != length;
+
+  /// Keeps those that [other] has too, and tells whether any was not.
+  bool meet(_Bound other) {
+    var changed = false;
+    for (var i = 0; i < _words.length; i++) {
+      final common = _words[i] & other._words[i];
+      changed |= common != _words[i];
+      _words[i] = common;
+    }
+    return changed;
+  }
 }
 
 /// Binding is monotone. A back edge to a dominating header can only add
 /// facts to those true on entry, so the first iteration determines the meet.
 /// A write matters here only when some body can invoke that getter.
-({Set<Declaration> bound, MirFunction body}) _bindingFlow(
-  MirFunction body,
-  Set<Declaration> entry,
-  Map<Declaration, Set<Declaration>> out,
-  Set<Declaration> observed,
-  MirOp Function(MirOp, Set<Declaration>) visit,
+final class _BindingFlow(
+  final Map<Declaration, MirFunction> _bodies,
+  Iterable<Declaration> observed,
 ) {
-  final inputs = {
-    body.blocks.first.id: {...entry},
+  final Map<Declaration, int> _numbers = {
+    for (final (i, getter) in observed.indexed) getter: i,
   };
-  final blocks = <BasicBlock<MirOp>>[];
-  Set<Declaration>? returns;
-  for (final block in body.blocks) {
-    final at = inputs[block.id];
-    if (at == null) continue;
-    var thrown = at;
-    final visited = block.replacing((id, op) {
-      // A call that throws can stop before it binds anything.
-      if (block.catches(id)) thrown = {...at};
-      final next = visit(op, at);
-      switch (op) {
-        case StaticCall(:final target):
-          if (observed.contains(target)) {
-            at.add(target);
-          } else if (out[target] case final bound?) {
-            at.addAll(bound);
-          }
-        case WriteBinding(:final word) when observed.contains(word.getter):
-          at.add(word.getter);
-        default:
-          break;
-      }
-      return next;
-    });
-    // A read of a word throws nothing, so it leaves its handler.
-    final end = switch (block.end) {
-      Catch(:final next) when !visited.definitions.last.$2.effects.calls =>
-        Jump(next),
-      final end => end,
-    };
-    if (end is Return) {
-      (returns ??= {...at}).retainAll(at);
-    } else {
-      for (final edge in end.edges) {
-        if (edge.block.index <= block.id.index) continue;
-        final caught = switch (end) {
-          Catch(:final handler) => edge == handler,
-          _ => false,
-        };
-        _meet(inputs, edge.block, caught ? thrown : at);
+  late final nothing = _Bound(_numbers.length);
+
+  /// What each body binds on every return.
+  late final _returns = {for (final id in _bodies.keys) id: nothing};
+
+  /// The operations of each block that bind something or name a function.
+  late final _steps = {
+    for (final MapEntry(key: id, value: body) in _bodies.entries)
+      id: [
+        for (final b in body.blocks) [...b.definitions.where(_matters)],
+      ],
+  };
+
+  bool _matters((ValueId, MirOp) definition) => switch (definition.$2) {
+    WriteBinding(:final word) => _numbers.containsKey(word.getter),
+    final op => op.callees.isNotEmpty,
+  };
+
+  void findReturns(Map<Declaration, Set<Declaration>> calls) {
+    final users = _callers(calls);
+    for (final component in _calleeFirst(calls, users)) {
+      final pending = _Pending(component);
+      while (pending.isNotEmpty) {
+        final id = pending.next();
+        final (:returns, reached: _) = follow(
+          _bodies[id]!,
+          nothing,
+          (_, _, _) => false,
+        );
+        if (returns == null || !_Bound.of(returns).meet(_returns[id]!)) {
+          continue;
+        }
+        _returns[id] = returns;
+        (users[id] ?? const {}).where(component.contains).forEach(pending.add);
       }
     }
-    blocks.add(identical(end, block.end) ? visited : visited.changed(end: end));
   }
-  return (bound: returns ?? const {}, body: body.withBlocks(blocks));
+
+  /// Whether [call] runs a getter that is [bound].
+  bool binds(StaticCall call, _Bound bound) => switch (_numbers[call.target]) {
+    final i? => bound.contains(i),
+    null => false,
+  };
+
+  /// Goes through [body], which starts with what [entry] has. [reads] sees
+  /// what is bound before each step and tells whether a read of a word can take
+  /// its place. The result has what is bound on every return and at the start
+  /// of each block that a path reaches.
+  ({_Bound? returns, BlockTable<_Bound> reached}) follow(
+    MirFunction body,
+    _Bound entry,
+    bool Function(ValueId, MirOp, _Bound) reads,
+  ) {
+    final reached = BlockTable<_Bound>(body.blockLimit);
+    reached[body.blocks.first.id] = _Bound.of(entry);
+    _Bound? returns;
+    final steps = _steps[body.declaration]!;
+    for (final (i, block) in body.blocks.indexed) {
+      final at = reached[block.id];
+      if (at == null) continue;
+      var thrown = at, end = block.end;
+      for (final (id, op) in steps[i]) {
+        // A call that throws can stop before it binds anything.
+        final caught = block.catches(id);
+        if (caught) thrown = _Bound.of(at);
+        // A read of a word throws nothing, so it leaves its handler.
+        if (reads(id, op, at) && caught) end = Jump((end as Catch).next);
+        _bind(op, at);
+      }
+      if (end is Return) {
+        returns == null ? returns = at : returns.meet(at);
+      }
+      for (final edge in end.edges) {
+        if (edge.block.index <= block.id.index) continue;
+        final arriving = end is Catch && edge == end.handler ? thrown : at;
+        if (reached[edge.block] case final prior?) {
+          prior.meet(arriving);
+        } else {
+          reached[edge.block] = _Bound.of(arriving);
+        }
+      }
+    }
+    return (returns: returns, reached: reached);
+  }
+
+  void _bind(MirOp op, _Bound at) {
+    switch (op) {
+      case StaticCall(:final target):
+        if (_numbers[target] case final i?) {
+          at.add(i);
+        } else if (_returns[target] case final bound?) {
+          at.addAll(bound);
+        }
+      case WriteBinding(:final word):
+        at.add(_numbers[word.getter]!);
+      default:
+        break;
+    }
+  }
+
+  /// [body] with reads of the words in place of the calls that find them bound.
+  MirFunction read(
+    MirFunction body,
+    _Bound entry,
+    Map<Declaration, BindingWord?> lazy,
+  ) {
+    final found = <ValueId>{};
+    final (returns: _, :reached) = follow(body, entry, (id, op, bound) {
+      final reads = op is StaticCall && binds(op, bound);
+      if (reads) found.add(id);
+      return reads;
+    });
+    MirOp replaced(ValueId id, MirOp op) =>
+        found.contains(id) ? ReadBinding(lazy[(op as StaticCall).target]!) : op;
+    return body.withBlocks([
+      for (final b in body.blocks)
+        if (reached[b.id] != null)
+          if (found.isEmpty)
+            b
+          else
+            b
+                .replacing(replaced)
+                .changed(
+                  end: switch (b.end) {
+                    Catch(:final call, :final next) when found.contains(call) =>
+                      Jump(next),
+                    final end => end,
+                  },
+                ),
+    ]);
+  }
 }

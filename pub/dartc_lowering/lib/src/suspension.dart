@@ -75,6 +75,11 @@ final class _Split(final MirFunction body, final int classTag) {
   /// one. The graph has no edge for that.
   final _blocks = <BasicBlock<MirOp>>[];
   final _resumptions = <_Resumption>[];
+
+  /// The state that each block leaves behind, and where the body goes on.
+  late final _after = {
+    for (final (i, r) in _resumptions.indexed) r.from: (state: i + 1, next: r),
+  };
   final _live = <BlockId, Set<ValueId>>{};
 
   /// The field of each value that the activation keeps.
@@ -160,7 +165,6 @@ final class _Split(final MirFunction body, final int classTag) {
           ?_resumer,
         },
     };
-    final after = {for (final r in _resumptions) r.from: r};
     for (final b in _blocks) {
       _live[b.id] = {
         for (final (_, op) in b.definitions) ...op.inputs,
@@ -171,7 +175,7 @@ final class _Split(final MirFunction body, final int classTag) {
       changed = false;
       for (final b in _blocks.reversed) {
         final live = _live[b.id]!, size = live.length;
-        final resumption = after[b.id];
+        final resumption = _after[b.id]?.next;
         final needed = [
           for (final edge in b.end.edges) ..._live[edge.block]!,
           if (resumption != null)
@@ -205,8 +209,15 @@ final class _Split(final MirFunction body, final int classTag) {
       return next++;
     }
 
-    final kept = {for (final r in _resumptions) ...r.kept};
-    final shared = <int, Set<ValueId>>{};
+    // The suspensions that need each value, and by field those that need any
+    // of its values.
+    final kept = <ValueId, Set<int>>{};
+    for (final (i, r) in _resumptions.indexed) {
+      for (final value in r.kept) {
+        (kept[value] ??= {}).add(i);
+      }
+    }
+    final shared = <int, Set<int>>{};
     final used = {
       for (final b in _blocks) ...[
         for (final (_, op) in b.definitions) ...op.inputs,
@@ -220,28 +231,28 @@ final class _Split(final MirFunction body, final int classTag) {
     final arguments = body.parameters.take(body.parameters.length - 1);
     for (final p in arguments.where(used.contains)) {
       slots[p] = fresh(p);
-      if (kept.contains(p) && !entered) {
+      if (kept.containsKey(p) && !entered) {
         _fixed.add(p);
       } else {
-        shared[slots[p]!] = {p};
+        shared[slots[p]!] = {...?kept[p]};
       }
     }
-    for (final value in kept) {
+    final traced = <int>{...references};
+    for (final MapEntry(key: value, value: points) in kept.entries) {
       if (slots.containsKey(value)) continue;
-      final traced = _references.contains(value);
-      final slot = shared.keys
-          .where(
-            (slot) =>
-                references.contains(slot) == traced &&
-                !shared[slot]!.any(
-                  (other) => _resumptions.any(
-                    (r) => r.kept.contains(value) && r.kept.contains(other),
-                  ),
-                ),
-          )
-          .firstOrNull;
-      slots[value] = slot ?? fresh(value);
-      (shared[slots[value]!] ??= {}).add(value);
+      final isTraced = _references.contains(value);
+      final slot = slots[value] =
+          shared.entries
+              .where(
+                (field) =>
+                    traced.contains(field.key) == isTraced &&
+                    !points.any(field.value.contains),
+              )
+              .firstOrNull
+              ?.key ??
+          fresh(value);
+      if (isTraced) traced.add(slot);
+      (shared[slot] ??= {}).addAll(points);
     }
     size = next;
   }
@@ -426,8 +437,8 @@ final class _Resumer(final _Split split) {
         (value, op),
       for (final (value, op) in block.definitions) (value, op.withInputs(use)),
     ];
-    for (final (i, r) in split._resumptions.indexed) {
-      if (r.from == id) _suspend(definitions, i + 1, r.kept, use);
+    if (split._after[id] case (:final state, :final next)?) {
+      _suspend(definitions, state, next.kept, use);
     }
     return BasicBlock(
       id,

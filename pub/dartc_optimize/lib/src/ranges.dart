@@ -44,11 +44,13 @@ MirFunction _decideRanges(MirFunction body) {
 /// Drop scalars that nothing uses. Returns, branches and arguments
 /// on every outgoing edge are uses, including those on back edges.
 List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
-  final tests = <ValueId, MirOp>{}, pending = <ValueId>[];
+  final tests = ValueTable<MirOp>(), pending = <ValueId>[];
+  var unread = 0;
   for (final b in blocks) {
     for (final (v, op) in b.definitions) {
       if (op is ScalarOp) {
         tests[v] = op;
+        unread++;
       } else {
         pending.addAll(op.inputs);
       }
@@ -61,9 +63,12 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
   }
   while (pending.isNotEmpty) {
     final op = tests.remove(pending.removeLast());
-    if (op != null) pending.addAll(op.inputs);
+    if (op != null) {
+      pending.addAll(op.inputs);
+      unread--;
+    }
   }
-  if (tests.isEmpty) return blocks;
+  if (unread == 0) return blocks;
   bool unused((ValueId, MirOp) definition) => tests.containsKey(definition.$1);
   return [
     for (final b in blocks)

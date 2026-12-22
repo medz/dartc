@@ -120,6 +120,19 @@ final class _Lowering(
 
   late final _dominators = function.dominators;
 
+  /// Where each object is known to have so many fields.
+  late final _accesses = () {
+    final accesses = <ValueId, List<({BlockId block, int size})>>{};
+    for (final b in function.blocks) {
+      for (final (_, op) in b.definitions) {
+        if (op case FieldAccess(:final receiver, :final size)) {
+          (accesses[receiver] ??= []).add((block: b.id, size: size));
+        }
+      }
+    }
+    return accesses;
+  }();
+
   /// Arms whose work their branch already does.
   final _absorbed = <BlockId>{};
 

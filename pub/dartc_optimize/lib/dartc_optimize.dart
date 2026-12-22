@@ -178,8 +178,8 @@ bool _selectable(BasicBlock<MirOp> block) => switch (block.definitions) {
   _ => false,
 };
 
-Map<ValueId, int> _useCounts(MirFunction body) {
-  final counts = <ValueId, int>{};
+ValueTable<int> _useCounts(MirFunction body) {
+  final counts = ValueTable<int>(body.valueLimit);
   void read(ValueId id) => counts[id] = (counts[id] ?? 0) + 1;
   for (final b in body.blocks) {
     for (final (_, op) in b.definitions) {
@@ -338,8 +338,8 @@ List<BasicBlock<MirOp>> _joinBlocks(
   List<BasicBlock<MirOp>> live,
   Map<ValueId, ValueId> aliases,
 ) {
-  final byId = {for (final b in live) b.id: b};
-  final entries = <BlockId, int>{live.first.id: 1};
+  final byId = tableOf(live), entries = BlockTable<int>();
+  entries[live.first.id] = 1;
   for (final b in live) {
     for (final e in b.end.edges) {
       entries[e.block] = (entries[e.block] ?? 0) + 1;
@@ -373,17 +373,22 @@ BasicBlock<MirOp> _continued(
 }
 
 List<BasicBlock<MirOp>> _reachable(List<BasicBlock<MirOp>> blocks) {
-  final byId = {for (final b in blocks) b.id: b};
-  final live = <BlockId>{}, pending = [blocks.first.id];
+  final byId = tableOf(blocks), live = BlockTable<BasicBlock<MirOp>>();
+  final pending = [blocks.first.id];
+  var count = 0;
   while (pending.isNotEmpty) {
     final id = pending.removeLast();
-    if (live.add(id)) pending.addAll(byId[id]!.end.edges.map((e) => e.block));
+    if (live[id] != null) continue;
+    count++;
+    for (final edge in (live[id] = byId[id]!).end.edges) {
+      pending.add(edge.block);
+    }
   }
-  return live.length == blocks.length
+  return count == blocks.length
       ? blocks
       : [
           for (final b in blocks)
-            if (live.contains(b.id)) b,
+            if (live[b.id] != null) b,
         ];
 }
 

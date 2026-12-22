@@ -40,6 +40,13 @@ base class RegisterAllocation(
     for (final block in function.blocks) block.id: block.parameters,
   };
   late final _dominators = function.dominators;
+
+  /// The calls in each block that can collect.
+  late final _collections = {
+    for (final b in function.blocks)
+      if (b.definitions.any(_collects))
+        b.id: [for (final (id, _) in b.definitions.where(_collects)) id],
+  };
   final constants = <ValueId, int>{};
   final comparisons = <ValueId, CompareI64>{};
   late final Map<ValueId, int> displacements;
@@ -430,7 +437,7 @@ base class RegisterAllocation(
 
   /// Where [value] is without a register. A word that came on the stack can
   /// stay there. A stack map names references only below the frame record.
-  Location _memoryFor(ValueId value, List<ValueId> others) {
+  Location _memoryFor(ValueId value, Iterable<ValueId> others) {
     final i = references.contains(value)
         ? -1
         : function.parameters.indexOf(value);
@@ -441,7 +448,7 @@ base class RegisterAllocation(
 
   /// A slot no value in [others] holds: preferably one a value passed to or
   /// from [value] along an edge holds, which leaves the edge nothing to move.
-  int _slotFor(ValueId value, List<ValueId> others) {
+  int _slotFor(ValueId value, Iterable<ValueId> others) {
     final busy = {
       for (final other in others)
         if (_slotOf(other) case final slot?) ...{
@@ -540,37 +547,47 @@ base class RegisterAllocation(
   /// Values live across a call can use preserved registers unless their
   /// frame must describe them after control has passed to a native caller.
   void _scan(Set<ValueId>? slotRoots) {
-    final active = <ValueId>[];
+    final active = <ValueId>[], inMemory = <ValueId>[];
     for (final value in _scanOrder()) {
       if (locations.containsKey(value)) continue;
       final start = _first[value.index];
-      active.removeWhere((other) => _last[other.index] < start);
+      bool ended(ValueId other) => _last[other.index] < start;
+      active.removeWhere(ended);
+      inMemory.removeWhere(ended);
       final others = active.where((other) => _meet(value, other)).toList();
+      // Only a value that needs a slot has to know these.
+      final all = others.followedBy(inMemory.where((v) => _meet(value, v)));
       if (slotRoots?.contains(value) == true) {
-        locations[value] = .inSlot(_slotFor(value, others));
-        active.add(value);
+        locations[value] = .inSlot(_slotFor(value, all));
+        inMemory.add(value);
         continue;
       }
       final pool = _poolOf(value), busy = _busy(value, others);
       final fixed = _divided(value);
-      final register =
-          (_interruptions.containsKey(value) && !_preserve.contains(value)
-              ? _interruptedRegister(value, pool, busy)
-              : _registerFor(value, pool, busy)) ??
-          _evict(value, pool.where((r) => !fixed.contains(r)), others);
+      var register =
+          _interruptions.containsKey(value) && !_preserve.contains(value)
+          ? _interruptedRegister(value, pool, busy)
+          : _registerFor(value, pool, busy);
       if (register == null) {
-        locations[value] = _memoryFor(value, others);
-      } else {
-        _take(value, register, others);
+        register = _evict(value, pool.where((r) => !fixed.contains(r)), others);
+        bool isOut(ValueId other) => !locations[other]!.isRegister;
+        inMemory.addAll(active.where(isOut));
+        active.removeWhere(isOut);
       }
-      active.add(value);
+      if (register == null) {
+        locations[value] = _memoryFor(value, all);
+        inMemory.add(value);
+      } else {
+        _take(value, register, all);
+        active.add(value);
+      }
     }
     saved.sort();
   }
 
   /// Keeps [value] in [register], which the function saves if its caller
   /// needs it, and gives it a slot if a cold call changes the register.
-  void _take(ValueId value, int register, List<ValueId> others) {
+  void _take(ValueId value, int register, Iterable<ValueId> others) {
     locations[value] = .inRegister(register);
     if (registers.preserves(register)) {
       if (!saved.contains(register)) saved.add(register);

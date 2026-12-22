@@ -31,8 +31,8 @@ final class _WithNumber(
 final class _Numbers(final MirFunction _body) {
   late final _dominators = _body.dominators;
   late final _graph = _LoopGraph(_body);
-  final _names = <ValueId, ValueId>{};
-  final _ops = <ValueId, MirOp>{};
+  late final _names = ValueTable<ValueId>(_body.valueLimit);
+  late final _ops = ValueTable<MirOp>(_body.valueLimit);
 
   /// The parameters that are literals.
   final _literals = <ValueId, MirOp>{};

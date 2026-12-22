@@ -72,12 +72,12 @@ extension on _Lowering {
       if (op is! LoadReference) continue;
       final i = edge.arguments.indexOf(value);
       if (i < 0) continue;
-      final test = function.blocks.firstWhere((b) => b.id == edge.block);
+      final test = function.blockTable[edge.block]!;
       final last = _lastFields[op.address] ?? op.offset;
       final past = _pastNullTest(test, i, last + 8);
       final current = past == null
           ? test.parameters[i]
-          : function.blocks.firstWhere((b) => b.id == past).parameters[i];
+          : function.blockTable[past]!.parameters[i];
       if (test.end is! Branch || current != op.address) continue;
       return (miss) {
         final earlier = _offset(op.address, -last - 8);

@@ -77,7 +77,7 @@ MirFunction _enterHeaders(MirFunction body, Dominators<MirOp> dominators) {
           loops.changes(header).keeps(place);
     }
 
-    for (final block in dominators.order.where(inside.contains)) {
+    for (final block in dominators.inOrder(header)) {
       final own = definitions[block]!;
       final moving = own.where((d) => leaves(block, d.$2)).toList();
       if (moving.isEmpty) continue;

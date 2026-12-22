@@ -6,21 +6,16 @@ extension on RegisterAllocation {
   /// after the definition [start] in [block] on every path. What they hold is
   /// alive for that long, so nothing has to clear them.
   void _traceFrom(BasicBlock<WordOp> block, ValueId start, List<int> offsets) {
-    void trace(Iterable<(ValueId, WordOp)> definitions) {
-      for (final (id, op) in definitions) {
-        if (op is CallOp && op.effects.collects) {
-          (traced[id] ??= {}).addAll(offsets);
-        }
-      }
-    }
-
-    trace(block.definitions.skipWhile((d) => d.$1 != start));
-    for (final next in function.blocks) {
-      if (next != block &&
-          _dominators.reaches(next.id) &&
-          _dominators.dominates(block.id, next.id)) {
-        trace(next.definitions);
-      }
+    void trace(ValueId call) => (traced[call] ??= {}).addAll(offsets);
+    block.definitions
+        .skipWhile((d) => d.$1 != start)
+        .where(_collects)
+        .forEach((d) => trace(d.$1));
+    for (final next in _dominators.dominated(block.id).skip(1)) {
+      _collections[next]?.forEach(trace);
     }
   }
 }
+
+bool _collects((ValueId, WordOp) definition) =>
+    definition.$2 is CallOp && definition.$2.effects.collects;

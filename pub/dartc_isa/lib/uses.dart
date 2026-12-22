@@ -10,25 +10,28 @@ extension on RegisterAllocation {
         _lastRead[id]!.keys.where((v) => _origin[v.index] != id.index),
       );
     }
-    // Each pair (block, value) can enter a live set only once. A block whose
-    // successors need nothing new since it was last seen has nothing to add.
-    final seen = Int32List(_end.length);
+    // Each pair (block, value) can enter a live set only once. A block takes
+    // from each edge only what came there since it last looked.
+    final needed = {
+      for (final MapEntry(:key, :value) in liveIn.entries) key: [...value],
+    };
+    final edges = function.blocks.expand((b) => b.end.edges).length;
+    final seen = Int32List(edges);
     for (var changed = true; changed;) {
       changed = false;
+      var number = 0;
       for (final block in function.blocks.reversed) {
         final id = block.id, end = _end[id.index];
-        var needed = 0;
         for (final edge in block.end.edges) {
-          needed += liveIn[edge.block]!.length;
-        }
-        if (needed == seen[id.index]) continue;
-        seen[id.index] = needed;
-        for (final edge in block.end.edges) {
-          for (final value in liveIn[edge.block]!) {
+          final values = needed[edge.block]!;
+          final first = seen[number];
+          seen[number++] = values.length;
+          for (final value in values.sublist(first)) {
             if (_lastRead[id]![value] == end) continue;
             _lastRead[id]![value] = end;
             _extend(value, end);
             if (_origin[value.index] != id.index && liveIn[id]!.add(value)) {
+              needed[id]!.add(value);
               changed = true;
             }
           }

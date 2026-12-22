@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'lir.dart';
 import 'mir.dart';
 import 'ssa.dart';
@@ -201,11 +203,13 @@ final class _Verifier<O extends Operation>(
   final FunctionBody<O> body,
   final SsaPhase phase,
 ) {
-  final _definitions = <ValueId, (BlockId, int?)>{};
+  /// The block of each value by its number, or -1, and its place there: -1 for
+  /// a parameter and -2 for an operation without a result.
+  late final _homes = _unknown(), _places = _unknown();
   late final Dominators<O> _dominators;
 
   /// Where each caught call has returned.
-  final _returned = <ValueId, BlockId>{};
+  final _returned = ValueTable<BlockId>();
 
   Never fail(String reason, [BlockId? block, ValueId? value]) =>
       throw SsaVerificationError(
@@ -229,8 +233,8 @@ final class _Verifier<O extends Operation>(
         entry,
       );
     }
-    final blocks = <BlockId, BasicBlock<O>>{};
-    final order = <BlockId, int>{};
+    final blocks = BlockTable<BasicBlock<O>>(body.blockLimit);
+    final order = BlockTable<int>(body.blockLimit);
     for (final (index, block) in body.blocks.indexed) {
       final id = block.id;
       if (id.index < 0) fail('negative block identifier', id);
@@ -239,26 +243,26 @@ final class _Verifier<O extends Operation>(
           body.blocks[index - 1].id.index >= id.index) {
         fail('block identifiers must increase in frontend order', id);
       }
-      if (blocks.containsKey(id)) fail('duplicate block', id);
+      if (blocks[id] != null) fail('duplicate block', id);
       blocks[id] = block;
       order[id] = index;
       for (final parameter in block.parameters) {
         _define(parameter, id, -1);
       }
       for (final (position, (value, op)) in block.definitions.indexed) {
-        _define(value, id, op.effects.result == .none ? null : position);
+        _define(value, id, op.effects.result == .none ? -2 : position);
       }
     }
-    final entered = <BlockId, int>{};
+    final entered = BlockTable<int>(body.blockLimit);
     for (final block in body.blocks) {
       for (final edge in block.end.edges) {
-        entered.update(edge.block, (n) => n + 1, ifAbsent: () => 1);
         final target = blocks[edge.block];
         if (target == null) {
           fail('edge targets absent block ${edge.block.index}', block.id);
         }
         if (edge.block == entry) fail('edge enters the entry block', block.id);
         _checkEdge(block.id, edge, target);
+        entered[edge.block] = (entered[edge.block] ?? 0) + 1;
       }
     }
     _dominators = body.dominators;
@@ -306,7 +310,7 @@ final class _Verifier<O extends Operation>(
     return null;
   }
 
-  void _checkCatch(BasicBlock<O> block, Catch end, Map<BlockId, int> entered) {
+  void _checkCatch(BasicBlock<O> block, Catch end, BlockTable<int> entered) {
     final Catch(:call, :next, :handler) = end;
     if (_results(block, call) case final results?) {
       if (end.edges.any((edge) => entered[edge.block] != 1)) {
@@ -354,19 +358,27 @@ final class _Verifier<O extends Operation>(
     );
   }
 
-  void _define(ValueId value, BlockId block, int? position) {
+  Int32List _unknown() {
+    final limit = body.valueLimit;
+    return Int32List(limit)..fillRange(0, limit, -1);
+  }
+
+  void _define(ValueId value, BlockId block, int position) {
     if (value.index < 0) fail('negative value identifier', block, value);
-    if (_definitions.containsKey(value)) {
+    if (_homes[value.index] >= 0) {
       fail('value is defined more than once', block, value);
     }
-    _definitions[value] = (block, position);
+    _homes[value.index] = block.index;
+    _places[value.index] = position;
   }
 
   void _use(ValueId value, BlockId block, int position) {
-    final definition = _definitions[value];
-    if (definition == null) fail('value is not defined', block, value);
-    final (definedIn, definedAt) = definition;
-    if (definedAt == null) fail('operation has no result', block, value);
+    final i = value.index;
+    if (i < 0 || i >= _homes.length || _homes[i] < 0) {
+      fail('value is not defined', block, value);
+    }
+    final definedIn = BlockId(_homes[i]), definedAt = _places[i];
+    if (definedAt == -2) fail('operation has no result', block, value);
     if (definedIn == block) {
       if (definedAt < position) return;
     } else if (_dominators.dominates(_returned[value] ?? definedIn, block)) {

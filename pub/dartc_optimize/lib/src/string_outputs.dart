@@ -120,7 +120,7 @@ MirOp? _privateText(
   ValueId root,
   _Writer writer,
   ValueTable<MirOp> ops,
-  Map<ValueId, int> uses,
+  ValueTable<int> uses,
   List<ValueId> remove,
 ) {
   final pending = [root];

@@ -50,17 +50,11 @@ extension on _Lowering {
       : LoadWord(address, .word, offset);
 
   /// Whether every way here has found an object with [field] in [receiver].
-  bool _hasField(ValueId receiver, int field) => function.blocks.any(
-    (b) =>
-        _dominators.dominates(b.id, _sourceBlock) &&
-        b.definitions.any(
-          (d) => switch (d.$2) {
-            FieldAccess access =>
-              access.receiver == receiver && access.size > field,
-            _ => false,
-          },
-        ),
-  );
+  bool _hasField(ValueId receiver, int field) =>
+      _accesses[receiver]?.any(
+        (a) => a.size > field && _dominators.dominates(a.block, _sourceBlock),
+      ) ??
+      false;
 
   _FieldChoice? _fieldChoice(Branch end) {
     final a = _privateArm(end.yes), b = _privateArm(end.no);

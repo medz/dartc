@@ -64,31 +64,51 @@ final class _Form(
       _parts.indexed.every((part) => part.$2 == other._parts[part.$1]);
 }
 
+/// The same number for all blocks with equal forms, and found at less cost.
+int _shapeOf(BasicBlock<MirOp> b) => Object.hash(
+  b.parameters.length,
+  b.definitions.length,
+  b.end.runtimeType,
+  b.end.inputs.length,
+  b.definitions.firstOrNull?.$2.runtimeType,
+  b.definitions.lastOrNull?.$2.runtimeType,
+);
+
 /// Gives equal blocks one place. A back edge keeps the block that it leaves,
 /// and so does a value that another block reads.
 MirFunction _shareEqual(MirFunction body) {
   if (body.blocks.length < 3) return body;
-  final homes = {
-    for (final b in body.blocks) ...{
-      for (final p in b.parameters) p: b.id,
-      for (final (id, _) in b.definitions) id: b.id,
-    },
-  };
-  final read = {
-    for (final b in body.blocks)
-      for (final v in [
-        for (final (_, op) in b.definitions) ...op.inputs,
-        ...b.end.inputs,
-      ])
-        if (homes[v] != b.id) homes[v],
-  };
+  final homes = ValueTable<BlockId>(body.valueLimit), shapes = <int, int>{};
+  for (final b in body.blocks) {
+    final shape = _shapeOf(b);
+    shapes[shape] = (shapes[shape] ?? 0) + 1;
+    for (final p in b.parameters) {
+      homes[p] = b.id;
+    }
+    for (final (id, _) in b.definitions) {
+      homes[id] = b.id;
+    }
+  }
+  if (shapes.length == body.blocks.length) return body;
+  final read = <BlockId>{};
+  for (final b in body.blocks) {
+    void reads(ValueId v) {
+      if (homes[v] case final home? when home != b.id) read.add(home);
+    }
+
+    for (final (_, op) in b.definitions) {
+      op.inputs.forEach(reads);
+    }
+    b.end.inputs.forEach(reads);
+  }
   final caught = _caughtTargets(body.blocks);
   final first = <_Form, BlockId>{}, shared = <BlockId, BlockId>{};
   final warm = <BlockId>{};
   BlockId place(BlockId id) => shared[id] ?? id;
   // What a block leads to has its place before the block itself.
   for (final b in body.blocks.skip(1).toList().reversed) {
-    if (b.end is Catch ||
+    if (shapes[_shapeOf(b)] == 1 ||
+        b.end is Catch ||
         read.contains(b.id) ||
         caught.contains(b.id) ||
         b.end.edges.any((e) => e.block.index <= b.id.index)) {

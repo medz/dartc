@@ -180,6 +180,22 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
   /// follows it at once.
   int position(BlockId block) => _positions[_places[block.index]];
 
+  /// The blocks that [block] dominates, itself first.
+  Iterable<BlockId> dominated(BlockId block) {
+    final place = _places[block.index], at = _positions[place];
+    return _byPosition
+        .getRange(at, at + _counts[place])
+        .map((place) => order[place]);
+  }
+
+  late final Int32List _byPosition = () {
+    final places = Int32List(order.length);
+    for (final (place, at) in _positions.indexed) {
+      places[at] = place;
+    }
+    return places;
+  }();
+
   bool reaches(BlockId block) => _places[block.index] >= 0;
 
   bool dominates(BlockId ancestor, BlockId block) =>
