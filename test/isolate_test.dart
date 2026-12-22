@@ -56,7 +56,7 @@ void main() {
         workingDirectory: elsewhere.path,
       );
       expect(result.stderr, isEmpty);
-      return (result.stdout as String).trim().split('\n');
+      return const LineSplitter().convert(result.stdout as String);
     }
 
     final found = [

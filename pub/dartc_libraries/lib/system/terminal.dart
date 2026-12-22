@@ -53,6 +53,8 @@ int setTerminalOption(int file, TerminalOption option, {required bool isOn}) {
     final mode = _readConsoleMode(file);
     if (mode < 0) return mode;
     final bit = option._windows;
+    const notSupported = -50;
+    if (bit == 0) return isOn ? notSupported : 0;
     return _called(
       _setConsoleMode(_handleOf(file), isOn ? mode | bit : mode & ~bit),
     );

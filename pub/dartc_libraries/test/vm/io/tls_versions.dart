@@ -16,11 +16,17 @@ Future<void> main(List<String> arguments) async {
   final home = Directory.systemTemp.createTempSync();
   try {
     certify(home.path, 'cert', 'extendedKeyUsage=serverAuth');
-    await versions(home.path);
-    await keyLogs(home.path);
-    await between(home.path);
-    await systemRoots(home.path);
-    await release(home.path);
+    for (final (i, step) in [
+      current,
+      old,
+      keyLogs,
+      between,
+      systemRoots,
+      release,
+    ].indexed) {
+      stderr.writeln('Step $i');
+      await step(home.path);
+    }
   } on Object catch (error, stack) {
     // A server that still runs keeps the directory of Windows.
     stderr.writeln('$error\n$stack');
@@ -186,30 +192,34 @@ Future<Object?> failure(Future<Object?> work) =>
 
 /// RFC 8446, 4.2.1: the server chooses the version from those that the client
 /// supports.
-Future<void> versions(String home) async {
+Future<void> current(String home) async {
   final context = trusting(home);
-  final current = await Peer.start(home, const []);
-  final (version, count) = await ask(await current.connect(context));
+  final peer = await Peer.start(home, const []);
+  final (version, count) = await ask(await peer.connect(context));
   assert(version == 'TLSv1.3' && count == 1);
   final strict = trusting(home)..minimumTlsProtocolVersion = .tls1_3;
-  assert(await ask(await current.connect(strict)) == ('TLSv1.3', 2));
+  assert(await ask(await peer.connect(strict)) == ('TLSv1.3', 2));
   // Nobody took the untrusted server for one that was trusted before.
   assert(
-    await failure(current.connect(SecurityContext())) is CertificateException,
+    await failure(peer.connect(SecurityContext())) is CertificateException,
   );
-  assert(await ask(await current.connect(context)) == ('TLSv1.3', 4));
-  await current.stop();
+  assert(await ask(await peer.connect(context)) == ('TLSv1.3', 4));
+  await peer.stop();
+}
 
-  final old = await Peer.start(home, const ['-tls1_2']);
+/// No other version and no other library follows where the server is older than
+/// what the client asks for.
+Future<void> old(String home) async {
+  final context = trusting(home);
+  final peer = await Peer.start(home, const ['-tls1_2']);
   final other = await Peer.start(home, const ['-tls1_2']);
   final open = await other.connect(context);
   context.minimumTlsProtocolVersion = .tls1_3;
-  // No other version and no other library follows.
-  assert(await failure(old.connect(context)) is HandshakeException);
+  assert(await failure(peer.connect(context)) is HandshakeException);
   assert(await ask(open) == ('TLSv1.2', 1));
   context.minimumTlsProtocolVersion = .tls1_2;
-  assert(await ask(await old.connect(context)) == ('TLSv1.2', 2));
-  await old.stop();
+  assert(await ask(await peer.connect(context)) == ('TLSv1.2', 2));
+  await peer.stop();
   await other.stop();
 }
 

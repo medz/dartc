@@ -189,6 +189,7 @@ final class _SchannelIdentity(final TlsIdentity _identity) {
         place,
       ),
     );
+    if (chain == 0) throw const TlsFailure('Cannot look for a trusted root');
     const forTls = 4;
     const ofClient = 1;
     const ofServer = 2;
