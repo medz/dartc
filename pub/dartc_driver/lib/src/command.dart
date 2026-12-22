@@ -22,8 +22,6 @@ Map<String, int> _runtimeStorage(Set<String> called) => {
   if (called.contains(suspendedFrames)) suspendedFrames: 8,
   if (called.contains(callbackOwner)) callbackOwner: 8,
   if (called.contains(signalStack)) signalStack: signalStackBytes,
-  if (called.contains(_serviceSymbol(sharedWord)))
-    _serviceSymbol(sharedWord): 8,
 };
 
 /// Consumes the selected bodies once, without retaining source units.
