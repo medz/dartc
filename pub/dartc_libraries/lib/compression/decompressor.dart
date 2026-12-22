@@ -40,7 +40,12 @@ final class Decompressor({
       _count(part);
       return part;
     }
-    if (isLast && _section != .over && _section != .next) {
+    // No data at all is cut nowhere, and gives nothing.
+    final isBetween =
+        _section == .over ||
+        _section == .next ||
+        _section == .start && _reader.isEmpty;
+    if (isLast && !isBetween) {
       throw const FormatException('Compressed data ends too early');
     }
     return null;
@@ -60,6 +65,7 @@ final class Decompressor({
       switch (_section) {
         case .start:
           if (_isRaw) {
+            if (_reader.isEmpty) return false;
             _startData(_windowBits, _dictionary);
           } else {
             if (!_reader.has(16)) return false;

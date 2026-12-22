@@ -207,7 +207,8 @@ void failures() {
   final data = [for (final sample in samples().take(6)) ...sample.take(500)];
   for (final codec in [zlib, gzip, ZLibCodec(raw: true)]) {
     final encoded = codec.encode(data);
-    for (var i = 0; i < encoded.length; i++) {
+    assert(codec.decode(const []).isEmpty);
+    for (var i = 1; i < encoded.length; i++) {
       assert(throws(() => codec.decode(encoded.sublist(0, i))));
     }
   }
