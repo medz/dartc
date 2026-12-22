@@ -389,6 +389,7 @@ const propertyUpdate = CallSignature(references: {0, 1, 2});
 const consoleLine = (library: 'dartc:runtime', name: 'consoleLine');
 const errorNumber = (library: 'dartc:runtime', name: 'errorNumber');
 const monotonicTime = (library: 'dartc:runtime', name: 'monotonicTime');
+const wallTime = (library: 'dartc:runtime', name: 'wallTime');
 const ticksPerSecond = 1000000000;
 
 const commandError = (library: 'dartc:runtime', name: 'commandError');
@@ -418,6 +419,9 @@ final resourceFields = WeakFields.attachment(
 );
 const registerResource = (library: 'dartc:runtime', name: 'retainRegistration');
 const settleResources = (library: 'dartc:runtime', name: 'settleResources');
+
+/// How often the collector has run.
+const countCollections = (library: 'dartc:runtime', name: 'countCollections');
 const accountExternal = (library: 'dartc:runtime', name: 'externalBytes');
 const nativeAllocate = (library: 'libc', name: 'malloc');
 const nativeFree = (library: 'libc', name: 'free');

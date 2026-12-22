@@ -287,7 +287,7 @@ void main(List<String> args) => stderr.writeln(args.length);
     () async {
       final program = '${work.path}/missing/program';
       final built = await command([
-        source('Future<void> main() async {}'),
+        source('void main() => Function.apply(print, [1]);'),
         '--report-backend',
         '-o',
         program,

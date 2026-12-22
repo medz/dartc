@@ -365,7 +365,7 @@ extension on _Builder {
     }
     if (a is _Instances && b is _Instances ||
         a is _Functions && b is _Functions ||
-        a == b && _comparesWords(a)) {
+        a == b && (_comparesWords(a) || _isHidden(a))) {
       return _define(WordEquals(left.word, right.word));
     }
     if (!executable) throw const _OutsideSlice();

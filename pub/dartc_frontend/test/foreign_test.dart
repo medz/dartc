@@ -72,6 +72,7 @@ Future<MirFunction> _command(String source, _Loader loader) async {
   final file = File('${dir.path}/main.dart')..writeAsStringSync(source);
   final program = await Program.load(file.path, _standard);
   final mir = LibraryMir(
+    machine: (isMacOS: true, isArm64: true),
     program.units,
     entry: program.library.entryPoint!,
     standard: program.standard,
@@ -96,6 +97,7 @@ void main() { advance(advance(argument())); }
       'bind(uncaught)',
       'bind(uncaught)(argument())',
       'bind(uncaught)(bind(uncaught)(argument()))',
+      'runEvents()',
     ]);
   });
 

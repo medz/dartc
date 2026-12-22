@@ -59,8 +59,9 @@ const _workTop = 48, _epoch = 56, _old = 64, _threshold = 72;
 const _budget = 80;
 // Charge grants, independent of a region restoring an earlier cursor.
 const _top = 128, _spent = 136;
+const _collections = 144;
 
-const heapStateBytes = _spent + 8;
+const heapStateBytes = _collections + 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
 
 /// The address space the heap may grow into, reserved once, so objects
@@ -172,6 +173,7 @@ final class HeapPlan(
       _Collector(pages, anchor, features).build(),
       ..._lifetimeServices(features),
       if (entries.contains(hashAddress)) _identity(),
+      if (entries.contains(countCollections)) _countCollections(),
       if (entries.contains(inArena)) _contains(this),
       if (entries.contains(disposeHeap)) _dispose(features.mapped),
       if (entries.contains(copyPayload)) _clonePayload(features),

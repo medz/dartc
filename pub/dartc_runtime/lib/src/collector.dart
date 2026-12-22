@@ -78,6 +78,8 @@ final class _Collector(
     full.add(StoreWord(heap, bottom, .word, _workTop));
 
     color = walk.add(LoadWord(heap, .word, _epoch));
+    final count = walk.add(LoadWord(heap, .word, _collections));
+    walk.add(StoreWord(heap, walk.offset(count, 1), .word, _collections));
     markedHeader = walk.offset(walk.scaled(color, 256), 1);
     if (features.weak) {
       walk.add(StoreWord(heap, walk.offset(start, _workEnd), .word, _waiting));

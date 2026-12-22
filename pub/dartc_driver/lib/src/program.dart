@@ -30,7 +30,8 @@ List<LirFunction> _helpers(
     writeDecimalLine(linux: target.system == .linux),
   if (called.contains(_serviceSymbol(errorNumber)))
     writeDecimalLine(linux: target.system == .linux, error: true),
-  if (called.contains(_serviceSymbol(monotonicTime))) sampleClock(),
+  for (final (id, clock) in const [(monotonicTime, 4), (wallTime, 0)])
+    if (called.contains(_serviceSymbol(id))) sampleClock(id, clock),
   if (called.contains(_serviceSymbol(commandError)))
     failCommand(
       returnToOwner: direct,

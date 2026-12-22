@@ -28,7 +28,6 @@ extension on _Builder {
     for (final variable in variables.variables) {
       final v = variable.declaredFragment!.element;
       final init = variable.initializer;
-      if (init != null && executable && _localWatch(v, init)) continue;
       if (init == null || v.isLate) {
         _declareEmpty(v);
         continue;
@@ -90,9 +89,7 @@ extension on _Builder {
   }
 
   _Typed _readVariable(Element v) {
-    if (v is! LocalVariableElement ||
-        !v.isLate ||
-        _locals[v]?.kind == _Value.watch) {
+    if (v is! LocalVariableElement || !v.isLate) {
       return _loadLocal(v);
     }
     final slot = _localSlot(v), init = slot.initializer;

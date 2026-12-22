@@ -94,6 +94,7 @@ extension on _Builder {
     if (get.variable case final constant when constant.isConst) {
       return _constant(constant.computeConstantValue());
     }
+    if (_isPrimitive(get)) return _primitive(get.name!, const []);
     return switch (_startsBound(get)) {
       final variable? => _load(variable),
       null => _staticCall(_Routine(get), []),

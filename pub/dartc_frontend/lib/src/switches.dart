@@ -72,8 +72,11 @@ extension on _Builder {
   ) {
     if (clause == null) {
       final test = _condition(expression);
+      if (test.answer case final known?) {
+        return (enters: known, otherwise: () => !known);
+      }
       final yes = _block(), no = _block();
-      test(yes, no);
+      test.call(yes, no);
       final before = _values(variables);
       _current = yes;
       return (

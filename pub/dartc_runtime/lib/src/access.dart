@@ -26,6 +26,14 @@ LirFunction _identity() {
   return f.finish();
 }
 
+LirFunction _countCollections() {
+  final f = WordBuilder(countCollections);
+  final b = f.block();
+  final heap = b.add(DataAddress(heapState));
+  b.end = Return(b.add(LoadWord(heap, .word, _collections)));
+  return f.finish();
+}
+
 extension _Memory on WordBlock {
   ValueId scaled(ValueId offset, int width) =>
       add(MulI64(offset, number(width)));

@@ -28,7 +28,7 @@ part 'src/expressions.dart';
 part 'src/operators.dart';
 part 'src/loops.dart';
 part 'src/arguments.dart';
-part 'src/stopwatch.dart';
+part 'src/console.dart';
 part 'src/collections.dart';
 part 'src/storages.dart';
 part 'src/text.dart';
@@ -104,6 +104,9 @@ bool _hasReceiver(ExecutableElement e) =>
 /// specialization enters the queue once, including refused bodies.
 final class LibraryMir(
   final Iterable<CompilationUnit> units, {
+
+  /// What the program is compiled for.
+  required final ({bool isMacOS, bool isArm64}) machine,
   final StandardSources? standard,
   final TopLevelFunctionElement? entry,
   final ForeignTypes? foreign,

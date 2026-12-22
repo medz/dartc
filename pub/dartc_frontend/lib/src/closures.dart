@@ -328,8 +328,7 @@ final class _CapturePlan(final Element root, final _Closures closures)
         final v = _shared(e) as VariableElement;
         if (lateInitializers.containsKey(v)) _lateReads.add((v, node.offset));
         _use(v, v.enclosingElement);
-      case ExecutableElement(isStatic: false, :final enclosingElement)
-          when enclosingElement is InstanceElement && _isUnqualified(node):
+      case final e? when _isOfThis(e, node):
         _useThis();
       default:
         break;
@@ -408,7 +407,15 @@ final class _CapturePlan(final Element root, final _Closures closures)
   }
 }
 
-/// Whether [node] names a member of `this` without saying so.
+/// Whether [node] names the member [e] of `this` without saying so.
+bool _isOfThis(Element e, Identifier node) =>
+    e is ExecutableElement &&
+    !e.isStatic &&
+    e is! ConstructorElement &&
+    e.enclosingElement is InstanceElement &&
+    _isUnqualified(node);
+
+/// Whether nothing stands before the name [node].
 bool _isUnqualified(Identifier node) => switch (node.parent) {
   PropertyAccess(:final propertyName) => propertyName != node,
   PrefixedIdentifier(:final identifier) => identifier != node,
@@ -428,8 +435,7 @@ final class _InitializerNames(final _CapturePlan plan)
         plan._use(f, _localOwner(f));
       case final VariableElement v when v is LocalElement:
         plan._use(_shared(v), v.enclosingElement);
-      case ExecutableElement(isStatic: false, :final enclosingElement)
-          when enclosingElement is InstanceElement && _isUnqualified(node):
+      case final e? when _isOfThis(e, node):
         plan._useThis();
     }
   }

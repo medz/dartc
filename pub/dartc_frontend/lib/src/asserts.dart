@@ -8,7 +8,7 @@ extension on _Builder {
     final variables = _modified(node.condition);
     final test = _condition(node.condition);
     final pass = _block(), fail = _block();
-    test(pass, fail);
+    test.call(pass, fail);
     final values = _values(variables);
     _current = fail;
     fail.cold = true;

@@ -127,6 +127,10 @@ final class ObjectPlan(
     _foreign = _ForeignTypes(target, _code._assets);
     _mir = LibraryMir(
       units,
+      machine: (
+        isMacOS: target.system == .macos,
+        isArm64: target.architecture == .arm64,
+      ),
       standard: standard,
       foreign: _foreign,
       entry: entry,

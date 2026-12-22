@@ -91,6 +91,8 @@ const libraryServices = {
   consoleLine: 1,
   errorNumber: 1,
   monotonicTime: 0,
+  wallTime: 0,
+  countCollections: 0,
   readProperty: 2,
   updateProperty: 3,
   detachEvents: 2,

@@ -294,15 +294,6 @@ extension on _Builder {
   /// machine computes.
   _Typed _primitive(String name, List<_Typed> args) {
     ValueId word([int i = 0]) => _as(args[i], _Value.integer).word;
-    ValueId number([int i = 0]) => _as(args[i], _Value.floating).word;
-    _Typed floating(MirOp op) => .of(_Value.floating, _define(op));
-    if (_numericFunctions[name] case final function?) {
-      return floating(
-        NumericCall(function, [
-          for (var i = 0; i < args.length; i++) number(i),
-        ]),
-      );
-    }
     if (_freeAccess.firstMatch(name) case final access?) {
       final [_, type, bits] = access.groups([1, 2, 3]);
       final span = (owner: _null.word, address: word());
@@ -315,17 +306,6 @@ extension on _Builder {
       );
     }
     return switch (name) {
-      'toDouble' => floating(IntToDouble(word())),
-      'abs' => floating(IntAnd(number(), _literal(0x7fffffffffffffff))),
-      'floorToDouble' => floating(DoubleRound(.down, number())),
-      'ceilToDouble' => floating(DoubleRound(.up, number())),
-      'truncateToDouble' => floating(DoubleRound(.towardZero, number())),
-      'squareRoot' => floating(DoubleSqrt(number())),
-      'truncated' => _integer(_define(DoubleToInt(number()))),
-      'doubleBits' => _integer(number()),
-      'doubleFromBits' => .of(_Value.floating, word()),
-      'singleBits' => _integer(_define(DoubleToSingle(number()))),
-      'singleFromBits' => floating(SingleToDouble(word())),
       'multiplyHigh' => _integer(_define(IntMultiplyHigh(word(), word(1)))),
       'leadingZeros' => _integer(_define(BitCount(.leadingZeros, word()))),
       'trailingZeros' => _integer(_define(BitCount(.trailingZeros, word()))),
@@ -358,7 +338,43 @@ extension on _Builder {
       'keepsTraces' => _keepsTraces(),
       'throwAgain' => _throwAgain(args),
       'runtimeType' => _runtimeType(args.single),
+      'isMacOS' => _flag(sources.machine.isMacOS),
+      'isArm64' => _flag(sources.machine.isArm64),
+      'monotonicNanoseconds' => _integer(
+        _define(StaticCall(monotonicTime, [])),
+      ),
+      'wallMicroseconds' => _integer(
+        _define(IntQuotient(_define(StaticCall(wallTime, [])), _literal(1000))),
+      ),
+      'collections' => _integer(_define(StaticCall(countCollections, []))),
       'writeLine' => _writeLine(args.single.word),
+      _ => _doublePrimitive(name, args),
+    };
+  }
+
+  _Typed _doublePrimitive(String name, List<_Typed> args) {
+    ValueId number([int i = 0]) => _as(args[i], _Value.floating).word;
+    ValueId word() => _as(args.single, _Value.integer).word;
+    _Typed floating(MirOp op) => .of(_Value.floating, _define(op));
+    if (_numericFunctions[name] case final function?) {
+      return floating(
+        NumericCall(function, [
+          for (var i = 0; i < args.length; i++) number(i),
+        ]),
+      );
+    }
+    return switch (name) {
+      'toDouble' => floating(IntToDouble(word())),
+      'abs' => floating(IntAnd(number(), _literal(0x7fffffffffffffff))),
+      'floorToDouble' => floating(DoubleRound(.down, number())),
+      'ceilToDouble' => floating(DoubleRound(.up, number())),
+      'truncateToDouble' => floating(DoubleRound(.towardZero, number())),
+      'squareRoot' => floating(DoubleSqrt(number())),
+      'truncated' => _integer(_define(DoubleToInt(number()))),
+      'doubleBits' => _integer(number()),
+      'doubleFromBits' => .of(_Value.floating, word()),
+      'singleBits' => _integer(_define(DoubleToSingle(number()))),
+      'singleFromBits' => floating(SingleToDouble(word())),
       _ => throw const _OutsideSlice(),
     };
   }

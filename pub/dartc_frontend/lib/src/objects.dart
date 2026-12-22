@@ -93,8 +93,6 @@ extension on _Builder {
         return _eventCall(kind, receiver.word, name, list);
       case _Registration(:final action) when name == 'close':
         return _closeCallback(action);
-      case _Value.watch when list.arguments.isEmpty:
-        return _controlWatch(receiver.word, name);
       case _Value.nativeLibrary:
         return _libraryCall(receiver.word, node);
       default:

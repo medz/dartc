@@ -585,7 +585,7 @@ extension on _Builder {
         if (pattern.whenClause case final guard?) {
           final test = _condition(guard.expression);
           final yes = _block(), no = _block();
-          test(yes, no);
+          test.call(yes, no);
           m.misses.add((no, _values(m.variables), Map.of(m.reads)));
           _current = yes;
         }

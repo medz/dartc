@@ -1,6 +1,16 @@
 part of '../dartc_frontend.dart';
 
-typedef _Decision = void Function(_Block yes, _Block no);
+/// A test that leads to one of two blocks. Nothing needs the block for the
+/// other [answer] if that is known.
+final class const _Decision(
+  final void Function(_Block yes, _Block no) call, [
+  final bool? answer,
+]) {
+  _Decision get not => _Decision((yes, no) => call(no, yes), switch (answer) {
+    final known? => !known,
+    null => null,
+  });
+}
 
 /// An abrupt path already has an exceptional exit. Only the normal paths
 /// supply values to their common continuation.
@@ -319,8 +329,9 @@ final class _Builder(
     _Typed Function() whenFalse, [
     List<Element> variables = const [],
   ]) {
+    if (test.answer case final known?) return known ? whenTrue() : whenFalse();
     final yes = _block(), no = _block();
-    test(yes, no);
+    test.call(yes, no);
     final before = _values(variables);
     _current = yes;
     final a = _normal(whenTrue), yesExit = _current;

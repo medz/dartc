@@ -184,7 +184,6 @@ extension on _Builder {
     if ((resolved?.library?.isInSdk ?? true) || _isPrimitive(resolved)) {
       final known = switch (receiver.kind) {
         _Registration(:final action) => _registered(action, name),
-        _Value.watch => _watched(receiver.word, name),
         _Memory(type: .bytes) when name == 'length' => _integer(
           receiver.lanes[1],
         ),

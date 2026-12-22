@@ -54,6 +54,10 @@ extension on _Builder {
   /// evaluate the right operand along exactly one edge of the left test.
   _Decision _condition(Expression node) {
     if (node is ParenthesizedExpression) return _condition(node.expression);
+    if (node case PrefixExpression(:final operand, :final operator)
+        when operator.lexeme == '!') {
+      return _condition(operand).not;
+    }
     if (node
         case BinaryExpression(
           :final leftOperand,
@@ -63,6 +67,9 @@ extension on _Builder {
         when operator.lexeme == '||' || operator.lexeme == '&&') {
       final left = _condition(leftOperand);
       final or = operator.lexeme == '||';
+      if (left.answer case final known?) {
+        return known == or ? left : _condition(rightOperand);
+      }
       _Typed skip() => _flag(or);
       final writes = _modified(rightOperand);
       if (writes.isNotEmpty) {
@@ -77,13 +84,13 @@ extension on _Builder {
       if (right == null) {
         // Only the short-circuit edge reaches the rest of the expression.
         final skipped = _current = _block();
-        left(or ? skipped : next, or ? next : skipped);
+        left.call(or ? skipped : next, or ? next : skipped);
         return _decision(skip().word);
       }
-      return (yes, no) {
-        left(or ? yes : next, or ? next : no);
-        right(yes, no);
-      };
+      return _Decision((yes, no) {
+        left.call(or ? yes : next, or ? next : no);
+        right.call(yes, no);
+      });
     }
     final test = _evaluated(node, library.typeProvider.boolType);
     return _decision(_as(test, _Value.boolean).word);
@@ -91,7 +98,10 @@ extension on _Builder {
 
   _Decision _decision(ValueId value) {
     final test = _current;
-    return (yes, no) => test.end = Branch(value, Edge(yes.id), Edge(no.id));
+    return _Decision(
+      (yes, no) => test.end = Branch(value, Edge(yes.id), Edge(no.id)),
+      _answerOf(value),
+    );
   }
 
   // Only locals already in scope can reach a join. A shared variable stays
@@ -312,7 +322,7 @@ extension on _Builder {
     }
     if (tested case (final decision, final next, final values)) {
       final exit = _block();
-      decision(next, exit);
+      decision.call(next, exit);
       loop.exits.add((exit, values));
     }
     if (loop.exits.isEmpty) return true;

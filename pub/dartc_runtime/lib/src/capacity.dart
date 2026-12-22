@@ -269,13 +269,13 @@ void _cpuList(
   );
 }
 
-/// Stopwatch measures elapsed time in nanoseconds. CLOCK_MONOTONIC_RAW
+/// Reads a clock in nanoseconds. Elapsed time needs CLOCK_MONOTONIC_RAW, which
 /// is clock 4 on both Darwin and Linux. On Darwin the ordinary monotonic
 /// clock rounds to microseconds, losing short intervals entirely.
-LirFunction sampleClock() {
-  final f = WordBuilder(monotonicTime);
+LirFunction sampleClock(Declaration id, int clock) {
+  final f = WordBuilder(id);
   final entry = f.block();
-  entry.end = Return(_nanoseconds(entry, 4));
+  entry.end = Return(_nanoseconds(entry, clock));
   return f.finish();
 }
 
