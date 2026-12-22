@@ -23,7 +23,6 @@ final class _Declarations(
   final methods = <ExecutableElement, MethodDeclaration>{};
   final variables = <VariableElement, VariableDeclaration>{};
   final classes = <InterfaceElement, _ClassSource>{};
-  final initializers = <Declaration, BindingInitializer>{};
   final _read = <LibraryElement>{};
 
   this {
@@ -48,7 +47,7 @@ final class _Declarations(
         case FunctionDeclaration():
           functions[node.declaredFragment!.element] = node;
         case TopLevelVariableDeclaration(variables: final group):
-          group.variables.forEach(_addVariable);
+          _addVariables(group);
         case ClassDeclaration(:final body, :final namePart):
           _addClass(node.declaredFragment!.element, body.members, namePart);
         case EnumDeclaration(:final body):
@@ -59,17 +58,9 @@ final class _Declarations(
     }
   }
 
-  void _addVariable(VariableDeclaration node) {
-    final variable = node.declaredFragment!.element;
-    variables[variable] = node;
-    if (variable is! TopLevelVariableElement ||
-        variable.isConst ||
-        !_int(variable.type)) {
-      return;
-    }
-    if (node.initializer case final init?) {
-      final getter = declarationOf(variable.getter!);
-      initializers[getter] = BindingInitializer(variable, init);
+  void _addVariables(VariableDeclarationList group) {
+    for (final node in group.variables) {
+      variables[node.declaredFragment!.element] = node;
     }
   }
 
@@ -79,8 +70,15 @@ final class _Declarations(
     ClassNamePart? namePart,
   ) {
     classes[element] = (members: members, namePart: namePart);
-    for (final m in members.whereType<MethodDeclaration>()) {
-      methods[m.declaredFragment!.element] = m;
+    for (final m in members) {
+      switch (m) {
+        case MethodDeclaration():
+          methods[m.declaredFragment!.element] = m;
+        case FieldDeclaration(isStatic: true, :final fields):
+          _addVariables(fields);
+        default:
+          break;
+      }
     }
   }
 }

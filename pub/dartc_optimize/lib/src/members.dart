@@ -140,7 +140,7 @@ bool _accesses(BasicBlock<MirOp> b, Set<Declaration> initialized) =>
         ToGeneral() ||
         ConstantReference() => true,
         ReadBinding(:final word) || WriteBinding(:final word) =>
-          !word.bound && initialized.contains(word.getter),
+          word.lane != null && initialized.contains(word.getter),
         final op => op is ScalarOp,
       },
     );

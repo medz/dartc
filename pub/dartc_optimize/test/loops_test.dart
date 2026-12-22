@@ -108,7 +108,11 @@ MirFunction _chainLoop([(ValueId, MirOp)? effect, ValueId? result]) {
 /// into one chain.
 void _effectfulHeader() {
   const v = ValueId.new;
-  final word = (getter: (library: 'test', name: 'count'), bound: false);
+  final word = (
+    getter: (library: 'test', name: 'count'),
+    lane: 0,
+    traced: false,
+  );
   final optimized = _chainLoop((v(13), WriteBinding(word, v(3)))).optimize();
   final ops = [
     for (final b in optimized.blocks) ...b.definitions.map((d) => d.$2),

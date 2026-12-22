@@ -194,7 +194,7 @@ void _binding() {
   const v = ValueId.new, b = BlockId.new;
   const get = (library: 'test', name: 'get');
   const unknown = (library: 'test', name: 'effect');
-  const word = (getter: get, bound: false);
+  const word = (getter: get, lane: 0, traced: false);
   final read = MirFunction(get, [
     BasicBlock(b(0), [], [(v(0), ReadBinding(word))], Return(v(0))),
   ]);
@@ -429,7 +429,7 @@ void _bits() {
 
 void _reverseAliases() {
   const v = ValueId.new, b = BlockId.new;
-  const word = (getter: (library: 'test', name: 'get'), bound: false);
+  const word = (getter: (library: 'test', name: 'get'), lane: 0, traced: false);
   final body = MirFunction(_sum, [
     BasicBlock(b(0), [v(7)], [(v(0), IntLiteral(7))], Jump(Edge(b(1)))),
     BasicBlock(b(2), [], [

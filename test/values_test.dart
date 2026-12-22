@@ -211,6 +211,54 @@ void main() {
             '1\n',
       ],
     ),
+    (
+      'globals',
+      {'churn', 'sum', 'step', 'main'},
+      [
+        '3 1.5 start null 2 null text null true null\n'
+            '3 start0 start0 2.5 7 0 true false false\n'
+            '0\n'
+            '3 21 3 21\n'
+            '5 21\n'
+            '0\n'
+            '8\n'
+            'lazy 3 lazy 3 213\n'
+            '4 5 299 7 2.5 1one\n'
+            '0x 299 0.5\n'
+            '1 4\n'
+            '1\n'
+            '1 2\n'
+            '0\n'
+            'true\n'
+            'false\n'
+            '0 1 9 1 9 2\n'
+            '4 0\n'
+            '5\n'
+            '4 15.0 4.0\n'
+            '11\n',
+        '3 1.5 start null 2 null text null true null\n'
+            '4 start1 start1 2.5 7 1 true false false\n'
+            '0\n'
+            '3 21 3 21\n'
+            '5 21\n'
+            '1\n'
+            '8\n'
+            'lazy 3 lazy 3 213\n'
+            '4 5 299 7 2.5 1one\n'
+            '1x 299 0.5\n'
+            '1 4\n'
+            '1\n'
+            '1 2\n'
+            '1\n'
+            'true\n'
+            'false\n'
+            '0 1 9 1 9 2\n'
+            '4 1\n'
+            '5\n'
+            '5 15.0 4.0\n'
+            '11\n',
+      ],
+    ),
   ]) {
     final source = File('test/values/$name.dart').absolute;
     test(

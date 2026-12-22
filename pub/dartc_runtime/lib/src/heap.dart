@@ -112,7 +112,7 @@ final class HeapPlan(
       frames != null &&
       !frames._saves &&
       !frames._slots &&
-      roots.globals == null &&
+      roots.globals.isEmpty &&
       roots.suspended == null &&
       !layouts.any((c) => c.weak != null);
 

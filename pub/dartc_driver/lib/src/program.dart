@@ -104,7 +104,7 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   Target target,
   _Arguments mode,
   int? lineBytes,
-  ByteData? initial,
+  _Bindings? initial,
   Fragment Function(LirFunction) compile,
   GeneralTags? general,
   _Callbacks callbacks, {
@@ -298,6 +298,7 @@ Fragment _compileService(
     callbacks,
     watches: watches,
   );
+  called.addAll(backed?.references.values ?? const []);
   final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
   final start = entry?.symbol ?? symbolOf(main);
   final image = assembleProgram(
@@ -311,7 +312,7 @@ Fragment _compileService(
             layouts,
             everyAllocation: collectsAlways,
             frames: _frameUses(fragments),
-            roots: callbacks.roots(called),
+            roots: callbacks.roots(called, bindings),
           ),
     grant: grant,
     contract: contract,
@@ -334,8 +335,7 @@ Fragment _compileService(
     zeroFill: {
       ...image.zeroFill,
       ...callbacks.storage(called),
-      if (backed == null && bindings.bytes.isNotEmpty)
-        bindingData: bindings.bytes.length,
+      if (backed == null && bindings.length > 0) bindingData: bindings.length,
       ...assets.storage,
     },
   );
@@ -351,7 +351,7 @@ LirFunction? _commandEntry(
   required _Arguments mode,
   required bool events,
   required _Callbacks callbacks,
-  required ByteData? initial,
+  required _Bindings? initial,
   required bool watches,
 }) {
   if (mode == .direct) return null;
@@ -381,12 +381,13 @@ LirFunction? _commandEntry(
   final block = builder.block(2);
   if (initial != null) {
     final data = block.add(DataAddress(bindingData));
-    for (var at = 0; at < initial.lengthInBytes; at += 8) {
-      final value = initial.getInt64(at, .little);
-      if (value != 0) {
-        block.add(StoreWord(data, block.number(value), .word, at));
-      }
-    }
+    initial.forEachWord((at, word) {
+      final value = switch (word.reference) {
+        final symbol? => block.add(DataAddress(symbol)),
+        null => block.number(word.bits),
+      };
+      block.add(StoreWord(data, value, .word, at));
+    });
   }
   if (watches) block.add(CallDirect(watchStack, []));
   final arguments = _commandArguments(block, mode, ignoreBrokenPipes);

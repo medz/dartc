@@ -23,7 +23,12 @@ void main() {
     expect(indexed(FrameUses()..include([24], [], {})), isTrue);
     expect(indexed(FrameUses()..include([], [0], {})), isTrue);
     expect(
-      indexed(FrameUses(), roots: const HeapRoots(globals: 'roots', count: 1)),
+      indexed(
+        FrameUses(),
+        roots: const HeapRoots(
+          globals: [(symbol: 'roots', first: 0, count: 1)],
+        ),
+      ),
       isTrue,
     );
     expect(

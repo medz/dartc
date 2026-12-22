@@ -190,9 +190,9 @@ final class StaticData(
           ),
       },
       roots: .new(
-        globals: rootCount == 0 ? null : globalsSymbol,
-        first: firstGlobal,
-        count: rootCount,
+        globals: [
+          if (rootCount != 0) (symbol: globalsSymbol, first: firstGlobal, count: rootCount),
+        ],
         suspended: suspended,
       ),
       everyAllocation: everyAllocation,

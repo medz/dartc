@@ -134,17 +134,9 @@ extension on _Builder {
     switch (member.element) {
       case TopLevelFunctionElement() || LocalFunctionElement():
         return _functionValue(node);
-      case GetterElement(enclosingElement: LibraryElement()) && final get:
-        if (!_directReceiver(source)) throw const _OutsideSlice();
-        return _global(get);
-      case GetterElement(isStatic: true, variable: final field)
-          when field.isConst:
-        if (source is PrefixedIdentifier && !_directReceiver(source.prefix)) {
-          throw const _OutsideSlice();
-        }
-        return executable && field is FieldElement && field.isEnumConstant
-            ? _enumValue(field)
-            : _constant(field.computeConstantValue());
+      case final GetterElement get when _ownerless(get):
+        if (!_staticSource(source)) throw const _OutsideSlice();
+        return _refined(_global(get), node.staticType!);
     }
     final value = _property(
       _receiver(source),
@@ -209,6 +201,17 @@ extension on _Builder {
     final bit = _define(IntAnd(value, _literal(1)));
     return _boolean(name == 'isOdd' ? bit : _define(_isZero(bit)));
   }
+
+  /// Whether [accessor] belongs to a library or a class, not to an object.
+  bool _ownerless(PropertyAccessorElement accessor) =>
+      accessor.isStatic || accessor.enclosingElement is LibraryElement;
+
+  /// Whether naming a static member through [source] loads no library.
+  bool _staticSource(Expression? source) => switch (source) {
+    SimpleIdentifier(element: PrefixElement()) => _directReceiver(source),
+    PrefixedIdentifier(:final prefix) => _directReceiver(prefix),
+    _ => true,
+  };
 
   // A deferred prefix needs a load check before argument evaluation.
   bool _directReceiver(Expression? receiver) => switch (receiver) {

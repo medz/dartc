@@ -218,6 +218,7 @@ NativeObject _libraryObject(
           frames: _frameUses(code.fragments),
           roots: HeapRoots(
             suspended: entries.plan.reentrant ? suspendedFrames : null,
+            globals: bindings.roots,
           ),
           release: _releaseSymbol,
         );
@@ -249,7 +250,7 @@ NativeObject _libraryObject(
       if (heap != null && entries.plan.reentrant) suspendedFrames: 8,
     },
     objects: {
-      if (bindings.bytes.isNotEmpty) bindingData: bindings.storage(),
+      if (bindings.length > 0) bindingData: bindings.storage(),
       if (entries.plan.serialized)
         exportMutex: DataFragment(
           entries.platform.system == .linux

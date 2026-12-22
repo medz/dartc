@@ -3,12 +3,13 @@ part of '../dartc_runtime.dart';
 /// Given a byte offset into the image, return its frame description or zero.
 const lookupFrame = (library: 'dartc:runtime', name: 'lookupFrame');
 
+/// Words of writable data that the collector starts from.
+typedef RootWords = ({String symbol, int first, int count});
+
 /// Roots additional to live Dart frames. A suspended call publishes its
 /// frame record, with the previous record in the preceding word.
 final class const HeapRoots({
-  final String? globals,
-  final int first = 0,
-  final int count = 0,
+  final List<RootWords> globals = const [],
   final String? suspended,
 });
 
@@ -474,14 +475,13 @@ extension _Frames on _Collector {
     save.end = Jump(op.edge([after]));
   }
 
-  WordBlock _globals(WordBlock done) {
-    if (roots.count == 0) return done;
+  WordBlock _globals(WordBlock done) => roots.globals.fold(done, _words);
+
+  WordBlock _words(WordBlock done, RootWords words) {
     final entry = f.block(), loop = f.block(1), root = f.block();
-    final first = entry.offset(
-      entry.add(DataAddress(roots.globals!)),
-      roots.first,
-    );
-    final limit = entry.offset(first, 8 * roots.count);
+    final start = entry.add(DataAddress(words.symbol));
+    final first = entry.offset(start, 8 * words.first);
+    final limit = entry.offset(first, 8 * words.count);
     entry.end = Jump(loop.edge([first]));
     final slot = loop.parameters.single;
     loop.end = Branch(

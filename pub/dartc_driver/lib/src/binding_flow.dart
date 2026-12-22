@@ -53,8 +53,10 @@ Map<Declaration, MirFunction> _bindReads(
         body.declaration: _bindingFlow(body, bound, out, observed, (op, at) {
           if (op is StaticCall &&
               observed.contains(op.target) &&
-              at.contains(op.target)) {
-            return ReadBinding((getter: op.target, bound: false));
+              at.contains(op.target) &&
+              !op.signature.returnsLanes) {
+            final traced = op.signature.returnsReference;
+            return ReadBinding((getter: op.target, lane: 0, traced: traced));
           }
           return op;
         }).body,
@@ -254,9 +256,8 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
           } else if (out[target] case final bound?) {
             at.addAll(bound);
           }
-        case WriteBinding(word: (getter: final getter, bound: true))
-            when observed.contains(getter):
-          at.add(getter);
+        case WriteBinding(:final word) when observed.contains(word.getter):
+          at.add(word.getter);
         default:
           break;
       }

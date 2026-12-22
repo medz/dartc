@@ -33,9 +33,10 @@ final class ReadCell(final ValueId area, final int slot) extends CellOp;
 final class WriteCell(final ValueId area, final int slot, final ValueId value)
     extends CellOp;
 
-/// A word of a library variable in the current isolate. A lazy variable
-/// also has a word recording whether it has been bound.
-typedef BindingWord = ({Declaration getter, bool bound});
+/// A word of a library or static variable in the current isolate: one of the
+/// lanes of its value, or whether it has been bound if [lane] is null. The
+/// collector starts from the [traced] ones.
+typedef BindingWord = ({Declaration getter, int? lane, bool traced});
 
 final class ReadBinding(final BindingWord word) extends CellOp;
 

@@ -374,7 +374,7 @@ final class ObjectPlan(
       bodies,
       abis,
       heap: heap.isNotEmpty,
-      bindings: layout.bytes.isNotEmpty,
+      bindings: layout.length > 0,
       allReturn: allReturn,
       linux: linux,
       pure: pure,

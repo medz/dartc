@@ -12,10 +12,13 @@ extension on _Callbacks {
       ? postMessage(linux: thread.linux, sender: id)
       : null;
 
-  HeapRoots roots(Set<String> called) => HeapRoots(
+  HeapRoots roots(Set<String> called, _Bindings bindings) => HeapRoots(
     suspended: called.contains(suspendedFrames) ? suspendedFrames : null,
-    globals: called.contains(callbackRoots) ? callbackRoots : null,
-    count: called.contains(callbackRoots) ? count : 0,
+    globals: [
+      ...bindings.roots,
+      if (called.contains(callbackRoots))
+        (symbol: callbackRoots, first: 0, count: count),
+    ],
   );
 
   Map<String, int> storage(Set<String> called) => {

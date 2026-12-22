@@ -10,11 +10,10 @@ extension on _Lowering {
       .word,
       8 * slot,
     ),
-    ReadBinding(:final word) => LoadWord(
-      _bindingAddress(),
-      .word,
-      bindings[word]!,
-    ),
+    ReadBinding(:final word) =>
+      word.traced
+          ? LoadReference(_bindingAddress(), bindings[word]!)
+          : LoadWord(_bindingAddress(), .word, bindings[word]!),
     WriteBinding(:final word, :final value) => StoreWord(
       _bindingAddress(),
       value,

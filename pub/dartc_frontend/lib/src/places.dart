@@ -72,8 +72,8 @@ extension on _Builder {
     if (_nativePlace(target, setter) case final place?) return place;
     if (target is IndexExpression) return _elementPlace(target);
     final (source, member) = _selection(target);
-    if (setter is SetterElement && setter.enclosingElement is LibraryElement) {
-      if (!_directReceiver(source)) throw const _OutsideSlice();
+    if (setter is SetterElement && _ownerless(setter)) {
+      if (!_staticSource(source)) throw const _OutsideSlice();
       return _globalPlace(setter, node.readElement);
     }
     final receiver = _receiver(source), name = member.name;

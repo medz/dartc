@@ -11,7 +11,11 @@ void main() {
     () {
       const make = (library: 'test', name: 'make');
       const b = BlockId.new, v = ValueId.new;
-      const global = (getter: (library: 'test', name: 'saved'), bound: false);
+      const global = (
+        getter: (library: 'test', name: 'saved'),
+        lane: 0,
+        traced: false,
+      );
       List<BlockId> loads({
         bool skip = false,
         bool force = false,

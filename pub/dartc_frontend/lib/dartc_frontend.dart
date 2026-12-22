@@ -327,8 +327,9 @@ final class LibraryMir(
 
   /// The getters of variables that some try statement reads.
   final caughtGetters = <Declaration>{};
-  Map<Declaration, BindingInitializer> get initializers =>
-      _declarations.initializers;
+
+  /// The library and static variables that bodies use, by getter.
+  final variables = <Declaration, LibraryVariable>{};
 
   MirFunction? _build(
     ExecutableElement element,
@@ -355,21 +356,9 @@ final class LibraryMir(
     MirFunction function;
     try {
       if (element
-          case PropertyAccessorElement(
-            isOriginVariable: true,
-            variable: final TopLevelVariableElement variable,
-          )
-          when _int(variable.type)) {
-        final init = _declarations.variables[variable]?.initializer;
-        if (init == null) return null;
-        final getter = declarationOf(variable.getter!);
-        final binding = initializers[getter];
-        if (binding == null) return null;
-        _request(variable.getter!, []);
-        if (variable.setter case final setter?) {
-          _request(setter, [_Value.integer]);
-        }
-        return builder.accessor(id, getter, init, binding);
+          case PropertyAccessorElement(isOriginVariable: true, :final variable)
+          when _nonlocal(variable)) {
+        return builder.accessor(id, types, _variable(variable));
       }
       if (element is ConstructorElement) {
         function = builder.constructor(id, types, element);
