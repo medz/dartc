@@ -16,11 +16,6 @@ const allocateReferences = (
   name: 'allocateReferences',
 );
 
-/// A tag, an array, how many of its elements to copy and a larger count.
-/// Zeros follow the copies. The caller remembers any references.
-const extendBytes = (library: 'dartc:runtime', name: 'extendBytes');
-const extendReferences = (library: 'dartc:runtime', name: 'extendReferences');
-
 /// Returns one for a young collection and zero for a full trace or mapping.
 const collectGarbage = (library: 'dartc:runtime', name: 'collect');
 
@@ -99,17 +94,6 @@ typedef PageServices = ({
 });
 
 const releaseAtUnload = (library: 'libc', name: 'atexit');
-
-/// The services that keep a reference across an allocation. The frame uses of
-/// a [HeapPlan] include theirs, so they are compiled before it.
-List<LirFunction> extensionServices(
-  PageServices pages,
-  Set<Declaration> entries,
-) => [
-  if (entries.contains(extendBytes)) _extension(pages, extendBytes, 1),
-  if (entries.contains(extendReferences))
-    _extension(pages, extendReferences, 8),
-];
 
 /// The complete set of layouts and root sources determines both the
 /// reserved bytes and the code that may access them.
@@ -323,40 +307,6 @@ LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
     stride == 1
         ? fits.alignedBytes(length, header: heapFormat.payload)
         : fits.offset(fits.scaled(length, stride), heapFormat.payload),
-  );
-}
-
-LirFunction _extension(PageServices pages, Declaration id, int stride) {
-  final f = WordBuilder(id);
-  final entry = f.block(4);
-  final [tag, source, count, length] = entry.parameters;
-  final (b, bytes) = _arrayBytes(f, entry, length, stride, pages);
-  final result = b.add(
-    CallDirect(
-      allocateObject,
-      [tag, bytes],
-      collects: true,
-      signature: _returnsReference,
-    ),
-  );
-  b.write(result, heapFormat.offsetOf(0), b.number(0));
-  b.add(StoreWord(result, length, .word, heapFormat.count));
-  final copied = stride == 1 ? count : b.scaled(count, stride);
-  final to = b.offset(result, heapFormat.payload);
-  b.add(
-    CallDirect(
-      (library: 'libc', name: 'memcpy'),
-      [to, b.offset(source, heapFormat.payload), copied],
-    ),
-  );
-  final end = b.add(AddI64(to, copied));
-  final rest = b.add(SubI64(b.add(AddI64(result, bytes)), end));
-  b.add(
-    CallDirect((library: 'libc', name: 'memset'), [end, b.number(0), rest]),
-  );
-  b.end = Return(result);
-  return f.finish(
-    signature: const CallSignature(references: {1}, returnsReference: true),
   );
 }
 

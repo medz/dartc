@@ -19,8 +19,6 @@ enum HeapEntry(
   reserveUnset(allocateUnset, 2, .reference),
   reserveBytes(allocateBytes, 2, .reference),
   reserveReferences(allocateReferences, 2, .reference),
-  growBytes(extendBytes, 4, .reference),
-  growReferences(extendReferences, 4, .reference),
   clonePayload(copyPayload, 2, .reference),
   rememberOwner(rememberStore, 1, .none),
   frameInfo(lookupFrame, 1),
@@ -75,9 +73,6 @@ final class ManagedHeap(
     return _pages(linux: linux, release: linux ? null : release);
   }
 
-  List<LirFunction> _extensions(Target target, Set<String> used) =>
-      extensionServices(_pagesOf(target), _entries(used));
-
   static Set<Declaration> _entries(Set<String> used) => {
     for (final e in HeapEntry.values)
       if (used.contains(e.symbol)) e.declaration,
@@ -102,7 +97,7 @@ final class ManagedHeap(
       grant: grant,
       ownsCursor: !used.contains(heapState),
     );
-    assert(_verifiedHeap([...functions, ..._extensions(target, used)], pages));
+    assert(_verifiedHeap(functions, pages));
     final bodies = {for (final f in functions) f.declaration: f};
     final work = calls.where(bodies.containsKey).toList();
     while (work.isNotEmpty) {
@@ -161,8 +156,6 @@ assembleProgram(
     hostLinked: hostLinked,
     isolated: isolated,
   );
-  final early = heap?._extensions(target, _requested(code, prefix));
-  _appendServices(target, code, early ?? const [], place);
   // The frames of a prefix are not known here.
   final uses = prefix == null ? _frameUses(fragments) : null;
   final used = _requested(code, prefix);

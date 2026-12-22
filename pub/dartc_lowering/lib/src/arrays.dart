@@ -12,7 +12,6 @@ extension on _Lowering {
       _number(classTag),
       _wordBytes(length),
     ),
-    ExtendArray() => _extend(id, op),
     ReadElement() => _readElement(op),
     WriteElement() => _writeElement(id, op),
     ElementCount(:final array, :final bytes) => _count(array, bytes),
@@ -77,27 +76,6 @@ extension on _Lowering {
       _onSpans([to, from], CallDirect(moveBytes, arguments)),
     ));
     if (op.reference) _add(CallDirect(rememberStore, [to]));
-  }
-
-  // The copy may be old while the elements it takes over are young.
-  Null _extend(ValueId id, ExtendArray op) {
-    final ExtendArray(:count, :length) = op;
-    final scaled = !op.reference && op.bytes == 8;
-    _definitions.add((
-      id,
-      CallDirect(
-        op.reference ? extendReferences : extendBytes,
-        [
-          _number(op.classTag),
-          op.source,
-          scaled ? _add(MulI64(count, _number(8))) : count,
-          scaled ? _wordBytes(length) : length,
-        ],
-        signature: const CallSignature(references: {1}, returnsReference: true),
-        collects: true,
-      ),
-    ));
-    if (op.reference) _add(remember(id));
   }
 
   // Scaling a length past the arena could wrap to a small request. The

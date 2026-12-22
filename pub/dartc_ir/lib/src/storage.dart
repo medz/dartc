@@ -66,14 +66,6 @@ sealed class ArrayOp() extends MirOp {
       reference: o.reference,
       cleared: o.cleared,
     ),
-    ExtendArray o => ExtendArray(
-      o.classTag,
-      use(o.source),
-      use(o.count),
-      use(o.length),
-      bytes: o.bytes,
-      reference: o.reference,
-    ),
     ReadElement o => ReadElement(
       use(o.array),
       use(o.index),
@@ -105,7 +97,6 @@ sealed class ArrayOp() extends MirOp {
       reference,
       cleared,
     ),
-    ExtendArray o => (ExtendArray, o.classTag, o.bytes, o.reference),
     ReadElement(:final reference) => (ReadElement, reference),
     WriteElement(:final reference) => (WriteElement, reference),
     ElementCount(:final bytes) => (ElementCount, bytes),
@@ -118,10 +109,6 @@ sealed class ArrayOp() extends MirOp {
     NewArray(:final classTag, :final reference) => .allocation([
       (tag: classTag, fields: 0, stride: reference ? 8 : 1),
     ]),
-    ExtendArray(:final classTag, :final reference) => .allocation(
-      [(tag: classTag, fields: 0, stride: reference ? 8 : 1)],
-      reads: const [.elements, .bytes],
-    ),
     ReadElement() => const Effects(reads: [.elements]),
     ElementCount() => .none,
     MoveElements() => const Effects(
@@ -142,18 +129,6 @@ final class NewArray(
   final ValueId length, {
   required final bool reference,
   final bool cleared = true,
-}) extends ArrayOp;
-
-/// A new array with the first [count] elements of [source], followed by
-/// zeros up to [length]. Elements are [bytes] wide. Without elements to
-/// copy, [source] may be null.
-final class ExtendArray(
-  final int classTag,
-  final ValueId source,
-  final ValueId count,
-  final ValueId length, {
-  required final int bytes,
-  required final bool reference,
 }) extends ArrayOp;
 
 final class ReadElement(

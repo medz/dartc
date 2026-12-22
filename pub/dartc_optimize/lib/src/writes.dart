@@ -7,7 +7,7 @@ CallWrites? _writesOf(MirFunction body) {
   final made = {
     for (final b in body.blocks)
       for (final (id, op) in b.definitions)
-        if (op is NewInstance || op is NewArray || op is ExtendArray) id,
+        if (op is NewInstance || op is NewArray) id,
   };
   final fields = <(int?, int)>{};
   var elements = false;
