@@ -15,9 +15,6 @@ final class const TlsAbilities(
   final String library, {
   required final TlsVersion newest,
 
-  /// Whether the two sides can choose a protocol.
-  final bool choosesProtocol = false,
-
   /// The versions whose keys it tells.
   final Set<TlsVersion> logged = const {},
 }) {
@@ -59,9 +56,6 @@ final class const TlsAbilities(
   String? _lack(TlsIdentity identity, TlsRequest request) {
     if (identity.needsTls13 && newest != .tls13) {
       return 'TLS 1.3${request.isServer ? ' for servers' : ''}';
-    }
-    if (request.protocols.isNotEmpty && !choosesProtocol) {
-      return 'choice of a protocol for ${request.isServer ? 'servers' : 'clients'}';
     }
     return null;
   }

@@ -19,7 +19,7 @@ abstract mixin class const ByteConversionSink()
 
 typedef ByteConversionSinkBase = ByteConversionSink;
 
-final class _BytesSink(final void Function(List<int> accumulated) _callback)
+final class _BytesSink(var void Function(List<int> accumulated)? _callback)
     extends ByteConversionSink {
   final _bytes = BytesBuilder();
 
@@ -27,7 +27,11 @@ final class _BytesSink(final void Function(List<int> accumulated) _callback)
   void add(List<int> chunk) => _bytes.add(chunk);
 
   @override
-  void close() => _callback(_bytes.takeBytes());
+  void close() {
+    final callback = _callback;
+    _callback = null;
+    callback?.call(_bytes.takeBytes());
+  }
 }
 
 final class _ByteAdapterSink(final Sink<List<int>> _sink)

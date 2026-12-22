@@ -51,7 +51,7 @@ final class _WritingSink(final StringSink _sink) extends StringConversionSink {
   ClosableStringSink asStringSink() => _ClosableStringSink(_sink, close);
 }
 
-final class _TextSink(final void Function(String accumulated) _callback)
+final class _TextSink(var void Function(String accumulated)? _callback)
     extends StringConversionSink {
   final _text = StringBuffer();
 
@@ -62,7 +62,11 @@ final class _TextSink(final void Function(String accumulated) _callback)
   }
 
   @override
-  void close() => _callback(_text.toString());
+  void close() {
+    final callback = _callback;
+    _callback = null;
+    callback?.call(_text.toString());
+  }
 
   @override
   ClosableStringSink asStringSink() => _ClosableStringSink(_text, close);

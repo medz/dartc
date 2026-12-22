@@ -22,13 +22,8 @@ final class _NetworkFramework._() extends _SecurityLibrary {
   }
 
   @override
-  TlsAbilities? abilities({required bool isServer}) => isServer
-      ? null
-      : const TlsAbilities(
-          'Network.framework',
-          newest: .tls13,
-          choosesProtocol: true,
-        );
+  TlsAbilities? abilities({required bool isServer}) =>
+      isServer ? null : const TlsAbilities('Network.framework', newest: .tls13);
 
   @override
   TlsSession _connect(

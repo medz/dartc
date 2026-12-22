@@ -66,6 +66,8 @@ void co19({required bool onlySsa}) {
 /// or remove the script URI before passing the arguments to main. Otherwise
 /// the child follows the parent's branch and starts the same program again.
 const _needsDartLauncher = {
+  'Language/Libraries_and_Scripts/Scripts/top_level_main_t01.dart',
+  'Language/Libraries_and_Scripts/Scripts/top_level_main_t06.dart',
   'LibTest/io/Process/run_A01_t03.dart',
   'LibTest/io/Process/exitCode_A01_t01.dart',
   'LibTest/io/Process/kill_A01_t02.dart',
@@ -152,6 +154,15 @@ String? _outOfScope(String source) {
     if (!_libraries.contains(library[1])) {
       return 'imports dart:${library[1]}, which dartc leaves out';
     }
+  }
+  if (source.contains('// [web]') &&
+      source.contains('// [analyzer]') &&
+      !source.contains('// [cfe]')) {
+    return 'expects an error in JavaScript interop, which dartc leaves out';
+  }
+  if (source.contains(r'Unexpected event $event')) {
+    return 'takes the closed event for an error, which RawSocketEvent declares '
+        'for a RawSecureSocket too';
   }
   if (source.contains('// [cfe]') && !source.contains('// [analyzer]')) {
     return 'expects an error from the common front end only';

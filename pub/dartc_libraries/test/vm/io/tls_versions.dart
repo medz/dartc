@@ -35,33 +35,20 @@ Future<void> main(List<String> arguments) async {
 /// The choice follows from what the libraries can do alone.
 void choice() {
   const both = {TlsVersion.tls12, TlsVersion.tls13};
-  const full = TlsAbilities(
-    'full',
-    newest: .tls13,
-    choosesProtocol: true,
-    logged: both,
-  );
-  const silent = TlsAbilities('silent', newest: .tls13, choosesProtocol: true);
+  const full = TlsAbilities('full', newest: .tls13, logged: both);
+  const silent = TlsAbilities('silent', newest: .tls13);
   const half = TlsAbilities('half', newest: .tls13, logged: {.tls12});
-  const old = TlsAbilities(
-    'old',
-    newest: .tls12,
-    choosesProtocol: true,
-    logged: {.tls12},
-  );
+  const old = TlsAbilities('old', newest: .tls12, logged: {.tls12});
   void log(String line) {}
   final any = TlsIdentity(), strict = TlsIdentity(needsTls13: true);
   const plain = TlsRequest(host: 'a');
-  const chooses = TlsRequest(host: 'a', protocols: ['h2']);
   final logs = TlsRequest(host: 'a', keyLog: log);
   for (final (all, identity, request, expected) in [
     // The newest version wins, else the first library.
     ([old, silent, full], any, plain, 'silent'),
     ([old], any, plain, 'old'),
-    ([old, half], any, chooses, 'old'),
     // What is missing is told, never left out.
     ([old], strict, plain, 'old has no TLS 1.3'),
-    ([half], any, chooses, 'half has no choice of a protocol for clients'),
     (<TlsAbilities>[], any, plain, 'The system has no TLS'),
     // The log never leads to an older version.
     ([full, old], any, logs, 'full'),
@@ -79,12 +66,12 @@ void choice() {
     assert(result == expected, '$result, not $expected');
   }
   assert(OpenSsl.load(ssl: '/nowhere/ssl', crypto: '/nowhere/crypto') == null);
-  final chosen = TlsLibrary.choose(any, chooses);
+  final chosen = TlsLibrary.choose(any, plain);
   assert(
     chosen.abilities(isServer: false)!.library ==
         (Platform.isMacOS ? 'Network.framework' : 'OpenSSL'),
   );
-  assert(identical(TlsLibrary.choose(strict, chooses), chosen));
+  assert(identical(TlsLibrary.choose(strict, plain), chosen));
 }
 
 /// `openssl` as a server that answers each request with what it knows about the

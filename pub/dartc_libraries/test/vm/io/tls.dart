@@ -19,6 +19,7 @@ Future<void> main() async {
     await formats(files);
     await rejection(files);
     await protocols(files);
+    await rawEvents(files);
     await upgrade(files);
     await clientCertificates(files);
     await otherSides(files);
@@ -249,22 +250,9 @@ Future<void> rejection(Files files) async {
 }
 
 Future<void> protocols(Files files) async {
-  if (Platform.isMacOS) {
-    // The system has no function to choose one for a server.
-    assert(
-      await fails<TlsException>(
-        () => SecureServerSocket.bind(
-          '127.0.0.1',
-          0,
-          files.server(),
-          supportedProtocols: ['http/1.1'],
-        ),
-      ),
-    );
-    return;
-  }
   for (final (offered, expected) in [
-    (['h2', 'http/1.1'], 'http/1.1'),
+    // Secure Transport has no ALPN for servers.
+    (['h2', 'http/1.1'], Platform.isMacOS ? null : 'http/1.1'),
     (['other'], null),
     (null, null),
   ]) {
@@ -288,6 +276,32 @@ Future<void> protocols(Files files) async {
     socket.destroy();
     other.destroy();
   }
+}
+
+/// [RawSocketEvent] declares its events for a [RawSecureSocket] too.
+Future<void> rawEvents(Files files) async {
+  final listening = await RawSecureServerSocket.bind(
+    '127.0.0.1',
+    0,
+    files.server(),
+  );
+  final connecting = RawSecureSocket.connect(
+    'localhost',
+    listening.port,
+    context: files.client,
+  );
+  final events = await Future.wait([
+    for (final socket in await Future.wait([connecting, listening.first]))
+      socket.map((event) {
+        if (event == .write) socket.shutdown(SocketDirection.send);
+        return event;
+      }).toList(),
+  ]);
+  const all =
+      '[RawSocketEvent.write, RawSocketEvent.readClosed, '
+      'RawSocketEvent.closed]';
+  assert('${events[0]}' == all && '${events[1]}' == all);
+  await listening.close();
 }
 
 /// A connection becomes secure after some words.
@@ -502,9 +516,7 @@ Future<void> otherLibrary(Files files) async {
       );
       final right = server.open(
         TlsIdentity(chain: chain, key: key),
-        TlsRequest(
-          protocols: identical(server, other) ? const ['b', 'a'] : const [],
-        ),
+        TlsRequest(protocols: ['b', 'a']),
       );
       try {
         await talk(left, right);

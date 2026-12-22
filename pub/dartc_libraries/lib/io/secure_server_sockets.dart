@@ -7,7 +7,8 @@ class SecureServerSocket._(final RawSecureServerSocket _raw)
   /// Listens at [address], an [InternetAddress] or its numbers. With [port] 0
   /// the system chooses one. The certificate and key are those of [context].
   /// Throws a [TlsException] if the system has no TLS with what this asks for:
-  /// servers on macOS have no TLS 1.3 and choose no protocol.
+  /// servers on macOS have no TLS 1.3. They have no support for ALPN either, so
+  /// no protocol is selected there.
   static Future<SecureServerSocket> bind(
     address,
     int port,
@@ -70,7 +71,8 @@ class RawSecureServerSocket._(
   /// Listens at [address], an [InternetAddress] or its numbers. With [port] 0
   /// the system chooses one. The certificate and key are those of [context].
   /// Throws a [TlsException] if the system has no TLS with what this asks for:
-  /// servers on macOS have no TLS 1.3 and choose no protocol.
+  /// servers on macOS have no TLS 1.3. They have no support for ALPN either, so
+  /// no protocol is selected there.
   static Future<RawSecureServerSocket> bind(
     address,
     int port,

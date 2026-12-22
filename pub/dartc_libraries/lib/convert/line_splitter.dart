@@ -110,6 +110,7 @@ final class _LineSink(final Sink<String> _sink) extends StringConversionSink {
   @override
   void close() {
     if (_kept.isNotEmpty) _sink.add(_kept.toString());
+    _kept.clear();
     _sink.close();
   }
 }

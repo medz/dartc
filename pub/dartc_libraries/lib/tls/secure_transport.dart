@@ -1,14 +1,12 @@
 part of 'tls.dart';
 
-/// Secure Transport, which knows TLS up to 1.2. It has no function for a server
-/// that chooses a protocol, and tells nobody the keys.
+/// Secure Transport, which knows TLS up to 1.2 and tells nobody the keys. It has
+/// no function with which a server answers the protocols of a client, so there a
+/// server is one without support for ALPN.
 final class _SecureTransport() extends _SecurityLibrary {
   @override
-  TlsAbilities? abilities({required bool isServer}) => TlsAbilities(
-    'Secure Transport',
-    newest: .tls12,
-    choosesProtocol: !isServer,
-  );
+  TlsAbilities? abilities({required bool isServer}) =>
+      const TlsAbilities('Secure Transport', newest: .tls12);
 
   @override
   TlsSession _connect(

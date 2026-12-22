@@ -13,7 +13,7 @@ abstract interface class ChunkedConversionSink<T>() implements Sink<T> {
   void close();
 }
 
-final class _PiecesSink<T>(final void Function(List<T> accumulated) _callback)
+final class _PiecesSink<T>(var void Function(List<T> accumulated)? _callback)
     implements ChunkedConversionSink<T> {
   final _pieces = <T>[];
 
@@ -21,5 +21,9 @@ final class _PiecesSink<T>(final void Function(List<T> accumulated) _callback)
   void add(T chunk) => _pieces.add(chunk);
 
   @override
-  void close() => _callback(_pieces);
+  void close() {
+    final callback = _callback;
+    _callback = null;
+    callback?.call(_pieces);
+  }
 }

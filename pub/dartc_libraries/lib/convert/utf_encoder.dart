@@ -135,6 +135,7 @@ final class _Utf8EncoderSink(final Sink<List<int>> _sink)
   @override
   void close() {
     if (_half case final half?) {
+      _half = null;
       _sink.add(utf8.encode(String.fromCharCode(half)));
     }
     _sink.close();

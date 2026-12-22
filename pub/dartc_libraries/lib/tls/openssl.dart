@@ -41,13 +41,11 @@ final class OpenSsl._() extends TlsLibrary {
       [_, true] => const TlsAbilities(
         'OpenSSL',
         newest: .tls13,
-        choosesProtocol: true,
         logged: {.tls12, .tls13},
       ),
       [true, _] => const TlsAbilities(
         'OpenSSL',
         newest: .tls12,
-        choosesProtocol: true,
         logged: {.tls12},
       ),
       _ => null,

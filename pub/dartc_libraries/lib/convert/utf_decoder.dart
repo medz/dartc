@@ -112,6 +112,7 @@ final class _Utf8DecoderSink(
   void close() {
     if (_keptLength > 0) {
       if (!_allowMalformed) _fail(_done);
+      _keptLength = 0;
       _sink.add('\ufffd');
     }
     _sink.close();
