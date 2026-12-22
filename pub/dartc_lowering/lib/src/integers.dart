@@ -142,14 +142,14 @@ extension on _Lowering {
     IntMultiplyHigh() => MultiplyHighI64(left, right),
     IntModulo() => _modulo(left, right, _sourceBlock),
     IntQuotient() => _truncate(left, right, _sourceBlock),
-    IntShiftLeft() =>
-      _countsBits(right)
-          ? ShiftLeftI64(left, right)
-          : SelectI64(
-              _add(SignedLessI64(right, _number(64))),
-              _add(ShiftLeftI64(left, right)),
-              _number(0),
-            ),
+    IntShiftLeft() => switch (_bitCount(right)) {
+      final count? => ShiftLeftI64(left, count),
+      null => SelectI64(
+        _add(SignedLessI64(right, _number(64))),
+        _add(ShiftLeftI64(left, right)),
+        _number(0),
+      ),
+    },
     IntShiftRight(:final signed) => _shiftRight(left, right, signed: signed),
     WordEquals() => EqualI64(left, right),
     DoubleArithmetic(:final operation) => BinaryF64(operation, left, right),
@@ -160,11 +160,16 @@ extension on _Lowering {
     IntBelow() => UnsignedLessI64(left, right),
   };
 
-  /// Whether a count is below the number of bits in a word.
-  bool _countsBits(ValueId count) => switch (_sources[count]) {
-    IntLiteral(:final value) => value < 64,
-    IntAnd(:final right) => (_bounds.literal(right) ?? 64) < 64,
-    _ => false,
+  /// What to shift by if [count] is below the number of bits in a word, or
+  /// else null. A shift reads only the bits that a mask of all of them keeps.
+  ValueId? _bitCount(ValueId count) => switch (_sources[count]) {
+    IntLiteral(:final value) when value < 64 => count,
+    IntAnd(:final left, :final right) => switch (_bounds.literal(right)) {
+      63 => left,
+      final n? when n >= 0 && n < 64 => count,
+      _ => null,
+    },
+    _ => null,
   };
 
   WordOp _shiftRight(ValueId value, ValueId count, {required bool signed}) {
@@ -173,8 +178,9 @@ extension on _Lowering {
       if (n < 64) return ShiftRightI64(value, n, signed: signed);
       return signed ? ShiftRightI64(value, 63, signed: true) : ConstI64(0);
     }
-    if (_countsBits(count))
-      return ShiftRightByI64(value, count, signed: signed);
+    if (_bitCount(count) case final bits?) {
+      return ShiftRightByI64(value, bits, signed: signed);
+    }
     final inside = _add(SignedLessI64(count, _number(64)));
     if (signed) {
       final least = _add(SelectI64(inside, count, _number(63)));
