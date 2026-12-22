@@ -267,9 +267,10 @@ final class _Codegen(
         if (!identical(next, body)) {
           _verifyMir(next, .libraryOptimization, closed: true);
         }
-        final optimized = next.optimize(
-          addShift: target.architecture == .arm64 ? 63 : 3,
-        );
+        final optimized = dissolveObjects(
+          next,
+          maxValues: _maxInlined,
+        ).optimize(addShift: target.architecture == .arm64 ? 63 : 3);
         if (!identical(next, optimized)) {
           _verifyMir(optimized, .functionOptimization, closed: true);
         }

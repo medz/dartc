@@ -105,8 +105,6 @@ final class LibraryMir(
   final listParameters = <Declaration, Set<int>>{};
 
   /// Traced closure environments. Their slots have no user-visible accessors.
-  Iterable<int> get captureTags => _closures._environments.values;
-  Iterable<int> get classTags => _objects.classes.values.map((c) => c.tag);
 
   final _requested = <Declaration>{};
 

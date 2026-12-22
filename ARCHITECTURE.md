@@ -653,6 +653,9 @@ the paths that repeat it. Literals and the branches already taken decide
 what follows from them at compile time. A comparison of an earlier block is
 made again where its result is needed, because a branch keeps only flags.
 
+[An object whose address never leaves its function](pub/dartc_optimize/lib/src/cells.dart)
+is not allocated. Its fields are values, and a loop carries those it writes.
+
 A field, class tag or array element that nothing has changed since it was
 last [read or stored](pub/dartc_optimize/lib/src/loads.dart) keeps its value.
 Two values can name one object, so a store changes that field of every
