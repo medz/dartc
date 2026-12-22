@@ -47,7 +47,11 @@ extension on _Builder {
         if (e == null || !_directConstructor(constructorName)) {
           throw const _OutsideSlice();
         }
-        return _constructorValue(e.baseElement, node.staticType!);
+        return _constructorValue(
+          e.baseElement,
+          node.staticType!,
+          constructorName.type.element,
+        );
       case ast.FunctionReference(:final function, :final typeArgumentTypes):
         return _instantiated(_expression(function), typeArgumentTypes ?? []);
       case ImplicitCallReference(
@@ -81,13 +85,17 @@ extension on _Builder {
     return _instantiated(function, _tearOffTypes(node));
   }
 
-  /// The function object of [e], which has the [type].
-  _Typed _constructorValue(ConstructorElement e, DartType type) {
+  /// The function object of [e], which has the [type] and comes from the class
+  /// or alias [named].
+  _Typed _constructorValue(
+    ConstructorElement e,
+    DartType type, [
+    Element? named,
+  ]) {
     type as FunctionType;
     if (type.typeParameters.isNotEmpty) {
-      // A type alias can have other parameters than its class.
-      if (type != constructorType(e)) throw const _OutsideSlice();
-      return _code(_Routine(e));
+      final other = named is TypeAliasElement && !isProperRename(named);
+      return _code(_Routine(e, const [], false, other ? named : null));
     }
     return _code(
       _Routine(e, [
@@ -126,8 +134,7 @@ extension on _Builder {
     if (kind is! _Functions || kind.nullable) throw const _OutsideSlice();
     types = [for (final t in types) scope.resolve(t)];
     _Typed instance(_Target generic) {
-      final given = [...generic.routine.types, ...types];
-      final routine = _Routine(generic.element, given);
+      final routine = generic.routine.instantiate(types);
       if (generic.bound case final bound?) {
         return _functionObject(closures.target(routine, bound), [
           _inFields(function.word, bound, 0),

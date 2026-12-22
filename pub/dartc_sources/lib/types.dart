@@ -10,7 +10,7 @@ import 'package:analyzer/dart/element/type_system.dart';
 import 'package:analyzer/src/dart/constant/value.dart'
     show DartObjectImpl, FunctionState;
 import 'package:analyzer/src/dart/element/element.dart'
-    show TypeParameterElementImpl;
+    show TypeAliasElementImpl, TypeParameterElementImpl;
 import 'package:analyzer/src/dart/element/extensions.dart'
     show FormalParameterElementMixinExtension;
 import 'package:analyzer/src/dart/element/type.dart'
@@ -54,17 +54,31 @@ FunctionType closurizedType(MethodElement method, DartType object) {
 }
 
 /// The type of a function object made from [constructor], which has the type
-/// parameters of the class.
+/// parameters of the class, or of the [alias] that named it.
 /// [Tear-offs](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L66)
-FunctionType constructorType(ConstructorElement constructor) {
-  final type = constructor.type as FunctionTypeImpl;
+FunctionType constructorType(
+  ConstructorElement constructor, [
+  TypeAliasElement? alias,
+]) {
+  final own = constructor.enclosingElement.typeParameters;
+  final made = alias?.aliasedType as InterfaceType?;
+  final type =
+      (made == null
+              ? constructor.type
+              : substitute(constructor.type, own, made.typeArguments))
+          as FunctionTypeImpl;
   return FunctionTypeImpl(
-    typeParameters: constructor.enclosingElement.typeParameters.cast(),
+    typeParameters: (alias?.typeParameters ?? own).cast(),
     formalParameters: type.formalParameters,
     returnType: type.returnType,
     nullabilitySuffix: type.nullabilitySuffix,
   );
 }
+
+/// Whether [alias] only gives its class another name.
+/// [Proper renames](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L202-L210)
+bool isProperRename(TypeAliasElement alias) =>
+    (alias as TypeAliasElementImpl).isProperRename;
 
 /// What the type parameters of a constant function object stand for.
 List<DartType> instantiation(DartObject function) =>

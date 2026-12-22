@@ -169,13 +169,12 @@ extension on _Builder {
   }
 
   _Routine _withBounds(_Routine routine) {
-    final parameters = routine.ownParameters;
     final bounds = [
-      for (final p in parameters)
+      for (final p in routine.ownParameters)
         routine.resolve(p.bound ?? library.typeProvider.dynamicType),
     ];
     if (bounds.any(_isOpen)) throw const _OutsideSlice();
-    return _Routine(routine.element, [...routine.types, ...bounds]);
+    return routine.instantiate(bounds);
   }
 
   _Typed _dynamicRead(_Member getter, _Typed receiver) =>

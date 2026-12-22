@@ -185,7 +185,7 @@ final class _Builder(
         _void ? _finishVoid() : _exit(_as(result, _result));
       case EmptyFunctionBody():
         at = body;
-        _exit(_as(_unwritten(), _result));
+        _exit(_as(_withoutBody(), _result));
       default:
         at = body;
         throw const _OutsideSlice();
@@ -195,7 +195,7 @@ final class _Builder(
   /// What a function without a body does: it redirects, or its receiver has
   /// no code for it, or nothing connected it to its code.
   /// [External functions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2817-L2821)
-  _Typed _unwritten() {
+  _Typed _withoutBody() {
     final e = element;
     if (e is ConstructorElement && e.redirectedConstructor != null) {
       final args = [for (final p in e.formalParameters) _readVariable(p)];
@@ -207,10 +207,8 @@ final class _Builder(
           (name: p.isNamed ? p.name : null, value: _readVariable(p)),
       ]);
     }
-    if (e.library.isInSdk || e.metadata.annotations.isNotEmpty) {
-      throw const _OutsideSlice();
-    }
-    _absentMember();
+    _connect(e);
+    throw const _OutsideSlice();
   }
 
   /// Starts a function that takes values of [types].

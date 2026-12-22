@@ -49,6 +49,7 @@ part 'src/invocations.dart';
 part 'src/closures.dart';
 part 'src/function_values.dart';
 part 'src/function_calls.dart';
+part 'src/function_apply.dart';
 part 'src/math.dart';
 part 'src/dispatch.dart';
 part 'src/families.dart';

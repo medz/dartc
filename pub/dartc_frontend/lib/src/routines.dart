@@ -31,10 +31,15 @@ final class _ClassScope(InterfaceType type) extends _Scope {
 ///
 /// A generative constructor gives a new object. Its [isBody] part is a
 /// function of its own, which runs on that object.
+///
+/// A constructor without types is a generic function of them, or of the type
+/// parameters of the [alias] that named the class in another way.
+/// [Tearing off constructors from type aliases](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L98-L229)
 final class _Routine(
   final ExecutableElement element, [
   List<DartType> types = const [],
   final bool isBody = false,
+  final TypeAliasElement? alias,
 ]) extends _Scope {
   this : super(_parametersOf(element), types, element.library);
 
@@ -53,12 +58,20 @@ final class _Routine(
     _ => true,
   };
 
-  /// Whether this still has type parameters of its own.
-  bool get isGeneric => ownParameters.isNotEmpty;
-
   /// The type parameters that nothing stands for yet.
   List<TypeParameterElement> get ownParameters =>
-      _parametersOf(element).sublist(types.length);
+      alias?.typeParameters ?? parameters.sublist(types.length);
+
+  /// This where [arguments] stand for the [ownParameters].
+  _Routine instantiate(List<DartType> arguments) => arguments.isEmpty
+      ? this
+      : _Routine(element, switch (alias) {
+          TypeAliasElement(:final typeParameters, :final aliasedType) => [
+            for (final t in (aliasedType as InterfaceType).typeArguments)
+              substitute(t, typeParameters, arguments).extensionTypeErasure,
+          ],
+          null => [...types, ...arguments],
+        });
 
   bool get hasReceiver =>
       isBody || element is! ConstructorElement && _hasReceiver(element);
@@ -99,6 +112,7 @@ final class _Routine(
       other is _Routine &&
       other.element == element &&
       other.isBody == isBody &&
+      other.alias == alias &&
       other.types.length == types.length &&
       other.types.indexed.every((t) => t.$2 == types[t.$1]);
 

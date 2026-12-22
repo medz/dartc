@@ -1,11 +1,5 @@
 part of '../dartc_frontend.dart';
 
-/// Function.apply.
-bool _isApply(MethodElement e) =>
-    e.name == 'apply' &&
-    e.enclosingElement?.name == 'Function' &&
-    e.library.isDartCore;
-
 /// Calls of functions, whatever names or holds them.
 extension on _Builder {
   _Typed _applied(FunctionExpressionInvocation node) {
@@ -201,19 +195,21 @@ extension on _Builder {
         final t = targets[lo];
         final code = dynamicCall
             ? _dynamicTarget(t.routine, types)
-            : _Routine(t.element, [...t.routine.types, ...types]);
-        final self = switch (t.bound) {
-          final bound? => _inFields(function, bound, 0),
-          _ when t.element is LocalFunctionElement => _Typed.of(
-            _Functions([t]),
-            function,
-          ),
-          _ => null,
-        };
-        return _enterFunction(code, self, args, dynamicCall);
+            : t.routine.instantiate(types);
+        return _enterFunction(code, _boundIn(function, t), args, dynamicCall);
       },
     );
   }
+
+  /// The first argument that [function], an object of [target], gives.
+  _Typed? _boundIn(ValueId function, _Target target) => switch (target.bound) {
+    final bound? => _inFields(function, bound, 0),
+    _ when target.element is LocalFunctionElement => .of(
+      _Functions([target]),
+      function,
+    ),
+    _ => null,
+  };
 
   /// [routine] with the [types] of a call that no static type checked.
   /// [Actual type arguments](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13317-L13349)
@@ -221,17 +217,16 @@ extension on _Builder {
     final parameters = routine.ownParameters;
     if (types.isEmpty && parameters.isNotEmpty) return _withBounds(routine);
     if (parameters.length != types.length) _absentMember();
-    final target = _Routine(routine.element, [...routine.types, ...types]);
     for (final (i, p) in parameters.indexed) {
       if (p.bound case final bound?
           when !library.typeSystem.isSubtypeOf(
             types[i],
-            target.resolve(bound),
+            substitute(routine.resolve(bound), parameters, types),
           )) {
         _fail(.typeError);
       }
     }
-    return target;
+    return routine.instantiate(types);
   }
 
   /// Runs [target] on [self], what its function object is bound to.
@@ -250,49 +245,6 @@ extension on _Builder {
         ? _instantiate(target, bound)
         : _staticCall(target, [?self, ...bound]);
   }
-
-  _Typed _apply(MethodInvocation node) {
-    final list = node.argumentList.arguments;
-    if (list.length < 2 ||
-        list.length > 3 ||
-        list.any((a) => a is NamedArgument)) {
-      throw const _OutsideSlice();
-    }
-    final function = _expression(list.first.argumentExpression);
-    final args = <_Argument>[];
-    final positional = list[1].argumentExpression.unParenthesized;
-    if (positional is ListLiteral) {
-      for (final item in positional.elements) {
-        if (item is! Expression) throw const _OutsideSlice();
-        args.add((name: null, value: _applyArgument(item, positional)));
-      }
-    } else if (positional is! ast.NullLiteral) {
-      throw const _OutsideSlice();
-    }
-    final named = list.elementAtOrNull(2)?.argumentExpression.unParenthesized;
-    if (named is SetOrMapLiteral && named.isMap) {
-      final entries = <String, _Argument>{};
-      for (final entry in named.elements) {
-        if (entry is! MapLiteralEntry ||
-            entry.key is! SymbolLiteral ||
-            entry.keyQuestion != null ||
-            entry.valueQuestion != null) {
-          throw const _OutsideSlice();
-        }
-        final key = _symbolText(entry.key as SymbolLiteral);
-        entries[key] = (name: key, value: _applyArgument(entry.value, named));
-      }
-      args.addAll(entries.values);
-    } else if (named != null && named is! ast.NullLiteral) {
-      throw const _OutsideSlice();
-    }
-    return _callValue(function, args);
-  }
-
-  _Typed _applyArgument(Expression item, TypedLiteral literal) => _evaluated(
-    item,
-    (literal.staticType as InterfaceType).typeArguments.last,
-  );
 
   _Typed _call(
     ExecutableElement target,
