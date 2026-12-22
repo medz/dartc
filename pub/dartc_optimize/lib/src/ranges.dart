@@ -496,10 +496,10 @@ final class _Ranges(final MirFunction _body) {
   }) {
     final quotient = distance ~/ n, rest = distance.remainder(n).sign;
     return above
-        ? _atMost(v, null, rest < 0 ? quotient - 1 : quotient, at) &&
-              _atLeast(v, null, _least ~/ n, at)
-        : _atLeast(v, null, rest > 0 ? quotient + 1 : quotient, at) &&
-              _atMost(v, null, _greatest ~/ n, at);
+        ? _atLeast(v, null, rest > 0 ? quotient + 1 : quotient, at) &&
+              _atMost(v, null, _greatest ~/ n, at)
+        : _atMost(v, null, rest < 0 ? quotient - 1 : quotient, at) &&
+              _atLeast(v, null, _least ~/ n, at);
   }
 
   /// Whether adding [n] to [v] stays among the words.

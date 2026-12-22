@@ -76,6 +76,41 @@ void main() {
     expect(_halves((x, five) => IntLess(x, five), limit: 5), isTrue);
     expect(_halves((x, least) => IntLess(x, least), limit: -5), isFalse);
   });
+  test('a product keeps the bounds of its factor, rounded outward', () {
+    // Twice a number from 0 to 31 is a number from 0 to 62.
+    expect(
+      [
+        for (final n in [0, 1, 62, 63]) _doubled(n),
+      ],
+      [false, null, null, true],
+    );
+  });
+}
+
+/// Whether `(x & 31) * 2 < limit`, if that is known.
+bool? _doubled(int limit) {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [
+        (v(1), IntLiteral(31)),
+        (v(2), IntAnd(v(0), v(1))),
+        (v(3), IntLiteral(2)),
+        (v(4), IntMultiply(v(2), v(3))),
+        (v(5), IntLiteral(limit)),
+        (v(6), IntLess(v(4), v(5))),
+      ],
+      Branch(v(6), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [(v(7), IntLiteral(1))], Return(v(7))),
+    BasicBlock(b(2), [], [(v(8), IntLiteral(0))], Return(v(8))),
+  ]).optimize();
+  return switch (f.blocks) {
+    [BasicBlock(definitions: [(_, IntLiteral(:final value))])] => value == 1,
+    _ => null,
+  };
 }
 
 /// Whether `x ~/ 2` is a shift where [test] of x and [limit] is false.
