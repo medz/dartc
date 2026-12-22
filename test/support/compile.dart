@@ -155,8 +155,12 @@ Future<String> buildByCommand(
 
 /// Runs [executable], which passes by exiting normally with [output], when
 /// given.
-Future<void> expectRuns(String executable, {String? output}) async {
-  final result = await runTestProgram(executable);
+Future<void> expectRuns(
+  String executable, {
+  String? output,
+  Map<String, String>? environment,
+}) async {
+  final result = await runTestProgram(executable, environment: environment);
   if (result == null) return;
   expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
   if (output != null) expect(result.stdout, output);

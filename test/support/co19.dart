@@ -57,7 +57,7 @@ void co19({required bool onlySsa}) {
         return;
       }
       _placeResources(path, built.executable);
-      await expectRuns(built.executable);
+      await expectRuns(built.executable, environment: _environment);
     }, skip: skip);
   }
 }
@@ -92,6 +92,12 @@ bool _readsChildArgument(String path) {
       RegExp(r'lock_check_\d_lib|\barg(?:ument)?s\[0\]|\bin args\b')
           .hasMatch(source);
 }
+
+/// Tests resolve the links of what they make in the temporary directory, whose
+/// own path has a link on macOS, and expect the path that they made.
+final _environment = {
+  'TMPDIR': Directory.systemTemp.resolveSymbolicLinksSync(),
+};
 
 /// Copies the files that the test at [path] looks for beside its script.
 void _placeResources(String path, String executable) {
