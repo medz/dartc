@@ -15,23 +15,30 @@ Future<void> main(List<String> arguments) async {
   choice();
   final home = Directory.systemTemp.createTempSync();
   try {
-    final result = Process.runSync(
-      'openssl',
-      'req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 9 '
-              '-subj /CN=localhost -addext subjectAltName=DNS:localhost '
-              '-addext extendedKeyUsage=serverAuth'
-          .split(' '),
-      workingDirectory: home.path,
-    );
-    assert(result.exitCode == 0, '${result.stderr}');
+    certify(home.path, 'cert', 'extendedKeyUsage=serverAuth');
     await versions(home.path);
     await keyLogs(home.path);
+    await between(home.path);
     await systemRoots(home.path);
     await release(home.path);
   } finally {
     home.deleteSync(recursive: true);
   }
   exitCode = 0;
+}
+
+/// Makes a certificate for this system, by itself or an authority.
+void certify(String home, String name, String more, {String? by}) {
+  final result = Process.runSync(
+    'openssl',
+    'req -x509 -newkey rsa:2048 -nodes -keyout $name.key -out $name.pem '
+            '-days 9 -subj /CN=${by == null ? 'localhost' : name} '
+            '-addext subjectAltName=DNS:localhost -addext $more'
+            '${by == null ? '' : ' -CA $by.pem -CAkey $by.key'}'
+        .split(' '),
+    workingDirectory: home,
+  );
+  assert(result.exitCode == 0, '${result.stderr}');
 }
 
 void digests() {
@@ -103,7 +110,11 @@ void choice() {
 
 /// `openssl` as a server that answers each request with what it knows about the
 /// connection and all before.
-final class Peer(final Process _process, final int port) {
+final class Peer(
+  final Process _process,
+  final Future<void> _ended,
+  final int port,
+) {
   static Future<Peer> start(String home, List<String> flags) async {
     final free = await ServerSocket.bind('127.0.0.1', 0);
     final port = free.port;
@@ -118,14 +129,14 @@ final class Peer(final Process _process, final int port) {
         'sh',
       ],
       ...['-accept', '$port', '-www', '-alpn', 'http/1.1'],
-      ...['-cert', 'cert.pem', '-key', 'key.pem', ...flags],
+      ...['-cert', 'cert.pem', '-key', 'cert.key', ...flags],
     ], workingDirectory: home);
     final started = Completer<void>();
-    process.stdout.transform(utf8.decoder).listen((text) {
+    final ended = process.stdout.transform(utf8.decoder).listen((text) {
       if (text.contains('ACCEPT') && !started.isCompleted) started.complete();
-    });
+    }).asFuture<void>();
     await started.future;
-    return Peer(process, port);
+    return Peer(process, ended, port);
   }
 
   Future<SecureSocket> connect(
@@ -140,8 +151,14 @@ final class Peer(final Process _process, final int port) {
   );
 
   Future<void> stop() async {
-    Platform.isWindows ? _process.kill() : unawaited(_process.stdin.close());
-    await _process.exitCode;
+    if (Platform.isWindows) {
+      // The command can be one that starts the real one.
+      final all = ['/F', '/T', '/PID', '${_process.pid}'];
+      await Process.run('taskkill', all);
+    } else {
+      unawaited(_process.stdin.close());
+    }
+    await (_process.exitCode, _ended).wait;
   }
 }
 
@@ -212,6 +229,30 @@ Future<void> keyLogs(String home) async {
     assert(count == (Platform.isLinux ? 2 : 1));
     await peer.stop();
   }
+}
+
+/// A server sends every certificate that a client needs besides the root. The
+/// client is one that finds no others in the system.
+Future<void> between(String home) async {
+  certify(home, 'middle', 'keyUsage=keyCertSign', by: 'cert');
+  certify(home, 'last', 'extendedKeyUsage=serverAuth', by: 'middle');
+  final middle = File('$home/middle.pem').readAsStringSync();
+  File('$home/last.pem').writeAsStringSync(middle, mode: .append);
+  final server = await SecureServerSocket.bind(
+    '127.0.0.1',
+    0,
+    SecurityContext()
+      ..useCertificateChain('$home/last.pem')
+      ..usePrivateKey('$home/last.key'),
+  );
+  server.listen((socket) => socket.close());
+  final client = await Process.run('openssl', [
+    ...['s_client', '-connect', '127.0.0.1:${server.port}', '-brief'],
+    ...['-CAfile', '$home/cert.pem', '-verify_return_error'],
+  ]);
+  final told = '${client.stderr}';
+  assert(told.contains('Verification: OK'), told);
+  await server.close();
 }
 
 /// The roots of the system count unless the program names its own. Those of

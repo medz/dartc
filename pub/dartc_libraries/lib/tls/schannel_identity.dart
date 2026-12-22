@@ -38,6 +38,34 @@ final class _SchannelIdentity(final TlsIdentity _identity) {
     return store;
   }
 
+  /// Schannel sends the authorities between a certificate and its root only if
+  /// the system finds them. So they go where it keeps those of the user, which
+  /// makes nobody trust them. They stay, since other programs may use them too.
+  static void _offer(Iterable<Uint8List> chain) {
+    final between = [
+      for (final der in chain)
+        if (Certificate(der) case final own when own.subject != own.issuer) der,
+    ];
+    if (between.isEmpty) return;
+    const ofSystem = 10;
+    const ofUser = 0x10000;
+    const unlessThere = 2;
+    final name = wideText('CA');
+    final store = _openStore(ofSystem, 0, 0, ofUser, addressOf(name));
+    for (final der in between) {
+      final added = _addToStore(
+        store,
+        _x509,
+        startOf(der),
+        der.length,
+        unlessThere,
+        0,
+      );
+      if (added == 0) throw const TlsFailure('Cannot offer the certificates');
+    }
+    _closeStore(store, 0);
+  }
+
   late final int forClients = _acquire(isServer: false);
   late final int forServers = _acquire(isServer: true);
 
@@ -47,6 +75,7 @@ final class _SchannelIdentity(final TlsIdentity _identity) {
     try {
       if (_identity.key != null && _identity.chain.isNotEmpty) {
         _closeStore(_storeOf(_identity.chain, (first) => own = first), 0);
+        _offer(_identity.chain.skip(1));
         key = _keepKey(_identity, own, lent);
       }
       if (isServer && _identity.authorities.isNotEmpty) {
