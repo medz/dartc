@@ -163,7 +163,10 @@ extension on _Builder {
   /// A break or continue goes to the statement its label names, or else
   /// to the innermost one it can leave.
   bool _leave(AstNode? target, {required bool breaking}) {
-    if (target is SwitchMember) return _continueCase(target);
+    if (target is SwitchMember) {
+      _continueCase(target);
+      return true;
+    }
     final node = target is LabeledStatement ? target.unlabeled : target;
     var left = _breakable;
     while (left != null && left.node != node) {
@@ -186,10 +189,13 @@ extension on _Builder {
   }
 
   /// A continue can name a case of a switch around it.
-  bool _continueCase(SwitchMember target) {
+  void _continueCase(SwitchMember target) {
     var left = _breakable!;
     while (left.node != target.parent) {
       left = left.outer!;
+    }
+    if (_finally case final scope? when left.depth <= scope.depth) {
+      return _leaveTry(scope, target, (_) => _continueCase(target));
     }
     _lastUses(left.retained);
     final values = _values(left.variables);
@@ -201,7 +207,6 @@ extension on _Builder {
       final body = left.bodies.firstWhere(named);
       body.entries.add((_current, values, const {}));
     }
-    return true;
   }
 
   /// A labelled loop is itself the target of its label. A break can also

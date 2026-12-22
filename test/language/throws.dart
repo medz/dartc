@@ -108,6 +108,23 @@ int replaced() {
   }
 }
 
+/// A continue leaves the try statements on its way to a case.
+int continued(int x) {
+  var left = 0;
+  switch (x) {
+    case 0:
+      try {
+        continue other;
+      } finally {
+        left = 1;
+      }
+    other:
+    case 1:
+      return left + 10;
+  }
+  return left;
+}
+
 (int, String) rethrown(Object thrown) {
   var seen = 0;
   try {
@@ -164,6 +181,7 @@ void main() {
   print(nested(trace));
   print(trace.text);
   print(replaced());
+  print(continued(0));
   final result = rethrown(Problem(7, 'x'));
   print('${result.$1} ${result.$2}');
   print(preserved(2.5, 1.25, 20));
