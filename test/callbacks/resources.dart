@@ -27,9 +27,13 @@ int exercise(NativeFinalizer cleanup) {
   cleanup.detach(lease);
   release(p);
   // Each list here may collect what nothing reaches. The view is not that.
-  final view = lent(acquire(), cleanup)..setAll(0, List.filled(24, 7));
+  final view = lent(acquire(), cleanup)..setAll(0, List.generate(24, (i) => i));
   var result = outstanding();
-  if (view.reduce((a, b) => a + b) != 7 * 24) result = -1;
+  // To 0, 0, 1, ..., 22 and from there to 0, 1, ..., 22, 22.
+  view
+    ..setRange(1, 24, view)
+    ..setRange(0, 23, view, 1);
+  if (view.reduce((a, b) => a + b) != 275) result = -1;
   lib.close();
   return result;
 }

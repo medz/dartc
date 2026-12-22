@@ -90,4 +90,31 @@ void main() {
     ));
     expect(await servicesOf(executable), isEmpty);
   });
+
+  // The HTML standard says what a parser makes of tags that are left out or
+  // closed out of order.
+  test('package:html parses a document', () async {
+    final executable = await buildSource('''
+import 'package:html/parser.dart';
+
+void main() {
+  final document = parse("""<!DOCTYPE html><title>A &amp; B</title>
+<p id=one class="a b">Text <b>bold<i>both</b>rest</i><p>Next
+<table><tr><td>1<td>&eacute;</table><script>if (a < b) c();</script>""");
+  print(document.querySelector('p.b')!.outerHtml);
+  for (final name in ['title', 'td', 'script']) {
+    print([for (final e in document.querySelectorAll(name)) e.text]);
+  }
+}
+''');
+    expect(await runTestProgram(executable), (
+      exitCode: 0,
+      stdout:
+          '<p id="one" class="a b">'
+          'Text <b>bold<i>both</i></b><i>rest</i></p>\n'
+          '[A & B]\n[1, \u00e9]\n[if (a < b) c();]\n',
+      stderr: '',
+    ));
+    expect(await servicesOf(executable), isEmpty);
+  });
 }
