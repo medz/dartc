@@ -523,7 +523,7 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a65958a4e75ae148ee10788e932f0a99
              typeSystem,
              typeProvider.boolType,
 diff --git a/lib/src/dart/constant/value.dart b/lib/src/dart/constant/value.dart
-index 8761b8429b9baf34820dc74add17c10c121c53f2..b675a2e6f23f808ec2674fd18691ebb19300e86f 100644
+index 8761b8429b9baf34820dc74add17c10c121c53f2..6fc61b3bb97db46b90b2fa1231e59095ffed13ee 100644
 --- a/lib/src/dart/constant/value.dart
 +++ b/lib/src/dart/constant/value.dart
 @@ -1037,8 +1037,15 @@ class DartObjectImpl implements DartObject, Constant {
@@ -873,6 +873,64 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..b675a2e6f23f808ec2674fd18691ebb1
    }
  }
  
+@@ -2903,7 +2800,10 @@ class RecordState extends InstanceState {
+ 
+   @override
+   BoolState equalEqual(TypeSystemImpl typeSystem, InstanceState rightOperand) {
+-    return isIdentical(typeSystem, rightOperand);
++    return _compare(
++      rightOperand,
++      (left, right) => left.equalEqual(typeSystem, right),
++    );
+   }
+ 
+   /// Returns the value of the field with the given [name].
+@@ -2926,10 +2826,10 @@ class RecordState extends InstanceState {
+ 
+   @override
+   BoolState isIdentical(TypeSystemImpl typeSystem, InstanceState rightOperand) {
+-    if (this != rightOperand) {
+-      return BoolState.FALSE_STATE;
+-    }
+-    return BoolState.UNKNOWN_VALUE;
++    return _compare(
++      rightOperand,
++      (left, right) => left.isIdentical(typeSystem, right),
++    );
+   }
+ 
+   @override
+@@ -2968,6 +2868,30 @@ class RecordState extends InstanceState {
+     buffer.write(')');
+     return buffer.toString();
+   }
++
++  /// Whether [other] has the same shape and [compare] holds for each pair of
++  /// fields.
++  BoolState _compare(
++    InstanceState other,
++    BoolState Function(InstanceState left, InstanceState right) compare,
++  ) {
++    if (other is! RecordState ||
++        positionalFields.length != other.positionalFields.length ||
++        namedFields.length != other.namedFields.length ||
++        !namedFields.keys.every(other.namedFields.containsKey)) {
++      return BoolState.FALSE_STATE;
++    }
++    var results = [
++      for (var (i, field) in positionalFields.indexed)
++        compare(field.state, other.positionalFields[i].state),
++      for (var MapEntry(:key, :value) in namedFields.entries)
++        compare(value.state, other.namedFields[key]!.state),
++    ];
++    if (results.contains(BoolState.FALSE_STATE)) return BoolState.FALSE_STATE;
++    return results.every((result) => result == BoolState.TRUE_STATE)
++        ? BoolState.TRUE_STATE
++        : BoolState.UNKNOWN_VALUE;
++  }
+ }
+ 
+ /// The state of an object representing a set.
 diff --git a/lib/src/dart/element/element.dart b/lib/src/dart/element/element.dart
 index 6bc249928a00ee4a0ef15d985176fc1d429e0fad..8b40c92456a8fc538ad5f0a36c616e571d54f56e 100644
 --- a/lib/src/dart/element/element.dart

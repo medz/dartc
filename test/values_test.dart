@@ -391,6 +391,7 @@ void main() {
             '1 0 2\n'
             'none\n'
             '(1, name: (c, 2.5)) c true\n'
+            '[true, false, true, false]\n'
             'true (0, up)\n',
         '(1, name: zero) int 1 named zero\n'
             '(1, 2.5) int 1 double 2.5\n'
@@ -413,6 +414,7 @@ void main() {
             '2 1 3\n'
             '(1, 2)\n'
             '(1, name: (c, 2.5)) c true\n'
+            '[true, false, true, false]\n'
             'true (1, up)\n',
       ],
     ),

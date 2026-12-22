@@ -80,6 +80,14 @@ void main(List<String> args) {
   print(f);
   const c = (1, name: ('c', 2.5));
   print('$c ${c.name.$1} ${identical(null, find(0))}');
+  const pair = (a: 1, b: c), swapped = (b: c, a: 1);
+  const compared = [
+    identical(pair, swapped),
+    identical(pair, (a: 1.0, b: c)),
+    (1, ('c', 2)) == (1, ('c', 2)),
+    (1, 2) == (2, 1),
+  ];
+  print(compared);
   final (Object, Object) up = (n, 'up');
   print('${up.$1 == n} $up');
 }
