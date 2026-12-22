@@ -10,14 +10,15 @@ import 'support/compile.dart';
 
 /// A function of each service of the system that not every program needs.
 const _services = {
-  'processes': 'waitForProcess',
+  'processes': '_launch',
   'sockets': 'openSocket',
   'changes': 'watchChanges',
   'compression': '_Deflater',
 };
 
 /// What the tests of the libraries say on the Dart VM, for programs that
-/// `pub/` builds, and the services that each of them needs.
+/// `pub/` builds, and the services that each of them needs. Some check their
+/// results against another program, for which they start a process.
 const _programs = {
   'convert': <String>{},
   'developer': <String>{},
@@ -26,14 +27,14 @@ const _programs = {
   'typed_data': <String>{},
   'io/directories': <String>{},
   'io/files': <String>{},
-  'io/http': {'sockets', 'compression'},
+  'io/http': {'processes', 'sockets', 'compression'},
   'io/processes': {'processes'},
-  'io/sockets': {'sockets'},
+  'io/sockets': {'processes', 'sockets'},
   'io/tls': {'processes', 'sockets'},
   'io/tls_versions': {'processes', 'sockets'},
   'io/watching': {'changes'},
   'io/web_sockets': {'sockets', 'compression'},
-  'io/zlib': {'compression'},
+  'io/zlib': {'processes', 'compression'},
 };
 
 void main() {
