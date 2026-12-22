@@ -28,6 +28,7 @@ extension on _Callbacks {
       callbackState: 8,
     if (called.contains(callbackInbox)) callbackInbox: callbackInboxBytes,
     if (called.contains(_hwcap)) _hwcap: 8,
+    if (called.contains(signalStack)) signalStack: signalStackBytes,
   };
 }
 
@@ -63,10 +64,12 @@ extension on _Codegen {
     final grant = simplifies && !collectsAlways && heap.isNotEmpty
         ? InitialGrant(root, symbols[root]!)
         : null;
+    final watches = _nestsWithoutLimit(bodies);
     final (code, mode, frames) = await _compile(
       [root],
       bodies,
       persistent: true,
+      watches: watches,
       transfers: parallel.maximum != 0 && bodies.values.any(_canSplitSlice),
       mode: _argumentsOf(bodies.values, needsCount),
       everyAllocation: collectsAlways,
@@ -100,6 +103,7 @@ extension on _Codegen {
       general: general,
       bindings: bindings,
       contract: contract,
+      watches: watches,
       layouts: heap.isEmpty || frames ? null : heap,
       collectsAlways: collectsAlways,
     );

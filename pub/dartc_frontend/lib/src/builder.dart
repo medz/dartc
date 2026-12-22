@@ -68,7 +68,6 @@ final class _Builder(
 
   /// The number of try statements around the statement being built.
   var _tries = 0;
-  bool typedGuard = false;
 
   _Block _block([int parameters = 0]) {
     final block = _Block(BlockId(_blocks.length), [

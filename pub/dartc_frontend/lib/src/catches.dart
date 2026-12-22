@@ -129,7 +129,6 @@ extension on _Builder {
         return _protected(node.body);
       }
     }
-    typedGuard = true;
     final outer = Map.of(_handlers);
     _handlers.addAll(own);
     final normal = <(_Block, List<ValueId>)>[
@@ -172,6 +171,9 @@ extension on _Builder {
       final area = _newContext(plan);
       types = [...types, plan.traced ? _Value.heapContext : _Value.context];
       args = [...args, area];
+    }
+    if (_binding(target) && _catchBits != 0) {
+      sources.caughtGetters.add(declarationOf(target));
     }
     final bits = target.library.isInSdk || _binding(target) ? 0 : _catchBits;
     if (bits == 0 || sources._nonthrowingLeaf(target)) {

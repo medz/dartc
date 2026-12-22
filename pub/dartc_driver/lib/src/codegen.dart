@@ -1,5 +1,8 @@
 part of '../dartc_driver.dart';
 
+// Objects and text that die with a call can use this much of its frame.
+const _frameStorage = 4096;
+
 /// Only scalar metadata and MIR survive into code generation. In particular
 /// this state never holds an analyzer element or a source unit.
 final class _Codegen(
@@ -123,6 +126,7 @@ final class _Codegen(
     _Arguments mode = .unused,
     bool everyAllocation = false,
     bool transfers = false,
+    bool watches = false,
     bool hostLinked = false,
     _ExportPlan? exports,
     _Callbacks? callbacks,
@@ -144,6 +148,7 @@ final class _Codegen(
       analyze: !everyAllocation,
       batch: !usesHeap && helpers.isEmpty,
       mode: mode,
+      watches: watches,
     );
     final legal = _entryArities(arities, exports);
     final libraries = helpers.isEmpty
@@ -198,6 +203,7 @@ final class _Codegen(
     required bool analyze,
     required bool batch,
     required _Arguments mode,
+    required bool watches,
   }) {
     if (!simplifies) return (bodies, null, null, _signatures);
     if (command) {
@@ -216,7 +222,7 @@ final class _Codegen(
             bodies,
             roots,
             closed: closed,
-            frameBytes: command ? _uncheckedStackBytes : 0,
+            frameBytes: command ? _frameStorage : 0,
           )
         : null;
     final run = command && inputs != null && batch
@@ -224,6 +230,7 @@ final class _Codegen(
             inputs,
             linux: target.system == .linux,
             vector: mode == .vector,
+            watches: watches,
           )
         : null;
     final plan = inputs?.finish();

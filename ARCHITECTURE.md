@@ -264,8 +264,7 @@ their [decimal conversions](src/sdk/std/lib/core/int.dart#L391-L396) have
 no user effects. A borrowed UTF-8 view in the caller's frame needs room for
 the literal bytes, at most 20 bytes per integer and a single length word.
 Formatting from the end lets each temporary length word be overwritten
-by the preceding segment. The frame and the deepest individual conversion
-both count toward a typed catch's stack bound.
+by the preceding segment.
 
 The SSA driver follows the resolved call edges from the Dart entry or C
 exports before any optional optimization. Functions pass unboxed words in
@@ -495,7 +494,7 @@ from its source. A UTF-8 view
 borrowed by a writer must keep its owner alive for the entire call.
 MIR retains the parts until lowering. A [single-use join](pub/dartc_optimize/lib/src/string_outputs.dart)
 of constants and integer conversions consumed only by a write can use
-frame space included in the stack bound. Adjacent literals combine before
+a limited part of the frame. Adjacent literals combine before
 encoding so a surrogate pair can span two parts. The operands and any
 user conversions retain their evaluation order.
 
@@ -561,34 +560,19 @@ driver uses normal-return summaries to find which calls bind a variable. At a
 join or a shared helper it keeps only the facts true on every incoming path.
 An already-bound read needs only the value word. Earlier local declarators
 execute before later ones; a neighboring library initializer does not execute
-merely because it comes first in the source. An unbound read outside the
-supported initializer subset is refused at the initializer, not at the caller.
+merely because it comes first in the source.
 [Declaration order](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1372-L1377)
 
-A reentrant initializer must have a proven return path. The driver summarizes
-acyclic callees as the proof reaches them, independently of the number of
-distinct integer arguments. It checks the remaining stack before composing
-each callee's writes. The proof tracks words reachable code can read.
-Summaries and branch states reuse their effects until an update changes them.
-A cyclic path must take known branches with signed
-64-bit arithmetic and make at most one unresolved recursive call per frame.
-The native backends allow a reentrant getter to add up to 4 KiB of frames
-in either MIR mode, including spills and saved registers. Unknown paths and
-reentry that can bind a final variable twice are refused with source locations.
-[Dart stack exhaustion](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12673-L12679)
+An initializer may read its own variable, which evaluates it again. Binding
+a final variable twice is an error, so its getter tests for that after the
+initializer. The driver removes the test when the initializer cannot reach
+the getter. In a C library, which cannot report the error, it refuses the
+variable instead.
 
 A C boundary widens signed Int32 arguments and returns the low 32 bits for an
 Int32 result. Dart calls use the original word ABI. Before inlining, the
 driver checks that a function with an omitted handler and its callees
-return without throwing. Inlining can erase the call that names the
-handler. The driver checks the selected bodies separately for a bound
-of 4 KiB of native frames from the artifact root in either MIR mode,
-including copied code. A self-call can contribute up to three frames when the signed
-ordering of two parameters moves strictly in one direction at every call.
-A program with a deeper chain uses the compiler that emits stack checks and
-can handle their errors. The driver measures the bodies selected for this
-build, so a self-call turned into a loop takes the same stack in serial and
-parallel mode.
+return without throwing.
 
 C entries share a mutex when binding state, a managed heap or
 unproven termination makes concurrent entry observable. In a closed
@@ -1092,8 +1076,7 @@ handler returns, or if the host ignores the signal, the entry restores
 the [default disposition and raises the signal again](https://man7.org/linux/man-pages/man3/abort.3.html).
 Exiting with status 134 would be observable as a normal exit. It is a
 last resort if signaling fails. The 32 bytes for the action also hold
-the eight-byte mask for the earlier unblock. Both the worker and command
-stack calculations include the abort frame.
+the eight-byte mask for the earlier unblock.
 
 A [listener](src/sdk/std/lib/ffi/ffi.dart#L431-L450) has two entries.
 The native sender appends a word and its destination to a FIFO. Darwin
@@ -1271,8 +1254,21 @@ address it with a single ADRP. A host linker places library data anywhere.
 Library code names the low twelve bits of each access in its relocation,
 which costs no instruction.
 
+### Stack exhaustion
+
+An exhausted stack [ends the isolate](https://github.com/medz/dartc/issues/424)
+and no handler of the program runs. No code tests the stack. A frame larger
+than a page touches its pages in order, so the first access outside the stack
+is close to the stack pointer. A command whose call graph has a cycle installs
+[one signal handler](pub/dartc_runtime/lib/src/overflow.dart) and a signal
+stack at its entry. The handler reports a fault near the stack pointer and
+exits. Any other fault keeps its default action. A command without a cycle
+has neither, and a library called from C installs nothing in its host. Helper
+threads only run tasks whose calls fit in a small part of their stack.
+
 ### Main stack on Linux
 
+This serves executables of the compiler in `src/`.
 An executable with checked frames must establish a stack limit before
 calling Dart. On Linux the [driver](pub/dartc_driver/lib/src/linux_stack.dart)
 reads [RLIMIT_STACK](https://man7.org/linux/man-pages/man2/getrlimit.2.html)

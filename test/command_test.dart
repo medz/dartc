@@ -167,6 +167,24 @@ void main() {
     expect(await depth(1536), greaterThan(small));
   }, tags: 'native');
 
+  /// [An isolate that exhausts its stack is suspended](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12672-L12679).
+  test('an exhausted stack ends the program with one message', () async {
+    final main = source('''
+int depth(int n) => n == 0 ? 0 : 1 + depth(n - 1) * 3;
+void main(List<String> args) {
+  print('before');
+  print(depth(1000000000 + args.length));
+}
+''');
+    final program = '${work.path}/exhausted';
+    final built = await command([main, '--only-ssa', '-o', program]);
+    expect((built.code, built.errors), (0, ''));
+    final run = await Process.run(program, []);
+    expect(run.exitCode, 1);
+    expect(run.stdout, 'before\n');
+    expect(run.stderr, 'Unhandled exception: stack exhausted\n');
+  }, tags: 'native');
+
   test('a checked argument bounds a loop with a continue edge', () async {
     final main = source('''
 int odds(List<String> args) {

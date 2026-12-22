@@ -62,8 +62,9 @@ extension on _Builder {
     Declaration id,
     Declaration getter,
     Expression init,
-    bool lazy,
+    BindingInitializer binding,
   ) {
+    final lazy = binding.constant == null;
     final writes = element is SetterElement;
     if (!writes && !_int(init.staticType)) return null;
     final value = (getter: getter, bound: false);
@@ -82,6 +83,14 @@ extension on _Builder {
       return _finish(id);
     }
     final result = writes ? _current.parameters.single : _expression(init);
+    if (!writes && binding.isFinal && executable) {
+      _require(
+        _define(_not(ReadBinding(bound))),
+        .other,
+        'LateInitializationError',
+        cold: true,
+      );
+    }
     _define(WriteBinding(value, result));
     if (lazy) _define(WriteBinding(bound, _define(IntLiteral(1))));
     _current.end = Return(result);

@@ -4,8 +4,7 @@ const _waitToPublish = (library: 'dartc', name: 'waitToPublish');
 
 /// A total call tree doing only integer arithmetic and record projections
 /// has a single visible effect, returning the C result. It can compute the
-/// word before taking its place in the order of exports. Require a bounded
-/// stack even for a recursive callee. A foreign read, a binding or the
+/// word before taking its place in the order of exports. A foreign read, a binding or the
 /// floating-point environment would make early evaluation observable.
 Set<Declaration> _wordResults(
   Map<Declaration, MirFunction> bodies,
@@ -38,13 +37,10 @@ Set<Declaration> _wordResults(
         independent.contains(body.declaration) &&
         body.blocks.every((b) => b.definitions.every((d) => local(d.$2))),
   );
-  final ordered = _integerReturns(
-    expressions,
-    frame: _IntegerFrames(bodies).at,
-  );
+  final ordered = _integerReturns(expressions).total;
   return {
     for (final MapEntry(:key, :value) in abis.entries)
-      if (ordered.boundedStack.contains(key) &&
+      if (ordered.contains(key) &&
           word(value.result) &&
           value.arguments.every(word))
         key,

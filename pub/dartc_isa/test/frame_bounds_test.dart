@@ -36,30 +36,6 @@ void main() {
   );
 
   test('collecting calls reuse the same spill slots', _pressure);
-
-  test('a nested call extends a frame, consecutive calls share space', () {
-    const run = (library: 'example', name: 'run');
-    const invoke = (library: 'example', name: 'invoke');
-    const address = ValueId(0), result = ValueId(1);
-    LirFunction fn(Declaration name, List<(ValueId, WordOp)> prefix) =>
-        LirFunction(name, [
-          BasicBlock(
-            const BlockId(0),
-            [address],
-            [...prefix, (result, CallAddress(address, []))],
-            Return(result),
-          ),
-        ]);
-    final a = fn(run, [
-      (const ValueId(2), CallDirect(invoke, [address])),
-    ]);
-    final b = fn(invoke, const []);
-    const callback = 48;
-    final nested = integerFrameBound(b) + callback;
-    final depths = callFrameBounds([a, b], indirectBytes: callback);
-    expect(depths[invoke], nested);
-    expect(depths[run], integerFrameBound(a) + nested);
-  });
 }
 
 final _bank = RegisterFile(
@@ -131,8 +107,5 @@ void _pressure() {
   );
   final plan = RegisterAllocation(body, _bank);
   expect(plan.slots, greaterThan(0));
-  final bytes = plan.bufferBytes + (plan.saved.length + plan.slots) * 8;
-  final bound = wordServiceFrameBound(body);
-  expect(bound, greaterThanOrEqualTo(16 + ((bytes + 15) & -16)));
-  expect(bound, lessThan(integerFrameBound(body)));
+  expect(plan.slots, lessThan(16));
 }

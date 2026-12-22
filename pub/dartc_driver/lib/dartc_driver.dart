@@ -22,12 +22,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
-import 'package:dartc_isa/allocation.dart'
-    show
-        calleeFrameBound,
-        callFrameBounds,
-        integerFrameBound,
-        wordServiceFrameBound;
+import 'package:dartc_isa/allocation.dart' show integerFrameBound;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_macos/dartc_macos.dart' as macho show pageBytes;
 import 'package:dartc_object/dartc_object.dart';
@@ -66,20 +61,19 @@ export 'src/runtime_sources.dart' show readRuntimePatches;
 part 'src/binding_flow.dart';
 part 'src/asset_index.dart';
 part 'src/asset_loader.dart';
+part 'src/linux_functions.dart';
 part 'src/linux_stack.dart';
 part 'src/bindings.dart';
 part 'src/command.dart';
 part 'src/heap.dart';
 part 'src/interface.dart';
 part 'src/managed.dart';
-part 'src/initializer_summary.dart';
 part 'src/library_object.dart';
 part 'src/export_order.dart';
 part 'src/parallel.dart';
 part 'src/program.dart';
 part 'src/foreign.dart';
 part 'src/returns.dart';
-part 'src/stack.dart';
 part 'src/codegen.dart';
 
 // Lowering can add a selection per block parameter, a conversion buffer or
@@ -346,7 +340,7 @@ final class ObjectPlan(
     _checkLibrary(bodies, exports);
     _functions.clear();
     final layout = _bindingLayout(bodies.values);
-    final (:total, :pure, boundedStack: _) = _integerReturns(bodies.values);
+    final (:total, :pure) = _integerReturns(bodies.values);
     final aliases = contract == null
         ? const <Declaration, String>{}
         : _aliases(bodies.keys);

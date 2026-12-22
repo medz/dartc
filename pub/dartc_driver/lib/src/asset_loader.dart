@@ -20,24 +20,6 @@ final class _Assets(final Map<Declaration, int>? signatures) {
   bool owns(Declaration id) =>
       id.library == 'dartc:asset' && _resolvers.containsValue(id);
 
-  /// A typed handler needs a bound on every generated frame before
-  /// selection. The same LIR gives the bound without claiming a demand
-  /// for a body that may be discarded later.
-  Map<Declaration, int> frames(AssetDemands? assets, Target target) {
-    if (_resolvers.isEmpty) return const {};
-    final loader = _AssetLoader(target.system == .macos, (_) => '');
-    return callFrameBounds(
-      _helpers(
-        loader,
-        Map.of(_resolvers),
-        AssetDemands(),
-        assets?.suppliesFor(target.label) ?? const {},
-      ),
-      indirectBytes: 0,
-      frameBytes: wordServiceFrameBound,
-    );
-  }
-
   _AssetImage emit(
     CompiledCode code,
     AssetDemands? demands,

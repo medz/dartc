@@ -294,7 +294,9 @@ final class LibraryMir(
   late final _closures = _Closures(this);
   late final _userFunctions = _functions(units).toList();
   final guarded = <Declaration>{};
-  final typedGuards = <Declaration>{};
+
+  /// The getters of variables that some try statement reads.
+  final caughtGetters = <Declaration>{};
   late final initializers = {
     for (final MapEntry(key: variable, value: node) in _variables.entries)
       if (variable is TopLevelVariableElement &&
@@ -339,7 +341,7 @@ final class LibraryMir(
         if (variable.setter case final setter?) {
           _request(setter, [_Value.integer]);
         }
-        return builder.accessor(id, getter, init, binding.constant == null);
+        return builder.accessor(id, getter, init, binding);
       }
       if (element is ConstructorElement) {
         function = builder.constructor(id, types, element);
@@ -371,7 +373,6 @@ final class LibraryMir(
       if (areas.isNotEmpty) function = _reserveAreas(function, areas);
     }
     if (builder.guarded) guarded.add(id);
-    if (builder.typedGuard) typedGuards.add(id);
     return function;
   }
 
