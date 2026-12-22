@@ -17,6 +17,11 @@ const _imports = <String, Set<String>>{
     'dartc_object/dartc_object.dart',
   },
   'dartc_assets': {},
+  'dartc_command': {
+    'dartc/compiler_api.dart',
+    'dartc_driver/dartc_driver.dart',
+    'dartc_sources/dartc_sources.dart',
+  },
   'dartc_driver': {
     'analyzer/dart/',
     'dartc/compiler_api.dart',
@@ -174,6 +179,7 @@ const _exports = <String, Map<String, Set<String>>>{
 };
 
 /// What compiler packages use of the published compiler API.
+/// The command is made of it, and is not limited to some names.
 const _compilerApi = <String, Set<String>>{
   'pub/dartc_driver/lib/dartc_driver.dart': {
     'CompileFailure',
@@ -343,6 +349,7 @@ String? _boundary(
     return null;
   }
   if (reference == 'dartc/compiler_api.dart' &&
+      owner != 'dartc_command' &&
       !_showsOnly(directive, _compilerApi[path] ?? const {'-'})) {
     return 'outside the names this file may use of the published compiler API';
   }

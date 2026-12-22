@@ -81,6 +81,7 @@ LIR makes their machine representations, control flow and calls explicit.
 | Package | Responsibility |
 | --- | --- |
 | `dartc` | Provides the CLI, public compiler API and interop declarations. The CLI and API submit compilation requests to `dartc_driver`. |
+| `dartc_command` | Reads command lines and the requests of `package:dartc`, and builds with `pub/` alone. `tool/build.dart --pub` makes a standalone compiler of it. The shipped command stays in `src/` until `pub/` can build dartc. |
 | `dartc_driver` | Selects the target and output kind, schedules compilation from the program's entry points and passes the ordered fragments to the selected writer or linker. |
 | `dartc_sources` | Loads a program with the analyzer, its packages and the `dart:` libraries, and reports every static error. A `dart:` library comes from `dartc_libraries`, or for its declarations only from the unpatched `std` until that package has it. Analyzer internals stay in this package. |
 | `dartc_frontend` | Visits the resolved AST in the owning isolate and emits declarations and function MIR with stable references and source locations. |

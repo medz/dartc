@@ -18,6 +18,8 @@ dev_dependencies:
     path: pub/dartc
   dartc_aarch64:
     path: pub/dartc_aarch64
+  dartc_command:
+    path: pub/dartc_command
   dartc_compiler:
     path: src
   dartc_driver:
@@ -38,6 +40,8 @@ dev_dependencies:
     path: pub/dartc_optimize
   dartc_runtime:
     path: pub/dartc_runtime
+  dartc_sources:
+    path: pub/dartc_sources
   dartc_x86_64:
     path: pub/dartc_x86_64
   hooks: ^2.2.0

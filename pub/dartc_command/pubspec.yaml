@@ -1,0 +1,17 @@
+name: dartc_command
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  dartc:
+    path: ../dartc
+  dartc_driver:
+    path: ../dartc_driver
+  dartc_sources:
+    path: ../dartc_sources
+
+dev_dependencies:
+  test: 1.33.0

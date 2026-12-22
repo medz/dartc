@@ -46,6 +46,7 @@ void main() {
     addTearDown(() => _work.deleteSync(recursive: true));
   });
   group('programs', _programs);
+  group('dart: libraries', _libraries);
   group('errors', _errors);
 }
 
@@ -96,7 +97,9 @@ const used = value;
     final given = await Program.load(path, _standard, packages: other);
     expect(_constants(given), {'used': 'far'});
   });
+}
 
+void _libraries() {
   test('every public library can be imported', () async {
     final path = _write(
       'main.dart',
@@ -115,6 +118,27 @@ const used = value;
     };
     expect(libraries['dart:core'], isNotEmpty);
     expect(libraries['dart:io'], isEmpty);
+  });
+
+  test('packed libraries keep their code and its lines', () async {
+    final packed = unpackLibraries(packLibraries(_standard));
+    expect(packed.files.keys, _standard.files.keys);
+    final path = _write('main.dart', 'void main() => print(1);');
+    Future<List<int>> lines(StandardLibraries libraries) async {
+      final program = await Program.load(path, libraries);
+      final core = program.library.firstFragment.importedLibraries.single;
+      return [
+        for (final unit in await program.bodiesOf(core))
+          for (final declaration in unit.declarations)
+            unit.lineInfo
+                .getLocation(
+                  declaration.firstTokenAfterCommentAndMetadata.offset,
+                )
+                .lineNumber,
+      ];
+    }
+
+    expect(await lines(packed), await lines(_standard));
   });
 }
 

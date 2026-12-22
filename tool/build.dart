@@ -6,14 +6,15 @@ import 'package:dartc/compiler_api.dart';
 import 'package:dartc_compiler/driver.dart' show sdkFor;
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
-import 'package:dartc_driver/dartc_driver.dart' show StandardLibraries;
+import 'package:dartc_sources/dartc_sources.dart';
 
 import 'release.dart' show writeRelease;
 
 const _nativeAssets = 'pub/dartc/native';
 
-const _usage = '''
-Usage: dartc-build --checkout=<path> --with=<dartc> [--release] [output]
+const _usage =
+    '''
+Usage: dartc-build --checkout=<path> --with=<dartc> [--release] [--pub] [output]
 
 Builds dartc with the given dartc, as one program that needs no other files,
 at output (build/dartc). The checkout's packages must already be resolved.
@@ -21,7 +22,9 @@ at output (build/dartc). The checkout's packages must already be resolved.
 With --release, it archives the compiler for every target with xz and builds
 its shared library:
 build/standalone/<target>/dartc,
-build/standalone/dartc-<target>.tar.xz, its .json manifest and $_nativeAssets/<target>/libdartc.''';
+build/standalone/dartc-<target>.tar.xz, its .json manifest and $_nativeAssets/<target>/libdartc.
+
+With --pub, dartc is the command of pub/dartc_command, without src/.''';
 
 Future<void> main(List<String> arguments) async {
   List<String> values(String option) => [
@@ -30,6 +33,7 @@ Future<void> main(List<String> arguments) async {
   ];
   final withOption = values('--with='), checkoutOption = values('--checkout=');
   final release = arguments.contains('--release');
+  final pub = arguments.contains('--pub');
   final rest = [
     for (final a in arguments)
       if (!a.startsWith('--')) a,
@@ -39,7 +43,7 @@ Future<void> main(List<String> arguments) async {
       withOption.single.isEmpty ||
       checkoutOption.single.isEmpty ||
       rest.length > 1 ||
-      2 + rest.length + (release ? 1 : 0) != arguments.length) {
+      2 + rest.length + (release ? 1 : 0) + (pub ? 1 : 0) != arguments.length) {
     stderr.writeln(_usage);
     exit(64);
   }
@@ -63,12 +67,12 @@ Future<void> main(List<String> arguments) async {
   }
   final output = rest.firstOrNull ?? 'build/dartc';
   File(output).parent.createSync(recursive: true);
-  final archive = _sdkArchive();
-  final command = await _writeCommandEntry(archive);
+  final compiler = pub ? _commandPackage() : _legacyCompiler();
+  final command = _writeCommandEntry(compiler);
   stdout.writeln('Compiler entry ${command.path}');
   await _compile(seed.path, [command.path, '-o', output]);
   if (!release) return;
-  final library = await _writeLibraryEntry(archive);
+  final library = _writeLibraryEntry(compiler);
   for (final target in Target.values) {
     final label = target.label;
     final mac = target.system == OperatingSystem.macos;
@@ -125,36 +129,70 @@ Future<void> _run(String executable, List<String> arguments) async {
   }
 }
 
-/// Reads the sources in this checkout, not those in the running compiler.
-String _sdkArchive() {
+/// What an entry point needs of a compiler: its imports for the command and
+/// for the library, a declaration that holds the `dart:` libraries, and how
+/// each is called.
+typedef _Compiler = ({
+  String commandImport,
+  String libraryImport,
+  String libraries,
+  String run,
+  String invoke,
+});
+
+String _literal(String text) => jsonEncode(text).replaceAll(r'$', r'\$');
+
+/// The compiler in `pub/` alone.
+_Compiler _commandPackage() {
+  final standard = StandardLibraries.read(Directory.current.uri);
+  const import =
+      "import 'package:dartc_command/dartc_command.dart';\n"
+      "import 'package:dartc_sources/dartc_sources.dart';";
+  return (
+    commandImport: import,
+    libraryImport: import,
+    libraries:
+        'final _libraries = '
+        'unpackLibraries(${_literal(packLibraries(standard))});',
+    run: 'arguments, _libraries, output: stdout, errors: stderr',
+    invoke: 'request, length, out, _libraries',
+  );
+}
+
+/// The compiler in `src/`, with `pub/` inside. It reads the sources in this
+/// checkout, not those in the running compiler.
+_Compiler _legacyCompiler() {
   final files = readSdkFiles(
     std: Directory('src/sdk/std'),
     native: Directory('src/sdk/native'),
     heap: Directory('src/lib/src/heap'),
   );
   final standard = StandardLibraries.read(Directory.current.uri);
-  return SdkArchive.pack([
+  final archive = SdkArchive.pack([
     for (final target in Target.values) sdkFor(target, files, standard),
   ]);
+  const import =
+      "import 'package:dartc/compiler_api.dart';\n"
+      "import 'package:dartc_compiler/source.dart';\n";
+  return (
+    // The rest of the driver is for where the libraries are files.
+    commandImport:
+        "${import}import 'package:dartc_compiler/src/driver/command.dart';",
+    libraryImport:
+        "${import}import 'package:dartc_compiler/src/driver/bridge.dart';",
+    libraries:
+        '''
+final _sdk = SdkArchive(${_literal(archive)});
+SdkSources embeddedSdk(CompileOptions options) =>
+    _sdk.view(options.target.index).withEnvironment(options.environment);''',
+    run: 'arguments, output: stdout, errors: stderr, sdk: embeddedSdk',
+    invoke: 'request, length, out, embeddedSdk',
+  );
 }
 
-/// Writes an entry point that carries the libraries for every target.
-Future<File> _writeEmbedded(
-  String name,
-  String archive,
-  String imports,
-  String body,
-) async {
-  String literal(Object value) => jsonEncode(value).replaceAll(r'$', r'\$');
-  final bytes = utf8.encode('''
-import 'package:dartc/compiler_api.dart';
-import 'package:dartc_compiler/source.dart';
-$imports
-final _sdk = SdkArchive(${literal(archive)});
-SdkSources embeddedSdk(CompileOptions options) =>
-    _sdk.view(options.target.index).withEnvironment(options.environment);
-
-$body''');
+/// Writes [text] as the file [name] that its contents identify.
+File _writeEntry(String name, String text) {
+  final bytes = utf8.encode(text);
   final entries = Directory('.dart_tool/dartc')..createSync(recursive: true);
   final entry = Directory('${entries.path}/${sha256.convert(bytes)}');
   final file = File('${entry.path}/$name.dart');
@@ -173,41 +211,28 @@ $body''');
 }
 
 /// Writes the entry point of the standalone compiler.
-Future<File> _writeCommandEntry(String archive) => _writeEmbedded(
-  'main',
-  archive,
-  '''
+File _writeCommandEntry(_Compiler compiler) => _writeEntry('main', '''
 import 'dart:io';
+${compiler.commandImport}
 
-// The rest of the driver is for where the libraries are files.
-import 'package:dartc_compiler/src/driver/command.dart';
-''',
-  '''
+${compiler.libraries}
+
 Future<void> main(List<String> arguments) async {
-  exitCode = await runCommand(
-    arguments,
-    output: stdout,
-    errors: stderr,
-    sdk: embeddedSdk,
-  );
+  exitCode = await runCommand(${compiler.run});
 }
-''',
-);
+''');
 
 /// Writes the entry point of the shared library behind the public interfaces.
-Future<File> _writeLibraryEntry(String archive) => _writeEmbedded(
-  'library',
-  archive,
-  '''
+File _writeLibraryEntry(_Compiler compiler) => _writeEntry('library', '''
 import 'dart:ffi';
 import 'package:dartc/interop.dart';
-import 'package:dartc_compiler/src/driver/bridge.dart';
-''',
-  '''
+${compiler.libraryImport}
+
+${compiler.libraries}
+
 @Export<Void Function(Pointer<Uint8>, IntPtr, Pointer<UintPtr>)>(
   symbol: 'dartc_invoke',
 )
 void invoke(Pointer<Uint8> request, int length, Pointer<UintPtr> out) =>
-    invokeCompiler(request, length, out, embeddedSdk);
-''',
-);
+    invokeCompiler(${compiler.invoke});
+''');
