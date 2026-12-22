@@ -13,20 +13,35 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
   };
 
   /// The bodies that a throw can leave: those that reach [throwObject]
-  /// without a handler in between. The set only grows, so the iteration ends.
+  /// without a handler in between.
   late final Set<Declaration> leaving = _leaving();
 
   Set<Declaration> _leaving() {
-    final found = {throwObject};
-    bool leaves(MirFunction body) => body.blocks.any(
-      (b) => b.definitions.any(
-        (d) => !b.catches(d.$1) && _entered(d.$2).any(found.contains),
-      ),
-    );
-    for (var changed = true; changed;) {
-      changed = false;
-      for (final MapEntry(key: id, value: body) in _bodies.entries) {
-        if (!found.contains(id) && leaves(body)) changed = found.add(id);
+    final callers = <Declaration, Set<Declaration>>{};
+    final invokers = <Declaration>{};
+    for (final MapEntry(key: id, value: body) in _bodies.entries) {
+      for (final block in body.blocks) {
+        for (final (value, op) in block.definitions) {
+          if (block.catches(value)) continue;
+          if (op case StaticCall(:final target)) {
+            (callers[target] ??= {}).add(id);
+          } else if (op is Invoke) {
+            invokers.add(id);
+          }
+        }
+      }
+    }
+    final found = {throwObject}, pending = [throwObject];
+    void leaves(Declaration id) {
+      if (found.add(id)) pending.add(id);
+    }
+
+    while (pending.isNotEmpty) {
+      final id = pending.removeLast();
+      callers[id]?.forEach(leaves);
+      if (_named.contains(id)) {
+        invokers.forEach(leaves);
+        invokers.clear();
       }
     }
     return found;

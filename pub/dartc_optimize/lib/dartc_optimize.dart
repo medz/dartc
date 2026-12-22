@@ -18,6 +18,7 @@ part 'src/reads.dart';
 part 'src/string_outputs.dart';
 part 'src/decided.dart';
 part 'src/equals.dart';
+part 'src/facts.dart';
 part 'src/failures.dart';
 part 'src/leaf.dart';
 part 'src/leaf_calls.dart';
@@ -377,14 +378,19 @@ BasicBlock<MirOp> _continued(
   return first.changed(definitions: definitions, end: end);
 }
 
-Iterable<BasicBlock<MirOp>> _reachable(Iterable<BasicBlock<MirOp>> blocks) {
+List<BasicBlock<MirOp>> _reachable(List<BasicBlock<MirOp>> blocks) {
   final byId = {for (final b in blocks) b.id: b};
   final live = <BlockId>{}, pending = [blocks.first.id];
   while (pending.isNotEmpty) {
     final id = pending.removeLast();
     if (live.add(id)) pending.addAll(byId[id]!.end.edges.map((e) => e.block));
   }
-  return blocks.where((b) => live.contains(b.id));
+  return live.length == blocks.length
+      ? blocks
+      : [
+          for (final b in blocks)
+            if (live.contains(b.id)) b,
+        ];
 }
 
 /// Reuse a known null word at a void exit. The call and all preceding

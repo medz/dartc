@@ -76,14 +76,7 @@ MirFunction _placed(
     return op;
   }
 
-  return body.withBlocks([
-    for (final block in body.blocks)
-      block.changed(
-        definitions: [
-          for (final (id, op) in block.definitions) (id, place(id, op)),
-        ],
-      ),
-  ]);
+  return body.withBlocks(body.blocks.map((b) => b.replacing(place)));
 }
 
 /// Which values can outlive the frame of the function that has them: those

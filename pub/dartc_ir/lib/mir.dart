@@ -70,12 +70,8 @@ sealed class MirOp() implements Operation {
 extension MirReading on BasicBlock<MirOp> {
   /// This block with what [use] gives for each value that it reads.
   BasicBlock<MirOp> reading(ValueId Function(ValueId) use) {
-    List<(ValueId, MirOp)>? read;
-    for (final (i, (id, op)) in definitions.indexed) {
-      final next = op.withInputs(use);
-      if (read == null && identical(next, op)) continue;
-      (read ??= definitions.sublist(0, i)).add((id, next));
-    }
-    return changed(definitions: read, end: mapTransfer(end, use));
+    final read = replacing((_, op) => op.withInputs(use));
+    final next = mapTransfer(end, use);
+    return identical(next, end) ? read : read.changed(end: next);
   }
 }

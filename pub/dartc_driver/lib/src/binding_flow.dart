@@ -275,20 +275,15 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
     body.blocks.first.id: {...entry},
   };
   final blocks = <BasicBlock<MirOp>>[];
-  var changed = false;
   Set<Declaration>? returns;
   for (final block in body.blocks) {
     final at = inputs[block.id];
     if (at == null) continue;
-    List<(ValueId, MirOp)>? definitions;
     var thrown = at;
-    for (final (i, (id, op)) in block.definitions.indexed) {
+    final visited = block.replacing((id, op) {
       // A call that throws can stop before it binds anything.
       if (block.catches(id)) thrown = {...at};
       final next = visit(op, at);
-      if (definitions != null || !identical(next, op)) {
-        (definitions ??= block.definitions.sublist(0, i)).add((id, next));
-      }
       switch (op) {
         case StaticCall(:final target):
           if (observed.contains(target)) {
@@ -301,10 +296,11 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
         default:
           break;
       }
-    }
+      return next;
+    });
     // A read of a word throws nothing, so it leaves its handler.
     final end = switch (block.end) {
-      Catch(:final next) when definitions?.last.$2.effects.calls == false =>
+      Catch(:final next) when !visited.definitions.last.$2.effects.calls =>
         Jump(next),
       final end => end,
     };
@@ -320,16 +316,7 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
         _meet(inputs, edge.block, caught ? thrown : at);
       }
     }
-    changed |= definitions != null;
-    blocks.add(
-      definitions == null
-          ? block
-          : block.changed(definitions: definitions, end: end),
-    );
+    blocks.add(identical(end, block.end) ? visited : visited.changed(end: end));
   }
-  changed |= blocks.length != body.blocks.length;
-  return (
-    bound: returns ?? const {},
-    body: changed ? body.withBlocks(blocks) : body,
-  );
+  return (bound: returns ?? const {}, body: body.withBlocks(blocks));
 }

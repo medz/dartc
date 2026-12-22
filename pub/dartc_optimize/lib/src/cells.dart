@@ -26,9 +26,8 @@ MirFunction _nonNullPaths(
   final aliases = <ValueId, ValueId>{};
   final blocks = <BasicBlock<MirOp>>[];
   for (final b in body.blocks) {
-    final defs = <(ValueId, MirOp)>[];
     final checked = _nonNullReceiver(graph, b.id);
-    for (final (id, op) in b.definitions) {
+    final decided = b.replacing((id, op) {
       final value = switch (op) {
         IntLiteral(:final value) => value,
         ClassTag(:final receiver) => tag(receiver),
@@ -46,16 +45,16 @@ MirFunction _nonNullPaths(
       };
       if (value != null) values[id] = value;
       if (op is IntAdd && values[op.right] == 0) aliases[id] = op.left;
-      defs.add((id, value == null ? op : IntLiteral(value)));
-    }
-    var end = b.end;
-    if (end case Branch(:final condition, :final yes, :final no)
-        when values.containsKey(condition)) {
-      end = Jump(values[condition] == 0 ? no : yes);
-    }
-    blocks.add(b.changed(definitions: defs, end: end));
+      return value == null || op is IntLiteral ? op : IntLiteral(value);
+    });
+    blocks.add(switch (b.end) {
+      Branch(:final condition, :final yes, :final no)
+          when values.containsKey(condition) =>
+        decided.changed(end: Jump(values[condition] == 0 ? no : yes)),
+      _ => decided,
+    });
   }
-  final live = pruneScalars(_reachable(blocks).toList());
+  final live = pruneScalars(_reachable(blocks));
   // The reads below compare values by name, so each has only one by then.
   final joined = _renamed(body.withBlocks(_joinBlocks(live, aliases)), aliases);
   final reads = _KnownReads(joined);

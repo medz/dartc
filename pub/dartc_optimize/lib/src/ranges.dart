@@ -38,7 +38,7 @@ MirFunction _decideRanges(MirFunction body) {
         end: ends[b.id] ?? b.end,
       ),
   ]);
-  return body.withBlocks(pruneScalars(live.toList()));
+  return body.withBlocks(pruneScalars(live));
 }
 
 /// Drop scalars that nothing uses. Returns, branches and arguments
@@ -73,25 +73,9 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
   ];
 }
 
-/// Where control stands in a block. An edge out of it also knows how the test
-/// at the end of the block came out.
-enum _Stage() {
-  start,
-  end,
-  yes,
-  no,
-}
-
-extension type const _Point._(int _word) {
-  new(BlockId block, _Stage stage) : this._(block.index << 2 | stage.index);
-
-  BlockId get block => BlockId(_word >> 2);
-  int get stage => _word & 3;
-}
-
 /// A value lies at or below a base plus an offset, or at or above it. Without a
-/// base it is a number. The bound holds from its point on.
-final class _Bound(final _Point point, final ValueId? base, final int offset);
+/// base it is a number.
+final class _Bound(final ValueId? base, final int offset);
 
 /// Whether a value is at most (or at least) another value plus a distance.
 /// Without another value the distance is the bound.
@@ -113,14 +97,14 @@ final class _Ranges(final MirFunction _body) {
   late final _graph = _LoopGraph(_body);
   late final _dominators = _body.dominators;
   final _homes = <ValueId, BlockId>{};
-  final _upper = <ValueId, List<_Bound>>{};
-  final _lower = <ValueId, List<_Bound>>{};
+  final _upper = <ValueId, _Facts<_Bound>>{};
+  final _lower = <ValueId, _Facts<_Bound>>{};
 
-  /// The values that each differs from, from a point on.
-  final _others = <ValueId, List<(_Point, ValueId)>>{};
+  /// The values that each differs from.
+  final _others = <ValueId, _Facts<ValueId>>{};
 
-  /// Low bits of values that are zero from a point on.
-  final _zeros = <ValueId, List<(_Point, int)>>{};
+  /// Low bits of values that are zero.
+  final _zeros = <ValueId, _Facts<int>>{};
 
   /// The claims under proof, by the number of joins crossed before each.
   final _active = <_Claim, ({int distance, int joins, int depth})>{};
@@ -165,12 +149,19 @@ final class _Ranges(final MirFunction _body) {
   }
 
   void _bound(
-    Map<ValueId, List<_Bound>> side,
+    Map<ValueId, _Facts<_Bound>> side,
     ValueId v,
     _Point point,
     ValueId? base,
     int offset,
-  ) => (side[v] ??= []).add(_Bound(point, base, offset));
+  ) => _know(side, v, point, _Bound(base, offset));
+
+  void _know<T>(
+    Map<ValueId, _Facts<T>> facts,
+    ValueId v,
+    _Point point,
+    T fact,
+  ) => (facts[v] ??= _Facts(_dominators)).add(point, fact);
 
   void _between(ValueId v, _Point point, int low, int high) {
     _bound(_lower, v, point, null, low);
@@ -181,17 +172,17 @@ final class _Ranges(final MirFunction _body) {
     if (!holds) _between(condition, point, 0, 0);
     if (_graph.ops[condition] case WordEquals(:final left, :final right)
         when !holds) {
-      (_others[left] ??= []).add((point, right));
-      (_others[right] ??= []).add((point, left));
+      _know(_others, left, point, right);
+      _know(_others, right, point, left);
     }
     switch (_graph.ops[condition]) {
       case IntAnd(:final left, :final right) when !holds:
         if (_literal(right) case final mask?) {
-          (_zeros[left] ??= []).add((point, mask));
+          _know(_zeros, left, point, mask);
         }
       case IntModulo(:final left, :final right) when !holds:
         if (_literal(right) case final n? when n & (n - 1) == 0) {
-          (_zeros[left] ??= []).add((point, n - 1));
+          _know(_zeros, left, point, n - 1);
         }
       case WordEquals(:final left, :final right)
           when holds && _literalIs(_graph.ops[right], 0):
@@ -224,10 +215,10 @@ final class _Ranges(final MirFunction _body) {
   int? _shifts(BlockId block, IntQuotient op) {
     final n = _literal(op.right), at = _Point(block, .start);
     if (n == null || n <= 0 || n & (n - 1) != 0) return null;
-    final exact = (_zeros[op.left] ?? const <(_Point, int)>[]).any(
-      (z) => z.$2 & (n - 1) == n - 1 && _reaches(z.$1, at),
-    );
-    return exact || _natural(op.left, at) ? n.bitLength - 1 : null;
+    final zeros = _zeros[op.left]?.at(at) ?? const <int>[];
+    return zeros.any((z) => z & (n - 1) == n - 1) || _natural(op.left, at)
+        ? n.bitLength - 1
+        : null;
   }
 
   bool? _decides(BlockId block, ValueId condition) {
@@ -356,13 +347,8 @@ final class _Ranges(final MirFunction _body) {
   /// What the tests on the way here say.
   bool _follows(_Claim claim, int distance) {
     final (v, _, :above, :at) = claim;
-    for (final b in (above ? _lower : _upper)[v] ?? const <_Bound>[]) {
-      if (_reaches(b.point, at) &&
-          _through(b.base, b.offset, claim, distance)) {
-        return true;
-      }
-    }
-    return false;
+    final bounds = (above ? _lower : _upper)[v]?.at(at) ?? const <_Bound>[];
+    return bounds.any((b) => _through(b.base, b.offset, claim, distance));
   }
 
   /// A base that is itself a sum with a number moves the distance.
@@ -384,22 +370,13 @@ final class _Ranges(final MirFunction _body) {
     final (v, _, :above, :at) = claim;
     final start = _Point(_homes[v]!, .start);
     if (at == start || _graph.ops.containsKey(v)) return false;
-    for (final (point, other) in _others[v] ?? const <(_Point, ValueId)>[]) {
-      if (_reaches(point, at) &&
+    final others = _others[v]?.at(at) ?? const <ValueId>[];
+    return others.any(
+      (other) =>
           _known(other, start.block) &&
           _through(other, above ? 1 : -1, claim, distance) &&
-          _holds((v, other, above: above, at: start), 0)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  bool _reaches(_Point from, _Point at) {
-    if (from.block == at.block) {
-      return from == at || from.stage < 2 && from.stage < at.stage;
-    }
-    return from.stage < 2 && _dominators.dominates(from.block, at.block);
+          _holds((v, other, above: above, at: start), 0),
+    );
   }
 
   /// What the operation says that computes the value.

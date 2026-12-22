@@ -137,8 +137,16 @@ final class FunctionBody<O>(
 }) {
   final List<BasicBlock<O>> blocks = .unmodifiable(blocks);
 
-  FunctionBody<O> withBlocks(Iterable<BasicBlock<O>> blocks) =>
-      FunctionBody(declaration, blocks, signature: signature);
+  /// This function with [blocks], or this one itself if they are its own.
+  FunctionBody<O> withBlocks(Iterable<BasicBlock<O>> blocks) {
+    if (identical(blocks, this.blocks)) return this;
+    final next = FunctionBody(declaration, blocks, signature: signature);
+    if (next.blocks.length != this.blocks.length) return next;
+    for (var i = 0; i < next.blocks.length; i++) {
+      if (!identical(next.blocks[i], this.blocks[i])) return next;
+    }
+    return this;
+  }
 
   /// The parameters of the function, which are those of its first block.
   List<ValueId> get parameters => blocks.first.parameters;
@@ -218,6 +226,23 @@ final class BasicBlock<O>._(
     end ?? this.end,
     cold ?? this.cold,
   );
+
+  /// This block with what [map] gives for each operation, or this one itself
+  /// if they all stay.
+  BasicBlock<O> replacing(O Function(ValueId, O) map) {
+    List<(ValueId, O)>? replaced;
+    for (var i = 0; i < definitions.length; i++) {
+      final definition = definitions[i];
+      final (id, op) = definition;
+      final next = map(id, op);
+      if (!identical(next, op)) {
+        (replaced ??= definitions.sublist(0, i)).add((id, next));
+      } else {
+        replaced?.add(definition);
+      }
+    }
+    return replaced == null ? this : changed(definitions: replaced);
+  }
 
   /// Whether [id] is a call here whose exceptions go to a handler. Only the
   /// call itself can end the block, so no body can take its place.
@@ -310,7 +335,10 @@ Transfer mapTransfer(
 
   switch (end) {
     case Return(value: final id, :final rest):
-      return Return(value(id), rest.map(value).toList());
+      final result = value(id), more = rest.map(value).toList();
+      return result == id && sameValues(more, rest)
+          ? end
+          : Return(result, more);
     case Jump(edge: final e):
       final next = edge(e);
       return identical(next, e) ? end : Jump(next);
@@ -320,7 +348,10 @@ Transfer mapTransfer(
           ? end
           : Branch(test, a, b);
     case Catch(:final call, :final next, :final handler):
-      return Catch(value(call), edge(next), edge(handler));
+      final source = value(call), a = edge(next), b = edge(handler);
+      return source == call && identical(a, next) && identical(b, handler)
+          ? end
+          : Catch(source, a, b);
   }
 }
 

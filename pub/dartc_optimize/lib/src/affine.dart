@@ -256,7 +256,9 @@ MirFunction foldIntegerLoops(MirFunction f, int addShift) {
         ? f
         : f.withBlocks(f.blocks.map(updates.apply));
   }
-  return f.withBlocks(_reachable(f.blocks.map((b) => changes[b.id] ?? b)));
+  return f.withBlocks(
+    _reachable([for (final b in f.blocks) changes[b.id] ?? b]),
+  );
 }
 
 BasicBlock<MirOp>? _foldTrips(

@@ -75,7 +75,7 @@ MirFunction _moveBodies(
     end(block.end);
   }
   // Nothing follows a call to a body that never returns.
-  return function.withBlocks(_numbered(_reachable(blocks).toList()));
+  return function.withBlocks(_numbered(_reachable(blocks)));
 }
 
 /// [blocks] by the numbers of their places.

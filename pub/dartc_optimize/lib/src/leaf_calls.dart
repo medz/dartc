@@ -89,10 +89,7 @@ final class LeafInliner(
       return body;
     }
     return body.withBlocks([
-      for (final b in body.blocks)
-        b.changed(
-          definitions: [for (final (id, op) in b.definitions) (id, named(op))],
-        ),
+      for (final b in body.blocks) b.replacing((_, op) => named(op)),
     ]);
   }
 
@@ -149,7 +146,6 @@ final class LeafInliner(
     final id = body.declaration, old = _bodies[id]!, uses = _uses;
     _bodies[id] = body;
     _leaves.remove(id);
-    if (identical(old, body)) return _unite(body);
     for (final target in _calls(body)) {
       uses[target] = (uses[target] ?? 0) + 1;
     }

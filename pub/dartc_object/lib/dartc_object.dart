@@ -383,25 +383,45 @@ Set<String> _distinct(TextSection? prefix, Iterable<Fragment> bodies) => {
 };
 
 /// Numbers the bodies of the [private] functions, with one number for equal
-/// ones. All start as equal, and each round separates those that differ or call
-/// functions of different numbers. Recursion so keeps no two apart.
+/// ones. All that differ only in the private functions they call start as
+/// equal, and then those that call functions of different numbers part.
+/// Recursion so keeps no two apart.
 Map<String, int> _shared(Set<String> private, Iterable<Fragment> bodies) {
-  var numbers = {for (final symbol in private) symbol: 0}, count = 0;
-  final candidates = [
+  final candidates = {
     for (final f in bodies)
-      if (private.contains(f.symbol) && f.code.isNotEmpty)
-        _PrivateBody(f, (symbol) => numbers[symbol] ?? symbol),
-  ];
-  while (true) {
-    final groups = <_PrivateBody, int>{};
-    final next = {
-      for (final body in candidates)
-        body.f.symbol: groups.putIfAbsent(body, () => groups.length),
-    };
-    numbers = next;
-    if (groups.length == count) return numbers;
-    count = groups.length;
+      if (private.contains(f.symbol) && f.code.isNotEmpty) f.symbol: f,
+  };
+  final alike = <_PrivateBody, List<Fragment>>{};
+  for (final f in candidates.values) {
+    (alike[_PrivateBody(f, candidates)] ??= []).add(f);
   }
+  final groups = alike.values.toList();
+  final numbers = {
+    for (final (i, group) in groups.indexed)
+      for (final f in group) f.symbol: i,
+  };
+  for (var parted = true; parted;) {
+    parted = false;
+    for (var i = 0; i < groups.length; i++) {
+      for (var r = 0; r < groups[i].first.relocations.length; r++) {
+        if (groups[i].length == 1) break;
+        final parts = <int?, List<Fragment>>{};
+        for (final f in groups[i]) {
+          (parts[numbers[f.relocations[r].symbol]] ??= []).add(f);
+        }
+        if (parts.length == 1) continue;
+        parted = true;
+        groups[i] = parts.values.first;
+        for (final part in parts.values.skip(1)) {
+          for (final f in part) {
+            numbers[f.symbol] = groups.length;
+          }
+          groups.add(part);
+        }
+      }
+    }
+  }
+  return numbers;
 }
 
 /// Functions used other than by a direct call need their own address.
@@ -460,14 +480,21 @@ final class ImageError(final String message) implements Exception {
   String toString() => 'ImageError: $message';
 }
 
-/// Ignore the name of a private function, never the [target] of an outgoing
-/// reference or the roots at any call. The hash only selects candidates.
+/// Ignore the name of a private function and which other candidates it calls, never
+/// the target of another reference or the roots at any call. The hash only
+/// selects candidates.
 final class _PrivateBody(
   final Fragment f,
-  final Object Function(String) target,
+  final Map<String, Fragment> _candidates,
 ) {
   @override
-  late final int hashCode = Object.hashAll(f.code);
+  late final int hashCode = Object.hash(
+    Object.hashAll(f.code),
+    Object.hashAll(f.relocations.map(_target)),
+  );
+
+  String? _target(Relocation r) =>
+      _candidates.containsKey(r.symbol) ? null : r.symbol;
 
   static bool _words(List<int> a, List<int> b) {
     if (a.length != b.length) return false;
@@ -491,7 +518,7 @@ final class _PrivateBody(
     for (var i = 0; i < f.relocations.length; i++) {
       final a = f.relocations[i], b = g.relocations[i];
       if (a.kind != b.kind ||
-          target(a.symbol) != target(b.symbol) ||
+          _target(a) != _target(b) ||
           a.offset != b.offset ||
           a.addend != b.addend) {
         return false;

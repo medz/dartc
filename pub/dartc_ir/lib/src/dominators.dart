@@ -138,6 +138,10 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
     return blocks;
   }
 
+  /// The position of a reached block in an order where all that it dominates
+  /// follows it at once.
+  int position(BlockId block) => _positions[_places[block.index]];
+
   bool reaches(BlockId block) => _places[block.index] >= 0;
 
   bool dominates(BlockId ancestor, BlockId block) =>
@@ -157,8 +161,6 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
     return counts;
   }();
 
-  /// The position of each block in an order where all that it dominates
-  /// follows it at once.
   late final Int32List _positions = () {
     final positions = Int32List(order.length), free = Int32List(order.length);
     for (var i = 1; i < order.length; i++) {
