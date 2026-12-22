@@ -251,7 +251,8 @@ void main() {
         );
       }
     }
-  });
+    // The program holds most of the libraries, and is built three times.
+  }, timeout: const Timeout(Duration(minutes: 5)));
 
   test('every kind of counted loop runs on a worker', () async {
     for (final (options, serial) in policies) {
