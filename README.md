@@ -283,6 +283,21 @@ dartc <source.dart> -o <output> [options]
 | `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
 
+### Packages at run time
+
+A program does not know where it was compiled, so it finds no package by
+itself. A tool that needs the files of packages gets their configuration at run
+time:
+
+```sh
+DARTC_PACKAGE_CONFIG=.dart_tool/package_config.json ./tool
+```
+
+`Isolate.packageConfig` is then this file, and `Isolate.resolvePackageUri` finds
+files of the packages that it names. A relative path starts at the current
+directory. The roots of the packages in the file start at the file. Without the
+variable both give `null` for all packages.
+
 ### Code assets
 
 ```sh

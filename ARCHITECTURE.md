@@ -1189,6 +1189,11 @@ as a closure like in any message. Commands for an isolate come through a second
 queue before other messages, so a paused one still hears them. The process ends
 with the first isolate.
 
+What `Isolate` says about packages comes from the [file that the environment
+names](pub/dartc_libraries/lib/isolate/packages.dart), read anew for each
+question. A lookup reads that file and makes objects, which belongs to the
+owner, so no helper takes part. Only a program that asks holds this code.
+
 C [posts](pub/dartc_libraries/lib/isolate/c_messages.dart) its own objects to a
 port from any thread. `Dart_PostCObject` writes them one after the other into the
 message without an object of Dart, and the receiver makes values of them. A

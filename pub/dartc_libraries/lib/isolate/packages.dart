@@ -12,6 +12,8 @@ Uri? _packageConfig() {
 /// Where the file or directory of [uri] is, as the package configuration says.
 Uri? _resolvePackageUri(Uri uri) {
   if (!uri.isScheme('package')) return uri;
+  // The name of the package comes right after the scheme.
+  if (uri.hasAuthority || uri.hasAbsolutePath) return null;
   final config = _packageConfig();
   final segments = uri.pathSegments;
   if (config == null || segments.length < 2 || segments.first.isEmpty) {

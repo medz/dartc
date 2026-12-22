@@ -137,6 +137,43 @@ Future<void> ports() async {
   port.sendPort.send(Uint8List(100000));
 }
 
+/// Keeps the graph that it gets, tells what that is, changes it and ends.
+void keep(SendPort answers) {
+  final port = RawReceivePort();
+  late final List<List<int>> kept;
+  port.handler = (Object? message) {
+    if (message is List<List<int>>) {
+      kept = message;
+      return;
+    }
+    final before = '$kept';
+    kept.first.add(9);
+    answers.send((before, '$kept'));
+    port.close();
+  };
+  answers.send(port.sendPort);
+}
+
+/// Neither isolate sees what the other does to the lists after the sending.
+Future<void> isolation() async {
+  final answers = ReceivePort();
+  await Isolate.spawn(keep, answers.sendPort);
+  final messages = StreamIterator<Object?>(answers);
+  await messages.moveNext();
+  final other = messages.current! as SendPort;
+  final shared = [1], graph = [shared, shared];
+  other.send(graph);
+  shared.add(2);
+  other.send('answer');
+  await messages.moveNext();
+  // The one list of the graph is one list there too.
+  check(messages.current == ('[[1], [1]]', '[[1, 9], [1, 9]]'), 'the receiver');
+  check('$graph' == '[[1, 2], [1, 2]]', 'the sender');
+  // Its port is closed, which nobody is told.
+  other.send(graph);
+  answers.close();
+}
+
 Future<void> transfers() async {
   final bytes = TransferableTypedData.fromList([
     Uint8List.fromList([1, 2]),
@@ -179,6 +216,7 @@ Future<void> main() async {
   await bytes();
   await closures();
   await ports();
+  await isolation();
   await transfers();
   await rawPorts();
   refuses(ReceivePort()..close());
