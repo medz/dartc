@@ -57,8 +57,7 @@ final class FunctionEmitter(
   late final _outgoing = _allocation.outgoingBytes;
   late final _extra =
       (_bufferBase + _allocation.bufferBytes - _outgoing + 15) & -16;
-  late final _blocks = {for (final block in function.blocks) block.id: block};
-  Map<Object, Object>? _passedCache;
+  late final _blocks = _allocation.layout(last: last);
   late final _entries = _branchEntries();
   final _words = <int>[];
   (ValueId value, int word, int Function(int) setFlags)? _flagSource;
@@ -97,8 +96,7 @@ final class FunctionEmitter(
   /// The code, or null where a conditional branch does not reach its target
   /// and the function needs to be [far].
   Fragment? emit() {
-    final blocks = _allocation.layout(last: last);
-    for (final (i, block) in blocks.indexed) {
+    for (final (i, block) in _blocks.indexed) {
       _flagSource = null;
       _flags = null;
       _labels[block.id.index] = _words.length;
@@ -117,7 +115,7 @@ final class FunctionEmitter(
           d += consumed - 1;
         }
       }
-      _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id);
+      _transfer(block.end, _blocks.elementAtOrNull(i + 1)?.id);
     }
     final handlers = [
       for (final (returned, edge) in _handlers)

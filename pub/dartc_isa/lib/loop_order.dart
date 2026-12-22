@@ -12,7 +12,7 @@ extension LeafLayout on RegisterAllocation {
   /// test followed by a taken branch otherwise costs two transfers per link.
   /// Keep the entry in place, and [last] behind all others.
   List<BasicBlock<WordOp>> layout({BlockId? last}) {
-    final blocks = function.blocks;
+    final blocks = _withoutWaypoints();
     final walks = <BlockId, BasicBlock<WordOp>>{};
     final defaults = <BlockId>{};
     if (references.isNotEmpty) {
@@ -78,6 +78,51 @@ extension LeafLayout on RegisterAllocation {
       ]),
     );
     return _fallThrough(ordered, fixed: last);
+  }
+
+  /// The blocks that do more than jump on. What leads to another goes straight
+  /// to where that leads. A rare one keeps its moves out of the way if the
+  /// branch before it otherwise goes to the same block, and one whose
+  /// parameters are read further on stays to receive them.
+  List<BasicBlock<WordOp>> _withoutWaypoints() {
+    final onward = <BlockId, Edge>{};
+    Edge follow(Edge edge) {
+      final next = onward[edge.block];
+      if (next == null) return edge;
+      final parameters = blockParameters[edge.block]!;
+      final values = Map.fromIterables(parameters, edge.arguments);
+      return follow(
+        Edge(next.block, next.arguments.map((v) => values[v] ?? v)),
+      );
+    }
+
+    final handlers = <BlockId>{};
+    final arms = <BlockId, Set<BlockId>>{};
+    for (final BasicBlock(:end) in function.blocks) {
+      if (end is Catch) handlers.addAll(end.edges.map((e) => e.block));
+      if (end case Branch(:final yes, :final no)) {
+        (arms[yes.block] ??= {}).add(no.block);
+        (arms[no.block] ??= {}).add(yes.block);
+      }
+    }
+    for (final b in function.blocks.skip(1)) {
+      if (b.end case Jump(:final edge)
+          when !handlers.contains(b.id) &&
+              !(b.cold && (arms[b.id]?.contains(edge.block) ?? false)) &&
+              follow(edge).block != b.id &&
+              !b.definitions.any((d) => needed(d.$1, d.$2)) &&
+              !_moves(edge) &&
+              b.parameters.every(
+                (p) => uses(p) == edge.arguments.where((v) => v == p).length,
+              )) {
+        onward[b.id] = edge;
+      }
+    }
+    if (onward.isEmpty) return function.blocks;
+    return [
+      for (final b in function.blocks)
+        if (!onward.containsKey(b.id)) b.changed(end: b.end.mapEdges(follow)),
+    ];
   }
 
   /// The moves of conditional back edges as blocks of their own. Each stands

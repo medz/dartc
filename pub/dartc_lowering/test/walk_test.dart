@@ -37,18 +37,18 @@ void main() {
       (block) => block.end.edges.any((e) => e.block == miss.id),
     );
     final [hit, cold] = step.end.edges;
-    expect(hit.block, b(1));
+    // The instance expected is not null, so its trip needs no test.
+    expect(hit.block, step.id);
+    expect(step.parameters, hasLength(2));
     expect(cold.arguments, [v(6), v(7)]);
     expect((miss.end as Jump).edge.arguments, miss.parameters);
   });
 
-  test(
-    'a predicted trip keeps the null test whose values the body reads',
-    _liveThrough,
-  );
+  test('a trip keeps the null test whose values it leaves with', _leaves);
 }
 
-void _liveThrough() {
+/// The body can leave by itself, and what follows reads the header's sum.
+void _leaves() {
   const b = BlockId.new, v = ValueId.new;
   final f = MirFunction(
     (library: 'test', name: 'sum'),
@@ -63,20 +63,16 @@ void _liveThrough() {
         b(1),
         [v(2), v(3)],
         [(v(4), IsNull(v(2)))],
-        Branch(v(4), Edge(b(3)), Edge(b(2), [v(2), v(3)])),
+        Branch(v(4), Edge(b(4)), Edge(b(2))),
       ),
-      // The body reads the header's accumulator, not its own copy.
-      BasicBlock(
-        b(2),
-        [v(5), v(6)],
-        [
-          (v(7), ReadField(v(5), 0)),
-          (v(8), IntAdd(v(3), v(7))),
-          (v(9), ReadField(v(5), 1, reference: true)),
-        ],
-        Jump(Edge(b(1), [v(9), v(8)])),
-      ),
-      BasicBlock(b(3), [], [], Return(v(3))),
+      BasicBlock(b(2), [], [
+        (v(5), ReadField(v(2), 0)),
+      ], Branch(v(5), Edge(b(3)), Edge(b(4)))),
+      BasicBlock(b(3), [], [
+        (v(6), IntAdd(v(3), v(5))),
+        (v(7), ReadField(v(2), 1, reference: true)),
+      ], Jump(Edge(b(1), [v(7), v(6)]))),
+      BasicBlock(b(4), [], [], Return(v(3))),
     ],
   ).lower();
   final entries = [

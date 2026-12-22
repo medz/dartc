@@ -16,6 +16,7 @@ part 'src/frame_words.dart';
 part 'src/fields.dart';
 part 'src/count_down.dart';
 part 'src/chains.dart';
+part 'src/walks.dart';
 part 'src/placement.dart';
 part 'src/regions.dart';
 part 'src/young.dart';
@@ -65,7 +66,7 @@ extension MirLowering on MirFunction {
     LoweringPlan? inputs,
     CEntry? entry,
   }) => _Lowering(
-    _shareArms(_countDownLoops(this)),
+    _walkBodies(_shareArms(_countDownLoops(this))),
     literal,
     symbol,
     functions,

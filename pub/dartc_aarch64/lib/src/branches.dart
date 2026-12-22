@@ -11,29 +11,11 @@ extension on FunctionEmitter {
     };
   }
 
-  /// A comparison with zero branches on the register, as does a condition
-  /// that is not a comparison; any other comparison sets the flags.
-  /// The block a branch to each empty block reaches instead, when that block
-  /// only jumps on without moving a value.
-  Map<Object, Object> get _passed => _passedCache ??= {
-    for (final block in function.blocks.skip(1))
-      if (_onward(block) != block.id) block.id.index: _onward(block).index,
-  };
-
-  BlockId _onward(BasicBlock<WordOp> block, [int depth = 0]) => switch (block) {
-    BasicBlock(definitions: [], end: Jump(:final edge))
-        when depth < function.blocks.length &&
-            _arrivals(block.id).isEmpty &&
-            _allocation.edgeMoves(edge).isEmpty =>
-      _onward(_blocks[edge.block]!, depth + 1),
-    _ => block.id,
-  };
-
   /// The branch edges into blocks that nothing else enters, including the
   /// call, which enters the first block.
   Map<BlockId, Edge> _branchEntries() {
-    final entries = <BlockId, Edge?>{function.blocks.first.id: null};
-    for (final block in function.blocks) {
+    final entries = <BlockId, Edge?>{_blocks.first.id: null};
+    for (final block in _blocks) {
       final end = block.end;
       for (final edge in end.edges) {
         entries[edge.block] =
@@ -54,6 +36,8 @@ extension on FunctionEmitter {
     null => const [],
   };
 
+  /// A comparison with zero branches on the register, as does a condition
+  /// that is not a comparison; any other comparison sets the flags.
   void _branch(ValueId condition, Edge yes, Edge no, BlockId? next) {
     final yesMoves = _entries.containsKey(yes.block)
             ? const <Move>[]
@@ -239,7 +223,7 @@ extension on FunctionEmitter {
   /// The word at which the handler of [edge] starts, after its moves.
   int _landing(Edge edge) {
     final moves = _allocation.edgeMoves(edge), block = edge.block.index;
-    if (moves.isEmpty) return _labels[_passed[block] ?? block]!;
+    if (moves.isEmpty) return _labels[block]!;
     final at = _words.length;
     _moveAll(moves);
     _jump(block);
@@ -250,7 +234,7 @@ extension on FunctionEmitter {
 
   /// Leaves a word for a branch to [label], whose distance is signed [bits].
   void _fixup(Object label, int bits, int Function(int) encode) {
-    _fixups.add((_words.length, _passed[label] ?? label, bits, encode));
+    _fixups.add((_words.length, label, bits, encode));
     _words.add(0);
   }
 }
