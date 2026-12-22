@@ -7,3 +7,4 @@ environment:
 dependencies:
   code_assets: ^2.2.0
   hooks: ^2.2.0
+  native_toolchain_c: ^0.19.6

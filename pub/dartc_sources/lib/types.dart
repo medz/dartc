@@ -8,7 +8,7 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/dart/element/type_system.dart';
 import 'package:analyzer/src/dart/constant/value.dart'
-    show DartObjectImpl, FunctionState;
+    show DartObjectImpl, FunctionState, SymbolState;
 import 'package:analyzer/src/dart/element/element.dart'
     show
         FormalParameterElementImpl,
@@ -123,6 +123,10 @@ List<DartType> instantiation(DartObject function) =>
 /// The alias that gives a constant function object its type parameters.
 TypeAliasElement? aliasOf(DartObject function) =>
     ((function as DartObjectImpl).state as FunctionState).viaTypeAlias;
+
+/// The library whose private name the constant [symbol] is, if it is one.
+LibraryElement? privacyOf(DartObject symbol) =>
+    ((symbol as DartObjectImpl).state as SymbolState).library;
 
 /// Whether the parameter at [index] is covariant by declaration or by class,
 /// here or in a class that [method] overrides one of.

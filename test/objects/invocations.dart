@@ -3,6 +3,8 @@
 // [Invocations](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3610-L3632)
 // [Symbols](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9780-L9890)
 
+import '../support/names.dart' as other;
+
 class N {
   dynamic noSuchMethod(Invocation i) {
     print(i.memberName);
@@ -37,6 +39,13 @@ void main() {
   print(#_a == Symbol('_a'));
   print(#_a == #_a);
   print(#+);
+  // Constant objects keep the library of a private name. The name of a library
+  // is public.
+  const own = #_a, names = {own: 1, #a._b: 2};
+  print([own == #_a, own == other.own, other.own == Symbol('_a')]);
+  print(identical(own, other.own));
+  print([names[#_a], names[other.own], names[Symbol('a._b')]]);
+  print(#a._b == other.library);
   print(#a.b);
   const s = #qq;
   print(s);

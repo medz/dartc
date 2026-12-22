@@ -9,16 +9,11 @@ enum _Access() {
   call,
 }
 
-String _symbolText(SymbolLiteral node) {
-  final parts = node.components;
-  if (parts.length > 1 && parts.any((p) => p.lexeme.startsWith('_'))) {
-    throw const _OutsideSlice();
-  }
-  return parts.map((p) => p.lexeme).join('.');
-}
+String _symbolText(SymbolLiteral node) =>
+    node.components.map((p) => p.lexeme).join('.');
 
 extension on _Builder {
-  _Typed _symbol(String name, LibraryElement from) =>
+  _Typed _symbol(String name, LibraryElement? from) =>
       _object(sources._symbolObject(name, from), sources._symbolClass);
 
   _Typed _objectList(DartType element, List<_Word> words) => _object(

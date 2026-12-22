@@ -184,9 +184,7 @@ extension on LibraryMir {
       return _typeObject(type, value.type!.element!.library!);
     }
     if (value.toSymbolValue() case final name?) {
-      // The evaluator does not tell the library of a private name.
-      if (name.startsWith('_')) throw const _OutsideSlice();
-      return _symbolObject(name);
+      return _symbolObject(name, privacyOf(value));
     }
     return _constants.objects.putIfAbsent(value, () => _instanceData(c, value));
   }

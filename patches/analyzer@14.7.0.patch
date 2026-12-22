@@ -433,7 +433,7 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..3d41065ced623f7cf4efb766beab90f0
  
      performance.getDataInt('cycleCount').increment();
 diff --git a/lib/src/dart/constant/evaluation.dart b/lib/src/dart/constant/evaluation.dart
-index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a65958a4e75ae148ee10788e932f0a9920d0fa48 100644
+index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..6f36cc37f8ac8aa9f72359d27d8b49a0e53a2e77 100644
 --- a/lib/src/dart/constant/evaluation.dart
 +++ b/lib/src/dart/constant/evaluation.dart
 @@ -848,6 +848,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
@@ -444,7 +444,23 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a65958a4e75ae148ee10788e932f0a99
            !typeElement.isProperRename) {
          // The type alias is not a proper rename of the aliased class, so
          // the constructor tear-off is distinct from the associated
-@@ -1465,16 +1466,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+@@ -1301,7 +1302,14 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+     return DartObjectImpl(
+       typeSystem,
+       _typeProvider.symbolType,
+-      SymbolState(buffer.toString()),
++      SymbolState(
++        buffer.toString(),
++        // The name of a library is public, whatever its identifiers.
++        library:
++            components.length == 1 && components.first.lexeme.startsWith('_')
++            ? _library
++            : null,
++      ),
+     );
+   }
+ 
+@@ -1465,16 +1473,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
              case InvalidConstant():
                return value;
              case DartObjectImpl():
@@ -462,7 +478,7 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a65958a4e75ae148ee10788e932f0a99
            }
          case CollectionElementImpl():
            throw StateError('Impossible CollectionElementImpl instance');
-@@ -1566,6 +1558,11 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+@@ -1566,6 +1565,11 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
                  case InvalidConstant():
                    return valueResult;
                  case DartObjectImpl():
@@ -474,7 +490,7 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a65958a4e75ae148ee10788e932f0a99
                    map[keyResult] = valueResult;
                }
            }
-@@ -1707,16 +1704,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+@@ -1707,16 +1711,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
              case InvalidConstant():
                return value;
              case DartObjectImpl():
@@ -492,7 +508,7 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a65958a4e75ae148ee10788e932f0a99
            }
          case CollectionElementImpl():
            throw StateError('Impossible CollectionElementImpl instance');
-@@ -2335,6 +2323,17 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+@@ -2335,6 +2330,17 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
        if (rightArgument is! DartObjectImpl) {
          return rightArgument;
        }
@@ -510,7 +526,7 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a65958a4e75ae148ee10788e932f0a99
        return _dartObjectComputer.isIdentical(node, leftArgument, rightArgument);
      }
      return _invalidConstantForMethodInvocation(node);
-@@ -2939,8 +2938,9 @@ class _ConstructorInvocationEvaluator {
+@@ -2939,8 +2945,9 @@ class _ConstructorInvocationEvaluator {
  
        if (definingClass == typeProvider.boolElement) {
          // Special cases: https://github.com/dart-lang/sdk/issues/50045
@@ -523,7 +539,7 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..a65958a4e75ae148ee10788e932f0a99
              typeSystem,
              typeProvider.boolType,
 diff --git a/lib/src/dart/constant/value.dart b/lib/src/dart/constant/value.dart
-index 8761b8429b9baf34820dc74add17c10c121c53f2..a0a2e409ff4d5ec30980c404cb0f90e566029a93 100644
+index 8761b8429b9baf34820dc74add17c10c121c53f2..e9a11d63d7456043625f9fe8a429301e449f255f 100644
 --- a/lib/src/dart/constant/value.dart
 +++ b/lib/src/dart/constant/value.dart
 @@ -1037,8 +1037,15 @@ class DartObjectImpl implements DartObject, Constant {
@@ -934,6 +950,39 @@ index 8761b8429b9baf34820dc74add17c10c121c53f2..a0a2e409ff4d5ec30980c404cb0f90e5
  }
  
  /// The state of an object representing a set.
+@@ -3151,8 +3078,11 @@ class SymbolState extends InstanceState {
+   /// The value of this instance.
+   final String? value;
+ 
++  /// The library whose private name this is, if it is one.
++  final LibraryElement? library;
++
+   /// Initialize a newly created state to represent the given [value].
+-  new(this.value);
++  new(this.value, {this.library});
+ 
+   @override
+   int get hashCode => value == null ? 0 : value.hashCode;
+@@ -3162,7 +3092,7 @@ class SymbolState extends InstanceState {
+ 
+   @override
+   bool operator ==(Object other) =>
+-      other is SymbolState && (value == other.value);
++      other is SymbolState && value == other.value && library == other.library;
+ 
+   @override
+   StringState convertToString() {
+@@ -3190,7 +3120,9 @@ class SymbolState extends InstanceState {
+       if (rightValue == null) {
+         return BoolState.UNKNOWN_VALUE;
+       }
+-      return BoolState.from(value == rightValue);
++      return BoolState.from(
++        value == rightValue && library == rightOperand.library,
++      );
+     }
+     return BoolState.FALSE_STATE;
+   }
 diff --git a/lib/src/dart/element/element.dart b/lib/src/dart/element/element.dart
 index 6bc249928a00ee4a0ef15d985176fc1d429e0fad..8b40c92456a8fc538ad5f0a36c616e571d54f56e 100644
 --- a/lib/src/dart/element/element.dart

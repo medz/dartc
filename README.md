@@ -280,7 +280,7 @@ dartc <source.dart> -o <output> [options]
 | `--report-backend` | Report the output's target, backend (`ssa` or `legacy`) and the reason for a fallback. |
 | `--asset <id>=<supply>` | Supply a dynamic library file, `system:<name>` for a library the system loads by name, or `process` for symbols in the running process. Repeat once per ID. A duplicate ID is an error. |
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
-| `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |
+| `--report-assets` | Report the build hooks that ran or were reused with the backend that built each, and each code asset ID the executable references and where it is found. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
 
 ### Packages at run time

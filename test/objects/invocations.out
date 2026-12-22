@@ -21,6 +21,10 @@ true
 false
 true
 Symbol("+")
+[true, false, false]
+false
+[1, null, 2]
+true
 Symbol("a.b")
 Symbol("qq")
 false

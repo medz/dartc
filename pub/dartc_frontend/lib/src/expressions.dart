@@ -106,7 +106,11 @@ extension on _Builder {
     DoubleLiteral(:final value) => _double(value),
     BooleanLiteral(:final value) => _flag(value),
     ast.NullLiteral() => _null,
-    SymbolLiteral() => _symbol(_symbolText(node), library),
+    SymbolLiteral() => _symbol(
+      _symbolText(node),
+      // The name of a library is public, whatever its identifiers.
+      node.components.length == 1 ? library : null,
+    ),
     SimpleStringLiteral(:final value) => _text(value),
     AdjacentStrings() || StringInterpolation() => _composedString(node),
     _ => throw const _OutsideSlice(),

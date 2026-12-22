@@ -1,11 +1,9 @@
 library;
 
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartc_command/dartc_command.dart' as pub;
-import 'package:dartc_driver/dartc_driver.dart'
-    show StandardLibraries, runBuildHooks;
+import 'package:dartc_driver/dartc_driver.dart' show StandardLibraries;
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
@@ -311,53 +309,6 @@ void main() {
       final ran = await Process.run(program, []);
       expect(ran.stdout, '24000003 [kept 0, kept 1, kept 2]\n5\n');
     },
-  );
-
-  test(
-    "a dependency's build hook supplies its library, and is kept",
-    () async {
-      final dependency = Directory('test/hooks/c_add').absolute;
-      File('${work.path}/pubspec.yaml').writeAsStringSync('''
-name: app
-environment:
-  sdk: ^3.14.0
-dependencies:
-  c_add:
-    path: ${jsonEncode(dependency.path)}
-''');
-      final pub = await Process.run(Platform.resolvedExecutable, [
-        'pub',
-        'get',
-        '--offline',
-      ], workingDirectory: work.path);
-      expect(pub.exitCode, 0, reason: '${pub.stderr}');
-      final main = source('''
-import 'package:c_add/c_add.dart';
-
-void main() => print(add(2, 3));
-''');
-      final program = '${work.path}/out/program';
-      final built = await command([
-        main,
-        '--parallel',
-        '--report-assets',
-        '-o',
-        program,
-      ], checkOptions: (options) => expect(options.parallel, Parallelism.auto));
-      expect(built.code, 0, reason: built.errors);
-      expect(built.output, startsWith('build hook of c_add: ran\n'));
-      final cached = await runBuildHooks(
-        main,
-        target.label,
-        const {},
-        (_, _, _) => fail('The unchanged hook was recompiled'),
-        parallel: Parallelism.auto.toString(),
-      );
-      expect(cached.report, ['build hook of c_add: reused its last output']);
-      await expectRuns(program, output: '5\n');
-    },
-    tags: 'native',
-    timeout: const Timeout.factor(4),
   );
 
   for (final (arguments, told) in [

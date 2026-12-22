@@ -268,7 +268,7 @@ final class _Command(
 
   /// Builds a build hook for this machine, as `dart` runs hooks, and gives
   /// the files it read.
-  Future<Iterable<String>> _compileHook(
+  Future<({Iterable<String> files, String backend})> _compileHook(
     String source,
     String packages,
     String executable,
@@ -288,6 +288,6 @@ final class _Command(
       sources: sources,
     );
     await writeExecutable(build.image.stream, executable);
-    return sources;
+    return (files: sources, backend: build.backend.name);
   }
 }
