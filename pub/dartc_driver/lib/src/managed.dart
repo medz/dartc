@@ -165,7 +165,7 @@ assembleProgram(
   final unwinding = _throws(fragments) ? UnwindTable(anchor) : null;
   final leaves = _appendServices(target, code, [
     ...?stack?.bodies,
-    if (unwinding != null) ..._unwinding(target, anchor, fragments),
+    if (unwinding != null) _unwinding(target, anchor, fragments),
     if (heap != null)
       ...heap._services(target, used, anchor, uses, grant: grant),
   ], place);
@@ -214,13 +214,9 @@ bool _throws(List<Fragment> fragments) {
   return fragments.any((f) => f.relocations.any((r) => r.symbol == entry));
 }
 
-List<LirFunction> _unwinding(
-  Target target,
-  String anchor,
-  List<Fragment> fragments,
-) {
+LirFunction _unwinding(Target target, String anchor, List<Fragment> fragments) {
   final report = _serviceSymbol(uncaughtObject);
-  return unwindServices(
+  return handlerSearch(
     _preservedBank(target),
     anchor,
     reports: fragments.any((f) => f.symbol == report),
