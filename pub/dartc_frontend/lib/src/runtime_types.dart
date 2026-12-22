@@ -13,15 +13,14 @@ extension on LibraryMir {
     final normal = normalize(type.extensionTypeErasure, library.typeSystem);
     final c = _typeClass;
     _objects.created.add(c);
-    final id = _runtimeTypes.putIfAbsent(
+    return _runtimeTypes.putIfAbsent(
       _typeKey(normal),
-      () => _runtimeTypes.length,
-    );
-    return _address(
-      _constants.add(c.tag, [
-        _bits(id * _hashFactor),
-        _address(_string(normal.getDisplayString()).symbol),
-      ]),
+      () => _address(
+        _constants.add(c.tag, [
+          _bits(_runtimeTypes.length * _hashFactor),
+          _address(_string(normal.getDisplayString()).symbol),
+        ]),
+      ),
     );
   }
 }

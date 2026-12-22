@@ -98,7 +98,9 @@ final class _Routine(
 }
 
 /// A name that no other type has, whichever library declares its parts. The
-/// type parameters around [type] are [bound], and only their places count.
+/// type parameters of a function type count from the outermost, as [bound]
+/// lists them, because their own names do not tell types apart.
+/// [Function types](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2695-L2706)
 String _typeKey(DartType type, [List<TypeParameterElement> bound = const []]) {
   final suffix = type.nullabilitySuffix == .none ? '' : '?';
   String list(Iterable<DartType> types) =>
@@ -109,31 +111,32 @@ String _typeKey(DartType type, [List<TypeParameterElement> bound = const []]) {
           '${typeArguments.isEmpty ? '' : '<${list(typeArguments)}>'}$suffix',
     RecordType(:final positionalFields, :final namedFields) =>
       '(${list(positionalFields.map((f) => f.type))};'
-          '${namedFields.map((f) => '${f.name}:${list([f.type])}').join(',')}'
+          '${namedFields.map((f) => '${f.name}:${_typeKey(f.type, bound)}').join(',')}'
           ')$suffix',
-    final FunctionType function => '${_functionKey(function, bound)}$suffix',
+    FunctionType() => '${_functionKey(type, bound)}$suffix',
     TypeParameterType(:final element) when bound.contains(element) =>
-      '^${bound.indexOf(element)}$suffix',
+      '${bound.indexOf(element)}$suffix',
     _ => type.getDisplayString(),
   };
 }
 
 String _functionKey(FunctionType type, List<TypeParameterElement> outer) {
   final bound = [...outer, ...type.typeParameters];
-  final bounds = [
-    for (final p in type.typeParameters)
-      if (p.bound case final bounded?) _typeKey(bounded, bound) else '',
-  ];
-  final parameters = [
-    for (final p in type.formalParameters)
-      [
-        if (p.isNamed) p.name,
-        p.isRequired ? '!' : '?',
-        _typeKey(p.type, bound),
-      ].join(' '),
-  ];
-  return '${_typeKey(type.returnType, bound)} Function<${bounds.join(',')}>'
-      '(${parameters.join(',')})';
+  final bounds = type.typeParameters.map(
+    (p) => switch (p.bound) {
+      final limit? => _typeKey(limit, bound),
+      null => '',
+    },
+  );
+  final parameters = type.formalParameters.map(
+    (p) => [
+      if (p.isNamed) p.name,
+      if (p.isRequired) '!',
+      _typeKey(p.type, bound),
+    ].join(' '),
+  );
+  return '${_typeKey(type.returnType, bound)} Function'
+      '<${bounds.join(',')}>(${parameters.join(',')})';
 }
 
 /// Whether [type] names a type parameter that no function type in it binds.

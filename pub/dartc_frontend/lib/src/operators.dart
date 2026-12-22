@@ -89,14 +89,15 @@ extension on _Builder {
       return _boolean(_define(_isZero(word)));
     }
     final value = _receiver(operand), after = _after(operand);
-    if (node.element case final method? when _isExtension(method)) {
-      return _extensionCall(method, value, const [], source: operand);
+    if (node.element case final own? when _isExtension(own)) {
+      return _extensionCall(own, value, const [], source: operand);
     }
-    if (after != null || _numbers(value.kind) == null) {
+    final method = node.element;
+    if (method == null || after != null || _numbers(value.kind) == null) {
       final name = op == '-' ? 'unary-' : op;
-      return _operatorCall(node.element, name, value, const [], after: after);
+      return _operatorCall(method, name, value, const [], after: after);
     }
-    return _unary(node.element!, value);
+    return _unary(method, value);
   }
 
   _Typed _unary(MethodElement method, _Typed value) {
