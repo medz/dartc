@@ -24,7 +24,9 @@ Future<void> main() async {
     await clientCertificates(files);
     await otherSides(files);
     await large(files);
-    await otherLibrary(files);
+    await otherLibrary(files).onError<TlsFailure>(
+      (failure, _) => throw '${failure.message}: ${failure.reason}',
+    );
   } finally {
     home.deleteSync(recursive: true);
   }
@@ -455,10 +457,9 @@ Future<void> large(Files files) async {
     listening.port,
     context: files.client,
   );
-  final data = Uint8List(2000000);
-  for (var i = 0; i < data.length; i++) {
-    data[i] = i * 7 ^ i >> 9;
-  }
+  final data = Uint8List.fromList([
+    for (var i = 0; i < 2000000; i++) i * 7 ^ i >> 9,
+  ]);
   socket.add(data);
   unawaited(socket.close());
   var at = 0;
@@ -474,10 +475,9 @@ Future<void> large(Files files) async {
 /// The library of Linux talks to those of this system, without a network.
 Future<void> otherLibrary(Files files) async {
   const places = ['/opt/homebrew/lib', '/usr/local/lib'];
-  final place = places
-      .where((path) => File('$path/libssl.dylib').existsSync())
-      .firstOrNull;
-  if (place == null) return;
+  final found = places.where((path) => File('$path/libssl.dylib').existsSync());
+  if (found.isEmpty) return;
+  final place = found.first;
   final other = OpenSsl.load(
     ssl: '$place/libssl.dylib',
     crypto: '$place/libcrypto.dylib',
