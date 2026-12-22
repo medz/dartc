@@ -1492,7 +1492,9 @@ can share a batch. [Dart evaluates arguments in source order](https://github.com
 An effect, a possible exception or an unknown call ends the group.
 For `f(n) * 3 + g(n + 1)` the addition in the argument
 runs before launch and the product waits for both results. If that product
-feeds `g`, the calls stay in order. A [counted sum](pub/dartc_optimize/lib/src/reductions.dart)
+feeds `g`, the calls stay in order. Each group becomes a function, whose frame
+holds the records that the helpers read. The caller keeps no address in its own
+frame and can still end in a tail call. A [counted sum](pub/dartc_optimize/lib/src/reductions.dart)
 can also split on its own when the term depends only on the index and
 scalar arguments that never change. The exit must return the unmodified
 accumulator. Each slice reads the invariant arguments once from the

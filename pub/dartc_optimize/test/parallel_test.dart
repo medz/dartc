@@ -181,15 +181,17 @@ void main() {
         expect(target, _loop);
         return _worker;
       },
+      batch: (caller, index) => (library: 'batch', name: '$index'),
       minimumIterations: 100,
       stackBytes: bytes,
       maxValues: 100,
     ).schedule({for (final f in bodies) f.declaration: f}, work);
 
     expect(schedule(31).values, bodies);
-    final [outer, pair, loop] = schedule(96).values.toList();
+    final [outer, pair, loop, batch] = schedule(96).values.toList();
     expect(outer, same(bodies.first));
     expect(loop, same(bodies.last));
-    expect(pair.callees, [_worker, _run]);
+    expect(pair.callees, [batch.declaration]);
+    expect(batch.callees, [_worker, _run]);
   });
 }

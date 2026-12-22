@@ -68,12 +68,17 @@ extension _NativeThreads on _Codegen {
       run: runRanges,
       reductions: ranges,
       worker: worker,
+      batch: (caller, index) =>
+          (library: 'dartc:batch', name: '${symbols[caller]}.$index'),
       minimumIterations: _threadCost,
       stackBytes: _taskStackBytes,
       maxValues: _maxInlined,
     ).schedule(bodies, work);
 
     if (entries.isEmpty && !transfers) return (bodies, const []);
+    for (final MapEntry(key: id, value: body) in scheduled.entries) {
+      _signatures?[id] = body.parameters.length;
+    }
     final runtime = _threadRuntime(
       persistent: persistent,
       hasIsolates: hasIsolates,

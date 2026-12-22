@@ -109,6 +109,13 @@ void main() {
         serial: true,
       );
       await observe(program, '90\n', args: ['-1', '0'], serial: true);
+      // Each pair of turns after the first adds fold(0, 37) + fold(1, 53).
+      await observe(
+        program,
+        '3634911744\n',
+        args: ['24000000', 'tails', '1000000'],
+        serial: serial,
+      );
     }
   });
 

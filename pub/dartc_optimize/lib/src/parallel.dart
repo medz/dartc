@@ -6,13 +6,13 @@ final class ParallelCalls({
   required final Declaration run,
   final Map<Declaration, SumRange> reductions = const {},
   required final Declaration Function(Declaration) worker,
+
+  /// Names the group of independent calls with an index in a function.
+  required final Declaration Function(Declaration caller, int index) batch,
   required final int minimumIterations,
   required final int stackBytes,
   required final int maxValues,
 }) {
-  /// What some body names, so that it can run more than once.
-  late final Set<Declaration> _named;
-
   /// [work] is the callee-first result of [scalarWork] on [bodies]. Once
   /// a function starts workers, neither it nor its callers can be workers.
   Map<Declaration, MirFunction> schedule(
@@ -20,12 +20,11 @@ final class ParallelCalls({
     Map<Declaration, ScalarWork> work,
   ) {
     if (work.isEmpty) return bodies;
-    _named = {for (final body in bodies.values) ...body.callees};
     final ready = <Declaration, ScalarWork>{};
     final scheduled = Map.of(bodies);
     for (final MapEntry(key: id, value: bounds) in work.entries) {
       final body = bodies[id]!;
-      final next = _schedule(body, ready, bodies);
+      final next = _schedule(body, ready, scheduled);
       scheduled[id] = next;
       if (identical(next, body) &&
           bounds.stackBytes <= stackBytes &&
@@ -35,35 +34,25 @@ final class ParallelCalls({
     }
     for (final id in bodies.keys) {
       if (!work.containsKey(id))
-        scheduled[id] = _schedule(bodies[id]!, ready, bodies);
+        scheduled[id] = _schedule(bodies[id]!, ready, scheduled);
     }
     return scheduled;
   }
 
+  /// A group is a function of its own. Its records are gone when it returns,
+  /// so the frame of [body] is still free for a tail call.
   MirFunction _schedule(
     MirFunction body,
     Map<Declaration, ScalarWork> work,
-    Map<Declaration, MirFunction> bodies,
+    Map<Declaration, MirFunction> scheduled,
   ) {
-    // A borrowed record makes the frame ineligible for tail calls. Preserve
-    // transfers whose stack use would then no longer be bounded. Neither a
-    // service nor an exit recurses through this frame, and nothing does if no
-    // body names it.
-    bool transfers(BasicBlock<MirOp> block) =>
-        switch ((block.definitions.lastOrNull, block.end)) {
-          ((final id, StaticCall(:final target)), Return(:final value)) =>
-            id == value &&
-                bodies.containsKey(target) &&
-                !endings.contains(target) &&
-                !work.containsKey(target),
-          _ => false,
-        };
-    if (_named.contains(body.declaration) && body.blocks.any(transfers)) {
-      return body;
-    }
-    final plan = _Groups(this, body.valueLimit, work);
+    final plan = _Groups(this, body, work);
     final blocks = body.blocks.map(plan.block).toList();
-    return plan.next == body.valueLimit ? body : body.withBlocks(blocks);
+    if (plan.batches.isEmpty) return body;
+    for (final batch in plan.batches) {
+      scheduled[batch.declaration] = batch;
+    }
+    return body.withBlocks(blocks);
   }
 }
 
@@ -105,11 +94,12 @@ final class _Group(final int start) {
 
 final class _Groups(
   final ParallelCalls calls,
-  int first,
+  final MirFunction body,
   final Map<Declaration, ScalarWork> work,
 ) {
   final _literals = <ValueId, int>{};
-  int next = first;
+  final batches = <MirFunction>[];
+  late int next = body.valueLimit;
 
   BasicBlock<MirOp> block(BasicBlock<MirOp> block) {
     final definitions = <(ValueId, MirOp)>[];
@@ -119,7 +109,7 @@ final class _Groups(
     void flush() {
       final group = pending;
       pending = null;
-      if (group == null || next + group.values > calls.maxValues) return;
+      if (group == null || group.values > calls.maxValues) return;
       if (group.jobs.singleOrNull case final job?) {
         final upper = job.upper;
         if (upper == null) return;
@@ -184,44 +174,85 @@ final class _Groups(
     return block.changed(definitions: definitions);
   }
 
+  /// Calls a new function that runs the jobs of [group].
   void _emit(_Group group, List<(ValueId, MirOp)> definitions) {
+    final batch = _batch(group), jobs = group.jobs;
+    batches.add(batch.$1);
+    final call = StaticCall(
+      batch.$1.declaration,
+      batch.$2,
+      signature: batch.$1.signature,
+    );
+    if (jobs.length == 1) {
+      definitions.add((jobs.single.result, call));
+      return;
+    }
+    final results = ValueId(next++);
+    definitions.add((results, call));
+    for (final (i, job) in jobs.indexed) {
+      definitions.add((job.result, ProjectRecord(results, i)));
+    }
+  }
+
+  /// The function and the values that it takes. Known words are its own.
+  (MirFunction, List<ValueId>) _batch(_Group group) {
+    final definitions = <(ValueId, MirOp)>[];
+    final taken = <ValueId, ValueId>{}, literals = <int, ValueId>{};
+    var next = 0;
     ValueId add(MirOp op) {
       final id = ValueId(next++);
       definitions.add((id, op));
       return id;
     }
 
+    ValueId literal(int n) => literals[n] ??= add(IntLiteral(n));
+    ValueId use(ValueId value) => switch (_literals[value]) {
+      final n? => literal(n),
+      null => taken[value] ??= ValueId(next++),
+    };
+
     final table = add(NewCells(group.jobs.length));
-    final length = add(IntLiteral(group.jobs.length));
-    final limit = add(IntLiteral(calls.minimumIterations));
-    final zero = group.jobs.every((j) => j.upper != null)
-        ? null
-        : add(IntLiteral(0));
+    final length = literal(group.jobs.length);
+    final limit = literal(calls.minimumIterations);
     var width = length;
-    final reads = <(ValueId, MirOp)>[];
+    final reads = <MirOp>[];
     for (final (i, job) in group.jobs.indexed) {
       final args = job.arguments;
       final record = add(NewCells(4 + args.length));
       final entry = add(FunctionReference(calls.worker(job.call.target)));
       add(WriteCell(record, 0, entry));
-      add(WriteCell(record, 2, job.upper ?? zero!));
+      final upper = job.upper;
+      add(WriteCell(record, 2, upper == null ? literal(0) : use(upper)));
       for (final (k, value) in args.indexed) {
-        add(WriteCell(record, k + 4, value));
+        add(WriteCell(record, k + 4, use(value)));
       }
       add(WriteCell(table, i, record));
       if (job.count case final count?) {
-        width = add(IntSubtract(width, add(IntLess(count, limit))));
+        width = add(IntSubtract(width, add(IntLess(use(count), limit))));
       }
-      final result = ReadCell(record, 1);
-      if (job.seed case final seed?) {
-        final partial = ValueId(next++);
-        reads.add((partial, result));
-        reads.add((job.result, IntAdd(seed, partial)));
-      } else {
-        reads.add((job.result, result));
-      }
+      reads.add(ReadCell(record, 1));
     }
+    final seeds = [
+      for (final job in group.jobs)
+        if (job.seed case final seed?) use(seed) else null,
+    ];
     add(StaticCall(calls.run, [table, length, width, limit]));
-    definitions.addAll(reads);
+    final results = [for (final read in reads) add(read)];
+    for (final (i, seed) in seeds.indexed) {
+      if (seed != null) results[i] = add(IntAdd(seed, results[i]));
+    }
+    final result = results.length == 1
+        ? results.single
+        : add(ConstructRecord(results));
+    final batch = MirFunction(
+      calls.batch(body.declaration, batches.length),
+      [BasicBlock(BlockId(0), taken.values, definitions, Return(result))],
+      signature: CallSignature(
+        resultLanes: results.length == 1
+            ? const []
+            : .filled(results.length, .word),
+      ),
+    );
+    return (batch, [...taken.keys]);
   }
 }
