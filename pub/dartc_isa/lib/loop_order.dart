@@ -1,6 +1,13 @@
 part of 'allocation.dart';
 
 extension LeafLayout on RegisterAllocation {
+  /// Whether a branch that falls through to neither block should jump on [no].
+  /// The path that rarely runs then takes the second jump.
+  bool prefersOther(Edge yes, Edge no, BlockId? next) =>
+      no.block != next &&
+      _coldBlocks.contains(yes.block) &&
+      !_coldBlocks.contains(no.block);
+
   /// Let a reference walk fall through to its test. A jump back to the
   /// test followed by a taken branch otherwise costs two transfers per link.
   /// Keep the entry and any exit served before its prologue in place.
@@ -182,25 +189,9 @@ Iterable<(int, int)> innerLoops(List<BasicBlock<WordOp>> blocks) sync* {
   )) {
     return;
   }
-  final dominators = Dominators(blocks);
-  final sources = <BlockId, List<BlockId>>{};
-  final ends = <BlockId, List<BlockId>>{};
-  for (final b in blocks) {
-    if (!dominators.reaches(b.id)) continue;
-    for (final e in b.end.edges) {
-      (sources[e.block] ??= []).add(b.id);
-      if (dominators.dominates(e.block, b.id)) {
-        (ends[e.block] ??= []).add(b.id);
-      }
-    }
-  }
-  for (final MapEntry(key: header, value: pending) in ends.entries) {
-    final body = {header};
-    while (pending.isNotEmpty) {
-      final id = pending.removeLast();
-      if (body.add(id)) pending.addAll(sources[id]!);
-    }
-    if (body.any((id) => id != header && ends.containsKey(id))) continue;
+  final loops = Dominators(blocks).loops;
+  for (final MapEntry(key: header, value: body) in loops.entries) {
+    if (body.any((id) => id != header && loops.containsKey(id))) continue;
     final places = [
       for (final id in body)
         if (!blocks[at[id]!].cold) at[id]!,

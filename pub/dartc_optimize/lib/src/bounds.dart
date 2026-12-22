@@ -15,8 +15,12 @@ final class IndexRanges._(
   final _LoopGraph _graph,
   final ValueId length,
   final ValueId? last,
+  final bool _constant,
 ) {
   static const _positive = 1, _small = 2, _below = 4;
+
+  /// The unsigned test held. This says more only if the length is not negative.
+  static const _tested = 8;
   final _entry = <BlockId, List<int>>{};
   final _ends = <BlockId, Transfer>{};
 
@@ -42,23 +46,23 @@ final class IndexRanges._(
         if (op is StringLength) strings[id] = op.value;
       }
     }
-    // Reading a String again gives the same length. A check can only
-    // repeat a test when both name that length.
-    lengths.addAll(
-      strings.keys.where((n) => limits.contains(n) && checks.contains(n)),
-    );
+    // A check can only repeat a test when both name one length.
+    lengths.addAll(limits.where(checks.contains));
     if (lengths.isEmpty) return;
     final graph = _LoopGraph(f);
     final ops = graph.ops;
     final fixed = {...entry.parameters, ...entry.definitions.map((d) => d.$1)};
     for (final length in lengths) {
-      if (!fixed.contains(strings[length] ?? length)) continue;
+      final constant = fixed.contains(strings[length] ?? length);
+      // A length read inside a loop only bounds what is tested after it.
+      if (!constant && !ops.containsKey(length)) continue;
       final last = switch (ops[length]) {
-        IntAdd(:final left, :final right) when _literalIs(ops[right], 1) =>
+        IntAdd(:final left, :final right)
+            when constant && _literalIs(ops[right], 1) =>
           left,
         _ => null,
       };
-      yield IndexRanges._(graph, length, last).._solve();
+      yield IndexRanges._(graph, length, last, constant).._solve();
     }
   }
 
@@ -74,6 +78,11 @@ final class IndexRanges._(
       pending.remove(id);
       final b = blocks[id]!, facts = _entry[id]!.toList();
       for (final (v, op) in b.definitions) {
+        if (v == length && !_constant) {
+          for (var i = 0; i < facts.length; i++) {
+            facts[i] &= ~(_below | _tested);
+          }
+        }
         facts[v.index] = _define(facts, op);
       }
       final end = _test(b.end);
@@ -113,7 +122,11 @@ final class IndexRanges._(
         return (value >= 0 ? _positive : 0) | (value < 1 << 62 ? _small : 0);
       case IntAdd(:final left, :final right):
         const safe = _positive | _small;
-        return facts[left.index] & facts[right.index] & safe == safe
+        // The successor of an index below the length cannot overflow.
+        const inside = _positive | _below;
+        return facts[left.index] & facts[right.index] & safe == safe ||
+                facts[left.index] & inside == inside &&
+                    _literalIs(_graph.ops[right], 1)
             ? _positive
             : 0;
       case StringLength():
@@ -142,8 +155,11 @@ final class IndexRanges._(
   void _assume(List<int> facts, Branch end, bool yes) {
     final test = _graph.ops[end.condition];
     if (test is IntBelow && yes && test.right == length) {
-      facts[test.left.index] |=
-          _positive | _below | (facts[length.index] & _small);
+      facts[test.left.index] |= _tested;
+      if (facts[length.index] & _positive != 0) {
+        facts[test.left.index] |=
+            _positive | _below | (facts[length.index] & _small);
+      }
     }
     if (test case IntLess(:final left, :final right)) {
       if (yes && right == length) {
@@ -163,7 +179,10 @@ final class IndexRanges._(
     final test = _graph.ops[end.condition];
     if (test is IntBelow && test.right == length) {
       const inside = _positive | _below;
-      return facts[test.left.index] & inside == inside ? Jump(end.yes) : end;
+      final known = facts[test.left.index];
+      return known & _tested != 0 || known & inside == inside
+          ? Jump(end.yes)
+          : end;
     }
     if (test case IntLess(:final left, :final right)) {
       final known = facts[left.index];

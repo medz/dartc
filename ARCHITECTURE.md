@@ -540,6 +540,39 @@ user conversions retain their evaluation order.
 
 Each issue owns its remaining public operations.
 
+### Lists
+
+A closed command keeps a [list](pub/dartc_frontend/lib/src/lists.dart) as one
+object with a capacity, a reference to its storage and a length. Growth
+replaces the storage, so every alias sees the same elements. Fixed-length,
+growable and unmodifiable lists have the same fields and different class
+tags. Reading an element checks only the index. A change also tests the tag.
+`List` requires a [growable list](src/sdk/std/lib/core/list.dart) to append
+and `UnsupportedError` reports an operation that a list does not allow.
+
+The collector takes any word of traced storage for a reference. Integers and
+doubles therefore use untraced words and Booleans use one byte each. All
+other elements are general values. Unused traced capacity is null, and
+`removeLast` clears the traced slot it leaves, so storage never keeps a
+removed element alive. Appending to a full list doubles its capacity and
+adds one. The appends to a list that starts empty copy fewer than twice
+their number of elements. A
+[runtime service](pub/dartc_runtime/lib/src/heap.dart) allocates the new
+storage, copies the old elements as one block and clears only the rest.
+
+The collector never moves an object. A loop therefore computes the address
+of a list's first element [once](pub/dartc_lowering/lib/src/arrays.dart),
+while the storage itself stays a root.
+
+The front end knows the exact element type of each list expression. A list
+crosses calls, fields, captures and other lists only at that type. A write
+through a [covariant](https://github.com/medz/dartc/issues/226) type and a
+list as an [`Object`, `dynamic` or nullable value](https://github.com/medz/dartc/issues/420)
+are refused. So are a choice between lists of different types and a
+constant list that a nested function reads. A local `bool` list that is only indexed keeps its
+[private storage](pub/dartc_frontend/lib/src/bytes.dart) and needs no list
+object. [Measurements and controls](bench/list_operations.md)
+
 ### Top-level integer bindings
 
 A constant integer getter becomes its resolved value. Each writable
@@ -633,10 +666,16 @@ single [chain](pub/dartc_optimize/lib/src/chain_loops.dart). Code after the
 loop reads the chain and the counter through a join, never the header's
 entry values.
 
-A String never changes, so one read of its [length](pub/dartc_optimize/lib/src/string_lengths.dart)
+A String never changes, so one read of its [length](pub/dartc_optimize/lib/src/reads.dart)
 serves everything it dominates, and a read in a loop's header moves before
 the loop. A check that repeats the loop's own test against that length
 disappears.
+
+Loop variables that start equal and take equal steps
+[are one variable](pub/dartc_optimize/lib/src/pressure.dart), such as the
+length of a list built by one append per trip and the counter. A sum used in
+one other block is computed there, so no register holds it across the calls
+in between.
 
 Lowering [counts](pub/dartc_lowering/lib/src/count_down.dart) a counter
 that only steps by one below an invariant bound down to zero. On AArch64
@@ -646,6 +685,16 @@ compares the loaded link with the address before the current one and
 continues without waiting for the load. The cold edge passes the trip's
 values on, so none of them stays live past its block and the sum keeps one
 register.
+
+A field, class tag or array element that nothing has changed since it was
+last [read or stored](pub/dartc_optimize/lib/src/loads.dart) keeps its value.
+Two values can name one object, so a store changes that field of every
+owner. An array element is never a field. A call or an allocation can change
+everything. What a loop cannot change is read before it. A field that every
+way to the loop's header knows, although the loop stores it, travels in a
+block parameter. The stores stay in place. Once two checks of one index read
+the same length, the [index facts](pub/dartc_optimize/lib/src/bounds.dart)
+drop the second one.
 
 ### Native auto-vectorization
 
@@ -950,8 +999,11 @@ describes instruction fetch in aligned 16-byte blocks.
 
 x64 processors also deliver decoded instructions by the 64-byte line. A short
 loop that crosses into a second line took twice as long on two generations of
-EPYC. The emitter reports each innermost loop of at most one line, and
-[assembly](pub/dartc_object/lib/src/placement.dart) lets a function wait until
+EPYC. The emitter reports each innermost loop of at most one line. A short
+function without a loop or a frame counts as one, since it runs within its
+caller's. With a branch across two lines such a function made its caller's
+loop 18% slower on EPYC 9V74.
+[Assembly](pub/dartc_object/lib/src/placement.dart) lets a function wait until
 a position keeps its loops whole. Padding is the last resort. Text with such a
 loop starts on a line.
 

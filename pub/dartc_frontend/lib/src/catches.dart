@@ -8,6 +8,7 @@ enum _ExceptionKind() {
   format,
   range,
   argument,
+  unsupported,
   other;
 
   int get tag => index + 1;
@@ -42,6 +43,7 @@ _ExceptionKind? _catchKind(CatchClause clause) {
     'FormatException' => _ExceptionKind.format,
     'RangeError' => _ExceptionKind.range,
     'ArgumentError' => _ExceptionKind.argument,
+    'UnsupportedError' => _ExceptionKind.unsupported,
     _ => null,
   };
 }

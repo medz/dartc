@@ -89,7 +89,7 @@ extension on _Builder {
     if (type.isDartCoreDouble) return _Value.floating;
     if (type.isDartCoreBool) return _Value.boolean;
     if (type.isDartCoreString) return _Value.string;
-    return objects.declared(type) ?? _Value.managed;
+    return _listOf(type) ?? objects.declared(type) ?? _Value.managed;
   }
 
   /// Whether a general word holds an instance of [type]. Only the closed

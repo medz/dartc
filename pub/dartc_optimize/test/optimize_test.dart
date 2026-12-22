@@ -412,7 +412,7 @@ void _reverseAliases() {
   ]);
   final optimized = body.optimize();
   expect(optimized.indexDefinitions().values.whereType<ReadBinding>(), isEmpty);
-  expect((optimized.blocks[1].end as Return).value, v(0));
+  expect((optimized.blocks.single.end as Return).value, v(0));
 }
 
 void _freshJoin() {

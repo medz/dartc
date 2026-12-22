@@ -6,6 +6,7 @@ import 'package:test/test.dart';
 
 void main() {
   test('a sum stays in its loop register and reports where it runs', _sum);
+  test('a function without a loop stays within its caller\'s', _leaf);
 
   test('binary64 reads go directly into SSE registers', () {
     const id = (library: 'test', name: 'difference');
@@ -127,4 +128,12 @@ void _sum() {
   final (:start, :end) = fragment.loops.single;
   // ADD total,[RDI + 8*i], INC i, CMP i,RSI and JL, with no move between.
   expect(end - start, 12);
+}
+
+void _leaf() {
+  const id = (library: 'test', name: 'leaf');
+  final f = WordBuilder(id), b = f.block(2);
+  b.end = Return(b.add(AddI64(b.parameters.first, b.parameters.last)));
+  final leaf = compileFunction(f.finish(), id.name, (d) => d.name);
+  expect(leaf.loops, [(start: 0, end: leaf.code.length)]);
 }

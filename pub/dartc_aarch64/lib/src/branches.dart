@@ -179,7 +179,10 @@ extension on FunctionEmitter {
     }
 
     // Where only the taken edge moves values, its moves fall through.
-    if (noMoves.isEmpty && (yesMoves.isNotEmpty || yes.block == next)) {
+    if (noMoves.isEmpty &&
+        (yesMoves.isNotEmpty ||
+            yes.block == next ||
+            _allocation.prefersOther(yes, no, next))) {
       jumpIf(false, no.block.index);
       _moveAll(yesMoves);
       if (yes.block != next) _jump(yes.block.index);

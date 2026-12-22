@@ -36,7 +36,6 @@ MirFunction _nonNullPaths(
       !ops.values.any((op) => op is NewInstance || op is NewByteList)) {
     return body;
   }
-  final parents = graph.incoming;
   final tags = <(ValueId, bool), int?>{};
   int? tag(ValueId value, {bool nonNull = false}) => tags.putIfAbsent((
     value,
@@ -76,41 +75,17 @@ MirFunction _nonNullPaths(
     blocks.add(BasicBlock(b.id, b.parameters, defs, end, cold: b.cold));
   }
   final live = pruneUnusedTests(_reachable(blocks).toList());
-  final joined = body.withBlocks(_joinAdjacent(live, parents, aliases));
-  aliases.addAll(_freshReads(joined));
+  final joined = body.withBlocks(_joinBlocks(live, aliases));
+  final reads = _KnownReads(joined);
+  aliases.addAll(reads.aliases);
   return aliases.isEmpty
       ? joined
-      : _substitute(joined, const {}, joined.valueLimit, aliases: aliases);
-}
-
-List<BasicBlock<MirOp>> _joinAdjacent(
-  List<BasicBlock<MirOp>> live,
-  Map<BlockId, List<BasicBlock<MirOp>>> parents,
-  Map<ValueId, ValueId> aliases,
-) {
-  final result = <BasicBlock<MirOp>>[];
-  for (var i = 0; i < live.length;) {
-    final first = live[i++];
-    var end = first.end;
-    List<(ValueId, MirOp)>? defs;
-    while (i < live.length &&
-        end is Jump &&
-        end.edge.block == live[i].id &&
-        parents[live[i].id]?.length == 1) {
-      final block = live[i++];
-      for (final (i, parameter) in block.parameters.indexed) {
-        aliases[parameter] = end.edge.arguments[i];
-      }
-      (defs ??= [...first.definitions]).addAll(block.definitions);
-      end = block.end;
-    }
-    result.add(
-      defs == null
-          ? first
-          : BasicBlock(first.id, first.parameters, defs, end, cold: first.cold),
-    );
-  }
-  return result;
+      : _substitute(
+          reads.body,
+          const {},
+          reads.body.valueLimit,
+          aliases: aliases,
+        );
 }
 
 /// Forward only private storage. Scalar cells can cross a join if every
@@ -539,48 +514,4 @@ int? _knownTag(
     found = tag;
   }
   return found;
-}
-
-/// A fresh allocation's own stores supply its first reads. At a join
-/// keep only identical stores reaching it from every predecessor. A
-/// missing predecessor (including a back edge) supplies no facts.
-Map<ValueId, ValueId> _freshReads(MirFunction body) {
-  final result = <ValueId, ValueId>{};
-  final out = <BlockId, (ValueId, Map<int, ValueId>)>{};
-  late final parents = _LoopGraph(body).incoming;
-  (ValueId, Map<int, ValueId>)? incoming(BlockId block) {
-    final edges = parents[block];
-    if (edges == null) return null;
-    final first = out[edges.first.id];
-    if (first == null) return null;
-    final (receiver, stored) = first;
-    final fields = {...stored};
-    for (final b in edges.skip(1)) {
-      final other = out[b.id];
-      if (other == null || other.$1 != receiver) return null;
-      fields.removeWhere((k, v) => other.$2[k] != v);
-    }
-    return (receiver, fields);
-  }
-
-  for (final b in body.blocks) {
-    var fresh = out.isEmpty ? null : incoming(b.id);
-    for (final (id, op) in b.definitions) {
-      if (op is NewInstance) {
-        fresh = (id, <int, ValueId>{});
-      } else if (fresh != null) {
-        final (receiver, fields) = fresh;
-        if (op is WriteField && op.receiver == receiver) {
-          fields[op.field] = op.value;
-        } else if (op is ReadField) {
-          final old = fields[op.field];
-          if (receiver == op.receiver && old != null) result[id] = old;
-        } else if (!_arithmetic(op) && op is! ValueTag && op is! ClassTag) {
-          fresh = null;
-        }
-      }
-    }
-    if (fresh != null && fresh.$2.isNotEmpty) out[b.id] = fresh;
-  }
-  return result;
 }

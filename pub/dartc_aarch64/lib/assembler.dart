@@ -99,7 +99,6 @@ final class Arm64Assembler([super.calls]) extends Assembler {
     noteLiteral(d, value);
   }
 
-  @override
   void mov(int d, int m) {
     _emit(a64.move(d, m));
     if (d != 31) noteResultMove(offset - 4, d, m);
@@ -371,7 +370,6 @@ final class Arm64Assembler([super.calls]) extends Assembler {
   void popFrame() => _emit(a64.popFrame);
   void callRegister(int n) => _emit(a64.callRegister(n));
   void jumpRegister(int n) => _registers(0xd61f0000, 0, n);
-  @override
   void ret() => _emit(a64.returnToLink);
 
   @override
@@ -387,7 +385,6 @@ final class Arm64Assembler([super.calls]) extends Assembler {
 
   void clearExclusive() => _emit(0xd5033f5f);
 
-  @override
   void call(String symbol) {
     noteRequest(symbol, 1, 0, 4);
     _refs.add(Relocation(offset, .call26, symbol));

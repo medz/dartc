@@ -220,7 +220,11 @@ extension on _Builder {
     if (e is ConstructorElement) return objects.of(e.enclosingElement).type;
     if (_inspects && e.returnType is VoidType) return _Value.managed;
     final result = _returned(e);
-    return result == _Value.instance ? objects.declared(e.returnType) : result;
+    return switch (result) {
+      _Value.instance => objects.declared(e.returnType),
+      _Value.list || _Value.stringList when _inspects => _listOf(e.returnType),
+      _ => result,
+    };
   }
 
   _Kind? _invokedKind(_Functions f) {

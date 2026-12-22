@@ -81,6 +81,7 @@ void _threadTests() {
 }
 
 void main() {
+  test('a choice to count adds the carry of its test', _countedChoice);
   _threadTests();
   _integerTests();
 
@@ -536,6 +537,33 @@ void _byteMask() {
     final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
     // XOR EAX, EAX must precede TEST. CMOVNE RAX, RSI consumes ZF.
     expect(code, [0x31, 0xc0, ...instruction, 0x48, 0x0f, 0x45, 0xc6, 0xc3]);
+  }
+}
+
+void _countedChoice() {
+  List<int> body({required bool zero, required bool counts}) {
+    const id = (library: 'test', name: 'count');
+    final f = WordBuilder(id), b = f.block(2);
+    final [x, n] = b.parameters;
+    final next = b.add(AddI64(n, b.number(1)));
+    final test = zero ? b.add(EqualI64(x, b.number(0))) : x;
+    b.end = Return(
+      b.add(SelectI64(test, counts ? next : n, counts ? n : next)),
+    );
+    return compileFunction(f.finish(), id.name, (d) => d.name).code;
+  }
+
+  // CMP RDI, 1 borrows only for zero. MOV keeps the carry.
+  const test = [0x48, 0x83, 0xff, 0x01, 0x48, 0x89, 0xf0];
+  const adc = [0x48, 0x83, 0xd0, 0x00], sbb = [0x48, 0x83, 0xd8, 0xff];
+  for (final zero in [true, false]) {
+    for (final counts in [true, false]) {
+      expect(body(zero: zero, counts: counts), [
+        ...test,
+        ...zero == counts ? adc : sbb,
+        0xc3,
+      ]);
+    }
   }
 }
 

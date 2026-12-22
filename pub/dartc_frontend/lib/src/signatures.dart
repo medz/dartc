@@ -18,6 +18,7 @@ CallSignature _callSignature(
           kind == _Value.heapContext ||
           kind is _Functions ||
           kind is _WeakHandle ||
+          kind is _ListOf ||
           kind == _Value.string)
         i,
   };
@@ -71,6 +72,8 @@ bool _referenceKind(_Kind kind) => kind is _Instances || kind == _Value.managed;
 bool _referenceResult(_Value? kind) => switch (kind) {
   _Value.instance ||
   _Value.weakHandle ||
+  _Value.list ||
+  _Value.stringList ||
   _Value.string ||
   _Value.nullValue ||
   _Value.managed ||

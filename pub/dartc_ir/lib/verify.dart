@@ -299,6 +299,7 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
     WriteField() ||
     WriteCell() ||
     WriteByte() ||
+    WriteElement() ||
     FillBits() ||
     KeepAlive() ||
     StoreWord() ||

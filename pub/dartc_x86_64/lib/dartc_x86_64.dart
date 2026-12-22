@@ -188,7 +188,6 @@ final class X64Assembler([super.calls]) extends Assembler {
     _dividend = -1;
   }
 
-  @override
   void mov(int d, int m) {
     final before = offset;
     _reg(0x89, m, d);
@@ -369,6 +368,12 @@ final class X64Assembler([super.calls]) extends Assembler {
     _byte(0);
   }
 
+  void _compareToWord(Memory at, int value) {
+    final short = value < 0x80;
+    _memory(short ? 0x83 : 0x81, 7, at, wide: false, trailing: short ? 1 : 4);
+    short ? _byte(value) : _int32(value);
+  }
+
   /// MOV d, FS:[0]. A SIB with neither base nor index addresses the
   /// thread pointer by absolute displacement within the segment.
   void threadPointer(int d) {
@@ -457,7 +462,6 @@ final class X64Assembler([super.calls]) extends Assembler {
   void push(int n) => _opcode(0x50 | n & 7, 0, n, wide: false);
   void pop(int n) => _opcode(0x58 | n & 7, 0, n, wide: false);
   void leave() => _byte(0xc9);
-  @override
   void ret() => _byte(0xc3);
 
   @override
@@ -477,7 +481,6 @@ final class X64Assembler([super.calls]) extends Assembler {
   void exchange32(Memory address, int value) =>
       _memory(0x87, value, address, wide: false);
 
-  @override
   void call(String symbol) {
     noteRequest(symbol, rsi, rax, 5);
     _byte(0xe8);

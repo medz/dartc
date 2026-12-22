@@ -39,6 +39,7 @@ extension on _Builder {
 
   _Shapes? _shapes(Expression node, _Kind? kind) => switch (kind) {
     final _Shapes shapes => shapes,
+    final _ListOf list => _shape(list.type, boxed: true, freshList: true),
     _Value.nullValue => _shape(
       element.library.typeProvider.nullType,
       boxed: false,
@@ -56,12 +57,37 @@ extension on _Builder {
     final a = _kind(yes), b = _kind(no);
     if (a is _Shapes ||
         b is _Shapes ||
+        a is _ListOf && b is _ListOf && a != b ||
         a == _Value.record ||
         b == _Value.record) {
       final left = _shapes(yes, a), right = _shapes(no, b);
       if (left != null && right != null) return left.union(right);
     }
     return _joinValues(a, b);
+  }
+
+  ValueId _conditional(ConditionalExpression node) {
+    final kind = _kind(node);
+    final abrupt =
+        _neverCompletes(node.thenExpression) ||
+        _neverCompletes(node.elseExpression);
+    if (kind != _Value.integer &&
+        kind != _Value.managed &&
+        !(_inspects && _representable(kind)) &&
+        kind is! _Shapes &&
+        kind is! _Instances &&
+        kind is! _Functions &&
+        kind is! _ListOf &&
+        !(abrupt && kind != null) &&
+        !_neverCompletes(node)) {
+      throw const _OutsideSlice();
+    }
+    return _arms(
+      _condition(node.condition),
+      () => _joined(node.thenExpression, kind),
+      () => _joined(node.elseExpression, kind),
+      _modified(node),
+    );
   }
 
   /// Conditional branches and the possible targets of a call agree on
@@ -93,6 +119,8 @@ extension on _Builder {
   ValueId _represented(Expression node, ValueId value, _Kind result) {
     if (result is! _Shapes) return value;
     final kind = _kind(node);
+    // A bundle holds a fixed length, which a list can change through any alias.
+    if (kind is _ListOf) throw const _OutsideSlice();
     if (kind is _Shapes) {
       if (kind.boxed || !result.boxed) return value;
       return _bundle(value, [_define(IntLiteral(0))]);
@@ -202,7 +230,11 @@ extension on _Builder {
     }
     final shapes =
         _shapes(operand, _kind(operand)) ?? (throw const _OutsideSlice());
-    final value = _represented(operand, _expression(operand), shapes);
+    final original = _expression(operand);
+    // The one type of such a list decides the test without reading a tag.
+    final value = _kind(operand) is _ListOf
+        ? original
+        : _represented(operand, original, shapes);
     final accepted = {
       for (final c in shapes.choices)
         if (element.library.typeSystem.isSubtypeOf(
@@ -233,12 +265,11 @@ extension on _Builder {
   }
 
   bool _assignable(DartType type, _Kind actual) {
+    bool fits(DartType own) =>
+        element.library.typeSystem.isSubtypeOf(own, type);
     if (actual is _WeakHandle) return actual.type == type;
-    if (actual is _Shapes) {
-      return actual.choices.every(
-        (c) => element.library.typeSystem.isSubtypeOf(c.type, type),
-      );
-    }
+    if (actual is _ListOf) return fits(actual.type);
+    if (actual is _Shapes) return actual.choices.every((c) => fits(c.type));
     final formal = _valueType(type);
     if (actual is _Functions) {
       if (type is DynamicType ||
@@ -247,9 +278,7 @@ extension on _Builder {
         return true;
       }
       return type is FunctionType &&
-          actual.targets.every(
-            (t) => element.library.typeSystem.isSubtypeOf(t.element.type, type),
-          );
+          actual.targets.every((t) => fits(t.element.type));
     }
     if (formal == actual) {
       return formal != _Value.function && formal != _Value.instance;

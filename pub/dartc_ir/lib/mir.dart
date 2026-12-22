@@ -23,6 +23,8 @@ export 'ssa.dart'
         nativeAllocate,
         nativeFree;
 
+part 'src/storage.dart';
+
 /// Operations on Dart values. An `int` is a 64-bit two's complement integer,
 /// as on every native target.
 typedef MirFunction = FunctionBody<MirOp>;
@@ -173,65 +175,6 @@ final class NewChain(
   final List<int?> values = .unmodifiable(values);
 }
 
-sealed class ByteListOp() extends MirOp;
-
-/// A fixed count of zeroed bytes with no outgoing edges. A successful
-/// allocation fits the address space, including the header and padding.
-final class NewByteList(final int classTag, final ValueId length)
-    extends ByteListOp;
-
-/// First zero at or after start. Stop at length, leaving a start
-/// already beyond the end unchanged.
-final class ScanBytes(
-  final ValueId list,
-  final ValueId start,
-  final ValueId length,
-  final bool binary,
-) extends ByteListOp;
-
-/// Count zeros from an in-bounds index through the last binary byte.
-final class CountZeroBytes(
-  final ValueId list,
-  final ValueId start,
-  final ValueId length,
-) extends ByteListOp;
-
-/// Write a constant bit at each index of an in-bounds progression in
-/// a private binary list. A zero stride repeats the same store forever.
-final class FillBits(
-  final ValueId list,
-  final ValueId start,
-  final ValueId last,
-  final ValueId step,
-  final int bit,
-) extends ByteListOp;
-
-/// Index checks precede access. Stores truncate to the low byte.
-final class ReadByte(final ValueId list, final ValueId index)
-    extends ByteListOp;
-
-final class WriteByte(
-  final ValueId list,
-  final ValueId index,
-  final ValueId value,
-) extends ByteListOp;
-
-ByteListOp _mapByteList(ByteListOp op, ValueId Function(ValueId) id) =>
-    switch (op) {
-      FillBits b => FillBits(
-        id(b.list),
-        id(b.start),
-        id(b.last),
-        id(b.step),
-        b.bit,
-      ),
-      NewByteList b => NewByteList(b.classTag, id(b.length)),
-      ScanBytes b => ScanBytes(id(b.list), id(b.start), id(b.length), b.binary),
-      CountZeroBytes b => CountZeroBytes(id(b.list), id(b.start), id(b.length)),
-      ReadByte b => ReadByte(id(b.list), id(b.index)),
-      WriteByte b => WriteByte(id(b.list), id(b.index), id(b.value)),
-    };
-
 extension AllocationSite on MirOp {
   bool get allocates =>
       this is JoinStrings || this is WriteString || heapAllocation != null;
@@ -241,7 +184,9 @@ extension AllocationSite on MirOp {
       tag: classTag,
       fields: fields,
     ),
-    NewByteList(:final classTag) => (tag: classTag, fields: 0),
+    NewByteList(:final classTag) ||
+    NewArray(:final classTag) ||
+    ExtendArray(:final classTag) => (tag: classTag, fields: 0),
     ToGeneral(:final boxTag?) => (tag: boxTag, fields: 1),
     NewChain(:final classTag, :final values) => (
       tag: classTag,
@@ -381,6 +326,7 @@ bool isNonthrowingScalarOp(MirOp op) => switch (op) {
   NewInstance() ||
   NewChain() ||
   ByteListOp() ||
+  ArrayOp() ||
   NewCells() ||
   ReadCell() ||
   WriteCell() ||
@@ -418,7 +364,20 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   StringLength(:final value) ||
   WriteString(:final value) => [value],
   StringUnit(:final value, :final index) => [value, index],
-  NewChain(:final length) || NewByteList(:final length) => [length],
+  NewChain(:final length) ||
+  NewByteList(:final length) ||
+  NewArray(:final length) => [length],
+  ExtendArray(:final source, :final count, :final length) => [
+    source,
+    count,
+    length,
+  ],
+  ReadElement(:final array, :final index) => [array, index],
+  WriteElement(:final array, :final index, :final value) => [
+    array,
+    index,
+    value,
+  ],
   ReadByte(:final list, :final index) => [list, index],
   ScanBytes(:final list, :final start, :final length) ||
   CountZeroBytes(
@@ -477,6 +436,7 @@ MirOp mapMirInputs(MirOp op, ValueId Function(ValueId) value) => switch (op) {
   NewChain(:final length, :final classTag, :final link, :final values) =>
     NewChain(value(length), classTag, link, values, nonEmpty: op.nonEmpty),
   ByteListOp() => _mapByteList(op, value),
+  ArrayOp() => _mapArray(op, value),
   GeneralOp() => _mapGeneral(op, value),
   ReadCell(:final area, :final slot) => ReadCell(value(area), slot),
   WriteCell(:final area, :final slot, value: final id) => WriteCell(

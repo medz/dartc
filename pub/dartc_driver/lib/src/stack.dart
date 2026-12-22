@@ -22,6 +22,9 @@ _Frame _nativeFrame(MirFunction body, HeapCalls calls) {
       direct: (id) => switch (id) {
         allocateObject ||
         allocateBytes ||
+        allocateReferences ||
+        extendBytes ||
+        extendReferences ||
         allocateString ||
         rememberStore => _heapFrames[id]!,
         copyString => _commandServiceFrames[id]!,
@@ -183,6 +186,9 @@ Map<Declaration, int> _heapFrameBounds() {
           settleResources,
           closeResourcesAtExit,
           allocateBytes,
+          allocateReferences,
+          extendBytes,
+          extendReferences,
           allocateString,
         },
       );

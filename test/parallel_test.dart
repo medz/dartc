@@ -176,6 +176,17 @@ void main() {
     }
   });
 
+  test('the elements of a list can be computed on a worker', () async {
+    const source = 'test/parallel/elements.dart', n = '24000000';
+    for (final (options, serial) in policies) {
+      final program = await build(source, options: options);
+      await observe(program, '1954913424\n', args: [n], serial: serial);
+      // Each append ends the group, and the last store fails.
+      const output = '2 1954913424\n';
+      await observe(program, output, args: [n, 'then'], serial: true);
+    }
+  });
+
   test('every kind of counted loop runs on a worker', () async {
     for (final (options, serial) in policies) {
       final program = await build(

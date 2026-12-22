@@ -82,6 +82,7 @@ final class _Emitter(
             _storeAt(op.value, op.width, indexed);
             continue;
           }
+          if (op is LoadReference) op = LoadWord(op.address, .word, op.offset);
         }
         if (!alloc.needed(id, op)) continue;
         if (block.end case Branch(:final condition)
@@ -278,44 +279,6 @@ final class _Emitter(
     } else {
       _store(r, at.slot);
     }
-  }
-
-  /// Keep the previous instruction's inputs for the adjacent load. Only
-  /// the load uses the address, so neither a move nor a spill separates them.
-  Memory? _address(List<(ValueId, WordOp)> ops, int i) {
-    if (i + 1 >= ops.length) return null;
-    final (id, op) = ops[i];
-    final next = ops[i + 1];
-    if (op is SubProductI64) return _indexed(id, op, next);
-    if (alloc.byteAddress(ops[i], next) case (final base, final index)) {
-      return Memory(base, index: index);
-    }
-    return null;
-  }
-
-  Memory? _indexed(ValueId id, SubProductI64 op, (ValueId, WordOp) next) {
-    if (next
-        case (final out, LoadWord(:final address, :final width, :final offset))
-        when address == id && alloc.uses(id) == 1 && alloc.uses(out) != 0) {
-      final factor = alloc.constants[op.right];
-      if (width != .word && (width != .half || factor != -2)) return null;
-      final shift = _shift(factor?.abs());
-      if (shift == null || shift > 3) return null;
-      final place = alloc.locations[out]!;
-      final d = place.isRegister ? place.register : _tmp;
-      final base = _read(op.from, _tmp);
-      var index = _read(op.left, _other);
-      if (factor! > 0) {
-        // NEG can overwrite the index only if the load also replaces it.
-        if (index != d || base == d) {
-          _copy(_other, index);
-          index = _other;
-        }
-        a.neg(index);
-      }
-      return Memory(base, index: index, shift: shift, offset: offset);
-    }
-    return null;
   }
 
   /// A single use in the next instruction can read the field directly
@@ -564,7 +527,11 @@ final class _Emitter(
         if (edge.block != next) a.jump(labels[edge.block]!);
       case Branch(:final condition, :final yes, :final no):
         final holds = comparison ?? _condition(condition);
-        final (taken, rest, test) = yes.block == next
+        final (
+          taken,
+          rest,
+          test,
+        ) = yes.block == next || alloc.prefersOther(yes, no, next)
             ? (no, yes, holds.inverse)
             : (yes, no, holds);
         final moves = alloc.edgeMoves(taken);

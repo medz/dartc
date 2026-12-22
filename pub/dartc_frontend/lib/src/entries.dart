@@ -91,7 +91,10 @@ List<_Kind>? _declaredKinds(ExecutableElement e, _Objects objects) {
   for (final p in e.formalParameters) {
     final value = _valueType(p.type);
     final kind = value == _Value.instance ? objects.closed(p.type) : value;
-    if (kind == null || kind is _Value && _specialized(kind)) return null;
+    if (kind == null ||
+        kind is _Value && _specialized(kind) && kind != _Value.stringList) {
+      return null;
+    }
     kinds.add(kind);
   }
   return kinds;

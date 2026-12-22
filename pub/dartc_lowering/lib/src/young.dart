@@ -45,7 +45,10 @@ extension on _Lowering {
         NewChain() ||
         NewByteList() ||
         JoinStrings() => {id},
-        ToGeneral(boxTag: _?) || WriteString() => {},
+        ToGeneral(boxTag: _?) ||
+        WriteString() ||
+        NewArray() ||
+        ExtendArray() => {},
         StaticCall(:final target) when heapCalls.collecting.contains(target) =>
           {},
         Invoke() when heapCalls.collecting.isNotEmpty => {},
@@ -83,11 +86,13 @@ extension on _Lowering {
           case StaticCall() ||
               Invoke() ||
               NewInstance(storage: .heap) ||
+              NewArray() ||
+              ExtendArray() ||
               JoinStrings() ||
               WriteString() ||
               NewChain():
             return false;
-          case WriteField(reference: true):
+          case WriteField(reference: true) || WriteElement(reference: true):
             if (found) return false;
             found = true;
           default:

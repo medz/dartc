@@ -148,6 +148,63 @@ extension on _Emitter {
 
   /// The last read is the only observer's memory operand. Compare
   /// in place before any outgoing edge copies can change the flags.
+  /// Keep the previous instruction's inputs for the adjacent access. Only
+  /// the access uses the address, so neither a move nor a spill separates them.
+  Memory? _address(List<(ValueId, WordOp)> ops, int i) {
+    if (i + 1 >= ops.length) return null;
+    final (id, op) = ops[i];
+    final next = ops[i + 1];
+    if (op is SubProductI64) return _indexed(id, op, next);
+    if (alloc.byteAddress(ops[i], next) case (final base, final index)) {
+      return Memory(base, index: index);
+    }
+    return null;
+  }
+
+  Memory? _indexed(ValueId id, SubProductI64 op, (ValueId, WordOp) next) {
+    final (out, access) = next;
+    final (address, width, offset) = switch (access) {
+      LoadWord(:final address, :final width, :final offset) => (
+        address,
+        width,
+        offset,
+      ),
+      LoadReference(:final address, :final offset) => (
+        address,
+        AccessWidth.word,
+        offset,
+      ),
+      // A spilled index and the stored value would share one scratch register.
+      StoreWord(:final address, width: .word, :final offset)
+          when alloc.locations[op.left]?.isRegister ?? false =>
+        (address, AccessWidth.word, offset),
+      _ => (null, null, 0),
+    };
+    if (address == id && alloc.uses(id) == 1) {
+      final store = access is StoreWord;
+      if (!store && alloc.uses(out) == 0) return null;
+      final factor = alloc.constants[op.right];
+      if (store && factor != null && factor > 0) return null;
+      if (width != .word && (width != .half || factor != -2)) return null;
+      final shift = _shift(factor?.abs());
+      if (shift == null || shift > 3) return null;
+      final place = store ? null : alloc.locations[out]!;
+      final d = place != null && place.isRegister ? place.register : _tmp;
+      final base = _read(op.from, _tmp);
+      var index = _read(op.left, _other);
+      if (factor! > 0) {
+        // NEG can overwrite the index only if the load also replaces it.
+        if (index != d || base == d) {
+          _copy(_other, index);
+          index = _other;
+        }
+        a.neg(index);
+      }
+      return Memory(base, index: index, shift: shift, offset: offset);
+    }
+    return null;
+  }
+
   X64Condition? _branchAt(
     ValueId id,
     AccessWidth width,
@@ -160,6 +217,7 @@ extension on _Emitter {
       a._compareToZero(source, byte: true);
       return .notEqual;
     }
+    if (_tagTest(id, width, source, condition, ops, i)) return .equal;
     if (width != .word ||
         i + 2 != ops.length ||
         ops.last.$1 != condition ||
@@ -360,6 +418,8 @@ extension on _Emitter {
       } else if (!_shiftSum(d, id, op.left, factor, use.right)) {
         return false;
       }
+    } else if (op is AddI64 && use is SelectI64) {
+      if (!_countIf(d, id, op, use)) return false;
     } else if (op is AddI64 && use is AddI64 && use.left == id) {
       final offset = _immediate(use.right);
       if (offset == null || _immediate(op.right) != null) return false;

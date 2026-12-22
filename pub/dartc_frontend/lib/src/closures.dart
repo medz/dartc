@@ -311,7 +311,10 @@ extension on _Builder {
         throw const _OutsideSlice();
       }
       _cells[e.key] = (area: area, slot: e.value, heap: plan.traced);
-      _kinds.putIfAbsent(e.key, () => raw ?? _Value.managed);
+      _kinds.putIfAbsent(
+        e.key,
+        () => raw ?? _listOf(e.key.type) ?? _Value.managed,
+      );
     }
   }
 

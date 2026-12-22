@@ -4,14 +4,37 @@ part of '../dartc_frontend.dart';
 /// between evaluating the receiver and checking the index.
 typedef _ByteList = ({ValueId base, ValueId count, bool booleans});
 
+/// Whether a list variable is only indexed or asked for its length.
+final class _IndexedOnly(final VariableElement variable)
+    extends RecursiveAstVisitor<void> {
+  bool holds = true;
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.element != variable) return;
+    holds &= switch (node.parent) {
+      IndexExpression(:final target, isNullAware: false) => target == node,
+      PrefixedIdentifier(:final identifier) => identifier.name == 'length',
+      _ => false,
+    };
+  }
+}
+
 extension on _Builder {
+  bool _indexedOnly(VariableElement v) {
+    final uses = _IndexedOnly(v);
+    sources._bodyOf(element)?.accept(uses);
+    return uses.holds;
+  }
+
   bool _localBytes(VariableElement v, InstanceCreationExpression init) {
     final type = init.staticType, name = init.constructorName.name?.name;
     if (!v.isFinal ||
         _cells.containsKey(v) ||
         type is! InterfaceType ||
         type != v.type ||
-        init.isConst) {
+        init.isConst ||
+        _inspects && _listOf(type) != null && !_indexedOnly(v)) {
       return false;
     }
     final args = init.argumentList.arguments;
