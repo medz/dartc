@@ -284,12 +284,10 @@ final class _PeImage(
       ..u64(_base)
       ..u32(_pageBytes)
       ..u32(_blockBytes);
-    // The system, the image and its subsystem have versions.
-    for (final version in [10, 0, 10]) {
-      out
-        ..u16(version)
-        ..u16(0);
-    }
+    // Windows 8 is the first that can wait on an address. From 6.3 on, the
+    // loader refuses images without a cookie for the C runtime.
+    const system = 6 | 2 << 16, image = 0;
+    [system, image, system].forEach(out.u32);
     out
       ..u32(0)
       ..u32(_imageBytes)
