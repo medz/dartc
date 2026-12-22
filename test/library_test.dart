@@ -82,6 +82,18 @@ void main() {
         ],
         'numbers\n',
       ),
+    for (final options in [
+      plain,
+      CompileOptions(target: target, collectsAlways: true),
+    ])
+      (
+        'throws',
+        LibraryKind.shared,
+        options,
+        'throws',
+        ['settled'],
+        '106 142 86 102\n',
+      ),
     // The native entry resumes a generic callback and catches its throw.
     // The existing compiler builds it, so no body has to come from pub/.
     for (final kind in [LibraryKind.static, LibraryKind.shared])

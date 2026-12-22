@@ -101,7 +101,6 @@ extension on _Builder {
             type,
           ),
         ),
-        throws: false,
       ).word;
     }
     ValueId matches() => _matchTags(
@@ -169,7 +168,6 @@ extension on _Builder {
   /// Whether a general word holds an instance of [type]. Only the closed
   /// program's classes can have instances, so the test lists every one.
   ValueId _isGeneral(ValueId value, DartType type) {
-    if (!executable) throw const _OutsideSlice();
     if (type.isDartCoreObject) return _define(_isZero(_define(IsNull(value))));
     if (type is! InterfaceType && type is! NeverType) {
       throw const _OutsideSlice();
@@ -184,7 +182,6 @@ extension on _Builder {
       (f, words) => f._boolean(
         f._isOneOf(words.single.word, type, f.objects.within(_plain(type))),
       ),
-      throws: false,
     ).word;
   }
 

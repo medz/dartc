@@ -64,6 +64,7 @@ extension on _Builder {
       type.type!,
     ),
     ThrowExpression(:final expression) => _sourceThrow(expression),
+    RethrowExpression() => _rethrow(),
     InstanceCreationExpression() => _construct(node),
     FunctionExpression() || ConstructorReference() => _functionValue(node),
     FunctionExpressionInvocation() => _applied(node),

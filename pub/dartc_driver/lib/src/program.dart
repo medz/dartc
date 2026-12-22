@@ -261,6 +261,13 @@ Fragment _compileService(
   );
 }
 
+/// The [entry] if a table describes it. The tables count from the first
+/// function that they describe.
+Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
+    entry != null && (entry.safepoints.isNotEmpty || _throws(fragments))
+    ? entry
+    : null;
+
 /// Assemble a closed command with borrowed arguments and its entry symbol.
 (NativeObject, String, String?) _commandObject(
   Target target,
@@ -299,12 +306,11 @@ Fragment _compileService(
     watches: watches,
   );
   called.addAll(backed?.references.values ?? const []);
-  final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
   final start = entry?.symbol ?? symbolOf(main);
   final image = assembleProgram(
     target,
     code,
-    anchor: (mapsEntry ? entry : first).symbol,
+    anchor: (_mapped(entry, fragments) ?? first).symbol,
     entry: start,
     heap: layouts == null
         ? null

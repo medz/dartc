@@ -16,29 +16,30 @@ class Error {
 
   /// [text] in quotes, with escapes for the units that would not show.
   static String _quoted(String text) {
-    final out = StringBuffer('"');
+    var out = '"';
+    var from = 0;
     for (var i = 0; i < text.length; i++) {
-      final unit = text.codeUnitAt(i);
-      switch (unit) {
-        case 0x22 || 0x5c:
-          out.write(r'\');
-          out.writeCharCode(unit);
-        case 0x0a:
-          out.write(r'\n');
-        case 0x0d:
-          out.write(r'\r');
-        case 0x09:
-          out.write(r'\t');
-        case < 0x20 || 0x7f:
-          out.write(r'\x');
-          out.write(unit.toRadixString(16).padLeft(2, '0'));
-        default:
-          out.writeCharCode(unit);
+      if (_escaped(text.codeUnitAt(i)) case final escape?) {
+        out = '$out${text.substring(from, i)}$escape';
+        from = i + 1;
       }
     }
-    out.write('"');
-    return out.toString();
+    return '$out${text.substring(from)}"';
   }
+
+  static String? _escaped(int unit) => switch (unit) {
+    0x22 => r'\"',
+    0x5c => r'\\',
+    0x0a => r'\n',
+    0x0d => r'\r',
+    0x09 => r'\t',
+    0x7f => r'\x7f',
+    < 0x10 => '\\x0${_digit(unit)}',
+    < 0x20 => '\\x1${_digit(unit - 0x10)}',
+    _ => null,
+  };
+
+  static String _digit(int n) => '0123456789abcdef'.substring(n, n + 1);
 
   external static Never throwWithStackTrace(
     Object error,
@@ -58,14 +59,14 @@ class AssertionError extends Error {
 
 class TypeError extends Error {}
 
-/// A cast or check that failed for a value of type [_actual].
+/// A cast or check of the language that failed.
 final class _TypeError extends TypeError {
-  final String _actual;
-  final String _expected;
+  String toString() => 'TypeError';
+}
 
-  _TypeError(this._actual, this._expected);
-
-  String toString() => "type '$_actual' is not a subtype of type '$_expected'";
+/// A late variable that was read before its value or that got a second one.
+final class _LateError extends Error {
+  String toString() => 'LateInitializationError';
 }
 
 /// An argument that the function does not accept.
@@ -141,7 +142,7 @@ class RangeError extends ArgumentError {
     (null, null) => '',
     (null, final last) => ': Not less than or equal to $last',
     (final first, null) => ': Not greater than or equal to $first',
-    (final first?, final last?) when last < first =>
+    (final int first, final int last) when last < first =>
       ': Valid value range is empty',
     (final first, final last) when first == last =>
       ': Only valid value is $first',
@@ -266,14 +267,25 @@ class IndexError extends ArgumentError implements RangeError {
 }
 
 class NoSuchMethodError extends Error {
-  final Object? _receiver;
-  final Invocation _invocation;
-
   factory NoSuchMethodError.withInvocation(
     Object? receiver,
     Invocation invocation,
-  ) = NoSuchMethodError._;
-  NoSuchMethodError._(this._receiver, this._invocation);
+  ) = _UnhandledInvocation;
+  NoSuchMethodError._();
+}
+
+/// A dynamic call of a member that the receiver does not have.
+final class _MissingMember extends NoSuchMethodError {
+  _MissingMember() : super._();
+
+  String toString() => 'NoSuchMethodError';
+}
+
+final class _UnhandledInvocation extends NoSuchMethodError {
+  final Object? _receiver;
+  final Invocation _invocation;
+
+  _UnhandledInvocation(this._receiver, this._invocation) : super._();
 
   String toString() {
     final name = _Symbol.nameOf(_invocation.memberName);

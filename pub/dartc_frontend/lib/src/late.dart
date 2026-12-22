@@ -48,7 +48,7 @@ extension on _Builder {
     final late = slot.load(), given = late.lanes.first;
     final initializer = slot.initializer;
     if (initializer == null) {
-      _require(given, .other, _unassigned, cold: true);
+      _require(given, .lateInitialization, cold: true);
       return _held(late);
     }
     return _choose(given, () => _held(late), () {
@@ -71,12 +71,9 @@ extension on _Builder {
   /// A final variable takes one value.
   void _unwritten(_LateSlot slot) => _require(
     _define(_isZero(slot.load().lanes.first)),
-    .other,
-    _unassigned,
+    .lateInitialization,
     cold: true,
   );
-
-  static const _unassigned = 'LateInitializationError';
 
   _LateSlot _localSlot(VariableElement v) => (
     variable: v,

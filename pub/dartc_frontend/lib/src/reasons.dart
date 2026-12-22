@@ -83,7 +83,6 @@ String _statementReason(Statement node) => switch (node) {
     'a switch statement on a value',
     expression.staticType,
   ),
-  TryStatement(finallyBlock: _?) => 'a finally clause',
   TryStatement() => 'this try statement',
   VariableDeclarationStatement(:final variables) => _ofType(
     'a ${variables.isLate ? 'late ' : ''}local variable',

@@ -43,7 +43,7 @@ extension on _Builder {
   bool _closedInIteration(VariableElement v, InstanceCreationExpression init) {
     final statement = init.thisOrAncestorOfType<Statement>();
     final block = statement?.parent;
-    if (block is! Block || statement == null || _tries != 0) return false;
+    if (block is! Block || statement == null || _handler != null) return false;
     for (final next in block.statements.skip(
       block.statements.indexOf(statement) + 1,
     )) {

@@ -4,22 +4,21 @@ part of '../dartc_frontend.dart';
 const _equalsGeneral = (library: 'dartc:general', name: '==');
 const _identicalGeneral = (library: 'dartc:general', name: 'identical');
 const _toStringGeneral = (library: 'dartc:general', name: 'toString');
+const _instanceGeneral = (library: 'dartc:general', name: 'instanceText');
 
 /// A function whose code depends on the classes that the program creates, so
-/// it is built when they are known. It reads names as [scope] does and takes
-/// back the exceptions of [catches]. Its [emit] gives the result, or null if
-/// it returned on each path.
+/// it is built when they are known. It reads names as [scope] does. Its
+/// [emit] gives the result, or null if it returned on each path.
 final class _Deferred(
   final _Routine scope,
   final List<_Kind> kinds,
   final _Kind result,
-  final int catches,
   final _Typed? Function(_Builder builder, List<_Typed> arguments) emit,
 );
 
 extension on LibraryMir {
-  /// Calls through an unknown receiver still bind defaults, check covariance
-  /// and propagate exceptions in the caller's mode, like any other call.
+  /// Calls through an unknown receiver still bind defaults and check
+  /// covariance, like any other call.
   MirFunction? _complete(Declaration id) {
     final call = _deferred[id]!;
     final f = _Builder(call.scope, this);
@@ -40,29 +39,26 @@ extension on LibraryMir {
 }
 
 extension on _Builder {
+  /// Names the function [id], which [emit] writes at the end.
+  void _deferred(
+    Declaration id,
+    List<_Kind> kinds,
+    _Kind result,
+    _Typed? Function(_Builder builder, List<_Typed> arguments) emit,
+  ) {
+    sources._deferred[id] ??= _Deferred(routine, kinds, result, emit);
+    if (at case final at?) sources.uses.putIfAbsent(id, () => at);
+  }
+
   /// Calls the deferred function [id], which [emit] writes.
   _Typed _defer(
     Declaration id,
     List<_Typed> arguments,
     _Kind result,
-    _Typed? Function(_Builder builder, List<_Typed> arguments) emit, {
-    bool throws = true,
-  }) {
-    final bits = throws ? _catchBits : 0;
-    if (bits != 0) id = (library: id.library, name: '${id.name}.catch$bits');
-    final kinds = [
-      for (final a in arguments) a.kind,
-      if (bits != 0) _CatchMode(bits),
-    ];
-    sources._deferred[id] ??= _Deferred(routine, kinds, result, bits, emit);
-    if (at case final at?) sources.uses.putIfAbsent(id, () => at);
-    return _calling(
-      id,
-      [for (final a in arguments) ...a.lanes],
-      result,
-      _callSignature([for (final a in arguments) a.kind], result),
-      bits,
-    );
+    _Typed? Function(_Builder builder, List<_Typed> arguments) emit,
+  ) {
+    _deferred(id, [for (final a in arguments) a.kind], result, emit);
+    return _calling(id, arguments, result);
   }
 
   ValueId _generalCall(Declaration op, List<ValueId> words) {
@@ -79,9 +75,29 @@ extension on _Builder {
         emit(f);
         return null;
       },
-      throws: op != _identicalGeneral,
     ).word;
   }
+
+  /// Nothing has caught the object, so the isolate ends with its text. If
+  /// that throws in turn, there is no text.
+  void _uncaughtBody() {
+    final object = _Typed.of(_Value.managed, _current.parameters.first);
+    final (handler, _) = _guarded(const [], () {
+      final text = _concatenate([
+        _text('Unhandled exception:\n').word,
+        _stringOf(object).word,
+        _text('\n').word,
+      ]);
+      _reported(text.word);
+      return true;
+    });
+    if (handler.throws.isEmpty) return;
+    _handle(handler);
+    _reported(_text('Unhandled exception\n').word);
+  }
+
+  void _reported(ValueId text) =>
+      _end(.of(_Value.nullValue, _define(WriteString(text, error: true))));
 
   /// Continues in a block taken when [tags] include the [tag] value.
   void _onTag(ValueId tag, Iterable<int> tags, void Function() matched) {
@@ -157,6 +173,14 @@ extension on _Builder {
     }
     return _text("Instance of '${c.type.getDisplayString()}'");
   }
+
+  /// What the toString of Object tells of any instance.
+  _Typed _instanceTextOf(_Typed object) =>
+      _defer(_instanceGeneral, [_toGeneral(object)], _Value.string, (f, words) {
+        final covered = f._covered;
+        if (covered.isEmpty) f._unreachable();
+        return f._objectText(words.single.as(_Instances(covered)));
+      });
 
   void _toStringBody() {
     final tags = _tags, value = _current.parameters.first;

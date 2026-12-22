@@ -71,17 +71,23 @@ typedef PreservedBank = ({int words, int step});
 /// The functions of [findHandler]. Its bank receives the preserved words and
 /// then the frame and stack pointers of the handler, whose address it
 /// returns. If no frame of this image has one, [uncaughtObject] ends the
-/// program before any frame is left.
-List<LirFunction> unwindServices(PreservedBank bank, String anchor) => [
-  _handlerSearch(bank, anchor),
-  _entrySearch(),
-];
+/// program before any frame is left. An image that never [reports] catches
+/// everything it throws.
+List<LirFunction> unwindServices(
+  PreservedBank bank,
+  String anchor, {
+  required bool reports,
+}) => [_handlerSearch(bank, anchor, reports: reports), _entrySearch()];
 
-LirFunction _handlerSearch(PreservedBank registers, String anchor) {
+LirFunction _handlerSearch(
+  PreservedBank registers,
+  String anchor, {
+  required bool reports,
+}) {
   final f = WordBuilder(findHandler), entry = f.block(3);
   final walk = f.block(1), known = f.block(), leave = f.block();
   final restore = f.block(2), word = f.block();
-  final caught = f.block(), lost = f.block();
+  final caught = f.block();
   final [object, bank, record] = entry.parameters;
   entry.write(entry.add(DataAddress(caughtObject)), 0, object);
   final table = entry.add(DataAddress(unwindEntries));
@@ -97,7 +103,13 @@ LirFunction _handlerSearch(PreservedBank registers, String anchor) {
   final frame = walk.read(at, 0);
   final owner = walk.add(CallDirect(_findEntry, [starts, functions, pc]));
   final offset = walk.add(LoadWord(owner, .word32, 4));
-  walk.end = Branch(offset, known.edge(), lost.edge());
+  if (reports) {
+    final lost = f.block();
+    lost.end = Return(lost.add(CallDirect(uncaughtObject, [object])));
+    walk.end = Branch(offset, known.edge(), lost.edge());
+  } else {
+    walk.end = Jump(known.edge());
+  }
 
   final exit = known.add(AddI64(table, offset));
   final site = known.add(CallDirect(_findEntry, [sites, handlers, pc]));
@@ -131,7 +143,6 @@ LirFunction _handlerSearch(PreservedBank registers, String anchor) {
   caught.write(bank, 8 * registers.words + 8, caught.add(SubI64(frame, below)));
   final handler = caught.add(LoadWord(site, .word32, 4));
   caught.end = Return(caught.add(AddI64(text, handler)));
-  lost.end = Return(lost.add(CallDirect(uncaughtObject, [object])));
   return f.finish();
 }
 

@@ -4,7 +4,7 @@ part of '../mir.dart';
 sealed class ScalarOp() extends MirOp {
   @override
   ScalarOp withInputs(ValueId Function(ValueId) use) => switch (this) {
-    IntLiteral() || NullLiteral() => this,
+    IntLiteral() || NullLiteral() || Uncaught() => this,
     IntToDouble o => IntToDouble(use(o.value)),
     DoubleToInt o => DoubleToInt(use(o.value)),
     DoubleRound o => DoubleRound(o.direction, use(o.value)),
@@ -49,6 +49,10 @@ sealed class ScalarOp() extends MirOp {
 final class IntLiteral(final int value) extends ScalarOp;
 
 final class NullLiteral() extends ScalarOp;
+
+/// One if nothing would catch what this body throws. Zero says nothing. The
+/// first pass over the whole program decides it.
+final class Uncaught() extends ScalarOp;
 
 final class IntToDouble(final ValueId value) extends ScalarOp;
 

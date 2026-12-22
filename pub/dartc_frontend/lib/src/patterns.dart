@@ -250,9 +250,9 @@ extension on _Builder {
         m.misses.add((miss, _values(m.variables), Map.of(m.reads)));
         _current = hit;
       case .throws when known == 0:
-        _callError(.state, 'StateError');
+        _fail(.noMatch);
       case .throws:
-        _require(test, .state, 'StateError');
+        _require(test, .noMatch);
       case .never:
         if (known == 0) _unreachable();
     }

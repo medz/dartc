@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:dartc_driver/dartc_driver.dart';
+import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -47,17 +47,18 @@ $calls
 }
 ''');
       }
-      final contexts = AnalysisContextCollection(includedPaths: [work.path]);
-      addTearDown(contexts.dispose);
+      final standard = StandardLibraries.read(
+        Directory.current.uri.resolve('../../'),
+      );
       for (final name in queries.keys) {
         final path = '${work.path}/lookup-$name.dart';
-        final session = contexts.contextFor(path).currentSession;
-        final unit = (await LibraryResolver(session).resolve(path))!.single;
+        final program = await Program.load(path, standard);
         for (final arm in [false, true]) {
           final plan = ObjectPlan(
-            [unit.units.single.unit],
+            program.units,
             target: arm ? .linuxArm64 : .linuxX64,
-            entry: unit.element.getTopLevelFunction('main')!,
+            entry: program.library.getTopLevelFunction('main')!,
+            standard: program.standard,
           );
           final emit = await plan.command(
             identifier: 'lookup',

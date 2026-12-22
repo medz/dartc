@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/mir.dart' show IntLiteral;
 import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -25,13 +25,15 @@ int read(bool write, dynamic next) {
 }
 void main() { print(read(false, 'x')); }
 ''');
-    final contexts = AnalysisContextCollection(includedPaths: [file.path]);
-    addTearDown(contexts.dispose);
-    final session = contexts.contextFor(file.path).currentSession;
-    final library = (await LibraryResolver(session).resolve(file.path))!.first;
-    final mir = LibraryMir([
-      library.units.single.unit,
-    ], entry: library.element.entryPoint!);
+    final program = await Program.load(
+      file.path,
+      StandardLibraries.read(Directory.current.uri.resolve('../../')),
+    );
+    final mir = LibraryMir(
+      program.units,
+      entry: program.library.entryPoint!,
+      standard: program.standard,
+    );
     final read = await mir.command().singleWhere(
       (f) => mir.declarations[f.declaration]?.name == 'read',
     );

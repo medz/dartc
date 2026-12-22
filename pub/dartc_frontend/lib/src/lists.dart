@@ -184,7 +184,6 @@ extension on _Builder {
   void _inList(ValueId list, ValueId index) => _require(
     _define(IntBelow(index, _define(ReadField(list, _lengthField)))),
     .range,
-    'RangeError',
     cold: true,
   );
 
@@ -214,7 +213,6 @@ extension on _Builder {
     _require(
       _define(_not(WordEquals(tag, _literal(sources._listTags.unmodifiable)))),
       .unsupported,
-      'UnsupportedError',
       cold: true,
     );
   }
@@ -224,7 +222,6 @@ extension on _Builder {
       WordEquals(_define(ClassTag(list)), _literal(sources._listTags.growable)),
     ),
     .unsupported,
-    'UnsupportedError',
     cold: true,
   );
 

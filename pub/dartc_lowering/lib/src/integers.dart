@@ -145,7 +145,7 @@ final class _LoopBounds(final MirFunction body) {
 extension on _Lowering {
   WordOp _scalar(ScalarOp op) => switch (op) {
     IntLiteral(:final value) => ConstI64(value),
-    NullLiteral() => ConstI64(0),
+    NullLiteral() || Uncaught() => ConstI64(0),
     IntToDouble(:final value) => SignedI64ToF64(value),
     DoubleToInt(:final value) => F64ToSignedI64(value),
     DoubleRound(:final direction, :final value) => RoundF64(direction, value),

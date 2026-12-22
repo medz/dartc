@@ -76,7 +76,7 @@ extension on _Builder {
     final [base, count] = list.lanes;
     void check() {
       _nonnegative(index);
-      _require(_define(IntLess(index, count)), .range, 'RangeError');
+      _require(_define(IntLess(index, count)), .range);
     }
 
     final types = library.typeProvider;

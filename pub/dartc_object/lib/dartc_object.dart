@@ -302,7 +302,7 @@ final class TextSection.take(
 
     final aligned = bodies.any((f) => f.loops.isNotEmpty);
     if (aligned) {
-      final anchor = frames?.anchor;
+      final anchor = frames?.anchor ?? unwinding?.anchor;
       final placed = definitions.containsKey(anchor);
       _placeLoops(bodies, text, place, anchor: placed ? null : anchor);
     } else {

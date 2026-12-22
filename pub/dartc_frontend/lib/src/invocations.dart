@@ -152,7 +152,7 @@ extension on _Builder {
 /// Dynamic selection can only use source implementations when a public
 /// core member with the same name cannot intercept the call.
 extension on _Builder {
-  Never _absentMember() => _callError(.missingMethod, 'NoSuchMethodError');
+  Never _absentMember() => _fail(.missingMethod);
 
   /// Calls the member that the class of [receiver] turns out to have. Until
   /// every class is known, a function that is built last makes the choice.
@@ -226,7 +226,7 @@ extension on _Builder {
         final match = _define(WordEquals(tag, _literal(c.tag)));
         found = _define(IntAdd(found, match));
       }
-      _require(found, .missingMethod, 'NoSuchMethodError');
+      _require(found, .missingMethod);
     }
     return _dispatch(
       .of(_Instances(selected.keys.toList()), word),

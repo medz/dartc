@@ -14,6 +14,7 @@ final class _Breakable(
   final List<_Body> bodies = const [],
 }) {
   final bool repeats = loop || (outer?.repeats ?? false);
+  final int depth = (outer?.depth ?? 0) + 1;
   final _Paths steps = [];
   final _Paths exits = [];
 
@@ -161,10 +162,19 @@ extension on _Builder {
       left = left.outer;
     }
     if (left == null) throw const _OutsideSlice();
+    _jump(left, breaking: breaking);
+    return true;
+  }
+
+  void _jump(_Breakable left, {required bool breaking}) {
+    if (_finally case final scope? when left.depth <= scope.depth) {
+      return _leaveTry(scope, (left, breaking), (_) {
+        _jump(left, breaking: breaking);
+      });
+    }
     _lastUses(left.retained);
     final paths = breaking ? left.exits : left.steps;
     paths.add((_current, _values(left.variables)));
-    return true;
   }
 
   /// A continue can name a case of a switch around it.
@@ -214,7 +224,7 @@ extension on _Builder {
     final left = _breakable = _Breakable(
       node,
       variables,
-      _retained?.length ?? 0,
+      _bindings,
       outer,
       loop: loop,
     );
@@ -224,7 +234,7 @@ extension on _Builder {
   }
 
   bool _for(ForStatement statement, ForParts parts) {
-    final retained = _retained?.length ?? 0;
+    final retained = _bindings;
     switch (parts) {
       case ForPartsWithDeclarations(:final variables):
         // Each iteration binds a captured variable to a fresh cell.

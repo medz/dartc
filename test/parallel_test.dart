@@ -110,14 +110,14 @@ void main() {
         await observe(program, '$value\n' * 403, args: [seed], serial: true);
       }
       for (final (args, error) in [
-        (['x'], 'FormatException'),
-        (<String>[], 'StateError'),
+        (['x'], 'FormatException: '),
+        (<String>[], 'Bad state: '),
       ]) {
         // dartc reports the first uncaught failure on stderr. Its punctuation
         // and the rendering of a stack trace are not language requirements.
         final run = (await runTestProgram(program, arguments: args))!;
         expect((run.exitCode, run.stdout), (1, ''));
-        expect(run.stderr, matches(RegExp('\\b$error\\b')));
+        expect(run.stderr, contains(error));
       }
     }
   });

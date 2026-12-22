@@ -82,7 +82,6 @@ extension on _Builder {
   /// joins the classes that the dispatchers cover.
   _Typed _toGeneral(_Typed value) {
     ValueId box(Scalar scalar, int? tag, [ValueId? word]) {
-      if (!executable) throw const _OutsideSlice();
       sources._generalScalars.add(scalar);
       return _define(ToGeneral(word ?? value.word, scalar, boxTag: tag));
     }
@@ -309,11 +308,8 @@ extension on _Builder {
       return value;
     }
     final fails = _coreType(kind) != null;
-    if (!executable && _catchBits & _ExceptionKind.typeError.bit == 0) {
-      throw const _OutsideSlice();
-    }
-    if (fails) _callError(.typeError, 'TypeError');
-    _require(_hasType(value, type), .typeError, 'TypeError');
+    if (fails) _fail(.typeError);
+    _require(_hasType(value, type), .typeError);
     return _refined(value, type);
   }
 

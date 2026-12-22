@@ -83,18 +83,12 @@ extension _BindingPlan on ObjectPlan {
     bool scope = false,
     AssetDemands? assets,
   }) {
-    var candidates = _reachable(
-      settleThrows(_reachable(_functions, roots)),
-      roots,
-    );
-    // A handler omitted from MIR needs a proof on its original callee
-    // graph. Inlining can erase the only call naming that obligation.
-    if (_mir.guarded.any(candidates.containsKey)) {
-      final total = _integerReturns(candidates.values).total;
-      candidates.removeWhere(
-        (id, _) => _mir.guarded.contains(id) && !total.contains(id),
-      );
+    final throws = Throws(_reachable(_functions, roots));
+    if (_mir.entry == null) {
+      final leaving = roots.where(throws.leaving.contains).firstOrNull;
+      if (leaving != null) throw _at(leaving, 'an exception that reaches C');
     }
+    var candidates = _reachable(throws.settle(_mir.failures), roots);
     if (scope) candidates = _localBodies(roots.single, candidates);
     final selected = placeInstances(candidates);
     if (_mir.variables.isEmpty) return selected;
@@ -108,7 +102,6 @@ extension _BindingPlan on ObjectPlan {
     for (final id in _references(bodies, roots).where(built.contains)) {
       final init = _mir.variables[id]!;
       if (init.isFinal) _bindOnce(id, init, bodies);
-      if (_mir.caughtGetters.contains(id)) _checkNonthrowing(id, init, bodies);
     }
     for (final body in bodies.values) {
       if (!identical(body, selected[body.declaration])) {
@@ -151,23 +144,6 @@ extension _BindingPlan on ObjectPlan {
           ),
       ]),
     );
-  }
-
-  /// A handler around a read of [getter] does not see its exceptions yet.
-  void _checkNonthrowing(
-    Declaration getter,
-    LibraryVariable init,
-    Map<Declaration, MirFunction> bodies,
-  ) {
-    bool silent(MirFunction? body) =>
-        body != null &&
-        body.blocks.every(
-          (b) => b.definitions.every(
-            (d) => d.$2 is StaticCall || !d.$2.effects.calls,
-          ),
-        );
-    if (_references(bodies, [getter]).every((id) => silent(bodies[id]))) return;
-    _refuse(init, 'an initializer that can throw, read in a try statement');
   }
 
   Never _refuse(LibraryVariable init, String reason) => throw SsaRefusal(

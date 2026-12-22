@@ -268,7 +268,7 @@ extension on _Builder {
     _receive(values.first);
     final plan = closures.plan(routine);
     if (plan.slots.isNotEmpty) {
-      final index = types.lastWhere((t) => t is! _CatchMode);
+      final index = types.last;
       _bindContext(plan, _context = values[types.indexOf(index)].word);
     }
     for (final (i, p) in _bodyParameters(routine).indexed) {

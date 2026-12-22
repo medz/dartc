@@ -30,11 +30,7 @@ Future<void> _run(int delta, Pointer<Int64> result) async {
 
 typedef Unary = Int64 Function(Int64);
 int guarded(int value) {
-  try {
-    return value == 0 ? 0 : guarded(value - 1);
-  } catch (_) {
-    return 0;
-  }
+  return <int>{value, guarded(value - 1)}.length;
 }
 
 int invoke(int value) => guarded(value);
@@ -95,11 +91,8 @@ void main() {
 
   test('an internal call of an export that is not built is refused', () async {
     final refused = await refusal([exports['invoke']!, exports['guarded']!]);
-    expect(
-      refused.reason,
-      'using a function returning type int: `guarded(value)`',
-    );
-    expect(refused.position, (path: path, line: 31, column: 26));
+    expect(refused.reason, 'a set literal: `<int>{value, guarded(value - 1)}`');
+    expect(refused.position, (path: path, line: 24, column: 10));
   });
 
   test('a pointer entry reports the first unsupported expression', () async {

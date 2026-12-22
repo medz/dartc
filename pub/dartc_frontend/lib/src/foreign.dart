@@ -168,7 +168,7 @@ extension on _Builder {
   ValueId _libraryHandle(_Typed library) {
     if (library.kind != _Value.nativeLibrary) throw const _OutsideSlice();
     final handle = _define(ReadCell(library.word, 0));
-    _require(handle, .state, 'StateError');
+    _require(handle, .closed);
     return handle;
   }
 
@@ -181,7 +181,7 @@ extension on _Builder {
 
   ValueId _resolve(Declaration target, ValueId first, ValueId second) {
     final address = _define(StaticCall(target, [first, second]));
-    _require(address, .argument, 'ArgumentError');
+    _require(address, .unresolved);
     return address;
   }
 
@@ -217,11 +217,13 @@ extension on _Builder {
   }
 
   ValueId _resolveAsset(Declaration target, List<ValueId> arguments) {
-    final uncaught = _catchBits & _ExceptionKind.argument.bit == 0;
     final address = _define(
-      StaticCall(target, [...arguments, _literal(uncaught ? 1 : 0)]),
+      StaticCall(target, [
+        ...arguments,
+        _define(_handler == null ? Uncaught() : IntLiteral(0)),
+      ]),
     );
-    _require(address, .argument, 'ArgumentError');
+    _require(address, .unresolved);
     return address;
   }
 

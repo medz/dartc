@@ -1,64 +1,135 @@
 part of '../dartc_optimize.dart';
 
-/// Keeps a handler only at a call that can throw. A call throws if it can
-/// reach [throwObject] without a handler in between, or runs a function that
-/// a value names. If nothing in the program catches, each throw reports
-/// its value at once, since no code would run in between.
+/// Where what a program throws can go.
 ///
 /// [Throw](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11747-L11790)
-Map<Declaration, MirFunction> settleThrows(
-  Map<Declaration, MirFunction> bodies,
-) {
-  final catches = bodies.values.any((f) => f.blocks.any((b) => b.end is Catch));
-  final throws = catches ? _throwing(bodies) : const <Declaration>{};
-  return {
-    for (final MapEntry(key: id, value: body) in bodies.entries)
-      id: _settled(body, throws),
+final class Throws(final Map<Declaration, MirFunction> _bodies) {
+  /// The functions that a value can name.
+  late final Set<Declaration> _named = {
+    for (final body in _bodies.values)
+      for (final block in body.blocks)
+        for (final (_, op) in block.definitions)
+          if (op is FunctionReference) op.target,
   };
-}
 
-/// No exception crosses a frame of C.
-bool _mayThrow(MirOp op, Set<Declaration> throwing) =>
-    op is StaticCall ? throwing.contains(op.target) : op is Invoke;
+  /// The bodies that a throw can leave: those that reach [throwObject]
+  /// without a handler in between. The set only grows, so the iteration ends.
+  late final Set<Declaration> leaving = _leaving();
 
-/// The set only grows, so the iteration ends.
-Set<Declaration> _throwing(Map<Declaration, MirFunction> bodies) {
-  final found = {throwObject};
-  bool throws(MirFunction body) => body.blocks.any(
-    (b) => b.definitions.any((d) => !b.catches(d.$1) && _mayThrow(d.$2, found)),
-  );
-  for (var changed = true; changed;) {
-    changed = false;
-    for (final MapEntry(key: id, value: body) in bodies.entries) {
-      if (!found.contains(id) && throws(body)) changed = found.add(id);
+  Set<Declaration> _leaving() {
+    final found = {throwObject};
+    bool leaves(MirFunction body) => body.blocks.any(
+      (b) => b.definitions.any(
+        (d) => !b.catches(d.$1) && _entered(d.$2).any(found.contains),
+      ),
+    );
+    for (var changed = true; changed;) {
+      changed = false;
+      for (final MapEntry(key: id, value: body) in _bodies.entries) {
+        if (!found.contains(id) && leaves(body)) changed = found.add(id);
+      }
     }
+    return found;
   }
-  return found;
-}
 
-MirFunction _settled(MirFunction body, Set<Declaration> throwing) {
-  if (throwing.isEmpty && !body.callees.contains(throwObject)) return body;
-  MirOp report(MirOp op) => switch (op) {
-    StaticCall(target: throwObject, :final arguments, :final signature)
-        when throwing.isEmpty =>
-      StaticCall(uncaughtObject, arguments, signature: signature),
-    _ => op,
+  /// The functions of this program that [op] runs. No exception crosses a
+  /// frame of C.
+  Iterable<Declaration> _entered(MirOp op) => switch (op) {
+    StaticCall(:final target) => [target],
+    Invoke() => _named,
+    _ => const [],
   };
-  return body.withBlocks(
-    _reachable([
-      for (final b in body.blocks)
-        BasicBlock(
-          b.id,
-          b.parameters,
-          [for (final (id, op) in b.definitions) (id, report(op))],
-          switch (b.end) {
-            Catch(:final next)
-                when !_mayThrow(b.definitions.last.$2, throwing) =>
-              Jump(next),
-            final end => end,
+
+  bool _throws(MirOp op) => _entered(op).any(leaving.contains);
+
+  /// The bodies that a call with a handler leads to.
+  late final Set<Declaration> _guarded = _reachedFromHandlers();
+
+  Set<Declaration> _reachedFromHandlers() {
+    final found = <Declaration>{};
+    final pending = [
+      for (final body in _bodies.values)
+        for (final block in body.blocks)
+          if (block.end is Catch) ..._entered(block.definitions.last.$2),
+    ];
+    while (pending.isNotEmpty) {
+      final id = pending.removeLast(), body = _bodies[id];
+      if (body == null || !leaving.contains(id) || !found.add(id)) continue;
+      for (final block in body.blocks) {
+        for (final (_, op) in block.definitions) {
+          pending.addAll(_entered(op));
+        }
+      }
+    }
+    return found;
+  }
+
+  /// Keeps a handler only at a call that can throw. No handler is around a
+  /// body that no such call leads to. A throw that leaves it reports the
+  /// value at once, since no code would run in between. The text for the
+  /// object of a failed check is known from its symbol in [failures].
+  Map<Declaration, MirFunction> settle(Map<String, String> failures) => {
+    for (final MapEntry(key: id, value: body) in _bodies.entries)
+      id: body.withBlocks(
+        _reachable([
+          for (final block in body.blocks)
+            BasicBlock(
+              block.id,
+              block.parameters,
+              _guarded.contains(id)
+                  ? _passOn(block.definitions)
+                  : _report(block.definitions, failures),
+              switch (block.end) {
+                Catch(:final next) when !_throws(block.definitions.last.$2) =>
+                  Jump(next),
+                final end => end,
+              },
+              cold: block.cold,
+            ),
+        ]),
+      ),
+  };
+
+  Iterable<(ValueId, MirOp)> _passOn(List<(ValueId, MirOp)> definitions) => [
+    for (final (id, op) in definitions)
+      (id, op is Uncaught ? IntLiteral(0) : op),
+  ];
+
+  Iterable<(ValueId, MirOp)> _report(
+    List<(ValueId, MirOp)> definitions,
+    Map<String, String> failures,
+  ) {
+    final thrown = {
+      for (final (_, op) in definitions)
+        if (op case StaticCall(target: throwObject, :final arguments))
+          arguments.single,
+    };
+    final texts = {
+      for (final (id, op) in definitions)
+        if (op is ConstantReference && thrown.contains(id))
+          id: ?failures[op.symbol],
+    };
+    return [
+      for (final (id, op) in definitions)
+        (
+          id,
+          switch (op) {
+            Uncaught() => IntLiteral(1),
+            ConstantReference() when texts.containsKey(id) => StringLiteral(
+              'Unhandled exception:\n${texts[id]}\n',
+            ),
+            StaticCall(target: throwObject, :final arguments) => StaticCall(
+              texts.containsKey(arguments.single)
+                  ? commandError
+                  : uncaughtObject,
+              arguments,
+              signature: texts.containsKey(arguments.single)
+                  ? const CallSignature()
+                  : op.signature,
+            ),
+            _ => op,
           },
-          cold: b.cold,
         ),
-    ]),
-  );
+    ];
+  }
 }

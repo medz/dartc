@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/dart/ast/ast.dart' show AstNode;
 import 'package:analyzer/dart/element/element.dart'
     show ExecutableElement, FieldElement;
@@ -8,10 +7,14 @@ import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
 const _open = (library: 'test:loader', name: 'open');
 const _bind = (library: 'test:loader', name: 'bind');
+final _standard = StandardLibraries.read(
+  Directory.current.uri.resolve('../../'),
+);
 
 /// Give the frontend a single native prototype and two load operations.
 final class _Loader() implements ForeignTypes {
@@ -67,13 +70,11 @@ Future<MirFunction> _command(String source, _Loader loader) async {
   final dir = Directory.systemTemp.createTempSync('dartc-native-');
   addTearDown(() => dir.deleteSync(recursive: true));
   final file = File('${dir.path}/main.dart')..writeAsStringSync(source);
-  final contexts = AnalysisContextCollection(includedPaths: [file.path]);
-  addTearDown(contexts.dispose);
-  final session = contexts.contextFor(file.path).currentSession;
-  final library = (await LibraryResolver(session).resolve(file.path))!.first;
+  final program = await Program.load(file.path, _standard);
   final mir = LibraryMir(
-    [library.units.single.unit],
-    entry: library.element.entryPoint!,
+    program.units,
+    entry: program.library.entryPoint!,
+    standard: program.standard,
     foreign: loader,
   );
   return mir.command().singleWhere(
@@ -92,9 +93,9 @@ void main() { advance(advance(argument())); }
 ''', _Loader());
     expect(_calls(body), [
       'argument()',
-      'bind(1)',
-      'bind(1)(argument())',
-      'bind(1)(bind(1)(argument()))',
+      'bind(uncaught)',
+      'bind(uncaught)(argument())',
+      'bind(uncaught)(bind(uncaught)(argument()))',
     ]);
   });
 
@@ -114,11 +115,11 @@ void main() {
     expect(loader.ids, ['image', 'image']);
     expect(loader.names, loader.ids);
     expect(_calls(body), [
-      'open(1)',
-      'open(1)',
-      'dlclose(open(1))',
-      'dlclose(open(1))',
-      allOf(startsWith('commandError('), contains('StateError')),
+      'open(uncaught)',
+      'open(uncaught)',
+      'dlclose(open(uncaught))',
+      'dlclose(open(uncaught))',
+      startsWith('throwObject('),
     ]);
   });
 }
@@ -144,7 +145,8 @@ List<String> _calls(MirFunction body) {
       values[id] = switch (op) {
         IntLiteral(:final value) => value,
         NullLiteral() => 0,
-        StringLiteral(:final text) => text,
+        Uncaught() => 'uncaught',
+        ConstantReference(:final symbol) => symbol,
         NewCells() => Object(),
         ForeignSlot(:final symbol) => symbol,
         ReadCell(:final area, :final slot) => cells[(read(area), slot)] ?? 0,

@@ -14,16 +14,20 @@ extension on _Builder {
     fail.cold = true;
     _normal(() {
       final message = node.message;
-      if (message == null) _callError(.other, 'AssertionError');
-      _assertionFailed(_expression(message));
+      if (message == null) _fail(.assertion);
+      _throw(_toGeneral(_assertionError(_expression(message))).word);
     });
     _enter(pass, variables, values);
   }
 
-  Never _assertionFailed(_Typed message) {
-    if (_catchBits & _ExceptionKind.other.bit != 0) {
-      _raise(.other, _literal(0));
-    }
-    _uncaught(_joined(['Assertion failed: ', message]));
+  _Typed _assertionError(_Typed message) {
+    final core = library.typeProvider.objectType.element.library;
+    final constructor = _Routine(
+      core.getClass('AssertionError')!.unnamedConstructor!,
+    );
+    return _instantiate(
+      constructor,
+      _bindArguments(constructor, [(name: null, value: message)]),
+    );
   }
 }

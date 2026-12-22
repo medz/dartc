@@ -104,7 +104,7 @@ void main() {
           expect(await runTestProgram(file, arguments: ['closed']), (
             exitCode: 1,
             stdout: '',
-            stderr: 'Unhandled exception: StateError\n',
+            stderr: 'Unhandled exception:\nStateError\n',
           ));
         }
         for (final (args, output) in programs[source]!) {

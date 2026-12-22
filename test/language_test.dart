@@ -141,6 +141,24 @@ void main() {
         expect(failed.stderr, contains('message 3'));
       });
 
+      // [Try](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19222-L19286):
+      // the first clause whose type the object has runs, then the finally
+      // block, and what that leaves alone goes on.
+      test('throws reach the first clause that accepts them', () async {
+        final exe = await _compile('throws', true, optimize);
+        final run = (await runTestProgram(exe))!;
+        expect(run.exitCode, 1);
+        expect(run.stderr, 'Unhandled exception:\nProblem 9: last\n');
+        expect(run.stdout.trim().split('\n'), [
+          ...['special 1', 'problem 2 two', 'exception', 'error'],
+          ...['int 7', 'string text', 'other 1.5', 'other true'],
+          ...['13123412341234', '12341234123413', '1234123413', '1234100'],
+          ...['1034123412341234', '1234123412341334', '-1234123412'],
+          ...['11', 'rab5', '2', '111 true', '5.25', '8', '-1', '-2'],
+          ...['5', 'Problem 0: zero'],
+        ]);
+      });
+
       test('an untyped catch gives the object thrown', () async {
         final exe = await _built('marker', optimize);
         expect(await runTestProgram(exe, arguments: ['x']), (

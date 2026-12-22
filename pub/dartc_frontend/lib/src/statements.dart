@@ -13,9 +13,9 @@ extension on _Builder {
   bool _statementBody(Statement statement) {
     switch (statement) {
       case TryStatement():
-        return _tryBody(statement);
+        return _try(statement);
       case Block(:final statements):
-        final start = _retained?.length ?? 0;
+        final start = _bindings;
         final exits = statements.any(_statement);
         if (!exits) _lastUses(start);
         _retained?.length = start;

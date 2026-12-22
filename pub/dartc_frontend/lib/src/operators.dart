@@ -230,11 +230,7 @@ extension on _Builder {
       );
     }
     if (constant == null || constant == 0) {
-      _require(
-        _define(_isZero(_define(_isZero(right)))),
-        .unsupported,
-        'IntegerDivisionByZeroException',
-      );
+      _require(_define(_isZero(_define(_isZero(right)))), .zeroDivisor);
     }
     final sign = _define(IntShiftRight(right, _literal(63)));
     ValueId signed(ValueId word) =>
@@ -389,10 +385,10 @@ extension on _Builder {
   }
 
   _Typed _presentOrThrow(_Typed value, DartType result) {
-    if (value.kind == _Value.nullValue) _callError(.typeError, 'TypeError');
+    if (value.kind == _Value.nullValue) _fail(.typeError);
     final absent = _isNull(value);
     if (absent == null) return value;
-    _require(_define(_isZero(absent)), .typeError, 'TypeError');
+    _require(_define(_isZero(absent)), .typeError);
     return _present(value, result);
   }
 }

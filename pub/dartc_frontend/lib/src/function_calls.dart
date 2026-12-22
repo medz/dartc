@@ -227,6 +227,38 @@ extension on _Builder {
     return _staticCall(routine, _bindArguments(routine, _arguments(list)));
   }
 
+  /// Calls [target] with one value for each of its parameters.
+  _Typed _staticCall(_Routine target, List<_Typed> args) {
+    final result = sources._resultOf(target);
+    if (result is _Functions) {
+      final plan = closures.plan(target);
+      args = [
+        ...args,
+        .of(
+          plan.traced ? _Value.heapContext : _Value.context,
+          _newContext(plan),
+        ),
+      ];
+    }
+    final id = request(target, [for (final a in args) a.kind]);
+    return _calling(id, args, result);
+  }
+
+  _Typed _calling(Declaration id, List<_Typed> args, _Kind result) {
+    final call = _called(
+      StaticCall(id, [
+        for (final a in args) ...a.lanes,
+      ], signature: _callSignature([for (final a in args) a.kind], result)),
+    );
+    final width = result.lanes.length;
+    return _Typed(result, [
+      if (width == 1)
+        call
+      else
+        for (var i = 0; i < width; i++) _define(ProjectRecord(call, i)),
+    ]);
+  }
+
   bool _onlyRecords(_Kind kind) =>
       kind is _Record ||
       kind is _Shapes && kind.choices.every((c) => c.type is RecordType);

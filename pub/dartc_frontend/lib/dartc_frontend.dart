@@ -1,7 +1,6 @@
 import 'dart:collection';
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/analysis/features.dart' show Feature;
 import 'package:analyzer/dart/analysis/results.dart' show ResolvedLibraryResult;
 import 'package:analyzer/dart/analysis/session.dart' show AnalysisSession;
 import 'package:analyzer/dart/ast/ast.dart'
@@ -187,7 +186,6 @@ final class LibraryMir(
           if (_specializes(_declared(routine.typeOf(p))!) &&
               types[i + offset] != _Value.stringList)
             types[i + offset].key,
-      if (types.lastOrNull case final _CatchMode mode) mode.key,
     ];
     return facts.isEmpty
         ? id
@@ -337,10 +335,10 @@ final class LibraryMir(
   late final _objects = _Objects(this);
   late final _closures = _Closures(this);
   late final _declarations = _Declarations(units, standard);
-  final guarded = <Declaration>{};
+  late final _failures = _Failures(this);
 
-  /// The getters of variables that some try statement reads.
-  final caughtGetters = <Declaration>{};
+  /// The text of each error object that a failed check throws, by symbol.
+  Map<String, String> get failures => _failures.texts;
 
   /// The library and static variables that bodies use, by getter.
   final variables = <Declaration, LibraryVariable>{};
@@ -390,7 +388,6 @@ final class LibraryMir(
       }
       if (areas.isNotEmpty) function = _reserveAreas(function, areas);
     }
-    if (builder.guarded) guarded.add(id);
     return function;
   }
 
@@ -414,97 +411,6 @@ final class LibraryMir(
       _declarations.methods[e]?.body,
     _ => _declarations.functions[e]?.functionExpression.body,
   };
-
-  final _nonthrowingLeaves = <ExecutableElement, bool>{};
-
-  bool _localInt(Element? variable, ExecutableElement owner) =>
-      variable is VariableElement &&
-      variable is LocalElement &&
-      variable.enclosingElement == owner &&
-      !variable.isLate &&
-      _int(variable.type);
-
-  // These nodes lower to scalar MIR with no calls, reads of nonlocal state,
-  // or operations that report an exception.
-  bool _nonthrowingLeaf(ExecutableElement e) =>
-      _nonthrowingLeaves.putIfAbsent(e, () {
-        final body = _bodyOf(e);
-        if (body == null ||
-            e.typeParameters.isNotEmpty ||
-            body.isAsynchronous ||
-            body.isGenerator)
-          return false;
-        bool local(Element? v) => _localInt(v, e);
-        // A loop of local word operations needs no exception output area.
-        // This establishes no bound on its work. Scalar scheduling separately
-        // proves termination and independence on the emitted MIR.
-        final pending = <AstNode>[body];
-        while (pending.isNotEmpty) {
-          final node = pending.removeLast();
-          switch (node) {
-            case ExpressionFunctionBody(:final expression) ||
-                ReturnStatement(expression: final expression?) ||
-                ExpressionStatement(:final expression) ||
-                ParenthesizedExpression(:final expression):
-              pending.add(expression);
-            case BlockFunctionBody(:final block):
-              pending.add(block);
-            case Block(:final statements):
-              pending.addAll(statements);
-            case VariableDeclarationStatement(:final variables):
-              pending.add(variables);
-            case VariableDeclarationList(:final variables, isLate: false):
-              for (final variable in variables) {
-                if (!local(variable.declaredFragment?.element) ||
-                    variable.initializer == null) {
-                  return false;
-                }
-                pending.add(variable.initializer!);
-              }
-            case ForStatement(
-              forLoopParts: ForPartsWithDeclarations(
-                :final variables,
-                condition: final test?,
-                :final updaters,
-              ),
-              :final body,
-            ):
-              pending.addAll([variables, test, ...updaters, body]);
-            case AssignmentExpression(
-                  leftHandSide: SimpleIdentifier(),
-                  :final rightHandSide,
-                )
-                when node.operator.lexeme == '=' && local(node.writeElement):
-              pending.add(rightHandSide);
-            case PostfixExpression(operand: SimpleIdentifier())
-                when local(node.writeElement) &&
-                    const {'++', '--'}.contains(node.operator.lexeme):
-            case IntegerLiteral() when _int(node.staticType):
-            case SimpleIdentifier(:final element) when local(element):
-              break;
-            case PrefixExpression(operand: IntegerLiteral(), :final operator)
-                when operator.lexeme == '-' && _int(node.staticType):
-              break;
-            case BinaryExpression(:final leftOperand, :final rightOperand)
-                when node.element?.library.isDartCore == true &&
-                    _int(leftOperand.staticType) &&
-                    _int(rightOperand.staticType) &&
-                    const {
-                      '+',
-                      '-',
-                      '*',
-                      '&',
-                      '==',
-                      '<',
-                    }.contains(node.operator.lexeme):
-              pending.add(leftOperand);
-              pending.add(rightOperand);
-            default:
-              return false;
-          }
-        }
-        return true;
-      });
 }
 
 final class const _OutsideSlice() implements Exception;

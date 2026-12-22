@@ -194,12 +194,11 @@ Each throw passes the bindings at that point to its handler. If checking
 the right operand of an assignment throws, the previous binding survives.
 Only a closure that shares a variable needs a capture slot.
 
-In a closed call, a [wildcard](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.7/wildcard-variables/feature-specification.md#L116-L138)
-in `catch (_)` binds no exception object. The first
-[matching clause](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19195-L19286)
-receives each supported exceptional exit. All exits reaching that wildcard
-share one block. Observing an error object or trace still requires its
-representation.
+A throw inside a try statement of the same body is a jump to the first
+[clause that accepts it](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19264-L19286).
+Clauses test an object only if its class is not known there. All ways out of a
+statement with a `finally` block, whether normal, by a throw or by a jump, meet
+in one copy of that block. A word selects how each goes on.
 
 For a declaration-style `for` loop, the parameters carry the uncaptured
 locals written in the statement. Fallthrough and an unlabelled `continue`
@@ -370,8 +369,7 @@ order. A projection can read that literal directly or through its final local
 binding. In `(f(), g()).$1`, both calls stay in order and a projection reads the
 value from `f()`. The optimizer substitutes that field value for the projection.
 With optimization disabled, lowering copies the selected field. Neither mode
-allocates the record. A program with escaping records or calls with
-unsupported exceptional control flow uses the existing compiler. [Record evaluation and field getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L657-L680)
+allocates the record. [Record evaluation and field getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L657-L680)
 
 A function or class is built once for each choice of the
 [types](pub/dartc_frontend/lib/src/routines.dart) that its type parameters
@@ -407,8 +405,7 @@ context directly. A choice between functions carries a target tag with the
 context. Extracted methods use the receiver as their context. A call binds
 arguments to the selected declaration after evaluating them in source order.
 The same binding operation implements `Function.apply` on literal argument
-collections. Typed handlers can receive an integer thrown across these calls
-or distinguish an invalid argument list from an invalid argument type.
+collections.
 [Capture lifetimes, dispatch and native measurements](https://github.com/medz/dartc/pull/333)
 
 ### General Dart values
@@ -1297,9 +1294,10 @@ which costs no instruction.
 A call with a handler ends its block with `Catch`, which has one edge for a
 return and one for a throw. The call has no value on the second edge, and
 `CaughtObject` reads the general value that was thrown. Nothing runs at the
-call itself, so a call costs the same with a handler. `settleThrows` removes
-the handlers of calls that cannot throw. If none is left in the program, a
-throw reports its value directly.
+call itself, so a call costs the same with a handler.
+[Throws](pub/dartc_optimize/lib/src/throws.dart) removes the handlers of calls
+that cannot throw. A body that no call with a handler leads to reports what it
+throws at once. The error of a failed check is a constant object.
 
 Otherwise `throwObject` looks for each return address in a table of the calls
 with handlers, from the innermost frame outwards. A second table tells which
@@ -1307,7 +1305,7 @@ preserved registers a function saves and where, including the floating-point
 ones, and how large its frame is. Leaving a frame reloads those registers.
 The handler continues with its own registers and stack pointer. If no frame of
 the image has a handler, the value is reported while all frames still exist.
-No throw crosses a frame of C.
+No throw crosses a frame of C, so an export that one can leave is refused.
 
 ### Stack exhaustion
 

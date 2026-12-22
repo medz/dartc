@@ -116,6 +116,10 @@ const _imports = <String, Set<String>>{
   },
 };
 
+/// What the tests of every package can use. The error of a failed check is an
+/// object of a `dart:` library, so even one body needs the libraries.
+const _testImports = {'test/test.dart', 'dartc_sources/dartc_sources.dart'};
+
 const _irImports = <String, Set<String>>{
   'ssa.dart': {},
   'mir.dart': {'ssa.dart'},
@@ -346,7 +350,7 @@ String? _boundary(
   }
   if (path.startsWith('pub/$owner/test/') &&
       directive is ImportDirective &&
-      reference == 'test/test.dart') {
+      _testImports.contains(reference)) {
     return null;
   }
   if (reference == 'dartc/compiler_api.dart' &&

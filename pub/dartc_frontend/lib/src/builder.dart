@@ -48,9 +48,16 @@ final class _Builder(
   final _cells = <Element, _Cell>{};
   _Callback? _callback;
   late final _handles = <Element, _Callback>{};
-  ValueId? _enclosingContext, _context, _exceptionOut;
-  int _inherited = 0;
-  final _handlers = <_ExceptionKind, _Handler>{};
+  ValueId? _enclosingContext, _context;
+
+  /// Where a throw goes, or null if it leaves this body.
+  _Handler? _handler;
+
+  /// The innermost finally block that a jump out of here has to run.
+  _Finally? _finally;
+
+  /// The object that the enclosing catch clause has caught.
+  ValueId? _caught;
 
   /// The innermost node being built, where a refusal stops.
   AstNode? at;
@@ -86,10 +93,6 @@ final class _Builder(
   final _blocks = <_Block>[];
   late _Block _current;
   var _nextValue = 0;
-  bool guarded = false;
-
-  /// The number of try statements around the statement being built.
-  var _tries = 0;
 
   _Block _block([int parameters = 0]) {
     final block = _Block(BlockId(_blocks.length), [
@@ -111,6 +114,23 @@ final class _Builder(
     List<_Kind> types,
   ) {
     _parameters(types);
+    if (_callback?.exceptional case final result?) {
+      final (handler, _) = _guarded(const [], () {
+        _normal(() => _body(body));
+        return true;
+      });
+      if (handler.throws.isNotEmpty) {
+        _handle(handler);
+        _current.cold = true;
+        _end(_number(result));
+      }
+    } else {
+      _body(body);
+    }
+    return _finish(declaration);
+  }
+
+  void _body(FunctionBody body) {
     switch (body) {
       case ExpressionFunctionBody(:final expression):
         if (element == sources.entry) {
@@ -135,7 +155,6 @@ final class _Builder(
         at = body;
         throw const _OutsideSlice();
     }
-    return _finish(declaration);
   }
 
   /// Starts a function that takes values of [types].
@@ -144,10 +163,6 @@ final class _Builder(
     _result = result ?? sources._resultOf(routine);
     _current = _block(types.fold(0, (n, t) => n + t.lanes.length));
     final values = _typed(types, _current.parameters);
-    if (types.lastOrNull case final _CatchMode mode) {
-      _inherited = mode.bits;
-      _exceptionOut = values.last.word;
-    }
     return values;
   }
 
@@ -207,7 +222,15 @@ final class _Builder(
 
   void _finishVoid() => _exit(_null);
 
+  /// Returns [result], after each finally block around the return.
   void _exit(_Typed result) {
+    if (_finally case final scope?) {
+      return _leaveTry(scope, #returns, (value) => _exit(value!), result);
+    }
+    _end(result);
+  }
+
+  void _end(_Typed result) {
     _lastUses();
     _current.end = Return(
       result.lanes.length == 1
@@ -218,13 +241,13 @@ final class _Builder(
 
   /// Ends a path that control cannot reach.
   Never _unreachable() {
-    _exit(_zero(_result));
+    _end(_zero(_result));
     throw const _Abrupt();
   }
 
   /// Ends the path with the service call [last], which does not return.
   void _stop(ValueId last) {
-    _exit(_result.lanes.length == 1 ? .of(_result, last) : _zero(_result));
+    _end(_result.lanes.length == 1 ? .of(_result, last) : _zero(_result));
   }
 
   void _lastUses([int from = 0]) {

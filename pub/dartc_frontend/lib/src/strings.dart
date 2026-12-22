@@ -20,8 +20,7 @@ extension on _Builder {
     };
   }
 
-  void _stringBounds(MirOp test) =>
-      _require(_define(test), .range, 'RangeError', cold: true);
+  void _stringBounds(MirOp test) => _require(_define(test), .range, cold: true);
 
   _Typed _unit(ValueId text, ValueId index) {
     _stringBounds(IntBelow(index, _units(text)));

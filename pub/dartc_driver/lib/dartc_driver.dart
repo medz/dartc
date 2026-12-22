@@ -218,6 +218,7 @@ final class ObjectPlan(
         .where(
           (id) =>
               !selected.containsKey(id) &&
+              id != throwObject &&
               !libraryServices.containsKey(id) &&
               !_code._assets.owns(id),
         )
@@ -316,10 +317,11 @@ final class ObjectPlan(
     Map<Declaration, MirFunction> bodies,
     Map<Declaration, String> exports,
   ) {
-    final missing = _references(
-      bodies,
-      exports.keys,
-    ).where((id) => !bodies.containsKey(id)).firstOrNull;
+    // No throw leaves an entry, so nothing reports one.
+    final missing = _references(bodies, exports.keys)
+        .difference({throwObject, uncaughtObject})
+        .where((id) => !bodies.containsKey(id))
+        .firstOrNull;
     if (missing != null) {
       throw _unbuilt(missing);
     }
@@ -356,6 +358,8 @@ final class ObjectPlan(
     final bodies = _select(roots);
     _checkLibrary(bodies, exports);
     _functions.clear();
+    _code.general = _mir.generalTags;
+    _code.constants = _mir.constants;
     final layout = _bindingLayout(bodies.values);
     final (:total, :pure) = _integerReturns(bodies.values);
     final aliases = contract == null
@@ -370,7 +374,7 @@ final class ObjectPlan(
       returningEntries: linux && !allReturn ? roots.toSet() : const {},
     );
     _code._split(bodies, _mir.layouts);
-    final heap = _heapLayouts(bodies.values, _mir.layouts);
+    final heap = _heapLayouts(bodies.values, _mir.layouts, _mir.generalTags);
     if (heap.isNotEmpty) _nativeExits(bodies);
     final plan = _ExportPlan(
       bodies,

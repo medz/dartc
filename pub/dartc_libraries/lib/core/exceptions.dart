@@ -43,7 +43,8 @@ class FormatException implements Exception {
     var from = 0;
     for (var i = 0; i < at; i++) {
       final unit = text.codeUnitAt(i);
-      final isPairedReturn = unit == 0x0d && text.startsWith('\n', i + 1);
+      final isPairedReturn =
+          unit == 0x0d && i + 1 < text.length && text.codeUnitAt(i + 1) == 0x0a;
       if ((unit == 0x0a || unit == 0x0d) && !isPairedReturn) {
         line++;
         from = i + 1;
@@ -62,8 +63,11 @@ class FormatException implements Exception {
     final last = to - first > 78 ? first + 75 : to;
     final before = first > from ? '...' : '';
     final after = last < to ? '...' : '';
-    final mark = '${' ' * (before.length + at - first)}^\n';
-    return '$where$before${text.substring(first, last)}$after\n$mark';
+    var mark = '^';
+    while (mark.length <= before.length + at - first) {
+      mark = ' $mark';
+    }
+    return '$where$before${text.substring(first, last)}$after\n$mark\n';
   }
 }
 
