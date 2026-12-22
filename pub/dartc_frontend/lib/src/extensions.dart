@@ -67,7 +67,7 @@ extension on _Builder {
       ExtensionOverride(:final typeArgumentTypes?) => typeArgumentTypes,
       _ => extensionTypes(
         e,
-        type ?? source?.staticType ?? _enclosingType,
+        type ?? _testedType(source) ?? _enclosingType,
         library,
       ),
     };
@@ -75,6 +75,13 @@ extension on _Builder {
       for (final t in [...own, ...?types]) scope.resolve(t),
     ]);
   }
+
+  /// The static type of [source], which is not null after a null-aware test.
+  DartType? _testedType(Expression? source) => switch (source?.staticType) {
+    final type? when source == _tested?.source =>
+      library.typeSystem.promoteToNonNull(type),
+    final type => type,
+  };
 
   /// The static type of `this`.
   DartType get _enclosingType => switch (_rootOf(element).enclosingElement) {

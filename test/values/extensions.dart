@@ -143,6 +143,8 @@ void main(List<String> args) {
   print('${Maybe(null).orZero} ${Maybe(n).orZero}');
   final ids = [Id(1), Id(n)];
   print('${ids[1].value} ${ids.last2.next.value}');
+  final few = n > 3 ? [n] : null;
+  print(few?.last2);
   switch (id) {
     case Id(value: final v) when v > 7:
       print('big $v');
