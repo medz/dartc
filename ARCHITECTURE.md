@@ -153,7 +153,7 @@ name the library of each function. [What waits](pub/dartc_libraries/lib/system/w
 reports to one completion port for each isolate. Sockets do so through
 `ProcessSocketNotifications`, which came with Windows 11 and Windows Server
 2022. A shared library gets an import library beside it.
-[Windows test](pub/dartc_command/test/windows_test.dart)
+[Windows test](test/windows_test.dart)
 
 macOS x64, Windows x64, iOS and Android have SSA alone. A program that SSA refuses is refused, since `src/`
 builds for the other three targets only. An image for macOS x64 uses pages of

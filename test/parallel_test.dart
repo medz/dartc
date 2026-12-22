@@ -8,6 +8,7 @@ import 'package:test/test.dart';
 
 import 'support/compile.dart';
 import 'support/observer.dart';
+import 'support/parallel_outputs.dart';
 
 void main() {
   setUpAll(setUpFixtures);
@@ -131,33 +132,12 @@ void main() {
   });
 
   test('independent sums share the work wherever they stand', () async {
-    const sum = '1954913424';
     for (final (options, serial) in policies) {
       final program = await build(
         'test/parallel/contexts.dart',
         options: options,
       );
-      for (final MapEntry(key: name, value: lines) in {
-        'widened': ['[$sum]'],
-        'prefixes': ['match 1', 'false', 'range'],
-        'iterated': ['move 2', sum],
-        'literal':
-            ['if', 'move 2', 'move 1', 'move 0', 'last'] + ['[$sum, 1, 0, 0]'],
-        'broken': ['key', 'move 2', 'move 1', 'error'],
-        'hashed': ['compare', 'true', sum],
-        'keys': ['{1}', '{1, 2}', sum],
-        'text': ['text 1', 'text 2', '<1>$sum <2>'],
-        'drawn': [sum, 'true'],
-        'thrown': [sum, 'true', 'text 3', '<3>'],
-        'yielded': ['step', sum],
-        'awaited': ['caller', 'finally', sum],
-        'streamed': ['step', sum, 'finally'],
-        'paused':
-            ['before', 'step', 'resume', 'step', 'finally', 'resume'] +
-            ['after', 'resume', '[$sum, $sum, 0]'],
-        'zoned': ['> turn', '> $sum', '> next', '> timer'],
-        'ordered': ['between', sum],
-      }.entries) {
+      for (final MapEntry(key: name, value: lines) in contextOutputs.entries) {
         await observe(
           program,
           '${lines.join('\n')}\n',
@@ -169,31 +149,13 @@ void main() {
   });
 
   test('independent loops overlap between the effects of a library', () async {
-    // The loops contribute 1954913424 to each.
-    const sum = 1954913424;
     for (final (options, serial) in policies) {
       final program = await build(
         'test/parallel/services.dart',
         options: options,
       );
-      for (final MapEntry(key: service, value: output) in {
-        'base': '$sum true true',
-        'bytes':
-            '[1, 2, 1, 2, 3, 4, 7, 8]\n'
-            '$sum [1, 2, 10, 11, 12, 13, 14, 15]',
-        'files': '$sum netwo 6\nclosed',
-        'listing': '{$sum} [one, three, two]',
-        'text': '$sum a\u20ac\n1',
-        'json': '[0, a, 1, null] [1, {a: $sum}]\n4',
-        'weak': '$sum true kept',
-        'processes': '$sum sent 0',
-        'sockets': '$sum onetwo',
-        'partial': '$sum true true',
-        'changes': '$sum watched/new 0',
-        'compression': '$sum onetwo\ndamaged',
-        'tracing': '$sum [sum, error]',
-        'throws': '[first, $sum, second] false true',
-      }.entries) {
+      for (final MapEntry(key: service, value: output)
+          in serviceOutputs.entries) {
         await observe(
           program,
           '$output\n',

@@ -10,6 +10,8 @@ import 'package:dartc_command/dartc_command.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
+import 'support/parallel_outputs.dart';
+
 /// Programs that need what no library of Windows exports, `snprintf`, or
 /// arguments.
 const _others = {'foreign.dart', 'packages.dart'};
@@ -33,12 +35,11 @@ const _libraryTests = [
 /// through `src/`. That knows no Windows. Each prints what its `.out` file
 /// holds or nothing.
 void main() {
-  final checkout = Directory('pub').existsSync()
-      ? Directory.current.uri
-      : Directory.current.uri.resolve('../../');
+  final checkout = Directory.current.uri;
   final libraries = StandardLibraries.read(checkout);
 
   _callbacks(checkout, libraries);
+  _parallel(checkout, libraries);
   _libraries(checkout, libraries);
 
   // What these say on the Dart VM, as `test/libraries_test.dart` has it.
@@ -69,7 +70,7 @@ void main() {
     'test/programs',
     'test/suspension',
     'pub/dartc_libraries/test/programs',
-    'pub/dartc_command/test/windows',
+    'test/windows',
   ]) {
     for (final file in Directory.fromUri(
       checkout.resolve('$directory/'),
@@ -125,6 +126,54 @@ void _callbacks(Uri checkout, StandardLibraries libraries) {
   });
 }
 
+/// Programs that share independent work with helpers print the same as others.
+void _parallel(Uri checkout, StandardLibraries libraries) {
+  const n = '24000000';
+  for (final (program, runs) in [
+    (
+      'loops',
+      [
+        ([n, '24000001'], sum),
+        ([n, 'then', '24000001'], '1910840427'),
+        ([n, 'tails', '1000000'], '3634911744'),
+      ],
+    ),
+    (
+      'contexts',
+      [
+        for (final MapEntry(:key, :value) in contextOutputs.entries)
+          ([key, n], value.join('\n')),
+      ],
+    ),
+    (
+      'services',
+      [
+        for (final MapEntry(:key, :value) in serviceOutputs.entries)
+          ([key, n], value),
+      ],
+    ),
+    (
+      'isolates',
+      [
+        ([n], sum),
+        ([n, 'many'], '{$sum}'),
+        ([n, 'exhausted'], sum),
+      ],
+    ),
+  ]) {
+    test('parallel $program', () async {
+      final executable = await _build(
+        libraries,
+        checkout.resolve('test/parallel/$program.dart').toFilePath(),
+        const ['--parallel'],
+      );
+      for (final (arguments, expected) in runs) {
+        await _run(executable, '$expected\n', arguments: arguments);
+      }
+    });
+  }
+}
+
 /// C programs call libraries of every kind, by the names in the import library
 /// if they are shared.
 void _libraries(Uri checkout, StandardLibraries libraries) {
@@ -159,8 +208,11 @@ void _libraries(Uri checkout, StandardLibraries libraries) {
         expect(built, 0, reason: '$told');
         final linked = kind == 'object' ? output : '${work.path}\\$program.lib';
         final executable = '${work.path}\\caller.exe';
+        // The library of GCC for it lacks what is new.
+        final sockets =
+            '${Platform.environment['SystemRoot']}\\System32\\ws2_32.dll';
         final cc = Process.runSync('gcc', [
-          ...['-iquote', work.path, '$sources$caller.c', linked],
+          ...['-iquote', work.path, '$sources$caller.c', linked, sockets],
           ...['-pthread', '-static', '-o', executable],
         ]);
         expect(cc.exitCode, 0, reason: '${cc.stderr}');
@@ -181,21 +233,41 @@ Future<void> _check(
   String path, {
   String expected = '',
   String? directory,
-}) async {
+}) async => _run(
+  await _build(libraries, path, const ['--enable-asserts']),
+  expected,
+  directory: directory,
+);
+
+/// Gives the executable of the program at [path].
+Future<String> _build(
+  StandardLibraries libraries,
+  String path,
+  List<String> options,
+) async {
   final work = Directory.systemTemp.createTempSync('dartc-windows-');
   addTearDown(() => work.deleteSync(recursive: true));
   final executable = '${work.path}\\program.exe';
   final told = StringBuffer();
   final built = await runCommand(
-    [path, '--enable-asserts', '-o', executable],
+    [path, ...options, '-o', executable],
     libraries,
     output: told,
     errors: told,
   );
   expect(built, 0, reason: '$told');
+  return executable;
+}
+
+Future<void> _run(
+  String executable,
+  String expected, {
+  List<String> arguments = const [],
+  String? directory,
+}) async {
   final process = await Process.start(
     executable,
-    const [],
+    arguments,
     workingDirectory: directory,
   );
   final output = process.stdout.transform(utf8.decoder).join();
@@ -205,6 +277,6 @@ Future<void> _check(
   watch.cancel();
   // Only `print` ends its lines as Windows does.
   final printed = (await output).replaceAll('\r\n', '\n');
-  expect(code, 0, reason: '$printed${await errors}');
-  expect(printed, expected);
+  expect(code, 0, reason: '$arguments $printed${await errors}');
+  expect(printed, expected, reason: '$arguments');
 }
