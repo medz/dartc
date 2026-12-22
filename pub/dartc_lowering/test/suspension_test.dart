@@ -17,25 +17,22 @@ const _tag = 7;
   final arguments = blocks.first.parameters.length - 1;
   final values = [for (var i = 0; i < arguments; i++) _v(i)];
   final layouts = <int, InstanceEdges>{};
-  final bodies = splitSuspensions({
-    _maker: MirFunction(
-      _maker,
-      [
-        BasicBlock(_b(0), values, [
-          (_v(9), Activate(_body, values, _tag)),
-        ], Return(_v(9))),
-      ],
-      signature: CallSignature(references: references, returnsReference: true),
-    ),
-    _body: MirFunction(
+  final maker = MirFunction(_maker, [
+    BasicBlock(_b(0), values, [
+      (_v(9), Activate(_body, values, _tag)),
+    ], Return(_v(9))),
+  ], signature: CallSignature(references: references, returnsReference: true));
+  final suspensions = Suspensions([maker], layouts);
+  final body = suspensions.split(
+    MirFunction(
       _body,
       blocks,
       signature: CallSignature(references: {...references, arguments}),
     ),
-  }, layouts);
+  );
   return (
-    body: bodies[_body]!,
-    maker: bodies[_maker]!,
+    body: body,
+    maker: suspensions.expand(maker),
     references: layouts[_tag]!.strong,
   );
 }
@@ -128,7 +125,9 @@ void _oneResumer() {
       ),
     ]);
     expect(references, hasLength(toOne ? 0 : 1));
-    final written = _all<WriteField>(body).last.receiver;
+    final written = _all<WriteField>(body)
+        .firstWhere((write) => write.field == 0)
+        .receiver;
     final passed = body.blocks.first.parameters.last;
     expect(written == passed, toOne);
   }

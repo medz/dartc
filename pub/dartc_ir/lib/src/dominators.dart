@@ -124,6 +124,11 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
       if (p >= header && _dominates(header, p)) p,
   ];
 
+  /// Whether every cycle is one of [loops], so that each has one way in.
+  bool get isReducible => _predecessors.indexed.every(
+    (block) => block.$2.every((p) => p < block.$1 || _dominates(block.$1, p)),
+  );
+
   Set<BlockId> _loop(BlockId header, List<int> pending) {
     final blocks = {header};
     while (pending.isNotEmpty) {

@@ -96,6 +96,82 @@ final class _Leaf(final MirFunction body) {
         );
   });
 
+  late final calls = body.blocks.any(
+    (b) => b.definitions.any((d) => d.$2.effects.calls),
+  );
+
+  /// The fields that the body writes, each with the parameter that has it.
+  late final writes = [
+    for (final b in body.blocks)
+      for (final (_, op) in b.definitions)
+        if (op case WriteField(:final receiver, :final field))
+          if (body.parameters.indexOf(receiver) case final index
+              when index >= 0)
+            (index, field),
+  ];
+
+  final _resumed = <int, ({int field, ValueId call})?>{};
+
+  /// The only call that usually runs, if that resumes the activation in a
+  /// [field] of parameter [index].
+  ({int field, ValueId call})? resumed(int index) => _resumed.putIfAbsent(
+    index,
+    () {
+      final object = body.parameters[index];
+      final ops = body.indexDefinitions();
+      final warm = [
+        for (final b in body.blocks)
+          if (!b.cold)
+            for (final (id, op) in b.definitions)
+              if (op.effects.calls) (id, op),
+      ];
+      if (warm case [(final call, Invoke(:final function, :final arguments))]) {
+        if ((ops[function], ops[arguments.first])
+            case (
+              ReadField(field: 0, :final receiver),
+              ReadField(receiver: final holder, :final field),
+            )
+            when receiver == arguments.first && holder == object) {
+          return (field: field, call: call);
+        }
+      }
+      return null;
+    },
+  );
+
+  /// The body with that of [target] in place of [call], which resumes it. It
+  /// calls nothing, so it throws nothing either.
+  MirFunction resuming(ValueId call, Declaration target, _Leaf resumed) =>
+      _moveBodies(
+        body.withBlocks([
+          for (final b in body.blocks)
+            BasicBlock(
+              b.id,
+              b.parameters,
+              [
+                for (final (id, op) in b.definitions)
+                  (
+                    id,
+                    id == call && op is Invoke
+                        ? StaticCall(
+                            target,
+                            op.arguments,
+                            signature: op.signature,
+                          )
+                        : op,
+                  ),
+              ],
+              switch (b.end) {
+                Catch(call: final caught, :final next) when caught == call =>
+                  Jump(next),
+                final end => end,
+              },
+              cold: b.cold,
+            ),
+        ]),
+        {call: resumed.body},
+      );
+
   static bool _onlyFields(MirOp op, ValueId object) => switch (op) {
     ReadField() || IsNull() => true,
     WriteField(:final value) => value != object,

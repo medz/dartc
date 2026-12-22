@@ -41,6 +41,33 @@ void main() {
     print('${e.message} ${failing.moveNext()}');
   }
   print(_caught().toList());
+  print(_walked([5, 6, 7], 4));
+}
+
+/// Loops over calls that nothing else sees, one of which can fail.
+String _walked(List<int> numbers, int end) {
+  var sum = 0, index = 0;
+  for (final a in _below(end)) {
+    for (final b in _below(a)) {
+      if (b == 2) break;
+      sum = sum * 10 + b;
+    }
+  }
+  try {
+    for (final number in _each(numbers, end)) {
+      sum += number;
+      index++;
+    }
+  } on RangeError {
+    return '$sum $index';
+  }
+  return 'no error';
+}
+
+Iterable<int> _each(List<int> numbers, int end) sync* {
+  for (var i = 0; i < end; i++) {
+    yield numbers[i];
+  }
 }
 
 Iterable<int> _below(int end) sync* {

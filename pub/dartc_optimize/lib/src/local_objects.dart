@@ -4,57 +4,112 @@ extension LocalObjects on LeafInliner {
   /// Puts into [function] what makes an object and what uses it, if only that
   /// keeps the object from being its fields. The bodies take the place of the
   /// calls and of the allocation.
-  MirFunction _inlineLocals(MirFunction function, int maxValues) {
-    final makers = <ValueId, _Leaf>{};
-    final users = <ValueId, Map<ValueId, _Leaf>>{};
-    void drop(ValueId id) {
-      makers.remove(id);
-      users.remove(id);
+  ///
+  /// What stands here then can show another such object. [inlined] has the
+  /// functions that a call before this one took, and each is taken only once,
+  /// so that the calls end.
+  MirFunction inlineLocals(
+    MirFunction function,
+    Set<Declaration> inlined, {
+    required int maxValues,
+  }) {
+    final objects = _LocalObjects(this, function, inlined);
+    final bodies = <ValueId, MirFunction>{};
+    var values = function.valueLimit;
+    for (final calls in objects.found.values) {
+      final size = calls.values.fold(0, (n, leaf) => n + leaf.body.valueLimit);
+      if (values + size > maxValues) continue;
+      values += size;
+      bodies.addAll({for (final e in calls.entries) e.key: e.value.body});
     }
-
+    if (bodies.isEmpty) return function;
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {
-        if (op is NewInstance) users[id] = {};
-        if (op is! StaticCall || block.catches(id)) continue;
-        if (_leaf(op.target) case final maker? when maker.makes) {
-          makers[id] = maker;
-          users[id] = {};
+        if (op is StaticCall && bodies.containsKey(id)) inlined.add(op.target);
+      }
+    }
+    return _moveBodies(function, bodies);
+  }
+}
+
+/// The new objects of [function] that would be only their fields without the
+/// calls that make and use them.
+final class _LocalObjects(
+  final LeafInliner inliner,
+  final MirFunction function,
+  final Set<Declaration> inlined,
+) {
+  late final _ops = function.indexDefinitions();
+
+  /// The bodies for the calls of each such object.
+  final found = <ValueId, Map<ValueId, _Leaf>>{};
+
+  /// What each field of each new object gets, or null if a call or a
+  /// second write can change it.
+  final _written = <_Slot, ValueId?>{};
+
+  this {
+    for (final block in function.blocks) {
+      for (final (id, op) in block.definitions) {
+        switch (op) {
+          case NewInstance():
+            found[id] = {};
+          case StaticCall(:final arguments) when !block.catches(id):
+            final callee = _leaf(op);
+            if (callee == null) continue;
+            if (callee.makes) found[id] = {id: callee};
+            for (final (parameter, field) in callee.writes) {
+              _write((arguments[parameter], field), null);
+            }
+          case WriteField(:final receiver, :final field, :final value):
+            _write((receiver, field), value);
+          default:
         }
       }
     }
-    if (users.isEmpty) return function;
+    if (found.isEmpty) return;
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {
         switch (op) {
           case ReadField() || IsNull():
             break;
           case WriteField(:final value):
-            drop(value);
-          case StaticCall(:final target, :final arguments)
-              when !block.catches(id):
+            found.remove(value);
+          case StaticCall(:final arguments) when !block.catches(id):
             for (final (i, argument) in arguments.indexed) {
-              final uses = users[argument];
+              final uses = found[argument];
               if (uses == null) continue;
-              final callee = _leaf(target);
-              callee != null && callee.uses(i)
-                  ? uses[id] = callee
-                  : drop(argument);
+              final user = _user(op, i);
+              user == null ? found.remove(argument) : uses[id] = user;
             }
           default:
-            op.inputs.forEach(drop);
+            op.inputs.forEach(found.remove);
         }
       }
-      block.end.inputs.forEach(drop);
+      block.end.inputs.forEach(found.remove);
     }
-    final bodies = <ValueId, MirFunction>{};
-    var values = function.valueLimit;
-    for (final MapEntry(key: id, value: uses) in users.entries) {
-      final needed = {...uses, id: ?makers[id]};
-      final size = needed.values.fold(0, (n, leaf) => n + leaf.body.valueLimit);
-      if (values + size > maxValues) continue;
-      values += size;
-      bodies.addAll({for (final e in needed.entries) e.key: e.value.body});
-    }
-    return bodies.isEmpty ? function : _moveBodies(function, bodies);
+  }
+
+  void _write(_Slot slot, ValueId? value) =>
+      _written.update(slot, (_) => null, ifAbsent: () => value);
+
+  _Leaf? _leaf(StaticCall call) =>
+      inlined.contains(call.target) ? null : inliner._leaf(call.target);
+
+  /// The body for [call] if that only uses the fields of argument [index].
+  _Leaf? _user(StaticCall call, int index) {
+    final callee = _leaf(call);
+    if (callee == null || callee.uses(index)) return callee;
+    final resumed = callee.resumed(index);
+    if (resumed == null) return null;
+    // Only the object holds the activation, and both stay as they are made.
+    final activation = _written[(call.arguments[index], resumed.field)];
+    if (_ops[activation] is! NewInstance) return null;
+    final target = _ops[_written[(activation!, 0)]];
+    if (target is! FunctionReference) return null;
+    final body = inliner._leaf(target.target);
+    if (body == null || !body.uses(0) || body.calls) return null;
+    final whole = _Leaf(callee.resuming(resumed.call, target.target, body));
+    return whole.uses(index) ? whole : null;
   }
 }

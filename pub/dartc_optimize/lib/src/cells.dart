@@ -358,23 +358,29 @@ final class _CaptureFlow(
     );
   }
 
+  /// Keeps a parameter only where paths merge different values. One less can
+  /// leave another a single value, so this goes on until none goes.
   void merge() {
-    // A branch with no store forwards the same name along both arms.
-    // Keep a parameter only where paths merge different values.
-    for (final b in body.blocks) {
-      final inputs = incoming[b.id];
-      if (inputs == null) continue;
-      final parents = predecessors[b.id]!;
-      if (parents.length > 1 && parents.any((p) => p.id.index >= b.id.index)) {
-        continue;
+    ValueId use(ValueId value) {
+      for (var v = aliases[value]; v != null; v = aliases[value]) {
+        value = v;
       }
-      for (final MapEntry(key: field, :value) in inputs.entries) {
-        final names = <ValueId>{};
-        for (final p in parents) {
-          final name = stores[p.id]![field] ?? incoming[p.id]![field]!;
-          names.add(aliases[name] ?? name);
+      return value;
+    }
+
+    for (var changed = true; changed;) {
+      changed = false;
+      for (final MapEntry(key: block, value: inputs) in incoming.entries) {
+        for (final MapEntry(key: field, :value) in inputs.entries) {
+          if (aliases.containsKey(value)) continue;
+          final others = {
+            for (final p in predecessors[block]!)
+              use(stores[p.id]![field] ?? incoming[p.id]![field]!),
+          }..remove(value);
+          if (others.length != 1) continue;
+          aliases[value] = others.single;
+          changed = true;
         }
-        if (names.length == 1) aliases[value] = names.single;
       }
     }
   }

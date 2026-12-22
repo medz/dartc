@@ -226,9 +226,28 @@ void _doubles() {
 void _facts() {
   test('doubles are computed, except a NaN', _doubles);
   test('a literal is not null, and a branch to one place is a jump', _null);
+  test('a literal that every way into a join makes is known there', _joined);
   test('the class of a value is read once and decides later tests', _tags);
   test('the class of a new object decides a range of tags', _made);
   test('the distance of two words from a third is known', _distance);
+}
+
+void _joined() {
+  final f = MirFunction(_name, [
+    BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
+    BasicBlock(b(1), [], [
+      (v(1), StaticCall(_call, const [])),
+      (v(2), IntLiteral(1)),
+    ], Jump(Edge(b(3), [v(1), v(2)]))),
+    BasicBlock(b(2), [], [
+      (v(3), IntLiteral(1)),
+    ], Jump(Edge(b(3), [v(0), v(3)]))),
+    BasicBlock(b(3), [v(4), v(5)], [], Branch(v(5), Edge(b(4)), Edge(b(5)))),
+    BasicBlock(b(4), [], [], Return(v(4))),
+    BasicBlock(b(5), [], [], Return(v(0))),
+  ]).optimize();
+  final branches = f.blocks.map((b) => b.end).whereType<Branch>();
+  expect(branches.single.condition, v(0));
 }
 
 void _made() {

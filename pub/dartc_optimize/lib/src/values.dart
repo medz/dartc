@@ -33,6 +33,9 @@ final class _Numbers(final MirFunction _body) {
   late final _graph = _LoopGraph(_body);
   final _names = <ValueId, ValueId>{};
   final _ops = <ValueId, MirOp>{};
+
+  /// The parameters that are literals.
+  final _literals = <ValueId, MirOp>{};
   final _first = <_Expression, List<(BlockId, ValueId)>>{};
 
   /// A comparison that an earlier block has made. It is made again, since a
@@ -57,22 +60,37 @@ final class _Numbers(final MirFunction _body) {
     }
   }
 
-  /// A parameter that every edge gives the same value is that value.
+  /// A parameter that every edge gives the same value is that value. If each
+  /// makes the same literal, the parameter's block makes it instead.
   void _dropParameters() {
     for (var again = true; again;) {
       again = false;
       for (final b in _body.blocks.skip(1)) {
         for (final p in b.parameters) {
-          if (_names.containsKey(p)) continue;
+          if (_names.containsKey(p) || _literals.containsKey(p)) continue;
           final sources = {
             for (final v in _graph.arguments[p] ?? const <ValueId>[]) _use(v),
           }..remove(p);
-          if (sources.length != 1) continue;
-          _names[p] = sources.single;
+          if (sources.length == 1) {
+            _names[p] = sources.single;
+          } else if (_sameLiteral(sources) case final literal?) {
+            _literals[p] = literal;
+          } else {
+            continue;
+          }
           changed = again = true;
         }
       }
     }
+  }
+
+  MirOp? _sameLiteral(Set<ValueId> values) {
+    final ops = [for (final v in values) _literals[v] ?? _graph.ops[v]];
+    final first = ops.firstOrNull;
+    return (first is IntLiteral || first is NullLiteral) &&
+            ops.every((op) => op?.form == first!.form)
+        ? first
+        : null;
   }
 
   ValueId _use(ValueId v) {
@@ -94,6 +112,9 @@ final class _Numbers(final MirFunction _body) {
       }
     }
     final definitions = _definitions[id] = [];
+    for (final p in block.parameters) {
+      if (_literals[p] case final literal?) _define(definitions, p, literal);
+    }
     for (final (v, op) in block.definitions) {
       _define(definitions, v, op.withInputs(_use));
     }
@@ -350,10 +371,13 @@ final class _Numbers(final MirFunction _body) {
   static double _doubleOf(int bits) => (_word..setInt64(0, bits)).getFloat64(0);
   static int _bitsOf(double value) => (_word..setFloat64(0, value)).getInt64(0);
 
+  bool _isKept(ValueId parameter) =>
+      !_names.containsKey(parameter) && !_literals.containsKey(parameter);
+
   MirFunction result() {
     final kept = {
       for (final b in _body.blocks)
-        b.id: [for (final p in b.parameters) !_names.containsKey(p)],
+        b.id: [for (final p in b.parameters) _isKept(p)],
     };
     Transfer renamed(Transfer end) => mapTransfer(end, _use).mapEdges(
       (e) => Edge(e.block, [
@@ -365,7 +389,7 @@ final class _Numbers(final MirFunction _body) {
       for (final b in _body.blocks)
         if (_definitions[b.id] case final definitions?)
           b.changed(
-            parameters: b.parameters.where((p) => !_names.containsKey(p)),
+            parameters: b.parameters.where(_isKept),
             definitions: [
               for (final (v, op) in definitions) (v, op.withInputs(_use)),
             ],

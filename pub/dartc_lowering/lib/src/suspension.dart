@@ -4,81 +4,55 @@ part of '../dartc_lowering.dart';
 // that suspends has a state: the number of the [Suspend] it stopped at.
 const _resumeField = 0, _stateField = 1;
 
-/// Splits each body that an [Activate] names at its suspensions. What goes
+/// Splits the bodies that an [Activate] names at their suspensions. What goes
 /// on is one function of the activation and of what the resumer passes. It
 /// starts with a choice by the state, then reads from the activation what
 /// the rest of the body uses.
 ///
 /// [layouts] gets the fields that the collector follows, by class tag.
-Map<Declaration, MirFunction> splitSuspensions(
-  Map<Declaration, MirFunction> bodies,
-  Map<int, InstanceEdges> layouts,
+final class Suspensions(
+  Iterable<MirFunction> bodies,
+  final Map<int, InstanceEdges> layouts,
 ) {
-  final activated = {
-    for (final body in bodies.values)
+  final Map<Declaration, int> _tags = {
+    for (final body in bodies)
       for (final block in body.blocks)
         for (final (_, op) in block.definitions)
           if (op case Activate(:final target, :final classTag))
             target: classTag,
   };
-  if (activated.isEmpty) return bodies;
-  final splits = {
-    for (final MapEntry(key: id, value: tag) in activated.entries)
-      id: _Split(bodies[id]!, tag),
-  };
-  for (final split in splits.values) {
-    layouts[split.classTag] = (strong: split.references, weak: null);
-  }
-  return bodies.map((id, body) {
-    final whole = splits[id]?.resumed ?? body;
-    return MapEntry(id, _activations(whole, splits));
-  });
-}
+  final _splits = <Declaration, _Split>{};
 
-/// Writes out each [Activate] in [body].
-MirFunction _activations(MirFunction body, Map<Declaration, _Split> splits) {
-  if (!body.blocks.any((b) => b.definitions.any((d) => d.$2 is Activate))) {
-    return body;
+  /// What [body] is, which nothing may change any more, once it is split.
+  MirFunction split(MirFunction body) {
+    final tag = _tags[body.declaration];
+    if (tag == null || _splits.containsKey(body.declaration)) return body;
+    final split = _splits[body.declaration] = _Split(body, tag);
+    layouts[tag] = (strong: split.references, weak: null);
+    return split.resumed;
   }
-  var next = body.valueLimit;
-  final blocks = <BasicBlock<MirOp>>[];
-  for (final b in body.blocks) {
-    final definitions = <(ValueId, MirOp)>[];
-    for (final (id, op) in b.definitions) {
-      if (op is! Activate) {
-        definitions.add((id, op));
-        continue;
-      }
-      final split = splits[op.target]!;
-      void write(int field, ValueId value, {bool reference = false}) =>
-          definitions.add((
-            ValueId(next++),
-            WriteField(
-              id,
-              field,
-              value,
-              reference: reference,
-              size: split.size,
-            ),
-          ));
-      final entry = ValueId(next++), start = ValueId(next++);
-      definitions
-        ..add((id, NewInstance(op.classTag, split.size, storage: .heap)))
-        ..add((entry, FunctionReference(op.target)));
-      write(_resumeField, entry);
-      if (split.suspends) {
-        definitions.add((start, IntLiteral(0)));
-        write(_stateField, start);
-      }
-      for (final (i, value) in op.arguments.indexed) {
-        if (split.slots[split.body.parameters[i]] case final slot?) {
-          write(slot, value, reference: split.references.contains(slot));
-        }
-      }
+
+  /// Writes out each [Activate] in [body] whose target is split.
+  MirFunction expand(MirFunction body) {
+    bool isKnown(MirOp op) => op is Activate && _splits.containsKey(op.target);
+    if (!body.blocks.any((b) => b.definitions.any((d) => isKnown(d.$2)))) {
+      return body;
     }
-    blocks.add(b.changed(definitions: definitions));
+    var next = body.valueLimit;
+    ValueId fresh() => ValueId(next++);
+    return body.withBlocks([
+      for (final b in body.blocks)
+        b.changed(
+          definitions: [
+            for (final (id, op) in b.definitions)
+              if (op is Activate && isKnown(op))
+                ..._splits[op.target]!.activation(id, op, fresh)
+              else
+                (id, op),
+          ],
+        ),
+    ]);
   }
-  return body.withBlocks(blocks);
 }
 
 /// Where a body goes on after a [Suspend]: at [block], where [passed] is the
@@ -272,6 +246,36 @@ final class _Split(final MirFunction body, final int classTag) {
     size = next;
   }
 
+  /// Makes the object [id] that [call] is, with new names from [fresh].
+  Iterable<(ValueId, MirOp)> activation(
+    ValueId id,
+    Activate call,
+    ValueId Function() fresh,
+  ) sync* {
+    (ValueId, MirOp) write(int field, ValueId value) => (
+      fresh(),
+      WriteField(
+        id,
+        field,
+        value,
+        reference: references.contains(field),
+        size: size,
+      ),
+    );
+    final entry = fresh();
+    yield (id, NewInstance(call.classTag, size, storage: .heap));
+    yield (entry, FunctionReference(call.target));
+    yield write(_resumeField, entry);
+    if (suspends) {
+      final start = fresh();
+      yield (start, IntLiteral(0));
+      yield write(_stateField, start);
+    }
+    for (final (i, value) in call.arguments.indexed) {
+      if (slots[body.parameters[i]] case final slot?) yield write(slot, value);
+    }
+  }
+
   /// The function that goes on with an activation.
   late final MirFunction resumed = _Resumer(this).build();
 }
@@ -300,7 +304,7 @@ final class _Resumer(final _Split split) {
     final body = split.body, signature = body.signature;
     return MirFunction(
       body.declaration,
-      [..._entry(), for (final b in split._blocks) _renamed(b)],
+      _ordered([..._entry(), for (final b in split._blocks) _renamed(b)]),
       signature: CallSignature(
         references: const {0, 1},
         returnsDouble: signature.returnsDouble,
@@ -308,6 +312,23 @@ final class _Resumer(final _Split split) {
         resultLanes: signature.resultLanes,
       ),
     );
+  }
+
+  /// [blocks] with new numbers, so that only a loop leads to an earlier one.
+  static Iterable<BasicBlock<MirOp>> _ordered(List<BasicBlock<MirOp>> blocks) {
+    final order = Dominators(blocks).order;
+    final names = {for (final (i, id) in order.indexed) id: BlockId(i)};
+    final byId = {for (final b in blocks) b.id: b};
+    return [
+      for (final b in order.map((id) => byId[id]!))
+        BasicBlock(
+          names[b.id]!,
+          b.parameters,
+          b.definitions,
+          mapTransfer(b.end, (v) => v, (id) => names[id]!),
+          cold: b.cold,
+        ),
+    ];
   }
 
   MirOp _field(int slot) => ReadField(

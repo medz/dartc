@@ -273,13 +273,14 @@ final class LeafInliner(
   /// call needs, and then what the loops call.
   MirFunction inline(MirFunction function, {required int maxValues}) =>
       _inlineRepeated(
-        _inlineLocals(
+        inlineLocals(
           _inline(
             _endFailures(_named(function), _failing),
             maxValues,
             (call) => _leaf(call.target),
           ),
-          maxValues,
+          {},
+          maxValues: maxValues,
         ),
         maxValues,
       );

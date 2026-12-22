@@ -23,7 +23,7 @@ void main() {
             b(1),
             [v(2), v(3)],
             [],
-            Branch(v(2), Edge(b(2)), Edge(b(6))),
+            Branch(v(2), Edge(b(2)), Edge(b(7))),
           ),
           BasicBlock(b(2), [], [
             (v(4), IntLiteral(mask)),
@@ -43,9 +43,16 @@ void main() {
             b(5),
             [v(12)],
             [(v(13), IntLiteral(1)), (v(14), IntSubtract(v(2), v(13)))],
-            Jump(Edge(b(1), [v(14), v(12)])),
+            Jump(Edge(b(6), [v(14), v(12)])),
           ),
-          BasicBlock(b(6), [], [], Return(v(3))),
+          // The choice goes on through another join.
+          BasicBlock(
+            b(6),
+            [v(15), v(16)],
+            [],
+            Jump(Edge(b(1), [v(15), v(16)])),
+          ),
+          BasicBlock(b(7), [], [], Return(v(3))),
         ],
       ).lower();
       final ops = f.indexDefinitions();

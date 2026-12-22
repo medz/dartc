@@ -273,14 +273,24 @@ final class _Codegen(
   }
 
   /// Optimizes each function after those it calls, so that an inlined body
-  /// is the one that would run. Keep declaration order when inlining removes
-  /// unreachable callees. A [named] body stays a function of its own.
+  /// is the one that would run. A body that suspends is split as soon as
+  /// nothing changes it any more, so its callers see what a call of it keeps.
+  /// Keep declaration order when inlining removes unreachable callees. A
+  /// [named] body stays a function of its own.
   void _prepare(
     Iterable<Declaration> roots,
-    Map<Declaration, MirFunction> bodies, {
+    Map<Declaration, MirFunction> bodies,
+    Map<int, InstanceEdges> layouts, {
     Set<Declaration> named = const {},
     Set<Declaration> returningEntries = const {},
   }) {
+    final suspensions = Suspensions(bodies.values, layouts);
+    MirFunction split(MirFunction body) {
+      final next = suspensions.split(body);
+      _signatures?[next.declaration] = next.parameters.length;
+      return next;
+    }
+
     if (simplifies) {
       final inliner = LeafInliner(
         bodies,
@@ -289,21 +299,29 @@ final class _Codegen(
         plansThreads: parallel.maximum != 0,
       );
       for (final id in _calleesFirst(bodies, roots)) {
-        final body = bodies[id]!;
-        final next = inliner.inline(body, maxValues: _maxInlined);
-        if (!identical(next, body)) {
-          _verifyMir(next, .libraryOptimization, closed: true);
-        }
-        final optimized = dissolveObjects(
-          readConstantFields(next, _constantField),
-          maxValues: _maxInlined,
-        ).optimize(addShift: target.architecture == .arm64 ? 63 : 3);
-        if (!identical(next, optimized)) {
-          _verifyMir(optimized, .functionOptimization, closed: true);
-        }
-        inliner.update(optimized);
+        final body = suspensions.expand(bodies[id]!);
+        var next = inliner.inline(body, maxValues: _maxInlined);
+        final inlined = <Declaration>{};
+        MirFunction whole;
+        do {
+          if (!identical(next, body)) {
+            _verifyMir(next, .libraryOptimization, closed: true);
+          }
+          whole = _optimized(next);
+          next = inliner.inlineLocals(whole, inlined, maxValues: _maxInlined);
+        } while (!identical(next, whole));
+        final rest = suspensions.expand(split(whole));
+        // A way into the middle of a loop leaves it nothing to be found by.
+        final changed = !identical(rest, whole);
+        inliner.update(
+          changed && rest.dominators.isReducible ? _optimized(rest) : rest,
+        );
       }
+    } else {
+      bodies.updateAll((_, body) => split(body));
     }
+    // A cycle can lead from a body to what makes a call of it.
+    bodies.updateAll((_, body) => suspensions.expand(body));
     void prune() {
       final live = _references(bodies, roots);
       bodies.removeWhere((id, _) => !live.contains(id));
@@ -319,6 +337,17 @@ final class _Codegen(
     prune();
   }
 
+  MirFunction _optimized(MirFunction body) {
+    final optimized = dissolveObjects(
+      readConstantFields(body, _constantField),
+      maxValues: _maxInlined,
+    ).optimize(addShift: target.architecture == .arm64 ? 63 : 3);
+    if (!identical(body, optimized)) {
+      _verifyMir(optimized, .functionOptimization, closed: true);
+    }
+    return optimized;
+  }
+
   ConstantField? _constantField(String symbol, int field) {
     final data = constants[symbol];
     // Code for objects of other classes reads fields that this one has not.
@@ -331,21 +360,6 @@ final class _Codegen(
       reference: reference,
       text: reference == null ? null : constants[reference]?.text,
     );
-  }
-
-  /// Splits the bodies that suspend, once nothing changes them any more.
-  void _split(
-    Map<Declaration, MirFunction> bodies,
-    Map<int, InstanceEdges> layouts,
-  ) {
-    final split = splitSuspensions(bodies, layouts);
-    if (identical(split, bodies)) return;
-    for (final body in split.values) {
-      if (identical(body, bodies[body.declaration])) continue;
-      _signatures?[body.declaration] = body.parameters.length;
-      bodies[body.declaration] = body;
-    }
-    _verifyPrepared(split.values);
   }
 }
 

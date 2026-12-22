@@ -246,8 +246,12 @@ final class ObjectPlan(
     _code.constants = .of(_mir.constants);
     _code.labels = _mir.labels;
     final hasIsolates = _mir.startsIsolates;
-    _code._prepare([root], selected, named: _named(selected.keys, contract));
-    _code._split(selected, _mir.layouts);
+    _code._prepare(
+      [root],
+      selected,
+      _mir.layouts,
+      named: _named(selected.keys, contract),
+    );
     final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
     // A listener only posts a message, which runs outside the foreign call.
     if (heap.isNotEmpty &&
@@ -432,10 +436,10 @@ final class ObjectPlan(
     _code._prepare(
       roots,
       bodies,
+      _mir.layouts,
       named: _named(bodies.keys, contract),
       returningEntries: linux && !allReturn ? roots.toSet() : const {},
     );
-    _code._split(bodies, _mir.layouts);
     final heap = _heapLayouts(bodies.values, _mir.layouts, _mir.generalTags);
     if (heap.isNotEmpty) _nativeExits(bodies);
     final plan = _ExportPlan(

@@ -122,17 +122,30 @@ extension on _Lowering {
     return null;
   }
 
-  // A decision whose result is carried to the next iteration can run in
-  // parallel with the arithmetic of this one.
-  Set<BlockId> get _carriedJoins => {
-    for (final b in _blocks)
-      if (b.parameters case [final p])
-        if (b.end case Jump(:final edge)
-            when edge.block.index < b.id.index &&
-                edge.arguments.contains(p) &&
-                !b.definitions.any((d) => d.$2.inputs.contains(p)))
-          b.id,
-  };
+  /// The joins whose only parameter goes on to the next iteration as it is. The
+  /// decision there can run in parallel with the arithmetic of this one.
+  Set<BlockId> get _carriedJoins {
+    final sources = <ValueId, List<ValueId>>{};
+    final pending = <ValueId>[];
+    final parameters = {for (final b in _blocks) b.id: b.parameters};
+    for (final b in _blocks) {
+      for (final edge in b.end.edges) {
+        if (edge.block.index <= b.id.index) pending.addAll(edge.arguments);
+        for (final (i, p) in parameters[edge.block]!.indexed) {
+          (sources[p] ??= []).add(edge.arguments[i]);
+        }
+      }
+    }
+    final carried = <ValueId>{};
+    while (pending.isNotEmpty) {
+      final v = pending.removeLast();
+      if (carried.add(v)) pending.addAll(sources[v] ?? const []);
+    }
+    return {
+      for (final b in _blocks)
+        if (b.parameters case [final p] when carried.contains(p)) b.id,
+    };
+  }
 
   /// Whether both this arm and its alternative can run on every path. Two
   /// steps of arithmetic take less time than a mispredicted branch. A shift
