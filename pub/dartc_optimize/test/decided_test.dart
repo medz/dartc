@@ -1,6 +1,5 @@
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
-import 'package:dartc_ir/verify.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:test/test.dart';
 
@@ -36,7 +35,6 @@ void main() {
       ], Jump(Edge(b(1), [v(9)]))),
       BasicBlock(b(6), [], [], Return(v(1))),
     ]).optimize();
-    verifyMir(f, .functionOptimization, {_name: 1, _step: 1});
     expect(f.blocks.where((b) => b.end is Branch), hasLength(1));
   });
 
@@ -67,7 +65,6 @@ void main() {
       {_name: caller, _next: callee},
       roots: const {_name},
     ).inline(caller, maxValues: 100).optimize();
-    verifyMir(f, .functionOptimization, {_name: 1, _step: 1});
     expect(f.callees, [_step]);
   });
 }

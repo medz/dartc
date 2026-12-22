@@ -74,8 +74,13 @@ MirFunction _moveBodies(
     }
     end(block.end);
   }
+  return function.withBlocks(_numbered(blocks));
+}
+
+/// [blocks] by the numbers of their places.
+List<BasicBlock<MirOp>> _numbered(List<BasicBlock<MirOp>> blocks) {
   final order = {for (final (i, b) in blocks.indexed) b.id: BlockId(i)};
-  return function.withBlocks([
+  return [
     for (final b in blocks)
       BasicBlock(
         order[b.id]!,
@@ -84,5 +89,5 @@ MirFunction _moveBodies(
         mapTransfer(b.end, (v) => v, (id) => order[id]!),
         cold: b.cold,
       ),
-  ]);
+  ];
 }
