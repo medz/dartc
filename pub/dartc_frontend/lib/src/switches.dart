@@ -2,16 +2,20 @@ part of '../dartc_frontend.dart';
 
 /// The statements that one or more cases of a switch share.
 final class _Body(final List<SwitchMember> members) {
-  /// The variables that every pattern in front of the statements binds.
-  late final Set<Element> bound = members
-      .map((m) {
-        final reads = _PatternReads();
-        if (m is SwitchPatternCase) {
-          reads.visit(m.guardedPattern.pattern, _matchedValue);
-        }
-        return reads.variables;
-      })
-      .reduce((a, b) => a.intersection(b));
+  /// The variables that every pattern in front of the statements binds. The
+  /// statements after a label can use none.
+  /// [Shared cases](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2380-L2381)
+  late final Set<Element> bound = labelled
+      ? const {}
+      : members
+            .map((m) {
+              final reads = _PatternReads();
+              if (m is SwitchPatternCase) {
+                reads.visit(m.guardedPattern.pattern, _matchedValue);
+              }
+              return reads.variables;
+            })
+            .reduce((a, b) => a.intersection(b));
   final entries = <_Way>[];
   bool get labelled => members.any((m) => m.labels.isNotEmpty);
 

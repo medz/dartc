@@ -247,6 +247,11 @@ extension on _Builder {
     if (found == null && _declares(c.element, message)) {
       throw const _OutsideSlice();
     }
+    // Without type arguments each type parameter stands for its bound.
+    if (found != null &&
+        found.routine.element.typeParameters.length != message.types.length) {
+      throw const _OutsideSlice();
+    }
     return found != null &&
             (message.access != .method || _applies(found.routine.element, args))
         ? found

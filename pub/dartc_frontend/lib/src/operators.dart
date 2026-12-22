@@ -12,6 +12,9 @@ extension on _Builder {
         return _booleanValue(node);
       case '??':
         return _ifNull(node);
+      case '+' when executable && node.staticType!.isDartCoreString:
+        final text = node.computeConstantValue()?.value?.toStringValue();
+        if (text != null) return _text(text);
     }
     final own = node.leftOperand;
     final left = _receiver(own), right = _expression(node.rightOperand);
