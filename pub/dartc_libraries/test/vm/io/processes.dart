@@ -133,6 +133,10 @@ Future<void> detached() async {
   final alone = await Process.start('sleep', ['0'], mode: .detached);
   assert(alone.pid > 0);
   assert(await fails<StateError>(() async => alone.stdout));
+  // Its end is noticed too, and then no signal reaches it.
+  while (alone.kill()) {
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
 }
 
 Future<void> pipes() async {
