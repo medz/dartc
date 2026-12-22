@@ -13,6 +13,7 @@ Future<void> main() async {
   await one(File('$path/one')..createSync());
   await tree(Directory('$path/tree')..createSync());
   await endings(Directory('$path/endings')..createSync());
+  await pending(Directory('$path/pending')..createSync());
   await descriptors(Directory('$path/descriptors')..createSync());
   root.deleteSync(recursive: true);
   exitCode = 0;
@@ -115,6 +116,19 @@ Future<void> endings(Directory directory) async {
   } on PathNotFoundException catch (error) {
     assert(error.path == inner.path);
   }
+}
+
+/// A subscription that is over gets nothing, not even what already happened.
+Future<void> pending(Directory directory) async {
+  final seen = <FileSystemEvent>[];
+  final subscription = directory.watch().listen(seen.add);
+  final events = StreamIterator(directory.watch());
+  final created = events.until((event) => event is FileSystemCreateEvent);
+  File('${directory.path}/a').createSync();
+  await subscription.cancel();
+  assert((await created).path == '${directory.path}/a');
+  assert(seen.isEmpty);
+  await events.cancel();
 }
 
 /// A watch that nobody listens to holds nothing, and can start again.

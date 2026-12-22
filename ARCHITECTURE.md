@@ -1204,6 +1204,29 @@ the heap, it can emit a call to an allocation helper in `dartc_runtime`.
 The language requires the closure to observe its captured variable. The choice
 of storage belongs to the compiler. [Dart specification, function closurization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13694-L13701)
 
+### Libraries
+
+The libraries in `dartc_libraries` are Dart code that is compiled with the
+program, so an image holds only what the program reaches. `Uri.base` reads the
+current directory and needs none of `dart:io`. A program that reads files has
+no code for processes, sockets, changes of files or compression. The waiting
+for events takes what else it waits for as a function, because a class that
+alone implements a type is code of every program that names the type.
+[Which program needs which service](test/libraries_test.dart)
+
+UTF-8 is read in [one place](pub/dartc_libraries/lib/utf8.dart), for
+`dart:convert` and for the names and texts of the system. `AsciiCodec` finds
+its first other byte there too. The formats of `dart:io` compression are Dart
+code without a library of the host.
+
+No tool can attach to a program to record a timeline. Tracing is therefore
+never active: `Timeline.timeSync` calls its function and gives what that gives
+or throws, and the other events of `Timeline` leave no code.
+
+What `src/sdk/native` implements of a library retires with `src/`. A program
+has all of its library code from the compiler that builds it, so that no
+caller moves from one to the other alone.
+
 ### Heap and collection
 
 A reference can remain live in the caller while another function allocates,

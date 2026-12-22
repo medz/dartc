@@ -135,7 +135,7 @@ Future<void> detached() async {
   assert(await fails<StateError>(() async => alone.stdout));
   // Its end is noticed too, and then no signal reaches it.
   while (alone.kill()) {
-    await Future<void>.delayed(const Duration(milliseconds: 1));
+    await Process.run('true', []);
   }
 }
 

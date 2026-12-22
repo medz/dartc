@@ -34,7 +34,7 @@ final _enable = cf.foundation
 
 /// The run loop of the thread, through which macOS tells of changes without
 /// another thread. It waits for the queue of the program too.
-final class _RunLoop() implements SharedWait {
+final class _RunLoop() {
   static final instance = _RunLoop();
 
   static final int mode = cf.constant(cf.foundation, 'kCFRunLoopDefaultMode');
@@ -47,7 +47,7 @@ final class _RunLoop() implements SharedWait {
   int _queue = 0;
 
   void add(_EventStream stream) {
-    if (_streams.isEmpty) SharedWait.begin(this);
+    if (_streams.isEmpty) beginSharedWait(_wait);
     _enter();
     _streams.add(stream);
     stream.schedule(_loop);
@@ -55,7 +55,7 @@ final class _RunLoop() implements SharedWait {
 
   void remove(_EventStream stream) {
     _streams.remove(stream);
-    if (_streams.isEmpty) SharedWait.end();
+    if (_streams.isEmpty) endSharedWait();
   }
 
   /// Moves to the loop of this thread, which may be another one each time that
@@ -75,8 +75,7 @@ final class _RunLoop() implements SharedWait {
     }
   }
 
-  @override
-  void wait(int queue, int nanoseconds) {
+  void _wait(int queue, int nanoseconds) {
     _enter();
     if (_queue == 0) _queue = _makeDescriptor(0, queue, 0, _nothing, 0);
     final source = _makeDescriptorSource(0, _queue, 0);

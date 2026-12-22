@@ -72,7 +72,7 @@ final class ByteBuffer._(final Bytes _bytes, final bool _readOnly) {
       other is ByteBuffer && identical(_bytes, other._bytes);
 
   @override
-  int get hashCode => identityHashCode(_bytes);
+  int get hashCode => addressOf(_bytes);
 
   /// How many elements of [size] bytes a view from [offset] holds: [length],
   /// or as many as fit.

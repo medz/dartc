@@ -28,23 +28,20 @@ abstract class Watcher(final int file) {
   void onWritable();
 }
 
-/// Waits for the queue of events together with something that a queue cannot
-/// wait for.
-abstract interface class SharedWait() {
-  /// Waits until [queue] has an event or the other thing happened, but no longer
-  /// than [nanoseconds] unless it is negative.
-  void wait(int queue, int nanoseconds);
+/// Waits until [queue] has an event or something that a queue cannot wait for
+/// happened, but no longer than [nanoseconds] unless it is negative. A function
+/// and no class, since only a program that names one has its code.
+typedef SharedWait = void Function(int queue, int nanoseconds);
 
-  /// Lets [wait] do the waiting of the program, which goes on until
-  /// [end].
-  static void begin(SharedWait wait) => _Poller.instance
-    .._shared = wait
-    ..begin();
+/// Lets [wait] do the waiting of the program, which goes on until
+/// [endSharedWait].
+void beginSharedWait(SharedWait wait) => _Poller.instance
+  .._shared = wait
+  ..begin();
 
-  static void end() => _Poller.instance
-    .._shared = null
-    ..end();
-}
+void endSharedWait() => _Poller.instance
+  .._shared = null
+  ..end();
 
 /// Keeps the program waiting for events until [letProgramEnd].
 void holdProgram() => _Poller.instance.begin();
@@ -108,7 +105,7 @@ final class _Poller._() extends EventSource {
   @override
   void poll(int nanoseconds) {
     final shared = _shared;
-    shared?.wait(_queue, nanoseconds);
+    shared?.call(_queue, nanoseconds);
     final count = _events.wait(_queue, shared == null ? nanoseconds : 0);
     for (var i = 0; i < count; i++) {
       final (slot, isReadable, isWritable) = _events.at(i);

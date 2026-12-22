@@ -146,6 +146,13 @@ void relative(Directory home) {
   assert(File('here').absolute.path == '${Directory.current.path}/here');
   final temporary = Directory('').createTempSync('rel');
   assert(!temporary.isAbsolute && temporary.existsSync());
+  // The base is that of the moment.
+  final outer = Uri.base;
+  Directory.current = temporary;
+  assert(Uri.base == Uri.directory(Directory.current.path));
+  assert('${Uri.base}' == '$outer${temporary.path}/');
+  Directory.current = '..';
+  assert(Uri.base == outer);
   temporary.deleteSync();
 }
 

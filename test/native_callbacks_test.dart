@@ -58,7 +58,7 @@ void main() {
           '-3.0 -1.75 0\n150\n0\n2811562.5 1092 1000 67477500\n',
       <String>{},
     ),
-    ('resources', '1\nreleased 2048\n', {'exercise'}),
+    ('resources', '2\nreleased 3072\n', {'exercise'}),
   ]) {
     test('native $name through SSA', () async {
       final file = File('test/callbacks/$name.dart').absolute;

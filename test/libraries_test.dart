@@ -1,0 +1,93 @@
+@Tags(['native'])
+@Timeout(Duration(minutes: 6))
+library;
+
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+import 'support/compile.dart';
+
+/// A function of each service of the system that not every program needs.
+const _services = {
+  'processes': 'ProcessStart',
+  'sockets': 'openSocket',
+  'changes': 'watchChanges',
+  'compression': '_Deflater',
+};
+
+/// What the tests of the libraries say on the Dart VM, for programs that
+/// `pub/` builds, and the services that each of them needs.
+const _programs = {
+  'convert': <String>{},
+  'developer': <String>{},
+  'typed_data': <String>{},
+  'io/directories': <String>{},
+  'io/files': <String>{},
+  'io/http': {'sockets', 'compression'},
+  'io/processes': {'processes'},
+  'io/sockets': {'sockets'},
+  'io/tls': {'processes', 'sockets'},
+  'io/watching': {'changes'},
+  'io/web_sockets': {'sockets', 'compression'},
+  'io/zlib': {'compression'},
+};
+
+void main() {
+  // Below the package, whose configuration names what the programs import.
+  final work = Directory('.dart_tool').absolute.createTempSync('libraries-');
+  tearDownAll(() => work.deleteSync(recursive: true));
+
+  Future<String> buildSource(String source) {
+    final file = File('${work.path}/main.dart')..writeAsStringSync(source);
+    return buildByCommand(file.path, flags: ['--enable-asserts', '--symbols']);
+  }
+
+  Future<Set<String>> servicesOf(String executable) async {
+    final names = await Process.run('nm', [executable]);
+    expect(names.exitCode, 0, reason: '${names.stderr}');
+    return {
+      for (final MapEntry(key: service, value: name) in _services.entries)
+        if ((names.stdout as String).contains(name)) service,
+    };
+  }
+
+  for (final MapEntry(key: name, value: services) in _programs.entries) {
+    test(name, () async {
+      final executable = await buildSource(
+        File('pub/dartc_libraries/test/vm/$name.dart')
+            .readAsStringSync()
+            .replaceAll('package:dartc_libraries/io/io.dart', 'dart:io')
+            .replaceAll(
+              'package:test/test.dart',
+              File('test/support/checks.dart').absolute.uri.toString(),
+            ),
+      );
+      final result = await runTestProgram(executable);
+      expect(result?.exitCode, 0, reason: result?.stderr);
+      expect(await servicesOf(executable), services);
+    });
+  }
+
+  // RFC 3986 leaves only the slashes of this path as they are.
+  test('Uri.base is the current directory, without dart:io', () async {
+    final executable = await buildSource('''
+void main() {
+  final base = Uri.base;
+  print(base.isScheme('file'));
+  for (final uri in [base, base.resolve('c/../d e'), base.resolve('..')]) {
+    print(uri);
+  }
+}
+''');
+    final root = Uri.directory(work.resolveSymbolicLinksSync());
+    final directory = Directory('${work.path}/a b%é?#')..createSync();
+    const escaped = 'a%20b%25%C3%A9%3F%23';
+    expect(await runTestProgram(executable, workingDirectory: directory.path), (
+      exitCode: 0,
+      stdout: 'true\n$root$escaped/\n$root$escaped/d%20e\n$root\n',
+      stderr: '',
+    ));
+    expect(await servicesOf(executable), isEmpty);
+  });
+}
