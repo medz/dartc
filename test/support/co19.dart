@@ -56,6 +56,7 @@ void co19({required bool onlySsa}) {
         );
         return;
       }
+      _placeResources(path, built.executable);
       await expectRuns(built.executable);
     }, skip: skip);
   }
@@ -83,12 +84,26 @@ const _needsDartLauncher = {
   'LibTest/io/stderr/stderr_A01_t01.dart',
 };
 
-/// Whether the test at [path] starts a child that reads its first argument,
-/// which is the script where a standalone executable starts itself.
+/// Whether the test at [path] starts a child that reads its arguments, which
+/// begin with the script where a standalone executable starts itself.
 bool _readsChildArgument(String path) {
   final source = File(path).readAsStringSync();
-  return source.contains('Platform.script') &&
-      RegExp(r'lock_check_\d_lib|\bargs\[0\]').hasMatch(source);
+  return RegExp(r'Platform\.script|\brun_main\b').hasMatch(source) &&
+      RegExp(r'lock_check_\d_lib|\bargs\[0\]|\bin args\b').hasMatch(source);
+}
+
+/// Copies the files that the test at [path] looks for beside its script.
+void _placeResources(String path, String executable) {
+  for (final line in RegExp(
+    r'^// OtherResources=(.*)$',
+    multiLine: true,
+  ).allMatches(File(path).readAsStringSync())) {
+    for (final name in line[1]!.trim().split(RegExp(r'\s+'))) {
+      final target = File('${File(executable).parent.path}/$name');
+      target.parent.createSync(recursive: true);
+      File('${File(path).parent.path}/$name').copySync(target.path);
+    }
+  }
 }
 
 /// The libraries a test may import. The others are for the web or mirrors.
@@ -114,7 +129,7 @@ String? _outOfScope(String source) {
     return 'needs an experiment that Dart 3.14 does not have';
   }
   if (RegExp(r'//#').hasMatch(source)) return 'is a multitest';
-  if (RegExp('triggerGc|TEST_FUNCTIONS_LIB|Dart_Invoke').hasMatch(source)) {
+  if (RegExp(r'triggerGc|TEST_\w+_LIB|Dart_Invoke').hasMatch(source)) {
     return 'calls C functions that only the Dart SDK builds';
   }
   for (final library in RegExp(
