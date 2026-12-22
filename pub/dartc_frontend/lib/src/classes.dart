@@ -436,7 +436,9 @@ final class _Objects(final LibraryMir sources) {
       typeArguments: type.typeArguments,
       nullabilitySuffix: .none,
     );
-    return isGeneric(type.element)
+    // A lone class is known at once.
+    return isGeneric(type.element) ||
+            isOpen(type.element) && _implementations[type.element]!.length > 1
         ? _Instances(const [], types: [plain], nullable: nullable)
         : _Instances([
             for (final e in _implementations[type.element] ?? const [])

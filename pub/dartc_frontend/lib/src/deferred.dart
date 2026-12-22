@@ -82,6 +82,8 @@ extension on LibraryMir {
     ];
   }).single;
 
+  bool get _receivesFromC => _ask(() => [receivesFromC]).single;
+
   bool get _startsIsolates => _ask(() => [startsIsolates]).single;
 
   bool get _recordsThrows => _ask(() => [readsTraces]).single;

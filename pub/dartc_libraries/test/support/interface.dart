@@ -64,8 +64,9 @@ bool _isPublic(Element element) =>
       'dart:_internal' => false,
       // dart:io does not export this one.
       'dart:_http' => element.name != 'ServerSocketBase',
-      // dart:typed_data exports all of it that is public.
-      'package:dartc_libraries/typed_data/views.dart' => true,
+      // dart:typed_data and dart:isolate export all their public classes.
+      'package:dartc_libraries/typed_data/views.dart' ||
+      'package:dartc_libraries/isolate/internal.dart' => true,
       final uri? => !uri.startsWith('package:'),
       null => true,
     };

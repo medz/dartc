@@ -372,6 +372,9 @@ extension on _Builder {
       'wallMicroseconds' => _integer(
         _define(IntQuotient(_define(StaticCall(wallTime, [])), _literal(1000))),
       ),
+      'callFunction' => _command(
+        ForeignCall(word(), _takesWords, [word(1), word(2)]),
+      ),
       'compareExchange' => service(compareExchange, [
         for (var i = 0; i < 3; i++) word(i),
       ]),
@@ -435,6 +438,23 @@ extension on _Builder {
     return _null;
   }
 }
+
+/// A function of C that takes two words and never calls back. What it gives is
+/// of no use.
+const _takesWords = ForeignPrototype(
+  [_wordOfC, _wordOfC],
+  _wordOfC,
+  0,
+  leaf: true,
+);
+
+const _wordOfC = ForeignValue(
+  ForeignStorage(.signed, 8),
+  [false],
+  stride: 8,
+  stack: null,
+  indirect: false,
+);
 
 final _scalarAccess = RegExp(r'^(get|set)(Int|Uint|Float|)(8|16|32|64)$');
 final _freeAccess = RegExp(r'^(load|store)(Int|Uint|Float|)(8|16|32|64)$');

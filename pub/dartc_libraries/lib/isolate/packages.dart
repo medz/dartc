@@ -1,4 +1,4 @@
-part of 'isolate.dart';
+part of 'internal.dart';
 
 /// Names the package configuration of a program that wants to find the files of
 /// its packages. A program does not know where it was compiled.

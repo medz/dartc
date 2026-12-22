@@ -296,6 +296,9 @@ int compareExchange(int address, int expected, int value) {
   return old;
 }
 
+bool receivesFromC() => false;
+void callFunction(int address, int first, int second) =>
+    throw UnsupportedError('Code of C');
 int currentIsolate() => throw UnsupportedError('Code of the compiler');
 int sharedWord() => _shared.address;
 final _shared = _allocate(1, 8);

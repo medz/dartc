@@ -300,6 +300,13 @@ external int wallMicroseconds();
 /// this also finds everything written before it.
 external int compareExchange(int address, int expected, int value);
 
+/// Whether some code of the program lets C send objects.
+external bool receivesFromC();
+
+/// Calls the function of C at [address], which must not call the program back in
+/// this isolate.
+external void callFunction(int address, int first, int second);
+
 /// The address of the code that `Trampoline` copies.
 external int trampolines();
 

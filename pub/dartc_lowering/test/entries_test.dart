@@ -27,7 +27,7 @@ void _lowResult() {
         prototype: ForeignPrototype(inputs, word(.signed, bytes), 0),
         mutex: null,
         rewinds: false,
-        entersIsolate: false,
+        isolate: .current,
         reentrantHeap: false,
       ),
     );
@@ -60,7 +60,7 @@ void main() {
       prototype: null,
       mutex: 'mutex',
       rewinds: rewinds,
-      entersIsolate: false,
+      isolate: .current,
       reentrantHeap: false,
     );
     final f = lowered(entry(true));

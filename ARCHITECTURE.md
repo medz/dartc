@@ -1146,6 +1146,13 @@ as a closure like in any message. Commands for an isolate come through a second
 queue before other messages, so a paused one still hears them. The process ends
 with the first isolate.
 
+C [posts](pub/dartc_libraries/lib/isolate/c_messages.dart) its own objects to a
+port from any thread. `Dart_PostCObject` writes them one after the other into the
+message without an object of Dart, and the receiver makes values of them. A
+program that lets C do this has that code, and no other. A
+[port of C](pub/dartc_libraries/lib/isolate/native_ports.dart) has an isolate of
+its own, which calls the handler for one message after the other.
+
 ### Runtime support
 
 The closure returned by `counter(10)` yields 10 and then 11. A second counter

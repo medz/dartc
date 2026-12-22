@@ -1,4 +1,4 @@
-part of 'isolate.dart';
+part of 'internal.dart';
 
 /// An object that only those have who got it from its maker. It stays equal to
 /// itself in every isolate.

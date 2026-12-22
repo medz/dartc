@@ -14,6 +14,9 @@ const bindingTemplate = 'dartc.firstBindings';
 
 /// Makes a block for the mailbox that it gets. Zero if there is no memory.
 const openIsolate = (library: 'dartc:runtime', name: 'openIsolate');
+
+/// Ends the heap of the isolate and frees its block.
+const closeIsolate = (library: 'dartc:runtime', name: 'closeIsolate');
 const _isolateMain = (library: 'dartc:runtime', name: 'isolateMain');
 const _isolateExhausted = (library: 'dartc:runtime', name: 'isolateExhausted');
 const _releaseIsolate = (library: 'dartc:runtime', name: 'releaseIsolate');
@@ -57,6 +60,7 @@ final class IsolateLayout(
 /// What the calls of [isolateServices] take.
 const isolateCalls = {
   openIsolate: 1,
+  closeIsolate: 0,
   startIsolate: 3,
   endIsolate: 0,
   _isolateMain: 1,
@@ -91,6 +95,7 @@ List<LirFunction> isolateServices(
     threads._start(),
     threads._main(),
     threads._end(resources: resources),
+    threads._close(),
     threads._release(),
     if (watches) threads._exhausted(),
   ];
@@ -246,11 +251,19 @@ final class _IsolateThreads(
     return f.finish();
   }
 
+  LirFunction _close() {
+    final f = WordBuilder(closeIsolate), b = f.block();
+    final memory = b.read(b.add(DataAddress(isolateState)), _mapping);
+    b
+      ..call(disposeHeap, [])
+      ..end = Return(b.call(_unmap, [memory, b.number(2 * layout.bytes)]));
+    return f.finish();
+  }
+
   /// Nothing after this uses the block or, without a C library, the stack.
   LirFunction _release() {
     final f = WordBuilder(_releaseIsolate), b = f.block();
     final block = b.add(DataAddress(isolateState)), zero = b.number(0);
-    b.call(disposeHeap, []);
     if (watches) {
       final stack = b.add(StackSpace(24));
       final disabled = b.number(signals.linux ? 2 : 4);
@@ -261,7 +274,7 @@ final class _IsolateThreads(
         ..call(_alternateStack, [stack, zero]);
     }
     final stack = b.read(block, _stack);
-    b.call(_unmap, [b.read(block, _mapping), b.number(2 * layout.bytes)]);
+    b.call(closeIsolate, []);
     b.end = Return(
       layout.kernel
           ? b.call(_endThread, [stack, b.number(_isolateStackBytes)])

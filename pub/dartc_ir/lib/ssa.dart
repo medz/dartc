@@ -453,6 +453,18 @@ final class const ForeignValue(
   required final bool indirect,
 });
 
+/// What a function that C calls has as its isolate.
+enum EntryIsolate() {
+  /// The function runs where C got it, or needs none.
+  current,
+
+  /// The words of a trampoline lead to it.
+  ofContext,
+
+  /// It lasts as long as the call.
+  fresh,
+}
+
 final class const ForeignPrototype(
   final List<ForeignValue> arguments,
   final ForeignValue result,

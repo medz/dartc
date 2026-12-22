@@ -1,4 +1,4 @@
-part of 'isolate.dart';
+part of 'internal.dart';
 
 /// Sends messages to one receive port.
 abstract interface class SendPort implements Capability {
@@ -53,7 +53,7 @@ final class _RawReceivePort([Function? handler, String debugName = ''])
 
   this {
     this.handler = handler;
-    onUndelivered = _discard;
+    onUndelivered = _refuse;
     sendPort = _SendPort(mailbox, addReceiver(this));
     holdProgram();
   }
@@ -72,7 +72,7 @@ final class _RawReceivePort([Function? handler, String debugName = ''])
   @override
   void receive(int message) {
     final handler = _handler;
-    if (handler == null) return _discard(message);
+    if (handler == null) return _refuse(message);
     final value = _open(message);
     Zone.root.runGuarded(() => (handler as Function)(value));
   }

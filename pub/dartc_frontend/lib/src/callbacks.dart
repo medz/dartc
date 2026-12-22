@@ -37,6 +37,7 @@ extension on _Builder {
     String name,
     FunctionType native, {
     required bool hasContext,
+    EntryIsolate isolate = .current,
     required void Function(_Builder, FunctionType, List<_Typed>) emit,
   }) {
     final type = _calledFromC(native);
@@ -47,7 +48,10 @@ extension on _Builder {
       library: 'dartc:callbacks',
       name: '$name ${_typeKey(native)}',
     );
-    sources.entries[id] = hasContext ? prototype.withContext() : prototype;
+    sources.entries[id] = (
+      prototype: hasContext ? prototype.withContext() : prototype,
+      isolate: isolate,
+    );
     final kinds = [
       for (final p in type.formalParameters) _fromCKind(p.type),
       if (hasContext) _Value.integer,
@@ -148,6 +152,7 @@ extension on _Builder {
     'call',
     native,
     hasContext: true,
+    isolate: .ofContext,
     emit: (f, type, words) {
       final index = f._integer(f._define(ReadCell(words.last.word, 1)));
       _Typed callback(String field) =>
@@ -203,6 +208,31 @@ extension on _Builder {
     [native],
     [function, _codeOf(_reader(native)), _codeOf(_sender(native))],
   );
+
+  /// A function of C that calls the static [function] with the words that it
+  /// gets, on whatever thread.
+  _Typed _wordFunction(
+    FunctionType native,
+    _Typed function,
+    EntryIsolate isolate,
+  ) {
+    final target = (function.kind as _Functions).targets.single;
+    if (isolate == .fresh) sources.startsIsolates = true;
+    if (isolate == .current) sources.receivesFromC = true;
+    final entry = _entry(
+      target.routine.declaration.name,
+      native,
+      hasContext: false,
+      isolate: isolate,
+      emit: (f, type, words) {
+        final result = f._callFunction(f._functionObject(target, const []), [
+          for (final word in words) (name: null, value: f._integer(word.word)),
+        ], f.library.typeProvider.intType);
+        f._end(.of(f._result, result.word));
+      },
+    );
+    return _callOwn('_functionAt', [native], [_codeOf(entry)]);
+  }
 
   /// Where each argument starts in a message, in words, and how many words
   /// all take.

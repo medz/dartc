@@ -333,6 +333,12 @@ extension on _Builder {
         isCallable: target.name == 'isolateLocal',
       ),
       'listener' => _listener(type as FunctionType, args.first),
+      '_onAnyThread' => _wordFunction(
+        type as FunctionType,
+        args.first,
+        .current,
+      ),
+      '_asVisitor' => _wordFunction(type as FunctionType, args.first, .fresh),
       '_sizeOf' => _number(_sizeOf(type)),
       '_isSigned' => _flag(sources.foreign!.storage(type)?.format == .signed),
       '_compoundAt' => _compoundAt(type, args[0], args[1]),

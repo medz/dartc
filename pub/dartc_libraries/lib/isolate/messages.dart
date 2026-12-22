@@ -1,4 +1,4 @@
-part of 'isolate.dart';
+part of 'internal.dart';
 
 // A message to a port has the size and the receiver, as every message, then the
 // word for its root, the address of the copies and their length. Few copies
@@ -87,13 +87,21 @@ abstract final class _LastWord() {
 }
 
 Object? _open(int message) {
-  final value = _restore(
-    loadInt64(message + _addressStart),
-    loadInt64(message + _lengthStart),
-    loadInt64(message + _rootStart),
-  );
+  final address = loadInt64(message + _addressStart);
+  final root = loadInt64(message + _rootStart);
+  final value = receivesFromC() && root == _isFromC
+      ? _CReader(address, isDelivered: true).read()
+      : _restore(address, loadInt64(message + _lengthStart), root);
   _discard(message);
   return value;
+}
+
+/// Gives back to C what a [message] has of it that nobody takes.
+void _refuse(int message) {
+  if (receivesFromC() && loadInt64(message + _rootStart) == _isFromC) {
+    _CReader(loadInt64(message + _addressStart), isDelivered: false).read();
+  }
+  _discard(message);
 }
 
 /// Frees what [message] has besides its own memory.

@@ -8,6 +8,11 @@ library dart.ffi;
 import 'dart:collection';
 
 import 'package:dartc_libraries/isolate/isolate.dart' show SendPort;
+import 'package:dartc_libraries/isolate/internal.dart'
+    as internal
+    show closeNativePort, postCObject;
+import 'package:dartc_libraries/isolate/internal.dart'
+    show nativePortOf, openNativePort;
 import 'package:dartc_libraries/mailbox.dart';
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/system/c_string.dart';

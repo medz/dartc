@@ -8,9 +8,7 @@ typedef CEntry = ({
   bool reentrantHeap,
   bool rewinds,
 
-  /// Whether the last argument is the address of words, the fourth of which
-  /// leads to what the isolate has for itself.
-  bool entersIsolate,
+  EntryIsolate isolate,
   ForeignPrototype? prototype,
 });
 
@@ -107,19 +105,16 @@ extension on _Lowering {
   /// young memory stands.
   void _enter(CEntry entry) {
     // C can have used the register for something else.
-    final isolate = entry.entersIsolate
-        ? _add(
-            SwapIsolate(
-              _add(
-                LoadWord(
-                  function.blocks.first.parameters.last,
-                  .word,
-                  trampolineIsolate,
-                ),
-              ),
-            ),
-          )
-        : null;
+    final isolate = switch (entry.isolate) {
+      .current => null,
+      .ofContext => LoadWord(
+        function.blocks.first.parameters.last,
+        .word,
+        trampolineIsolate,
+      ),
+      .fresh => CallDirect(openIsolate, [_number(0)]),
+    };
+    final outer = isolate == null ? null : _add(SwapIsolate(_add(isolate)));
     if (entry.mutex case final mutex?) {
       _add(CallDirect(exportLock, [_add(DataAddress(mutex))]));
       if (entry.reentrantHeap) {
@@ -139,7 +134,7 @@ extension on _Lowering {
       mutex: entry.mutex,
       cursor: heap == null ? null : _add(LoadWord(heap, .word, youngCursor)),
       grant: heap == null ? null : _add(LoadWord(heap, .word, youngGrant)),
-      isolate: isolate,
+      isolate: outer,
     );
   }
 
@@ -160,7 +155,10 @@ extension on _Lowering {
     if (entered.mutex case final mutex?) {
       _add(CallDirect(exportUnlock, [_add(DataAddress(mutex))]));
     }
-    if (entered.isolate case final isolate?) _add(SwapIsolate(isolate));
+    if (entered.isolate case final outer?) {
+      if (entry!.isolate == .fresh) _add(CallDirect(closeIsolate, []));
+      _add(SwapIsolate(outer));
+    }
     return end;
   }
 }

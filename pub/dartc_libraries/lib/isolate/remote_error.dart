@@ -1,4 +1,4 @@
-part of 'isolate.dart';
+part of 'internal.dart';
 
 /// An isolate could not be started.
 class IsolateSpawnException(final String message) implements Exception {

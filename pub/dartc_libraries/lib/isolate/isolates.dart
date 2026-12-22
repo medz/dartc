@@ -1,4 +1,4 @@
-part of 'isolate.dart';
+part of 'internal.dart';
 
 /// Another isolate, or this one, as those see it who have its control port.
 @pragma('vm:isolate-unsendable')

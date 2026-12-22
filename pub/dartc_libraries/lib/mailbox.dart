@@ -47,6 +47,7 @@ int addReceiver(Receiver receiver) =>
 /// Ends [receiver] at once.
 void removeReceiver(Receiver receiver) {
   _receivers.remove(receiver._number & _indexMask);
+  forgetPlace(mailbox, receiver._number);
   receiver._number = -1;
 }
 
@@ -54,22 +55,62 @@ void removeReceiver(Receiver receiver) {
 /// program goes on.
 void closeReceiver(int number) {
   holdProgram();
+  endReceiver(mailbox, number);
+}
+
+/// As [closeReceiver] for a receiver of any [mailbox]. For what holds the
+/// program there it is no longer open.
+void endReceiver(int mailbox, int number) {
   final message = reserveMessage(mailbox, 16);
+  if (message == 0) return;
   store64(message + 8, ~number);
   postMessage(mailbox, message, 16);
 }
 
+/// The one number that C has for the receiver [number] of [mailbox]. It leads
+/// to these two and to what C has for another one there.
+int placeForC(int mailbox, int number) {
+  while (true) {
+    final first = loadInt64(mailbox + _places);
+    for (var place = first; place != 0; place = loadInt64(place + 16)) {
+      if (loadInt64(place + 8) == number) return place;
+    }
+    final place = keepMemory(24);
+    store64(place, mailbox);
+    store64(place + 8, number);
+    store64(place + 16, first);
+    if (compareExchange(mailbox + _places, first, place) == first) return place;
+  }
+}
+
+/// What the second word of a [placeForC] is after its receiver.
+const noReceiver = -2;
+
+/// Tells C that the receiver [number] is gone. Whether it was there.
+bool forgetPlace(int mailbox, int number) {
+  for (
+    var place = loadInt64(mailbox + _places);
+    place != 0;
+    place = loadInt64(place + 16)
+  ) {
+    if (compareExchange(place + 8, number, noReceiver) == number) return true;
+  }
+  return false;
+}
+
 // The words of a mailbox: where the next message goes, whether its thread waits
 // for one, what wakes it, where the next control message goes, and then for its
-// thread alone what it waits with and the first place of each. A chunk starts at
-// a multiple of its size and has zeros where no message has been written.
+// thread alone what it waits with and the first place of each. The last leads to
+// what C has for its receivers. A chunk starts at a multiple of its size and has
+// zeros where no message has been written.
 const _waits = 8;
 const _signal = 16;
 const _controls = 24;
 const _reader = 32;
 const _firstMessage = 40;
 const _firstControl = 48;
-const _mailboxBytes = 56;
+const _places = 56;
+const _mailboxBytes = 64;
 const _chunkBytes = 1 << 16;
 
 /// Leads from the last message of a chunk to the next chunk.

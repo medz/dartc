@@ -146,7 +146,8 @@ final class LibraryMir(
   final _lending = <Declaration>{};
 
   /// How C calls the functions that it gets the addresses of.
-  final entries = <Declaration, ForeignPrototype>{};
+  final entries =
+      <Declaration, ({ForeignPrototype prototype, EntryIsolate isolate})>{};
 
   final _constants = _Constants();
 
@@ -392,6 +393,9 @@ final class LibraryMir(
 
   /// Whether some code can read the trace of a throw.
   bool readsTraces = false;
+
+  /// Whether C can send objects to a port.
+  bool receivesFromC = false;
 
   /// Whether each isolate has what others keep at one place for the process.
   bool startsIsolates = false;

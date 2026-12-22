@@ -1,3 +1,4 @@
+#include <string.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -162,4 +163,94 @@ static void *report(void *data) {
 void reports(Report send) {
   pthread_t t;
   if (pthread_create(&t, NULL, report, (void *)send) || pthread_join(t, NULL)) abort();
+}
+
+/// The objects of dart_native_api.h that the tests send.
+struct object {
+  int32_t type;
+  union {
+    _Bool boolean;
+    int32_t small;
+    int64_t large;
+    double number;
+    const char *text;
+    struct { int64_t id, origin; } port;
+    struct { intptr_t length; struct object **values; } array;
+    struct { int32_t type; intptr_t length; const uint8_t *values; } data;
+    struct {
+      int32_t type;
+      intptr_t length;
+      uint8_t *values;
+      void *peer;
+      void (*callback)(void *, void *);
+    } lent;
+  } value;
+};
+
+typedef int8_t (*Post)(int64_t, struct object *);
+struct delivery { Post post; int64_t port; };
+static int64_t returned;
+
+static void take_back(void *isolate, void *peer) {
+  returned += *(int64_t *)peer;
+  free(peer);
+}
+
+static void *deliver(void *data) {
+  struct delivery *to = data;
+  int64_t *peer = malloc(sizeof *peer);
+  uint16_t numbers[] = {1, 65535};
+  static uint8_t bytes[] = {7, 8, 9}; // The receiver still reads them later.
+  *peer = 5;
+  struct object none = {0}, yes = {1, {.boolean = 1}};
+  struct object small = {2, {.small = -3}}, large = {3, {.large = INT64_MIN}};
+  struct object number = {4, {.number = 0.5}};
+  struct object text = {5, {.text = "h\xc3\xa9"}};
+  struct object data16 = {7, {.data = {5, 2, (uint8_t *)numbers}}};
+  struct object lent = {8, {.lent = {2, 3, bytes, peer, take_back}}};
+  struct object port = {9, {.port = {to->port, to->port}}};
+  struct object *all[] = {&none, &yes,    &small, &large, &number,
+                          &text, &data16, &lent,  &port};
+  struct object root = {6, {.array = {9, all}}}, unknown = {12};
+  if (to->post(to->port, &unknown) || to->post(0, &none)) abort();
+  if (!to->post(to->port, &root)) abort();
+  return NULL;
+}
+
+/// Posts from a thread that the program does not know.
+void post_all(Post post, int64_t port) {
+  struct delivery to = {post, port};
+  pthread_t thread;
+  pthread_create(&thread, NULL, deliver, &to);
+  pthread_join(thread, NULL);
+}
+
+int64_t given_back(void) { return returned; }
+
+static Post reply;
+
+/// The handler of a native port. Sends back to the port that is first in the
+/// list how much the rest is.
+void add_up(int64_t port, struct object *message) {
+  if (message->type != 6) abort();
+  struct object **values = message->value.array.values, sum = {4};
+  for (int i = 1; i < message->value.array.length; i++) {
+    struct object *v = values[i];
+    switch (v->type) {
+      case 1: sum.value.number += v->value.boolean; break;
+      case 2: sum.value.number += v->value.small; break;
+      case 3: sum.value.number += (double)v->value.large; break;
+      case 4: sum.value.number += v->value.number; break;
+      case 5: sum.value.number += (double)strlen(v->value.text); break;
+      case 7: sum.value.number += (double)v->value.data.length; break;
+    }
+  }
+  reply(values[0]->value.port.id, &sum);
+}
+
+void reply_with(Post post) { reply = post; }
+
+void introduce(Post post, int64_t to, int64_t port) {
+  struct object object = {9, {.port = {port, port}}};
+  post(to, &object);
 }

@@ -217,9 +217,7 @@ final class ObjectPlan(
     _code.general = _mir.generalTags;
     _code.constants = .of(_mir.constants);
     _code.labels = _mir.labels;
-    final hasIsolates = selected.values.any(
-      (f) => f.callees.contains(startIsolate),
-    );
+    final hasIsolates = _mir.startsIsolates;
     if (hasIsolates) _code.parallel = (resident: 0, maximum: 0);
     _code._prepare([root], selected, named: _named(selected.keys, contract));
     _code._split(selected, _mir.layouts);
@@ -246,11 +244,11 @@ final class ObjectPlan(
         for (final MapEntry(:key, :value) in _mir.entries.entries)
           if (selected.containsKey(key))
             key: (
-              prototype: value,
+              prototype: value.prototype,
               mutex: null,
               reentrantHeap: false,
               rewinds: false,
-              entersIsolate: hasIsolates,
+              isolate: hasIsolates ? value.isolate : .current,
             ),
       },
       bindings: bindings,

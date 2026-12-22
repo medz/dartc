@@ -1,4 +1,4 @@
-part of 'isolate.dart';
+part of 'internal.dart';
 
 // The layout of an object: the class in the low half of the first word, then a
 // word for each field. An array has a count in its third word and then its

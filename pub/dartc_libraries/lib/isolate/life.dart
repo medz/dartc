@@ -1,4 +1,4 @@
-part of 'isolate.dart';
+part of 'internal.dart';
 
 /// What others ask of an isolate through its control port.
 enum _Command() {
@@ -39,7 +39,7 @@ final class _Life._(
 
   this {
     onControl = (message) => _obey(_open(message));
-    onUndelivered = _discard;
+    onUndelivered = _refuse;
     onUncaughtError = _uncaught;
   }
 

@@ -1,5 +1,6 @@
 part of '../dartc_frontend.dart';
 
+const _receivesFromC = (library: 'dartc:general', name: 'receivesFromC');
 const _isolateOrNone = (library: 'dartc:general', name: 'currentIsolate');
 const _messageShape = (library: 'dartc:general', name: 'messageShape');
 
@@ -32,6 +33,12 @@ extension on _Builder {
       'copyObject' => object(copyPayload, [word(0), word(1)]),
       'rememberEdges' => _command(given(rememberStore)),
       'startIsolate' => _startIsolate(word(0)),
+      'receivesFromC' => _defer(
+        _receivesFromC,
+        const [],
+        _Value.boolean,
+        (f, _) => f._flag(sources._receivesFromC),
+      ),
       'currentIsolate' => _defer(
         _isolateOrNone,
         const [],
