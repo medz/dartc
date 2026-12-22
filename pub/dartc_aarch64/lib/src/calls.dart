@@ -4,6 +4,7 @@ extension on FunctionEmitter {
   void _directCall(ValueId id, CallDirect site) {
     final CallDirect(:target, :arguments, :signature) = site;
     final tail = _allocation.tailCalls.contains(id);
+    _moveAll(_allocation.shelve(id));
     _moveAll(_allocation.argumentMoves(arguments, signature));
     if (tail) _restoreFrame();
     if (lse && target == nextTicket) {
@@ -14,7 +15,9 @@ extension on FunctionEmitter {
       _words.add(tail ? branch(0) : call(0));
     }
     _return(id);
-    if (!tail) _moveAll(_allocation.resultMoves(id, signature));
+    if (tail) return;
+    _moveAll(_allocation.resultMoves(id, signature));
+    _moveAll(_allocation.unshelve(id));
   }
 
   void _indirectCall(ValueId id, CallAddress site) {
@@ -25,9 +28,11 @@ extension on FunctionEmitter {
       site,
       signature.indirectResult ? _right : 8,
     );
+    _moveAll(_allocation.shelve(id));
     _moveAll(moves);
     _words.add(callRegister(target));
     _return(id);
     _moveAll(_allocation.resultMoves(id, signature));
+    _moveAll(_allocation.unshelve(id));
   }
 }

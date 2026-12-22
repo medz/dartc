@@ -1,5 +1,13 @@
 part of '../dartc_runtime.dart';
 
+/// The registers for the object, the list and its end. Every reference store
+/// may lead to this call, and its caller has no others to save.
+const _remembering = CallSignature(changes: 3);
+
+/// Tells the collector that a reference was stored into [object].
+CallDirect remember(ValueId object) =>
+    CallDirect(rememberStore, [object], signature: _remembering);
+
 /// Adds a marked object, which a young collection does not visit, to the
 /// remembered list once after a reference is stored into it.
 LirFunction _remember() {
@@ -7,7 +15,7 @@ LirFunction _remember() {
   final start = f.block(1), push = f.block(), done = f.block();
   _afterStore(start, start.parameters.single, push, done.edge());
   done.end = Return(done.number(0));
-  return f.finish();
+  return f.finish(signature: _remembering);
 }
 
 /// Only stores to managed objects can create a remembered edge.

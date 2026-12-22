@@ -37,8 +37,11 @@ const heapLayouts = 'dartc.layouts';
 /// Per return address of a call that can collect, the reference slots.
 const heapSafepoints = 'dartc.safepoints';
 
-const _scan = 0, _start = 8, _cursor = 16, _limit = 24;
-const _grant = 32, _end = 40;
+// A processor can forward a word just stored only to a load of that word.
+// What the program reads with the cursor lies away from it, so that no load
+// of a pair waits for every allocation to reach the cache.
+const _scan = 0, _start = 8, _cursor = 16, _end = 24;
+const _limit = 32, _grant = 40;
 
 /// A refill may change a grant even when no collection takes place.
 const youngCursor = _cursor, youngLimit = _limit;

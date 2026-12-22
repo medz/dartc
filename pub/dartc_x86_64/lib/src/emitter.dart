@@ -309,6 +309,7 @@ final class _Emitter(
         :final signature,
         :final variadic,
       ):
+        _moveAll(alloc.shelve(id));
         if (target == nextTicket) {
           a._takeTicket(_read(arguments.single, _tmp));
           if (alloc.tailCalls.contains(id)) {
@@ -316,6 +317,7 @@ final class _Emitter(
             a.ret();
           } else {
             _write(id, _ax);
+            _moveAll(alloc.unshelve(id));
           }
           return;
         }

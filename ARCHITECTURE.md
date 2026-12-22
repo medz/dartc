@@ -718,6 +718,8 @@ and [parallel moves](pub/dartc_isa/lib/moves.dart) in `dartc_isa`. Each supplies
 the allocatable and preserved registers and the argument and result locations.
 The x64 emitter reserves RDX and RAX for a hardware divide and spills values
 live across a call when their register class has no preserved registers.
+A value that only [cold calls](pub/dartc_isa/lib/cold_calls.dart) interrupt may
+stay in a register that they change. Each of them stores and loads it.
 
 AArch64 can write an add to a third register. On x64, LEA can compute a sum
 without overwriting either input. The two-operand IMUL needs one input in

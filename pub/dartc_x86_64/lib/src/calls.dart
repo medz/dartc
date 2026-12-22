@@ -60,11 +60,13 @@ extension on _Emitter {
       _frame.safepoint(a.offset, live);
     }
     _moveAll(alloc.resultMoves(id, signature));
+    _moveAll(alloc.unshelve(id));
   }
 
   void _indirectCall(ValueId id, CallAddress site) {
     final signature = site.abi ?? const CallSignature();
     final (:target, :moves) = alloc.indirectMoves(site, _ax);
+    _moveAll(alloc.shelve(id));
     _moveAll(moves);
     a.callRegister(target);
     _called(id, signature);

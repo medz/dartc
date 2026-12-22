@@ -34,7 +34,7 @@ extension on _Lowering {
         collects: true,
       ),
     ));
-    if (op.reference) _add(CallDirect(rememberStore, [id]));
+    if (op.reference) _add(remember(id));
   }
 
   // Scaling a length past the arena could wrap to a small request. The

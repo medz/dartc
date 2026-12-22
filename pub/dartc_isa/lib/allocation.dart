@@ -1,9 +1,12 @@
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_object/dartc_object.dart' show FrameExit, Safepoint;
 
+import 'moves.dart' show Move;
+
+part 'cold_calls.dart';
 part 'frame_bounds.dart';
 part 'held.dart';
 part 'loop_order.dart';
@@ -18,13 +21,17 @@ part 'registers.dart';
 /// collecting call stays in its own frame, even across a native stack.
 base class RegisterAllocation(
   final LirFunction function,
-  final RegisterFile registers, {
+  final RegisterFile _file, {
   Map<String, int> isolated = const {},
   int? isolate,
   bool Function(int, AccessWidth)? direct,
   bool immediateCopies = false,
   bool frameRoots = false,
 }) {
+  late final registers = switch (function.signature.changes) {
+    final count? => _file.first(count),
+    null => _file,
+  };
   late final blockParameters = {
     for (final block in function.blocks) block.id: block.parameters,
   };
@@ -100,6 +107,14 @@ base class RegisterAllocation(
   final _intervals = <ValueId, (int, int)>{};
   final _calls = <ValueId>{};
   final _preserve = <ValueId>{};
+
+  /// The values that each call in a cold block interrupts, the calls that
+  /// interrupt each value and the slot for a value that they change.
+  final _interrupted =
+      <ValueId, ({CallSignature signature, List<ValueId> live})>{};
+  final _interruptions = <ValueId, List<CallSignature>>{};
+  final _shelves = <ValueId, int>{};
+  late final _reads = _countReads();
   final _lastRead = <BlockId, Map<ValueId, int>>{};
   late final _acrossBlocks = _blocksAcrossCalls();
   late final _liveIn = <BlockId, Set<ValueId>>{
@@ -144,7 +159,9 @@ base class RegisterAllocation(
     _hint();
     _scan(inFrame);
     for (final MapEntry(key: id, value: values) in roots.entries) {
-      safepoints[id] = [for (final value in values) locations[value]!];
+      safepoints[id] = [
+        for (final value in values) _shelfOf(value) ?? locations[value]!,
+      ];
     }
   }
 
@@ -202,7 +219,7 @@ base class RegisterAllocation(
       for (final (id, operation) in block.definitions.reversed) {
         live.remove(id);
         if (_calls.contains(id)) {
-          _preserve.addAll(live);
+          _interrupt(block, id, operation, live);
           if (operation.effects.collects) {
             final at = live.where(references.contains).toList();
             roots[id] = at;
@@ -451,9 +468,14 @@ base class RegisterAllocation(
         (last, latest) = (other, _intervals[other]!.$2);
       }
     }
-    if (last == null || uses(last) >= uses(value)) return null;
+    if (last == null || (_reads[last] ?? 0) >= (_reads[value] ?? 0))
+      return null;
     final taken = register(last);
     if (holders.any((o) => o != last && register(o) == taken)) return null;
+    if (_shelves.remove(last) case final slot?) {
+      locations[last] = .inSlot(slot);
+      return taken;
+    }
     final (start, end) = _intervals[last]!;
     locations[last] = _memoryFor(last, [
       for (final MapEntry(key: other, value: (s, e)) in _intervals.entries)
@@ -463,7 +485,7 @@ base class RegisterAllocation(
   }
 
   /// The slot [value] lives in, if any.
-  int? _slotOf(ValueId value) => locations[value]?.slot;
+  int? _slotOf(ValueId value) => _shelves[value] ?? locations[value]?.slot;
 
   /// Gives each live value a register for its whole interval, or a slot.
   /// Values live across a call can use preserved registers unless their
@@ -524,7 +546,9 @@ base class RegisterAllocation(
           ? preserved
           : (floating ? registers.doubles : registers.words);
       final register =
-          _registerFor(value, pool, busy) ??
+          (_interruptions.containsKey(value) && !crosses
+              ? _interruptedRegister(value, pool, preserved, busy)
+              : _registerFor(value, pool, busy)) ??
           (crosses && !local
               ? _shareRegister(value, pool, fixed, active)
               : null) ??
@@ -536,13 +560,21 @@ base class RegisterAllocation(
       if (register == null) {
         locations[value] = _memoryFor(value, active);
       } else {
-        locations[value] = .inRegister(register);
-        if (preserved.contains(register) && !saved.contains(register)) {
-          saved.add(register);
-        }
+        _take(value, register, active);
       }
       active.add(value);
     }
     saved.sort();
+  }
+
+  /// Keeps [value] in [register], which the function saves if its caller
+  /// needs it, and gives it a slot if a cold call changes the register.
+  void _take(ValueId value, int register, List<ValueId> active) {
+    locations[value] = .inRegister(register);
+    if (registers.preserves(register)) {
+      if (!saved.contains(register)) saved.add(register);
+    } else if (_losses(value, register) != 0) {
+      _shelves[value] = _slotFor(value, active);
+    }
   }
 }

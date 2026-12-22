@@ -175,6 +175,31 @@ final class RegisterFile({
   /// A scalar floating-point operation overwrites its left operand.
   final bool destructiveFloat = false,
 }) {
+  /// The registers left to a function that may change [count] of them.
+  RegisterFile first(int count) => RegisterFile(
+    words: words.sublist(0, count),
+    doubles: const [],
+    preserved: const [],
+    preservedDoubles: const [],
+    wordArguments: wordArguments,
+    floatingArguments: const [],
+    resultArea: resultArea,
+    wordResults: wordResults,
+    floatingResults: const [],
+    memoryArithmetic: memoryArithmetic,
+  );
+
+  bool preserves(int register) =>
+      preserved.contains(register) || preservedDoubles.contains(register);
+
+  /// Whether a call with [signature] leaves [register] as it was.
+  bool keeps(int register, CallSignature signature) =>
+      preserves(register) ||
+      switch (signature.changes) {
+        final count? => !words.take(count).contains(register),
+        null => false,
+      };
+
   ValueId? _partner(WordOp op) => switch (op) {
     CopyI64(:final value) => value,
     BinaryF64(:final left) when destructiveFloat => left,

@@ -51,16 +51,18 @@ extension on _Lowering {
   void _remember(ValueId receiver, ValueId value) {
     if (_allocation case (:final object, :final before, :final slow)
         when value == object && before.contains(receiver)) {
-      slow.add((_fresh(), CallDirect(rememberStore, [receiver])));
-    } else if (_leafStore) {
+      slow.add((_fresh(), remember(receiver)));
+    } else {
       final heap = _heapBase ??= _add(DataAddress(heapState));
       final barrier = writeBarrier(_add, heap, receiver);
       final add = _label(), done = _label();
       _split(Branch(barrier.needed, Edge(add), Edge(done)), add, const []);
-      barrier.record(_add);
+      if (_leafStore) {
+        barrier.record(_add);
+      } else {
+        _add(remember(receiver));
+      }
       _split(Jump(Edge(done)), done, const [], cold: true);
-    } else {
-      _add(CallDirect(rememberStore, [receiver]));
     }
   }
 

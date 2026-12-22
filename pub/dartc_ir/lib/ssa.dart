@@ -53,6 +53,10 @@ final class const CallSignature({
   final bool returnsReference = false,
   final bool indirectResult = false,
   final List<Lane> resultLanes = const [],
+
+  /// How many registers the callee may change, in the order in which the ISA
+  /// hands them out, or null for those of the C convention.
+  final int? changes,
 }) {
   /// The call that passes [parameters] and returns [results]. What it returns
   /// in [returnsDouble] and [returnsReference] is the first of several.
