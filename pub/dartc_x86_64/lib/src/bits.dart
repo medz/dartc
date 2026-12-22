@@ -67,7 +67,7 @@ extension on _Emitter {
     final cold = {
       for (final b in function.blocks)
         if (b.cold)
-          for (final (_, op) in b.definitions) ...operandsOf(op),
+          for (final (_, op) in b.definitions) ...op.inputs,
     };
     return {
       for (final b in function.blocks)

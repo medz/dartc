@@ -123,7 +123,7 @@ MirFunction _promoteCells(
         case KeepAlive(:final value):
           if (references) cells.remove(value);
         default:
-          mirInputs(op).forEach(cells.remove);
+          op.inputs.forEach(cells.remove);
       }
     }
     block.end.inputs.forEach(cells.remove);
@@ -247,7 +247,7 @@ MirFunction _forwardCells(
                     KeepAlive(:final value) => value,
                     _ => null,
                   }))
-                (id, mapMirInputs(op, use)),
+                (id, op.withInputs(use)),
           ],
           end(b),
           cold: b.cold,
@@ -284,7 +284,7 @@ MirFunction promoteCaptures(
         case WriteField(:final value):
           locals.remove(value);
         default:
-          mirInputs(op).forEach(locals.remove);
+          op.inputs.forEach(locals.remove);
       }
     }
     b.end.inputs.forEach(locals.remove);
@@ -332,7 +332,7 @@ MirFunction promoteListenerCaptures(
               written.add(slot);
             }
           default:
-            if (mirInputs(op).contains(address)) return batch;
+            if (op.inputs.contains(address)) return batch;
         }
       }
       if (b.end.inputs.contains(address)) return batch;

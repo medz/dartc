@@ -42,35 +42,11 @@ Map<Declaration, ScalarWork> scalarWork(
   return work;
 }
 
-/// These operations read only their inputs. In particular neither the stack
-/// nor the isolate's bindings and heap are implicit inputs.
-bool _arithmetic(MirOp op) => switch (op) {
-  IntLiteral() ||
-  NullLiteral() ||
-  IntToDouble() ||
-  DoubleSqrt() ||
-  IntAdd() ||
-  IntSubtract() ||
-  IntMultiply() ||
-  IntAnd() ||
-  IntShiftLeft() ||
-  IntModulo() ||
-  IntQuotient() ||
-  IntLess() ||
-  IntBelow() ||
-  DoubleEquals() ||
-  NumericCall() ||
-  IntDoubleEquals() ||
-  WordEquals() ||
-  IsNull() => true,
-  _ => false,
-};
-
 bool _local(MirFunction body) {
   final cells = <ValueId>{}, objects = <ValueId>{}, records = <ValueId>{};
   for (final block in body.blocks) {
     for (final (id, op) in block.definitions) {
-      if (_arithmetic(op) || op is StaticCall) continue;
+      if (op is ScalarOp || op is StaticCall) continue;
       switch (op) {
         case NewCells():
           cells.add(id);

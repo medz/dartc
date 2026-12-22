@@ -505,7 +505,7 @@ ValueId? _overwrittenView(
             areas[id] = NewCells(op.count, aliases);
           }
         }
-        for (final v in mirInputs(op).where(origins.containsKey)) {
+        for (final v in op.inputs.where(origins.containsKey)) {
           if (op is WriteCell && op.value == v || op is WriteField) {
             return origins[v]!.first;
           }

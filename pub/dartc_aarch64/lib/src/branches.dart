@@ -18,7 +18,7 @@ extension on FunctionEmitter {
             yes.block != no.block) {
       final parameters = function.parameters.toSet();
       final tested = switch (comparisons[condition]) {
-        final comparison? => operandsOf(comparison),
+        final comparison? => comparison.inputs,
         null => [condition],
       };
       final quiet = entry.definitions.every(

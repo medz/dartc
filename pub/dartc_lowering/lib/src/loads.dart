@@ -24,12 +24,7 @@ List<(ValueId, WordOp)> _pairLoads(List<(ValueId, WordOp)> definitions) {
   final open = <(ValueId, int), List<int>>{};
   for (final d in definitions) {
     final op = d.$2;
-    if (op is StoreWord ||
-        op is InitializeWord ||
-        op is CallAddress ||
-        op is CallDirect) {
-      open.clear();
-    }
+    if (op.effects.writes.isNotEmpty) open.clear();
     if (_wordAccess(op) case (final address, final offset)) {
       final below = open[(address, offset - 8)],
           above = open[(address, offset + 8)];

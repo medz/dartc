@@ -237,10 +237,8 @@ Set<String> _requested(CompiledCode code, TextSection? prefix) {
   return used;
 }
 
-bool _leaf(LirFunction fn) => fn.blocks.every(
-  (b) =>
-      b.definitions.every((d) => d.$2 is! CallDirect && d.$2 is! CallAddress),
-);
+bool _leaf(LirFunction fn) =>
+    fn.blocks.every((b) => b.definitions.every((d) => d.$2 is! CallOp));
 
 bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
   final signatures = {

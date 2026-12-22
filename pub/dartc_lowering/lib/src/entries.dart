@@ -16,6 +16,16 @@ const exportUnlock = (library: 'libc', name: 'pthread_mutex_unlock');
 typedef _Entered = ({String? mutex, ValueId? cursor, ValueId? grant});
 
 extension on _Lowering {
+  WordOp? _function(ValueId id, FunctionOp op) => switch (op) {
+    FunctionReference(:final target) => DataAddress(symbol!(target)),
+    StaticCall() => _call(id, op),
+    Invoke(:final function, :final arguments) => CallAddress(
+      function,
+      arguments,
+      collects: heapCalls.collecting.isNotEmpty,
+    ),
+  };
+
   WordOp? _call(ValueId id, StaticCall call) {
     switch (call.target) {
       case checkCallbackThread:

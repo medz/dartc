@@ -120,7 +120,8 @@ extension _BindingPlan on ObjectPlan {
         (d) =>
             !(bodies[d]?.blocks.every(
                   (b) => b.definitions.every(
-                    (value) => isNonthrowingScalarOp(value.$2),
+                    (value) =>
+                        value.$2 is StaticCall || !value.$2.effects.calls,
                   ),
                 ) ??
                 false),

@@ -54,7 +54,7 @@ Map<ValueId, int> directBases(
           (address, offset, width),
         _ => null,
       };
-      for (final input in operandsOf(op)) {
+      for (final input in op.inputs) {
         final delta = bases[input];
         if (delta == null) continue;
         if (access == null ||

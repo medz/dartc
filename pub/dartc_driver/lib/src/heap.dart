@@ -1,8 +1,5 @@
 part of '../dartc_driver.dart';
 
-bool _allocates(MirFunction body) =>
-    body.blocks.any((b) => b.definitions.any((d) => d.$2.allocates));
-
 /// Only classes with surviving heap allocations need a trace description.
 Map<int, HeapLayout> _heapLayouts(
   Iterable<MirFunction> functions,
@@ -19,22 +16,14 @@ Map<int, HeapLayout> _heapLayouts(
   for (final body in functions)
     for (final block in body.blocks)
       for (final (_, op) in block.definitions)
-        if (op case JoinStrings(:final tags)) ...{
-          tags.narrow: HeapLayout(0, [], stride: 1),
-          tags.wide: HeapLayout(0, [], stride: 1),
-        } else if (op.heapAllocation case (:final tag, :final fields))
-          tag: switch (op) {
-            NewArray(reference: true) ||
-            ExtendArray(reference: true) => HeapLayout(0, [], stride: 8),
-            NewArray() ||
-            ExtendArray() ||
-            NewByteList() => HeapLayout(0, [], stride: 1),
-            _ => HeapLayout(
-              fields,
-              references[tag]!.strong,
-              weak: references[tag]!.weak,
-            ),
-          },
+        for (final (:tag, :fields, :stride) in op.effects.allocates)
+          tag: stride == null
+              ? HeapLayout(
+                  fields,
+                  references[tag]!.strong,
+                  weak: references[tag]!.weak,
+                )
+              : HeapLayout(0, [], stride: stride),
 };
 
 /// What lowering needs to know of calls in a program with a heap.
@@ -63,8 +52,11 @@ Set<Declaration> _collecting(Map<Declaration, MirFunction> bodies) {
     if (callers.containsKey(updateProperty)) updateProperty,
     ...allocatingStringServices.where(callers.containsKey),
     for (final MapEntry(key: id, value: body) in bodies.entries)
-      if (_allocates(body) ||
-          body.blocks.any((b) => b.definitions.any((d) => d.$2 is Invoke)))
+      if (body.blocks.any(
+        (b) => b.definitions.any(
+          (d) => d.$2 is! StaticCall && d.$2.effects.collects,
+        ),
+      ))
         id,
   ];
   final found = pending.toSet();

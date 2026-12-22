@@ -91,7 +91,7 @@ _constructedCalls(MirFunction body) {
   final uses = <ValueId, int>{};
   for (final block in body.blocks) {
     for (final (_, op) in block.definitions) {
-      for (final input in mirInputs(op)) {
+      for (final input in op.inputs) {
         uses[input] = (uses[input] ?? 0) + 1;
       }
     }
@@ -198,7 +198,7 @@ MirFunction? _countedConstruction(MirFunction body) {
     }
     if (!base.definitions.any((d) => d.$1 == result && d.$2 is NewInstance) ||
         base.definitions.any(
-          (d) => !_initializer(d.$2) || mirInputs(d.$2).contains(test),
+          (d) => !_initializer(d.$2) || d.$2.inputs.contains(test),
         )) {
       return null;
     }
@@ -286,7 +286,7 @@ MirFunction _terminalCalls(
   final ds = <(ValueId, MirOp)>[];
   final ids = <ValueId, ValueId>{};
   void copy(ValueId id, MirOp op) {
-    final actual = mapMirInputs(op, (v) => ids[v] ?? v);
+    final actual = op.withInputs((v) => ids[v] ?? v);
     final renamed = fresh();
     ds.add((renamed, actual));
     ids[id] = renamed;

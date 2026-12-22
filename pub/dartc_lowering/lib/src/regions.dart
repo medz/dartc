@@ -30,7 +30,7 @@ extension MirRegions on MirFunction {
     for (final b in blocks) {
       if (last.isEmpty) break;
       for (final (i, (_, op)) in b.definitions.indexed) {
-        for (final v in mirInputs(op)) {
+        for (final v in op.inputs) {
           if (last[v] case (final owner, _)) {
             if (owner == b.id) {
               last[v] = (owner, i);
@@ -90,12 +90,6 @@ Map<int, int> _blockRegions(
 }
 
 typedef _Mark = ({ValueId cursor, ValueId grant});
-
-bool _movesCursor(MirOp op, HeapCalls calls) => switch (op) {
-  Invoke() => true,
-  StaticCall(:final target) => calls.collecting.contains(target),
-  _ => op.allocates,
-};
 
 extension on _Lowering {
   _Mark _mark() {
@@ -159,11 +153,7 @@ Set<int>? _storedParameters(
   final fresh = {
     for (final block in body.blocks)
       for (final (id, op) in block.definitions)
-        if (op is NewInstance ||
-            op is NewByteList ||
-            op is NewArray ||
-            op is ExtendArray)
-          id,
+        if (op is NewInstance || op.effects.allocates.isNotEmpty) id,
   };
   final stored = <int>{};
   bool into(ValueId object) {
@@ -175,7 +165,7 @@ Set<int>? _storedParameters(
   for (final block in body.blocks) {
     for (final (_, op) in block.definitions) {
       final kept = switch (op) {
-        Invoke() || WriteBinding() || WriteString() => false,
+        Invoke() || WriteBinding() => false,
         WriteField(:final receiver, reference: true) ||
         WriteElement(array: final receiver, reference: true) => into(receiver),
         StaticCall(:final target, :final arguments) =>

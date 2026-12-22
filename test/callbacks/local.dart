@@ -3,9 +3,13 @@ import 'dart:ffi';
 typedef Local = Int64 Function(Int64);
 typedef Address = Pointer<NativeFunction<Local>>;
 
+/// The last argument seen, written while C runs.
+int last = 0;
+
 final class Cell(final int value);
 
 int respond(int n) {
+  last = n;
   if (n < 0) throw 'negative';
   return n + 1;
 }
@@ -33,7 +37,9 @@ void main(List<String> args) {
         );
     wrong(local.nativeFunction);
   }
+  last = 1;
   print(invoke(local.nativeFunction, 41));
+  print(last);
   local.close();
   local.close();
   var state = Cell(0);

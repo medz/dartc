@@ -74,7 +74,7 @@ int wordServiceFrameBound(LirFunction body) {
     }
     for (final (id, op) in block.definitions.reversed) {
       live.remove(id);
-      operandsOf(op).forEach(read);
+      op.inputs.forEach(read);
     }
     live.removeAll(block.parameters);
     across.addAll(live);

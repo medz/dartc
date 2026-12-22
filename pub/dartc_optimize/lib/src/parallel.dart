@@ -130,8 +130,8 @@ final class _Groups(
     for (final (id, op) in block.definitions) {
       if (op is IntLiteral) _literals[id] = op.value;
       final bounds = op is StaticCall ? work[op.target] : null;
-      final inputs = mirInputs(op);
-      if ((_arithmetic(op) || op is ListLength || bounds != null) &&
+      final inputs = op.inputs;
+      if ((op is ScalarOp || op is ListLength || bounds != null) &&
           !inputs.any(ordered.contains)) {
         if (pending case final group?
             when inputs.any(group.dependent.contains)) {

@@ -10,7 +10,7 @@ List<BasicBlock<WordOp>> _branchesOnComparisons(
   void use(ValueId value) => uses[value] = (uses[value] ?? 0) + 1;
   for (final block in blocks) {
     for (final (_, op) in block.definitions) {
-      operandsOf(op).forEach(use);
+      op.inputs.forEach(use);
     }
     block.end.inputs.forEach(use);
   }

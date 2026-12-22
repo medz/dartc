@@ -109,7 +109,7 @@ MirFunction _fillBitRuns(MirFunction f) {
     if (test.yes.arguments.any(private.contains)) return null;
     for (final b in graph.blocks.values) {
       if (inside.contains(b.id) || b == h) continue;
-      if (b.definitions.any((d) => mirInputs(d.$2).any(private.contains)) ||
+      if (b.definitions.any((d) => d.$2.inputs.any(private.contains)) ||
           b.end.edges.any((e) => e.arguments.any(private.contains))) {
         return null;
       }

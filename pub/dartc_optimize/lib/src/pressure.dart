@@ -111,7 +111,7 @@ MirFunction _sinkSums(MirFunction body) {
     for (final (id, op) in b.definitions) {
       homes[id] = b.id;
       if (op is IntAdd || op is IntSubtract) sums[id] = (b.id, op);
-      mirInputs(op).forEach(use);
+      op.inputs.forEach(use);
     }
     b.end.inputs.forEach(use);
     for (final e in b.end.edges) {
@@ -132,7 +132,7 @@ MirFunction _sinkSums(MirFunction body) {
         literals.contains(v) ||
         uses[v]!.contains(target) ||
         around.any((l) => !l.contains(homes[v]));
-    if (around.every((l) => l.contains(home)) && mirInputs(op).every(live)) {
+    if (around.every((l) => l.contains(home)) && op.inputs.every(live)) {
       (moved[target] ??= []).add((id, op));
       gone.add(id);
     }

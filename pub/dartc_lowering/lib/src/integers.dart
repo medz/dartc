@@ -143,6 +143,42 @@ final class _LoopBounds(final MirFunction body) {
 }
 
 extension on _Lowering {
+  WordOp _scalar(ScalarOp op) => switch (op) {
+    IntLiteral(:final value) => ConstI64(value),
+    NullLiteral() => ConstI64(0),
+    IntToDouble(:final value) => SignedI64ToF64(value),
+    DoubleSqrt(:final value) => SqrtF64(value),
+    NumericCall() => _numericCall(op),
+    IsNull(:final value) => EqualI64(value, _number(0)),
+    BinaryWord(:final left, :final right) => _binary(op, left, right),
+  };
+
+  WordOp _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
+    IntAdd() => AddI64(left, right),
+    IntSubtract() => SubI64(left, right),
+    // A comparison is one or zero, so its product chooses.
+    IntMultiply() => switch ((_sources[left], _sources[right])) {
+      (IntLess() || WordEquals(), _) => SelectI64(left, right, _number(0)),
+      (_, IntLess() || WordEquals()) => SelectI64(right, left, _number(0)),
+      // Targets read a constant factor from the right.
+      (IntLiteral(), _) => MulI64(right, left),
+      _ => MulI64(left, right),
+    },
+    IntAnd() => AndI64(left, right),
+    IntModulo() => _modulo(left, right, _sourceBlock),
+    IntQuotient() => _truncate(left, right, _sourceBlock),
+    IntShiftLeft() => SelectI64(
+      _add(SignedLessI64(right, _number(64))),
+      _add(ShiftLeftI64(left, right)),
+      _number(0),
+    ),
+    WordEquals() => EqualI64(left, right),
+    DoubleEquals() => _equalDoubles(left, right),
+    IntDoubleEquals() => _equalIntDouble(left, right),
+    IntLess() => SignedLessI64(left, right),
+    IntBelow() => UnsignedLessI64(left, right),
+  };
+
   /// The unsigned magnitude of the least int is representable as a word.
   /// Divide it before restoring the sign, as num.~/ requires.
   WordOp _truncate(ValueId x, ValueId divisor, BlockId where) {

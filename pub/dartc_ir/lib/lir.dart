@@ -3,20 +3,98 @@ import 'ssa.dart';
 /// Every value is a 64-bit machine word. A comparison gives one or zero.
 typedef LirFunction = FunctionBody<WordOp>;
 
-sealed class WordOp();
+sealed class WordOp() implements Operation {
+  @override
+  List<ValueId> get inputs => switch (this) {
+    ConstI64() ||
+    StackSpace() ||
+    StackArguments() ||
+    DataAddress() ||
+    SpinHint() ||
+    ThreadPointer() ||
+    FrameAddress() => const [],
+    RetainReference(:final value) ||
+    CopyI64(:final value) ||
+    SignedI64ToF64(:final value) ||
+    ConvertFloat(:final value) ||
+    SqrtF64(:final value) ||
+    RotateRightI64(:final value) ||
+    ShiftRightI64(:final value) ||
+    PopulationI64(:final value) ||
+    CountZerosI64(:final value) ||
+    ZeroExtendI32(:final value) ||
+    SignExtendI32(:final value) => [value],
+    BinaryF64(:final left, :final right) ||
+    AddI64(:final left, :final right) ||
+    ShiftLeftI64(:final left, :final right) ||
+    OrI64(:final left, :final right) ||
+    XorI64(:final left, :final right) ||
+    AndI64(:final left, :final right) ||
+    SubI64(:final left, :final right) ||
+    MulI64(:final left, :final right) ||
+    UnsignedDivideI64(:final left, :final right) ||
+    CompareI64(:final left, :final right) => [left, right],
+    ProductF64(:final left, :final right, :final term) => [left, right, term],
+    SubProductI64(:final from, :final left, :final right) => [
+      from,
+      left,
+      right,
+    ],
+    LoadAcquire32(:final address) ||
+    AcquireWord(:final address) ||
+    LoadWord(:final address) ||
+    LoadF64(:final address) ||
+    LoadReference(:final address) => [address],
+    ReleaseWord(:final address, :final value) ||
+    StoreWord(:final address, :final value) => [address, value],
+    CallAddress(:final address, :final arguments, :final destination) => [
+      address,
+      ...arguments,
+      ?destination,
+    ],
+    SelectI64(:final condition, :final ifTrue, :final ifFalse) => [
+      condition,
+      ifTrue,
+      ifFalse,
+    ],
+    CallDirect(:final arguments) => arguments,
+  };
 
-final class ConstI64(final int bits) extends WordOp;
+  @override
+  Effects get effects => switch (this) {
+    StackSpace() => .local,
+    ComputeOp() => .none,
+    LoadWord() ||
+    LoadF64() ||
+    LoadReference() => const Effects(reads: MemoryKind.values),
+    StoreWord() ||
+    ReleaseWord() => const Effects(writes: MemoryKind.values, result: .none),
+    // Another processor may have written since the last access.
+    AcquireWord() || LoadAcquire32() => const Effects(
+      reads: MemoryKind.values,
+      writes: MemoryKind.values,
+    ),
+    SpinHint() || RetainReference() => const Effects(result: .none),
+    CallOp(collects: true) => const Effects.call(),
+    CallOp() => const Effects.call(collects: false),
+  };
+}
 
-final class CopyI64(final ValueId value) extends WordOp;
+/// Computes a word from its inputs and nothing else.
+sealed class ComputeOp() extends WordOp;
 
-final class SignedI64ToF64(final ValueId value) extends WordOp;
+final class ConstI64(final int bits) extends ComputeOp;
+
+final class CopyI64(final ValueId value) extends ComputeOp;
+
+final class SignedI64ToF64(final ValueId value) extends ComputeOp;
 
 /// Convert between Dart double and native single precision, rounding only
 /// when writing a float. A single occupies the low 32 bits of a SIMD lane.
 final class ConvertFloat(final ValueId value, {required final bool narrow})
-    extends WordOp;
+    extends ComputeOp;
 
-final class SqrtF64(final ValueId value) extends WordOp;
+final class SqrtF64(final ValueId value) extends ComputeOp;
 
 /// Scalar binary64 arithmetic. Each operation rounds separately, including
 /// a product whose result is added to another value.
@@ -31,7 +109,7 @@ final class BinaryF64(
   final FloatArithmetic operation,
   final ValueId left,
   final ValueId right,
-) extends WordOp;
+) extends ComputeOp;
 
 /// Internal arithmetic with an explicit rounding contract. Ordinary
 /// Dart operations continue to use [BinaryF64] for each step.
@@ -54,10 +132,11 @@ final class ProductF64(
   final ValueId left,
   final ValueId right,
   final ValueId term,
-) extends WordOp;
+) extends ComputeOp;
 
 /// Rotate the bits of a word by a constant distance in [0, 63].
-final class RotateRightI64(final ValueId value, final int bits) extends WordOp {
+final class RotateRightI64(final ValueId value, final int bits)
+    extends ComputeOp {
   this : assert(bits >= 0 && bits < 64);
 }
 
@@ -67,55 +146,56 @@ final class ShiftRightI64(
   final ValueId value,
   final int bits, {
   final bool signed = false,
-}) extends WordOp {
+}) extends ComputeOp {
   this : assert(bits > 0 && bits < 64);
 }
 
 /// The number of set bits in the word.
-final class PopulationI64(final ValueId value) extends WordOp;
+final class PopulationI64(final ValueId value) extends ComputeOp;
 
 /// Count consecutive zeros from either end of the word, 64 for zero.
 final class CountZerosI64(final ValueId value, {final bool trailing = false})
-    extends WordOp;
+    extends ComputeOp;
 
 /// The low 32 bits of [value], extended with zeroes to a word.
-final class ZeroExtendI32(final ValueId value) extends WordOp;
+final class ZeroExtendI32(final ValueId value) extends ComputeOp;
 
 /// The low 32 bits interpreted as a signed integer.
-final class SignExtendI32(final ValueId value) extends WordOp;
+final class SignExtendI32(final ValueId value) extends ComputeOp;
 
-final class OrI64(final ValueId left, final ValueId right) extends WordOp;
+final class OrI64(final ValueId left, final ValueId right) extends ComputeOp;
 
-final class XorI64(final ValueId left, final ValueId right) extends WordOp;
+final class XorI64(final ValueId left, final ValueId right) extends ComputeOp;
 
-final class AndI64(final ValueId left, final ValueId right) extends WordOp;
+final class AndI64(final ValueId left, final ValueId right) extends ComputeOp;
 
 /// Shift by the low six bits of the count, discarding overflow.
 final class ShiftLeftI64(final ValueId left, final ValueId right)
-    extends WordOp;
+    extends ComputeOp;
 
-final class AddI64(final ValueId left, final ValueId right) extends WordOp;
+final class AddI64(final ValueId left, final ValueId right) extends ComputeOp;
 
 /// A complete object's start within an allocation grant. Unlike an
 /// arbitrary byte offset this sum can be a live root at a later call.
 final class ObjectAddress(super.left, super.right) extends AddI64;
 
-final class SubI64(final ValueId left, final ValueId right) extends WordOp;
+final class SubI64(final ValueId left, final ValueId right) extends ComputeOp;
 
-final class MulI64(final ValueId left, final ValueId right) extends WordOp;
+final class MulI64(final ValueId left, final ValueId right) extends ComputeOp;
 
 final class UnsignedDivideI64(final ValueId left, final ValueId right)
-    extends WordOp;
+    extends ComputeOp;
 
 /// [from] minus the product of [left] and [right].
 final class SubProductI64(
   final ValueId from,
   final ValueId left,
   final ValueId right,
-) extends WordOp;
+) extends ComputeOp;
 
 /// One when the comparison holds, otherwise zero.
-sealed class CompareI64(final ValueId left, final ValueId right) extends WordOp;
+sealed class CompareI64(final ValueId left, final ValueId right)
+    extends ComputeOp;
 
 final class EqualI64(super.left, super.right) extends CompareI64;
 
@@ -124,20 +204,20 @@ final class SignedLessI64(super.left, super.right) extends CompareI64;
 final class UnsignedLessI64(super.left, super.right) extends CompareI64;
 
 /// The address of [bytes] bytes in this invocation's frame.
-final class StackSpace(final int bytes) extends WordOp;
+final class StackSpace(final int bytes) extends ComputeOp;
 
 /// The first stack argument in the caller's or this frame's outgoing area.
-final class StackArguments({final int outgoing = 0}) extends WordOp;
+final class StackArguments({final int outgoing = 0}) extends ComputeOp;
 
 /// The address of [symbol].
-final class DataAddress(final String symbol) extends WordOp;
+final class DataAddress(final String symbol) extends ComputeOp;
 
 /// The frame record of this invocation: the caller's frame record and the
 /// return address. Using it requires a frame even in a leaf.
-final class FrameAddress() extends WordOp;
+final class FrameAddress() extends ComputeOp;
 
 /// The System V thread pointer. Distinct for concurrently live threads.
-final class ThreadPointer() extends WordOp;
+final class ThreadPointer() extends ComputeOp;
 
 /// Read a naturally aligned native word with acquire ordering.
 final class AcquireWord(final ValueId address) extends WordOp;
@@ -191,89 +271,40 @@ final class InitializeWord(ValueId address, ValueId value, [int offset = 0])
   this : super(address, value, .word, offset);
 }
 
+/// A call with the platform's C convention. One that [collects] can run the
+/// collector before it returns.
+sealed class CallOp(Iterable<ValueId> arguments, {final bool collects = false})
+    extends WordOp {
+  final List<ValueId> arguments = .unmodifiable(arguments);
+}
+
 /// Calls the function at [address]. A call that [collects] can run the
 /// collector before it returns.
 final class CallAddress(
   final ValueId address,
-  Iterable<ValueId> arguments, {
+  super.arguments, {
   final CallSignature? abi,
   final ValueId? destination,
-  final bool collects = false,
-}) extends WordOp {
-  final List<ValueId> arguments = .unmodifiable(arguments);
-}
+  super.collects,
+}) extends CallOp;
 
 /// [ifTrue] where [condition] is not zero, and otherwise [ifFalse].
 final class SelectI64(
   final ValueId condition,
   final ValueId ifTrue,
   final ValueId ifFalse,
-) extends WordOp;
+) extends ComputeOp;
 
 /// Calls the function of [target] with the platform's C convention. A call
 /// that [collects] can run the collector before it returns.
 final class CallDirect(
   final Declaration target,
-  Iterable<ValueId> arguments, {
+  super.arguments, {
   final CallSignature signature = const CallSignature(),
-  final bool collects = false,
+  super.collects,
   // A System V variadic call also passes the number of vector registers.
   final bool variadic = false,
   // Preserved word registers a stack walk needs in memory, by ABI
   // index. Null requests the complete bank.
   final Set<int>? capture = const {},
-}) extends WordOp {
-  final List<ValueId> arguments = .unmodifiable(arguments);
-}
-
-/// The operands of [operation], in order.
-List<ValueId> operandsOf(WordOp operation) => switch (operation) {
-  ConstI64() ||
-  StackSpace() ||
-  StackArguments() ||
-  DataAddress() ||
-  SpinHint() ||
-  ThreadPointer() ||
-  FrameAddress() => const [],
-  RetainReference(:final value) ||
-  CopyI64(:final value) ||
-  SignedI64ToF64(:final value) ||
-  ConvertFloat(:final value) ||
-  SqrtF64(:final value) ||
-  RotateRightI64(:final value) ||
-  ShiftRightI64(:final value) ||
-  PopulationI64(:final value) ||
-  CountZerosI64(:final value) ||
-  ZeroExtendI32(:final value) ||
-  SignExtendI32(:final value) => [value],
-  BinaryF64(:final left, :final right) ||
-  AddI64(:final left, :final right) ||
-  ShiftLeftI64(:final left, :final right) ||
-  OrI64(:final left, :final right) ||
-  XorI64(:final left, :final right) ||
-  AndI64(:final left, :final right) ||
-  SubI64(:final left, :final right) ||
-  MulI64(:final left, :final right) ||
-  UnsignedDivideI64(:final left, :final right) ||
-  CompareI64(:final left, :final right) => [left, right],
-  ProductF64(:final left, :final right, :final term) => [left, right, term],
-  SubProductI64(:final from, :final left, :final right) => [from, left, right],
-  LoadAcquire32(:final address) ||
-  AcquireWord(:final address) ||
-  LoadWord(:final address) ||
-  LoadF64(:final address) ||
-  LoadReference(:final address) => [address],
-  ReleaseWord(:final address, :final value) ||
-  StoreWord(:final address, :final value) => [address, value],
-  CallAddress(:final address, :final arguments, :final destination) => [
-    address,
-    ...arguments,
-    ?destination,
-  ],
-  SelectI64(:final condition, :final ifTrue, :final ifFalse) => [
-    condition,
-    ifTrue,
-    ifFalse,
-  ],
-  CallDirect(:final arguments) => arguments,
-};
+}) extends CallOp;

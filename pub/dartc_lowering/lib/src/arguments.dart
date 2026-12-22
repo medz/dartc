@@ -61,7 +61,7 @@ ListUse listUse(MirFunction body, Map<Declaration, Set<int>> signatures) {
               lists.contains(arg.$2) ==
               (signatures[target]?.contains(arg.$1) ?? false),
         ),
-        _ => !mirInputs(op).any(lists.contains),
+        _ => !op.inputs.any(lists.contains),
       };
       if (!allowed) return .other;
       if (op is ListLength ||

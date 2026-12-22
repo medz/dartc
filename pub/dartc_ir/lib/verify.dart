@@ -50,7 +50,7 @@ void verifyMir(
 }) {
   final verifier = _Verifier(body, phase);
   final records = _recordWidths(body);
-  verifier.verify(mirInputs, structured, signatures[body.declaration], (
+  verifier.verify(structured, signatures[body.declaration], (
     block,
     value,
     operation,
@@ -59,7 +59,7 @@ void verifyMir(
         operation is! ProjectRecord &&
         operation is! StaticCall &&
         operation is! Invoke) {
-      for (final input in mirInputs(operation).where(records.containsKey)) {
+      for (final input in operation.inputs.where(records.containsKey)) {
         verifier.fail('expected a scalar operand', block, input);
       }
     }
@@ -136,7 +136,6 @@ void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
   final arity = signatures[body.declaration];
   late final definitions = body.indexDefinitions();
   verifier.verify(
-    operandsOf,
     false,
     arity == null ? null : arity + (body.signature.recordResult == 0 ? 0 : 1),
     (block, value, operation) {
@@ -174,7 +173,10 @@ void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
   );
 }
 
-final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
+final class _Verifier<O extends Operation>(
+  final FunctionBody<O> body,
+  final SsaPhase phase,
+) {
   final _definitions = <ValueId, (BlockId, int?)>{};
   late final Dominators<O> _dominators;
 
@@ -188,7 +190,6 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
       );
 
   void verify(
-    Iterable<ValueId> Function(O) inputs,
     bool structured,
     int? entryArity,
     void Function(BlockId, ValueId, O) checkOperation,
@@ -218,7 +219,7 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
         _define(parameter, id, -1);
       }
       for (final (position, (value, op)) in block.definitions.indexed) {
-        _define(value, id, _hasResult(op) ? position : null);
+        _define(value, id, op.effects.result == .none ? null : position);
       }
     }
     for (final block in body.blocks) {
@@ -238,7 +239,7 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
     for (final block in body.blocks) {
       final id = block.id;
       for (final (position, (value, operation)) in block.definitions.indexed) {
-        for (final operand in inputs(operation)) {
+        for (final operand in operation.inputs) {
           _use(operand, id, position);
         }
         checkOperation(id, value, operation);
@@ -292,20 +293,6 @@ final class _Verifier<O>(final FunctionBody<O> body, final SsaPhase phase) {
       actual > expected ? edge.arguments[expected] : target.parameters[actual],
     );
   }
-
-  // These operations have identities for scheduling but no result.
-  bool _hasResult(O op) => switch (op) {
-    ForeignWrite() ||
-    WriteField() ||
-    WriteCell() ||
-    WriteByte() ||
-    WriteElement() ||
-    FillBits() ||
-    KeepAlive() ||
-    StoreWord() ||
-    RetainReference() => false,
-    _ => true,
-  };
 
   void _define(ValueId value, BlockId block, int? position) {
     if (value.index < 0) fail('negative value identifier', block, value);

@@ -57,14 +57,7 @@ MirFunction accumulateSums(MirFunction body) {
 /// iteration in one frame, so storage an argument names would be made again
 /// while the next iteration still reads it.
 bool _makesFrameStorage(MirFunction body) => body.blocks.any(
-  (block) => block.definitions.any(
-    (d) => switch (d.$2) {
-      NewInstance(:final storage) => storage != .heap,
-      StaticCall(:final signature) => signature.recordResult != 0,
-      NewCells() || ConstructRecord() || IntToString() || IntegerText() => true,
-      _ => false,
-    },
-  ),
+  (block) => block.definitions.any((d) => d.$2.effects.result == .frame),
 );
 
 /// The blocks that return the sum of a value and a call to the function
@@ -78,7 +71,7 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
   void use(ValueId value) => uses[value] = (uses[value] ?? 0) + 1;
   for (final block in body.blocks) {
     for (final (_, op) in block.definitions) {
-      mirInputs(op).forEach(use);
+      op.inputs.forEach(use);
     }
     if (block.end case Return(:final value)) use(value);
     if (block.end case Branch(:final condition)) use(condition);

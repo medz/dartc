@@ -84,7 +84,7 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
         return null;
       }
       for (final (_, op) in b.definitions) {
-        if (!mirInputs(op).any(outputs.contains)) continue;
+        if (!op.inputs.any(outputs.contains)) continue;
         if (op is! StaticCall || op.arguments.length != 1) return null;
         final target = op.target;
         if (sums.containsKey(target)) continue;
@@ -123,7 +123,7 @@ final class _ConstructionGrants(CallInputs inputs, HeapCalls calls) {
       final regions = uses[block.id];
       var until = -1;
       for (final (i, (id, op)) in block.definitions.indexed) {
-        if (!_movesCursor(op, calls)) continue;
+        if (!calls.mayCollect(op)) continue;
         if (op is! StaticCall || op.target != target) return null;
         final rank = op.arguments.single;
         final depth = first == null

@@ -80,7 +80,7 @@ final class LeafInliner(
       // its producer has been expanded into the step.
       for (final block in f.blocks) {
         for (final (_, op) in block.definitions) {
-          if (op is! ReadField) mirInputs(op).forEach(calls.remove);
+          if (op is! ReadField) op.inputs.forEach(calls.remove);
         }
         if (block.end case Jump(:final edge)
             when edge.block.index <= block.id.index) {
@@ -182,7 +182,7 @@ final class LeafInliner(
                     inner.length <= 2 + op.arguments.length ||
                     _uses[op.target] == 1 &&
                         carried.contains(id) &&
-                        inner.every((d) => _arithmetic(d.$2)) ||
+                        inner.every((d) => d.$2 is ScalarOp) ||
                     fresh != null &&
                         op.arguments.firstOrNull == fresh &&
                         callee.initializes &&
@@ -244,7 +244,7 @@ MirFunction _substitute(
     return value;
   }
 
-  MirOp rename(MirOp op) => aliases.isEmpty ? op : mapMirInputs(op, use);
+  MirOp rename(MirOp op) => aliases.isEmpty ? op : op.withInputs(use);
 
   final blocks = <BasicBlock<MirOp>>[];
   var nextBlock = function.blockLimit;
@@ -290,7 +290,7 @@ MirFunction _substitute(
           b == tail.blocks.first ? [] : b.parameters.map(value),
           [
             for (final (id, op) in b.definitions)
-              (value(id), mapMirInputs(op, value)),
+              (value(id), op.withInputs(value)),
           ],
           mapTransfer(b.end, value, (id) => ids[id]!),
         ),
@@ -328,7 +328,7 @@ final class _Leaf(final MirFunction body) {
     return (
       [
         for (final (id, op) in block.definitions)
-          (value(id), mapMirInputs(op, value)),
+          (value(id), op.withInputs(value)),
       ],
       value((block.end as Return).value),
     );

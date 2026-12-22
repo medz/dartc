@@ -81,7 +81,7 @@ LIR makes their machine representations, control flow and calls explicit.
 | `dartc` | Provides the CLI, public compiler API and interop declarations. The CLI and API submit compilation requests to `dartc_driver`. |
 | `dartc_driver` | Selects the target and output kind, schedules compilation from the program's entry points and passes the ordered fragments to the selected writer or linker. |
 | `dartc_frontend` | Uses analyzer to parse and resolve source. It visits the resolved AST in the owning isolate and emits declarations and function MIR with stable references and source locations. |
-| `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations, effects, values and block parameters. `lir.dart` defines low-level operations and their value types. |
+| `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. |
 | `dartc_optimize` | Rewrites SSA MIR at two scopes. A library pass can use visible callee bodies across functions. Local passes optimize a single function. Both are optional and preserve observable results, effects and exceptions. |
 | `dartc_lowering` | Translates MIR into LIR on every build. It chooses value representations for the target and makes required checks, memory accesses, calls and runtime dependencies explicit. |
 | `dartc_codegen` (planned) | Share per-function code generation when native vectorization or another target needs it. The driver currently sends LIR to `dartc_aarch64` or `dartc_x86_64`. |

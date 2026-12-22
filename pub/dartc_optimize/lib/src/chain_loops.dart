@@ -36,7 +36,7 @@ Set<ValueId> _later(MirFunction f, BasicBlock<MirOp> header, _ChainStep step) =>
     {
       for (final b in f.blocks)
         if (b.id != header.id && b.id != step.body.id) ...[
-          for (final (_, op) in b.definitions) ...mirInputs(op),
+          for (final (_, op) in b.definitions) ...op.inputs,
           for (final e in b.end.edges) ...e.arguments,
           if (b.end case Branch(:final condition)) condition,
           if (b.end case Return(:final value)) value,
@@ -75,7 +75,7 @@ MirFunction _joined(MirFunction f, BasicBlock<MirOp> header, _ChainStep step) {
         BasicBlock(
           b.id,
           const [],
-          [for (final (id, op) in b.definitions) (id, mapMirInputs(op, start))],
+          [for (final (id, op) in b.definitions) (id, op.withInputs(start))],
           Branch(condition, yes, Edge(join, [if (counted) first, none])),
           cold: b.cold,
         ),
@@ -98,7 +98,7 @@ MirFunction _joined(MirFunction f, BasicBlock<MirOp> header, _ChainStep step) {
         BasicBlock(
           b.id,
           b.parameters,
-          [for (final (id, op) in b.definitions) (id, mapMirInputs(op, use))],
+          [for (final (id, op) in b.definitions) (id, op.withInputs(use))],
           mapTransfer(b.end, use, (id) => id),
           cold: b.cold,
         ),

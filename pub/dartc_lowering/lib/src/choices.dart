@@ -83,11 +83,7 @@ extension on _Lowering {
       !function.signature.returnsDouble &&
       !function.signature.returnsReference &&
       _blocks.any((b) => b.cold && b.end is Return) &&
-      _blocks.any(
-        (b) =>
-            !b.cold &&
-            b.definitions.any((d) => d.$2 is CallDirect || d.$2 is CallAddress),
-      );
+      _blocks.any((b) => !b.cold && b.definitions.any((d) => d.$2 is CallOp));
 
   _Fold? _returnChoice(
     ValueId condition,
@@ -134,7 +130,7 @@ extension on _Lowering {
         if (b.end case Jump(:final edge)
             when edge.block.index < b.id.index &&
                 edge.arguments.contains(p) &&
-                !b.definitions.any((d) => operandsOf(d.$2).contains(p)))
+                !b.definitions.any((d) => d.$2.inputs.contains(p)))
           b.id,
   };
 

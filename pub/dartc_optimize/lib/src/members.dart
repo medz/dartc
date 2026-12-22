@@ -85,7 +85,7 @@ bool _smallRead(MirFunction f) {
       if (op is IntLiteral || op is NullLiteral) continue;
       if (op is ReadField) {
         reads++;
-      } else if (!_arithmetic(op)) {
+      } else if (op is! ScalarOp) {
         return false;
       }
       cost++;
@@ -111,7 +111,7 @@ bool _member(MirFunction f, Set<Declaration> initialized, bool bindings) {
 bool _guardedReturn(MirFunction f) {
   final first = f.blocks.first;
   if (first.end is! Branch ||
-      !first.definitions.every((d) => _arithmetic(d.$2)) ||
+      !first.definitions.every((d) => d.$2 is ScalarOp) ||
       f.blocks.any(
         (b) => b.end.edges.any((e) => e.block.index <= b.id.index),
       )) {
@@ -141,7 +141,7 @@ bool _accesses(BasicBlock<MirOp> b, Set<Declaration> initialized) =>
         ConstantReference() => true,
         ReadBinding(:final word) || WriteBinding(:final word) =>
           !word.bound && initialized.contains(word.getter),
-        final op => _arithmetic(op),
+        final op => op is ScalarOp,
       },
     );
 
@@ -203,7 +203,7 @@ MirFunction _splice(
           parameters = inner.parameters.map(use).toList();
         }
         for (final (v, instruction) in inner.definitions) {
-          defs.add((use(v), mapMirInputs(instruction, use)));
+          defs.add((use(v), instruction.withInputs(use)));
         }
         emit(switch (inner.end) {
           Return(:final value) when result != null =>
@@ -235,7 +235,7 @@ MirFunction _carryBindings(MirFunction body, int maxValues) {
       final head = graph.blocks[back.block]!;
       if (head.end is! Branch ||
           graph.incoming[step.id]!.single != head ||
-          !head.definitions.every((d) => _arithmetic(d.$2))) {
+          !head.definitions.every((d) => d.$2 is ScalarOp)) {
         continue;
       }
       final entries = graph.incoming[head.id]!;
@@ -251,7 +251,7 @@ MirFunction _carryBindings(MirFunction body, int maxValues) {
           if (!stores.containsKey(op.word)) {
             loads.putIfAbsent(op.word, () => id);
           }
-        } else if (!_arithmetic(op)) {
+        } else if (op is! ScalarOp) {
           loads.clear();
           break;
         }
@@ -306,7 +306,7 @@ bool _projection(MirFunction body) =>
         (d) => switch (d.$2) {
           ReadField(:final receiver, reference: false) ||
           ClassTag(:final receiver) => receiver == body.parameters.single,
-          final op => _arithmetic(op),
+          final op => op is ScalarOp,
         },
       ),
     );
@@ -345,7 +345,7 @@ MirFunction _reuseReads(MirFunction body, Set<Declaration> reads) {
         case ReadField() || ClassTag() || IdentityHash():
           break;
         default:
-          if (!_arithmetic(op)) facts.clear();
+          if (op is! ScalarOp) facts.clear();
       }
     }
     out[block.id] = facts;
@@ -358,7 +358,7 @@ MirFunction _reuseReads(MirFunction body, Set<Declaration> reads) {
         b.parameters,
         [
           for (final (id, op) in b.definitions)
-            if (!aliases.containsKey(id)) (id, mapMirInputs(op, use)),
+            if (!aliases.containsKey(id)) (id, op.withInputs(use)),
         ],
         mapTransfer(b.end, use, (id) => id),
         cold: b.cold,

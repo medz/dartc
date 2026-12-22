@@ -89,7 +89,7 @@ extension on _LoopGraph {
 
   bool _onlyTest(BasicBlock<MirOp> read, ValueId value) {
     for (final b in body.blocks) {
-      if (b.definitions.any((d) => mirInputs(d.$2).contains(value)) ||
+      if (b.definitions.any((d) => d.$2.inputs.contains(value)) ||
           b.end.edges.any((e) => e.arguments.contains(value))) {
         return false;
       }
@@ -109,7 +109,7 @@ extension on _LoopGraph {
   bool _binaryBytes(ValueId list, {BasicBlock<MirOp>? writer}) {
     for (final b in body.blocks) {
       for (final (_, op) in b.definitions) {
-        if (!mirInputs(op).contains(list)) continue;
+        if (!op.inputs.contains(list)) continue;
         if (op is ReadByte && op.list == list) continue;
         if (writer != null) {
           if (b == writer) continue;

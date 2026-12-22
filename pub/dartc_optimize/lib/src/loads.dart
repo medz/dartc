@@ -53,7 +53,7 @@ final class _Changes() {
           ByteListOp():
         break;
       default:
-        _all |= !_arithmetic(op);
+        _all |= op is! ScalarOp;
     }
   }
 

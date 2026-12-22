@@ -109,7 +109,7 @@ const _imports = <String, Set<String>>{
 
 const _irImports = <String, Set<String>>{
   'ssa.dart': {},
-  'mir.dart': {'ssa.dart', 'src/storage.dart'},
+  'mir.dart': {'ssa.dart'},
   'lir.dart': {'ssa.dart'},
   'verify.dart': {'lir.dart', 'mir.dart', 'ssa.dart'},
   'word_builder.dart': {'lir.dart', 'ssa.dart'},
@@ -341,7 +341,8 @@ String? _withinPackage(String owner, String path, String target) {
   final prefix = 'pub/$owner/lib/';
   if (!path.startsWith(prefix)) return null;
   if (!target.startsWith(prefix)) return 'library references must stay in lib/';
-  if (owner != 'dartc_ir') return null;
+  // The files in src/ are parts of one of the libraries.
+  if (owner != 'dartc_ir' || target.startsWith('${prefix}src/')) return null;
   final imports = _irImports[path.substring(prefix.length)];
   return imports == null || imports.contains(target.substring(prefix.length))
       ? null
