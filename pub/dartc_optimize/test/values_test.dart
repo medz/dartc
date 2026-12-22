@@ -33,6 +33,8 @@ void main() {
 
   test('a literal is not null, and a branch to one place is a jump', _null);
 
+  test('the class of a value is read once and decides later tests', _tags);
+
   test('the distance of two words from a third is known', _distance);
 
   test('only the same operation gives the same word', () {
@@ -165,4 +167,43 @@ void _null() {
   expect(f.blocks.expand((b) => b.end.edges).map((e) => e.block).toSet(), {
     b(5),
   });
+}
+
+void _tags() {
+  const tags = (
+    none: 0,
+    integer: 1,
+    boolean: 2,
+    floating: 3,
+    narrow: 4,
+    wide: 5,
+  );
+  // The second test is on the path where the first held, or where it did not.
+  MirFunction tested(int second, {required bool held}) => MirFunction(_name, [
+    BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(4)))),
+    BasicBlock(b(1), [], [
+      (v(1), ValueTag(v(0), tags)),
+      (v(2), IntLiteral(3)),
+      (v(3), WordEquals(v(1), v(2))),
+    ], Branch(v(3), Edge(b(held ? 2 : 4)), Edge(b(held ? 4 : 2)))),
+    BasicBlock(b(2), [], [
+      (v(4), ValueTag(v(0), tags)),
+      (v(5), IntLiteral(second)),
+      (v(6), WordEquals(v(4), v(5))),
+    ], Branch(v(6), Edge(b(3)), Edge(b(5)))),
+    BasicBlock(b(3), [], [(v(7), StaticCall(_call, const []))], Return(v(7))),
+    BasicBlock(b(4), [], [], Return(v(0))),
+    BasicBlock(b(5), [], [], Return(v(1))),
+  ], signature: const CallSignature(references: {0})).optimize();
+  for (final (second, held, branches) in [
+    (3, true, 2),
+    (4, true, 2),
+    (3, false, 2),
+    (4, false, 3),
+  ]) {
+    final f = tested(second, held: held);
+    final read = f.blocks.expand((b) => b.definitions).map((d) => d.$2);
+    expect(read.whereType<ValueTag>().single.present, isTrue);
+    expect(f.blocks.where((b) => b.end is Branch), hasLength(branches));
+  }
 }

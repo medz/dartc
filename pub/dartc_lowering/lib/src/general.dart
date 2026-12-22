@@ -13,7 +13,7 @@ extension on _Lowering {
     ),
     FromGeneral(:final value, to: .integer) => _unboxInteger(id, value),
     FromGeneral(:final value, to: .boolean) => ShiftRightI64(value, 2),
-    ValueTag(:final value, :final tags) => _valueTag(id, value, tags),
+    final ValueTag op => _valueTag(id, op),
     ToGeneral(:final value, from: .floating, :final boxTag?) => CopyI64(
       _box(value, boxTag),
     ),
@@ -103,24 +103,23 @@ extension on _Lowering {
   }
 
   /// Null, then the tag of an object, then an int or a bool by its low bit.
-  Null _valueTag(ValueId id, ValueId value, GeneralTags tags) {
-    final present = _label(), object = _label(), scalar = _label();
-    final join = _label();
-    _split(
-      Branch(value, Edge(present), Edge(join, [_number(tags.none)])),
-      present,
-      const [],
-    );
+  Null _valueTag(ValueId id, ValueTag op) {
+    final ValueTag(:value, :tags, present: known) = op;
+    final object = _label(), scalar = _label(), join = _label();
+    if (!known) {
+      final present = _label();
+      _split(
+        Branch(value, Edge(present), Edge(join, [_number(tags.none)])),
+        present,
+        const [],
+      );
+    }
     final low = _add(AndI64(value, _number(7)));
     _split(Branch(low, Edge(scalar), Edge(object)), object, const []);
     final tag = _add(LoadWord(value, heapFormat.tagWidth));
     _split(Jump(Edge(join, [tag])), scalar, const []);
     final kind = _add(
-      SelectI64(
-        _add(AndI64(value, _number(1))),
-        _number(tags.integer),
-        _number(tags.boolean),
-      ),
+      SubI64(_number(tags.boolean), _add(AndI64(value, _number(1)))),
     );
     _split(Jump(Edge(join, [kind])), join, [id]);
   }

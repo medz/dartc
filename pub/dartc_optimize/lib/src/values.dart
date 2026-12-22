@@ -39,6 +39,9 @@ final class _Numbers(final MirFunction _body) {
   /// branch keeps the flags and not the result.
   final _tests = <ValueId, ValueId>{};
 
+  /// The number that a value is in the blocks that each block dominates.
+  final _equal = <ValueId, List<(BlockId, int)>>{};
+
   /// Whether a value is other than zero in the blocks that each block dominates.
   final _truth = <ValueId, List<(BlockId, bool)>>{};
   final _definitions = <BlockId, List<(ValueId, MirOp)>>{};
@@ -106,9 +109,15 @@ final class _Numbers(final MirFunction _body) {
   void _assume(ValueId v, bool holds) {
     v = _tests[v] ?? v;
     (_truth[v] ??= []).add((_block, holds));
-    if (_ops[v] case WordEquals(:final left, :final right)
-        when _literal(right) == 0) {
-      _assume(left, !holds);
+    switch (_ops[v]) {
+      case WordEquals(:final left, :final right):
+        final n = _literal(right);
+        if (n == 0) _assume(left, !holds);
+        if (n != null && holds) (_equal[left] ??= []).add((_block, n));
+      case IsNull(:final value):
+        _assume(value, !holds);
+      default:
+        break;
     }
   }
 
@@ -127,13 +136,29 @@ final class _Numbers(final MirFunction _body) {
     _ => null,
   };
 
+  /// The number that [v] is here, on every path.
+  int? _known(ValueId v) {
+    if (_literal(v) case final n?) return n;
+    for (final (above, n) in _equal[v] ?? const <(BlockId, int)>[]) {
+      if (_dominators.dominates(above, _block)) return n;
+    }
+    return null;
+  }
+
   void _define(List<(ValueId, MirOp)> definitions, ValueId v, MirOp op) {
+    if (op case ValueTag(:final value, :final tags, present: false)
+        when _decided(value) ?? false) {
+      op = ValueTag(value, tags, present: changed = true);
+    }
     final simpler = switch (op) {
       BinaryWord() => _simplified(op),
       IsNull(:final value) => switch (_ops[value]) {
         NullLiteral() => _Number(1),
         StringLiteral() || ConstantReference() || NewInstance() => _Number(0),
-        _ => null,
+        _ => switch (_decided(value)) {
+          final present? => _Number(present ? 0 : 1),
+          null => null,
+        },
       },
       _ => null,
     };
@@ -184,6 +209,8 @@ final class _Numbers(final MirFunction _body) {
       IsNull(:final value) ||
       IntToDouble(:final value) ||
       DoubleSqrt(:final value) => (op.runtimeType, value, null),
+      ValueTag(:final value) => (ValueTag, value, null),
+      ClassTag(:final receiver) => (ClassTag, receiver, null),
       StringLength(:final value) => (StringLength, value, null),
       ElementCount(:final array) => (ElementCount, array, null),
       FromGeneral(:final value, :final to) => (FromGeneral, value, to),
@@ -199,11 +226,11 @@ final class _Numbers(final MirFunction _body) {
 
   _Simpler? _simplified(BinaryWord op) {
     final BinaryWord(:left, :right) = op;
-    final a = _literal(left), b = _literal(right);
-    if (a != null && b != null) {
+    if ((_known(left), _known(right)) case (final a?, final b?)) {
       final n = _computed(op, a, b);
       return n == null ? null : _Number(n);
     }
+    final a = _literal(left), b = _literal(right);
     return switch (op) {
       IntAdd() ||
       IntSubtract() ||

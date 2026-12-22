@@ -6,7 +6,7 @@ sealed class GeneralOp() extends MirOp {
   GeneralOp withInputs(ValueId Function(ValueId) use) => switch (this) {
     ToGeneral o => ToGeneral(use(o.value), o.from, boxTag: o.boxTag),
     FromGeneral o => FromGeneral(use(o.value), o.to),
-    ValueTag o => ValueTag(use(o.value), o.tags),
+    ValueTag o => ValueTag(use(o.value), o.tags, present: o.present),
   };
 
   @override
@@ -30,6 +30,10 @@ final class ToGeneral(
 /// The scalar in a general value already known to hold one.
 final class FromGeneral(final ValueId value, final Scalar to) extends GeneralOp;
 
-/// The class tag of any general value, including null, ints and bools.
-final class ValueTag(final ValueId value, final GeneralTags tags)
-    extends GeneralOp;
+/// The class tag of any general value, including null, ints and bools. A
+/// [present] value is not null.
+final class ValueTag(
+  final ValueId value,
+  final GeneralTags tags, {
+  final bool present = false,
+}) extends GeneralOp;
