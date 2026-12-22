@@ -1,0 +1,41 @@
+45
+nested done
+[-1, 0, 1, 2, 0, 1, 2, 99]
+a
+Bad state: oops
+0
+1
+2
+stopped
+after
+[0, 0, 1, 1, 2, 2]
+0 0
+stopped
+1 0
+stopped
+stopped
+20
+1
+pause
+2
+cancel
+[0, 2]
+-1
+0
+1
+0
+1
+99
+nested done
+s2 -1
+s2 0
+s2 1
+s2 2
+c
+s3 0
+s3 1
+s3 2
+r
+s3 3
+s3 4
+d3

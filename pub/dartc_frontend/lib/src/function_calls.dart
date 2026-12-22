@@ -320,7 +320,8 @@ extension on _Builder {
     }
     if (target.library.isDartCore) {
       switch (target.name) {
-        case 'print' when executable:
+        case 'print' when executable && !sources._redirectsPrint:
+          _prints = true;
           return _print(list.arguments.single.argumentExpression);
         case 'identical':
           final [a, b] = _arguments(list);

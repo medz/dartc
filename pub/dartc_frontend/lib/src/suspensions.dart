@@ -59,23 +59,25 @@ extension on _Builder {
     return .of(kind, _define(Activate(target, lanes, tag)));
   }
 
-  /// The type that the elements of a generator have.
+  /// The type that the elements of a generator have, which gives a
+  /// [collection].
   /// [Element type](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2165-L2198)
-  DartType get _elementType {
+  DartType _elementOf(InterfaceElement collection) {
     final provider = library.typeProvider;
     var type = library.typeSystem.promoteToNonNull(routine.returnType);
     while (type is InterfaceType && type.isDartAsyncFutureOr) {
       type = library.typeSystem.promoteToNonNull(type.typeArguments.single);
     }
     return type is InterfaceType
-        ? type.asInstanceOf(provider.iterableElement)?.typeArguments.single ??
+        ? type.asInstanceOf(collection)?.typeArguments.single ??
               provider.dynamicType
         : provider.dynamicType;
   }
 
   /// Builds [id], which is one of the functions for a body with `sync*`.
   MirFunction generator(FunctionBody body, Declaration id, List<_Kind> types) {
-    final part = sources._parts[id], element = [_elementType];
+    final part = sources._parts[id],
+        element = [_elementOf(library.typeProvider.iterableElement)];
     final iterable = objects.own('GeneratedIterable', element);
     final iterator = objects.own('GeneratedIterator', element);
     final calls = _fieldNamed(iterator, '_body').kind as _Suspended;
@@ -101,7 +103,8 @@ extension on _Builder {
 
   /// Whether every path through [node] returned.
   bool _yield(YieldStatement node) {
-    final type = _elementType, provider = library.typeProvider;
+    final type = _elementOf(library.typeProvider.iterableElement),
+        provider = library.typeProvider;
     if (node.star == null) {
       _suspendWith(_evaluated(node.expression, type));
       return false;
@@ -205,6 +208,11 @@ extension on _Builder {
       [type],
       [value],
     );
+    return _resumed(source, type);
+  }
+
+  /// Stops until the library's future [source] is done.
+  _Typed _resumed(_Typed source, DartType type) {
     final done = _define(Suspend(source.word));
     return _callOwn('_received', [type], [.of(source.kind, done)]);
   }

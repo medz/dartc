@@ -393,7 +393,7 @@ extension on _Builder {
 
   _Typed _writeLine(ValueId line) {
     if (!executable) throw const _OutsideSlice();
-    _define(WriteString(_concatenate([line, _text('\n').word]).word));
+    _define(WriteString(line));
     return _null;
   }
 }

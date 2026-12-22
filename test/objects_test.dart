@@ -12,8 +12,9 @@ import 'support/compile.dart';
 void main() {
   setUpAll(setUpFixtures);
   final programs = [
-    for (final file in Directory('test/objects').listSync())
-      if (file.path.endsWith('.dart')) file.absolute.path,
+    for (final directory in ['objects', 'suspension'])
+      for (final file in Directory('test/$directory').listSync())
+        if (file.path.endsWith('.dart')) file.absolute.path,
   ]..sort();
   for (final path in programs) {
     final name = path.split('/').last;

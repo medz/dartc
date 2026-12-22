@@ -86,15 +86,19 @@ final class _StreamIterator<T>(final Stream<T> _stream)
     if (_isOver) return _Future.valued(false);
     final next = _next = _Future<bool>();
     final subscription = _subscription;
-    subscription == null ? _listen() : subscription.resume();
+    if (subscription == null) {
+      _listen();
+    } else if (subscription.isPaused) {
+      subscription.resume();
+    }
     return next;
   }
 
   void _listen() => _subscription = _stream.listen(
     (value) {
-      _subscription!.pause();
       _value = value;
       _take()?._finish(true);
+      if (_next == null && !_isOver) _subscription!.pause();
     },
     onError: (Object error, StackTrace stackTrace) {
       _isOver = true;
@@ -118,6 +122,7 @@ final class _StreamIterator<T>(final Stream<T> _stream)
 
   @override
   Future cancel() {
+    if (_isOver) return _Future<void>.valued(null);
     _isOver = true;
     _value = null;
     _take()?._settle(false, later: true);

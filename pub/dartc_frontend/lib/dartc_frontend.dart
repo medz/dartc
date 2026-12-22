@@ -59,6 +59,7 @@ part 'src/traces.dart';
 part 'src/type_tests.dart';
 part 'src/records.dart';
 part 'src/patterns.dart';
+part 'src/streams.dart';
 part 'src/suspensions.dart';
 part 'src/switches.dart';
 part 'src/cascades.dart';
@@ -97,6 +98,9 @@ Declaration declarationOf(ExecutableElement element) {
   );
 }
 
+/// A function for values of the given kinds.
+typedef _Instance = (Declaration, _Routine, List<_Kind>);
+
 bool _hasReceiver(ExecutableElement e) =>
     e.enclosingElement is InstanceElement && !e.isStatic;
 
@@ -114,7 +118,19 @@ final class LibraryMir(
   final Set<Declaration>? scalarFunctions,
   final bool checksAssertions = false,
 }) {
-  final _pending = Queue<(Declaration, _Routine, List<_Kind>)>();
+  final _pending = Queue<_Instance>();
+
+  /// The functions that print to standard output without asking the library,
+  /// which holds until the program changes where `print` sends its lines.
+  final _printing = <_Instance>[];
+  bool _redirectsPrint = false;
+
+  void _redirectPrint() {
+    if (_redirectsPrint) return;
+    _redirectsPrint = true;
+    _pending.addAll(_printing);
+  }
+
   final _callbacks = <Declaration, _Callback>{};
 
   /// The parts of the functions that can suspend.
@@ -273,12 +289,13 @@ final class LibraryMir(
     final called = <Declaration>{};
     while (true) {
       while (_pending.isNotEmpty) {
-        final (id, routine, types) = _pending.removeFirst();
+        final instance = _pending.removeFirst();
+        final (_, routine, _) = instance;
         for (final library in routine.sources) {
           await _declarations.read(library);
         }
         final exported = exports.contains(routine.element);
-        final body = _build(routine, id, types, exported);
+        final body = _build(instance, exported);
         if (body == null) continue;
         called.addAll(body.callees);
         yield body;
@@ -398,12 +415,8 @@ final class LibraryMir(
   /// The library and static variables that bodies use, by getter.
   final variables = <Declaration, LibraryVariable>{};
 
-  MirFunction? _build(
-    _Routine routine,
-    Declaration id,
-    List<_Kind> types,
-    bool exported,
-  ) {
+  MirFunction? _build(_Instance instance, bool exported) {
+    final (id, routine, types) = instance;
     final element = routine.element;
     final builder = _Builder(routine, this, origin: id);
     builder._callback = _callbacks[id];
@@ -422,16 +435,21 @@ final class LibraryMir(
       } else {
         final body = _bodyOf(element);
         if (body == null) return null;
-        if (!exported && !_canBuild(routine, id) ||
-            body.isAsynchronous && body.isGenerator) {
+        if (!exported && !_canBuild(routine, id)) {
           refusals[id] = body.parent!;
           return null;
         }
-        function = body.isGenerator
-            ? builder.generator(body, id, types)
-            : body.isAsynchronous
-            ? builder.asynchronous(body, id, types)
-            : builder.build(body, id, types);
+        function = switch (body) {
+          FunctionBody(isAsynchronous: true, isGenerator: true) =>
+            builder.asynchronousGenerator(body, id, types),
+          FunctionBody(isAsynchronous: true) => builder.asynchronous(
+            body,
+            id,
+            types,
+          ),
+          FunctionBody(isGenerator: true) => builder.generator(body, id, types),
+          _ => builder.build(body, id, types),
+        };
       }
     } on _Abrupt {
       function = builder._finish(id);
@@ -439,6 +457,7 @@ final class LibraryMir(
       if (builder.at case final at?) refusals[id] = at;
       return null;
     }
+    if (builder._prints) _printing.add(instance);
     if (builder._nativeResults case final results?) {
       final areas = <ValueId, NewCells>{};
       if (_overwrittenView(function, results.keys, areas) case final at?) {

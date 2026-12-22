@@ -128,6 +128,11 @@ extension on _Builder {
   ]);
 
   void _store(LibraryVariable variable, _Typed value) {
+    if (variable._variable
+        case VariableElement(name: 'printLine', :final library?)
+        when library.uri.path == 'dartc_libraries/printing.dart') {
+      sources._redirectPrint();
+    }
     for (final (i, word) in _as(value, variable._kind).lanes.indexed) {
       _define(WriteBinding(variable._lane(i), word));
     }

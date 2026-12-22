@@ -192,14 +192,25 @@ extension on _Builder {
   bool _try(TryStatement node) {
     final last = node.finallyBlock;
     if (last == null) return _tryCatch(node);
-    final variables = _modified(node);
+    return _withFinally(
+      _modified(node),
+      () => node.catchClauses.isEmpty ? _statement(node.body) : _tryCatch(node),
+      () => _statement(last),
+    );
+  }
+
+  /// Runs [body] and then [last], however [body] ends. Each gives whether it
+  /// returned.
+  bool _withFinally(
+    List<Element> variables,
+    bool Function() body,
+    bool Function() last,
+  ) {
     final outer = _finally;
     late final _Finally scope;
     final (handler, returns) = _guarded(variables, () {
       _finally = scope = _Finally(_handler!, _breakable?.depth ?? 0);
-      final returns = node.catchClauses.isEmpty
-          ? _statement(node.body)
-          : _tryCatch(node);
+      final returns = body();
       _finally = outer;
       return returns;
     });
@@ -230,9 +241,9 @@ extension on _Builder {
     ));
   }
 
-  /// All ways out share one copy of the finally [block]. A word says which
-  /// one goes on after it, unless the block itself leaves.
-  bool _afterwards(_Finally scope, Block block) {
+  /// All ways out share one copy of what [last] builds. A word says which one
+  /// goes on after it, unless that itself leaves.
+  bool _afterwards(_Finally scope, bool Function() last) {
     final normal = scope.exits.remove(#normal);
     final exits = [...scope.exits.values, ?normal];
     final variables = scope.handler.variables;
@@ -255,7 +266,7 @@ extension on _Builder {
     }
     if (paths.isEmpty) return true;
     final words = _joinPaths(variables, paths).skip(kept).toList();
-    if (_statement(block)) return true;
+    if (last()) return true;
     final after = _values(variables);
     final payloads = _typed([
       for (final exit in exits) ?exit.kind,

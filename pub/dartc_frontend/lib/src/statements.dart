@@ -33,7 +33,7 @@ extension on _Builder {
       case ReturnStatement() when _void:
         _finishVoid();
         return true;
-      case ForStatement(:final forLoopParts, :final body, awaitKeyword: null):
+      case ForStatement(:final forLoopParts, :final body):
         return _for(statement, forLoopParts, () => _statement(body));
       case WhileStatement(:final condition, :final body):
         return _loop(
@@ -48,8 +48,8 @@ extension on _Builder {
           () => _untilFalse(condition),
           testsFirst: false,
         );
-      case YieldStatement() when _iterator != null:
-        return _yield(statement);
+      case YieldStatement():
+        return _generator == null ? _yield(statement) : _add(statement);
       case LabeledStatement():
         return _labeled(statement);
       case BreakStatement(:final target):

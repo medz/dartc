@@ -66,6 +66,11 @@ final class _Builder(
   /// The future that the body of an `async` function settles.
   _Typed? _future;
 
+  /// The subscription that the body of an `async*` function runs for.
+  _Typed? _generator;
+
+  bool _prints = false;
+
   /// The object that the enclosing catch clause has caught.
   _Caught? _caught;
 
@@ -92,6 +97,7 @@ final class _Builder(
       routine.isBody ||
       _iterator != null ||
       _future != null ||
+      _generator != null ||
       element.returnType is VoidType ||
       _isEntry;
   _Breakable? _breakable;
@@ -161,6 +167,11 @@ final class _Builder(
             throw const _OutsideSlice();
           }
         }
+      case EmptyFunctionBody() when _isPrimitive(element):
+        final result = _primitive(element.name!, [
+          for (final p in element.formalParameters) _readVariable(p),
+        ]);
+        _void ? _finishVoid() : _exit(_as(result, _result));
       default:
         at = body;
         throw const _OutsideSlice();

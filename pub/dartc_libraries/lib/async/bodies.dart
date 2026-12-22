@@ -77,3 +77,167 @@ T _received<T>(_Future<T> source) {
 void _returned<T>(_Future<T> result, T value) => result
   .._value = value
   .._state = _hasValue;
+
+/// The body of a function with `async*`. First it gets the subscription that
+/// it runs for. It stops after each value that it adds and where it waits, and
+/// gives the future that it waits for in the second case.
+typedef _StreamBody = Suspended<Object, _Future<Object?>?>;
+
+final class _GeneratedStream<T>(final _StreamBody _body) extends Stream<T> {
+  var _wasListened = false;
+
+  @override
+  StreamSubscription<T> listen(
+    void Function(T event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    if (_wasListened) throw StateError('Stream has already been listened to');
+    _wasListened = true;
+    return _Generator<T>(_body, onData, onError, onDone, cancelOnError ?? false)
+      .._schedule();
+  }
+}
+
+/// Runs a body with `async*` for its one listener. Each task goes on with the
+/// body up to its next value, which the listener gets at once.
+final class _Generator<T>(
+  final _StreamBody _body,
+  super.onData,
+  super.onError,
+  super.onDone,
+  super._cancelsOnError,
+) extends _Subscription<T> {
+  /// Whether the body stands before its start or after a value. Then only this
+  /// makes it go on.
+  var _isIdle = true;
+
+  /// The value that the body stopped at.
+  _Event<T>? _yielded;
+
+  /// The stream whose events the body adds as its own, and what tells the body
+  /// that there are no more.
+  StreamSubscription<T>? _inner;
+  _Future<void>? _innerEnd;
+
+  var _isDone = false;
+
+  /// What waits after a cancellation for the end of the body.
+  _Future<void>? _end;
+
+  late final _GeneratorWait _wait = _GeneratorWait(this);
+
+  @override
+  bool get _hasNext => _isIdle || !_waiting.isEmpty;
+
+  @override
+  void _next() => _waiting.isEmpty ? _step(this) : super._next();
+
+  @override
+  void run() {
+    if (!_isOver) return super.run();
+    _isScheduled = false;
+    if (_isIdle) _step(this);
+  }
+
+  /// Goes on with the body, which gets [passed].
+  void _step(Object passed) {
+    _isIdle = false;
+    final _Future<Object?>? waited;
+    try {
+      waited = _body.resume(passed);
+    } catch (error, stackTrace) {
+      final failure = AsyncError(error, stackTrace);
+      _isDone = true;
+      final end = _end;
+      if (end != null) return end._fail(failure);
+      _addError(failure);
+      return _close();
+    }
+    if (waited != null) return waited._listen(_wait);
+    if (!_isIdle) return _finish();
+    // The body goes on by itself after a cancellation.
+    if (_isOver) return _step(this);
+    final event = _yielded;
+    _yielded = null;
+    if (event != null) _give(event);
+  }
+
+  /// The body has ended.
+  void _finish() {
+    _isDone = true;
+    final end = _end;
+    end == null ? _close() : end._finish(null);
+  }
+
+  void _goOn(_Future<Object?> source) {
+    _step(source);
+    // A cancellation has scheduled the body by itself.
+    if (_hasNext) _schedule();
+  }
+
+  @override
+  void _pauseSource() => _inner?.pause();
+
+  @override
+  void _resumeSource() => _inner?.resume();
+
+  @override
+  Future<void>? _cancelSource() {
+    // The done event also cancels.
+    if (_isDone) return null;
+    final inner = _inner;
+    if (inner != null) {
+      _inner = null;
+      final end = _innerEnd!;
+      _watch<void>(inner.cancel(), (_) => end._finish(null), end._fail);
+    } else if (_isIdle && !_isScheduled) {
+      _isScheduled = true;
+      _enqueue(_zone, this);
+    }
+    return _end = _Future<void>();
+  }
+}
+
+/// Goes on with the body of a generator when a future is done.
+final class _GeneratorWait(final _Generator<Object?> _generator)
+    extends _Listener {
+  @override
+  Zone get _zone => _generator._zone;
+
+  @override
+  _Future<Object?>? _take(_Future<Object?> source) {
+    final outer = Zone._current;
+    Zone._current = _zone;
+    _generator._goOn(source);
+    Zone._current = outer;
+    return null;
+  }
+}
+
+/// Adds [value] to the stream of [generator]. The body must stop then.
+void _yield<T>(_Generator<T> generator, T value) => generator
+  .._isIdle = true
+  .._yielded = _Event(.data, value, null);
+
+/// Whether the body must stop before it adds a stream. Then it goes on when
+/// the listener is not paused any more or has canceled.
+bool _stopsFirst<T>(_Generator<T> generator) =>
+    generator._isIdle = generator._pauses > 0 && !generator._isOver;
+
+/// Adds the events of [stream] to the stream of [generator]. The body waits
+/// for the end of [stream].
+_Future<void> _yieldAll<T>(_Generator<T> generator, Stream<T> stream) {
+  final end = generator._innerEnd = _Future<void>();
+  generator._inner = stream.listen(
+    generator._add,
+    onError: (Object error, StackTrace stackTrace) =>
+        generator._addError(AsyncError(error, stackTrace)),
+    onDone: () {
+      generator._inner = null;
+      end._finish(null);
+    },
+  );
+  return end;
+}

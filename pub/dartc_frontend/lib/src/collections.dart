@@ -201,10 +201,16 @@ extension on _Builder {
   /// was there.
   bool _forEach(AstNode node, ForEachParts parts, bool Function() body) {
     final retained = _bindings;
-    final returns = _each(node, parts.iterable, (value, type) {
+    bool each(_Typed value, DartType type) {
       _bindElement(parts, value, type);
       return body();
-    });
+    }
+
+    final returns = switch (node) {
+      ForStatement(awaitKeyword: _?) ||
+      ForElement(awaitKeyword: _?) => _eachEvent(node, parts.iterable, each),
+      _ => _each(node, parts.iterable, each),
+    };
     if (!returns) _lastUses(retained);
     _retained?.length = retained;
     return returns;

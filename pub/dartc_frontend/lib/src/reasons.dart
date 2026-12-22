@@ -53,8 +53,6 @@ String _memberName(ExecutableElement element) {
 }
 
 String _functionReason(FunctionBody body, ExecutableElement? element) {
-  if (body.isGenerator) return 'a generator function';
-  if (body.isAsynchronous) return 'an async function';
   if (body is EmptyFunctionBody || body is NativeFunctionBody) {
     return 'an external function';
   }
@@ -65,8 +63,6 @@ String _functionReason(FunctionBody body, ExecutableElement? element) {
 
 String _statementReason(Statement node) => switch (node) {
   AssertStatement() => 'an assert statement',
-  ForStatement(forLoopParts: ForEachParts(), awaitKeyword: _?) =>
-    'an await for statement',
   ForStatement(forLoopParts: ForEachParts(:final iterable)) => _ofType(
     'a for-in loop over a value',
     iterable.staticType,

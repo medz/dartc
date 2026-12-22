@@ -565,8 +565,14 @@ is not kept. For `sync*` the
 call for each iterator, and [Dart classes](pub/dartc_libraries/lib/iterables/generated.dart)
 are the iterable and the iterator. For `async` the body gives the future that it
 waits for, and [Dart code](pub/dartc_libraries/lib/async/bodies.dart) resumes
-it from that future's listeners. What a program schedules runs before the
-function that the process enters returns.
+it from that future's listeners. With `async*` that code is the subscription,
+which goes on with the body once the listener has the value that it stopped at.
+What a program schedules runs before the function that the process enters
+returns.
+
+`print` writes to standard output without asking the library. Once the program
+reaches code that changes [where lines go](pub/dartc_libraries/lib/printing.dart),
+the functions that print are built again and ask it.
 
 ### Top-level integer bindings
 
