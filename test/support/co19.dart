@@ -133,6 +133,13 @@ String? _outOfScope(String source) {
   if (RegExp(r'triggerGc|TEST_\w+_LIB|Dart_Invoke').hasMatch(source)) {
     return 'calls C functions that only the Dart SDK builds';
   }
+  if (source.contains('spawnUri(') && !source.contains('Expect.fail(')) {
+    return 'runs a script that a compiled program does not hold';
+  }
+  if (source.contains('Isolate.immediate') &&
+      source.contains(RegExp(r'while\s*\(true\)'))) {
+    return 'interrupts an isolate, which a system may or may not have a way to';
+  }
   for (final library in RegExp(
     r'''import\s+['"]dart:(\w+)''',
   ).allMatches(source)) {
