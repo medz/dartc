@@ -211,6 +211,10 @@ Future<void> current(String home) async {
 /// what the client asks for.
 Future<void> old(String home) async {
   final context = trusting(home);
+  // What a newer server of the same name left behind is no use to these.
+  final newer = await Peer.start(home, const []);
+  assert(await ask(await newer.connect(context)) == ('TLSv1.3', 1));
+  await newer.stop();
   final peer = await Peer.start(home, const ['-tls1_2']);
   final other = await Peer.start(home, const ['-tls1_2']);
   final open = await other.connect(context);
