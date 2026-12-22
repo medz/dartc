@@ -34,7 +34,7 @@ MirFunction _mergeCounters(MirFunction body) {
   return _withoutParameters(body, aliases);
 }
 
-bool _sameWord(Map<ValueId, MirOp> ops, ValueId a, ValueId b) =>
+bool _sameWord(ValueTable<MirOp> ops, ValueId a, ValueId b) =>
     a == b ||
     switch ((ops[a], ops[b])) {
       (IntLiteral(value: final x), IntLiteral(value: final y)) => x == y,
@@ -43,7 +43,7 @@ bool _sameWord(Map<ValueId, MirOp> ops, ValueId a, ValueId b) =>
 
 /// Whether [next] adds to [p] what [other] adds to [q].
 bool _sameStep(
-  Map<ValueId, MirOp> ops,
+  ValueTable<MirOp> ops,
   ValueId next,
   ValueId p,
   ValueId other,

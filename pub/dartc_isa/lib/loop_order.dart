@@ -133,7 +133,7 @@ extension LeafLayout on RegisterAllocation {
     BasicBlock<WordOp> returning(BasicBlock<WordOp> block) {
       final end = block.end;
       if (end is! Branch || block.cold) return block;
-      bool returns(Edge e) => _start[e.block]! <= _start[block.id]!;
+      bool returns(Edge e) => _start[e.block.index] <= _start[block.id.index];
       final Branch(:yes, :no) = end;
       final back = returns(yes) ? yes : no;
       if (returns(yes) == returns(no) ||

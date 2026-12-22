@@ -20,40 +20,21 @@ extension on RegisterAllocation {
     }
   }
 
-  /// The blocks where each value is live. An interval also spans arms of a
-  /// branch and paths laid between them where the value is not.
-  Map<ValueId, List<BlockId>> _liveBlocks() {
-    final blocks = <ValueId, List<BlockId>>{
-      for (final value in _intervals.keys) value: [_origin[value]!],
-    };
-    for (final MapEntry(key: block, value: reads) in _lastRead.entries) {
-      for (final value in reads.keys) {
-        if (_origin[value] != block) blocks[value]!.add(block);
-      }
+  /// Whether [a] and [b] are needed at one point. The definition of one is
+  /// then on every path to that of the other, which finds the first live.
+  bool _meet(ValueId a, ValueId b) => _finds(a, b) || _finds(b, a);
+
+  /// Whether [other] is needed in the block of [value] while [value] is.
+  bool _finds(ValueId value, ValueId other) {
+    final block = _origin[value.index];
+    final reads = _lastRead[BlockId(block)]!;
+    final end = reads[other];
+    if (_origin[other.index] != block) {
+      return end != null && _first[value.index] <= end;
     }
-    return blocks;
-  }
-
-  /// Whether [a] and [b] are needed at one point.
-  bool _meet(ValueId a, ValueId b) {
-    final here = _blocksOf[a]!, there = _blocksOf[b]!;
-    final (few, other) = here.length < there.length ? (here, b) : (there, a);
-    return few.any((block) {
-      if (!_lastRead[block]!.containsKey(other) && _origin[other] != block) {
-        return false;
-      }
-      final (start, end) = _within(a, block);
-      final (from, to) = _within(b, block);
-      return start <= to && from <= end;
-    });
-  }
-
-  (int, int) _within(ValueId value, BlockId block) {
-    final first = _start[block]!;
-    final start = _origin[value] == block
-        ? max(first, _intervals[value]!.$1)
-        : first;
-    return (start, _lastRead[block]![value] ?? start);
+    final start = max(_start[block], _first[value.index]);
+    final from = max(_start[block], _first[other.index]);
+    return start <= (end ?? from) && from <= (reads[value] ?? start);
   }
 
   /// The registers that [value] can have.
@@ -69,7 +50,7 @@ extension on RegisterAllocation {
 
   /// The registers of a division that [value] outlives.
   List<int> _divided(ValueId value) {
-    final (start, end) = _intervals[value]!;
+    final start = _first[value.index], end = _last[value.index];
     return _divides.any((at) => start <= at && at <= end)
         ? [registers.division!.quotient, registers.division!.remainder]
         : const [];

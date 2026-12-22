@@ -160,7 +160,7 @@ void _loopObject() {
     BasicBlock(b(3), [], [(v(6), ClassTag(v(1)))], Return(v(6))),
   ]);
   final local = dissolveObjects(loop(false), maxValues: 20);
-  final ops = local.indexDefinitions();
+  final ops = local.operations;
   expect(ops.values.whereType<NewInstance>(), isEmpty);
   expect(local.blocks[1].parameters, hasLength(1));
   expect((local.blocks[2].end as Jump).edge.arguments, [v(4)]);
@@ -168,7 +168,7 @@ void _loopObject() {
   // A field that nothing has written yet is zero.
   final unset = dissolveObjects(loop(false, stored: false), maxValues: 20);
   final [first] = (unset.blocks.first.end as Jump).edge.arguments;
-  expect((unset.indexDefinitions()[first] as IntLiteral).value, 0);
+  expect((unset.operations[first] as IntLiteral).value, 0);
   final escaped = loop(true);
   expect(dissolveObjects(escaped, maxValues: 20), same(escaped));
 }
@@ -241,9 +241,7 @@ void _dispatch() {
     ], signature: const CallSignature(references: {0, 1}));
     final body = LeafInliner({method: read, _sum: caller})
         .inlineMembers(maxValues: 100)[_sum]!;
-    return body
-        .indexDefinitions()
-        .values
+    return body.operations.values
         .whereType<StaticCall>()
         .where((op) => op.target == method)
         .length;
@@ -319,7 +317,7 @@ void _bits() {
   final carry = result.blocks[1].parameters.last;
   expect((result.blocks.first.end as Jump).edge.arguments.last, v(1));
   expect((result.blocks[2].end as Jump).edge.arguments.last, v(9));
-  expect((result.indexDefinitions()[v(9)] as IntMultiply).left, carry);
+  expect((result.operations[v(9)] as IntMultiply).left, carry);
   for (final counterexample in [loop(5), loop(7, expose: true)]) {
     expect(counterexample.optimize().blocks[1].parameters, [v(3), v(4), v(5)]);
   }
@@ -342,7 +340,7 @@ void _reverseAliases() {
     ], Jump(Edge(b(2)))),
   ]);
   final optimized = body.optimize();
-  expect(optimized.indexDefinitions().values.whereType<ReadBinding>(), isEmpty);
+  expect(optimized.operations.values.whereType<ReadBinding>(), isEmpty);
   expect((optimized.blocks.single.end as Return).value, v(0));
 }
 
@@ -401,7 +399,7 @@ void _exits() {
       terminates: stop,
       exitsProcess: exits,
     );
-    final blocks = bodies[_sum]!.indexBlocks();
+    final blocks = bodies[_sum]!.blockTable;
     expect(blocks[b(2)]!.end, exits ? isA<Return>() : isA<Jump>());
     expect(blocks[b(2)]!.cold, exits);
     expect(blocks[b(1)]!.cold, isFalse);
@@ -420,11 +418,8 @@ void _constantTags() {
     ),
     BasicBlock(b(1), [v(3)], [(v(4), ClassTag(v(3)))], Return(v(4))),
   ]);
-  MirOp joined(int? other) => projectGeneralWords(
-    f,
-    {},
-    (s) => s == 'a' ? 3 : other,
-  ).indexDefinitions()[v(4)]!;
+  MirOp joined(int? other) =>
+      projectGeneralWords(f, {}, (s) => s == 'a' ? 3 : other).operations[v(4)]!;
   expect((joined(3) as IntLiteral).value, 3);
   expect(joined(7), isA<ClassTag>());
   expect(joined(null), isA<ClassTag>());

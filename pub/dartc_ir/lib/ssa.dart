@@ -7,6 +7,7 @@ part 'src/c_values.dart';
 part 'src/dominators.dart';
 part 'src/heap_services.dart';
 part 'src/operation.dart';
+part 'src/tables.dart';
 part 'src/throws.dart';
 
 /// A top-level function, by its library and name.
@@ -130,7 +131,7 @@ final class const CallSignature({
 
 /// Value numbers are local to one function. Each parameter and definition
 /// defines one number. Edges supply the parameters of their destination.
-final class FunctionBody<O>(
+final class FunctionBody<O extends Operation>(
   final Declaration declaration,
   Iterable<BasicBlock<O>> blocks, {
   final CallSignature signature = const CallSignature(),
@@ -151,21 +152,60 @@ final class FunctionBody<O>(
   /// The parameters of the function, which are those of its first block.
   List<ValueId> get parameters => blocks.first.parameters;
 
-  /// Fresh indices in definition order. A rewrite can replace entries
-  /// without affecting the body or a concurrent analysis.
-  Map<BlockId, BasicBlock<O>> indexBlocks() => {
-    for (final b in blocks) b.id: b,
-  };
-
-  Map<ValueId, O> indexDefinitions() => {
-    for (final b in blocks)
-      for (final (id, op) in b.definitions) id: op,
+  /// The declarations this function calls or references.
+  late final Set<Declaration> callees = {
+    for (final block in blocks)
+      for (final (_, operation) in block.definitions) ...operation.callees,
   };
 
   late final Dominators<O> dominators = Dominators(blocks);
 
+  /// The blocks, what defines each value and the blocks with an edge to each
+  /// one, once for each edge.
+  late final BlockTable<BasicBlock<O>> blockTable = _blockTable();
+  late final ValueTable<O> operations = _operations();
+  late final BlockTable<List<BasicBlock<O>>> incoming = _incoming();
+
+  BlockTable<BasicBlock<O>> _blockTable() {
+    final table = BlockTable<BasicBlock<O>>(blockLimit);
+    for (final b in blocks) {
+      table[b.id] = b;
+    }
+    return table;
+  }
+
+  ValueTable<O> _operations() {
+    final table = ValueTable<O>(valueLimit);
+    for (final b in blocks) {
+      for (final (id, op) in b.definitions) {
+        table[id] = op;
+      }
+    }
+    return table;
+  }
+
+  BlockTable<List<BasicBlock<O>>> _incoming() {
+    final counts = Int32List(blockLimit);
+    for (final b in blocks) {
+      for (final edge in b.end.edges) {
+        counts[edge.block.index]++;
+      }
+    }
+    final table = BlockTable<List<BasicBlock<O>>>(blockLimit);
+    for (final b in blocks) {
+      for (final edge in b.end.edges) {
+        final left = --counts[edge.block.index];
+        final known = table[edge.block] ??= List.filled(left + 1, b);
+        known[known.length - 1 - left] = b;
+      }
+    }
+    return table;
+  }
+
   /// First block number available to a transformation.
-  int get blockLimit {
+  late final int blockLimit = _blockLimit();
+
+  int _blockLimit() {
     var limit = 0;
     for (final b in blocks) {
       if (b.id.index >= limit) limit = b.id.index + 1;

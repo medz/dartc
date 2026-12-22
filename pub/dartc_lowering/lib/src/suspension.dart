@@ -66,7 +66,7 @@ typedef _Resumption = ({
 });
 
 final class _Split(final MirFunction body, final int classTag) {
-  late final _ops = body.indexDefinitions();
+  late final _ops = body.operations;
   late final _references = body.references;
   late var _nextValue = body.valueLimit;
   late var _nextBlock = body.blockLimit;

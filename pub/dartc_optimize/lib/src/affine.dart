@@ -38,7 +38,7 @@ _Affine _repeatUpdate(_Affine update, int trips) {
 /// every operation in the step to be pure, including unused definitions.
 _Affine? _formula(
   BasicBlock<MirOp> step,
-  Map<ValueId, MirOp> ops,
+  ValueTable<MirOp> ops,
   ValueId x,
   ValueId i,
   ValueId result,
@@ -77,7 +77,7 @@ _Affine? _formula(
   return get(result);
 }
 
-IntAnd? _lowMask(Map<ValueId, MirOp> ops, ValueId value) {
+IntAnd? _lowMask(ValueTable<MirOp> ops, ValueId value) {
   final op = ops[value];
   if (op is! IntAnd) return null;
   final bits = ops[op.right];
@@ -107,7 +107,7 @@ final class _MaskedUpdates(final MirFunction body) {
 
   // Walk backwards from the masked operand. Single-use definitions
   // form a tree, since every cycle passes through a block parameter.
-  ValueId? _first(ValueId input, ValueId raw, Map<ValueId, MirOp> ops) {
+  ValueId? _first(ValueId input, ValueId raw, ValueTable<MirOp> ops) {
     final pending = [raw];
     while (pending.isNotEmpty) {
       final id = pending.removeLast();
@@ -265,7 +265,7 @@ BasicBlock<MirOp>? _foldTrips(
   BasicBlock<MirOp> entry,
   BasicBlock<MirOp> header,
   BasicBlock<MirOp> step,
-  Map<ValueId, MirOp> ops,
+  ValueTable<MirOp> ops,
   int index,
   int start,
   int stop,
@@ -344,7 +344,7 @@ BasicBlock<MirOp>? _enterLast(
 /// each observed prefix independently from the group input.
 MirFunction? _groupUpdates(
   MirFunction body,
-  Map<ValueId, MirOp> ops,
+  ValueTable<MirOp> ops,
   int counter,
   ValueId stop,
   int state,
@@ -481,7 +481,7 @@ final class _GroupUpdates(
   MirFunction build(
     ValueId stop,
     _Affine formula,
-    Map<ValueId, MirOp> ops, {
+    ValueTable<MirOp> ops, {
     int? twin,
     ValueId? until,
   }) {

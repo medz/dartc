@@ -4,18 +4,18 @@ extension MirReferences on MirFunction {
   /// The values that can be objects of the heap, whose addresses the
   /// collector has to find.
   Set<ValueId> get references {
-    final definitions = indexDefinitions(), targets = indexBlocks();
     final found = {
       for (final i in signature.references) parameters[i],
-      for (final MapEntry(key: id, value: op) in definitions.entries)
-        if (_isReference(op, definitions)) id,
+      for (final block in blocks)
+        for (final (id, op) in block.definitions)
+          if (_isReference(op, operations)) id,
     };
     for (var size = 0; size != found.length;) {
       size = found.length;
       for (final block in blocks) {
         for (final (id, op) in block.definitions) {
           if (op case ProjectRecord(:final record, :final index)) {
-            if (definitions[record] case ConstructRecord(:final fields)
+            if (operations[record] case ConstructRecord(:final fields)
                 when found.contains(fields[index])) {
               found.add(id);
             }
@@ -24,7 +24,7 @@ extension MirReferences on MirFunction {
         for (final edge in block.end.edges) {
           for (final (i, value) in edge.arguments.indexed) {
             if (found.contains(value)) {
-              found.add(targets[edge.block]!.parameters[i]);
+              found.add(blockTable[edge.block]!.parameters[i]);
             }
           }
         }
@@ -34,7 +34,7 @@ extension MirReferences on MirFunction {
   }
 }
 
-bool _isReference(MirOp op, Map<ValueId, MirOp> definitions) => switch (op) {
+bool _isReference(MirOp op, ValueTable<MirOp> definitions) => switch (op) {
   StaticCall(:final signature) ||
   Invoke(:final signature) => signature.returnsReference,
   CaughtObject() || Activate() || Suspend() => true,

@@ -42,11 +42,11 @@ void _privateCell() {
   ).optimize();
 
   final direct = program(repeat: false);
-  expect(direct.indexDefinitions().values.whereType<NewCells>(), isEmpty);
+  expect(direct.operations.values.whereType<NewCells>(), isEmpty);
   expect(direct.blocks.where((b) => b.end is Branch), hasLength(2));
 
   final forwarded = program();
-  final values = forwarded.indexDefinitions().values;
+  final values = forwarded.operations.values;
   expect(values.whereType<NewCells>(), isEmpty);
   expect(values.whereType<StaticCall>().single.arguments, [v(0)]);
   expect(forwarded.blocks.where((b) => b.end is Branch), hasLength(3));
@@ -55,6 +55,6 @@ void _privateCell() {
     program(write: true),
     program(escape: true),
   ]) {
-    expect(body.indexDefinitions()[v(5)], isA<ReadCell>());
+    expect(body.operations[v(5)], isA<ReadCell>());
   }
 }

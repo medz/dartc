@@ -67,7 +67,7 @@ void main() { print(read(false, 'x')); }
     expect(values, hasLength(2));
     expect(values.last, values.first);
     // The short circuit keeps 11. Only a completed write supplies 23.
-    final definitions = read.indexDefinitions();
+    final definitions = read.operations;
     expect([
       for (final id in incoming(values.first))
         (definitions[id] as IntLiteral).value,

@@ -44,8 +44,8 @@ final class _HeldConstants(
           b.id,
     };
     if (users.isNotEmpty) {
-      for (final MapEntry(:key, :value) in _quietLoops(_function)) {
-        _hold(key, value, users);
+      for (final (header, blocks, entry) in _quietLoops(_function)) {
+        _hold(header, blocks, entry, users);
       }
     }
   }
@@ -53,7 +53,12 @@ final class _HeldConstants(
   bool _holds(ValueId v, {required bool floating}) =>
       _constants.containsKey(v) && _costly(_constants[v]!, floating: floating);
 
-  void _hold(BlockId header, Set<BlockId> loop, Set<BlockId> users) {
+  void _hold(
+    BlockId header,
+    Set<BlockId> loop,
+    BlockId before,
+    Set<BlockId> users,
+  ) {
     final held = <(int, bool), (ValueId, ValueId)>{};
     ValueId read(ValueId v, {required bool floating}) =>
         _holds(v, floating: floating)
@@ -82,9 +87,7 @@ final class _HeldConstants(
         parameters: id == header ? kept : const [],
       );
     }
-    final entry = _blocks.values.firstWhere(
-      (b) => !loop.contains(b.id) && b.end.edges.any((e) => e.block == header),
-    );
+    final entry = _blocks[before]!;
     _replace(entry, [
       for (final MapEntry(key: (bits, _), value: (first, _)) in held.entries)
         (first, ConstI64(bits)),
@@ -139,15 +142,16 @@ WordOp _reading(
   };
 }
 
-/// The loops without calls that one block enters and that lie in no other.
-Iterable<MapEntry<BlockId, Set<BlockId>>> _quietLoops(LirFunction f) sync* {
+/// The loops without calls that one edge enters and that lie in no other, with
+/// the block of that edge.
+Iterable<(BlockId, Set<BlockId>, BlockId)> _quietLoops(LirFunction f) sync* {
   final calls = {
     for (final b in f.blocks)
       if (b.definitions.any((d) => d.$2 is CallOp)) b.id,
   };
   final inside = <BlockId>{};
-  for (final loop in f.dominators.loops.entries) {
-    final MapEntry(key: header, value: blocks) = loop;
+  final tree = f.dominators;
+  for (final MapEntry(key: header, value: blocks) in tree.loops.entries) {
     if (inside.contains(header) ||
         header == f.blocks.first.id ||
         blocks.any(calls.contains)) {
@@ -155,11 +159,9 @@ Iterable<MapEntry<BlockId, Set<BlockId>>> _quietLoops(LirFunction f) sync* {
     }
     inside.addAll(blocks);
     final entries = [
-      for (final b in f.blocks)
-        if (!blocks.contains(b.id))
-          for (final e in b.end.edges)
-            if (e.block == header) e,
+      for (final b in tree.predecessors(header))
+        if (!blocks.contains(b)) b,
     ];
-    if (entries.length == 1) yield loop;
+    if (entries case [final entry]) yield (header, blocks, entry);
   }
 }

@@ -37,7 +37,7 @@ void _lastCall() {
     ], Return(v(9))),
   ]).optimize();
   int calls(MirFunction f) =>
-      f.indexDefinitions().values.whereType<StaticCall>().length;
+      f.operations.values.whereType<StaticCall>().length;
   expect((calls(f), calls(f.settleLoops())), (2, 1));
 }
 
@@ -67,7 +67,7 @@ void _products() {
     BasicBlock(b(3), [], [], Return(v(4))),
   ], signature: const CallSignature(references: {2})).settleLoops();
   Iterable<IntMultiply> products(Iterable<BlockId> ids) => ids
-      .expand((id) => optimized.indexBlocks()[id]!.definitions)
+      .expand((id) => optimized.blockTable[id]!.definitions)
       .map((d) => d.$2)
       .whereType();
   final loop = Dominators(optimized.blocks).loops.values.single;

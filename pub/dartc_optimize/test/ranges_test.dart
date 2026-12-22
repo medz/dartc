@@ -132,5 +132,5 @@ bool _halves(
       (v(4), IntQuotient(v(0), v(3))),
     ], Return(v(4))),
   ]).optimize();
-  return !f.indexDefinitions().values.any((op) => op is IntQuotient);
+  return !f.operations.values.any((op) => op is IntQuotient);
 }

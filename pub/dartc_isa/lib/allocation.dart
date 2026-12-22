@@ -1,4 +1,5 @@
 import 'dart:math' show max, min;
+import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -109,9 +110,13 @@ base class RegisterAllocation(
 
   final _uses = <ValueId, int>{};
   late var _nextBlock = function.blockLimit;
-  final _start = <BlockId, int>{}, _end = <BlockId, int>{};
-  final _origin = <ValueId, BlockId>{};
-  final _intervals = <ValueId, (int, int)>{};
+
+  /// By number, the first and last point of each block, the block of each
+  /// value, and the first and last point where the value is needed, or -1.
+  late final _start = Int32List(function.blockLimit);
+  late final _end = Int32List(function.blockLimit);
+  late final _origin = Int32List(function.valueLimit);
+  late final _first = _points(), _last = _points();
   final _calls = <ValueId>{};
   final _preserve = <ValueId>{};
 
@@ -124,7 +129,6 @@ base class RegisterAllocation(
   late final _reads = _countReads();
   late final _saving = _countSaving();
   final _lastRead = <BlockId, Map<ValueId, int>>{};
-  late final _blocksOf = _liveBlocks();
   late final _liveIn = <BlockId, Set<ValueId>>{
     for (final block in function.blocks) block.id: {},
   };
@@ -270,12 +274,15 @@ base class RegisterAllocation(
     return [value];
   }
 
+  Int32List _points() {
+    final limit = function.valueLimit;
+    return Int32List(limit)..fillRange(0, limit, -1);
+  }
+
   void _extend(ValueId value, int position) {
-    final (start, end) = _intervals[value] ?? (position, position);
-    _intervals[value] = (
-      position < start ? position : start,
-      position > end ? position : end,
-    );
+    final i = value.index, start = _first[i];
+    if (start < 0 || position < start) _first[i] = position;
+    if (position > _last[i]) _last[i] = position;
   }
 
   void _divide(List<(ValueId, WordOp)> defs, int i, int position) {
@@ -301,14 +308,15 @@ base class RegisterAllocation(
     var position = 0;
     for (final block in function.blocks) {
       final reads = _lastRead[block.id] = {};
-      _start[block.id] = position++;
+      final number = block.id.index;
+      _start[number] = position++;
       var returned = 0;
       for (final parameter in block.parameters) {
-        _origin[parameter] = block.id;
-        if (uses(parameter) > 0) _extend(parameter, _start[block.id]!);
+        _origin[parameter.index] = number;
+        if (uses(parameter) > 0) _extend(parameter, _start[number]);
       }
       for (final (i, (id, operation)) in block.definitions.indexed) {
-        _origin[id] = block.id;
+        _origin[id.index] = number;
         if (operation is CallOp) returned = position + 1;
         if (operation is ResultLane && uses(id) != 0) _extend(id, returned);
         if (operation is CallOp && !tailCalls.contains(id)) {
@@ -337,35 +345,9 @@ base class RegisterAllocation(
         reads[value] = position;
         _extend(value, position);
       }
-      _end[block.id] = position++;
+      _end[number] = position++;
     }
-    final liveIn = _liveIn;
-    for (final block in function.blocks) {
-      final id = block.id;
-      liveIn[id]!.addAll(_lastRead[id]!.keys.where((v) => _origin[v] != id));
-    }
-    // Each pair (block, value) can enter a live set only once.
-    for (var changed = true; changed;) {
-      changed = false;
-      for (final block in function.blocks.reversed) {
-        final id = block.id, end = _end[block.id]!;
-        for (final edge in block.end.edges) {
-          for (final value in liveIn[edge.block]!) {
-            if (_lastRead[id]![value] == end) continue;
-            _lastRead[id]![value] = end;
-            _extend(value, end);
-            if (_origin[value] != id && liveIn[id]!.add(value)) {
-              changed = true;
-            }
-          }
-        }
-      }
-    }
-    for (final block in function.blocks) {
-      for (final value in liveIn[block.id]!) {
-        _extend(value, _start[block.id]!);
-      }
-    }
+    _spread();
   }
 
   Iterable<ValueId> _transferReads(Transfer end) => [
@@ -420,7 +402,8 @@ base class RegisterAllocation(
           final parameter = blockParameters[edge.block]![i];
           final partners = _partners[argument] ??= [];
           partners.add(parameter);
-          if (_start[edge.block]! <= _start[block.id]!) {
+          final returns = _start[edge.block.index] <= _start[block.id.index];
+          if (returns) {
             _nextTrips[argument] = parameter;
           }
           if (back[parameter] case final header?) partners.add(header);
@@ -428,7 +411,7 @@ base class RegisterAllocation(
           if (_hints[parameter] case final hint?
               when !_preserve.contains(parameter)) {
             _hints.putIfAbsent(argument, () => hint);
-          } else if (_start[edge.block]! <= _start[block.id]!) {
+          } else if (returns) {
             if (_preserve.contains(parameter)) back[argument] = parameter;
             if (_hints[argument] case final hint?) _hints[parameter] = hint;
             if (_preserve.contains(argument)) _loopUpdates.add(parameter);
@@ -482,7 +465,7 @@ base class RegisterAllocation(
           when reads(other) < reads(last ?? value) ||
               last != null &&
                   reads(other) == reads(last) &&
-                  _intervals[other]!.$2 > _intervals[last]!.$2) {
+                  _last[other.index] > _last[last.index]) {
         (taken, last) = (register, other);
       }
     }
@@ -496,9 +479,7 @@ base class RegisterAllocation(
   void _move(ValueId value, int register) {
     final others = [
       for (final other in locations.keys)
-        if (other != value &&
-            _intervals.containsKey(other) &&
-            _meet(other, value))
+        if (other != value && _first[other.index] >= 0 && _meet(other, value))
           other,
     ];
     final slot = _shelves.remove(value);
@@ -522,8 +503,11 @@ base class RegisterAllocation(
     // A value takes the same place whatever its number, if it is passed.
     final passed = {for (final (i, p) in function.parameters.indexed) p: i};
     int rank(ValueId v) => passed[v] ?? passed.length + v.index;
-    return _intervals.keys.toList()..sort((a, b) {
-      final byStart = _intervals[a]!.$1.compareTo(_intervals[b]!.$1);
+    return [
+      for (var i = 0; i < _first.length; i++)
+        if (_first[i] >= 0) ValueId(i),
+    ]..sort((a, b) {
+      final byStart = _first[a.index] - _first[b.index];
       if (byStart != 0) return byStart;
       // Give a block parameter with an incoming register the first
       // chance to keep it. A literal can be written anywhere.
@@ -542,8 +526,8 @@ base class RegisterAllocation(
     final active = <ValueId>[];
     for (final value in _scanOrder()) {
       if (locations.containsKey(value)) continue;
-      final start = _intervals[value]!.$1;
-      active.removeWhere((other) => _intervals[other]!.$2 < start);
+      final start = _first[value.index];
+      active.removeWhere((other) => _last[other.index] < start);
       final others = active.where((other) => _meet(value, other)).toList();
       if (slotRoots?.contains(value) == true) {
         locations[value] = .inSlot(_slotFor(value, others));

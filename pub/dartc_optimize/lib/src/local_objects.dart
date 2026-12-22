@@ -39,7 +39,7 @@ final class _LocalObjects(
   final MirFunction function,
   final Set<Declaration> inlined,
 ) {
-  late final _ops = function.indexDefinitions();
+  late final _ops = function.operations;
 
   /// The bodies for the calls of each such object.
   final found = <ValueId, Map<ValueId, _Leaf>>{};

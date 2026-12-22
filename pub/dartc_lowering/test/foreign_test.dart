@@ -14,7 +14,7 @@ void main() {
       final lookup = f.blocks.singleWhere(
         (b) => b.definitions.any((d) => d.$2 is DataAddress),
       );
-      final blocks = f.indexBlocks();
+      final blocks = f.blockTable;
       final seen = <BlockId>{}, pending = [call.id];
       while (pending.isNotEmpty) {
         final id = pending.removeLast();

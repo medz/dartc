@@ -60,6 +60,18 @@ final class _Changes(final _Loops _loops) {
     }
   }
 
+  /// The kinds of places to look at, unless every field can change.
+  Iterable<_PlaceKind> get kinds => [
+    ..._written.keys.followedBy(_elsewhere).map(_PlaceKind.new),
+    if (_elements) .elements,
+  ];
+
+  bool reaches(_PlaceKind kind) => kind == .elements
+      ? _elements
+      : _fields ||
+            _written.containsKey(kind.number) ||
+            _elsewhere.contains(kind.number);
+
   bool keeps(_Place place) {
     if (place.index != null) return !_elements;
     final owners = _written[place.field];
@@ -123,12 +135,13 @@ final class _KnownReads(final MirFunction _source) {
   late final _graph = _LoopGraph(_source);
   late final _loops = _Loops(_graph, _source.dominators);
   final aliases = <ValueId, ValueId>{};
-  final _out = <BlockId, Map<_Place, ValueId>>{};
+  final _out = <BlockId, _Known>{};
   final _parameters = <BlockId, Map<_Place, ValueId>>{};
 
   /// The reads that blocks make for a parameter of the only one that follows.
   final _ahead = <BlockId, List<(ValueId, MirOp)>>{};
   late var _next = _source.valueLimit;
+  var _time = 0;
 
   /// The function with those parameters. Its reads are yet to be replaced.
   late final body = _parameters.isEmpty
@@ -181,28 +194,23 @@ final class _KnownReads(final MirFunction _source) {
         _step(known, v, op);
       }
       for (final (v, op) in _ahead[id] ?? const <(ValueId, MirOp)>[]) {
-        known[_named(_readPlace(op)!)] = v;
+        known.set(_named(_readPlace(op)!), v, _time++);
       }
       _out[id] = known;
     }
   }
 
-  Map<_Place, ValueId> _entering(BlockId id, bool propose) {
+  _Known _entering(BlockId id, bool propose) {
     final sources = _loops.entering(id).toList();
-    final first = _out[sources.firstOrNull?.id];
-    final known = first == null ? <_Place, ValueId>{} : Map.of(first);
+    final known = _Known(_out[sources.firstOrNull?.id]);
     final others = [for (final b in sources.skip(1)) _out[b.id]];
     final changes = _loops.blocks(id).isEmpty ? null : _loops.changes(id);
     bool stays(_Place place, ValueId v) =>
         changes?.keeps(place) != false && others.every((o) => o?[place] == v);
     if (propose && sources.isNotEmpty) {
       if (changes != null) {
-        for (final place in known.keys) {
-          if (!changes.keeps(place) &&
-              changes._read.contains(place.field) &&
-              others.every((o) => o?.containsKey(place) ?? false)) {
-            _carry(id, place);
-          }
+        for (final place in known.carried(others, changes)) {
+          _carry(id, place);
         }
       }
       for (final MapEntry(key: place, value: op) in _firstReads(id).entries) {
@@ -213,8 +221,9 @@ final class _KnownReads(final MirFunction _source) {
         }
       }
     }
-    known.removeWhere((place, v) => !stays(place, v));
-    return known..addAll(_parameters[id] ?? const {});
+    known.join(others, changes);
+    _parameters[id]?.forEach((place, v) => known.set(place, v, _time++));
+    return known;
   }
 
   void _carry(BlockId id, _Place place) {
@@ -258,7 +267,7 @@ final class _KnownReads(final MirFunction _source) {
     if (changes != null && changes.keeps(place)) return;
     final missing = [
       for (final b in sources)
-        if (_out[b.id]?.containsKey(place) != true) b,
+        if (_out[b.id]?[place] == null) b,
     ];
     if (missing.length > 1 ||
         changes == null && missing.length == sources.length) {
@@ -269,22 +278,22 @@ final class _KnownReads(final MirFunction _source) {
       final v = ValueId(_next++);
       _loops._places[v] = (before.id, before.definitions.length);
       (_ahead[before.id] ??= []).add((v, op));
-      _out[before.id]![place] = v;
+      _out[before.id]!.set(place, v, _time++);
     }
     _carry(id, place);
   }
 
-  void _step(Map<_Place, ValueId> known, ValueId v, MirOp op) {
-    if (_readPlace(op) case final place?) {
-      final first = known.putIfAbsent(_named(place), () => v);
-      if (first != v) aliases[v] = first;
+  void _step(_Known known, ValueId v, MirOp op) {
+    if (_readPlace(op) case final read?) {
+      final place = _named(read);
+      if (known[place] case final first?) {
+        aliases[v] = first;
+      } else {
+        known.set(place, v, _time++);
+      }
       return;
     }
-    final Effects(:calls, :writes) = op.effects;
-    if (known.isNotEmpty && (calls || writes.isNotEmpty)) {
-      final change = _Changes(_loops)..add(op);
-      known.removeWhere((place, _) => !change.keeps(place));
-    }
+    known.pass(op, _loops);
     final (place, value) = switch (op) {
       WriteField(
         :final receiver,
@@ -308,7 +317,7 @@ final class _KnownReads(final MirFunction _source) {
         ),
       _ => (null, null),
     };
-    if (place != null) known[_named(place)] = _use(value!);
+    if (place != null) known.set(_named(place), _use(value!), _time++);
   }
 
   bool _retract() {
@@ -317,7 +326,7 @@ final class _KnownReads(final MirFunction _source) {
       final before = places.length;
       final sources = _graph.incoming[header]!;
       places.removeWhere(
-        (place, _) => sources.any((b) => !_out[b.id]!.containsKey(place)),
+        (place, _) => sources.any((b) => _out[b.id]![place] == null),
       );
       changed |= places.length != before;
     }

@@ -154,10 +154,4 @@ extension MirCalls on MirFunction {
       }
     }
   }
-
-  /// A fresh set of the declarations this function calls or references.
-  Set<Declaration> get callees => {
-    for (final block in blocks)
-      for (final (_, operation) in block.definitions) ...operation.callees,
-  };
 }

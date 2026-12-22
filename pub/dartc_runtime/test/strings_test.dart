@@ -39,7 +39,7 @@ void main() {
     final encoder = stringUtf8Service(_tags);
     expect(encoder.signature.references, {0});
     expect(encoder.signature.returnsReference, isTrue);
-    final calls = encoder.indexDefinitions().values.whereType<CallDirect>();
+    final calls = encoder.operations.values.whereType<CallDirect>();
     expect(calls.single.target, allocateUnset);
     expect(calls.single.collects, isTrue);
   });

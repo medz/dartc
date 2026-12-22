@@ -287,7 +287,7 @@ final class _CaptureFlow(
   late final erase = <ValueId>{...locals};
   late var next = body.valueLimit;
 
-  late final predecessors = _LoopGraph(body).incoming;
+  late final predecessors = body.incoming;
 
   /// What takes the place of each object: its fields that something reads, as
   /// they are before the first store.

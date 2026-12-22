@@ -152,7 +152,7 @@ extension on _Codegen {
 /// Whether [body] moves a range that a worker could share. A bounded copy
 /// needs no thread support. Others still decide when they run.
 bool _movesMuch(MirFunction body) {
-  final ops = body.indexDefinitions();
+  final ops = body.operations;
   return ops.values.any(
     (op) => switch (op) {
       CopySpan(:final count) => switch (ops[count]) {

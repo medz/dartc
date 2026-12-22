@@ -122,7 +122,7 @@ void main() {
 /// produced it.
 List<String> _calls(MirFunction body) {
   final calls = <String>[];
-  final blocks = body.indexBlocks();
+  final blocks = body.blockTable;
   final values = <ValueId, Object>{};
   final cells = <(Object, int), Object>{};
   final seen = <BlockId>{};

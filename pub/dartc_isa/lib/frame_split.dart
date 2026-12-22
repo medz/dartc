@@ -69,7 +69,7 @@ final class _FrameSplit(
   final RegisterFile _file,
   final Set<BlockId> _framed,
 ) {
-  late final _blocks = _function.indexBlocks();
+  late final _blocks = _function.blockTable;
   late final _tree = _function.dominators;
 
   Set<BlockId> _reached(BlockId from, [BlockId? without]) {

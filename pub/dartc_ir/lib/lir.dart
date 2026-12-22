@@ -4,6 +4,10 @@ import 'ssa.dart';
 typedef LirFunction = FunctionBody<WordOp>;
 
 sealed class WordOp() implements Operation {
+  /// None, since code has only symbols for them.
+  @override
+  List<Declaration> get callees => const [];
+
   @override
   List<ValueId> get inputs => switch (this) {
     ConstI64() ||

@@ -118,7 +118,7 @@ final class _Leaf(final MirFunction body) {
     index,
     () {
       final object = body.parameters[index];
-      final ops = body.indexDefinitions();
+      final ops = body.operations;
       final warm = [
         for (final b in body.blocks)
           if (!b.cold)

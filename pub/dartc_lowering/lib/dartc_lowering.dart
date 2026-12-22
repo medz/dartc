@@ -103,9 +103,9 @@ final class _Lowering(
   var _consumed = 0;
   final _records = <ValueId, List<ValueId>>{};
   final _payloads = <ValueId, ValueId>{};
-  late final _sources = function.indexDefinitions();
+  late final _sources = function.operations;
 
-  late final _sourceBlocks = function.indexBlocks();
+  late final _sourceBlocks = function.blockTable;
   late final _entries = () {
     final counts = <BlockId, int>{};
     for (final b in function.blocks) {

@@ -63,7 +63,7 @@ sealed class MirOp() implements Operation {
     _ => false,
   };
 
-  /// The functions it names.
+  @override
   List<Declaration> get callees => const [];
 }
 

@@ -8,8 +8,9 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
   /// The place in [order] of each block by its number, or -1.
   late final Int32List _places;
 
-  /// By place, the edges that enter each block and the place of its parent.
-  final _predecessors = <List<int>>[];
+  /// By place, where the blocks with an edge to each block end in [_sources],
+  /// which has their places, and the place of its parent.
+  late final Int32List _bounds, _sources;
   late final Int32List _parents;
 
   this {
@@ -25,17 +26,42 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
     _places = Int32List(limit)..fillRange(0, limit, -1);
     for (final (i, id) in order.indexed) {
       _places[id.index] = i;
-      _predecessors.add([]);
     }
-    for (final b in body) {
-      final place = _places[b.id.index];
-      if (place < 0) continue;
-      for (final edge in b.end.edges) {
-        _predecessors[_places[edge.block.index]].add(place);
-      }
-    }
+    _findPredecessors(body);
     _findParents();
   }
+
+  void _findPredecessors(Iterable<BasicBlock<O>> body) {
+    final reached = [
+      for (final b in body)
+        if (_places[b.id.index] >= 0) b,
+    ];
+    // Filling moves each bound from the start of its part to the end.
+    _bounds = Int32List(order.length);
+    for (final b in reached) {
+      for (final edge in b.end.edges) {
+        _bounds[_places[edge.block.index]]++;
+      }
+    }
+    var start = 0;
+    for (final (i, count) in _bounds.indexed) {
+      _bounds[i] = start;
+      start += count;
+    }
+    _sources = Int32List(start);
+    for (final b in reached) {
+      for (final edge in b.end.edges) {
+        _sources[_bounds[_places[edge.block.index]]++] = _places[b.id.index];
+      }
+    }
+  }
+
+  /// The places of the blocks with an edge to the block at [place].
+  Int32List _entering(int place) => .sublistView(
+    _sources,
+    place == 0 ? 0 : _bounds[place - 1],
+    _bounds[place],
+  );
 
   /// A depth-first walk gives the blocks in reverse postorder.
   static List<BlockId> _reached<O>(
@@ -68,7 +94,8 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
       changed = false;
       for (var block = 1; block < order.length; block++) {
         var parent = -1;
-        for (final p in _predecessors[block]) {
+        for (var i = _bounds[block - 1]; i < _bounds[block]; i++) {
+          final p = _sources[i];
           if (_parents[p] < 0) continue;
           parent = parent < 0 ? p : _common(parent, p);
         }
@@ -98,6 +125,10 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
   /// The block that every path to [block] passes last before it.
   BlockId parent(BlockId block) => order[_parents[_places[block.index]]];
 
+  /// The blocks with an edge to [block], once for each edge.
+  Iterable<BlockId> predecessors(BlockId block) =>
+      _entering(_places[block.index]).map((place) => order[place]);
+
   /// The blocks of each loop by its header, which every way in passes.
   late final Map<BlockId, Set<BlockId>> loops = {
     for (final (i, header) in order.indexed)
@@ -125,20 +156,22 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
   }();
 
   List<int> _returns(int header) => [
-    for (final p in _predecessors[header])
+    for (final p in _entering(header))
       if (p >= header && _dominates(header, p)) p,
   ];
 
   /// Whether every cycle is one of [loops], so that each has one way in.
-  bool get isReducible => _predecessors.indexed.every(
-    (block) => block.$2.every((p) => p < block.$1 || _dominates(block.$1, p)),
+  bool get isReducible => order.indexed.every(
+    (block) =>
+        _entering(block.$1)
+            .every((p) => p < block.$1 || _dominates(block.$1, p)),
   );
 
   Set<BlockId> _loop(BlockId header, List<int> pending) {
     final blocks = {header};
     while (pending.isNotEmpty) {
       final place = pending.removeLast();
-      if (blocks.add(order[place])) pending.addAll(_predecessors[place]);
+      if (blocks.add(order[place])) pending.addAll(_entering(place));
     }
     return blocks;
   }

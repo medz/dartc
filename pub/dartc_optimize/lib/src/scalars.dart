@@ -18,7 +18,7 @@ Map<Declaration, ScalarWork> scalarWork(
   };
   final order = calleeOrder(
     bodies.keys,
-    (id) => bodies[id]!.callees..remove(id),
+    (id) => bodies[id]!.callees.where((callee) => callee != id),
   );
   final work = <Declaration, ScalarWork>{};
   next:
@@ -90,8 +90,8 @@ Set<(BlockId, BlockId)> _returnsOfEnding(
   MirFunction body,
   Dominators<MirOp> dominators,
 ) {
-  final ops = body.indexDefinitions();
-  final blocks = {for (final b in body.blocks) b.id: b};
+  final ops = body.operations;
+  final blocks = body.blockTable;
   final result = <(BlockId, BlockId)>{};
   for (final MapEntry(key: id, value: loop) in dominators.loops.entries) {
     final header = blocks[id]!, end = header.end;
@@ -144,7 +144,7 @@ bool _within(MirOp? op, int low, int high) =>
 _Count? _iterations(MirFunction body, Map<Declaration, ScalarWork> work) {
   final dominators = body.dominators;
   final ending = _returnsOfEnding(body, dominators);
-  final seen = <BlockId>{}, blocks = {for (final b in body.blocks) b.id: b};
+  final seen = <BlockId>{}, blocks = body.blockTable;
   var ends = true, forward = true;
   for (final id in dominators.order) {
     seen.add(id);
@@ -196,7 +196,7 @@ _Count? _countedWork(
     return null;
   }
   final header = loop ? body.blocks[1] : first;
-  final ops = body.indexDefinitions();
+  final ops = body.operations;
   if (ops.values.any((op) => _self(op, body)) &&
       (loop || _makesFrameStorage(body))) {
     return null;
@@ -240,21 +240,19 @@ _Count? _countedWork(
 
 /// The comparison that [condition] makes, and its result where [condition]
 /// is true. The front end compares the opposite test with zero.
-(MirOp?, {bool holds}) _comparison(
-  ValueId condition,
-  Map<ValueId, MirOp> ops,
-) => switch (ops[condition]) {
-  WordEquals(:final left, :final right)
-      when ops[left] is IntLess && _literalIs(ops[right], 0) =>
-    (ops[left], holds: false),
-  final test => (test, holds: true),
-};
+(MirOp?, {bool holds}) _comparison(ValueId condition, ValueTable<MirOp> ops) =>
+    switch (ops[condition]) {
+      WordEquals(:final left, :final right)
+          when ops[left] is IntLess && _literalIs(ops[right], 0) =>
+        (ops[left], holds: false),
+      final test => (test, holds: true),
+    };
 
-bool _isNext(MirOp? op, ValueId counter, Map<ValueId, MirOp> ops) =>
+bool _isNext(MirOp? op, ValueId counter, ValueTable<MirOp> ops) =>
     op is IntAdd && op.left == counter && _literalIs(ops[op.right], 1);
 
 /// The bound is the same in every iteration only outside the loop.
-_Count? _countTo(MirFunction body, ValueId bound, Map<ValueId, MirOp> ops) {
+_Count? _countTo(MirFunction body, ValueId bound, ValueTable<MirOp> ops) {
   final parameter = body.parameters.indexOf(bound);
   if (parameter >= 0) return (counter: parameter, iterations: 0);
   return switch (ops[bound]) {
@@ -273,7 +271,7 @@ _Count? _testedLast(
   MirFunction body,
   BasicBlock<MirOp> header,
   Edge entry,
-  Map<ValueId, MirOp> ops,
+  ValueTable<MirOp> ops,
   Set<(BlockId, BlockId)> ending,
 ) {
   for (final (index, start) in entry.arguments.indexed) {
@@ -303,7 +301,7 @@ _Count? _testedLast(
 /// A counted loop split into whole groups and a scalar tail. Re-establish
 /// both bounds on the emitted graph. A positive multiple of the stride
 /// is reachable from zero without overflow. The tail advances by one.
-int? _groupedCounter(MirFunction body, Map<ValueId, MirOp> ops) {
+int? _groupedCounter(MirFunction body, ValueTable<MirOp> ops) {
   final [entry, top, group, tail, step, exit] = body.blocks;
   final first = _induction(entry.end, top, group, ops);
   if (first == null ||
@@ -333,7 +331,7 @@ int? _countdown(
   MirFunction body,
   BasicBlock<MirOp> header,
   Branch end,
-  Map<ValueId, MirOp> ops,
+  ValueTable<MirOp> ops,
   Edge? entry,
   Set<(BlockId, BlockId)> ending,
 ) {
@@ -401,7 +399,7 @@ Map<BlockId, _Path>? _follow(
   bool Function(Branch, bool)? continues,
 ]) {
   final paths = <BlockId, _Path>{};
-  final blocks = {for (final b in body.blocks) b.id: b};
+  final blocks = body.blockTable;
   for (final id in body.dominators.order.reversed) {
     final block = blocks[id]!;
     if (block == header && continues == null) break;
@@ -427,7 +425,7 @@ Map<BlockId, _Path>? _follow(
   Transfer start,
   BasicBlock<MirOp> header,
   BasicBlock<MirOp> step,
-  Map<ValueId, MirOp> ops,
+  ValueTable<MirOp> ops,
 ) {
   final test = header.end, back = step.end;
   if (start is! Jump ||
@@ -520,10 +518,10 @@ FixedCall? repeatedCall(MirFunction owner) {
     return null;
   }
 
-  final defs = <ValueId, MirOp>{};
+  final defs = owner.operations;
   StaticCall? call;
   for (final b in owner.blocks) {
-    for (final (id, op) in b.definitions) {
+    for (final (_, op) in b.definitions) {
       switch (op) {
         case IntLiteral() || NullLiteral() || IntLess() || IntAdd():
           break;
@@ -532,7 +530,6 @@ FixedCall? repeatedCall(MirFunction owner) {
         default:
           return null;
       }
-      defs[id] = op;
     }
   }
   if (call == null || defs[(exit.end as Return).value] is! NullLiteral) {

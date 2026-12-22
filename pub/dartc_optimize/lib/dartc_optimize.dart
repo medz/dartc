@@ -20,6 +20,7 @@ part 'src/decided.dart';
 part 'src/equals.dart';
 part 'src/facts.dart';
 part 'src/failures.dart';
+part 'src/known.dart';
 part 'src/leaf.dart';
 part 'src/leaf_calls.dart';
 part 'src/loads.dart';
@@ -77,7 +78,6 @@ extension MirOptimization on MirFunction {
   MirFunction shortcutTransfers() {
     final forwards = <BlockId, Edge>{}, tails = <BlockId, Return>{};
     late final returning = _Returns(this, throughJoins: true);
-    late final incoming = _LoopGraph(this).incoming;
     final movable = <BlockId, BasicBlock<MirOp>>{};
     final literals = <(int?, bool), BlockId>{};
     final caught = _caughtTargets(blocks);
@@ -192,9 +192,9 @@ Map<ValueId, int> _useCounts(MirFunction body) {
 /// Index one immutable function. A rewrite starts with a new graph.
 /// Keep parallel edges distinct when checking for a single predecessor.
 final class _LoopGraph(final MirFunction body) {
-  late final blocks = body.indexBlocks();
-  late final ops = body.indexDefinitions();
-  late final incoming = _predecessors();
+  BlockTable<BasicBlock<MirOp>> get blocks => body.blockTable;
+  ValueTable<MirOp> get ops => body.operations;
+  BlockTable<List<BasicBlock<MirOp>>> get incoming => body.incoming;
   late final arguments = _arguments();
 
   Map<ValueId, List<ValueId>> _arguments() {
@@ -208,16 +208,6 @@ final class _LoopGraph(final MirFunction body) {
       }
     }
     return sources;
-  }
-
-  Map<BlockId, List<BasicBlock<MirOp>>> _predecessors() {
-    final entries = <BlockId, List<BasicBlock<MirOp>>>{};
-    for (final b in body.blocks) {
-      for (final edge in b.end.edges) {
-        (entries[edge.block] ??= []).add(b);
-      }
-    }
-    return entries;
   }
 }
 

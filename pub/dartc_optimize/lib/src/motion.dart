@@ -230,7 +230,7 @@ final class _Steps._(
   /// The counters with their steps, and the sums and products of them.
   final _counters = <ValueId, ValueId>{}, _linear = <ValueId, bool>{};
   late final _loop = _loops.loop(header.id);
-  late final Map<ValueId, MirOp> _ops = _loops.graph.ops;
+  late final _ops = _loops.graph.ops;
 
   static _Steps? of(_Entered loops, BlockId id) {
     final loop = loops.loop(id), graph = loops.graph;

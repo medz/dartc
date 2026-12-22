@@ -60,7 +60,7 @@ void _stringOutput() {
     );
     return projectStringOutputs(caller, {
       send: writer,
-    }, reserve: (_) => fits).indexDefinitions().values.toList();
+    }, reserve: (_) => fits).operations.values.toList();
   }
 
   final [text, write] = output();

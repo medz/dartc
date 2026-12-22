@@ -20,7 +20,7 @@ bool _observesStorage(MirFunction body) => body.blocks.any(
   final dependencies = <Declaration, Set<Declaration>>{};
   final stateful = <Declaration>{};
   for (final body in functions) {
-    final calls = body.callees, id = body.declaration;
+    final calls = {...body.callees}, id = body.declaration;
     if (body.blocks.any(
       (b) =>
           b.end.edges.any((e) => e.block.index <= b.id.index) ||
@@ -90,7 +90,7 @@ bool _orderedCalls(
 ) {
   final firstIndex = body.parameters.indexOf(first);
   final secondIndex = body.parameters.indexOf(second);
-  final blocks = body.indexBlocks();
+  final blocks = body.blockTable;
   var rises = true, falls = true;
   for (final order in const [-1, 0, 1]) {
     int? compare(ValueId left, ValueId right) {

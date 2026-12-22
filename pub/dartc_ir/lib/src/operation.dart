@@ -6,6 +6,9 @@ abstract interface class Operation() {
   /// The values it reads, in order.
   List<ValueId> get inputs;
   Effects get effects;
+
+  /// The functions of the program that it names.
+  List<Declaration> get callees;
 }
 
 enum Result() {

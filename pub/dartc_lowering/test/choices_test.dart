@@ -55,17 +55,21 @@ void main() {
           BasicBlock(b(7), [], [], Return(v(3))),
         ],
       ).lower();
-      final ops = f.indexDefinitions();
+      final ops = f.operations;
+      final made = [
+        for (final b in f.blocks)
+          for (final (_, op) in b.definitions) op,
+      ];
       if (mask == 5 && !shared) {
         // Low bit clear gives 0 or 4. Low bit set gives 1 (default) or 5.
-        final choices = ops.values.whereType<SelectI64>();
+        final choices = made.whereType<SelectI64>();
         expect(choices.take(2).map((op) => (op.ifTrue, op.ifFalse)), [
           (v(2), v(1)),
           (v(6), v(3)),
         ]);
       }
       return [
-        for (final and in ops.values.whereType<AndI64>())
+        for (final and in made.whereType<AndI64>())
           (ops[and.right] as ConstI64).bits,
       ];
     }

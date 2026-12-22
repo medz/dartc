@@ -14,7 +14,7 @@ MirFunction _walkBodies(MirFunction function) {
     if (body.dominators.parent(no.block) != test.id) continue;
     if (!function.blocks.any((b) => _steps(b, test, i))) continue;
     final entered = _withCopies(body, test.id, no.block);
-    final header = entered.indexBlocks()[test.id]!;
+    final header = entered.blockTable[test.id]!;
     if (!_readsPast(entered, header, no.block)) body = entered;
   }
   return body;
@@ -38,7 +38,7 @@ bool _steps(BasicBlock<MirOp> b, BasicBlock<MirOp> test, int i) =>
 MirFunction _withCopies(MirFunction f, BlockId header, BlockId entry) {
   var next = f.valueLimit;
   final tree = f.dominators;
-  final parameters = f.indexBlocks()[header]!.parameters;
+  final parameters = f.blockTable[header]!.parameters;
   final copies = {for (final p in parameters) p: ValueId(next++)};
   return f.withBlocks([
     for (final b in f.blocks)
@@ -61,7 +61,7 @@ MirFunction _withCopies(MirFunction f, BlockId header, BlockId entry) {
 /// [test] receives or defines.
 bool _readsPast(MirFunction f, BasicBlock<MirOp> test, BlockId entry) {
   final own = {...test.parameters, for (final (v, _) in test.definitions) v};
-  final blocks = f.indexBlocks();
+  final blocks = f.blockTable;
   final seen = {test.id, entry}, pending = [entry];
   while (pending.isNotEmpty) {
     final b = blocks[pending.removeLast()]!;

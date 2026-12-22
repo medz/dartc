@@ -10,7 +10,7 @@ MirFunction _shareArms(MirFunction body) {
   for (final edge in body.blocks.expand((b) => b.end.edges)) {
     entries[edge.block] = (entries[edge.block] ?? 0) + 1;
   }
-  final byId = body.indexBlocks();
+  final byId = body.blockTable;
   final shared = <ValueId, ValueId>{};
   var next = body.valueLimit;
   bool private(Edge edge) => edge.arguments.isEmpty && entries[edge.block] == 1;

@@ -69,7 +69,7 @@ final class _Values(final Map<Declaration, MirFunction> bodies) {
         }
       }
 
-      final blocks = body.indexBlocks();
+      final blocks = body.blockTable;
       for (final b in body.blocks) {
         for (final (id, op) in b.definitions) {
           if (op case StaticCall(:final target, :final arguments)) {

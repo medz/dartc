@@ -81,7 +81,7 @@ extension WordUpdates on RegisterAllocation {
     final at = locations[input]!;
     return at.isRegister &&
         registers.words.contains(at.register) &&
-        _intervals[input]!.$2 < _intervals[result]!.$1;
+        _last[input.index] < _first[result.index];
   }
 
   /// Comparing a canonical boolean with zero negates it. With a single

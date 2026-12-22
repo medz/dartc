@@ -300,7 +300,7 @@ typedef _ReadKey = (Declaration, ValueId);
 /// Forget everything at a back edge and on unknown effects. Stores into
 /// a fresh object created since the last read cannot alias its receiver.
 MirFunction _reuseReads(MirFunction body, Set<Declaration> reads) {
-  final incoming = _LoopGraph(body).incoming;
+  final incoming = body.incoming;
   final out = <BlockId, Map<_ReadKey, ValueId>>{};
   final aliases = <ValueId, ValueId>{};
   ValueId use(ValueId id) => aliases[id] ?? id;

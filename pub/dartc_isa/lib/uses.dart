@@ -1,6 +1,47 @@
 part of 'allocation.dart';
 
 extension on RegisterAllocation {
+  /// Makes what a block reads from others live on every path to it.
+  void _spread() {
+    final liveIn = _liveIn;
+    for (final block in function.blocks) {
+      final id = block.id;
+      liveIn[id]!.addAll(
+        _lastRead[id]!.keys.where((v) => _origin[v.index] != id.index),
+      );
+    }
+    // Each pair (block, value) can enter a live set only once. A block whose
+    // successors need nothing new since it was last seen has nothing to add.
+    final seen = Int32List(_end.length);
+    for (var changed = true; changed;) {
+      changed = false;
+      for (final block in function.blocks.reversed) {
+        final id = block.id, end = _end[id.index];
+        var needed = 0;
+        for (final edge in block.end.edges) {
+          needed += liveIn[edge.block]!.length;
+        }
+        if (needed == seen[id.index]) continue;
+        seen[id.index] = needed;
+        for (final edge in block.end.edges) {
+          for (final value in liveIn[edge.block]!) {
+            if (_lastRead[id]![value] == end) continue;
+            _lastRead[id]![value] = end;
+            _extend(value, end);
+            if (_origin[value.index] != id.index && liveIn[id]!.add(value)) {
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+    for (final block in function.blocks) {
+      for (final value in liveIn[block.id]!) {
+        _extend(value, _start[block.id.index]);
+      }
+    }
+  }
+
   void _count(bool immediateCopies) {
     void use(ValueId value) => _uses[value] = uses(value) + 1;
     final tests = <ValueId, int>{};

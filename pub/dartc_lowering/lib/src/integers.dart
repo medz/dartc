@@ -5,7 +5,7 @@ part of '../dartc_lowering.dart';
 /// one that first exceeds the upper bound.
 final class _LoopBounds(final MirFunction body) {
   late final dominators = body.dominators;
-  late final _blocks = body.indexBlocks();
+  late final _blocks = body.blockTable;
   late final _defs = {
     for (final b in body.blocks)
       for (final (id, op) in b.definitions) id: (b.id, op),
