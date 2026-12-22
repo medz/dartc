@@ -190,9 +190,8 @@ final class ObjectPlan(
     AssetDemands? assets,
     SsaCodeContract? contract,
   }) async {
-    final entry = _mir.entry;
-    if (entry == null) throw SsaRefusal('no entry point');
-    final root = declarationOf(entry);
+    final root = _mir.start;
+    if (root == null) throw SsaRefusal('no entry point');
     await _accept(_mir.command());
     if (!_functions.containsKey(root)) {
       throw _unbuilt(root);

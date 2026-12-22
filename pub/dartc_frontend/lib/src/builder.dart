@@ -91,7 +91,7 @@ final class _Builder(
   }
 
   /// Whether this is the function that the process enters.
-  bool get _isEntry => origin != null && origin == sources._start;
+  bool get _isEntry => origin != null && origin == sources.start;
 
   bool get _void =>
       routine.isBody ||

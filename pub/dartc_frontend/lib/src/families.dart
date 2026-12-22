@@ -147,6 +147,7 @@ extension on _Builder {
         return _access(found, receiver, args, dynamicCall: true);
       }
       if (_applies(found.routine, args)) {
+        _bounding(found.routine);
         return _dynamicCall(found, receiver, args);
       }
     } else if (access == .method) {
@@ -169,12 +170,8 @@ extension on _Builder {
   }
 
   _Routine _withBounds(_Routine routine) {
-    final bounds = [
-      for (final p in routine.ownParameters)
-        routine.resolve(p.bound ?? library.typeProvider.dynamicType),
-    ];
-    if (bounds.any(_isOpen)) throw const _OutsideSlice();
-    return routine.instantiate(bounds);
+    final bounds = boundsOf(routine.ownParameters, library.typeSystem);
+    return routine.instantiate([for (final b in bounds) routine.resolve(b)]);
   }
 
   _Typed _dynamicRead(_Member getter, _Typed receiver) =>

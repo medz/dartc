@@ -169,7 +169,7 @@ final class LibraryMir(
     final id = _instance(routine, kinds);
     // A call of main in the program is not the end of it.
     final Declaration own = (library: id.library, name: '${id.name}.called');
-    final isCall = origin != null && (id == _start || _lending.contains(id));
+    final isCall = origin != null && (id == start || _lending.contains(id));
     return _enqueue(isCall ? own : id, routine, kinds, origin);
   }
 
@@ -249,14 +249,19 @@ final class LibraryMir(
 
   /// What [entry] reaches.
   Stream<MirFunction> command() {
-    final main = entry!;
-    final kinds = _commandSignature(main) ? _entryKinds(main) : null;
-    if (kinds == null) {
-      refusals[declarationOf(main)] = _signatureFault(main);
-      return const Stream.empty();
+    final main = _Routine(entry!, const []);
+    if (_commandSignature(entry!)) {
+      _request(main, _entryKinds(entry!)!);
+      return _buildPending();
     }
-    _request(_Routine(main, const []), kinds);
-    return _buildPending();
+    final takesAny = entry!.formalParameters.any((p) => p.isPositional);
+    _deferred[start!] = _Deferred(
+      main,
+      [if (takesAny) _Value.arguments],
+      _Value.nullValue,
+      (f, given) => f._callMain(given),
+    );
+    return _buildPending(const {}, {start!});
   }
 
   /// What the C entries of a library, [exports], reach.
@@ -296,8 +301,9 @@ final class LibraryMir(
   /// often, so building them again ends.
   Stream<MirFunction> _buildPending([
     Set<ExecutableElement> exports = const {},
+    Set<Declaration> roots = const {},
   ]) async* {
-    final called = <Declaration>{};
+    final called = {...roots};
     while (true) {
       while (_pending.isNotEmpty) {
         final instance = _pending.removeFirst();
@@ -448,14 +454,15 @@ final class LibraryMir(
 
   /// Whether [element] has parameters and a result this front end builds.
   bool _canBuild(_Routine routine, Declaration id) =>
-      _supports(routine, resultUnused: id == _start);
+      _supports(routine, resultUnused: id == start);
 
   /// The function that the process enters. Nothing uses its result, and what
   /// it scheduled runs before it returns.
   /// [Scripts](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20957-L20963)
-  late final _start = switch (entry) {
-    final main? => declarationOf(main),
+  late final start = switch (entry) {
     null => null,
+    final main when _commandSignature(main) => declarationOf(main),
+    _ => (library: 'dartc:runtime', name: 'main'),
   };
 
   /// All the code of a function, method or factory. A generative constructor

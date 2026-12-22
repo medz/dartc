@@ -42,6 +42,15 @@ DartType? narrowed(DartType type) =>
 DartType normalize(DartType type, TypeSystem system) =>
     (system as TypeSystemImpl).normalize(type.extensionTypeErasure as TypeImpl);
 
+/// What [parameters] stand for where nothing says so.
+/// [Instantiation to bound](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L7882-L7888)
+List<DartType> boundsOf(
+  List<TypeParameterElement> parameters,
+  TypeSystem system,
+) => (system as TypeSystemImpl).instantiateTypeFormalsToBounds(
+  parameters.cast(),
+);
+
 /// The type of a function that takes values of the types [parameters] and
 /// gives a [result].
 FunctionType functionType(DartType result, List<DartType> parameters) =>
