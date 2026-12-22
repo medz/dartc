@@ -123,7 +123,7 @@ base class RegisterAllocation(
   final _shelves = <ValueId, int>{};
   late final _reads = _countReads();
   final _lastRead = <BlockId, Map<ValueId, int>>{};
-  late final _acrossBlocks = _blocksAcrossCalls();
+  late final _blocksOf = _liveBlocks();
   late final _liveIn = <BlockId, Set<ValueId>>{
     for (final block in function.blocks) block.id: {},
   };
@@ -441,19 +441,19 @@ base class RegisterAllocation(
 
   /// Where [value] is without a register. A word that came on the stack can
   /// stay there. A stack map names references only below the frame record.
-  Location _memoryFor(ValueId value, List<ValueId> active) {
+  Location _memoryFor(ValueId value, List<ValueId> others) {
     final i = references.contains(value)
         ? -1
         : function.parameters.indexOf(value);
     return i >= 0 && !incoming[i].isRegister
         ? incoming[i]
-        : .inSlot(_slotFor(value, active));
+        : .inSlot(_slotFor(value, others));
   }
 
-  /// A slot no value in [active] holds: preferably one a value passed to or
+  /// A slot no value in [others] holds: preferably one a value passed to or
   /// from [value] along an edge holds, which leaves the edge nothing to move.
-  int _slotFor(ValueId value, List<ValueId> active) {
-    final busy = {for (final other in active) ?_slotOf(other)};
+  int _slotFor(ValueId value, List<ValueId> others) {
+    final busy = {for (final other in others) ?_slotOf(other)};
     final partners = [
       for (final partner in _partners[value] ?? const <ValueId>[])
         ?_slotOf(partner),
@@ -488,10 +488,12 @@ base class RegisterAllocation(
       locations[last] = .inSlot(slot);
       return taken;
     }
-    final (start, end) = _intervals[last]!;
     locations[last] = _memoryFor(last, [
-      for (final MapEntry(key: other, value: (s, e)) in _intervals.entries)
-        if (other != last && s <= end && start <= e) other,
+      for (final other in locations.keys)
+        if (other != last &&
+            _intervals.containsKey(other) &&
+            _meet(other, last))
+          other,
     ]);
     return taken;
   }
@@ -526,33 +528,24 @@ base class RegisterAllocation(
       if (locations.containsKey(value)) continue;
       final (start, end) = _intervals[value]!;
       active.removeWhere((other) => _intervals[other]!.$2 < start);
+      final others = active.where((other) => _meet(value, other)).toList();
       if (slotRoots?.contains(value) == true) {
-        locations[value] = .inSlot(_slotFor(value, active));
+        locations[value] = .inSlot(_slotFor(value, others));
         active.add(value);
         continue;
       }
-      // Other arms can keep an incoming value live past this block.
-      // A local definition may reuse it after the last read on this path.
-      // Values flowing to a successor are live through the transfer.
-      final block = _origin[value]!;
-      final local = _start[block]! <= start && end <= _end[block]!;
       // Starts are sorted. A value can use the ABI return register
       // after a division even when earlier values needed other places.
       while (division < _divides.length && _divides[division] < start) {
         division++;
       }
-      bool holds(ValueId other) =>
-          !local ||
-          _origin[other] == block ||
-          (_lastRead[block]![other] ?? -1) >= start;
       final fixed = division < _divides.length && _divides[division] <= end
           ? [registers.division!.quotient, registers.division!.remainder]
           : const <int>[];
       final busy = {
         ...fixed,
-        for (final other in active)
-          if (holds(other))
-            if (locations[other]! case final at when at.isRegister) at.register,
+        for (final other in others)
+          if (locations[other]! case final at when at.isRegister) at.register,
       };
       final crosses = _preserve.contains(value);
       final floating = doubles.contains(value);
@@ -566,18 +559,11 @@ base class RegisterAllocation(
           (_interruptions.containsKey(value) && !crosses
               ? _interruptedRegister(value, pool, preserved, busy)
               : _registerFor(value, pool, busy)) ??
-          (crosses && !local
-              ? _shareRegister(value, pool, fixed, active)
-              : null) ??
-          _evict(
-            value,
-            pool.where((r) => !fixed.contains(r)),
-            active.where(holds),
-          );
+          _evict(value, pool.where((r) => !fixed.contains(r)), others);
       if (register == null) {
-        locations[value] = _memoryFor(value, active);
+        locations[value] = _memoryFor(value, others);
       } else {
-        _take(value, register, active);
+        _take(value, register, others);
       }
       active.add(value);
     }
@@ -586,12 +572,12 @@ base class RegisterAllocation(
 
   /// Keeps [value] in [register], which the function saves if its caller
   /// needs it, and gives it a slot if a cold call changes the register.
-  void _take(ValueId value, int register, List<ValueId> active) {
+  void _take(ValueId value, int register, List<ValueId> others) {
     locations[value] = .inRegister(register);
     if (registers.preserves(register)) {
       if (!saved.contains(register)) saved.add(register);
     } else if (_losses(value, register) != 0) {
-      _shelves[value] = _slotFor(value, active);
+      _shelves[value] = _slotFor(value, others);
     }
   }
 }

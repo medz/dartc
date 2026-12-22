@@ -20,40 +20,40 @@ extension on RegisterAllocation {
     }
   }
 
-  // The linear interval includes other arms of a branch. Before spilling
-  // a word carried through a call, check the actual set of occupied blocks.
-  // _lastRead includes live-through blocks, even on a back edge.
-  Map<ValueId, List<BlockId>> _blocksAcrossCalls() {
+  /// The blocks where each value is live. An interval also spans arms of a
+  /// branch and paths laid between them where the value is not.
+  Map<ValueId, List<BlockId>> _liveBlocks() {
     final blocks = <ValueId, List<BlockId>>{
-      for (final value in _preserve) value: [_origin[value]!],
+      for (final value in _intervals.keys) value: [_origin[value]!],
     };
     for (final MapEntry(key: block, value: reads) in _lastRead.entries) {
       for (final value in reads.keys) {
-        if (_origin[value] != block) blocks[value]?.add(block);
+        if (_origin[value] != block) blocks[value]!.add(block);
       }
     }
     return blocks;
   }
 
-  int? _shareRegister(
-    ValueId value,
-    List<int> pool,
-    List<int> fixed,
-    List<ValueId> active,
-  ) {
-    final blocks = _acrossBlocks[value]!;
-    final busy = {...fixed};
-    for (final other in active) {
-      final at = locations[other]!;
-      if (!at.isRegister || !pool.contains(at.register)) continue;
-      // A definition can clobber a register even without a subsequent read.
-      if (blocks.any(
-        (b) => _origin[other] == b || _lastRead[b]!.containsKey(other),
-      )) {
-        busy.add(at.register);
+  /// Whether [a] and [b] are needed at one point.
+  bool _meet(ValueId a, ValueId b) {
+    final here = _blocksOf[a]!, there = _blocksOf[b]!;
+    final (few, other) = here.length < there.length ? (here, b) : (there, a);
+    return few.any((block) {
+      if (!_lastRead[block]!.containsKey(other) && _origin[other] != block) {
+        return false;
       }
-    }
-    return _registerFor(value, pool, busy);
+      final (start, end) = _within(a, block);
+      final (from, to) = _within(b, block);
+      return start <= to && from <= end;
+    });
+  }
+
+  (int, int) _within(ValueId value, BlockId block) {
+    final first = _start[block]!;
+    final start = _origin[value] == block
+        ? max(first, _intervals[value]!.$1)
+        : first;
+    return (start, _lastRead[block]![value] ?? start);
   }
 
   /// Prefer an ABI argument or result, then an assigned neighbour on an
