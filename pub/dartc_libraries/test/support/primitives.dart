@@ -63,6 +63,14 @@ final class Bytes._(final Uint8List _bytes) {
   void copy(int at, Bytes source, int start, int count) =>
       _bytes.setRange(at, at + count, source._bytes, start);
 
+  void copyText(int at, String from, int start, int count) {
+    final width = isNarrow(from) ? 1 : 2;
+    for (var i = 0; i < count; i++) {
+      final unit = from.codeUnitAt(start + i);
+      width == 1 ? set8(at + i, unit) : set16(at + 2 * i, unit);
+    }
+  }
+
   void fill(int start, int end, int byte) => _bytes.fillRange(start, end, byte);
 }
 
@@ -76,6 +84,12 @@ final class NarrowText._(final Uint8List _units) {
   }
 
   void fill(int start, int end, int unit) => _units.fillRange(start, end, unit);
+
+  void setWord(int index, int word) =>
+      ByteData.sublistView(_units).setInt64(index, word, Endian.host);
+
+  void copy(int at, NarrowText from, int start, int count) =>
+      _units.setRange(at, at + count, from._units, start);
 
   void copyText(int at, String from, int start, int count) {
     for (var i = 0; i < count; i++) {
@@ -100,6 +114,9 @@ final class WideText._(final Uint16List _units) {
 
   void fill(int start, int end, int unit) => _units.fillRange(start, end, unit);
 
+  void copy(int at, WideText from, int start, int count) =>
+      _units.setRange(at, at + count, from._units, start);
+
   void copyText(int at, String from, int start, int count) {
     for (var i = 0; i < count; i++) {
       _units[at + i] = from.codeUnitAt(start + i);
@@ -112,7 +129,10 @@ final class WideText._(final Uint16List _units) {
     }
   }
 
-  String finish() => String.fromCharCodes(_units);
+  String finish() {
+    assert(_units.any((unit) => unit > 0xff));
+    return String.fromCharCodes(_units);
+  }
 }
 
 bool isNarrow(String text) => text.codeUnits.every((unit) => unit < 0x100);

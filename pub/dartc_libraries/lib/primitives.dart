@@ -59,6 +59,9 @@ final class Bytes {
   /// Moves [count] bytes. The ranges may overlap.
   external void copy(int at, Bytes source, int start, int count);
 
+  /// Copies [count] units of [from] in its own width to the byte at [at].
+  external void copyText(int at, String from, int start, int count);
+
   external void fill(int start, int end, int byte);
 }
 
@@ -72,6 +75,12 @@ final class NarrowText {
   external void operator []=(int index, int unit);
   external void fill(int start, int end, int unit);
 
+  /// Writes eight units, the first of them from the low byte of [word].
+  external void setWord(int index, int word);
+
+  /// Moves [count] units. The ranges may overlap.
+  external void copy(int at, NarrowText from, int start, int count);
+
   /// Copies [count] units of [from], which is narrow.
   external void copyText(int at, String from, int start, int count);
   external void copyBytes(int at, Bytes from, int start, int count);
@@ -79,13 +88,17 @@ final class NarrowText {
   external String finish();
 }
 
-/// As [NarrowText] with two bytes for each unit.
+/// As [NarrowText] with two bytes for each unit, at least one of which is
+/// above 0xff at the end.
 final class WideText {
   external factory(int length);
 
   external int operator [](int index);
   external void operator []=(int index, int unit);
   external void fill(int start, int end, int unit);
+
+  /// Moves [count] units. The ranges may overlap.
+  external void copy(int at, WideText from, int start, int count);
 
   /// Copies [count] units of [from], whether it is narrow or wide.
   external void copyText(int at, String from, int start, int count);
@@ -96,8 +109,8 @@ final class WideText {
   external String finish();
 }
 
-/// Whether [text] keeps one byte for each unit, so none is above 0xff. A wide
-/// text may hold only such units too.
+/// Whether [text] keeps one byte for each unit. It does exactly if none is
+/// above 0xff, so texts of different widths are not equal.
 external bool isNarrow(String text);
 
 external int narrowUnitAt(String text, int index);
