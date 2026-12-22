@@ -82,7 +82,8 @@ Map<int, int> _blockRegions(
       if (use > end) end = use;
     }
     if (i == end) {
-      regions[start] = i;
+      // Nothing can follow a caught call in its block.
+      if (!block.catches(id)) regions[start] = i;
       start = null;
     }
   }
