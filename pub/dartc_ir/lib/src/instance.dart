@@ -27,6 +27,7 @@ sealed class InstanceOp() extends MirOp {
       use(o.value),
       reference: o.reference,
       size: o.size,
+      memo: o.memo,
     ),
     KeepAlive o => KeepAlive(use(o.value)),
   };
@@ -43,7 +44,7 @@ sealed class InstanceOp() extends MirOp {
     NewInstance() || NewChain() => this,
     ClassTag() || IdentityHash() || KeepAlive() => runtimeType,
     ReadField o => (ReadField, o.field, o.reference, o.size, o.weak),
-    WriteField o => (WriteField, o.field, o.reference, o.size),
+    WriteField o => (WriteField, o.field, o.reference, o.size, o.memo),
   };
 
   @override
@@ -127,13 +128,15 @@ final class ReadField(
 }) extends FieldAccess;
 
 /// A store of a reference must tell the collector when an old object comes
-/// to name a young one.
+/// to name a young one. A [memo] keeps what its reader would find again from
+/// what never changes.
 final class WriteField(
   super.receiver,
   super.field,
   final ValueId value, {
   super.reference = false,
   super.size = 0,
+  final bool memo = false,
 }) extends FieldAccess;
 
 /// A lexical use after the last expression in a Finalizable scope.

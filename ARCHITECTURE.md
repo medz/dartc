@@ -686,7 +686,10 @@ the growth of its tables and buffers. A call there stays a call. A new object
 that [only calls take](pub/dartc_optimize/lib/src/local_objects.dart) brings
 their bodies with it, so that its fields become values. If a field holds a call
 that has stopped, the body that goes on comes too. An iterator over a generator
-is then no object, and the generator's variables are those of the loop. A loop
+is then no object, and the generator's variables are those of the loop. A call of a
+function that [only reads](pub/dartc_optimize/lib/src/repeats.dart) is made once
+until something is written, so `map[key] = map[key]! + 1` looks for the key
+once. A loop
 stays a function where threads could run it or another function is equal to
 it, since the linker keeps one copy of those. The same rules apply to an imported constructor and a local one. A declaration with only an interface
 cannot be inlined. Native exports keep their ABI, and calls with an open set

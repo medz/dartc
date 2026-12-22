@@ -229,7 +229,7 @@ MirFunction _forwardCells(
 
 /// An object whose address never leaves the function is only its fields,
 /// which stay in SSA. A read needs the last store on every path to it, back
-/// to the block that makes the object. Each (block, slot) enters the backward
+/// to the object itself, whose fields are null or zero at first. Each (block, slot) enters the backward
 /// worklist at most once, including loops.
 MirFunction dissolveObjects(MirFunction body, {required int maxValues}) {
   for (var f = body; ;) {
@@ -247,45 +247,27 @@ MirFunction dissolveObjects(MirFunction body, {required int maxValues}) {
 }
 
 /// The new objects, with their class tags, that only field accesses, null
-/// checks and tests of the class name. What is read outside the block that
-/// makes the object must have a value there, and nothing may read a field
-/// before its first store.
+/// checks and tests of the class name.
 Map<ValueId, int?> _dissolvable(MirFunction body) {
-  final locals = <ValueId, int?>{}, homes = <ValueId, BlockId>{};
-  for (final b in body.blocks) {
-    for (final (id, op) in b.definitions) {
-      if (op is NewInstance) {
-        locals[id] = op.classTag;
-        homes[id] = b.id;
-      }
-    }
-  }
+  final locals = <ValueId, int?>{
+    for (final b in body.blocks)
+      for (final (id, op) in b.definitions)
+        if (op is NewInstance) id: op.classTag,
+  };
   if (locals.isEmpty) return locals;
-  final written = <_Slot>{}, read = <_Slot>{};
   for (final b in body.blocks) {
     for (final (_, op) in b.definitions) {
       switch (op) {
-        case ReadField(:final receiver, :final field):
-          final slot = (receiver, field);
-          if (homes[receiver] != b.id) {
-            read.add(slot);
-          } else if (!written.contains(slot)) {
-            locals.remove(receiver);
-          }
-        case WriteField(:final receiver, :final field, :final value):
+        case WriteField(:final value):
           locals.remove(value);
-          if (homes[receiver] == b.id) written.add((receiver, field));
         case ClassTag(:final receiver) when locals[receiver] != null:
-        case IsNull():
+        case IsNull() || ReadField():
           break;
         default:
           op.inputs.forEach(locals.remove);
       }
     }
     b.end.inputs.forEach(locals.remove);
-  }
-  for (final slot in read.difference(written)) {
-    locals.remove(slot.$1);
   }
   return locals;
 }
@@ -307,6 +289,26 @@ final class _CaptureFlow(
 
   late final predecessors = _LoopGraph(body).incoming;
 
+  /// What takes the place of each object: its fields that something reads, as
+  /// they are before the first store.
+  late final fields = () {
+    final read = <_Slot, bool>{
+      for (final b in body.blocks)
+        for (final (_, op) in b.definitions)
+          if (op case ReadField(:final receiver, :final field)
+              when locals.contains(receiver))
+            (receiver, field): op.reference,
+    };
+    final fields = <ValueId, Map<_Slot, (ValueId, MirOp)>>{};
+    for (final MapEntry(key: slot, value: reference) in read.entries) {
+      (fields[slot.$1] ??= {})[slot] = (
+        ValueId(next++),
+        reference ? NullLiteral() : IntLiteral(0),
+      );
+    }
+    return fields;
+  }();
+
   ValueId input(BlockId b, _Slot field) =>
       (incoming[b] ??= {}).putIfAbsent(field, () {
         pending.add((b, field));
@@ -318,6 +320,11 @@ final class _CaptureFlow(
       final latest = stores[b.id] ??= {};
       for (final (id, op) in b.definitions) {
         switch (op) {
+          case NewInstance() when locals.contains(id):
+            for (final MapEntry(:key, :value)
+                in (fields[id] ?? const <_Slot, (ValueId, MirOp)>{}).entries) {
+              latest[key] = value.$1;
+            }
           case WriteField(
                     receiver: final area,
                     field: final slot,
@@ -349,12 +356,13 @@ final class _CaptureFlow(
       }
     }
     merge();
-    return _substitute(
+    final promoted = _substitute(
       body.withBlocks(body.blocks.map(forward)),
       const {},
       next,
       aliases: aliases,
     );
+    return promoted.withBlocks(pruneScalars(promoted.blocks));
   }
 
   /// Keeps a parameter only where paths merge different values. One less can
@@ -403,6 +411,8 @@ final class _CaptureFlow(
         for (final d in b.definitions)
           if (known[d.$1] case final n?)
             (d.$1, IntLiteral(n))
+          else if (fields[d.$1] case final made?)
+            ...made.values
           else if (!erase.contains(d.$1))
             d,
         ...?extra[b.id],

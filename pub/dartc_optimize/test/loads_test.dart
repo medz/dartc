@@ -94,7 +94,7 @@ void _joinedRead() {
           StaticCall(
             _call,
             const [],
-            writes: const (fields: {}, elements: false),
+            writes: const (fields: {}, elements: false, repeats: false),
           ),
         ),
       ], Jump(Edge(b(3)))),

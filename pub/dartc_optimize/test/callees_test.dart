@@ -56,6 +56,7 @@ void main() {
   });
 
   test('a call leaves the fields that its function does not write', _writes);
+  test('a call that only reads is made once until a store', _repeats);
   test('a function that passes its call on is the one it calls', _passes);
   test('a call tells the class that its function always gives', _gives);
   test('nothing follows a call to a function that never returns', _stays);
@@ -87,6 +88,50 @@ void _stays() {
     ]),
   ]);
   expect(f.blocks.where((b) => b.end is Return), isEmpty);
+}
+
+void _repeats() {
+  // The callee keeps what it finds for the next call, or it writes.
+  for (final (memo, between, calls) in [
+    (true, const <(ValueId, MirOp)>[], 1),
+    (false, const <(ValueId, MirOp)>[], 2),
+    (true, [(_v(9), WriteField(_v(0), 1, _v(1)))], 2),
+  ]) {
+    final f = _optimized([
+      MirFunction(_first, [
+        BasicBlock(
+          _b(0),
+          [_v(0)],
+          [(_v(1), ReadField(_v(0), 0))],
+          Branch(_v(1), Edge(_b(2), [_v(1)]), Edge(_b(1))),
+        ),
+        BasicBlock(_b(1), [], [
+          (_v(2), IntLiteral(7)),
+          (_v(3), WriteField(_v(0), 0, _v(2), memo: memo)),
+        ], Jump(Edge(_b(2), [_v(2)]))),
+        BasicBlock(_b(2), [_v(4)], [], Return(_v(4))),
+      ]),
+      MirFunction(_caller, [
+        BasicBlock(
+          _b(0),
+          [_v(0)],
+          [
+            (_v(1), StaticCall(_first, [_v(0)])),
+            ...between,
+          ],
+          Branch(_v(1), Edge(_b(1)), Edge(_b(2))),
+        ),
+        BasicBlock(_b(1), [], [
+          (_v(2), StaticCall(_first, [_v(0)])),
+          (_v(3), StaticCall(_first, [_v(2)])),
+        ], Return(_v(3))),
+        BasicBlock(_b(2), [], [], Return(_v(1))),
+      ]),
+    ]);
+    // The last call has another argument.
+    final found = f.blocks.expand((b) => b.definitions).map((d) => d.$2);
+    expect(found.whereType<StaticCall>(), hasLength(calls + 1));
+  }
 }
 
 void _passes() {

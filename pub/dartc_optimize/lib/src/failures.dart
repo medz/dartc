@@ -1,17 +1,13 @@
 part of '../dartc_optimize.dart';
 
 /// Ends each path at the call that it does not return from, and marks the
-/// blocks that only lead to such a call cold. No call to one of [failing]
-/// returns either.
-MirFunction _endFailures(
-  MirFunction body, [
-  Set<Declaration> failing = const {},
-]) {
+/// blocks that only lead to such a call cold.
+MirFunction _endFailures(MirFunction body) {
   final failures = <BlockId>{};
   var next = body.valueLimit;
   final blocks = [
     for (final b in body.blocks)
-      if (_failureIn(b, failing) case final at?)
+      if (_failureIn(b) case final at?)
         () {
           failures.add(b.id);
           final last = b.definitions[at].$1;
@@ -42,12 +38,11 @@ MirFunction _endFailures(
   return body.withBlocks(_reachable(blocks));
 }
 
-int? _failureIn(BasicBlock<MirOp> b, Set<Declaration> failing) {
+int? _failureIn(BasicBlock<MirOp> b) {
   final at = b.definitions.indexWhere(
     (d) => switch (d.$2) {
-      StaticCall(:final target) =>
-        (endings.contains(target) || failing.contains(target)) &&
-            !b.catches(d.$1),
+      StaticCall(:final target, :final fails) =>
+        (fails || endings.contains(target)) && !b.catches(d.$1),
       _ => false,
     },
   );

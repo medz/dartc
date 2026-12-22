@@ -70,6 +70,7 @@ final class LeafInliner(
           signature: signature,
           writes: _writes[target],
           classTag: _classes[target],
+          fails: _failing.contains(target),
         ),
       FunctionReference(:final target) => FunctionReference(
         _equals[target] ?? target,
@@ -84,7 +85,8 @@ final class LeafInliner(
       (id) =>
           _equals.containsKey(id) ||
           _writes.containsKey(id) ||
-          _classes.containsKey(id),
+          _classes.containsKey(id) ||
+          _failing.contains(id),
     )) {
       return body;
     }
@@ -123,9 +125,7 @@ final class LeafInliner(
     if (_writesOf(body) case final writes?) _writes[id] = writes;
     if (_classOf(body) case final tag?) _classes[id] = tag;
     if (_wordResult(body.signature) &&
-        body.blocks.every(
-          (b) => b.end is! Return || _failureIn(b, _failing) != null,
-        )) {
+        body.blocks.every((b) => b.end is! Return || _failureIn(b) != null)) {
       _failing.add(id);
     }
     if (roots.contains(id) || _activated.contains(id)) return;
@@ -271,7 +271,7 @@ final class LeafInliner(
       _inlineRepeated(
         inlineLocals(
           _inline(
-            _endFailures(_named(function), _failing),
+            _endFailures(_named(function)),
             maxValues,
             (call) => _leaf(call.target),
           ),

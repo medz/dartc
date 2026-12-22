@@ -30,6 +30,7 @@ part 'src/pressure.dart';
 part 'src/projections.dart';
 part 'src/ranges.dart';
 part 'src/reductions.dart';
+part 'src/repeats.dart';
 part 'src/scalars.dart';
 part 'src/throws.dart';
 part 'src/values.dart';
@@ -43,7 +44,9 @@ extension MirOptimization on MirFunction {
     final known = _nonNullPaths(
       _numberValues(
         _foldLocalValues(
-          _mergeCounters(_shareReads(_numberValues(_endFailures(this)))),
+          _mergeCounters(
+            _shareCalls(_shareReads(_numberValues(_endFailures(this)))),
+          ),
         ),
       ),
     );

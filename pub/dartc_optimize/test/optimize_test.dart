@@ -140,11 +140,14 @@ void _references() {
 
 void _loopObject() {
   const v = ValueId.new, b = BlockId.new;
-  MirFunction loop(bool escape) => MirFunction(_sum, [
+  MirFunction loop(bool escape, {bool stored = true}) => MirFunction(_sum, [
     BasicBlock(
       b(0),
       [v(0)],
-      [(v(1), NewInstance(4, 1)), (v(2), WriteField(v(1), 0, v(0)))],
+      [
+        (v(1), NewInstance(4, 1)),
+        if (stored) (v(2), WriteField(v(1), 0, v(0))),
+      ],
       Jump(Edge(b(1))),
     ),
     BasicBlock(b(1), [], [
@@ -162,6 +165,10 @@ void _loopObject() {
   expect(local.blocks[1].parameters, hasLength(1));
   expect((local.blocks[2].end as Jump).edge.arguments, [v(4)]);
   expect((ops[v(6)] as IntLiteral).value, 4);
+  // A field that nothing has written yet is zero.
+  final unset = dissolveObjects(loop(false, stored: false), maxValues: 20);
+  final [first] = (unset.blocks.first.end as Jump).edge.arguments;
+  expect((unset.indexDefinitions()[first] as IntLiteral).value, 0);
   final escaped = loop(true);
   expect(dissolveObjects(escaped, maxValues: 20), same(escaped));
 }

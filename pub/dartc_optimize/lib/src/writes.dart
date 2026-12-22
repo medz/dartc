@@ -10,12 +10,16 @@ CallWrites? _writesOf(MirFunction body) {
         if (op is NewInstance || op is NewArray) id,
   };
   final fields = <(int?, int)>{};
-  var elements = false;
+  var elements = false, repeats = true;
   void write(ValueId owner, int field) {
     if (!made.contains(owner)) fields.add((parameters[owner], field));
   }
 
   for (final b in body.blocks) {
+    // A path that does not return gives nothing to repeat.
+    repeats &=
+        _failureIn(b) != null ||
+        b.end is! Catch && b.definitions.every((d) => _repeats(d.$2));
     for (final (_, op) in b.definitions) {
       switch (op) {
         case WriteField(:final receiver, :final field):
@@ -39,8 +43,17 @@ CallWrites? _writesOf(MirFunction body) {
       }
     }
   }
-  return (fields: fields, elements: elements);
+  return (fields: fields, elements: elements, repeats: repeats);
 }
+
+/// Whether [op] gives the same again until something is written, and writes
+/// nothing itself. The collector clears weak fields and C has threads.
+bool _repeats(MirOp op) => switch (op) {
+  ReadField(weak: true) || ForeignRead() => false,
+  WriteField(:final memo) => memo,
+  StaticCall(:final writes) => writes != null && writes.repeats,
+  _ => op.effects.writes.isEmpty && op.effects.allocates.isEmpty,
+};
 
 /// The class of the object that [body] gives on every path that returns.
 int? _classOf(MirFunction body) {
