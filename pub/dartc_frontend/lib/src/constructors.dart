@@ -162,7 +162,7 @@ extension on _Builder {
   ) {
     final c = target.element as ConstructorElement;
     final source = sources._declarations.constructors[c];
-    if (c.isExternal) throw const _OutsideSlice();
+    if (c.isExternal) _absentMember();
     closures.plan(c);
     for (final (i, p) in c.formalParameters.indexed) {
       _initialize(p, args[i]);

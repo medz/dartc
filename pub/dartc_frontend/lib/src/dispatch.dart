@@ -223,12 +223,16 @@ extension on _Builder {
     );
   }
 
-  /// What the toString of Object tells of any instance.
+  /// What the toString of Object tells of any object.
   _Typed _instanceTextOf(_Typed object) =>
       _defer(_instanceGeneral, [_toGeneral(object)], _Value.string, (f, words) {
-        final covered = f._covered;
-        if (covered.isEmpty) f._unreachable();
-        return f._objectText(words.single.as(_Instances(covered)));
+        f._perFamily(
+          words.single.word,
+          (single) => single.kind is _Instances
+              ? f._objectText(single)
+              : f._stringOf(single),
+        );
+        return null;
       });
 
   void _toStringBody() =>

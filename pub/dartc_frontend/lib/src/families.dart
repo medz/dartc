@@ -154,7 +154,7 @@ extension on _Builder {
         return _callValue(_dynamicRead(getter, receiver), args, types);
       }
     } else if (access == .getter && c.member(_message(.method, name)) != null) {
-      throw const _OutsideSlice();
+      return _methodOf(receiver, _message(.method, name), null);
     }
     final handler = c.handler;
     if (handler == null) _absentMember();

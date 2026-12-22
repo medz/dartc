@@ -197,6 +197,11 @@ extension on _Builder {
         final _Storage kind => _integer(_slotCount(kind, receiver.word)),
         _Record() => _recordProperty(receiver, name),
         _Value.integer => _parity(receiver.word, name),
+        _Functions(nullable: false) => _functionMember(
+          receiver,
+          _message(.getter, name),
+          const [],
+        ),
         _ => null,
       };
       if (known != null) return known;

@@ -160,12 +160,24 @@ extension on _Builder {
       return _sendLater(receiver, message, args, _declared(result), after);
     }
     return _dispatch(
-      receiver,
+      after == null ? receiver : _extending(receiver, after),
       (c) => c.member(message, after: after) ?? (throw const _OutsideSlice()),
       (member, self) {
         final value = _access(member, self, args);
         return held == null ? value : _as(value, held);
       },
+    );
+  }
+
+  /// `this` in the code of [owner], which only classes that extend it or mix
+  /// it in run.
+  _Typed _extending(_Typed self, InterfaceElement owner) {
+    final kind = self.kind as _Instances;
+    return self.as(
+      _Instances([
+        for (final c in kind.classes)
+          if (c.layers.any((layer) => layer.element == owner)) c,
+      ]),
     );
   }
 
@@ -224,12 +236,10 @@ extension on _Builder {
     bool dynamicCall = false,
   }) {
     final values = [receiver, for (final a in args) a.value];
-    if (target.element.isExternal) {
+    if (target.element.isExternal &&
+        (target.library.isInSdk || _isPrimitive(target.element))) {
       if (_Observer.of(target.element.enclosingElement) != null) {
         return _observing(target, values);
-      }
-      if (!target.library.isInSdk && !_isPrimitive(target.element)) {
-        throw const _OutsideSlice();
       }
       return _primitive(target.element.name!, values);
     }

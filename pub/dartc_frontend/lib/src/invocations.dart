@@ -28,7 +28,7 @@ extension on _Builder {
 
   /// [Ordinary method invocation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L14603-L14629)
   _Typed _missing(
-    _Routine handler,
+    _Routine? handler,
     _Typed receiver,
     _Message message,
     List<_Argument> args,
@@ -37,7 +37,7 @@ extension on _Builder {
     final (:access, :name, library: from, :types) = message;
     final names = [
       for (final a in args)
-        if (a.name case final name?) sources._symbolObject(name, library),
+        if (a.name case final name?) sources._symbolObject(name),
     ];
     final values = [
       for (final named in [false, true])
@@ -62,17 +62,26 @@ extension on _Builder {
       ),
       fields['_names']!: _objectList(provider.symbolType, names),
     });
-    return _callMember(handler, receiver, [(name: null, value: invocation)]);
+    final given = [(name: null, value: invocation)];
+    return handler == null
+        ? _send(
+            receiver,
+            _message(.method, 'noSuchMethod'),
+            given,
+            provider.dynamicType,
+          )
+        : _callMember(handler, receiver, given);
   }
 
-  /// Tells [handler] of a call of [target], which has no code. Every parameter
-  /// has a value then, and the result has the type that [target] promises.
+  /// Tells [handler], or the noSuchMethod of whatever class [receiver] has, of
+  /// a call of [target], which has no code. Every parameter has a value then,
+  /// and the result has the type that [target] promises.
   _Typed _forward(
-    _Routine handler,
+    _Routine? handler,
     _Routine target,
     _Typed receiver,
     List<_Argument> args, {
-    required bool dynamicCall,
+    bool dynamicCall = false,
   }) {
     final e = target.element;
     final slots = _argumentSlots(e, args.map((a) => a.name));

@@ -236,16 +236,17 @@ extension on LibraryMir {
 
   _Class get _symbolClass => _objects.own('_Symbol', const []);
 
-  /// The constant for the symbol [name], which is private to [library].
+  /// The constant for the symbol [name], which is private to a [library] if
+  /// there is one.
   /// [Symbols](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9780-L9890)
   _Word _symbolObject(String name, [LibraryElement? library]) {
     final c = _symbolClass;
     _objects.created.add(c);
-    final from = name.startsWith('_') ? '${library!.uri}' : '';
+    final from = library != null && name.startsWith('_') ? library.uri : '';
     return _address(
       _constants.add(c.tag, [
         _address(_string(name).symbol),
-        _address(_string(from).symbol),
+        _address(_string('$from').symbol),
       ]),
     );
   }

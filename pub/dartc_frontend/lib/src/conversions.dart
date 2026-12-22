@@ -258,15 +258,16 @@ extension on _Builder {
   };
 
   /// A read of a variable or field whose static type is [type] here, which a
-  /// promotion can narrow. Inside a promoted non-null arm the expression has
-  /// to agree with its static type, even when this particular specialization
-  /// cannot reach the arm.
+  /// promotion can narrow. This particular body never reaches an arm where
+  /// it has nothing in common with that type.
   _Typed _refined(_Typed value, DartType type) {
     type = scope.resolve(type);
-    final kind = value.kind;
+    final kind = value.kind, to = _declared(type);
+    if (!_sharesValues(kind, to)) {
+      return library.typeSystem.isNullable(type) ? _null : _unreachable();
+    }
     if (kind is _Instances) return value.as(_promoted(kind, type));
     if (kind is _Functions) return value.as(_promotedFunction(kind, type));
-    final to = _declared(type);
     if (to == null || to == _Value.managed) return value;
     final narrows = switch (kind) {
       _Value.managed => true,

@@ -201,7 +201,7 @@ final class _Class(
         found = layer.element == after;
       }
     }
-    return after == null ? _forwarder(message) : null;
+    return _forwarder(message);
   }
 
   /// What the interface has for [message] without an implementation.
@@ -211,7 +211,11 @@ final class _Class(
     final promised = element.getInterfaceMember(
       .forLibrary(from, access == .setter ? '$name=' : name),
     );
-    final handler = this.handler;
+    final object = type.element.library.typeProvider.objectType.element;
+    // No code of its library can tell this class what a private name needs.
+    final handler = name.startsWith('_') && from != element.library
+        ? _Routine(object.getMethod('noSuchMethod')!)
+        : this.handler;
     if (promised == null ||
         handler == null ||
         (promised is MethodElement) != (access == .method || access == .call)) {

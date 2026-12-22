@@ -102,15 +102,46 @@ extension on _Builder {
   /// types alone tell it from others.
   /// [Instantiation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13725-L13760)
   _Typed _instantiated(_Typed function, List<DartType> types) {
-    if (function.kind case _Functions(targets: [final generic])) {
-      final given = [...generic.routine.types, ...types.map(scope.resolve)];
+    final kind = function.kind;
+    if (kind is! _Functions || kind.nullable) throw const _OutsideSlice();
+    types = [for (final t in types) scope.resolve(t)];
+    _Typed instance(_Target generic) {
+      final given = [...generic.routine.types, ...types];
       final routine = _Routine(generic.element, given);
-      if (generic.bound != null) throw const _OutsideSlice();
+      if (generic.bound case final bound?) {
+        return _functionObject(closures.target(routine, bound), [
+          _inFields(function.word, bound, 0),
+        ]);
+      }
+      final own = _Functions([generic]);
       return generic.element is LocalFunctionElement
-          ? _functionObject(closures.target(routine, function.kind), [function])
+          ? _functionObject(closures.target(routine, own), [function.as(own)])
           : _code(routine);
     }
-    throw const _OutsideSlice();
+
+    if (kind.isOpen) {
+      final type = (kind.type as FunctionType).instantiate(types);
+      return _defer(
+        (
+          library: 'dartc:functions',
+          name: '${kind.key}<${types.map(_typeKey).join(',')}>',
+        ),
+        [function],
+        _declared(type) ?? (throw const _OutsideSlice()),
+        (f, words) => f._instantiated(
+          words.single.as(_Functions(f._targetsOf(kind))),
+          types,
+        ),
+      );
+    }
+    final targets = kind.targets;
+    if (targets.isEmpty) _unreachable();
+    return _selectByTag(
+      targets.length,
+      () => _define(ClassTag(function.word)),
+      (i) => targets[i].tag,
+      (lo, hi) => hi == lo + 1 ? instance(targets[lo]) : null,
+    );
   }
 
   /// What a native call of [e] has to find again, or null for nothing.
@@ -170,17 +201,21 @@ extension on _Builder {
   _Typed _extracted(_Typed receiver, Expression? source, MethodElement method) {
     final after = _after(source);
     final message = _message(.method, method.name!);
-    final kind = receiver.kind;
-    if (kind is! _Instances ||
-        kind.nullable ||
-        method.typeParameters.isNotEmpty) {
-      throw const _OutsideSlice();
+    final kind = receiver.kind, base = method.baseElement;
+    final type = _declared(
+      _seen(method.type, base, sources._functionTypeOf(base)),
+    )!;
+    if (kind != _Value.nullValue && _isNull(receiver) != null) {
+      return _amongFamilies(
+        receiver,
+        message,
+        const [],
+        type,
+        (f, single, _) => f._methodOf(single, message, null),
+        admits: (c) => c.member(message) != null,
+      );
     }
-    if (kind.types.isNotEmpty) {
-      final base = method.baseElement;
-      final type = _declared(
-        _seen(method.type, base, sources._functionTypeOf(base)),
-      )!;
+    if (kind is _Instances && kind.types.isNotEmpty) {
       return _defer(
         (
           library: 'dartc:members',
@@ -198,19 +233,29 @@ extension on _Builder {
     return _methodOf(receiver, message, after);
   }
 
-  _Typed _methodOf(
-    _Typed receiver,
-    _Message message,
-    InterfaceElement? after,
-  ) => _dispatch(
-    receiver,
-    (c) => c.member(message, after: after) ?? (throw const _OutsideSlice()),
-    (member, self) => _boundMethod(member.routine, self),
-  );
+  _Typed _methodOf(_Typed receiver, _Message message, InterfaceElement? after) {
+    _Member member(_Class c) =>
+        c.member(message, after: after) ?? (throw const _OutsideSlice());
+    final provider = library.typeProvider;
+    final own = switch (receiver.kind) {
+      _Record() => provider.recordType,
+      _Functions() => provider.functionType,
+      _ => null,
+    };
+    return own == null
+        ? _dispatch(
+            after == null ? receiver : _extending(receiver, after),
+            member,
+            (member, self) => _boundMethod(member.routine, self),
+          )
+        : _boundMethod(member(objects.core(own)).routine, receiver);
+  }
 
   /// The same method has one target, whatever is known of its receiver.
   _Typed _boundMethod(_Routine routine, _Typed receiver) {
-    if (routine.element.isExternal) throw const _OutsideSlice();
+    if (routine.element.isExternal && routine.library.isInSdk) {
+      throw const _OutsideSlice();
+    }
     final kind = _receiverKind(routine);
     return _functionObject(closures.target(routine, kind), [
       _as(receiver, kind),

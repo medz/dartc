@@ -172,10 +172,34 @@ final class _Builder(
           for (final p in element.formalParameters) _readVariable(p),
         ]);
         _void ? _finishVoid() : _exit(_as(result, _result));
+      case EmptyFunctionBody():
+        at = body;
+        _exit(_as(_unwritten(), _result));
       default:
         at = body;
         throw const _OutsideSlice();
     }
+  }
+
+  /// What a function without a body does: it redirects, or its receiver has
+  /// no code for it, or nothing connected it to its code.
+  /// [External functions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2817-L2821)
+  _Typed _unwritten() {
+    final e = element;
+    if (e is ConstructorElement && e.redirectedConstructor != null) {
+      final args = [for (final p in e.formalParameters) _readVariable(p)];
+      return _instantiate(routine, args);
+    }
+    if (e.isAbstract) {
+      return _forward(null, routine, _this!, [
+        for (final p in e.formalParameters)
+          (name: p.isNamed ? p.name : null, value: _readVariable(p)),
+      ]);
+    }
+    if (e.library.isInSdk || e.metadata.annotations.isNotEmpty) {
+      throw const _OutsideSlice();
+    }
+    _absentMember();
   }
 
   /// Starts a function that takes values of [types].
