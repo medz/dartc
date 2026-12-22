@@ -331,6 +331,7 @@ extension on _Builder {
           given.single as FunctionType,
           args.single,
           .current,
+          forThreads: true,
         ),
         final name => _primitive(name, args),
       };

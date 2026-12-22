@@ -462,7 +462,11 @@ final class ObjectPlan(
       usesHeap: heap.isNotEmpty,
       everyAllocation: collectsAlways,
       hostLinked: true,
-      entered: plan.entered,
+      entered: {
+        ...plan.entered,
+        // Those run on other threads, beside the exports.
+        ..._callbackEntries(bodies, hasIsolates: false),
+      },
       exports: plan,
     );
     contract?._checkBodies(_code.symbols, code.fragments, aliases);

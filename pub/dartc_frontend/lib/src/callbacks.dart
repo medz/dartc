@@ -38,18 +38,22 @@ extension on _Builder {
 
   /// Defines what C enters for a function of the type [native]. With
   /// [hasContext] the last value that [emit] gets is the address of the words
-  /// that belong to the callback.
+  /// that belong to the callback. Only a function [forThreads] uses nothing
+  /// that belongs to an isolate.
   Declaration _entry(
     String name,
     FunctionType native, {
     required bool hasContext,
     EntryIsolate isolate = .current,
+    bool forThreads = false,
     required void Function(_Builder, FunctionType, List<_Typed>) emit,
   }) {
     final type = _calledFromC(native);
     final prototype = sources.foreign!.lookup(native, type, callback: true);
-    // C enters a library only by its exports, which take turns.
-    if (prototype == null || sources.entry == null) throw const _OutsideSlice();
+    // C enters the state of a library only by its exports, which take turns.
+    if (prototype == null || sources.entry == null && !forThreads) {
+      throw const _OutsideSlice();
+    }
     final Declaration id = (
       library: 'dartc:callbacks',
       name: '$name ${_typeKey(native)}',
@@ -233,8 +237,9 @@ extension on _Builder {
   _Typed _wordFunction(
     FunctionType native,
     _Typed function,
-    EntryIsolate isolate,
-  ) {
+    EntryIsolate isolate, {
+    bool forThreads = false,
+  }) {
     final target = (function.kind as _Functions).targets.single;
     if (isolate == .fresh) sources.startsIsolates = true;
     if (isolate == .ofThread) sources.servesHandles = true;
@@ -244,6 +249,7 @@ extension on _Builder {
       native,
       hasContext: false,
       isolate: isolate,
+      forThreads: forThreads,
       emit: (f, type, words) {
         final result = f._callFunction(f._functionObject(target, const []), [
           for (final word in words) (name: null, value: f._integer(word.word)),
