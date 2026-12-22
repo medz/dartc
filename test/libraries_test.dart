@@ -21,6 +21,8 @@ const _services = {
 const _programs = {
   'convert': <String>{},
   'developer': <String>{},
+  'elementary': <String>{},
+  'math': <String>{},
   'typed_data': <String>{},
   'io/directories': <String>{},
   'io/files': <String>{},
@@ -59,6 +61,7 @@ void main() {
         File('pub/dartc_libraries/test/vm/$name.dart')
             .readAsStringSync()
             .replaceAll('package:dartc_libraries/io/io.dart', 'dart:io')
+            .replaceAll('package:dartc_libraries/math/math.dart', 'dart:math')
             .replaceAll(
               'package:test/test.dart',
               File('test/support/checks.dart').absolute.uri.toString(),

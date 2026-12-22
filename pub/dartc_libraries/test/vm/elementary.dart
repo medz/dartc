@@ -1,6 +1,6 @@
+import 'dart:typed_data';
+
 import 'package:dartc_libraries/math/math.dart';
-import 'package:dartc_libraries/primitives.dart'
-    show doubleBits, doubleFromBits;
 import 'package:test/test.dart';
 
 /// Numbers with [_places] bits after the point, enough for any double and for
@@ -10,11 +10,24 @@ final _one = BigInt.one << _places;
 final _ln2 = _artanh(_one, BigInt.from(3) * _one) << 1;
 final _half = _machin() >> 1;
 
+final _double = Float64List(1);
+final _bits = _double.buffer.asInt64List();
+
+int _bitsOf(double value) {
+  _double[0] = value;
+  return _bits[0];
+}
+
+double _fromBits(int bits) {
+  _bits[0] = bits;
+  return _double[0];
+}
+
 BigInt _times(BigInt a, BigInt b) => (a * b) >> _places;
 BigInt _over(BigInt a, BigInt b) => (a << _places) ~/ b;
 
 BigInt _exact(double value) {
-  final bits = doubleBits(value), exponent = bits >>> 52 & 2047;
+  final bits = _bitsOf(value), exponent = bits >>> 52 & 2047;
   final digits = bits & (1 << 52) - 1 | (exponent == 0 ? 0 : 1 << 52);
   final shift = _places - 1075 + (exponent == 0 ? 1 : exponent);
   final magnitude = BigInt.from(digits) << shift;
@@ -105,13 +118,13 @@ final _random = Random(1);
 double _number(int low, int high) {
   final exponent = 1023 + low + _random.nextInt(high - low);
   final digits = _random.nextInt(1 << 26) << 26 | _random.nextInt(1 << 26);
-  final value = doubleFromBits(exponent << 52 | digits);
+  final value = _fromBits(exponent << 52 | digits);
   return _random.nextBool() ? value : -value;
 }
 
 /// Checks that [result] is less than one unit in its last place from [exact].
 void _checkClose(double result, BigInt exact, String call) {
-  final exponent = max(doubleBits(result) >>> 52 & 2047, 1);
+  final exponent = max(_bitsOf(result) >>> 52 & 2047, 1);
   final unit = BigInt.one << _places - 1075 + exponent;
   expect((_exact(result) - exact).abs() < unit, isTrue, reason: call);
 }
@@ -152,7 +165,7 @@ void _checkErrors() {
 void _checkSpecial() {
   const inf = double.infinity, nan = double.nan;
   void same(num result, double expected) =>
-      expect(doubleBits(result.toDouble()), doubleBits(expected));
+      expect(_bitsOf(result.toDouble()), _bitsOf(expected));
   for (final function in [sin, cos, tan, asin, acos, atan, exp, log]) {
     expect(function(nan).isNaN, isTrue);
   }

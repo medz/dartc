@@ -82,6 +82,35 @@ Future<void> main(List<String> args) async {
     }
   });
 
+  test('a function that nobody times is only called', () async {
+    Future<Uint8List> timed(String time) => image('''
+import 'dart:developer';
+T only<T>(String name, T Function() function, {Map? arguments, Flow? flow}) =>
+    function();
+int calls = 0;
+int work() => ++calls < 0 ? throw calls : calls * 3;
+void main(List<String> args) {
+  var sum = 0;
+  for (var i = 0; i < args.length; i++) {
+    sum += $time('format', work);
+  }
+  try {
+    $time('last', () => throw sum);
+  } on int catch (error) {
+    print(error);
+  }
+}
+''');
+    final only = await timed('only'), sync = await timed('Timeline.timeSync');
+    expect(sync, hasLength(only.length));
+    // The identity of the file, of 16 bytes, and one hash follow the names.
+    final differences = [
+      for (final (i, byte) in sync.indexed)
+        if (byte != only[i]) i,
+    ];
+    expect(differences.length, lessThanOrEqualTo(48));
+  });
+
   // The [arguments of a call](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13358-L13363)
   // can only be wrong where an object has a narrower type argument than its
   // type says. Elsewhere a program is the one that never uses the argument.
