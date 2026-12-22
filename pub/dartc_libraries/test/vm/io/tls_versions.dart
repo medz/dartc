@@ -25,7 +25,8 @@ Future<void> main(List<String> arguments) async {
       release,
     ].indexed) {
       stderr.writeln('Step $i');
-      await step(home.path);
+      // One that waits for ever would leave no word of where.
+      await step(home.path).timeout(const Duration(minutes: 1));
     }
   } on Object catch (error, stack) {
     // A server that still runs keeps the directory of Windows.
@@ -145,6 +146,7 @@ final class Peer(
       if (text.contains('ACCEPT') && !started.isCompleted) started.complete();
     }).asFuture<void>();
     await started.future;
+    stderr.writeln('$port listens');
     return Peer(process, ended, port);
   }
 
@@ -160,10 +162,12 @@ final class Peer(
   );
 
   Future<void> stop() async {
+    stderr.writeln('$port stops');
     if (Platform.isWindows) {
       // The command can be one that starts the real one.
       final all = ['/F', '/T', '/PID', '${_process.pid}'];
-      await Process.run('taskkill', all);
+      final result = await Process.run('taskkill', all);
+      assert(result.exitCode == 0, '${result.stderr}');
     } else {
       unawaited(_process.stdin.close());
     }
@@ -176,6 +180,7 @@ Future<(String, int)> ask(SecureSocket socket) async {
   assert(socket.selectedProtocol == 'http/1.1');
   socket.write('GET / HTTP/1.0\r\n\r\n');
   final page = await utf8.decodeStream(socket);
+  stderr.writeln('${socket.remotePort} answered');
   await socket.close();
   assert(page.contains('server accepts'), page);
   return (
