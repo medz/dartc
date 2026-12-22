@@ -221,6 +221,53 @@ extension on _Builder {
     for (final (i, a) in args.indexed) (name: a.name, value: words[i + 1]),
   ];
 
+  /// The [args] of a call that can reach any class with the interface [type].
+  /// An object is then only known by the type of its parameter there, so that
+  /// one function serves all calls. Otherwise each class of an argument would
+  /// need its own code in every class of the receiver.
+  List<_Argument> _asDeclared(
+    InterfaceType type,
+    _Message message,
+    List<_Argument> args,
+  ) {
+    final (:access, :name, library: from, :types) = message;
+    final e = type.element.getInterfaceMember(
+      .forLibrary(from, access == .setter ? '$name=' : name),
+    );
+    if (e == null || access == .call) return args;
+    final owner = type.asInstanceOf(
+      e.baseElement.enclosingElement as InterfaceElement,
+    )!;
+    final target = _Routine(e.baseElement, [...owner.typeArguments, ...types]);
+    final positional = e.baseElement.formalParameters.where(
+      (p) => p.isPositional,
+    );
+    _Typed declared(FormalParameterElement p, _Typed value) {
+      final type = target.typeOf(p), kind = sources._declared(type);
+      final fits = switch ((value.kind, kind)) {
+        (final _Instances own, _Instances() || _Value.managed) =>
+          own.bounds.every((t) => _isSubtype(t, type)) &&
+              (!own.nullable || library.typeSystem.isNullable(type)),
+        _ => false,
+      };
+      return fits ? _as(value, kind!) : value;
+    }
+
+    return [
+      for (final (i, a) in args.indexed)
+        (
+          name: a.name,
+          value: switch (a.name) {
+            null => declared(positional.elementAt(i), a.value),
+            final name => declared(
+              e.baseElement.formalParameters.firstWhere((p) => p.name == name),
+              a.value,
+            ),
+          },
+        ),
+    ];
+  }
+
   /// Leaves the choice to a function that knows every class.
   _Typed _sendLater(
     _Typed receiver,
@@ -241,11 +288,18 @@ extension on _Builder {
       values,
       result,
       (f, words) {
-        final classes = f.objects.all(kind);
+        final classes = f.objects.all(kind), given = f._passed(args, words);
+        if (classes.length > 4 * _few) {
+          final declared = f._asDeclared(kind.types.first, message, given);
+          if (f._messageKey(message, declared) !=
+              f._messageKey(message, given)) {
+            return f._sendLater(words.first, message, declared, result, after);
+          }
+        }
         return f._send(
           words.first.as(_Instances(classes)),
           message,
-          _passed(args, words),
+          given,
           f.library.typeProvider.voidType,
           after: after,
           held: result,

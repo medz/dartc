@@ -179,7 +179,7 @@ extension on LibraryMir {
   }
 
   _Word _constantObject(_Class c, DartObject value, {bool general = false}) {
-    if (general) _generalInstances = _generalInstances.union(c.kind);
+    if (general) _makeGeneral(c.kind);
     if (value.toTypeValue() case final type?) {
       return _typeObject(type, value.type!.element!.library!);
     }

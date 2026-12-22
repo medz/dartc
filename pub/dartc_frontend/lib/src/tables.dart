@@ -1,5 +1,8 @@
 part of '../dartc_frontend.dart';
 
+/// As many targets as comparisons of tags reach without a loss.
+const _few = 8;
+
 /// Whether a table of [targets], each with its tag and in the order of that,
 /// takes less than comparisons of tags, each with a call. Three comparisons
 /// that lead to a direct call are also as fast as the loads of an indirect one.
@@ -9,7 +12,7 @@ bool _needsTable(List<(int, Object)> targets) {
     if (targets[i].$2 != targets[i - 1].$2) calls++;
   }
   const comparison = 8, call = 8, word = 8, indirect = 24;
-  return calls > 8 &&
+  return calls > _few &&
       (targets.last.$1 - targets.first.$1 + 1) * word + indirect <
           calls * (comparison + call);
 }

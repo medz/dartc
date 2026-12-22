@@ -91,9 +91,7 @@ extension on _Builder {
         _opened(kind);
         return value.as(_Value.managed);
       case final _Instances kind:
-        sources._generalInstances = sources._generalInstances.union(
-          kind.nonNull,
-        );
+        sources._makeGeneral(kind);
         return value.as(_Value.managed);
       case _Value.floating:
         return .of(_Value.managed, box(.floating, _tags.floating));

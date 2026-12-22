@@ -284,6 +284,15 @@ final class LibraryMir(
 
   /// The instances that can be general words.
   _Instances _generalInstances = _Instances(const []);
+  final _generalKinds = <_Instances>{};
+
+  /// Adds the instances of [kind] to those that can be general words.
+  void _makeGeneral(_Instances kind) {
+    if (_generalKinds.add(kind)) {
+      _generalInstances = _generalInstances.union(kind.nonNull);
+    }
+  }
+
   final _generalScalars = <Scalar>{};
   final _deferred = <Declaration, _Deferred>{};
 

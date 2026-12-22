@@ -53,20 +53,24 @@ final class _Instances(
     ...types,
   ];
 
+  /// Neither side has a class or type within one of its own types, so only
+  /// those of the other can hold it.
   _Instances union(_Instances other) {
-    final wide = <InterfaceType>[];
-    for (final t in {...types, ...other.types}) {
-      if (wide.any((w) => _isSubtype(t, w))) continue;
-      wide
-        ..removeWhere((w) => _isSubtype(w, t))
-        ..add(t);
-    }
+    bool isWithin(InterfaceType t, List<InterfaceType> types) =>
+        types.any((w) => _isSubtype(t, w));
+    final wider = [
+      for (final t in other.types)
+        if (!isWithin(t, types)) t,
+    ];
+    final more = [
+      for (final c in other.classes)
+        if (!classes.contains(c) && !isWithin(c.type, types)) c,
+    ];
+    if (wider.isEmpty && more.isEmpty) return other.nullable ? orNull : this;
     return _Instances(
-      [
-        for (final c in {...classes, ...other.classes})
-          if (!wide.any((w) => _isSubtype(c.type, w))) c,
-      ]..sort((a, b) => a.tag.compareTo(b.tag)),
-      types: wide,
+      [...classes.where((c) => !isWithin(c.type, wider)), ...more]
+        ..sort((a, b) => a.tag.compareTo(b.tag)),
+      types: [...types.where((t) => !isWithin(t, wider)), ...wider],
       nullable: nullable || other.nullable,
     );
   }
@@ -427,10 +431,14 @@ final class _Objects(final LibraryMir sources) {
       _Instances(all(kind), nullable: kind.nullable);
 
   /// What a reference of [type] can denote, if the program declares it.
-  _Instances? declared(DartType type) {
-    if (type is! InterfaceType || !elements.contains(type.element)) {
-      return null;
-    }
+  _Instances? declared(DartType type) =>
+      type is InterfaceType && elements.contains(type.element)
+      ? _declared[type] ??= _declare(type)
+      : null;
+
+  final _declared = <InterfaceType, _Instances>{};
+
+  _Instances _declare(InterfaceType type) {
     final nullable = type.nullabilitySuffix != .none;
     final plain = type.element.instantiate(
       typeArguments: type.typeArguments,
