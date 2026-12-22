@@ -520,10 +520,26 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
   bool reaches(BlockId block) => _parents.containsKey(block);
 
   bool dominates(BlockId ancestor, BlockId block) {
-    // A dominator finishes after everything it dominates.
-    while (_rank[block]! < _rank[ancestor]!) {
-      block = _parents[block]!;
-    }
-    return block == ancestor;
+    final (first, count) = _dominated[ancestor]!;
+    final place = _dominated[block]!.$1 - first;
+    return place >= 0 && place < count;
   }
+
+  /// The place of each block in an order where all that it dominates follows
+  /// it at once, and how many blocks that is with itself.
+  late final Map<BlockId, (int, int)> _dominated = () {
+    final entry = order.first;
+    final counts = {for (final id in order) id: 1};
+    for (final id in order.reversed) {
+      if (id != entry) counts.update(_parents[id]!, (n) => n + counts[id]!);
+    }
+    final free = {entry: 0}, places = <BlockId, (int, int)>{};
+    for (final id in order) {
+      final parent = _parents[id]!, place = free[parent]!, count = counts[id]!;
+      free[parent] = place + count;
+      free[id] = place + 1;
+      places[id] = (place, count);
+    }
+    return places;
+  }();
 }
