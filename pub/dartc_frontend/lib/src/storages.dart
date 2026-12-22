@@ -35,6 +35,17 @@ final class _Storage(
 
   bool get traced => held.lanes.first.traced;
 
+  /// Whether a slot is null before it is written, which the words then say.
+  /// The collector reads a slot that holds a reference at any time.
+  bool get cleared =>
+      traced ||
+      switch (held) {
+        _Value.optionalBoolean => true,
+        _Numbers(:final none) => none,
+        _Record(:final nullable) => nullable,
+        _ => false,
+      };
+
   _Elements get elements => traced
       ? .references
       : held == _Value.boolean
@@ -76,17 +87,25 @@ extension on _Builder {
     _current = done;
   }
 
-  /// Storage of [length] elements, each zero, false or null.
-  ValueId _newStorage(_Elements elements, ValueId length) =>
-      _define(switch (elements) {
-        .references => NewArray(sources._references, length, reference: true),
-        .words => NewArray(sources._words, length, reference: false),
-        .bytes => NewByteList(
-          sources._byteList,
-          length,
-          storage: .unlessEscaping,
-        ),
-      });
+  /// Storage of [slots] slots, each null if [kind] can be.
+  ValueId _newStorage(_Storage kind, ValueId slots) {
+    final length = _wordsOf(kind, slots), cleared = kind.cleared;
+    return _define(switch (kind.elements) {
+      .references => NewArray(sources._references, length, reference: true),
+      .words => NewArray(
+        sources._words,
+        length,
+        reference: false,
+        cleared: cleared,
+      ),
+      .bytes => NewByteList(
+        sources._byteList,
+        length,
+        storage: .unlessEscaping,
+        cleared: cleared,
+      ),
+    });
+  }
 
   ValueId _readWord(_Elements elements, ValueId storage, ValueId index) =>
       _define(
@@ -119,14 +138,17 @@ extension on _Builder {
       return .of(kind, _define(ConstantReference(symbol)));
     }
     final length = _as(args.single, _Value.integer).word;
-    return .of(kind, _newStorage(kind.elements, _wordsOf(kind, length)));
+    return .of(kind, _newStorage(kind, length));
   }
 
   ValueId _slotCount(_Storage kind, ValueId storage) {
-    final bytes = kind.elements == .words ? 8 : 1;
-    final count = _define(ElementCount(storage, bytes: bytes));
+    final word = kind.elements == .words ? 8 : 1;
     final width = kind.held.lanes.length;
-    return width == 1 ? count : _define(IntQuotient(count, _literal(width)));
+    if (width & (width - 1) == 0) {
+      return _define(ElementCount(storage, bytes: word * width));
+    }
+    final count = _define(ElementCount(storage, bytes: word));
+    return _define(IntQuotient(count, _literal(width)));
   }
 
   _Typed _readSlot(_Storage kind, ValueId storage, ValueId index) {
@@ -201,18 +223,15 @@ extension on _Builder {
     );
   }
 
-  /// Only a reference keeps something alive. No slot that a list gives up is
-  /// read before it is written again.
+  /// What cannot be null keeps nothing alive and is written before it is read
+  /// again.
   void _clearSlots(
     _Storage kind,
     ValueId storage,
     ValueId start,
     ValueId count,
   ) {
-    if (kind.elements == .bytes) {
-      final end = _define(IntAdd(start, count));
-      return _fill(_bytesOf(storage), start, end, _literal(0));
-    }
+    if (!kind.cleared) return;
     _define(
       ClearElements(storage, _wordsOf(kind, start), _wordsOf(kind, count)),
     );
@@ -226,7 +245,7 @@ extension on _Builder {
   _Typed _asStorage(_Typed value, _Storage from, _Storage to) {
     if (from.held == to.held || from.traced && to.traced) return value.as(to);
     final count = _slotCount(from, value.word);
-    final copy = _newStorage(to.elements, _wordsOf(to, count));
+    final copy = _newStorage(to, count);
     _eachIndex(
       count,
       (i) => _writeSlot(to, copy, i, _readSlot(from, value.word, i)),

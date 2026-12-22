@@ -48,6 +48,7 @@ MirFunction _placed(
     if (op case NewByteList(
       :final classTag,
       :final length,
+      :final cleared,
       storage: .unlessEscaping,
     )) {
       final bytes = bounds.literal(length);
@@ -57,6 +58,7 @@ MirFunction _placed(
         storage: leaves(id) || bytes == null || bytes > _frameBytes
             ? .heap
             : .frame,
+        cleared: cleared,
       );
     }
     if (op case NewInstance(

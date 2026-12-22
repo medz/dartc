@@ -2,15 +2,22 @@ part of '../dartc_lowering.dart';
 
 extension on _Lowering {
   WordOp? _byteOperation(ValueId id, ByteListOp op) => switch (op) {
-    NewByteList(storage: .heap, :final classTag, :final length) => _storage(
-      allocateBytes,
-      _number(classTag),
-      length,
-    ),
-    NewByteList(:final classTag, :final length) => _frameBytes(
+    NewByteList(
+      storage: .heap,
+      :final classTag,
+      :final length,
+      :final cleared,
+    ) =>
+      _storage(
+        cleared ? allocateBytes : allocateUnset,
+        _number(classTag),
+        length,
+      ),
+    NewByteList(:final classTag, :final length, :final cleared) => _frameBytes(
       id,
       classTag,
       _bounds.literal(length)!,
+      cleared: cleared,
     ),
     ReadByte(:final list, :final index) => LoadWord(
       _element(list, index),
@@ -23,10 +30,11 @@ extension on _Lowering {
     ),
   };
 
-  Null _frameBytes(ValueId id, int tag, int length) {
+  Null _frameBytes(ValueId id, int tag, int length, {required bool cleared}) {
     _definitions.add((id, StackSpace(heapFormat.payload + length)));
     _add(StoreWord(id, _number(tag), .word));
     _add(StoreWord(id, _number(length), .word, heapFormat.count));
+    if (!cleared) return;
     if (length <= _inlineBytes) {
       final zero = _number(0);
       for (final (width, at) in _pieces(length)) {

@@ -207,6 +207,10 @@ extension on _Emitter {
         if (d == base) return a.binary(.add, d, index);
         if (d == index) return a.binary(.add, d, base);
         a.lea(d, Memory(base, index: index));
+      } else if (shift == 4) {
+        a
+          ..lea(_other, Memory(index, index: index))
+          ..lea(d, Memory(base, index: _other, shift: 3));
       } else {
         a.imulImmediate(_other, index, -n);
         a.lea(d, Memory(base, index: _other));

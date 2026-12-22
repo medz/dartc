@@ -47,12 +47,7 @@ int _hashOf(List<int> units, int width) {
 }
 
 ValueId _string(WordBlock b, ValueId tag, ValueId size) => b.add(
-  CallDirect(
-    allocateString,
-    [tag, size],
-    signature: _allocated,
-    collects: true,
-  ),
+  CallDirect(allocateUnset, [tag, size], signature: _allocated, collects: true),
 );
 
 /// Copies all of a String into a String being built, from byte `at` on.

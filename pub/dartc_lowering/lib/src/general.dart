@@ -223,7 +223,7 @@ extension on _Lowering {
     }
     ValueId bytes(ValueId n) => wide ? _add(AddI64(n, n)) : n;
     final tag = _number(wide ? op.tags.wide : op.tags.narrow);
-    _definitions.add((id, _storage(allocateString, tag, bytes(total!))));
+    _definitions.add((id, _storage(allocateUnset, tag, bytes(total!))));
     for (final (i, part) in pieces.indexed) {
       if (_shortUnits(part) case final text? when !wide) {
         final at = _add(AddI64(_payload(id), starts[i]));

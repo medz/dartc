@@ -7,8 +7,8 @@ extension on _Lowering {
       _number(classTag),
       length,
     ),
-    NewArray(:final classTag, :final length) => _storage(
-      allocateBytes,
+    NewArray(:final classTag, :final length, :final cleared) => _storage(
+      cleared ? allocateBytes : allocateUnset,
       _number(classTag),
       _wordBytes(length),
     ),
@@ -25,11 +25,26 @@ extension on _Lowering {
     return bytes == 1 ? count : ShiftRightI64(_add(count), bytes.bitLength - 1);
   }
 
-  ValueId _size(ValueId count) => _add(MulI64(count, _number(8)));
+  ValueId _size(ValueId count) {
+    final (of, bytes) = _scaled(count);
+    return _add(MulI64(of, _number(bytes)));
+  }
 
-  ValueId _place(ValueId array, ValueId index) => _bounds.literal(index) == 0
-      ? _payload(array)
-      : _add(SubProductI64(_payload(array), index, _number(-8)));
+  ValueId _place(ValueId array, ValueId index) {
+    if (_bounds.literal(index) == 0) return _payload(array);
+    final (of, bytes) = _scaled(index);
+    return _add(SubProductI64(_payload(array), of, _number(-bytes)));
+  }
+
+  /// What the bytes of [words] words are a multiple of. A shift by two powers
+  /// of two is one shift.
+  (ValueId, int) _scaled(ValueId words) => switch (_sources[words]) {
+    IntMultiply(:final left, :final right) => switch (_bounds.literal(right)) {
+      final n? when n > 0 && n < 1 << 24 && n & (n - 1) == 0 => (left, 8 * n),
+      _ => (words, 8),
+    },
+    _ => (words, 8),
+  };
 
   /// As many stores as a call takes instructions need no more room than it.
   WordOp _clear(ClearElements op) {
@@ -104,9 +119,10 @@ extension on _Lowering {
     final first = payload == null ? heapFormat.payload : 0;
     final (from, words) = _distance(index);
     if (from == null) return (payload ?? array, first + 8 * words);
-    final address = _elements[(array, from)] ??= _add(
-      SubProductI64(payload ?? array, from, _number(-8)),
-    );
+    final address = _elements[(array, from)] ??= () {
+      final (of, bytes) = _scaled(from);
+      return _add(SubProductI64(payload ?? array, of, _number(-bytes)));
+    }();
     return (address, first + 8 * words);
   }
 

@@ -7,8 +7,9 @@ const allocateObject = (library: 'dartc:runtime', name: 'allocate');
 /// A tag and a byte count. Return an aligned object with zeroed fields.
 const allocateInitialized = (library: 'dartc:runtime', name: 'initialize');
 
-/// All bytes of the new String must be written before it can be observed.
-const allocateString = (library: 'dartc:runtime', name: 'allocateString');
+/// As [allocateBytes], but every byte of the new object must be written before
+/// it is read. A String needs no more than that.
+const allocateUnset = (library: 'dartc:runtime', name: 'allocateUnset');
 const allocateBytes = (library: 'dartc:runtime', name: 'allocateBytes');
 const allocateReferences = (
   library: 'dartc:runtime',
@@ -157,8 +158,8 @@ final class HeapPlan(
     final alone = ownsCursor && _rootless && entries.length == 1;
     return [
       _reserveInstance(),
-      if (entries.contains(allocateString))
-        _array(pages, allocateString, 1, alone),
+      if (entries.contains(allocateUnset))
+        _array(pages, allocateUnset, 1, alone),
       if (entries.contains(allocateBytes))
         _array(pages, allocateBytes, 1, alone),
       if (entries.contains(allocateReferences))
@@ -285,7 +286,7 @@ LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
       ),
     );
   }
-  if (id == allocateString) {
+  if (id == allocateUnset) {
     // The caller fills the payload. Equality also reads the padding at
     // the end of the last word. For an empty String this is the count.
     final zero = b.number(0);

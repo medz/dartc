@@ -40,7 +40,7 @@ void main() {
     expect(encoder.signature.references, {0});
     expect(encoder.signature.returnsReference, isTrue);
     final calls = encoder.indexDefinitions().values.whereType<CallDirect>();
-    expect(calls.single.target, allocateString);
+    expect(calls.single.target, allocateUnset);
     expect(calls.single.collects, isTrue);
   });
 }

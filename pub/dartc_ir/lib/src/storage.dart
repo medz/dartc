@@ -3,17 +3,23 @@ part of '../mir.dart';
 sealed class ByteListOp() extends MirOp {
   @override
   ByteListOp withInputs(ValueId Function(ValueId) use) => switch (this) {
-    NewByteList o => NewByteList(o.classTag, use(o.length), storage: o.storage),
+    NewByteList o => NewByteList(
+      o.classTag,
+      use(o.length),
+      storage: o.storage,
+      cleared: o.cleared,
+    ),
     ReadByte o => ReadByte(use(o.list), use(o.index)),
     WriteByte o => WriteByte(use(o.list), use(o.index), use(o.value)),
   };
 
   @override
   Object get form => switch (this) {
-    NewByteList(:final classTag, :final storage) => (
+    NewByteList(:final classTag, :final storage, :final cleared) => (
       NewByteList,
       classTag,
       storage,
+      cleared,
     ),
     ReadByte() || WriteByte() => runtimeType,
   };
@@ -29,13 +35,15 @@ sealed class ByteListOp() extends MirOp {
   };
 }
 
-/// A fixed count of zeroed bytes with no outgoing edges. A successful
-/// allocation fits the address space, including the header and padding.
-/// One in the frame has a constant length.
+/// A fixed count of bytes with no outgoing edges. They are zero if [cleared],
+/// and otherwise each is written before it is read. A successful allocation
+/// fits the address space, including the header and padding. One in the frame
+/// has a constant length.
 final class NewByteList(
   final int classTag,
   final ValueId length, {
   final InstanceStorage storage = .heap,
+  final bool cleared = true,
 }) extends ByteListOp;
 
 /// Index checks precede access. Stores truncate to the low byte.
@@ -52,7 +60,12 @@ final class WriteByte(
 sealed class ArrayOp() extends MirOp {
   @override
   ArrayOp withInputs(ValueId Function(ValueId) use) => switch (this) {
-    NewArray o => NewArray(o.classTag, use(o.length), reference: o.reference),
+    NewArray o => NewArray(
+      o.classTag,
+      use(o.length),
+      reference: o.reference,
+      cleared: o.cleared,
+    ),
     ExtendArray o => ExtendArray(
       o.classTag,
       use(o.source),
@@ -86,10 +99,11 @@ sealed class ArrayOp() extends MirOp {
 
   @override
   Object get form => switch (this) {
-    NewArray(:final classTag, :final reference) => (
+    NewArray(:final classTag, :final reference, :final cleared) => (
       NewArray,
       classTag,
       reference,
+      cleared,
     ),
     ExtendArray o => (ExtendArray, o.classTag, o.bytes, o.reference),
     ReadElement(:final reference) => (ReadElement, reference),
@@ -120,12 +134,14 @@ sealed class ArrayOp() extends MirOp {
   };
 }
 
-/// A nonnegative number of zero words. The collector traces every word of
-/// an array of [reference]s and never reads one of raw scalars.
+/// A nonnegative number of words, which are zero if [cleared]. The collector
+/// traces every word of an array of [reference]s, so that one is. It never
+/// reads a word of raw scalars.
 final class NewArray(
   final int classTag,
   final ValueId length, {
   required final bool reference,
+  final bool cleared = true,
 }) extends ArrayOp;
 
 /// A new array with the first [count] elements of [source], followed by
@@ -155,7 +171,7 @@ final class WriteElement(
 
 /// How many elements an array or a list of bytes has. An array of references
 /// counts them itself. Another one counts its bytes, of which each element
-/// has [bytes].
+/// has [bytes], a power of two.
 final class ElementCount(final ValueId array, {required final int bytes})
     extends ArrayOp;
 

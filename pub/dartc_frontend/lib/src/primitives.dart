@@ -118,6 +118,7 @@ extension on _Builder {
         wide ? _tags.wide : _tags.narrow,
         size,
         storage: .unlessEscaping,
+        cleared: false,
       );
       return .of(_Memory(type), _define(text));
     }
