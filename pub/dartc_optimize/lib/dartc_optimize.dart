@@ -117,6 +117,8 @@ extension MirOptimization on MirFunction {
               ...?b?.definitions,
             ];
             end = Branch(condition, arm(yes), arm(no));
+          } else if (_isSame(forward(yes), forward(no))) {
+            end = Jump(forward(yes));
           } else {
             end = Branch(condition, forward(yes), forward(no));
           }
@@ -138,6 +140,10 @@ extension MirOptimization on MirFunction {
     return withBlocks(_reachable(forwarded));
   }
 }
+
+bool _isSame(Edge a, Edge b) =>
+    a.block == b.block &&
+    a.arguments.indexed.every((v) => v.$2 == b.arguments[v.$1]);
 
 /// The destinations of caught calls, which nothing but the call may enter.
 Set<BlockId> _caughtTargets(List<BasicBlock<MirOp>> blocks) => {

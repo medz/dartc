@@ -128,7 +128,15 @@ final class _Numbers(final MirFunction _body) {
   };
 
   void _define(List<(ValueId, MirOp)> definitions, ValueId v, MirOp op) {
-    final simpler = op is BinaryWord ? _simplified(op) : null;
+    final simpler = switch (op) {
+      BinaryWord() => _simplified(op),
+      IsNull(:final value) => switch (_ops[value]) {
+        NullLiteral() => _Number(1),
+        StringLiteral() || ConstantReference() || NewInstance() => _Number(0),
+        _ => null,
+      },
+      _ => null,
+    };
     changed |= simpler != null;
     switch (simpler) {
       case _Same(:final value):

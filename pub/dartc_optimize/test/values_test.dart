@@ -29,6 +29,8 @@ void main() {
     expect((sum as IntAdd).left, v(0));
   });
 
+  test('a literal is not null, and a branch to one place is a jump', _null);
+
   test('the distance of two words from a third is known', _distance);
 
   test('only the same operation gives the same word', () {
@@ -102,4 +104,23 @@ void _distance() {
     f.blocks.single.definitions.single.$2,
     isA<IntLiteral>().having((o) => o.value, 'value', 1),
   );
+}
+
+void _null() {
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), StringLiteral('a')), (v(2), IsNull(v(1)))],
+      Branch(v(2), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [], Return(v(1))),
+    BasicBlock(b(2), [], [], Branch(v(0), Edge(b(3)), Edge(b(4)))),
+    BasicBlock(b(3), [], [], Jump(Edge(b(5)))),
+    BasicBlock(b(4), [], [], Jump(Edge(b(5)))),
+    BasicBlock(b(5), [], [(v(3), StaticCall(_call, const []))], Return(v(3))),
+  ]).optimize();
+  expect(f.blocks.expand((b) => b.end.edges).map((e) => e.block).toSet(), {
+    b(5),
+  });
 }
