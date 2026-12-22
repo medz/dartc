@@ -99,7 +99,7 @@ extension on _Builder {
   }
 
   _Field _fieldNamed(_Class cls, String name) =>
-      cls.fields.entries.firstWhere((f) => f.key.name == name).value;
+      cls.fields.entries.firstWhere((f) => f.key.field.name == name).value;
 
   /// Whether every path through [node] returned.
   bool _yield(YieldStatement node) {

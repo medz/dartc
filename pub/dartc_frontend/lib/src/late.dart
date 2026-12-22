@@ -83,7 +83,10 @@ extension on _Builder {
   );
 
   _LateSlot _fieldSlot(_Typed receiver, FieldElement field) {
-    final place = objects.place(receiver.kind as _Instances, field);
+    final place = objects.place(receiver.kind as _Instances, (
+      field: field,
+      nth: routine.nth,
+    ));
     return (
       variable: field,
       initializer: sources._declarations.variables[field]?.initializer,

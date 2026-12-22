@@ -75,7 +75,7 @@ extension on _Builder {
         _locals[e] ?? (throw const _OutsideSlice()),
       TopLevelFunctionElement() || MethodElement(isStatic: true)
           when _staticSource(source) =>
-        _code(_Routine(member.element as ExecutableElement)),
+        _code(_Routine(member.element as ExecutableElement, const [])),
       final ConstructorElement e => _constructorValue(
         e.baseElement,
         node.staticType!,
@@ -95,7 +95,7 @@ extension on _Builder {
     type as FunctionType;
     if (type.typeParameters.isNotEmpty) {
       final other = named is TypeAliasElement && !isProperRename(named);
-      return _code(_Routine(e, const [], false, other ? named : null));
+      return _code(_Routine(e, const [], alias: other ? named : null));
     }
     return _code(
       _Routine(e, [
@@ -182,7 +182,7 @@ extension on _Builder {
   /// A closure copies what cannot change and shares the rest.
   _Typed _closure(LocalFunctionElement e) {
     closures.plan(e);
-    final target = closures.local(e, scope.types);
+    final target = closures.local(e, scope);
     return _functionObject(target, [
       for (final (:element, :kind, slot: _) in closures.captures(
         target.routine,
@@ -246,7 +246,9 @@ extension on _Builder {
       return _defer(
         (
           library: 'dartc:members',
-          name: '${kind.key}.${_messageKey(message, const [])} as a function',
+          name:
+              '${kind.key}.${_messageKey(message, const [])}'
+              '${_afterKey(after)} as a function',
         ),
         [receiver],
         type,
@@ -260,7 +262,7 @@ extension on _Builder {
     return _methodOf(receiver, message, after);
   }
 
-  _Typed _methodOf(_Typed receiver, _Message message, InterfaceElement? after) {
+  _Typed _methodOf(_Typed receiver, _Message message, _SuperOf? after) {
     _Member member(_Class c) =>
         c.member(message, after: after) ?? (throw const _OutsideSlice());
     final provider = library.typeProvider;

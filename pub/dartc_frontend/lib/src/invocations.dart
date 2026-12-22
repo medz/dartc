@@ -45,7 +45,7 @@ extension on _Builder {
           if ((a.name != null) == named) a.value,
     ];
     final cls = objects.own('_Call', const []);
-    final fields = {for (final f in cls.fields.keys) f.name: f};
+    final fields = {for (final f in cls.fields.keys) f.field.name: f};
     final symbol = access == .setter ? '$name=' : name;
     final invocation = _newObject(cls, {
       fields['_access']!: _number(

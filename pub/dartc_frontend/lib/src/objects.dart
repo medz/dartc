@@ -124,9 +124,16 @@ extension on _Builder {
 
   /// The class after which a call with [receiver] looks for its member, or
   /// null for any but a super call.
-  InterfaceElement? _after(Expression? receiver) => receiver is SuperExpression
-      ? _rootOf(element).enclosingElement as InterfaceElement
+  _SuperOf? _after(Expression? receiver) => receiver is SuperExpression
+      ? (
+          element: _rootOf(element).enclosingElement as InterfaceElement,
+          nth: routine.nth,
+        )
       : null;
+
+  String _afterKey(_SuperOf? after) => after == null
+      ? ''
+      : ' after ${after.element.library.uri} ${after.element.name} ${after.nth}';
 
   /// Calls the member that the class of [receiver] has for [message], which
   /// gives a value of the type [result], held as [held] if given.
@@ -135,7 +142,7 @@ extension on _Builder {
     _Message message,
     List<_Argument> args,
     DartType result, {
-    InterfaceElement? after,
+    _SuperOf? after,
     _Kind? held,
   }) {
     final kind = receiver.kind;
@@ -165,12 +172,15 @@ extension on _Builder {
 
   /// `this` in the code of [owner], which only classes that extend it or mix
   /// it in run.
-  _Typed _extending(_Typed self, InterfaceElement owner) {
+  _Typed _extending(_Typed self, _SuperOf owner) {
     final kind = self.kind as _Instances;
     return self.as(
       _Instances([
         for (final c in kind.classes)
-          if (c.layers.any((layer) => layer.element == owner)) c,
+          if (c.layers.any(
+            (l) => (element: l.type.element, nth: l.nth) == owner,
+          ))
+            c,
       ]),
     );
   }
@@ -190,18 +200,15 @@ extension on _Builder {
     _Message message,
     List<_Argument> args,
     _Kind? result,
-    InterfaceElement? after,
+    _SuperOf? after,
   ) {
     final kind = receiver.kind as _Instances;
     if (result == null) {
       throw const _OutsideSlice();
     }
     final values = [receiver, for (final a in args) a.value];
-    final key = [
-      _messageKey(message, args),
-      result.key,
-      if (after != null) 'after ${after.library.uri} ${after.name}',
-    ].join(' ');
+    final key =
+        '${_messageKey(message, args)} ${result.key}${_afterKey(after)}';
     return _defer(
       (library: 'dartc:members', name: '${kind.key}.$key'),
       values,

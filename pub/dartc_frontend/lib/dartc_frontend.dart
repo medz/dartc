@@ -252,7 +252,7 @@ final class LibraryMir(
       refusals[declarationOf(main)] = _signatureFault(main);
       return const Stream.empty();
     }
-    _request(_Routine(main), kinds);
+    _request(_Routine(main, const []), kinds);
     return _buildPending();
   }
 
@@ -263,7 +263,7 @@ final class LibraryMir(
       if (kinds == null) {
         refusals[declarationOf(e)] = _signatureFault(e);
       } else {
-        final routine = _Routine(e);
+        final routine = _Routine(e, const []);
         if (_isForeignObject(e.returnType)) _lending.add(routine.declaration);
         _request(routine, kinds);
       }

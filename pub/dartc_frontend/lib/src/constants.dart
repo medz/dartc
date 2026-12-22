@@ -123,7 +123,7 @@ extension on LibraryMir {
     if (e == null || type is! FunctionType) return null;
     if (type.typeParameters.isNotEmpty) {
       if (type != _functionTypeOf(e)) throw const _OutsideSlice();
-      return _Routine(e);
+      return _Routine(e, const []);
     }
     return _Routine(e, [
       for (final t in instantiation(value)) t.extensionTypeErasure,
@@ -219,7 +219,8 @@ extension on LibraryMir {
   ) => _address(
     _constants.add(c.tag, [
       for (final MapEntry(key: field, value: place) in c.fields.entries)
-        if (place.kind case final _Storage kind when field.name == '_slots')
+        if (place.kind case final _Storage kind
+            when field.field.name == '_slots')
           _constantSlots(kind, words(kind))
         else
           _bits(length),
@@ -255,8 +256,8 @@ extension on LibraryMir {
       _enumIndex(value.getField(_ofSuperclass)!);
 
   /// The values of the fields of an object.
-  Map<FieldElement, DartObject> _constantParts(DartObject value) {
-    final given = <FieldElement, DartObject>{};
+  Map<_FieldOf, DartObject> _constantParts(DartObject value) {
+    final given = <_FieldOf, DartObject>{};
     final type = value.type as InterfaceType;
     if (_hasOwnKind(type.element)) return given;
     // The evaluator keeps what each class declares apart, by name.
@@ -271,7 +272,8 @@ extension on LibraryMir {
         throw const _OutsideSlice();
       }
       for (final f in _instanceFields(own.element)) {
-        given[f] = part!.getField(f.name!) ?? (throw const _OutsideSlice());
+        given[(field: f, nth: 0)] =
+            part!.getField(f.name!) ?? (throw const _OutsideSlice());
       }
       part = part!.getField(_ofSuperclass);
     }
@@ -358,7 +360,7 @@ extension on _Builder {
     ]);
     if (map == null) return object;
     final values = cls.fields.entries.firstWhere(
-      (f) => f.key.name == '_values',
+      (f) => f.key.field.name == '_values',
     );
     final given = slots(type.typeArguments.last, map.values.cast());
     _writeField(object.word, values.value, given);

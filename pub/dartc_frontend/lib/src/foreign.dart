@@ -79,7 +79,7 @@ bool _isForeignObject(DartType type) =>
 /// Values that C and Dart hold differently.
 extension on _Builder {
   _Field _foreignField(_Class cls, String name) => cls.fields.entries
-      .firstWhere((f) => f.key.name == name && _isForeign(f.key))
+      .firstWhere((f) => f.key.field.name == name && _isForeign(f.key.field))
       .value;
 
   _Typed _readForeign(_Typed object, String name) {
@@ -94,7 +94,7 @@ extension on _Builder {
     );
     return _newObject(cls, {
       for (final f in cls.fields.keys)
-        if (_isForeign(f)) f: ?values[f.name],
+        if (_isForeign(f.field)) f: ?values[f.field.name],
     });
   }
 

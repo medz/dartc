@@ -32,15 +32,19 @@ final class _ClassScope(InterfaceType type) extends _Scope {
 /// A generative constructor gives a new object. Its [isBody] part is a
 /// function of its own, which runs on that object.
 ///
+/// A member of a mixin is a function for each time that a class applies it,
+/// the [nth] of them.
+///
 /// A constructor without types is a generic function of them, or of the type
 /// parameters of the [alias] that named the class in another way.
 /// [Tearing off constructors from type aliases](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L98-L229)
 final class _Routine(
-  final ExecutableElement element, [
-  List<DartType> types = const [],
+  final ExecutableElement element,
+  List<DartType> types, {
   final bool isBody = false,
   final TypeAliasElement? alias,
-]) extends _Scope {
+  final int nth = 0,
+}) extends _Scope {
   this : super(_parametersOf(element), types, element.library);
 
   static List<TypeParameterElement> _parametersOf(Element e) => [
@@ -71,7 +75,7 @@ final class _Routine(
               substitute(t, typeParameters, arguments).extensionTypeErasure,
           ],
           null => [...types, ...arguments],
-        });
+        }, nth: nth);
 
   bool get hasReceiver =>
       isBody || element is! ConstructorElement && _hasReceiver(element);
@@ -93,17 +97,18 @@ final class _Routine(
         t.element.library,
   };
 
-  _Routine get body => _Routine(element, types, true);
+  _Routine get body => _Routine(element, types, isBody: true);
   _Routine get whole => isBody ? _Routine(element, types) : this;
 
   Declaration get declaration {
     final id = declarationOf(element);
     final arguments = types.isEmpty ? '' : '[${types.map(_typeKey).join(',')}]';
-    return arguments.isEmpty && !isBody
+    final time = nth == 0 ? '' : '.$nth';
+    return arguments.isEmpty && time.isEmpty && !isBody
         ? id
         : (
             library: id.library,
-            name: '${id.name}$arguments${isBody ? '.body' : ''}',
+            name: '${id.name}$arguments$time${isBody ? '.body' : ''}',
           );
   }
 
@@ -113,6 +118,7 @@ final class _Routine(
       other.element == element &&
       other.isBody == isBody &&
       other.alias == alias &&
+      other.nth == nth &&
       other.types.length == types.length &&
       other.types.indexed.every((t) => t.$2 == types[t.$1]);
 

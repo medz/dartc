@@ -149,7 +149,7 @@ final class _Closures(final LibraryMir sources) {
   _Kind _captureKind(_Routine routine, Element e) {
     switch (e) {
       case final LocalFunctionElement f:
-        return _Functions([local(f, routine.types)]);
+        return _Functions([local(f, routine)]);
       case final VariableElement v:
         final type = routine.resolve(v.type);
         final kind = sources._captureKind(type, late: v.isLate);
@@ -163,11 +163,11 @@ final class _Closures(final LibraryMir sources) {
     }
   }
 
-  /// The local function [f] where the parameters around it stand for the
-  /// first of [types].
-  _Target local(LocalFunctionElement f, List<DartType> types) {
+  /// The local function [f] of [outer].
+  _Target local(LocalFunctionElement f, _Scope outer) {
     final count = _Routine._parametersOf(f).length - f.typeParameters.length;
-    return target(_Routine(f, types.sublist(0, count)));
+    final nth = outer is _Routine ? outer.nth : 0;
+    return target(_Routine(f, outer.types.sublist(0, count), nth: nth));
   }
 
   _Target target(_Routine routine, [_Kind? bound]) =>

@@ -2,8 +2,8 @@ part of '../dartc_frontend.dart';
 
 /// The fields of an object that does not exist yet, and what runs on it once
 /// it does, from the last superclass to the class itself.
-final class _Construction(final Map<FieldElement, _Field> places) {
-  final fields = <FieldElement, _Typed>{};
+final class _Construction(final Map<_FieldOf, _Field> places) {
+  final fields = <_FieldOf, _Typed>{};
   final bodies = <void Function(_Typed object)>[];
 }
 
@@ -124,12 +124,12 @@ extension on _Builder {
   }
 
   /// The representation variable of an extension type, as its only field.
-  Map<FieldElement, _Field> _representation(_Routine target) {
+  Map<_FieldOf, _Field> _representation(_Routine target) {
     final owner = target.element.enclosingElement as ExtensionTypeElement;
     final kind = _declared(target.returnType);
     if (kind == null) throw const _OutsideSlice();
     return {
-      owner.representation: (
+      (field: owner.representation, nth: 0): (
         slot: 0,
         kind: kind,
         type: target.returnType,
@@ -177,10 +177,10 @@ extension on _Builder {
         _within(next, () => _initializeWith(next, bound, parts));
       });
     }
-    _initializeFields(c.enclosingElement, parts);
+    _initializeFields(c.enclosingElement, 0, parts);
     for (final p
         in c.formalParameters.whereType<FieldFormalParameterElement>()) {
-      _setField(parts, p.field!, _readVariable(p));
+      _setField(parts, _own(p.field!), _readVariable(p));
     }
     final superArgs = <_Argument>[
       for (final p in c.formalParameters)
@@ -210,7 +210,11 @@ extension on _Builder {
   ) {
     switch (init) {
       case ConstructorFieldInitializer(:final fieldName, :final expression):
-        _assignField(parts, fieldName.element as FieldElement, expression);
+        _assignField(
+          parts,
+          _own(fieldName.element as FieldElement),
+          expression,
+        );
       case SuperConstructorInvocation(:final argumentList):
         superArgs.insertAll(0, _arguments(argumentList));
       case AssertInitializer():
@@ -229,11 +233,17 @@ extension on _Builder {
     List<_Argument> args,
     _Construction parts,
   ) {
-    for (final mixin in type.mixins.reversed) {
-      _within(
-        _ClassScope(mixin),
-        () => _initializeFields(mixin.element, parts),
-      );
+    if (type.mixins.isNotEmpty) {
+      final layers = objects.at(type).layers;
+      for (final (type: mixin, :nth) in layers.sublist(
+        1,
+        type.mixins.length + 1,
+      )) {
+        _within(
+          _ClassScope(mixin),
+          () => _initializeFields(mixin.element, nth, parts),
+        );
+      }
     }
     final parent = c.superConstructor?.baseElement, base = type.superclass;
     if (parent == null || base == null) throw const _OutsideSlice();
@@ -244,7 +254,7 @@ extension on _Builder {
   }
 
   /// The initializing expressions of the fields that [e] itself declares.
-  void _initializeFields(InterfaceElement e, _Construction parts) {
+  void _initializeFields(InterfaceElement e, int nth, _Construction parts) {
     for (final v
         in sources._declarations.fields[e] ?? const <VariableDeclaration>[]) {
       final field = v.declaredFragment!.element as FieldElement;
@@ -252,26 +262,23 @@ extension on _Builder {
         closures.plan(field);
         final outer = declaring;
         declaring = field;
-        _building(init, () => _assignField(parts, field, init));
+        _building(
+          init,
+          () => _assignField(parts, (field: field, nth: nth), init),
+        );
         declaring = outer;
       }
     }
   }
 
-  void _assignField(
-    _Construction parts,
-    FieldElement field,
-    Expression value,
-  ) => _setField(
-    parts,
-    field,
-    _evaluated(value, parts.places[field.baseElement]!.type),
-  );
+  void _assignField(_Construction parts, _FieldOf field, Expression value) =>
+      _setField(parts, field, _evaluated(value, parts.places[field]!.type));
 
-  void _setField(_Construction parts, FieldElement field, _Typed value) {
-    final base = field.baseElement;
-    parts.fields[base] = _as(value, parts.places[base]!.kind);
-  }
+  void _setField(_Construction parts, _FieldOf field, _Typed value) =>
+      parts.fields[field] = _as(value, parts.places[field]!.kind);
+
+  /// A [field] that a constructor names, which no mixin has.
+  _FieldOf _own(FieldElement field) => (field: field.baseElement, nth: 0);
 
   ValueId _allocate(_Class cls) {
     final edges = sources.layouts[cls.tag] = cls.edges;
@@ -288,7 +295,7 @@ extension on _Builder {
   }
 
   /// A fresh object with [values], and null in its other fields.
-  _Typed _newObject(_Class cls, Map<FieldElement, _Typed> values) {
+  _Typed _newObject(_Class cls, Map<_FieldOf, _Typed> values) {
     final object = _allocate(cls);
     for (final MapEntry(key: field, value: place) in cls.fields.entries) {
       if (values[field] case final value?) {

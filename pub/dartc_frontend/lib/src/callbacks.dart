@@ -82,7 +82,7 @@ extension on _Builder {
     };
     if (native is! FunctionType ||
         target.isExternal ||
-        !sources._supports(_Routine(target)) ||
+        !sources._supports(_Routine(target, const [])) ||
         target.formalParameters.length != 1) {
       throw const _OutsideSlice();
     }
@@ -164,7 +164,7 @@ extension on _Builder {
     sources.signatures?[action.pointer] = 1;
     final body = target is LocalFunctionElement
         ? _Routine(target, routine.types)
-        : _Routine(target);
+        : _Routine(target, const []);
     sources._origins[id] = (body, origin);
     sources._pending.add((id, body, [argument]));
     final context = target is LocalFunctionElement

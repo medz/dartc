@@ -6,12 +6,12 @@ extension on _Builder {
   /// The list of the class [cls] whose first [length] slots are [slots].
   _Typed _newList(_Class cls, _Typed slots, ValueId length) => _newObject(cls, {
     for (final field in cls.fields.keys)
-      field: field.name == '_slots' ? slots : _integer(length),
+      field: field.field.name == '_slots' ? slots : _integer(length),
   });
 
   _Storage _slotsOf(DartType element) {
     final fields = objects.own('_GrowableList', [element]).fields.entries;
-    final slots = fields.firstWhere((f) => f.key.name == '_slots');
+    final slots = fields.firstWhere((f) => f.key.field.name == '_slots');
     return slots.value.kind as _Storage;
   }
 

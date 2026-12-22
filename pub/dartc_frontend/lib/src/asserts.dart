@@ -24,6 +24,7 @@ extension on _Builder {
     final core = library.typeProvider.objectType.element.library;
     final constructor = _Routine(
       core.getClass('AssertionError')!.unnamedConstructor!,
+      const [],
     );
     return _instantiate(
       constructor,

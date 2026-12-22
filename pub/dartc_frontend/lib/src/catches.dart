@@ -39,7 +39,7 @@ final class _Failures(final LibraryMir sources) {
     final symbol = sources._constants.add(cls.tag, [
       for (final MapEntry(key: field, value: (:kind, slot: _, size: _, type: _))
           in cls.fields.entries)
-        if (failure.message case final text? when field.name == 'message')
+        if (failure.message case final text? when field.field.name == 'message')
           _address(sources._string(text).symbol)
         else
           for (final _ in kind.lanes) _bits(0),

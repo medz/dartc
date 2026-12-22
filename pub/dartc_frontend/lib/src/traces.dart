@@ -7,7 +7,7 @@ extension on _Builder {
   LibraryElement get _core => library.typeProvider.objectType.element.library;
 
   _Typed _coreCall(String name, List<_Typed> args) =>
-      _staticCall(_Routine(_core.getTopLevelFunction(name)!), args);
+      _staticCall(_Routine(_core.getTopLevelFunction(name)!, const []), args);
 
   /// Calls [service], which cannot throw. It is a call of the function that
   /// [emit] writes in a program that reads traces, and null in another.
@@ -52,13 +52,16 @@ extension on _Builder {
     final record = _core.getClass('Error')!.getMethod('_record')!;
     final own = [
       for (final c in _covered)
-        if (c.layers.any((t) => t.element == record.enclosingElement)) c,
+        if (c.layers.any((l) => l.type.element == record.enclosingElement)) c,
     ];
     if (own.isEmpty) return;
     final tag = _define(ValueTag(object, _tags));
     late final _Block stored;
     _onTag(tag, [for (final c in own) c.tag], () {
-      _staticCall(_Routine(record), [.of(_Instances(own), object), trace]);
+      _staticCall(_Routine(record, const []), [
+        .of(_Instances(own), object),
+        trace,
+      ]);
       stored = _current;
     });
     _joinPaths(const [], [(stored, const []), (_current, const [])]);
@@ -84,7 +87,7 @@ extension on _Builder {
                 ._newObject(cls, {
                   for (final field in cls.fields.keys)
                     if (failure.message case final text?
-                        when field.name == 'message')
+                        when field.field.name == 'message')
                       field: f._text(text),
                 })
                 .as(_Value.managed)

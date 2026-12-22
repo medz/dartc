@@ -98,7 +98,7 @@ extension on _Builder {
     if (_isNative(get)) return _externalVariable(get);
     return switch (_startsBound(get)) {
       final variable? => _load(variable),
-      null => _staticCall(_Routine(get), []),
+      null => _staticCall(_Routine(get, const []), []),
     };
   }
 
@@ -111,7 +111,7 @@ extension on _Builder {
       } else if (_startsBound(setter) case final variable?) {
         _store(variable, taken);
       } else {
-        _staticCall(_Routine(setter), [taken]);
+        _staticCall(_Routine(setter, const []), [taken]);
       }
     });
   }

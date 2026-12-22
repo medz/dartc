@@ -97,6 +97,12 @@ typedef _Message = ({
   List<DartType> types,
 });
 
+/// A mixin that a class applies several times has a member, a field and a
+/// superclass for each, which its place among them from the lowest tells.
+typedef _Layer = ({InterfaceType type, int nth});
+typedef _FieldOf = ({FieldElement field, int nth});
+typedef _SuperOf = ({InterfaceElement element, int nth});
+
 /// A class with the types that its type parameters stand for. Its [tag]
 /// tells both at run time.
 final class _Class(
@@ -117,15 +123,19 @@ final class _Class(
 
   /// This class, its mixins from the last to the first, then its superclass
   /// with the mixins of that.
-  late final List<InterfaceType> layers = [
-    type,
-    ...type.mixins.reversed,
-    if (parent case final parent?)
-      ...parent.layers
-    else
-      for (var base = type.superclass; base != null; base = base.superclass)
-        base,
-  ];
+  late final List<_Layer> layers = () {
+    final result = [
+      ...?parent?.layers,
+      if (parent == null)
+        for (var base = type.superclass; base != null; base = base.superclass)
+          (type: base, nth: 0),
+    ];
+    for (final t in [...type.mixins, type]) {
+      final below = result.where((l) => l.type.element == t.element);
+      result.insert(0, (type: t, nth: below.length));
+    }
+    return result;
+  }();
 
   /// Where each field is. A field takes one word for each lane.
   late final fields = _layout();
@@ -143,24 +153,26 @@ final class _Class(
           f.slot + i,
   ];
 
-  Map<FieldElement, _Field> _layout() {
+  Map<_FieldOf, _Field> _layout() {
     final result = {...?parent?.fields};
     var next = _reserved;
-    for (final layer in [...type.mixins, type]) {
+    final own = layers.take(type.mixins.length + 1).toList();
+    for (final (type: layer, :nth) in own.reversed) {
       final scope = _ClassScope(layer);
-      final own = <(FieldElement, _Kind, DartType)>[];
+      final fields = <(FieldElement, _Kind, DartType)>[];
       for (final f in _instanceFields(layer.element)) {
-        // A mixin applied twice has its fields twice.
-        if (result.containsKey(f)) {
-          throw const _OutsideSlice();
-        }
         final type = scope.resolve(f.type);
         final kind = objects.sources._fieldKind(type, late: f.isLate);
-        own.add((f, kind ?? (throw const _OutsideSlice()), type));
+        fields.add((f, kind ?? (throw const _OutsideSlice()), type));
       }
-      final size = own.fold(next, (n, f) => n + f.$2.lanes.length);
-      for (final (f, kind, type) in own) {
-        result[f] = (slot: next, kind: kind, type: type, size: size);
+      final size = fields.fold(next, (n, f) => n + f.$2.lanes.length);
+      for (final (f, kind, type) in fields) {
+        result[(field: f, nth: nth)] = (
+          slot: next,
+          kind: kind,
+          type: type,
+          size: size,
+        );
         next += kind.lanes.length;
       }
     }
@@ -170,12 +182,12 @@ final class _Class(
   /// The member that an instance has for [message], or for a super call the
   /// one [after] a layer.
   /// [Lookup](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3361-L3386)
-  _Member? member(_Message message, {InterfaceElement? after}) {
+  _Member? member(_Message message, {_SuperOf? after}) {
     if (message.access == .getter && message.name == 'index') {
       if (_index case final index?) return index;
     }
     var found = after == null;
-    for (final layer in layers) {
+    for (final (type: layer, :nth) in layers) {
       if (found) {
         if (_declared(layer.element, message) case final e?) {
           final field = switch (e) {
@@ -183,17 +195,20 @@ final class _Class(
               isOriginVariable: true,
               variable: final FieldElement f,
             ) =>
-              fields[f],
+              fields[(field: f, nth: nth)],
             _ => null,
           };
           return (
-            routine: _Routine(e, [...layer.typeArguments, ...message.types]),
+            routine: _Routine(e, [
+              ...layer.typeArguments,
+              ...message.types,
+            ], nth: nth),
             field: field,
             handler: null,
           );
         }
       } else {
-        found = layer.element == after;
+        found = (element: layer.element, nth: nth) == after;
       }
     }
     return _forwarder(message);
@@ -209,7 +224,7 @@ final class _Class(
     final object = type.element.library.typeProvider.objectType.element;
     // No code of its library can tell this class what a private name needs.
     final handler = name.startsWith('_') && from != element.library
-        ? _Routine(object.getMethod('noSuchMethod')!)
+        ? _Routine(object.getMethod('noSuchMethod')!, const [])
         : this.handler;
     if (promised == null ||
         handler == null ||
@@ -244,7 +259,8 @@ final class _Class(
       name: 'index',
       library: element.library,
     )!;
-    final type = index.returnType, routine = _Routine(index.baseElement);
+    final type = index.returnType,
+        routine = _Routine(index.baseElement, const []);
     return (
       routine: routine,
       field: (slot: 0, kind: _Value.integer, type: type, size: 1),
@@ -387,7 +403,7 @@ final class _Objects(final LibraryMir sources) {
   ]..sort((a, b) => a.tag.compareTo(b.tag));
 
   /// Where the objects of [kind], which share an implementation, have [f].
-  _Field place(_Instances kind, FieldElement f) =>
+  _Field place(_Instances kind, _FieldOf f) =>
       (kind.classes.firstOrNull ?? at(kind.types.single)).fields[f] ??
       (throw const _OutsideSlice());
 

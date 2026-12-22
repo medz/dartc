@@ -70,7 +70,7 @@ extension on _Builder {
     String name,
     _Typed self,
     List<_Typed> operands, {
-    InterfaceElement? after,
+    _SuperOf? after,
   }) {
     final args = [for (final o in operands) (name: null, value: o)];
 
@@ -273,7 +273,7 @@ extension on _Builder {
 
   /// `==` with the null rule, then the left operand's operator.
   /// [Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16459-L16471)
-  ValueId _equality(_Typed left, _Typed right, {InterfaceElement? after}) {
+  ValueId _equality(_Typed left, _Typed right, {_SuperOf? after}) {
     final a = left.kind, b = right.kind;
     // Only null is equal to null.
     if (a == _Value.nullValue) return _nullTest(right);
@@ -308,7 +308,7 @@ extension on _Builder {
     _Typed left,
     _Instances kind,
     _Typed right,
-    InterfaceElement? after,
+    _SuperOf? after,
   ) {
     if (_isNull(left) case final absent?) {
       return _choose(
