@@ -1,14 +1,9 @@
 part of '../dartc_runtime.dart';
 
 const hashAddress = (library: 'dartc:runtime', name: 'hashAddress');
-const inArena = (library: 'dartc:runtime', name: 'inArena');
-const sizeOfInstance = (library: 'dartc:runtime', name: 'size');
-const numberOfPointers = (library: 'dartc:runtime', name: 'pointers');
-const pointerOffset = (library: 'dartc:runtime', name: 'offset');
 const deferredOffset = (library: 'dartc:runtime', name: 'deferred');
 const selfContained = (library: 'dartc:runtime', name: 'selfContained');
 const hasAttachment = (library: 'dartc:runtime', name: 'hasAttachment');
-const copyPayload = (library: 'dartc:runtime', name: 'copyPayload');
 const disposeHeap = (library: 'dartc:runtime', name: 'dispose');
 const _unmap = (library: 'libc', name: 'munmap');
 
@@ -24,6 +19,14 @@ LirFunction _identity() {
   final b = f.block(1);
   b.end = Return(b.add(identityHash(b.parameters.single, b.add)));
   return f.finish();
+}
+
+/// The code only separates what a reference is from what a number is.
+LirFunction _reinterpret(Declaration id, CallSignature signature) {
+  final f = WordBuilder(id);
+  final b = f.block(1);
+  b.end = Return(b.parameters.single);
+  return f.finish(signature: signature);
 }
 
 LirFunction _countCollections() {

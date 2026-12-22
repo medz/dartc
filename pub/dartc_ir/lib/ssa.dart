@@ -1,6 +1,7 @@
 /// SSA control flow shared by Dart MIR and native LIR.
 library;
 
+part 'src/heap_services.dart';
 part 'src/operation.dart';
 part 'src/throws.dart';
 
@@ -403,12 +404,6 @@ const ticksPerSecond = 1000000000;
 
 const commandError = (library: 'dartc:runtime', name: 'commandError');
 
-/// Keeps a native registration until its target dies.
-const registerResource = (library: 'dartc:runtime', name: 'retainRegistration');
-
-/// How often the collector has run.
-const countCollections = (library: 'dartc:runtime', name: 'countCollections');
-const accountExternal = (library: 'dartc:runtime', name: 'externalBytes');
 const nativeAllocate = (library: 'libc', name: 'malloc');
 const nativeFree = (library: 'libc', name: 'free');
 

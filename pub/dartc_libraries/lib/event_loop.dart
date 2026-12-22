@@ -119,6 +119,7 @@ void _sink(Alarm alarm) {
 }
 
 /// Waits for descriptors, processes, signals or other isolates.
+@pragma('vm:isolate-unsendable')
 abstract class EventSource() {
   var _awaited = 0;
 
@@ -151,6 +152,10 @@ void _noticeCollections() {
   _collections = count;
   handle();
 }
+
+/// Gets each error that nothing handled, and decides whether the isolate goes on
+/// after it. Null if the program ends with the first.
+bool Function(Object error, StackTrace trace)? onUncaughtError;
 
 /// What the program ends with once nothing is left to do.
 var exitStatus = 0;

@@ -214,6 +214,20 @@ double productError(double x, double y, double product) {
   return a * c - product + a * d + b * c + b * d;
 }
 
+// No test sends a message on the VM.
+int wordOf(Object? value) => throw UnsupportedError('wordOf');
+Object? valueOf(int word) => throw UnsupportedError('valueOf');
+bool isAllocated(int word) => throw UnsupportedError('isAllocated');
+int objectSize(int address) => throw UnsupportedError('objectSize');
+int edgeCount(int address) => throw UnsupportedError('edgeCount');
+int edgeOffset(int address, int index) => throw UnsupportedError('edgeOffset');
+Object copyObject(int address, int size) =>
+    throw UnsupportedError('copyObject');
+void rememberEdges(Object object) => throw UnsupportedError('rememberEdges');
+int messageShape(int tag) => throw UnsupportedError('messageShape');
+bool startIsolate(int mailbox) => throw UnsupportedError('startIsolate');
+Never endIsolate() => throw UnsupportedError('endIsolate');
+
 int identityHash(Object object) => identityHashCode(object);
 int classTag(Object object) => object.runtimeType.hashCode;
 String instanceText(Object object) => "Instance of '${object.runtimeType}'";

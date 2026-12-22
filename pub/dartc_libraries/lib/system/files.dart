@@ -53,6 +53,13 @@ int writeFile(int file, Bytes bytes, int at, int count) => _retried(
       : systemCall(_Call.write, file, addressOf(bytes) + at, count),
 );
 
+/// Writes [text] to the standard error stream.
+void writeErrorText(String text) {
+  const errors = 2;
+  final bytes = toCString(text);
+  writeWholeFile(errors, bytes, 0, bytes.length - 1);
+}
+
 /// Writes all [count] bytes to a file that waits for them. Gives 0.
 int writeWholeFile(int file, Bytes bytes, int at, int count) {
   for (var done = 0; done < count;) {

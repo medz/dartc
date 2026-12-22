@@ -119,7 +119,7 @@ void main() => print((one(), nothing));
     expect((await Program.load(path, _standard)).paths, [path]);
   });
 
-  test('our dart: libraries have bodies, std gives declarations', () async {
+  test('the bodies of a library are read when they are needed', () async {
     final path = _write(
       'main.dart',
       "import 'dart:isolate';\nvoid main() {}\n",
@@ -128,7 +128,6 @@ void main() => print((one(), nothing));
     final (:libraries, :read) = program.standard;
     final core = libraries.singleWhere((library) => library.isDartCore);
     expect(await read(core), isNotEmpty);
-    expect(libraries.map((l) => '${l.uri}'), isNot(contains('dart:isolate')));
   });
 
   test('packed libraries keep their code and its lines', () async {

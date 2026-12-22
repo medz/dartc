@@ -53,6 +53,7 @@ part 'src/function_values.dart';
 part 'src/function_calls.dart';
 part 'src/function_apply.dart';
 part 'src/math.dart';
+part 'src/messages.dart';
 part 'src/deferred.dart';
 part 'src/deferred_imports.dart';
 part 'src/dispatch.dart';
@@ -338,6 +339,10 @@ final class LibraryMir(
   /// The reference fields of each constructed class, by class tag.
   final layouts = <int, InstanceEdges>{};
 
+  /// The fields of each class that borrow an address, as [_borrowedLanes].
+  final _borrowed = <int, int>{};
+  final _unsendable = <InterfaceElement, bool>{};
+
   // Heap tags follow the classes. Frame closures count from zero and
   // never share a tag with a closure carrying a heap receiver.
   final _tags = <int>{};
@@ -351,9 +356,10 @@ final class LibraryMir(
     return _next[i]++;
   }
 
-  int _traced(InstanceEdges edges) {
+  int _traced(InstanceEdges edges, {int borrowed = 0}) {
     final id = _tag(heap: true);
     layouts[id] = edges;
+    _borrowed[id] = borrowed;
     return id;
   }
 

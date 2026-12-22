@@ -6,8 +6,8 @@
 library dart.ffi;
 
 import 'dart:collection';
-import 'dart:isolate' show SendPort;
 
+import 'package:dartc_libraries/isolate/isolate.dart' show SendPort;
 import 'package:dartc_libraries/mailbox.dart';
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/system/c_string.dart';

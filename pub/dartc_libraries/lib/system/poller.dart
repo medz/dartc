@@ -6,6 +6,7 @@ import 'package:dartc_libraries/event_loop.dart';
 import 'package:dartc_libraries/system/system.dart';
 
 /// Whoever waits for the descriptor [file].
+@pragma('vm:isolate-unsendable')
 abstract class Watcher(final int file) {
   /// The place in the list of the poller, or -1 while it does not wait.
   var _slot = -1;

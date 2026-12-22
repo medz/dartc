@@ -5,6 +5,7 @@ part of 'ffi.dart';
 // ignore_for_file: unused_element, unused_field_from_primary_constructor
 
 /// A function of C that calls one of the program.
+@pragma('vm:isolate-unsendable')
 abstract final class NativeCallable<T extends Function>._(
   final Pointer<NativeFunction<T>> nativeFunction,
 ) {

@@ -203,6 +203,11 @@ abstract base class HashTable<K>(final Keying<K> keying) {
     _makeCells(bits);
   }
 
+  /// Finds a new cell for each key, for keys that have other hash codes now.
+  void enterAgain() {
+    if (_shift < 32) _rebuild(_length);
+  }
+
   void _makeCells(int bits) {
     _cells = Bytes(4 << bits);
     _shift = 32 - bits;

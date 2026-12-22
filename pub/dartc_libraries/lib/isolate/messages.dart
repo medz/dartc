@@ -1,0 +1,55 @@
+part of 'isolate.dart';
+
+// A message to a port has the size and the receiver, as every message, then the
+// word for its root, the address of the copies and their length. Few copies
+// follow at once, and more have memory of their own.
+const _rootStart = 16;
+const _addressStart = 24;
+const _lengthStart = 32;
+const _copiesStart = 40;
+const _mostInside = 1 << 14;
+
+/// A copy of a value that is ready to be sent.
+final class _Parcel(Object? value) {
+  final _Copier _copier = _Copier(value);
+  late final int _word;
+
+  this {
+    _word = _copier.run();
+  }
+
+  /// Sends it to the receiver [id] through the [queue] of a mailbox, unless
+  /// its isolate has ended.
+  void send(int queue, int id) {
+    final length = _copier.length;
+    final isInside = length <= _mostInside;
+    final size = _copiesStart + (isInside ? length : 0);
+    final message = reserveMessage(queue, size);
+    if (message == 0) return;
+    final address = isInside ? message + _copiesStart : mapMemory(length);
+    Bytes.at(address, length).copy(0, _copier.copies, 0, length);
+    store64(message + 8, id);
+    store64(message + _rootStart, _word);
+    store64(message + _addressStart, address);
+    store64(message + _lengthStart, length);
+    postMessage(queue, message, size);
+  }
+}
+
+Object? _open(int message) {
+  final value = _restore(
+    loadInt64(message + _addressStart),
+    loadInt64(message + _lengthStart),
+    loadInt64(message + _rootStart),
+  );
+  _discard(message);
+  return value;
+}
+
+/// Frees what [message] has besides its own memory.
+void _discard(int message) {
+  final address = loadInt64(message + _addressStart);
+  if (address != message + _copiesStart) {
+    unmapMemory(address, loadInt64(message + _lengthStart));
+  }
+}

@@ -392,7 +392,7 @@ extension on _Builder {
       'findSymbol' => service(findSymbol, [word(), word(1)]),
       'openAsset' => _integer(_openAsset(args.single)),
       'closeLibrary' => service(closeLibrary, [word()]),
-      _ => _doublePrimitive(name, args),
+      _ => _messagePrimitive(name, args),
     };
   }
 

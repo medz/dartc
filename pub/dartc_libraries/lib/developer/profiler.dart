@@ -1,6 +1,7 @@
 part of 'developer.dart';
 
 /// A name for what the program does at the moment.
+@pragma('vm:isolate-unsendable')
 abstract final class UserTag {
   static const maxUserTags = 64;
 

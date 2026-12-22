@@ -153,6 +153,11 @@ final class _Class(
           f.slot + i,
   ];
 
+  late final int borrowed = fields.values.fold(
+    0,
+    (bits, f) => bits | _borrowedLanes(f.kind, f.slot),
+  );
+
   Map<_FieldOf, _Field> _layout() {
     final result = {...?parent?.fields};
     var next = _reserved;

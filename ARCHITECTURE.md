@@ -1125,6 +1125,18 @@ It detaches one token before explicit release. A second attachment survives
 until collection or orderly shutdown. This runtime runs cleanup on the
 owner. The public interface permits an arbitrary thread.
 
+### Messages
+
+A [port](pub/dartc_libraries/lib/isolate/ports.dart) receives through a
+[mailbox](pub/dartc_libraries/lib/mailbox.dart), where any thread adds a
+message without waiting for another. A message with objects is a
+[copy](pub/dartc_libraries/lib/isolate/copying.dart) of all that the root leads
+to, one object after the other, in memory outside every heap. The layouts of the
+collector tell where the references are, so no class needs code of its own.
+Constants keep their address. Bytes borrow an address in another object, and
+some objects belong to one isolate. The [front end](pub/dartc_frontend/lib/src/messages.dart)
+tells which classes these are.
+
 ### Runtime support
 
 The closure returned by `counter(10)` yields 10 and then 11. A second counter

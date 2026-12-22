@@ -277,6 +277,7 @@ extension on _Builder {
 
   ValueId _allocate(_Class cls) {
     final edges = sources.layouts[cls.tag] = cls.edges;
+    sources._borrowed[cls.tag] = cls.borrowed;
     objects.created.add(cls);
     return _define(
       NewInstance(

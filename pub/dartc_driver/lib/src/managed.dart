@@ -26,6 +26,8 @@ enum HeapEntry(
   frameInfo(lookupFrame, 1),
   objectHash(hashAddress, 1),
   containsObject(inArena, 1),
+  revealReference(wordOfReference, 1),
+  restoreReference(referenceOfWord, 1, .reference),
   instanceBytes(sizeOfInstance, 1),
   edgeCount(numberOfPointers, 2),
   edgeOffset(pointerOffset, 2),

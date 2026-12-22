@@ -192,6 +192,38 @@ external int identityHash(Object object);
 /// A number for the class of [object], equal for objects of one class.
 external int classTag(Object object);
 
+/// The word that stands for [value] where a reference can be: the address of an
+/// object, or another number for null, a bool or a small int.
+external int wordOf(Object? value);
+external Object? valueOf(int word);
+
+/// Whether [word] is the address of an object that the collector owns, and so
+/// neither a constant nor another number.
+external bool isAllocated(int word);
+
+/// The bytes of the object at [address], and how many references it has. Each
+/// is at an offset from the address. A copy of the object elsewhere also does.
+external int objectSize(int address);
+external int edgeCount(int address);
+external int edgeOffset(int address, int index);
+
+/// A new object with the [size] bytes at [address], but null for each
+/// reference. After the last is written, [rememberEdges] tells the collector.
+external Object copyObject(int address, int size);
+external void rememberEdges(Object object);
+
+/// What a message needs to know of the objects of the class [tag]: -1 if they
+/// cannot be sent, or a bit for each field that is the first of the three words
+/// of a [Bytes].
+external int messageShape(int tag);
+
+/// Starts a thread with a heap and variables of its own, which runs the function
+/// `_runIsolate` with [mailbox]. False if there is no thread.
+external bool startIsolate(int mailbox);
+
+/// Ends the thread that [startIsolate] started, with all that it has.
+external Never endIsolate();
+
 /// `Instance of 'C'` for an object of class C.
 external String instanceText(Object object);
 
@@ -214,6 +246,7 @@ final class Ephemeron<K extends Object, V extends Object> {
 
 /// A call of a function of C that is due when an object dies. The collector
 /// reads the fields by their order and clears them all once the call is made.
+@pragma('vm:isolate-unsendable')
 final class Release {
   // ignore_for_file: unused_field
   Object? _target;

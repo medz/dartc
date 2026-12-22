@@ -95,6 +95,7 @@ final class _WeakReference<T extends Object> implements WeakReference<T> {
   T? get target => _slot.target;
 }
 
+@pragma('vm:isolate-unsendable')
 abstract final class Finalizer<T> {
   factory Finalizer(void Function(T) callback) = _Finalizer<T>;
 

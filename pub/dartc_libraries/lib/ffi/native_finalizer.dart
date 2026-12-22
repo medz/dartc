@@ -1,6 +1,7 @@
 part of 'ffi.dart';
 
 /// Marks a value that stays alive until the end of the scope of its variable.
+@pragma('vm:isolate-unsendable')
 abstract interface class Finalizable {
   factory _() => throw UnsupportedError('No instance');
 }
@@ -8,6 +9,7 @@ abstract interface class Finalizable {
 typedef NativeFinalizerFunction =
     NativeFunction<Void Function(Pointer<Void> token)>;
 
+@pragma('vm:isolate-unsendable')
 abstract final class NativeFinalizer {
   factory(Pointer<NativeFinalizerFunction> callback) = _NativeFinalizer;
 

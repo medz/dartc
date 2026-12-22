@@ -23,9 +23,6 @@ const extendReferences = (library: 'dartc:runtime', name: 'extendReferences');
 /// Returns one for a young collection and zero for a full trace or mapping.
 const collectGarbage = (library: 'dartc:runtime', name: 'collect');
 
-/// Called after a reference is stored into an object that may be old.
-const rememberStore = (library: 'dartc:runtime', name: 'remember');
-
 const _nextHole = (library: 'dartc:runtime', name: 'hole');
 
 /// The active grant, arena bounds and collection state of one isolate.
@@ -178,6 +175,10 @@ final class HeapPlan(
       ..._lifetimeServices(features),
       if (entries.contains(hashAddress)) _identity(),
       if (entries.contains(countCollections)) _countCollections(),
+      if (entries.contains(wordOfReference))
+        _reinterpret(wordOfReference, const CallSignature(references: {0})),
+      if (entries.contains(referenceOfWord))
+        _reinterpret(referenceOfWord, _returnsReference),
       if (entries.contains(inArena)) _contains(this),
       if (entries.contains(disposeHeap)) _dispose(features.mapped),
       if (entries.contains(copyPayload)) _clonePayload(features),

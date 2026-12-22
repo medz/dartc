@@ -23,6 +23,20 @@ int mapMemory(int bytes, {int alignment = 1}) {
   return address;
 }
 
+/// Memory of [bytes], a multiple of eight, that the process keeps.
+int keepMemory(int bytes) {
+  if (_kept & (_keptBytes - 1) == 0 ||
+      (_kept & (_keptBytes - 1)) + bytes > _keptBytes) {
+    _kept = mapMemory(_keptBytes, alignment: _keptBytes);
+  }
+  final address = _kept;
+  _kept += bytes;
+  return address;
+}
+
+const _keptBytes = 1 << 14;
+var _kept = 0;
+
 void unmapMemory(int address, int bytes) {
   isMacOS ? _munmap(address, bytes) : systemCall(_Call.unmap, address, bytes);
 }

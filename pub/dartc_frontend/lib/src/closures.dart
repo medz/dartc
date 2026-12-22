@@ -193,16 +193,22 @@ final class _Closures(final LibraryMir sources) {
       _targets[(routine, bound?.key)] ??= _Target(
         routine,
         bound,
-        sources._traced((
-          strong: bound != null
-              ? _tracedLanes(bound, 0)
-              : [
-                  if (routine.element is LocalFunctionElement)
-                    for (final c in captures(routine))
-                      ..._tracedLanes(c.kind, c.slot),
-                ],
-          weak: null,
-        )),
+        sources._traced(
+          (
+            strong: bound != null
+                ? _tracedLanes(bound, 0)
+                : [
+                    if (routine.element is LocalFunctionElement)
+                      for (final c in captures(routine))
+                        ..._tracedLanes(c.kind, c.slot),
+                  ],
+            weak: null,
+          ),
+          borrowed: routine.element is LocalFunctionElement && bound == null
+              ? captures(routine)
+                    .fold(0, (bits, c) => bits | _borrowedLanes(c.kind, c.slot))
+              : 0,
+        ),
         type: _typeOf(routine),
       );
 
@@ -220,8 +226,14 @@ final class _Closures(final LibraryMir sources) {
   }
 
   /// The class of a [_Box] that holds a [kind].
-  int box(_Kind kind) => _boxes[kind.lanes.map((l) => l.name).join(' ')] ??=
-      sources._traced((strong: _tracedLanes(kind, 0), weak: null));
+  int box(_Kind kind) {
+    final borrowed = _borrowedLanes(kind, 0);
+    final lanes = kind.lanes.map((l) => l.name).join(' ');
+    return _boxes['$lanes $borrowed'] ??= sources._traced((
+      strong: _tracedLanes(kind, 0),
+      weak: null,
+    ), borrowed: borrowed);
+  }
 }
 
 extension on LibraryMir {

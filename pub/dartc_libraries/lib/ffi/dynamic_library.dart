@@ -2,6 +2,7 @@ part of 'ffi.dart';
 
 /// A library that the system loaded. The system gives one handle for all that
 /// open the same.
+@pragma('vm:isolate-unsendable')
 final class DynamicLibrary._(final int _handle) {
   factory process() => ._(openLibrary(0));
   factory executable() => ._(openLibrary(0));
