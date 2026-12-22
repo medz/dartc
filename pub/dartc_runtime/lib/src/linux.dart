@@ -14,7 +14,6 @@ const _notify = (library: 'linux', name: 'notify');
 const linuxWorkerServices = {
   abortProcess: _abortLinux,
   _mutexLock: _lockWord,
-  linuxContend: _contend,
   _mutexUnlock: _unlockWord,
   _wait: _waitOnQueue,
   _notify: _notifyWaiters,
@@ -36,6 +35,7 @@ Map<Declaration, LirFunction Function()> linuxServices({
   linuxRecursiveLock: () => _enterRecursive(tryOnly: false),
   linuxRecursiveTry: () => _enterRecursive(tryOnly: true),
   linuxRecursiveUnlock: _leaveRecursive,
+  linuxContend: _contend,
   linuxWakeContender: _wakeContender,
   // A foreign library can return a pointer for a process free or consume
   // one from a process malloc. Never cross allocator families.
@@ -192,7 +192,6 @@ const linuxServiceCalls = {
   ..._synchronization,
   _notify: 2,
   _tryLock: 1,
-  linuxContend: 1,
   _exchange: 2,
   _futex: 4,
   ..._stackCalls,
@@ -279,28 +278,34 @@ LirFunction _lockWord() {
   final slow = f.block(), done = f.block();
   final lock = start.parameters.single;
   start.end = Branch(start.call(_tryLock, [lock]), slow.edge(), done.edge());
-  slow.end = Return(slow.call(linuxContend, [lock]));
+  _contendIn(f, slow, lock, done.edge());
   done.end = Return(done.number(0));
   return f.finish();
 }
 
-/// Marks a held word with two and sleeps until a release hands it over.
-/// Its retries wait on the kernel, so their code needs no line of its own.
+/// Waits as a contender for a word that an entry found held. Its retries
+/// wait on the kernel, so their code needs no line of its own.
 LirFunction _contend() {
   final f = WordBuilder(linuxContend), start = f.block(1);
-  final slow = f.block()..cold = true, wait = f.block()..cold = true;
-  final done = f.block();
+  final slow = f.block()..cold = true, done = f.block();
   final lock = start.parameters.single;
   start.end = Jump(slow.edge());
-  final two = slow.number(2);
-  slow.end = Branch(
-    slow.call(_exchange, [lock, two]),
-    wait.edge(),
-    done.edge(),
-  );
-  _sleepOn(f, wait, lock, two, slow.edge());
+  _contendIn(f, slow, lock, done.edge(), cold: true);
   done.end = Return(done.number(0));
   return f.finish();
+}
+
+/// Marks the held word with two and sleeps until a release hands it over.
+void _contendIn(
+  WordBuilder f,
+  WordBlock slow,
+  ValueId lock,
+  Edge done, {
+  bool cold = false,
+}) {
+  final wait = f.block()..cold = cold, two = slow.number(2);
+  slow.end = Branch(slow.call(_exchange, [lock, two]), wait.edge(), done);
+  _sleepOn(f, wait, lock, two, slow.edge());
 }
 
 /// An entry that found its word lock held waits here as a contender.
