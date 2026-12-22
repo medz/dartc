@@ -256,7 +256,7 @@ void _reduceDigits(_Digits a, _Digits modulus, int n, int inverse) {
 ///
 /// Every factor is a number times `2^32n`, so that a product needs no division
 /// but one reduction.
-BigInt _oddPower(BigInt base, BigInt exponent, BigInt modulus) {
+_BigInt _oddPower(_BigInt base, _BigInt exponent, _BigInt modulus) {
   final n = modulus._used, digits = modulus._digits;
   // Each step doubles the number of low bits that are right, from three on.
   final low = digits[0];
