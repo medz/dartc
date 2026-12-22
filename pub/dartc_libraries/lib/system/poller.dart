@@ -27,6 +27,24 @@ abstract class Watcher(final int file) {
   void onWritable();
 }
 
+/// Waits for the queue of events together with something that a queue cannot
+/// wait for.
+abstract interface class SharedWait() {
+  /// Waits until [queue] has an event or the other thing happened, but no longer
+  /// than [nanoseconds] unless it is negative.
+  void wait(int queue, int nanoseconds);
+
+  /// Lets [wait] do the waiting of the program, which goes on until
+  /// [end].
+  static void begin(SharedWait wait) => _Poller.instance
+    .._shared = wait
+    ..begin();
+
+  static void end() => _Poller.instance
+    .._shared = null
+    ..end();
+}
+
 final class _Poller._(final int _queue) extends EventSource {
   static final instance = () {
     final poller = _Poller._(openPoller());
@@ -42,6 +60,8 @@ final class _Poller._(final int _queue) extends EventSource {
   final _released = <int>[];
 
   final _events = PollerEvents(64);
+
+  SharedWait? _shared;
 
   void _update(Watcher watcher, bool reads, bool writes) {
     final isActive = reads || writes;
@@ -80,7 +100,9 @@ final class _Poller._(final int _queue) extends EventSource {
 
   @override
   void poll(int nanoseconds) {
-    final count = _events.wait(_queue, nanoseconds);
+    final shared = _shared;
+    shared?.wait(_queue, nanoseconds);
+    final count = _events.wait(_queue, shared == null ? nanoseconds : 0);
     for (var i = 0; i < count; i++) {
       final (slot, isReadable, isWritable) = _events.at(i);
       if (isReadable) {

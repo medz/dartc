@@ -48,7 +48,7 @@ final class OpenSsl({
     final address = addressOf(block);
     block.set64(0, address + 8);
     write(address);
-    return _bytesAt(addressOf(block) + 8, size);
+    return bytesAt(addressOf(block) + 8, size);
   }
 
   static Uint8List _keyBytes(int key) {
@@ -72,7 +72,7 @@ final class OpenSsl({
   @override
   Uint8List decryptKey(PemPart pem, String password) {
     final buffer = _makeBuffer();
-    _withBytes(
+    withBytes(
       utf8.encode(pem.text),
       (address, length) => _bufferWrite(buffer, address, length),
     );
@@ -180,7 +180,7 @@ final class _OpenSslContext(TlsIdentity identity) {
 
   void _use(List<Uint8List> chain, Uint8List key) {
     const addToChain = 14;
-    final isUsed = _withBytes(
+    final isUsed = withBytes(
       chain.first,
       (address, size) => _contextUseCertificate(context, size, address),
     );
@@ -260,7 +260,7 @@ final class _OpenSslSession(
         ...utf8.encode(protocol),
       ],
     ]);
-    _withBytes(
+    withBytes(
       protocols,
       (address, length) => _sslSetAlpn(_connection, address, length),
     );
@@ -290,7 +290,7 @@ final class _OpenSslSession(
     for (final protocol in _current!._request.protocols) {
       for (var at = offered; at < offered + size; at += 1 + loadUint8(at)) {
         final length = loadUint8(at);
-        if (utf8.decode(_bytesAt(at + 1, length), allowMalformed: true) !=
+        if (utf8.decode(bytesAt(at + 1, length), allowMalformed: true) !=
             protocol) {
           continue;
         }
@@ -319,7 +319,7 @@ final class _OpenSslSession(
   }
 
   @override
-  void receive(Uint8List data) => _withBytes(
+  void receive(Uint8List data) => withBytes(
     data,
     (address, length) => _bufferWrite(_input, address, length),
   );
@@ -386,7 +386,7 @@ final class _OpenSslSession(
     final length = result.getInt32(8);
     return length == 0
         ? null
-        : utf8.decode(_bytesAt(result.getInt64(0), length));
+        : utf8.decode(bytesAt(result.getInt64(0), length));
   }
 
   @override
@@ -409,7 +409,7 @@ final class _OpenSslSession(
   @override
   void write(Uint8List data) {
     final result = _run(
-      () => _withBytes(
+      () => withBytes(
         data,
         (address, length) => _sslWriteData(_connection, address, length),
       ),

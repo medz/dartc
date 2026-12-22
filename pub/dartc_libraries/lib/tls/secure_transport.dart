@@ -9,8 +9,8 @@ int _written(void Function(int place) create) {
 
 TlsFailure _securityFailure(int code, String message) {
   final text = _securityText(code, 0);
-  final reason = text == 0 ? '' : _readString(text);
-  if (text != 0) _release(text);
+  final reason = text == 0 ? '' : cf.readString(text);
+  if (text != 0) cf.release(text);
   return TlsFailure(message, reason: reason, code: code);
 }
 
@@ -31,10 +31,10 @@ final class _SecureTransport() extends TlsLibrary {
 
   /// Lets the system read a key with one of the ciphers of old files.
   Uint8List _importKey(String pem, String password) {
-    final data = _makeData(utf8.encode(pem));
-    final secret = _makeString(password);
-    final canLeave = _makeArray([
-      _retain(_constant(_security, 'kSecAttrIsExtractable')),
+    final data = cf.makeData(utf8.encode(pem));
+    final secret = cf.makeString(password);
+    final canLeave = cf.makeArray([
+      cf.retain(cf.constant(_security, 'kSecAttrIsExtractable')),
     ]);
     final parameters = Bytes(56)
       ..set64(8, secret)
@@ -43,18 +43,18 @@ final class _SecureTransport() extends TlsLibrary {
     final items = _written((place) {
       status = _itemImport(data, 0, 0, 0, 0, addressOf(parameters), 0, place);
     });
-    [data, secret, canLeave].forEach(_release);
+    [data, secret, canLeave].forEach(cf.release);
     if (items == 0) throw _securityFailure(status, _wrongPassword.message);
-    final key = _exportKey(_readArray(items).first);
-    _release(items);
+    final key = _exportKey(cf.readArray(items).first);
+    cf.release(items);
     return key;
   }
 
   static Uint8List _exportKey(int key) {
     final data = _keyData(key, 0);
     if (data == 0) throw const TlsFailure('The key cannot be read');
-    final bytes = _readData(data);
-    _release(data);
+    final bytes = cf.readData(data);
+    cf.release(data);
     return bytes;
   }
 
@@ -67,12 +67,12 @@ final class _SecureTransport() extends TlsLibrary {
         'Use PEM instead',
       );
     }
-    final bundle = _makeData(data);
-    final secret = _makeString(password);
-    final options = _makeDictionary({
-      _constant(_security, 'kSecImportExportPassphrase'): secret,
-      _constant(_security, onlyMemory): _constant(
-        _foundation,
+    final bundle = cf.makeData(data);
+    final secret = cf.makeString(password);
+    final options = cf.makeDictionary({
+      cf.constant(_security, 'kSecImportExportPassphrase'): secret,
+      cf.constant(_security, onlyMemory): cf.constant(
+        cf.foundation,
         'kCFBooleanTrue',
       ),
     });
@@ -80,38 +80,39 @@ final class _SecureTransport() extends TlsLibrary {
     final items = _written((place) {
       status = _bundleImport(bundle, options, place);
     });
-    [bundle, secret, options].forEach(_release);
+    [bundle, secret, options].forEach(cf.release);
     if (status != 0) throw _securityFailure(status, 'Cannot read PKCS #12');
 
     final certificates = <Uint8List>[];
     Uint8List? key;
-    for (final item in _readArray(items)) {
-      final chain = _dictionaryValue(
+    for (final item in cf.readArray(items)) {
+      final chain = cf.dictionaryValue(
         item,
-        _constant(_security, 'kSecImportItemCertChain'),
+        cf.constant(_security, 'kSecImportItemCertChain'),
       );
       if (chain != 0) certificates.addAll(_certificatesOf(chain));
-      final identity = _dictionaryValue(
+      final identity = cf.dictionaryValue(
         item,
-        _constant(_security, 'kSecImportItemIdentity'),
+        cf.constant(_security, 'kSecImportItemIdentity'),
       );
       if (identity == 0) continue;
       final reference = _written((place) => _identityKey(identity, place));
       key = _exportKey(reference);
-      _release(reference);
+      cf.release(reference);
     }
-    _release(items);
+    cf.release(items);
     return (certificates, key);
   }
 
   static List<Uint8List> _certificatesOf(int array) => [
-    for (final certificate in _readArray(array)) _certificateBytes(certificate),
+    for (final certificate in cf.readArray(array))
+      _certificateBytes(certificate),
   ];
 
   static Uint8List _certificateBytes(int certificate) {
     final data = _certificateData(certificate);
-    final bytes = _readData(data);
-    _release(data);
+    final bytes = cf.readData(data);
+    cf.release(data);
     return bytes;
   }
 
@@ -135,15 +136,16 @@ final class _TransportIdentity(TlsIdentity identity) {
   final int authorities = _certificates(identity.authorities);
 
   static int _certificate(Uint8List der) {
-    final data = _makeData(der);
+    final data = cf.makeData(der);
     final certificate = _certificateCreate(0, data);
-    _release(data);
+    cf.release(data);
     if (certificate == 0) throw _Der._wrong;
     return certificate;
   }
 
-  static int _certificates(List<Uint8List> all) =>
-      all.isEmpty ? 0 : _makeArray([for (final der in all) _certificate(der)]);
+  static int _certificates(List<Uint8List> all) => all.isEmpty
+      ? 0
+      : cf.makeArray([for (final der in all) _certificate(der)]);
 
   static int _own(TlsIdentity identity) {
     final key = identity.key;
@@ -151,19 +153,19 @@ final class _TransportIdentity(TlsIdentity identity) {
     final owner = _certificate(identity.chain.first);
     final reference = _keyOf(_PrivateKey(key), identity.chain.first);
     final own = _identityCreate(0, owner, reference);
-    _release(owner);
-    _release(reference);
+    cf.release(owner);
+    cf.release(reference);
     if (own == 0) {
       throw const TlsFailure('The private key belongs to no certificate');
     }
-    return _makeArray([
+    return cf.makeArray([
       own,
       for (final der in identity.chain.skip(1)) _certificate(der),
     ]);
   }
 
   static int _keyOf(_PrivateKey key, Uint8List owner) {
-    final data = _makeData(
+    final data = cf.makeData(
       key.isRsa
           ? key._data
           : Uint8List.fromList([
@@ -171,19 +173,19 @@ final class _TransportIdentity(TlsIdentity identity) {
               ...key._secret,
             ]),
     );
-    final attributes = _makeDictionary({
-      _constant(_security, 'kSecAttrKeyClass'): _constant(
+    final attributes = cf.makeDictionary({
+      cf.constant(_security, 'kSecAttrKeyClass'): cf.constant(
         _security,
         'kSecAttrKeyClassPrivate',
       ),
-      _constant(_security, 'kSecAttrKeyType'): _constant(
+      cf.constant(_security, 'kSecAttrKeyType'): cf.constant(
         _security,
         key.isRsa ? 'kSecAttrKeyTypeRSA' : 'kSecAttrKeyTypeECSECPrimeRandom',
       ),
     });
     final reference = _keyCreate(data, attributes, 0);
-    _release(data);
-    _release(attributes);
+    cf.release(data);
+    cf.release(attributes);
     if (reference == 0) throw const TlsFailure('Wrong private key');
     return reference;
   }
@@ -261,16 +263,16 @@ final class _TransportSession(
   }
 
   void _setProtocols(List<String> protocols) {
-    final names = _makeArray(protocols.map(_makeString).toList());
+    final names = cf.makeArray(protocols.map(cf.makeString).toList());
     _sslSetProtocols(_context, names);
-    _release(names);
+    cf.release(names);
   }
 
   List<String> get _protocols {
     final names = _written((place) => _sslProtocols(_context, place));
     if (names == 0) return const [];
-    final result = _readArray(names).map(_readString).toList();
-    _release(names);
+    final result = cf.readArray(names).map(cf.readString).toList();
+    cf.release(names);
     return result;
   }
 
@@ -339,7 +341,7 @@ final class _TransportSession(
       _current!._fill(address, size);
 
   static int _take(int connection, int address, int size) {
-    _current!._output.add(_bytesAt(address, loadInt64(size)));
+    _current!._output.add(bytesAt(address, loadInt64(size)));
     return 0;
   }
 
@@ -410,14 +412,14 @@ final class _TransportSession(
     final chain = _trustChain(trust);
     if (chain != 0) {
       certificate = _SecureTransport._certificatesOf(chain).firstOrNull;
-      _release(chain);
+      cf.release(chain);
     }
     final host = _request.host;
-    final name = host == null ? 0 : _makeString(host);
+    final name = host == null ? 0 : cf.makeString(host);
     final policy = _policyCreate(host == null ? 0 : 1, name);
     _trustSetPolicies(trust, policy);
-    _release(policy);
-    if (name != 0) _release(name);
+    cf.release(policy);
+    if (name != 0) cf.release(name);
     // The program must not wait for other servers here.
     _trustSetNetwork(trust, 0);
     final anchors = _objects.anchors;
@@ -430,7 +432,7 @@ final class _TransportSession(
     final error = _written((place) {
       isTrusted = _trustEvaluate(trust, place) != 0;
     });
-    _release(trust);
+    cf.release(trust);
     if (isTrusted) return;
     final failure = _distrust(error);
     final accepts = _request.acceptsAnyway;
@@ -440,21 +442,21 @@ final class _TransportSession(
   }
 
   static void _trustNobody(int trust) {
-    final nobody = _makeArray(const []);
+    final nobody = cf.makeArray(const []);
     _trustSetAnchors(trust, nobody);
-    _release(nobody);
+    cf.release(nobody);
   }
 
   static TlsFailure _distrust(int error) {
-    final text = _errorText(error);
+    final text = cf.errorText(error);
     final failure = TlsFailure(
       'The certificate is not trusted',
-      reason: _readString(text),
-      code: _errorCode(error),
+      reason: cf.readString(text),
+      code: cf.errorCode(error),
       isDistrust: true,
     );
-    _release(text);
-    _release(error);
+    cf.release(text);
+    cf.release(error);
     return failure;
   }
 
@@ -492,7 +494,7 @@ final class _TransportSession(
   void write(Uint8List data) {
     final done = Bytes(8);
     final status = _run(
-      () => _withBytes(
+      () => withBytes(
         data,
         (address, length) =>
             _sslWrite(_context, address, length, addressOf(done)),
@@ -509,5 +511,5 @@ final class _TransportSession(
   }
 
   @override
-  void close() => _release(_context);
+  void close() => cf.release(_context);
 }

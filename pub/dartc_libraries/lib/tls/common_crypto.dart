@@ -35,11 +35,11 @@ enum _Cipher(final int _code, final int _keySize) {
     const withPadding = 1;
     final result = Bytes(data.length);
     final length = Bytes(8);
-    final status = _withBytes(
+    final status = withBytes(
       data,
-      (source, size) => _withBytes(
+      (source, size) => withBytes(
         key,
-        (key, keySize) => _withBytes(
+        (key, keySize) => withBytes(
           block,
           (block, _) => _ccCrypt(
             decrypts,
@@ -76,9 +76,9 @@ Uint8List _deriveKey(
 ) {
   const pkcs5 = 2;
   final key = Bytes(size);
-  _withBytes(
+  withBytes(
     password,
-    (password, length) => _withBytes(
+    (password, length) => withBytes(
       salt,
       (salt, saltLength) => _ccKeyDerivation(
         pkcs5,

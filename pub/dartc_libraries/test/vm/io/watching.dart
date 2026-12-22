@@ -1,0 +1,137 @@
+import 'dart:async';
+import 'dart:io';
+
+/// What `FileSystemEntity.watch` declares. The system may put events together
+/// and tell of earlier ones, so each step waits for what it must bring.
+Future<void> main() async {
+  // Unless all is done.
+  exitCode = 1;
+  final root = Directory.systemTemp.createTempSync('watching');
+  final path = root.path;
+  await children(Directory('$path/children')..createSync());
+  await kinds(Directory('$path/kinds')..createSync());
+  await one(File('$path/one')..createSync());
+  await tree(Directory('$path/tree')..createSync());
+  await endings(Directory('$path/endings')..createSync());
+  await descriptors(Directory('$path/descriptors')..createSync());
+  root.deleteSync(recursive: true);
+  exitCode = 0;
+}
+
+extension on StreamIterator<FileSystemEvent> {
+  /// The next event that [test] accepts.
+  Future<FileSystemEvent> until(bool Function(FileSystemEvent) test) async {
+    while (await moveNext()) {
+      if (test(current)) return current;
+    }
+    throw StateError('No such event');
+  }
+}
+
+Future<void> children(Directory directory) async {
+  final events = StreamIterator(directory.watch());
+  final first = events.until((event) => event is FileSystemCreateEvent);
+  final path = '${directory.path}/a';
+  final file = File(path)..createSync();
+  final created = await first;
+  assert(created.path == path && !created.isDirectory);
+  assert(created.type == FileSystemEvent.create);
+
+  file.writeAsStringSync('text');
+  final written = await events.until((event) => event is FileSystemModifyEvent);
+  assert(written.path == path);
+
+  file.renameSync('${directory.path}/b');
+  final moved = await events.until((event) => event is FileSystemMoveEvent);
+  assert(moved.path == path);
+  assert((moved as FileSystemMoveEvent).destination == '${directory.path}/b');
+
+  File('${directory.path}/b').deleteSync();
+  final gone = await events.until((event) => event is FileSystemDeleteEvent);
+  assert(gone.path == '${directory.path}/b');
+
+  Directory('${directory.path}/c').createSync();
+  final inner = await events.until((event) => event is FileSystemCreateEvent);
+  assert(inner.path == '${directory.path}/c' && inner.isDirectory);
+  await events.cancel();
+}
+
+/// Only the events that were asked for arrive, and to all who listen.
+Future<void> kinds(Directory directory) async {
+  final stream = directory.watch(events: FileSystemEvent.delete);
+  assert(stream.isBroadcast);
+  final both = [for (var i = 0; i < 2; i++) stream.first];
+  File('${directory.path}/a')
+    ..writeAsStringSync('text')
+    ..deleteSync();
+  for (final event in await Future.wait(both)) {
+    assert(event is FileSystemDeleteEvent && event.path.endsWith('/a'));
+  }
+}
+
+Future<void> one(File file) async {
+  final events = file.watch().toList();
+  file.writeAsStringSync('text');
+  await Future<void>.delayed(const Duration(milliseconds: 200));
+  file.deleteSync();
+  final all = await events;
+  assert(all.every((event) => event.path == file.path));
+  assert(all.any((event) => event is FileSystemModifyEvent));
+  assert(all.last is FileSystemDeleteEvent);
+}
+
+Future<void> tree(Directory directory) async {
+  final inner = Directory('${directory.path}/a/b')..createSync(recursive: true);
+  if (Platform.isLinux) {
+    try {
+      directory.watch(recursive: true);
+      assert(false, 'No error');
+    } on UnsupportedError {
+      // As declared.
+    }
+    return;
+  }
+  final flat = <FileSystemEvent>[];
+  final subscription = directory.watch().listen(flat.add);
+  final events = StreamIterator(directory.watch(recursive: true));
+  final path = '${inner.path}/c';
+  final created = events.until((event) => event.path == path);
+  File(path).createSync();
+  assert(await created is FileSystemCreateEvent);
+  assert(flat.every((event) => event.path != path));
+  await events.cancel();
+  await subscription.cancel();
+}
+
+Future<void> endings(Directory directory) async {
+  final inner = Directory('${directory.path}/a')..createSync();
+  final events = inner.watch().toList();
+  inner.deleteSync();
+  final last = (await events).last;
+  assert(last is FileSystemDeleteEvent && last.path == inner.path);
+  try {
+    await inner.watch().first;
+    assert(false, 'No error');
+  } on PathNotFoundException catch (error) {
+    assert(error.path == inner.path);
+  }
+}
+
+/// A watch that nobody listens to holds nothing, and can start again.
+Future<void> descriptors(Directory directory) async {
+  int count() => Directory('/dev/fd').listSync().length;
+  Future<void> watch() async {
+    final events = StreamIterator(directory.watch());
+    final next = events.until((event) => event is FileSystemCreateEvent);
+    directory.createTempSync();
+    await next;
+    await events.cancel();
+  }
+
+  await watch();
+  final before = count();
+  for (var i = 0; i < 5; i++) {
+    await watch();
+  }
+  assert(count() == before);
+}

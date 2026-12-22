@@ -67,6 +67,7 @@ final class FileStatus._(final Bytes _bytes) {
   int get accessed => _time(isMacOS ? 32 : 64);
   int get modified => _time(isMacOS ? 48 : 112);
   int get changed => _time(isMacOS ? 64 : 96);
+  int get created => _time(80);
 
   int _time(int at) =>
       _bytes.getInt64(at) * 1000000 + _bytes.getUint32(at + 8) ~/ 1000;

@@ -10,11 +10,11 @@ import 'package:dartc_libraries/bytes.dart';
 import 'package:dartc_libraries/digests.dart';
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/system/c_string.dart';
+import 'package:dartc_libraries/system/core_foundation.dart' as cf;
 import 'package:dartc_libraries/system/system.dart' show parseAddress, textAt;
 
 part 'certificate.dart';
 part 'common_crypto.dart';
-part 'core_foundation.dart';
 part 'der.dart';
 part 'keys.dart';
 part 'openssl.dart';
@@ -128,12 +128,3 @@ abstract base class TlsSession() {
   /// The protocol that both sides chose.
   String? get protocol;
 }
-
-/// Calls [body] with the address of [data] and its length.
-T _withBytes<T>(Uint8List data, T Function(int address, int length) body) =>
-    body(addressOf(bytesOf(data)) + data.offsetInBytes, data.length);
-
-/// The [length] bytes at [address].
-Uint8List _bytesAt(int address, int length) =>
-    listOf(Bytes(length)..copy(0, Bytes.at(address, length), 0, length), length)
-        as Uint8List;

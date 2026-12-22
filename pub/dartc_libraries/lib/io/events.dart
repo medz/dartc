@@ -68,8 +68,62 @@ final class FileSystemMoveEvent(
       "${destination == null ? '' : ", '$destination'"})";
 }
 
-external Stream<FileSystemEvent> _watch(
-  String path,
-  int events,
-  bool recursive,
-);
+Stream<FileSystemEvent> _watch(String path, int events, bool recursive) {
+  if (recursive && !system.isMacOS) {
+    throw UnsupportedError('Linux does not watch directories recursively');
+  }
+  return _ChangeWatcher(path, events, recursive)._controller.stream;
+}
+
+/// Watches while somebody listens.
+final class _ChangeWatcher(
+  final String _path,
+  final int _events,
+  final bool _recursive,
+) extends ChangeListener {
+  late final _controller = StreamController<FileSystemEvent>.broadcast(
+    onListen: _start,
+    onCancel: () => _stop?.call(),
+  );
+  void Function()? _stop;
+
+  void _start() {
+    try {
+      _stop = watchChanges(toCString(_path), this, isRecursive: _recursive);
+    } on WatchFailure catch (failure) {
+      _controller
+        ..addError(_failure(failure.code, 'Cannot watch', _path))
+        ..close();
+    }
+  }
+
+  @override
+  void onChange(Change change) {
+    final path = _pathOf(change.path);
+    final isDirectory = change.isDirectory;
+    final FileSystemEvent event = switch (change.kind) {
+      .create => FileSystemCreateEvent(path, isDirectory),
+      .content => FileSystemModifyEvent(path, isDirectory, true),
+      .attributes => FileSystemModifyEvent(path, isDirectory, false),
+      .delete => FileSystemDeleteEvent(path, isDirectory),
+      .move => FileSystemMoveEvent(
+        path,
+        isDirectory,
+        switch (change.destination) {
+          null => null,
+          final name => _pathOf(name),
+        },
+      ),
+    };
+    if (event.type & _events != 0) _controller.add(event);
+  }
+
+  String _pathOf(String name) => name.isEmpty
+      ? _path
+      : _path.endsWith('/')
+      ? '$_path$name'
+      : '$_path/$name';
+
+  @override
+  void onEnd() => _controller.close();
+}

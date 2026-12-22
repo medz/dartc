@@ -58,6 +58,8 @@ abstract final class _Call() {
   static int get sendMessage => isArm64 ? 211 : 46;
   static int get receiveMessage => isArm64 ? 212 : 47;
   static int get readDirectory => isArm64 ? 61 : 217;
+  static int get makeNotifier => isArm64 ? 26 : 294;
+  static int get addNotice => isArm64 ? 27 : 254;
 }
 
 /// The directory that relative paths start at, for the calls that take one.

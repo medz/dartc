@@ -8,6 +8,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dartc_libraries/bytes.dart';
+import 'package:dartc_libraries/changes/changes.dart';
 import 'package:dartc_libraries/compression/compression.dart';
 import 'package:dartc_libraries/digests.dart' as digests;
 import 'package:dartc_libraries/event_loop.dart';

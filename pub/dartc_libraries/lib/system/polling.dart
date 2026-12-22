@@ -147,3 +147,37 @@ final class PollerEvents(final int _most) {
     );
   }
 }
+
+/// What Linux tells about changes of files, as constants of `sys/inotify.h`.
+abstract final class Notice() {
+  static const int modified = 0x2;
+  static const int attributes = 0x4;
+  static const int movedFrom = 0x40;
+  static const int movedTo = 0x80;
+  static const int created = 0x100;
+  static const int deleted = 0x200;
+  static const int deletedSelf = 0x400;
+  static const int movedSelf = 0x800;
+  static const int _all = 0xfc6;
+
+  /// What else a notice says.
+  static const int isDirectory = 0x40000000;
+}
+
+/// A descriptor of Linux that tells of every [Notice] for [path].
+int openNotifier(Bytes path) {
+  final file = systemCall(
+    _Call.makeNotifier,
+    OpenFlags.closeOnExec | OpenFlags.nonBlocking,
+  );
+  if (file < 0) return file;
+  final result = systemCall(
+    _Call.addNotice,
+    file,
+    addressOf(path),
+    Notice._all,
+  );
+  if (result >= 0) return file;
+  closeFile(file);
+  return result;
+}
