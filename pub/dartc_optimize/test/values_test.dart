@@ -5,6 +5,7 @@ import 'package:test/test.dart';
 
 const _name = (library: 'test', name: 'numbers');
 const _call = (library: 'test', name: 'other');
+const _reference = CallSignature(returnsReference: true);
 
 void main() {
   test('a small number costs a body only as an operand in a register', _small);
@@ -31,11 +32,7 @@ void main() {
     expect((sum as IntAdd).left, v(0));
   });
 
-  test('doubles are computed, except a NaN', _doubles);
-  test('a literal is not null, and a branch to one place is a jump', _null);
-
-  test('the class of a value is read once and decides later tests', _tags);
-  test('the distance of two words from a third is known', _distance);
+  _facts();
 
   test('only the same operation gives the same word', () {
     for (final (second, results) in [
@@ -224,4 +221,28 @@ void _doubles() {
   expect(result(.divide, 1, 4), 0x3fd0000000000000);
   expect(result(.multiply, 0, -1), -0x8000000000000000);
   expect(result(.divide, 0, 0), isNull);
+}
+
+void _facts() {
+  test('doubles are computed, except a NaN', _doubles);
+  test('a literal is not null, and a branch to one place is a jump', _null);
+  test('the class of a value is read once and decides later tests', _tags);
+  test('the class of a new object decides a range of tags', _made);
+  test('the distance of two words from a third is known', _distance);
+}
+
+void _made() {
+  final f = MirFunction(_name, [
+    BasicBlock(b(0), [], [
+      (v(0), NewInstance(7, 0, storage: .heap)),
+      (v(1), ClassTag(v(0))),
+      (v(2), IntLiteral(9)),
+      (v(3), IntLess(v(1), v(2))),
+    ], Branch(v(3), Edge(b(1)), Edge(b(2)))),
+    BasicBlock(b(1), [], [], Return(v(0))),
+    BasicBlock(b(2), [], [
+      (v(4), StaticCall(_call, const [], signature: _reference)),
+    ], Return(v(4))),
+  ], signature: _reference).optimize();
+  expect(f.blocks.single.definitions.single.$2, isA<NewInstance>());
 }
