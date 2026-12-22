@@ -68,14 +68,14 @@ final class _Invocation extends Invocation {
 
 /// A call that found no member. The compiler makes it with the [_names] of the
 /// last [_arguments].
-final class _Call extends Invocation {
+final class _MissedCall extends Invocation {
   final int _access;
   final Symbol memberName;
   final List<Type> typeArguments;
   final List<dynamic> _arguments;
   final List<Symbol> _names;
 
-  _Call(
+  _MissedCall(
     this._access,
     this.memberName,
     this.typeArguments,

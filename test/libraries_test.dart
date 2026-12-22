@@ -10,7 +10,7 @@ import 'support/compile.dart';
 
 /// A function of each service of the system that not every program needs.
 const _services = {
-  'processes': 'Process.run',
+  'processes': 'waitForProcess',
   'sockets': 'openSocket',
   'changes': 'watchChanges',
   'compression': '_Deflater',
