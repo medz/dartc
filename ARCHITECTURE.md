@@ -1211,9 +1211,9 @@ message without waiting for another. A message with objects is a
 [copy](pub/dartc_libraries/lib/isolate/copying.dart) of all that the root leads
 to, one object after the other, in memory outside every heap. The layouts of the
 collector tell where the references are, so no class needs code of its own.
-Constants of known words keep their address. A constant set or map is
-made where an isolate first asks for it, since it needs hash codes, and is
-copied like any other. [Transferable bytes](pub/dartc_libraries/lib/isolate/transferable.dart)
+Constants of known words keep their address. A constant that leads to a set or a
+map needs hash codes, so each isolate makes it when it first asks for it. Its
+number stands for it in a message, and the receiver has its own. [Transferable bytes](pub/dartc_libraries/lib/isolate/transferable.dart)
 belong to one object or one message, and die with it. Bytes borrow an address
 in another object, and some objects belong to one isolate. The [front end](pub/dartc_frontend/lib/src/messages.dart)
 tells which classes these are.

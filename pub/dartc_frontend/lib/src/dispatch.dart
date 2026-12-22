@@ -83,9 +83,13 @@ extension on _Builder {
 
   /// Continues in a block taken when [tags] include the [tag] value.
   void _onTag(ValueId tag, Iterable<int> tags, void Function() matched) {
-    if (tags.isEmpty) return;
+    if (tags.isNotEmpty) _onTrue(_isAmong(tag, tags), matched);
+  }
+
+  /// As [_onTag] for any [condition].
+  void _onTrue(ValueId condition, void Function() matched) {
     final yes = _block(), no = _block();
-    _current.end = Branch(_isAmong(tag, tags), Edge(yes.id), Edge(no.id));
+    _current.end = Branch(condition, Edge(yes.id), Edge(no.id));
     _current = yes;
     matched();
     _current = no;

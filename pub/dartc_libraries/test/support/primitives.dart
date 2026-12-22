@@ -233,6 +233,8 @@ Object copyObject(int address, int size) =>
     throw UnsupportedError('copyObject');
 void rememberEdges(Object object) => throw UnsupportedError('rememberEdges');
 int messageShape(int tag) => throw UnsupportedError('messageShape');
+int constantNumber(Object object) => throw UnsupportedError('constantNumber');
+Object constantAt(int number) => throw UnsupportedError('constantAt');
 bool startIsolate(int mailbox) => throw UnsupportedError('startIsolate');
 Never endIsolate() => throw UnsupportedError('endIsolate');
 

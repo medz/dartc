@@ -4,6 +4,8 @@ const _receivesFromC = (library: 'dartc:general', name: 'receivesFromC');
 const _servesHandles = (library: 'dartc:general', name: 'servesHandles');
 const _isolateOrNone = (library: 'dartc:general', name: 'currentIsolate');
 const _messageShape = (library: 'dartc:general', name: 'messageShape');
+const _constantNumber = (library: 'dartc:general', name: 'constantNumber');
+const _constantAt = (library: 'dartc:general', name: 'constantAt');
 
 /// What `primitives.dart` has for the messages between isolates.
 extension on _Builder {
@@ -61,6 +63,18 @@ extension on _Builder {
         _Value.integer,
         (f, tag) => f._shapeOf(tag.single.word),
       ),
+      'constantNumber' => _defer(
+        _constantNumber,
+        [_toGeneral(args.single)],
+        _Value.integer,
+        (f, object) => f._numberOf(object.single.word),
+      ),
+      'constantAt' => _defer(
+        _constantAt,
+        [_as(args.single, _Value.integer)],
+        _Value.managed,
+        (f, number) => f._constantNumbered(number.single.word),
+      ),
       _ => _doublePrimitive(name, args),
     };
   }
@@ -114,18 +128,44 @@ extension on _Builder {
     }
     return _integer(_literal(0));
   }
+
+  /// The number of a constant that this isolate has made, or -1.
+  _Typed _numberOf(ValueId object) {
+    for (final (number, _) in sources._madeConstants.indexed) {
+      final made = _define(ReadBinding(_keptWord(_madeName(number))));
+      _onTrue(
+        _define(WordEquals(made, object)),
+        () => _exit(_integer(_literal(number))),
+      );
+    }
+    return _integer(_literal(-1));
+  }
+
+  _Typed _constantNumbered(ValueId number) {
+    for (final (i, value) in sources._madeConstants.indexed) {
+      _onTag(number, [i], () => _exit(_toGeneral(_madeConstant(value))));
+    }
+    return _toGeneral(_null);
+  }
 }
 
 extension on LibraryMir {
-  List<({int tag, int shape})> get _messageShapes => _ask(
-    () => [
+  List<DartObject> get _madeConstants => _ask(_constants.made.keys.toList);
+
+  List<({int tag, int shape})> get _messageShapes => _ask(() {
+    final made = {
+      for (final value in _constants.made.keys)
+        _constantOwner(value, _constantType(value) as InterfaceType).tag,
+    };
+    return [
       for (final tag in _activationTags.values) (tag: tag, shape: -1),
       for (final c in _objects.created)
         if (_isUnsendable(c.element)) (tag: c.tag, shape: -1),
       for (final MapEntry(key: tag, value: slots) in _borrowed.entries)
-        if (slots != 0) (tag: tag, shape: slots),
-    ],
-  );
+        if (slots != 0 && !made.contains(tag)) (tag: tag, shape: slots << 1),
+      for (final tag in made) (tag: tag, shape: (_borrowed[tag] ?? 0) << 1 | 1),
+    ];
+  });
 
   /// Whether [type] or one of its supertypes says so.
   bool _isUnsendable(InterfaceElement type) => _unsendable[type] ??=

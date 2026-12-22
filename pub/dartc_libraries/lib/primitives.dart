@@ -222,9 +222,16 @@ external Object copyObject(int address, int size);
 external void rememberEdges(Object object);
 
 /// What a message needs to know of the objects of the class [tag]: -1 if they
-/// cannot be sent, or a bit for each field that is the first of the three words
-/// of a [Bytes].
+/// cannot be sent, or a bit for each word of them that is the first of the three
+/// of a [Bytes]. The lowest bit tells that a constant of the class was made.
 external int messageShape(int tag);
+
+/// The number of [object] among the constants that an isolate makes when it
+/// first needs them, or -1.
+external int constantNumber(Object object);
+
+/// The constant of this isolate with [number].
+external Object constantAt(int number);
 
 /// Starts a thread with a heap and variables of its own, which runs the function
 /// `_runIsolate` with [mailbox]. False if there is no thread.

@@ -40,6 +40,7 @@ void main() {
       '3755142\n0\n',
     ),
     ('links', 'bounded chains in both field orders', '0\n0\n2114568\n'),
+    ('messages', 'constants and bytes in a message', '44\n'),
     ('objects', 'objects', '55692097\n'),
     ('properties', 'conditional values and weak handles', '412341\n'),
     ('renew', 'new arrays after the last owner dies', ''),

@@ -3,14 +3,14 @@ part of 'internal.dart';
 // The layout of an object: the class in the low half of the first word, then a
 // word for each field. An array has a count in its third word and then its
 // elements.
-const _fieldsStart = 8;
 const _countStart = 16;
 const _elementsStart = 24;
 const _wordBytes = 8;
 
-// A reference in a copy is the address of a constant, which every isolate has at
-// the same place, or the offset of a copy plus this. No other word that a
-// reference can be ends in these three bits.
+// A reference in a copy is the address of a constant that every isolate has at
+// the same place, or the offset of a copy plus this. A constant that each makes
+// for itself has its number, all bits inverted, in place of the offset. No other
+// word that a reference can be ends in these three bits.
 const _isCopy = 4;
 const _kindMask = 7;
 
@@ -64,10 +64,10 @@ final class _Copier(final Object? _root) {
 
   /// Copies what the references of the copy at [at] lead to.
   void _follow(int at) {
-    for (var slots = _shapeOf(_copies.getUint32(at)); slots != 0;) {
-      final slot = trailingZeros(slots);
-      slots &= slots - 1;
-      _followBytes(at + _fieldsStart + slot * _wordBytes);
+    for (var words = _shapeOf(_copies.getUint32(at)) & -2; words != 0;) {
+      final word = trailingZeros(words);
+      words &= words - 1;
+      _followBytes(at + word * _wordBytes);
     }
     final count = edgeCount(addressOf(_copies) + at);
     for (var i = 0; i < count; i++) {
@@ -119,7 +119,9 @@ final class _Copier(final Object? _root) {
       _spread();
       at = _placeOf(word);
     }
-    final copy = _add(word) + _isCopy;
+    final isMade = _shapeOf(loadUint32(word)).isOdd;
+    final number = isMade ? constantNumber(valueOf(word)!) : -1;
+    final copy = (number < 0 ? _add(word) : ~number * 8) + _isCopy;
     _places
       ..set64(at, word)
       ..set64(at + 8, copy);
@@ -198,14 +200,19 @@ Object? _restore(int address, int length, int root) {
     store64(at, wordOf(object));
     at += size;
   }
-  int restored(int word) =>
-      word & _kindMask == _isCopy ? loadInt64(address + word - _isCopy) : word;
+  int restored(int word) {
+    if (word & _kindMask != _isCopy) return word;
+    return word < 0
+        ? wordOf(constantAt(~(word >> 3)))
+        : loadInt64(address + word - _isCopy);
+  }
+
   var at = address;
   for (final object in objects) {
     final to = loadInt64(at);
-    for (var slots = messageShape(loadUint32(to)); slots != 0;) {
-      final slot = _fieldsStart + trailingZeros(slots) * _wordBytes;
-      slots &= slots - 1;
+    for (var words = messageShape(loadUint32(to)) & -2; words != 0;) {
+      final slot = trailingZeros(words) * _wordBytes;
+      words &= words - 1;
       final owner = loadInt64(at + slot + 2 * _wordBytes);
       if (owner & _kindMask != _isCopy) continue;
       store64(to + slot, restored(owner) + loadInt64(at + slot));

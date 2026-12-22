@@ -271,6 +271,13 @@ extension on LibraryMir {
 
 const _ofSuperclass = '(super)';
 
+/// The function that gives the constant with this [number] among those made.
+Declaration _madeName(int number) =>
+    (library: 'dartc:constants', name: '$number');
+
+/// The variable that has what `_kept` gives.
+BindingWord _keptWord(Declaration id) => (getter: id, lane: 0, traced: true);
+
 extension on _Builder {
   /// A constant object that [word] names.
   _Typed _object(_Word word, _Class c) =>
@@ -306,10 +313,7 @@ extension on _Builder {
   /// Every evaluation gives the same object.
   _Typed _madeConstant(DartObject value) {
     final made = sources._constants.made;
-    final id = made[value] ??= (
-      library: 'dartc:constants',
-      name: '${made.length}',
-    );
+    final id = made[value] ??= _madeName(made.length);
     final type = sources._constantType(value) as InterfaceType;
     final kind = sources._constantOwner(value, type).kind;
     return _kept(id, kind, (f) => f._makeConstant(value, type));
@@ -318,7 +322,7 @@ extension on _Builder {
   /// The object that [make] gives when it is first asked for, and the variable
   /// [id] ever after.
   _Typed _kept(Declaration id, _Kind kind, _Typed Function(_Builder) make) {
-    final BindingWord word = (getter: id, lane: 0, traced: true);
+    final word = _keptWord(id);
     return _defer(id, const [], kind, (f, _) {
       final known = f._define(ReadBinding(word));
       return f._choose(known, () => .of(kind, known), () {

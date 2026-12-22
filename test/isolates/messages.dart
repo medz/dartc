@@ -10,6 +10,8 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+final class const Tagged(final Object value);
+
 final class Node(final String name) {
   Node? next;
 }
@@ -62,6 +64,21 @@ Future<void> scalars() async {
   check((await sent(double.nan)).isNaN, 'NaN');
   check(identical(await sent(Color.green), Color.green), 'a value of an enum');
   check(identical(await sent(const [1]), const [1]), 'a constant');
+  const made = [
+    Tagged({1, 2}),
+    Tagged({
+      'a': [1.5],
+    }),
+  ];
+  final [first, second] = await sent([made.last, made]) as List;
+  check(identical(first, made.last), 'a constant map');
+  check(identical(second, made), 'a list of constants');
+  check(!identical(await sent(Tagged({1})), const Tagged({1})), 'no constant');
+  final Object sentThere = const Tagged({3});
+  check(
+    await Isolate.run(() => identical(sentThere, const Tagged({3}))),
+    'a constant that the receiver makes',
+  );
   check(identical(await sent(print), print), 'a function without a state');
 }
 
