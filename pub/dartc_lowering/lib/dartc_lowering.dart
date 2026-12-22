@@ -120,6 +120,7 @@ final class _Lowering(
       for (final exit in loop.exits) exit: loop,
   };
   late final _strings = _stringParts(function);
+  late final _digits = _joinedDigits(function);
 
   /// The first read of a String's header serves every block it dominates.
   final _stringViews =

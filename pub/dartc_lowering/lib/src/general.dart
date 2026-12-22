@@ -137,7 +137,47 @@ Map<ValueId, ({bool wide, int? units})> _stringParts(MirFunction body) => {
         id: (wide: false, units: null),
 };
 
+/// The decimal texts that one [JoinStrings] copies and nothing else sees, with
+/// the tag of a narrow String. They stay in the frame, which holds only the
+/// last one of a loop.
+Map<ValueId, int> _joinedDigits(MirFunction body) {
+  final joins = <ValueId, int>{}, uses = <ValueId, int>{};
+  void count(Iterable<ValueId> values) {
+    for (final v in values) {
+      uses[v] = (uses[v] ?? 0) + 1;
+    }
+  }
+
+  for (final b in body.blocks) {
+    for (final (_, op) in b.definitions) {
+      count(op.inputs);
+      if (op is JoinStrings) {
+        for (final v in op.values) {
+          joins[v] = op.tags.narrow;
+        }
+      }
+    }
+    count(b.end.inputs);
+  }
+  return {
+    for (final b in body.blocks)
+      for (final (id, op) in b.definitions)
+        if (op is StaticCall && op.target == integerString)
+          if (uses[id] == 1) id: ?joins[id],
+  };
+}
+
 extension on _Lowering {
+  /// A narrow String in this frame. Its count is the length word of the view.
+  WordOp _framedDigits(ValueId value, int narrow) {
+    final before = heapFormat.count;
+    final space = _add(StackSpace(before + decimalBufferBytes));
+    final view = _add(CallDirect(decimalText, [value, _offset(space, before)]));
+    final text = _offset(view, -before);
+    _add(StoreWord(text, _number(narrow), .word32));
+    return CopyI64(text);
+  }
+
   ({BlockId block, ValueId wide, ValueId? payload}) _view(
     ValueId value,
     int tag,
@@ -181,6 +221,15 @@ extension on _Lowering {
     _split(Jump(Edge(join, [_add(load(false))])), join, [id]);
     return null;
   }
+
+  /// The units of a narrow literal that a few stores can write in no more
+  /// room than a call that copies them.
+  List<int>? _shortUnits(ValueId part) => switch (_sources[part]) {
+    ConstantReference(text: final s?)
+        when s.length < 8 && s.codeUnits.every((u) => u <= 0xff) =>
+      s.codeUnits,
+    _ => null,
+  };
 
   /// Sum UTF-16 lengths, then convert offsets to bytes at the selected
   /// width. Each part is still an owning reference across the allocation.
@@ -226,6 +275,11 @@ extension on _Lowering {
         : select(narrow, _number(tags.wide));
     _definitions.add((id, _storage(allocateString, tag, bytes(total))));
     for (final (i, part) in pieces.indexed) {
+      if (_shortUnits(part) case final text? when !wide && test == null) {
+        final at = _add(AddI64(_payload(id), starts[i]));
+        _literalBytes(at, text);
+        continue;
+      }
       _add(
         CallDirect(copyString, [
           id,

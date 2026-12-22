@@ -67,6 +67,7 @@ extension on _Lowering {
     for (final width in [
       AccessWidth.word,
       AccessWidth.word32,
+      AccessWidth.half,
       AccessWidth.byte,
     ]) {
       while (i + width.bytes <= bytes.length) {

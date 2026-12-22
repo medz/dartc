@@ -85,7 +85,6 @@ extension ColdCalls on RegisterAllocation {
       for (final value in [
         for (final (_, op) in block.definitions) ...op.inputs,
         ...block.end.inputs,
-        for (final edge in block.end.edges) ...edge.arguments,
       ].expand(_read)) {
         reads[value] = (reads[value] ?? 0) + trips;
       }

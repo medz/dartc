@@ -59,6 +59,8 @@ extension on _Lowering {
           call.arguments.single,
           .word,
         );
+      case integerString when _digits.containsKey(id):
+        return _framedDigits(call.arguments.single, _digits[id]!);
     }
     final bytes = _frames?[call.target] ?? 0;
     return _returned(

@@ -169,8 +169,9 @@ LirFunction copyStringService(GeneralTags tags) {
     widen.edge(),
     same.edge(),
   );
-  same.add(CallDirect(_memcpy, [start, source, size]));
-  same.end = Jump(done.edge());
+  final large = _copyShort(f, same, start, source, size, done);
+  large.add(CallDirect(_memcpy, [start, source, size]));
+  large.end = Jump(done.edge());
   widen.end = Jump(loop.edge([widen.number(0)]));
   final i = loop.parameters.single;
   loop.end = Branch(loop.add(SignedLessI64(i, size)), unit.edge(), done.edge());
@@ -180,6 +181,56 @@ LirFunction copyStringService(GeneralTags tags) {
   unit.end = Jump(loop.edge([unit.offset(i, 1)]));
   done.end = Return(done.number(0));
   return f.finish(signature: stringSignatures[copyString]!);
+}
+
+/// Copies at most 16 bytes without a call, and goes on in the block that it
+/// returns for more. Two accesses, which may overlap, cover each size from
+/// their width to twice it.
+WordBlock _copyShort(
+  WordBuilder f,
+  WordBlock start,
+  ValueId to,
+  ValueId from,
+  ValueId size,
+  WordBlock done,
+) {
+  final large = f.block();
+  var next = f.block();
+  start.end = Branch(
+    start.add(UnsignedLessI64(start.number(16), size)),
+    large.edge(),
+    next.edge(),
+  );
+  for (final width in [
+    AccessWidth.word,
+    AccessWidth.word32,
+    AccessWidth.byte,
+  ]) {
+    final fits = f.block(), below = f.block();
+    next.end = Branch(
+      next.add(UnsignedLessI64(size, next.number(width.bytes))),
+      below.edge(),
+      fits.edge(),
+    );
+    final last = fits.offset(size, -width.bytes);
+    final tail = fits.add(AddI64(from, last));
+    final (first, second) = (
+      fits.add(LoadWord(from, width)),
+      fits.add(LoadWord(tail, width)),
+    );
+    if (width == .byte) {
+      // Three bytes also have one in the middle.
+      final middle = fits.add(ShiftRightI64(size, 1));
+      final unit = fits.add(LoadWord(fits.add(AddI64(from, middle)), width));
+      fits.add(StoreWord(fits.add(AddI64(to, middle)), unit, width));
+    }
+    fits.add(StoreWord(to, first, width));
+    fits.add(StoreWord(fits.add(AddI64(to, last)), second, width));
+    fits.end = Jump(done.edge());
+    next = below;
+  }
+  next.end = Jump(done.edge());
+  return large;
 }
 
 /// A narrow ASCII String is its own UTF-8. Otherwise encode a copy, with
