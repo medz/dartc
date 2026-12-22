@@ -1,6 +1,7 @@
 @TestOn('windows')
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartc_ir/lir.dart';
@@ -161,7 +162,7 @@ void main() {
     final result = Process.runSync(program.path, const []);
     // tell: 5 + 60 + 200 + 1000 + 30000 + 400000, and then 8 + 5 + 18.
     expect(
-      (result.exitCode, '${result.stdout}'.split('\n').map((l) => l.trim())),
+      (result.exitCode, const LineSplitter().convert('${result.stdout}')),
       (0, ['431296 21432 42 12', '0.5 1.5 2.5 3.5 3 9 15 21 27']),
     );
   });

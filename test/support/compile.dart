@@ -3,6 +3,7 @@
 /// `src/`, which only this file names.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -217,8 +218,8 @@ Future<({int exitCode, String stdout, String stderr})?> runTestProgram(
   await process.stdin.close();
   final (code, out, err) = await (
     process.exitCode,
-    process.stdout.transform(systemEncoding.decoder).join(),
-    process.stderr.transform(systemEncoding.decoder).join(),
+    process.stdout.transform(utf8.decoder).join(),
+    process.stderr.transform(utf8.decoder).join(),
   ).wait;
   return stopped ? null : (exitCode: code, stdout: out, stderr: err);
 }
