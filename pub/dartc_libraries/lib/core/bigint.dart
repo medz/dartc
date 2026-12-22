@@ -1,0 +1,46 @@
+part of 'core.dart';
+
+abstract final class BigInt implements Comparable<BigInt> {
+  external static BigInt get zero;
+  external static BigInt get one;
+  external static BigInt get two;
+  external static BigInt parse(String source, {int? radix});
+  external static BigInt? tryParse(String source, {int? radix});
+  external factory BigInt.from(num value);
+  BigInt abs();
+  BigInt operator -();
+  BigInt operator +(BigInt other);
+  BigInt operator -(BigInt other);
+  BigInt operator *(BigInt other);
+  double operator /(BigInt other);
+  BigInt operator ~/(BigInt other);
+  BigInt operator %(BigInt other);
+  BigInt remainder(BigInt other);
+  BigInt operator <<(int shiftAmount);
+  BigInt operator >>(int shiftAmount);
+  BigInt operator &(BigInt other);
+  BigInt operator |(BigInt other);
+  BigInt operator ^(BigInt other);
+  BigInt operator ~();
+  bool operator <(BigInt other);
+  bool operator <=(BigInt other);
+  bool operator >(BigInt other);
+  bool operator >=(BigInt other);
+  int compareTo(BigInt other);
+  int get bitLength;
+  int get sign;
+  bool get isEven;
+  bool get isOdd;
+  bool get isNegative;
+  BigInt pow(int exponent);
+  BigInt modPow(BigInt exponent, BigInt modulus);
+  BigInt modInverse(BigInt modulus);
+  BigInt gcd(BigInt other);
+  BigInt toUnsigned(int width);
+  BigInt toSigned(int width);
+  bool get isValidInt;
+  int toInt();
+  double toDouble();
+  String toString();
+  String toRadixString(int radix);
+}

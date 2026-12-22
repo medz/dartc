@@ -56,15 +56,18 @@ void main() {
   });
 
   test('the analyzer covers every Dart source in pub/', () {
+    // Our dart:core is analyzed as an SDK library by its interface test.
     final analysis = AnalysisContextCollection(
       includedPaths: [Directory('pub').absolute.path],
     );
     addTearDown(analysis.dispose);
     final excluded = [
       for (final path in _sources(['pub/*.dart']))
-        if (!analysis.contexts.any(
-          (context) => context.contextRoot.isAnalyzed(File(path).absolute.path),
-        ))
+        if (!path.startsWith('pub/dartc_libraries/lib/core/') &&
+            !analysis.contexts.any(
+              (context) =>
+                  context.contextRoot.isAnalyzed(File(path).absolute.path),
+            ))
           path,
     ];
     expect(excluded, isEmpty);

@@ -1,0 +1,66 @@
+/// The types and functions that every Dart program sees. A member that is
+/// `external` without a call to a primitive is one that the compiler knows, or
+/// one that is not written yet. The compiler refuses the latter at its call.
+library dart.core;
+
+import 'dart:async' show Future;
+import 'dart:collection';
+import 'dart:convert' show Encoding, utf8;
+import 'dart:math' show Random;
+import 'dart:typed_data' show Uint8List;
+
+import 'package:dartc_libraries/primitives.dart';
+
+export 'dart:async'
+    show
+        Future,
+        FutureExtensions,
+        FutureIterable,
+        FutureRecord2,
+        FutureRecord3,
+        FutureRecord4,
+        FutureRecord5,
+        FutureRecord6,
+        FutureRecord7,
+        FutureRecord8,
+        FutureRecord9,
+        ParallelWaitError,
+        Stream;
+export 'dart:collection' show IterableExtensions, NullableIterableExtensions;
+
+part 'annotations.dart';
+part 'bigint.dart';
+part 'bool.dart';
+part 'comparable.dart';
+part 'date_time.dart';
+part 'double.dart';
+part 'duration.dart';
+part 'enum.dart';
+part 'errors.dart';
+part 'exceptions.dart';
+part 'function.dart';
+part 'identical.dart';
+part 'int.dart';
+part 'invocation.dart';
+part 'iterable.dart';
+part 'iterator.dart';
+part 'list.dart';
+part 'map.dart';
+part 'null.dart';
+part 'num.dart';
+part 'object.dart';
+part 'pattern.dart';
+part 'print.dart';
+part 'record.dart';
+part 'regexp.dart';
+part 'set.dart';
+part 'sink.dart';
+part 'stacktrace.dart';
+part 'stopwatch.dart';
+part 'string.dart';
+part 'string_buffer.dart';
+part 'string_sink.dart';
+part 'symbol.dart';
+part 'type.dart';
+part 'uri.dart';
+part 'weak.dart';

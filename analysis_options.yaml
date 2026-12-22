@@ -10,6 +10,8 @@ analyzer:
     # The official libraries and the patches that only resolve within them.
     - src/sdk/std/**
     - src/sdk/native/**
+    # dart:core is only valid as dart:core, which its interface test checks.
+    - pub/dartc_libraries/lib/core/**
 
 linter:
   rules:
