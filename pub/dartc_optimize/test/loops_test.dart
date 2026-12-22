@@ -12,6 +12,7 @@ void main() {
   test('counters that move together are one', () => _counters(1, 1));
   test('counters with different steps stay apart', () => _counters(2, 2));
   test('an index that is a product is stepped', _products);
+  test('a loop reads a fixed field once, behind its first test', _testAhead);
   test('the last of two calls to itself becomes a loop', _lastCall);
 }
 
@@ -191,4 +192,39 @@ void _testReadLater() {
     for (final b in optimized.blocks) ...b.definitions.map((d) => d.$2),
   ];
   expect(ops.whereType<NewChain>(), isEmpty);
+}
+
+/// `for (i = 0; i < n; i++) object.storage[i] = n;`
+void _testAhead() {
+  const v = ValueId.new, b = BlockId.new;
+  final optimized = MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [(v(2), IntLiteral(0))],
+      Jump(Edge(b(1), [v(2)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(3)],
+      [(v(4), IntLess(v(3), v(0)))],
+      Branch(v(4), Edge(b(2)), Edge(b(3))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(5), ReadField(v(1), 1, reference: true, size: 2)),
+      (v(6), WriteElement(v(5), v(3), v(0), reference: false)),
+      (v(7), IntLiteral(1)),
+      (v(8), IntAdd(v(3), v(7))),
+    ], Jump(Edge(b(1), [v(8)]))),
+    BasicBlock(b(3), [], [], Return(v(0))),
+  ], signature: const CallSignature(references: {1})).settleLoops();
+  final reads = {
+    for (final block in optimized.blocks)
+      if (block.definitions.any((d) => d.$2 is ReadField)) block.id,
+  };
+  final loop = Dominators(optimized.blocks).loops.values.single;
+  expect(reads, hasLength(1));
+  expect(loop, isNot(contains(reads.single)));
+  // The block that enters it all still reads nothing.
+  expect(reads.single, isNot(b(0)));
 }

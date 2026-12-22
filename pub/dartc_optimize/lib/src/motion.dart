@@ -161,10 +161,20 @@ final class _Motion(final _Entered _loops) {
     final loop = _loops.loop(header), calls = _loops.calls(header);
     final outside = _loops.entering(header)!.id;
     final moved = <(ValueId, MirOp)>[];
+    final bases = <(ValueId, ValueId), ValueId>{};
     for (final id in _loops.dominators.inOrder(header)) {
       if (graph.blocks[id]!.cold) continue;
       final stay = <(ValueId, MirOp)>[];
-      for (final (v, op) in definitions[id]!) {
+      for (final (v, whole) in definitions[id]!) {
+        final op = _gathered(whole, (address, part) {
+          if (loop.contains(homes[address]) || loop.contains(homes[part])) {
+            return null;
+          }
+          return bases[(address, part)] ??= _loops.define(
+            moved,
+            IntAdd(address, part),
+          );
+        });
         final literals = {
           for (final input in op.inputs)
             if (loop.contains(homes[input])) input: graph.ops[input],
@@ -184,6 +194,50 @@ final class _Motion(final _Entered _loops) {
       definitions[id] = stay;
     }
     if (moved.isNotEmpty) _loops.before[header] = moved;
+  }
+
+  /// An access to a span whose address takes in what no trip changes of the
+  /// index, by [join]. A counter that is multiplied for the rest scales.
+  MirOp _gathered(MirOp op, ValueId? Function(ValueId, ValueId) join) {
+    final ops = _loops.graph.ops;
+    final (address, index) = switch (op) {
+      ReadSpan(scale: 1, :final address, :final index) ||
+      WriteSpan(scale: 1, :final address, :final index) => (address, index),
+      _ => (null, null),
+    };
+    if (ops[index] case IntAdd(:final left, :final right)) {
+      var base = join(address!, left), rest = right;
+      if (base == null) (base, rest) = (join(address, right), left);
+      if (base == null) return op;
+      var scale = 1;
+      if (ops[rest] case IntMultiply(:final left, :final right)) {
+        if (ops[right] case IntLiteral(value: final by && (2 || 4 || 8))) {
+          (rest, scale) = (left, by);
+        }
+      }
+      return switch (op) {
+        ReadSpan(:final owner, :final bytes, :final signed, :final constant) =>
+          ReadSpan(
+            owner,
+            base,
+            rest,
+            bytes: bytes,
+            scale: scale,
+            signed: signed,
+            constant: constant,
+          ),
+        WriteSpan(:final owner, :final value, :final bytes) => WriteSpan(
+          owner,
+          base,
+          rest,
+          value,
+          bytes: bytes,
+          scale: scale,
+        ),
+        _ => op,
+      };
+    }
+    return op;
   }
 
   /// Whether [op], which computes the same on every iteration, is better kept

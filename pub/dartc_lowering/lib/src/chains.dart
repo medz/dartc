@@ -101,7 +101,7 @@ extension on _Lowering {
     if (_nullTest(test) case (final value, _, final no)
         when value == test.parameters[i] &&
             _sameEdge(no, Edge(no.block, test.parameters)) &&
-            !_readsPast(function, test, no.block)) {
+            !function.readsPast(test, no.block)) {
       return no.block;
     }
     return null;

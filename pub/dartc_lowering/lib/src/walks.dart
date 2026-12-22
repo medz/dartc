@@ -13,9 +13,9 @@ MirFunction _walkBodies(MirFunction function) {
     if (i < 0 || no.arguments.isNotEmpty) continue;
     if (body.dominators.parent(no.block) != test.id) continue;
     if (!function.blocks.any((b) => _steps(b, test, i))) continue;
-    final entered = _withCopies(body, test.id, no.block);
+    final entered = body.withCopies(test.id, no.block);
     final header = entered.blockTable[test.id]!;
-    if (!_readsPast(entered, header, no.block)) body = entered;
+    if (!entered.readsPast(header, no.block)) body = entered;
   }
   return body;
 }
@@ -34,44 +34,3 @@ bool _steps(BasicBlock<MirOp> b, BasicBlock<MirOp> test, int i) =>
             },
           ),
     );
-
-MirFunction _withCopies(MirFunction f, BlockId header, BlockId entry) {
-  var next = f.valueLimit;
-  final tree = f.dominators;
-  final parameters = f.blockTable[header]!.parameters;
-  final copies = {for (final p in parameters) p: ValueId(next++)};
-  return f.withBlocks([
-    for (final b in f.blocks)
-      if (b.id == header)
-        b.changed(
-          end: b.end.mapEdges(
-            (e) => e.block == entry ? Edge(entry, parameters) : e,
-          ),
-        )
-      else if (tree.dominates(entry, b.id))
-        b
-            .reading((v) => copies[v] ?? v)
-            .changed(parameters: b.id == entry ? [...copies.values] : null)
-      else
-        b,
-  ]);
-}
-
-/// Whether a block that [entry] leads to without passing [test] reads what
-/// [test] receives or defines.
-bool _readsPast(MirFunction f, BasicBlock<MirOp> test, BlockId entry) {
-  final own = {...test.parameters, for (final (v, _) in test.definitions) v};
-  final blocks = f.blockTable;
-  final seen = {test.id, entry}, pending = [entry];
-  while (pending.isNotEmpty) {
-    final b = blocks[pending.removeLast()]!;
-    if (b.definitions.any((d) => d.$2.inputs.any(own.contains)) ||
-        b.end.inputs.any(own.contains)) {
-      return true;
-    }
-    for (final Edge(:block) in b.end.edges) {
-      if (seen.add(block)) pending.add(block);
-    }
-  }
-  return false;
-}

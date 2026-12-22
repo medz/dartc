@@ -32,6 +32,7 @@ part 'src/projections.dart';
 part 'src/ranges.dart';
 part 'src/reductions.dart';
 part 'src/repeats.dart';
+part 'src/rotation.dart';
 part 'src/scalars.dart';
 part 'src/throws.dart';
 part 'src/values.dart';
@@ -67,7 +68,7 @@ extension MirOptimization on MirFunction {
   /// Threads divide the calls and loops of [optimize], so this follows them.
   MirFunction settleLoops() {
     final turned = _walkTails(accumulateSums(this, some: true));
-    final stepped = _stepProducts(_moveOut(turned));
+    final stepped = _stepProducts(_moveOut(_testAhead(turned)));
     return identical(stepped, this) ? this : _numberValues(stepped);
   }
 

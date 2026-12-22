@@ -40,7 +40,7 @@ MirFunction _shareReads(MirFunction body) {
 
 /// A loop's header runs whenever the loop is entered. What it reads from
 /// outside can move before the loop if the loop never changes it. An object
-/// with one field also has all the fields before it, so another block's read
+/// has all the fields that its class is known to have, so another block's read
 /// can follow. Inner headers come first and a read can leave every loop.
 MirFunction _enterHeaders(MirFunction body, Dominators<MirOp> dominators) {
   if (dominators.loops.isEmpty) return body;
@@ -60,8 +60,8 @@ MirFunction _enterHeaders(MirFunction body, Dominators<MirOp> dominators) {
     if (before == null || before.end is! Jump) continue;
     final last = <ValueId, int>{};
     for (final (_, op) in definitions[header]!) {
-      if (op case ReadField(:final receiver, :final field)) {
-        last[receiver] = max(field, last[receiver] ?? 0);
+      if (op case ReadField(:final receiver, :final field, :final size)) {
+        last[receiver] = max(max(field, size - 1), last[receiver] ?? 0);
       }
     }
     bool leaves(BlockId block, MirOp op) {
