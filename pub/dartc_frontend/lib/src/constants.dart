@@ -121,10 +121,9 @@ extension on LibraryMir {
   _Routine? _constantFunction(DartObject value) {
     final e = value.toFunctionValue()?.baseElement, type = value.type;
     if (e == null || type is! FunctionType) return null;
-    if (type.typeParameters.isNotEmpty) {
-      return _Routine(e, const [], alias: aliasOf(value));
-    }
-    return _Routine(e, [
+    final generic = _Routine(e, const [], alias: aliasOf(value));
+    if (type.typeParameters.isNotEmpty) return generic;
+    return generic.instantiate([
       for (final t in instantiation(value)) normalize(t, e.library.typeSystem),
     ]);
   }

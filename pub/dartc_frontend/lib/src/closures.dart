@@ -48,7 +48,11 @@ final class _Target(
   /// [Instantiation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13850-L13861)
   /// [Extensions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L7102-L7107)
   bool get comparesBound =>
-      bound is _Functions || bound is _Instances && !_isExtension(element);
+      bound != null && (bound is _Functions || !_isExtension(element));
+
+  /// Whether this holds the address of the object that it is bound to, which
+  /// tells it from every other object.
+  bool get bindsAddress => bound is _Functions || bound is _Instances;
 }
 
 /// A function object, whose class tag names its target. Either the [targets]

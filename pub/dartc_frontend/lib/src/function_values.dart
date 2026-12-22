@@ -397,9 +397,20 @@ extension on _Builder {
       () => _define(ClassTag(function.word)),
       (i) => targets[i].tag,
       (lo, hi) {
-        final compares = targets[lo].comparesBound;
-        if (targets.getRange(lo, hi).any((t) => t.comparesBound != compares)) {
+        _Kind? value(_Target t) =>
+            t.comparesBound && !t.bindsAddress ? t.bound : null;
+        final compares = targets[lo].comparesBound, kind = value(targets[lo]);
+        if (targets
+            .getRange(lo, hi)
+            .any((t) => t.comparesBound != compares || value(t) != kind)) {
           return null;
+        }
+        if (kind != null) {
+          final core = library.typeProvider.objectType.element.library;
+          final hash = core.getTopLevelFunction('identityHashCode')!;
+          return _staticCall(_Routine(hash, const []), [
+            _toGeneral(_inFields(function.word, kind, 0)),
+          ]);
         }
         final own = compares
             ? _define(ReadField(function.word, 0, reference: true))
@@ -412,26 +423,43 @@ extension on _Builder {
   /// Whether two objects are the same function, where both can be null and
   /// [targets] are the ones that both can have.
   _Typed _boundEquals(ValueId a, ValueId b, Iterable<_Target> targets) {
-    final bound = [
-      for (final t in targets)
-        if (t.comparesBound) t.tag,
-    ];
     _Typed same() => _boolean(_define(WordEquals(a, b)));
-    if (bound.isEmpty) return same();
+    final byKind = <_Kind?, List<int>>{};
+    for (final t in targets) {
+      if (t.comparesBound) {
+        (byKind[t.bindsAddress ? null : t.bound] ??= []).add(t.tag);
+      }
+    }
+    if (byKind.isEmpty) return same();
     return _choose(
       _define(IntOr(_define(IsNull(a)), _define(IsNull(b)))),
       same,
       () {
         final tag = _define(ClassTag(a));
-        final alike = _define(WordEquals(tag, _define(ClassTag(b))));
-        final known = bound
-            .map((t) => _define(WordEquals(tag, _literal(t))))
-            .reduce((x, y) => _define(IntOr(x, y)));
-        return _choose(_define(IntAnd(alike, known)), () {
-          final x = _define(ReadField(a, 0, reference: true));
-          final y = _define(ReadField(b, 0, reference: true));
-          return _boolean(_define(WordEquals(x, y)));
-        }, same);
+        return _choose(
+          _define(WordEquals(tag, _define(ClassTag(b)))),
+          () => byKind.entries.fold(
+            same,
+            (rest, group) =>
+                () => _choose(
+                  _isAmong(tag, group.value),
+                  () => _boolean(switch (group.key) {
+                    null => _define(
+                      WordEquals(
+                        _define(ReadField(a, 0, reference: true)),
+                        _define(ReadField(b, 0, reference: true)),
+                      ),
+                    ),
+                    final kind => _identical(
+                      _inFields(a, kind, 0),
+                      _inFields(b, kind, 0),
+                    ),
+                  }),
+                  rest,
+                ),
+          )(),
+          same,
+        );
       },
     );
   }
