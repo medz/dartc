@@ -76,30 +76,6 @@ extension LeafLayout on RegisterAllocation {
       if (earlyExit != null) blocks.firstWhere((b) => b.id == earlyExit),
     ]);
   }
-
-  // The one fall-through exit provides the ABI result. A tail edge
-  // may lead back to the site's original call. It needs no frame here.
-  bool _exit(BasicBlock<WordOp> block) => switch (block.end) {
-    Return(:final value) => !tailCalls.contains(value),
-    _ => false,
-  };
-
-  bool get canFallThrough =>
-      !calls &&
-      saved.isEmpty &&
-      slots == 0 &&
-      bufferBytes == 0 &&
-      function.blocks.where(_exit).length == 1;
-
-  List<BasicBlock<WordOp>> fallThroughOrder() {
-    final blocks = layout();
-    if (_exit(blocks.last)) return blocks;
-    return [
-      for (final b in blocks)
-        if (!_exit(b)) b,
-      blocks.singleWhere(_exit),
-    ];
-  }
 }
 
 // Keep a back edge and the following test together. Each selected group

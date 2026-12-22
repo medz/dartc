@@ -79,10 +79,6 @@ final class HirClass(
   final HirElements? elements,
   final HirWeakness? weakness,
   final HirStringEncoding? stringEncoding,
-
-  /// The number that code compiled elsewhere reads from objects of this
-  /// class, if it reads them.
-  final int? fixedNumber,
 ]) {
   final List<HirField> ownFields = .unmodifiable(ownFields);
 

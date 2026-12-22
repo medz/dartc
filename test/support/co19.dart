@@ -6,22 +6,19 @@ import 'package:test/test.dart';
 import 'co19_files.dart';
 import 'compile.dart';
 
-export 'co19_files.dart' show Mode;
-
-/// Runs co19 through `pub/` alone, in the default mixed build, or both.
+/// Runs co19 through `pub/` alone if [onlySsa], or as the command builds by
+/// default, with the existing compiler for each program that `pub/` refuses.
 ///
 /// A run-time test passes by exiting normally. A static error test passes when
 /// every problem reported is on a line that its `[analyzer]` markers name.
-/// Each test prints a `co19` line with its kind, and a mixed run-time test
-/// also the backend that built it and how many of its functions `pub/` built,
-/// for `tool/co19_report.dart`.
-void co19(List<Mode> modes) {
+/// Each test prints a `co19` line with its kind, and a run-time test that was
+/// built also its backend, for `tool/co19_report.dart`.
+void co19({required bool onlySsa}) {
   final compiler = Co19Compiler();
   tearDownAll(compiler.close);
   String? area;
   final tests = co19Files();
-  // Spread the expensive library suites across workers. Keep both builds
-  // together even when the number of programs is not divisible by the count.
+  // Spread the expensive library suites across workers.
   final [index, count] = (Platform.environment['CO19_SHARD'] ?? '0/1')
       .split('/')
       .map(int.parse)
@@ -32,35 +29,28 @@ void co19(List<Mode> modes) {
     final path = '$co19Root/$name';
     final suite = name.substring(0, name.indexOf('/'));
     final skip = _outOfScope(File(path).readAsStringSync());
-    late final marked = _errors(path);
-    for (final mode in modes) {
-      test(modes.length == 1 ? name : '${mode.name} $name', () async {
-        // Release the analyzer's file graph at each top-level suite boundary.
-        if (suite != area) {
-          await compiler.close();
-          area = suite;
-        }
-        final mixed = mode == Mode.mixed;
-        final lines = marked;
-        _report({'kind': lines == null ? 'runtime' : 'static'});
-        final build = compiler.build(path, mixed: mixed);
-        if (lines != null) return _refused(build, lines);
-        final built = await unlessUnsupported(build);
-        if (built == null) return;
-        if (mixed) {
-          final (:pub, :all) = built.functions;
-          _report({'backend': built.backend.name, 'pub': pub, 'all': all});
-        }
-        if (_needsDartLauncher.contains(name)) {
-          markTestSkipped(
-            'needs the Dart CLI as Platform.resolvedExecutable because '
-            'a standalone executable would start itself recursively',
-          );
-          return;
-        }
-        await expectRuns(built.executable);
-      }, skip: skip);
-    }
+    test(name, () async {
+      // Release the analyzer's file graph at each top-level suite boundary.
+      if (suite != area) {
+        await compiler.close();
+        area = suite;
+      }
+      final lines = _errors(path);
+      _report({'kind': lines == null ? 'runtime' : 'static'});
+      final build = compiler.build(path, onlySsa: onlySsa);
+      if (lines != null) return _refused(build, lines);
+      final built = await unlessUnsupported(build);
+      if (built == null) return;
+      _report({'backend': built.backend.name});
+      if (_needsDartLauncher.contains(name)) {
+        markTestSkipped(
+          'needs the Dart CLI as Platform.resolvedExecutable because '
+          'a standalone executable would start itself recursively',
+        );
+        return;
+      }
+      await expectRuns(built.executable);
+    }, skip: skip);
   }
 }
 

@@ -148,9 +148,6 @@ typedef FrameOutput = ({
   add,
 });
 
-/// Instructions placed at a call site, in the final instruction layout.
-typedef InlineSite = ({int pc, Uint8List bytes, bool replacesCall});
-
 /// Symbol and relocation offsets are in bytes from the start of [bytes].
 /// Each ADRP relocation precedes the relocations that use its page.
 /// [TextSection.take] transfers ownership of the completed machine code.
@@ -159,8 +156,6 @@ final class TextSection.take(
   Map<String, int> symbols,
   Iterable<Relocation> relocations, [
   Iterable<Safepoint> safepoints = const [],
-  Map<(String, String), InlineSite> inlined = const {},
-  final String? finalizer,
   final int alignment = 1,
 ]) {
   new(
@@ -174,16 +169,6 @@ final class TextSection.take(
   final Map<String, int> symbols = .unmodifiable(symbols);
   final List<Relocation> relocations = .unmodifiable(relocations);
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
-  final Map<(String, String), InlineSite> inlined = .unmodifiable(inlined);
-
-  /// Bodies present only inside callers. A guard preceding a call does
-  /// not supply its callee, and a separate definition already counts once.
-  Set<String> get inlineOnly => inlined.isEmpty
-      ? const {}
-      : {
-          for (final MapEntry(key: (_, name), :value) in inlined.entries)
-            if (value.replacesCall && !symbols.containsKey(name)) name,
-        };
 
   /// The ADRP feeding a low relocation can have its own addend. Fragments
   /// always name the symbol's page, even for loads beyond that page.
@@ -227,12 +212,9 @@ final class TextSection.take(
   /// A function whose loop would cross a [codeLine] can move behind others.
   /// Functions in [privateFunctions] are local to this image and have
   /// no users outside the supplied text. Only direct calls can share code.
-  /// An ELF exit hook belongs to the text defining it, even when a later
-  /// link adds more code, such as the process entry.
   factory assemble(
     Iterable<Fragment> fragments, {
     TextSection? prefix,
-    String? finalizer,
     FrameOutput? frames,
     Set<String> leaves = const {},
     Set<String> privateFunctions = const {},
@@ -292,10 +274,8 @@ final class TextSection.take(
     }
     final bytes = text.toBytes();
     _clearLows(ByteData.sublistView(bytes), refs);
-    final sites = prefix?.inlined ?? const <(String, String), InlineSite>{};
-    final exit = _finalizer(prefix?.finalizer, finalizer);
     final alignment = max(prefix?.alignment ?? 1, aligned ? codeLine : 1);
-    return .take(bytes, definitions, refs, maps, sites, exit, alignment);
+    return .take(bytes, definitions, refs, maps, alignment);
   }
 }
 
@@ -332,13 +312,6 @@ void _clearLows(ByteData words, List<Relocation> refs) {
     final word = words.getUint32(r.offset, .little);
     words.setUint32(r.offset, word & ~(0xfff << 10), .little);
   }
-}
-
-String? _finalizer(String? first, String? next) {
-  if (first != null && next != null && first != next) {
-    throw ImageError('Two finalizers in one image: $first and $next.');
-  }
-  return first ?? next;
 }
 
 /// Writes the signed word displacement of an AArch64 B or BL instruction.

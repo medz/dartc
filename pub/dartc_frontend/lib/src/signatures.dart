@@ -7,10 +7,8 @@ part of '../dartc_frontend.dart';
 CallSignature _callSignature(
   ExecutableElement element,
   List<_Kind> parameters, {
-  required bool closed,
+  required bool executable,
 }) {
-  // An open entry for general words returns its declared representation.
-  final open = !closed && parameters.contains(_Value.managed);
   final references = {
     for (final (i, kind) in parameters.indexed)
       if (_referenceKind(kind) ||
@@ -26,20 +24,12 @@ CallSignature _callSignature(
     for (final (i, kind) in parameters.indexed)
       if (kind == _Value.floating) i,
   };
-  if (open) {
-    return CallSignature(
-      references: references,
-      doubles: doubles,
-      returnsDouble: _representation(element.returnType) == .floating,
-      returnsReference: _representation(element.returnType) == .managed,
-    );
-  }
   final returnsDouble = _valueType(element.returnType) == _Value.floating;
   final recordResult = _recordWidth(element.returnType);
   final returnsReference =
       element is! ConstructorElement &&
       (element.returnType is VoidType ||
-          _referenceResult(_resultKind(element, closed: closed)) ||
+          _referenceResult(_resultKind(element, executable: executable)) ||
           _valueType(element.returnType) == _Value.function &&
               parameters.contains(_Value.heapContext));
   final recordParameters = {
@@ -136,11 +126,11 @@ bool _signature(
           }),
     );
 
-/// The word [e] returns. A closed program returns a general word for a
-/// type with no single representation.
-_Value? _resultKind(ExecutableElement e, {bool closed = false}) {
+/// The word [e] returns. A command returns a general word for a type with no
+/// single representation.
+_Value? _resultKind(ExecutableElement e, {bool executable = false}) {
   final value = _valueType(e.returnType);
-  if (closed && (value == _Value.object || value == _Value.dynamicValue)) {
+  if (executable && (value == _Value.object || value == _Value.dynamicValue)) {
     return _Value.managed;
   }
   if (e is MethodElement &&

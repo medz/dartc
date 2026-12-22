@@ -10,18 +10,15 @@ import 'package:dartc_compiler/source.dart';
 import 'package:dartc_compiler/translate.dart';
 import 'package:dartc_driver/dartc_driver.dart'
     show
+        AssetDemands,
         CommandImage,
-        DartLibrary,
-        DartLinkage,
-        EmitDart,
-        linkNativeExecutable,
-        writeNativeLibrary,
+        EmitCommand,
         ObjectPlan,
         SsaCodeContract,
+        SsaObjectContract,
         SsaRefusal,
-        EmitCommand,
-        AssetDemands,
-        SsaObjectContract;
+        linkNativeExecutable,
+        writeNativeLibrary;
 
 export 'package:dartc_driver/dartc_driver.dart'
     show
@@ -32,27 +29,22 @@ export 'package:dartc_driver/dartc_driver.dart'
         parseAssets,
         runBuildHooks;
 
+/// The compiler that built all of an output: `pub/`, or the one in `src/`.
 enum Backend() {
   ssa,
-  mixed,
-  legacy,
+  legacy;
+
+  /// `pub/` builds everything unless it refused [fallback].
+  factory of(SourceProblem? fallback) => fallback == null ? .ssa : .legacy;
 }
 
 typedef SsaExecutableContract = SsaCodeContract;
 
-/// How many of an executable's functions `pub/` built, of all of them.
-typedef Ownership = ({int pub, int all});
-
 final class ExecutableBuild(
-  final CommandImage image, {
-  int? linked,
+  final CommandImage image, [
   final SourceProblem? fallback,
-}) {
-  final Backend backend = _backend(linked);
-  final Ownership functions = (
-    pub: linked ?? image.functions,
-    all: image.functions,
-  );
+]) {
+  Backend get backend => .of(fallback);
   Uint8List get bytes => image.bytes;
 }
 
@@ -84,15 +76,19 @@ Future<ExecutableBuild> buildExecutable(
   SourceProgram? program,
 }) async {
   final identifier = Uri.file(path).pathSegments.last;
-  ObjectPlan? plan;
   EmitCommand? emit;
   SourceProblem? problem;
 
   Future<bool> needsRuntime(SourceProgram source) async {
     sources?.addAll(source.libraries.expand((l) => l.units.map((u) => u.path)));
-    plan = _plan(source, options, executable: true, verifiesSsa: verifiesSsa);
+    final plan = _plan(
+      source,
+      options,
+      executable: true,
+      verifiesSsa: verifiesSsa,
+    );
     try {
-      emit = await plan!.command(
+      emit = await plan.command(
         identifier: identifier,
         namesFunctions: options.namesFunctions,
         assets: AssetDemands.checked(assets, sdk.assets, options.target.label),
@@ -104,7 +100,7 @@ Future<ExecutableBuild> buildExecutable(
         refusal,
         source.main.units.first.path,
         'executable',
-        strict: onlySsa || contract?.allowsLegacy == false,
+        strict: onlySsa || contract != null,
       );
       return true;
     }
@@ -123,30 +119,17 @@ Future<ExecutableBuild> buildExecutable(
   if (emit case final command?) {
     return Future.microtask(command).then(ExecutableBuild.new);
   }
-  final translated = await _translate(
-    plan!,
-    contract,
-    problem,
-    ([linked]) => translateProgram(
-      program!,
-      target: options.target,
-      checksAssertions: options.checksAssertions,
-      linked: linked,
-      assets: assets,
-    ),
+  final module = translateProgram(
+    program,
+    target: options.target,
+    checksAssertions: options.checksAssertions,
+    assets: assets,
   );
   program = null;
-  plan = null;
   return Future.microtask(
-    () => _link(translated, options, identifier, contract, assets),
+    () => _link(module, options, identifier, assets, problem!),
   );
 }
-
-Backend _backend(int? linked) => switch (linked) {
-  null => .ssa,
-  0 => .legacy,
-  _ => .mixed,
-};
 
 /// Why `pub/` refused, unless [strict] requires it to build everything.
 SourceProblem _refused(
@@ -162,22 +145,6 @@ SourceProblem _refused(
   return reason;
 }
 
-/// Mixed translation, or the existing compiler alone when `pub/` cannot link.
-Future<(HirModule, EmitDart?, SourceProblem?)> _translate(
-  ObjectPlan plan,
-  SsaCodeContract? contract,
-  SourceProblem? problem,
-  HirModule Function([DartLibrary?]) translate,
-) async {
-  try {
-    final linked = await plan.open();
-    return (translate(linked), linked.emit, problem);
-  } on CompileFailure catch (failure) {
-    if (!_canFallBack(failure, contract)) rethrow;
-    return (translate(), null, failure.problems.first);
-  }
-}
-
 SourceProblem _problem(SsaRefusal refusal, String path) => SourceProblem(
   refusal.position?.path ?? path,
   refusal.position?.line ?? 1,
@@ -186,33 +153,22 @@ SourceProblem _problem(SsaRefusal refusal, String path) => SourceProblem(
 );
 
 Future<ExecutableBuild> _link(
-  (HirModule, EmitDart?, SourceProblem?) translated,
+  HirModule module,
   CompileOptions options,
   String identifier,
-  SsaExecutableContract? contract,
   AssetDemands? assets,
+  SourceProblem fallback,
 ) async {
-  final (object: code, :entry, :owned) = await _emit(
-    translated.$1,
-    options,
-    compiler: translated.$2,
-    contract: contract,
-    entry: entrySymbol,
-  );
   final image = linkNativeExecutable(
-    code,
+    await _emit(module, options),
     options.target,
-    entry: entry!,
+    entry: entrySymbol,
     identifier: identifier,
     namesFunctions: options.namesFunctions,
     assets: assets,
   );
-  return ExecutableBuild(image, linked: owned, fallback: translated.$3);
+  return ExecutableBuild(image, fallback);
 }
-
-bool _canFallBack(CompileFailure failure, SsaCodeContract? contract) =>
-    contract == null &&
-    failure.problems.every((p) => p.message.startsWith('Not supported yet: '));
 
 ObjectPlan _plan(
   SourceProgram program,
@@ -258,73 +214,50 @@ Future<LibraryBuild> buildLibrary(
   SsaObjectContract? ssaContract,
 }) async {
   NativeObject? object;
-  ObjectPlan? plan;
   SourceProblem? problem;
   late final LibraryInterface api;
-  LibraryBuild write(NativeObject code, int? linked, SourceProblem? fallback) =>
-      (
-        bytes: writeNativeLibrary(
-          code,
-          options.target,
-          kind,
-          name: name,
-          installName: installName,
-          namesFunctions: options.namesFunctions,
-        ),
-        header: api.header,
-        backend: _backend(linked),
-        fallback: fallback,
-      );
+  LibraryBuild write(NativeObject code) => (
+    bytes: writeNativeLibrary(
+      code,
+      options.target,
+      kind,
+      name: name,
+      installName: installName,
+      namesFunctions: options.namesFunctions,
+    ),
+    header: api.header,
+    backend: .of(problem),
+    fallback: problem,
+  );
   Future<bool> needsRuntime(SourceProgram source) async {
     api = libraryInterface(source, options.target);
-    plan = _plan(source, options);
+    final plan = _plan(source, options);
     try {
-      object = await plan!.library(api.entries, contract: ssaContract);
+      object = await plan.library(api.entries, contract: ssaContract);
       return false;
     } on SsaRefusal catch (refusal) {
       problem = _refused(
         refusal,
         path,
         'library',
-        strict: onlySsa || ssaContract?.allowsLegacy == false,
+        strict: onlySsa || ssaContract != null,
       );
       return true;
     }
   }
 
   final program = await loadProgram(path, sdk: sdk, needsRuntime: needsRuntime);
-  if (object case final code?) return write(code, null, null);
-  final (module, compiler, fallback) = await _translate(
-    plan!,
-    ssaContract,
-    problem,
-    ([linked]) => translateExports(
-      program,
-      api.entries,
-      target: options.target,
-      checksAssertions: options.checksAssertions,
-      linked: linked,
-    ),
+  if (object case final code?) return write(code);
+  final module = translateExports(
+    program,
+    api.entries,
+    target: options.target,
+    checksAssertions: options.checksAssertions,
   );
-  plan = null;
-  return Future.microtask(() async {
-    final (object: code, :owned, entry: _) = await _emit(
-      module,
-      options,
-      compiler: compiler,
-      contract: ssaContract,
-    );
-    return write(code, owned, fallback);
-  });
+  return Future.microtask(() async => write(await _emit(module, options)));
 }
 
-Future<EmittedCode> _emit(
-  HirModule module,
-  CompileOptions options, {
-  EmitDart? compiler,
-  SsaCodeContract? contract,
-  String? entry,
-}) {
+Future<NativeObject> _emit(HirModule module, CompileOptions options) {
   final optimizesLowering = options.optimizations.contains(
     Optimization.foldLir,
   );
@@ -337,8 +270,5 @@ Future<EmittedCode> _emit(
       sharesDispatch: optimizesLowering,
     ),
     target: options.target,
-    compiler: compiler,
-    contract: contract,
-    entry: entry,
   );
 }

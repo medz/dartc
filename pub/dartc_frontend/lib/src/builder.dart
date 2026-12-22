@@ -23,11 +23,15 @@ final class _Block(final BlockId id, final List<ValueId> parameters) {
 
 final class _Builder(
   final ExecutableElement element,
-  final bool executable,
   final _Request request,
   final LibraryMir sources,
 ) {
   _Objects get objects => sources._objects;
+
+  /// Only a command has general words, text and a way to report an error. A
+  /// C library that needs one of them is refused.
+  bool get executable => sources.entry != null;
+
   final _cells = <Element, ({ValueId area, int slot, bool heap})>{};
   _Callback? _callback;
   late final _handles = <Element, _Callback>{};
@@ -56,7 +60,6 @@ final class _Builder(
   List<VariableElement?>? _retained;
   late final _Instances _receiverKind;
   var _types = const <_Kind>[];
-  bool _managed = false;
   late final ValueId _this;
   final _blocks = <_Block>[];
   late _Block _current;
@@ -95,7 +98,7 @@ final class _Builder(
         if (!_statement(block)) {
           at = body;
           if (!_void &&
-              !(_inspects &&
+              !(executable &&
                   element.library.typeSystem.isNullable(element.returnType))) {
             throw const _OutsideSlice();
           }
@@ -110,7 +113,6 @@ final class _Builder(
 
   void _parameters(List<_Kind> types) {
     _types = types;
-    _managed = !sources._closed && types.contains(_Value.managed);
     _current = _block(types.length);
     final offset =
         _hasReceiver(element) ||
@@ -153,7 +155,7 @@ final class _Builder(
         ],
         signature:
             signature ??
-            _callSignature(element, _types, closed: sources._closed),
+            _callSignature(element, _types, executable: executable),
       );
 
   void _return(Expression expression) {
@@ -164,22 +166,12 @@ final class _Builder(
     final kind = _kind(expression);
     // The open/closed state of a library belongs to this activation.
     if (kind == _Value.nativeLibrary) throw const _OutsideSlice();
-    if (_managed && _representation(element.returnType) == .managed) {
-      if (kind != _Value.managed &&
-              kind is! _Instances &&
-              kind != _Value.nullValue ||
-          !element.library.typeSystem.isSubtypeOf(
-            expression.staticType!,
-            element.returnType,
-          )) {
-        throw const _OutsideSlice();
-      }
-    } else if (_returned(element) == _Value.function) {
+    if (_returned(element) == _Value.function) {
       if (kind is! _Functions ||
           kind.targets.singleOrNull != closures.factory(element)) {
         throw const _OutsideSlice();
       }
-    } else if (_inspects &&
+    } else if (executable &&
         (_returned(element) == _Value.managed ||
             expression.staticType is DynamicType && _representable(kind))) {
       final arg = _evaluated(expression, element.returnType);
@@ -196,7 +188,7 @@ final class _Builder(
       _Value.stringList,
     }.contains(_returned(element))) {
       // Callers read a returned list by its declared element type.
-      final list = _inspects ? _listOf(element.returnType) : null;
+      final list = executable ? _listOf(element.returnType) : null;
       if (kind == null ||
           !_assignable(element.returnType, kind) ||
           list != null && kind != list) {
@@ -205,7 +197,7 @@ final class _Builder(
     } else if (kind != _returned(element)) {
       throw const _OutsideSlice();
     }
-    _exit(_expression(expression, passing: true));
+    _exit(_expression(expression));
   }
 
   void _finishVoid() => _exit(_define(NullLiteral()));
@@ -272,7 +264,7 @@ final class _Builder(
         if (!exits) _lastUses(start);
         _retained?.length = start;
         return exits;
-      case FunctionDeclarationStatement() when _inspects:
+      case FunctionDeclarationStatement() when executable:
         // A local function uses this activation's context at each reference.
         return false;
       case VariableDeclarationStatement(:final variables):
@@ -297,8 +289,7 @@ final class _Builder(
       case ContinueStatement(:final target):
         return _leave(target, breaking: false);
       case ExpressionStatement(:final expression):
-        // Discarding an expression never inspects its result word.
-        _expression(expression, passing: true);
+        _expression(expression);
         return false;
       case IfStatement(caseClause: null):
         return _if(statement);
@@ -332,48 +323,38 @@ final class _Builder(
     );
   }
 
-  /// A managed word can flow through edges and returns. Operations that
-  /// inspect a value must first know its representation.
-  ValueId _expression(Expression node, {bool passing = false}) {
-    if (_managed && _kind(node) == _Value.managed) {
-      if (!passing) throw const _OutsideSlice();
-      if (node is ParenthesizedExpression) {
-        return _expression(node.expression, passing: true);
+  ValueId _expression(Expression node) => _building(node, () {
+    if (_byteLists.isNotEmpty && node is! SimpleIdentifier) {
+      if (_byteExpression(node) case final value?) return value;
+    }
+    if (executable) {
+      if (node == _tested?.source) return _tested!.value;
+      if (_firstGuard(node) case final source?) {
+        return _shorted(node, source);
+      }
+      if (_stringExpression(node) case final value?) return value;
+      if (_listExpression(node) case final value?) return value;
+    }
+    if (_argumentAccess(node) case final access?) {
+      return _readArgument(access);
+    }
+    if (_parsedArgument(node) case final text?) return _parseArgument(text);
+    if (executable) {
+      if (_watches != null) {
+        if (_watchAccess(node) case final value?) return value;
+      }
+      if (node is MethodInvocation) {
+        if (_stderrLine(node) case final value?) return value;
       }
     }
-    return _building(node, () {
-      if (_byteLists.isNotEmpty && node is! SimpleIdentifier) {
-        if (_byteExpression(node) case final value?) return value;
-      }
-      if (_inspects) {
-        if (node == _tested?.source) return _tested!.value;
-        if (_firstGuard(node) case final source?) {
-          return _shorted(node, source);
-        }
-        if (_stringExpression(node) case final value?) return value;
-        if (_listExpression(node) case final value?) return value;
-      }
-      if (_argumentAccess(node) case final access?) {
-        return _readArgument(access);
-      }
-      if (_parsedArgument(node) case final text?) return _parseArgument(text);
-      if (_inspects && executable) {
-        if (_watches != null) {
-          if (_watchAccess(node) case final value?) return value;
-        }
-        if (node is MethodInvocation) {
-          if (_stderrLine(node) case final value?) return value;
-        }
-      }
-      if (sources.foreign != null) {
-        if (_foreignExpression(node) case final value?) return value;
-      }
-      if (_floatingRemainder(node) case (final fn, final x, final y)) {
-        return _define(NumericCall(fn, [_asDouble(x), _asDouble(y)]));
-      }
-      return _expressionBody(node);
-    });
-  }
+    if (sources.foreign != null) {
+      if (_foreignExpression(node) case final value?) return value;
+    }
+    if (_floatingRemainder(node) case (final fn, final x, final y)) {
+      return _define(NumericCall(fn, [_asDouble(x), _asDouble(y)]));
+    }
+    return _expressionBody(node);
+  });
 
   ValueId _primary(Expression node) => switch (node) {
     ListLiteral() => _listLiteral(node),
@@ -403,7 +384,7 @@ final class _Builder(
     PrefixedIdentifier(
       identifier: SimpleIdentifier(element: final GetterElement get),
     ) when get.enclosingElement is LibraryElement && _directBinding(node) =>
-      _inspects && get.variable.isConst
+      executable && get.variable.isConst
           ? _constant(get.variable.computeConstantValue(), _kind(node))
           : _read(get),
     AssignmentExpression(:final leftHandSide, :final rightHandSide)
@@ -434,7 +415,7 @@ final class _Builder(
       :final argumentList,
       typeArguments: null,
     )
-        when _inspects && name.element is LocalFunctionElement =>
+        when executable && name.element is LocalFunctionElement =>
       _invokeFunction(name, argumentList),
     MethodInvocation(
       :final realTarget,
@@ -490,13 +471,10 @@ final class _Builder(
   }
 
   ValueId _libraryExpression(Expression node) => switch (node) {
-    SimpleStringLiteral(:final value) =>
-      _inspects ? _stringConstant(value) : _define(StringLiteral(value)),
-    AdjacentStrings() ||
-    StringInterpolation() when _inspects => _composedString(node),
+    SimpleStringLiteral(:final value) => _stringConstant(value),
+    AdjacentStrings() || StringInterpolation() => _composedString(node),
     ast.NullLiteral() => _define(NullLiteral()),
     BooleanLiteral(:final value) => _define(IntLiteral(value ? 1 : 0)),
-    StringInterpolation(:final elements) => _interpolation(elements),
     AssignmentExpression(
       leftHandSide: SimpleIdentifier(),
       :final rightHandSide,

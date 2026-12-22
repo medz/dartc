@@ -2,6 +2,6 @@
 library;
 
 export 'src/emit/code.dart';
-export 'src/emit/emit.dart' show EmittedCode, emitCode;
+export 'src/emit/emit.dart' show emitCode;
 export 'src/emit/stack_maps.dart' show ThrowTarget;
 export 'src/emit/unsupported.dart';

@@ -40,7 +40,7 @@ enum Neon(final int opcode) {
 
 /// A64 instructions on physical registers. X and SIMD registers are each
 /// numbered from zero. Memory displacements and code positions are in bytes.
-final class Arm64Assembler([super.calls]) extends Assembler {
+final class Arm64Assembler() extends Assembler {
   static const frame = a64.frame, stack = a64.sp;
   final _words = CodePages();
   final _branches = <(int, CodeLabel, int)>[];
@@ -54,31 +54,15 @@ final class Arm64Assembler([super.calls]) extends Assembler {
 
   @override
   Assembly finish([Map<String, int> symbols = const {}]) {
-    var layout = CallLayout.expand(this, _words, symbols, _refs, x64: false);
-    if (layout != null) {
-      final at = layout.offset;
-      for (final (pc, label, bits) in _branches) {
-        if (((at(label.offset) - at(pc)) >> 2).bitLength >= bits) {
-          layout = null;
-          break;
-        }
-      }
-    }
-    final words = layout?.code ?? _words;
-    int position(int pc) => layout?.offset(pc) ?? pc;
-    for (final (at, label, bits) in _branches) {
-      final pc = position(at);
-      final distance = (position(label.offset) - pc) >> 2;
+    for (final (pc, label, bits) in _branches) {
+      final distance = (label.offset - pc) >> 2;
       if (distance.bitLength >= bits) {
-        throw RangeError('Branch at $at cannot reach ${label.offset}.');
+        throw RangeError('Branch at $pc cannot reach ${label.offset}.');
       }
-      words.setWord(
+      _words.setWord(
         pc,
-        words.readWord(pc) | distance.toUnsigned(bits) << (bits == 19 ? 5 : 0),
+        _words.readWord(pc) | distance.toUnsigned(bits) << (bits == 19 ? 5 : 0),
       );
-    }
-    if (layout != null) {
-      return layout.finish(words.bytes(), symbols, safepoints);
     }
     return Assembly(
       TextSection.take(_words.bytes(), symbols, _refs, safepoints),
@@ -99,10 +83,7 @@ final class Arm64Assembler([super.calls]) extends Assembler {
     noteLiteral(d, value);
   }
 
-  void mov(int d, int m) {
-    _emit(a64.move(d, m));
-    if (d != 31) noteResultMove(offset - 4, d, m);
-  }
+  void mov(int d, int m) => _emit(a64.move(d, m));
 
   void add(int d, int n, int m) => _emit(a64.addRegisters(d, n, m));
   void sub(int d, int n, int m) => _emit(a64.subRegisters(d, n, m));
@@ -268,10 +249,8 @@ final class Arm64Assembler([super.calls]) extends Assembler {
 
   void load(int t, int n, int offset, {bool float = false}) =>
       _emit(a64.loadWord(float ? t + a64.d0 : t, n, _scaled(.i64, offset)));
-  void store(int t, int n, int offset, {bool float = false}) {
-    _emit(a64.store(float ? t + a64.d0 : t, n, _scaled(.i64, offset)));
-    noteResultStore(this.offset - 4, n, offset);
-  }
+  void store(int t, int n, int offset, {bool float = false}) =>
+      _emit(a64.store(float ? t + a64.d0 : t, n, _scaled(.i64, offset)));
 
   static bool pairReaches(int offset) =>
       offset % 8 == 0 && offset >= -512 && offset < 512;
@@ -340,7 +319,6 @@ final class Arm64Assembler([super.calls]) extends Assembler {
       t = scratch;
     }
     _emit(a64.storeSized(t, n, width.bytes, scaled) | _bank(width));
-    if (width.bytes == 8) noteResultStore(this.offset - 4, n, offset);
   }
 
   void neon(Neon op, int d, int n, [int m = 0]) =>
@@ -386,7 +364,6 @@ final class Arm64Assembler([super.calls]) extends Assembler {
   void clearExclusive() => _emit(0xd5033f5f);
 
   void call(String symbol) {
-    noteRequest(symbol, 1, 0, 4);
     _refs.add(Relocation(offset, .call26, symbol));
     _emit(a64.call(0));
   }

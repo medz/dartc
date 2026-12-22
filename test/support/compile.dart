@@ -1,6 +1,6 @@
-/// Builds programs with the `pub/` compiler alone, or with both compilers as
-/// the command does by default for co19's mixed run. Until `pub/` builds dartc,
-/// it reaches `pub/` through the wiring in `src/`, which only this file names.
+/// Builds programs with the `pub/` compiler alone, or as the command does by
+/// default. Until `pub/` builds dartc, it reaches `pub/` through the wiring in
+/// `src/`, which only this file names.
 library;
 
 import 'dart:io';
@@ -11,7 +11,6 @@ import 'package:dartc/compiler_api.dart';
 import 'package:dartc_compiler/driver.dart'
     show
         Backend,
-        Ownership,
         SsaExecutableContract,
         buildExecutable,
         packagedSdk,
@@ -25,7 +24,6 @@ export 'package:dartc/compiler_api.dart';
 export 'package:dartc_compiler/driver.dart'
     show
         Backend,
-        Ownership,
         SsaExecutableContract,
         SsaObjectContract,
         buildLibrary,
@@ -68,18 +66,15 @@ Future<String> build(
 }
 
 /// One worker owns a fixed co19 checkout, host SDK and package configuration.
-/// Only the two builds of the current entry share a checked program or errors.
 final class Co19Compiler() {
   SourceSnapshot? _analysis;
-  ({String path, SourceProgram Function() read})? _entry;
 
   Future<void> close() async {
-    _entry = null;
     await _analysis?.close();
     _analysis = null;
   }
 
-  Future<SourceProgram Function()> _read(String path) async {
+  Future<SourceProgram> _read(String path) async {
     final file = File(path).resolveSymbolicLinksSync();
     final analysis = _analysis ??= SourceSnapshot(
       file,
@@ -87,34 +82,27 @@ final class Co19Compiler() {
       File.fromUri((await Isolate.packageConfig)!).path,
     );
     try {
-      final program = await analysis.load(file);
-      return () => program;
-    } catch (error, stack) {
+      return await analysis.load(file);
+    } catch (error) {
       // Ordinary diagnostics leave the session usable. A parser crash can
       // leave a partial file that even dispose cannot read.
       if (error is! CompileFailure) _analysis = null;
-      // Errors on a Future cannot cross the two tests' error zones.
-      return () => Error.throwWithStackTrace(error, stack);
+      rethrow;
     }
   }
 
-  Future<({String executable, Backend backend, Ownership functions})> build(
+  Future<({String executable, Backend backend})> build(
     String path, {
-    required bool mixed,
+    required bool onlySsa,
   }) async {
-    if (_entry?.path != path) _entry = (path: path, read: await _read(path));
     final built = await buildExecutable(
       path,
       await _sdk,
       CompileOptions(target: target),
-      program: _entry!.read(),
-      onlySsa: !mixed,
+      program: await _read(path),
+      onlySsa: onlySsa,
     );
-    return (
-      executable: _written(built.bytes),
-      backend: built.backend,
-      functions: built.functions,
-    );
+    return (executable: _written(built.bytes), backend: built.backend);
   }
 }
 
@@ -125,50 +113,6 @@ String _written(Uint8List bytes) {
   final executable = '${directory.path}/program';
   writeProgram(bytes, executable);
   return executable;
-}
-
-/// Builds the program at [path] with both compilers: `pub/` builds at least
-/// the top-level functions named [bodies], and the existing compiler the rest.
-Future<String> buildMixed(
-  String path,
-  Set<String> bodies, {
-  Set<({String library, String name})> services = const {},
-  Set<(String, String)> callsToLegacy = const {},
-  Set<(String, String)> inlinedFromLegacy = const {},
-  Map<String, bool> guardedReservations = const {},
-  Set<String> calledFromLegacy = const {},
-  CompileOptions? options,
-}) async {
-  final library = Uri.file(File(path).absolute.path).toString();
-  final built = await buildExecutable(
-    path,
-    await _sdk,
-    options ?? CompileOptions(target: target),
-    program: await _fixtures?.load(File(path).resolveSymbolicLinksSync()),
-    contract: SsaExecutableContract(
-      requiredBodies: {
-        for (final name in bodies) (library: library, name: name),
-        ...services,
-      },
-      calledFromLegacy: {
-        for (final name in calledFromLegacy) (library: library, name: name),
-      },
-      callsToLegacy: {
-        for (final (from, to) in callsToLegacy)
-          ((library: library, name: from), (library: library, name: to)),
-      },
-      guardedReservations: {
-        for (final e in guardedReservations.entries)
-          (library: library, name: e.key): e.value,
-      },
-      inlinedFromLegacy: {
-        for (final (from, to) in inlinedFromLegacy)
-          ((library: library, name: from), (library: library, name: to)),
-      },
-      allowsLegacy: true,
-    ),
-  );
-  return _written(built.bytes);
 }
 
 /// Builds and runs the program at [path], which passes by exiting normally

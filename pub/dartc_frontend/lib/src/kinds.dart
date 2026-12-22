@@ -181,7 +181,7 @@ extension on _Builder {
   };
 
   _Kind? _kind(Expression node) {
-    if (_inspects) {
+    if (executable) {
       if (node == _tested?.source) return _tested!.kind;
       if (_firstGuard(node) != null) return _Value.managed;
       // Shortening adds null to the result. On the present edge the
@@ -229,9 +229,9 @@ extension on _Builder {
     _Shapes() => _narrow(stored, type),
     _Instances() => _promoted(stored, type),
     _Value.nullValue
-        when _inspects && element.library.typeSystem.isNonNullable(type) =>
+        when executable && element.library.typeSystem.isNonNullable(type) =>
       _precise(type),
-    _Value.managed when _inspects => _precise(type),
+    _Value.managed => _precise(type),
     _ => stored,
   };
 
@@ -257,17 +257,17 @@ extension on _Builder {
       methodName: SimpleIdentifier(name: 'toString'),
       argumentList: ArgumentList(arguments: []),
     )
-        when _inspects && _representable(_kind(source)) =>
+        when executable && _representable(_kind(source)) =>
       _Value.string,
     PrefixedIdentifier() ||
     PropertyAccess() ||
     IndexExpression() when _argumentAccess(node) != null => _Value.argument,
     ListLiteral() => _listShape(node),
     FunctionExpression()
-        when _inspects && _valueType(node.staticType) == null =>
+        when executable && _valueType(node.staticType) == null =>
       _functionKind(node),
     PostfixExpression(:final operand, :final operator)
-        when _inspects && operator.lexeme == '!' =>
+        when executable && operator.lexeme == '!' =>
       _nonNullKind(_kind(operand), node.staticType!),
     AssignmentExpression(:final rightHandSide, :final operator)
         when operator.lexeme == '=' =>
@@ -279,7 +279,7 @@ extension on _Builder {
         when _recordType(target.staticType) && _kind(target) is _Shapes =>
       _Value.integer,
     AsExpression(:final expression, :final type)
-        when _inspects && _representable(_kind(expression)) =>
+        when executable && _representable(_kind(expression)) =>
       _precise(type.type!),
     AsExpression(:final expression, :final type) => switch (_shapes(
       expression,
@@ -295,12 +295,6 @@ extension on _Builder {
     SuperExpression() when _hasReceiver(element) => _receiverKind,
     InstanceCreationExpression() => _instanceKind(node),
     FunctionExpressionInvocation() => _valueType(node.staticType),
-    MethodInvocation(methodName: SimpleIdentifier(element: final callee))
-        when (callee is TopLevelFunctionElement ||
-                callee is MethodElement && callee.isStatic) &&
-            _managed &&
-            _referenceEntry(callee as ExecutableElement, null) != null =>
-      _representation(callee.returnType),
     ConditionalExpression(:final thenExpression, :final elseExpression) =>
       _conditionalKind(thenExpression, elseExpression),
     _ => switch (_valueType(node.staticType)) {
@@ -309,7 +303,7 @@ extension on _Builder {
       _Value.instance => objects.declared(node.staticType!),
       _Value.weakHandle => _weakKind(node.staticType),
       _Value.list || _Value.stringList => _declaredList(node),
-      _Value.object when _inspects => _Value.managed,
+      _Value.object when executable => _Value.managed,
       final value => value,
     },
   };

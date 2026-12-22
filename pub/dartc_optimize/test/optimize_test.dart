@@ -350,7 +350,7 @@ void _prefixes() {
     ], Jump(Edge(b(1), [v(8), v(13), v(14)]))),
     BasicBlock(b(3), [], [(v(15), IntAdd(v(4), v(5)))], Return(v(15))),
   ]);
-  // The native runningSum fixture in test/crossing_test.dart compares both
+  // The native runningSum fixture in test/language/calls.dart compares both
   // target forms to a scalar result, including the last partial group.
   final grouped = loop.optimize(addShift: 3);
   expect(grouped.blocks, hasLength(6));

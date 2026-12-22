@@ -5,29 +5,6 @@ import 'package:dartc_object/dartc_object.dart' show Safepoint;
 import 'package:test/test.dart';
 
 void main() {
-  test('a cold entry still starts a fall-through fragment', () {
-    const v = ValueId.new, b = BlockId.new;
-    final fn = LirFunction(
-      (library: 'example', name: 'store'),
-      [
-        BasicBlock(
-          b(0),
-          [v(0), v(1)],
-          [(v(2), StoreWord(v(0), v(1), .word))],
-          Jump(Edge(b(1))),
-          cold: true,
-        ),
-        BasicBlock(b(1), [], [
-          (v(3), StoreWord(v(0), v(1), .word, 8)),
-        ], Jump(Edge(b(2)))),
-        BasicBlock(b(2), [], [], Return(v(1))),
-      ],
-    );
-    final plan = RegisterAllocation(fn, _bank);
-    expect(plan.canFallThrough, isTrue);
-    expect(plan.fallThroughOrder(), fn.blocks);
-  });
-
   test(
     'a back edge can reclaim the sum after its last use on this path',
     _lastUse,

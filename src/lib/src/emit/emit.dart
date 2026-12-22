@@ -13,23 +13,17 @@ import 'stack_maps.dart';
 import 'support.dart';
 import 'x64/machine.dart';
 
-typedef EmittedCode = ({NativeObject object, String? entry, int owned});
-
-/// Emit the caller first so its relocations select the Dart functions.
-Future<EmittedCode> emitCode(
+/// Emits [module], then the services of its heap.
+Future<NativeObject> emitCode(
   LirModule module, {
   Target target = .macosArm64,
-  EmitDart? compiler,
-  String? entry,
-  SsaCodeContract? contract,
 }) async {
   late final verifier = LirVerifier();
   final support = Support();
   final armStubs = <String, int>{}, isolate = module.isolate;
-  final calls = compiler?.sites(() => module.heap, isolate.offsets);
   final machine = switch (target.architecture) {
-    .arm64 => Arm64Machine(Arm64Assembler(calls), armStubs),
-    .x64 => X64Machine(X64Assembler(calls)),
+    .arm64 => Arm64Machine(Arm64Assembler(), armStubs),
+    .x64 => X64Machine(X64Assembler()),
   };
   machine.isolated = isolate.offsets;
   final functions = <String, int>{textSymbol: 0};
@@ -57,25 +51,16 @@ Future<EmittedCode> emitCode(
   if (code.finalOffset case final offset?) {
     _relocate(offset, targets, places);
   }
-  final selected = await compiler?.call(
-    code.text,
-    isolated: isolate.offsets,
-    heap: module.heap,
-    contract: contract,
-  );
-  if (selected != null) externals.addAll(selected.imports);
   final image = assembleProgram(
     target,
-    (fragments: selected?.fragments ?? [], imports: externals),
-    entry: entry,
+    (fragments: [], imports: externals),
     prefix: code.text,
     heap: module.heap,
-    contract: contract,
     isolated: isolate.offsets,
     anchor: textSymbol,
   );
   final referenced = code.text.relocations.map((r) => r.symbol);
-  final object = NativeObject(
+  return NativeObject(
     image.text,
     externals: externals,
     constants: _constants(module, referenced, targets, places)
@@ -87,7 +72,6 @@ Future<EmittedCode> emitCode(
     textSymbol: textSymbol,
     exports: {for (final name in module.exports.keys) name: _exported(name)},
   );
-  return (object: object, entry: image.entry, owned: image.owned);
 }
 
 /// Updates code addresses after the assembler has chosen branch widths.

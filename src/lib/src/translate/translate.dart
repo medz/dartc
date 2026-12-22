@@ -17,14 +17,12 @@ HirModule translateProgram(
   Target target = .macosArm64,
   bool checksAssertions = false,
   Reasons? reasons,
-  ssa.DartLibrary? linked,
   ssa.AssetDemands? assets,
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
   reasons: reasons,
-  linked: linked,
   assets: assets,
 ).translate();
 
@@ -55,10 +53,8 @@ HirModule translateExports(
   List<CExport<SourceUnit>> entries, {
   required Target target,
   required bool checksAssertions,
-  ssa.DartLibrary? linked,
 }) => ProgramTranslator(
   program,
   target,
   checksAssertions: checksAssertions,
-  linked: linked,
 ).translateExports(entries);

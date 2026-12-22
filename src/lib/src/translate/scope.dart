@@ -4,7 +4,6 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/native.dart';
-import 'package:dartc_driver/dartc_driver.dart' as ssa;
 
 import 'builder.dart';
 import 'captures.dart';
@@ -34,11 +33,6 @@ final class GlobalVariable(
 ///
 /// Asking for something makes it part of the program.
 abstract interface class ProgramScope() {
-  /// What this program links from code compiled by `pub/`.
-  ssa.DartLibrary? get linked;
-
-  /// The functions compiled elsewhere that C calls as they are.
-
   /// A top-level or static function, or null if the SDK declares it.
   HirFunction? functionOf(ExecutableElement element);
 

@@ -250,10 +250,7 @@ final class _BodyCopy(
       if (_policy.decidesTypes) {
         if (_emitter.answerOf(call) case final answer?) return answer;
       }
-      final target = call.target;
-      if (target is HirFunction) {
-        return _callFor(call, target, ending);
-      }
+      return _callFor(call, call.target, ending);
     }
     return _make(call, ending);
   }

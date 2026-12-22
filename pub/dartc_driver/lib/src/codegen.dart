@@ -9,7 +9,6 @@ final class _Codegen(
   required bool? verifiesSsa,
 }) {
   final symbols = <Declaration, String>{};
-  final imports = <Declaration, String>{};
   final _literals = <StringData, String>{};
   Map<String, ConstantData> constants = const {};
   GeneralTags? general;
@@ -87,14 +86,13 @@ final class _Codegen(
       libraries.add(name);
       return name;
     }
-    return symbols[id] ?? imports[id] ?? _serviceSymbol(id);
+    return symbols[id] ?? _serviceSymbol(id);
   };
 
   Fragment Function(LirFunction) _emitter(
     Map<Declaration, int>? legal,
     InitialGrant? grant,
     String Function(Declaration) symbol,
-    Map<String, int> isolated,
     bool hostLinked,
     bool frameRoots,
   ) => (lir) {
@@ -105,7 +103,6 @@ final class _Codegen(
       lir,
       symbol(lir.declaration),
       symbol,
-      isolated: isolated,
       hostLinked: hostLinked,
       frameRoots: frameRoots,
     );
@@ -124,24 +121,18 @@ final class _Codegen(
     SsaCodeContract? contract,
     bool persistent = false,
     _Arguments mode = .unused,
-    bool open = false,
     bool everyAllocation = false,
     bool transfers = false,
-    Map<String, int> isolated = const {},
     bool hostLinked = false,
     _ExportPlan? exports,
     _Callbacks? callbacks,
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
-    final heapCalls = usesHeap
-        ? _heapCalls(prepared, imports: imports.keys)
-        : noHeapCalls;
-    if (open) _verifyPrepared(prepared.values);
+    final heapCalls = usesHeap ? _heapCalls(prepared) : noHeapCalls;
     final (scheduled, helpers) = _parallelize(
       prepared,
       roots.followedBy(contract?.requiredBodies ?? const []),
       transfers: transfers,
-      open: open,
       persistent: persistent,
     );
     if (!identical(scheduled, prepared)) prepared.clear();
@@ -149,21 +140,21 @@ final class _Codegen(
       scheduled,
       roots,
       persistent ? heapCalls : noHeapCalls,
-      command: persistent && !open,
-      analyze: !open && !everyAllocation,
+      command: persistent,
+      analyze: !everyAllocation,
       batch: !usesHeap && helpers.isEmpty,
       mode: mode,
     );
     final legal = _entryArities(arities, exports);
     final libraries = helpers.isEmpty
         ? <String>{}
-        : _workerImports(transfers, persistent, open);
+        : _workerImports(transfers, persistent);
     final symbol = _resolver(libraries, exports);
 
     // A native caller can interrupt the register chain at any depth. Use
     // the same slot convention throughout a reentrant image.
     final suspends = heapCalls.collecting.contains(suspendNative);
-    final emit = _emitter(legal, grant, symbol, isolated, hostLinked, suspends);
+    final emit = _emitter(legal, grant, symbol, hostLinked, suspends);
 
     LirFunction lower(MirFunction body) {
       final lir =
@@ -248,7 +239,6 @@ final class _Codegen(
   void _prepare(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
-    bool closed = true,
     Set<Declaration> returningEntries = const {},
   }) {
     final pending = roots.toList();
@@ -262,20 +252,20 @@ final class _Codegen(
       final body = bodies[declaration]!;
       final next = leaves?.inline(body, maxValues: _maxMirValues) ?? body;
       if (!identical(next, body)) {
-        _verifyMir(next, .libraryOptimization, closed: closed);
+        _verifyMir(next, .libraryOptimization, closed: true);
       }
       final optimized = simplifies
           ? next.optimize(addShift: target.architecture == .arm64 ? 63 : 3)
           : next;
       if (!identical(next, optimized)) {
-        _verifyMir(optimized, .functionOptimization, closed: closed);
+        _verifyMir(optimized, .functionOptimization, closed: true);
       }
       reached[declaration] = optimized;
       pending.addAll(next.callees.where(bodies.containsKey));
     }
     bodies.removeWhere((id, _) => !reached.containsKey(id));
     bodies.addAll(reached);
-    if (!closed || !simplifies) return;
+    if (!simplifies) return;
     final folded = LeafInliner(bodies)
         .inlineDifferences(maxValues: _maxMirValues);
     if (folded.isEmpty) return;

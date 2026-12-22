@@ -4,6 +4,7 @@ import 'block.dart';
 import 'class.dart';
 import 'copy.dart';
 import 'instruction.dart';
+import 'module.dart';
 import 'value.dart';
 
 /// How functions that can be left in the middle are entered again.
@@ -17,7 +18,7 @@ final class const HirCoroutine({
   ///
   /// It gives its argument to their caller, and what they are entered with to
   /// them, unless that is an exception.
-  required final HirCallable suspend,
+  required final HirFunction suspend,
   required final HirField state,
   required final HirField frame,
 });

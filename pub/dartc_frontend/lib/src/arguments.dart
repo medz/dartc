@@ -59,7 +59,7 @@ extension on _Builder {
   }
 
   Never _callError(_ExceptionKind kind, String name) {
-    if (!_inspects) _raise(kind, _define(IntLiteral(0)));
+    if (!executable) _raise(kind, _define(IntLiteral(0)));
     _failedCheck(kind, name);
     throw const _Abrupt();
   }

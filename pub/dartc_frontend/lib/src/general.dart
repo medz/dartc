@@ -25,10 +25,6 @@ extension on _Builder {
   // bits across integer and floating-point register banks.
   ValueId _double(double n) => _define(IntLiteral(_doubleBits(n)));
 
-  /// A closed program can inspect a general word. An open one only passes
-  /// it on, since the other compiler's objects have their own layouts.
-  bool get _inspects => sources._closed;
-
   /// [value] of [kind] as one general word. Every class whose instances
   /// become general joins the classes that the dispatchers cover.
   ValueId _toGeneral(ValueId value, _Kind? kind) {
@@ -38,13 +34,13 @@ extension on _Builder {
       case _Instances(:final classes):
         sources._generalClasses.addAll(classes);
         return value;
-      case _Value.floating when _inspects:
+      case _Value.floating when executable:
         sources._generalScalars.add(.floating);
         return _define(ToGeneral(value, .floating, boxTag: _tags.floating));
-      case _Value.integer when _inspects:
+      case _Value.integer when executable:
         sources._generalScalars.add(.integer);
         return _define(ToGeneral(value, .integer, boxTag: _tags.integer));
-      case _Value.boolean when _inspects:
+      case _Value.boolean when executable:
         sources._generalScalars.add(.boolean);
         return _define(ToGeneral(value, .boolean));
       default:
@@ -53,7 +49,7 @@ extension on _Builder {
   }
 
   ValueId _general(Expression node) =>
-      _toGeneral(_expression(node, passing: true), _kind(node));
+      _toGeneral(_expression(node), _kind(node));
 
   /// The word of a general value already known to have [kind].
   ValueId _fromGeneral(ValueId value, _Kind kind) => switch (kind) {
@@ -95,7 +91,7 @@ extension on _Builder {
   /// Whether a general word holds an instance of [type]. Only the closed
   /// program's classes can have instances, so the test lists every one.
   ValueId _isGeneral(ValueId value, DartType type) {
-    if (!_inspects) throw const _OutsideSlice();
+    if (!executable) throw const _OutsideSlice();
     type = type.extensionTypeErasure;
     final system = element.library.typeSystem;
     final provider = element.library.typeProvider;
@@ -135,7 +131,7 @@ extension on _Builder {
         type.isDartCoreObject && type.nullabilitySuffix != .none) {
       return arg;
     }
-    if (!_inspects || !_representable(kind)) throw const _OutsideSlice();
+    if (!executable || !_representable(kind)) throw const _OutsideSlice();
     final word = _toGeneral(arg.value, kind);
     _require(_isGeneral(word, type), .typeError, 'TypeError');
     final to = _precise(type);
@@ -154,9 +150,9 @@ extension on _Builder {
   ) {
     final kind = _kind(rhs);
     if (kind == null) throw const _OutsideSlice();
-    final value = _expression(rhs, passing: true);
+    final value = _expression(rhs);
     final _Argument arg = (name: null, kind: kind, value: value);
-    if (_inspects && _representable(kind)) {
+    if (executable && _representable(kind)) {
       return (
         result: value,
         checked: _checked(type, arg, source: rhs.staticType),
@@ -177,9 +173,9 @@ extension on _Builder {
       () => _stringConstant('false'),
     ),
     _Value.nullValue => _stringConstant('null'),
-    _Instances(classes: [final c], nullable: false) when _inspects =>
+    _Instances(classes: [final c], nullable: false) when executable =>
       _instanceText(c, value),
-    _Value.managed || _Instances() when _inspects => _generalCall(
+    _Value.managed || _Instances() when executable => _generalCall(
       _toStringGeneral,
       [_toGeneral(value, kind)],
     ),
@@ -207,8 +203,8 @@ extension on _Builder {
     bool inverted = false,
   }) {
     final a = _kind(left), b = _kind(right);
-    final x = _expression(left, passing: true);
-    final y = _expression(right, passing: true);
+    final x = _expression(left);
+    final y = _expression(right);
     final ValueId equal;
     if (a == _Value.floating && b == _Value.floating) {
       equal = _define(DoubleEquals(x, y));
@@ -238,7 +234,7 @@ extension on _Builder {
           ? _define(IntLiteral(0))
           : _define(IsNull(other.$1));
     } else {
-      if (!_inspects) throw const _OutsideSlice();
+      if (!executable) throw const _OutsideSlice();
       equal = _generalCall(_equalsGeneral, [
         _toGeneral(x, a),
         _toGeneral(y, b),
@@ -252,20 +248,18 @@ extension on _Builder {
 
 extension on _Builder {
   bool _comparesGeneral(Expression left, Expression right) {
-    if (!_inspects && !_managed) return false;
-    final a = _kind(left), b = _kind(right);
-    return _inspects
-        ? _representable(a) && _representable(b)
-        : _managedAndNull(a, b);
+    return executable &&
+        _representable(_kind(left)) &&
+        _representable(_kind(right));
   }
 
   /// [If-null expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16337-L16344)
   ValueId _ifNull(BinaryExpression node) {
     final kind = _kind(node), first = _kind(node.leftOperand);
     if (kind == null || !_representable(first)) throw const _OutsideSlice();
-    final left = _expression(node.leftOperand, passing: true);
+    final left = _expression(node.leftOperand);
     ValueId fallback() => _convert(
-      _expression(node.rightOperand, passing: true),
+      _expression(node.rightOperand),
       _kind(node.rightOperand),
       kind,
     );
@@ -322,10 +316,10 @@ extension on _Builder {
   /// An unboxed scalar is already non-null, even if its bits are zero.
   ValueId _nonNull(Expression operand, DartType result) {
     final kind = _kind(operand);
-    if (kind is! _Instances && !(_inspects && _representable(kind))) {
+    if (kind is! _Instances && !(executable && _representable(kind))) {
       throw const _OutsideSlice();
     }
-    final value = _expression(operand, passing: true);
+    final value = _expression(operand);
     if (kind is _Instances ||
         kind == _Value.managed ||
         kind == _Value.nullValue) {
@@ -336,8 +330,7 @@ extension on _Builder {
         : value;
   }
 
-  ValueId _textOf(Expression node) =>
-      _stringOf(_expression(node, passing: true), _kind(node));
+  ValueId _textOf(Expression node) => _stringOf(_expression(node), _kind(node));
 
   /// [Constant expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L8660-L8679)
   /// All parts of a constant string participate in its identity.
@@ -403,7 +396,6 @@ extension on _Builder {
   };
 
   ValueId _expressionBody(Expression node) => switch (node) {
-    // An unboxed binary64 word needs no knowledge of a caller's heap.
     DoubleLiteral(:final value) => _double(value),
     IntegerLiteral(value: final n?) when _kind(node) == _Value.floating =>
       _double(n.toDouble()),
@@ -415,7 +407,7 @@ extension on _Builder {
     PrefixedIdentifier(
       identifier: SimpleIdentifier(element: final GetterElement get),
     )
-        when _inspects &&
+        when executable &&
             get.library.isDartCore &&
             get.variable.isConst &&
             get.returnType.isDartCoreDouble =>
@@ -450,7 +442,7 @@ extension on _Builder {
       _define(WordEquals(_expression(operand), _define(IntLiteral(0)))),
     IsExpression(:final expression, :final type, :final notOperator)
         when _kind(expression) == _Value.managed ||
-            _inspects &&
+            executable &&
                 const {
                   _Value.integer,
                   _Value.boolean,
@@ -463,7 +455,7 @@ extension on _Builder {
             _kind(expression) == _Value.floating =>
       _expression(expression),
     AsExpression(:final expression, :final type)
-        when _inspects && _representable(_kind(expression)) =>
+        when executable && _representable(_kind(expression)) =>
       _castGeneral(expression, type.type!),
     IsExpression(:final expression, :final type, :final notOperator) =>
       _typeOperation(expression, type.type!, inverted: notOperator != null),

@@ -73,7 +73,8 @@ Uint8List _command(ElfMachine machine, {bool raw = false}) {
       if (raw) _rawEntry(machine),
       body('.linuxEntry', '.linux.base', 23),
       body('finish', '.linux.sealTo', 42),
-    ], finalizer: 'finish'),
+    ]),
+    finalizer: 'finish',
     objects: {
       if (raw) ...{
         '.linux.relative': DataFragment(Uint8List(8), const {

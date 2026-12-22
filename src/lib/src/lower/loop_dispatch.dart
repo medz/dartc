@@ -33,13 +33,11 @@ Set<HirFunction> latchCallees(
 Iterable<(HirBlock, HirFunction)> _directCalls(HirFunction function) sync* {
   for (final block in function.blocks) {
     for (final instruction in block.instructions) {
-      if (instruction case HirCall(target: final HirFunction target)) {
+      if (instruction case HirCall(:final target)) {
         yield (block, target);
       }
     }
-    if (block.terminator case HirInvoke(
-      call: HirCall(target: final HirFunction target),
-    )) {
+    if (block.terminator case HirInvoke(call: HirCall(:final target))) {
       yield (block, target);
     }
   }

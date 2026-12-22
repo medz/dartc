@@ -40,7 +40,7 @@ final class const Memory._(
 
 /// x86-64 instructions with register numbers 0 to 15 in each bank.
 /// Local branch widths are chosen when all labels are bound.
-final class X64Assembler([super.calls]) extends Assembler {
+final class X64Assembler() extends Assembler {
   static const rax = 0, rcx = 1, rdx = 2, rbx = 3, rsp = 4, rbp = 5;
   static const rsi = 6, rdi = 7, r8 = 8, r9 = 9, r10 = 10, r11 = 11;
 
@@ -56,18 +56,8 @@ final class X64Assembler([super.calls]) extends Assembler {
 
   @override
   Assembly finish([Map<String, int> symbols = const {}]) {
-    final calls = CallLayout.expand(this, _bytes, symbols, _refs, x64: true);
-    final branches = calls == null
-        ? _branches
-        : [
-            for (final b in _branches)
-              _Branch(calls.offset(b.start), b.opcode, calls.label(b.label)),
-          ];
-    final layout = _Layout(branches);
-    final code = layout.encode(calls?.code ?? _bytes, branches);
-    if (calls != null) {
-      return calls.finish(code, symbols, safepoints, relax: layout.offset);
-    }
+    final layout = _Layout(_branches);
+    final code = layout.encode(_bytes, _branches);
     if (layout.growth == 0) {
       return Assembly(TextSection.take(code, symbols, _refs, safepoints));
     }
@@ -191,7 +181,6 @@ final class X64Assembler([super.calls]) extends Assembler {
   void mov(int d, int m) {
     final before = offset;
     _reg(0x89, m, d);
-    noteResultMove(before, d, m);
     if (keepLiteral(before, d)) {
       if (d == _dividend) _dividend = -1;
       if (d == rax) _dividend = m;
@@ -386,13 +375,8 @@ final class X64Assembler([super.calls]) extends Assembler {
 
   void load(int d, Memory at, {bool float = false}) =>
       _memory(float ? 0xf20f10 : 0x8b, d, at, wide: !float);
-  void store(int s, Memory at, {bool float = false}) {
-    final before = offset;
-    _memory(float ? 0xf20f11 : 0x89, s, at, wide: !float);
-    if (at.index == null && at._symbol == null) {
-      noteResultStore(before, at.base, at.offset);
-    }
-  }
+  void store(int s, Memory at, {bool float = false}) =>
+      _memory(float ? 0xf20f11 : 0x89, s, at, wide: !float);
 
   void loadWidth(Access width, int d, Memory at) {
     switch (width) {
@@ -482,7 +466,6 @@ final class X64Assembler([super.calls]) extends Assembler {
       _memory(0x87, value, address, wide: false);
 
   void call(String symbol) {
-    noteRequest(symbol, rsi, rax, 5);
     _byte(0xe8);
     _symbol(.call32, symbol);
   }

@@ -131,8 +131,6 @@ void main() {
 
 void _referenceTests() {
   test('RIP uses the end of the instruction', _relativeState);
-  test('a base folded into CMP must not escape on an outgoing edge', _bounds);
-  test('a guarded result is ready before its two field reads', _guardedSum);
   test('a reference walk can branch back to its own load', () {
     const fn = (library: 'test', name: 'walk');
     final f = WordBuilder(fn);
@@ -227,58 +225,6 @@ void _relativeState() {
   ]);
 }
 
-void _bounds() {
-  for (final escape in [false, true]) {
-    final f = WordBuilder((library: 'test', name: 'bounds'));
-    final b = f.block(1), yes = f.block(), no = f.block(), done = f.block(1);
-    final p = b.add(DataAddress('storage')), n = b.parameters.single;
-    final limit = b.add(LoadWord(p, .word, 24));
-    b.end = Branch(b.add(SignedLessI64(limit, n)), yes.edge(), no.edge());
-    yes.end = Jump(done.edge([escape ? p : yes.number(0)]));
-    no.end = Jump(done.edge([n]));
-    done.end = Return(done.parameters.single);
-    final code = inlineFragment(f.finish(), {'storage': 256})!.code;
-    // LEA RAX, [R15+256] and CMP RDI, [RAX+24] if the address escapes.
-    // Otherwise compare RDI directly with [R15+280]. JLE selects no.
-    final prefix = escape
-        ? [0x49, 0x8d, 0x87, 0, 1, 0, 0, 0x48, 0x3b, 0x78, 24, 0x7e]
-        : [0x49, 0x3b, 0xbf, 24, 1, 0, 0, 0x7e];
-    expect(code.take(prefix.length), prefix);
-  }
-}
-
-void _guardedSum() {
-  final f = WordBuilder((library: 'test', name: 'sum'));
-  final b = f.block(1), none = f.block(), read = f.block(), join = f.block(1);
-  final p = b.parameters.single;
-  b.end = Branch(b.add(EqualI64(p, b.number(0))), none.edge(), read.edge());
-  none.end = Jump(join.edge([none.number(0)]));
-  final x = read.add(LoadWord(p, .word, 8));
-  final y = read.add(LoadWord(p, .word, 16));
-  read.end = Jump(join.edge([read.add(AddI64(x, y))]));
-  join.end = Return(join.parameters.single);
-  final body = f.finish(signature: const CallSignature(references: {0}));
-  final code = inlineFragment(body, {})!.code;
-  // XOR EAX, EAX / TEST RDI, RDI / JE end / MOV and ADD through RDI.
-  expect(code, [
-    0x31,
-    0xc0,
-    0x48,
-    0x85,
-    0xff,
-    0x74,
-    8,
-    0x48,
-    0x8b,
-    0x47,
-    8,
-    0x48,
-    0x03,
-    0x47,
-    16,
-  ]);
-}
-
 void _pairedSum() {
   // The walk keeps its node past the link load, which leaves the address
   // intact; overwriting the node instead would keep a separate field load.
@@ -300,7 +246,7 @@ void _pairedSum() {
     step.end = Jump(test.edge([next, sum2, if (keep) node else next]));
     done.end = Return(done.parameters.single);
     final body = f.finish(signature: const CallSignature(references: {0}));
-    return inlineFragment(body, {})!.code;
+    return compileFunction(body, 'walk', (d) => d.name).code;
   }
 
   bool adds(List<int> code) => [

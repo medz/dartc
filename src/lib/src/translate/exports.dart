@@ -15,7 +15,7 @@ final class ExportTable(final ProgramScope _scope) {
   /// What does their work, by their names.
   Map<String, HirFunction> get functions => _functions;
 
-  /// Emits the remaining C adapters in the legacy calling convention.
+  /// Emits the C adapter of [export].
   void add(CExport<SourceUnit> export) {
     _functions[export.name] = _make(export, export.signature);
   }

@@ -25,8 +25,8 @@ Usage: dartc <source.dart> -o <output> [options]
   -D<name>=<value>     what fromEnvironment knows; also --define <name>=<value>
   --enable-asserts     check assertions
   --symbols            keep the names of functions for profilers and debuggers
-  --only-ssa           require output built entirely with SSA
-  --report-backend     report the actual backend after writing the output
+  --only-ssa           refuse a program that SSA cannot build completely
+  --report-backend     tell which compiler built the output, ssa or legacy
   --no-simplify-mir    disable optional SSA MIR optimization
   --parallel[=auto]    schedule independent SSA work on native threads
                        (experimental, off by default). Counts exclude the caller.

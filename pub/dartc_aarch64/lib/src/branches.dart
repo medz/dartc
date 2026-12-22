@@ -277,7 +277,6 @@ extension on FunctionEmitter {
       case Return(:final value):
         if (_allocation.tailCalls.contains(value)) return;
         _moveAll(_allocation.returnMoves(end));
-        if (fallThrough) return;
         if (_frameless) {
           _words.add(returnToLink);
         } else if (_epilogue case final shared?) {

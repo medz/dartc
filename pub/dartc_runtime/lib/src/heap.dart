@@ -127,45 +127,6 @@ final class HeapPlan(
     return layouts.any((c) => c.weak != null) ? _waiting + 8 : _budget + 8;
   }
 
-  /// Emit the same claim as the allocator for a fixed-size instance
-  /// whose whole payload fits one pair of stores. At the edge of the
-  /// run the caller still supplies both original arguments and roots.
-  /// [written] is the end of the prefix the caller writes immediately,
-  /// before it can read, publish or collect the new object.
-  LirFunction? claim(int bytes, int written) {
-    if (everyAllocation ||
-        _rootless ||
-        bytes != heapFormat.allocationSize(1) &&
-            bytes != heapFormat.allocationSize(2)) {
-      return null;
-    }
-    final f = WordBuilder(allocateInitialized);
-    final entry = f.block(2), fits = f.block(), slow = f.block()..cold = true;
-    final done = f.block(1);
-    final heap = entry.add(DataAddress(heapState));
-    final (cursor, _, _) = _claim(entry, fits, slow, heap, entry.number(bytes));
-    fits.add(StoreWord(cursor, entry.parameters.first, .word));
-    if (written < bytes) {
-      final zero = fits.number(0);
-      for (var at = written; at < bytes; at += 8) {
-        fits.add(InitializeWord(cursor, zero, at));
-      }
-    }
-    fits.end = Jump(done.edge([cursor]));
-    slow.end = Return(
-      slow.add(
-        CallDirect(
-          allocateInitialized,
-          entry.parameters,
-          collects: true,
-          signature: _returnsReference,
-        ),
-      ),
-    );
-    done.end = Return(done.parameters.single);
-    return f.finish(signature: _returnsReference);
-  }
-
   /// Native bodies use one cursor, mark set, work area and frame map. Callers
   /// with partially initialized instances require a zeroed payload.
   List<LirFunction> services(

@@ -65,7 +65,7 @@ Future<void> main(List<String> arguments) async {
   final archive = _sdkArchive();
   final command = await _writeCommandEntry(archive);
   stdout.writeln('Compiler entry ${command.path}');
-  await _buildCompiler(seed.path, command.path, output);
+  await _compile(seed.path, [command.path, '-o', output]);
   if (!release) return;
   final library = await _writeLibraryEntry(archive);
   for (final target in Target.values) {
@@ -89,7 +89,6 @@ Future<void> main(List<String> arguments) async {
     ]);
     await _compile(output, [
       command.path,
-      '--parallel',
       '--target=$label',
       '--symbols',
       '-o',
@@ -98,22 +97,6 @@ Future<void> main(List<String> arguments) async {
     final bundle = 'build/standalone/dartc-$label';
     await writeRelease(File(executable), File(shared), File('$bundle.tar.xz'));
     await File('$bundle.json').copy('$assets/dartc-$label.json');
-  }
-}
-
-/// Older seeds can build the new compiler but cannot yet generate its
-/// native workers. In that case let it rebuild itself once. The compiler
-/// replaces the output atomically, including when it is running.
-Future<void> _buildCompiler(String seed, String source, String output) async {
-  Future<bool> supports(String path) async {
-    final help = await Process.run(File(path).absolute.path, ['--help']);
-    return (help.stdout as String).contains('--parallel');
-  }
-
-  final enabled = await supports(seed);
-  await _compile(seed, [source, if (enabled) '--parallel', '-o', output]);
-  if (!enabled && await supports(output)) {
-    await _compile(output, [source, '--parallel', '-o', output]);
   }
 }
 

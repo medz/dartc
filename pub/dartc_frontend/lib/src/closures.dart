@@ -49,9 +49,7 @@ final class _Closures(final LibraryMir sources) {
   );
 
   bool traced(ExecutableElement e) =>
-      sources._closed &&
-      e is LocalFunctionElement &&
-      plan(_localOwner(e)).traced;
+      e is LocalFunctionElement && plan(_localOwner(e)).traced;
 
   _Target target(ExecutableElement element, [_Class? receiver]) =>
       _targets.putIfAbsent(
@@ -267,7 +265,7 @@ extension on _Builder {
   _Closures get closures => sources._closures;
 
   ValueId _newContext(_CapturePlan plan) {
-    if (_inspects && plan.traced) {
+    if (plan.traced) {
       return _define(
         NewInstance(
           closures.environment(plan),
@@ -278,7 +276,7 @@ extension on _Builder {
     }
     // One activation of main owns the scalar slots. A native listener
     // may still need them when main's stack frame has gone away.
-    if (_inspects && plan.owner == sources.entry && plan.native) {
+    if (plan.owner == sources.entry && plan.native) {
       return _define(StaticCall(callbackStorage, []));
     }
     return _define(NewCells(plan.slots.length));
@@ -304,7 +302,7 @@ extension on _Builder {
       if (_enclosingContext case final area?) _bindContext(plan, area);
     }
     final plan = closures.plan(element);
-    if (!_managed && _valueType(element.returnType) == _Value.function) {
+    if (_valueType(element.returnType) == _Value.function) {
       closures.factory(element);
       _context =
           _current.parameters[count +
@@ -365,7 +363,7 @@ extension on _Builder {
     }
     final (source, member) = _property(node);
     if (member.element case final LocalFunctionElement e
-        when _inspects &&
+        when executable &&
             (_localOwner(e) == element || _sibling(e)) &&
             closures.literals.containsKey(e)) {
       return _Functions([closures.target(e)]);
@@ -439,7 +437,7 @@ extension on _Builder {
   }
 
   ValueId _joined(Expression branch, _Kind? result) {
-    final value = _expression(branch, passing: result == _Value.managed);
+    final value = _expression(branch);
     if (result == _Value.managed) return _toGeneral(value, _kind(branch));
     if (result is _Shapes) return _represented(branch, value, result);
     if (_neverCompletes(branch)) throw const _OutsideSlice();

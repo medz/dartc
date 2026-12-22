@@ -221,7 +221,7 @@ extension on _Builder {
     if (node is BinaryExpression) {
       if (_compareLibraries(node) case final value?) return value;
     }
-    if (_inspects) {
+    if (executable) {
       final handle = _callbackAccess(node) ?? _finalizerPointer(node);
       if (handle != null) return handle;
     }

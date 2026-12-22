@@ -29,26 +29,24 @@ extension _BindingPlan on ObjectPlan {
         _code._verifyMir(value, .libraryOptimization, structured: true);
       }
     }
-    return _exposeMembers(products, closed: true);
+    return _exposeMembers(products);
   }
 
   Map<Declaration, MirFunction> _exposeMembers(
-    Map<Declaration, MirFunction> bodies, {
-    required bool closed,
-  }) {
+    Map<Declaration, MirFunction> bodies,
+  ) {
     final locals = LeafInliner(bodies).inlineMembers(
-      closed: closed,
       maxValues: _maxMirValues,
       initialized: {
         for (final e in _mir.initializers.entries)
           if (e.value.constant != null) e.key,
       },
     );
-    final private = _mir.classTags.values.toSet();
-    final captures = closed ? _mir.captureTags.toSet() : const <int>{};
+    final private = _mir.classTags.toSet();
+    final captures = _mir.captureTags.toSet();
     locals.updateAll((id, body) {
       final local = promoteCaptures(body, captures, maxValues: _maxMirValues);
-      final projected = !closed || _mir.generalTags == null
+      final projected = _mir.generalTags == null
           ? local
           : projectGeneralWords(local, locals, (s) => _mir.constants[s]?.tag);
       final f = promotePrivateFields(projected, private);
@@ -57,7 +55,7 @@ extension _BindingPlan on ObjectPlan {
       }
       return f;
     });
-    if (closed && _mir.generalTags != null) {
+    if (_mir.generalTags != null) {
       final strings = LeafInliner(locals);
       locals.updateAll((_, body) {
         var available = _uncheckedStackBytes;

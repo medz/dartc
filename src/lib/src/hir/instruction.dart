@@ -4,6 +4,7 @@ import 'package:dartc_compiler/simd.dart';
 import 'class.dart';
 import 'global.dart';
 import 'machine.dart';
+import 'module.dart';
 import 'value.dart';
 
 /// An operation executed in order inside a block.
@@ -386,7 +387,7 @@ final class HirHasClass(
 }
 
 /// Calls [target] with one argument for each of its parameters.
-final class HirCall(final HirCallable target, Iterable<HirValue> arguments)
+final class HirCall(final HirFunction target, Iterable<HirValue> arguments)
     extends HirCalling {
   final List<HirValue> arguments = .unmodifiable(arguments);
   @override

@@ -1,5 +1,5 @@
-// Both compilers share tags and field offsets. An enum can implement a
-// user interface without being one of the numbered source classes.
+// An enum can implement a user interface without being one of the numbered
+// source classes, and a store must reach a reader through another name.
 
 abstract class Shape() {
   int area();

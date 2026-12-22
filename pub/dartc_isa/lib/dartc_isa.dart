@@ -4,8 +4,6 @@ import 'package:dartc_object/dartc_object.dart';
 
 import 'allocation.dart' show ManagedFrame;
 
-part 'call_layout.dart';
-
 /// A position in one instruction stream, bound once, in bytes.
 final class CodeLabel() {
   late final int _offset;
@@ -21,48 +19,7 @@ final class Assembly(
 
 /// A stream of selected instructions with physical register operands.
 /// Targets expose their own arithmetic, conditions and addressing modes.
-abstract base class Assembler([final NativeCalls? calls]) {
-  final _requests = <int, _Request>{};
-  _Request? _pending;
-
-  /// A bound label invalidates the literal. Never infer a byte count
-  /// from an instruction elsewhere in the stream or from another edge.
-  void noteRequest(String symbol, int sizeRegister, int result, int length) {
-    final service = calls?.reservation;
-    if (service != null && service.symbol == symbol) {
-      if (literalOf(sizeRegister) case final bytes?) {
-        _pending = _requests[offset] = _Request(
-          bytes,
-          offset + length,
-          result,
-          service.payload,
-        );
-      }
-    }
-  }
-
-  /// A gap means some intervening instruction may have accessed or
-  /// published the object. No proof crosses a call, branch or bound label.
-  void noteResultMove(int before, int destination, int source) {
-    final r = _pending;
-    if (r == null || before != r.next || source != r.base) return;
-    r.base = destination;
-    r.next = offset;
-  }
-
-  void noteResultStore(int before, int base, int displacement) {
-    final r = _pending;
-    if (r == null ||
-        before != r.next ||
-        base != r.base ||
-        displacement != r.written ||
-        r.written + 8 > r.bytes) {
-      return;
-    }
-    r.written += 8;
-    r.next = offset;
-  }
-
+abstract base class Assembler() {
   int get offset;
   List<int> get preserved;
   final safepoints = <Safepoint>[];
@@ -98,7 +55,6 @@ abstract base class Assembler([final NativeCalls? calls]) {
 
   void bind(CodeLabel label) {
     _at = -1;
-    _pending = null;
     label._offset = offset;
   }
 
@@ -160,19 +116,6 @@ final class CodePages() {
   }
 
   void setByte(int i, int v) => _chunks[i >>> _shift].$1[i & _mask] = v;
-  int readByte(int i) => _chunks[i >>> _shift].$1[i & _mask];
-
-  void append(CodePages source, int from, int end) {
-    while (from < end) {
-      final at = _next & _mask;
-      if (at == 0) _grow();
-      final n = end - from < _size - at ? end - from : _size - at;
-      source.copy(_tail, at, at + n, from);
-      _next += n;
-      from += n;
-    }
-  }
-
   int readWord(int i) => _chunks[i >>> _shift].$2.getUint32(i & _mask, .little);
   void setWord(int i, int v) =>
       _chunks[i >>> _shift].$2.setUint32(i & _mask, v, .little);

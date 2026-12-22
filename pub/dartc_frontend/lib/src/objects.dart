@@ -4,7 +4,7 @@ extension on _Builder {
   _Kind _instanceKind(InstanceCreationExpression node) {
     final c = node.constructorName.element;
     if (c == null ||
-        node.isConst && !_inspects ||
+        node.isConst && !executable ||
         !_directConstructor(node.constructorName)) {
       throw const _OutsideSlice();
     }
@@ -12,7 +12,7 @@ extension on _Builder {
     if (executable && type == _Value.weakHandle) {
       return _weakKind(node.staticType);
     }
-    if (_inspects && type == _Value.nativeLibrary) return _Value.nativeLibrary;
+    if (executable && type == _Value.nativeLibrary) return _Value.nativeLibrary;
     if (!c.isGenerative) throw const _OutsideSlice();
     return objects.of(c.enclosingElement).type;
   }
@@ -69,9 +69,6 @@ extension on _Builder {
   void _write(ValueId receiver, FieldElement field, ValueId value) {
     final slot = objects.slot(field);
     final reference = objects.traced(field);
-    if (reference && !_inspects) {
-      (sources.stores[element] ??= {}).add(field.baseElement);
-    }
     _define(WriteField(receiver, slot, value, reference: reference));
   }
 
@@ -159,7 +156,7 @@ extension on _Builder {
             a.correspondingParameter?.type.isDartCoreObject == true
         ? _shapes(e, kind)
         : null;
-    final word = _expression(e, passing: true);
+    final word = _expression(e);
     return (
       name: a is NamedArgument ? a.name.lexeme : null,
       kind: shape ?? kind,
@@ -181,7 +178,7 @@ extension on _Builder {
     final result = _returned(target);
     if (target is! ConstructorElement &&
         target.returnType is! VoidType &&
-        !(_inspects && _referenceResult(result)) &&
+        !(executable && _referenceResult(result)) &&
         result != _Value.integer &&
         result != _Value.boolean &&
         result != _Value.floating &&
@@ -265,7 +262,7 @@ extension on _Builder {
     }
     final target = c.element.lookUpConcreteMethod(name, library);
     if (target != null &&
-        (!_inspects ||
+        (!executable ||
             call.methodName.element != null ||
             _applies(target, call))) {
       return target;
@@ -307,7 +304,7 @@ extension on _Builder {
         return _eventCall(call, target);
       }
     }
-    if (_inspects &&
+    if (executable &&
         call.methodName.name == 'toString' &&
         call.argumentList.arguments.isEmpty &&
         call.target != null &&
@@ -315,12 +312,12 @@ extension on _Builder {
         _representable(_kind(call.target!))) {
       return _textOf(call.target!);
     }
-    if (_inspects && resolved == null && call.target != null) {
+    if (executable && resolved == null && call.target != null) {
       return _dynamicMethod(call);
     }
     final (kind, receiver) = _receiver(call.target);
     final args = _arguments(call.argumentList);
-    if (!_inspects &&
+    if (!executable &&
         resolved == null &&
         args.any((a) => a.kind != _Value.integer)) {
       throw const _OutsideSlice();
@@ -334,7 +331,7 @@ extension on _Builder {
         return _missing(target, types, receiver, call.methodName.name, args);
       }
       final result = _callMember(target, types, receiver, args);
-      final to = _inspects ? _kind(call) : null;
+      final to = executable ? _kind(call) : null;
       return _adjustResult(target, result, to);
     });
   }
@@ -342,7 +339,9 @@ extension on _Builder {
   /// The selected implementation can return a subtype whose native
   /// representation differs from that advertised by the interface.
   ValueId _adjustResult(ExecutableElement target, ValueId value, _Kind? to) {
-    if (!_inspects || to == null || target.returnType is VoidType) return value;
+    if (!executable || to == null || target.returnType is VoidType) {
+      return value;
+    }
     return _convert(value, _functionResult(target), to);
   }
 
@@ -484,7 +483,7 @@ extension on _Builder {
       case MethodInvocation():
         return _method(node);
       case AssignmentExpression(:final leftHandSide, :final rightHandSide)
-          when _inspects &&
+          when executable &&
               node.writeElement == null &&
               node.operator.lexeme == '=' &&
               (leftHandSide is PropertyAccess ||
@@ -536,7 +535,7 @@ extension on _Builder {
       if (executable && field.isEnumConstant) {
         return _define(ConstantReference(sources._enumConstant(field)));
       }
-      if (_inspects) {
+      if (executable) {
         return _constant(field.computeConstantValue(), _kind(node));
       }
     }
@@ -555,7 +554,7 @@ extension on _Builder {
           when member.name == 'target') {
         return _define(ReadField(_expression(source), 0, reference: true));
       }
-      if (_inspects &&
+      if (executable &&
           member.element == null &&
           source.staticType is DynamicType) {
         return _dynamicField(source, member.name);

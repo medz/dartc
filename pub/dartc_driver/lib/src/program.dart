@@ -50,7 +50,7 @@ String _privateService(Declaration id, Set<String> local) {
   return _localLinux(name);
 }
 
-/// Give compiler services local names in an open program. The enclosing
+/// Give services local names in a program of the compiler in src/. Its
 /// code keeps its own ABI, including any references to host pthread objects,
 /// the process allocator, or the C library's errno.
 List<Fragment> _linuxFunctions(

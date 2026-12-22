@@ -103,7 +103,7 @@ extension on _Builder {
         return _localUpdate(node, operator.lexeme);
     }
     if (_valueType(node.staticType) == _Value.function ||
-        _inspects &&
+        executable &&
             node is FunctionExpression &&
             _valueType(node.staticType) == null) {
       final kind = _functionKind(node);
@@ -218,11 +218,11 @@ extension on _Builder {
   /// determines the result word, even when viewed through a wider type.
   _Kind? _functionResult(ExecutableElement e) {
     if (e is ConstructorElement) return objects.of(e.enclosingElement).type;
-    if (_inspects && e.returnType is VoidType) return _Value.managed;
+    if (executable && e.returnType is VoidType) return _Value.managed;
     final result = _returned(e);
     return switch (result) {
       _Value.instance => objects.declared(e.returnType),
-      _Value.list || _Value.stringList when _inspects => _listOf(e.returnType),
+      _Value.list || _Value.stringList when executable => _listOf(e.returnType),
       _ => result,
     };
   }
@@ -244,7 +244,7 @@ extension on _Builder {
     List<_Argument> args, {
     bool dynamicCall = false,
   }) {
-    final result = _inspects ? _invokedKind(kind) : _Value.integer;
+    final result = executable ? _invokedKind(kind) : _Value.integer;
     if (result == null) throw const _OutsideSlice();
     return _selectTarget(kind.targets, value, (t) => t.tag, (t) {
       final target = t.element;
@@ -252,12 +252,12 @@ extension on _Builder {
       if (target is ConstructorElement) {
         final cls = objects.of(target.enclosingElement);
         final receiver = _instantiate(target, cls, bound);
-        return _inspects ? _convert(receiver, cls.type, result) : receiver;
+        return executable ? _convert(receiver, cls.type, result) : receiver;
       }
       final own = _functionResult(target);
       if (!_signature(target, executable) ||
           own == null ||
-          own != _Value.integer && !_inspects) {
+          own != _Value.integer && !executable) {
         throw const _OutsideSlice();
       }
       final call = _staticCall(
@@ -377,8 +377,8 @@ extension on _Builder {
         kind == _Value.record ||
         kind is _Shapes && kind.choices.every((c) => c.type is RecordType);
     if (record(left) || record(right)) {
-      _expression(a, passing: true);
-      _expression(b, passing: true);
+      _expression(a);
+      _expression(b);
       return _define(IntLiteral(0));
     }
     if (left is _Functions &&
@@ -406,7 +406,7 @@ extension on _Builder {
             }.contains(left)) {
       return _define(WordEquals(_expression(a), _expression(b)));
     }
-    if (_inspects && _representable(left) && _representable(right)) {
+    if (executable && _representable(left) && _representable(right)) {
       final x = _general(a);
       return _generalCall(_identicalGeneral, [x, _general(b)]);
     }
@@ -456,7 +456,7 @@ extension on _Builder {
     final x = _expression(base), y = _expression(exponent);
     ValueId integer() => _define(NumericCall(.integerPower, [x, y]));
     if (kind == .integer) return integer();
-    if (!_inspects) throw const _OutsideSlice();
+    if (!executable) throw const _OutsideSlice();
     return _choose(
       _define(IntLess(y, _define(IntLiteral(0)))),
       () => _toGeneral(
@@ -473,13 +473,13 @@ extension on _Builder {
   }
 
   ValueId _call(ExecutableElement target, ArgumentList list) {
-    if (_inspects && executable && target.isExternal) {
+    if (executable && target.isExternal) {
       if (sources.foreign?.binding(target, list) case final binding?) {
         return _boundCall(target, list, binding);
       }
     }
     if (executable && target.name == 'print' && target.library.isDartCore) {
-      return _printArgument(target, list.arguments.single.argumentExpression);
+      return _printArgument(list.arguments.single.argumentExpression);
     }
     if (target.name == 'identical' && target.library.isDartCore) {
       return _identical(list);
@@ -511,9 +511,6 @@ extension on _Builder {
         );
       }
     }
-    if ((_managed ? _referenceEntry(target, null) : null) case final kinds?) {
-      return _managedCall(target, list, kinds);
-    }
     if (!_signature(target, executable)) throw const _OutsideSlice();
     final args = _bindArguments(target, _arguments(list));
     return _staticCall(
@@ -537,7 +534,7 @@ extension on _Builder {
     }
     final kind = _valueType(p.type);
     if (value == null || kind == null) throw const _OutsideSlice();
-    if (value.type case final type? when _inspects) {
+    if (value.type case final type? when executable) {
       final actual = _precise(type);
       return (name: null, kind: actual, value: _constant(value, actual));
     }

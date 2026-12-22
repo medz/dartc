@@ -38,28 +38,20 @@ Map<int, HeapLayout> _heapLayouts(
 };
 
 /// What lowering needs to know of calls in a program with a heap.
-HeapCalls _heapCalls(
-  Map<Declaration, MirFunction> bodies, {
-  Iterable<Declaration> imports = const [],
-}) {
-  return (
-    collecting: _collecting(bodies, imports),
-    retainingNothing: {
-      for (final MapEntry(key: id, value: stored) in storedParameters(
-        bodies,
-      ).entries)
-        if (stored.isEmpty) id,
-    },
-  );
-}
+HeapCalls _heapCalls(Map<Declaration, MirFunction> bodies) => (
+  collecting: _collecting(bodies),
+  retainingNothing: {
+    for (final MapEntry(key: id, value: stored) in storedParameters(
+      bodies,
+    ).entries)
+      if (stored.isEmpty) id,
+  },
+);
 
 /// The functions whose calls can reach the collector: those that allocate
 /// on the heap or call through a closure, and their callers. Adding callers
 /// only grows the set, so the iteration ends.
-Set<Declaration> _collecting(
-  Map<Declaration, MirFunction> bodies,
-  Iterable<Declaration> imports,
-) {
+Set<Declaration> _collecting(Map<Declaration, MirFunction> bodies) {
   final callers = <Declaration, List<Declaration>>{};
   for (final MapEntry(key: id, value: body) in bodies.entries) {
     for (final callee in body.callees) {
@@ -67,8 +59,6 @@ Set<Declaration> _collecting(
     }
   }
   final pending = [
-    // The call itself needs a map as well as the callers of this body.
-    ...imports.where(callers.containsKey),
     if (callers.containsKey(suspendNative)) suspendNative,
     if (callers.containsKey(updateProperty)) updateProperty,
     ...allocatingStringServices.where(callers.containsKey),

@@ -11,7 +11,7 @@ _Value? _rawCell(VariableElement v) => switch (_valueType(v.type)) {
 extension on _Builder {
   /// References and unions share a traced environment.
   bool _heapCell(VariableElement v) =>
-      _inspects &&
+      executable &&
       (objects.declared(v.type) != null ||
           _listOf(v.type) != null ||
           const {
@@ -24,7 +24,7 @@ extension on _Builder {
   /// A variable written after its declaration must admit every value of
   /// its declared type, even if the initializer has a narrower domain.
   _Kind _storage(VariableElement v, _Kind initial) {
-    if (!_inspects) return initial;
+    if (!executable) return initial;
     // Every read of a captured or reassigned list uses its declared type.
     if (initial is _ListOf) {
       if (initial != _listOf(v.type) &&
@@ -49,7 +49,7 @@ extension on _Builder {
     // A self-closing listener is bound by its single assignment below.
     if (variables.isLate &&
         variables.isFinal &&
-        _inspects &&
+        executable &&
         variables.variables.every(
           (v) =>
               v.initializer == null &&
@@ -64,7 +64,7 @@ extension on _Builder {
         _declareNull(element);
         continue;
       }
-      if (_inspects && executable && _localWatch(element, init)) continue;
+      if (executable && _localWatch(element, init)) continue;
       if (element.isLate) throw const _OutsideSlice();
       if (executable &&
           init is InstanceCreationExpression &&
@@ -72,11 +72,11 @@ extension on _Builder {
         continue;
       }
       if (sources.foreign != null &&
-          ((_inspects || !executable) && _bindPointer(element, init) ||
-              _inspects && _linkLocal(element, init))) {
+          (_bindPointer(element, init) ||
+              executable && _linkLocal(element, init))) {
         continue;
       }
-      if (_inspects && _localUnits(element, init)) continue;
+      if (executable && _localUnits(element, init)) continue;
       final original = _kind(init);
       // A command argument is a borrowed word. Naming it does not turn it
       // into a heap String. Keep the same restricted consumers as args[i].
@@ -87,7 +87,7 @@ extension on _Builder {
         _bind(element, _Value.argument, _expression(init));
         continue;
       }
-      if (_inspects && _representable(original)) {
+      if (executable && _representable(original)) {
         final arg = _evaluated(init, element.type);
         _initialize(element, arg.kind, arg.value);
         continue;
@@ -95,21 +95,10 @@ extension on _Builder {
       final kind = original == _Value.record && element.type.isDartCoreObject
           ? _shapes(init, original)
           : original;
-      final shared = kind == _Value.managed;
-      if (kind == null ||
-          (shared
-              ? !this.element.library.typeSystem.isSubtypeOf(
-                  init.staticType!,
-                  element.type,
-                )
-              : !_assignable(element.type, kind))) {
+      if (kind == null || !_assignable(element.type, kind)) {
         throw const _OutsideSlice();
       }
-      final value = _represented(
-        init,
-        _expression(init, passing: shared),
-        kind,
-      );
+      final value = _represented(init, _expression(init), kind);
       _initialize(element, kind, value);
     }
   }
@@ -123,8 +112,8 @@ extension on _Builder {
       throw const _OutsideSlice();
     }
     final kind =
-        objects.closed(element.type) ??
-        ((_inspects || _managed) && _valueType(element.type) != null
+        objects.declared(element.type) ??
+        (executable && _valueType(element.type) != null
             ? _Value.managed
             : null);
     if (kind == null) throw const _OutsideSlice();
@@ -183,8 +172,8 @@ extension on _Builder {
       throw const _OutsideSlice();
     }
     final (result: value, checked: arg) = _incoming(rhs, v.type);
-    // Open code has only the initial representation and cannot widen it.
-    if (!_inspects &&
+    // Without general words a variable keeps its initial representation.
+    if (!executable &&
         (_joinKinds(stored, arg.kind) != stored ||
             !element.library.typeSystem.isSubtypeOf(rhs.staticType!, v.type))) {
       throw const _OutsideSlice();
@@ -239,7 +228,8 @@ extension on _Builder {
         : word;
   }
 
-  _Value? _returned(ExecutableElement e) => _resultKind(e, closed: _inspects);
+  _Value? _returned(ExecutableElement e) =>
+      _resultKind(e, executable: executable);
 
   ValueId _assign(SetterElement setter, Expression expression) {
     final type = setter.formalParameters.single.type;

@@ -130,9 +130,7 @@ const _legacyBridges = {
   'src/lib/src/lower/system_calls.dart',
   'src/lib/src/source/analysis.dart',
   'src/lib/src/source/sdk_files.dart',
-  'src/lib/src/translate/function_table.dart',
   'src/lib/src/translate/program.dart',
-  'src/lib/src/translate/scope.dart',
   'src/lib/src/translate/translate.dart',
 };
 
@@ -148,9 +146,8 @@ const _exports = <String, Map<String, Set<String>>>{
       'parseAssets',
     },
     'dartc_ffi/dartc_ffi.dart': {},
-    'dartc_frontend/dartc_frontend.dart': {'LibraryResolver', 'declarationOf'},
+    'dartc_frontend/dartc_frontend.dart': {'LibraryResolver'},
     'dartc_hooks/dartc_hooks.dart': {'runBuildHooks'},
-    'dartc_ir/ssa.dart': {'Declaration'},
     'dartc_ir/verify.dart': {'SsaVerificationError'},
     'dartc_isa/dartc_isa.dart': {'Access', 'Assembler', 'CodeLabel'},
     'dartc_object/dartc_object.dart': {'DataFragment', 'NativeObject'},
