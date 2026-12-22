@@ -50,6 +50,11 @@ extension on LibraryMir {
     if (variables[getter] case final known?) return known;
     final node = _declarations.variables[variable];
     final kind = _declared(variable.type);
+    if (variable
+        case TopLevelVariableElement(isExternal: true) ||
+            FieldElement(isExternal: true)) {
+      throw const _OutsideSlice();
+    }
     if (node == null || kind == null || !_stored(kind)) {
       throw const _OutsideSlice();
     }
