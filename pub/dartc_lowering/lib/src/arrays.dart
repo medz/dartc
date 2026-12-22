@@ -94,21 +94,32 @@ extension on _Lowering {
     ),
   );
 
-  /// The address of an element and the offset the access has to add. The
-  /// collector finds the array through its own address, never this one.
+  /// The address of an element and the offset the access has to add. What
+  /// lies a number of elements apart shares one address until the next call.
+  /// The collector finds the array through its own address, never this one.
   (ValueId, int) _word(ValueId array, ValueId index) {
     _add(RetainReference(array));
     final payload = _payloads[array];
-    if (_bounds.literal(index) case final i? when i < 1 << 24) {
-      return (
-        payload ?? array,
-        (payload == null ? heapFormat.payload : 0) + 8 * i,
-      );
-    }
-    return (
-      _add(SubProductI64(payload ?? array, index, _number(-8))),
-      payload == null ? heapFormat.payload : 0,
+    final first = payload == null ? heapFormat.payload : 0;
+    final (from, words) = _distance(index);
+    if (from == null) return (payload ?? array, first + 8 * words);
+    final address = _elements[(array, from)] ??= _add(
+      SubProductI64(payload ?? array, from, _number(-8)),
     );
+    return (address, first + 8 * words);
+  }
+
+  /// A value and how far [index] lies beyond it, or from zero without one.
+  (ValueId?, int) _distance(ValueId index) {
+    int? near(ValueId v) => switch (_bounds.literal(v)) {
+      final n? when n < 1 << 24 => n,
+      _ => null,
+    };
+    if (near(index) case final n?) return (null, n);
+    if (_sources[index] case IntAdd(:final left, :final right)) {
+      if (near(right) case final n?) return (left, n);
+    }
+    return (index, 0);
   }
 
   void _keepPayload(ValueId array) {

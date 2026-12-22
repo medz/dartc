@@ -136,6 +136,10 @@ final class _Lowering(
   _Entered? _entered;
   ValueId? _resultArea;
 
+  /// The addresses in arrays that this block has computed since the last call,
+  /// by array and index.
+  final _elements = <(ValueId, ValueId), ValueId>{};
+
   /// A young receiver or one already recorded needs no further barrier
   /// until the next operation that can collect.
   var _covered = <ValueId>{};
@@ -226,6 +230,7 @@ final class _Lowering(
     );
     _bindingBase = null;
     _heapBase = null;
+    _elements.clear();
     if (entry case final entry? when block.id == function.blocks.first.id) {
       if (entry.prototype case final abi?) _receive(abi);
       _enter(entry);
@@ -267,6 +272,7 @@ final class _Lowering(
       if (writing) _unwritten[op.receiver]?.remove(op.field);
       if (_definitions.skip(before).any((d) => d.$2 is CallOp)) {
         _definitions.insertAll(before, _clearing());
+        _elements.clear();
       }
       // Only an instance is known to be young after its own allocation.
       if (collects) {
