@@ -162,19 +162,60 @@ final class _CapturePlan(
     var next = 0;
     final result = <VariableElement, ({_Kind? kind, int slot})>{};
     for (final v in uses.keys) {
-      final kind = v.isLate ? null : sources._captureKind(v.type);
+      // A closure cannot evaluate an initializer in the scope around it.
+      final kind = lateInitializers.containsKey(v)
+          ? null
+          : sources._captureKind(v);
       result[v] = (kind: kind, slot: next);
       next += kind?.lanes.length ?? 0;
     }
     return result;
   }
 
-  final writes = <VariableElement, List<int>>{};
+  late final writes = _allWrites();
+  final _writes = <VariableElement, List<int>>{};
+
+  /// What the first read of each late variable evaluates.
+  final lateInitializers = <VariableElement, Expression>{};
+  final _lateReads = <(VariableElement, int)>[];
+
+  /// A read of a late variable can write it, and all that its initializer
+  /// writes. That can read another one, so the reads are followed until no
+  /// variable is added.
+  Map<VariableElement, List<int>> _allWrites() {
+    for (final (v, at) in _lateReads) {
+      final reached = {v}, pending = [v];
+      while (pending.isNotEmpty) {
+        final init = lateInitializers[pending.removeLast()]!;
+        bool within(int offset) => init.offset <= offset && offset < init.end;
+        reached.addAll([
+          for (final MapEntry(:key, :value) in _writes.entries)
+            if (value.any(within)) key,
+        ]);
+        pending.addAll([
+          for (final (read, offset) in _lateReads)
+            if (within(offset) && reached.add(read)) read,
+        ]);
+      }
+      for (final written in reached) {
+        (_writes[written] ??= []).add(at);
+      }
+    }
+    return _writes;
+  }
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.element case final VariableElement v
+        when lateInitializers.containsKey(v)) {
+      _lateReads.add((v, node.offset));
+    }
+  }
 
   void _write(Element? variable, AstNode node) {
     if (variable is LocalElement && variable is VariableElement) {
       final v = _shared(variable) as VariableElement;
-      (writes[v] ??= []).add(node.offset);
+      (_writes[v] ??= []).add(node.offset);
     }
   }
 
@@ -240,6 +281,9 @@ final class _CapturePlan(
   @override
   void visitVariableDeclaration(VariableDeclaration node) {
     final variable = node.declaredFragment?.element;
+    if (variable != null && variable.isLate && node.initializer != null) {
+      lateInitializers[variable] = node.initializer!;
+    }
     if (variable != null &&
         variable.isFinal &&
         !variable.isLate &&

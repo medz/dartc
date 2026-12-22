@@ -147,27 +147,36 @@ extension on LibraryMir {
   /// The word or words a field holds. A library has no general words, text
   /// or lists, so its objects hold ints and other objects.
   _Kind? _fieldKind(FieldElement f) {
+    final kind = _fieldValue(f);
+    return f.isLate && kind != null ? _Late(kind) : kind;
+  }
+
+  _Kind? _fieldValue(FieldElement f) {
     final kind = _declared(f.type);
     if (kind == _Value.integer || kind is _Instances) return kind;
     return entry != null &&
             kind != null &&
-            (kind is _ListOf || kind is _Memory || _representable(kind))
+            (kind is _ListOf ||
+                kind is _Memory ||
+                kind is _Record ||
+                _representable(kind))
         ? kind
         : null;
   }
 
-  /// What a captured variable of [type] holds in the shared environment. A
+  /// What the captured variable [v] holds in the shared environment. A
   /// library has only scalars there.
-  _Kind? _captureKind(DartType type) {
-    final kind = _declared(type);
+  _Kind? _captureKind(VariableElement v) {
+    final kind = _declared(v.type);
     if (kind == null) return null;
     final scalar = kind.lanes.every((lane) => !lane.traced);
-    return _representable(kind) && (scalar || entry != null) ||
-            kind is _ListOf ||
-            kind is _Memory ||
-            kind is _Record
-        ? kind
-        : null;
+    final held =
+        _representable(kind) && (scalar || entry != null) ||
+        kind is _ListOf ||
+        kind is _Memory ||
+        kind is _Record;
+    if (!held) return null;
+    return v.isLate ? _Late(kind) : kind;
   }
 
   /// Whether [e] has parameters and a result this front end builds.

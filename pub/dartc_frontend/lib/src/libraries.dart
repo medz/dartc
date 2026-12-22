@@ -74,7 +74,7 @@ final class _Declarations(
       switch (m) {
         case MethodDeclaration():
           methods[m.declaredFragment!.element] = m;
-        case FieldDeclaration(isStatic: true, :final fields):
+        case FieldDeclaration(:final fields):
           _addVariables(fields);
         default:
           break;

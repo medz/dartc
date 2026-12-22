@@ -33,6 +33,7 @@ part 'src/text.dart';
 part 'src/strings.dart';
 part 'src/places.dart';
 part 'src/variables.dart';
+part 'src/late.dart';
 part 'src/bindings.dart';
 part 'src/classes.dart';
 part 'src/objects.dart';
@@ -363,8 +364,8 @@ final class LibraryMir(
     try {
       if (element
           case PropertyAccessorElement(isOriginVariable: true, :final variable)
-          when _nonlocal(variable)) {
-        return builder.accessor(id, types, _variable(variable));
+          when _nonlocal(variable) || variable.isLate) {
+        return builder.accessor(id, types, variable);
       }
       if (_initializes(element)) {
         function = builder.constructor(

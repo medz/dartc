@@ -259,6 +259,44 @@ void main() {
             '11\n',
       ],
     ),
+    (
+      'late',
+      {'step', 'sum', 'main'},
+      [
+        '0\n'
+            '2 2 1\n'
+            '7\n'
+            'once\n'
+            'null\n'
+            'null\n'
+            '1.0\n'
+            '1 1p true\n'
+            '11\n'
+            '4\n'
+            '0\n'
+            'null\n'
+            '0.5\n'
+            '15 11 21 8\n'
+            'none\n'
+            'a\n',
+        '0\n'
+            '4 4 1\n'
+            '8\n'
+            'once\n'
+            'null\n'
+            'null\n'
+            '2.0\n'
+            '1 1p true\n'
+            '11\n'
+            '4\n'
+            '0\n'
+            'null\n'
+            '1.5\n'
+            '11 21 21 9\n'
+            'some\n'
+            'b\n',
+      ],
+    ),
   ]) {
     final source = File('test/values/$name.dart').absolute;
     test(

@@ -56,6 +56,17 @@ extension on LibraryMir {
 
   /// The words of [value] in the lanes of a field of [kind].
   List<_Word> _constantField(DartObject value, _Kind kind) {
+    if (kind is _Record) {
+      final (:positional, :named) = value.toRecordValue()!;
+      final fields = [
+        ...positional,
+        for (final f in kind.type.namedFields) named[f.name]!,
+      ];
+      return [
+        for (final (i, f) in fields.indexed)
+          ..._constantField(f, kind.fields[i]),
+      ];
+    }
     if (kind is! _Numbers) return [_constantWord(value, kind)];
     final (lane, bits) = switch ((value.toIntValue(), value.toDoubleValue())) {
       (final n?, _) => (_Numbers.integerLane, n),

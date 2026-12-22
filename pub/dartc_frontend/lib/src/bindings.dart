@@ -23,12 +23,14 @@ final class LibraryVariable._(
   BindingWord _lane(int i) =>
       (getter: getter, lane: i, traced: _kind.lanes[i].traced);
 
-  /// The word that is zero until the variable is bound. The first lane says so
-  /// itself where every value has other bits there.
-  late final BindingWord bound = switch (_kind) {
-    _Value.string || _Instances(nullable: false) || _ListOf() => _lane(0),
-    _Numbers(none: false) => _lane(0),
-    _ => (getter: getter, lane: null, traced: false),
+  /// If the value is not known in advance, the word that is zero until the
+  /// variable has one.
+  BindingWord get given => _lane(0);
+
+  /// The only word of a value not known in advance, or null if it has more.
+  BindingWord? get single => switch (_kind) {
+    _Late(value: _Kind(lanes: [_])) => _lane(_kind.lanes.length - 1),
+    _ => null,
   };
 }
 
@@ -51,7 +53,13 @@ extension on LibraryMir {
     if (node == null || kind == null || !_stored(kind)) {
       throw const _OutsideSlice();
     }
-    return variables[getter] = ._(variable, node, kind, _initial(node, kind));
+    final initial = _initial(node, kind);
+    return variables[getter] = ._(
+      variable,
+      node,
+      initial == null ? _Late(kind) : kind,
+      initial,
+    );
   }
 
   /// A library has only scalars and objects.
@@ -125,53 +133,33 @@ extension on _Builder {
     for (final (i, word) in _as(value, variable._kind).lanes.indexed) {
       _define(WriteBinding(variable._lane(i), word));
     }
-    if (variable.initial == null && variable.bound.lane == null) {
-      _define(WriteBinding(variable.bound, _literal(1)));
-    }
   }
 
-  /// Fails if a final variable already has a value.
-  void _unbound(LibraryVariable variable) => _require(
-    _define(_not(ReadBinding(variable.bound))),
-    .other,
-    'LateInitializationError',
-    cold: true,
+  _LateSlot _bindingSlot(LibraryVariable variable) => (
+    variable: variable._variable,
+    initializer: variable._node.initializer,
+    load: () => _load(variable),
+    store: (value) => _store(variable, value),
   );
 
+  /// The getter or setter of a [variable] outside every function.
   MirFunction accessor(
     Declaration id,
     List<_Kind> types,
-    LibraryVariable variable,
+    PropertyInducingElement variable,
   ) {
-    _types = types;
-    _current = _block(types.fold(0, (n, t) => n + t.lanes.length));
-    final init = variable._node.initializer;
-    if (element is SetterElement) {
-      final value = _typed(types, _current.parameters).single;
-      if (variable.isFinal) _unbound(variable);
-      _store(variable, value);
-      _finishVoid();
-    } else if (variable.initial != null) {
-      _exit(_load(variable));
+    _parameters(types);
+    final global = _nonlocal(variable) ? sources._variable(variable) : null;
+    final slot = global == null
+        ? _fieldSlot(_this.word, variable as FieldElement)
+        : _bindingSlot(global);
+    final known = global?.initial != null;
+    if (element is GetterElement) {
+      _exit(known ? slot.load() : _readLate(slot));
     } else {
-      final test = _define(ReadBinding(variable.bound));
-      final ready = _block(), empty = _block();
-      _current.end = Branch(test, Edge(ready.id), Edge(empty.id));
-      _current = ready;
-      _exit(
-        variable._kind.lanes.length == 1 && variable.bound.lane == 0
-            ? .of(variable._kind, test)
-            : _load(variable),
-      );
-      _current = empty;
-      if (init == null) _callError(.other, 'LateInitializationError');
-      final value = _as(
-        _evaluated(init, variable._variable.type),
-        variable._kind,
-      );
-      if (variable.isFinal && executable) _unbound(variable);
-      _store(variable, value);
-      _exit(value);
+      final value = _readVariable(element.formalParameters.single);
+      known ? slot.store(value) : _writeLate(slot, value);
+      _finishVoid();
     }
     return _finish(id);
   }

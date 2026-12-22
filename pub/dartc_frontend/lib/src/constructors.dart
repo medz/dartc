@@ -150,11 +150,12 @@ extension on _Builder {
     ].whereType<FieldDeclaration>().where((g) => !g.isStatic)) {
       for (final v in group.fields.variables) {
         final field = v.declaredFragment!.element as FieldElement;
-        if (v.initializer case final init?) {
+        final init = v.initializer;
+        if (init != null && !field.isLate) {
           _building(init, () => _assignField(field, init));
         } else if (!given.contains(field) &&
             objects.fieldKind(field).lanes.any((lane) => !lane.traced)) {
-          _writeField(_this.word, field, _null);
+          _writeField(_this.word, field, _zero(objects.fieldKind(field)));
         }
       }
     }

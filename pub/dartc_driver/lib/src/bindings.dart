@@ -13,13 +13,7 @@ extension _BindingPlan on ObjectPlan {
       {for (final (i, word) in ordered.indexed) word: 8 * i},
       [
         for (final (:getter, :lane, traced: _) in ordered)
-          if ((_mir.variables[getter]!.initial, lane) case (
-            final all?,
-            final i?,
-          ))
-            all[i]
-          else
-            (bits: 0, reference: null),
+          _mir.variables[getter]!.initial?[lane] ?? (bits: 0, reference: null),
       ],
     );
   }
@@ -104,12 +98,13 @@ extension _BindingPlan on ObjectPlan {
     if (scope) candidates = _localBodies(roots.single, candidates);
     final selected = placeInstances(candidates);
     if (_mir.variables.isEmpty) return selected;
-    final lazy = _mir.variables.keys
-        .where((d) => _mir.variables[d]!.initial == null)
-        .toSet();
+    final lazy = {
+      for (final MapEntry(:key, :value) in _mir.variables.entries)
+        if (value.initial == null) key: value.single,
+    };
     final bodies = _bindReads(selected, roots, lazy);
     // The caller refuses a getter that has no body.
-    final built = lazy.where(bodies.containsKey).toSet();
+    final built = lazy.keys.where(bodies.containsKey).toSet();
     for (final id in _references(bodies, roots).where(built.contains)) {
       final init = _mir.variables[id]!;
       if (init.isFinal) _bindOnce(id, init, bodies);
@@ -146,7 +141,7 @@ extension _BindingPlan on ObjectPlan {
               for (final (id, op) in b.definitions)
                 (
                   id,
-                  op is ReadBinding && op.word == init.bound
+                  op is ReadBinding && op.word == init.given
                       ? IntLiteral(0)
                       : op,
                 ),

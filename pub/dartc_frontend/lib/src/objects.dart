@@ -237,7 +237,7 @@ extension on _Builder {
       return _integer(_define(IdentityHash(self.word)));
     }
     final field = accessor.variable;
-    if (field is! FieldElement || !accessor.isOriginVariable) {
+    if (field is! FieldElement || !accessor.isOriginVariable || field.isLate) {
       return _callMember(accessor, self, [
         if (value != null) (name: null, value: value),
       ]);

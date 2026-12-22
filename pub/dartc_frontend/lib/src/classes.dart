@@ -102,7 +102,7 @@ final class _Class(
     final slots = {...?base?.fields};
     var next = base?.size ?? 0;
     for (final f in _instanceFields(element)) {
-      if (f.isLate || f.isExternal) throw const _OutsideSlice();
+      if (f.isExternal) throw const _OutsideSlice();
       slots[f] = next;
       next += objects.fieldKind(f).lanes.length;
     }

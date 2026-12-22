@@ -5,7 +5,7 @@ part of '../dartc_driver.dart';
 Map<Declaration, MirFunction> _bindReads(
   Map<Declaration, MirFunction> bodies,
   Iterable<Declaration> roots,
-  Set<Declaration> lazy,
+  Map<Declaration, BindingWord?> lazy,
 ) {
   if (lazy.isEmpty) return bodies;
   final observed = <Declaration>{};
@@ -15,7 +15,7 @@ Map<Declaration, MirFunction> _bindReads(
     for (final block in body.blocks) {
       for (final (_, op) in block.definitions) {
         if (op case StaticCall(:final target)) {
-          if (lazy.contains(target)) {
+          if (lazy[target] != null) {
             observed.add(target);
           } else if (bodies.containsKey(target)) {
             targets.add(target);
@@ -51,12 +51,9 @@ Map<Declaration, MirFunction> _bindReads(
     for (final body in bodies.values)
       if (entries[body.declaration] case final bound?)
         body.declaration: _bindingFlow(body, bound, out, observed, (op, at) {
-          if (op is StaticCall &&
-              observed.contains(op.target) &&
-              at.contains(op.target) &&
-              !op.signature.returnsLanes) {
-            final traced = op.signature.returnsReference;
-            return ReadBinding((getter: op.target, lane: 0, traced: traced));
+          if (op case StaticCall(:final target)
+              when observed.contains(target) && at.contains(target)) {
+            return ReadBinding(lazy[target]!);
           }
           return op;
         }).body,

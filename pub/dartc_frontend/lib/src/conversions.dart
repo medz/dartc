@@ -24,6 +24,7 @@ extension on _Builder {
   _Typed _as(_Typed value, _Kind to) {
     final from = value.kind;
     if (from == to) return value;
+    if (to is _Late) return _given(to, value);
     if (from is _Instances && to is _Instances) return value.as(to);
     if (from == _Value.string && to == _Value.optionalString ||
         from == _Value.optionalString && to == _Value.string) {

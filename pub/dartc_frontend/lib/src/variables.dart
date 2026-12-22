@@ -16,6 +16,7 @@ extension on _Builder {
       }
       return cell.kind;
     }
+    if (v.isLate) return initial;
     if (!closures.plan(element).writes.containsKey(v)) return initial;
     return sources._declared(v.type) ?? (throw const _OutsideSlice());
   }
@@ -35,12 +36,12 @@ extension on _Builder {
     for (final variable in variables.variables) {
       final v = variable.declaredFragment!.element;
       final init = variable.initializer;
-      if (init == null) {
+      if (init != null && executable && _localWatch(v, init)) continue;
+      if (init == null || v.isLate) {
         _declareEmpty(v);
         continue;
       }
-      if (executable && _localWatch(v, init)) continue;
-      if (v.isLate) throw const _OutsideSlice();
+
       if (executable &&
           init is InstanceCreationExpression &&
           _localBytes(v, init)) {
@@ -58,7 +59,8 @@ extension on _Builder {
   /// before each read.
   void _declareEmpty(VariableElement v) {
     final kind = sources._declared(v.type);
-    if (v.isLate || kind == null) throw const _OutsideSlice();
+    if (kind == null) throw const _OutsideSlice();
+    if (v.isLate) return _initialize(v, _zero(_Late(kind)));
     _initialize(
       v,
       element.library.typeSystem.isNullable(v.type) ? _null : _zero(kind),
@@ -91,6 +93,19 @@ extension on _Builder {
   }
 
   _Typed _readVariable(Element v) {
+    if (v is! LocalVariableElement || !v.isLate) return _loadLocal(v);
+    final slot = _localSlot(v), init = slot.initializer;
+    return _readLate(
+      slot,
+      init == null
+          ? const []
+          : [
+              ...{..._modified(init), if (!_cells.containsKey(v)) v},
+            ],
+    );
+  }
+
+  _Typed _loadLocal(Element v) {
     if (_locals[v] case final value?) return value;
     final (:kind, :area, :slot, :heap) = _cells[v]!;
     return _Typed(kind, [
@@ -117,14 +132,22 @@ extension on _Builder {
 
   _Place _variablePlace(VariableElement variable) {
     final v = _shared(variable);
-    return _Place(variable.type, () => _readVariable(v), (value) {
-      if (_cells[v] case final cell?) {
-        _writeCell(v, _as(value, cell.kind));
-        return;
-      }
-      final old = _locals[v]!;
-      if (_retained?.contains(v) ?? false) _define(KeepAlive(old.word));
-      _locals[v] = _as(value, old.kind);
-    });
+    return _Place(
+      variable.type,
+      () => _readVariable(v),
+      v is LocalVariableElement && v.isLate
+          ? (value) => _writeLate(_localSlot(v), value)
+          : (value) => _storeLocal(v, value),
+    );
+  }
+
+  void _storeLocal(Element v, _Typed value) {
+    if (_cells[v] case final cell?) {
+      _writeCell(v, _as(value, cell.kind));
+      return;
+    }
+    final old = _locals[v]!;
+    if (_retained?.contains(v) ?? false) _define(KeepAlive(old.word));
+    _locals[v] = _as(value, old.kind);
   }
 }
