@@ -1,6 +1,7 @@
 import 'ssa.dart';
 
-/// Every value is a 64-bit machine word. A comparison gives one or zero.
+/// Every value is a 64-bit machine word, except that a [LaneOp] makes sixteen
+/// bytes. A comparison gives one or zero.
 typedef LirFunction = FunctionBody<WordOp>;
 
 sealed class WordOp() implements Operation {
@@ -18,6 +19,7 @@ sealed class WordOp() implements Operation {
     FrameAddress() => const [],
     RetainReference(:final value) ||
     CopyI64(:final value) ||
+    RepeatLane(:final value) ||
     SignedI64ToF64(:final value) ||
     ConvertFloat(:final value) ||
     SqrtF64(:final value) ||
@@ -32,6 +34,7 @@ sealed class WordOp() implements Operation {
     SignExtendI32(:final value) => [value],
     ResultLane(:final call) => [call],
     BinaryF64(:final left, :final right) ||
+    BinaryLanes(:final left, :final right) ||
     LessF64(:final left, :final right) ||
     ShiftRightByI64(:final left, :final right) ||
     MultiplyHighI64(:final left, :final right) ||
@@ -54,8 +57,10 @@ sealed class WordOp() implements Operation {
     AcquireWord(:final address) ||
     LoadWord(:final address) ||
     LoadF64(:final address) ||
+    LoadLanes(:final address) ||
     LoadReference(:final address) => [address],
     ReleaseWord(:final address, :final value) ||
+    StoreLanes(:final address, :final value) ||
     StoreWord(:final address, :final value) => [address, value],
     CallAddress(:final address, :final arguments) => [address, ...arguments],
     SelectI64(:final condition, :final ifTrue, :final ifFalse) => [
@@ -72,8 +77,10 @@ sealed class WordOp() implements Operation {
     ComputeOp() => .none,
     LoadWord() ||
     LoadF64() ||
+    LoadLanes() ||
     LoadReference() => const Effects(reads: MemoryKind.values),
     StoreWord() ||
+    StoreLanes() ||
     ReleaseWord() => const Effects(writes: MemoryKind.values, result: .none),
     // Another processor may have written since the last access, or the words
     // are others.
@@ -263,6 +270,43 @@ final class LoadAcquire32(final ValueId address) extends WordOp;
 /// Read all eight binary64 bytes into the floating-point register bank.
 final class LoadF64(final ValueId address, [final int offset = 0])
     extends WordOp;
+
+/// Sixteen bytes in as many lanes of one width as they hold. Only another
+/// operation on lanes in the same loop or before it reads them: they cross no
+/// edge as an argument and no call.
+sealed class LaneOp() implements WordOp;
+
+final class LoadLanes(final ValueId address) extends WordOp implements LaneOp;
+
+final class StoreLanes(final ValueId address, final ValueId value)
+    extends WordOp;
+
+/// The low part of [value] in every lane. A [floating] one is a double.
+final class RepeatLane(
+  final ValueId value,
+  final AccessWidth width, {
+  final bool floating = false,
+}) extends ComputeOp implements LaneOp;
+
+enum LaneArithmetic() {
+  add,
+  subtract,
+  and,
+  or,
+  xor,
+  addDouble,
+  subtractDouble,
+  multiplyDouble,
+  divideDouble,
+}
+
+/// Computes each lane from the same lane of [left] and [right].
+final class BinaryLanes(
+  final LaneArithmetic operation,
+  final AccessWidth width,
+  final ValueId left,
+  final ValueId right,
+) extends ComputeOp implements LaneOp;
 
 /// Loads a word that holds a heap reference or null.
 final class LoadReference(final ValueId address, [final int offset = 0])

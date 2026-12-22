@@ -110,27 +110,29 @@ extension WordUpdates on RegisterAllocation {
   /// A single use immediately consumes an address. Use the two input
   /// registers directly. Neither scratch register is then needed for
   /// the address, even if the stored value comes from a spill slot.
-  ({int base, int index, AccessWidth width, int offset})? indexedAccess(
+  ({int base, int index, int bytes, int offset})? indexedAccess(
     (ValueId, WordOp) def,
     (ValueId, WordOp) next,
   ) {
     final (id, op) = def;
     if (op is! AddI64 || uses(id) != 1) return null;
-    final (address, width, offset) = switch (next.$2) {
+    final (address, bytes, offset) = switch (next.$2) {
       LoadWord(:final address, :final width, :final offset)
           when uses(next.$1) != 0 =>
-        (address, width, offset),
+        (address, width.bytes, offset),
       LoadReference(:final address, :final offset) when uses(next.$1) != 0 => (
         address,
-        AccessWidth.word,
+        8,
         offset,
       ),
+      LoadLanes(:final address) ||
+      StoreLanes(:final address) => (address, 16, 0),
       StoreWord(:final address, :final width, :final offset) => (
         address,
-        width,
+        width.bytes,
         offset,
       ),
-      _ => (null, AccessWidth.word, 0),
+      _ => (null, 0, 0),
     };
     if (address != id) return null;
     final base = locations[op.left], index = locations[op.right];
@@ -145,7 +147,7 @@ extension WordUpdates on RegisterAllocation {
     return (
       base: base.register,
       index: index.register,
-      width: width,
+      bytes: bytes,
       offset: offset,
     );
   }

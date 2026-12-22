@@ -7,6 +7,8 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
+export 'src/widen.dart' show widenLoops;
+
 part 'src/arms.dart';
 part 'src/instance.dart';
 part 'src/integers.dart';

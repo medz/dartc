@@ -211,7 +211,8 @@ final class _Codegen(
         inputs: inputs,
         entry: entered[body.declaration],
       );
-      return exports?.order(lir) ?? lir;
+      final wide = simplifies ? widenLoops(lir) : lir;
+      return exports?.order(wide) ?? wide;
     }
 
     final fragments = <Fragment>[if (entry != null) emit(entry)];

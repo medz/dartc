@@ -52,6 +52,13 @@ base class RegisterAllocation(
     for (final i in function.signature.doubles) function.parameters[i],
   };
 
+  /// The values of sixteen bytes, whose place without a register is two slots.
+  late final wide = {
+    for (final block in function.blocks)
+      for (final (id, op) in block.definitions)
+        if (op is LaneOp) id,
+  };
+
   /// What a throw through this frame restores: the saved registers, which
   /// lie [distance] bytes below the frame record, and [frame], the distance
   /// from there to the stack pointer.
@@ -435,7 +442,17 @@ base class RegisterAllocation(
   /// A slot no value in [others] holds: preferably one a value passed to or
   /// from [value] along an edge holds, which leaves the edge nothing to move.
   int _slotFor(ValueId value, List<ValueId> others) {
-    final busy = {for (final other in others) ?_slotOf(other)};
+    final busy = {
+      for (final other in others)
+        if (_slotOf(other) case final slot?) ...{
+          slot,
+          if (wide.contains(other)) slot + 1,
+        },
+    };
+    if (wide.contains(value)) {
+      slots += 2;
+      return slots - 2;
+    }
     final partners = [
       for (final partner in _partners[value] ?? const <ValueId>[])
         ?_slotOf(partner),

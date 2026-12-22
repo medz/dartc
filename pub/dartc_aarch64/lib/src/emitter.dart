@@ -11,6 +11,7 @@ import 'encoding.dart';
 part 'branches.dart';
 part 'pairs.dart';
 part 'calls.dart';
+part 'lanes.dart';
 part 'words.dart';
 
 /// Scratch registers, which hold a value only within one operation or move.
@@ -425,6 +426,10 @@ final class FunctionEmitter(
         _indirectCall(id, operation);
       case CallDirect():
         _directCall(id, operation);
+      case StoreLanes():
+        _storeLanes(operation);
+      case LaneOp():
+        _makeLanes(id, operation);
       case ConstI64():
         break;
       default:

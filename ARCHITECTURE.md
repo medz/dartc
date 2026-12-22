@@ -27,7 +27,7 @@ per-function compilation                preserve stable declaration order
   │  dartc_lowering                     SSA MIR → SSA LIR (dartc_ir/lir.dart)
   │                                     record any dartc_runtime helper references
   │  code generation                    emit one function for the selected target
-  │    ├─ native LIR                    optional loop or SLP vectorization (planned)
+  │    ├─ native LIR                    several trips of an element loop at once
   │    │  dartc_aarch64 / dartc_x86_64   select and encode via dartc_isa
   │    └─ dartc_wasm                    structured WebAssembly body (planned)
   │  return function and data fragments with symbolic references
@@ -88,7 +88,7 @@ LIR makes their machine representations, control flow and calls explicit.
 | `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. |
 | `dartc_optimize` | Rewrites SSA MIR at two scopes. A library pass can use visible callee bodies across functions. Local passes optimize a single function. Both are optional and preserve observable results, effects and exceptions. |
 | `dartc_lowering` | Translates MIR into LIR on every build. It chooses value representations for the target and makes required checks, memory accesses, calls and runtime dependencies explicit. |
-| `dartc_codegen` (planned) | Share per-function code generation when native vectorization or another target needs it. The driver currently sends LIR to `dartc_aarch64` or `dartc_x86_64`. |
+| `dartc_codegen` (planned) | Share per-function code generation when another target needs it. The driver currently sends LIR to `dartc_aarch64` or `dartc_x86_64`. |
 
 The optimizer imports `package:dartc_ir/mir.dart`. Instruction selection imports
 `package:dartc_ir/lir.dart`. Lowering imports both and consults the target.
@@ -766,24 +766,25 @@ calls.
 
 ### Native auto-vectorization
 
-The proposed native vectorizer in #281 would work on SSA LIR after
-lowering has made element widths, loads, stores and checks explicit, and
-before the ISA backend selects instructions. It finds candidate loops in the
-current function's control-flow graph on demand and computes the dependence
-facts needed for that candidate. Superword-level parallelism (SLP) starts
-only from compatible scalar stores or loop-carried values supplied on back
-edges. From those seeds it follows operands to find independent operations
-that can occupy vector lanes on the selected target. Straight-line stores can
-seed SLP outside a loop.
+[Lowering](pub/dartc_lowering/lib/src/widen.dart) makes widths, addresses and tests
+explicit, so the vectorizer works on LIR and serves every target. It takes an
+innermost loop whose trips all go one way, count one up and only read, compute
+and write elements of one width. Before it goes a loop that takes sixteen
+bytes a trip. The loop that was there does what is left, always at least one
+trip. So a failure comes from the original loop, after all that the trips
+before it wrote.
 
-Start with a scalar `Uint32List` loop computing `dst[i] = src[i] ^ mask`.
-Disjoint buffers can take a vector path with a scalar tail. With views of
-the same buffer offset by one element, an earlier store can change the next
-load. If a later index throws, earlier stores must still be visible.
-Use scalar code wherever safe packing cannot be established. Inspect the
-emitted instructions and compare throughput and code size on the same target.
-Use application measurements to decide whether to enable the transformation
-by default. [Scalar XOR and overlapping views](https://github.com/medz/dartc/issues/281)
+The way in proves the rest once. The counter with a whole step ahead is below
+every limit that a trip tests, and every condition that no trip changes holds.
+Of two accesses in a trip, of which one writes, the later does not lie one to
+fifteen bytes above the earlier. Otherwise the original loop runs alone, as when
+each trip writes what the next one reads. A sum over the elements or a choice
+between them keeps its loop.
+[Overlapping views and failures](test/objects/lanes.dart)
+
+To make such loops, [a loop that writes elements](pub/dartc_optimize/lib/src/rotation.dart)
+tests once before its first trip. What each trip would read from the same
+field then comes before the loop, and only where a trip follows.
 
 ### Native ISA contract
 

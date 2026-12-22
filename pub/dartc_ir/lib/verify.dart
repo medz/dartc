@@ -130,6 +130,7 @@ void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
   final verifier = _Verifier(body, SsaPhase.lowering);
   final arity = signatures[body.declaration];
   final lanes = _checkLanes(body, verifier);
+  _checkVectors(body, verifier);
   verifier.verify(false, arity, (block, value, operation) {
     switch (operation) {
       case CallDirect(:final target, :final arguments):
@@ -147,6 +148,33 @@ void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
         break;
     }
   });
+}
+
+/// Only an operation on lanes reads what another makes.
+void _checkVectors(LirFunction body, _Verifier<WordOp> verifier) {
+  final vectors = {
+    for (final block in body.blocks)
+      for (final (id, op) in block.definitions)
+        if (op is LaneOp) id,
+  };
+  if (vectors.isEmpty) return;
+  for (final block in body.blocks) {
+    for (final (id, op) in block.definitions) {
+      final read = switch (op) {
+        BinaryLanes(:final left, :final right) => [left, right],
+        StoreLanes(:final value) => [value],
+        _ => const <ValueId>[],
+      };
+      for (final input in op.inputs) {
+        if (vectors.contains(input) != read.contains(input)) {
+          verifier.fail('lanes and words differ', block.id, id);
+        }
+      }
+    }
+    for (final input in block.end.inputs.where(vectors.contains)) {
+      verifier.fail('lanes cannot cross a transfer', block.id, input);
+    }
+  }
 }
 
 /// The lanes that directly follow a call with as many results.

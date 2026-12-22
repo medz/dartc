@@ -383,15 +383,17 @@ extension on FunctionEmitter {
     if (_allocation.indexedAccess(current, next) case (
       :final base,
       :final index,
-      :final width,
+      :final bytes,
       offset: 0,
     )) {
-      if (op is StoreWord) {
+      if (bytes == 16) {
+        _lanesAtIndex(second, op, base, index);
+      } else if (op is StoreWord) {
         final value = _wordRegister(op.value);
-        _words.add(atIndex(value, base, index, width.bytes, load: false));
+        _words.add(atIndex(value, base, index, bytes, load: false));
       } else {
         final d = _target(second);
-        _words.add(atIndex(d, base, index, width.bytes, load: true));
+        _words.add(atIndex(d, base, index, bytes, load: true));
         _write(second, d);
       }
       return true;

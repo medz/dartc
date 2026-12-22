@@ -114,6 +114,10 @@ final class _Emitter(
             _storeAt(op.value, op.width, indexed);
             continue;
           }
+          if (op is LoadLanes || op is StoreLanes) {
+            _lanesAt(id, op, indexed);
+            continue;
+          }
           if (op is LoadReference) op = LoadWord(op.address, .word, op.offset);
         }
         if (!alloc.needed(id, op)) continue;
@@ -330,6 +334,10 @@ final class _Emitter(
       case CallAddress():
         _indirectCall(id, op);
         return;
+      case StoreLanes(:final address) || LoadLanes(:final address):
+        return _lanesAt(id, op, _access(address, 0));
+      case LaneOp():
+        return _makeLanes(id, op);
       default:
         break;
     }

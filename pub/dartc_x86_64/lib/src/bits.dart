@@ -171,7 +171,7 @@ extension on _Emitter {
     final next = ops[i + 1];
     if (op is SubProductI64) return _indexed(id, op, next);
     return switch (alloc.indexedAccess(ops[i], next)) {
-      (:final base, :final index, width: _, :final offset) => Memory(
+      (:final base, :final index, bytes: _, :final offset) => Memory(
         base,
         index: index,
         offset: offset,
