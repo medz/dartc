@@ -27,19 +27,18 @@ extension on _Lowering {
     Activate() || Suspend() => throw StateError('An unsplit activation: $op'),
   };
 
+  /// Loads the address. The header of the table takes the place of a function
+  /// before the first one, so the index counts from one.
   WordOp _selected(SelectedFunction op) {
-    final (from, words) = _distance(op.index);
-    return LoadWord(
-      _add(
-        SubProductI64(
-          _add(DataAddress(functions!(op.targets))),
-          from ?? _number(0),
-          _number(-8),
-        ),
-      ),
-      .word,
-      heapFormat.offsetOf(words),
-    );
+    final (from, less) = switch (_sources[op.index]) {
+      IntSubtract(:final left, :final right)
+          when _bounds.literal(right) != null =>
+        (left, _bounds.literal(right)!),
+      _ => (op.index, 0),
+    };
+    final index = less == 1 ? from : _add(SubI64(from, _number(less - 1)));
+    final table = _add(DataAddress(functions!(op.targets)));
+    return LoadWord(_add(SubProductI64(table, index, _number(-8))), .word);
   }
 
   WordOp? _invoke(ValueId id, Invoke call) => _returned(

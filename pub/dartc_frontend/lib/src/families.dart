@@ -93,10 +93,7 @@ extension on _Builder {
       [_toGeneral(receiver), for (final a in args) a.value],
       result,
       (f, words) {
-        final given = [
-          for (final (i, a) in args.indexed)
-            (name: a.name, value: words[i + 1]),
-        ];
+        final given = _passed(args, words);
         f._perFamily(
           words.first.word,
           (single) => f._as(each(f, single, given), result),

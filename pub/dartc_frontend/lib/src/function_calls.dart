@@ -157,25 +157,33 @@ extension on _Builder {
       final given = _declared(result);
       if (given == null) throw const _OutsideSlice();
       final key = _messageKey(_message(.method, 'call', types), args);
-      return _defer(
-        (
-          library: 'dartc:functions',
-          name: '${kind.key}.$key${dynamicCall ? ' dynamic' : ''} ${given.key}',
-        ),
-        [function, for (final a in args) a.value],
-        given,
-        (f, words) => f._callTargets(
-          f._targetsOf(kind),
-          words.first.word,
-          [
-            for (final (i, a) in args.indexed)
-              (name: a.name, value: words[i + 1]),
-          ],
-          types,
-          dynamicCall: dynamicCall,
-          isOpen: true,
-        ),
+      final Declaration id = (
+        library: 'dartc:functions',
+        name: '${kind.key}.$key${dynamicCall ? ' dynamic' : ''} ${given.key}',
       );
+      final values = [function, for (final a in args) a.value];
+      return _defer(id, values, given, (f, words) {
+        _Typed among(_Builder f, List<_Target> targets, List<_Typed> words) =>
+            f._callTargets(
+              targets,
+              words.first.word,
+              _passed(args, words),
+              types,
+              dynamicCall: dynamicCall,
+              isOpen: true,
+            );
+        final targets = f._targetsOf(kind);
+        final byTag = [for (final t in targets) (t.tag, t)];
+        return _needsTable(byTag)
+            ? f._callSelected(
+                byTag,
+                id,
+                words,
+                given,
+                (f, target, words) => among(f, [target], words),
+              )
+            : among(f, targets, words);
+      });
     }
     return _callTargets(
       kind.targets,

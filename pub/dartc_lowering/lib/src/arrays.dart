@@ -117,12 +117,13 @@ extension on _Lowering {
       _ => null,
     };
     if (near(index) case final n?) return (null, n);
+    // An AArch64 access subtracts at most 256 bytes.
     return switch (_sources[index]) {
       IntAdd(:final left, :final right) when near(right) != null => (
         left,
         near(right)!,
       ),
-      IntSubtract(:final left, :final right) when near(right) != null => (
+      IntSubtract(:final left, :final right) when (near(right) ?? 33) <= 32 => (
         left,
         -near(right)!,
       ),

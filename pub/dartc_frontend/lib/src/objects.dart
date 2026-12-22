@@ -161,10 +161,27 @@ extension on _Builder {
         c.member(message, after: after) ?? (throw const _OutsideSlice());
     if (self.kind case final _Instances kind) {
       if (held ?? _declared(result) case final result?) {
-        final targets = [for (final c in kind.classes) lookup(c)];
-        if (_needsTable(kind.classes, targets)) {
+        final targets = [for (final c in kind.classes) (c.tag, lookup(c))];
+        if (_needsTable(targets)) {
           final key = '${_messageKey(message, args)}${_afterKey(after)}';
-          return _callSelected(self, args, key, targets, result);
+          return _callSelected(
+            targets,
+            (library: 'dartc:members', name: '${kind.key}.$key'),
+            [self, for (final a in args) a.value],
+            result,
+            (f, member, words) {
+              f._bounding(member.routine);
+              final own = f._shared([
+                for (final c in kind.classes)
+                  if (lookup(c) == member) c,
+              ], member);
+              return f._access(
+                member,
+                words.first.as(own),
+                _passed(args, words),
+              );
+            },
+          );
         }
       }
     }
@@ -199,6 +216,11 @@ extension on _Builder {
         '(${given.join(',')})';
   }
 
+  /// The [args] where a function has the receiver and them as [words].
+  List<_Argument> _passed(List<_Argument> args, List<_Typed> words) => [
+    for (final (i, a) in args.indexed) (name: a.name, value: words[i + 1]),
+  ];
+
   /// Leaves the choice to a function that knows every class.
   _Typed _sendLater(
     _Typed receiver,
@@ -223,10 +245,7 @@ extension on _Builder {
         return f._send(
           words.first.as(_Instances(classes)),
           message,
-          [
-            for (final (i, a) in args.indexed)
-              (name: a.name, value: words[i + 1]),
-          ],
+          _passed(args, words),
           f.library.typeProvider.voidType,
           after: after,
           held: result,

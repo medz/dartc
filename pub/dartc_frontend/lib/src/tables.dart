@@ -1,70 +1,59 @@
 part of '../dartc_frontend.dart';
 
-/// Calls of one of many members through a table of functions by class.
-extension on _Builder {
-  /// Whether a table of [targets] by tag takes less than comparisons of tags,
-  /// each with a call. Three comparisons that lead to a direct call are also
-  /// as fast as the loads of an indirect one.
-  bool _needsTable(List<_Class> classes, List<_Member> targets) {
-    var calls = 1;
-    for (var i = 1; i < targets.length; i++) {
-      if (targets[i] != targets[i - 1]) calls++;
-    }
-    const comparison = 8, call = 8, word = 8, indirect = 24;
-    return calls > 8 &&
-        (classes.last.tag - classes.first.tag + 1) * word + indirect <
-            calls * (comparison + call);
+/// Whether a table of [targets], each with its tag and in the order of that,
+/// takes less than comparisons of tags, each with a call. Three comparisons
+/// that lead to a direct call are also as fast as the loads of an indirect one.
+bool _needsTable(List<(int, Object)> targets) {
+  var calls = 1;
+  for (var i = 1; i < targets.length; i++) {
+    if (targets[i].$2 != targets[i - 1].$2) calls++;
   }
+  const comparison = 8, call = 8, word = 8, indirect = 24;
+  return calls > 8 &&
+      (targets.last.$1 - targets.first.$1 + 1) * word + indirect <
+          calls * (comparison + call);
+}
 
-  /// Calls the one of [targets] for the class of [self]. A function for each
-  /// takes the [args] as they are here and gives a [result].
-  _Typed _callSelected(
-    _Typed self,
-    List<_Argument> args,
-    String key,
-    List<_Member> targets,
+/// Calls of one of many functions through a table by tag.
+extension on _Builder {
+  /// Calls the one of [targets] for the tag of the first of [given]. A function
+  /// for each, whose name begins with [name], takes these values and gives a
+  /// [result]. [call] makes the call there.
+  _Typed _callSelected<T extends Object>(
+    List<(int, T)> targets,
+    Declaration name,
+    List<_Typed> given,
     _Kind result,
+    _Typed Function(_Builder f, T target, List<_Typed> given) call,
   ) {
-    final kind = self.kind as _Instances, classes = kind.classes;
-    final first = classes.first.tag;
-    final sharing = <_Member, List<_Class>>{};
-    for (final (i, c) in classes.indexed) {
-      (sharing[targets[i]] ??= []).add(c);
-    }
-    final kinds = [kind, for (final a in args) a.value.kind];
+    final kinds = [for (final v in given) v.kind];
+    final functions = <T, Declaration>{};
     final byTag = <int, Declaration>{};
-    for (final MapEntry(key: member, value: own) in sharing.entries) {
-      final Declaration id = (
-        library: 'dartc:members',
-        name: '${kind.key}.$key ${result.key} of ${own.first.tag}',
+    for (final (tag, target) in targets) {
+      byTag[tag] = functions[target] ??= (
+        library: name.library,
+        name: '${name.name} ${result.key} of $tag',
       );
-      _deferred(id, kinds, result, (f, words) {
-        f._bounding(member.routine);
-        final given = [
-          for (final (i, a) in args.indexed)
-            (name: a.name, value: words[i + 1]),
-        ];
-        final receiver = words.first.as(f._shared(own, member));
-        return f._as(f._access(member, receiver, given), result);
-      });
-      for (final c in own) {
-        byTag[c.tag] = id;
-      }
     }
-    final index = _define(
-      IntSubtract(_define(ClassTag(self.word)), _literal(first)),
-    );
-    // No object has a tag without a class here.
+    for (final MapEntry(key: target, value: id) in functions.entries) {
+      _deferred(
+        id,
+        kinds,
+        result,
+        (f, words) => f._as(call(f, target, words), result),
+      );
+    }
+    final first = targets.first.$1, last = targets.last.$1;
+    final tag = _define(ClassTag(given.first.word));
+    // Nothing here has a tag without a target.
     final function = _define(
-      SelectedFunction(index, [
-        for (var tag = first; tag <= classes.last.tag; tag++)
-          byTag[tag] ?? byTag[first]!,
+      SelectedFunction(_define(IntSubtract(tag, _literal(first))), [
+        for (var t = first; t <= last; t++) byTag[t] ?? byTag[first]!,
       ]),
     );
     return _resultOf(
       Invoke(function, [
-        ...self.lanes,
-        for (final a in args) ...a.value.lanes,
+        for (final v in given) ...v.lanes,
       ], signature: _callSignature(kinds, result)),
       result,
     );
