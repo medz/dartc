@@ -188,7 +188,8 @@ void main() {
             '5\n'
             '8\n'
             '13\n'
-            '1\n',
+            '1\n'
+            'before after\n',
         '8 3 9\n'
             '5\n'
             'null\n'
@@ -217,7 +218,8 @@ void main() {
             '5\n'
             '8\n'
             '13\n'
-            '1\n',
+            '1\n'
+            'before after\n',
       ],
     ),
     (

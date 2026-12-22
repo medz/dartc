@@ -1,5 +1,6 @@
 // A constant object of a mixin application gets the arguments that its
-// constructor passes on, by position and by name.
+// constructor passes on, by position and by name. A field of any type keeps
+// the number or the boolean it was given.
 // [Mixin application](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L6112-L6198)
 
 class A {
@@ -8,6 +9,11 @@ class A {
   final String c;
   const A(this.a, {this.b = 3.14, required this.c});
   const A.o([this.a = true, this.b = 1]) : c = 'o';
+}
+
+class Any {
+  final Object? value;
+  const Any(this.value);
 }
 
 mixin M {}
@@ -34,6 +40,7 @@ void main() {
   const q = MC<int>(true, c: 'q');
   print('${q.b} ${q.c} ${q is MC<int>}');
   print(identical(q, const MC<int>(true, b: 3.14, c: 'q')));
+  print('${const Any(2).value} ${const Any(false).value}');
   final r = MA(false, c: 'dyn', b: 5);
   print('${r.a} ${r.b} ${r.c}');
 }

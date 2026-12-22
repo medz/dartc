@@ -134,6 +134,24 @@ int guarded(int n, int m) {
   return r * 100 + k;
 }
 
+/// The closure in the guard keeps the variable of its case, not the one that
+/// the body assigns.
+String kept(List<String> l) {
+  var kept = () => '';
+  bool keep(String Function() f) {
+    kept = f;
+    return true;
+  }
+
+  switch (l) {
+    case [var a, _] when keep(() => a):
+    case [var a] when keep(() => a):
+      a = 'after';
+      return '${kept()} $a';
+  }
+  return '';
+}
+
 (int, String) both(int n) => (n + 1, 'n$n');
 void main(List<String> args) {
   final n = args.length + 3;
@@ -201,4 +219,5 @@ void main(List<String> args) {
     print(i);
   }
   print(log);
+  print(kept(['before']));
 }

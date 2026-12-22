@@ -54,7 +54,10 @@ MirOp? _constant(
       reference,
       text: text,
     ),
-    _ when read.reference => NullLiteral(),
+    // A small number or a boolean keeps its bits in a word that can also hold
+    // a reference, which only a read gives.
+    (:final bits, reference: _, text: _) when read.reference =>
+      bits == 0 ? NullLiteral() : null,
     (:final bits, reference: _, text: _) => IntLiteral(bits),
   };
 }

@@ -270,11 +270,21 @@ extension on _Builder {
       [...left.variables, ...bound],
       [for (final (block, values, _) in body.entries) (block, values)],
     );
+    if (body.members.length > 1) _renew(bound.where(closures.boxed.contains));
     final start = _retained?.length ?? 0;
     if (body.members.last.statements.any(_statement)) return;
     _lastUses(start);
     _retained?.length = start;
     left.exits.add((_current, _values(left.variables)));
+  }
+
+  /// Makes new variables of the shared [bound], which the closures in a guard
+  /// do not see.
+  /// [Shared case scope](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2391-L2417)
+  void _renew(Iterable<Element> bound) {
+    for (final v in bound) {
+      _locals[v] = _boxed(_loadLocal(v));
+    }
   }
 
   /// Finds the case of an integer, a boolean or an enum value by halving the
