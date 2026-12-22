@@ -180,10 +180,11 @@ extension on _Builder {
         return _boolean(_numberLess(right, left, orEqual: true));
     }
     final x = _asDouble(left), y = _asDouble(right);
-    if (op == '~/') {
+    if (op == '~/' || op == '%') {
+      final types = library.typeProvider;
       return _send(.of(_Value.floating, x), _message(.method, op), [
         (name: null, value: .of(_Value.floating, y)),
-      ], library.typeProvider.intType);
+      ], op == '%' ? types.doubleType : types.intType);
     }
     return .of(
       _Value.floating,
@@ -192,7 +193,6 @@ extension on _Builder {
         '-' => DoubleArithmetic(FloatArithmetic.subtract, x, y),
         '*' => DoubleArithmetic(FloatArithmetic.multiply, x, y),
         '/' => DoubleArithmetic(FloatArithmetic.divide, x, y),
-        '%' => NumericCall(NumericFunction.modulo, [x, y]),
         _ => throw const _OutsideSlice(),
       }),
     );
@@ -423,5 +423,13 @@ extension on _Builder {
     if (absent == null) return value;
     _require(_define(_isZero(absent)), .typeError);
     return _present(value, result);
+  }
+
+  /// The int that [value] is known to be from its definition in this block.
+  int? _constantOf(ValueId value) {
+    for (final (id, op) in _current.definitions.reversed) {
+      if (id == value) return op is IntLiteral ? op.value : null;
+    }
+    return null;
   }
 }

@@ -4,8 +4,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:dartc_ir/lir.dart' show ProductMode;
-import 'package:dartc_ir/ssa.dart' show FloatArithmetic, Rounding;
+import 'package:dartc_ir/ssa.dart' show FloatArithmetic, ProductMode, Rounding;
 
 /// Both emitters write instruction words in little-endian order.
 Uint8List instructionBytes(List<int> words) {
@@ -60,7 +59,6 @@ int productDouble(ProductMode mode, int d, int n, int m, int a) {
   final opcode = switch (mode) {
     .accumulate => 0x1f400000, // FMADD: a + n*m
     .residual => 0x1f608000, // FNMSUB: n*m - a
-    .correction => 0x1f408000, // FMSUB: a - n*m
   };
   return opcode | (m - d0) << 16 | (a - d0) << 10 | (n - d0) << 5 | (d - d0);
 }

@@ -200,6 +200,7 @@ final class _Motion(final _Entered _loops) {
       IntMultiply() ||
       DoubleArithmetic() ||
       DoubleSqrt() ||
+      DoubleProduct() ||
       IntToDouble() => !calls || replaces(),
       IntQuotient(:final right) || IntModulo(:final right) =>
         // A divisor is only known to be positive behind its check.

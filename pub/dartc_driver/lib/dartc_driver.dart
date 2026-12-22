@@ -1,5 +1,4 @@
 import 'dart:convert' show jsonEncode, utf8;
-import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;

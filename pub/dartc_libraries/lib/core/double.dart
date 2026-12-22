@@ -53,21 +53,37 @@ abstract final class double extends num {
     return rest == 0 ? rest + 0.0 : rest + other.toDouble().abs();
   }
 
-  /// Divides the significands as integers, so the result is exact.
   double remainder(num other) {
     final divisor = other.toDouble().abs();
-    if (!isFinite || divisor == 0 || divisor.isNaN) return nan;
-    if (abs() < divisor) return this;
-    final bits = doubleBits(divisor);
-    final unit = _significand(bits);
-    final exponent = _exponent(bits);
-    final own = doubleBits(abs());
+    if (!isFinite || divisor.isNaN) return nan;
+    final own = abs();
+    if (own < divisor) return this;
+    final size =
+        own / divisor < 4503599627370496 && divisor > 1e-200 && own < 1e200
+        ? _restOf(own, divisor)
+        : _longRest(doubleBits(own), doubleBits(divisor));
+    return isNegative ? -size : size;
+  }
+
+  /// What is left of [own], which is not less than [divisor], where the quotient
+  /// has at most 52 bits. Rounding can make its whole part too large by one,
+  /// and no difference here needs more bits than a double has.
+  static double _restOf(double own, double divisor) {
+    final count = (own / divisor).truncateToDouble(), product = count * divisor;
+    final rest = own - product - productError(count, divisor, product);
+    return rest < 0 ? rest + divisor : rest;
+  }
+
+  /// Divides the significands of the encoded numbers as integers. Nothing is
+  /// left of a division by zero.
+  static double _longRest(int own, int divisor) {
+    final unit = _significand(divisor), exponent = _exponent(divisor);
+    if (unit < 1) return nan;
     var rest = _significand(own) % unit;
     for (var shift = _exponent(own) - exponent; shift > 0; shift -= 10) {
       rest = (rest << (shift < 10 ? shift : 10)) % unit;
     }
-    final size = rest.toDouble() * _powerOfTwo(exponent - 1075);
-    return isNegative ? -size : size;
+    return rest.toDouble() * _powerOfTwo(exponent - 1075);
   }
 
   /// The number with [bits] is `_significand * 2^(_exponent - 1075)`.
@@ -80,7 +96,7 @@ abstract final class double extends num {
 
   /// For an [exponent] from -1074 to 1023.
   static double _powerOfTwo(int exponent) => doubleFromBits(
-    exponent < -1022 ? 1 << exponent + 1074 : exponent + 1023 << 52,
+    exponent < -1022 ? 1 << (exponent + 1074 & 63) : exponent + 1023 << 52,
   );
 
   bool get isNaN => this != this;

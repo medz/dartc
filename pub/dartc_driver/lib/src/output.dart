@@ -6,7 +6,6 @@ import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
-import 'package:dartc_ir/verify.dart' show verifyLir;
 import 'package:dartc_linux/dartc_linux.dart';
 import 'package:dartc_macos/dartc_macos.dart';
 import 'package:dartc_object/dartc_object.dart';
@@ -16,52 +15,6 @@ import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
 
 import 'search_path.dart';
-
-final numericArities = {
-  for (final e in numericServices.entries) e.key: e.value.arity,
-};
-
-String _numericSymbol(Declaration id) => '${id.library}.${id.name}';
-
-final _math = {for (final id in numericServices.keys) _numericSymbol(id): id};
-
-/// Both native entry paths use the same private arithmetic symbols. Follow
-/// their ordinary relocations before choosing a final file format, so an
-/// object or archive is as self-contained as a command or a shared library.
-NativeObject _withNumbers(NativeObject code, Target target) {
-  final needed = <Declaration>{};
-  final queue = <Declaration>[];
-  final constants = <String, Uint8List>{};
-  void visit(String symbol) {
-    final id = _math[symbol];
-    if (id != null && needed.add(id)) queue.add(id);
-  }
-
-  for (final r in code.text.relocations) {
-    visit(r.symbol);
-  }
-  final functions = <Fragment>[];
-  while (queue.isNotEmpty) {
-    final id = queue.removeLast();
-    final body = numericServices[id]!.build();
-    verifyLir(body, numericArities);
-    final f = emitNativeFunction(
-      target,
-      body,
-      _numericSymbol(id),
-      _numericSymbol,
-    );
-    functions.add(f);
-    for (final r in f.relocations) {
-      visit(r.symbol);
-      if (numericTables[r.symbol] case final table?) {
-        constants.putIfAbsent(r.symbol, table);
-      }
-    }
-  }
-  // A load of two doubles must not cross a page, which costs tens of cycles.
-  return code.including(functions, constants: constants, constantAlignment: 16);
-}
 
 Fragment emitNativeFunction(
   Target target,
@@ -129,12 +82,6 @@ final class CommandImage._(final ByteImage _file) {
 
 /// Links the executable for [target] from the program's native object.
 ///
-/// A call relocation to `dartc:math.<name>` requests a local definition
-/// from [NumericFunction]. The caller uses the target ABI for that
-/// function's arguments and result. The driver includes its transitive
-/// callees and tables. An ordinary external name such as `sin` remains
-/// a separate symbol.
-///
 /// [assets] names the libraries that the program opens. On macOS the
 /// executable refuses to start if dyld would load others in their place.
 CommandImage linkNativeExecutable(
@@ -145,7 +92,6 @@ CommandImage linkNativeExecutable(
   required bool namesFunctions,
   AssetDemands? assets,
 }) {
-  code = _withNumbers(code, target);
   if (target.system == .macos) {
     final libraries = assets?.bundledFor(target.label) ?? const {};
     if (libraries.isNotEmpty) {
@@ -205,7 +151,6 @@ Uint8List writeNativeLibrary(
   required bool namesFunctions,
   String? installName,
 }) {
-  code = _withNumbers(code, target);
   final file = Uri.file(name).pathSegments.last;
   final machine = elfMachineFor(target);
   if (kind == .shared) {

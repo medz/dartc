@@ -31,10 +31,10 @@ void main() {
     expect((sum as IntAdd).left, v(0));
   });
 
+  test('doubles are computed, except a NaN', _doubles);
   test('a literal is not null, and a branch to one place is a jump', _null);
 
   test('the class of a value is read once and decides later tests', _tags);
-
   test('the distance of two words from a third is known', _distance);
 
   test('only the same operation gives the same word', () {
@@ -204,4 +204,24 @@ void _tags() {
     expect(read.whereType<ValueTag>().single.present, isTrue);
     expect(f.blocks.where((b) => b.end is Branch), hasLength(branches));
   }
+}
+
+void _doubles() {
+  int? result(FloatArithmetic operation, int left, int right) {
+    final f = MirFunction(_name, [
+      BasicBlock(b(0), [], [
+        (v(0), IntLiteral(left)),
+        (v(1), IntLiteral(right)),
+        (v(2), IntToDouble(v(0))),
+        (v(3), IntToDouble(v(1))),
+        (v(4), DoubleArithmetic(operation, v(2), v(3))),
+      ], Return(v(4))),
+    ], signature: const CallSignature(returnsDouble: true)).optimize();
+    final (_, op) = f.blocks.single.definitions.last;
+    return op is IntLiteral ? op.value : null;
+  }
+
+  expect(result(.divide, 1, 4), 0x3fd0000000000000);
+  expect(result(.multiply, 0, -1), -0x8000000000000000);
+  expect(result(.divide, 0, 0), isNull);
 }

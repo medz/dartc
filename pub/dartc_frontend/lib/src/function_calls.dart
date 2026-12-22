@@ -320,17 +320,15 @@ extension on _Builder {
           return _boolean(_identical(a.value, b.value));
       }
     }
-    if (target.library.uri.toString() == 'dart:math') {
-      if (_mathCall(target.name!, list) case final value?) return value;
-    }
-    if (_isPrimitive(target)) {
-      return _primitive(target.name!, [
-        for (final a in _arguments(list)) a.value,
-      ]);
-    }
     final given = [
       for (final t in types ?? const <DartType>[]) scope.resolve(t),
     ];
+    if (_isPrimitive(target)) {
+      final args = [for (final a in _arguments(list)) a.value];
+      return target.name == 'entryOf'
+          ? _callOwn('_entryOf', given, args)
+          : _primitive(target.name!, args);
+    }
     if (target.isExternal && _isForeign(target)) {
       return _foreignCall(target, given, list);
     }

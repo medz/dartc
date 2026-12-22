@@ -33,7 +33,6 @@ final class _Codegen(
     _signatures = verifies
         ? {
             ...libraryServices,
-            ...numericArities,
             _waitToPublish: 1,
             ...threadImports(host: _host, adaptive: false),
             throwObject: 1,

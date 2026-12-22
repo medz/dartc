@@ -98,6 +98,7 @@ extension on LibraryMir {
       kind is _Instances ||
       kind is _Functions ||
       kind is _Box ||
+      kind is _Numbers ||
       kind == _Value.managed;
 
   /// What a call of [e] gives. A cast may observe the object returned even

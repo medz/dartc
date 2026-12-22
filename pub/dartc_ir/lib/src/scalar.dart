@@ -12,8 +12,13 @@ sealed class ScalarOp() extends MirOp {
     SingleToDouble o => SingleToDouble(use(o.value)),
     BitCount o => BitCount(o.of, use(o.value)),
     DoubleSqrt o => DoubleSqrt(use(o.value)),
+    DoubleProduct o => DoubleProduct(
+      o.mode,
+      use(o.left),
+      use(o.right),
+      use(o.term),
+    ),
     IsNull o => IsNull(use(o.value)),
-    NumericCall o => NumericCall(o.function, o.arguments.map(use)),
     IntAdd o => IntAdd(use(o.left), use(o.right)),
     IntSubtract o => IntSubtract(use(o.left), use(o.right)),
     IntMultiply o => IntMultiply(use(o.left), use(o.right)),
@@ -47,7 +52,7 @@ sealed class ScalarOp() extends MirOp {
     IntLiteral(:final value) => (IntLiteral, value),
     DoubleRound(:final direction) => (DoubleRound, direction),
     BitCount(:final of) => (BitCount, of),
-    NumericCall(:final function) => (NumericCall, function),
+    DoubleProduct(:final mode) => (DoubleProduct, mode),
     DoubleArithmetic(:final operation) => (DoubleArithmetic, operation),
     DoubleLess(:final orEqual) => (DoubleLess, orEqual),
     IntShiftRight(:final signed) => (IntShiftRight, signed),
@@ -100,14 +105,15 @@ enum CountedBits() {
 final class BitCount(final CountedBits of, final ValueId value)
     extends ScalarOp;
 
-final class NumericCall(final NumericFunction function, Iterable<ValueId> args)
-    extends ScalarOp {
-  final List<ValueId> arguments = .unmodifiable(args);
-  this : assert(args.length == function.arity);
-}
-
 /// The square root of a double under the dart:math contract.
 final class DoubleSqrt(final ValueId value) extends ScalarOp;
+
+final class DoubleProduct(
+  final ProductMode mode,
+  final ValueId left,
+  final ValueId right,
+  final ValueId term,
+) extends ScalarOp;
 
 final class IsNull(final ValueId value) extends ScalarOp;
 

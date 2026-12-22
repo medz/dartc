@@ -400,13 +400,6 @@ extension on _Builder {
     ValueId number([int i = 0]) => _as(args[i], _Value.floating).word;
     ValueId word() => _as(args.single, _Value.integer).word;
     _Typed floating(MirOp op) => .of(_Value.floating, _define(op));
-    if (_numericFunctions[name] case final function?) {
-      return floating(
-        NumericCall(function, [
-          for (var i = 0; i < args.length; i++) number(i),
-        ]),
-      );
-    }
     return switch (name) {
       'toDouble' => floating(IntToDouble(word())),
       'abs' => floating(IntAnd(number(), _literal(0x7fffffffffffffff))),
@@ -414,6 +407,12 @@ extension on _Builder {
       'ceilToDouble' => floating(DoubleRound(.up, number())),
       'truncateToDouble' => floating(DoubleRound(.towardZero, number())),
       'squareRoot' => floating(DoubleSqrt(number())),
+      'productSum' => floating(
+        DoubleProduct(.accumulate, number(1), number(2), number()),
+      ),
+      'productError' => floating(
+        DoubleProduct(.residual, number(), number(1), number(2)),
+      ),
       'truncated' => _integer(_define(DoubleToInt(number()))),
       'doubleBits' => _integer(number()),
       'doubleFromBits' => .of(_Value.floating, word()),
@@ -421,21 +420,6 @@ extension on _Builder {
       'singleFromBits' => floating(SingleToDouble(word())),
       _ => throw const _OutsideSlice(),
     };
-  }
-
-  /// num.remainder, which keeps the sign of [left]. Only two ints have the
-  /// body of [target].
-  _Typed _remainder(_Routine target, _Typed left, _Typed right) {
-    if (right.kind case final _Numbers numbers) {
-      return _perNumber(right, numbers, (n) => _remainder(target, left, n));
-    }
-    if (left.kind == _Value.integer && right.kind == _Value.integer) {
-      return _staticCall(target, [left, right]);
-    }
-    return .of(
-      _Value.floating,
-      _define(NumericCall(.remainder, [_asDouble(left), _asDouble(right)])),
-    );
   }
 
   _Typed _command(MirOp op) {
@@ -451,16 +435,3 @@ extension on _Builder {
 
 final _scalarAccess = RegExp(r'^(get|set)(Int|Uint|Float|)(8|16|32|64)$');
 final _freeAccess = RegExp(r'^(load|store)(Int|Uint|Float|)(8|16|32|64)$');
-
-const _numericFunctions = <String, NumericFunction>{
-  'exponential': .exponential,
-  'logarithm': .logarithm,
-  'power': .power,
-  'sine': .sine,
-  'cosine': .cosine,
-  'tangent': .tangent,
-  'arcSine': .arcSine,
-  'arcCosine': .arcCosine,
-  'arcTangent': .arcTangent,
-  'arcTangent2': .arcTangent2,
-};

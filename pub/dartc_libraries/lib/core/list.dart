@@ -112,7 +112,7 @@ abstract interface class List<E> implements Iterable<E> {
 }
 
 /// What a constant [table] holds at [index], which is inside it.
-int _entryOf(List<int> table, int index) => (table as _List<int>)._slots[index];
+E _entryOf<E>(List<E> table, int index) => (table as _List<E>)._slots[index];
 
 /// A list over one storage, of which it uses the first [_length] slots. Reads
 /// are the same for every subclass, so a call to one needs no dispatch.

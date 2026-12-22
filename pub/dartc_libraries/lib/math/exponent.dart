@@ -260,9 +260,13 @@ double log(num x) {
   final scale = (above >> 52).toDouble();
   final m = doubleFromBits(bits - (above & -1 << 52));
   return (
-    productSum(_logRows[row + 3], scale, _ln2High),
-    productSum(_logRows[row + 4], scale, _ln2Low),
-    productSum(_logRows[row + 2], m - _logRows[row], _logRows[row + 1]),
+    productSum(entryOf(_logRows, row + 3), scale, _ln2High),
+    productSum(entryOf(_logRows, row + 4), scale, _ln2Low),
+    productSum(
+      entryOf(_logRows, row + 2),
+      m - entryOf(_logRows, row),
+      entryOf(_logRows, row + 1),
+    ),
   );
 }
 
@@ -292,7 +296,7 @@ double _exponential(double x, double tail, int sign) {
   const bias = 6755399441055744.0;
   final rounded = productSum(bias, x, 32 * 1.4426950408889634);
   final steps = rounded - bias, count = doubleBits(rounded), j = count & 31;
-  final power = _powersOfTwo[2 * j + 1];
+  final power = entryOf(_powersOfTwo, 2 * j + 1);
   final bits = doubleBits(power) + (count - j << 47);
   final r =
       productSum(x, steps, -_ln2High / 32) +
@@ -302,7 +306,7 @@ double _exponential(double x, double tail, int sign) {
   final a = productSum(0.5, 0.16666666666581323, r);
   final b = productSum(0.041666666666559986, 0.008333362430989848, r);
   final c = productSum(b, 0.0013888925260947679, s);
-  final low = productSum(_powersOfTwo[2 * j] + r, s, a);
+  final low = productSum(entryOf(_powersOfTwo, 2 * j) + r, s, a);
   final change = productSum(low, s * s, c);
   // Below 512 neither the result nor its power of two leaves the range.
   if (_exponentOf(x) >= 1023 + 9) return _farExponential(x, bits, change, sign);

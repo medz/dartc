@@ -10,22 +10,17 @@ part 'src/access.dart';
 part 'src/barrier.dart';
 part 'src/capacity.dart';
 part 'src/callbacks.dart';
-part 'src/circular.dart';
 part 'src/collector.dart';
 part 'src/diagnostics.dart';
-part 'src/exponent.dart';
 part 'src/frames.dart';
 part 'src/heap.dart';
 part 'src/initial.dart';
-part 'src/inverse.dart';
 part 'src/layout.dart';
 part 'src/lifetime.dart';
 part 'src/linux.dart';
 part 'src/linux_workers.dart';
-part 'src/numbers.dart';
 part 'src/overflow.dart';
 part 'src/pool.dart';
-part 'src/remainder.dart';
 part 'src/spans.dart';
 part 'src/strings.dart';
 part 'src/threads.dart';
@@ -34,48 +29,6 @@ part 'src/unwinding.dart';
 
 /// A closed program owns one zero-filled block for its root isolate.
 const bindingData = 'dartc.bindings';
-
-/// The numeric services have no native imports or mutable storage.
-final numericServices = {
-  _trig: (arity: 2, build: _circularService),
-  for (final fn in NumericFunction.values)
-    fn.declaration: (arity: fn.arity, build: () => _numberFunction(fn)),
-};
-
-final numericTables = {
-  for (final t in [
-    _steps,
-    _tangents,
-    _octants,
-    _directions,
-    _reflections,
-    _arcCoefficients,
-    _atanCoefficients,
-    _logTable,
-    _expStep,
-  ])
-    t.symbol: t.bytes,
-  _quadrants: _quadrantTable,
-  _reciprocal: _reciprocalTable,
-  _expGrid: _expGridTable,
-};
-
-LirFunction _numberFunction(NumericFunction fn) => switch (fn) {
-  .remainder => _remainder(),
-  .modulo => _modulo(),
-  .integerPower => _integerPower(),
-  .sine => _trigonometric(fn, _trig, 0),
-  .cosine => _trigonometric(fn, _trig, 1),
-  .tangent => _trigonometric(fn, _trig, _stepBytes),
-  .arcSine => _Numbers(fn.declaration, fn.signature)._reducedArc(cosine: false),
-  .arcCosine => _Numbers(
-    fn.declaration,
-    fn.signature,
-  )._reducedArc(cosine: true),
-  .arcTangent => _Numbers(fn.declaration, fn.signature)._tangentArc(),
-  .arcTangent2 => _Numbers(fn.declaration, fn.signature)._fullArc(),
-  .power || .exponential || .logarithm => _Exponent(fn).build(),
-};
 
 /// Word counts of calls implemented by the runtime at the library boundary.
 const libraryServices = {

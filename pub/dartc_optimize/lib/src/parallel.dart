@@ -133,7 +133,9 @@ final class _Groups(
 
     for (final (id, op) in block.definitions) {
       if (op is IntLiteral) _literals[id] = op.value;
-      final bounds = op is StaticCall ? work[op.target] : null;
+      final bounds = op is StaticCall && !op.signature.returnsLanes
+          ? work[op.target]
+          : null;
       final inputs = op.inputs;
       if (op is ScalarOp || bounds != null) {
         if (pending case final group?

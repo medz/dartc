@@ -9,28 +9,7 @@ const _transferBytes = 2 * 1024 * 1024;
 
 // A helper thread has a small stack. Only a task whose calls fit in this
 // part of it moves there. Every other call stays with its caller.
-const _taskStackBytes = 4096;
-
-final _numericFrames = <Declaration, int>{};
-
-/// The frames of [code] and of the numeric services it calls.
-int _taskFrames(LirFunction code) {
-  var peak = 0;
-  for (final block in code.blocks) {
-    for (final (_, op) in block.definitions) {
-      if (op case CallDirect(:final target)
-          when numericServices.containsKey(target)) {
-        peak = max(
-          peak,
-          _numericFrames[target] ??= _taskFrames(
-            numericServices[target]!.build(),
-          ),
-        );
-      }
-    }
-  }
-  return integerFrameBound(code) + peak;
-}
+const _taskStackBytes = 16 * 1024;
 
 extension _NativeThreads on _Codegen {
   WorkerHost get _host => target.system == .linux ? .linux : .darwin;
@@ -61,7 +40,7 @@ extension _NativeThreads on _Codegen {
     final work = scalarWork(
       bodies.values,
       scalars: _scalars,
-      frameBytes: (body) => _taskFrames(body.settleLoops().lower()),
+      frameBytes: (body) => integerFrameBound(body.settleLoops().lower()),
     );
     final ranges = <Declaration, SumRange>{
       for (final MapEntry(key: id, value: bounds) in work.entries)

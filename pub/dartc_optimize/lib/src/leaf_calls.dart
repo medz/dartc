@@ -264,6 +264,18 @@ final class LeafInliner(
     return calls.isEmpty ? function : _moveBodies(function, calls);
   }
 
+  /// Whether callers take [function] in place of a call, so that it has to
+  /// stay as small as it is.
+  bool _wraps(MirFunction function) =>
+      (_uses[function.declaration] ?? 0) > 1 &&
+      function.blocks.length == 1 &&
+      _size([
+            for (final (id, op) in function.blocks.single.definitions)
+              if (op is! StaticCall || _leaf(op.target)?.parameter == null)
+                (id, op),
+          ]) <=
+          2 + function.parameters.length;
+
   MirFunction _inline(
     MirFunction function,
     int maxValues,
@@ -277,6 +289,7 @@ final class LeafInliner(
     // What only a failure needs stays out of the copies that loops take.
     late final copied =
         (_uses[function.declaration] ?? 0) > 1 && _Leaf(function).guarded;
+    late final wraps = _wraps(function);
     for (final block in function.blocks) {
       final tail = switch (block.end) {
         Return(:final value) when block.definitions.lastOrNull?.$1 == value =>
@@ -293,7 +306,10 @@ final class LeafInliner(
         final callee = select(op);
         if (callee == null) continue;
         final moves =
-            !expose && _movable(op, callee) && !(block.cold && copied);
+            !expose &&
+            _movable(op, callee) &&
+            !(block.cold && copied) &&
+            !wraps;
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
           saved += 2 + op.arguments.length;

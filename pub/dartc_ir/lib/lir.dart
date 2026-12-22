@@ -119,22 +119,6 @@ final class BinaryF64(
   final ValueId right,
 ) extends ComputeOp;
 
-/// Internal arithmetic with an explicit rounding contract. Ordinary
-/// Dart operations continue to use [BinaryF64] for each step.
-enum ProductMode() {
-  /// term + left * right. An approximation polynomial may permit
-  /// either a fused operation or the two separately rounded operations.
-  accumulate,
-
-  /// left * right - term, where term is the rounded product. The
-  /// factors are reduced so that their split products stay in range.
-  residual,
-
-  /// term - left * right after a division or square root. The rounded
-  /// product and term are close enough for their subtraction to be exact.
-  correction,
-}
-
 final class ProductF64(
   final ProductMode mode,
   final ValueId left,

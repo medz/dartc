@@ -153,17 +153,17 @@ double _direction(double sign, double y, double x, int gap) {
               ? 8
               : steps) +
       (x < 0 ? 4 : 0);
-  final c = _directions[row], s = _directions[row + 1];
+  final c = entryOf(_directions, row), s = entryOf(_directions, row + 1);
   final p = c * x, q = s * y, inverse = 1 / (p - q);
   final n = productSum(c * y, s, x), z = n * inverse;
   final error = productSum(_minusProduct(n, z, p), z, q) * inverse;
   final square = z * z;
   final low = productSum(
-    _directions[row + 3] + error,
+    entryOf(_directions, row + 3) + error,
     z * square,
     _tangentArcTail(square),
   );
-  return _signed(_directions[row + 2] + (z + low), sign);
+  return _signed(entryOf(_directions, row + 2) + (z + low), sign);
 }
 
 /// (atan(z)-z)/z^3 for s = z^2, interpolated at the roots of T8 for s up to

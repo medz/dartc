@@ -29,21 +29,20 @@ extension on _Lowering {
   // num.== accepts both signs of zero and rejects every NaN, even
   // when its complete word equals that of the other operand.
   WordOp _equalDoubles(ValueId a, ValueId b) {
-    // Every nonzero, non-NaN double has a unique representation.
-    final constant = switch ((_sources[a], _sources[b])) {
-      (IntLiteral(:final value), _) ||
-      (_, IntLiteral(:final value)) => value & 0x7fffffffffffffff,
-      _ => 0,
-    };
-    if (constant != 0 && constant <= 0x7ff0000000000000) return EqualI64(a, b);
-    final magnitude = _number(0x7fffffffffffffff);
-    final absolute = _add(AndI64(a, magnitude));
-    final numeric = UnsignedLessI64(absolute, _number(0x7ff0000000000001));
-    if (a == b) return numeric;
-    final bothZero = _add(
-      EqualI64(_add(AndI64(_add(OrI64(a, b)), magnitude)), _number(0)),
-    );
-    return OrI64(bothZero, _add(AndI64(_add(numeric), _add(EqualI64(a, b)))));
+    const magnitude = 0x7fffffffffffffff, infinity = 0x7ff0000000000000;
+    for (final (value, other) in [(a, b), (b, a)]) {
+      if (_sources[value] case IntLiteral(value: final bits)
+          when bits & magnitude <= infinity) {
+        // Every number but zero has a unique representation.
+        return bits & magnitude != 0
+            ? EqualI64(a, b)
+            : EqualI64(_add(AndI64(other, _number(magnitude))), _number(0));
+      }
+    }
+    final most = LessF64(a, b, orEqual: true);
+    return a == b
+        ? most
+        : AndI64(_add(most), _add(LessF64(b, a, orEqual: true)));
   }
 
   // An integer converts exactly iff its magnitude spans at most 53

@@ -245,7 +245,10 @@ final class _Ranges(final MirFunction _body) {
       case WordEquals(:final left, :final right)
           when _literalIs(_graph.ops[right], 0):
         final holds = _decides(block, left);
-        return holds == null ? null : !holds;
+        if (holds != null) return !holds;
+        final differs =
+            _atLeast(left, null, 1, at) || _atMost(left, null, -1, at);
+        return differs ? false : null;
       case IntLess(:final left, :final right):
         if (_atMost(left, right, -1, at)) return true;
         return _atLeast(left, right, 0, at) ? false : null;
@@ -445,6 +448,18 @@ final class _Ranges(final MirFunction _body) {
         return above
             ? _atMost(right, left, 0, at) && within(0, 0)
             : _natural(left, at) && _through(left, 0, claim, distance);
+      case IntMultiply(:final left, :final right):
+        final n = _literal(right);
+        return base == null &&
+            n != null &&
+            n > 0 &&
+            _scaled(left, n, distance, at, above: above);
+      case IntShiftLeft(:final left, :final right):
+        final n = _literal(right);
+        return base == null &&
+            n != null &&
+            n < 63 &&
+            _scaled(left, 1 << n, distance, at, above: above);
       case IntAnd(:final left, :final right):
         return [left, right].any(
           (v) =>
@@ -468,6 +483,23 @@ final class _Ranges(final MirFunction _body) {
       default:
         return false;
     }
+  }
+
+  /// Whether [n] times [v] stays among the words and on that side of
+  /// [distance].
+  bool _scaled(
+    ValueId v,
+    int n,
+    int distance,
+    _Point at, {
+    required bool above,
+  }) {
+    final quotient = distance ~/ n, rest = distance.remainder(n).sign;
+    return above
+        ? _atMost(v, null, rest < 0 ? quotient - 1 : quotient, at) &&
+              _atLeast(v, null, _least ~/ n, at)
+        : _atLeast(v, null, rest > 0 ? quotient + 1 : quotient, at) &&
+              _atMost(v, null, _greatest ~/ n, at);
   }
 
   /// Whether adding [n] to [v] stays among the words.

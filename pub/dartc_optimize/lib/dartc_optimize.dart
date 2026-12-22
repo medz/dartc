@@ -1,4 +1,5 @@
 import 'dart:math' show max, min;
+import 'dart:typed_data';
 
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';

@@ -52,7 +52,6 @@ part 'src/closures.dart';
 part 'src/function_values.dart';
 part 'src/function_calls.dart';
 part 'src/function_apply.dart';
-part 'src/math.dart';
 part 'src/messages.dart';
 part 'src/deferred.dart';
 part 'src/deferred_imports.dart';
@@ -217,10 +216,12 @@ final class LibraryMir(
       lane += type.lanes.length;
     }
     signatures?[id] = lane;
-    bool scalar(_Kind? type) =>
-        type == _Value.integer ||
-        type == _Value.boolean ||
-        type == _Value.floating;
+    bool scalar(_Kind? type) => switch (type) {
+      _Value.integer || _Value.boolean || _Value.floating => true,
+      _Numbers() => true,
+      _Record(:final fields) => fields.every(scalar),
+      _ => false,
+    };
     if (types.every(scalar) && scalar(_resultOf(routine))) {
       scalarFunctions?.add(id);
     }

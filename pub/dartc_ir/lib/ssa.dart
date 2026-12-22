@@ -14,6 +14,18 @@ extension type const ValueId(int index) {}
 /// Identifies a control-flow destination within a function.
 extension type const BlockId(int index) {}
 
+/// How a product that the libraries add to a term is rounded. The operators of
+/// double round each step.
+enum ProductMode() {
+  /// term + left * right. An approximation polynomial may permit
+  /// either a fused operation or the two separately rounded operations.
+  accumulate,
+
+  /// left * right - term, where term is the rounded product. The
+  /// factors are reduced so that their split products stay in range.
+  residual,
+}
+
 /// Scalar binary64 arithmetic. Each operation rounds separately, including
 /// a product whose result is added to another value.
 enum FloatArithmetic() {
@@ -288,32 +300,6 @@ typedef GeneralTags = ({
   int narrow,
   int wide,
 });
-
-/// Pure numeric operations. The integer power takes a nonnegative exponent.
-/// All other inputs have already been converted to binary64 in source order.
-enum NumericFunction(final int arity) {
-  remainder(2),
-  modulo(2),
-  integerPower(2),
-  power(2),
-  sine(1),
-  cosine(1),
-  tangent(1),
-  arcTangent(1),
-  arcTangent2(2),
-  arcSine(1),
-  arcCosine(1),
-  exponential(1),
-  logarithm(1);
-
-  Declaration get declaration => (library: 'dartc:math', name: name);
-
-  CallSignature get signature => this == integerPower
-      ? const CallSignature()
-      : arity == 1
-      ? const CallSignature(doubles: {0}, returnsDouble: true)
-      : const CallSignature(doubles: {0, 1}, returnsDouble: true);
-}
 
 /// Each String service is a runtime function. Allocating ones can collect.
 const copyString = (library: 'dartc:runtime', name: 'copyString');

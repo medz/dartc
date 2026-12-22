@@ -31,7 +31,7 @@ _Sum? _sum(MirFunction body, Map<Declaration, ScalarWork> work) {
   if (body.signature.returnsDouble || body.signature.doubles.isNotEmpty) {
     return null;
   }
-  final counter = _countedWork(body, allowIncreasing: false)?.counter;
+  final counter = _countedWork(body, const {}, allowIncreasing: false)?.counter;
   if (counter == null) return null;
   final entry = body.blocks.first;
   final tail = entry.end is Branch;

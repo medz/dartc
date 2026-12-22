@@ -152,6 +152,10 @@ final class _Numbers(final MirFunction _body) {
     }
     final simpler = switch (op) {
       BinaryWord() => _simplified(op),
+      IntToDouble(:final value) => switch (_known(value)) {
+        final n? => _Number(_bitsOf(n.toDouble())),
+        null => null,
+      },
       IsNull(:final value) => switch (_ops[value]) {
         NullLiteral() => _Number(1),
         StringLiteral() || ConstantReference() || NewInstance() => _Number(0),
@@ -261,6 +265,12 @@ final class _Numbers(final MirFunction _body) {
       IntAnd() when b == -1 || left == right => _Same(left),
       IntAnd() when a == -1 => _Same(right),
       IntModulo() when b == 1 => _Number(0),
+      // Every int of this size is a double.
+      IntDoubleEquals() when a != null && a.abs() <= 1 << 53 => _WithNumber(
+        right,
+        _bitsOf(a.toDouble()),
+        DoubleEquals.new,
+      ),
       WordEquals() when left == right => _Number(1),
       WordEquals() when b == 0 => switch (_ops[left]) {
         WordEquals(left: final x, right: final y)
@@ -307,8 +317,33 @@ final class _Numbers(final MirFunction _body) {
     IntBelow() =>
       a.isNegative == b.isNegative ? (a < b ? 1 : 0) : (b < 0 ? 1 : 0),
     WordEquals() => a == b ? 1 : 0,
+    DoubleArithmetic(:final operation) => _floating(
+      operation,
+      _doubleOf(a),
+      _doubleOf(b),
+    ),
+    DoubleLess(:final orEqual) =>
+      _doubleOf(a) < _doubleOf(b) || orEqual && _doubleOf(a) == _doubleOf(b)
+          ? 1
+          : 0,
+    DoubleEquals() => _doubleOf(a) == _doubleOf(b) ? 1 : 0,
     _ => null,
   };
+
+  /// Which NaN an operation gives is up to the machine.
+  static int? _floating(FloatArithmetic operation, double a, double b) {
+    final result = switch (operation) {
+      .add => a + b,
+      .subtract => a - b,
+      .multiply => a * b,
+      .divide => a / b,
+    };
+    return result.isNaN ? null : _bitsOf(result);
+  }
+
+  static final _word = ByteData(8);
+  static double _doubleOf(int bits) => (_word..setInt64(0, bits)).getFloat64(0);
+  static int _bitsOf(double value) => (_word..setFloat64(0, value)).getInt64(0);
 
   MirFunction result() {
     final kept = {

@@ -171,6 +171,9 @@ external int truncated(double value);
 /// The upper 64 bits of the product of two unsigned words.
 external int multiplyHigh(int a, int b);
 
+/// The element of a constant list at [index], which is in range.
+external E entryOf<E>(List<E> table, int index);
+
 /// The number of zero bits before and after the ones of [value], or 64.
 external int leadingZeros(int value);
 external int trailingZeros(int value);

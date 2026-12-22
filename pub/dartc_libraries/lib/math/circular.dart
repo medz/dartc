@@ -107,7 +107,7 @@ double _circular(double x, int turns) {
   if (exponent < 996) return turns == 0 ? x : 1;
   final (count, r, l) = _angle(x, exponent, 0);
   final row = 11 * (count + turns & 3), s = r * r;
-  double at(int index) => _quadrants[row + index];
+  double at(int index) => entryOf(_quadrants, row + index);
   final b = productSum(at(0), at(1), r), m = s * b;
   final (sum, error) = _leadingSum(b, m * at(4));
   final s2 = s * s;
@@ -128,7 +128,7 @@ double tan(num radians) {
   final row = 4 * (count & 3);
   // A slope is a unit or zero, so its products are exact.
   (double, double) side(int at) {
-    final base = _octants[at], slope = _octants[at + 1];
+    final base = entryOf(_octants, at), slope = entryOf(_octants, at + 1);
     final sum = productSum(base, slope, r);
     return (sum, productSum(productSum(base - sum, slope, r), slope, low));
   }
@@ -184,10 +184,10 @@ double _tangentTail(double s) {
   final e = exponent - 1023, index = e ~/ 27;
   final m = doubleBits(x) & (1 << 52) - 1 | 1 << 52;
   final a = m & mask, b = m >>> 27;
-  var next = _reciprocalOfPi[index + 11], carry = 0;
+  var next = entryOf(_reciprocalOfPi, index + 11), carry = 0;
   var high = 0.0, low = 0.0;
-  for (var i = index + 10; i > index + 1; i--) {
-    final digit = _reciprocalOfPi[i];
+  for (var i = 9; i > 0; i--) {
+    final digit = entryOf(_reciprocalOfPi, index + 1 + i);
     final product = a * digit + b * next + carry;
     final (sum, error) = _sum((product & mask).toDouble(), high);
     high = sum * unit;
@@ -195,14 +195,16 @@ double _tangentTail(double s) {
     carry = product >>> 27;
     next = digit;
   }
-  final digit = _reciprocalOfPi[index + 1];
+  final digit = entryOf(_reciprocalOfPi, index + 1);
+  final top = entryOf(_reciprocalOfPi, index);
   final second = a * digit + b * next + carry;
-  final first = a * _reciprocalOfPi[index] + b * digit + (second >>> 27);
+  final first = a * top + b * digit + (second >>> 27);
   final whole = (first & mask) << 27 | second & mask;
 
-  // The last bits of the whole are after the point.
-  final bits = 54 - (e + 2 - 27 * index) - halves;
-  final count = whole + (1 << bits - 1) >>> bits;
+  // The last bits of the whole are after the point. The mask changes nothing
+  // but tells that a shift by them is allowed.
+  final bits = 54 - (e + 2 - 27 * index) - halves & 63;
+  final count = whole + (1 << bits >>> 1) >>> bits;
   final (sum, error) = _sum((whole - (count << bits)).toDouble(), high);
   final scale = doubleFromBits(1023 - bits << 52);
   final (h, l) = _sum(sum * scale, (error + low) * scale);

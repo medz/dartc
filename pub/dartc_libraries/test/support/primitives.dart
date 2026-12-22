@@ -200,6 +200,8 @@ int oneBits(int value) {
   return count;
 }
 
+E entryOf<E>(List<E> table, int index) => table[index];
+
 double squareRoot(double value) => math.sqrt(value);
 double productSum(double term, double x, double y) => term + x * y;
 

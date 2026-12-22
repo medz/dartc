@@ -44,16 +44,26 @@ Map<Declaration, ScalarWork> scalarWork(
 
 bool _local(MirFunction body) {
   final cells = <ValueId>{}, objects = <ValueId>{}, records = <ValueId>{};
+  final constants = <ValueId>{};
   for (final block in body.blocks) {
     for (final (id, op) in block.definitions) {
-      if (op is ScalarOp || op is StaticCall) continue;
       switch (op) {
+        case ScalarOp():
+          break;
+        // One that gives several words gives numbers, or it is no candidate.
+        case StaticCall():
+          records.add(id);
         case NewCells():
           cells.add(id);
         case NewInstance(storage: .frame):
           objects.add(id);
         case ConstructRecord():
           records.add(id);
+        case ConstantReference():
+          constants.add(id);
+        case ReadElement(:final array, reference: false)
+            when constants.contains(array):
+          break;
         case ProjectRecord(:final record) when records.contains(record):
           break;
         case ReadCell(:final area) || WriteCell(:final area)
@@ -74,17 +84,80 @@ bool _local(MirFunction body) {
 
 typedef _Count = ({int? counter, int iterations});
 
+/// The ways back in loops that end by themselves: a number is positive at the
+/// top, and each iteration makes it smaller.
+Set<(BlockId, BlockId)> _returnsOfEnding(
+  MirFunction body,
+  Dominators<MirOp> dominators,
+) {
+  final ops = body.indexDefinitions();
+  final blocks = {for (final b in body.blocks) b.id: b};
+  final result = <(BlockId, BlockId)>{};
+  for (final MapEntry(key: id, value: loop) in dominators.loops.entries) {
+    final header = blocks[id]!, end = header.end;
+    if (end is! Branch) continue;
+    final (test, :holds) = _comparison(end.condition, ops);
+    final (yes, no) = (
+      loop.contains(end.yes.block),
+      loop.contains(end.no.block),
+    );
+    final (counter, positive) = switch (test) {
+      IntLess(:final left, :final right) when _literalIs(ops[left], 0) => (
+        right,
+        holds,
+      ),
+      IntLess(:final left, :final right) when _literalIs(ops[right], 1) => (
+        left,
+        !holds,
+      ),
+      _ => (null, false),
+    };
+    if (counter == null || yes == no || yes != positive) continue;
+    final index = header.parameters.indexOf(counter);
+    bool falls(Edge edge) => switch (ops[edge.arguments[index]]) {
+      IntAdd(:final left, :final right) =>
+        left == counter && _within(ops[right], -(1 << 62), -1),
+      IntSubtract(:final left, :final right) =>
+        left == counter && _within(ops[right], 1, 1 << 62),
+      IntShiftRight(:final left, :final right) =>
+        left == counter && _within(ops[right], 1, 1 << 62),
+      _ => false,
+    };
+    final ways = [
+      for (final from in loop)
+        for (final edge in blocks[from]!.end.edges)
+          if (edge.block == id) (from, edge),
+    ];
+    if (index >= 0 && ways.every((w) => falls(w.$2))) {
+      result.addAll([for (final (from, _) in ways) (from, id)]);
+    }
+  }
+  return result;
+}
+
+bool _within(MirOp? op, int low, int high) =>
+    op is IntLiteral && low <= op.value && op.value <= high;
+
 /// A forward graph terminates once all its callees do. A wrapper inherits
 /// the cost of an unconditional call from its entry block. Use a lower
 /// bound rather than adding counts that can overflow a native word.
 _Count? _iterations(MirFunction body, Map<Declaration, ScalarWork> work) {
-  final seen = <BlockId>{};
-  for (final block in body.blocks) {
-    seen.add(block.id);
-    if (block.end.edges.any((edge) => seen.contains(edge.block)) ||
-        block.definitions.any((d) => _self(d.$2, body))) {
-      return _countedWork(body, allowIncreasing: true);
+  final dominators = Dominators(body.blocks);
+  final ending = _returnsOfEnding(body, dominators);
+  final seen = <BlockId>{}, blocks = {for (final b in body.blocks) b.id: b};
+  var ends = true, forward = true;
+  for (final id in dominators.order) {
+    seen.add(id);
+    final block = blocks[id]!;
+    for (final edge in block.end.edges.where((e) => seen.contains(e.block))) {
+      forward = false;
+      ends &= ending.contains((id, edge.block));
     }
+    if (block.definitions.any((d) => _self(d.$2, body))) ends = forward = false;
+  }
+  if (!forward) {
+    final count = _countedWork(body, ending, allowIncreasing: true);
+    if (count != null || !ends) return count;
   }
   final constants = <ValueId, int>{};
   var iterations = 0;
@@ -110,7 +183,11 @@ bool _self(MirOp op, MirFunction body) =>
 
 /// A sum loop has an entry supplying the initial accumulator. A direct
 /// tail call instead re-enters the function with no additional stack.
-_Count? _countedWork(MirFunction body, {required bool allowIncreasing}) {
+_Count? _countedWork(
+  MirFunction body,
+  Set<(BlockId, BlockId)> ending, {
+  required bool allowIncreasing,
+}) {
   final first = body.blocks.first;
   final entry = first.end;
   final loop = entry is Jump;
@@ -126,7 +203,7 @@ _Count? _countedWork(MirFunction body, {required bool allowIncreasing}) {
   }
   if (header.definitions.any((d) => _self(d.$2, body))) return null;
   if (allowIncreasing && loop) {
-    final count = _testedLast(body, header, entry.edge, ops);
+    final count = _testedLast(body, header, entry.edge, ops, ending);
     if (count != null) return count;
   }
   final end = header.end;
@@ -145,12 +222,19 @@ _Count? _countedWork(MirFunction body, {required bool allowIncreasing}) {
       // signed bound. Both arms of a conditional update must still step.
       if (index >= 0 &&
           _literalIs(ops[entry.edge.arguments[index]], 0) &&
-          _paths(body, header, end, holds, advances)) {
+          _paths(body, header, end, holds, advances, ending)) {
         return _countTo(body, test.right, ops);
       }
     }
   }
-  final counter = _countdown(body, header, end, ops, loop ? entry.edge : null);
+  final counter = _countdown(
+    body,
+    header,
+    end,
+    ops,
+    loop ? entry.edge : null,
+    ending,
+  );
   return counter == null ? null : (counter: counter, iterations: 0);
 }
 
@@ -190,6 +274,7 @@ _Count? _testedLast(
   BasicBlock<MirOp> header,
   Edge entry,
   Map<ValueId, MirOp> ops,
+  Set<(BlockId, BlockId)> ending,
 ) {
   for (final (index, start) in entry.arguments.indexed) {
     if (!_literalIs(ops[start], 0)) continue;
@@ -207,6 +292,7 @@ _Count? _testedLast(
       body,
       header,
       (args) => _isNext(ops[args[index]], counter, ops),
+      ending,
       continues,
     );
     if (paths?[header.id] == _Path.tested) return _countTo(body, bound!, ops);
@@ -249,6 +335,7 @@ int? _countdown(
   Branch end,
   Map<ValueId, MirOp> ops,
   Edge? entry,
+  Set<(BlockId, BlockId)> ending,
 ) {
   bool literal(ValueId id, int value) => _literalIs(ops[id], value);
   final (test, :holds) = _comparison(end.condition, ops);
@@ -276,17 +363,18 @@ int? _countdown(
       left == n && literal(right, -1) || right == n && literal(left, -1),
     _ => false,
   };
-  return _paths(body, header, end, runsIfHolds == holds, decreases)
+  return _paths(body, header, end, runsIfHolds == holds, decreases, ending)
       ? counter
       : null;
 }
 
 /// What every path from a block does: returns, begins another iteration,
-/// or passes a test that allows one.
+/// passes a test that allows one, or goes round a loop inside that ends.
 enum _Path() {
   returns,
   repeats,
   tested,
+  rounds,
 }
 
 bool _paths(
@@ -295,8 +383,9 @@ bool _paths(
   Branch end,
   bool runsIfTrue,
   bool Function(List<ValueId>) advances,
+  Set<(BlockId, BlockId)> ending,
 ) {
-  final paths = _follow(body, header, advances);
+  final paths = _follow(body, header, advances, ending);
   final (runs, leaves) = runsIfTrue ? (end.yes, end.no) : (end.no, end.yes);
   return paths?[runs.block] == _Path.repeats &&
       paths?[leaves.block] == _Path.returns;
@@ -307,11 +396,14 @@ bool _paths(
 Map<BlockId, _Path>? _follow(
   MirFunction body,
   BasicBlock<MirOp> header,
-  bool Function(List<ValueId>) advances, [
+  bool Function(List<ValueId>) advances,
+  Set<(BlockId, BlockId)> ending, [
   bool Function(Branch, bool)? continues,
 ]) {
   final paths = <BlockId, _Path>{};
-  for (final block in body.blocks.reversed) {
+  final blocks = {for (final b in body.blocks) b.id: b};
+  for (final id in Dominators(body.blocks).order.reversed) {
+    final block = blocks[id]!;
     if (block == header && continues == null) break;
     final path = _step(
       body,
@@ -319,6 +411,7 @@ Map<BlockId, _Path>? _follow(
       header == body.blocks.first ? null : header.id,
       paths,
       advances,
+      ending,
       continues,
     );
     if (path == null) return null;
@@ -372,6 +465,7 @@ _Path? _step(
   BlockId? header,
   Map<BlockId, _Path> paths,
   bool Function(List<ValueId>) advances,
+  Set<(BlockId, BlockId)> ending,
   bool Function(Branch, bool)? continues,
 ) {
   final calls = block.definitions.where((d) => _self(d.$2, body));
@@ -387,11 +481,11 @@ _Path? _step(
     }
     return null;
   }
-  _Path? after(Edge edge) => edge.block != header
-      ? paths[edge.block]
-      : advances(edge.arguments)
-      ? .repeats
-      : null;
+  _Path? after(Edge edge) => edge.block == header
+      ? (advances(edge.arguments) ? .repeats : null)
+      : ending.contains((block.id, edge.block))
+      ? .rounds
+      : paths[edge.block];
   switch (block.end) {
     case Return():
       return .returns;
@@ -399,7 +493,8 @@ _Path? _step(
       return after(edge);
     case final Branch end:
       final yes = after(end.yes), no = after(end.no);
-      if (yes == no) return yes;
+      if (yes == no || no == .rounds) return yes;
+      if (yes == .rounds) return no;
       final repeats =
           yes == .repeats && no == .returns ||
           yes == .returns && no == .repeats;

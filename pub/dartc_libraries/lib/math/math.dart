@@ -42,7 +42,7 @@ num pow(num x, num exponent) => x is int && exponent is int && exponent >= 0
 
 int _integerPower(int x, int exponent) {
   var result = 1, square = x;
-  for (var rest = exponent; rest != 0; rest >>= 1) {
+  for (var rest = exponent; rest > 0; rest >>= 1) {
     if (rest & 1 != 0) result *= square;
     square *= square;
   }
