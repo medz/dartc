@@ -227,6 +227,14 @@ extension on _Lowering {
   /// Divide it before restoring the sign, as num.~/ requires.
   WordOp _truncate(ValueId x, ValueId divisor, BlockId where) {
     if (_bounds.nonnegative(x, where)) return UnsignedDivideI64(x, divisor);
+    if (_bounds.literal(divisor) case final n? when n & (n - 1) == 0) {
+      final bits = n.bitLength - 1;
+      if (bits == 0) return CopyI64(x);
+      // One less than the divisor turns rounding down into rounding up.
+      final sign = bits == 1 ? x : _add(ShiftRightI64(x, 63, signed: true));
+      final less = _add(ShiftRightI64(sign, 64 - bits));
+      return ShiftRightI64(_add(AddI64(x, less)), bits, signed: true);
+    }
     final zero = _number(0);
     final negative = _add(SignedLessI64(x, zero));
     final magnitude = _add(SelectI64(negative, _add(SubI64(zero, x)), x));

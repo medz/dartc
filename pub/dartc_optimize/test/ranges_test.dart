@@ -61,4 +61,32 @@ void main() {
     expect(_checks(start: -1, step: -1, more: above), 0);
     expect(_checks(start: 0, step: -1, more: above), 1);
   });
+  test('a dividend known to be even or not negative is shifted', () {
+    expect(_halves((x, one) => IntAnd(x, one)), isTrue);
+    expect(_halves((x, zero) => IntLess(x, zero), limit: 0), isTrue);
+    expect(_halves((x, five) => IntLess(x, five), limit: 5), isTrue);
+    expect(_halves((x, least) => IntLess(x, least), limit: -5), isFalse);
+  });
+}
+
+/// Whether `x ~/ 2` is a shift where [test] of x and [limit] is false.
+bool _halves(
+  BinaryWord Function(ValueId x, ValueId limit) test, {
+  int limit = 1,
+}) {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), IntLiteral(limit)), (v(2), test(v(0), v(1)))],
+      Branch(v(2), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [], Return(v(0))),
+    BasicBlock(b(2), [], [
+      (v(3), IntLiteral(2)),
+      (v(4), IntQuotient(v(0), v(3))),
+    ], Return(v(4))),
+  ]).optimize();
+  return !f.indexDefinitions().values.any((op) => op is IntQuotient);
 }

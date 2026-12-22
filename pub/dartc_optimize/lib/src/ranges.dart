@@ -1,9 +1,11 @@
 part of '../dartc_optimize.dart';
 
 /// Removes tests of integers that every path to them has already decided,
-/// such as the index checks of a loop that counts up to a length.
+/// such as the index checks of a loop that counts up to a length. A quotient
+/// that needs no rounding toward zero becomes a shift.
 MirFunction _decideRanges(MirFunction body) {
-  bool compares(MirOp op) => op is IntBelow || op is IntLess;
+  bool compares(MirOp op) =>
+      op is IntBelow || op is IntLess || op is IntQuotient;
   if (body.blocks.length < 3 ||
       !body.blocks.any((b) => b.definitions.any((d) => compares(d.$2)))) {
     return body;
@@ -15,13 +17,29 @@ MirFunction _decideRanges(MirFunction body) {
         if (ranges._decides(b.id, end.condition) case final holds?)
           b.id: Jump(holds ? end.yes : end.no),
   };
-  if (ends.isEmpty) return body;
+  final shifts = {
+    for (final b in body.blocks)
+      for (final (id, op) in b.definitions)
+        if (op is IntQuotient) id: ?ranges._shifts(b.id, op),
+  };
+  if (ends.isEmpty && shifts.isEmpty) return body;
+  var next = body.valueLimit;
   final live = _reachable([
     for (final b in body.blocks)
-      if (ends[b.id] case final end?)
-        BasicBlock(b.id, b.parameters, b.definitions, end, cold: b.cold)
-      else
-        b,
+      BasicBlock(
+        b.id,
+        b.parameters,
+        [
+          for (final (id, op) in b.definitions)
+            if (shifts[id] case final distance?) ...[
+              (ValueId(next), IntLiteral(distance)),
+              (id, IntShiftRight((op as IntQuotient).left, ValueId(next++))),
+            ] else
+              (id, op),
+        ],
+        ends[b.id] ?? b.end,
+        cold: b.cold,
+      ),
   ]);
   return body.withBlocks(pruneScalars(live.toList()));
 }
@@ -64,6 +82,9 @@ final class _Ranges(final MirFunction _body) {
   final _homes = <ValueId, BlockId>{};
   final _upper = <ValueId, List<_Bound>>{};
   final _lower = <ValueId, List<_Bound>>{};
+
+  /// Low bits of values that are zero from a point on.
+  final _zeros = <ValueId, List<(_Point, int)>>{};
 
   /// The claims under proof, by the number of joins crossed before each.
   final _active = <_Claim, ({int distance, int joins, int depth})>{};
@@ -127,10 +148,18 @@ final class _Ranges(final MirFunction _body) {
   }
 
   void _learn(_Point point, ValueId condition, bool holds) {
+    if (!holds) _between(condition, point, 0, 0);
     switch (_graph.ops[condition]) {
+      case IntAnd(:final left, :final right) when !holds:
+        if (_literal(right) case final mask?) {
+          (_zeros[left] ??= []).add((point, mask));
+        }
+      case IntModulo(:final left, :final right) when !holds:
+        if (_literal(right) case final n? when n & (n - 1) == 0) {
+          (_zeros[left] ??= []).add((point, n - 1));
+        }
       case WordEquals(:final left, :final right)
           when holds && _literalIs(_graph.ops[right], 0):
-        _between(left, point, 0, 0);
         _learn(point, left, false);
       case WordEquals(:final left, :final right)
           when _literalIs(_graph.ops[right], 0):
@@ -155,6 +184,17 @@ final class _Ranges(final MirFunction _body) {
       default:
         break;
     }
+  }
+
+  /// The distance of the shift that computes [op] exactly or, for a dividend
+  /// that is not negative, rounds down as toward zero.
+  int? _shifts(BlockId block, IntQuotient op) {
+    final n = _literal(op.right), at = (block, _Stage.start);
+    if (n == null || n <= 0 || n & (n - 1) != 0) return null;
+    final exact = (_zeros[op.left] ?? const <(_Point, int)>[]).any(
+      (z) => z.$2 & (n - 1) == n - 1 && _reaches(z.$1, at),
+    );
+    return exact || _natural(op.left, at) ? n.bitLength - 1 : null;
   }
 
   bool? _decides(BlockId block, ValueId condition) {
@@ -340,6 +380,9 @@ final class _Ranges(final MirFunction _body) {
       case IntModulo(:final right):
         return above ? within(0, 0) : _through(right, -1, claim, distance);
       case IntQuotient(:final left):
+        return _natural(left, at) &&
+            (above ? within(0, 0) : _through(left, 0, claim, distance));
+      case IntShiftRight(:final left):
         return _natural(left, at) &&
             (above ? within(0, 0) : _through(left, 0, claim, distance));
       case IntLess() || IntBelow() || WordEquals() || IsNull():

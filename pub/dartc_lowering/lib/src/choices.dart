@@ -143,7 +143,13 @@ extension on _Lowering {
       switch (op) {
         case ConstI64() || CompareI64() || SelectI64():
           break;
-        case AddI64() || SubI64() || AndI64() || OrI64() || XorI64():
+        case AddI64() ||
+            SubI64() ||
+            AndI64() ||
+            OrI64() ||
+            XorI64() ||
+            ShiftLeftI64() ||
+            ShiftRightI64():
           steps++;
         case MulI64(:final right) when constants.containsKey(right):
           steps++;
