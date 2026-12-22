@@ -118,10 +118,18 @@ extension on _Builder {
   _Typed _instantiated(_Typed function, List<DartType> types) {
     if (types.isEmpty) return function;
     final kind = function.kind;
-    if (kind is! _Functions || kind.nullable) throw const _OutsideSlice();
+    if (kind == _Value.nullValue) return function;
+    if (kind is! _Functions) throw const _OutsideSlice();
+    if (kind.nullable) {
+      return _choose(
+        _define(IsNull(function.word)),
+        () => _null,
+        () => _instantiated(function.as(kind.nonNull), types),
+      );
+    }
     types = [for (final t in types) scope.resolve(t)];
     _Typed instance(_Target generic) {
-      final routine = generic.routine.instantiate(types);
+      final routine = _bounding(generic.routine.instantiate(types));
       if (generic.bound case final bound?) {
         return _functionObject(closures.target(routine, bound), [
           _inFields(function.word, bound, 0),
@@ -134,7 +142,11 @@ extension on _Builder {
     }
 
     if (kind.isOpen) {
-      final type = (kind.type as FunctionType).instantiate(types);
+      // The bounds of a method can be narrower than its receiver tells.
+      final type = switch (kind.type!) {
+        final FunctionType known => known.instantiate(types),
+        final function => function,
+      };
       return _defer(
         (
           library: 'dartc:functions',
@@ -143,7 +155,12 @@ extension on _Builder {
         [function],
         _declared(type) ?? (throw const _OutsideSlice()),
         (f, words) => f._instantiated(
-          words.single.as(_Functions(f._targetsOf(kind))),
+          words.single.as(
+            _Functions([
+              for (final t in f._targetsOf(kind))
+                if (t.routine.ownParameters.length == types.length) t,
+            ]),
+          ),
           types,
         ),
       );

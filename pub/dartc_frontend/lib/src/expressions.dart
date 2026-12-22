@@ -116,7 +116,7 @@ extension on _Builder {
       identifier,
     ),
     PropertyAccess(:final propertyName, :final isNullAware)
-        when !isNullAware || _targetOf(node) == _tested?.source =>
+        when !isNullAware || !_canBeAbsent(_targetOf(node)) =>
       (_targetOf(node), propertyName),
     DotShorthandPropertyAccess(:final propertyName) => (null, propertyName),
     _ => throw const _OutsideSlice(),
@@ -141,16 +141,14 @@ extension on _Builder {
         if (!_staticSource(source)) throw const _OutsideSlice();
         return _refined(_global(get), node.staticType!);
     }
-    final value = _property(
-      _receiver(source),
-      source,
-      member.name,
-      member.element,
+    final value = _instantiated(
+      _property(_receiver(source), source, member.name, member.element),
+      _tearOffTypes(node),
     );
-    return _refined(
-      _instantiated(value, _tearOffTypes(node)),
-      node.staticType!,
-    );
+    // No promotion tells more of a method than the receiver does.
+    return member.element is MethodElement
+        ? value
+        : _refined(value, node.staticType!);
   }
 
   _Typed _receiver(Expression? node) {
@@ -258,7 +256,7 @@ extension on _Builder {
         case IndexExpression(target: final target?, :final isNullAware) ||
             PropertyAccess(target: final target?, :final isNullAware) ||
             MethodInvocation(target: final target?, :final isNullAware):
-          if (isNullAware && target != _tested?.source) first = target;
+          if (isNullAware && _canBeAbsent(target)) first = target;
           node = target;
         case AssignmentExpression(:final leftHandSide):
           node = leftHandSide;
@@ -276,6 +274,18 @@ extension on _Builder {
     }
     return first;
   }
+
+  /// Whether a conditional member access tests [target]. The name of a type is
+  /// no value.
+  bool _canBeAbsent(Expression? target) =>
+      target != _tested?.source &&
+      switch (target) {
+        SimpleIdentifier(:final element) ||
+        PrefixedIdentifier(
+          :final element,
+        ) => element is! InstanceElement && element is! TypeAliasElement,
+        _ => true,
+      };
 
   /// Bind the receiver once, before evaluating any arguments. Each
   /// continuation consumes a guard, even for a statically non-null value.

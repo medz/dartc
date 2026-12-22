@@ -5,7 +5,7 @@ extension on _Builder {
   _Typed _invocation(MethodInvocation node) {
     if (_stderrLine(node) case final value?) return value;
     final target = _targetOf(node), resolved = node.methodName.element;
-    if (node.isNullAware && target != _tested?.source) {
+    if (node.isNullAware && _canBeAbsent(target)) {
       throw const _OutsideSlice();
     }
     switch (resolved) {
@@ -158,6 +158,7 @@ extension on _Builder {
       after == null ? receiver : _extending(receiver, after),
       (c) => c.member(message, after: after) ?? (throw const _OutsideSlice()),
       (member, self) {
+        _bounding(member.routine);
         final value = _access(member, self, args);
         return held == null ? value : _as(value, held);
       },

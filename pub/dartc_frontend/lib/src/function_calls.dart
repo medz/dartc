@@ -228,7 +228,7 @@ extension on _Builder {
         final t = targets[lo];
         final code = dynamicCall
             ? _dynamicTarget(t.routine, types)
-            : t.routine.instantiate(types);
+            : _bounding(t.routine.instantiate(types));
         return _enterFunction(
           code,
           _boundIn(function, t),
@@ -256,16 +256,30 @@ extension on _Builder {
     final parameters = routine.ownParameters;
     if (types.isEmpty && parameters.isNotEmpty) return _withBounds(routine);
     if (parameters.length != types.length) _absentMember();
-    for (final (i, p) in parameters.indexed) {
-      if (p.bound case final bound?
+    return _bounding(routine.instantiate(types));
+  }
+
+  /// [routine], whose own type arguments have to be within the bounds. A
+  /// receiver can have narrower ones than its static type says.
+  _Routine _bounding(_Routine routine) {
+    final own = switch (routine.element) {
+      ConstructorElement(:final enclosingElement) => enclosingElement,
+      final function => function,
+    };
+    final parameters = own.typeParameters;
+    final arguments = routine.types.skip(
+      routine.types.length - parameters.length,
+    );
+    for (final (i, argument) in arguments.indexed) {
+      if (parameters[i].bound case final bound?
           when !library.typeSystem.isSubtypeOf(
-            types[i],
-            substitute(routine.resolve(bound), parameters, types),
+            argument,
+            routine.resolve(bound),
           )) {
         _fail(.typeError);
       }
     }
-    return routine.instantiate(types);
+    return routine;
   }
 
   /// Runs [target] on [self], what its function object is bound to.
