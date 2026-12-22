@@ -21,7 +21,7 @@ final class ParallelCalls({
     final scheduled = Map.of(bodies);
     for (final MapEntry(key: id, value: bounds) in work.entries) {
       final body = bodies[id]!;
-      final next = _schedule(body, ready);
+      final next = _schedule(body, ready, bodies);
       scheduled[id] = next;
       if (identical(next, body) &&
           bounds.stackBytes <= stackBytes &&
@@ -30,20 +30,26 @@ final class ParallelCalls({
       }
     }
     for (final id in bodies.keys) {
-      if (!work.containsKey(id)) scheduled[id] = _schedule(bodies[id]!, ready);
+      if (!work.containsKey(id))
+        scheduled[id] = _schedule(bodies[id]!, ready, bodies);
     }
     return scheduled;
   }
 
-  MirFunction _schedule(MirFunction body, Map<Declaration, ScalarWork> work) {
+  MirFunction _schedule(
+    MirFunction body,
+    Map<Declaration, ScalarWork> work,
+    Map<Declaration, MirFunction> bodies,
+  ) {
     // A borrowed record makes the frame ineligible for tail calls. Preserve
-    // transfers whose stack use would then no longer be bounded. A
-    // terminating error exit cannot recurse through this frame.
+    // transfers whose stack use would then no longer be bounded. Neither a
+    // service nor an exit recurses through this frame.
     for (final block in body.blocks) {
       if ((block.definitions.lastOrNull, block.end)
           case ((final id, StaticCall(:final target)), Return(:final value))
           when id == value &&
-              target != commandError &&
+              bodies.containsKey(target) &&
+              !endings.contains(target) &&
               !work.containsKey(target)) {
         return body;
       }
@@ -101,9 +107,7 @@ final class _Groups(
   BasicBlock<MirOp> block(BasicBlock<MirOp> block) {
     final definitions = <(ValueId, MirOp)>[];
     _Group? pending;
-    // Uses from dominating blocks already hold their values. In this
-    // block an effect and everything that depends on it stay in order.
-    final ordered = <ValueId>{};
+    // An effect ends the group, so a later one uses values that exist.
 
     void flush() {
       final group = pending;
@@ -131,7 +135,7 @@ final class _Groups(
       if (op is IntLiteral) _literals[id] = op.value;
       final bounds = op is StaticCall ? work[op.target] : null;
       final inputs = op.inputs;
-      if ((op is ScalarOp || bounds != null) && !inputs.any(ordered.contains)) {
+      if (op is ScalarOp || bounds != null) {
         if (pending case final group?
             when inputs.any(group.dependent.contains)) {
           if (op is StaticCall) {
@@ -164,7 +168,6 @@ final class _Groups(
         }
       } else {
         flush();
-        ordered.add(id);
       }
       definitions.add((id, op));
     }

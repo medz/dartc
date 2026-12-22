@@ -100,11 +100,11 @@ void main() {
         expect(headers, matches(RegExp(r'GNU_STACK[^\n]+\bRW\b')));
         if (source == constants) expect(headers, contains('GNU_RELRO'));
         if (source == tokens) {
-          // The closed handle cannot be used again. Dartc reports StateError.
+          // The closed handle cannot be used again.
           expect(await runTestProgram(file, arguments: ['closed']), (
             exitCode: 1,
             stdout: '',
-            stderr: 'Unhandled exception:\nStateError\n',
+            stderr: 'Unhandled exception:\nBad state: Library is closed\n',
           ));
         }
         for (final (args, output) in programs[source]!) {

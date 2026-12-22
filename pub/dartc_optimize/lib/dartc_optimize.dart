@@ -66,8 +66,15 @@ extension MirOptimization on MirFunction {
     late final incoming = _LoopGraph(this).incoming;
     final movable = <BlockId, BasicBlock<MirOp>>{};
     final literals = <(int?, bool), BlockId>{};
+    // Only its call enters a destination of a caught call.
+    final caught = {
+      for (final block in blocks)
+        if (block.end case final Catch end)
+          for (final edge in end.edges) edge.block,
+    };
     for (final block in blocks) {
-      if (_literalReturn(block) case final literal?) {
+      if (_literalReturn(block) case final literal?
+          when !caught.contains(block.id)) {
         final first = literals.putIfAbsent(literal, () => block.id);
         if (first != block.id) forwards[block.id] = Edge(first);
       }

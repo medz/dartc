@@ -60,9 +60,7 @@ Map<Declaration, MirFunction> scopeRegistrations(
   for (final body in bodies.values) {
     // A throw or an argument error can close the registry and exit without returning
     // through the frames that hold the private registrations.
-    if (body.callees.any(const {commandError, throwObject}.contains)) {
-      return bodies;
-    }
+    if (body.callees.any(endings.contains)) return bodies;
     if (!body.callees.contains(registerResource)) continue;
     final next = _Scope(body, bodies).resolve();
     if (next != null) (changed ??= {...bodies})[body.declaration] = next;

@@ -7,6 +7,9 @@ const throwObject = (library: 'dartc:runtime', name: 'throwObject');
 /// front end supplies its body.
 const uncaughtObject = (library: 'dartc:runtime', name: 'uncaughtObject');
 
+/// The services that a call never returns from.
+const endings = {commandError, throwObject, uncaughtObject};
+
 /// What a throw does for the stack trace: [recordTrace] takes the object and a
 /// given trace or null, and gives the trace of the throw. [keepTrace] leaves
 /// one for the handler, which takes it with [keptTrace]. The front end
