@@ -3,7 +3,7 @@ part of 'ffi.dart';
 // The types of C name what memory holds. No program makes a value of them,
 // except as an annotation.
 
-abstract final class NativeType() {}
+abstract final class NativeType() implements ForeignObject {}
 
 abstract final class SizedNativeType() implements NativeType {}
 

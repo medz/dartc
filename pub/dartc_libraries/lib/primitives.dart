@@ -301,3 +301,6 @@ external int openAsset(String id);
 /// The address of the symbol that the bytes at [name] name up to a zero, or 0.
 external int findSymbol(int handle, int name);
 external void closeLibrary(int handle);
+
+/// What only stands for memory of C, as others can.
+abstract interface class ForeignObject() {}

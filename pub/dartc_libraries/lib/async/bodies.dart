@@ -134,9 +134,13 @@ final class _Generator<T>(
   @override
   void _next() => _waiting.isEmpty ? _step(this) : super._next();
 
+  /// A pause holds the body at its next value. So once a resume has let the
+  /// body go on, it does, although another pause has come since.
+  /// [Yield](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19641-L19646)
   @override
   void run() {
-    if (!_isOver) return super.run();
+    final isHeld = _pauses > 0 && _waiting.isEmpty;
+    if (!_isOver && !isHeld) return super.run();
     _isScheduled = false;
     if (_isIdle) _step(this);
   }

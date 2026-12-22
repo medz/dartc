@@ -2,10 +2,14 @@ part of 'core.dart';
 
 /// Returns [object] unless equal values of its type cannot be told apart.
 Object _requireIdentity(Object object, String name) => switch (object) {
-  num() || String() || bool() || Record() => throw ArgumentError.value(
+  num() ||
+  String() ||
+  bool() ||
+  Record() ||
+  ForeignObject() => throw ArgumentError.value(
     object,
     name,
-    'A number, String, bool or record has no identity to refer to',
+    'Another object can stand for the same value',
   ),
   _ => object,
 };
