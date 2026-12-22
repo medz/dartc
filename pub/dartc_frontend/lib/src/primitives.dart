@@ -322,6 +322,7 @@ extension on _Builder {
       'length' => _integer(_define(StringLength(args.single.word, _tags.wide))),
       'instanceText' => _instanceTextOf(args.single),
       'isNarrow' => _boolean(_isNarrow(args.single.word)),
+      'textBytes' => _integer(_define(ReadField(args.single.word, 1))),
       'narrowUnitAt' => _integer(
         _readSpan(_spanOf(args.first), word(1), 1, constant: true),
       ),

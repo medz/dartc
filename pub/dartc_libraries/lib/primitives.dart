@@ -138,6 +138,9 @@ final class WideText {
 /// above 0xff, so texts of different widths are not equal.
 external bool isNarrow(String text);
 
+/// The bytes that the units of [text] take.
+external int textBytes(String text);
+
 external int narrowUnitAt(String text, int index);
 external int wideUnitAt(String text, int index);
 
