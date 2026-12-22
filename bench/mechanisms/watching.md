@@ -1,0 +1,181 @@
+# Changes in a directory
+
+[A watched directory](../../src/sdk/std/lib/io/file_system_entity.dart#L427-L468) gets
+one new file after the other, each once the event for the last arrived
+(`deliver`), or is only watched and left alone again (`subscribe`). Each event with
+the name of the awaited file adds one, and so does each subscription.
+
+The C asks the same service: `inotify` on Linux and FSEvents without a delay on
+macOS, whose events come through a run loop. How long the system waits before it
+tells of a change is part of the elapsed time, so compare the time of the
+processor for the work.
+
+## Program and expected output
+
+```dart program.dart
+// Arguments: deliver 200
+// Arguments: subscribe 500
+
+import 'dart:async';
+import 'dart:io';
+
+Future<int> deliver(Directory directory, int n) async {
+  final events = StreamIterator(
+    directory.watch(events: FileSystemEvent.create),
+  );
+  var next = events.moveNext();
+  for (var i = 0; i < n; i++) {
+    File('${directory.path}/file$i').createSync();
+    while (await next && !events.current.path.endsWith('/file$i')) {
+      next = events.moveNext();
+    }
+    next = events.moveNext();
+  }
+  await events.cancel();
+  return n;
+}
+
+Future<void> main(List<String> args) async {
+  final n = int.parse(args[1]);
+  final directory = Directory.systemTemp.createTempSync('watching');
+  var total = 0;
+  if (args[0] == 'deliver') {
+    total = await deliver(directory, n);
+  } else {
+    for (; total < n; total++) {
+      await directory.watch().listen(null).cancel();
+    }
+  }
+  directory.deleteSync(recursive: true);
+  print(total);
+}
+```
+
+```text stdout.deliver
+200
+```
+
+```text stdout.subscribe
+500
+```
+
+## Common native caller
+
+```c caller.c
+// Links on macos: -framework CoreServices
+#include "caller.h"
+#include <limits.h>
+#include <unistd.h>
+extern int64_t deliver(const char *, int64_t), subscribe(const char *, int64_t);
+int main(int argc, char **argv) {
+  const char *parent = getenv("TMPDIR");
+  char made[PATH_MAX], directory[PATH_MAX];
+  int64_t n = input(argv[2]), total;
+  snprintf(made, sizeof made, "%s/watchingXXXXXX", parent ? parent : "/tmp");
+  if (!mkdtemp(made) || !realpath(made, directory)) return 1;
+  if (argv[1][0] == 'd') {
+    total = deliver(directory, n);
+    for (int64_t i = 0; i < n; i++) {
+      char path[PATH_MAX + 32];
+      snprintf(path, sizeof path, "%s/file%lld", directory, (long long)i);
+      if (unlink(path)) return 1;
+    }
+  } else {
+    total = subscribe(directory, n);
+  }
+  if (rmdir(directory)) return 1;
+  printf("%lld\n", (long long)total);
+  return 0;
+}
+```
+
+## C
+
+```c kernel.c
+#include "control.h"
+#include <fcntl.h>
+#include <limits.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+static char awaited[32];
+static bool arrived;
+static void on_created(const char *name) {
+  if (strcmp(name, awaited) == 0) arrived = true;
+}
+#ifdef __APPLE__
+#include <CoreServices/CoreServices.h>
+typedef FSEventStreamRef Watch;
+static void on_events(ConstFSEventStreamRef stream, void *context, size_t count,
+                      void *paths, const FSEventStreamEventFlags *flags,
+                      const FSEventStreamEventId *ids) {
+  for (size_t i = 0; i < count; i++) {
+    const char *name = strrchr(((char **)paths)[i], '/');
+    if (flags[i] & kFSEventStreamEventFlagItemCreated && name)
+      on_created(name + 1);
+  }
+}
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+static Watch start(const char *directory) {
+  CFStringRef path =
+      CFStringCreateWithCString(NULL, directory, kCFStringEncodingUTF8);
+  CFArrayRef paths =
+      CFArrayCreate(NULL, (const void **)&path, 1, &kCFTypeArrayCallBacks);
+  FSEventStreamRef stream = FSEventStreamCreate(
+      NULL, on_events, NULL, paths, kFSEventStreamEventIdSinceNow, 0,
+      kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer);
+  CFRelease(paths);
+  CFRelease(path);
+  if (!stream) outside();
+  FSEventStreamScheduleWithRunLoop(stream, CFRunLoopGetCurrent(),
+                                   kCFRunLoopDefaultMode);
+  if (!FSEventStreamStart(stream)) outside();
+  return stream;
+}
+static void stop(Watch stream) {
+  FSEventStreamStop(stream);
+  FSEventStreamInvalidate(stream);
+  FSEventStreamRelease(stream);
+}
+static void wait_for(Watch stream) {
+  CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1e10, true);
+}
+#else
+#include <sys/inotify.h>
+typedef int Watch;
+static Watch start(const char *directory) {
+  int queue = inotify_init1(IN_CLOEXEC);
+  if (queue < 0 || inotify_add_watch(queue, directory, IN_CREATE) < 0) outside();
+  return queue;
+}
+static void stop(Watch queue) { close(queue); }
+static void wait_for(Watch queue) {
+  _Alignas(struct inotify_event) char events[4096];
+  ssize_t count = read(queue, events, sizeof events);
+  if (count <= 0) outside();
+  for (char *at = events; at < events + count;) {
+    const struct inotify_event *event = (const struct inotify_event *)at;
+    if (event->len > 0) on_created(event->name);
+    at += sizeof *event + event->len;
+  }
+}
+#endif
+int64_t deliver(const char *directory, int64_t n) {
+  Watch watch = start(directory);
+  for (int64_t i = 0; i < n; i++) {
+    char path[PATH_MAX + 32];
+    snprintf(awaited, sizeof awaited, "file%lld", (long long)i);
+    snprintf(path, sizeof path, "%s/%s", directory, awaited);
+    arrived = false;
+    int file = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0666);
+    if (file < 0 || close(file)) outside();
+    while (!arrived) wait_for(watch);
+  }
+  stop(watch);
+  return n;
+}
+int64_t subscribe(const char *directory, int64_t n) {
+  for (int64_t i = 0; i < n; i++) stop(start(directory));
+  return n;
+}
+```
