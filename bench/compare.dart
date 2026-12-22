@@ -237,7 +237,7 @@ _Side _side(String name, String revision, _Bootstrap bootstrap) {
   final dartc = '$root/build/dartc-${bootstrap.key}';
   if (!File(dartc).existsSync()) {
     _run('dart', ['pub', 'get'], root);
-    _run('dart', ['run', 'patchwork', 'apply', 'analyzer'], root);
+    _run('dart', ['run', 'patchwork', 'apply'], root);
     final driver = bootstrap.executable;
     final watch = Stopwatch()..start();
     final built = _run(driver, [

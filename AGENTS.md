@@ -2,7 +2,7 @@ dartc compiles the Dart language ahead of time to executables, object files and 
 
 ## Commands
 
-After cloning or changing dependencies, run `dart pub get` and then `dart run patchwork apply analyzer`.
+After cloning or changing dependencies, run `dart pub get` and then `dart run patchwork apply`.
 
 ```sh
 dart test                                     # the product's tests; each pub/ package and fuzz/ has its own

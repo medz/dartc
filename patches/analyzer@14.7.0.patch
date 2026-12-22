@@ -432,11 +432,92 @@ index 54cf4b489cb03ecb265ea8dcef70b76195d52303..3d41065ced623f7cf4efb766beab90f0
      addToLogRing('[load][cycle: $cycle]');
  
      performance.getDataInt('cycleCount').increment();
+diff --git a/lib/src/dart/constant/compute.dart b/lib/src/dart/constant/compute.dart
+index 3950531e6fb6a12192d85542c1745c1eebe305ba..8c78814299b8fff5369db1a39af9d097209be03d 100644
+--- a/lib/src/dart/constant/compute.dart
++++ b/lib/src/dart/constant/compute.dart
+@@ -51,6 +51,12 @@ class _ConstantWalker extends graph.DependencyWalker<_ConstantNode> {
+   final ConstantEvaluationConfiguration configuration;
+   final Map<ConstantEvaluationTarget, _ConstantNode> nodeMap = {};
+ 
++  /// The variables under evaluation, each read by the one before it.
++  final List<VariableElementImpl> _evaluating = [];
++
++  /// The variables whose values were found to depend on themselves.
++  final Set<VariableElementImpl> _recursive = {};
++
+   new({
+     required this.declaredVariables,
+     required this.featureSet,
+@@ -64,6 +70,14 @@ class _ConstantWalker extends graph.DependencyWalker<_ConstantNode> {
+ 
+   @override
+   void evaluateScc(List<_ConstantNode> scc) {
++    // Variables that refer to each other can still have values, since
++    // evaluation takes only one branch of a conditional expression.
++    if (scc.every((node) => node.constant is VariableElementImpl)) {
++      for (var node in scc) {
++        _evaluateVariable(node.constant as VariableElementImpl);
++      }
++      return;
++    }
+     var constantsInCycle = scc.map((node) => node.constant);
+     for (var node in scc) {
+       var constant = node.constant;
+@@ -85,10 +99,27 @@ class _ConstantWalker extends graph.DependencyWalker<_ConstantNode> {
+     );
+   }
+ 
++  void _evaluateVariable(VariableElementImpl variable) {
++    if (variable.isConstantEvaluated) return;
++    var start = _evaluating.indexOf(variable);
++    if (start != -1) {
++      _recursive.addAll(_evaluating.skip(start));
++      return;
++    }
++    _evaluating.add(variable);
++    var evaluationEngine = _getEvaluationEngine(_getNode(variable));
++    evaluationEngine.computeConstantValue(variable);
++    _evaluating.removeLast();
++    if (_recursive.contains(variable)) {
++      evaluationEngine.generateCycleError([variable], variable);
++    }
++  }
++
+   ConstantEvaluationEngine _getEvaluationEngine(_ConstantNode node) {
+     return ConstantEvaluationEngine(
+       declaredVariables: declaredVariables,
+       configuration: configuration,
++      evaluateOnDemand: _evaluateVariable,
+     );
+   }
+ 
 diff --git a/lib/src/dart/constant/evaluation.dart b/lib/src/dart/constant/evaluation.dart
-index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..6f36cc37f8ac8aa9f72359d27d8b49a0e53a2e77 100644
+index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..86c14fb10857df185b6d606069896755f1d6b104 100644
 --- a/lib/src/dart/constant/evaluation.dart
 +++ b/lib/src/dart/constant/evaluation.dart
-@@ -848,6 +848,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+@@ -73,11 +73,19 @@ class ConstantEvaluationEngine {
+ 
+   final ConstantEvaluationConfiguration configuration;
+ 
++  /// Evaluates a constant variable that evaluation is about to read, if it has
++  /// no value yet. When `null`, every constant that can be read has a value.
++  final void Function(VariableElementImpl variable)? evaluateOnDemand;
++
+   /// Initialize a newly created [ConstantEvaluationEngine].
+   ///
+   /// [_declaredVariables] is the set of variables declared on the command
+   /// line using '-D'.
+-  new({required this._declaredVariables, required this.configuration});
++  new({
++    required this._declaredVariables,
++    required this.configuration,
++    this.evaluateOnDemand,
++  });
+ 
+   /// Compute the constant value associated with the given [constant].
+   void computeConstantValue(ConstantEvaluationTarget constant) {
+@@ -848,6 +856,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
      TypeAliasElementImpl? viaTypeAlias;
      if (typeElement is TypeAliasElementImpl) {
        if (constructorFunctionType.typeParameters.isNotEmpty &&
@@ -444,7 +525,7 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..6f36cc37f8ac8aa9f72359d27d8b49a0
            !typeElement.isProperRename) {
          // The type alias is not a proper rename of the aliased class, so
          // the constructor tear-off is distinct from the associated
-@@ -1301,7 +1302,14 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+@@ -1301,7 +1310,14 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
      return DartObjectImpl(
        typeSystem,
        _typeProvider.symbolType,
@@ -460,7 +541,7 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..6f36cc37f8ac8aa9f72359d27d8b49a0
      );
    }
  
-@@ -1465,16 +1473,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+@@ -1465,16 +1481,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
              case InvalidConstant():
                return value;
              case DartObjectImpl():
@@ -478,7 +559,7 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..6f36cc37f8ac8aa9f72359d27d8b49a0
            }
          case CollectionElementImpl():
            throw StateError('Impossible CollectionElementImpl instance');
-@@ -1566,6 +1565,11 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+@@ -1566,6 +1573,11 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
                  case InvalidConstant():
                    return valueResult;
                  case DartObjectImpl():
@@ -490,7 +571,7 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..6f36cc37f8ac8aa9f72359d27d8b49a0
                    map[keyResult] = valueResult;
                }
            }
-@@ -1707,16 +1711,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+@@ -1707,16 +1719,7 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
              case InvalidConstant():
                return value;
              case DartObjectImpl():
@@ -508,7 +589,20 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..6f36cc37f8ac8aa9f72359d27d8b49a0
            }
          case CollectionElementImpl():
            throw StateError('Impossible CollectionElementImpl instance');
-@@ -2335,6 +2330,17 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+@@ -1926,7 +1929,11 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
+       // compute values of other constant variables, or when we compute values
+       // and errors for other constant expressions. In either case we have
+       // already computed values of all dependencies first (or detect a cycle),
+-      // so the value has already been computed and we can just return it.
++      // so the value has already been computed and we can just return it. Only
++      // constants that refer to each other are computed when they are read.
++      if (variableElement.isConst) {
++        _evaluationEngine.evaluateOnDemand?.call(variableElement);
++      }
+       var evaluationResult = variableElement.evaluationResult;
+       if (variableElement.isConst) {
+         switch (evaluationResult) {
+@@ -2335,6 +2342,17 @@ class ConstantVisitor extends UnifyingAstVisitor2<Constant> {
        if (rightArgument is! DartObjectImpl) {
          return rightArgument;
        }
@@ -526,7 +620,7 @@ index 68c7c10c5bee5495d644ad7cd40ab1006f4dbec2..6f36cc37f8ac8aa9f72359d27d8b49a0
        return _dartObjectComputer.isIdentical(node, leftArgument, rightArgument);
      }
      return _invalidConstantForMethodInvocation(node);
-@@ -2939,8 +2945,9 @@ class _ConstructorInvocationEvaluator {
+@@ -2939,8 +2957,9 @@ class _ConstructorInvocationEvaluator {
  
        if (definingClass == typeProvider.boolElement) {
          // Special cases: https://github.com/dart-lang/sdk/issues/50045
@@ -1079,6 +1173,32 @@ index bbe4f0be9bb4b034a7a6e74a0122ea1173c3c20d..1603868f67eaf021e48b359d9a89daaf
  
    bool get isConstraintSetEmpty => _constraints.isEmpty;
  
+diff --git a/lib/src/dart/resolver/assignment_expression_resolver.dart b/lib/src/dart/resolver/assignment_expression_resolver.dart
+index 8d974a938308518b12c7c0ccc2f9f95da2f5a326..f1c98e76d76b58b63d26fd81eeb6a7e8f9222f3f 100644
+--- a/lib/src/dart/resolver/assignment_expression_resolver.dart
++++ b/lib/src/dart/resolver/assignment_expression_resolver.dart
+@@ -498,9 +498,21 @@ class AssignmentExpressionResolver {
+   ///
+   /// This does all the work that depends only on the target, so that each
+   /// operation adds only its operator-specific work.
++  /// Resolves [target], whose value [node] reads and then writes.
+   ReadWriteTargetResult resolveReadWriteTarget(
+     ExpressionImpl node,
+     AssignmentTargetImpl target,
++  ) {
++    var result = _resolveReadWriteTarget(node, target);
++    if (result is ResolvedReadWriteTarget && result.readType.isBottom) {
++      _typeAnalyzer.flowAnalysis.flow?.handleExit(offset: target.end);
++    }
++    return result;
++  }
++
++  ReadWriteTargetResult _resolveReadWriteTarget(
++    ExpressionImpl node,
++    AssignmentTargetImpl target,
+   ) {
+     switch (target) {
+       case CascadeIndexAssignmentTargetImpl():
 diff --git a/lib/src/dart/resolver/ast_resolver.dart b/lib/src/dart/resolver/ast_resolver.dart
 index 6c9e84eac7859e627129ea077367a393854c52be..05bac9bb43502a6d699febbf366e2b3c1176df70 100644
 --- a/lib/src/dart/resolver/ast_resolver.dart
@@ -1153,6 +1273,68 @@ index 0d58c1319041a02c2e56655bb042f110c9fb5471..dceb37a78dd1b5b69c1fc8102f0f22d0
          'extendedType',
          nodeForTesting: nodeForTesting,
        );
+diff --git a/lib/src/dart/resolver/flow_analysis_visitor.dart b/lib/src/dart/resolver/flow_analysis_visitor.dart
+index 673237e5fd38d7d3caf75bc19aab22c735d3ab58..6029c35ce7b81ec7c6dbab125463080dce01cb26 100644
+--- a/lib/src/dart/resolver/flow_analysis_visitor.dart
++++ b/lib/src/dart/resolver/flow_analysis_visitor.dart
+@@ -328,8 +328,13 @@ class FlowAnalysisHelper {
+   ///
+   /// If [expression] is `null`, or there is no [ExpressionInfo] associated with
+   /// the [expression], then `null` is returned.
++  ///
++  /// An expression whose type is a bottom type has none: nothing after it is
++  /// reachable, which is what the current state says.
+   ExpressionInfo? getExpressionInfo(Expression? expression) =>
+-      _expressionInfoMap[expression];
++      expression?.staticType?.isBottom ?? false
++      ? null
++      : _expressionInfoMap[expression];
+ 
+   bool isDefinitelyAssigned(AstNode node, PromotableElementImpl element) {
+     var isAssigned = flow!.isAssigned(element);
+diff --git a/lib/src/dart/resolver/function_expression_resolver.dart b/lib/src/dart/resolver/function_expression_resolver.dart
+index 2f57d6b1980a212316ee6161ba8c4b2e267756b6..4fa89ac1983db05f893f4fb645df5d9de275f55b 100644
+--- a/lib/src/dart/resolver/function_expression_resolver.dart
++++ b/lib/src/dart/resolver/function_expression_resolver.dart
+@@ -18,6 +18,10 @@ import 'package:analyzer/src/summary2/default_types_builder.dart';
+ class FunctionExpressionResolver {
+   final TypeAnalyzer _typeAnalyzer;
+ 
++  /// The local functions whose bodies are analyzed to infer their return
++  /// types, from the outermost to the innermost.
++  final List<LocalFunctionElementImpl> _inferring = [];
++
+   new({required this._typeAnalyzer});
+ 
+   TypeSystemImpl get _typeSystem => _typeAnalyzer.typeSystem;
+@@ -76,6 +80,11 @@ class FunctionExpressionResolver {
+     _buildTypeParameterDefaults(node, node.typeParameters);
+   }
+ 
++  /// Whether the return type of [element] is not available, since the analysis
++  /// of its body still infers it.
++  bool isInferringReturnTypeOf(Element? element) =>
++      _inferring.contains(element);
++
+   /// Resolves the type parameters, formal parameters, and body of the local
+   /// function [node], and infers its return type if it isn't declared.
+   ///
+@@ -91,10 +100,12 @@ class FunctionExpressionResolver {
+ 
+     node.typeParameters?.accept2(_typeAnalyzer);
+     node.formalParameters.accept2(_typeAnalyzer);
+-    var bodyReturnType = node.body.resolve(_typeAnalyzer, imposedType);
+-
+     if (node.returnType == null) {
+-      element.returnType = bodyReturnType;
++      _inferring.add(element);
++      element.returnType = node.body.resolve(_typeAnalyzer, imposedType);
++      _inferring.removeLast();
++    } else {
++      node.body.resolve(_typeAnalyzer, imposedType);
+     }
+ 
+     _buildTypeParameterDefaults(node, node.typeParameters);
 diff --git a/lib/src/dart/resolver/increment_or_decrement_resolver.dart b/lib/src/dart/resolver/increment_or_decrement_resolver.dart
 index d47430696086421d4d407209d238526366ca0492..24ce1454ab238c30cd59906e886b90e94ec78acb 100644
 --- a/lib/src/dart/resolver/increment_or_decrement_resolver.dart
@@ -1175,6 +1357,54 @@ index d47430696086421d4d407209d238526366ca0492..24ce1454ab238c30cd59906e886b90e9
        operatorResultType = isPrefix ? _typeProvider.intType : readType;
      } else {
        // TODO(scheglov): Review why a missing operator element produces an
+diff --git a/lib/src/dart/resolver/method_invocation_resolver.dart b/lib/src/dart/resolver/method_invocation_resolver.dart
+index 39d767160c6d582653afeb8946e341e770e7b975..00ff6834c9df94cf94131d9c65ab3810ae967749 100644
+--- a/lib/src/dart/resolver/method_invocation_resolver.dart
++++ b/lib/src/dart/resolver/method_invocation_resolver.dart
+@@ -14,6 +14,7 @@ import 'package:analyzer/src/dart/ast/extensions.dart';
+ import 'package:analyzer/src/dart/element/element.dart';
+ import 'package:analyzer/src/dart/element/inheritance_manager3.dart';
+ import 'package:analyzer/src/dart/element/type.dart';
++import 'package:analyzer/src/dart/element/type_schema.dart';
+ import 'package:analyzer/src/dart/element/type_system.dart';
+ import 'package:analyzer/src/dart/resolver/extension_member_resolver.dart';
+ import 'package:analyzer/src/dart/resolver/invocation_inferrer.dart';
+@@ -379,6 +380,15 @@ class MethodInvocationResolver with ScopeHelpers {
+       return;
+     }
+ 
++    if (_typeAnalyzer.isInferringReturnTypeOf(element) &&
++        !UnknownInferredType.isKnown(contextType) &&
++        _isValueUsed(node)) {
++      diagnosticReporter.report(
++        diag.topLevelCycle
++            .withArguments(name: name.lexeme, cycle: name.lexeme)
++            .at(name),
++      );
++    }
+     _resolveNamedInvocation(
+       node,
+       whyNotPromotedArguments,
+@@ -424,6 +434,19 @@ class MethodInvocationResolver with ScopeHelpers {
+         !arguments.any((e) => e is NamedArgument);
+   }
+ 
++  /// Whether anything depends on the value of [node], and so on its type.
++  bool _isValueUsed(ExpressionImpl node) {
++    AstNode value = node;
++    var parent = value.parent2;
++    while (parent is ParenthesizedExpression ||
++        parent is AwaitExpression ||
++        parent is ConditionalExpression) {
++      value = parent!;
++      parent = value.parent2;
++    }
++    return parent is! ExpressionStatement && parent is! ForParts;
++  }
++
+   void _reportInstanceAccessToStaticMember(
+     Token nameNode,
+     ExecutableElement element,
 diff --git a/lib/src/dart/resolver/scope_analyzer.dart b/lib/src/dart/resolver/scope_analyzer.dart
 index 4a21d0aa42d2f52b062c265da9bd5183a7838535..030b1de205d7c472d6afe9543b3286ef5e275496 100644
 --- a/lib/src/dart/resolver/scope_analyzer.dart
@@ -1189,6 +1419,22 @@ index 4a21d0aa42d2f52b062c265da9bd5183a7838535..030b1de205d7c472d6afe9543b3286ef
        return TypeLiteralImpl(
          type: NamedTypeImpl(
            importPrefix: importPrefix,
+diff --git a/lib/src/dart/resolver/type_analyzer.dart b/lib/src/dart/resolver/type_analyzer.dart
+index b25674aaea52b362da4175e41aa3440e893eb41e..00e6d88ee9ecdf97a81786aadf216a63ed3f2e46 100644
+--- a/lib/src/dart/resolver/type_analyzer.dart
++++ b/lib/src/dart/resolver/type_analyzer.dart
+@@ -1421,6 +1421,11 @@ class TypeAnalyzer extends ThrowingAstVisitor2<void>
+   bool isDotShorthand(ExpressionImpl node) =>
+       node is ParsedDotShorthandExpressionImpl;
+ 
++  /// Whether the analysis of the body of [element], a local function without a
++  /// declared return type, has not told that type yet.
++  bool isInferringReturnTypeOf(Element? element) =>
++      _functionExpressionResolver.isInferringReturnTypeOf(element);
++
+   @override
+   bool isLegacySwitchExhaustive(AstNode node, SharedTypeView expressionType) =>
+       legacySwitchExhaustiveness!.isExhaustive;
 diff --git a/lib/src/dart/resolver/type_property_resolver.dart b/lib/src/dart/resolver/type_property_resolver.dart
 index 72aec11ee3c3e13371aaa260a759689e1052d2a2..6799197d9dee68a8b45a2ddf5c97e9ba77c24a7d 100644
 --- a/lib/src/dart/resolver/type_property_resolver.dart
@@ -1239,6 +1485,54 @@ index 078bd2e8d224ecc4ca7089fdc543be37d0ec13e4..4c3a65f0c5a1e1c85e3ef2dc46b331ff
      debugEvent("TypeVariables");
  
      var typeParameters = pop() as List<TypeParameterImpl>;
+diff --git a/lib/src/generated/error_verifier.dart b/lib/src/generated/error_verifier.dart
+index a0597833f6239207fbb851461da24b469ee0651d..a31762ab83829bc5a4100f59b045ff6b2d19c3f7 100644
+--- a/lib/src/generated/error_verifier.dart
++++ b/lib/src/generated/error_verifier.dart
+@@ -2754,7 +2754,6 @@ class ErrorVerifier extends RecursiveAstVisitor2<void>
+         );
+       }
+       _checkImplementsSuperClass(element, implementsClause);
+-      _checkMixinsSuperClass(element, withClause);
+       _checkForMixinWithConflictingPrivateMember(withClause, superclass);
+       _checkForConflictingGenerics(
+         fragment: declarationFragment,
+@@ -8196,35 +8195,6 @@ class ErrorVerifier extends RecursiveAstVisitor2<void>
+     }
+   }
+ 
+-  /// Verify that the current class does not have the same class in the
+-  /// 'extends' and 'with' clauses.
+-  ///
+-  /// See [diag.implementsSuperClass].
+-  void _checkMixinsSuperClass(
+-    InterfaceElementImpl element,
+-    WithClause? withClause,
+-  ) {
+-    if (withClause == null) {
+-      return;
+-    }
+-
+-    var superElement = element.supertype?.element;
+-    if (superElement == null) {
+-      return;
+-    }
+-
+-    for (var mixinNode in withClause.mixinTypes) {
+-      var type = mixinNode.type;
+-      if (type is InterfaceType && type.element == superElement) {
+-        diagnosticReporter.report(
+-          diag.mixinsSuperClass
+-              .withArguments(referencedClass: superElement)
+-              .at(mixinNode),
+-        );
+-      }
+-    }
+-  }
+-
+   /// Check that a private named [node] has a valid public name.
+   void _checkPrivateOptionalParameter(FormalParameter node) {
+     var element = node.declaredFragment!.element;
 diff --git a/lib/src/generated/ffi_verifier.dart b/lib/src/generated/ffi_verifier.dart
 index 9d0eaf326c07c622c50dc5687d8c5fb3facf9009..b2e91315ce07cf0a1a1e2a11085f265cc82e36ab 100644
 --- a/lib/src/generated/ffi_verifier.dart

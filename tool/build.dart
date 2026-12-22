@@ -61,7 +61,7 @@ Future<void> main(List<String> arguments) async {
   if (!File('.dart_tool/package_config.json').existsSync() ||
       !File('.dart_tool/package_graph.json').existsSync()) {
     stderr.writeln(
-      'Prepare the checkout with dart pub get and dart run patchwork apply analyzer.',
+      'Prepare the checkout with dart pub get and dart run patchwork apply.',
     );
     exit(64);
   }

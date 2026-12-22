@@ -7,7 +7,7 @@ root on macOS ARM64, Linux ARM64 and Linux x64.
 ```sh
 git submodule update --init third_party/language third_party/co19
 dart pub get
-dart run patchwork apply analyzer
+dart run patchwork apply
 dart test --tags native -r expanded
 dart test test/code_rules_test.dart test/programs_test.dart -r expanded
 ```

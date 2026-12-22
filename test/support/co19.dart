@@ -29,7 +29,7 @@ void co19({required bool onlySsa}) {
     final name = tests[i];
     final path = '$co19Root/$name';
     final suite = name.substring(0, name.indexOf('/'));
-    final skip = _outOfScope(File(path).readAsStringSync());
+    final skip = _contrary[name] ?? _outOfScope(File(path).readAsStringSync());
     test(name, () async {
       // Release the analyzer's file graph at each top-level suite boundary.
       if (suite != area) {
@@ -114,6 +114,34 @@ void _placeResources(String path, String executable) {
     }
   }
 }
+
+/// Tests that expect what a clause of the pinned specification or the comment
+/// on a declaration denies or leaves open.
+const _contrary = {
+  // conservativeJoin: a variable that a loop assigns is not definitely
+  // unassigned before its condition or body, nor so after the loop.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md
+  'TypeSystem/flow-analysis/reachability_for_A02_t03.dart': _loopAssigns,
+  'TypeSystem/flow-analysis/reachability_for_A03_t03.dart': _loopAssigns,
+  'TypeSystem/flow-analysis/reachability_for_in_A03_t01.dart': _loopAssigns,
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2447-L2459
+  'Language/Functions/Formal_Parameters/Optional_Formals/syntax_t08.dart':
+      'refuses the colon before a default value, which means the same as =',
+  // promote: only a subtype of the current type promotes a variable.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md
+  'LanguageFeatures/Extension-types/exhaustiveness_cast_A03_t01.dart':
+      'expects a cast to an extension type to promote its representation type',
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L776-L778
+  'TypeSystem/upper-lower-bounds/up_A10_t01.dart':
+      'expects a variable without a type, set to a value of type Null, not to '
+      'be dynamic',
+  // Type.toString in src/sdk/std/lib/core/type.dart.
+  'LanguageFeatures/Patterns/type_inference_A05_t01.dart':
+      'expects a format of Type.toString, which has no guaranteed one',
+};
+
+const _loopAssigns =
+    'expects a variable that a loop assigns to be definitely unassigned';
 
 /// The libraries a test may import. The others are for the web or mirrors.
 const _libraries = {

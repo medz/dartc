@@ -440,7 +440,7 @@ patch after cloning or changing dependencies.
 
 ```sh
 dart pub get
-dart run patchwork apply analyzer
+dart run patchwork apply
 ```
 
 ```sh
