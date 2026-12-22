@@ -2,7 +2,7 @@ part of '../dartc_driver.dart';
 
 extension on _Codegen {
   FunctionLabels? get _functionLabels => switch (labels) {
-    (:final base, :final names) => FunctionLabels(symbols[base]!, {
+    (:final base, :final names) => FunctionLabels(symbols[base], {
       for (final MapEntry(key: id, value: symbol) in symbols.entries)
         symbol: names[id] ?? '',
     }),
@@ -11,8 +11,12 @@ extension on _Codegen {
 }
 
 /// The names of functions by symbol, and the symbol that their addresses
-/// count from. The name is empty where a trace leaves the function out.
-final class FunctionLabels(final String base, final Map<String, String> names) {
+/// count from, or null where nothing looks an address up. The name is empty
+/// where a trace leaves the function out.
+final class FunctionLabels(
+  final String? base,
+  final Map<String, String> names,
+) {
   Map<String, Uint8List> data(Set<String> called, TextSection text) => {
     if (called.contains(functionNames))
       functionNames: _encode(text.symbols, text.bytes.length),
@@ -28,13 +32,14 @@ final class FunctionLabels(final String base, final Map<String, String> names) {
       (length, null),
     ]..sort((a, b) => a.$1.compareTo(b.$1));
     final table = BytesBuilder(copy: false), text = BytesBuilder(copy: false);
+    final origin = base == null ? 0 : symbols[base]!;
     final first = 4 + 8 * starts.length, places = <String, int>{};
     void word(int value) => table.add(
       Uint8List(4)..buffer.asByteData().setInt32(0, value, .little),
     );
     word(starts.length);
     for (final (at, name) in starts) {
-      word(at - symbols[base]!);
+      word(at - origin);
       word(switch (name) {
         null => 0,
         '' => 1,

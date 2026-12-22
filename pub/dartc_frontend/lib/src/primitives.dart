@@ -331,7 +331,7 @@ extension on _Builder {
       'addressOf' => _integer(args.single.lanes.first),
       'name' => _enumName(args.single),
       'frameRecord' when executable => _integer(_define(FrameRecord())),
-      'functionNames' => _integer(_define(FunctionNames())),
+      'functionNames' => _functionNames(),
       'namesBase' => _integer(
         _define(FunctionReference(sources._namesBase ??= origin!)),
       ),

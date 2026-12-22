@@ -20,7 +20,7 @@ final class _Codegen(
 
   /// The names that a stack trace shows, and the function that the addresses
   /// count from.
-  ({Declaration base, Map<Declaration, String> names})? labels;
+  ({Declaration? base, Map<Declaration, String> names})? labels;
   final _scalars = <Declaration>{};
   late final Map<Declaration, int>? _signatures;
   late final _Assets _assets = _Assets(_signatures);

@@ -102,6 +102,11 @@ extension on _Builder {
     sources.readsTraces = true;
   }
 
+  _Typed _functionNames() {
+    sources._readsNames = true;
+    return _integer(_define(FunctionNames()));
+  }
+
   _Typed _keepsTraces() {
     _readTraces();
     return _flag(true);

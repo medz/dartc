@@ -55,8 +55,11 @@ extension on _Builder {
     return _instantiate(target, _bindArguments(target, _arguments(list)));
   }
 
-  bool _directConstructor(ConstructorName node) {
-    final prefix = node.type.importPrefix?.element;
+  bool _directConstructor(ConstructorName node) => _directType(node.type);
+
+  /// Whether naming [type] needs no library that is loaded later.
+  bool _directType(NamedType type) {
+    final prefix = type.importPrefix?.element;
     return prefix == null ||
         prefix is PrefixElement && !prefix.fragments.any((f) => f.isDeferred);
   }

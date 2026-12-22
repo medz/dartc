@@ -376,18 +376,18 @@ final class LibraryMir(
   bool readsTraces = false;
 
   /// The names of the program's functions, if some code asks for them, and
-  /// the one that their addresses count from.
-  ({Declaration base, Map<Declaration, String> names})? get labels =>
-      switch (_namesBase) {
-        final base? => (
-          base: base,
+  /// the one that their addresses count from, if some code looks one up.
+  ({Declaration? base, Map<Declaration, String> names})? get labels =>
+      _readsNames
+      ? (
+          base: _namesBase,
           names: {
             for (final MapEntry(:key, :value) in declarations.entries)
               key: _label(value),
           },
-        ),
-        null => null,
-      };
+        )
+      : null;
+  bool _readsNames = false;
   Declaration? _namesBase;
 
   /// The object for each type that a program has as a value, by its key.
