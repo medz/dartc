@@ -223,7 +223,7 @@ void main() {
         isA<AssetFailure>().having(
           (failure) => failure.message,
           'message',
-          'The build hook of fails failed:\nno compiler\n',
+          'The build hook of fails failed with exit code 1:\nno compiler\n',
         ),
       ),
     );

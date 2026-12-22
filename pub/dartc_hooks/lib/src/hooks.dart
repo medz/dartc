@@ -277,7 +277,8 @@ final class _Hook(
     );
     if (result.exitCode != 0) {
       throw AssetFailure(
-        'The build hook of $_package failed:\n${result.stderr}${result.stdout}',
+        'The build hook of $_package failed with exit code '
+        '${result.exitCode}:\n${result.stderr}${result.stdout}',
       );
     }
     final output = _outputOf(outputFile);
