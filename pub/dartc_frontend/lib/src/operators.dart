@@ -239,6 +239,11 @@ extension on _Builder {
   ValueId _asDouble(_Typed value) => switch (value.kind) {
     _Value.floating => value.word,
     _Value.integer => _define(IntToDouble(value.word)),
+    final _Numbers numbers => _perNumber(
+      value,
+      numbers,
+      (single) => .of(_Value.floating, _asDouble(single)),
+    ).word,
     _ => throw const _OutsideSlice(),
   };
 

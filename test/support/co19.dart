@@ -106,6 +106,9 @@ String? _outOfScope(String source) {
     return 'needs an experiment that Dart 3.14 does not have';
   }
   if (RegExp(r'//#').hasMatch(source)) return 'is a multitest';
+  if (RegExp('triggerGc|TEST_FUNCTIONS_LIB|Dart_Invoke').hasMatch(source)) {
+    return 'calls C functions that only the Dart SDK builds';
+  }
   for (final library in RegExp(
     r'''import\s+['"]dart:(\w+)''',
   ).allMatches(source)) {

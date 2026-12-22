@@ -253,8 +253,9 @@ extension on _Builder {
         (target.library.isInSdk || _isPrimitive(target.element))) {
       return _primitive(target.element.name!, values);
     }
-    if (target.library.isDartCore && target.element.name == 'remainder') {
-      if (_floatingRemainder(values) case final result?) return result;
+    if (_numbers(receiver.kind) != null && target.element.name == 'remainder') {
+      final type = library.typeProvider.numType;
+      return _remainder(target, receiver, _checked(type, args.single.value));
     }
     if (!sources._supports(target)) throw const _OutsideSlice();
     return _staticCall(target, [

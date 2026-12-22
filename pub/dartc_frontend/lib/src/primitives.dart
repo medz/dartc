@@ -417,15 +417,18 @@ extension on _Builder {
     };
   }
 
-  /// num.remainder with a double, which keeps the sign of the receiver.
-  _Typed? _floatingRemainder(List<_Typed> operands) {
-    final kinds = {for (final o in operands) o.kind};
-    if (!kinds.contains(_Value.floating) || kinds.any((k) => k is! _Value)) {
-      return null;
+  /// num.remainder, which keeps the sign of [left]. Only two ints have the
+  /// body of [target].
+  _Typed _remainder(_Routine target, _Typed left, _Typed right) {
+    if (right.kind case final _Numbers numbers) {
+      return _perNumber(right, numbers, (n) => _remainder(target, left, n));
+    }
+    if (left.kind == _Value.integer && right.kind == _Value.integer) {
+      return _staticCall(target, [left, right]);
     }
     return .of(
       _Value.floating,
-      _define(NumericCall(.remainder, operands.map(_asDouble))),
+      _define(NumericCall(.remainder, [_asDouble(left), _asDouble(right)])),
     );
   }
 

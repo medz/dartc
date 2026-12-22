@@ -1,5 +1,7 @@
 // A number that can be null or of either type keeps its value and its type in
 // locals, results, fields, captures, lists and joins.
+import 'dart:math';
+
 num sum(num a, num b) => a + b;
 int? half(int n) => n % 2 == 0 ? n ~/ 2 : null;
 double? ratio(int a, int b) => b == 0 ? null : a / b;
@@ -115,4 +117,8 @@ void main(List<String> args) {
   print(i);
   print(half(n + 1)?.isEven);
   print(half(n + 2)?.isEven);
+  for (final num x in [n + 9, -7.5]) {
+    final dynamic y = x.remainder(4);
+    print('$y ${3.remainder(y)} ${pow(x, 2)} ${pow(2, x)} ${sqrt(x.abs())}');
+  }
 }

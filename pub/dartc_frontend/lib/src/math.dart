@@ -16,7 +16,10 @@ extension on _Builder {
       _ => null,
     };
     if (function == null && name != 'sqrt' && name != 'pow') return null;
-    final args = [for (final a in _arguments(list)) a.value];
+    final args = [
+      for (final a in _arguments(list))
+        _checked(library.typeProvider.numType, a.value),
+    ];
     if (name == 'pow') return _power(args.first, args.last);
     return .of(
       _Value.floating,
@@ -31,6 +34,12 @@ extension on _Builder {
   /// The public result is num. An integral base and exponent still
   /// require a double when the exponent turns out to be negative.
   _Typed _power(_Typed base, _Typed exponent) {
+    if (base.kind case final _Numbers numbers) {
+      return _perNumber(base, numbers, (n) => _power(n, exponent));
+    }
+    if (exponent.kind case final _Numbers numbers) {
+      return _perNumber(exponent, numbers, (n) => _power(base, n));
+    }
     _Typed floating() => .of(
       _Value.floating,
       _define(NumericCall(.power, [_asDouble(base), _asDouble(exponent)])),
