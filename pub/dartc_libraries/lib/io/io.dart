@@ -12,7 +12,7 @@ import 'package:dartc_libraries/changes/changes.dart';
 import 'package:dartc_libraries/compression/compression.dart';
 import 'package:dartc_libraries/digests.dart' as digests;
 import 'package:dartc_libraries/event_loop.dart';
-import 'package:dartc_libraries/primitives.dart' hide isMacOS;
+import 'package:dartc_libraries/primitives.dart' hide isArm64, isMacOS;
 import 'package:dartc_libraries/system/c_string.dart';
 import 'package:dartc_libraries/tls/tls.dart';
 import 'package:dartc_libraries/system/poller.dart';
@@ -20,7 +20,9 @@ import 'package:dartc_libraries/system/system.dart' hide sleep;
 import 'package:dartc_libraries/system/system.dart'
     as system
     show environment, remoteAddress, sendMessage, sleep;
-import 'package:dartc_libraries/primitives.dart' as system show isMacOS;
+import 'package:dartc_libraries/primitives.dart'
+    as system
+    show isArm64, isMacOS;
 
 export 'dart:typed_data' show BytesBuilder;
 

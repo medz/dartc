@@ -180,6 +180,7 @@ void _checkRunes() {
   final runes = RuneIterator('a\u{1d11e}')..rawIndex = 1;
   expect((runes.current, runes.currentSize), (0x1d11e, 2));
   expect(runes.currentAsString, '\u{1d11e}');
+  expect(() => runes.rawIndex = 3, throwsRangeError);
   expect(() => codeUnits('ab')[0] = 1, throwsUnsupportedError);
   expect(codeUnits('ab'), [0x61, 0x62]);
 }

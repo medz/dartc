@@ -63,8 +63,9 @@ final class RuneIterator implements Iterator<int> {
   int get currentSize => _end - _start;
   String get currentAsString => _textBetween(string, _start, _end);
 
-  /// Moves to the rune at [rawIndex], or to none at the end of the text.
+  /// Moves to the rune at [rawIndex].
   set rawIndex(int rawIndex) {
+    IndexError.check(rawIndex, string.length, name: 'rawIndex');
     reset(rawIndex);
     moveNext();
   }
