@@ -7,6 +7,7 @@ analyzer:
     - third_party/**
     # Programs that are only compiled.
     - test/programs/**
+    - test/objects/**
     # The official libraries and the patches that only resolve within them.
     - src/sdk/std/**
     - src/sdk/native/**
