@@ -3,7 +3,7 @@ part of '../mir.dart';
 /// Words outside every object: cells of a frame and library variables.
 sealed class CellOp() extends MirOp {
   @override
-  CellOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+  CellOp _reading(ValueId Function(ValueId) use) => switch (this) {
     ReadCell o => ReadCell(use(o.area), o.slot),
     WriteCell o => WriteCell(use(o.area), o.slot, use(o.value)),
     NewCells() || ReadBinding() => this,
@@ -49,7 +49,7 @@ final class WriteBinding(final BindingWord word, final ValueId value)
 /// Records, whose words never change.
 sealed class RecordOp() extends MirOp {
   @override
-  RecordOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+  RecordOp _reading(ValueId Function(ValueId) use) => switch (this) {
     ConstructRecord o => ConstructRecord(o.fields.map(use)),
     ProjectRecord o => ProjectRecord(use(o.record), o.index),
   };

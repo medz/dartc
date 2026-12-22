@@ -3,7 +3,7 @@ part of '../mir.dart';
 /// Objects with fields.
 sealed class InstanceOp() extends MirOp {
   @override
-  InstanceOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+  InstanceOp _reading(ValueId Function(ValueId) use) => switch (this) {
     ConstantReference() || NewInstance() => this,
     NewChain o => NewChain(
       use(o.length),

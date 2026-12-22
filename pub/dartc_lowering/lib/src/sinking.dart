@@ -61,13 +61,11 @@ final class _Sinking(final List<BasicBlock<WordOp>> _blocks) {
     final users = _users[id];
     if (users == null || !_movable(op) || users.contains(home)) return null;
     var to = users.reduce(_dominators.common);
-    Iterable<Set<BlockId>> around() =>
-        _dominators.loops.values.where((loop) => loop.contains(to));
-    while (around().any((loop) => !loop.contains(home))) {
+    while (_dominators.around(to).any((loop) => !loop.contains(home))) {
       to = _dominators.parent(to);
     }
     if (to == home) return null;
-    final passed = around().toList();
+    final passed = _dominators.around(to);
     bool needed(ValueId v) =>
         _constants.contains(v) ||
         _users[v]!.contains(to) ||

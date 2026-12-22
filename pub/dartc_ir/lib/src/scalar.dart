@@ -3,7 +3,7 @@ part of '../mir.dart';
 /// Computes a raw word from raw words and nothing else.
 sealed class ScalarOp() extends MirOp {
   @override
-  ScalarOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+  ScalarOp _reading(ValueId Function(ValueId) use) => switch (this) {
     IntLiteral() || NullLiteral() || Uncaught() => this,
     IntToDouble o => IntToDouble(use(o.value)),
     DoubleToInt o => DoubleToInt(use(o.value)),

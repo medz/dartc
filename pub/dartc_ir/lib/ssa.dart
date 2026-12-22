@@ -1,7 +1,10 @@
 /// SSA control flow shared by Dart MIR and native LIR.
 library;
 
+import 'dart:typed_data';
+
 part 'src/c_values.dart';
+part 'src/dominators.dart';
 part 'src/heap_services.dart';
 part 'src/operation.dart';
 part 'src/throws.dart';
@@ -433,133 +436,3 @@ const trampolineDistance = 1 << 16;
 /// the third if it is the second, and returns the old value. The one step
 /// both acquires and releases.
 const compareExchange = (library: 'dartc:atomic', name: 'compareExchange');
-
-/// The dominator tree of the blocks reachable from the first one.
-final class Dominators<O>(Iterable<BasicBlock<O>> body) {
-  final _parents = <BlockId, BlockId>{};
-  final _predecessors = <BlockId, List<BlockId>>{};
-  late final Map<BlockId, int> _rank;
-
-  /// The reached blocks. Only a loop's back edge leads to an earlier one.
-  late final List<BlockId> order;
-
-  this {
-    final blocks = {for (final b in body) b.id: b};
-    for (final b in body) {
-      for (final edge in b.end.edges) {
-        (_predecessors[edge.block] ??= []).add(b.id);
-      }
-    }
-    final entry = body.first.id;
-    final visited = <BlockId>{entry}, postorder = <BlockId>[];
-    final pending = [(entry, body.first.end.edges.iterator)];
-    while (pending.isNotEmpty) {
-      final (id, successors) = pending.last;
-      if (!successors.moveNext()) {
-        postorder.add(id);
-        pending.removeLast();
-      } else {
-        final next = successors.current.block;
-        if (visited.add(next)) {
-          pending.add((next, blocks[next]!.end.edges.iterator));
-        }
-      }
-    }
-    order = postorder.reversed.toList();
-    _rank = {for (final (i, id) in postorder.indexed) id: i};
-    // Reverse postorder gives a known predecessor before every other block.
-    _parents[entry] = entry;
-    for (var changed = true; changed;) {
-      changed = false;
-      for (final block in order.skip(1)) {
-        final parent = _predecessors[block]!
-            .where(_parents.containsKey)
-            .reduce(common);
-        if (_parents[block] != parent) {
-          _parents[block] = parent;
-          changed = true;
-        }
-      }
-    }
-  }
-
-  /// The last block that every path to [a] and every path to [b] passes.
-  BlockId common(BlockId a, BlockId b) {
-    while (a != b) {
-      if (_rank[a]! < _rank[b]!) {
-        a = _parents[a]!;
-      } else {
-        b = _parents[b]!;
-      }
-    }
-    return a;
-  }
-
-  /// The block that every path to [block] passes last before it.
-  BlockId parent(BlockId block) => _parents[block]!;
-
-  /// The blocks of each loop by its header, which every way in passes.
-  late final Map<BlockId, Set<BlockId>> loops = {
-    for (final header in order)
-      if (_returns(header).toList() case final pending when pending.isNotEmpty)
-        header: _loop(header, pending),
-  };
-
-  Iterable<BlockId> _returns(BlockId header) => (_predecessors[header] ?? [])
-      .where((b) => reaches(b) && dominates(header, b));
-
-  Set<BlockId> _loop(BlockId header, List<BlockId> pending) {
-    final blocks = {header};
-    while (pending.isNotEmpty) {
-      final id = pending.removeLast();
-      if (blocks.add(id)) pending.addAll(_predecessors[id]!.where(reaches));
-    }
-    return blocks;
-  }
-
-  bool reaches(BlockId block) => _parents.containsKey(block);
-
-  bool dominates(BlockId ancestor, BlockId block) {
-    final (first, count) = _dominated[ancestor]!;
-    final place = _dominated[block]!.$1 - first;
-    return place >= 0 && place < count;
-  }
-
-  /// The place of each block in an order where all that it dominates follows
-  /// it at once, and how many blocks that is with itself.
-  late final Map<BlockId, (int, int)> _dominated = () {
-    final entry = order.first;
-    final counts = {for (final id in order) id: 1};
-    for (final id in order.reversed) {
-      if (id != entry) counts.update(_parents[id]!, (n) => n + counts[id]!);
-    }
-    final free = {entry: 0}, places = <BlockId, (int, int)>{};
-    for (final id in order) {
-      final parent = _parents[id]!, place = free[parent]!, count = counts[id]!;
-      free[parent] = place + count;
-      free[id] = place + 1;
-      places[id] = (place, count);
-    }
-    return places;
-  }();
-}
-
-/// Makes every block that all paths reach through a cold one cold too.
-List<BasicBlock<O>> coolDominated<O>(List<BasicBlock<O>> blocks) {
-  final cold = {
-    for (final b in blocks)
-      if (b.cold) b.id,
-  };
-  if (cold.isEmpty) return blocks;
-  final tree = Dominators(blocks);
-  // The parent of a block comes before it.
-  for (final id in tree.order) {
-    if (cold.contains(tree.parent(id))) cold.add(id);
-  }
-  return [
-    for (final b in blocks)
-      b.cold || !cold.contains(b.id)
-          ? b
-          : BasicBlock(b.id, b.parameters, b.definitions, b.end, cold: true),
-  ];
-}

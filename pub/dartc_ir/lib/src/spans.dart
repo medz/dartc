@@ -5,7 +5,7 @@ part of '../mir.dart';
 /// proved that every access is inside.
 sealed class SpanOp() extends MirOp {
   @override
-  SpanOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+  SpanOp _reading(ValueId Function(ValueId) use) => switch (this) {
     PayloadOf o => PayloadOf(use(o.object)),
     FinishText o => FinishText(use(o.text)),
     ReadSpan o => ReadSpan(

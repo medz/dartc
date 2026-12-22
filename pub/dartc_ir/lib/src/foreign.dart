@@ -4,7 +4,7 @@ part of '../mir.dart';
 /// memory may alias. Keep each access ordered with respect to calls.
 sealed class ForeignOp() extends MirOp {
   @override
-  ForeignOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+  ForeignOp _reading(ValueId Function(ValueId) use) => switch (this) {
     ForeignSlot() => this,
     ForeignRead o => ForeignRead(use(o.base), o.offset, o.storage),
     ForeignCall o => ForeignCall(

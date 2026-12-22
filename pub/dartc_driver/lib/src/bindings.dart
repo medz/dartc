@@ -94,9 +94,10 @@ extension _BindingPlan on ObjectPlan {
     final bodies = _bindReads(selected, roots, lazy);
     // The caller refuses a getter that has no body.
     final built = lazy.keys.where(bodies.containsKey).toSet();
-    for (final id in _references(bodies, roots).where(built.contains)) {
+    final recursive = _recursive(bodies);
+    for (final id in built.difference(recursive)) {
       final init = _mir.variables[id]!;
-      if (init.isFinal) _bindOnce(id, init, bodies);
+      if (init.isFinal) bodies[id] = _bindOnce(bodies[id]!, init);
     }
     for (final body in bodies.values) {
       if (!identical(body, selected[body.declaration])) {
@@ -108,37 +109,28 @@ extension _BindingPlan on ObjectPlan {
 
   /// An initializer that cannot read its own variable binds it only once.
   /// Otherwise the getter tests for that after the initializer.
-  void _bindOnce(
-    Declaration getter,
-    LibraryVariable init,
-    Map<Declaration, MirFunction> bodies,
-  ) {
-    final body = bodies[getter]!;
-    if (_references(bodies, body.callees).contains(getter)) {
-      return;
-    }
-    bodies[getter] = _pruneIntegerBranches(
-      body.withBlocks([
-        body.blocks.first,
-        for (final b in body.blocks.skip(1))
-          BasicBlock(
-            b.id,
-            b.parameters,
-            [
-              for (final (id, op) in b.definitions)
-                (
-                  id,
-                  op is ReadBinding && op.word == init.given
-                      ? IntLiteral(0)
-                      : op,
-                ),
-            ],
-            b.end,
-            cold: b.cold,
-          ),
-      ]),
-    );
-  }
+  MirFunction _bindOnce(MirFunction body, LibraryVariable init) =>
+      _pruneIntegerBranches(
+        body.withBlocks([
+          body.blocks.first,
+          for (final b in body.blocks.skip(1))
+            BasicBlock(
+              b.id,
+              b.parameters,
+              [
+                for (final (id, op) in b.definitions)
+                  (
+                    id,
+                    op is ReadBinding && op.word == init.given
+                        ? IntLiteral(0)
+                        : op,
+                  ),
+              ],
+              b.end,
+              cold: b.cold,
+            ),
+        ]),
+      );
 }
 
 Set<Declaration> _references(

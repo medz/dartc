@@ -1,0 +1,187 @@
+part of '../ssa.dart';
+
+/// The dominator tree of the blocks reachable from the first one.
+final class Dominators<O>(Iterable<BasicBlock<O>> body) {
+  /// The reached blocks. Only a loop's back edge leads to an earlier one.
+  late final List<BlockId> order;
+
+  /// The place in [order] of each block by its number, or -1.
+  late final Int32List _places;
+
+  /// By place, the edges that enter each block and the place of its parent.
+  final _predecessors = <List<int>>[];
+  late final Int32List _parents;
+
+  this {
+    var limit = 0;
+    for (final b in body) {
+      if (b.id.index >= limit) limit = b.id.index + 1;
+    }
+    final blocks = List<BasicBlock<O>?>.filled(limit, null);
+    for (final b in body) {
+      blocks[b.id.index] = b;
+    }
+    order = _reached(body.first, blocks);
+    _places = Int32List(limit)..fillRange(0, limit, -1);
+    for (final (i, id) in order.indexed) {
+      _places[id.index] = i;
+      _predecessors.add([]);
+    }
+    for (final b in body) {
+      final place = _places[b.id.index];
+      if (place < 0) continue;
+      for (final edge in b.end.edges) {
+        _predecessors[_places[edge.block.index]].add(place);
+      }
+    }
+    _findParents();
+  }
+
+  /// A depth-first walk gives the blocks in reverse postorder.
+  static List<BlockId> _reached<O>(
+    BasicBlock<O> first,
+    List<BasicBlock<O>?> blocks,
+  ) {
+    final visited = List.filled(blocks.length, false);
+    final postorder = <BlockId>[];
+    final pending = [(first.id, first.end.edges.iterator)];
+    visited[first.id.index] = true;
+    while (pending.isNotEmpty) {
+      final (id, successors) = pending.last;
+      if (!successors.moveNext()) {
+        postorder.add(id);
+        pending.removeLast();
+      } else {
+        final next = successors.current.block;
+        if (!visited[next.index]) {
+          visited[next.index] = true;
+          pending.add((next, blocks[next.index]!.end.edges.iterator));
+        }
+      }
+    }
+    return postorder.reversed.toList();
+  }
+
+  void _findParents() {
+    _parents = Int32List(order.length)..fillRange(1, order.length, -1);
+    // Reverse postorder gives a known predecessor before every other block.
+    for (var changed = true; changed;) {
+      changed = false;
+      for (var block = 1; block < order.length; block++) {
+        var parent = -1;
+        for (final p in _predecessors[block]) {
+          if (_parents[p] < 0) continue;
+          parent = parent < 0 ? p : _common(parent, p);
+        }
+        if (_parents[block] != parent) {
+          _parents[block] = parent;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  int _common(int a, int b) {
+    while (a != b) {
+      if (a > b) {
+        a = _parents[a];
+      } else {
+        b = _parents[b];
+      }
+    }
+    return a;
+  }
+
+  /// The last block that every path to [a] and every path to [b] passes.
+  BlockId common(BlockId a, BlockId b) =>
+      order[_common(_places[a.index], _places[b.index])];
+
+  /// The block that every path to [block] passes last before it.
+  BlockId parent(BlockId block) => order[_parents[_places[block.index]]];
+
+  /// The blocks of each loop by its header, which every way in passes.
+  late final Map<BlockId, Set<BlockId>> loops = {
+    for (final (i, header) in order.indexed)
+      if (_returns(i) case final pending when pending.isNotEmpty)
+        header: _loop(header, pending),
+  };
+
+  /// The loops that [block] is in, from the outermost one.
+  List<Set<BlockId>> around(BlockId block) =>
+      _around[_places[block.index]] ?? const [];
+
+  late final _around = () {
+    final around = List<List<Set<BlockId>>?>.filled(order.length, null);
+    for (final loop in loops.values) {
+      for (final id in loop) {
+        (around[_places[id.index]] ??= []).add(loop);
+      }
+    }
+    return around;
+  }();
+
+  List<int> _returns(int header) => [
+    for (final p in _predecessors[header])
+      if (p >= header && _dominates(header, p)) p,
+  ];
+
+  Set<BlockId> _loop(BlockId header, List<int> pending) {
+    final blocks = {header};
+    while (pending.isNotEmpty) {
+      final place = pending.removeLast();
+      if (blocks.add(order[place])) pending.addAll(_predecessors[place]);
+    }
+    return blocks;
+  }
+
+  bool reaches(BlockId block) => _places[block.index] >= 0;
+
+  bool dominates(BlockId ancestor, BlockId block) =>
+      _dominates(_places[ancestor.index], _places[block.index]);
+
+  bool _dominates(int ancestor, int block) {
+    final distance = _positions[block] - _positions[ancestor];
+    return distance >= 0 && distance < _counts[ancestor];
+  }
+
+  /// How many blocks each one dominates, with itself.
+  late final Int32List _counts = () {
+    final counts = Int32List(order.length)..fillRange(0, order.length, 1);
+    for (var i = order.length - 1; i > 0; i--) {
+      counts[_parents[i]] += counts[i];
+    }
+    return counts;
+  }();
+
+  /// The position of each block in an order where all that it dominates
+  /// follows it at once.
+  late final Int32List _positions = () {
+    final positions = Int32List(order.length), free = Int32List(order.length);
+    for (var i = 1; i < order.length; i++) {
+      final parent = _parents[i];
+      positions[i] = positions[parent] + 1 + free[parent];
+      free[parent] += _counts[i];
+    }
+    return positions;
+  }();
+}
+
+/// Makes every block that all paths reach through a cold one cold too.
+List<BasicBlock<O>> coolDominated<O>(List<BasicBlock<O>> blocks) {
+  final cold = {
+    for (final b in blocks)
+      if (b.cold) b.id,
+  };
+  if (cold.isEmpty) return blocks;
+  final tree = Dominators(blocks);
+  // The parent of a block comes before it.
+  for (final id in tree.order) {
+    if (cold.contains(tree.parent(id))) cold.add(id);
+  }
+  return [
+    for (final b in blocks)
+      b.cold || !cold.contains(b.id)
+          ? b
+          : BasicBlock(b.id, b.parameters, b.definitions, b.end, cold: true),
+  ];
+}

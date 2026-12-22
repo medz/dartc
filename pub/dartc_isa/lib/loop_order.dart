@@ -203,44 +203,66 @@ List<BasicBlock<WordOp>> _fallThrough(
   List<BasicBlock<WordOp>> blocks, {
   BlockId? fixed,
 }) {
-  final depths = <BlockId, int>{};
-  for (final loop in Dominators(blocks).loops.values) {
-    for (final id in loop) {
-      depths[id] = (depths[id] ?? 0) + 1;
-    }
-  }
-  int depth(BasicBlock<WordOp> b) => depths[b.id] ?? 0;
+  final tree = Dominators(blocks);
+  int depth(BasicBlock<WordOp> b) => tree.around(b.id).length;
   bool leads(BasicBlock<WordOp> from, BasicBlock<WordOp> to) =>
       from.end.edges.any((e) => e.block == to.id);
-  final order = [...blocks];
-  for (var i = 0; i + 1 < order.length; i++) {
-    final b = order[i];
-    if (leads(b, order[i + 1])) continue;
-    var start = -1;
-    for (var j = i + 2; j < order.length; j++) {
-      final next = order[j];
-      if (leads(b, next) &&
-          next.id != fixed &&
-          next.cold == b.cold &&
-          (b.end is Jump || depth(next) >= depth(b)) &&
-          !leads(order[j - 1], next) &&
-          (start < 0 || depth(next) > depth(order[start]))) {
-        start = j;
+  final byId = {for (final b in blocks) b.id: b};
+  final before = <BasicBlock<WordOp>, BasicBlock<WordOp>>{};
+  final after = <BasicBlock<WordOp>, BasicBlock<WordOp>>{};
+  void link(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) {
+    if (next == null) {
+      after.remove(b);
+    } else {
+      after[b] = next;
+      before[next] = b;
+    }
+  }
+
+  for (final (i, b) in blocks.skip(1).indexed) {
+    link(blocks[i], b);
+  }
+  final order = <BasicBlock<WordOp>>{};
+  for (BasicBlock<WordOp>? b = blocks.first, next; b != null; b = next) {
+    order.add(b);
+    next = after[b];
+    if (next == null || leads(b, next)) continue;
+    final last = b;
+    final runs = {
+      for (final edge in b.end.edges)
+        if (byId[edge.block]! case final to
+            when !order.contains(to) &&
+                to.id != fixed &&
+                to.cold == last.cold &&
+                (last.end is Jump || depth(to) >= depth(last)) &&
+                !leads(before[to]!, to))
+          to,
+    };
+    if (runs.isEmpty) continue;
+    final deepest = runs.map(depth).reduce(max);
+    runs.removeWhere((to) => depth(to) < deepest);
+    var first = next;
+    if (runs.length == 1) {
+      first = runs.single;
+    } else {
+      while (!runs.contains(first)) {
+        first = after[first]!;
       }
     }
-    if (start < 0) continue;
-    var end = start + 1;
-    while (end < order.length &&
-        order[end].id != fixed &&
-        leads(order[end - 1], order[end])) {
-      end++;
+    var end = first;
+    for (
+      var to = after[end];
+      to != null && to.id != fixed && leads(end, to);
+      to = after[end]
+    ) {
+      end = to;
     }
-    final run = order.sublist(start, end);
-    order
-      ..removeRange(start, end)
-      ..insertAll(i + 1, run);
+    link(before[first]!, after[end]);
+    link(end, next);
+    link(b, first);
+    next = first;
   }
-  return order;
+  return order.toList();
 }
 
 /// The first and last position in [blocks] of each loop around no other.

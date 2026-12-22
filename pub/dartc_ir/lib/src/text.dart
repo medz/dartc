@@ -3,7 +3,7 @@ part of '../mir.dart';
 /// Strings, and the command's arguments. Neither ever changes.
 sealed class TextOp() extends MirOp {
   @override
-  TextOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+  TextOp _reading(ValueId Function(ValueId) use) => switch (this) {
     StringLiteral() => this,
     IntToString o => IntToString(use(o.value)),
     IntegerText o => IntegerText(o.literals, o.values.map(use)),

@@ -3,7 +3,7 @@ part of '../mir.dart';
 /// Functions and calls to them.
 sealed class FunctionOp() extends MirOp {
   @override
-  FunctionOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+  FunctionOp _reading(ValueId Function(ValueId) use) => switch (this) {
     FunctionReference() ||
     CaughtObject() ||
     FrameRecord() ||

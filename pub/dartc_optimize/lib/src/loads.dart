@@ -191,7 +191,8 @@ final class _KnownReads(final MirFunction _source) {
 
   Map<_Place, ValueId> _entering(BlockId id, bool propose) {
     final sources = _loops.entering(id).toList();
-    final known = {...?_out[sources.firstOrNull?.id]};
+    final first = _out[sources.firstOrNull?.id];
+    final known = first == null ? <_Place, ValueId>{} : Map.of(first);
     final others = [for (final b in sources.skip(1)) _out[b.id]];
     final changes = _loops.blocks(id).isEmpty ? null : _loops.changes(id);
     bool stays(_Place place, ValueId v) =>
@@ -279,7 +280,8 @@ final class _KnownReads(final MirFunction _source) {
       if (first != v) aliases[v] = first;
       return;
     }
-    if (known.isNotEmpty) {
+    final Effects(:calls, :writes) = op.effects;
+    if (known.isNotEmpty && (calls || writes.isNotEmpty)) {
       final change = _Changes(_loops)..add(op);
       known.removeWhere((place, _) => !change.keeps(place));
     }

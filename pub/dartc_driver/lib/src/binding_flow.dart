@@ -72,12 +72,7 @@ Map<Declaration, Set<Declaration>> _bindingsOnReturn(
   Set<Declaration> observed,
   Map<Declaration, Set<Declaration>> calls,
 ) {
-  final users = <Declaration, Set<Declaration>>{};
-  for (final MapEntry(key: caller, value: targets) in calls.entries) {
-    for (final target in targets) {
-      (users[target] ??= {}).add(caller);
-    }
-  }
+  final users = _callers(calls);
   final out = <Declaration, Set<Declaration>>{
     for (final id in bodies.keys) id: {},
   };
@@ -99,6 +94,31 @@ Map<Declaration, Set<Declaration>> _bindingsOnReturn(
     }
   }
   return out;
+}
+
+Map<Declaration, Set<Declaration>> _callers(
+  Map<Declaration, Set<Declaration>> calls,
+) {
+  final users = <Declaration, Set<Declaration>>{};
+  for (final MapEntry(key: caller, value: targets) in calls.entries) {
+    for (final target in targets) {
+      (users[target] ??= {}).add(caller);
+    }
+  }
+  return users;
+}
+
+/// The bodies that can lead back to themselves.
+Set<Declaration> _recursive(Map<Declaration, MirFunction> bodies) {
+  final calls = {
+    for (final MapEntry(:key, :value) in bodies.entries)
+      key: value.callees.where(bodies.containsKey).toSet(),
+  };
+  return {
+    for (final group in _calleeFirst(calls, _callers(calls)))
+      if (group.length > 1 || calls[group.single]!.contains(group.single))
+        ...group,
+  };
 }
 
 /// Find mutually recursive groups with two graph walks. Only calls within a

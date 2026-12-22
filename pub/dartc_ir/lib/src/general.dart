@@ -3,7 +3,7 @@ part of '../mir.dart';
 /// Scalars as general values. A box never changes.
 sealed class GeneralOp() extends MirOp {
   @override
-  GeneralOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+  GeneralOp _reading(ValueId Function(ValueId) use) => switch (this) {
     ToGeneral o => ToGeneral(use(o.value), o.from, boxTag: o.boxTag),
     FromGeneral o => FromGeneral(use(o.value), o.to),
     ValueTag o => ValueTag(use(o.value), o.tags, present: o.present),

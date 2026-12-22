@@ -2,7 +2,7 @@ part of '../mir.dart';
 
 sealed class ByteListOp() extends MirOp {
   @override
-  ByteListOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+  ByteListOp _reading(ValueId Function(ValueId) use) => switch (this) {
     NewByteList o => NewByteList(
       o.classTag,
       use(o.length),
@@ -59,7 +59,7 @@ final class WriteByte(
 /// Words of a list's storage. Index checks precede every access.
 sealed class ArrayOp() extends MirOp {
   @override
-  ArrayOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+  ArrayOp _reading(ValueId Function(ValueId) use) => switch (this) {
     NewArray o => NewArray(
       o.classTag,
       use(o.length),
