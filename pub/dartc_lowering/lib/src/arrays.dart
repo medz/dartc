@@ -16,9 +16,7 @@ extension on _Lowering {
     WriteElement() => _writeElement(id, op),
     ElementCount(:final array, :final bytes) => _count(array, bytes),
     MoveElements() => _move(id, op),
-    ClearElements(:final array, :final start, :final count) => _onSpans([
-      array,
-    ], CallDirect(fillBytes, [_place(array, start), _number(0), _size(count)])),
+    ClearElements() => _clear(op),
   };
 
   WordOp _count(ValueId array, int bytes) {
@@ -28,8 +26,27 @@ extension on _Lowering {
 
   ValueId _size(ValueId count) => _add(MulI64(count, _number(8)));
 
-  ValueId _place(ValueId array, ValueId index) =>
-      _add(SubProductI64(_payload(array), index, _number(-8)));
+  ValueId _place(ValueId array, ValueId index) => _bounds.literal(index) == 0
+      ? _payload(array)
+      : _add(SubProductI64(_payload(array), index, _number(-8)));
+
+  /// As many stores as a call takes instructions need no more room than it.
+  WordOp _clear(ClearElements op) {
+    final ClearElements(:array, :start, :count) = op;
+    final words = _bounds.literal(count);
+    if (words == null || words == 0 || words > 4) {
+      return _onSpans(
+        [array],
+        CallDirect(fillBytes, [_place(array, start), _number(0), _size(count)]),
+      );
+    }
+    final (address, offset) = _word(array, start);
+    final zero = _number(0);
+    for (var i = 1; i < words; i++) {
+      _add(StoreWord(address, zero, .word, offset + 8 * i));
+    }
+    return StoreWord(address, zero, .word, offset);
+  }
 
   // The elements may be younger than the array that they come to.
   Null _move(ValueId id, MoveElements op) {
@@ -82,6 +99,12 @@ extension on _Lowering {
   (ValueId, int) _word(ValueId array, ValueId index) {
     _add(RetainReference(array));
     final payload = _payloads[array];
+    if (_bounds.literal(index) case final i? when i < 1 << 24) {
+      return (
+        payload ?? array,
+        (payload == null ? heapFormat.payload : 0) + 8 * i,
+      );
+    }
     return (
       _add(SubProductI64(payload ?? array, index, _number(-8))),
       payload == null ? heapFormat.payload : 0,

@@ -14,6 +14,7 @@ part 'src/boolean_returns.dart';
 part 'src/motion.dart';
 part 'src/reads.dart';
 part 'src/string_outputs.dart';
+part 'src/failures.dart';
 part 'src/leaf_calls.dart';
 part 'src/loads.dart';
 part 'src/members.dart';
@@ -34,7 +35,9 @@ extension MirOptimization on MirFunction {
   MirFunction optimize({int addShift = 0}) {
     final locals = _nonNullPaths(
       _numberValues(
-        _foldLocalValues(_mergeCounters(_shareReads(_numberValues(this)))),
+        _foldLocalValues(
+          _mergeCounters(_shareReads(_numberValues(_endFailures(this)))),
+        ),
       ),
     );
     final branches = _foldBooleanReturns(_decideRanges(locals));
@@ -523,25 +526,7 @@ MirFunction _forwardVoid(
     }
   }
   if (changed == null) return f;
-  // Keep the success path contiguous. A preceding block belongs to
-  // the diagnostic only if all its continuations do. One reverse
-  // walk suffices, leaving any back edge at its original temperature.
-  if (failures.isNotEmpty) {
-    for (var i = changed.length - 1; i > 0; i--) {
-      final b = changed[i];
-      if (failures.contains(b.id) ||
-          b.end is! Return &&
-              b.end.edges.every((e) => failures.contains(e.block))) {
-        failures.add(b.id);
-        changed[i] = BasicBlock(
-          b.id,
-          b.parameters,
-          b.definitions,
-          b.end,
-          cold: true,
-        );
-      }
-    }
-  }
+  // Keep the success path contiguous.
+  _cool(changed, failures);
   return f.withBlocks(_reachable(changed));
 }

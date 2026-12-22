@@ -205,11 +205,15 @@ final class _Numbers(final MirFunction _body) {
       IntShiftRight() when b == 0 => _Same(left),
       IntAdd() || IntOr() || IntXor() when a == 0 => _Same(right),
       IntOr() when left == right => _Same(left),
-      IntAdd() when b != null => switch (_ops[left]) {
-        IntAdd(left: final x, right: final y) => switch (_literal(y)) {
-          final c? => _WithNumber(x, b + c, IntAdd.new),
-          null => null,
-        },
+      IntAdd() when b != null => switch (_distance(left)) {
+        (final x, final n) when x != left => _moved(x, n + b),
+        _ => null,
+      },
+      IntSubtract() when left != right => switch ((
+        _distance(left),
+        _distance(right),
+      )) {
+        ((final x, final m), (final y, final n)) when x == y => _Number(m - n),
         _ => null,
       },
       IntSubtract() ||
@@ -232,6 +236,22 @@ final class _Numbers(final MirFunction _body) {
       _ => null,
     };
   }
+
+  _Simpler _moved(ValueId value, int distance) =>
+      distance == 0 ? _Same(value) : _WithNumber(value, distance, IntAdd.new);
+
+  /// Another value and how far [v] is from it, or itself.
+  (ValueId, int) _distance(ValueId v) => switch (_ops[v]) {
+    IntAdd(:final left, :final right) => switch (_literal(right)) {
+      final n? => (left, n),
+      null => (v, 0),
+    },
+    IntSubtract(:final left, :final right) => switch (_literal(right)) {
+      final n? => (left, -n),
+      null => (v, 0),
+    },
+    _ => (v, 0),
+  };
 
   static bool _isBit(MirOp? op) =>
       op is WordEquals || op is IntLess || op is IntBelow || op is IsNull;

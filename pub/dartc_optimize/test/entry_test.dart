@@ -9,6 +9,8 @@ void main() {
   test('only one internal edge removes both entry calls', _entries);
 
   test('a body that no other call needs moves into its caller', _moves);
+
+  test('a loop holds a checked read that only calls where it fails', _reads);
 }
 
 void _entries() {
@@ -97,4 +99,61 @@ void _moves() {
   expect(aside.blocks.where((b) => b.cold), hasLength(5));
   expect(inline(caller(calls: 2)).callees, [larger]);
   expect(inline(caller(), const {_sum, larger}).callees, [larger]);
+}
+
+/// Reads a field after a check. Two callers, one of them in a loop.
+void _reads() {
+  const v = ValueId.new, b = BlockId.new;
+  const read = (library: 'test', name: 'read');
+  const signature = CallSignature(references: {0});
+  final callee = MirFunction(read, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [
+        (v(2), ReadField(v(0), 0, reference: false)),
+        (v(3), IntLess(v(1), v(2))),
+      ],
+      Branch(v(3), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [
+      (v(4), ReadField(v(0), 1, reference: false)),
+    ], Return(v(4))),
+    BasicBlock(b(2), [], [
+      (v(5), StaticCall(throwObject, [v(0)], signature: signature)),
+    ], Return(v(5))),
+  ], signature: signature).optimize();
+  expect([for (final block in callee.blocks) block.cold], [false, false, true]);
+  final caller = MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [
+        (v(2), StaticCall(read, [v(0), v(1)], signature: signature)),
+      ],
+      Jump(Edge(b(1), [v(2)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(3)],
+      [
+        (v(4), StaticCall(read, [v(0), v(3)], signature: signature)),
+      ],
+      Branch(v(4), Edge(b(1), [v(4)]), Edge(b(2))),
+    ),
+    BasicBlock(b(2), [], [], Return(v(3))),
+  ], signature: signature);
+  final inlined = LeafInliner(
+    {_sum: caller, read: callee},
+    roots: const {_sum},
+  ).inline(caller, maxValues: 100).optimize();
+  Iterable<Declaration> calls(BasicBlock<MirOp> block) =>
+      block.definitions.expand((d) => d.$2.callees);
+  expect(calls(inlined.blocks.first), [read]);
+  expect(inlined.blocks.skip(1).where((b) => !b.cold).expand(calls), isEmpty);
+  // No path goes on after the throw.
+  expect(
+    inlined.blocks.where((b) => b.cold).map((b) => b.end),
+    everyElement(isA<Return>()),
+  );
 }

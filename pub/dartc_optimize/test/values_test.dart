@@ -29,6 +29,26 @@ void main() {
     expect((sum as IntAdd).left, v(0));
   });
 
+  test('the distance of two words from a third is known', () {
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [
+          (v(1), IntLiteral(1)),
+          (v(2), IntSubtract(v(0), v(1))),
+          (v(3), IntAdd(v(2), v(1))),
+          (v(4), IntSubtract(v(3), v(2))),
+        ],
+        Return(v(4)),
+      ),
+    ]).optimize();
+    expect(
+      f.blocks.single.definitions.single.$2,
+      isA<IntLiteral>().having((o) => o.value, 'value', 1),
+    );
+  });
+
   test('only the same operation gives the same word', () {
     for (final (second, results) in [
       (FloatArithmetic.subtract, 2),

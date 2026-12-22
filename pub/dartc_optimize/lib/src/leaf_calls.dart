@@ -187,6 +187,7 @@ final class LeafInliner(
     final expansions = <ValueId, List<(ValueId, MirOp)>>{};
     final tails = <ValueId, MirFunction>{}, moved = <ValueId, MirFunction>{};
     var nextValue = function.valueLimit, tailValues = 0;
+    late final repeated = _repeated(function);
     for (final block in function.blocks) {
       final tail = switch (block.end) {
         Return(:final value) when block.definitions.lastOrNull?.$1 == value =>
@@ -227,7 +228,12 @@ final class LeafInliner(
             (moves || callee.cost <= saved + _tailCost(op, function))) {
           tails[id] = callee.body;
           tailValues += callee.body.valueLimit;
-        } else if (moves && id != tail) {
+        } else if (id != tail &&
+            (moves ||
+                !expose &&
+                    callee.guarded &&
+                    !op.signature.returnsLanes &&
+                    repeated.contains(block.id))) {
           moved[id] = callee.body;
           tailValues += callee.body.valueLimit;
         }
@@ -246,6 +252,18 @@ final class LeafInliner(
             tails: tails,
           );
     return moved.isEmpty ? small : _moveBodies(small, moved);
+  }
+
+  /// The blocks that run on every trip of a loop or on some of them, unless
+  /// they lead to a failure.
+  static Set<BlockId> _repeated(MirFunction function) {
+    final cold = {
+      for (final b in function.blocks)
+        if (b.cold) b.id,
+    };
+    return {
+      for (final loop in Dominators(function.blocks).loops.values) ...loop,
+    }.difference(cold);
   }
 
   int _tailCost(StaticCall call, MirFunction caller) {
@@ -373,6 +391,24 @@ final class _Leaf(final MirFunction body) {
   late final loops = body.blocks.any(
     (b) => b.end.edges.any((e) => e.block.index <= b.id.index),
   );
+
+  /// Whether every call runs the same operations, without a call of its own,
+  /// unless it fails. Such a body takes about the time of the call.
+  late final guarded =
+      !loops &&
+      body.blocks.every((b) {
+        if (b.cold) return b.definitions.length <= 4;
+        final ways = b.end.edges.where((e) => !_cold.contains(e.block));
+        return ways.length <= 1 &&
+            b.definitions.every(
+              (d) => !d.$2.effects.calls && !d.$2.effects.collects,
+            );
+      });
+
+  late final _cold = {
+    for (final b in body.blocks)
+      if (b.cold) b.id,
+  };
 
   /// The same for all bodies that could give equal code, whatever numbers
   /// their values and blocks have.
