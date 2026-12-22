@@ -353,7 +353,7 @@ void main() {
     ),
     (
       'general_records',
-      {'find', 'move', 'wide', 'main'},
+      {'find', 'main'},
       [
         '(1, name: zero) int 1 named zero\n'
             '(1, 2.5) int 1 double 2.5\n'
