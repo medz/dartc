@@ -29,12 +29,15 @@ void main() {
         returnsReference: true,
       ),
     ).lower();
-    expect([
-      for (final block in body.blocks)
-        for (final (_, op) in block.definitions)
-          if (op case CallDirect(target: rememberStore, :final arguments)
-              when arguments.contains(v(0)))
-            op,
-    ], hasLength(2));
+    expect(
+      [
+        for (final block in body.blocks)
+          for (final (_, op) in block.definitions)
+            if (op case CallDirect(:final target, :final arguments)
+                when target == extendReferences || arguments.contains(v(0)))
+              target,
+      ],
+      [rememberStore, extendReferences, rememberStore],
+    );
   });
 }
