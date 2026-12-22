@@ -8,16 +8,17 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_object/coff.dart';
 import 'package:dartc_object/dartc_object.dart';
-import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
+
+import 'support/machines.dart';
 
 /// Each argument has the place of its position, and what is used after a call
 /// stays in registers that the callee keeps.
 LirFunction _mix() {
-  final f = WordBuilder(_named('mix')), b = f.block(6);
+  final f = WordBuilder(named('mix')), b = f.block(6);
   final [p, q, r, s, t, u] = b.parameters;
   final told = b.add(
-    CallDirect(_named('tell'), [
+    CallDirect(named('tell'), [
       t,
       u,
       q,
@@ -36,14 +37,17 @@ LirFunction _mix() {
 }
 
 LirFunction _vary() {
-  final f = WordBuilder(_named('vary')), b = f.block(4);
+  final f = WordBuilder(named('vary')), b = f.block(4);
   final [p, q, r, s] = b.parameters;
   b.end = Return(
     b.add(
       CallDirect(
-        _named('gather'),
+        named('gather'),
         [b.number(5), q, p, s, r, q],
-        signature: const CallSignature(doubles: {1, 3, 5}),
+        // On ARM64 no variable argument takes a register for doubles.
+        signature: thisMachine == .x64
+            ? const CallSignature(doubles: {1, 3, 5})
+            : const CallSignature(),
         variadic: true,
       ),
     ),
@@ -54,15 +58,13 @@ LirFunction _vary() {
 /// The frame is larger than the pages that Windows adds to a stack at once.
 LirFunction _large() {
   const bytes = 100000;
-  final f = WordBuilder(_named('large')), b = f.block(1);
+  final f = WordBuilder(named('large')), b = f.block(1);
   final n = b.parameters.single, buffer = b.add(StackSpace(bytes));
-  b.add(CallDirect(_named('fill'), [buffer, b.number(bytes), n]));
+  b.add(CallDirect(named('fill'), [buffer, b.number(bytes), n]));
   final last = b.add(LoadWord(buffer, .word, bytes - 8));
   b.end = Return(b.add(AddI64(last, n)));
   return f.finish();
 }
-
-Declaration _named(String name) => (library: 'test', name: name);
 
 const _caller = r'''
 #include <stdarg.h>
@@ -133,19 +135,11 @@ void main() {
       ..writeAsBytesSync(
         writeCoffObject(
           NativeObject(
-            TextSection.assemble([
-              for (final f in [_mix(), _vary(), _large()])
-                compileFunction(
-                  f,
-                  f.declaration.name,
-                  (d) => d.name,
-                  abi: .windows,
-                ),
-            ]),
+            compile(thisMachine, [_mix(), _vary(), _large()]),
             exports: const {'mix': 'mix', 'vary': 'vary', 'large': 'large'},
             externals: const ['tell', 'gather', 'fill'],
           ),
-          .x64,
+          thisMachine,
         ),
       );
     final caller = file('caller.cc')..writeAsStringSync(_caller);

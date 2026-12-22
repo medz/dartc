@@ -69,6 +69,7 @@ void main() {
   });
 
   test('on Windows each value takes the slot of its position', _slots);
+  test('Windows on ARM64 passes no variable argument as a double', _words);
 }
 
 void _slots() {
@@ -94,4 +95,39 @@ void _slots() {
       .classify(NativeSignature([_word], small))!;
   expect(short.result.floating, [false]);
   expect(short.stackBytes, 32);
+}
+
+void _words() {
+  final pair = NativeCompound('Pair')..define([_number, _number]);
+  final abi = NativeTypes(.windowsArm64).abi;
+  expect(
+    abi
+        .classify(NativeSignature([_number, pair], pair))!
+        .arguments
+        .map((p) => p.floating),
+    [
+      [true],
+      [true, true],
+    ],
+  );
+  final call = abi.classify(
+    NativeSignature(
+      [_number, _single, pair, _large, _word, _word, _word, _number, pair],
+      pair,
+      fixedCount: 1,
+    ),
+  )!;
+  expect(call.result.floating, [true, true]);
+  expect(call.arguments.map((p) => p.floating.length), [
+    ...[1, 1, 2, 1, 1, 1, 1],
+    ...[0, 0],
+  ]);
+  expect(call.arguments.expand((p) => p.floating), everyElement(isFalse));
+  expect(call.arguments[1].type.size, 8);
+  expect(call.arguments[3].indirect, isTrue);
+  expect(call.arguments.skip(7).map((p) => p.stack), [0, 8]);
+  expect(call.stackBytes, 32);
+  // The last register would have one half of the pair.
+  final torn = [for (var i = 0; i < 7; i++) _word, pair];
+  expect(abi.classify(NativeSignature(torn, _word, fixedCount: 7)), isNull);
 }

@@ -9,10 +9,28 @@ const isolateKey = 'dartc.isolateKey';
 List<LirFunction> windowsStackServices(
   String Function(Declaration) symbol, {
   required bool isolates,
+  required bool arm64,
 }) => [
   _watchWindowsStack(symbol, isolates: isolates),
-  _onException(symbol, isolates: isolates),
+  _onException(symbol, isolates ? _ExceptionContext(arm64: arm64) : null),
 ];
+
+/// Where a `CONTEXT` has the stack pointer, the register that leads to an
+/// isolate and the program counter.
+final class const _ExceptionContext._(
+  final int stackPointer,
+  final int isolate,
+  final int counter,
+
+  /// How many bytes a call puts on the stack.
+  final int returnBytes,
+) {
+  factory({required bool arm64}) => arm64
+      // Sp, X28 and Pc.
+      ? const ._(0x100, 0xe8, 0x108, 0)
+      // Rsp, R15 and Rip.
+      : const ._(0x98, 0xf0, 0xf8, 8);
+}
 
 /// Each thread keeps its part. The first one adds the handler for all.
 LirFunction _watchWindowsStack(
@@ -46,12 +64,12 @@ LirFunction _watchWindowsStack(
   return f.finish();
 }
 
-/// In a program with [isolates] only the first one takes the process with it.
+/// In a program with isolates, for which it has [context], only the first one takes the process with it.
 /// Any other goes on at the start of its stack with the code that ends it.
 LirFunction _onException(
-  String Function(Declaration) symbol, {
-  required bool isolates,
-}) {
+  String Function(Declaration) symbol,
+  _ExceptionContext? context,
+) {
   const exhausted = 0xc00000fd;
   final f = WordBuilder(stackExhausted), b = f.block(1);
   final report = f.block()..cold = true, other = f.block();
@@ -72,8 +90,10 @@ LirFunction _onException(
     report.add(StackSpace(8)),
     report.number(0),
   ]);
-  final exit = isolates ? f.block() : report;
-  if (isolates) _leaveException(f, report, exit, pointers, symbol);
+  final exit = context == null ? report : f.block();
+  if (context != null) {
+    _leaveException(f, report, exit, pointers, symbol, context);
+  }
   exit.end = Return(
     exit.call(_terminateProcess, [exit.number(_thisProcess), exit.number(1)]),
   );
@@ -87,9 +107,8 @@ void _leaveException(
   WordBlock exit,
   ValueId pointers,
   String Function(Declaration) symbol,
+  _ExceptionContext context,
 ) {
-  // In a `CONTEXT`: Rsp, R15 and Rip.
-  const stackPointer = 0x98, isolate = 0xf0, counter = 0xf8;
   final known = f.block(), leave = f.block();
   final key = report.read(report.add(DataAddress(isolateKey)), 0);
   final block = report.call(_readKey, [key]);
@@ -101,11 +120,11 @@ void _leaveException(
     // As after a call, for a stack that is aligned before each.
     ..write(
       registers,
-      stackPointer,
-      leave.offset(leave.read(block, _base), -72),
+      context.stackPointer,
+      leave.offset(leave.read(block, _base), -64 - context.returnBytes),
     )
-    ..write(registers, isolate, block)
-    ..write(registers, counter, target)
+    ..write(registers, context.isolate, block)
+    ..write(registers, context.counter, target)
     ..end = Return(leave.number(_goesOn));
 }
 

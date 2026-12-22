@@ -16,6 +16,22 @@ final class const AllocateStep(super.end, final int bytes) extends FrameStep;
 final class const VectorStep(super.end, final int register, final int offset)
     extends FrameStep;
 
+/// Saves [first], and [second] if there is one, [offset] bytes above the stack
+/// pointer. That moves down by [moved] bytes before.
+final class const SaveStep(
+  super.end,
+  final int first, {
+  final int? second,
+  final int offset = 0,
+  final int moved = 0,
+}) extends FrameStep;
+
+/// Points the frame register [offset] bytes above the stack pointer.
+final class const RecordStep(super.end, final int offset) extends FrameStep;
+
+/// Touches a page and changes nothing that a caller needs.
+final class const TouchStep(super.end) extends FrameStep;
+
 /// The code from [start] to [end], entered through [steps]. The last of them
 /// leaves the stack pointer where it stays until the function returns.
 final class const CodeFrame(

@@ -18,25 +18,52 @@ const _reach = 1 << 19;
 
 /// Builds an object file for linkers, of [code] that exports functions.
 Uint8List writeCoffObject(NativeObject code, CoffMachine machine) =>
-    _CoffObject(code, machine).write();
+    _CoffObject(
+      code.finalizer == null
+          ? code
+          : code.including(
+              [_registration(machine, code.finalizer!)],
+              imports: const [_atExit],
+            ),
+      machine,
+    ).write();
+
+const _registers = 'coff.registers', _atExit = 'atexit';
+
+/// Tells the C runtime of the image that has the code to call [finalizer] when
+/// it shuts down.
+Fragment _registration(CoffMachine machine, String finalizer) {
+  final (code, relocations) = switch (machine) {
+    // LEA RCX, [finalizer] and JMP atexit.
+    .x64 => (
+      const [0x48, 0x8d, 0x0d, 0, 0, 0, 0, 0xe9, 0, 0, 0, 0],
+      [Relocation(3, .relative32, finalizer), Relocation(8, .call32, _atExit)],
+    ),
+    // ADRP and ADD to X0, and B atexit.
+    .arm64 => (
+      const [0, 0, 0, 0x90, 0, 0, 0, 0x91, 0, 0, 0, 0x14],
+      [
+        Relocation(0, .page21, finalizer),
+        Relocation(4, .pageOffset12, finalizer),
+        Relocation(8, .call26, _atExit),
+      ],
+    ),
+  };
+  return Fragment.assembled(
+    _registers,
+    TextSection(Uint8List.fromList(code), const {}, relocations),
+  );
+}
 
 final class _CoffObject(final NativeObject code, final CoffMachine machine) {
   final _symbols = CoffSymbols();
   final _imports = <String, int>{};
-  late final _unwinding = CoffUnwinding(code.text.frames);
-
-  /// The finalizer runs when the C runtime of the image that has this code
-  /// shuts down. An initializer registers it there, as for a static object
-  /// of C++.
-  late final _registers = code.finalizer != null;
+  late final _unwinding = CoffUnwinding(code.text.frames, machine);
 
   late final _text = _CoffSection(
     '.text',
     .code,
-    (BytesBuilder(copy: false)
-          ..add(code.text.bytes)
-          ..add(_registers ? _registration : const []))
-        .toBytes(),
+    Uint8List.fromList(code.text.bytes),
     max(machine.textAlignment, max(code.alignment, code.text.alignment)),
   );
   late final _constants = _data('.rdata', .constants, code.constants);
@@ -64,13 +91,15 @@ final class _CoffObject(final NativeObject code, final CoffMachine machine) {
   late final _functions = _CoffSection(
     '.pdata',
     .constants,
-    Uint8List(_unwinding.functions.length * CoffUnwinding.functionBytes),
+    Uint8List(_unwinding.functions.length * machine.functionBytes),
     4,
   );
+
+  /// An initializer registers the finalizer, as for a static object of C++.
   late final _initializers = _CoffSection(
     r'.CRT$XCU',
     .constants,
-    Uint8List(_registers ? 8 : 0),
+    Uint8List(code.finalizer == null ? 0 : 8),
     8,
   );
 
@@ -104,9 +133,6 @@ final class _CoffObject(final NativeObject code, final CoffMachine machine) {
 
   static _CoffSection _data(String name, CoffUse use, DataSection data) =>
       _CoffSection(name, use, Uint8List.fromList(data.bytes), data.alignment);
-
-  // LEA RCX, [finalizer] and JMP atexit.
-  static const _registration = [0x48, 0x8d, 0x0d, 0, 0, 0, 0, 0xe9, 0, 0, 0, 0];
 
   /// Refers to [at] in [target] from a word of [section], and gives what the
   /// word has to add to the symbol.
@@ -152,7 +178,7 @@ final class _CoffObject(final NativeObject code, final CoffMachine machine) {
         isExternal: true,
       );
     }
-    for (final name in {...code.externals, if (_registers) 'atexit'}) {
+    for (final name in code.externals) {
       _imports[name] = _symbols.add(
         name,
         section: 0,
@@ -165,24 +191,24 @@ final class _CoffObject(final NativeObject code, final CoffMachine machine) {
 
   void _relocateText() {
     final words = ByteData.sublistView(_text.bytes);
-    for (final Relocation(:offset, :symbol, :addend) in code.text.relocations) {
+    for (final Relocation(:offset, :kind, :symbol, :addend)
+        in code.text.relocations) {
       final local = code.text.symbols[symbol];
-      final value = local != null
-          ? local + addend - offset - 4
-          : _name(_text, offset, machine.distance, symbol) + addend;
-      words.setInt32(offset, value, .little);
+      switch (kind) {
+        case .call32 || .relative32:
+          final value = local != null
+              ? local + addend - offset - 4
+              : _name(_text, offset, machine.distance, symbol) + addend;
+          words.setInt32(offset, value, .little);
+        case .call26:
+          if (local != null && tryBindArm64Branch(words, offset, local)) break;
+          _name(_text, offset, _Arm64Relocation.branch, symbol);
+        case .page21 || .pageOffset12:
+          final type = _Arm64Relocation.of(words, offset, kind);
+          final value = _name(_text, offset, type, symbol) + addend;
+          _Arm64Relocation.add(words, offset, kind, value);
+      }
     }
-    if (!_registers) return;
-    final at = code.text.bytes.length;
-    final finalizer = code.text.symbols[code.finalizer]!;
-    words.setInt32(at + 3, finalizer - at - 7, .little);
-    _name(_text, at + 8, machine.distance, 'atexit');
-    final initializer = ByteData.sublistView(_initializers.bytes);
-    initializer.setUint64(
-      0,
-      _refer(_initializers, 0, machine.absolute, (_text, at)),
-      .little,
-    );
   }
 
   void _relocateData() {
@@ -206,14 +232,19 @@ final class _CoffObject(final NativeObject code, final CoffMachine machine) {
         words.setUint64(at, value, .little);
       });
     }
+    if (code.finalizer != null) {
+      final target = (_text, code.text.symbols[_registers]!);
+      final value = _refer(_initializers, 0, machine.absolute, target);
+      ByteData.sublistView(_initializers.bytes).setUint64(0, value, .little);
+    }
     final words = ByteData.sublistView(_functions.bytes);
     for (final (i, (:start, :end, :entry)) in _unwinding.functions.indexed) {
       for (final (j, target) in [
         (_text, start),
-        (_text, end),
+        if (end != null) (_text, end),
         (_entries, entry),
       ].indexed) {
-        final at = i * CoffUnwinding.functionBytes + 4 * j;
+        final at = i * machine.functionBytes + 4 * j;
         final value = _refer(_functions, at, machine.imageRelative, target);
         words.setUint32(at, value, .little);
       }

@@ -17,7 +17,11 @@ List<LirFunction> _helpers(
 }) => [
   if (called.contains(_serviceSymbol(watchStack)))
     ...target.kernel == .windows
-        ? windowsStackServices(_serviceSymbol, isolates: isolates != null)
+        ? windowsStackServices(
+            _serviceSymbol,
+            isolates: isolates != null,
+            arm64: target.architecture == .arm64,
+          )
         : stackServices(
             _signalHost(target),
             symbol: _serviceSymbol,
@@ -212,10 +216,12 @@ void _addHelpers(
     if (called.contains(_serviceSymbol(watchStack))) {
       code.imports.add(_serviceSymbol(signalReturn));
     }
-    final exchange = _serviceSymbol(compareExchange);
-    if (target.architecture == .arm64 && called.contains(exchange)) {
-      addService(arm64CompareExchange(exchange));
-    }
+  }
+  final exchange = _serviceSymbol(compareExchange);
+  if (target.architecture == .arm64 &&
+      !hasLse(target) &&
+      called.contains(exchange)) {
+    addService(arm64CompareExchange(exchange));
   }
 }
 

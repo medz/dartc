@@ -15,6 +15,7 @@ import 'dart:typed_data';
     'macos_x64' => ('a Mach-O x86-64 dynamic library', _machO(data, _x64)),
     'linux_arm64' => ('an ELF AArch64 shared library', _elf(data, _elfAarch64)),
     'linux_x64' => ('an ELF x86-64 shared library', _elf(data, _elfX64)),
+    'windows_arm64' => ('an ARM64 DLL', _dll(data, _peArm64)),
     'windows_x64' => ('an x86-64 DLL', _dll(data, _peX64)),
     _ => throw ArgumentError.value(target, 'target'),
   };
@@ -38,7 +39,7 @@ final class const _Other(final String what) extends _Header;
 
 final class _MissingSignature() extends _Header;
 
-const _peX64 = 0x8664;
+const _peX64 = 0x8664, _peArm64 = 0xaa64;
 
 /// What is wrong with the DLL for [machine] in [data]. Windows tells libraries
 /// apart by their paths, so names inside of them do not matter.

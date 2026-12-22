@@ -9,6 +9,7 @@ import 'allocation.dart';
 import 'encoding.dart';
 
 part 'branches.dart';
+part 'frames.dart';
 part 'pairs.dart';
 part 'calls.dart';
 part 'lanes.dart';
@@ -39,6 +40,7 @@ final class FunctionEmitter(
   final BlockId? last,
   final bool far = false,
   final bool lse = false,
+  final bool isWindows = false,
   final bool frameRoots = false,
   final Set<String> pageStarts = const {},
   final Map<String, int> isolated = const {},
@@ -75,6 +77,11 @@ final class FunctionEmitter(
   final _calls = <CallSite>[];
   final _addresses = <AddressSite>[];
   final _safepoints = <Safepoint>[];
+
+  /// What builds a frame, from where on, and all frames.
+  var _steps = <FrameStep>[];
+  var _enteredAt = 0;
+  final _frames = <CodeFrame>[];
 
   /// The return address of each caught call, with the label and the moves of
   /// its handler, and the last return address.
@@ -130,6 +137,7 @@ final class FunctionEmitter(
       }
       _words[at] = encode(distance);
     }
+    if (_framed) _describeFrame();
     return Fragment(
       symbol,
       instructionBytes(_words),
@@ -140,6 +148,7 @@ final class FunctionEmitter(
           ? _allocation.frameExit(distance: _extra, frame: recordOffset)
           : null,
       handlers: handlers,
+      frames: _frames,
     );
   }
 
@@ -149,7 +158,10 @@ final class FunctionEmitter(
     final saved = _allocation.saved, groups = <(int, int, int?)>[];
     for (var i = 0; i < saved.length; i++) {
       final paired =
-          i + 1 < saved.length && (saved[i] < d0) == (saved[i + 1] < d0);
+          i + 1 < saved.length &&
+          (saved[i] < d0) == (saved[i + 1] < d0) &&
+          // The tables of Windows tell a pair by its first register.
+          (!isWindows || saved[i + 1] == saved[i] + 1);
       groups.add((i, saved[i], paired ? saved[++i] : null));
     }
     return groups;
@@ -165,100 +177,6 @@ final class FunctionEmitter(
     (_, _, _) => _extra + 16 < 512,
     null => false,
   };
-
-  /// Stores or loads [group]; where [moving], sp moves by [bytes] before a
-  /// store or after a load.
-  int _access(
-    (int, int, int?) group, {
-    required bool load,
-    bool moving = false,
-    int bytes = 0,
-  }) {
-    final (word, first, second) = group;
-    if (second != null) {
-      final Writeback writeback = !moving
-          ? .none
-          : load
-          ? .after
-          : .before;
-      final index = moving ? bytes ~/ 8 : word;
-      return pair(first, second, sp, index, load: load, writeback: writeback);
-    }
-    if (!moving) return (load ? loadWord : store)(first, sp, word);
-    return indexed(first, sp, bytes, load: load, before: !load);
-  }
-
-  /// A small frame takes its space as it saves the first registers, then
-  /// stores the frame record above them; a larger one touches its pages in
-  /// order so that it meets the guard page.
-  void _enter() {
-    if (_smallFrame) {
-      final frameBytes = _extra + 16;
-      _words.add(
-        _folded
-            ? _access(
-                _savedGroups.first,
-                load: false,
-                moving: true,
-                bytes: -frameBytes,
-              )
-            : subImmediate(sp, sp, frameBytes),
-      );
-      _words
-        ..add(pair(frame, link, sp, _extra ~/ 8, load: false))
-        ..add(addImmediate(frame, sp, _extra));
-      for (final group in _savedGroups.skip(_folded ? 1 : 0)) {
-        _words.add(_access(group, load: false));
-      }
-    } else {
-      _words
-        ..add(pushFrame)
-        ..add(addImmediate(frame, sp, 0));
-      _reserve(_extra);
-      for (final group in _savedGroups) {
-        _words.add(_access(group, load: false));
-      }
-    }
-    _reserve(_outgoing);
-  }
-
-  // Touch pages in order so a large frame meets the guard page.
-  void _reserve(int bytes) {
-    for (var left = bytes; left > 0; left -= 4096) {
-      _words.add(
-        left >= 4096
-            ? subImmediate(sp, sp, 1, shifted: true)
-            : subImmediate(sp, sp, left),
-      );
-      if (bytes > 4096) _words.add(store(zero, sp, 0));
-    }
-  }
-
-  void _restoreFrame() {
-    if (_outgoing != 0) _relative(sp, sp, _outgoing);
-    if (_smallFrame) {
-      _words.add(pair(frame, link, sp, _extra ~/ 8, load: true));
-      for (final group in _savedGroups.skip(_folded ? 1 : 0)) {
-        _words.add(_access(group, load: true));
-      }
-      _words.add(
-        _folded
-            ? _access(
-                _savedGroups.first,
-                load: true,
-                moving: true,
-                bytes: _extra + 16,
-              )
-            : addImmediate(sp, sp, _extra + 16),
-      );
-    } else {
-      for (final group in _savedGroups) {
-        _words.add(_access(group, load: true));
-      }
-      if (_extra != 0) _words.add(addImmediate(sp, frame, 0));
-      _words.add(popFrame);
-    }
-  }
 
   int _slot(int slot) => _outgoing ~/ 8 + _allocation.saved.length + slot;
 
@@ -494,7 +412,11 @@ final class FunctionEmitter(
       case AcquireWord(:final address):
         _words.add(0xc8dffc00 | (_read(address, _left) << 5) | d); // LDAR
       case ThreadPointer():
-        _words.add(0xd53bd040 | d); // MRS Xd, TPIDR_EL0
+        _words.add(
+          isWindows
+              ? move(d, 18) // The block of the thread
+              : 0xd53bd040 | d, // MRS Xd, TPIDR_EL0
+        );
       case OrI64(:final left, :final right):
         _logic(.orr, d, left, right);
       case XorI64(:final left, :final right):

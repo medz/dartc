@@ -389,7 +389,8 @@ Future<void> otherSides(Files files) async {
   final server = await Process.start('openssl', [
     's_server',
     ...['-accept', '$port', '-cert', 'rsa.pem', '-key', 'rsa.key'],
-    ...['-alpn', 'http/1.1,h3', '-quiet', '-naccept', '1'],
+    // It sends each line back with its characters turned around.
+    ...['-alpn', 'http/1.1,h3', '-quiet', '-naccept', '1', '-rev'],
   ], workingDirectory: files.home);
   SecureSocket? socket;
   while (socket == null) {
@@ -407,13 +408,10 @@ Future<void> otherSides(Files files) async {
   assert(socket.selectedProtocol == 'http/1.1');
   socket.writeln('from us');
   await socket.flush();
-  final heard = server.stdout.transform(utf8.decoder).join();
-  server.stdin.writeln('from openssl');
-  await server.stdin.flush();
-  assert(utf8.decode(await socket.first).trimRight() == 'from openssl');
+  assert(utf8.decode(await socket.first).trimRight() == 'su morf');
   await socket.close();
   // The server ends with its only connection.
-  assert((await heard).trimRight() == 'from us');
+  await server.exitCode;
 
   final listening = await SecureServerSocket.bind(
     '127.0.0.1',
@@ -428,7 +426,7 @@ Future<void> otherSides(Files files) async {
   ], workingDirectory: files.home);
   final other = await accepted;
   client.stdin.writeln('question');
-  await client.stdin.flush();
+  await client.stdin.close();
   other.write('answer');
   final question = await other.first;
   assert(utf8.decode(question).trimRight() == 'question');

@@ -6,6 +6,7 @@ import 'bytes.dart';
 import 'dartc_object.dart';
 import 'src/common_archive.dart';
 
+part 'src/coff_arm64.dart';
 part 'src/coff_archive.dart';
 part 'src/coff_headers.dart';
 part 'src/coff_object.dart';
@@ -19,6 +20,24 @@ enum CoffMachine(
   required final int absolute,
   required final int imageRelative,
   required final int distance,
+
+  /// What a function takes in the table of those with a frame.
+  required final int functionBytes,
 }) {
-  x64(0x8664, textAlignment: 16, absolute: 1, imageRelative: 3, distance: 4),
+  x64(
+    0x8664,
+    textAlignment: 16,
+    absolute: 1,
+    imageRelative: 3,
+    distance: 4,
+    functionBytes: 12,
+  ),
+  arm64(
+    0xaa64,
+    textAlignment: 4,
+    absolute: 14,
+    imageRelative: 2,
+    distance: 17,
+    functionBytes: 8,
+  ),
 }

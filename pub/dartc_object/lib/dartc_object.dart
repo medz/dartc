@@ -58,6 +58,7 @@ final class Fragment._(
     Iterable<Safepoint> safepoints = const [],
     FrameExit? exit,
     List<HandlerSite> handlers = const [],
+    List<CodeFrame> frames = const [],
   }) : this._(
          symbol,
          code.asUnmodifiableView(),
@@ -65,6 +66,7 @@ final class Fragment._(
          safepoints,
          exit: exit,
          handlers: handlers,
+         frames: frames,
        );
 
   /// A single function with its references already expressed as relocations.

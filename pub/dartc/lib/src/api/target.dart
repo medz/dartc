@@ -44,6 +44,7 @@ enum Target(final OperatingSystem system, final Architecture architecture) {
   linuxX64(.linux, .x64),
   androidArm64(.android, .arm64),
   androidX64(.android, .x64),
+  windowsArm64(.windows, .arm64),
   windowsX64(.windows, .x64);
 
   Kernel get kernel => system.kernel;

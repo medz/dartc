@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:math' show max;
 import 'dart:typed_data';
 
+import 'package:dartc_aarch64/assembler.dart' show Arm64Assembler;
+import 'package:dartc_aarch64/dartc_aarch64.dart'
+    show arm64StubBytes, arm64Stubs;
 import 'package:dartc_isa/dartc_isa.dart' show CodeLabel;
 import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_object/bytes.dart';
@@ -41,7 +44,9 @@ Uint8List linkPeLibrary(
   return _PeImage(
     finalizer == null
         ? code
-        : code.including([_loading(finalizer)]).forEntry(_loadingSymbol),
+        : code
+              .including([_loading(finalizer, machine)])
+              .forEntry(_loadingSymbol),
     machine,
     entry: finalizer == null ? null : _loadingSymbol,
     library: name,

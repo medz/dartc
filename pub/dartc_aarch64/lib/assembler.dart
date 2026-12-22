@@ -430,7 +430,18 @@ Fragment arm64Throw(String symbol, {required String search}) {
     .._emit(a64.pair(a64.frame, 1, a64.sp, 17, load: true))
     .._emit(a64.addImmediate(a64.sp, 1, 0))
     ..jumpRegister(0);
-  return Fragment.assembled(symbol, a.finish().text);
+  final text = a.finish().text;
+  return Fragment.assembled(
+    symbol,
+    text,
+    frames: [
+      CodeFrame(0, text.bytes.length, const [
+        SaveStep(4, a64.frame, second: a64.link, moved: 16),
+        RecordStep(8, 0),
+        AllocateStep(12, 160),
+      ]),
+    ],
+  );
 }
 
 // The link of the suspended frames leads to the second word of a record.

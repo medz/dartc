@@ -11,7 +11,9 @@ import 'src/emitter.dart';
 /// Compiles [function] to the code of [symbol], following the AArch64
 /// procedure call standard. It calls each function by the symbol [symbolOf]
 /// gives. With [lse], an atomic exchange uses the architecture extension
-/// inline. Otherwise they call the target's atomic increment service.
+/// inline. Otherwise they call the target's atomic increment service. Windows
+/// needs to know how to undo each frame, and has the block of the thread in the
+/// register that belongs to the platform.
 Fragment compileFunction(
   LirFunction function,
   String symbol,
@@ -19,6 +21,7 @@ Fragment compileFunction(
   Set<String> pageStarts = const {},
   Map<String, int> isolated = const {},
   bool lse = false,
+  bool isWindows = false,
   bool frameRoots = false,
 }) {
   return emitSplit(function, ordinaryRegisters, symbol, symbolOf, (
@@ -35,6 +38,7 @@ Fragment compileFunction(
       last: last,
       pageStarts: pageStarts,
       lse: lse,
+      isWindows: isWindows,
       frameRoots: frameRoots,
       isolated: isolated,
       far: far,

@@ -277,5 +277,7 @@ Future<void> main(List<String> args) async {
   final home = Directory.systemTemp.createTempSync('services-');
   Directory.current = home;
   await services[args.first]!(int.parse(args.last));
+  // Windows keeps the directory that a program is in.
+  Directory.current = home.parent;
   home.deleteSync(recursive: true);
 }

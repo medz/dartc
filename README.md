@@ -219,6 +219,7 @@ Functions exported by name are top-level, synchronous and not generic, and have 
 | Android 11 (API 30) or later, libraries | x86-64 (`x86_64`) | `android-x64` |
 | Linux, glibc 2.34 or later | ARM64 | `linux-arm64` |
 | Linux, glibc 2.34 or later | x86-64 | `linux-x64` |
+| Windows 11 or later | ARM64 | `windows-arm64` |
 | Windows 11, Windows Server 2022 or later | x86-64 | `windows-x64` |
 
 The CLI targets the host unless you pass `--target`. For example, to
@@ -229,7 +230,7 @@ dartc math.dart --kind shared \
   --target linux-arm64 -o build/libmath.so
 ```
 
-For `macos-x64`, `windows-x64`, iOS and Android, dartc refuses a program that [SSA](ARCHITECTURE.md#native-acceptance) cannot build completely. There is no release of dartc itself for Intel Macs or Windows yet, and `windows-x64` has no secure connections of `dart:io` and no file watching so far.
+For `macos-x64`, Windows, iOS and Android, dartc refuses a program that [SSA](ARCHITECTURE.md#native-acceptance) cannot build completely. There is no release of dartc itself for Intel Macs or Windows yet, and the secure connections of `dart:io` are not proven on Windows so far.
 
 An app links the libraries for iOS and Android with its usual build, which also signs them. A library cannot yet give C a callback of its own, so dartc refuses one for iOS that looks up the name of a host, and one for either system that opens a secure connection with `dart:io`. Calls of the app through function pointers work, and may call exports back.
 

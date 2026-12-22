@@ -21,9 +21,12 @@ Future<void> main(List<String> arguments) async {
     await between(home.path);
     await systemRoots(home.path);
     await release(home.path);
-  } finally {
-    home.deleteSync(recursive: true);
+  } on Object catch (error, stack) {
+    // A server that still runs keeps the directory of Windows.
+    stderr.writeln('$error\n$stack');
+    exit(1);
   }
+  home.deleteSync(recursive: true);
   exitCode = 0;
 }
 

@@ -37,9 +37,13 @@ jobs:
       - run: dart test --tags native --timeout 4x
 
   windows:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
     concurrency:
-      group: ci-windows-${{ github.ref }}
+      group: ci-${{ matrix.os }}-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - run: git config --global core.autocrlf false

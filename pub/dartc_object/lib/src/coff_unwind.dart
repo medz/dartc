@@ -1,27 +1,32 @@
 part of '../coff.dart';
 
 /// What the system needs to find the caller of each function with a frame.
-/// Every entry refers to three addresses, relative to the image: the start
-/// and the end of the code, and how it was entered.
-final class CoffUnwinding(List<CodeFrame> frames) {
+/// Every entry refers to addresses relative to the image: the start of the code,
+/// its end if the description does not tell that, and how it was entered.
+final class CoffUnwinding(List<CodeFrame> frames, CoffMachine machine) {
   /// The descriptions of how functions are entered. Equal ones are shared.
   late final Uint8List entries;
 
   /// The code of each function, with where its description starts.
-  final functions = <({int start, int end, int entry})>[];
-
-  static const functionBytes = 12;
+  final functions = <({int start, int? end, int entry})>[];
 
   this {
     final out = ByteWriter(.little), shared = <String, int>{};
     for (final CodeFrame(:start, :end, :steps) in frames) {
-      final entry = _x64Entry(steps);
+      final entry = switch (machine) {
+        .x64 => _x64Entry(steps),
+        .arm64 => _arm64Entry(steps, end - start),
+      };
       final at = shared.putIfAbsent(String.fromCharCodes(entry), () {
         final at = out.length;
         out.bytes(entry);
         return at;
       });
-      functions.add((start: start, end: end, entry: at));
+      functions.add((
+        start: start,
+        end: machine == .x64 ? end : null,
+        entry: at,
+      ));
     }
     entries = out.finish();
   }
@@ -54,6 +59,8 @@ Uint8List _x64Entry(List<FrameStep> steps) {
         codes.add(bytes >> 16);
       case VectorStep(:final register, :final offset):
         code(step, saveVector, register, offset ~/ 16);
+      case SaveStep() || RecordStep() || TouchStep():
+        throw ArgumentError.value(step);
     }
   }
   final out = ByteWriter(.little)

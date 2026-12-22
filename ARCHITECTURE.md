@@ -130,8 +130,8 @@ registers, stack alignment and final image layout.
 | `dartc_wasm` | Translates LIR to structured WebAssembly code, places values in locals or on the operand stack, and writes a module with its imports and exports. [WebAssembly execution and modules](https://webassembly.github.io/spec/core/intro/overview.html) |
 
 WebAssembly is a planned backend. The current targets are
-macOS ARM64, macOS x64, Linux ARM64, Linux x64, Windows x64, iOS on ARM64
-devices and simulators, and Android on ARM64 and x64. [Supported platforms](README.md#supported-platforms)
+macOS ARM64, macOS x64, Linux ARM64, Linux x64, Windows ARM64, Windows x64,
+iOS on ARM64 devices and simulators, and Android on ARM64 and x64. [Supported platforms](README.md#supported-platforms)
 
 iOS takes objects and static libraries, which the build of an app links and
 signs. It shares the code and the services of macOS ARM64. Its files name the
@@ -155,7 +155,11 @@ reports to one completion port for each isolate. Sockets do so through
 2022. A shared library gets an import library beside it.
 [Windows test](test/windows_test.dart)
 
-macOS x64, Windows x64, iOS and Android have SSA alone. A program that SSA refuses is refused, since `src/`
+On ARM64, X18 leads to the block of the thread. A function that takes variable
+arguments gets all of them in words, so its doubles use no register for
+doubles. [ARM64 ABI of Windows](https://learn.microsoft.com/en-us/cpp/build/arm64-windows-abi-conventions)
+
+macOS x64, Windows, iOS and Android have SSA alone. A program that SSA refuses is refused, since `src/`
 builds for the other three targets only. An image for macOS x64 uses pages of
 4 KiB, for its segments and its signature. Darwin's x64 functions that give
 64-bit inode numbers have names of their own, such as `stat$INODE64`.
@@ -807,7 +811,7 @@ live across a call when their register class has no preserved registers.
 A value that only [cold calls](pub/dartc_isa/lib/cold_calls.dart) interrupt may
 stay in a register that they change. Each of them stores and loads it. A single
 such call can also have the frame to itself, which the other paths then need
-not build. The tables of Windows allow a frame only from the start.
+not build. The tables of Windows for x64 allow a frame only from the start.
 
 AArch64 can write an add to a third register. On x64, LEA can compute a sum
 without overwriting either input. The two-operand IMUL needs one input in
@@ -873,8 +877,11 @@ A PE image keeps everything that the loader reads and never changes later in
 exists only for words that hold addresses. Windows finds callers in tables
 rather than frame records, so each function with a frame lists the
 instructions that enter it. The [image](pub/dartc_windows/lib/src/image.dart)
-and the object writer encode the same list.
-[Exception handling on x64](https://learn.microsoft.com/en-us/cpp/build/exception-handling-x64)
+and the object writer encode the same list. On ARM64 a description covers the
+part of the function that has the frame. It has one code for each instruction,
+and none for those that end the frame, since they cannot fail.
+[Exception handling on x64](https://learn.microsoft.com/en-us/cpp/build/exception-handling-x64) ·
+[on ARM64](https://learn.microsoft.com/en-us/cpp/build/arm64-exception-handling)
 
 When `dartc_aarch64` emits a `bl` to an external function, it supplies the
 instruction bytes and a call relocation with the section offset and target

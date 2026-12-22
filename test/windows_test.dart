@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:dartc_command/dartc_command.dart';
@@ -98,14 +99,13 @@ void _callbacks(Uri checkout, StandardLibraries libraries) {
     final work = Directory.systemTemp.createTempSync('dartc-callbacks-');
     addTearDown(() => work.deleteSync(recursive: true));
     for (final name in ['host', 'api']) {
-      final cc = Process.runSync('gcc', [
+      _compile(checkout, [
         '-shared',
-        '-static',
+        ..._exports(work, File('${sources.path}$name.c')),
         '${sources.path}$name.c',
         '-o',
         '${work.path}\\$name.dll',
       ]);
-      expect(cc.exitCode, 0, reason: '${cc.stderr}');
     }
     final failed = <String>[];
     for (final file in sources.listSync()) {
@@ -208,14 +208,10 @@ void _libraries(Uri checkout, StandardLibraries libraries) {
         expect(built, 0, reason: '$told');
         final linked = kind == 'object' ? output : '${work.path}\\$program.lib';
         final executable = '${work.path}\\caller.exe';
-        // The library of GCC for it lacks what is new.
-        final sockets =
-            '${Platform.environment['SystemRoot']}\\System32\\ws2_32.dll';
-        final cc = Process.runSync('gcc', [
-          ...['-iquote', work.path, '$sources$caller.c', linked, sockets],
-          ...['-pthread', '-static', '-o', executable],
+        _compile(checkout, [
+          ...['-iquote', work.path, '$sources$caller.c', linked],
+          ...['-o', executable],
         ]);
-        expect(cc.exitCode, 0, reason: '${cc.stderr}');
         final run = await Process.run(executable, const []);
         expect(
           (run.exitCode, '${run.stdout}'.replaceAll('\r\n', '\n')),
@@ -225,6 +221,39 @@ void _libraries(Uri checkout, StandardLibraries libraries) {
       });
     }
   }
+}
+
+/// Tells the linker of Microsoft what [source] defines for others. That of GCC
+/// exports all.
+List<String> _exports(Directory work, File source) {
+  if (Abi.current() == .windowsX64) return const [];
+  final names = RegExp(
+    r'^(?!static|typedef|_|#)\w[\w *]*?(\w+)\(',
+    multiLine: true,
+  ).allMatches(source.readAsStringSync());
+  final definitions = File('${work.path}\\exports.def')
+    ..writeAsStringSync(
+      ['EXPORTS', for (final name in names) name[1]].join('\n'),
+    );
+  return ['-Xlinker', '/DEF:${definitions.path}'];
+}
+
+/// Runs the C compiler for this machine: that of GCC where there is one, or the
+/// one that uses the libraries of Microsoft.
+void _compile(Uri checkout, List<String> arguments) {
+  final result = Abi.current() == .windowsX64
+      ? Process.runSync('gcc', [
+          ...arguments,
+          // The library of GCC for it lacks what is new.
+          '${Platform.environment['SystemRoot']}\\System32\\ws2_32.dll',
+          ...['-pthread', '-static'],
+        ])
+      : Process.runSync('clang', [
+          ...['-I', checkout.resolve('test/windows/include').toFilePath()],
+          ...arguments,
+          '-lws2_32',
+        ]);
+  expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
 }
 
 /// Builds the program at [path] and runs it.

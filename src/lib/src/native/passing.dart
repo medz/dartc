@@ -16,11 +16,7 @@ CallPassing passingOf(NativeSignature signature, Target target) {
     .macosArm64 => Arm64Passing(isApple: true),
     .linuxArm64 => Arm64Passing(isApple: false),
     .macosX64 || .linuxX64 => X64Passing(),
-    .iosArm64 ||
-    .iosSimulatorArm64 ||
-    .androidArm64 ||
-    .androidX64 ||
-    .windowsX64 => throw UnsupportedError(target.label),
+    _ => throw UnsupportedError(target.label),
   };
   // Where a result goes may be passed before the parameters.
   final result = convention.result(signature.result);

@@ -41,7 +41,8 @@ Fragment emitNativeFunction(
     symbolOf,
     isolated: isolated,
     frameRoots: frameRoots,
-    lse: target.kernel == .darwin,
+    lse: hasLse(target),
+    isWindows: target.kernel == .windows,
     // Only dartc's Mach-O layout starts the heap state on a page. A host
     // linker places it anywhere, so each access names its low bits.
     pageStarts: target.kernel == .darwin && !hostLinked
@@ -58,6 +59,15 @@ Host hostOf(Target target) => switch (target.kernel) {
 
 x64.X64Abi x64AbiOf(Target target) =>
     target.kernel == .windows ? .windows : .systemV;
+
+/// Whether every processor that runs [target] has the atomic instructions of
+/// ARMv8.1.
+bool hasLse(Target target) => target.kernel == .darwin;
+
+CoffMachine _coffMachineFor(Target target) => switch (target.architecture) {
+  .arm64 => .arm64,
+  .x64 => .x64,
+};
 
 ElfMachine? elfMachineFor(Target target) =>
     switch ((target.kernel, target.architecture)) {
@@ -155,7 +165,7 @@ CommandImage linkNativeExecutable(
     ),
     .windows => linkPe(
       code,
-      .x64,
+      _coffMachineFor(target),
       entry: entry,
       namesFunctions: namesFunctions,
     ),
@@ -232,15 +242,16 @@ Uint8List writeNativeLibrary(
           ? object
           : writeElfArchive(object, '$file.o', names);
     case .windows:
+      final machine = _coffMachineFor(target);
       if (kind == .shared) {
         return linkPeLibrary(
           code,
-          .x64,
+          machine,
           name: file,
           namesFunctions: namesFunctions,
         );
       }
-      final object = writeCoffObject(code, .x64);
+      final object = writeCoffObject(code, machine);
       return kind == .object
           ? object
           : writeCoffArchive(object, '$file.obj', names);
@@ -252,7 +263,7 @@ Uint8List writeNativeLibrary(
 Uint8List? writeLinkedNames(NativeObject code, Target target, String name) =>
     target.kernel == .windows
     ? writeImportLibrary(
-        .x64,
+        _coffMachineFor(target),
         Uri.file(name).pathSegments.last,
         code.exports.keys,
       )

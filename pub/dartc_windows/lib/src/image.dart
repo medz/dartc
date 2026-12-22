@@ -29,8 +29,11 @@ final class _PeImage(
   final String? library,
   required final bool namesFunctions,
 }) {
-  // JMP [RIP + distance].
-  static const _stubBytes = 6;
+  /// An import takes one jump through its slot.
+  late final _stubBytes = switch (machine) {
+    .x64 => 6,
+    .arm64 => arm64StubBytes,
+  };
   static const _optionalBytes = 240, _directories = 16;
   static const _headerAt = 64;
 
@@ -39,7 +42,7 @@ final class _PeImage(
 
   late final _imports = _Imports(code.externals);
   late final _exports = _Exports(library, code.exports.keys);
-  late final _unwinding = CoffUnwinding(code.text.frames);
+  late final _unwinding = CoffUnwinding(code.text.frames, machine);
   late final _backedBytes = code.initializedBytes(inPlace: true);
   int get _base => library == null ? _programBase : _libraryBase;
 
@@ -58,7 +61,7 @@ final class _PeImage(
       code.text.bytes.length,
       max(machine.textAlignment, max(code.alignment, code.text.alignment)),
     )
-    ..place('stubs', code.externals.length * _stubBytes, 2);
+    ..place('stubs', code.externals.length * _stubBytes, 4);
 
   late final _constants = _Section('.rdata', .constants)
     ..place('slots', _imports.slots * 8, 8)
@@ -69,7 +72,7 @@ final class _PeImage(
     ..place('entries', _unwinding.entries.length, 4)
     ..place(
       'functions',
-      _unwinding.functions.length * CoffUnwinding.functionBytes,
+      _unwinding.functions.length * machine.functionBytes,
       4,
     );
 
@@ -186,10 +189,17 @@ final class _PeImage(
   Uint8List _stubs() {
     final out = ByteWriter(.little);
     for (final (i, name) in code.externals.indexed) {
-      final end = _text['stubs'] + (i + 1) * _stubBytes;
-      out
-        ..u16(0x25ff)
-        ..u32(_constants['slots'] + _imports.numbers[name]! * 8 - end);
+      final at = _text['stubs'] + i * _stubBytes;
+      final slot = _constants['slots'] + _imports.numbers[name]! * 8;
+      switch (machine) {
+        // JMP [RIP + distance].
+        case .x64:
+          out
+            ..u16(0x25ff)
+            ..u32(slot - at - _stubBytes);
+        case .arm64:
+          out.bytes(arm64Stubs([name], at, slot));
+      }
     }
     return out.finish();
   }
@@ -214,10 +224,9 @@ final class _PeImage(
     yield part('entries', _unwinding.entries);
     final functions = ByteWriter(.little);
     for (final (:start, :end, :entry) in _unwinding.functions) {
-      functions
-        ..u32(_text['text'] + start)
-        ..u32(_text['text'] + end)
-        ..u32(_constants['entries'] + entry);
+      functions.u32(_text['text'] + start);
+      if (end != null) functions.u32(_text['text'] + end);
+      functions.u32(_constants['entries'] + entry);
     }
     yield part('functions', functions.finish());
   }
@@ -320,7 +329,7 @@ final class _PeImage(
       1: (_constants['imports'], _imports.directoryBytes),
       3: (
         _constants['functions'],
-        _unwinding.functions.length * CoffUnwinding.functionBytes,
+        _unwinding.functions.length * machine.functionBytes,
       ),
       12: (_constants['slots'], _imports.slots * 8),
     },
