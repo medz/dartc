@@ -40,7 +40,7 @@ final class _Assets(final Map<Declaration, int>? signatures) {
     };
     if (live.isEmpty) return none;
     final uses = demands ?? AssetDemands();
-    final loader = _AssetLoader(target.system == .macos, literal);
+    final loader = _AssetLoader(target.kernel == .darwin, literal);
     final helpers = _helpers(
       loader,
       live,

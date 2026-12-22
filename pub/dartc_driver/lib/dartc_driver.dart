@@ -135,7 +135,7 @@ final class ObjectPlan(
     _mir = LibraryMir(
       units,
       machine: (
-        isMacOS: target.system == .macos,
+        isMacOS: target.kernel == .darwin,
         isArm64: target.architecture == .arm64,
       ),
       standard: standard,
@@ -279,7 +279,7 @@ final class ObjectPlan(
   }
 
   CallbackThread _callbackThread(Iterable<MirFunction> bodies) =>
-      _code.target.system != .linux
+      _code.target.kernel != .linux
       ? .darwin
       : bodies.any((f) => f.callees.contains(openLibrary))
       ? .linuxHost
@@ -425,7 +425,7 @@ final class ObjectPlan(
         ? const <Declaration, String>{}
         : _aliases(bodies.keys);
     final allReturn = roots.every(total.contains);
-    final linux = _code.target.system == .linux;
+    final linux = _code.target.kernel == .linux;
     _code._prepare(
       roots,
       bodies,

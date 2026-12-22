@@ -65,8 +65,8 @@ final class _ForeignTypes(Target target, final _Assets assets)
 
   @override
   // RTLD_NOW | RTLD_LOCAL is a loader setting of the destination OS.
-  int get localBinding => switch (types.target.system) {
-    .macos => 0x02 | 0x04,
+  int get localBinding => switch (types.target.kernel) {
+    .darwin => 0x02 | 0x04,
     .linux => 0x02,
   };
 

@@ -202,13 +202,15 @@ final class _Bindings(
     if (isCopied) return (template, null);
     if (_areZero) return (null, null);
     if (mode != .direct &&
-        target.system == .macos &&
+        target.kernel == .darwin &&
         4 * (2 + 5 * offsets.length) < macho.pageBytes) {
       return (null, this);
     }
     // Backed words precede zero-fill. The next symbol may be the heap,
     // addressed by a single ADRP on Mach-O. Its page unit is 4 KiB.
-    final spacing = target == .macosArm64 ? aligned(length, 4096) : 0;
+    final spacing = target.kernel == .darwin && target.architecture == .arm64
+        ? aligned(length, 4096)
+        : 0;
     return (storage(spacing: spacing), null);
   }
 

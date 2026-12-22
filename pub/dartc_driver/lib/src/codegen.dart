@@ -43,7 +43,7 @@ final class _Codegen(
             threadValue: 1,
             resumeNative: 1,
             currentThread: 0,
-            if (target.system == .linux) linuxThreadId: 0,
+            if (target.kernel == .linux) linuxThreadId: 0,
             sameThread: 2,
             decimalLine: 1,
             decimalText: 2,
@@ -262,7 +262,7 @@ final class _Codegen(
     final run = command && inputs != null && batch
         ? lineCommand(
             inputs,
-            linux: target.system == .linux,
+            linux: target.kernel == .linux,
             mode: mode,
             watches: watches,
           )

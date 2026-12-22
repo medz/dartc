@@ -3,7 +3,7 @@ part of '../dartc_driver.dart';
 /// Follow calls from the actual object. A C export needing only a mutex
 /// has no worker pool, stack or condition-variable code.
 NativeObject _closedObject(NativeObject object, Target target) {
-  if (target.system != .linux) return object;
+  if (target.kernel != .linux) return object;
   final imports = object.externals.toSet();
   bool defines(Declaration id) =>
       object.text.symbols.containsKey(_serviceSymbol(id));

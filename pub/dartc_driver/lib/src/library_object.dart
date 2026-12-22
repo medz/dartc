@@ -246,7 +246,7 @@ extension on _Codegen {
     final object = NativeObject(
       image.text,
       exports: {for (final name in names) name: entries.names[name]!},
-      finalizer: heap != null && target.system == .linux
+      finalizer: heap != null && target.kernel == .linux
           ? _releaseSymbol
           : null,
       constants: plain,
@@ -260,7 +260,7 @@ extension on _Codegen {
         ...pointers,
         if (entries.plan.serialized)
           exportMutex: DataFragment(
-            target.system == .linux
+            target.kernel == .linux
                 ? Uint8List(entries.plan.reentrant ? linuxRecursiveBytes : 4)
                 : entries.plan.reentrant
                 ? recursiveMutexFor(target)

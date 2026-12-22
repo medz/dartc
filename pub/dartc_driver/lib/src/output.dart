@@ -38,20 +38,21 @@ Fragment emitNativeFunction(
     symbolOf,
     isolated: isolated,
     frameRoots: frameRoots,
-    lse: target == .macosArm64,
+    lse: target.kernel == .darwin,
     // Only dartc's Mach-O layout starts the heap state on a page. A host
     // linker places it anywhere, so each access names its low bits.
-    pageStarts: target == .macosArm64 && !hostLinked
+    pageStarts: target.kernel == .darwin && !hostLinked
         ? const {heapState}
         : const {},
   ),
 };
 
-ElfMachine? elfMachineFor(Target target) => switch (target) {
-  .macosArm64 => null,
-  .linuxArm64 => .arm64,
-  .linuxX64 => .x64,
-};
+ElfMachine? elfMachineFor(Target target) =>
+    switch ((target.kernel, target.architecture)) {
+      (.darwin, _) => null,
+      (.linux, .arm64) => .arm64,
+      (.linux, .x64) => .x64,
+    };
 
 Uint8List mutexFor(Target target) => switch (elfMachineFor(target)) {
   final machine? => linuxMutex(machine),
@@ -92,7 +93,7 @@ CommandImage linkNativeExecutable(
   required bool namesFunctions,
   AssetDemands? assets,
 }) {
-  if (target.system == .macos) {
+  if (target.kernel == .darwin) {
     final libraries = assets?.bundledFor(target.label) ?? const {};
     if (libraries.isNotEmpty) {
       code = _withSearchCheck(code, target, entry, libraries);

@@ -22,18 +22,18 @@ List<LirFunction> _helpers(
   if (general != null) ..._stringServices(called, general),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
-    writeDecimalLine(linux: target.system == .linux),
+    writeDecimalLine(linux: target.kernel == .linux),
   for (final (id, clock) in const [(monotonicTime, 4), (wallTime, 0)])
     if (called.contains(_serviceSymbol(id))) sampleClock(id, clock),
   if (called.contains(_serviceSymbol(commandError)))
     failCommand(
       returnToOwner: direct,
       resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
-      linux: target.system == .linux,
+      linux: target.kernel == .linux,
     ),
   if (called.contains(_serviceSymbol(consoleLine)))
-    writeConsoleLine(lineBytes, linux: target.system == .linux),
-  if (target.system == .linux &&
+    writeConsoleLine(lineBytes, linux: target.kernel == .linux),
+  if (target.kernel == .linux &&
       [
         commandError,
         consoleLine,
@@ -55,7 +55,7 @@ Iterable<LirFunction> _stringServices(
 }
 
 SignalHost _signalHost(Target target) => signalHost(
-  linux: target.system == .linux,
+  linux: target.kernel == .linux,
   arm64: target.architecture == .arm64,
 );
 
@@ -112,7 +112,7 @@ _Arguments _argumentsOf(MirFunction main) {
   if (isolates != null) {
     final services = isolateServices(
       isolates,
-      _pages(linux: target.system == .linux),
+      _pages(linux: target.kernel == .linux),
       signals: _signalHost(target),
       watches: watches,
       resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
@@ -199,7 +199,7 @@ void _addHelpers(
     final make = target.architecture == .arm64 ? arm : x;
     addService(make(symbol, suspended: suspended));
   }
-  if (target.system == .linux) {
+  if (target.kernel == .linux) {
     // The kernel's frame returns through an address, not through a call.
     if (called.contains(_serviceSymbol(watchStack))) {
       code.imports.add(_serviceSymbol(signalReturn));
@@ -391,7 +391,7 @@ LirFunction? _commandEntry(
 }) {
   if (mode == .direct) return null;
   final ignoreBrokenPipes =
-      target.system == .linux &&
+      target.kernel == .linux &&
       (called.contains(_serviceSymbol(consoleLine)) ||
           called.contains(_serviceSymbol(decimalLine)) ||
           called.contains(_serviceSymbol(commandError)));

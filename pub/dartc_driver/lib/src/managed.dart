@@ -69,7 +69,7 @@ final class ManagedHeap(
   int get bytes => _plan.bytes;
 
   PageServices _pagesOf(Target target) {
-    final linux = target.system == .linux;
+    final linux = target.kernel == .linux;
     return _pages(linux: linux, release: linux ? null : release);
   }
 
@@ -242,7 +242,7 @@ Set<String> _appendServices(
   ({bool hosted, bool hostLinked, Map<String, int> isolated}) place,
 ) {
   final (:hosted, :hostLinked, :isolated) = place;
-  final local = hosted && target.system == .linux ? <String>{} : null;
+  final local = hosted && target.kernel == .linux ? <String>{} : null;
   final leaves = <String>{};
   for (final fn in functions) {
     if (hosted && _leaf(fn)) leaves.add(_serviceSymbol(fn.declaration));
