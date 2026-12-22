@@ -117,12 +117,17 @@ final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
 /// At a join only what every path agrees on is known. A loop first drops
 /// what any of its blocks can change. If every way to its header still knows
 /// such a field, a parameter carries the field from one iteration to the next.
+/// A block that reads a place first of all takes it from its edges in the same
+/// way if at most one of them does not know it. That one reads it instead.
 final class _KnownReads(final MirFunction _source) {
   late final _graph = _LoopGraph(_source);
   late final _loops = _Loops(_graph, Dominators(_source.blocks));
   final aliases = <ValueId, ValueId>{};
   final _out = <BlockId, Map<_Place, ValueId>>{};
   final _parameters = <BlockId, Map<_Place, ValueId>>{};
+
+  /// The reads that blocks make for a parameter of the only one that follows.
+  final _ahead = <BlockId, List<(ValueId, MirOp)>>{};
   late var _next = _source.valueLimit;
 
   /// The function with those parameters. Its reads are yet to be replaced.
@@ -133,7 +138,12 @@ final class _KnownReads(final MirFunction _source) {
             BasicBlock(
               b.id,
               [...b.parameters, ...?_parameters[b.id]?.values],
-              b.definitions,
+              [
+                ...b.definitions,
+                for (final (v, op)
+                    in _ahead[b.id] ?? const <(ValueId, MirOp)>[])
+                  if (_passed(b, v)) (v, op),
+              ],
               _passing(b),
               cold: b.cold,
             ),
@@ -172,6 +182,9 @@ final class _KnownReads(final MirFunction _source) {
       for (final (v, op) in _graph.blocks[id]!.definitions) {
         _step(known, v, op);
       }
+      for (final (v, op) in _ahead[id] ?? const <(ValueId, MirOp)>[]) {
+        known[_named(_readPlace(op)!)] = v;
+      }
       _out[id] = known;
     }
   }
@@ -180,26 +193,84 @@ final class _KnownReads(final MirFunction _source) {
     final sources = _loops.entering(id).toList();
     final known = {...?_out[sources.firstOrNull?.id]};
     final others = [for (final b in sources.skip(1)) _out[b.id]];
-    if (_loops.blocks(id).isEmpty) {
-      known.removeWhere((place, v) => others.any((o) => o?[place] != v));
-      return known;
-    }
-    final changes = _loops.changes(id);
-    if (propose) {
-      for (final place in known.keys) {
-        if (!changes.keeps(place) &&
-            changes._read.contains(place.field) &&
-            others.every((o) => o?.containsKey(place) ?? false)) {
-          final parameter = ValueId(_next++);
-          (_parameters[id] ??= {})[place] = parameter;
-          _loops._places[parameter] = (id, -1);
+    final changes = _loops.blocks(id).isEmpty ? null : _loops.changes(id);
+    bool stays(_Place place, ValueId v) =>
+        changes?.keeps(place) != false && others.every((o) => o?[place] == v);
+    if (propose && sources.isNotEmpty) {
+      if (changes != null) {
+        for (final place in known.keys) {
+          if (!changes.keeps(place) &&
+              changes._read.contains(place.field) &&
+              others.every((o) => o?.containsKey(place) ?? false)) {
+            _carry(id, place);
+          }
+        }
+      }
+      for (final MapEntry(key: place, value: op) in _firstReads(id).entries) {
+        final v = known[place];
+        if (_parameters[id]?.containsKey(place) != true &&
+            (v == null || !stays(place, v))) {
+          _readAhead(id, sources, place, op, changes);
         }
       }
     }
-    known.removeWhere(
-      (place, v) => !changes.keeps(place) || others.any((o) => o?[place] != v),
-    );
+    known.removeWhere((place, v) => !stays(place, v));
     return known..addAll(_parameters[id] ?? const {});
+  }
+
+  void _carry(BlockId id, _Place place) {
+    final parameter = ValueId(_next++);
+    (_parameters[id] ??= {})[place] = parameter;
+    _loops._places[parameter] = (id, -1);
+  }
+
+  /// What a block reads before anything in it changes the place, of owners
+  /// that were there before.
+  Map<_Place, MirOp> _firstReads(BlockId id) {
+    final reads = <_Place, MirOp>{};
+    final before = _Changes(_loops);
+    bool earlier(ValueId? v) => v == null || _loops._places[v]!.$1 != id;
+    for (final (_, op) in _graph.blocks[id]!.definitions) {
+      if (_readPlace(op) case final read?) {
+        final place = _named(read);
+        if (earlier(place.owner) &&
+            earlier(place.index) &&
+            earlier(read.owner) &&
+            earlier(read.index) &&
+            before.keeps(place)) {
+          reads.putIfAbsent(place, () => op);
+        }
+      } else {
+        before.add(op);
+      }
+    }
+    return reads;
+  }
+
+  void _readAhead(
+    BlockId id,
+    List<BasicBlock<MirOp>> sources,
+    _Place place,
+    MirOp op,
+    _Changes? changes,
+  ) {
+    if (changes != null && changes.keeps(place)) return;
+    final missing = [
+      for (final b in sources)
+        if (_out[b.id]?.containsKey(place) != true) b,
+    ];
+    if (missing.length > 1 ||
+        changes == null && missing.length == sources.length) {
+      return;
+    }
+    if (missing.singleOrNull case final before?) {
+      if (before.end is! Jump || _out[before.id] == null) return;
+      final v = ValueId(_next++);
+      _loops._places[v] = (before.id, before.definitions.length);
+      (_ahead[before.id] ??= []).add((v, op));
+      _out[before.id]![place] = v;
+    }
+    _carry(id, place);
   }
 
   void _step(Map<_Place, ValueId> known, ValueId v, MirOp op) {
@@ -271,6 +342,13 @@ final class _KnownReads(final MirFunction _source) {
     }
     _parameters.removeWhere((_, places) => places.isEmpty);
   }
+
+  /// Whether a parameter takes [v], which [block] reads for it.
+  bool _passed(BasicBlock<MirOp> block, ValueId v) =>
+      _parameters[block.end.edges.single.block]?.keys.any(
+        (place) => _out[block.id]![place] == v,
+      ) ??
+      false;
 
   Transfer _passing(BasicBlock<MirOp> block) {
     Edge pass(Edge edge) => switch (_parameters[edge.block]) {

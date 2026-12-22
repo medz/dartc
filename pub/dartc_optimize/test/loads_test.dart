@@ -25,6 +25,8 @@ void main() {
 
   test('only an object made later is known to be another one', _laterObject);
 
+  test('a path reads what the others know where they join', _joinedRead);
+
   test('the collector can clear a weak field between two reads', _weakField);
 
   test('a root is not replaced by an untraced read of its slot', () {
@@ -74,6 +76,40 @@ void main() {
 }
 
 const v = ValueId.new, b = BlockId.new;
+
+void _joinedRead() {
+  // The path with [effect] has to read the field again, the other has not.
+  List<List<int>> reads(MirOp effect) => [
+    for (final block in MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [(v(2), ReadField(v(0), 0))],
+        Branch(v(2), Edge(b(1)), Edge(b(2))),
+      ),
+      BasicBlock(b(1), [], [(v(3), effect)], Jump(Edge(b(3)))),
+      BasicBlock(b(2), [], [
+        (
+          v(4),
+          StaticCall(
+            _call,
+            const [],
+            writes: const (fields: {}, elements: false),
+          ),
+        ),
+      ], Jump(Edge(b(3)))),
+      BasicBlock(b(3), [], [(v(5), ReadField(v(0), 0))], Return(v(5))),
+    ], signature: const CallSignature(references: {0})).optimize().blocks)
+      [..._fields(block)],
+  ];
+  expect(reads(StaticCall(_call, const [])), [
+    [0],
+    [0],
+    <int>[],
+    <int>[],
+  ]);
+  expect(reads(WriteField(v(0), 0, v(1))).expand((r) => r), [0]);
+}
 
 void _laterObject() {
   for (final (fresh, reads) in [(true, 0), (false, 1)]) {

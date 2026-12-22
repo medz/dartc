@@ -354,7 +354,13 @@ void _freshJoin() {
     BasicBlock(b(2), [], [(v(5), ReadField(v(2), 0))], Return(v(5))),
   ]).optimize();
   expect((read(false).blocks.last.end as Return).value, v(0));
-  expect((read(true).blocks.last.end as Return).value, v(5));
+  // One path wrote another value, so the join takes it from its edges.
+  final replaced = read(true).blocks;
+  expect(replaced.expand((b) => b.end.edges).expand((e) => e.arguments), {
+    v(0),
+    v(1),
+  });
+  expect(replaced.last.definitions, isEmpty);
 }
 
 void _exits() {
