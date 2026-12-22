@@ -21,6 +21,7 @@ ManagedHeap? _managedHeap(
 Map<String, int> _runtimeStorage(Set<String> called) => {
   if (called.contains(suspendedFrames)) suspendedFrames: 8,
   if (called.contains(callbackOwner)) callbackOwner: 8,
+  if (called.contains(isolateKey)) isolateKey: 8,
   if (called.contains(signalStack)) signalStack: signalStackBytes,
 };
 

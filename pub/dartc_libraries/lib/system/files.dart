@@ -59,9 +59,7 @@ int writeFile(int file, Bytes bytes, int at, int count) => _retried(
   () => isDarwin
       ? _checked(_write(file, addressOf(bytes) + at, count))
       : isWindows
-      ? (_isRecord(file)
-            ? _writeRecord(file, bytes, at, count)
-            : _writeBytes(file, addressOf(bytes) + at, count))
+      ? _writeWindowsFile(file, bytes, at, count)
       : systemCall(_Call.write, file, addressOf(bytes) + at, count),
 );
 

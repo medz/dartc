@@ -36,6 +36,10 @@ final _processAffinity = _windows('GetProcessAffinityMask');
 final _processors = _windows('GetActiveProcessorCount');
 final _exitProcess = _windows('ExitProcess');
 final _terminateProcess = _windows('TerminateProcess');
+final _leaveWindows = _windows('ExitThread');
+final _makeKey = _windows('TlsAlloc');
+final _setKey = _windows('TlsSetValue');
+final _readKey = _windows('TlsGetValue');
 final _addHandler = _windows('AddVectoredExceptionHandler');
 final _guarantee = _windows('SetThreadStackGuarantee');
 final _configureArguments = _windows('_configure_wide_argv');
@@ -75,6 +79,10 @@ final windowsServiceCalls = {
   _processors: 1,
   _exitProcess: 1,
   _terminateProcess: 2,
+  _leaveWindows: 1,
+  _makeKey: 0,
+  _setKey: 2,
+  _readKey: 1,
   _addHandler: 2,
   _guarantee: 1,
   _configureArguments: 1,
@@ -367,53 +375,6 @@ LirFunction _createWorker() => _wrap(_create, 4, (b, p) {
   b.write(handle, 0, thread);
   return b.add(EqualI64(thread, zero));
 });
-
-/// The services of an exhausted stack. Windows tells it as an exception, for
-/// which it keeps a part of the stack.
-List<LirFunction> windowsStackServices(String Function(Declaration) symbol) => [
-  _wrap(watchStack, 0, (b, _) {
-    final bytes = b.add(StackSpace(8));
-    b
-      ..write(bytes, 0, b.number(signalStackBytes))
-      ..call(_guarantee, [bytes])
-      ..call(_addHandler, [
-        b.number(1),
-        b.add(DataAddress(symbol(stackExhausted))),
-      ]);
-    return b.number(0);
-  }),
-  _reportExhausted(),
-];
-
-LirFunction _reportExhausted() {
-  const exhausted = 0xc00000fd;
-  final f = WordBuilder(stackExhausted), b = f.block(1);
-  final report = f.block()..cold = true, other = f.block();
-  final record = b.read(b.parameters.single, 0);
-  final code = b.add(LoadWord(record, .word32));
-  b.end = Branch(
-    b.add(EqualI64(code, b.number(exhausted))),
-    report.edge(),
-    other.edge(),
-  );
-  // Let the next handler see it.
-  other.end = Return(other.number(0));
-  final text = report.add(DataAddress(_exhaustedText));
-  report.call(_writeFile, [
-    report._standard(report.number(_errors)),
-    report.offset(text, 8),
-    report.read(text, 0),
-    report.add(StackSpace(8)),
-    report.number(0),
-  ]);
-  report.end = Return(
-    report.call(_terminateProcess, [
-      report.number(_thisProcess),
-      report.number(1),
-    ]),
-  );
-  return f.finish();
-}
 
 const windowsStart = (library: 'dartc:runtime', name: 'start');
 

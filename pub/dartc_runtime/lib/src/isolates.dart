@@ -39,8 +39,8 @@ final class IsolateLayout(
   /// Whether some variable does not start with zeros.
   required final bool hasTemplate,
 
-  /// Whether the program has no C library.
-  required final bool kernel,
+  /// Who starts its threads.
+  required final CallbackThread host,
 }) {
   static const _heapStart = 64;
   late final Map<String, int> offsets = {
@@ -171,10 +171,13 @@ final class _IsolateThreads(
         release.number(2 * layout.bytes),
       ])
       ..end = Jump(fail.edge());
-    if (layout.kernel) {
-      _launch(f, open, block, release, done);
-    } else {
-      _createDetached(open, block, release, done);
+    switch (layout.host) {
+      case .linuxKernel:
+        _launch(f, open, block, release, done);
+      case .windows:
+        _createWindows(open, block, release, done);
+      case .darwin || .linuxHost:
+        _createDetached(open, block, release, done);
     }
     return f.finish();
   }
@@ -197,6 +200,27 @@ final class _IsolateThreads(
       block,
     ]);
     b.end = Branch(b.add(ZeroExtendI32(error)), release.edge(), done.edge());
+  }
+
+  void _createWindows(
+    WordBlock b,
+    ValueId block,
+    WordBlock release,
+    WordBlock done,
+  ) {
+    const isReservation = 0x10000;
+    final zero = b.number(0);
+    final thread = b.call(_createThread, [
+      zero,
+      b.number(_isolateStackBytes),
+      b.add(DataAddress(symbol(_isolateMain))),
+      block,
+      b.number(isReservation),
+      zero,
+    ]);
+    b
+      ..call(_closeHandle, [thread])
+      ..end = Branch(thread, done.edge(), release.edge());
   }
 
   /// The top of the new stack has the word that the kernel clears at the end,
@@ -233,7 +257,7 @@ final class _IsolateThreads(
   LirFunction _main() {
     final f = WordBuilder(_isolateMain), b = f.block(1);
     final given = b.parameters.single;
-    final block = layout.kernel ? b.read(given, 0) : given;
+    final block = layout.host == .linuxKernel ? b.read(given, 0) : given;
     b
       ..add(SwapIsolate(block))
       ..write(block, _base, b.add(FrameAddress()));
@@ -264,7 +288,7 @@ final class _IsolateThreads(
   LirFunction _release() {
     final f = WordBuilder(_releaseIsolate), b = f.block();
     final block = b.add(DataAddress(isolateState)), zero = b.number(0);
-    if (watches) {
+    if (watches && layout.host != .windows) {
       final stack = b.add(StackSpace(24));
       final disabled = b.number(signals.linux ? 2 : 4);
       b
@@ -275,11 +299,11 @@ final class _IsolateThreads(
     }
     final stack = b.read(block, _stack);
     b.call(closeIsolate, []);
-    b.end = Return(
-      layout.kernel
-          ? b.call(_endThread, [stack, b.number(_isolateStackBytes)])
-          : b.call(_leaveThread, [zero]),
-    );
+    b.end = Return(switch (layout.host) {
+      .linuxKernel => b.call(_endThread, [stack, b.number(_isolateStackBytes)]),
+      .windows => b.call(_leaveWindows, [zero]),
+      .darwin || .linuxHost => b.call(_leaveThread, [zero]),
+    });
     return f.finish();
   }
 

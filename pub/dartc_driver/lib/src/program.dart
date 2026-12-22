@@ -17,7 +17,7 @@ List<LirFunction> _helpers(
 }) => [
   if (called.contains(_serviceSymbol(watchStack)))
     ...target.kernel == .windows
-        ? windowsStackServices(_serviceSymbol)
+        ? windowsStackServices(_serviceSymbol, isolates: isolates != null)
         : stackServices(
             _signalHost(target),
             symbol: _serviceSymbol,

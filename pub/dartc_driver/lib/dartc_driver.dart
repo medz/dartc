@@ -269,7 +269,7 @@ final class ObjectPlan(
           ? IsolateLayout(
               bindings.length,
               hasTemplate: bindings.template != null,
-              kernel: thread == .linuxKernel,
+              host: thread,
             )
           : null,
       thread: thread,

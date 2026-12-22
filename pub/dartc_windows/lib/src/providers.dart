@@ -13,7 +13,7 @@ final _providers = {
         'CloseHandle CreateDirectoryW CreateEventW CreateFileW '
         'CreateIoCompletionPort CreateNamedPipeW CreatePipe '
         'CreateSymbolicLinkW CreateThread CreateWaitableTimerExW '
-        'DeleteFileW DeviceIoControl ExitProcess FileTimeToSystemTime '
+        'DeleteFileW DeviceIoControl ExitProcess ExitThread FileTimeToSystemTime '
         'FindClose FindFirstFileW FindNextFileW FlushFileBuffers '
         'FormatMessageW FreeEnvironmentStringsW FreeLibrary '
         'GetActiveProcessorCount GetCommandLineW GetComputerNameExW '
@@ -37,7 +37,7 @@ final _providers = {
         'SetFileInformationByHandle SetFilePointerEx SetFileTime '
         'SetThreadStackGuarantee SetWaitableTimer SleepConditionVariableSRW '
         'SystemTimeToFileTime SystemTimeToTzSpecificLocalTimeEx '
-        'TerminateProcess TryAcquireSRWLockExclusive UnlockFileEx '
+        'TerminateProcess TlsAlloc TlsGetValue TlsSetValue TryAcquireSRWLockExclusive UnlockFileEx '
         'UnregisterWaitEx VirtualAlloc VirtualFree WaitForMultipleObjects '
         'WaitForSingleObject WakeAllConditionVariable WakeConditionVariable '
         'WideCharToMultiByte WriteConsoleW WriteFile',

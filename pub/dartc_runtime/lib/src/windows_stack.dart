@@ -1,0 +1,113 @@
+part of '../dartc_runtime.dart';
+
+/// Where the key is that leads a thread of Windows to its isolate. The register
+/// that holds that has other values inside functions of C.
+const isolateKey = 'dartc.isolateKey';
+
+/// The services of an exhausted stack. Windows tells it as an exception, for
+/// which it keeps a part of the stack.
+List<LirFunction> windowsStackServices(
+  String Function(Declaration) symbol, {
+  required bool isolates,
+}) => [
+  _watchWindowsStack(symbol, isolates: isolates),
+  _onException(symbol, isolates: isolates),
+];
+
+/// Each thread keeps its part. The first one adds the handler for all.
+LirFunction _watchWindowsStack(
+  String Function(Declaration) symbol, {
+  required bool isolates,
+}) {
+  final f = WordBuilder(watchStack), start = f.block();
+  final bytes = start.add(StackSpace(8));
+  start
+    ..write(bytes, 0, start.number(signalStackBytes))
+    ..call(_guarantee, [bytes]);
+  final first = isolates ? f.block() : start;
+  first.call(_addHandler, [
+    first.number(1),
+    first.add(DataAddress(symbol(stackExhausted))),
+  ]);
+  if (!isolates) {
+    first.end = Return(first.number(0));
+    return f.finish();
+  }
+  final every = f.block();
+  final block = start.add(DataAddress(isolateState));
+  start.end = Branch(start.read(block, _mailbox), every.edge(), first.edge());
+  first
+    ..write(first.add(DataAddress(isolateKey)), 0, first.call(_makeKey, []))
+    ..end = Jump(every.edge());
+  final key = every.read(every.add(DataAddress(isolateKey)), 0);
+  every
+    ..call(_setKey, [key, block])
+    ..end = Return(every.number(0));
+  return f.finish();
+}
+
+/// In a program with [isolates] only the first one takes the process with it.
+/// Any other goes on at the start of its stack with the code that ends it.
+LirFunction _onException(
+  String Function(Declaration) symbol, {
+  required bool isolates,
+}) {
+  const exhausted = 0xc00000fd;
+  final f = WordBuilder(stackExhausted), b = f.block(1);
+  final report = f.block()..cold = true, other = f.block();
+  final pointers = b.parameters.single;
+  final code = b.add(LoadWord(b.read(pointers, 0), .word32));
+  b.end = Branch(
+    b.add(EqualI64(code, b.number(exhausted))),
+    report.edge(),
+    other.edge(),
+  );
+  // Let the next handler see it.
+  other.end = Return(other.number(0));
+  final text = report.add(DataAddress(_exhaustedText));
+  report.call(_writeFile, [
+    report._standard(report.number(_errors)),
+    report.offset(text, 8),
+    report.read(text, 0),
+    report.add(StackSpace(8)),
+    report.number(0),
+  ]);
+  final exit = isolates ? f.block() : report;
+  if (isolates) _leaveException(f, report, exit, pointers, symbol);
+  exit.end = Return(
+    exit.call(_terminateProcess, [exit.number(_thisProcess), exit.number(1)]),
+  );
+  return f.finish();
+}
+
+/// Lets the thread of an isolate go on elsewhere, or takes [exit].
+void _leaveException(
+  WordBuilder f,
+  WordBlock report,
+  WordBlock exit,
+  ValueId pointers,
+  String Function(Declaration) symbol,
+) {
+  // In a `CONTEXT`: Rsp, R15 and Rip.
+  const stackPointer = 0x98, isolate = 0xf0, counter = 0xf8;
+  final known = f.block(), leave = f.block();
+  final key = report.read(report.add(DataAddress(isolateKey)), 0);
+  final block = report.call(_readKey, [key]);
+  report.end = Branch(block, known.edge(), exit.edge());
+  known.end = Branch(known.read(block, _mailbox), leave.edge(), exit.edge());
+  final registers = leave.read(pointers, 8);
+  final target = leave.add(DataAddress(symbol(_isolateExhausted)));
+  leave
+    // As after a call, for a stack that is aligned before each.
+    ..write(
+      registers,
+      stackPointer,
+      leave.offset(leave.read(block, _base), -72),
+    )
+    ..write(registers, isolate, block)
+    ..write(registers, counter, target)
+    ..end = Return(leave.number(_goesOn));
+}
+
+/// What a handler gives if the thread can go on.
+const _goesOn = 0xffffffff;

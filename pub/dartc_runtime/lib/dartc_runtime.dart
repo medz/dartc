@@ -30,6 +30,7 @@ part 'src/transfers.dart';
 part 'src/unwinding.dart';
 part 'src/windows.dart';
 part 'src/windows_libraries.dart';
+part 'src/windows_stack.dart';
 
 /// A closed program owns one zero-filled block for its root isolate.
 const bindingData = 'dartc.bindings';

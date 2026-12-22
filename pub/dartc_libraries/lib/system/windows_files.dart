@@ -72,17 +72,35 @@ int _readWindowsFile(int file, Bytes bytes, int at, int count) {
   if (file == 0 && _consoleMode(handle, addressOf(done)) != 0) {
     return _readTyped(handle, bytes, at, count);
   }
-  const mostAtOnce = 1 << 30;
   final result = _called(
     _readFile(
       handle,
       addressOf(bytes) + at,
-      min(count, mostAtOnce),
+      min(count, _mostAtOnce),
       addressOf(done),
       0,
     ),
   );
   if (result == -_brokenPipe) return 0;
+  return result < 0 ? result : done.getUint32(0);
+}
+
+const _mostAtOnce = 1 << 30;
+
+/// The runtime writes to the standard files, which can be a console.
+int _writeWindowsFile(int file, Bytes bytes, int at, int count) {
+  if (_isRecord(file)) return _writeRecord(file, bytes, at, count);
+  if (file < 3) return _writeBytes(file, addressOf(bytes) + at, count);
+  final done = Bytes(4);
+  final result = _called(
+    _writeFile(
+      file,
+      addressOf(bytes) + at,
+      min(count, _mostAtOnce),
+      addressOf(done),
+      0,
+    ),
+  );
   return result < 0 ? result : done.getUint32(0);
 }
 

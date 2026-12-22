@@ -14,6 +14,8 @@ part of 'ffi.dart';
   Abi.linuxX64: Int8(),
   Abi.androidArm64: Uint8(),
   Abi.androidX64: Int8(),
+  Abi.windowsArm64: Int8(),
+  Abi.windowsX64: Int8(),
 })
 final class Char extends AbiSpecificInteger {
   const Char();
@@ -27,6 +29,8 @@ final class Char extends AbiSpecificInteger {
   Abi.linuxX64: Int8(),
   Abi.androidArm64: Int8(),
   Abi.androidX64: Int8(),
+  Abi.windowsArm64: Int8(),
+  Abi.windowsX64: Int8(),
 })
 final class SignedChar extends AbiSpecificInteger {
   const SignedChar();
@@ -40,6 +44,8 @@ final class SignedChar extends AbiSpecificInteger {
   Abi.linuxX64: Uint8(),
   Abi.androidArm64: Uint8(),
   Abi.androidX64: Uint8(),
+  Abi.windowsArm64: Uint8(),
+  Abi.windowsX64: Uint8(),
 })
 final class UnsignedChar extends AbiSpecificInteger {
   const UnsignedChar();
@@ -53,6 +59,8 @@ final class UnsignedChar extends AbiSpecificInteger {
   Abi.linuxX64: Int16(),
   Abi.androidArm64: Int16(),
   Abi.androidX64: Int16(),
+  Abi.windowsArm64: Int16(),
+  Abi.windowsX64: Int16(),
 })
 final class Short extends AbiSpecificInteger {
   const Short();
@@ -66,6 +74,8 @@ final class Short extends AbiSpecificInteger {
   Abi.linuxX64: Uint16(),
   Abi.androidArm64: Uint16(),
   Abi.androidX64: Uint16(),
+  Abi.windowsArm64: Uint16(),
+  Abi.windowsX64: Uint16(),
 })
 final class UnsignedShort extends AbiSpecificInteger {
   const UnsignedShort();
@@ -79,6 +89,8 @@ final class UnsignedShort extends AbiSpecificInteger {
   Abi.linuxX64: Int32(),
   Abi.androidArm64: Int32(),
   Abi.androidX64: Int32(),
+  Abi.windowsArm64: Int32(),
+  Abi.windowsX64: Int32(),
 })
 final class Int extends AbiSpecificInteger {
   const Int();
@@ -92,6 +104,8 @@ final class Int extends AbiSpecificInteger {
   Abi.linuxX64: Uint32(),
   Abi.androidArm64: Uint32(),
   Abi.androidX64: Uint32(),
+  Abi.windowsArm64: Uint32(),
+  Abi.windowsX64: Uint32(),
 })
 final class UnsignedInt extends AbiSpecificInteger {
   const UnsignedInt();
@@ -105,6 +119,8 @@ final class UnsignedInt extends AbiSpecificInteger {
   Abi.linuxX64: Int64(),
   Abi.androidArm64: Int64(),
   Abi.androidX64: Int64(),
+  Abi.windowsArm64: Int32(),
+  Abi.windowsX64: Int32(),
 })
 final class Long extends AbiSpecificInteger {
   const Long();
@@ -118,6 +134,8 @@ final class Long extends AbiSpecificInteger {
   Abi.linuxX64: Uint64(),
   Abi.androidArm64: Uint64(),
   Abi.androidX64: Uint64(),
+  Abi.windowsArm64: Uint32(),
+  Abi.windowsX64: Uint32(),
 })
 final class UnsignedLong extends AbiSpecificInteger {
   const UnsignedLong();
@@ -131,6 +149,8 @@ final class UnsignedLong extends AbiSpecificInteger {
   Abi.linuxX64: Int64(),
   Abi.androidArm64: Int64(),
   Abi.androidX64: Int64(),
+  Abi.windowsArm64: Int64(),
+  Abi.windowsX64: Int64(),
 })
 final class LongLong extends AbiSpecificInteger {
   const LongLong();
@@ -144,6 +164,8 @@ final class LongLong extends AbiSpecificInteger {
   Abi.linuxX64: Uint64(),
   Abi.androidArm64: Uint64(),
   Abi.androidX64: Uint64(),
+  Abi.windowsArm64: Uint64(),
+  Abi.windowsX64: Uint64(),
 })
 final class UnsignedLongLong extends AbiSpecificInteger {
   const UnsignedLongLong();
@@ -157,6 +179,8 @@ final class UnsignedLongLong extends AbiSpecificInteger {
   Abi.linuxX64: Int64(),
   Abi.androidArm64: Int64(),
   Abi.androidX64: Int64(),
+  Abi.windowsArm64: Int64(),
+  Abi.windowsX64: Int64(),
 })
 final class IntPtr extends AbiSpecificInteger {
   const IntPtr();
@@ -170,6 +194,8 @@ final class IntPtr extends AbiSpecificInteger {
   Abi.linuxX64: Uint64(),
   Abi.androidArm64: Uint64(),
   Abi.androidX64: Uint64(),
+  Abi.windowsArm64: Uint64(),
+  Abi.windowsX64: Uint64(),
 })
 final class UintPtr extends AbiSpecificInteger {
   const UintPtr();
@@ -183,6 +209,8 @@ final class UintPtr extends AbiSpecificInteger {
   Abi.linuxX64: Uint64(),
   Abi.androidArm64: Uint64(),
   Abi.androidX64: Uint64(),
+  Abi.windowsArm64: Uint64(),
+  Abi.windowsX64: Uint64(),
 })
 final class Size extends AbiSpecificInteger {
   const Size();
@@ -196,6 +224,8 @@ final class Size extends AbiSpecificInteger {
   Abi.linuxX64: Int32(),
   Abi.androidArm64: Uint32(),
   Abi.androidX64: Int32(),
+  Abi.windowsArm64: Uint16(),
+  Abi.windowsX64: Uint16(),
 })
 final class WChar extends AbiSpecificInteger {
   const WChar();

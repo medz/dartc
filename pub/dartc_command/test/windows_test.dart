@@ -8,6 +8,10 @@ import 'package:dartc_command/dartc_command.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
+/// Programs that need what no library of Windows exports, `snprintf`, or
+/// arguments.
+const _others = {'foreign.dart', 'packages.dart'};
+
 /// The programs that the suites of the other hosts run, which reach `pub/`
 /// through `src/`. That knows no Windows. Each prints what its `.out` file
 /// holds, with the line endings that `print` has here, or nothing.
@@ -20,6 +24,7 @@ void main() {
   setUpAll(() => work = Directory.systemTemp.createTempSync('dartc-windows-'));
   tearDownAll(() => work.deleteSync(recursive: true));
   for (final directory in [
+    'test/isolates',
     'test/objects',
     'test/programs',
     'test/suspension',
@@ -32,6 +37,7 @@ void main() {
       final path = file.absolute.path;
       if (!path.endsWith('.dart')) continue;
       final name = file.uri.pathSegments.last;
+      if (_others.contains(name)) continue;
       test('$directory/$name', () async {
         final expected = File(path.replaceFirst(RegExp(r'dart$'), 'out'));
         final executable = '${work.path}\\$name.exe';
