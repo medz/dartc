@@ -94,6 +94,9 @@ void main() {
         ['settled'],
         '106 142 86 102\n',
       ),
+    // The process ends as the host decides, at the end of its own stack.
+    for (final kind in LibraryKind.values)
+      ('depth', kind, plain, 'depth', ['depth'], '1 7\n1 1 1 1 1 1\n'),
     // The native entry resumes a generic callback and catches its throw.
     for (final kind in [LibraryKind.static, LibraryKind.shared])
       ('features', kind, plain, 'features', ['evaluate'], '13\n'),

@@ -161,7 +161,6 @@ void main() {
   try {
     print(visit(1));
   } on StackOverflowError {
-    // official: catches the error, although the isolate cannot go on (#424).
     print('caught');
   } finally {
     print('finally');
