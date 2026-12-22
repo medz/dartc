@@ -13,6 +13,10 @@ final class _Symbol implements Symbol {
 
   const _Symbol(this._name);
 
+  /// Programs may have symbols of their own class.
+  static String nameOf(Symbol symbol) =>
+      symbol is _Symbol ? symbol._name : symbol.toString();
+
   int get hashCode => _name.hashCode;
   bool operator ==(Object other) => other is _Symbol && other._name == _name;
 

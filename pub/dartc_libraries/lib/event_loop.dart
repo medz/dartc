@@ -131,11 +131,27 @@ abstract class EventSource() {
 /// The one source of a program that waits for more than time.
 EventSource? eventSource;
 
+/// Handles the objects that the collector found dead. Null if the program has
+/// no finalizer.
+void Function()? afterCollection;
+
+var _collections = 0;
+
+void _noticeCollections() {
+  final handle = afterCollection;
+  if (handle == null) return;
+  final count = collections();
+  if (count == _collections) return;
+  _collections = count;
+  handle();
+}
+
 /// Runs until nothing is left to do.
 void runEventLoop() {
   runTasks();
   while (_alarms.isNotEmpty || (eventSource?.isActive ?? false)) {
     _ring();
+    _noticeCollections();
     final wait = switch (_alarms.firstOrNull) {
       final alarm? => max(0, alarm._due - monotonicNanoseconds()),
       null => -1,

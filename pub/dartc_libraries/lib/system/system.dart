@@ -9,6 +9,7 @@ import 'dart:ffi' hide Size;
 
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/system/c_string.dart';
+import 'package:dartc_libraries/system/calendar.dart';
 
 part 'environment.dart';
 part 'files.dart';

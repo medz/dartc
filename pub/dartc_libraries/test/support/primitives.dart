@@ -224,6 +224,10 @@ final class Ephemeron<K extends Object, V extends Object>._(
   set value(V? value) => _value[key!] = value;
 }
 
+/// The VM does not tell, so every question may follow a collection.
+var _collections = 0;
+int collections() => ++_collections;
+
 final _clock = Stopwatch()..start();
 int monotonicNanoseconds() =>
     _clock.elapsedTicks * 1000000000 ~/ _clock.frequency;

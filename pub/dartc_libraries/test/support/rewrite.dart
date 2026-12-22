@@ -83,9 +83,13 @@ bool _hasCode(InterfaceElement element) => [
 
 String _ours(String name) => 'Our$name';
 
-/// Whether [element] has a body in our library.
+/// Whether [element] has a body in our library that can stand for the one of
+/// the VM. A call to a member of every object runs the one of its class.
 bool _isWritten(ExecutableElement element) =>
-    !element.isExternal && !element.isAbstract;
+    !element.isExternal &&
+    !element.isAbstract &&
+    (element.isStatic ||
+        !const {'Object', 'Null'}.contains(element.enclosingElement?.name));
 
 /// The text of [unit] as the Dart VM can run it. [uriOf] gives the URI for an
 /// import. A [program] creates our collections for its literals.
@@ -161,6 +165,17 @@ final class _Rewriter(
     }
   }
 
+  /// The extension of the VM stands for one that needs the compiler.
+  @override
+  void visitExtensionDeclaration(ExtensionDeclaration node) {
+    final element = node.declaredFragment!.element;
+    if ([...element.methods, ...element.getters].any((e) => e.isExternal)) {
+      _replace(node.offset, node.end, '');
+    } else {
+      super.visitExtensionDeclaration(node);
+    }
+  }
+
   @override
   void visitClassDeclaration(ClassDeclaration node) {
     final element = node.declaredFragment!.element;
@@ -200,10 +215,8 @@ final class _Rewriter(
     for (final member in (node.body as BlockClassBody).members) {
       final isWritten = switch (member) {
         MethodDeclaration() =>
-          member.body is! EmptyFunctionBody && !member.isOperator ||
-              member.operatorKeyword != null &&
-                  member.body is! EmptyFunctionBody &&
-                  member.name.lexeme != '==',
+          member.name.lexeme != '==' &&
+              _isWritten(member.declaredFragment!.element),
         ConstructorDeclaration() =>
           member.factoryKeyword != null &&
               member.externalKeyword == null &&

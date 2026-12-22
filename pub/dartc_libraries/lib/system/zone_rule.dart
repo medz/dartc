@@ -57,7 +57,7 @@ final class ZoneRule._(
   String nameAt(int time) => _zoneAt(time).name;
 
   FixedZone _zoneAt(int time) {
-    final year = _yearOf(time + _standard.offset);
+    final (year, _, _) = dateOf(floorDivide(time + _standard.offset, 86400));
     final start = _start.inYear(year) - _standard.offset;
     final end = _end.inYear(year) - _summer.offset;
     final isSummer = start < end
@@ -102,13 +102,15 @@ final class _YearDay(
   int inYear(int year) {
     final int day;
     if (_month == 0) {
-      final skipped = _skipsLeapDay && _day >= 59 && _isLeap(year) ? 1 : 0;
-      day = _daysBefore(year, 1) + _day + skipped;
+      // From March on, a day that skips the leap day counts from there.
+      day = _skipsLeapDay && _day >= 59
+          ? daysOf(year, 3, _day - 58)
+          : daysOf(year, 1, _day + 1);
     } else {
-      final first = _daysBefore(year, _month);
+      final first = daysOf(year, _month, 1);
       // 1970 began on a Thursday.
       final earliest = first + (_day - (first + 4)) % 7;
-      final next = _daysBefore(year, _month + 1);
+      final next = daysOf(year, _month + 1, 1);
       var last = earliest + 7 * (_week - 1);
       while (last >= next) {
         last -= 7;
@@ -117,31 +119,4 @@ final class _YearDay(
     }
     return day * 86400 + _seconds;
   }
-}
-
-int _floor(int value, int divisor) => (value - value % divisor) ~/ divisor;
-
-bool _isLeap(int year) => year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-
-/// The days from the start of 1970 to that of [month] in [year].
-int _daysBefore(int year, int month) {
-  // Years that start in March have their leap day at the end.
-  final shifted = (month + 9) % 12;
-  final counted = year + (month > 12 ? 1 : 0) - (shifted >= 10 ? 1 : 0);
-  final leaps =
-      _floor(counted, 4) - _floor(counted, 100) + _floor(counted, 400);
-  return counted * 365 + leaps + (153 * shifted + 2) ~/ 5 - 719468;
-}
-
-/// The year of a local [time] in seconds from the start of 1970.
-int _yearOf(int time) {
-  final days = _floor(time, 86400);
-  var year = 1970 + days ~/ 366;
-  while (_daysBefore(year + 1, 1) <= days) {
-    year++;
-  }
-  while (_daysBefore(year, 1) > days) {
-    year--;
-  }
-  return year;
 }

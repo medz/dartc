@@ -214,6 +214,10 @@ final class Release {
   external void cancel();
 }
 
+/// How often the collector has run, so that a change tells to look for the
+/// references that it cleared.
+external int collections();
+
 /// Nanoseconds of a clock that never goes back, and microseconds since the
 /// start of 1970 in UTC.
 external int monotonicNanoseconds();

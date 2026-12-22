@@ -266,11 +266,37 @@ class IndexError extends ArgumentError implements RangeError {
 }
 
 class NoSuchMethodError extends Error {
-  external factory NoSuchMethodError.withInvocation(
+  final Object? _receiver;
+  final Invocation _invocation;
+
+  factory NoSuchMethodError.withInvocation(
     Object? receiver,
     Invocation invocation,
-  );
-  external String toString();
+  ) = NoSuchMethodError._;
+  NoSuchMethodError._(this._receiver, this._invocation);
+
+  String toString() {
+    final name = _Symbol.nameOf(_invocation.memberName);
+    final member = switch (_invocation) {
+      Invocation(isGetter: true) => "getter '$name'",
+      Invocation(isSetter: true) => "setter '$name'",
+      _ => "method '$name' that takes ${_arguments()}",
+    };
+    return 'NoSuchMethodError: ${Error.safeToString(_receiver)} '
+        'has no $member';
+  }
+
+  String _arguments() {
+    final types = _invocation.typeArguments;
+    final values = [
+      for (final value in _invocation.positionalArguments)
+        Error.safeToString(value),
+      for (final MapEntry(:key, :value) in _invocation.namedArguments.entries)
+        '${_Symbol.nameOf(key)}: ${Error.safeToString(value)}',
+    ];
+    final generic = types.isEmpty ? '' : '<${types.join(', ')}>';
+    return '$generic(${values.join(', ')})';
+  }
 }
 
 class UnsupportedError extends Error {

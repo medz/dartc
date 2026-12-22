@@ -3,15 +3,18 @@
 /// one that is not written yet. The compiler refuses the latter at its call.
 library dart.core;
 
-import 'dart:async' show Future;
+import 'dart:async' show Future, Zone;
 import 'dart:collection';
 import 'dart:convert' show Encoding, utf8;
 import 'dart:math' show Random;
 import 'dart:typed_data' show Uint8List;
 
+import 'package:dartc_libraries/event_loop.dart';
 import 'package:dartc_libraries/iterables/iterables.dart';
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/printing.dart';
+import 'package:dartc_libraries/system/calendar.dart';
+import 'package:dartc_libraries/system/system.dart';
 
 export 'dart:async'
     show

@@ -1,7 +1,8 @@
 part of 'core.dart';
 
 final class Null {
-  external factory Null._uninstantiable();
-  external int get hashCode;
-  external String toString();
+  factory Null._() => throw UnsupportedError('null is the only instance');
+
+  int get hashCode => 0;
+  String toString() => 'null';
 }
