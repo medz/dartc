@@ -92,7 +92,7 @@ extension _BindingPlan on ObjectPlan {
       roots,
     );
     if (scope) candidates = _localBodies(roots.single, candidates);
-    final selected = placeInstances(candidates);
+    final selected = placeInstances(candidates, _mir.layouts);
     if (_mir.variables.isEmpty) return selected;
     final lazy = {
       for (final MapEntry(:key, :value) in _mir.variables.entries)

@@ -224,8 +224,10 @@ final class SignedLessI64(super.left, super.right) extends CompareI64;
 
 final class UnsignedLessI64(super.left, super.right) extends CompareI64;
 
-/// The address of [bytes] bytes in this invocation's frame.
-final class StackSpace(final int bytes) extends ComputeOp;
+/// The address of [bytes] bytes in this invocation's frame. From here on the
+/// collector follows the references at the offsets [traced].
+final class StackSpace(final int bytes, {final List<int> traced = const []})
+    extends ComputeOp;
 
 /// The first stack argument in the caller's or this frame's outgoing area.
 final class StackArguments({final int outgoing = 0}) extends ComputeOp;

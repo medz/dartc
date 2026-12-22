@@ -57,17 +57,13 @@ extension on _Builder {
     _bind(v, closures.boxed.contains(v) ? _boxed(stored) : stored);
   }
 
-  /// The collector does not look for objects in what a frame holds.
-  InstanceStorage _storageFor(List<Lane> lanes) =>
-      lanes.any((lane) => lane.traced) ? .heap : .unlessEscaping;
-
   _Typed _boxed(_Typed value) {
     final kind = value.kind;
     final box = _define(
       NewInstance(
         closures.box(kind),
         kind.lanes.length,
-        storage: _storageFor(kind.lanes),
+        storage: .unlessEscaping,
       ),
     );
     final result = _Typed.of(_Box(kind), box);

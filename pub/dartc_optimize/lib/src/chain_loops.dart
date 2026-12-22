@@ -189,7 +189,11 @@ NewChain? _linkedChain(
         constants[id] = 0;
       case IntAdd() when constants[one] == 1:
         break;
-      case NewInstance(:final classTag?, :final fields, storage: .heap)
+      case NewInstance(
+            :final classTag?,
+            :final fields,
+            storage: != InstanceStorage.frame,
+          )
           when id == made && tag == null:
         tag = classTag;
         words = List.filled(fields, 0);

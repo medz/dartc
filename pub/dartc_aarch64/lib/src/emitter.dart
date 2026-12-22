@@ -310,7 +310,10 @@ final class FunctionEmitter(
     _flags = null;
     _returned = _words.length * 4;
     if (_allocation.safepoints[call] case final live?) {
-      _frame.safepoint(_words.length * 4, live);
+      final traced = _allocation.traced[call] ?? const <int>{};
+      _frame.safepoint(_words.length * 4, live, [
+        for (final at in traced) recordOffset - _bufferBase - at,
+      ]);
     }
   }
 

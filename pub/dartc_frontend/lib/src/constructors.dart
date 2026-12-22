@@ -268,11 +268,7 @@ extension on _Builder {
     sources.layouts[cls.tag] = (strong: cls.references, weak: null);
     objects.created.add(cls);
     final object = _define(
-      NewInstance(
-        cls.tag,
-        cls.size,
-        storage: cls.references.isEmpty ? .unlessEscaping : .heap,
-      ),
+      NewInstance(cls.tag, cls.size, storage: .unlessEscaping),
     );
     for (final MapEntry(key: field, value: place) in cls.fields.entries) {
       if (values[field] case final value?) {

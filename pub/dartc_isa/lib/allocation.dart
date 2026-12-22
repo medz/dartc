@@ -14,6 +14,7 @@ part 'products.dart';
 part 'updates.dart';
 part 'uses.dart';
 part 'registers.dart';
+part 'storage.dart';
 
 /// Where each value of [function] is kept. Constants are made where they are
 /// used, and a comparison used only by the next selection or branch is made
@@ -35,6 +36,7 @@ base class RegisterAllocation(
   late final blockParameters = {
     for (final block in function.blocks) block.id: block.parameters,
   };
+  late final _blocks = {for (final b in function.blocks) b.id: b};
   final constants = <ValueId, int>{};
   final comparisons = <ValueId, CompareI64>{};
   late final Map<ValueId, int> displacements;
@@ -83,6 +85,9 @@ base class RegisterAllocation(
 
   /// References live across a collecting call, in slots and preserved words.
   final safepoints = <ValueId, List<Location>>{};
+
+  /// Where the storage of the frame holds references at each of those calls.
+  final traced = <ValueId, Set<int>>{};
 
   /// The preserved registers that the function uses.
   final saved = <int>[];
@@ -145,6 +150,11 @@ base class RegisterAllocation(
         }
         if (op is StackSpace && uses(id) != 0) {
           buffers[id] = bufferBytes;
+          if (op.traced.isNotEmpty) {
+            _traceFrom(block, id, [
+              for (final at in op.traced) bufferBytes + at,
+            ]);
+          }
           bufferBytes += (op.bytes + 7) & -8;
         }
       }

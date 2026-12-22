@@ -44,7 +44,7 @@ typedef _Input = (Declaration, ValueId);
 // handle calls outside the program along with other local definitions.
 Map<_Input, List<_Input>> _argumentSources(
   Map<Declaration, MirFunction> bodies,
-  void Function(Declaration, ValueId, MirOp) visitLocal,
+  void Function(Declaration, BlockId, ValueId, MirOp) visitLocal,
 ) {
   final incoming = <_Input, List<_Input>>{};
   for (final body in bodies.values) {
@@ -65,7 +65,7 @@ Map<_Input, List<_Input>> _argumentSources(
             continue;
           }
         }
-        visitLocal(from, id, op);
+        visitLocal(from, b.id, id, op);
       }
       for (final e in b.end.edges) {
         connect(from, blocks[e.block]!.parameters, e.arguments);
@@ -107,7 +107,7 @@ final class CallInputs(
 
   Map<_Input, List<_Input>> _index() {
     final unknown = roots.toSet();
-    final incoming = _argumentSources(_functions, (from, id, op) {
+    final incoming = _argumentSources(_functions, (from, _, id, op) {
       if (op is FunctionReference) unknown.add(op.target);
       if (op is IntLiteral) _literals[(from, id)] = op.value;
     });

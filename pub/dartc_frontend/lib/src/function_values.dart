@@ -158,11 +158,7 @@ extension on _Builder {
       );
     }
     final object = _define(
-      NewInstance(
-        target.tag,
-        words.length,
-        storage: _storageFor([for (final v in values) ...v.kind.lanes]),
-      ),
+      NewInstance(target.tag, words.length, storage: .unlessEscaping),
     );
     for (final (i, (word, :traced)) in words.indexed) {
       _define(WriteField(object, i, word, reference: traced));

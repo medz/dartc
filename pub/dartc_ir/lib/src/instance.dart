@@ -35,10 +35,6 @@ sealed class InstanceOp() extends MirOp {
     ConstantReference() || ClassTag() || IdentityHash() => .none,
     KeepAlive() => const Effects(result: .none),
     NewInstance(storage: .frame) => .local,
-    NewInstance(storage: .unlessEscaping) => const Effects(
-      collects: true,
-      result: .frame,
-    ),
     NewInstance(:final classTag, :final fields) => .allocation([
       (tag: classTag!, fields: fields, stride: null),
     ]),
@@ -71,6 +67,9 @@ final class NewInstance(
   final int? classTag,
   final int fields, {
   final InstanceStorage storage = .frame,
+
+  /// The fields of one in the frame that hold objects.
+  final List<int> traced = const [],
 }) extends InstanceOp;
 
 /// A null-terminated sequence of fresh instances. The first instance built

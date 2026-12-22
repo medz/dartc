@@ -174,7 +174,7 @@ extension on _Builder {
       NewInstance(
         sources._recordTag(record.kind as _Record),
         fields.length,
-        storage: .heap,
+        storage: .unlessEscaping,
       ),
     );
     for (final (i, _) in fields.indexed) {

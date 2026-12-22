@@ -57,7 +57,10 @@ extension on _Emitter {
   void _called(ValueId id, CallSignature signature) {
     _returned = a.offset;
     if (alloc.safepoints[id] case final live?) {
-      _frame.safepoint(a.offset, live);
+      final traced = alloc.traced[id] ?? const <int>{};
+      _frame.safepoint(a.offset, live, [
+        for (final at in traced) 8 * alloc.saved.length + localBytes - at,
+      ]);
     }
     _moveAll(alloc.resultMoves(id, signature));
     _moveAll(alloc.unshelve(id));

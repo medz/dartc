@@ -14,6 +14,7 @@ part 'src/loads.dart';
 part 'src/fields.dart';
 part 'src/count_down.dart';
 part 'src/chains.dart';
+part 'src/placement.dart';
 part 'src/regions.dart';
 part 'src/young.dart';
 part 'src/bytes.dart';
@@ -150,6 +151,9 @@ final class _Lowering(
   /// cleared, so each is written zero before anything can read the object
   /// or the collector can trace it.
   final _unwritten = <ValueId, Set<int>>{};
+
+  /// New objects in the frame, whose references are roots already.
+  final _inFrame = <ValueId>{};
   late Map<ValueId, _Share> _shares;
 
   /// A MIR block lowers to blocks in order, which an allocation splits; the
@@ -354,100 +358,4 @@ Transfer _lowerTransfer(Transfer end, ValueId Function(WordOp) add) {
     return Jump(Edge(yes.block, arguments));
   }
   return end;
-}
-
-/// A returned, stored or externally passed value may outlive its frame.
-/// Follow its sources across calls and branches. Each value enters the
-/// queue at most once, even when several functions call one another.
-Map<Declaration, MirFunction> placeInstances(
-  Map<Declaration, MirFunction> bodies,
-) {
-  final candidates = {
-    for (final f in bodies.values)
-      if (_needsPlacement(f)) f.declaration,
-  };
-  if (candidates.isEmpty) return bodies;
-
-  final escaping = <_Input>{}, pending = <_Input>[];
-  void add(_Input value) {
-    if (escaping.add(value)) pending.add(value);
-  }
-
-  final incoming = _argumentSources(bodies, (from, _, op) {
-    switch (op) {
-      case WriteField(:final value) ||
-          WriteElement(:final value) ||
-          WriteCell(:final value) ||
-          WriteBinding(:final value):
-        add((from, value));
-      case StaticCall(:final arguments) ||
-          Invoke(:final arguments) ||
-          Activate(:final arguments) ||
-          ConstructRecord(fields: final arguments):
-        for (final v in arguments) {
-          add((from, v));
-        }
-      case Suspend(:final value):
-        add((from, value));
-      default:
-        break;
-    }
-  });
-  for (final f in bodies.values) {
-    for (final block in f.blocks) {
-      if (block.end case Return(:final value)) add((f.declaration, value));
-      // A value live into the next iteration may alias a fresh allocation
-      // made by the very same instruction. A single frame slot cannot hold both.
-      for (final edge in block.end.edges) {
-        if (edge.block.index <= block.id.index) {
-          for (final v in edge.arguments) {
-            add((f.declaration, v));
-          }
-        }
-      }
-    }
-  }
-  while (pending.isNotEmpty) {
-    incoming[pending.removeLast()]?.forEach(add);
-  }
-  return {
-    ...bodies,
-    for (final id in candidates) id: _placed(bodies[id]!, escaping),
-  };
-}
-
-bool _needsPlacement(MirFunction body) {
-  for (final b in body.blocks) {
-    for (final (_, op) in b.definitions) {
-      if (op case NewInstance(storage: .unlessEscaping)) return true;
-    }
-  }
-  return false;
-}
-
-MirFunction _placed(MirFunction body, Set<_Input> escaping) {
-  // A frame ends at the first suspension.
-  final suspends = body.blocks.any(
-    (b) => b.definitions.any((d) => d.$2 is Suspend),
-  );
-  MirOp place(ValueId id, MirOp op) {
-    if (op case NewInstance(
-      :final classTag,
-      :final fields,
-      storage: .unlessEscaping,
-    )) {
-      final storage = suspends || escaping.contains((body.declaration, id))
-          ? InstanceStorage.heap
-          : InstanceStorage.frame;
-      return NewInstance(classTag, fields, storage: storage);
-    }
-    return op;
-  }
-
-  return body.withBlocks([
-    for (final block in body.blocks)
-      BasicBlock(block.id, block.parameters, [
-        for (final (id, op) in block.definitions) (id, place(id, op)),
-      ], block.end),
-  ]);
 }

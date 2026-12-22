@@ -312,6 +312,12 @@ A [return expression](https://github.com/dart-lang/language/blob/6a254a68b6ef355
 [even through a void result](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22873-L22880) when a caller casts it,
 so a command returns it as a general value.
 
+A new object [stays in the frame](pub/dartc_lowering/lib/src/placement.dart) of
+the function that makes it if nothing can reach it after that returns. The
+references that it holds are roots at each collecting call that follows. A
+closure passed to a loop over a list and the variables that it shares so need
+no heap.
+
 An allocation with a fixed one- or two-word payload can use the
 [shared cursor](pub/dartc_runtime/lib/src/heap.dart) at the call site.
 The header and any unwritten payload are initialized before the result

@@ -126,8 +126,15 @@ final class ManagedFrame(
     for (final (i, reg) in _bank.indexed) i: ?saved[reg],
   };
 
-  void safepoint(int pc, [List<Location> live = const []]) {
-    List<int>? slots, registers;
+  /// Records where the frame has roots at the return address [pc]: in the
+  /// places of [live] values and [storage] below the frame record.
+  void safepoint(
+    int pc, [
+    List<Location> live = const [],
+    Iterable<int> storage = const [],
+  ]) {
+    var slots = storage.isEmpty ? null : storage.toList();
+    List<int>? registers;
     for (final at in live) {
       if (at.isRegister) {
         final index = _bank.indexOf(at.register);

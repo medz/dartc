@@ -27,7 +27,11 @@ extension on _Lowering {
 
   /// [receiver] now names the object [value].
   void _named(ValueId receiver, ValueId value) {
-    if (_frames == null && _covered.add(receiver)) _remember(receiver, value);
+    if (_frames == null &&
+        !_inFrame.contains(receiver) &&
+        _covered.add(receiver)) {
+      _remember(receiver, value);
+    }
   }
 
   Null _newInstance(ValueId id, NewInstance op) {
@@ -37,7 +41,18 @@ extension on _Lowering {
       if (_frames == null) return _allocate(id, tag!, fields);
       _definitions.add((id, _space(heapFormat.allocationSize(fields))));
     } else {
-      _definitions.add((id, StackSpace(heapFormat.offsetOf(fields))));
+      final traced = op.traced;
+      _definitions.add((
+        id,
+        StackSpace(
+          heapFormat.offsetOf(fields),
+          traced: [for (final f in traced) heapFormat.offsetOf(f)],
+        ),
+      ));
+      if (traced.isNotEmpty) {
+        _unwritten[id] = {...traced};
+        _inFrame.add(id);
+      }
     }
     if (needsClassTags && tag != null) {
       _add(StoreWord(id, _number(tag), .word));
