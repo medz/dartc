@@ -115,6 +115,7 @@ extension on LibraryMir {
   _Class _constantClass(DartObject value) {
     final type = value.type;
     if (type is! InterfaceType || !_isData(value)) throw const _OutsideSlice();
+    if (value.toTypeValue() != null) return _typeClass;
     return value.toListValue() == null
         ? _objects.at(type)
         : _objects.own('_UnmodifiableList', type.typeArguments);
@@ -123,6 +124,7 @@ extension on LibraryMir {
   /// Whether [value] is made of words that are known now. The hash codes of
   /// the keys in a set or map are not.
   bool _isData(DartObject value) => _constants.isData.putIfAbsent(value, () {
+    if (value.toTypeValue() != null) return true;
     if (value.toSetValue() != null || value.toMapValue() != null) return false;
     if (value.toListValue() case final elements?) {
       return elements.every(_isData);
@@ -158,6 +160,9 @@ extension on LibraryMir {
 
   _Word _constantObject(_Class c, DartObject value, {bool general = false}) {
     if (general) _generalInstances = _generalInstances.union(c.kind);
+    if (value.toTypeValue() case final type?) {
+      return _typeObject(type, value.type!.element!.library!);
+    }
     return _constants.objects.putIfAbsent(value, () => _instanceData(c, value));
   }
 
@@ -234,6 +239,7 @@ extension on _Builder {
           ..._as(_constant(f), kind.fields[i]).lanes,
       ]);
     }
+    if (value.toTypeValue() case final type?) return _typeValue(type);
     if (!sources._isData(value)) return _madeConstant(value);
     final c = sources._constantClass(value);
     final word = sources._constantObject(c, value);

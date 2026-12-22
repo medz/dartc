@@ -44,11 +44,10 @@ extension on _Builder {
             ? _null
             : .of(_Value.nativeAddress, result);
       default:
-        return _callFunction(
-          function,
-          _arguments(node.argumentList),
-          dynamicCall: type is! FunctionType,
-        );
+        final args = _arguments(node.argumentList);
+        return type is FunctionType
+            ? _callFunction(function, args)
+            : _callValue(function, args, node.typeArgumentTypes);
     }
   }
 
@@ -199,7 +198,7 @@ extension on _Builder {
     } else if (named != null && named is! ast.NullLiteral) {
       throw const _OutsideSlice();
     }
-    return _callFunction(function, args, dynamicCall: true);
+    return _callValue(function, args);
   }
 
   _Typed _applyArgument(Expression item, TypedLiteral literal) => _evaluated(

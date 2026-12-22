@@ -49,6 +49,8 @@ part 'src/function_values.dart';
 part 'src/function_calls.dart';
 part 'src/math.dart';
 part 'src/dispatch.dart';
+part 'src/families.dart';
+part 'src/runtime_types.dart';
 part 'src/constants.dart';
 part 'src/catches.dart';
 part 'src/traces.dart';
@@ -358,6 +360,9 @@ final class LibraryMir(
         null => null,
       };
   Declaration? _namesBase;
+
+  /// The number of each type that a program has as a value, by its key.
+  final _runtimeTypes = <String, int>{};
 
   /// The library and static variables that bodies use, by getter.
   final variables = <Declaration, LibraryVariable>{};

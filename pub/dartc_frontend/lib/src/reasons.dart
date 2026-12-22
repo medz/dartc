@@ -138,7 +138,6 @@ String _expressionReason(Expression node) => switch (node) {
     'throwing a value',
     expression.staticType,
   ),
-  TypeLiteral() => 'a type used as a value',
   PropertyAccess(propertyName: SimpleIdentifier(:final element)) ||
   PrefixedIdentifier(identifier: SimpleIdentifier(:final element)) ||
   SimpleIdentifier(:final element) => switch (element) {

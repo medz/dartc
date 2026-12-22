@@ -386,11 +386,12 @@ use a class-tag branch after evaluating the receiver and arguments. Where
 the static type admits generic classes, only the end tells which of them the
 program creates. The branch is then a function of its own, built when that is
 known. It converts results to what the caller expects and checks a covariant
-argument against the types of the object. A missing
-dynamic method passes its selector, argument names and evaluated integer
-values to the receiver's Dart `noSuchMethod`. The callee can inspect the
-public `Invocation` or forward it during the same call. Escaping references
-require a different storage lifetime.
+argument against the types of the object. A receiver of any kind takes such a
+[function](pub/dartc_frontend/lib/src/families.dart) too, which does for each
+kind what code that knows it does. What a class has no code for goes to its
+`noSuchMethod` with the selector, the argument names and the values. A
+[type as a value](pub/dartc_frontend/lib/src/runtime_types.dart) is a
+constant, one for each normal form.
 [Native dispatch and C callers](https://github.com/medz/dartc/pull/331)
 
 A [function literal](third_party/language/specification/dartLangSpec.tex#L12195)

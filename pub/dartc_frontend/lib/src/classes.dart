@@ -91,8 +91,9 @@ bool _isSubtype(InterfaceType a, DartType b) =>
 /// many words every object with this field has at least.
 typedef _Field = ({int slot, _Kind kind, DartType type, int size});
 
-/// A member of a class: its code, or the field that it reads or writes.
-typedef _Member = ({_Routine routine, _Field? field});
+/// A member of a class: its code, the field that it reads or writes, or the
+/// [handler] that gets an Invocation instead of a call.
+typedef _Member = ({_Routine routine, _Field? field, _Routine? handler});
 
 /// What an expression asks of an object. Private names belong to [library].
 typedef _Message = ({
@@ -190,13 +191,48 @@ final class _Class(
           return (
             routine: _Routine(e, [...layer.typeArguments, ...message.types]),
             field: field,
+            handler: null,
           );
         }
       } else {
         found = layer.element == after;
       }
     }
-    return null;
+    return after == null ? _forwarder(message) : null;
+  }
+
+  /// What the interface has for [message] without an implementation.
+  /// [Forwarders](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3599-L3643)
+  _Member? _forwarder(_Message message) {
+    final (:access, :name, library: from, :types) = message;
+    final promised = element.getInterfaceMember(
+      .forLibrary(from, access == .setter ? '$name=' : name),
+    );
+    final handler = this.handler;
+    if (promised == null ||
+        handler == null ||
+        (promised is MethodElement) != (access == .method)) {
+      return null;
+    }
+    final e = promised.baseElement;
+    final owner = type.asInstanceOf(e.enclosingElement as InterfaceElement)!;
+    return (
+      routine: _Routine(e, [...owner.typeArguments, ...types]),
+      field: null,
+      handler: handler,
+    );
+  }
+
+  /// The noSuchMethod of this class unless it is the one of Object.
+  _Routine? get handler {
+    final found = member((
+      access: .method,
+      name: 'noSuchMethod',
+      library: element.library,
+      types: const [],
+    ))!.routine;
+    final owner = found.element.enclosingElement;
+    return owner is ClassElement && owner.isDartCoreObject ? null : found;
   }
 
   /// The index of every enum value is its first word. No declaration tells so.
@@ -210,6 +246,7 @@ final class _Class(
     return (
       routine: routine,
       field: (slot: 0, kind: _Value.integer, type: type, size: 1),
+      handler: null,
     );
   }
 

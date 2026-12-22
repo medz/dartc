@@ -96,7 +96,11 @@ extension on _Builder {
       final name = op == '-' ? 'unary-' : op;
       return _operatorCall(node.element, name, value, const [], after: after);
     }
-    if (op == '-') return _negative(value);
+    return _unary(node.element!, value);
+  }
+
+  _Typed _unary(MethodElement method, _Typed value) {
+    if (method.name == '-') return _negative(value);
     final word = _as(value, _Value.integer).word;
     return _integer(_define(IntXor(word, _literal(-1))));
   }

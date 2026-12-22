@@ -207,46 +207,8 @@ extension on _Builder {
         return f._objectText(words.single.as(_Instances(covered)));
       });
 
-  void _toStringBody() {
-    final tags = _tags, value = _current.parameters.first;
-    final tag = _define(ValueTag(value, tags));
-    _onTag(tag, [
-      tags.narrow,
-      tags.wide,
-    ], () => _exit(.of(_Value.string, value)));
-    for (final (type, kind, service) in [
-      if (sources._generalScalars.contains(Scalar.integer))
-        (tags.integer, Scalar.integer, integerString),
-      if (sources._generalScalars.contains(Scalar.floating))
-        (tags.floating, Scalar.floating, floatingString),
-    ]) {
-      _onTag(tag, [
-        type,
-      ], () => _exit(_decimal(service, _define(FromGeneral(value, kind)))));
-    }
-    if (sources._generalScalars.contains(Scalar.boolean)) {
-      _onTag(tag, [tags.boolean], () {
-        final yes = _block(), no = _block();
-        _current.end = Branch(
-          _define(FromGeneral(value, .boolean)),
-          Edge(yes.id),
-          Edge(no.id),
-        );
-        _current = yes;
-        _exit(_text('true'));
-        _current = no;
-        _exit(_text('false'));
-      });
-    }
-    for (final c in _covered) {
-      _onTag(tag, [c.tag], () => _exit(_instanceText(c, .of(c.kind, value))));
-    }
-    for (final r in sources._records.values) {
-      _onTag(tag, [r.tag], () => _exit(_recordText(_unbox(value, r.kind))));
-    }
-    // The only remaining inhabitant is null.
-    _exit(_text('null'));
-  }
+  void _toStringBody() =>
+      _perFamily(_current.parameters.first, (single) => _stringOf(single));
 
   /// [Equality](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16459-L16471)
   void _equalsBody() {

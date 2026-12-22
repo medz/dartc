@@ -52,6 +52,32 @@ extension on _Builder {
     return null;
   }
 
+  /// The members of Record, which use those of the fields.
+  /// [Record members](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L723-L771)
+  _Typed? _recordCall(_Typed value, _Message message, List<_Argument> args) =>
+      switch ((message.access, message.name)) {
+        (.getter, 'hashCode') => _recordHash(value),
+        (.getter, 'runtimeType') => throw const _OutsideSlice(),
+        (.getter, final name) => _recordProperty(value, name),
+        (.method, 'toString') when args.isEmpty => _recordText(value),
+        (.method, '==') => _boolean(_equality(value, args.single.value)),
+        _ => null,
+      };
+
+  _Typed _recordHash(_Typed value) {
+    final fields = (value.kind as _Record).fields;
+    final message = _message(.getter, 'hashCode');
+    final type = library.typeProvider.intType;
+    var hash = _literal(fields.length);
+    for (var i = 0; i < fields.length; i++) {
+      final own = _send(_fieldOf(value, i), message, const [], type).word;
+      hash = _define(
+        IntMultiply(_define(IntXor(hash, own)), _literal(_hashFactor)),
+      );
+    }
+    return _integer(hash);
+  }
+
   _Record? _joinRecords(_Record a, _Record b) {
     final fields = [
       for (final (i, f) in a.fields.indexed) ?_joinKinds(f, b.fields[i]),

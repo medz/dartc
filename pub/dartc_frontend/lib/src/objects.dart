@@ -138,28 +138,25 @@ extension on _Builder {
     _Kind? held,
   }) {
     final kind = receiver.kind;
+    if (kind case _Record(nullable: false)) {
+      return _recordCall(receiver, message, args) ??
+          (throw const _OutsideSlice());
+    }
+    if (kind != _Value.nullValue && _isNull(receiver) != null) {
+      return _sendGeneral(receiver, message, args, result);
+    }
     if (kind is _Instances && kind.types.isNotEmpty) {
       return _sendLater(receiver, message, args, _declared(result), after);
     }
     return _dispatch(
       receiver,
-      (c) =>
-          c.member(message, after: after) ??
-          (after == null ? _handling(c) : null) ??
-          (throw const _OutsideSlice()),
+      (c) => c.member(message, after: after) ?? (throw const _OutsideSlice()),
       (member, self) {
-        final value =
-            member.routine.element.name == 'noSuchMethod' &&
-                message.name != 'noSuchMethod'
-            ? _missing(member.routine, self, message, args)
-            : _access(member, self, args);
+        final value = _access(member, self, args);
         return held == null ? value : _as(value, held);
       },
     );
   }
-
-  /// The noSuchMethod of [c].
-  _Member? _handling(_Class c) => c.member(_message(.method, 'noSuchMethod'));
 
   /// What tells a call with [message] and [args] from others.
   String _messageKey(_Message message, List<_Argument> args) {
@@ -179,7 +176,7 @@ extension on _Builder {
     InterfaceElement? after,
   ) {
     final kind = receiver.kind as _Instances;
-    if (kind.nullable || result == null || result is _Functions) {
+    if (result == null || result is _Functions) {
       throw const _OutsideSlice();
     }
     final values = [receiver, for (final a in args) a.value];
@@ -281,7 +278,8 @@ extension on _Builder {
   /// More generic classes can turn up later, so it does not name them.
   _Instances _shared(List<_Class> classes, _Member member) {
     final generic = classes.any((c) => c.type.typeArguments.isNotEmpty);
-    final owner = member.routine.element.enclosingElement;
+    final code = member.handler ?? member.routine;
+    final owner = code.element.enclosingElement;
     if (classes.length == 1 || !generic || owner is! InterfaceElement) {
       return _Instances(classes);
     }
@@ -290,7 +288,7 @@ extension on _Builder {
       const [],
       types: [
         owner.instantiate(
-          typeArguments: member.routine.types.sublist(0, count),
+          typeArguments: code.types.sublist(0, count),
           nullabilitySuffix: .none,
         ),
       ],
@@ -335,7 +333,10 @@ extension on _Builder {
     List<_Argument> args, {
     bool dynamicCall = false,
   }) {
-    final (:routine, :field) = member;
+    final (:routine, :field, :handler) = member;
+    if (handler != null) {
+      return _forward(handler, routine, self, args, dynamicCall: dynamicCall);
+    }
     if (routine.element case ExecutableElement(
       :final name,
       enclosingElement: ClassElement(isDartCoreObject: true),

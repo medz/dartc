@@ -1,0 +1,153 @@
+// A call that no static type checks finds its member when it runs. What a
+// class only promises goes to its noSuchMethod.
+// [Lookup](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L14603-L14629)
+// [Forwarders](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L3599-L3643)
+
+class P {
+  int x = 1;
+  int get g => x * 2;
+  int f(int a, {int b = 5}) => a * b + x;
+  Function get h =>
+      (int q) => q + 1;
+  operator +(Object o) => 'plus $o';
+  operator [](int i) => i * 10;
+  void operator []=(int i, int v) {
+    x = i + v;
+  }
+
+  bool operator ==(Object o) => o is P;
+  int get hashCode => 7;
+}
+
+class C {
+  int call(int a) => a + 100;
+}
+
+class H {
+  C get c => C();
+}
+
+class N {
+  dynamic noSuchMethod(Invocation i) {
+    print(i.isMethod);
+    print(i.isGetter);
+    print(i.isSetter);
+    print(i.positionalArguments.length);
+    return 'none';
+  }
+}
+
+abstract class I {
+  int area(int s, [int t]);
+  String get label;
+  void set v(int x);
+  T id<T>(T t);
+}
+
+class F implements I {
+  int n = 0;
+  dynamic noSuchMethod(Invocation i) {
+    n++;
+    if (i.isMethod) return i.positionalArguments.length + 5;
+    if (i.isGetter) return 'label';
+    return null;
+  }
+}
+
+class G {
+  T id<T extends num>(T x) => x;
+  Type ty<T>() => T;
+}
+
+void main() {
+  _records();
+  dynamic d = P();
+  print(d.x);
+  print(d.g);
+  print(d.f(3));
+  print(d.f(3, b: 2));
+  print(d.h(4));
+  print(d + 1);
+  print(d[4]);
+  d[1] = 9;
+  print(d.x);
+  d.x = 77;
+  print(d.x);
+  print(d == P());
+  print(d.hashCode);
+  dynamic h = H();
+  print(h.c(1));
+  dynamic c = C();
+  print(c(2));
+  print(c.call(3));
+  dynamic n = N();
+  print(n.foo);
+  print(n.bar(1, 2));
+  n.baz = 3;
+  print(n + 1);
+  I i = F();
+  print(i.area(4));
+  print(i.label);
+  i.v = 3;
+  print(i.id<int>(6));
+  try {
+    d.nope;
+  } on NoSuchMethodError {
+    print('NSM');
+  }
+  try {
+    d.f('x');
+  } on TypeError {
+    print('TE');
+  }
+  try {
+    d.f();
+  } on NoSuchMethodError {
+    print('NSM2');
+  }
+  try {
+    d.x = 'q';
+  } on TypeError {
+    print('TE2');
+  }
+  dynamic z;
+  try {
+    z.foo();
+  } on NoSuchMethodError {
+    print('NSM3');
+  }
+  print(z.toString());
+  print(z == null);
+  dynamic s = 'abc';
+  print(s.substring(1));
+  print(s.contains('b'));
+  dynamic v = 3.7;
+  print(v.floor());
+  print(v.toInt() & 1);
+  print(v.compareTo(3));
+}
+
+void _records() {
+  Object? r = (1, a: 'x');
+  print(r.hashCode == (1, a: 'x').hashCode);
+  print(r);
+  dynamic d = r;
+  print(d.$1);
+  print(d.a);
+  try {
+    d.b;
+  } on NoSuchMethodError {
+    print('NSM');
+  }
+  dynamic g = G();
+  print(g.id(4));
+  print(g.id<int>(5));
+  print(g.ty());
+  print(g.ty<String>());
+  try {
+    g.id<int, int>(5);
+  } on NoSuchMethodError {
+    print('NSM');
+  }
+  print(d.hashCode == r.hashCode);
+}

@@ -79,6 +79,7 @@ extension on _Builder {
       node.argumentList,
       constant: node.isConst,
     ),
+    TypeLiteral(:final type) => _typeValue(type.type!),
     CascadeExpression() => _cascade(node),
     ExtensionOverride(:final argumentList) => _expression(
       argumentList.arguments.single.argumentExpression,

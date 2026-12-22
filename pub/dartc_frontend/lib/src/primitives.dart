@@ -357,6 +357,7 @@ extension on _Builder {
       ),
       'keepsTraces' => _keepsTraces(),
       'throwAgain' => _throwAgain(args),
+      'runtimeType' => _runtimeType(args.single),
       'writeLine' => _writeLine(args.single.word),
       _ => throw const _OutsideSlice(),
     };

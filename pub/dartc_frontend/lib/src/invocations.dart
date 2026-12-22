@@ -54,7 +54,6 @@ extension on _Builder {
     List<_Argument> args,
   ) {
     final parameters = handler.element.formalParameters;
-    if (executable && handler.library.isDartCore) _absentMember();
     if (handler.library.isInSdk ||
         parameters.length != 1 ||
         sources._declared(handler.typeOf(parameters.single)) !=
@@ -96,6 +95,47 @@ extension on _Builder {
     return _callMember(handler, receiver, [
       (name: null, value: .of(shape, invocation)),
     ]);
+  }
+
+  /// Tells [handler] of a call of [target], which has no code. Every parameter
+  /// has a value then, and the result has the type that [target] promises.
+  _Typed _forward(
+    _Routine handler,
+    _Routine target,
+    _Typed receiver,
+    List<_Argument> args, {
+    required bool dynamicCall,
+  }) {
+    final e = target.element;
+    final slots = _argumentSlots(e, args.map((a) => a.name));
+    if (slots == null) {
+      if (dynamicCall) _absentMember();
+      throw const _OutsideSlice();
+    }
+    final access = switch (e) {
+      GetterElement() => _Access.getter,
+      SetterElement() => _Access.setter,
+      _ => _Access.method,
+    };
+    final result = _missing(
+      handler,
+      receiver,
+      (access: access, name: e.name!, library: e.library, types: const []),
+      [
+        for (final (i, p) in e.formalParameters.indexed)
+          (
+            name: p.isNamed ? p.name : null,
+            value: switch (slots[i]) {
+              // Its default can be null whatever its type is.
+              null => _default(p),
+              final slot => _checked(target.typeOf(p), args[slot].value),
+            },
+          ),
+      ],
+    );
+    return access == .setter
+        ? _null
+        : _checked(target.resolve(e.returnType), result);
   }
 
   _Typed? _invocationProperty(_Invocation shape, _Typed value, String name) =>
@@ -149,130 +189,17 @@ extension on _Builder {
   }
 }
 
-/// Dynamic selection can only use source implementations when a public
-/// core member with the same name cannot intercept the call.
+/// Members that no static type promises.
 extension on _Builder {
   Never _absentMember() => _fail(.missingMethod);
 
-  /// Calls the member that the class of [receiver] turns out to have. Until
-  /// every class is known, a function that is built last makes the choice.
-  /// [Ordinary method invocation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L14603-L14629)
-  /// [Getter lookup](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15113-L15135)
-  /// [Setter lookup](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15936-L15957)
-  _Typed _dynamicSend(_Typed receiver, _Message message, List<_Argument> args) {
-    final kind = receiver.kind;
-    if (_coreType(kind) case final core?) {
-      if (_declares(core.element, message)) throw const _OutsideSlice();
-      _absentMember();
-    }
-    if (kind is _Instances && kind.types.isEmpty) {
-      return _dynamicAmong(receiver, kind.classes, message, args);
-    }
-    final all = kind is _Instances ? kind : null;
-    final values = [
-      all == null ? _toGeneral(receiver) : receiver,
-      for (final a in args) a.value,
-    ];
-    return _defer(
-      (
-        library: 'dartc:members',
-        name: '${values.first.kind.key}.dynamic ${_messageKey(message, args)}',
-      ),
-      values,
-      _Value.managed,
-      (f, words) => f._dynamicAmong(
-        words.first,
-        all == null
-            ? f.objects.within(f.library.typeProvider.objectType)
-            : f.objects.all(all),
-        message,
-        [
-          for (final (i, a) in args.indexed)
-            (name: a.name, value: words[i + 1]),
-        ],
-      ),
-    );
+  /// Whether [method] takes as many type arguments as it got, and [args].
+  bool _applies(_Routine method, List<_Argument> args) {
+    final e = method.element, owner = e.enclosingElement;
+    final outer = owner is InstanceElement ? owner.typeParameters.length : 0;
+    return method.types.length == outer + e.typeParameters.length &&
+        _argumentSlots(e, args.map((a) => a.name)) != null;
   }
-
-  _Typed _dynamicAmong(
-    _Typed receiver,
-    List<_Class> classes,
-    _Message message,
-    List<_Argument> args,
-  ) {
-    final kind = receiver.kind, provider = library.typeProvider;
-    for (final type in [
-      if (kind is! _Instances || kind.nullable) provider.nullType,
-      if (kind is! _Instances) ...[
-        provider.intType,
-        provider.doubleType,
-        provider.stringType,
-        provider.boolType,
-      ],
-    ]) {
-      if (_declares(type.element, message)) throw const _OutsideSlice();
-    }
-    final selected = {
-      for (final c in classes) c: ?_dynamicMember(c, message, args),
-    };
-    if (selected.isEmpty) _absentMember();
-    final word = _toGeneral(receiver).word;
-    if (kind is! _Instances ||
-        kind.nullable ||
-        classes.length != selected.length) {
-      final tag = _define(ValueTag(word, _tags));
-      var found = _literal(0);
-      for (final c in selected.keys) {
-        final match = _define(WordEquals(tag, _literal(c.tag)));
-        found = _define(IntAdd(found, match));
-      }
-      _require(found, .missingMethod);
-    }
-    return _dispatch(
-      .of(_Instances(selected.keys.toList()), word),
-      (c) => selected[c]!,
-      (member, self) =>
-          member.routine.element.name == 'noSuchMethod' &&
-              message.name != 'noSuchMethod'
-          ? _missing(member.routine, self, message, args)
-          : _access(member, self, args, dynamicCall: true),
-    );
-  }
-
-  /// The member of [c] that takes [args], or else its own noSuchMethod.
-  _Member? _dynamicMember(_Class c, _Message message, List<_Argument> args) {
-    final found = c.member(message);
-    // A getter can be callable, a method can be torn off, and a core
-    // interface can declare what its runtime class supplies.
-    if (found == null && _declares(c.element, message)) {
-      throw const _OutsideSlice();
-    }
-    // Without type arguments each type parameter stands for its bound.
-    if (found != null &&
-        found.routine.element.typeParameters.length != message.types.length) {
-      throw const _OutsideSlice();
-    }
-    return found != null &&
-            (message.access != .method || _applies(found.routine.element, args))
-        ? found
-        : _sourceHandling(c);
-  }
-
-  bool _declares(InterfaceElement e, _Message message) {
-    final (:access, :name, library: from, types: _) = message;
-    return access == .setter
-        ? e.lookUpSetter(name: name, library: from) != null
-        : e.lookUpGetter(name: name, library: from) != null ||
-              e.lookUpMethod(name: name, library: from) != null;
-  }
-
-  _Member? _sourceHandling(_Class c) => switch (_handling(c)) {
-    final member? when !member.routine.library.isInSdk => member,
-    _ => null,
-  };
-
-  bool _applies(ExecutableElement method, List<_Argument> args) =>
-      _argumentSlots(method, args.map((a) => a.name)) != null;
 
   /// Evaluates the arguments before looking up the method.
   _Typed _dynamicMethod(_Typed receiver, MethodInvocation node) {
