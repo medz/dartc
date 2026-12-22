@@ -101,6 +101,17 @@ void _threadTests() {
     expect(code[release + 3], anyOf(0x74, 0x75));
     expect(code, isNot(contains(0x85)));
 
+    // A discarded result still takes and releases the word.
+    final discard = WordBuilder((library: 'test', name: 'discard'));
+    final d = discard.block(1);
+    d
+      ..add(TryLock32(d.parameters.single))
+      ..add(ReleaseLock32(d.parameters.single))
+      ..end = Return(d.number(0));
+    final both = compileFunction(discard.finish(), 'd', (d) => d.name).code;
+    expect(both.sublist(0, take.length), take);
+    expect(both.sublist(take.length, take.length + 3), [0xf0, 0xff, 0x0f]);
+
     // A released word kept as a value comes from XADD.
     final kept = WordBuilder((library: 'test', name: 'kept'));
     final k = kept.block(1);

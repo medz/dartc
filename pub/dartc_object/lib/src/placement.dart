@@ -83,7 +83,10 @@ void _placeLoops(
 }) {
   final chains = _chains(functions).toList();
   final eager = _arrange(chains, text.length, anchor, shares, fill: false);
-  final filled = _arrange(chains, text.length, anchor, shares, fill: true);
+  // Without padding there is no gap to fill.
+  final filled = eager.padding == 0
+      ? eager
+      : _arrange(chains, text.length, anchor, shares, fill: true);
   final plan = filled.padding < eager.padding ? filled : eager;
   for (final (skip, chain) in plan.steps) {
     // Nothing runs between functions. INT3 stops anything that would.

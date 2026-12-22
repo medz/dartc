@@ -312,6 +312,15 @@ final class _Emitter(
       case StoreWord(:final address, :final value, :final width, :final offset):
         _storeAt(value, width, _access(address, offset));
         return;
+      // A discarded result still takes or releases the word.
+      case ReleaseLock32(:final address) when alloc.locations[id] == null:
+        a.decrement32(_access(address, 0));
+        _zero = null;
+        return;
+      case TryLock32() when alloc.locations[id] == null:
+        _compute(_ax, id, op);
+        _zero = null;
+        return;
       case CallDirect(
         :final target,
         :final arguments,
