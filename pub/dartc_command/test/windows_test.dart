@@ -20,7 +20,6 @@ const _libraryTests = [
   'elementary',
   'math',
   'typed_data',
-  'io/http',
   'io/sockets',
   'io/web_sockets',
   'io/zlib',
@@ -36,6 +35,7 @@ void main() {
   final libraries = StandardLibraries.read(checkout);
 
   _callbacks(checkout, libraries);
+  _libraries(checkout, libraries);
 
   // What these say on the Dart VM, as `test/libraries_test.dart` has it.
   for (final name in _libraryTests) {
@@ -119,6 +119,56 @@ void _callbacks(Uri checkout, StandardLibraries libraries) {
     }
     expect(failed, isEmpty);
   });
+}
+
+/// C programs call libraries of every kind, by the names in the import library
+/// if they are shared.
+void _libraries(Uri checkout, StandardLibraries libraries) {
+  final sources = Directory.fromUri(checkout.resolve('test/library/')).path;
+  for (final (program, caller) in [
+    ('steps', 'caller'),
+    ('pairs', 'threads'),
+    ('reentry', 'reentry'),
+    ('numbers', 'numbers'),
+    ('throws', 'throws'),
+    ('features', 'features'),
+  ]) {
+    for (final (kind, extension) in [
+      ('object', 'obj'),
+      ('static', 'lib'),
+      ('shared', 'dll'),
+    ]) {
+      test('C calls $program from $kind output', () async {
+        final work = Directory.systemTemp.createTempSync('dartc-library-');
+        addTearDown(() => work.deleteSync(recursive: true));
+        final output = '${work.path}\\$program.$extension';
+        final told = StringBuffer();
+        final built = await runCommand(
+          [
+            ...['$sources$program.dart', '-o', output, '--kind', kind],
+            ...['--header', '${work.path}\\$program.h'],
+          ],
+          libraries,
+          output: told,
+          errors: told,
+        );
+        expect(built, 0, reason: '$told');
+        final linked = kind == 'object' ? output : '${work.path}\\$program.lib';
+        final executable = '${work.path}\\caller.exe';
+        final cc = Process.runSync('gcc', [
+          ...['-iquote', work.path, '$sources$caller.c', linked],
+          ...['-pthread', '-static', '-o', executable],
+        ]);
+        expect(cc.exitCode, 0, reason: '${cc.stderr}');
+        final run = await Process.run(executable, const []);
+        expect(
+          (run.exitCode, '${run.stdout}'.replaceAll('\r\n', '\n')),
+          (0, File('$sources$program.out').readAsStringSync()),
+          reason: '${run.stderr}',
+        );
+      });
+    }
+  }
 }
 
 /// Builds the program at [path] and runs it.

@@ -6,6 +6,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#ifdef _WIN32
+#include <malloc.h>
+#define aligned_alloc(alignment, size) _aligned_malloc(size, alignment)
+#endif
+
+void *aligned(size_t alignment, size_t size) {
+  return aligned_alloc(alignment, size);
+}
+
 typedef int64_t (*Local)(int64_t);
 typedef void (*Listener)(int64_t *);
 static pthread_t owner;

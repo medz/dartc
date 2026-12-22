@@ -71,11 +71,11 @@ void leave((int, SendPort) given) {
 /// What such a message leads to still belongs to C.
 Future<int> lend() async {
   const size = 1 << 16;
-  final pages = DynamicLibrary.process()
+  final pages = DynamicLibrary.open('./host')
       .lookupFunction<
         Pointer<Int64> Function(Size, Size),
         Pointer<Int64> Function(int, int)
-      >('aligned_alloc')(size, 2 * size);
+      >('aligned')(size, 2 * size);
   pages.value = 0;
   final lent = Pointer<Int64>.fromAddress(pages.address + size)..value = 42;
   final addresses = ReceivePort(), ends = ReceivePort();

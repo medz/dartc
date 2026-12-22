@@ -203,7 +203,9 @@ int _newSendPort(int port) => port == 0
     ? _apiError('Dart_NewSendPort: The port is illegal.')
     : _newLocal(portOf(port));
 
-int _newSendPortWithOrigin(int port, int _) => _newSendPort(port);
+/// A `Dart_PortEx` has two words, which Windows passes in memory.
+int _newSendPortWithOrigin(int port, int _) =>
+    _newSendPort(isWindows ? loadInt64(port) : port);
 
 int _portOf(int handle, int place) {
   if (_read(handle) case final SendPort port) {

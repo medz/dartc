@@ -61,6 +61,7 @@ export 'src/output.dart'
         CommandImage,
         linkNativeExecutable,
         recursiveMutexFor,
+        writeLinkedNames,
         writeNativeLibrary;
 
 export 'src/runtime_sources.dart' show readRuntimePatches;

@@ -11,7 +11,7 @@ import 'support/compile.dart';
 /// static library or a shared library, through the header it writes.
 void main() {
   final plain = CompileOptions(target: target);
-  for (final (program, kind, options, callerSource, bodies, output) in [
+  for (final (program, kind, options, callerSource, bodies) in [
     // Dart's addition wraps where C's would overflow. Each list_sum call
     // allocates its own list, in both MIR modes and collecting always.
     for (final kind in LibraryKind.values)
@@ -34,7 +34,6 @@ void main() {
             'listSum',
             'listSums',
           ],
-          '5 1 -2147483648 1333333000 10201\n',
         ),
     // A straight-line entry that allocates still takes turns with the heap.
     for (final kind in [LibraryKind.object, LibraryKind.shared])
@@ -42,21 +41,14 @@ void main() {
         plain,
         CompileOptions(target: target, optimizations: {}),
       ])
-        ('pairs', kind, options, 'threads', ['pairSum'], '40000000000\n'),
+        ('pairs', kind, options, 'threads', ['pairSum']),
     for (final kind in LibraryKind.values)
       for (final options in [
         plain,
         CompileOptions(target: target, collectsAlways: true),
       ])
-        (
-          'reentry',
-          kind,
-          options,
-          'reentry',
-          ['outer', 'inner', 'sum'],
-          '33\n4950\n',
-        ),
-    ('bindings', LibraryKind.object, plain, 'bindings', ['deposit'], '11 15\n'),
+        ('reentry', kind, options, 'reentry', ['outer', 'inner', 'sum']),
+    ('bindings', LibraryKind.object, plain, 'bindings', ['deposit']),
     for (final kind in LibraryKind.values)
       (
         'numbers',
@@ -80,26 +72,18 @@ void main() {
           'wrappedInterval',
           'root',
         ],
-        'numbers\n',
       ),
     for (final options in [
       plain,
       CompileOptions(target: target, collectsAlways: true),
     ])
-      (
-        'throws',
-        LibraryKind.shared,
-        options,
-        'throws',
-        ['settled'],
-        '106 142 86 102\n',
-      ),
+      ('throws', LibraryKind.shared, options, 'throws', ['settled']),
     // The process ends as the host decides, at the end of its own stack.
     for (final kind in LibraryKind.values)
-      ('depth', kind, plain, 'depth', ['depth'], '1 7\n1 1 1 1 1 1\n'),
+      ('depth', kind, plain, 'depth', ['depth']),
     // The native entry resumes a generic callback and catches its throw.
     for (final kind in [LibraryKind.static, LibraryKind.shared])
-      ('features', kind, plain, 'features', ['evaluate'], '13\n'),
+      ('features', kind, plain, 'features', ['evaluate']),
   ]) {
     final mode = options.optimizations.isEmpty
         ? ' without MIR optimization'
@@ -147,6 +131,7 @@ void main() {
       ]);
       expect(cc.exitCode, 0, reason: '${cc.stderr}');
       final run = await Process.run(caller, const []);
+      final output = File('test/library/$program.out').readAsStringSync();
       expect((run.exitCode, run.stdout), (0, output), reason: '${run.stderr}');
     });
   }

@@ -120,11 +120,11 @@ Future<void> _failures() async {
 
 Future<void> _ends() async {
   final process = await Process.start(_program, ['wait']);
-  assert(process.kill());
+  assert(process.kill(), 'kill');
   await process.exitCode;
-  assert(!process.kill());
+  assert(!process.kill(), 'kill after the end');
   final alone = await Process.start(_program, ['wait'], mode: .detached);
-  assert(alone.pid > 0 && Process.killPid(alone.pid));
+  assert(alone.pid > 0 && Process.killPid(alone.pid), 'alone');
   await _fails<SignalException>(() => ProcessSignal.sigkill.watch().first);
   await ProcessSignal.sigint.watch().listen(null).cancel();
 }

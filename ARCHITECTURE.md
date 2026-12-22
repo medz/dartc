@@ -129,10 +129,9 @@ registers, stack alignment and final image layout.
 | `dartc_windows` | Applies the Windows ABI, selects COFF for objects and writes PE executables and DLLs from the linker's layout. [PE/COFF format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format) |
 | `dartc_wasm` | Translates LIR to structured WebAssembly code, places values in locals or on the operand stack, and writes a module with its imports and exports. [WebAssembly execution and modules](https://webassembly.github.io/spec/core/intro/overview.html) |
 
-WebAssembly is a planned backend. `dartc_windows` writes objects and images, and
-the driver cannot select it yet. The current targets are
-macOS ARM64, macOS x64, Linux ARM64, Linux x64, iOS on ARM64 devices and
-simulators, and Android on ARM64 and x64. [Supported platforms](README.md#supported-platforms)
+WebAssembly is a planned backend. The current targets are
+macOS ARM64, macOS x64, Linux ARM64, Linux x64, Windows x64, iOS on ARM64
+devices and simulators, and Android on ARM64 and x64. [Supported platforms](README.md#supported-platforms)
 
 iOS takes objects and static libraries, which the build of an app links and
 signs. It shares the code and the services of macOS ARM64. Its files name the
@@ -148,8 +147,16 @@ largest page, 16 KiB. What an app may not ask of the kernel or finds in no file,
 libraries: the names of hosts, the interfaces, the time zone and the variables
 that the system sets after the start.
 
-macOS x64, iOS and Android have SSA alone. A program that SSA refuses is refused, since `src/`
-builds for the other three targets only. An image for it uses pages of
+Windows gives programs its public API alone, whose numbers for the kernel are
+nobody's contract. The [providers](pub/dartc_windows/lib/src/providers.dart)
+name the library of each function. [What waits](pub/dartc_libraries/lib/system/windows_waits.dart)
+reports to one completion port for each isolate. Sockets do so through
+`ProcessSocketNotifications`, which came with Windows 11 and Windows Server
+2022. A shared library gets an import library beside it.
+[Windows test](pub/dartc_command/test/windows_test.dart)
+
+macOS x64, Windows x64, iOS and Android have SSA alone. A program that SSA refuses is refused, since `src/`
+builds for the other three targets only. An image for macOS x64 uses pages of
 4 KiB, for its segments and its signature. Darwin's x64 functions that give
 64-bit inode numbers have names of their own, such as `stat$INODE64`.
 [Mach-O machines](pub/dartc_object/lib/src/macho.dart)

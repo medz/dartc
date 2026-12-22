@@ -123,7 +123,7 @@ Future<_Answer> _build(
     final image = await buildExecutable(path, libraries, options);
     return ({'ok': true}, image.bytes);
   }
-  final (:bytes, :header) = await buildLibrary(
+  final (:bytes, :header, linkedNames: _) = await buildLibrary(
     path,
     LibraryKind.values.byName(request['kind'] as String),
     libraries,

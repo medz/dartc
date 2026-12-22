@@ -171,5 +171,5 @@ int _endWindowsProcess(int process) {
   if (handle == 0) return -_failureCode();
   final result = _called(_terminateProcess(handle, 1));
   _closeHandle(handle);
-  return result;
+  return result < 0 ? result : 0;
 }

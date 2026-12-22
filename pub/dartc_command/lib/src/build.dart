@@ -10,6 +10,7 @@ import 'package:dartc_driver/dartc_driver.dart'
         SsaRefusal,
         checkOutput,
         readCInterface,
+        writeLinkedNames,
         writeNativeLibrary;
 import 'package:dartc_sources/dartc_sources.dart';
 
@@ -52,9 +53,10 @@ Future<CommandImage> buildExecutable(
 /// them for C.
 ///
 /// [name] is what the file will be called. Programs load a macOS library
-/// from there, unless [installName] names another place.
+/// from there, unless [installName] names another place. For a system whose
+/// linkers do not read shared libraries, `linkedNames` is what they need.
 /// Throws [CompileFailure] if it has an error or is not supported yet.
-Future<({Uint8List bytes, String header})> buildLibrary(
+Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   String path,
   LibraryKind kind,
   StandardLibraries libraries,
@@ -80,6 +82,9 @@ Future<({Uint8List bytes, String header})> buildLibrary(
       namesFunctions: options.namesFunctions,
     ),
     header: header,
+    linkedNames: kind == .shared
+        ? writeLinkedNames(code, options.target, name)
+        : null,
   );
 });
 
