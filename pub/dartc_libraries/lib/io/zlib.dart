@@ -250,7 +250,7 @@ final class ZLibDecoder({
 /// Converts data in parts.
 abstract interface class RawZLibFilter {
   /// Compresses.
-  external factory deflateFilter({
+  factory deflateFilter({
     bool gzip = false,
     int level = ZLibOption.defaultLevel,
     int windowBits = ZLibOption.defaultWindowBits,
@@ -258,15 +258,41 @@ abstract interface class RawZLibFilter {
     int strategy = ZLibOption.strategyDefault,
     List<int>? dictionary,
     bool raw = false,
-  });
+  }) {
+    _checkOptions(level, windowBits, memLevel, strategy);
+    return _CompressingFilter(
+      Compressor(
+        wrapper: raw
+            ? .none
+            : gzip
+            ? .gzip
+            : .zlib,
+        level: level < 0 ? ZLibOption.defaultLevel : level,
+        windowBits: windowBits,
+        memoryLevel: memLevel,
+        strategy: Strategy.values[strategy],
+        dictionary: _dictionaryOf(dictionary),
+      ),
+    );
+  }
 
   /// Decompresses.
-  external factory inflateFilter({
+  factory inflateFilter({
     bool gzip = false,
     int windowBits = ZLibOption.defaultWindowBits,
     List<int>? dictionary,
     bool raw = false,
-  });
+  }) {
+    _checkWindow(windowBits);
+    return _DecompressingFilter(
+      Decompressor(
+        isRaw: raw,
+        hasMore: gzip,
+        windowBits: windowBits,
+        dictionary: _dictionaryOf(dictionary),
+      ),
+    );
+  }
 
   /// Takes the next [data] from [start] to [end], once [processed] has given
   /// all of the data before.
@@ -275,6 +301,46 @@ abstract interface class RawZLibFilter {
   /// A part of the result, or null if there is none for now. With [flush], none
   /// is held back. With [end], no more data comes.
   List<int>? processed({bool flush = true, bool end = false});
+}
+
+Bytes? _dictionaryOf(List<int>? dictionary) {
+  if (dictionary == null) return null;
+  final (bytes, start) = _memoryOf(
+    _bytesFrom(dictionary, 0, dictionary.length),
+  );
+  return Bytes(dictionary.length)..copy(0, bytes, start, dictionary.length);
+}
+
+final class _CompressingFilter(final Compressor _compressor)
+    implements RawZLibFilter {
+  @override
+  void process(List<int> data, int start, int end) {
+    RangeError.checkValidRange(start, end, data.length);
+    final (bytes, from) = _memoryOf(_bytesFrom(data, start, end));
+    _compressor.add(bytes, from, from + end - start);
+  }
+
+  @override
+  List<int>? processed({bool flush = true, bool end = false}) {
+    final part = _compressor.next(isComplete: flush, isLast: end);
+    return part == null ? null : listOf(part, part.length) as Uint8List;
+  }
+}
+
+final class _DecompressingFilter(final Decompressor _decompressor)
+    implements RawZLibFilter {
+  @override
+  void process(List<int> data, int start, int end) {
+    RangeError.checkValidRange(start, end, data.length);
+    final (bytes, from) = _memoryOf(_bytesFrom(data, start, end));
+    _decompressor.add(bytes, from, from + end - start);
+  }
+
+  @override
+  List<int>? processed({bool flush = true, bool end = false}) {
+    final part = _decompressor.next(isLast: end);
+    return part == null ? null : listOf(part, part.length) as Uint8List;
+  }
 }
 
 List<int> _filtered(RawZLibFilter filter, List<int> data) {

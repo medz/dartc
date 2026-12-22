@@ -7,6 +7,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dartc_libraries/bytes.dart';
+import 'package:dartc_libraries/compression/compression.dart';
 import 'package:dartc_libraries/event_loop.dart';
 import 'package:dartc_libraries/primitives.dart' hide isMacOS;
 import 'package:dartc_libraries/system/c_string.dart';
