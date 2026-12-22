@@ -1030,6 +1030,28 @@ index 0d58c1319041a02c2e56655bb042f110c9fb5471..dceb37a78dd1b5b69c1fc8102f0f22d0
          'extendedType',
          nodeForTesting: nodeForTesting,
        );
+diff --git a/lib/src/dart/resolver/increment_or_decrement_resolver.dart b/lib/src/dart/resolver/increment_or_decrement_resolver.dart
+index d47430696086421d4d407209d238526366ca0492..24ce1454ab238c30cd59906e886b90e94ec78acb 100644
+--- a/lib/src/dart/resolver/increment_or_decrement_resolver.dart
++++ b/lib/src/dart/resolver/increment_or_decrement_resolver.dart
+@@ -4,6 +4,7 @@
+ 
+ import 'package:_fe_analyzer_shared/src/types/shared_type.dart';
+ import 'package:analyzer/dart/element/element.dart';
++import 'package:analyzer/dart/element/nullability_suffix.dart';
+ import 'package:analyzer/dart/element/type.dart';
+ import 'package:analyzer/src/dart/ast/ast.dart';
+ import 'package:analyzer/src/dart/element/element.dart';
+@@ -245,7 +246,8 @@ class IncrementOrDecrementResolver {
+       operatorResultType = DynamicTypeImpl.instance;
+     } else if (isPrefix && readType is InvalidType) {
+       operatorResultType = InvalidTypeImpl.instance;
+-    } else if (readType.isDartCoreInt) {
++    } else if (readType.isDartCoreInt &&
++        readType.nullabilitySuffix == NullabilitySuffix.none) {
+       operatorResultType = isPrefix ? _typeProvider.intType : readType;
+     } else {
+       // TODO(scheglov): Review why a missing operator element produces an
 diff --git a/lib/src/dart/resolver/scope_analyzer.dart b/lib/src/dart/resolver/scope_analyzer.dart
 index 4a21d0aa42d2f52b062c265da9bd5183a7838535..030b1de205d7c472d6afe9543b3286ef5e275496 100644
 --- a/lib/src/dart/resolver/scope_analyzer.dart

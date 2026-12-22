@@ -16,6 +16,13 @@ extension on String? {
   String get orNone => this ?? 'none';
 }
 
+extension on int? {
+  int? operator +(int n) => switch (this) {
+    final value? => value + n,
+    null => null,
+  };
+}
+
 extension Pairs on (int, int) {
   int get sum => $1 + $2;
   (int, int) flip() => ($2, $1);
@@ -93,6 +100,9 @@ void main(List<String> args) {
   String? s = n > 3 ? 'some' : null;
   print(s.orNone);
   print('${(n, 4).sum} ${(n, 4).flip().$1}');
+  // `++i` has the type that the operator returns.
+  int? i = n > 3 ? n : null;
+  print('${++i} $i');
   final box = Box(n);
   box.next = 9;
   print('${box.next} ${box.value}');
