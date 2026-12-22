@@ -51,8 +51,6 @@ extension on _Lowering {
     switch (call.target) {
       case checkCallbackThread:
         return _checkOwner();
-      case callbackStorage:
-        return DataAddress(callbackScalars);
       case resumeNative:
         return StoreWord(
           _add(DataAddress(suspendedFrames)),

@@ -109,7 +109,6 @@ const libraryServices = {
   callbackKeepsAlive: 1,
   keepCallbackAlive: 2,
   callbackContext: 1,
-  callbackStorage: 0,
   checkCallbackThread: 0,
   postCallback: 2,
 };

@@ -3,7 +3,6 @@ part of '../dartc_driver.dart';
 typedef _Callbacks = ({
   CallbackThread thread,
   int count,
-  int words,
   ({Declaration sender, Declaration body})? single,
 });
 
@@ -24,7 +23,6 @@ extension on _Callbacks {
   Map<String, int> storage(Set<String> called) => {
     if (called.contains(suspendedFrames)) suspendedFrames: 8,
     if (called.contains(callbackRoots)) callbackRoots: count * 8,
-    if (called.contains(callbackScalars)) callbackScalars: words * 8,
     if (called.contains(_serviceSymbol(openCallback)))
       callbackState: callbackBytes(count)
     else if (called.contains(callbackState))
@@ -62,7 +60,7 @@ extension on _Codegen {
         ? maxUtf8Argument(bodies.values, consoleLine, 0)
         : null;
     if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
-    _batchCallback(root, bodies, callbacks);
+    _batchCallback(bodies, callbacks);
     final grant = simplifies && !collectsAlways && heap.isNotEmpty
         ? InitialGrant(root, symbols[root]!)
         : null;
@@ -123,15 +121,11 @@ extension on _Codegen {
 
   /// A listener's body takes a whole batch of messages at a time.
   void _batchCallback(
-    Declaration root,
     Map<Declaration, MirFunction> bodies,
     _Callbacks callbacks,
   ) {
     if (callbacks.single?.body case final body?) {
-      final batch = deliverBatch(bodies[body]!);
-      bodies[body] = simplifies && callbacks.count == 1
-          ? promoteListenerCaptures(batch, root, bodies, maxValues: _maxInlined)
-          : batch;
+      bodies[body] = deliverBatch(bodies[body]!);
     }
   }
 }

@@ -5,7 +5,9 @@ import 'package:analyzer/dart/analysis/results.dart' show ResolvedLibraryResult;
 import 'package:analyzer/dart/analysis/session.dart' show AnalysisSession;
 import 'package:analyzer/dart/ast/ast.dart'
     hide Declaration, NullLiteral, StringLiteral, FunctionReference;
-import 'package:analyzer/dart/ast/ast.dart' as ast show NullLiteral;
+import 'package:analyzer/dart/ast/ast.dart'
+    as ast
+    show FunctionReference, NullLiteral;
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/constant/value.dart' show DartObject;
 import 'package:analyzer/dart/element/element.dart';
@@ -66,7 +68,11 @@ part 'src/asserts.dart';
 Declaration declarationOf(ExecutableElement element) {
   if (element is LocalFunctionElement) {
     final owner = _localOwner(element);
-    final parent = declarationOf(owner);
+    final parent = declarationOf(
+      owner is PropertyInducingElement
+          ? owner.getter!
+          : owner as ExecutableElement,
+    );
     return (
       library: parent.library,
       name: '${parent.name}.closure@${element.firstFragment.offset}',
@@ -114,7 +120,6 @@ final class LibraryMir(
   /// The class tags of their calls.
   final _activationTags = <Declaration, int>{};
   int get callbackCount => _callbacks.length;
-  int get callbackWords => _closures.plan(_Routine(entry!)).size;
   ({Declaration sender, Declaration body})? get singleListener {
     final action = _callbacks.values.where((c) => c.listener).singleOrNull;
     return action == null ? null : (sender: action.pointer, body: action.body);
@@ -253,6 +258,7 @@ final class LibraryMir(
     _records.length,
     _objects.created.length,
     readsTraces,
+    _closures.opened.length,
   );
 
   /// Deferred functions cover all classes once the queue is empty. Building
@@ -261,7 +267,7 @@ final class LibraryMir(
   Stream<MirFunction> _buildPending([
     Set<ExecutableElement> exports = const {},
   ]) async* {
-    final needed = <Declaration>{};
+    final called = <Declaration>{};
     while (true) {
       while (_pending.isNotEmpty) {
         final (id, routine, types) = _pending.removeFirst();
@@ -271,15 +277,18 @@ final class LibraryMir(
         final exported = exports.contains(routine.element);
         final body = _build(routine, id, types, exported);
         if (body == null) continue;
-        needed.addAll(body.callees.where(_deferred.containsKey));
+        called.addAll(body.callees);
         yield body;
       }
-      final domain = _domain, count = needed.length;
-      final built = [for (final id in needed) ?_complete(id)];
+      final domain = _domain, count = called.length;
+      final built = [
+        for (final id in called.where(_deferred.containsKey).toList())
+          ?_complete(id),
+      ];
       for (final body in built) {
-        needed.addAll(body.callees.where(_deferred.containsKey));
+        called.addAll(body.callees);
       }
-      if (_pending.isEmpty && domain == _domain && count == needed.length) {
+      if (_pending.isEmpty && domain == _domain && count == called.length) {
         yield* Stream.fromIterable(built);
         for (final action in _callbacks.values) {
           if (action.listener) yield action.sender();

@@ -241,7 +241,6 @@ final class ObjectPlan(
             ? .linuxHost
             : .linuxKernel,
         count: _mir.callbackCount,
-        words: _mir.callbackWords,
         single: single ? listener : null,
       ),
       bindings: _bindingLayout(selected.values),

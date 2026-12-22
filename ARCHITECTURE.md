@@ -192,7 +192,7 @@ passes the old binding. If the right operand always throws, that edge
 alone supplies the result, false for `&&` and true for `||`.
 Each throw passes the bindings at that point to its handler. If checking
 the right operand of an assignment throws, the previous binding survives.
-Only a closure that shares a variable needs a capture slot.
+Only a variable that a closure shares and something writes later lives in a box.
 
 A throw inside a try statement of the same body is a jump to the first
 [clause that accepts it](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19264-L19286).
@@ -205,8 +205,8 @@ locals written in the statement. Fallthrough and an unlabelled `continue`
 pass their current values to the update. An update that throws has no
 back edge. The loop can still exit at its test. The next test uses fresh values
 ([For loop, lines 18471–18530](third_party/language/specification/dartLangSpec.tex#L18471)).
-The builder refuses a captured counter that would need a new cell per
-iteration. Each back edge returns to a dominating header. An argument
+A counter that a closure shares gets a new box before the update.
+Each back edge returns to a dominating header. An argument
 known only on initial entry cannot fold the test on the next iteration.
 In contrast, a binding known to have completed before the first test
 stays bound on every later trip through the same header.
@@ -394,19 +394,20 @@ kind what code that knows it does. What a class has no code for goes to its
 constant, one for each normal form.
 [Native dispatch and C callers](https://github.com/medz/dartc/pull/331)
 
-A [function literal](third_party/language/specification/dartLangSpec.tex#L12195)
-without a captured environment uses the target identity and a zero context.
-[Function equality](src/sdk/std/lib/core/function.dart#L195-L213) permits
-reusing a value across evaluations when the behavior is indistinguishable.
-The target still distinguishes different bodies. The empty context occupies
-no storage in the caller. A literal can share mutable integer cells with its enclosing
-activation and with its siblings. A factory returning a local literal writes
-those cells into storage supplied by the caller. A known function takes its
-context directly. A choice between functions carries a target tag with the
-context. Extracted methods use the receiver as their context. A call binds
-arguments to the selected declaration after evaluating them in source order.
-The same binding operation implements `Function.apply` on literal argument
-collections.
+A [function](pub/dartc_frontend/lib/src/function_values.dart) as a value is
+an object. Its tag names the code and its fields hold what the code captures.
+It copies a variable that nothing writes after the capture and shares a box for
+any other. An extracted method holds its receiver. A function that captures
+nothing is a constant, so naming it twice gives the same object. The object is
+the first argument of its code. A call binds arguments to the selected
+declaration after evaluating them in source order.
+
+The front end knows the possible targets of most values and calls them
+directly. Where a value is known by its type alone, a function built last
+branches on the tags of all targets that got such a type.
+A member read through a wider type argument gives a function type that promises
+only what every type argument allows. So each target checks what it takes, at
+the call. [Decision](https://github.com/medz/dartc/issues/425)
 [Capture lifetimes, dispatch and native measurements](https://github.com/medz/dartc/pull/333)
 
 ### General Dart values
@@ -1130,10 +1131,7 @@ stack before calling any host startup code. The ticket operation uses LDADDAL wh
 and exclusive loads and stores otherwise.
 
 A [single destination](test/callbacks/batch.dart) omits the code address.
-After two header words, a block holds 30 payloads on Darwin or 510 on Linux. When only
-the command entry and its listener can reach the
-scalar captures, the owner can keep updates in registers through a
-detached block. The next block sees the values written at its exit.
+After two header words, a block holds 30 payloads on Darwin or 510 on Linux.
 A pointer in the payload still belongs to the
 caller until delivery completes. The [example](test/callbacks/listener.dart)
 arranges to free it in the receiving callback. The sender never reads the
@@ -1143,8 +1141,7 @@ across a C call. Its owner can drain the queue only after returning from C.
 [`close`](src/sdk/std/lib/ffi/ffi.dart#L502-L530) removes the keep-alive
 contribution once, including inside the callback. With one registration
 site, its low flag bit is the entire keep-alive count. The [owner](pub/dartc_runtime/lib/src/callbacks.dart)
-keeps the listener environment of the single activation of `main` through
-the last drain. Closing a handle cannot clear a context needed by a
+keeps the function of each listener through the last drain. Closing a handle cannot clear a context needed by a
 detached batch or a sender paused at entry.
 
 The sender's ticket starts the [send](src/sdk/std/lib/isolate/isolate.dart#L895-L899).
@@ -1193,8 +1190,8 @@ An older object that acquires a young reference enters the remembered set
 through the [store barrier](pub/dartc_runtime/lib/src/barrier.dart).
 
 A [captured](pub/dartc_frontend/lib/src/closures.dart) general variable
-shares one field with all readers and writers of the binding. Its context
-has a descriptor for the traced slots. A raw integer, boolean or double in
+shares one box with all readers and writers of the binding. The box has a
+descriptor for the traced slots. A raw integer, boolean or double in
 a scalar slot is never a root. A general slot is a candidate even when its
 current contents are immediate. The [arena test](pub/dartc_runtime/lib/src/access.dart)
 rotates the unsigned byte distance by three before comparing word indices.

@@ -28,7 +28,6 @@ LirFunction nativeExit() {
 
 const callbackState = 'dartc.callbacks';
 const callbackRoots = 'dartc.callbackRoots';
-const callbackScalars = 'dartc.callbackScalars';
 const callbackInbox = 'dartc.inbox';
 const currentThread = (library: 'libc', name: 'pthread_self');
 const sameThread = (library: 'libc', name: 'pthread_equal');

@@ -276,7 +276,7 @@ extension on _Builder {
           final SetterElement setter => _Place(
             setter.formalParameters.single.type,
             () => throw const _OutsideSlice(),
-            (value) => _field(_this, null, setter, value),
+            (value) => _field(_this!, null, setter, value),
           ),
           _ => throw const _OutsideSlice(),
         };

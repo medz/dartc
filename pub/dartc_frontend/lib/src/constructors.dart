@@ -137,19 +137,14 @@ extension on _Builder {
 
   /// Reads source of [inner] while [run] does.
   T _within<T>(_Scope inner, T Function() run) {
-    final outer = (routine, scope), contexts = (_context, _enclosingContext);
+    final outer = (routine, scope);
     scope = inner;
-    if (inner is _Routine) {
-      routine = inner;
-      _context = _enclosingContext = null;
-    }
+    if (inner is _Routine) routine = inner;
     try {
       return run();
     } finally {
       routine = outer.$1;
       scope = outer.$2;
-      _context = contexts.$1;
-      _enclosingContext = contexts.$2;
     }
   }
 
@@ -161,10 +156,7 @@ extension on _Builder {
     final c = target.element as ConstructorElement;
     final source = sources._declarations.constructors[c];
     if (c.isExternal) throw const _OutsideSlice();
-    final plan = closures.plan(target);
-    if (plan.slots.isNotEmpty) {
-      _bindContext(plan, _context = _newContext(plan));
-    }
+    closures.plan(c);
     for (final (i, p) in c.formalParameters.indexed) {
       _initialize(p, args[i]);
     }
@@ -197,10 +189,9 @@ extension on _Builder {
     }
     if (source?.body case BlockFunctionBody(:final block)
         when block.statements.isNotEmpty) {
-      final words = [for (final p in _bodyParameters(target)) _readVariable(p)];
-      final context = _contextArgument(plan);
+      final words = [for (final p in _bodyParameters(target)) _locals[p]!];
       parts.bodies.add(
-        (object) => _staticCall(target.body, [object, ...words, ?context]),
+        (object) => _staticCall(target.body, [object, ...words]),
       );
     }
   }
@@ -251,6 +242,7 @@ extension on _Builder {
         in sources._declarations.fields[e] ?? const <VariableDeclaration>[]) {
       final field = v.declaredFragment!.element as FieldElement;
       if (v.initializer case final init? when !field.isLate) {
+        closures.plan(field);
         _building(init, () => _assignField(parts, field, init));
       }
     }
@@ -298,13 +290,10 @@ extension on _Builder {
   MirFunction constructorBody(Declaration id, List<_Kind> types) {
     final values = _begin(types);
     _receive(values.first);
-    final plan = closures.plan(routine);
-    if (plan.slots.isNotEmpty) {
-      final index = types.last;
-      _bindContext(plan, _context = values[types.indexOf(index)].word);
-    }
+    closures.plan(element);
     for (final (i, p) in _bodyParameters(routine).indexed) {
-      _initialize(p, values[i + 1]);
+      final value = values[i + 1];
+      value.kind is _Box ? _bind(p, value) : _initialize(p, value);
     }
     final body =
         sources._declarations.constructors[element]!.body as BlockFunctionBody;
@@ -312,23 +301,14 @@ extension on _Builder {
     return _finish(id);
   }
 
-  _Typed? _contextArgument(_CapturePlan plan) => switch (_context) {
-    final area? when plan.slots.isNotEmpty => .of(
-      plan.traced ? _Value.heapContext : _Value.context,
-      area,
-    ),
-    _ => null,
-  };
-
-  /// A captured parameter is in the context already.
+  /// The parameters that the body names. A shared one stays shared.
   List<FormalParameterElement> _bodyParameters(_Routine target) {
     final named = _names(
       sources._declarations.constructors[target.element]!.body!,
     );
-    final captured = closures.plan(target).slots;
     return [
       for (final p in target.element.formalParameters)
-        if (named.contains(p) && !captured.containsKey(p)) p,
+        if (named.contains(p)) p,
     ];
   }
 }

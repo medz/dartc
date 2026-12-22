@@ -294,7 +294,7 @@ extension on _Builder {
       );
     }
     if (a is _Functions && b is _Functions) {
-      return _functionEquals(a, left.word, b, right.word);
+      return _functionEquals(left, right);
     }
     if (a == _Value.nativeLibrary && b == _Value.nativeLibrary) {
       return _define(

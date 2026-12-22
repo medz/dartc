@@ -15,10 +15,12 @@ extension on _Builder {
       throw const _OutsideSlice();
     }
     switch (resolved) {
-      case LocalFunctionElement(typeParameters: []):
+      case LocalFunctionElement():
         return _callFunction(
           _functionValue(node.methodName),
           _arguments(node.argumentList),
+          node.staticType!,
+          types: node.typeArgumentTypes ?? const [],
         );
       case final TopLevelFunctionElement function when _directReceiver(target):
         return _call(function, node.argumentList, node.typeArgumentTypes);
@@ -83,6 +85,8 @@ extension on _Builder {
         return _callFunction(
           receiver,
           _arguments(list),
+          node.staticType!,
+          types: node.typeArgumentTypes ?? const [],
           dynamicCall: type is! FunctionType,
         );
       case final _WeakHandle kind:
@@ -113,7 +117,10 @@ extension on _Builder {
       receiver,
       _message(.method, name, call.typeArgumentTypes),
       args,
-      result,
+      switch (resolved?.baseElement) {
+        final ExecutableElement base => _seen(result, base, base.returnType),
+        _ => result,
+      },
       after: _after(call.target),
     );
   }
@@ -128,7 +135,7 @@ extension on _Builder {
   /// The class after which a call with [receiver] looks for its member, or
   /// null for any but a super call.
   InterfaceElement? _after(Expression? receiver) => receiver is SuperExpression
-      ? element.enclosingElement as InterfaceElement
+      ? _rootOf(element).enclosingElement as InterfaceElement
       : null;
 
   /// Calls the member that the class of [receiver] has for [message], which
@@ -144,6 +151,10 @@ extension on _Builder {
     final kind = receiver.kind;
     if (kind case _Record(nullable: false)) {
       return _recordCall(receiver, message, args) ??
+          (throw const _OutsideSlice());
+    }
+    if (kind case _Functions(nullable: false)) {
+      return _functionMember(receiver, message, args) ??
           (throw const _OutsideSlice());
     }
     if (kind != _Value.nullValue && _isNull(receiver) != null) {
@@ -180,7 +191,7 @@ extension on _Builder {
     InterfaceElement? after,
   ) {
     final kind = receiver.kind as _Instances;
-    if (result == null || result is _Functions) {
+    if (result == null) {
       throw const _OutsideSlice();
     }
     final values = [receiver, for (final a in args) a.value];
@@ -327,7 +338,11 @@ extension on _Builder {
     receiver,
     _message(value == null ? .getter : .setter, resolved.name!),
     [if (value != null) (name: null, value: value)],
-    resolved.returnType,
+    _seen(
+      resolved.returnType,
+      resolved.baseElement,
+      resolved.baseElement.returnType,
+    ),
     after: _after(source),
   );
 

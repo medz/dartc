@@ -20,8 +20,9 @@ extension on _Builder {
         if (!exits) _lastUses(start);
         _retained?.length = start;
         return exits;
-      case FunctionDeclarationStatement() when executable:
-        // A local function uses this activation's context at each reference.
+      case FunctionDeclarationStatement(:final functionDeclaration):
+        final function = functionDeclaration.declaredFragment!.element;
+        _locals[function] = _closure(function as LocalFunctionElement);
         return false;
       case VariableDeclarationStatement(:final variables):
         _declare(variables);

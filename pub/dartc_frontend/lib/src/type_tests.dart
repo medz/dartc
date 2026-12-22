@@ -41,14 +41,47 @@ extension on _Builder {
         return orNull(provider.boolType);
       case _Record():
         return _isRecord(value, kind, type);
-      // A function is an instance of its function type and Function only.
-      case _Functions() when type is! FunctionType:
+      case _Functions():
+        return _isFunction(value, kind, type);
       case _Storage():
         return _literal(0);
       default:
         if (_coreType(kind) == null) throw const _OutsideSlice();
         return _literal(0);
     }
+  }
+
+  /// A function is an instance of its function type and its supertypes only.
+  ValueId _isFunction(_Typed value, _Functions kind, DartType type) {
+    if (kind.nullable) {
+      return _choose(
+        _define(IsNull(value.word)),
+        () => _flag(library.typeSystem.isNullable(type)),
+        () => _boolean(_isFunction(value, kind.nonNull, type)),
+      ).word;
+    }
+    if (type is! FunctionType && !type.isDartCoreFunction) return _literal(0);
+    ValueId matches(_Builder f, ValueId object) {
+      final targets = f._targetsOf(kind);
+      return f
+          ._matchTags(
+            [for (final t in targets) t.tag],
+            () => f._define(ClassTag(object)),
+            {
+              for (final t in targets)
+                if (library.typeSystem.isSubtypeOf(t.type, type)) t.tag,
+            },
+          )
+          .word;
+    }
+
+    if (!kind.isOpen) return matches(this, value.word);
+    return _defer(
+      (library: 'dartc:types', name: '${kind.key} is ${_typeKey(type)}'),
+      [value],
+      _Value.boolean,
+      (f, words) => f._boolean(matches(f, words.single.word)),
+    ).word;
   }
 
   /// An instance that can be of a class not known yet is tested by a
@@ -125,7 +158,8 @@ extension on _Builder {
   ValueId _isGeneral(ValueId value, DartType type) {
     if (type.isDartCoreObject) return _define(_isZero(_define(IsNull(value))));
     if (type is RecordType) return _isBoxed(value, type);
-    if (type is! InterfaceType && type is! NeverType) {
+    final function = type is FunctionType || type.isDartCoreFunction;
+    if (type is! InterfaceType && type is! NeverType && !function) {
       throw const _OutsideSlice();
     }
     // [FutureOr](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21931-L21957)
@@ -139,8 +173,9 @@ extension on _Builder {
         _hasType(self, library.typeProvider.futureType(own)),
       ].reduce((a, b) => _define(IntOr(a, b)));
     }
-    if (type is! InterfaceType ||
-        !type.isDartCoreRecord && !objects.isOpen(type.element)) {
+    if (!function &&
+        (type is! InterfaceType ||
+            !type.isDartCoreRecord && !objects.isOpen(type.element))) {
       return _isOneOf(value, type, objects.declared(type)?.classes ?? const []);
     }
     return _defer(
@@ -148,7 +183,11 @@ extension on _Builder {
       [.of(_Value.managed, value)],
       _Value.boolean,
       (f, words) => f._boolean(
-        f._isOneOf(words.single.word, type, f.objects.within(_plain(type))),
+        f._isOneOf(
+          words.single.word,
+          type,
+          function ? const [] : f.objects.within(_plain(type as InterfaceType)),
+        ),
       ),
     ).word;
   }
@@ -166,6 +205,8 @@ extension on _Builder {
       if (fits(provider.boolType)) tags.boolean,
       if (fits(provider.stringType)) ...[tags.narrow, tags.wide],
       if (type.isDartCoreRecord) ...sources._records.values.map((r) => r.tag),
+      for (final t in sources._closures.opened)
+        if (fits(t.type)) t.tag,
       for (final c in classes) c.tag,
     ];
     if (accepted.isEmpty) return _literal(0);

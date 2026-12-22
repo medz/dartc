@@ -10,7 +10,9 @@ sealed class _Scope(
   /// [type] without type parameters or extension types, which are types of
   /// the source only.
   DartType resolve(DartType type) =>
-      (types.isEmpty ? type : substitute(type, parameters, types))
+      (types.isEmpty
+              ? type
+              : substitute(type, parameters.sublist(0, types.length), types))
           .extensionTypeErasure;
 }
 
@@ -36,14 +38,23 @@ final class _Routine(
 ]) extends _Scope {
   this : super(_parametersOf(element), types, element.library);
 
-  static List<TypeParameterElement> _parametersOf(ExecutableElement e) => [
+  static List<TypeParameterElement> _parametersOf(Element e) => [
     if (e is LocalFunctionElement)
       ..._parametersOf(_localOwner(e))
     else if (e.enclosingElement case final InstanceElement owner
-        when !e.isStatic || e is ConstructorElement)
+        when e is ConstructorElement || !_isStatic(e))
       ...owner.typeParameters,
-    ...e.typeParameters,
+    if (e is ExecutableElement) ...e.typeParameters,
   ];
+
+  static bool _isStatic(Element e) => switch (e) {
+    ExecutableElement(:final isStatic) ||
+    FieldElement(:final isStatic) => isStatic,
+    _ => true,
+  };
+
+  /// Whether this still has type parameters of its own.
+  bool get isGeneric => types.length < _parametersOf(element).length;
 
   bool get hasReceiver =>
       isBody || element is! ConstructorElement && _hasReceiver(element);
@@ -54,12 +65,6 @@ final class _Routine(
   DartType get returnType => resolve(element.returnType);
 
   DartType typeOf(FormalParameterElement parameter) => resolve(parameter.type);
-
-  /// The function around a local one.
-  _Routine get outer {
-    final owner = _localOwner(element as LocalFunctionElement);
-    return _Routine(owner, types.sublist(0, _parametersOf(owner).length));
-  }
 
   /// The libraries whose source the code of this function reads. An object
   /// gets its fields from every class that it extends.

@@ -298,67 +298,6 @@ Map<ValueId, int?> _dissolvable(MirFunction body) {
 
 typedef _Slot = (ValueId, int);
 
-/// Only the owner runs the sole listener, after [root] has returned. The
-/// sender can append more messages but cannot enter this batch. If neither
-/// activation exposes the scalar area, only the next batch needs its stores.
-/// [batch] wraps the original listener in [bodies] with a separate entry
-/// and a single return after the loop.
-MirFunction promoteListenerCaptures(
-  MirFunction batch,
-  Declaration root,
-  Map<Declaration, MirFunction> bodies, {
-  required int maxValues,
-}) {
-  ValueId? area;
-  final slots = <int>{}, written = <int>{};
-  for (final f in bodies.values) {
-    if (!f.callees.contains(callbackStorage)) continue;
-    final listener = f.declaration == batch.declaration;
-    if (!listener && f.declaration != root) return batch;
-    final address = [
-      for (final b in f.blocks)
-        for (final (id, op) in b.definitions)
-          if (op is StaticCall && op.target == callbackStorage) id,
-    ].singleOrNull;
-    if (address == null) return batch;
-    if (listener) area = address;
-    for (final b in f.blocks) {
-      for (final (_, op) in b.definitions) {
-        switch (op) {
-          case ReadCell(:final slot, :final area) when area == address:
-            if (listener) slots.add(slot);
-          case WriteCell(:final slot, :final area, :final value)
-              when area == address && value != address:
-            if (listener) {
-              slots.add(slot);
-              written.add(slot);
-            }
-          default:
-            if (op.inputs.contains(address)) return batch;
-        }
-      }
-      if (b.end.inputs.contains(address)) return batch;
-    }
-  }
-  final exit = batch.blocks.where((b) => b.end is Return).singleOrNull;
-  if (area == null || exit == null || written.isEmpty) return batch;
-  final flow = _CaptureFlow(batch, {area});
-  final entry = batch.blocks.first.id;
-  final initial = flow.stores[entry] = {};
-  final load = flow.extra[entry] = [(area, StaticCall(callbackStorage, []))];
-  final save = flow.extra[exit.id] = [];
-  for (final slot in slots) {
-    final key = (area, slot);
-    final value = initial[key] = ValueId(flow.next++);
-    load.add((value, ReadCell(area, slot)));
-    if (written.contains(slot)) {
-      final last = flow.input(exit.id, key);
-      save.add((ValueId(flow.next++), WriteCell(area, slot, last)));
-    }
-  }
-  return flow.promote(maxValues);
-}
-
 final class _CaptureFlow(
   final MirFunction body,
   final Set<ValueId> locals, {

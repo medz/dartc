@@ -126,7 +126,7 @@ extension on _Builder {
 }
 
 /// How a stack trace names [element], or nothing for what records the trace.
-String _label(ExecutableElement element) {
+String _label(Element element) {
   final owner = element.enclosingElement;
   return switch (element) {
     LocalFunctionElement(:final name) =>

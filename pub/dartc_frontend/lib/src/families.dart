@@ -46,6 +46,14 @@ extension on _Builder {
     for (final r in sources._records.values) {
       on([r.tag], objects.core(types.recordType), () => _unbox(value, r.kind));
     }
+    final functions = _targetsOf(
+      _Functions(const [], type: types.functionType),
+    );
+    on(
+      [for (final t in functions) t.tag],
+      objects.core(types.functionType),
+      () => .of(_Functions(functions), value),
+    );
     on([tags.none], objects.core(types.nullType), () => _null);
     _end(_zero(_result));
   }
@@ -73,7 +81,7 @@ extension on _Builder {
     _Typed Function(_Builder f, _Typed single, List<_Argument> args) each, {
     bool Function(_Class type)? admits,
   }) {
-    if (!executable || result == null || result is _Functions) {
+    if (!executable || result == null) {
       throw const _OutsideSlice();
     }
     final way = admits == null ? 'dynamic' : result.key;
@@ -108,6 +116,9 @@ extension on _Builder {
     final kind = receiver.kind;
     if (kind case _Record(nullable: false)) {
       return _recordCall(receiver, message, args) ?? _absentMember();
+    }
+    if (kind case _Functions(nullable: false)) {
+      return _functionMember(receiver, message, args) ?? _absentMember();
     }
     final c = switch (kind) {
       _Instances(classes: [final single], types: [], nullable: false) => single,
@@ -154,22 +165,17 @@ extension on _Builder {
   /// [Actual type arguments](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13317-L13331)
   _Member _bounded(_Member member) {
     final (:routine, :field, :handler) = member;
+    return (routine: _withBounds(routine), field: field, handler: handler);
+  }
+
+  _Routine _withBounds(_Routine routine) {
     final parameters = routine.element.typeParameters;
-    if (parameters.isEmpty) return member;
-    final outer = routine.parameters.sublist(0, routine.types.length);
     final bounds = [
       for (final p in parameters)
-        if (p.bound case final bound?)
-          substitute(bound, outer, routine.types)
-        else
-          library.typeProvider.dynamicType,
+        routine.resolve(p.bound ?? library.typeProvider.dynamicType),
     ];
     if (bounds.any(_isOpen)) throw const _OutsideSlice();
-    return (
-      routine: _Routine(routine.element, [...routine.types, ...bounds]),
-      field: field,
-      handler: handler,
-    );
+    return _Routine(routine.element, [...routine.types, ...bounds]);
   }
 
   _Typed _dynamicRead(_Member getter, _Typed receiver) =>
@@ -202,7 +208,5 @@ extension on _Builder {
     _Typed value,
     List<_Argument> args, [
     List<DartType>? types,
-  ]) => value.kind is _Functions
-      ? _callFunction(value, args, dynamicCall: true)
-      : _dynamicSend(value, _message(.method, 'call', types), args);
+  ]) => _dynamicSend(value, _message(.method, 'call', types), args);
 }

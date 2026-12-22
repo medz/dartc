@@ -1,189 +1,379 @@
 part of '../dartc_frontend.dart';
 
-/// Function values: the code that an expression names, with its context.
+/// Function objects: the code that an expression names, with what it needs.
 extension on _Builder {
   _Closures get closures => sources._closures;
 
-  ValueId _newContext(_CapturePlan plan) {
-    if (plan.traced) {
-      return _define(
-        NewInstance(closures.environment(plan), plan.size, storage: .heap),
-      );
+  /// Binds what the local function under construction captured, which its
+  /// object holds.
+  void _captures(_Typed object) {
+    _locals[element] = object;
+    for (final (element: e, :kind, :slot) in closures.captures(routine)) {
+      final value = _inFields(object.word, kind, slot);
+      switch (e) {
+        case InstanceElement():
+          _receive(value);
+        case final VariableElement v:
+          _bind(v, value);
+        default:
+          _locals[e] = value;
+      }
     }
-    // One activation of main owns the scalar slots. A native listener
-    // may still need them when main's stack frame has gone away.
-    if (plan.owner == sources.entry && plan.native) {
-      return _define(StaticCall(callbackStorage, []));
-    }
-    return _define(NewCells(plan.size));
   }
 
-  void _contexts(List<_Typed> parameters) {
-    if (element is LocalFunctionElement) {
-      final plan = closures.plan(routine.outer);
-      final callback = _callback;
-      if (callback == null) {
-        _enclosingContext = parameters.first.word;
-      } else if (plan.slots.isNotEmpty) {
-        _enclosingContext = plan.traced
-            ? _define(
-                StaticCall(callbackContext, [
-                  _literal(callback.slot),
-                ], signature: const CallSignature(returnsReference: true)),
-              )
-            : _define(StaticCall(callbackStorage, []));
-      }
-      if (_enclosingContext case final area?) _bindContext(plan, area);
-    }
-    final plan = closures.plan(routine);
-    if (_result is _Functions) {
-      final index = element.formalParameters.length + routine.offset;
-      _context = parameters[index].word;
-    } else if (plan.slots.isNotEmpty) {
-      _context = _newContext(plan);
-    }
-    if (_context case final area?) _bindContext(plan, area);
-  }
+  /// The [kind] in the fields of an object from [slot] on.
+  _Typed _inFields(ValueId object, _Kind kind, int slot) => _Typed(kind, [
+    for (final (i, lane) in kind.lanes.indexed)
+      _define(ReadField(object, slot + i, reference: lane.traced)),
+  ]);
 
-  void _bindContext(_CapturePlan plan, ValueId area) {
-    for (final MapEntry(key: v, value: (:kind, :slot)) in plan.slots.entries) {
-      if (kind == null) {
-        at = plan.uses[v];
-        throw const _OutsideSlice();
-      }
-      _cells[v] = (kind: kind, area: area, slot: slot, heap: plan.traced);
-    }
-  }
+  /// The object that a native call of the function under construction finds
+  /// where it was registered.
+  _Typed _registeredObject(_Callback callback) => .of(
+    _Functions([closures.target(routine)]),
+    closures.captures(routine).isEmpty
+        ? _null.word
+        : _define(
+            StaticCall(callbackContext, [
+              _literal(callback.slot),
+            ], signature: const CallSignature(returnsReference: true)),
+          ),
+  );
 
   _Typed _functionValue(Expression node) {
     switch (node) {
       case ConstructorReference(:final constructorName):
-        final e = constructorName.element;
-        final alias = constructorName.type.type?.alias?.element;
+        final e = constructorName.element?.baseElement;
+        final type = node.staticType;
         if (e == null ||
-            !e.isGenerative ||
-            e.enclosingElement.typeParameters.isNotEmpty ||
-            alias?.typeParameters.isNotEmpty == true ||
+            type is! FunctionType ||
+            type.typeParameters.isNotEmpty ||
             !_directConstructor(constructorName)) {
           throw const _OutsideSlice();
         }
-        return _code(_Routine(e.baseElement));
+        final made = scope.resolve(type.returnType) as InterfaceType;
+        return _code(_constructor(e, made.typeArguments));
+      case ast.FunctionReference(:final function, :final typeArgumentTypes):
+        return _instantiated(_expression(function), typeArgumentTypes ?? []);
+      case ImplicitCallReference(
+        :final expression,
+        :final element,
+        :final typeArgumentTypes,
+      ):
+        final call = _property(
+          _expression(expression),
+          expression,
+          'call',
+          element,
+        );
+        return typeArgumentTypes.isEmpty
+            ? call
+            : _instantiated(call, typeArgumentTypes);
       case FunctionExpression(:final declaredFragment?):
-        final e = declaredFragment.element;
-        if (e is! LocalFunctionElement) throw const _OutsideSlice();
-        return _closure(e, _context);
+        return _closure(declaredFragment.element as LocalFunctionElement);
     }
     final (source, member) = _selection(node);
-    return switch (member.element) {
-      // Siblings and recursive calls share the enclosing activation.
-      // A native entry recovers it from registration instead of an argument.
-      final LocalFunctionElement e when _sibling(e) => _closure(
-        e,
-        _enclosingContext,
-      ),
-      final LocalFunctionElement e when _localOwner(e) == element => _closure(
-        e,
-        _context,
-      ),
-      final TopLevelFunctionElement e when _directReceiver(source) => _code(
-        _Routine(e),
-      ),
+    final types = switch (node) {
+      SimpleIdentifier(:final tearOffTypeArgumentTypes) ||
+      PrefixedIdentifier(
+        identifier: SimpleIdentifier(:final tearOffTypeArgumentTypes),
+      ) ||
+      PropertyAccess(
+        propertyName: SimpleIdentifier(:final tearOffTypeArgumentTypes),
+      ) => tearOffTypeArgumentTypes,
+      _ => null,
+    };
+    final function = switch (member.element) {
+      final LocalFunctionElement e =>
+        _locals[e] ?? (throw const _OutsideSlice()),
+      TopLevelFunctionElement() || MethodElement(isStatic: true)
+          when _staticSource(source) =>
+        _code(_Routine(member.element as ExecutableElement)),
       _ => throw const _OutsideSlice(),
     };
+    return types == null ? function : _instantiated(function, types);
   }
 
-  /// A function without a context. The target alone identifies it.
-  _Typed _code(_Routine e) =>
-      .of(_Functions([closures.target(e)]), _literal(0));
+  /// A function without a context. Naming it twice gives the same object.
+  _Typed _code(_Routine routine) =>
+      _functionObject(closures.target(routine), const []);
 
-  _Typed _closure(LocalFunctionElement e, ValueId? context) {
-    if (!closures.literals.containsKey(e)) throw const _OutsideSlice();
-    if (e.typeParameters.isNotEmpty) throw const _OutsideSlice();
-    final target = closures.target(_Routine(e, routine.types));
-    return .of(_Functions([target]), context ?? _literal(0));
+  /// A non-generic function from a generic one, which it holds unless the
+  /// types alone tell it from others.
+  /// [Instantiation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13725-L13760)
+  _Typed _instantiated(_Typed function, List<DartType> types) {
+    if (function.kind case _Functions(targets: [final generic])) {
+      final given = [...generic.routine.types, ...types.map(scope.resolve)];
+      final routine = _Routine(generic.element, given);
+      if (generic.bound != null) throw const _OutsideSlice();
+      return generic.element is LocalFunctionElement
+          ? _functionObject(closures.target(routine, function.kind), [function])
+          : _code(routine);
+    }
+    throw const _OutsideSlice();
   }
 
-  bool _sibling(LocalFunctionElement target) =>
-      element is LocalFunctionElement &&
-      _localOwner(target) == _localOwner(element as LocalFunctionElement);
+  /// What a native call of [e] has to find again, or null for nothing.
+  ValueId _registration(LocalFunctionElement e) {
+    final object = _locals[e] ?? _closure(e);
+    return closures.captures(_Routine(e, routine.types)).isEmpty
+        ? _null.word
+        : object.word;
+  }
 
-  /// A method read from its receiver, which becomes its context.
+  /// A closure copies what cannot change and shares the rest.
+  _Typed _closure(LocalFunctionElement e) {
+    closures.plan(e);
+    final target = closures.local(e, scope.types);
+    return _functionObject(target, [
+      for (final (:element, :kind, slot: _) in closures.captures(
+        target.routine,
+      ))
+        _as(
+          element is InstanceElement
+              ? _this!
+              : _locals[element] ?? (throw const _OutsideSlice()),
+          kind,
+        ),
+    ]);
+  }
+
+  /// A function object of [target] that holds [values]. One without any is a
+  /// constant. A library has no use for those, since it knows each target.
+  _Typed _functionObject(_Target target, List<_Typed> values) {
+    final kind = _Functions([target]);
+    final words = [
+      for (final value in values)
+        for (final (i, word) in value.lanes.indexed)
+          (word, traced: value.kind.lanes[i].traced),
+    ];
+    if (words.isEmpty) {
+      return .of(
+        kind,
+        executable
+            ? _define(
+                ConstantReference(sources._constants.add(target.tag, const [])),
+              )
+            : _null.word,
+      );
+    }
+    final object = _define(
+      NewInstance(
+        target.tag,
+        words.length,
+        storage: _storageFor([for (final v in values) ...v.kind.lanes]),
+      ),
+    );
+    for (final (i, (word, :traced)) in words.indexed) {
+      _define(WriteField(object, i, word, reference: traced));
+    }
+    return .of(kind, object);
+  }
+
+  /// A method read from its receiver, which the function object holds.
   _Typed _extracted(_Typed receiver, Expression? source, MethodElement method) {
+    final after = _after(source);
+    final message = _message(.method, method.name!);
     final kind = receiver.kind;
     if (kind is! _Instances ||
         kind.nullable ||
-        kind.types.isNotEmpty ||
         method.typeParameters.isNotEmpty) {
       throw const _OutsideSlice();
     }
-    _Target target(_Class c) => switch (c.member(
-      _message(.method, method.name!),
-      after: _after(source),
-    )) {
-      final member? => closures.target(member.routine, c),
-      null => throw const _OutsideSlice(),
-    };
-
-    final result = _functions(kind.classes.map(target));
-    if (result.targets.length == 1) return receiver.as(result);
-    return _selectTarget(
-      kind.classes,
-      receiver.word,
-      (c) => c.tag,
-      (c) => .of(result, _pack(target(c), receiver.word)),
-    );
+    if (kind.types.isNotEmpty) {
+      final base = method.baseElement;
+      final type = _declared(
+        _seen(method.type, base, sources._functionTypeOf(base)),
+      )!;
+      return _defer(
+        (
+          library: 'dartc:members',
+          name: '${kind.key}.${_messageKey(message, const [])} as a function',
+        ),
+        [receiver],
+        type,
+        (f, words) => f._methodOf(
+          words.single.as(_Instances(f.objects.all(kind))),
+          message,
+          after,
+        ),
+      );
+    }
+    return _methodOf(receiver, message, after);
   }
 
-  /// [value] where any of the targets of [to] can stand.
-  _Typed _asFunction(_Typed value, _Functions from, _Functions to) {
-    if (to.targets.isEmpty) return value;
-    if (!from.targets.every(to.targets.contains)) throw const _OutsideSlice();
-    return from.targets.length == 1 && to.targets.length > 1
-        ? .of(to, _pack(from.targets.single, value.word))
-        : value.as(to);
-  }
-
-  /// A packed closure traces its receiver or heap environment. Only raw
-  /// frame addresses can stay in an untraced, frame-local wrapper.
-  ValueId _pack(_Target target, ValueId context) {
-    final traced = _contextKind(target)?.lanes.single.traced ?? false;
-    if (traced) sources.layouts[target.tag] = const (strong: [0], weak: null);
-    final object = _define(
-      NewInstance(target.tag, 1, storage: traced ? .heap : .frame),
-    );
-    _define(WriteField(object, 0, context, reference: traced));
-    return object;
-  }
-
-  _Typed _selectTarget<T>(
-    List<T> choices,
-    ValueId value,
-    int Function(T) tag,
-    _Typed Function(T) emit,
-  ) => _selectByTag(
-    choices.length,
-    () => _define(ClassTag(value)),
-    (i) => tag(choices[i]),
-    (lo, hi) => lo + 1 == hi ? emit(choices[lo]) : null,
+  _Typed _methodOf(
+    _Typed receiver,
+    _Message message,
+    InterfaceElement? after,
+  ) => _dispatch(
+    receiver,
+    (c) => c.member(message, after: after) ?? (throw const _OutsideSlice()),
+    (member, self) => _boundMethod(member.routine, self),
   );
 
-  ValueId _functionEquals(
-    _Functions a,
-    ValueId left,
-    _Functions b,
-    ValueId right,
-  ) {
-    if (a.targets.isEmpty || b.targets.isEmpty) throw const _OutsideSlice();
-    if (!a.targets.any(b.targets.contains)) return _literal(0);
-    ValueId context(_Functions k, ValueId v) =>
-        k.targets.length == 1 ? v : _define(ReadField(v, 0));
-    ValueId tag(_Functions k, ValueId v) => k.targets.length == 1
-        ? _literal(k.targets.single.tag)
-        : _define(ClassTag(v));
-    final same = _define(WordEquals(context(a, left), context(b, right)));
-    if (a.targets.length == 1 && b.targets.length == 1) return same;
-    return _define(
-      IntMultiply(same, _define(WordEquals(tag(a, left), tag(b, right)))),
+  /// The same method has one target, whatever is known of its receiver.
+  _Typed _boundMethod(_Routine routine, _Typed receiver) {
+    if (routine.element.isExternal) throw const _OutsideSlice();
+    final kind = _receiverKind(routine);
+    return _functionObject(closures.target(routine, kind), [
+      _as(receiver, kind),
+    ]);
+  }
+
+  /// Forgets which functions [value] can be, or adds others.
+  _Typed _asFunction(_Typed value, _Functions from, _Functions to) {
+    if (to.isOpen) {
+      _opened(from);
+    } else if (from.isOpen || !from.targets.every(to.targets.contains)) {
+      throw const _OutsideSlice();
+    }
+    return value.as(to);
+  }
+
+  _Functions _joinFunctions(_Functions a, _Functions b) {
+    final nullable = a.nullable || b.nullable;
+    if (!a.isOpen && !b.isOpen) {
+      final targets = {...a.targets, ...b.targets}.toList()
+        ..sort((a, b) => a.tag.compareTo(b.tag));
+      return _Functions(targets, nullable: nullable);
+    }
+    final types = [
+      ?a.type,
+      ?b.type,
+      for (final t in [...a.targets, ...b.targets]) t.type,
+    ];
+    final system = library.typeSystem;
+    final type = types.reduce(system.leastUpperBound);
+    return _Functions(const [], type: type, nullable: nullable);
+  }
+
+  /// Calls through a type have to cover the functions of [kind] from now on.
+  void _opened(_Functions kind) {
+    if (!executable) throw const _OutsideSlice();
+    closures.opened.addAll(kind.targets);
+  }
+
+  /// A source promotion says more than Function, but never narrows a function
+  /// type. The value can come from a receiver with narrower type arguments.
+  _Functions _promotedFunction(_Functions kind, DartType type) {
+    final system = library.typeSystem;
+    final nullable = kind.nullable && !system.isNonNullable(type);
+    return type is FunctionType && kind.type is InterfaceType
+        ? _Functions(
+            const [],
+            type: system.promoteToNonNull(type),
+            nullable: nullable,
+          )
+        : kind._or(nullable: nullable);
+  }
+
+  /// The [type] that [member] gives, as far as the receiver's static type can
+  /// tell. Its type arguments can be narrower, so a function whose parameters
+  /// follow them can take less than [type] says.
+  /// [Binding actuals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13358-L13363)
+  DartType _seen(DartType type, ExecutableElement? member, DartType declared) {
+    final owner = member?.enclosingElement;
+    if (type is! FunctionType ||
+        owner is! InterfaceElement ||
+        owner.typeParameters.isEmpty) {
+      return type;
+    }
+    final least = substitute(declared, owner.typeParameters, [
+      for (final _ in owner.typeParameters) library.typeProvider.neverType,
+    ]);
+    return library.typeSystem.leastUpperBound(scope.resolve(type), least);
+  }
+
+  /// The functions that a value of [kind] can be, once all are known.
+  List<_Target> _targetsOf(_Functions kind) =>
+      !kind.isOpen
+            ? kind.targets
+            : [
+                for (final t in closures.opened)
+                  if (library.typeSystem.isSubtypeOf(t.type, kind.type!)) t,
+              ]
+        ..sort((a, b) => a.tag.compareTo(b.tag));
+
+  /// Two function objects are equal if they are the same one or bind the same
+  /// function to the same object.
+  ValueId _functionEquals(_Typed left, _Typed right) {
+    final a = left.kind as _Functions, b = right.kind as _Functions;
+    ValueId same() => _define(WordEquals(left.word, right.word));
+    if (!a.isOpen && !b.isOpen) {
+      final common = a.targets.where(b.targets.contains);
+      if (common.isEmpty && !(a.nullable && b.nullable)) return _literal(0);
+      if (common.every((t) => !t.comparesBound)) return same();
+    }
+    return _defer(
+      (library: 'dartc:functions', name: '${a.key} == ${b.key}'),
+      [left, right],
+      _Value.boolean,
+      (f, words) {
+        final targets = f
+            ._targetsOf(a)
+            .toSet()
+            .intersection(f._targetsOf(b).toSet());
+        return f._boundEquals(words.first.word, words.last.word, targets);
+      },
+    ).word;
+  }
+
+  /// Equal functions have the same hash code.
+  _Typed _functionHash(_Typed function) {
+    final kind = function.kind as _Functions;
+    if (kind.isOpen) {
+      return _defer(
+        (library: 'dartc:functions', name: '${kind.key}.hashCode'),
+        [function],
+        _Value.integer,
+        (f, words) =>
+            f._functionHash(words.single.as(_Functions(f._targetsOf(kind)))),
+      );
+    }
+    final targets = kind.targets;
+    if (targets.isEmpty) _unreachable();
+    return _selectByTag(
+      targets.length,
+      () => _define(ClassTag(function.word)),
+      (i) => targets[i].tag,
+      (lo, hi) {
+        final compares = targets[lo].comparesBound;
+        if (targets.getRange(lo, hi).any((t) => t.comparesBound != compares)) {
+          return null;
+        }
+        final own = compares
+            ? _define(ReadField(function.word, 0, reference: true))
+            : function.word;
+        return _integer(_define(IdentityHash(own)));
+      },
+    );
+  }
+
+  /// Whether two objects are the same function, where both can be null and
+  /// [targets] are the ones that both can have.
+  _Typed _boundEquals(ValueId a, ValueId b, Iterable<_Target> targets) {
+    final bound = [
+      for (final t in targets)
+        if (t.comparesBound) t.tag,
+    ];
+    _Typed same() => _boolean(_define(WordEquals(a, b)));
+    if (bound.isEmpty) return same();
+    return _choose(
+      _define(IntOr(_define(IsNull(a)), _define(IsNull(b)))),
+      same,
+      () {
+        final tag = _define(ClassTag(a));
+        final alike = _define(WordEquals(tag, _define(ClassTag(b))));
+        final known = bound
+            .map((t) => _define(WordEquals(tag, _literal(t))))
+            .reduce((x, y) => _define(IntOr(x, y)));
+        return _choose(_define(IntAnd(alike, known)), () {
+          final x = _define(ReadField(a, 0, reference: true));
+          final y = _define(ReadField(b, 0, reference: true));
+          return _boolean(_define(WordEquals(x, y)));
+        }, same);
+      },
     );
   }
 }

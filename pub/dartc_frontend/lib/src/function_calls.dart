@@ -46,7 +46,12 @@ extension on _Builder {
       default:
         final args = _arguments(node.argumentList);
         return type is FunctionType
-            ? _callFunction(function, args)
+            ? _callFunction(
+                function,
+                args,
+                node.staticType!,
+                types: node.typeArgumentTypes ?? const [],
+              )
             : _callValue(function, args, node.typeArgumentTypes);
     }
   }
@@ -119,49 +124,132 @@ extension on _Builder {
       p.hasDefaultValue ? _constant(p.computeConstantValue()) : _null;
 
   /// A [function object](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22484-L22488)
-  /// and its `call` method share a signature. The actual declaration
-  /// determines the result word, even when viewed through a wider type.
+  /// and its `call` method share a signature. The call gives a value of the
+  /// type [result].
   _Typed _callFunction(
     _Typed function,
-    List<_Argument> args, {
+    List<_Argument> args,
+    DartType result, {
+    List<DartType> types = const [],
     bool dynamicCall = false,
   }) {
     final kind = function.kind;
-    if (kind is! _Functions || kind.targets.isEmpty) {
-      throw const _OutsideSlice();
+    if (kind is! _Functions || kind.nullable) throw const _OutsideSlice();
+    types = [for (final t in types) scope.resolve(t)];
+    if (kind.isOpen) {
+      final given = _declared(result);
+      if (given == null) throw const _OutsideSlice();
+      final key = _messageKey(_message(.method, 'call', types), args);
+      return _defer(
+        (
+          library: 'dartc:functions',
+          name: '${kind.key}.$key${dynamicCall ? ' dynamic' : ''} ${given.key}',
+        ),
+        [function, for (final a in args) a.value],
+        given,
+        (f, words) => f._callTargets(
+          f._targetsOf(kind),
+          words.first.word,
+          [
+            for (final (i, a) in args.indexed)
+              (name: a.name, value: words[i + 1]),
+          ],
+          types,
+          dynamicCall,
+        ),
+      );
     }
-    return _selectTarget(kind.targets, function.word, (t) => t.tag, (t) {
-      final target = t.routine;
-      if (!sources._supports(target)) throw const _OutsideSlice();
-      final bound = _bindArguments(target, args, dynamicCall: dynamicCall);
-      if (t.element is ConstructorElement) return _instantiate(target, bound);
-      final context = _contextKind(t);
-      return _staticCall(target, [
-        if (context != null)
-          .of(
-            context,
-            kind.targets.length == 1
-                ? function.word
-                : _define(
-                    ReadField(
-                      function.word,
-                      0,
-                      reference: context.lanes.single.traced,
-                    ),
-                  ),
-          ),
-        ...bound,
-      ]);
-    });
+    return _callTargets(kind.targets, function.word, args, types, dynamicCall);
   }
 
-  /// What a function value carries besides its code, or null for nothing.
-  _Kind? _contextKind(_Target target) => switch (target) {
-    _Target(:final receiver?) => receiver.kind,
-    _Target(element: LocalFunctionElement(), :final routine) =>
-      closures.traced(routine) ? _Value.heapContext : _Value.context,
+  /// What a [function] itself has for [message].
+  _Typed? _functionMember(
+    _Typed function,
+    _Message message,
+    List<_Argument> args,
+  ) => switch ((message.access, message.name)) {
+    (.method, 'call') => _callFunction(
+      function,
+      args,
+      library.typeProvider.dynamicType,
+      types: message.types,
+      dynamicCall: true,
+    ),
+    (.getter, 'call') => function,
+    (.method, 'toString') when args.isEmpty => _stringOf(function),
+    (.getter, 'runtimeType') => _runtimeType(function),
+    (.getter, 'hashCode') => _functionHash(function),
+    (.method, '==') when args.length == 1 => _boolean(
+      _equality(function, args.single.value),
+    ),
     _ => null,
   };
+
+  _Typed _callTargets(
+    List<_Target> targets,
+    ValueId function,
+    List<_Argument> args,
+    List<DartType> types,
+    bool dynamicCall,
+  ) {
+    if (targets.isEmpty) _unreachable();
+    return _selectByTag(
+      targets.length,
+      () => _define(ClassTag(function)),
+      (i) => targets[i].tag,
+      (lo, hi) {
+        if (lo + 1 < hi) return null;
+        final t = targets[lo];
+        final code = dynamicCall
+            ? _dynamicTarget(t.routine, types)
+            : _Routine(t.element, [...t.routine.types, ...types]);
+        final self = switch (t.bound) {
+          final bound? => _inFields(function, bound, 0),
+          _ when t.element is LocalFunctionElement => _Typed.of(
+            _Functions([t]),
+            function,
+          ),
+          _ => null,
+        };
+        return _enterFunction(code, self, args, dynamicCall);
+      },
+    );
+  }
+
+  /// [routine] with the [types] of a call that no static type checked.
+  /// [Actual type arguments](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13317-L13349)
+  _Routine _dynamicTarget(_Routine routine, List<DartType> types) {
+    final parameters = [
+      if (routine.isGeneric) ...routine.element.typeParameters,
+    ];
+    if (types.isEmpty && parameters.isNotEmpty) return _withBounds(routine);
+    if (parameters.length != types.length) _absentMember();
+    final target = _Routine(routine.element, [...routine.types, ...types]);
+    for (final (i, p) in parameters.indexed) {
+      if (p.bound case final bound?
+          when !library.typeSystem.isSubtypeOf(
+            types[i],
+            target.resolve(bound),
+          )) {
+        _fail(.typeError);
+      }
+    }
+    return target;
+  }
+
+  /// Runs [target] on [self], what its function object is bound to.
+  _Typed _enterFunction(
+    _Routine target,
+    _Typed? self,
+    List<_Argument> args,
+    bool dynamicCall,
+  ) {
+    if (!sources._supports(target)) throw const _OutsideSlice();
+    final bound = _bindArguments(target, args, dynamicCall: dynamicCall);
+    return target.element is ConstructorElement
+        ? _instantiate(target, bound)
+        : _staticCall(target, [?self, ...bound]);
+  }
 
   _Typed _apply(MethodInvocation node) {
     final list = node.argumentList.arguments;
@@ -243,16 +331,6 @@ extension on _Builder {
   /// Calls [target] with one value for each of its parameters.
   _Typed _staticCall(_Routine target, List<_Typed> args) {
     final result = sources._resultOf(target);
-    if (result is _Functions) {
-      final plan = closures.plan(target);
-      args = [
-        ...args,
-        .of(
-          plan.traced ? _Value.heapContext : _Value.context,
-          _newContext(plan),
-        ),
-      ];
-    }
     final id = request(target, [for (final a in args) a.kind]);
     return _calling(id, args, result);
   }
@@ -282,19 +360,12 @@ extension on _Builder {
       final (x, y) = (_isNull(left), _isNull(right));
       return x == null || y == null ? _literal(0) : _define(IntAnd(x, y));
     }
-    if (a is _Functions &&
-        b is _Functions &&
-        [...a.targets, ...b.targets].every(
-          (t) =>
-              t.element is TopLevelFunctionElement ||
-              t.element is ConstructorElement,
-        )) {
-      return _functionEquals(a, left.word, b, right.word);
-    }
     if (_numbers(a) != null && _numbers(b) != null) {
       return _sameLanes(left, right);
     }
-    if (a is _Instances && b is _Instances || a == b && _comparesWords(a)) {
+    if (a is _Instances && b is _Instances ||
+        a is _Functions && b is _Functions ||
+        a == b && _comparesWords(a)) {
       return _define(WordEquals(left.word, right.word));
     }
     if (!executable) throw const _OutsideSlice();

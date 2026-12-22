@@ -10,7 +10,7 @@ extension on _Builder {
         type.element.name != 'Stopwatch' ||
         !type.element.library.isDartCore ||
         !v.isFinal ||
-        _cells.containsKey(v)) {
+        closures.captured.contains(v)) {
       return false;
     }
     final constructor = init is CascadeExpression ? init.target : init;

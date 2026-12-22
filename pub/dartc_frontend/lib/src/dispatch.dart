@@ -278,6 +278,9 @@ extension on _Builder {
         _exit(_flag(false));
       });
     }
+    for (final t in closures.opened.where((t) => t.comparesBound)) {
+      _onTag(left, [t.tag], () => _exit(_boundEquals(a, b, [t])));
+    }
     // Booleans and the remaining classes keep Object's identity.
     _exit(_boolean(_define(WordEquals(a, b))));
   }

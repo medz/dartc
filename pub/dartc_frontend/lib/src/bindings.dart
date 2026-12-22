@@ -68,8 +68,7 @@ extension on LibraryMir {
           (entry != null ||
               kind is _Instances ||
               kind.lanes.every((lane) => !lane.traced)) ||
-      _isHidden(kind) ||
-      kind is _Record;
+      _isHidden(kind);
 
   List<_Word>? _initial(VariableDeclaration node, _Kind kind) {
     final init = node.initializer;
@@ -149,9 +148,10 @@ extension on _Builder {
     _parameters(types);
     final global = _nonlocal(variable) ? sources._variable(variable) : null;
     final slot = global == null
-        ? _fieldSlot(_this, variable as FieldElement)
+        ? _fieldSlot(_this!, variable as FieldElement)
         : _bindingSlot(global);
     final known = global?.initial != null;
+    if (!known) closures.plan(variable);
     if (element is GetterElement) {
       _exit(known ? slot.load() : _readLate(slot));
     } else {

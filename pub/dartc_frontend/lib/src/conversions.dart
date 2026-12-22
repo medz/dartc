@@ -83,6 +83,9 @@ extension on _Builder {
           _Value.optionalBoolean ||
           _Value.nullValue:
         return value.as(_Value.managed);
+      case final _Functions kind:
+        _opened(kind);
+        return value.as(_Value.managed);
       case final _Instances kind:
         sources._generalInstances = sources._generalInstances.union(
           kind.nonNull,
@@ -148,6 +151,7 @@ extension on _Builder {
           _Value.optionalString ||
           _Value.optionalBoolean ||
           _Value.nullValue ||
+          _Functions(isOpen: true) ||
           _Instances():
         return .of(to, value);
       case final _Numbers numbers:
@@ -188,7 +192,7 @@ extension on _Builder {
   _Kind? _joinKinds(_Kind a, _Kind b) {
     if (a == b) return a;
     if (a is _Functions && b is _Functions) {
-      return _functions([...a.targets, ...b.targets]);
+      return _joinFunctions(a, b);
     }
     if ((_numbers(a), _numbers(b)) case (final x?, final y?)) return x.union(y);
     if (a is _Record && b is _Record && a.shape == b.shape) {
@@ -203,6 +207,8 @@ extension on _Builder {
         case _Instances() when optional:
           return other.orNull;
         case _Record() when optional:
+          return other.orNull;
+        case _Functions() when optional:
           return other.orNull;
         case _Value.boolean || _Value.optionalBoolean
             when optional || one == _Value.boolean:
@@ -224,13 +230,16 @@ extension on _Builder {
   ValueId? _isNull(_Typed value) => switch (value.kind) {
     _Value.nullValue => _literal(1),
     _Instances(nullable: false) || _Numbers(none: false) => null,
-    _Memory(nullable: false) || _Record(nullable: false) => null,
+    _Memory(nullable: false) ||
+    _Record(nullable: false) ||
+    _Functions(nullable: false) => null,
     _Value.managed ||
     _Value.optionalString ||
     _Value.optionalBoolean ||
     _Memory() ||
     _Instances() ||
     _Record() ||
+    _Functions() ||
     _Numbers() => _define(IsNull(value.lanes.first)),
     _ => null,
   };
@@ -241,6 +250,7 @@ extension on _Builder {
     _Numbers(none: true, :final present) => _as(value, present),
     _Memory(:final type) => value.as(_Memory(type)),
     _Record(:final present) => _as(value, present),
+    final _Functions kind => value.as(kind.nonNull),
     _Value.optionalString => _as(value, _Value.string),
     _Value.optionalBoolean => _as(value, _Value.boolean),
     _Value.managed || _Value.nullValue => _refined(value, type),
@@ -255,6 +265,7 @@ extension on _Builder {
     type = scope.resolve(type);
     final kind = value.kind;
     if (kind is _Instances) return value.as(_promoted(kind, type));
+    if (kind is _Functions) return value.as(_promotedFunction(kind, type));
     final to = _declared(type);
     if (to == null || to == _Value.managed) return value;
     final narrows = switch (kind) {
@@ -303,14 +314,19 @@ extension on _Builder {
   _Typed _checked(DartType type, _Typed value, {DartType? source}) {
     type = scope.resolve(type).extensionTypeErasure;
     final kind = value.kind;
-    if (source != null && library.typeSystem.isSubtypeOf(source, type) ||
+    // A function can take less than the static type says.
+    if (kind is! _Functions &&
+            source != null &&
+            library.typeSystem.isSubtypeOf(source, type) ||
         _assignable(type, kind)) {
       return value;
     }
     final test = _hasType(value, type);
     if (_answerOf(test) == false) _fail(.typeError);
     _require(test, .typeError);
-    return _sharesValues(kind, _declared(type)) ? _refined(value, type) : _null;
+    final to = _declared(type);
+    if (kind is _Functions && to is _Functions) return _as(value, to);
+    return _sharesValues(kind, to) ? _refined(value, type) : _null;
   }
 
   /// What [test], which was just made, always gives, or null if that depends.
@@ -368,10 +384,9 @@ extension on _Builder {
             type.element!.name == own.name,
       _Storage(type: final own) || _Suspended(type: final own) => fits(own),
       final _Record record => _recordFits(record, type),
-      _Functions(targets: []) => fits(library.typeProvider.functionType),
-      _Functions(:final targets) => targets.every(
-        (t) => fits(t.routine.resolve(t.element.type)),
-      ),
+      _Functions(:final targets, type: final own, nullable: final none) =>
+        (nullable || !none) &&
+            (own == null ? targets.every((t) => fits(t.type)) : fits(own)),
       _Instances(:final bounds, nullable: final none) =>
         (nullable || !none) && bounds.every(fits),
       _Numbers(:final none, :final integer, :final floating) =>

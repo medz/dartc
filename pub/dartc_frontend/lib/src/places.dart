@@ -63,7 +63,7 @@ extension on _Builder {
 
   _Place _placeOf(Expression target, CompoundAssignmentExpression node) {
     final setter = node.writeElement;
-    if (setter is VariableElement && _bound(_shared(setter))) {
+    if (setter is VariableElement && _locals.containsKey(_shared(setter))) {
       return _variablePlace(setter);
     }
     if (_nativePlace(target, setter) case final place?) return place;

@@ -55,8 +55,8 @@ extension on _Builder {
         dart is! FunctionType ||
         variable.type != dart ||
         variable.isLate ||
-        _cells.containsKey(variable) ||
-        closures.plan(routine).writes.containsKey(variable)) {
+        closures.captured.contains(variable) ||
+        closures.plan(element).writes.containsKey(variable)) {
       throw const _OutsideSlice();
     }
     final pointee = pointer.typeArguments.single;
@@ -75,7 +75,7 @@ extension on _Builder {
   /// Resolve each library and symbol at the point the Dart program requests
   /// it. A borrowed function address cannot become a Dart closure.
   bool _linkLocal(VariableElement variable, Expression init) {
-    if (variable.isLate || _cells.containsKey(variable)) return false;
+    if (variable.isLate || closures.captured.contains(variable)) return false;
     if (init is InstanceCreationExpression &&
         _ffi(init.staticType, 'NativeCallable')) {
       _register(variable, init);
@@ -102,7 +102,7 @@ extension on _Builder {
       if (variable.type != dart ||
           init.isCascaded ||
           init.isNullAware ||
-          closures.plan(routine).writes.containsKey(variable)) {
+          closures.plan(element).writes.containsKey(variable)) {
         throw const _OutsideSlice();
       }
       final prototype = sources.foreign!.lookup(native, dart);

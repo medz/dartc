@@ -18,10 +18,6 @@ final class _Block(final BlockId id, final List<ValueId> parameters) {
   late Transfer end;
 }
 
-/// Where a captured variable lives: consecutive words of a frame area or of
-/// a heap environment, one for each lane.
-typedef _Cell = ({_Kind kind, ValueId area, int slot, bool heap});
-
 /// Builds the MIR of one body. Every expression gives a typed value. What
 /// is known of an operand is read from that value and never from the source
 /// a second time.
@@ -45,10 +41,8 @@ final class _Builder(
   /// C library that needs one of them is refused.
   bool get executable => sources.entry != null;
 
-  final _cells = <Element, _Cell>{};
   _Callback? _callback;
   late final _handles = <Element, _Callback>{};
-  ValueId? _enclosingContext, _context;
 
   /// Where a throw goes, or null if it leaves this body.
   _Handler? _handler;
@@ -93,13 +87,13 @@ final class _Builder(
   _Breakable? _breakable;
   _TestedReceiver? _tested;
 
-  /// The variables of this activation that no closure captures.
+  /// The variables in scope. A shared one is in a [_Box].
   final _locals = <Element, _Typed>{};
   Map<ValueId, Expression>? _nativeResults;
   // A scope retains bindings, not their initial values. The receiver has
   // no variable element and never changes.
   List<VariableElement?>? _retained;
-  late final _Typed _this;
+  _Typed? _this;
   var _types = const <_Kind>[];
   final _blocks = <_Block>[];
   late _Block _current;
@@ -175,7 +169,7 @@ final class _Builder(
 
   void _receive(_Typed value) {
     _this = value;
-    if (_this.kind case _Instances(:final bounds)
+    if (value.kind case _Instances(:final bounds)
         when bounds.any((t) => objects.finalizable(t.element))) {
       (_retained ??= []).add(null);
     }
@@ -183,13 +177,17 @@ final class _Builder(
 
   List<_Typed> _parameters(List<_Kind> types, [_Kind? result]) {
     final values = _begin(types, result);
-    final offset = _callback == null ? routine.offset : 0;
+    var offset = routine.offset;
     if (_callback case final action?) {
       if (!action.listener) _define(StaticCall(checkCallbackThread, []));
       _handles[action.variable] = action;
+      offset = 0;
     }
+    closures.plan(element);
     if (routine.hasReceiver) _receive(values.first);
-    _contexts(values);
+    if (element is LocalFunctionElement) {
+      _captures(offset == 0 ? _registeredObject(_callback!) : values.first);
+    }
     for (final (i, p) in element.formalParameters.indexed) {
       final value = values[i + offset];
       if (value.kind != _Value.arguments) {
@@ -282,11 +280,7 @@ final class _Builder(
     for (var i = from; i < bindings.length; i++) {
       final variable = bindings[i];
       _define(
-        KeepAlive(
-          variable == null
-              ? _this.word
-              : _cells[variable]?.area ?? _locals[variable]!.word,
-        ),
+        KeepAlive(variable == null ? _this!.word : _locals[variable]!.word),
       );
     }
   }

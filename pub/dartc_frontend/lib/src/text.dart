@@ -22,6 +22,12 @@ extension on _Builder {
       () => _recordText(_as(value, present)),
     ),
     _Record() => _recordText(value),
+    _Functions(nullable: false) => _text('Closure'),
+    _Functions(:final nonNull) => _choose(
+      _define(IsNull(value.word)),
+      () => _text('null'),
+      () => _stringOf(value.as(nonNull)),
+    ),
     final _Numbers numbers => _perNumber(value, numbers, _stringOf),
     _Value.optionalString => _choose(
       _define(IsNull(value.word)),

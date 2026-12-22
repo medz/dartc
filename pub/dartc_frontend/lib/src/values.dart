@@ -38,11 +38,7 @@ enum _Value(@override final List<Lane> lanes) implements _Kind {
   watch([.address]),
   nativeAddress([.address]),
   nativeLibrary([.address]),
-  nativeCallback([.address]),
-
-  /// The captured variables of an activation, in its frame or in the heap.
-  context([.address]),
-  heapContext([.pointer]);
+  nativeCallback([.address]);
 
   @override
   String get key => name;
@@ -164,6 +160,7 @@ bool _isHidden(_Kind kind) =>
 
 bool _representable(_Kind kind) =>
     kind is _Instances ||
+    kind is _Functions ||
     kind is _Numbers ||
     kind is _Record && kind.fields.every(_representable) ||
     const {

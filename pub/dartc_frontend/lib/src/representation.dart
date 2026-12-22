@@ -39,6 +39,9 @@ extension on LibraryMir {
     if (type.isDartCoreString) {
       return nullable ? _Value.optionalString : _Value.string;
     }
+    if (type.isDartCoreFunction) {
+      return _Functions(const [], type: _plainType(type), nullable: nullable);
+    }
     if (_objects.elements.contains(type.element)) {
       if (_admitsText(type)) return _Value.managed;
       final base = type.element.supertype;
@@ -83,7 +86,6 @@ extension on LibraryMir {
         _objects.declared(type.typeArguments.single) == null
             ? null
             : _WeakHandle(type),
-      'Function' => const _Functions([]),
       _ => null,
     };
   }
@@ -106,21 +108,27 @@ extension on LibraryMir {
     );
   }
 
-  _Kind? _functionType(FunctionType type) {
-    if (type.nullabilitySuffix != .none) return null;
-    if (type.typeParameters.isNotEmpty) return null;
-    final result = type.returnType;
-    if (type.formalParameters case [
-      FormalParameterElement(isRequiredPositional: true, type: final arg),
-    ]) {
+  _Kind _functionType(FunctionType type) {
+    if (type case FunctionType(
+      typeParameters: [],
+      nullabilitySuffix: .none,
+      returnType: final result,
+      formalParameters: [
+        FormalParameterElement(isRequiredPositional: true, type: final arg),
+      ],
+    )) {
       if (_voidPointer(result) && _int(arg)) return _Value.allocate;
       if (result is VoidType && _voidPointer(arg)) return _Value.free;
     }
-    bool simple(DartType t) => t is! FunctionType && _declared(t) != null;
-    return simple(result) && type.formalParameters.every((p) => simple(p.type))
-        ? const _Functions([])
-        : null;
+    return _Functions(
+      const [],
+      type: _plainType(type),
+      nullable: type.nullabilitySuffix != .none,
+    );
   }
+
+  DartType _plainType(DartType type) =>
+      units.first.declaredFragment!.element.typeSystem.promoteToNonNull(type);
 
   /// Whether a parameter or local of [kind] keeps the facts of its argument,
   /// so that a body is built for each.
@@ -128,6 +136,7 @@ extension on LibraryMir {
       kind is _Instances ||
       kind is _WeakHandle ||
       kind is _Functions ||
+      kind is _Box ||
       kind == _Value.managed;
 
   /// What a call of [e] gives. A cast may observe the object returned even
@@ -143,7 +152,6 @@ extension on LibraryMir {
       return _objects.at(type as InterfaceType).kind;
     }
     final kind = _declared(type);
-    if (kind is _Functions) return _Functions([_closures.factory(routine)]);
     if (kind == _Value.managed && entry == null) {
       if (type is VoidType) return _Value.nullValue;
       if (e is MethodElement) return _Value.integer;
@@ -164,21 +172,19 @@ extension on LibraryMir {
     if (kind == _Value.integer || kind is _Instances) return kind;
     return entry != null &&
             kind != null &&
-            (_isHidden(kind) || kind is _Record || _representable(kind))
+            (_isHidden(kind) || _representable(kind))
         ? kind
         : null;
   }
 
-  /// What a captured variable of [type] holds in the shared environment. A
-  /// library has only scalars there.
+  /// What a captured variable of [type] holds. A library has only scalars
+  /// there.
   _Kind? _captureKind(DartType type, {required bool late}) {
     final kind = _declared(type);
     if (kind == null) return null;
     final scalar = kind.lanes.every((lane) => !lane.traced);
     final held =
-        _representable(kind) && (scalar || entry != null) ||
-        _isHidden(kind) ||
-        kind is _Record;
+        _representable(kind) && (scalar || entry != null) || _isHidden(kind);
     if (!held) return null;
     return late ? _Late(kind) : kind;
   }
@@ -203,10 +209,7 @@ extension on LibraryMir {
       null => false,
       _Record() => true,
       final kind when command =>
-        _representable(kind) ||
-            _isHidden(kind) ||
-            kind is _WeakHandle ||
-            kind is _Functions,
+        _representable(kind) || _isHidden(kind) || kind is _WeakHandle,
       _Value.integer ||
       _Value.floating ||
       _Value.boolean ||

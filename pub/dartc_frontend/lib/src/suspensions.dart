@@ -85,22 +85,10 @@ extension on _Builder {
         final arguments = values.sublist(0, values.length - 1);
         _exit(_activate(.body, id, arguments, calls));
       case .body:
-        _keepsContexts(body);
         _iterator = _parameters(types, _Value.boolean).last.as(iterator.kind);
         _body(body);
     }
     return _finish(id);
-  }
-
-  /// A context in the frame ends with the first suspension.
-  void _keepsContexts(FunctionBody body) {
-    final plan = closures.plan(routine);
-    if (plan.slots.isNotEmpty && !plan.traced ||
-        element is LocalFunctionElement &&
-            !closures.plan(routine.outer).traced) {
-      at = body;
-      throw const _OutsideSlice();
-    }
   }
 
   _Field _fieldNamed(_Class cls, String name) =>
@@ -186,7 +174,6 @@ extension on _Builder {
       _void ? _finishVoid() : _exit(_as(future, _result));
       return _finish(id);
     }
-    _keepsContexts(body);
     final result = _declared(_futureType) ?? (throw const _OutsideSlice());
     final future = objects.own('_Future', [_futureType]);
     _future = _parameters(types, result).last.as(future.kind);

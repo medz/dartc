@@ -109,7 +109,26 @@ extension on LibraryMir {
         ]),
       );
     }
+    if (_constantFunction(value) case final function?) {
+      final target = _closures.target(function);
+      _closures.opened.add(target);
+      return _address(_constants.add(target.tag, const []));
+    }
     return _constantObject(_constantClass(value), value, general: general);
+  }
+
+  /// The function that a constant function object runs, if [value] is one.
+  _Routine? _constantFunction(DartObject value) {
+    final e = value.toFunctionValue()?.baseElement, type = value.type;
+    if (e == null || type is! FunctionType) return null;
+    if (e is ConstructorElement) {
+      final made = type.returnType as InterfaceType;
+      return _Routine(e, made.typeArguments);
+    }
+    if (type.typeParameters.length != e.typeParameters.length) {
+      throw const _OutsideSlice();
+    }
+    return _Routine(e);
   }
 
   _Class _constantClass(DartObject value) {
@@ -285,6 +304,9 @@ extension on _Builder {
         for (final (i, f) in fields.indexed)
           ..._as(_constant(f), kind.fields[i]).lanes,
       ]);
+    }
+    if (sources._constantFunction(value) case final function?) {
+      return _code(function);
     }
     if (value.toTypeValue() case final type?) return _typeValue(type);
     if (!sources._isData(value)) return _madeConstant(value);

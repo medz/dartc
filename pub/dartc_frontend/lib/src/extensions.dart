@@ -14,8 +14,7 @@ bool _isExtension(Element? e) =>
 /// An extension type has no objects of its own. A value of it is the one that
 /// its representation variable names.
 extension on _Builder {
-  /// The receiver has the static type [type], or that of its [source]. With
-  /// neither, it is the one of the member being built.
+  /// Calls [resolved] on [receiver], which [_extensionMember] describes.
   _Typed _extensionCall(
     ExecutableElement resolved,
     _Typed receiver,
@@ -31,31 +30,57 @@ extension on _Builder {
         e.variable == owner.representation) {
       return receiver;
     }
-    final own = switch (source) {
-      ExtensionOverride(:final typeArgumentTypes?) => typeArgumentTypes,
-      _ => switch (type ?? source?.staticType) {
-        null => [
-          for (final p in owner.typeParameters)
-            p.instantiate(nullabilitySuffix: .none),
-        ],
-        final from => extensionTypes(resolved, from, library),
-      },
-    };
-    final target = _Routine(e, [
-      for (final t in [...own, ...?types]) scope.resolve(t),
-    ]);
-    final self = sources._declared(
-      target.resolve(
-        owner is ExtensionElement ? owner.extendedType : owner.thisType,
-      ),
+    final target = _extensionMember(
+      e,
+      source: source,
+      type: type,
+      types: types,
     );
-    if (self == null) throw const _OutsideSlice();
+    final self = _receiverKind(target);
     return _callMember(
       target,
       sources._specializes(self) ? receiver : _as(receiver, self),
       args,
     );
   }
+
+  /// What a method of a class or an extension takes as its receiver.
+  _Kind _receiverKind(_Routine method) {
+    final owner = method.element.enclosingElement as InstanceElement;
+    final type = owner is ExtensionElement
+        ? owner.extendedType
+        : owner.thisType;
+    return sources._declared(method.resolve(type)) ??
+        (throw const _OutsideSlice());
+  }
+
+  /// The code of [e], whose receiver has the static type [type], or that of
+  /// its [source]. With neither, the receiver is `this`.
+  _Routine _extensionMember(
+    ExecutableElement e, {
+    Expression? source,
+    DartType? type,
+    List<DartType>? types,
+  }) {
+    final own = switch (source) {
+      ExtensionOverride(:final typeArgumentTypes?) => typeArgumentTypes,
+      _ => extensionTypes(
+        e,
+        type ?? source?.staticType ?? _enclosingType,
+        library,
+      ),
+    };
+    return _Routine(e, [
+      for (final t in [...own, ...?types]) scope.resolve(t),
+    ]);
+  }
+
+  /// The static type of `this`.
+  DartType get _enclosingType => switch (_rootOf(element).enclosingElement) {
+    ExtensionElement(:final extendedType) => extendedType,
+    InstanceElement(:final thisType) => thisType,
+    _ => throw const _OutsideSlice(),
+  };
 
   DartType _receiverType(Expression receiver) => switch (receiver) {
     ExtensionOverride(:final argumentList) =>

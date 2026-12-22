@@ -6,7 +6,12 @@ library;
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/dart/element/type_system.dart';
-import 'package:analyzer/src/dart/element/type.dart' show TypeImpl;
+import 'package:analyzer/src/dart/element/element.dart'
+    show TypeParameterElementImpl;
+import 'package:analyzer/src/dart/element/extensions.dart'
+    show FormalParameterElementMixinExtension;
+import 'package:analyzer/src/dart/element/type.dart'
+    show FunctionTypeImpl, TypeImpl;
 import 'package:analyzer/src/dart/element/type_algebra.dart' show Substitution;
 import 'package:analyzer/src/dart/element/type_system.dart' show TypeSystemImpl;
 import 'package:analyzer/src/dart/resolver/applicable_extensions.dart'
@@ -24,6 +29,55 @@ DartType substitute(
 /// [Normalization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/normalization.md)
 DartType normalize(DartType type, TypeSystem system) =>
     (system as TypeSystemImpl).normalize(type as TypeImpl);
+
+/// The type of a function object made from the instance [method]. A covariant
+/// parameter takes any [object].
+/// [Closurization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15268-L15276)
+FunctionType closurizedType(MethodElement method, DartType object) {
+  final type = method.type as FunctionTypeImpl;
+  final covariant = [
+    for (final (i, _) in type.formalParameters.indexed) _isCovariant(method, i),
+  ];
+  if (!covariant.contains(true)) return type;
+  return FunctionTypeImpl(
+    typeParameters: type.typeParameters,
+    formalParameters: [
+      for (final (i, p) in type.formalParameters.indexed)
+        covariant[i] ? p.copyWith(type: object as TypeImpl) : p,
+    ],
+    returnType: type.returnType,
+    nullabilitySuffix: type.nullabilitySuffix,
+  );
+}
+
+/// Whether the parameter at [index] is covariant by declaration or by class,
+/// here or in a class that [method] overrides one of.
+/// [Covariant parameters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2573-L2623)
+bool _isCovariant(MethodElement method, int index) {
+  final parameter = method.formalParameters[index];
+  final owner = method.enclosingElement;
+  if (parameter.isCovariant) return true;
+  if (owner is! InterfaceElement) return false;
+  bool byClass(InterfaceElement owner, DartType type) =>
+      owner.typeParameters.any((x) {
+        final v = (x as TypeParameterElementImpl).computeVarianceInType(type);
+        return v.isCovariant || v.isInvariant;
+      });
+  if (byClass(owner, parameter.type)) return true;
+  for (final t in owner.allSupertypes) {
+    final overridden = t.element.getMethod(method.name!);
+    if (overridden == null) continue;
+    final p = parameter.isNamed
+        ? overridden.formalParameters
+              .where((p) => p.name == parameter.name)
+              .firstOrNull
+        : overridden.formalParameters.elementAtOrNull(index);
+    if (p != null && p.isNamed == parameter.isNamed) {
+      if (byClass(t.element, p.type)) return true;
+    }
+  }
+  return false;
+}
 
 /// What the type parameters of the extension or extension type around [member]
 /// stand for where code of [library] applies it to a value of [receiver].
@@ -44,3 +98,69 @@ List<DartType> extensionTypes(
       .asInstanceOf(owner as ExtensionTypeElement)!
       .typeArguments;
 }
+
+/// How `Type.toString` shows [type]. Named parameters come in the order of
+/// [function], if given.
+String typeText(DartType type, [ExecutableElement? function]) {
+  final text = switch (type) {
+    FunctionType() => _functionText(type, function),
+    InterfaceType(:final element, typeArguments: []) => element.name!,
+    InterfaceType(:final element, :final typeArguments) =>
+      '${element.name}<${typeArguments.map(typeText).join(', ')}>',
+    RecordType(positionalFields: [final f], namedFields: []) =>
+      '(${typeText(f.type)},)',
+    RecordType(:final positionalFields, :final namedFields) => _listed(
+      [for (final f in positionalFields) typeText(f.type)],
+      '{',
+      [for (final f in namedFields) '${typeText(f.type)} ${f.name}'],
+      '}',
+    ),
+    _ => type.getDisplayString(),
+  };
+  return switch (type) {
+    FunctionType(nullabilitySuffix: .question) => '($text)?',
+    InterfaceType(nullabilitySuffix: .question) ||
+    RecordType(nullabilitySuffix: .question) => '$text?',
+    _ => text,
+  };
+}
+
+String _functionText(FunctionType type, ExecutableElement? function) {
+  final generic = [
+    for (final p in type.typeParameters)
+      p.bound == null ? p.name! : '${p.name} extends ${typeText(p.bound!)}',
+  ];
+  final named = {
+    for (final p in type.formalParameters)
+      if (p.isNamed)
+        p.name!:
+            '${p.isRequired ? 'required ' : ''}${typeText(p.type)} ${p.name}',
+  };
+  final order =
+      function?.formalParameters.where((p) => p.isNamed).map((p) => p.name!) ??
+      named.keys;
+  final parameters = _listed(
+    [
+      for (final p in type.formalParameters)
+        if (p.isRequiredPositional) typeText(p.type),
+    ],
+    named.isEmpty ? '[' : '{',
+    named.isEmpty
+        ? [
+            for (final p in type.formalParameters)
+              if (p.isOptionalPositional) typeText(p.type),
+          ]
+        : [for (final name in order) named[name]!],
+    named.isEmpty ? ']' : '}',
+  );
+  return '${generic.isEmpty ? '' : '<${generic.join(', ')}>'}$parameters'
+      ' => ${typeText(type.returnType)}';
+}
+
+String _listed(
+  List<String> first,
+  String open,
+  List<String> rest,
+  String close,
+) =>
+    '(${[...first, if (rest.isNotEmpty) '$open${rest.join(', ')}$close'].join(', ')})';

@@ -16,17 +16,10 @@ extension on _Builder {
 
   _Typed _translate(Expression node) => switch (node) {
     ParenthesizedExpression(:final expression) => _expression(expression),
-    IntegerLiteral() ||
-    DoubleLiteral() ||
-    BooleanLiteral() ||
-    ast.NullLiteral() ||
-    SymbolLiteral() ||
-    SimpleStringLiteral() ||
-    AdjacentStrings() ||
-    StringInterpolation() => _literalValue(node),
     ListLiteral() => _listLiteral(node),
     SetOrMapLiteral() => _setOrMapLiteral(node),
     RecordLiteral() => _recordLiteral(node),
+    Literal() => _literalValue(node),
     SimpleIdentifier() ||
     PrefixedIdentifier() ||
     PropertyAccess() ||
@@ -68,7 +61,10 @@ extension on _Builder {
     ThrowExpression(:final expression) => _sourceThrow(expression),
     RethrowExpression() => _rethrow(),
     InstanceCreationExpression() => _construct(node),
-    FunctionExpression() || ConstructorReference() => _functionValue(node),
+    FunctionExpression() ||
+    ConstructorReference() ||
+    ast.FunctionReference() ||
+    ImplicitCallReference() => _functionValue(node),
     FunctionExpressionInvocation() => _applied(node),
     MethodInvocation() => _invocation(node),
     DotShorthandInvocation(:final memberName, :final argumentList)
@@ -129,7 +125,7 @@ extension on _Builder {
         return _Typed(_Registration(action), const []);
       }
       final variable = _shared(element);
-      if (_bound(variable)) {
+      if (variable is VariableElement && _locals.containsKey(variable)) {
         return _refined(_readVariable(variable), node.staticType!);
       }
     }
@@ -152,8 +148,10 @@ extension on _Builder {
   }
 
   _Typed _receiver(Expression? node) {
-    if (node == null || node is SuperExpression || node is ThisExpression) {
-      return _hasReceiver(element) ? _this : throw const _OutsideSlice();
+    if (node == null ||
+        node is SuperExpression ||
+        node is ThisExpression && node != _tested?.source) {
+      return _this ?? (throw const _OutsideSlice());
     }
     return _expression(node);
   }
@@ -174,6 +172,13 @@ extension on _Builder {
         const [],
         source: source,
         type: type,
+      );
+    }
+    if (resolved case MethodElement(:final baseElement)
+        when _isExtension(baseElement)) {
+      return _boundMethod(
+        _extensionMember(baseElement, source: source, type: type),
+        receiver,
       );
     }
     if ((resolved?.library?.isInSdk ?? true) || _isPrimitive(resolved)) {

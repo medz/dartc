@@ -6,7 +6,6 @@ import 'package:test/test.dart';
 const _sum = (library: 'test', name: 'sum');
 
 void main() {
-  test('carry only private listener cells around a delivery loop', _cells);
   test(
     'only a balanced, unobserved callback lifetime can disappear',
     _callbacks,
@@ -64,33 +63,6 @@ void main() {
     'binding aliases follow dominance even in reverse block order',
     _reverseAliases,
   );
-}
-
-void _cells() {
-  const v = ValueId.new, b = BlockId.new;
-  const root = (library: 'test', name: 'main');
-  final storage = (v(1), StaticCall(callbackStorage, []));
-  final loop = MirFunction(_sum, [
-    BasicBlock(b(0), [v(0)], [], Jump(Edge(b(1)))),
-    BasicBlock(b(1), [], [
-      storage,
-      (v(2), ReadCell(v(1), 0)),
-      (v(3), IntAdd(v(2), v(0))),
-      (v(4), WriteCell(v(1), 0, v(3))),
-    ], Branch(v(3), Edge(b(1)), Edge(b(2)))),
-    BasicBlock(b(2), [], [], Return(v(0))),
-  ]);
-  MirFunction run(ValueId result) => promoteListenerCaptures(loop, root, {
-    _sum: loop,
-    root: MirFunction(root, [
-      BasicBlock(b(0), [v(0)], [storage], Return(result)),
-    ]),
-  }, maxValues: 100);
-  final blocks = run(v(0)).blocks;
-  expect(blocks.first.definitions.last.$2, isA<ReadCell>());
-  expect(blocks[1].definitions.single.$2, isA<IntAdd>());
-  expect(blocks.last.definitions.single.$2, isA<WriteCell>());
-  expect(run(v(1)), same(loop));
 }
 
 void _callbacks() {

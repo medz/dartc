@@ -73,7 +73,7 @@ extension on _Builder {
     final target = switch (callback) {
       SimpleIdentifier(element: final TopLevelFunctionElement e) => e,
       SimpleIdentifier(element: final LocalFunctionElement e)
-          when _localOwner(e) == element && closures.literals.containsKey(e) =>
+          when _localOwner(e) == element =>
         e,
       FunctionExpression(declaredFragment: final fragment?)
           when fragment.element is LocalFunctionElement =>
@@ -166,14 +166,13 @@ extension on _Builder {
         : _Routine(target);
     sources._origins[id] = (body, origin);
     sources._pending.add((id, body, [argument]));
-    final context =
-        target is LocalFunctionElement && closures.plan(routine).traced
-        ? _context
-        : null;
+    final context = target is LocalFunctionElement
+        ? _registration(target)
+        : _null.word;
     _define(
       StaticCall(openCallback, [
         _literal(slot),
-        context ?? _null.word,
+        context,
       ], signature: const CallSignature(references: {1})),
     );
     return _Typed(_Registration(action), const []);
@@ -191,7 +190,7 @@ extension on _Builder {
             _ffi(v.type, 'NativeCallable') &&
             node.operator.lexeme == '=' &&
             node.parent is ExpressionStatement &&
-            closures.plan(routine).writes[v]?.length == 1) {
+            closures.plan(element).writes[v]?.length == 1) {
       // Every subsequent use must be dominated by the unique assignment.
       // In particular the declaration cannot outlive an iteration.
       final block = node.parent?.parent;

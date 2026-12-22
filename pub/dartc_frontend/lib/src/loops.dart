@@ -94,13 +94,14 @@ extension on _Builder {
     return (yes, no) => test.end = Branch(value, Edge(yes.id), Edge(no.id));
   }
 
-  // Only locals already in scope can reach a join. Captured writes use
-  // the enclosing activation's cells and never become block parameters.
+  // Only locals already in scope can reach a join. A shared variable stays
+  // where it is and never becomes a block parameter.
   List<Element> _modified(AstNode node) => [
-    for (final MapEntry(:key, :value) in closures.plan(routine).writes.entries)
-      if (_locals.containsKey(key) &&
-          !_cells.containsKey(key) &&
-          value.any((i) => node.offset <= i && i < node.end))
+    for (final MapEntry(:key, value: writes)
+        in closures.plan(element).writes.entries)
+      if (_locals[key] case _Typed(:final kind)
+          when kind is! _Box &&
+              writes.any((i) => node.offset <= i && i < node.end))
         key,
   ];
 
@@ -237,16 +238,10 @@ extension on _Builder {
 
   bool _for(AstNode node, ForLoopParts parts, bool Function() body) {
     if (parts is ForEachParts) return _forEach(node, parts, body);
-    final retained = _bindings;
+    final retained = _bindings, outside = {..._locals.keys};
     switch (parts as ForParts) {
       case ForPartsWithDeclarations(:final variables):
-        // Each iteration binds a captured variable to a fresh cell.
-        if (variables.isLate ||
-            variables.variables.any(
-              (v) => _cells.containsKey(v.declaredFragment!.element),
-            )) {
-          throw const _OutsideSlice();
-        }
+        if (variables.isLate) throw const _OutsideSlice();
         _declare(variables);
       case ForPartsWithPattern(:final variables):
         _destructure(variables.pattern, variables.expression);
@@ -258,6 +253,10 @@ extension on _Builder {
       body,
       () => _untilFalse(parts.condition),
       updates: parts.updaters,
+      fresh: [
+        for (final MapEntry(:key, :value) in _locals.entries)
+          if (!outside.contains(key) && value.kind is _Box) key,
+      ],
     );
     if (!returns) _lastUses(retained);
     _retained?.length = retained;
@@ -272,15 +271,18 @@ extension on _Builder {
 
   // §Loops. A back edge supplies fresh values to the next iteration.
   // Updates belong after both fallthrough and an unlabelled continue, as
-  // does the test of a do loop.
+  // does the test of a do loop. They see new variables in place of the
+  // [fresh] ones, which a closure may have captured.
+  // [For loops](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18478-L18510)
   bool _loop(
     AstNode node,
     bool Function() body,
     _Decision? Function() condition, {
     List<Expression> updates = const [],
+    List<Element> fresh = const [],
     bool testsFirst = true,
   }) {
-    final variables = _modified(node);
+    final variables = [..._modified(node), ...fresh];
     final initial = _values(variables);
     final header = _block(initial.length);
     _current.end = Jump(Edge(header.id, initial));
@@ -298,6 +300,9 @@ extension on _Builder {
     if (loop.steps.isNotEmpty) {
       _joinPaths(variables, loop.steps);
       _normal(() {
+        for (final v in fresh) {
+          _locals[v] = _boxed(_loadLocal(v));
+        }
         for (final update in updates) {
           _expression(update);
         }

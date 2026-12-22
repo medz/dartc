@@ -443,7 +443,6 @@ const callbackKeepsAlive = (
   name: 'callbackKeepsAlive',
 );
 const keepCallbackAlive = (library: 'dartc:runtime', name: 'keepCallbackAlive');
-const callbackStorage = (library: 'dartc:runtime', name: 'callbackStorage');
 const callbackContext = (library: 'dartc:runtime', name: 'callbackContext');
 const checkCallbackThread = (
   library: 'dartc:runtime',
