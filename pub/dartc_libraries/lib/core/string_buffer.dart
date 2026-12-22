@@ -53,9 +53,9 @@ class StringBuffer implements StringSink {
   }
 
   void _writeText(String text) {
-    final at = _length, end = at + textBytes(text);
+    final at = _length, count = textBytes(text), end = at + count;
     // More than the words of a cache line are worth a call that moves them.
-    if (_wide != null || !isNarrow(text) || end - at > 64 || end > _capacity) {
+    if (_wide != null || !isNarrow(text) || count > 64 || end > _capacity) {
       rare();
       return _writeBetween(text, 0, text.length);
     }

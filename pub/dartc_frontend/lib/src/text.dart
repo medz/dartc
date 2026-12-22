@@ -115,7 +115,9 @@ extension on _Builder {
         };
         send(writer, [(name: null, value: value)]);
       }
-      return name == 'write' ? _null : send('writeln', const []);
+      if (name == 'write') return _null;
+      final end = _Typed.of(_Value.integer, _define(IntLiteral(0x0a)));
+      return send('writeCharCode', [(name: null, value: end)]);
     }
     return null;
   }
