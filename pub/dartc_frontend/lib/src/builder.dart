@@ -51,10 +51,6 @@ final class _Builder(
 
   _Objects get objects => sources._objects;
 
-  /// Only a command has general words, text and a way to report an error. A
-  /// C library that needs one of them is refused.
-  bool get executable => sources.entry != null;
-
   _Callback? _callback;
   late final _handles = <Element, _Callback>{};
 
@@ -166,8 +162,7 @@ final class _Builder(
           at = body;
           if (_void) {
             _finishVoid();
-          } else if (executable &&
-              library.typeSystem.isNullable(routine.returnType)) {
+          } else if (library.typeSystem.isNullable(routine.returnType)) {
             _exit(_as(_null, _result));
           } else {
             throw const _OutsideSlice();
@@ -306,7 +301,7 @@ final class _Builder(
   }
 
   void _end(_Typed result) {
-    if (_isEntry && executable) _runEvents();
+    if (_isEntry) _runEvents();
     _lastUses();
     if (_future case final future?) {
       _callOwn('_returned', [_futureType], [future, result]);

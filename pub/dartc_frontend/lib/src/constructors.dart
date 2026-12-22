@@ -27,7 +27,7 @@ extension on _Builder {
     var c = named?.baseElement;
     if (c == null) throw const _OutsideSlice();
     if (constant) return _constant(node.computeConstantValue()?.value);
-    if (_isForeign(c) && c.name == 'codeAsset' && executable) {
+    if (_isForeign(c) && c.name == 'codeAsset') {
       final id = list.arguments.single.argumentExpression;
       if (_codeAsset(node.staticType!, id) case final known?) return known;
     }

@@ -95,9 +95,8 @@ void main() {
         '106 142 86 102\n',
       ),
     // The native entry resumes a generic callback and catches its throw.
-    // The existing compiler builds it, so no body has to come from pub/.
     for (final kind in [LibraryKind.static, LibraryKind.shared])
-      ('features', kind, plain, 'features', null, '13\n'),
+      ('features', kind, plain, 'features', ['evaluate'], '13\n'),
   ]) {
     final mode = options.optimizations.isEmpty
         ? ' without MIR optimization'
@@ -120,14 +119,12 @@ void main() {
         await packagedSdk(target),
         name: library,
         options: options,
-        ssaContract: bodies == null
-            ? null
-            : SsaObjectContract(
-                requiredBodies: {
-                  for (final name in bodies)
-                    (library: Uri.file(source).toString(), name: name),
-                },
-              ),
+        ssaContract: SsaObjectContract(
+          requiredBodies: {
+            for (final name in bodies)
+              (library: Uri.file(source).toString(), name: name),
+          },
+        ),
       );
       File(library).writeAsBytesSync(bytes);
       File('${work.path}/$program.h').writeAsStringSync(header);
@@ -271,34 +268,35 @@ void main() {
     );
   });
 
-  test('a library that SSA refuses tells the reason', () async {
+  test('the end of an export runs what it scheduled or threw', () async {
     final work = Directory.systemTemp.createTempSync('dartc-library-');
     addTearDown(() => work.deleteSync(recursive: true));
-    final source = File('test/library/features.dart').absolute.path;
-    final refused = '${work.path}/strict';
-    List<String> arguments(bool strict) => [
-      source,
+    final library = '${work.path}/language.o', caller = '${work.path}/caller';
+    final built = await command([
+      'test/library/language.dart',
       '--kind',
-      'shared',
-      if (strict) '--only-ssa',
-      '--report-backend',
+      'object',
+      '--only-ssa',
+      '--header',
+      '${work.path}/language.h',
       '-o',
-      strict ? refused : '${work.path}/features',
-    ];
-    final built = await command(arguments(false));
+      library,
+    ]);
     expect(built.code, 0, reason: built.errors);
-    // The C entry is an async function's caller, which SSA leaves out.
-    final problem = '$source:8:13: Not supported yet: ';
-    expect(
-      built.output,
-      startsWith(
-        'backend=legacy target=${target.label.replaceAll('_', '-')}\n',
-      ),
-    );
-    expect(built.output, contains(problem));
-    final strict = await command(arguments(true));
-    expect(strict.code, 1);
-    expect(strict.errors, contains(problem));
-    expect(File(refused).existsSync(), isFalse);
+    final cc = await Process.run('cc', [
+      '-Wall',
+      '-Werror',
+      '-iquote',
+      work.path,
+      File('test/library/language.c').absolute.path,
+      library,
+      '-o',
+      caller,
+    ]);
+    expect(cc.exitCode, 0, reason: '${cc.stderr}');
+    final run = await Process.run(caller, const []);
+    expect(run.stdout, 'square 5 of [5]\n25\nlater 3\nback\n3.5\nfine\n');
+    expect(run.stderr, startsWith('Unhandled exception:\nBad state: no 3\n'));
+    expect(run.exitCode, isNot(0));
   });
 }

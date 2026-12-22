@@ -202,77 +202,110 @@ final class _CEntries(
   }
 }
 
-NativeObject _libraryObject(
-  CompiledCode code,
-  _CEntries entries, {
-  required _Bindings bindings,
-  required Map<int, HeapLayout> layouts,
-  required bool collectsAlways,
-  SsaObjectContract? contract,
-}) {
-  final heap = layouts.isEmpty
-      ? null
-      : ManagedHeap(
-          layouts,
-          everyAllocation: collectsAlways,
-          roots: HeapRoots(
-            suspended: entries.plan.reentrant ? suspendedFrames : null,
-            globals: bindings.roots,
+extension on _Codegen {
+  NativeObject _libraryObject(
+    CompiledCode code,
+    _CEntries entries, {
+    required _Bindings bindings,
+    required Map<int, HeapLayout> layouts,
+    required bool collectsAlways,
+    SsaObjectContract? contract,
+  }) {
+    final heap = layouts.isEmpty
+        ? null
+        : ManagedHeap(
+            layouts,
+            everyAllocation: collectsAlways,
+            roots: HeapRoots(
+              suspended: entries.plan.reentrant ? suspendedFrames : null,
+              globals: bindings.roots,
+            ),
+            release: _releaseSymbol,
+          );
+    entries.standalone();
+    final names = entries.names.keys.toList()..sort();
+    code.fragments.addAll(entries.wrappers);
+    if (heap != null) code.fragments.add(_releaseHeap(target, entries.plan));
+    final (called, places) = _serveLibrary(code);
+    elfMachineFor(target)?.packFunctions(code.fragments);
+    final image = assembleProgram(
+      target,
+      code,
+      anchor: code.fragments.first.symbol,
+      heap: heap,
+      contract: contract,
+      hostLinked: true,
+    );
+    final initial = bindings.length > 0 ? bindings.storage() : null;
+    called.addAll(initial?.references.values ?? const []);
+    final (plain, pointers) = _constantData(called, constants, _literals, {
+      ...image.constants,
+      ...?_functionLabels?.data(called, image.text),
+    });
+    final object = NativeObject(
+      image.text,
+      exports: {for (final name in names) name: entries.names[name]!},
+      finalizer: heap != null && target.system == .linux
+          ? _releaseSymbol
+          : null,
+      constants: plain,
+      zeroFill: {
+        ...image.zeroFill,
+        ...places,
+        if (heap != null && entries.plan.reentrant) suspendedFrames: 8,
+      },
+      objects: {
+        bindingData: ?initial,
+        ...pointers,
+        if (entries.plan.serialized)
+          exportMutex: DataFragment(
+            target.system == .linux
+                ? Uint8List(entries.plan.reentrant ? linuxRecursiveBytes : 4)
+                : entries.plan.reentrant
+                ? recursiveMutexFor(target)
+                : mutexFor(target),
+            const {},
+            alignment: 8,
+            writable: true,
           ),
-          release: _releaseSymbol,
-        );
-  entries.standalone();
-  final names = entries.names.keys.toList()..sort();
-  final imports = code.imports;
-  code.fragments.addAll(entries.wrappers);
-  if (heap != null) {
-    code.fragments.add(_releaseHeap(entries.platform, entries.plan));
+      },
+      // An entered body calls the lock functions itself.
+      externals: {
+        ...code.imports,
+        if (entries.plan.serialized) ...[
+          entries.plan.service(exportLock),
+          entries.plan.service(exportUnlock),
+        ],
+        if (heap != null) entries.plan.service(_tryLock),
+        if (heap != null && entries.plan.reentrant) abortProcess.name,
+      }.toList(),
+      alignment: heap == null ? 4 : 8,
+    );
+    return _closedObject(object, target);
   }
-  elfMachineFor(entries.platform)?.packFunctions(code.fragments);
-  final image = assembleProgram(
-    entries.platform,
-    code,
-    anchor: code.fragments.first.symbol,
-    heap: heap,
-    contract: contract,
-    hostLinked: true,
-  );
-  final object = NativeObject(
-    image.text,
-    exports: {for (final name in names) name: entries.names[name]!},
-    finalizer: heap != null && entries.platform.system == .linux
-        ? _releaseSymbol
-        : null,
-    constants: image.constants,
-    zeroFill: {
-      ...image.zeroFill,
-      if (heap != null && entries.plan.reentrant) suspendedFrames: 8,
-    },
-    objects: {
-      if (bindings.length > 0) bindingData: bindings.storage(),
-      if (entries.plan.serialized)
-        exportMutex: DataFragment(
-          entries.platform.system == .linux
-              ? Uint8List(entries.plan.reentrant ? linuxRecursiveBytes : 4)
-              : entries.plan.reentrant
-              ? recursiveMutexFor(entries.platform)
-              : mutexFor(entries.platform),
-          const {},
-          alignment: 8,
-          writable: true,
-        ),
-    },
-    // An entered body calls the lock functions itself.
-    externals: {
-      ...imports,
-      if (entries.plan.serialized) ...[
-        entries.plan.service(exportLock),
-        entries.plan.service(exportUnlock),
-      ],
-      if (heap != null) entries.plan.service(_tryLock),
-      if (heap != null && entries.plan.reentrant) abortProcess.name,
-    }.toList(),
-    alignment: heap == null ? 4 : 8,
-  );
-  return _closedObject(object, entries.platform);
+
+  /// Adds what the code of a library calls in the runtime and in others. Gives
+  /// the symbols that it refers to and the storage that this needs.
+  (Set<String>, Map<String, int>) _serveLibrary(CompiledCode code) {
+    Fragment compile(LirFunction f) => _compileService(
+      target,
+      f,
+      code.imports,
+      (id) => symbols[id] ?? _serviceSymbol(id),
+      hostLinked: true,
+    );
+    final places = _assets.emit(code, null, target, _literal, compile).storage;
+    final called = _calledIn(code);
+    _addHelpers(
+      code,
+      called,
+      target,
+      compile,
+      lineBytes: null,
+      direct: false,
+      sites: 0,
+      general: general,
+    );
+    return (called, places);
+  }
 }

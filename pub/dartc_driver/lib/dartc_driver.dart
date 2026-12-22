@@ -303,14 +303,66 @@ final class ObjectPlan(
     ));
   }
 
+  /// The name and the C signature of each function that C enters.
+  (Map<Declaration, String>, Map<Declaration, ForeignPrototype>) _entered(
+    List<CExport<Object?>> entries,
+  ) {
+    final exports = <Declaration, String>{};
+    final abis = <Declaration, ForeignPrototype>{};
+    for (final export in entries) {
+      final body = declarationOf(export.element);
+      if (!_functions.containsKey(body)) {
+        throw _unbuilt(body, export.element);
+      }
+      final id = _settling(body);
+      final abi = _foreign.classify(export.signature);
+      if (abi == null || _functions[id]!.signature.returnsLanes) {
+        throw _at(id, 'exporting this signature', export.element);
+      }
+      exports[id] = export.name;
+      abis[id] = abi;
+    }
+    return (exports, abis);
+  }
+
+  /// What C enters for [body]. The work that it schedules runs before C
+  /// continues, but not when code of the library calls it.
+  Declaration _settling(Declaration body) {
+    final loop = _mir.eventLoop;
+    if (loop == null) return body;
+    final id = (library: body.library, name: '${body.name}.entry');
+    final signature = _functions[body]!.signature;
+    final parameters = [
+      for (var i = 0; i < _functions[body]!.parameters.length; i++) ValueId(i),
+    ];
+    final result = ValueId(parameters.length);
+    _functions[id] = MirFunction(id, [
+      BasicBlock(const BlockId(0), parameters, [
+        (result, StaticCall(body, parameters, signature: signature)),
+        (
+          ValueId(result.index + 1),
+          StaticCall(loop, const [], signature: _functions[loop]!.signature),
+        ),
+      ], Return(result)),
+    ], signature: signature);
+    _code.symbols[id] = _serviceSymbol(id);
+    _code._signatures?[id] = parameters.length;
+    return id;
+  }
+
   void _checkLibrary(
     Map<Declaration, MirFunction> bodies,
     Map<Declaration, String> exports,
   ) {
-    // No throw leaves an entry, so nothing reports one.
     final missing = _references(bodies, exports.keys)
-        .difference({throwObject, uncaughtObject})
-        .where((id) => !bodies.containsKey(id))
+        .where(
+          (id) =>
+              !bodies.containsKey(id) &&
+              id != throwObject &&
+              id != uncaughtObject &&
+              !_code._assets.owns(id) &&
+              !libraryServices.containsKey(id),
+        )
         .firstOrNull;
     if (missing != null) {
       throw _unbuilt(missing);
@@ -330,26 +382,14 @@ final class ObjectPlan(
   }) async {
     await _accept(_mir.library({for (final e in entries) e.element}));
     if (entries.isEmpty) throw SsaRefusal('a library without C entries');
-    final exports = <Declaration, String>{};
-    final abis = <Declaration, ForeignPrototype>{};
-    for (final export in entries) {
-      final id = declarationOf(export.element);
-      if (!_functions.containsKey(id)) {
-        throw _unbuilt(id, export.element);
-      }
-      final abi = _foreign.classify(export.signature);
-      if (abi == null || _functions[id]!.signature.returnsLanes) {
-        throw _at(id, 'exporting this signature', export.element);
-      }
-      exports[id] = export.name;
-      abis[id] = abi;
-    }
+    final (exports, abis) = _entered(entries);
     final roots = exports.keys;
     final bodies = _select(roots);
     _checkLibrary(bodies, exports);
     _functions.clear();
     _code.general = _mir.generalTags;
     _code.constants = _mir.constants;
+    _code.labels = _mir.labels;
     final layout = _bindingLayout(bodies.values);
     final (:total, :pure) = _integerReturns(bodies.values);
     final aliases = contract == null
@@ -386,7 +426,7 @@ final class ObjectPlan(
       exports: plan,
     );
     contract?._checkBodies(_code.symbols, code.fragments, aliases);
-    return _libraryObject(
+    return _code._libraryObject(
       code,
       _CEntries(_code.target, exports, _code.symbols, abis, plan),
       bindings: layout,

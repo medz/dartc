@@ -62,13 +62,7 @@ extension on LibraryMir {
     );
   }
 
-  /// A library has only scalars and objects.
-  bool _stored(_Kind kind) =>
-      _representable(kind) &&
-          (entry != null ||
-              kind is _Instances ||
-              kind.lanes.every((lane) => !lane.traced)) ||
-      _isHidden(kind);
+  bool _stored(_Kind kind) => _representable(kind) || _isHidden(kind);
 
   List<_Word>? _initial(VariableDeclaration node, _Kind kind) {
     final init = node.initializer;
@@ -78,7 +72,6 @@ extension on LibraryMir {
     }
     final constant = init.computeConstantValue()?.value;
     if (constant == null) return null;
-    if (entry == null && kind.lanes.any((lane) => lane.traced)) return null;
     try {
       return _constantField(constant, kind);
     } on _OutsideSlice {

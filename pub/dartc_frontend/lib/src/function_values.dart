@@ -208,11 +208,9 @@ extension on _Builder {
     if (words.isEmpty) {
       return .of(
         kind,
-        executable
-            ? _define(
-                ConstantReference(sources._constants.add(target.tag, const [])),
-              )
-            : _null.word,
+        _define(
+          ConstantReference(sources._constants.add(target.tag, const [])),
+        ),
       );
     }
     final object = _define(
@@ -317,7 +315,6 @@ extension on _Builder {
 
   /// Calls through a type have to cover the functions of [kind] from now on.
   void _opened(_Functions kind) {
-    if (!executable) throw const _OutsideSlice();
     closures.opened.addAll(kind.targets);
   }
 

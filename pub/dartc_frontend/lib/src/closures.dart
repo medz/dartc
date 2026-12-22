@@ -148,20 +148,20 @@ final class _Closures(final LibraryMir sources) {
     final result = <_Capture>[];
     var slot = 0;
     for (final e in plan(local).free[local] ?? const <Element>{}) {
-      final kind = _captureKind(routine, e);
+      final kind = _heldKind(routine, e);
       result.add((element: e, kind: kind, slot: slot));
       slot += kind.lanes.length;
     }
     return result;
   }();
 
-  _Kind _captureKind(_Routine routine, Element e) {
+  _Kind _heldKind(_Routine routine, Element e) {
     switch (e) {
       case final LocalFunctionElement f:
         return _Functions([local(f, routine)]);
       case final VariableElement v:
         final type = routine.resolve(v.type);
-        final kind = sources._captureKind(type, late: v.isLate);
+        final kind = sources._heldKind(type, late: v.isLate);
         if (kind == null) throw const _OutsideSlice();
         return boxed.contains(v) ? _Box(kind) : kind;
       case final InstanceElement owner:

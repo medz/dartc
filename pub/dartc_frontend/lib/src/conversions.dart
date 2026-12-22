@@ -225,9 +225,7 @@ extension on _Builder {
       }
     }
     if (a is _Instances && b is _Instances) return a.union(b);
-    return executable && _representable(a) && _representable(b)
-        ? _Value.managed
-        : null;
+    return _representable(a) && _representable(b) ? _Value.managed : null;
   }
 
   /// Whether [value] is null, or null if its kind excludes that.

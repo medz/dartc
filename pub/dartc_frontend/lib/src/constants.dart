@@ -287,7 +287,6 @@ extension on _Builder {
     if (value.toBoolValue() case final flag?) return _flag(flag);
     if (value.toIntValue() case final n?) return _number(n);
     if (value.toDoubleValue() case final n?) return _double(n);
-    if (!executable) throw const _OutsideSlice();
     if (value.toStringValue() case final text?) return _text(text);
     if (value.type case final RecordType type) {
       final kind = _declared(type);

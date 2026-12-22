@@ -71,6 +71,14 @@ extension on LibraryMir {
   /// The shapes of the general records.
   List<({_Record kind, int tag})> get _shapes => _ask(_records.values.toList);
 
+  /// Whether some code uses the library of the event loop.
+  bool get _schedules => _ask(() {
+    final events = _declarations.standard
+        .where((library) => library.getTopLevelFunction(_eventLoop) != null)
+        .firstOrNull;
+    return [_origins.values.any((origin) => origin.$1.library == events)];
+  }).single;
+
   bool get _recordsThrows => _ask(() => [readsTraces]).single;
 
   /// Whether the files of [library] are read.

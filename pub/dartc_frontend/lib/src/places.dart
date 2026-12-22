@@ -76,7 +76,7 @@ extension on _Builder {
     if (receiver.kind case _Registration(:final action)) {
       return _registrationPlace(action, name);
     }
-    if (setter == null && executable && source?.staticType is DynamicType) {
+    if (setter == null && source?.staticType is DynamicType) {
       return _Place(
         library.typeProvider.dynamicType,
         () => _dynamicField(receiver, name),

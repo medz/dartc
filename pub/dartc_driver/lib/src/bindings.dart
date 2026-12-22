@@ -83,10 +83,6 @@ extension _BindingPlan on ObjectPlan {
     AssetDemands? assets,
   }) {
     final throws = Throws(_reachable(_functions, roots));
-    if (_mir.entry == null) {
-      final leaving = roots.where(throws.leaving.contains).firstOrNull;
-      if (leaving != null) throw _at(leaving, 'an exception that reaches C');
-    }
     var candidates = _reachable(
       throws.settle(_mir.failures, readsTraces: _mir.readsTraces),
       roots,
@@ -122,8 +118,7 @@ extension _BindingPlan on ObjectPlan {
   ) {
     final body = bodies[getter]!;
     if (_references(bodies, body.callees).contains(getter)) {
-      if (_mir.entry != null) return;
-      _refuse(init, 'a final variable that its initializer assigns');
+      return;
     }
     bodies[getter] = _pruneIntegerBranches(
       body.withBlocks([
@@ -147,11 +142,6 @@ extension _BindingPlan on ObjectPlan {
       ]),
     );
   }
-
-  Never _refuse(LibraryVariable init, String reason) => throw SsaRefusal(
-    reason,
-    (path: init.path, line: init.line, column: init.column),
-  );
 }
 
 Set<Declaration> _references(

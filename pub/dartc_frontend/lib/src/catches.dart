@@ -108,7 +108,7 @@ extension on _Builder {
   /// Ends the path by throwing [caught]. Only the object of a [failure] is
   /// reported without asking for its text.
   void _throw(_Caught caught, [_Failure? failure]) {
-    if (failure == null && executable) {
+    if (failure == null) {
       _deferred(uncaughtObject, const [_Value.managed], _Value.nullValue, (
         f,
         _,

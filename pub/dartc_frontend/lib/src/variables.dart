@@ -17,7 +17,6 @@ extension on _Builder {
     // A self-closing listener is bound by its single assignment below.
     if (variables.isLate &&
         variables.isFinal &&
-        executable &&
         variables.variables.every(
           (v) =>
               v.initializer == null &&

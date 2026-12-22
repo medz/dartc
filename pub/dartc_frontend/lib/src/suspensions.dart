@@ -26,6 +26,9 @@ enum _Part() {
   body,
 }
 
+/// The function of the libraries that runs everything scheduled.
+const _eventLoop = 'runEventLoop';
+
 extension on _Builder {
   _Typed _resume(_Suspended kind, ValueId activation, _Typed passed) {
     final [argument, answer] = kind.type.typeArguments;
@@ -132,13 +135,7 @@ extension on _Builder {
     const [],
     _Value.nullValue,
     (f, _) {
-      const name = 'runEventLoop';
-      final events = sources._declarations.standard
-          .where((library) => library.getTopLevelFunction(name) != null)
-          .firstOrNull;
-      if (sources._origins.values.any((o) => o.$1.library == events)) {
-        f._callOwn(name, const [], const []);
-      }
+      if (sources._schedules) f._callOwn(_eventLoop, const [], const []);
       return f._null;
     },
   );

@@ -81,7 +81,7 @@ extension on _Builder {
     _Typed Function(_Builder f, _Typed single, List<_Argument> args) each, {
     bool Function(_Class type)? admits,
   }) {
-    if (!executable || result == null) {
+    if (result == null) {
       throw const _OutsideSlice();
     }
     final way = admits == null ? 'dynamic' : result.key;

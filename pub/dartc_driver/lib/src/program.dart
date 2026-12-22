@@ -100,17 +100,7 @@ _Arguments _argumentsOf(MirFunction main) {
   _Callbacks callbacks, {
   required bool watches,
 }) {
-  final called = {
-    for (final f in code.fragments)
-      for (final r in f.relocations) r.symbol,
-  };
-  for (final symbol in [
-    nativeAllocate.name,
-    nativeFree.name,
-    _serviceSymbol(enterKernel),
-  ]) {
-    if (called.contains(symbol)) code.imports.add(symbol);
-  }
+  final called = _calledIn(code);
   if (called.contains(_serviceSymbol(registerResource))) {
     called.add(_serviceSymbol(closeResourcesAtExit));
   }
@@ -132,21 +122,61 @@ _Arguments _argumentsOf(MirFunction main) {
     code.fragments.insert(0, entry);
     called.addAll(entry.relocations.map((r) => r.symbol));
   }
-  // Runtime helpers can also allocate. Include their calls and maps
-  // before selecting the collector and its frame reader.
-  final helpers = _helpers(
-    target,
+  _addHelpers(
+    code,
     called,
-    lineBytes,
+    target,
+    compile,
+    lineBytes: lineBytes,
     direct: mode == .direct,
     sites: callbacks.count,
     general: general,
   );
+  return (entry, called);
+}
+
+/// The symbols that [code] refers to.
+Set<String> _calledIn(CompiledCode code) {
+  final called = {
+    for (final f in code.fragments)
+      for (final r in f.relocations) r.symbol,
+  };
+  for (final symbol in [
+    nativeAllocate.name,
+    nativeFree.name,
+    _serviceSymbol(enterKernel),
+  ]) {
+    if (called.contains(symbol)) code.imports.add(symbol);
+  }
+  return called;
+}
+
+/// Adds to [code] the runtime functions among [called], and to that what they
+/// call. They can also allocate. Include their calls and maps before selecting
+/// the collector and its frame reader.
+void _addHelpers(
+  CompiledCode code,
+  Set<String> called,
+  Target target,
+  Fragment Function(LirFunction) compile, {
+  required int? lineBytes,
+  required bool direct,
+  required int sites,
+  required GeneralTags? general,
+}) {
   void addService(Fragment f) {
     called.addAll(f.relocations.map((r) => r.symbol));
     code.fragments.add(f);
   }
 
+  final helpers = _helpers(
+    target,
+    called,
+    lineBytes,
+    direct: direct,
+    sites: sites,
+    general: general,
+  );
   for (final helper in helpers) {
     addService(compile(helper));
   }
@@ -160,7 +190,6 @@ _Arguments _argumentsOf(MirFunction main) {
       addService(_ticket(ticket));
     }
   }
-  return (entry, called);
 }
 
 Fragment _ticket(String symbol) => arm64Ticket(
@@ -195,13 +224,13 @@ Fragment _compileService(
 /// Follow references from the actual code, omitting constants removed
 /// by optimization. Shared children have one read-only symbol. The asset
 /// index, if any, already contains only reachable placements.
-(Map<String, Uint8List>, Map<String, DataFragment>) _commandConstants(
+(Map<String, Uint8List>, Map<String, DataFragment>) _constantData(
   Set<String> called,
   Map<String, ConstantData> pool,
   Map<StringData, String> literals,
-  Map<String, Uint8List> services,
+  Map<String, Uint8List> services, [
   Uint8List? index,
-) {
+]) {
   final plain = <String, Uint8List>{};
   final data = <String, DataFragment>{};
   final pending = called.where(pool.containsKey).toList();
@@ -311,7 +340,7 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
     contract: contract,
     privateFunctions: private..remove(start),
   );
-  final (plain, pointers) = _commandConstants(called, constants, literals, {
+  final (plain, pointers) = _constantData(called, constants, literals, {
     ...image.constants,
     ...?labels?.data(called, image.text),
   }, assets.index);

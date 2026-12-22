@@ -97,12 +97,8 @@ extension on _Builder {
     );
   }
 
-  /// Makes every throw of the program record a trace. A library has no table
-  /// of names, so nothing in it reads one.
-  void _readTraces() {
-    if (!executable) throw const _OutsideSlice();
-    sources.readsTraces = true;
-  }
+  /// Makes every throw of the program record a trace.
+  void _readTraces() => sources.readsTraces = true;
 
   _Typed _functionNames() {
     sources._readsNames = true;

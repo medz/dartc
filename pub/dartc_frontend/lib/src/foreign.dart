@@ -237,7 +237,6 @@ extension on _Builder {
   /// one. The first successful resolution keeps its library for the rest of
   /// the command. Never hoist loading above a branch or another effect.
   ValueId? _symbolAddress(Element target) {
-    if (!executable) return null;
     final found = sources.foreign?.symbol(target, at!);
     if (found == null) return null;
     final slot = _define(ForeignSlot(found.slot));

@@ -7,9 +7,7 @@ extension on _Builder {
     if (_tested case final tested? when node == tested.source) {
       return tested.value;
     }
-    if (executable) {
-      if (_firstGuard(node) case final source?) return _shorted(node, source);
-    }
+    if (_firstGuard(node) case final source?) return _shorted(node, source);
     final value = _translate(node);
     return _neverCompletes(node) ? _unreachable() : value;
   });
@@ -211,7 +209,7 @@ extension on _Builder {
       if (known != null) return known;
     }
     switch (resolved) {
-      case null when executable && source?.staticType is DynamicType:
+      case null when source?.staticType is DynamicType:
         return _dynamicField(receiver, name);
       case final GetterElement get when _instanceMember(get):
         return _field(receiver, source, get);

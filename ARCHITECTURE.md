@@ -452,8 +452,7 @@ its selector and argument names are constants. A failed type check on a matched 
 decoding the tentative word. A larger integer or a double gets one raw
 payload word. A known double keeps all its binary64 bits in either form.
 An opaque reference can be forwarded, assigned to a compatible local or
-compared with null. A C library has no general words yet. It encodes null
-as zero and otherwise passes objects as plain references.
+compared with null.
 
 For a result such as `value != null`, the zero test of the comparison bit
 is its logical inverse. If this is its only use and the result must be a
@@ -598,8 +597,7 @@ merely because it comes first in the source.
 An initializer may read its own variable, which evaluates it again. Binding
 a final variable twice is an error, so its getter tests for that after the
 initializer. The driver removes the test when the initializer cannot reach
-the getter. In a C library, which cannot report the error, it refuses the
-variable instead.
+the getter.
 
 A C boundary widens signed Int32 arguments and returns the low 32 bits for an
 Int32 result. Dart calls use the original word ABI. Before inlining, the
@@ -610,7 +608,9 @@ C entries share a mutex when binding state, a managed heap or
 unproven termination makes concurrent entry observable. In a closed
 integer library whose exports are all known to return, an entry that
 depends only on its arguments can be ordered without that lock.
-Internal Dart calls do not enter it. A library that the existing compiler
+Internal Dart calls do not enter it. C receives no exception: one that leaves
+an entry is reported and ends the process, as in a command. What an entry
+schedules runs before it returns. A library that the existing compiler
 builds keeps its host admission and event handling. The platform supplies
 the recursive mutex initializer for those.
 

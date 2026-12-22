@@ -253,7 +253,7 @@ extension on _Builder {
   ]) {
     if (target.library.isDartCore) {
       switch (target.name) {
-        case 'print' when executable && !sources._redirectsPrint:
+        case 'print' when !sources._redirectsPrint:
           _prints = true;
           return _print(list.arguments.single.argumentExpression);
         case 'identical':
@@ -292,7 +292,7 @@ extension on _Builder {
     if (!_isExternal(target) || _isPrimitive(target) || _isNative(target)) {
       return;
     }
-    if (!executable || target.library.isInSdk) throw const _OutsideSlice();
+    if (target.library.isInSdk) throw const _OutsideSlice();
     _absentMember();
   }
 
@@ -340,7 +340,6 @@ extension on _Builder {
           _define(WordEquals(word, right.lanes[i])),
       ].reduce((x, y) => _define(IntAnd(x, y)));
     }
-    if (!executable) throw const _OutsideSlice();
     return _generalCall(_identicalGeneral, [
       _toGeneral(left).word,
       _toGeneral(right).word,

@@ -339,7 +339,7 @@ extension on _Builder {
       ),
       'addressOf' => _integer(args.single.lanes.first),
       'name' => _enumName(args.single),
-      'frameRecord' when executable => _integer(_define(FrameRecord())),
+      'frameRecord' => _integer(_define(FrameRecord())),
       'functionNames' => _functionNames(),
       'namesBase' => _integer(
         _define(FunctionReference(sources._namesBase ??= origin!)),
@@ -429,7 +429,6 @@ extension on _Builder {
   }
 
   _Typed _writeLine(ValueId line) {
-    if (!executable) throw const _OutsideSlice();
     _define(WriteString(line));
     return _null;
   }

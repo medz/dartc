@@ -3,9 +3,7 @@ part of '../dartc_frontend.dart';
 /// Members of the program's own classes.
 extension on _Builder {
   _Typed _invocation(MethodInvocation node) {
-    if (executable) {
-      if (_stderrLine(node) case final value?) return value;
-    }
+    if (_stderrLine(node) case final value?) return value;
     final target = _targetOf(node), resolved = node.methodName.element;
     if (node.isNullAware && target != _tested?.source) {
       throw const _OutsideSlice();
@@ -59,14 +57,13 @@ extension on _Builder {
         (resolved is! MethodElement || !_instanceMember(resolved))) {
       throw const _OutsideSlice();
     }
-    if (executable &&
-        node.methodName.name == 'toString' &&
+    if (node.methodName.name == 'toString' &&
         node.argumentList.arguments.isEmpty &&
         target is! SuperExpression &&
         _representable(receiver.kind)) {
       return _stringOf(receiver);
     }
-    return executable && resolved == null && target != null
+    return resolved == null && target != null
         ? _dynamicMethod(receiver, node)
         : _method(receiver, node);
   }
@@ -95,8 +92,7 @@ extension on _Builder {
   _Typed _method(_Typed receiver, MethodInvocation call) {
     final resolved = call.methodName.element, name = call.methodName.name;
     final args = _arguments(call.argumentList);
-    if (resolved == null &&
-        (executable || args.any((a) => a.value.kind != _Value.integer))) {
+    if (resolved == null) {
       throw const _OutsideSlice();
     }
     final result = switch (call.staticInvokeType) {
@@ -107,7 +103,7 @@ extension on _Builder {
       receiver,
       _message(.method, name, call.typeArgumentTypes),
       args,
-      switch (resolved?.baseElement) {
+      switch (resolved.baseElement) {
         final ExecutableElement base => _seen(result, base, base.returnType),
         _ => result,
       },

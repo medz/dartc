@@ -12,7 +12,7 @@ extension on _Builder {
         return _booleanValue(node);
       case '??':
         return _ifNull(node);
-      case '+' when executable && node.staticType!.isDartCoreString:
+      case '+' when node.staticType!.isDartCoreString:
         final text = node.computeConstantValue()?.value?.toStringValue();
         if (text != null) return _text(text);
     }
@@ -297,7 +297,6 @@ extension on _Builder {
       return _functionEquals(left, right);
     }
     if (a is _Instances) return _equalInstances(left, a, right, after);
-    if (!executable) throw const _OutsideSlice();
     return _generalCall(_equalsGeneral, [
       _toGeneral(left).word,
       _toGeneral(right).word,

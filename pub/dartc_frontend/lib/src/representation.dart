@@ -104,7 +104,7 @@ extension on LibraryMir {
       kind == _Value.managed;
 
   /// What a call of [e] gives. A cast may observe the object returned even
-  /// through a void result, which a library has no general words for.
+  /// through a void result.
   /// [Function execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12713-L12714)
   /// [Void](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22873-L22880)
   _Kind _resultOf(_Routine routine) {
@@ -116,11 +116,6 @@ extension on LibraryMir {
       return _objects.at(type as InterfaceType).kind;
     }
     final kind = _declared(type);
-    if (kind == _Value.managed && entry == null) {
-      if (type is VoidType) return _Value.nullValue;
-      if (e is MethodElement) return _Value.integer;
-      throw const _OutsideSlice();
-    }
     if (kind is _Instances) {
       if (_creationIn(routine) case final created?) return created.kind;
     }
@@ -143,66 +138,23 @@ extension on LibraryMir {
     _ => null,
   };
 
-  /// The word or words a field holds. A library has no general words, text
-  /// or lists, so its objects hold ints, memory and other objects.
-  _Kind? _fieldKind(DartType type, {required bool late}) {
-    final kind = _fieldValue(type);
-    return late && kind != null ? _Late(kind) : kind;
-  }
-
-  _Kind? _fieldValue(DartType type) {
+  /// What a field or a captured variable of [type] holds.
+  _Kind? _heldKind(DartType type, {required bool late}) {
     final kind = _declared(type);
-    if (kind == _Value.integer || kind is _Instances || kind is _Memory) {
-      return kind;
-    }
-    return entry != null &&
-            kind != null &&
-            (_isHidden(kind) || _representable(kind))
-        ? kind
-        : null;
-  }
-
-  /// What a captured variable of [type] holds. A library has only scalars
-  /// there.
-  _Kind? _captureKind(DartType type, {required bool late}) {
-    final kind = _declared(type);
-    if (kind == null) return null;
-    final scalar = kind.lanes.every((lane) => !lane.traced);
-    final held =
-        _representable(kind) && (scalar || entry != null) || _isHidden(kind);
-    if (!held) return null;
+    if (kind == null || !_stored(kind)) return null;
     return late ? _Late(kind) : kind;
   }
 
   /// Whether [routine] has parameters and a result this front end builds.
   bool _supports(_Routine routine, {bool resultUnused = false}) {
-    final command = entry != null, e = routine.element;
+    final e = routine.element;
     if (e is ConstructorElement && !e.isFactory) return true;
-    final type = routine.returnType;
-    bool parameter(FormalParameterElement p) =>
-        switch (_declared(routine.typeOf(p))) {
-          null => false,
-          _ when command => true,
-          _Value.integer => true,
-          _Value.floating ||
-          _Value.managed ||
-          _Functions() ||
-          _Instances() => p.isRequired,
-          final kind => p.isRequired && kind is _Record,
-        };
-    bool result() => switch (_declared(type)) {
+    bool result() => switch (_declared(routine.returnType)) {
       null => false,
-      _Record() => true,
-      final kind when command => _representable(kind) || _isHidden(kind),
-      _Value.integer ||
-      _Value.floating ||
-      _Value.boolean ||
-      _Functions() ||
-      _Instances() => true,
-      _Value.managed => type is VoidType || e is MethodElement,
-      _ => false,
+      final kind => _stored(kind),
     };
-    return (resultUnused || result()) && e.formalParameters.every(parameter);
+    return (resultUnused || result()) &&
+        e.formalParameters.every((p) => _declared(routine.typeOf(p)) != null);
   }
 
   /// The kinds that [e] is built for with no caller here: those of its

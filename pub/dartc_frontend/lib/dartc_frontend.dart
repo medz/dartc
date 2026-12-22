@@ -283,6 +283,9 @@ final class LibraryMir(
   /// What the deferred function being built has asked so far.
   List<_Answer>? _asked;
 
+  /// What runs the work that a library schedules, if it does so at all.
+  Declaration? eventLoop;
+
   /// Deferred functions cover all classes once the queue is empty. Building
   /// one can request bodies that create more, which only happens finitely
   /// often, so building them again ends.
@@ -304,6 +307,10 @@ final class LibraryMir(
         yield body;
       }
       if (_completeAll(called)) continue;
+      if (exports.isNotEmpty && eventLoop == null && _schedules) {
+        eventLoop = _request(_objects.ownFunction(_eventLoop, const []), []);
+        continue;
+      }
       for (final id in called) {
         if (_deferred[id]?.body case final body?) yield body;
       }

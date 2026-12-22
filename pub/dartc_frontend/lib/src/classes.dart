@@ -162,7 +162,7 @@ final class _Class(
       final fields = <(FieldElement, _Kind, DartType)>[];
       for (final f in _instanceFields(layer.element)) {
         final type = scope.resolve(f.type);
-        final kind = objects.sources._fieldKind(type, late: f.isLate);
+        final kind = objects.sources._heldKind(type, late: f.isLate);
         fields.add((f, kind ?? (throw const _OutsideSlice()), type));
       }
       final size = fields.fold(next, (n, f) => n + f.$2.lanes.length);
@@ -476,7 +476,7 @@ final class _Objects(final LibraryMir sources) {
   );
 
   _Class at(InterfaceType type) {
-    if (sources.entry != null && type.isDartCoreObject) {
+    if (type.isDartCoreObject) {
       return _root ??= _Class(type, sources._tag(heap: true), this);
     }
     if (type.typeArguments.isEmpty) {
