@@ -52,6 +52,25 @@ String Function(String) referenceSources(String notes, Directory directory) {
   };
 }
 
+void _buildControl(List<String> sources, String include, String output) =>
+    _run('clang', [
+      '-O2',
+      '-g0',
+      '-fwrapv',
+      // A control counts only the shared functions that it calls.
+      if (Platform.isMacOS)
+        '-Wl,-dead_strip'
+      else ...[
+        '-ffunction-sections',
+        '-Wl,--gc-sections',
+      ],
+      '-I',
+      include,
+      ...sources,
+      '-o',
+      output,
+    ], null);
+
 /// Rebuilds one published reference on the current native host. A program
 /// that SSA refuses leaves the native controls to measure.
 void _fromNotes(String base, String notes) {
@@ -104,34 +123,16 @@ void _fromNotes(String base, String notes) {
     }
 
     print(_first(_run('clang', ['--version'], null)));
-    final links = RegExp(
-      '^// Links(?: on ${Platform.operatingSystem})?: (.*)\$',
-      multiLine: true,
-    ).allMatches(text);
-    for (final (name, work) in [
-      ('c', kernel),
-      if (asm != null) ('assembly', asm),
-    ]) {
-      _run('clang', [
-        '-O2',
-        '-g0',
-        '-fwrapv',
-        // A control counts only the shared functions that it calls.
-        if (Platform.isMacOS)
-          '-Wl,-dead_strip'
-        else ...[
-          '-ffunction-sections',
-          '-Wl,--gc-sections',
-        ],
-        '-I',
-        File(notes).parent.path,
-        caller,
-        work,
-        for (final line in links) ...line[1]!.split(' '),
-        '-o',
-        path(name),
-      ], null);
-    }
+    final links = [
+      for (final line in RegExp(
+        '^// Links(?: on ${Platform.operatingSystem})?: (.*)\$',
+        multiLine: true,
+      ).allMatches(text))
+        ...line[1]!.split(' '),
+    ];
+    final include = File(notes).parent.path;
+    _buildControl([caller, kernel, ...links], include, path('c'));
+    if (asm != null) _buildControl([caller, asm], include, path('assembly'));
     for (final (arguments, expected) in cases) {
       if (cases.length > 1) print('\n#### ${arguments.join(' ')}\n');
       compareReferences(
