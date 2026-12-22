@@ -101,17 +101,13 @@ final class _StreamIterator<T>(final Stream<T> _stream)
       if (_next == null && !_isOver) _subscription!.pause();
     },
     onError: (Object error, StackTrace stackTrace) {
-      _isOver = true;
-      final next = _take();
+      final next = _end();
       _afterCancel(
         _subscription!,
         () => next?._fail(AsyncError(error, stackTrace)),
       );
     },
-    onDone: () {
-      _isOver = true;
-      _take()?._finish(false);
-    },
+    onDone: () => _end()?._finish(false),
   );
 
   _Future<bool>? _take() {
@@ -120,12 +116,17 @@ final class _StreamIterator<T>(final Stream<T> _stream)
     return next;
   }
 
+  /// Lets go of the last event, and gives the future that waits for the next.
+  _Future<bool>? _end() {
+    _isOver = true;
+    _value = null;
+    return _take();
+  }
+
   @override
   Future cancel() {
     if (_isOver) return _Future<void>.valued(null);
-    _isOver = true;
-    _value = null;
-    _take()?._settle(false, later: true);
+    _end()?._settle(false, later: true);
     return _subscription?.cancel() ?? _Future<void>.valued(null);
   }
 }
