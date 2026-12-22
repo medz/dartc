@@ -20,12 +20,30 @@ extension on _Lowering {
     FunctionReference(:final target) => DataAddress(symbol!(target)),
     CaughtObject() => LoadReference(_add(DataAddress(caughtObject))),
     StaticCall() => _call(id, op),
-    Invoke(:final function, :final arguments) => CallAddress(
-      function,
-      arguments,
+    Invoke() => _invoke(id, op),
+    Activate() || Suspend() => throw StateError('An unsplit activation: $op'),
+  };
+
+  WordOp? _invoke(ValueId id, Invoke call) => _returned(
+    id,
+    call.signature,
+    CallAddress(
+      call.function,
+      call.arguments,
+      abi: call.signature,
       collects: heapCalls.collecting.isNotEmpty,
     ),
-  };
+  );
+
+  /// Defines each lane that the call [op] returns.
+  WordOp? _returned(ValueId id, CallSignature signature, WordOp op) {
+    if (signature.resultLanes.length < 2) return op;
+    _definitions.add((id, op));
+    for (final (i, lane) in _fields(id).indexed.skip(1)) {
+      _definitions.add((lane, ResultLane(id, i)));
+    }
+    return null;
+  }
 
   WordOp? _call(ValueId id, StaticCall call) {
     switch (call.target) {
@@ -44,18 +62,16 @@ extension on _Lowering {
       return _constructIn(id, call, area);
     }
     final bytes = _frames?[call.target] ?? 0;
-    final op = CallDirect(
-      call.target,
-      bytes == 0 ? call.arguments : [...call.arguments, _add(_space(bytes))],
-      signature: call.signature,
-      collects: heapCalls.collecting.contains(call.target),
+    return _returned(
+      id,
+      call.signature,
+      CallDirect(
+        call.target,
+        bytes == 0 ? call.arguments : [...call.arguments, _add(_space(bytes))],
+        signature: call.signature,
+        collects: heapCalls.collecting.contains(call.target),
+      ),
     );
-    if (call.signature.resultLanes.length < 2) return op;
-    _definitions.add((id, op));
-    for (final (i, lane) in _fields(id).indexed.skip(1)) {
-      _definitions.add((lane, ResultLane(id, i)));
-    }
-    return null;
   }
 
   /// Takes the lock before anything reads heap state, then notes where

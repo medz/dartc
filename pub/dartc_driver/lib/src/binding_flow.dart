@@ -39,7 +39,9 @@ Map<Declaration, MirFunction> _bindReads(
     final id = pending.first;
     pending.remove(id);
     _bindingFlow(bodies[id]!, entries[id]!, out, observed, (op, bound) {
-      if (op is FunctionReference) enter(op.target, const {});
+      if (op case FunctionReference(:final target) || Activate(:final target)) {
+        enter(target, const {});
+      }
       if (op is StaticCall &&
           !(observed.contains(op.target) && bound.contains(op.target))) {
         enter(op.target, bound);

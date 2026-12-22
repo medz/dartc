@@ -164,7 +164,8 @@ base class RegisterAllocation(
           }
           if (switch (operation) {
             LoadReference() || ObjectAddress() => true,
-            CallDirect(:final signature) => signature.returnsReference,
+            CallDirect(:final signature) ||
+            CallAddress(abi: final signature?) => signature.returnsReference,
             ResultLane(:final index) => lanes[index].traced,
             CopyI64(:final value) => references.contains(value),
             SelectI64(:final ifTrue, :final ifFalse) =>

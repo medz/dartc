@@ -295,6 +295,21 @@ final class _Codegen(
     bodies.addAll(folded);
     prune();
   }
+
+  /// Splits the bodies that suspend, once nothing changes them any more.
+  void _split(
+    Map<Declaration, MirFunction> bodies,
+    Map<int, InstanceEdges> layouts,
+  ) {
+    final split = splitSuspensions(bodies, layouts);
+    if (identical(split, bodies)) return;
+    for (final body in split.values) {
+      if (identical(body, bodies[body.declaration])) continue;
+      _signatures?[body.declaration] = body.parameters.length;
+      bodies[body.declaration] = body;
+    }
+    _verifyPrepared(split.values);
+  }
 }
 
 /// The functions that [roots] reach. Each follows its callees, except on a

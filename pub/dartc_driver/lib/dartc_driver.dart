@@ -227,6 +227,7 @@ final class ObjectPlan(
     }
     _functions.clear();
     _code._prepare([root], selected, named: _named(selected.keys, contract));
+    _code._split(selected, _mir.layouts);
     _code.general = _mir.generalTags;
     _code.constants = _mir.constants;
     final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
@@ -368,6 +369,7 @@ final class ObjectPlan(
       named: _named(bodies.keys, contract),
       returningEntries: linux && !allReturn ? roots.toSet() : const {},
     );
+    _code._split(bodies, _mir.layouts);
     final heap = _heapLayouts(bodies.values, _mir.layouts);
     if (heap.isNotEmpty) _nativeExits(bodies);
     final plan = _ExportPlan(

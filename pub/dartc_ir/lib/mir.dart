@@ -30,6 +30,7 @@ part 'src/general.dart';
 part 'src/instance.dart';
 part 'src/scalar.dart';
 part 'src/spans.dart';
+part 'src/references.dart';
 part 'src/storage.dart';
 part 'src/text.dart';
 

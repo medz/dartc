@@ -5,7 +5,13 @@ sealed class FunctionOp() extends MirOp {
   @override
   FunctionOp withInputs(ValueId Function(ValueId) use) => switch (this) {
     FunctionReference() || CaughtObject() => this,
-    Invoke o => Invoke(use(o.function), o.arguments.map(use)),
+    Invoke o => Invoke(
+      use(o.function),
+      o.arguments.map(use),
+      signature: o.signature,
+    ),
+    Activate o => Activate(o.target, o.arguments.map(use), o.classTag),
+    Suspend o => Suspend(use(o.value)),
     StaticCall o => StaticCall(
       o.target,
       o.arguments.map(use),
@@ -17,17 +23,21 @@ sealed class FunctionOp() extends MirOp {
   Effects get effects => switch (this) {
     FunctionReference() => .none,
     CaughtObject() => const Effects(reads: [.variables]),
-    StaticCall(:final signature) when signature.returnsLanes =>
+    StaticCall(:final signature) || Invoke(:final signature)
+        when signature.returnsLanes =>
       const Effects.call(result: .frame),
-    Invoke() || StaticCall() => const Effects.call(),
+    Invoke() || StaticCall() || Suspend() => const Effects.call(),
+    Activate() => const .allocation([]),
   };
 
   @override
   List<Declaration> get callees => switch (this) {
     // What nothing catches is reported.
     StaticCall(target: throwObject) => const [throwObject, uncaughtObject],
-    FunctionReference(:final target) || StaticCall(:final target) => [target],
-    Invoke() || CaughtObject() => const [],
+    FunctionReference(:final target) ||
+    StaticCall(:final target) ||
+    Activate(:final target) => [target],
+    Invoke() || CaughtObject() || Suspend() => const [],
   };
 }
 
@@ -38,10 +48,31 @@ final class FunctionReference(final Declaration target) extends FunctionOp;
 final class CaughtObject() extends FunctionOp;
 
 /// Invokes a resolved function value with positional arguments.
-final class Invoke(final ValueId function, Iterable<ValueId> arguments)
-    extends FunctionOp {
+final class Invoke(
+  final ValueId function,
+  Iterable<ValueId> arguments, {
+  final CallSignature signature = const CallSignature(),
+}) extends FunctionOp {
   final List<ValueId> arguments = .unmodifiable(arguments);
 }
+
+/// A call of [target] that has not begun: an object of [classTag] whose
+/// first field is the function that resumes it. That takes the object and a
+/// reference, which is the last parameter of [target].
+///
+/// The body runs until it returns or comes to a [Suspend]. One that never
+/// does can be resumed any number of times, each time from its start.
+final class Activate(
+  final Declaration target,
+  Iterable<ValueId> arguments,
+  final int classTag,
+) extends FunctionOp {
+  final List<ValueId> arguments = .unmodifiable(arguments);
+}
+
+/// Returns [value] to whoever resumed this activation. The next one to do so
+/// passes the reference that is the result here, where the body goes on.
+final class Suspend(final ValueId value) extends FunctionOp;
 
 /// Calls a top-level function with positional arguments.
 final class StaticCall(

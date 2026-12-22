@@ -33,7 +33,8 @@ Map<ValueId, int> _recordWidths(MirFunction body) => {
     for (final (value, operation) in block.definitions)
       if (operation case ConstructRecord(:final fields))
         value: fields.length
-      else if (operation case StaticCall(:final signature)
+      else if (operation
+          case StaticCall(:final signature) || Invoke(:final signature)
           when signature.returnsLanes)
         value: signature.resultLanes.length,
 };
@@ -80,11 +81,20 @@ void verifyMir(
           closed,
         );
       case FunctionReference(:final target):
-        verifier.call(block, value, target, 1, signatures, closed);
+        if (closed && !signatures.containsKey(target)) {
+          verifier.fail('missing signature for ${target.name}', block, value);
+        }
       case ForeignCall(:final prototype, :final arguments):
         verifier.prototype(block, value, prototype, arguments.length);
-      case Invoke(:final arguments):
-        verifier.callback(block, value, arguments.length);
+      case Activate(:final target, :final arguments):
+        verifier.call(
+          block,
+          value,
+          target,
+          arguments.length + 1,
+          signatures,
+          closed,
+        );
       default:
         break;
     }

@@ -303,7 +303,7 @@ sealed class CallOp(Iterable<ValueId> arguments, {final bool collects = false})
 /// caller reads follow the call at once.
 final class ResultLane(final ValueId call, final int index) extends ComputeOp;
 
-/// Calls the function at [address]. A call that [collects] can run the
+/// Calls the function at [address], a Dart one or by [abi] one of C. A call that [collects] can run the
 /// collector before it returns.
 final class CallAddress(
   final ValueId address,

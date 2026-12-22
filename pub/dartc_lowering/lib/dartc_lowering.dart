@@ -25,6 +25,7 @@ part 'src/arrays.dart';
 part 'src/bits.dart';
 part 'src/arguments.dart';
 part 'src/spans.dart';
+part 'src/suspension.dart';
 part 'src/text.dart';
 part 'src/general.dart';
 part 'src/choices.dart';
@@ -404,10 +405,13 @@ Map<Declaration, MirFunction> placeInstances(
         add((from, value));
       case StaticCall(:final arguments) ||
           Invoke(:final arguments) ||
+          Activate(:final arguments) ||
           ConstructRecord(fields: final arguments):
         for (final v in arguments) {
           add((from, v));
         }
+      case Suspend(:final value):
+        add((from, value));
       default:
         break;
     }
@@ -445,13 +449,17 @@ bool _needsPlacement(MirFunction body) {
 }
 
 MirFunction _placed(MirFunction body, Set<_Input> escaping) {
+  // A frame ends at the first suspension.
+  final suspends = body.blocks.any(
+    (b) => b.definitions.any((d) => d.$2 is Suspend),
+  );
   MirOp place(ValueId id, MirOp op) {
     if (op case NewInstance(
       :final classTag,
       :final fields,
       storage: .unlessEscaping,
     )) {
-      final storage = escaping.contains((body.declaration, id))
+      final storage = suspends || escaping.contains((body.declaration, id))
           ? InstanceStorage.heap
           : InstanceStorage.frame;
       return NewInstance(classTag, fields, storage: storage);

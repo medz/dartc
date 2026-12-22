@@ -36,7 +36,9 @@ final class LeafInliner(
     for (final b in body.blocks)
       for (final (_, op) in b.definitions)
         if (op
-            case StaticCall(:final target) || FunctionReference(:final target))
+            case StaticCall(:final target) ||
+                FunctionReference(:final target) ||
+                Activate(:final target))
           target,
   ];
 
