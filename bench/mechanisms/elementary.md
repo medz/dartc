@@ -1,0 +1,172 @@
+# Elementary functions
+
+The ten functions of [dart:math](../../src/sdk/std/lib/math/math.dart#L136-L255)
+are called through a pointer with 65,536 arguments each, spread evenly over a
+range in an order that no branch predictor knows. Each round starts at another
+argument. The output is the sum of a round times a thousand as an integer.
+
+Python computed the sums with `math.fsum` and
+the C library of macOS. No sum is near a half, and an error below one unit in
+the last place of each term changes none.
+
+The C calls the library of the host, which is part of what is compared.
+
+## Program and expected output
+
+```dart program.dart
+// Arguments: sin 200
+// Arguments: cos 200
+// Arguments: tan 200
+// Arguments: asin 200
+// Arguments: acos 200
+// Arguments: atan 200
+// Arguments: atan2 200
+// Arguments: exp 200
+// Arguments: log 200
+// Arguments: pow 200
+
+import 'dart:math';
+
+double one(int rounds, double low, double high, double Function(double) f) {
+  final step = (high - low) / 65536;
+  var sum = 0.0;
+  for (var round = 0; round < rounds; round++) {
+    sum = 0;
+    for (var i = 0; i < 65536; i++) {
+      final at = (i * 7919 + round) & 65535;
+      sum += f(low + step * at);
+    }
+  }
+  return sum;
+}
+
+/// The first argument goes up from [low] by [step].
+double two(
+  int rounds,
+  double low,
+  double step,
+  double Function(double, double) f,
+) {
+  var sum = 0.0;
+  for (var round = 0; round < rounds; round++) {
+    sum = 0;
+    for (var i = 0; i < 65536; i++) {
+      final at = (i * 7919 + round) & 65535;
+      sum += f(low + step * at, -3 + 6 / 65536 * ((at * 7919) & 65535));
+    }
+  }
+  return sum;
+}
+
+void main(List<String> args) {
+  final rounds = int.parse(args[1]);
+  final sum = switch (args[0]) {
+    'sin' => one(rounds, -10, 10, sin),
+    'cos' => one(rounds, -10, 10, cos),
+    'tan' => one(rounds, -1.5, 1.5, tan),
+    'asin' => one(rounds, -1, 1, asin),
+    'acos' => one(rounds, -1, 1, acos),
+    'atan' => one(rounds, -8, 8, atan),
+    'exp' => one(rounds, -5, 5, exp),
+    'log' => one(rounds, 0.5, 1000, log),
+    'atan2' => two(rounds, -8, 1 / 4096, atan2),
+    _ => two(rounds, 0.5, 1 / 16384, (x, y) => pow(x, y).toDouble()),
+  };
+  print((sum * 1000).round());
+}
+```
+
+```text stdout.sin
+544
+```
+
+```text stdout.cos
+-3565297
+```
+
+```text stdout.tan
+-14101
+```
+
+```text stdout.asin
+-1571
+```
+
+```text stdout.acos
+102945279
+```
+
+```text stdout.atan
+-1446
+```
+
+```text stdout.atan2
+420
+```
+
+```text stdout.exp
+972522120
+```
+
+```text stdout.log
+387416038
+```
+
+```text stdout.pow
+246100801
+```
+
+## Common native caller
+
+```c caller.c
+// Links on linux: -lm
+#include "caller.h"
+#include <math.h>
+extern double one(int64_t, double, double, double (*)(double));
+extern double two(int64_t, double, double, double (*)(double, double));
+int main(int argc, char **argv) {
+  static const struct { const char *name; double (*f)(double), low, high; } ones[] = {
+    {"sin", sin, -10, 10}, {"cos", cos, -10, 10}, {"tan", tan, -1.5, 1.5},
+    {"asin", asin, -1, 1}, {"acos", acos, -1, 1}, {"atan", atan, -8, 8},
+    {"exp", exp, -5, 5}, {"log", log, 0.5, 1000}};
+  int64_t rounds = input(argv[2]);
+  double sum = 0;
+  for (int i = 0; i < 8; i++) {
+    if (strcmp(argv[1], ones[i].name) == 0)
+      sum = one(rounds, ones[i].low, ones[i].high, ones[i].f);
+  }
+  if (strcmp(argv[1], "atan2") == 0) sum = two(rounds, -8, 1.0 / 4096, atan2);
+  if (strcmp(argv[1], "pow") == 0) sum = two(rounds, 0.5, 1.0 / 16384, pow);
+  printf("%lld\n", llround(sum * 1000));
+  return 0;
+}
+```
+
+## C
+
+```c kernel.c
+#include "control.h"
+double one(int64_t rounds, double low, double high, double (*f)(double)) {
+  double step = (high - low) / 65536, sum = 0;
+  for (int64_t round = 0; round < rounds; round++) {
+    sum = 0;
+    for (int64_t i = 0; i < 65536; i++) {
+      int64_t at = (i * 7919 + round) & 65535;
+      sum += f(low + step * at);
+    }
+  }
+  return sum;
+}
+double two(int64_t rounds, double low, double step,
+           double (*f)(double, double)) {
+  double sum = 0;
+  for (int64_t round = 0; round < rounds; round++) {
+    sum = 0;
+    for (int64_t i = 0; i < 65536; i++) {
+      int64_t at = (i * 7919 + round) & 65535;
+      sum += f(low + step * at, -3 + 6.0 / 65536 * ((at * 7919) & 65535));
+    }
+  }
+  return sum;
+}
+```

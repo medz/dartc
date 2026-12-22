@@ -62,10 +62,25 @@ void _fromNotes(String base, String notes) {
     final extract = referenceSources(notes, directory);
     final caller = extract('caller.c');
     final kernel = extract('kernel.c');
-    final asm = extract('${target.split('-').last}.S');
+    final text = File(notes).readAsStringSync();
+    bool has(String name) => text.contains(' $name\n');
+    final code = '${target.split('-').last}.S';
+    final asm = has(code) ? extract(code) : null;
     final source = extract('program.dart');
-    final expected = extract('stdout');
-    final arguments = programArguments(File(source));
+    // A program with several lines of arguments has an answer for each, by
+    // the first of them.
+    final cases = [
+      for (final arguments in argumentLines(File(source)))
+        (
+          arguments,
+          extract(
+            has('stdout.${arguments.firstOrNull}')
+                ? 'stdout.${arguments.first}'
+                : 'stdout',
+          ),
+        ),
+    ];
+    final (arguments, expected) = cases.first;
     final answer = ExpectedOutput(File(expected).readAsStringSync());
     final name = File(notes).uri.pathSegments.last.split('.').first;
     final program = path('dartc-$name');
@@ -89,7 +104,14 @@ void _fromNotes(String base, String notes) {
     }
 
     print(_first(_run('clang', ['--version'], null)));
-    for (final (name, work) in [('c', kernel), ('assembly', asm)]) {
+    final links = RegExp(
+      '^// Links(?: on ${Platform.operatingSystem})?: (.*)\$',
+      multiLine: true,
+    ).allMatches(text);
+    for (final (name, work) in [
+      ('c', kernel),
+      if (asm != null) ('assembly', asm),
+    ]) {
       _run('clang', [
         '-O2',
         '-g0',
@@ -105,20 +127,24 @@ void _fromNotes(String base, String notes) {
         File(notes).parent.path,
         caller,
         work,
+        for (final line in links) ...line[1]!.split(' '),
         '-o',
         path(name),
       ], null);
     }
-    compareReferences(
-      base,
-      program,
-      path('c'),
-      path('assembly'),
-      expected,
-      arguments: arguments,
-      options: options,
-      refusal: refusal,
-    );
+    for (final (arguments, expected) in cases) {
+      if (cases.length > 1) print('\n#### ${arguments.join(' ')}\n');
+      compareReferences(
+        base,
+        program,
+        path('c'),
+        asm == null ? null : path('assembly'),
+        expected,
+        arguments: arguments,
+        options: options,
+        refusal: refusal,
+      );
+    }
   } finally {
     directory.deleteSync(recursive: true);
   }
