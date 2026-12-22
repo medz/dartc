@@ -28,6 +28,10 @@ base class RegisterAllocation(
   final comparisons = <ValueId, CompareI64>{};
   late final Map<ValueId, int> displacements;
   final locations = <ValueId, Location>{};
+  late final _coldBlocks = {
+    for (final b in function.blocks)
+      if (b.cold) b.id,
+  };
   late final doubles = {
     for (final i in function.signature.doubles) function.parameters[i],
   };

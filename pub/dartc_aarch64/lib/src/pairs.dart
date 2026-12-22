@@ -353,28 +353,61 @@ extension on FunctionEmitter {
       }
       return true;
     }
-    if ((first, op)
-        case (
-          SubProductI64(:final from, :final left, :final right),
-          LoadWord(:final address, :final width, offset: 0),
-        )
-        when firstId == address &&
-            _allocation.uses(firstId) == 1 &&
-            _allocation.uses(second) > 0) {
-      final scale = _allocation.constants[right];
-      final half = width == .half && scale == -2;
-      if (!half && (width != .word || scale != -8 && scale != -1)) return false;
-      final d = _target(second);
-      final base = _read(from, _left), index = _read(left, _right);
-      _words.add(
-        half
-            ? halfAtIndex(d, base, index)
-            : wordAtIndex(d, base, index, words: scale == -8),
-      );
-      _write(second, d);
-      return true;
+    if (first is SubProductI64 && _allocation.uses(firstId) == 1) {
+      if (_atIndex(firstId, first, second, op)) return true;
     }
     return _pairAt(current, next);
+  }
+
+  /// One word or halfword at a scaled index. A spilled index and a spilled
+  /// value would need the same scratch register.
+  bool _atIndex(ValueId at, SubProductI64 sum, ValueId id, WordOp op) {
+    final scale = _allocation.constants[sum.right];
+    final (address, width) = switch (op) {
+      LoadWord(:final address, :final width, offset: 0) => (address, width),
+      LoadReference(:final address, offset: 0) => (address, AccessWidth.word),
+      StoreWord(:final address, width: .word, offset: 0) => (
+        address,
+        AccessWidth.word,
+      ),
+      _ => (null, null),
+    };
+    final half = width == .half && scale == -2;
+    if (address != at ||
+        !half && (width != .word || scale != -8 && scale != -1)) {
+      return false;
+    }
+    if (op case StoreWord(:final value)) {
+      final spilled = [
+        for (final v in [sum.left, value])
+          if (_allocation.locations[v]?.isRegister != true) v,
+      ];
+      if (_allocation.doubles.contains(value) ||
+          spilled.isNotEmpty && _allocation.constants[value] != 0) {
+        return false;
+      }
+      final base = _read(sum.from, _left), index = _read(sum.left, _right);
+      _words.add(
+        wordAtIndex(
+          _wordRegister(value),
+          base,
+          index,
+          words: scale == -8,
+          load: false,
+        ),
+      );
+      return true;
+    }
+    if (_allocation.uses(id) == 0) return false;
+    final d = _target(id);
+    final base = _read(sum.from, _left), index = _read(sum.left, _right);
+    _words.add(
+      half
+          ? halfAtIndex(d, base, index)
+          : wordAtIndex(d, base, index, words: scale == -8),
+    );
+    _write(id, d);
+    return true;
   }
 
   bool _pairAt((ValueId, WordOp) current, (ValueId, WordOp) next) {

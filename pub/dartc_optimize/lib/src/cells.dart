@@ -36,7 +36,6 @@ MirFunction _nonNullPaths(
       !ops.values.any((op) => op is NewInstance || op is NewByteList)) {
     return body;
   }
-  final parents = graph.incoming;
   final tags = <(ValueId, bool), int?>{};
   int? tag(ValueId value, {bool nonNull = false}) => tags.putIfAbsent((
     value,
@@ -76,7 +75,7 @@ MirFunction _nonNullPaths(
     blocks.add(BasicBlock(b.id, b.parameters, defs, end, cold: b.cold));
   }
   final live = pruneUnusedTests(_reachable(blocks).toList());
-  final joined = body.withBlocks(_joinAdjacent(live, parents, aliases));
+  final joined = body.withBlocks(_joinBlocks(live, aliases));
   final reads = _KnownReads(joined);
   aliases.addAll(reads.aliases);
   return aliases.isEmpty
@@ -87,36 +86,6 @@ MirFunction _nonNullPaths(
           reads.body.valueLimit,
           aliases: aliases,
         );
-}
-
-List<BasicBlock<MirOp>> _joinAdjacent(
-  List<BasicBlock<MirOp>> live,
-  Map<BlockId, List<BasicBlock<MirOp>>> parents,
-  Map<ValueId, ValueId> aliases,
-) {
-  final result = <BasicBlock<MirOp>>[];
-  for (var i = 0; i < live.length;) {
-    final first = live[i++];
-    var end = first.end;
-    List<(ValueId, MirOp)>? defs;
-    while (i < live.length &&
-        end is Jump &&
-        end.edge.block == live[i].id &&
-        parents[live[i].id]?.length == 1) {
-      final block = live[i++];
-      for (final (i, parameter) in block.parameters.indexed) {
-        aliases[parameter] = end.edge.arguments[i];
-      }
-      (defs ??= [...first.definitions]).addAll(block.definitions);
-      end = block.end;
-    }
-    result.add(
-      defs == null
-          ? first
-          : BasicBlock(first.id, first.parameters, defs, end, cold: first.cold),
-    );
-  }
-  return result;
 }
 
 /// Forward only private storage. Scalar cells can cross a join if every

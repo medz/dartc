@@ -72,10 +72,20 @@ extension on LibraryMir {
     final old = f._define(ReadField(list, _capacityField));
     final wanted = f._define(IntAdd(f._define(IntAdd(old, old)), f._number(1)));
     final from = f._define(ReadField(list, _storageField, reference: true));
-    final to = f._newStorage(elements, wanted);
-    f._eachIndex(old, (i) {
-      f._store(elements, to, i, f._load(elements, from, i));
-    });
+    final to = f._define(
+      ExtendArray(
+        switch (elements) {
+          .references => _listTags.references,
+          .words => _listTags.words,
+          .bytes => _byteList,
+        },
+        from,
+        old,
+        wanted,
+        bytes: elements == .bytes ? 1 : 8,
+        reference: elements == .references,
+      ),
+    );
     f._define(WriteField(list, _capacityField, wanted));
     f._define(WriteField(list, _storageField, to, reference: true));
     f._exit(f._define(NullLiteral()));

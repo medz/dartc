@@ -22,6 +22,7 @@ part 'src/leaf_calls.dart';
 part 'src/loads.dart';
 part 'src/members.dart';
 part 'src/parallel.dart';
+part 'src/pressure.dart';
 part 'src/projections.dart';
 part 'src/reductions.dart';
 part 'src/scalars.dart';
@@ -32,14 +33,16 @@ extension MirOptimization on MirFunction {
   /// made around them into loops, and bypasses empty arms of conditionals.
   /// [addShift] is the largest left shift a register add can absorb.
   MirFunction optimize({int addShift = 0}) {
-    final locals = _nonNullPaths(_foldLocalValues(_shareReads(this)));
+    final locals = _nonNullPaths(
+      _foldLocalValues(_mergeCounters(_shareReads(this))),
+    );
     final branches = _foldBooleanReturns(_byteLoops(locals));
     final loops = constructInLoops(chainLoops(accumulateSums(branches)));
     final folded = foldIntegerLoops(loops, addShift);
     final live = identical(folded, loops)
         ? loops
         : folded.withBlocks(pruneUnusedTests(folded.blocks));
-    return _walkTails(live.shortcutTransfers());
+    return _sinkSums(_walkTails(_joinPaths(live).shortcutTransfers()));
   }
 
   /// Bypass empty arms and expose tail returns behind identity joins.
@@ -51,7 +54,12 @@ extension MirOptimization on MirFunction {
     late final returning = _Returns(this, throughJoins: true);
     late final incoming = _LoopGraph(this).incoming;
     final movable = <BlockId, BasicBlock<MirOp>>{};
+    final literals = <(int?, bool), BlockId>{};
     for (final block in blocks) {
+      if (_literalReturn(block) case final literal?) {
+        final first = literals.putIfAbsent(literal, () => block.id);
+        if (first != block.id) forwards[block.id] = Edge(first);
+      }
       if (block.end case Jump(:final edge)) {
         if (block.parameters.isEmpty && block.definitions.isEmpty) {
           forwards[block.id] = edge;
@@ -112,6 +120,18 @@ extension MirOptimization on MirFunction {
     return withBlocks(_reachable(forwarded));
   }
 }
+
+/// The word, or null for a null reference, that is all [block] returns.
+(int?, bool)? _literalReturn(BasicBlock<MirOp> block) =>
+    switch ((block.parameters, block.definitions, block.end)) {
+      ([], [(final id, final op)], Return(:final value)) when value == id =>
+        switch (op) {
+          IntLiteral(:final value) => (value, block.cold),
+          NullLiteral() => (null, block.cold),
+          _ => null,
+        },
+      _ => null,
+    };
 
 // A register plus a literal cannot trap or read memory. Like a literal,
 // its evaluation is unobservable on the path that discards the result.
@@ -315,6 +335,63 @@ MirFunction _foldLocalValues(MirFunction body) {
       ], mapTransfer(block.end, use, (id) => id)),
   ]);
   return cells.isEmpty ? projected : _promoteCells(projected, cells);
+}
+
+MirFunction _joinPaths(MirFunction body) {
+  final aliases = <ValueId, ValueId>{};
+  final blocks = _joinBlocks(body.blocks, aliases);
+  if (blocks.length == body.blocks.length) return body;
+  final joined = body.withBlocks(blocks);
+  final named = aliases.isEmpty
+      ? joined
+      : _substitute(joined, const {}, joined.valueLimit, aliases: aliases);
+  return named.withBlocks(pruneUnusedTests(named.blocks));
+}
+
+/// A block that only one jump reaches continues the block of that jump. Its
+/// parameters are other names for the arguments, added to [aliases].
+List<BasicBlock<MirOp>> _joinBlocks(
+  List<BasicBlock<MirOp>> live,
+  Map<ValueId, ValueId> aliases,
+) {
+  final byId = {for (final b in live) b.id: b};
+  final entries = <BlockId, int>{live.first.id: 1};
+  for (final b in live) {
+    for (final e in b.end.edges) {
+      entries[e.block] = (entries[e.block] ?? 0) + 1;
+    }
+  }
+  BasicBlock<MirOp>? next(Transfer end) =>
+      end is Jump && entries[end.edge.block] == 1 ? byId[end.edge.block] : null;
+  final joined = {for (final b in live) ?next(b.end)?.id};
+  if (joined.isEmpty) return live;
+  return [
+    for (final b in live)
+      if (!joined.contains(b.id)) _continued(b, next, aliases),
+  ];
+}
+
+BasicBlock<MirOp> _continued(
+  BasicBlock<MirOp> first,
+  BasicBlock<MirOp>? Function(Transfer) next,
+  Map<ValueId, ValueId> aliases,
+) {
+  final definitions = [...first.definitions];
+  var end = first.end;
+  for (var b = next(end); b != null; b = next(end)) {
+    for (final (i, parameter) in b.parameters.indexed) {
+      aliases[parameter] = end.edges.single.arguments[i];
+    }
+    definitions.addAll(b.definitions);
+    end = b.end;
+  }
+  return BasicBlock(
+    first.id,
+    first.parameters,
+    definitions,
+    end,
+    cold: first.cold,
+  );
 }
 
 Iterable<BasicBlock<MirOp>> _reachable(Iterable<BasicBlock<MirOp>> blocks) {

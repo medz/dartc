@@ -413,6 +413,7 @@ final class const ForeignPrototype(
 /// The dominator tree of the blocks reachable from the first one.
 final class Dominators<O>(Iterable<BasicBlock<O>> body) {
   final _parents = <BlockId, BlockId>{};
+  final _predecessors = <BlockId, List<BlockId>>{};
   late final Map<BlockId, int> _rank;
 
   /// The reached blocks. Only a loop's back edge leads to an earlier one.
@@ -420,10 +421,9 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
 
   this {
     final blocks = {for (final b in body) b.id: b};
-    final predecessors = <BlockId, List<BlockId>>{};
     for (final b in body) {
       for (final edge in b.end.edges) {
-        (predecessors[edge.block] ??= []).add(b.id);
+        (_predecessors[edge.block] ??= []).add(b.id);
       }
     }
     final entry = body.first.id;
@@ -459,7 +459,7 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
     for (var changed = true; changed;) {
       changed = false;
       for (final block in order.skip(1)) {
-        final parent = predecessors[block]!
+        final parent = _predecessors[block]!
             .where(_parents.containsKey)
             .reduce(commonParent);
         if (_parents[block] != parent) {
@@ -468,6 +468,25 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
         }
       }
     }
+  }
+
+  /// The blocks of each loop by its header, which every way in passes.
+  late final Map<BlockId, Set<BlockId>> loops = {
+    for (final header in order)
+      if (_returns(header).toList() case final pending when pending.isNotEmpty)
+        header: _loop(header, pending),
+  };
+
+  Iterable<BlockId> _returns(BlockId header) => (_predecessors[header] ?? [])
+      .where((b) => reaches(b) && dominates(header, b));
+
+  Set<BlockId> _loop(BlockId header, List<BlockId> pending) {
+    final blocks = {header};
+    while (pending.isNotEmpty) {
+      final id = pending.removeLast();
+      if (blocks.add(id)) pending.addAll(_predecessors[id]!.where(reaches));
+    }
+    return blocks;
   }
 
   bool reaches(BlockId block) => _parents.containsKey(block);

@@ -129,8 +129,12 @@ extension on _Emitter {
       return finalOffset?.call(offset) ?? offset;
     }
 
-    // A body placed in its caller has no position of its own.
-    final loops = fallThrough ? const <(int, int)>[] : innerLoops(blocks);
+    // A body placed in its caller has no position of its own. A function
+    // without a loop or a frame is part of whichever loop calls it.
+    final loops = [if (!fallThrough) ...innerLoops(blocks)];
+    if (loops.isEmpty && !fallThrough && !framed) {
+      loops.add((0, blocks.length - 1));
+    }
     return Fragment.assembled(
       symbol,
       text,
@@ -141,5 +145,61 @@ extension on _Emitter {
             span,
       ],
     );
+  }
+}
+
+extension on _Emitter {
+  /// Whether this compared a zero extended word in memory, such as a class
+  /// tag, with a constant for the branch.
+  bool _tagTest(
+    ValueId id,
+    AccessWidth width,
+    Memory source,
+    ValueId condition,
+    List<(ValueId, WordOp)> ops,
+    int i,
+  ) {
+    if (alloc.comparisons[condition] case EqualI64(:final left, :final right)
+        when width == .word32 &&
+            (left == id || right == id) &&
+            ops.last.$1 == condition &&
+            ops
+                .skip(i + 1)
+                .take(ops.length - i - 2)
+                .every((d) => d.$2 is ConstI64)) {
+      final bits = alloc.constants[left == id ? right : left];
+      if (bits == null || bits < 0 || bits > 0x7fffffff) return false;
+      a._compareToWord(source, bits);
+      return true;
+    }
+    return false;
+  }
+
+  /// Adds one to a word where a condition the carry can hold is met, or
+  /// where it is not. No other operation reads the sum.
+  bool _countIf(int d, ValueId sum, AddI64 add, SelectI64 choice) {
+    final SelectI64(:condition, :ifTrue, :ifFalse) = choice;
+    final word = add.left;
+    if (_immediate(add.right) != 1 ||
+        d >= _xmm ||
+        (ifTrue, ifFalse) != (sum, word) && (ifTrue, ifFalse) != (word, sum)) {
+      return false;
+    }
+    final bool carries;
+    switch (alloc.comparisons[condition]) {
+      case EqualI64(:final left, :final right) when _immediate(right) == 0:
+        a.binaryImmediate(.cmp, _read(left, _tmp), 1);
+        carries = true;
+      case null:
+        a.binaryImmediate(.cmp, _read(condition, _tmp), 1);
+        carries = false;
+      default:
+        return false;
+    }
+    _into(d, word);
+    carries == (ifTrue == sum)
+        ? a.binaryImmediate(.adc, d, 0)
+        : a.binaryImmediate(.sbb, d, -1);
+    return true;
   }
 }

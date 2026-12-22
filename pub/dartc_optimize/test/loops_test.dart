@@ -9,6 +9,40 @@ void main() {
   test('code after a chained loop reads the chain', _chainExit);
   test('a header with an effect keeps its loop', _effectfulHeader);
   test('a loop whose test is read later keeps it', _testReadLater);
+  test('counters that move together are one', () => _counters(1, 1));
+  test('counters with different steps stay apart', () => _counters(2, 2));
+}
+
+/// `for (i = 0, j = 0; i < n; i++, j += step) read(j); return j;`
+void _counters(int step, int kept) {
+  const v = ValueId.new, b = BlockId.new;
+  final optimized = MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), IntLiteral(0)), (v(2), IntLiteral(1)), (v(3), IntLiteral(step))],
+      Jump(Edge(b(1), [v(1), v(1)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(4), v(5)],
+      [(v(6), IntLess(v(4), v(0)))],
+      Branch(v(6), Edge(b(2)), Edge(b(3))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(7), StaticCall((library: 'test', name: 'read'), [v(5)])),
+      (v(8), IntAdd(v(4), v(2))),
+      (v(9), IntAdd(v(5), v(3))),
+    ], Jump(Edge(b(1), [v(8), v(9)]))),
+    BasicBlock(b(3), [], [], Return(v(5))),
+  ]).optimize();
+  expect(
+    Dominators(optimized.blocks).loops.keys.map(
+      (header) =>
+          optimized.blocks.singleWhere((b) => b.id == header).parameters.length,
+    ),
+    [kept],
+  );
 }
 
 /// `for (var i = 1; i <= n; i++) head = Node(i, head); return head;`
@@ -35,7 +69,7 @@ void _chainExit() {
   final header = optimized.blocks.singleWhere(
     (b) => b.end.edges.any((e) => e.block == chained.id),
   );
-  expect(header.parameters, isEmpty);
+  expect(header, same(optimized.blocks.first));
 }
 
 /// The loop of [_chainExit], with [effect] at the start of its header.

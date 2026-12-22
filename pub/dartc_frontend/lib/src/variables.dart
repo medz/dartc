@@ -136,7 +136,10 @@ extension on _Builder {
     final stored = _storage(v, kind);
     final word = _convert(value, kind, stored);
     if (_cells.containsKey(v)) {
-      if ((_breakable?.repeats ?? false) || kind == _Value.aggregate) {
+      // A nested function knows only the declared type of what it captures.
+      if ((_breakable?.repeats ?? false) ||
+          kind == _Value.aggregate ||
+          stored is _Shapes) {
         throw const _OutsideSlice();
       }
       _writeCaptured(v, word);

@@ -23,6 +23,8 @@ enum X64Condition(final int bits) {
 enum Alu(final int bits) {
   add(0),
   or(1),
+  adc(2),
+  sbb(3),
   and(4),
   sub(5),
   xor(6),

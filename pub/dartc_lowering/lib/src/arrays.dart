@@ -11,17 +11,31 @@ extension on _Lowering {
       classTag,
       _wordBytes(length),
     ),
-    ReadElement(:final array, :final index, reference: true) => LoadReference(
-      _word(array, index),
-      heapFormat.payload,
-    ),
-    ReadElement(:final array, :final index) => LoadWord(
-      _word(array, index),
-      .word,
-      heapFormat.payload,
-    ),
+    ExtendArray() => _extend(id, op),
+    ReadElement() => _readElement(op),
     WriteElement() => _writeElement(id, op),
   };
+
+  // The copy may be old while the elements it takes over are young.
+  Null _extend(ValueId id, ExtendArray op) {
+    final ExtendArray(:count, :length) = op;
+    final scaled = !op.reference && op.bytes == 8;
+    _definitions.add((
+      id,
+      CallDirect(
+        op.reference ? extendReferences : extendBytes,
+        [
+          _number(op.classTag),
+          op.source,
+          scaled ? _add(MulI64(count, _number(8))) : count,
+          scaled ? _wordBytes(length) : length,
+        ],
+        signature: const CallSignature(references: {1}, returnsReference: true),
+        collects: true,
+      ),
+    ));
+    if (op.reference) _add(CallDirect(rememberStore, [id]));
+  }
 
   // Scaling a length past the arena could wrap to a small request. The
   // allocator refuses the largest word like any length it cannot hold.
@@ -33,18 +47,71 @@ extension on _Lowering {
     ),
   );
 
-  // The access folds the header into its offset. The collector finds the
-  // array through its own address, never through that of an element.
-  ValueId _word(ValueId array, ValueId index) {
+  /// The address of an element and the offset the access has to add. The
+  /// collector finds the array through its own address, never this one.
+  (ValueId, int) _word(ValueId array, ValueId index) {
     _add(RetainReference(array));
-    return _add(SubProductI64(array, index, _number(-8)));
+    final payload = _payloads[array];
+    return (
+      _add(SubProductI64(payload ?? array, index, _number(-8))),
+      payload == null ? heapFormat.payload : 0,
+    );
+  }
+
+  void _keepPayload(ValueId array) {
+    if (_addressed.contains(array)) _payloads[array] = _payload(array);
+  }
+
+  WordOp _readElement(ReadElement op) {
+    final (address, offset) = _word(op.array, op.index);
+    return op.reference
+        ? LoadReference(address, offset)
+        : LoadWord(address, .word, offset);
+  }
+
+  WordOp _argument(ValueId list, ValueId index) {
+    final data = _add(LoadWord(list, .word, 8));
+    if (_bounds.literal(index) case final i? when i < 4096) {
+      return LoadWord(data, .word, i * 8);
+    }
+    return LoadWord(_add(SubProductI64(data, index, _number(-8))), .word);
   }
 
   Null _writeElement(ValueId id, WriteElement op) {
-    _definitions.add((
-      id,
-      StoreWord(_word(op.array, op.index), op.value, .word, heapFormat.payload),
-    ));
+    final (address, offset) = _word(op.array, op.index);
+    _definitions.add((id, StoreWord(address, op.value, .word, offset)));
     if (op.reference && _covered.add(op.array)) _remember(op.array, op.value);
   }
+}
+
+/// The arrays that keep the address of their first element: every new list
+/// of bytes, and an array from outside a loop that accesses its elements.
+Set<ValueId> _arraysToAddress(MirFunction body) {
+  final arrays = <ValueId>{};
+  var words = false;
+  for (final block in body.blocks) {
+    for (final (id, op) in block.definitions) {
+      if (op is NewByteList) arrays.add(id);
+      words |= op is ReadElement || op is WriteElement;
+    }
+  }
+  if (!words) return arrays;
+  final blocks = body.indexBlocks();
+  for (final loop in Dominators(body.blocks).loops.values) {
+    final own = {
+      for (final id in loop) ...[
+        ...blocks[id]!.parameters,
+        for (final (value, _) in blocks[id]!.definitions) value,
+      ],
+    };
+    for (final id in loop) {
+      for (final (_, op) in blocks[id]!.definitions) {
+        if (op case ReadElement(:final array) || WriteElement(:final array)
+            when !own.contains(array)) {
+          arrays.add(array);
+        }
+      }
+    }
+  }
+  return arrays;
 }

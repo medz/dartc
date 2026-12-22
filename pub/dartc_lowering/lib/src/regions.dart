@@ -159,7 +159,11 @@ Set<int>? _storedParameters(
   final fresh = {
     for (final block in body.blocks)
       for (final (id, op) in block.definitions)
-        if (op is NewInstance || op is NewByteList || op is NewArray) id,
+        if (op is NewInstance ||
+            op is NewByteList ||
+            op is NewArray ||
+            op is ExtendArray)
+          id,
   };
   final stored = <int>{};
   bool into(ValueId object) {

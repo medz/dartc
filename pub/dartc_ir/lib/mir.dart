@@ -185,7 +185,8 @@ extension AllocationSite on MirOp {
       fields: fields,
     ),
     NewByteList(:final classTag) ||
-    NewArray(:final classTag) => (tag: classTag, fields: 0),
+    NewArray(:final classTag) ||
+    ExtendArray(:final classTag) => (tag: classTag, fields: 0),
     ToGeneral(:final boxTag?) => (tag: boxTag, fields: 1),
     NewChain(:final classTag, :final values) => (
       tag: classTag,
@@ -366,6 +367,11 @@ Iterable<ValueId> mirInputs(MirOp op) => switch (op) {
   NewChain(:final length) ||
   NewByteList(:final length) ||
   NewArray(:final length) => [length],
+  ExtendArray(:final source, :final count, :final length) => [
+    source,
+    count,
+    length,
+  ],
   ReadElement(:final array, :final index) => [array, index],
   WriteElement(:final array, :final index, :final value) => [
     array,

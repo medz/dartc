@@ -24,8 +24,11 @@ Map<int, HeapLayout> _heapLayouts(
           tags.wide: HeapLayout(0, [], stride: 1),
         } else if (op.heapAllocation case (:final tag, :final fields))
           tag: switch (op) {
-            NewArray(reference: true) => HeapLayout(0, [], stride: 8),
-            NewArray() || NewByteList() => HeapLayout(0, [], stride: 1),
+            NewArray(reference: true) ||
+            ExtendArray(reference: true) => HeapLayout(0, [], stride: 8),
+            NewArray() ||
+            ExtendArray() ||
+            NewByteList() => HeapLayout(0, [], stride: 1),
             _ => HeapLayout(
               fields,
               references[tag]!.strong,

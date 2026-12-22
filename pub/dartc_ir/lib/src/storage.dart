@@ -70,6 +70,18 @@ final class NewArray(
   required final bool reference,
 }) extends ArrayOp;
 
+/// A new array with the first [count] elements of [source], followed by
+/// zeros up to [length]. Elements are [bytes] wide. Without elements to
+/// copy, [source] may be null.
+final class ExtendArray(
+  final int classTag,
+  final ValueId source,
+  final ValueId count,
+  final ValueId length, {
+  required final int bytes,
+  required final bool reference,
+}) extends ArrayOp;
+
 final class ReadElement(
   final ValueId array,
   final ValueId index, {
@@ -85,6 +97,14 @@ final class WriteElement(
 
 ArrayOp _mapArray(ArrayOp op, ValueId Function(ValueId) id) => switch (op) {
   NewArray a => NewArray(a.classTag, id(a.length), reference: a.reference),
+  ExtendArray a => ExtendArray(
+    a.classTag,
+    id(a.source),
+    id(a.count),
+    id(a.length),
+    bytes: a.bytes,
+    reference: a.reference,
+  ),
   ReadElement a => ReadElement(
     id(a.array),
     id(a.index),

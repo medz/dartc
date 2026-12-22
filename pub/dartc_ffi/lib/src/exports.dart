@@ -103,18 +103,6 @@ List<CExport<T>> readCExports<T>(
   return result;
 }
 
-/// Reads the C interface directly from resolved analyzer units.
-List<CExport<CompilationUnit>> readUnitExports(
-  Iterable<CompilationUnit> units,
-  NativeTypes types,
-) => readCExports(units, (unit) => unit, (unit, node, reason) {
-  final source = unit.declaredFragment!.source.fullName;
-  final at = unit.lineInfo.getLocation(node.offset);
-  throw UnsupportedError(
-    '$source:${at.lineNumber}:${at.columnNumber}: Not supported yet: $reason.',
-  );
-}, types);
-
 final _names = RegExp(r'^[A-Za-z_][A-Za-z_0-9]*$');
 
 bool _isName(String name) => _names.hasMatch(name);

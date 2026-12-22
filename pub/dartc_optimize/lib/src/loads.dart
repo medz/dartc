@@ -41,7 +41,7 @@ final class _Changes() {
       case WriteElement():
         _elements = true;
       // The collector may clear a weak field at any allocation.
-      case NewByteList() || NewArray():
+      case NewByteList() || NewArray() || ExtendArray():
         _all = true;
       case ReadField(:final field):
         _read.add(field);
@@ -65,31 +65,15 @@ final class _Changes() {
 /// The loops of a function by header. Every path into a loop enters its
 /// header, so what the loop keeps has the same value on each iteration.
 final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
-  final _blocks = <BlockId, Set<BlockId>>{};
   final _changes = <BlockId, _Changes>{};
 
-  bool _returns(BlockId header, BasicBlock<MirOp> from) =>
-      dominators.reaches(from.id) && dominators.dominates(header, from.id);
-
   Iterable<BasicBlock<MirOp>> entering(BlockId block) =>
-      (graph.incoming[block] ?? const []).where((b) => !_returns(block, b));
+      (graph.incoming[block] ?? const []).where(
+        (b) => !blocks(block).contains(b.id),
+      );
 
   /// The blocks of the loop at [header], or none if it heads no loop.
-  Set<BlockId> blocks(BlockId header) => _blocks.putIfAbsent(header, () {
-    final pending = [
-      for (final b in graph.incoming[header] ?? const <BasicBlock<MirOp>>[])
-        if (_returns(header, b)) b.id,
-    ];
-    if (pending.isEmpty) return const {};
-    final inside = {header};
-    while (pending.isNotEmpty) {
-      final id = pending.removeLast();
-      if (inside.add(id)) {
-        pending.addAll(graph.incoming[id]!.map((b) => b.id));
-      }
-    }
-    return inside;
-  });
+  Set<BlockId> blocks(BlockId header) => dominators.loops[header] ?? const {};
 
   _Changes changes(BlockId header) => _changes.putIfAbsent(header, () {
     final result = _Changes();

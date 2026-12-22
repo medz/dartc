@@ -88,7 +88,56 @@ void main() {
     expect((result.code, result.errors), (0, ''));
     await _check(exe, ['a!b!\n']);
   });
+  for (final MapEntry(key: name, value: (source, answers))
+      in _aliases.entries) {
+    test(name, () async {
+      final dir = await Directory.systemTemp.createTemp('dartc-lists-');
+      addTearDown(() => dir.delete(recursive: true));
+      final program = File('${dir.path}/list.dart')..writeAsStringSync(source);
+      final exe = '${dir.path}/list';
+      final result = await command([program.path, '-o', exe]);
+      expect((result.code, result.errors), (0, ''));
+      await _check(exe, answers);
+    });
+  }
 }
+
+/// Neither a choice between lists of different types nor a nested function
+/// knows how the list it holds is laid out.
+const _aliases = {
+  'a chosen list grows through another name': (
+    '''
+void main(List<String> args) {
+  final xs = <int>[1];
+  final ys = args.isEmpty ? xs : <String>['x'];
+  xs.add(2);
+  print(ys.length);
+}
+''',
+    ['2\n', '1\n'],
+  ),
+  'a nested function reads a const list': (
+    '''
+void main() {
+  final xs = const <int>[1];
+  int length() => xs.length;
+  print(length());
+}
+''',
+    ['1\n'],
+  ),
+  'a cast gives the same list': (
+    '''
+void main() {
+  final xs = <int>[7, 8];
+  final ys = xs as List<int>;
+  xs.add(9);
+  print('\${ys.length} \${ys[1]} \${(xs as List<int>).length}');
+}
+''',
+    ['3 8 3\n'],
+  ),
+};
 
 const _mixed = '1\ntwo\nnull\n2.5\n4611686018427387904\ntrue\ntrue 3\n';
 

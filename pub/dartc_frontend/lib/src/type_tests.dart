@@ -119,6 +119,8 @@ extension on _Builder {
   ValueId _represented(Expression node, ValueId value, _Kind result) {
     if (result is! _Shapes) return value;
     final kind = _kind(node);
+    // A bundle holds a fixed length, which a list can change through any alias.
+    if (kind is _ListOf) throw const _OutsideSlice();
     if (kind is _Shapes) {
       if (kind.boxed || !result.boxed) return value;
       return _bundle(value, [_define(IntLiteral(0))]);
@@ -133,8 +135,6 @@ extension on _Builder {
               for (var i = 0; i < _recordWidth(node.staticType); i++)
                 _define(ProjectRecord(value, i)),
             ]
-          : kind is _ListOf
-          ? [_define(ReadField(value, _lengthField))]
           : [_define(IntLiteral(0))],
     );
   }
@@ -230,7 +230,11 @@ extension on _Builder {
     }
     final shapes =
         _shapes(operand, _kind(operand)) ?? (throw const _OutsideSlice());
-    final value = _represented(operand, _expression(operand), shapes);
+    final original = _expression(operand);
+    // The one type of such a list decides the test without reading a tag.
+    final value = _kind(operand) is _ListOf
+        ? original
+        : _represented(operand, original, shapes);
     final accepted = {
       for (final c in shapes.choices)
         if (element.library.typeSystem.isSubtypeOf(

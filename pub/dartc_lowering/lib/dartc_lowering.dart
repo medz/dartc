@@ -110,6 +110,7 @@ final class _Lowering(
   late final _indexedStrings = {
     for (final op in _sources.values.whereType<StringUnit>()) op.value,
   };
+  late final _addressed = _arraysToAddress(function);
   late final _packed = _bitArrays(function);
   late final _lastFields = _lastReads(function);
   late List<(ValueId, WordOp)> _definitions;
@@ -222,6 +223,7 @@ final class _Lowering(
       _enter(entry);
     }
     _carryCursorInto(block.id);
+    block.parameters.forEach(_keepPayload);
     _covered = _frames == null ? {..._youngIn[block.id]!} : {};
     _allocation = null;
     final regions = everyAllocation || _area != null
@@ -251,7 +253,7 @@ final class _Lowering(
       final before = _definitions.length;
       final word = _operation(id, op);
       if (word != null) _definitions.add((id, word));
-      if (op is NewByteList) _payloads[id] = _payload(id);
+      _keepPayload(id);
       if (writing) _unwritten[op.receiver]?.remove(op.field);
       if (_definitions
           .skip(before)
@@ -265,7 +267,12 @@ final class _Lowering(
       if (i == until) mark = _release(mark!);
     }
     _definitions.addAll(_clearing());
-    var end = _lowerTransfer(block.end, _add);
+    _finishBlock(block.end);
+  }
+
+  /// Ends the current block where [source] leaves the one it came from.
+  void _finishBlock(Transfer source) {
+    var end = _lowerTransfer(source, _add);
     end = _carryCursor(end);
     end = _walk(end);
     if ((_entered, end) case (final entered?, final Return exit)) {
@@ -276,11 +283,11 @@ final class _Lowering(
     }
     if (_result case final result?
         when end is Return && function.signature.recordResult != 0) {
-      final source = end.value, fields = _records[source];
+      final value = end.value, fields = _records[value];
       _writeFields(
         result,
         function.signature.recordResult,
-        (i) => fields?[i] ?? _add(LoadWord(source, .word, 8 * i)),
+        (i) => fields?[i] ?? _add(LoadWord(value, .word, 8 * i)),
       );
       end = Return(result);
     }
@@ -442,14 +449,6 @@ final class _Lowering(
   };
 
   late final _bounds = _LoopBounds(function);
-
-  WordOp _argument(ValueId list, ValueId index) {
-    final data = _add(LoadWord(list, .word, 8));
-    if (_bounds.literal(index) case final i? when i < 4096) {
-      return LoadWord(data, .word, i * 8);
-    }
-    return LoadWord(_add(SubProductI64(data, index, _number(-8))), .word);
-  }
 
   WordOp _space(int bytes) {
     if (_frames == null || _result == null) return StackSpace(bytes);

@@ -103,12 +103,8 @@ abstract base class Assembler([final NativeCalls? calls]) {
   }
 
   void jump(CodeLabel label);
-  void call(String symbol);
-
-  void ret();
   void breakpoint();
   void constant(int register, int value);
-  void mov(int destination, int source);
 
   /// Resolves local labels and publishes symbol and relocation positions
   /// in the same layout. [symbols] uses the offsets recorded during emission.
