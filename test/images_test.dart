@@ -1,0 +1,68 @@
+@Tags(['native'])
+library;
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:test/test.dart';
+
+import 'support/compile.dart';
+
+/// A program holds only what it needs of a facility that it shares with others.
+void main() {
+  late Directory work;
+  setUpAll(() => work = Directory.systemTemp.createTempSync('dartc-images-'));
+  tearDownAll(() => work.deleteSync(recursive: true));
+
+  Future<Uint8List> image(String text) async {
+    final source = File('${work.path}/main.dart')..writeAsStringSync(text);
+    final program = File('${work.path}/program');
+    final built = await command([
+      source.path,
+      '--only-ssa',
+      '-o',
+      program.path,
+    ]);
+    expect((built.code, built.errors), (0, ''));
+    return program.readAsBytesSync();
+  }
+
+  test(
+    'a seeded generator leaves out the random numbers of the system',
+    () async {
+      // Only the source that the system may lack can fail with this message.
+      final missing = contains('The system has no source of random numbers');
+      for (final (seed, holds) in [
+        ('args.length', isNot(missing)),
+        ('', missing),
+      ]) {
+        final bytes = await image('''
+import 'dart:math';
+void main(List<String> args) => print(Random($seed).nextInt(9));
+''');
+        expect(latin1.decode(bytes), holds);
+      }
+    },
+  );
+
+  // The [arguments of a call](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13358-L13363)
+  // can only be wrong where an object has a narrower type argument than its
+  // type says. Elsewhere a program is the one that never uses the argument.
+  test('exact type arguments cost neither checks nor storage', () async {
+    Future<Uint8List> kept(String taken, String made) => image('''
+class Animal(final int legs);
+class Cat(super.legs) extends Animal;
+class Keeper<T>(final void Function($taken) feed);
+void main(List<String> args) {
+  final Keeper<Animal> keeper = $made((x) => print(x.legs));
+  for (var i = 0; i < args.length + 2; i++) {
+    keeper.feed(Animal(i));
+  }
+}
+''');
+    final exact = await kept('T', 'Keeper<Animal>');
+    expect(exact, await kept('Animal', 'Keeper<Animal>'));
+    expect(await kept('T', 'Keeper<Cat>'), isNot(exact));
+  });
+}
