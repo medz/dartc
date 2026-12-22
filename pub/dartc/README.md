@@ -44,7 +44,8 @@ intended target explicitly, such as `CompileOptions(target: .linuxX64)`.
 
 Use `compileLibrary` for object files and libraries. For functions that a
 native caller can use, import `package:dartc/interop.dart` and annotate them with
-`@Export`.
+`@Export`. For a shared library of Windows, it also gives the import library that
+linkers need, as `linkedNames`.
 
 See the [examples and command reference](https://github.com/medz/dartc#your-first-program)
 and the [current limits](https://github.com/medz/dartc#know-what-to-expect).

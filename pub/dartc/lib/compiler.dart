@@ -1,6 +1,7 @@
 /// Compilation from Dart source to native programs and libraries.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -24,8 +25,11 @@ Future<Uint8List> compileProgram(
 /// Compiles the library at [path] and returns its bytes and C header.
 ///
 /// [name] is the intended file name. On macOS, it also identifies the shared
-/// library to programs that link against it.
-Future<({Uint8List bytes, String header})> compileLibrary(
+/// library to programs that link against it. The linkers of Windows do not read
+/// a shared library. They need `linkedNames`, an import library for it, which
+/// is null for all other systems and kinds.
+Future<({Uint8List bytes, String header, Uint8List? linkedNames})>
+compileLibrary(
   String path,
   LibraryKind kind, {
   required String name,
@@ -36,7 +40,14 @@ Future<({Uint8List bytes, String header})> compileLibrary(
     ..['name'] = File(name).absolute.path;
   return Isolate.run(() {
     final (:metadata, :bytes) = invoke(request);
-    return (bytes: bytes, header: metadata['header'] as String);
+    return (
+      bytes: bytes,
+      header: metadata['header'] as String,
+      linkedNames: switch (metadata['linkedNames']) {
+        final String names => base64Decode(names),
+        _ => null,
+      },
+    );
   });
 }
 

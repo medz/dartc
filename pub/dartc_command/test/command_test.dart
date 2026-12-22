@@ -204,16 +204,26 @@ void _requests() {
     expect(file, File(program).readAsBytesSync());
   });
 
-  test('a library is answered with its header', () async {
+  test('a library is answered with its header and what linkers need', () async {
     final path = _checkout.resolve('test/assets/add.dart').toFilePath();
+    final library = '${_work.path}/add.dll';
     final (facts, file) = await _ask({
       ...request('library', path),
-      'kind': 'object',
-      'name': '${_work.path}/add.o',
+      'target': 'windowsX64',
+      'kind': 'shared',
+      'name': library,
     });
     expect(facts['ok'], isTrue);
     expect(facts['header'], contains('int64_t add('));
-    expect(file, isNotEmpty);
+    final built = await _command([
+      ...[path, '-o', library, '--kind', 'shared', '--target', 'windows-x64'],
+    ]);
+    expect(built.code, 0);
+    expect(file, File(library).readAsBytesSync());
+    expect(
+      base64Decode(facts['linkedNames'] as String),
+      File('${_work.path}/add.lib').readAsBytesSync(),
+    );
   });
 
   test('a command and its problems are answered as data', () async {
