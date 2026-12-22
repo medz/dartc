@@ -139,18 +139,15 @@ extension on _Builder {
     if (accepted.isEmpty || accepted.length == tags.length) {
       return _flag(accepted.isNotEmpty);
     }
-    if (accepted.length == 1) {
-      return _boolean(
-        _define(WordEquals(readTag(), _literal(accepted.single))),
-      );
-    }
-    return _selectByTag(tags.length, readTag, (i) => tags[i], (lo, hi) {
-      final yes = accepted.contains(tags[lo]);
-      if (tags.getRange(lo + 1, hi).any((t) => accepted.contains(t) != yes)) {
-        return null;
-      }
-      return _flag(yes);
-    });
+    final all = tags.toSet(), word = readTag();
+    bool free(int tag) => !all.contains(tag);
+    final yes = _ranges(accepted, free);
+    final no = _ranges(all.difference(accepted), free);
+    return _boolean(
+      yes.length <= no.length
+          ? _isWithin(word, yes)
+          : _define(_isZero(_isWithin(word, no))),
+    );
   }
 
   /// Whether a general word holds an instance of [type]. Only the closed
@@ -209,9 +206,8 @@ extension on _Builder {
         if (fits(t.type)) t.tag,
       for (final c in classes) c.tag,
     ];
-    if (accepted.isEmpty) return _literal(0);
-    final tag = _define(ValueTag(value, tags));
-    ValueId matches(int t) => _define(WordEquals(tag, _literal(t)));
-    return accepted.map(matches).reduce((a, b) => _define(IntAdd(a, b)));
+    return accepted.isEmpty
+        ? _literal(0)
+        : _isAmong(_define(ValueTag(value, tags)), accepted);
   }
 }

@@ -389,7 +389,7 @@ final class LibraryMir(
       };
   Declaration? _namesBase;
 
-  /// The number of each type that a program has as a value, by its key.
+  /// The object for each type that a program has as a value, by its key.
   final _runtimeTypes = <String, _Word>{};
 
   /// The library and static variables that bodies use, by getter.

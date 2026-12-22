@@ -131,7 +131,7 @@ extension on _Builder {
       ))
         _as(
           element is InstanceElement
-              ? _this!
+              ? _this ?? (throw const _OutsideSlice())
               : _locals[element] ?? (throw const _OutsideSlice()),
           kind,
         ),

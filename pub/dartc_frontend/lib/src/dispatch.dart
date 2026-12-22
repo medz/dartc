@@ -38,6 +38,20 @@ extension on LibraryMir {
   }
 }
 
+/// The fewest ranges that have all of [tags] and none that is not [free].
+List<(int, int)> _ranges(Iterable<int> tags, bool Function(int) free) {
+  final result = <(int, int)>[];
+  for (final tag in tags.toList()..sort()) {
+    if (result.lastOrNull case (final first, final last)
+        when [for (var t = last + 1; t < tag; t++) t].every(free)) {
+      result.last = (first, tag);
+    } else {
+      result.add((tag, tag));
+    }
+  }
+  return result;
+}
+
 extension on _Builder {
   /// Names the function [id], which [emit] writes at the end.
   void _deferred(
@@ -101,16 +115,26 @@ extension on _Builder {
 
   /// Continues in a block taken when [tags] include the [tag] value.
   void _onTag(ValueId tag, Iterable<int> tags, void Function() matched) {
-    var hit = _literal(0);
-    for (final t in tags) {
-      hit = _define(IntAdd(hit, _define(WordEquals(tag, _literal(t)))));
-    }
+    if (tags.isEmpty) return;
     final yes = _block(), no = _block();
-    _current.end = Branch(hit, Edge(yes.id), Edge(no.id));
+    _current.end = Branch(_isAmong(tag, tags), Edge(yes.id), Edge(no.id));
     _current = yes;
     matched();
     _current = no;
   }
+
+  /// Whether [tag] is one of [tags].
+  ValueId _isAmong(ValueId tag, Iterable<int> tags) =>
+      _isWithin(tag, _ranges(tags, objects.unused.contains));
+
+  ValueId _isWithin(ValueId tag, List<(int, int)> ranges) => ranges
+      .map((range) {
+        final (first, last) = range;
+        if (first == last) return _define(WordEquals(tag, _literal(first)));
+        final from = _define(IntSubtract(tag, _literal(first)));
+        return _define(IntBelow(from, _literal(last - first + 1)));
+      })
+      .reduce((a, b) => _define(IntOr(a, b)));
 
   List<_Class> get _covered => objects.all(sources._generalInstances);
 

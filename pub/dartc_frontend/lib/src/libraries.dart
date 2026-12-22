@@ -1,8 +1,14 @@
 part of '../dartc_frontend.dart';
 
-Iterable<FieldElement> _instanceFields(InterfaceElement element) => element
-    .fields
-    .where((f) => !f.isStatic && !f.isOriginGetterSetter && !f.isAbstract);
+/// The fields that take room in an object of [element].
+Iterable<FieldElement> _instanceFields(InterfaceElement element) =>
+    element.fields.where(
+      (f) =>
+          !f.isStatic &&
+          !f.isOriginGetterSetter &&
+          !f.isAbstract &&
+          !f.isExternal,
+    );
 
 /// The `dart:` libraries that have bodies here, with what they import from
 /// `package:dartc_libraries`, and how to read the files of one.

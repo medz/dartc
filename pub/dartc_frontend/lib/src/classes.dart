@@ -151,7 +151,7 @@ final class _Class(
       final own = <(FieldElement, _Kind, DartType)>[];
       for (final f in _instanceFields(layer.element)) {
         // A mixin applied twice has its fields twice.
-        if (f.isExternal || result.containsKey(f)) {
+        if (result.containsKey(f)) {
           throw const _OutsideSlice();
         }
         final type = scope.resolve(f.type);
@@ -286,7 +286,8 @@ final class _Objects(final LibraryMir sources) {
 
   /// The declarations that have objects, in the order of the tags. The
   /// classes of the program come first, so their tags do not depend on the
-  /// libraries it uses.
+  /// libraries it uses. Subclasses follow their superclass, so that a type
+  /// test compares few ranges of tags.
   late final Set<InterfaceElement> elements = _elements();
 
   Set<InterfaceElement> _elements() {
@@ -295,14 +296,45 @@ final class _Objects(final LibraryMir sources) {
     };
     final standard = sources._declarations.standard;
     return {
-      for (final library in own) ...[...library.classes, ...library.enums],
-      for (final library in standard) ...[
-        ...library.classes.where((c) => !_hasOwnKind(c)),
-        ...library.enums,
-      ],
+      ..._inherited([
+        for (final library in own) ...[...library.classes, ...library.enums],
+      ]),
+      ..._inherited([
+        for (final library in standard) ...[
+          ...library.classes.where((c) => !_hasOwnKind(c)),
+          ...library.enums,
+        ],
+      ]),
       for (final library in [...own, ...standard]) ...library.mixins,
     };
   }
+
+  /// [classes] with each before its subclasses, and those before any other.
+  static Iterable<InterfaceElement> _inherited(List<InterfaceElement> classes) {
+    final under = <InterfaceElement?, List<InterfaceElement>>{};
+    final all = classes.toSet();
+    for (final c in classes) {
+      final parent = c.supertype?.element;
+      (under[all.contains(parent) ? parent : null] ??= []).add(c);
+    }
+    Iterable<InterfaceElement> below(InterfaceElement? parent) => [
+      for (final c in under[parent] ?? const <InterfaceElement>[]) ...[
+        c,
+        ...below(c),
+      ],
+    ];
+    return below(null);
+  }
+
+  /// The tags of [elements] that no object has. Each class of a generic
+  /// declaration has a tag of its own.
+  late final unused = {
+    for (final (tag, e) in elements.indexed)
+      if (e.typeParameters.isNotEmpty ||
+          e is MixinElement ||
+          e is ClassElement && e.isAbstract)
+        tag,
+  };
 
   /// The classes without type parameters.
   late final Map<InterfaceElement, _Class> classes = {

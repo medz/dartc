@@ -229,6 +229,9 @@ extension on _Builder {
   }) {
     final values = [receiver, for (final a in args) a.value];
     if (target.element.isExternal) {
+      if (!target.library.isInSdk && !_isPrimitive(target.element)) {
+        throw const _OutsideSlice();
+      }
       return _primitive(target.element.name!, values);
     }
     if (target.library.isDartCore && target.element.name == 'remainder') {
