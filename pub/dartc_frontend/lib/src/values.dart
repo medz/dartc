@@ -66,6 +66,19 @@ final class const _Numbers({
     floating: floating || other.floating,
   );
 
+  /// What these and [other] have in common, or null for nothing.
+  _Kind? within(_Numbers other) {
+    final common = _Numbers(
+      none: none && other.none,
+      integer: integer && other.integer,
+      floating: floating && other.floating,
+    );
+    if (common.none) return common;
+    return integer && other.integer || floating && other.floating
+        ? common.present
+        : null;
+  }
+
   @override
   bool operator ==(Object other) => other is _Numbers && other.key == key;
 

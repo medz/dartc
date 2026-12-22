@@ -278,13 +278,12 @@ extension on _Builder {
       _Value.optionalString => to == _Value.string,
       _Memory(nullable: true) => to is _Memory && !to.nullable,
       _Record(nullable: true) => to is _Record && !to.nullable,
-      final _Numbers wide => switch (_numbers(to)) {
-        final narrow? => narrow != wide && wide.union(narrow) == wide,
-        null => false,
-      },
       _ => false,
     };
     if (narrows) return _as(value, to);
+    if ((kind, _numbers(to)) case (final _Numbers wide, final numbers?)) {
+      return _as(value, wide.within(numbers) ?? _unreachable());
+    }
     // Each kind of argument has a body of its own, and this one cannot get
     // here.
     if (_coreType(kind) != null && !_assignable(type, kind)) _unreachable();
@@ -319,7 +318,7 @@ extension on _Builder {
   /// first unboxing, including dynamic arguments and covariant overrides.
   /// An extension type is its representation at run time.
   _Typed _checked(DartType type, _Typed value, {DartType? source}) {
-    type = scope.resolve(type).extensionTypeErasure;
+    type = scope.resolve(type);
     final kind = value.kind;
     // A function can take less than the static type says.
     if (kind is! _Functions &&

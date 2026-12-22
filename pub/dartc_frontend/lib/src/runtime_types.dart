@@ -22,7 +22,7 @@ extension on LibraryMir {
     ExecutableElement? function,
   ]) {
     if (_isOpen(type)) throw const _OutsideSlice();
-    final normal = normalize(type.extensionTypeErasure, library.typeSystem);
+    final normal = normalize(type, library.typeSystem);
     final c = _typeClassOf(type);
     _objects.created.add(c);
     final key = _typeKey(normal);

@@ -125,6 +125,7 @@ void main() {
   print(v.floor());
   print(v.toInt() & 1);
   print(v.compareTo(3));
+  _maybeNumbers(3, null);
 }
 
 void _records() {
@@ -150,4 +151,18 @@ void _records() {
     print('NSM');
   }
   print(d.hashCode == r.hashCode);
+}
+
+void _maybeNumbers(int? some, int? none) {
+  dynamic a = some, b = none;
+  print('${a + a} ${a * 2} ${a < a}');
+  for (final wrong in [() => b + 1, () => a + b, () => a as double]) {
+    try {
+      wrong();
+    } on NoSuchMethodError {
+      print('NSM');
+    } on TypeError {
+      print('TE');
+    }
+  }
 }

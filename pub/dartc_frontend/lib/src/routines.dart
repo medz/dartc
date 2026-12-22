@@ -7,13 +7,12 @@ sealed class _Scope(
   final List<DartType> types,
   final LibraryElement library,
 ) {
-  /// [type] without type parameters or extension types, which are types of
-  /// the source only. A narrowed type parameter gives the narrower type.
+  /// The run-time type that [type] stands for here. A narrowed type parameter gives the narrower type.
   DartType resolve(DartType type) {
     final own = types.isEmpty
         ? type
         : substitute(type, parameters.sublist(0, types.length), types);
-    final result = own.extensionTypeErasure;
+    final result = normalize(own, library.typeSystem);
     if (narrowed(type) case final bound?) {
       final other = resolve(bound);
       if (!library.typeSystem.isSubtypeOf(result, other)) return other;
@@ -78,7 +77,10 @@ final class _Routine(
       : _Routine(element, switch (alias) {
           TypeAliasElement(:final typeParameters, :final aliasedType) => [
             for (final t in (aliasedType as InterfaceType).typeArguments)
-              substitute(t, typeParameters, arguments).extensionTypeErasure,
+              normalize(
+                substitute(t, typeParameters, arguments),
+                library.typeSystem,
+              ),
           ],
           null => [...types, ...arguments],
         }, nth: nth);

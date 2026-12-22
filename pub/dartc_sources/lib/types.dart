@@ -36,10 +36,11 @@ DartType substitute(
 DartType? narrowed(DartType type) =>
     type is TypeParameterTypeImpl ? type.promotedBound : null;
 
-/// The type that stands for all types that mean the same as [type].
+/// The type that stands at run time for all types that mean the same as
+/// [type]. An extension type is its representation.
 /// [Normalization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/normalization.md)
 DartType normalize(DartType type, TypeSystem system) =>
-    (system as TypeSystemImpl).normalize(type as TypeImpl);
+    (system as TypeSystemImpl).normalize(type.extensionTypeErasure as TypeImpl);
 
 /// The type of a function that takes values of the types [parameters] and
 /// gives a [result].

@@ -126,12 +126,12 @@ extension on LibraryMir {
       return _Routine(e, const []);
     }
     return _Routine(e, [
-      for (final t in instantiation(value)) t.extensionTypeErasure,
+      for (final t in instantiation(value)) normalize(t, e.library.typeSystem),
     ]);
   }
 
   _Class _constantClass(DartObject value) {
-    final type = value.type;
+    final type = _constantType(value);
     if (type is! InterfaceType || !_isData(value)) throw const _OutsideSlice();
     if (value.toTypeValue() case final type?) return _typeClassOf(type);
     if (value.toSymbolValue() != null) return _symbolClass;
@@ -258,7 +258,7 @@ extension on LibraryMir {
   /// The values of the fields of an object.
   Map<_FieldOf, DartObject> _constantParts(DartObject value) {
     final given = <_FieldOf, DartObject>{};
-    final type = value.type as InterfaceType;
+    final type = _constantType(value) as InterfaceType;
     if (_hasOwnKind(type.element)) return given;
     // The evaluator keeps what each class declares apart, by name.
     DartObject? part = value;
@@ -314,7 +314,7 @@ extension on _Builder {
       library: 'dartc:constants',
       name: '${made.length}',
     );
-    final type = value.type as InterfaceType;
+    final type = sources._constantType(value) as InterfaceType;
     final kind = sources._constantOwner(value, type).kind;
     final BindingWord word = (getter: id, lane: 0, traced: true);
     return _defer(id, const [], kind, (f, _) {
@@ -375,6 +375,15 @@ extension on _Builder {
 }
 
 extension on LibraryMir {
+  /// Constants with the same elements and equal type arguments are identical.
+  /// [Constants](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1293-L1301)
+  DartType _constantType(DartObject value) {
+    final type = value.type!;
+    return type is InterfaceType
+        ? normalize(type, type.element.library.typeSystem)
+        : type;
+  }
+
   _Class _constantOwner(DartObject value, InterfaceType type) {
     final name = value.toListValue() != null
         ? '_UnmodifiableList'

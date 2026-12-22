@@ -47,7 +47,8 @@ extension on _Builder {
         type: type,
       );
     }
-    if (_numbers(left.kind) case final numbers?) {
+    if (_numbers(left.kind) case final numbers?
+        when left.kind != _Value.nullValue) {
       if (left.kind is _Numbers) {
         return _perNumber(
           left,
