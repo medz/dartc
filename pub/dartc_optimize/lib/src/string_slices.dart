@@ -38,7 +38,7 @@ extension StringSlices on LeafInliner {
         final f = _bodies[op.target];
         if (f == null ||
             f == body ||
-            body.signature.recordResult != 0 ||
+            body.signature.returnsLanes ||
             _uses[op.target] != 1 ||
             reads + f.valueLimit > left) {
           continue;
@@ -64,7 +64,7 @@ extension StringSlices on LeafInliner {
 /// are uncaught command failures. No copied frame allocation or handler.
 ValueId? _checkedSlice(MirFunction f) {
   if (!f.signature.returnsReference ||
-      f.signature.carriesRecords ||
+      f.signature.returnsLanes ||
       !f.callees.contains(sliceString)) {
     return null;
   }

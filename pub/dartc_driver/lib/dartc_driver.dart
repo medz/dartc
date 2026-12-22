@@ -341,7 +341,7 @@ final class ObjectPlan(
         throw _unbuilt(id, export.element);
       }
       final abi = _foreign.classify(export.signature);
-      if (abi == null || _functions[id]!.signature.carriesRecords) {
+      if (abi == null || _functions[id]!.signature.returnsLanes) {
         throw _at(id, 'exporting this signature', export.element);
       }
       exports[id] = export.name;

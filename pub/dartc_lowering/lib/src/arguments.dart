@@ -223,7 +223,7 @@ bool _privateCalls(CallInputs inputs) {
     runRanges,
   };
   for (final f in inputs.bodies) {
-    if (f.signature.carriesRecords) return false;
+    if (f.signature.returnsLanes) return false;
     final tracked = collecting.contains(f.declaration);
     final cells = <ValueId>{};
     for (final b in f.blocks) {
@@ -299,7 +299,9 @@ Map<Declaration, int>? _frameDestinations(CallInputs inputs, int available) {
     }
     if (bytes == 0) continue;
     if (loop) return null;
-    if (f.signature.references.isEmpty && !f.signature.returnsReference) {
+    if (f.signature.references.isEmpty &&
+        !f.signature.returnsReference &&
+        !f.signature.returnsLanes) {
       available -= bytes;
     } else {
       // The common register ABI has six word arguments.

@@ -42,19 +42,12 @@ bool? _literalCondition(Expression node) => switch (node) {
 };
 
 extension on _Builder {
-  ValueId _booleanValue(Expression node) => _arms(
-    _condition(node),
-    () => _define(IntLiteral(1)),
-    () => _define(IntLiteral(0)),
-  );
+  _Typed _booleanValue(Expression node) =>
+      _arms(_condition(node), () => _flag(true), () => _flag(false));
 
   /// [Logical boolean expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16372-L16391)
   /// evaluate the right operand along exactly one edge of the left test.
   _Decision _condition(Expression node) {
-    if (_valueType(node.staticType) != .boolean) {
-      if (_neverCompletes(node)) _expression(node);
-      throw const _OutsideSlice();
-    }
     if (node is ParenthesizedExpression) return _condition(node.expression);
     if (node
         case BinaryExpression(
@@ -65,13 +58,14 @@ extension on _Builder {
         when operator.lexeme == '||' || operator.lexeme == '&&') {
       final left = _condition(leftOperand);
       final or = operator.lexeme == '||';
-      ValueId skip() => _define(IntLiteral(or ? 1 : 0));
+      _Typed skip() => _flag(or);
       final writes = _modified(rightOperand);
       if (writes.isNotEmpty) {
         // Materialize the test only when the evaluated and skipped paths
         // carry different local bindings into the continuation.
-        ValueId run() => _booleanValue(rightOperand);
-        return _decision(_arms(left, or ? skip : run, or ? run : skip, writes));
+        _Typed run() => _booleanValue(rightOperand);
+        final value = _arms(left, or ? skip : run, or ? run : skip, writes);
+        return _decision(value.word);
       }
       final next = _current = _block();
       final right = _normal(() => _condition(rightOperand));
@@ -79,14 +73,15 @@ extension on _Builder {
         // Only the short-circuit edge reaches the rest of the expression.
         final skipped = _current = _block();
         left(or ? skipped : next, or ? next : skipped);
-        return _decision(skip());
+        return _decision(skip().word);
       }
       return (yes, no) {
         left(or ? yes : next, or ? next : no);
         right(yes, no);
       };
     }
-    return _decision(_expression(node));
+    final test = _evaluated(node, element.library.typeProvider.boolType);
+    return _decision(_as(test, _Value.boolean).word);
   }
 
   _Decision _decision(ValueId value) {
@@ -105,13 +100,14 @@ extension on _Builder {
   ];
 
   List<ValueId> _values(List<Element> variables) => [
-    for (final v in variables) _locals[v]!,
+    for (final v in variables) ..._locals[v]!.lanes,
   ];
 
   void _enter(_Block block, List<Element> variables, List<ValueId> values) {
     _current = block;
-    for (final (i, v) in variables.indexed) {
-      _locals[v] = values[i];
+    final kinds = [for (final v in variables) _locals[v]!.kind];
+    for (final (i, value) in _typed(kinds, values).indexed) {
+      _locals[variables[i]] = value;
     }
   }
 
@@ -240,8 +236,9 @@ extension on _Builder {
     bool testsFirst = true,
   }) {
     final variables = _modified(statement);
-    final header = _block(variables.length);
-    _current.end = Jump(Edge(header.id, _values(variables)));
+    final initial = _values(variables);
+    final header = _block(initial.length);
+    _current.end = Jump(Edge(header.id, initial));
     _enter(header, variables, header.parameters);
     // Without a test only a break leaves the loop.
     (_Decision, _Block, List<ValueId>)? test() {

@@ -1,8 +1,14 @@
 part of '../dartc_frontend.dart';
 
-/// A final local with a known constructor. The binding cannot change
-/// between evaluating the receiver and checking the index.
-typedef _ByteList = ({ValueId base, ValueId count, bool booleans});
+/// A final local list with a known constructor, as its storage and length.
+/// Nothing else can name it, so an access needs no list object.
+final class const _Bytes({required final bool booleans}) implements _Kind {
+  @override
+  List<Lane> get lanes => const [.pointer, .word];
+
+  @override
+  String get key => booleans ? 'flags' : 'bytes';
+}
 
 /// Whether a list variable is only indexed or asked for its length.
 final class _IndexedOnly(final VariableElement variable)
@@ -34,14 +40,14 @@ extension on _Builder {
         type is! InterfaceType ||
         type != v.type ||
         init.isConst ||
-        executable && _listOf(type) != null && !_indexedOnly(v)) {
+        type.isDartCoreList && !_indexedOnly(v)) {
       return false;
     }
     final args = init.argumentList.arguments;
     final bool booleans;
     if (type.isDartCoreList &&
         name == 'filled' &&
-        _valueType(type.typeArguments.single) == _Value.boolean &&
+        sources._declared(type.typeArguments.single) == _Value.boolean &&
         args.length == 2 &&
         args.last is BooleanLiteral &&
         !(args.last as BooleanLiteral).value) {
@@ -56,49 +62,37 @@ extension on _Builder {
       return false;
     }
     final size = args.first as Expression;
-    if (!_int(size.staticType)) throw const _OutsideSlice();
-    final count = _expression(size);
+    final intType = element.library.typeProvider.intType;
+    final count = _as(_evaluated(size, intType), _Value.integer).word;
     _nonnegative(count);
     // Only length and indexed accesses can name this private storage.
     // The element type governs stores and never enters the trace plan.
     final base = _define(NewByteList(sources._byteList, count));
-    _byteLists[v] = (base: base, count: count, booleans: booleans);
+    _bind(v, _Typed(_Bytes(booleans: booleans), [base, count]));
     return true;
   }
 
-  ValueId? _byteExpression(Expression node) {
-    if (node case PrefixedIdentifier(:final prefix, :final identifier)
-        when identifier.name == 'length') {
-      return _byteLists[prefix.element]?.count;
+  _Place _bytePlace(_Bytes kind, _Typed list, ValueId index) {
+    final [base, count] = list.lanes;
+    void check() {
+      _nonnegative(index);
+      _require(_define(IntLess(index, count)), .range, 'RangeError');
     }
-    final (index, rhs) = switch (node) {
-      IndexExpression() => (node, null),
-      AssignmentExpression(
-        leftHandSide: final IndexExpression lhs,
-        :final operator,
-        :final rightHandSide,
-      )
-          when operator.lexeme == '=' =>
-        (lhs, rightHandSide),
-      _ => (null, null),
-    };
-    if (index == null ||
-        index.isNullAware ||
-        index.target is! SimpleIdentifier) {
-      return null;
-    }
-    final array = _byteLists[(index.target as SimpleIdentifier).element];
-    if (array == null) return null;
-    if (!_int(index.index.staticType)) throw const _OutsideSlice();
-    final key = _expression(index.index);
-    // The argument to []= is evaluated even if the call will fail.
-    final value = rhs == null ? null : _expression(rhs);
-    _nonnegative(key);
-    _require(_define(IntLess(key, array.count)), .range, 'RangeError');
-    if (rhs == null) return _define(ReadByte(array.base, key));
-    final kind = array.booleans ? _Value.boolean : _Value.integer;
-    if (_valueType(rhs.staticType) != kind) throw const _OutsideSlice();
-    _define(WriteByte(array.base, key, value!));
-    return value;
+
+    final types = element.library.typeProvider;
+    final item = kind.booleans ? _Value.boolean : _Value.integer;
+    return _Place(
+      kind.booleans ? types.boolType : types.intType,
+      () {
+        check();
+        return .of(item, _define(ReadByte(base, index)));
+      },
+      // The argument to []= is evaluated even if the call will fail.
+      (value) {
+        final word = _as(value, item).word;
+        check();
+        _define(WriteByte(base, index, word));
+      },
+    );
   }
 }

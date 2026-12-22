@@ -314,8 +314,7 @@ MirFunction _foldLocalValues(MirFunction body) {
   }
 
   final retained = {
-    ...body.borrowedArguments,
-    if (body.signature.recordResult != 0)
+    if (body.signature.returnsLanes)
       for (final block in body.blocks)
         if (block.end case Return(:final value)) value,
   };
@@ -487,7 +486,7 @@ bool _exitsThrough(MirFunction f, Declaration terminates) {
 
 // A proven null uses the same word and return register for both a
 // reference and a scalar. A void declaration alone says nothing about it.
-bool _wordResult(CallSignature s) => !s.returnsDouble && s.recordResult == 0;
+bool _wordResult(CallSignature s) => !s.returnsDouble && !s.returnsLanes;
 
 bool _voidExit(BasicBlock<MirOp> b, [Declaration? terminates]) =>
     switch ((b.definitions.lastOrNull, b.end)) {

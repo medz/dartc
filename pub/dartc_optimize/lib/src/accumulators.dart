@@ -59,7 +59,7 @@ bool _makesFrameStorage(MirFunction body) => body.blocks.any(
 /// itself, with that value and the call's arguments. A block returns directly or by
 /// passing it to a block that only returns its parameter.
 Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
-  if (body.signature.carriesRecords || _makesFrameStorage(body)) return null;
+  if (body.signature.returnsLanes || _makesFrameStorage(body)) return null;
   final self = body.declaration;
   final returning = _Returns(body);
   final uses = <ValueId, int>{};
@@ -105,7 +105,7 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
 /// its calls, by which the thread planner measures it.
 MirFunction _walkTails(MirFunction body) {
   if (body.signature.references.isEmpty ||
-      body.signature.carriesRecords ||
+      body.signature.returnsLanes ||
       _makesFrameStorage(body)) {
     return body;
   }

@@ -9,17 +9,17 @@ extension on RegisterAllocation {
         floating[id] == uses(id) && !references.contains(id);
     void test(ValueId v) => tests[v] = (tests[v] ?? 0) + 1;
     for (final block in function.blocks) {
-      var banks = const <bool>[];
+      var lanes = const <Lane>[];
       for (final (id, operation) in block.definitions) {
         if (operation case ResultLane(:final call, :final index)) {
           (_lanes[call] ??= {})[index] = id;
-          if (banks[index]) doubles.add(id);
+          if (lanes[index] == .floating) doubles.add(id);
           continue;
         }
         if (operation
             case CallDirect(:final signature) ||
                 CallAddress(abi: final signature?)) {
-          banks = signature.resultBanks;
+          lanes = signature.resultLanes;
         }
         if (operation case CallDirect(:final arguments, :final signature)) {
           _passes(registers.arguments(arguments.length, signature));

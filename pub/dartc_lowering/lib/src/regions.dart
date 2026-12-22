@@ -58,7 +58,7 @@ Map<int, int> _blockRegions(
     final call = switch (op) {
       StaticCall(:final target, :final signature)
           when calls.retainingNothing.contains(target) &&
-              !signature.carriesRecords =>
+              !signature.returnsLanes =>
         op,
       _ => null,
     };
@@ -126,7 +126,7 @@ Map<Declaration, Set<int>> storedParameters(
   // and functions only leave, so the iteration ends.
   final writes = {
     for (final MapEntry(key: id, value: body) in bodies.entries)
-      if (!body.signature.carriesRecords) id: <int>{},
+      if (!body.signature.returnsLanes) id: <int>{},
   };
   for (var changed = true; changed;) {
     changed = false;

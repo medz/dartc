@@ -9,6 +9,9 @@ final class _Instances(
   final bool nullable = false,
 }) implements _Kind {
   @override
+  List<Lane> get lanes => const [.pointer];
+
+  @override
   String get key =>
       '${classes.map((c) => '${c.element.name}@${c.tag}').join('|')}'
       '${nullable ? '?' : ''}';
@@ -22,31 +25,6 @@ final class _Instances(
   int get hashCode => key.hashCode;
 }
 
-/// Null is the zero word of a general value.
-bool _managedAndNull(_Kind? a, _Kind? b) =>
-    a == _Value.managed && b == _Value.nullValue ||
-    b == _Value.managed && a == _Value.nullValue;
-
-_Kind? _joinKinds(_Kind? a, _Kind? b) {
-  if (a == b) return a;
-  if (_managedAndNull(a, b)) return _Value.managed;
-  if (a is _Functions && b is _Functions) {
-    return _functions([...a.targets, ...b.targets]);
-  }
-  if (a == _Value.nullValue && b is _Instances) {
-    return _Instances(b.classes, nullable: true);
-  }
-  if (b == _Value.nullValue && a is _Instances) {
-    return _Instances(a.classes, nullable: true);
-  }
-  if (a is! _Instances || b is! _Instances) return null;
-  return _Instances(
-    ({...a.classes, ...b.classes}.toList())
-      ..sort((a, b) => a.tag.compareTo(b.tag)),
-    nullable: a.nullable || b.nullable,
-  );
-}
-
 final class _Class(
   final InterfaceElement element,
   final List<ClassMember> members,
@@ -55,12 +33,19 @@ final class _Class(
   final ClassNamePart? namePart,
 ]) {
   late final type = _Instances([this]);
-  late final fields = _fields();
 
-  /// The slots of fields that hold references.
+  /// The first slot of each field. A field takes one word for each lane.
+  late final fields = _fields();
+  late final int size = fields.keys.fold(
+    0,
+    (n, f) => n + objects.fieldKind(f).lanes.length,
+  );
+
+  /// The slots that hold objects.
   late final references = [
     for (final MapEntry(key: field, value: slot) in fields.entries)
-      if (objects.traced(field)) slot,
+      for (final (i, lane) in objects.fieldKind(field).lanes.indexed)
+        if (lane.traced) slot + i,
   ];
   late final constructors = {
     for (final c in members.whereType<ConstructorDeclaration>())
@@ -84,23 +69,19 @@ final class _Class(
       if (_instanceFields(element).isNotEmpty) throw const _OutsideSlice();
       return {};
     }
-    final slots = {
-      if (!parent.isDartCoreObject) ...objects.of(parent.element).fields,
-    };
+    final base = parent.isDartCoreObject ? null : objects.of(parent.element);
+    final slots = {...?base?.fields};
+    var next = base?.size ?? 0;
     for (final f in _instanceFields(element)) {
-      if (f.isLate || f.isExternal || objects.fieldKind(f) == null) {
-        throw const _OutsideSlice();
-      }
-      slots[f] = slots.length;
+      if (f.isLate || f.isExternal) throw const _OutsideSlice();
+      slots[f] = next;
+      next += objects.fieldKind(f).lanes.length;
     }
     return slots;
   }
 }
 
-final class _Objects(
-  final Iterable<CompilationUnit> units, {
-  final int Function()? newTag,
-}) {
+final class _Objects(final LibraryMir sources) {
   late final _finalizable = <InterfaceElement, bool>{};
 
   // dart:ffi Finalizable includes nullable types and FutureOr recursively.
@@ -123,7 +104,7 @@ final class _Objects(
   late final classes = _classes();
 
   Map<InterfaceElement, _Class> _classes() {
-    final declarations = units.expand((u) => u.declarations);
+    final declarations = sources.units.expand((u) => u.declarations);
     final types = <InterfaceElement, _Class>{};
     for (final node in declarations.whereType<ClassDeclaration>()) {
       final element = node.declaredFragment!.element;
@@ -186,32 +167,19 @@ final class _Objects(
   _Class? _root;
 
   _Class of(InterfaceElement element) {
-    if (newTag != null && element.thisType.isDartCoreObject) {
-      return _root ??= _Class(element, const [], newTag!(), this);
+    if (sources.entry != null && element.thisType.isDartCoreObject) {
+      return _root ??= _Class(
+        element,
+        const [],
+        sources._tag(heap: true),
+        this,
+      );
     }
     return classes[element] ?? (throw const _OutsideSlice());
   }
 
-  /// The word a field holds: a raw int or bool, or a traced reference that
-  /// is general in a command unless its type is a source class.
-  _Kind? fieldKind(FieldElement f) {
-    if (_int(f.type)) return _Value.integer;
-    if (declared(f.type) case final instances?) return instances;
-    if (newTag == null) return null;
-    if (_listOf(f.type) case final list?) return list;
-    return switch (_valueType(f.type)) {
-      _Value.boolean => _Value.boolean,
-      _Value.floating => _Value.floating,
-      _Value.string => _Value.string,
-      _Value.managed || _Value.object || _Value.dynamicValue => _Value.managed,
-      _ => null,
-    };
-  }
-
-  bool traced(FieldElement f) => switch (fieldKind(f)) {
-    _Value.integer || _Value.boolean || _Value.floating => false,
-    _ => true,
-  };
+  _Kind fieldKind(FieldElement f) =>
+      sources._fieldKind(f) ?? (throw const _OutsideSlice());
 
   int slot(FieldElement f) =>
       of(f.enclosingElement as InterfaceElement).fields[f.baseElement] ??
@@ -219,5 +187,5 @@ final class _Objects(
 
   /// How many fields every object with the field [f] has at least.
   int sizeWith(FieldElement f) =>
-      of(f.enclosingElement as InterfaceElement).fields.length;
+      of(f.enclosingElement as InterfaceElement).size;
 }

@@ -19,6 +19,11 @@ sealed class ScalarOp() extends MirOp {
     IntLess o => IntLess(use(o.left), use(o.right)),
     IntBelow o => IntBelow(use(o.left), use(o.right)),
     WordEquals o => WordEquals(use(o.left), use(o.right)),
+    DoubleArithmetic o => DoubleArithmetic(
+      o.operation,
+      use(o.left),
+      use(o.right),
+    ),
     DoubleEquals o => DoubleEquals(use(o.left), use(o.right)),
     IntDoubleEquals o => IntDoubleEquals(use(o.left), use(o.right)),
   };
@@ -55,6 +60,13 @@ final class IntSubtract(super.left, super.right) extends BinaryWord;
 final class IntMultiply(super.left, super.right) extends BinaryWord;
 
 final class IntAnd(super.left, super.right) extends BinaryWord;
+
+/// One operation of binary64 arithmetic, rounded to nearest.
+final class DoubleArithmetic(
+  final FloatArithmetic operation,
+  super.left,
+  super.right,
+) extends BinaryWord;
 
 final class DoubleEquals(super.left, super.right) extends BinaryWord;
 

@@ -3,14 +3,17 @@ part of '../dartc_frontend.dart';
 /// A list whose elements have exactly this declared type. Fixed, growable
 /// and unmodifiable lists share one shape, so only an operation that can fail
 /// for that reason reads the class tag.
-final class const _ListOf(final InterfaceType type) implements _Kind {
+final class const _ListOf(final InterfaceType type, final _Kind item)
+    implements _Kind {
   DartType get element => type.typeArguments.single;
 
   @override
-  String get key => switch (_listOf(element)) {
-    final inner? => 'list<${inner.key}>',
-    null =>
-      'list<${element.getDisplayString()}@${element.element?.library?.uri}>',
+  List<Lane> get lanes => const [.pointer];
+
+  @override
+  String get key => switch (item) {
+    _ListOf() => 'list<${item.key}>',
+    _ => 'list<${element.getDisplayString()}@${element.element?.library?.uri}>',
   };
 
   @override
@@ -19,25 +22,6 @@ final class const _ListOf(final InterfaceType type) implements _Kind {
   @override
   int get hashCode => type.hashCode;
 }
-
-_ListOf? _listOf(DartType? type) =>
-    type is InterfaceType &&
-        type.isDartCoreList &&
-        type.nullabilitySuffix == .none &&
-        const {
-          _Value.integer,
-          _Value.floating,
-          _Value.boolean,
-          _Value.string,
-          _Value.instance,
-          _Value.managed,
-          _Value.object,
-          _Value.dynamicValue,
-          _Value.list,
-          _Value.stringList,
-        }.contains(_valueType(type.typeArguments.single))
-    ? _ListOf(type)
-    : null;
 
 /// The fields of a list. Growth replaces the storage, which every alias sees.
 /// Whatever reads a length can also read the fields before it. An append
@@ -70,7 +54,9 @@ extension on LibraryMir {
     f._current = f._block(1);
     final list = f._current.parameters.single;
     final old = f._define(ReadField(list, _capacityField));
-    final wanted = f._define(IntAdd(f._define(IntAdd(old, old)), f._number(1)));
+    final wanted = f._define(
+      IntAdd(f._define(IntAdd(old, old)), f._literal(1)),
+    );
     final from = f._define(ReadField(list, _storageField, reference: true));
     final to = f._define(
       ExtendArray(
@@ -88,7 +74,7 @@ extension on LibraryMir {
     );
     f._define(WriteField(list, _capacityField, wanted));
     f._define(WriteField(list, _storageField, to, reference: true));
-    f._exit(f._define(NullLiteral()));
+    f._exit(f._null);
     signatures?[elements.grow] = 1;
     return f._finish(
       elements.grow,
@@ -98,9 +84,12 @@ extension on LibraryMir {
 }
 
 extension on _Builder {
-  _Kind _elementKind(_ListOf list) => _precise(list.element);
+  /// How the storage holds an element. A number that needs two lanes is one
+  /// general word there.
+  _Kind _stored(_ListOf list) =>
+      list.item is _Numbers ? _Value.managed : list.item;
 
-  _Elements _elements(_ListOf list) => switch (_elementKind(list)) {
+  _Elements _elements(_ListOf list) => switch (_stored(list)) {
     _Value.integer || _Value.floating => .words,
     _Value.boolean => .bytes,
     _ => .references,
@@ -149,189 +138,46 @@ extension on _Builder {
   void _eachIndex(ValueId count, void Function(ValueId) body) {
     final head = _block(1), step = _block(), done = _block();
     final i = head.parameters.single;
-    _current.end = Jump(Edge(head.id, [_number(0)]));
+    _current.end = Jump(Edge(head.id, [_literal(0)]));
     _current = head;
     head.end = Branch(_define(IntLess(i, count)), Edge(step.id), Edge(done.id));
     _current = step;
     body(i);
-    _current.end = Jump(Edge(head.id, [_define(IntAdd(i, _number(1)))]));
+    _current.end = Jump(Edge(head.id, [_define(IntAdd(i, _literal(1)))]));
     _current = done;
   }
 
-  _Kind? _listCreation(InstanceCreationExpression node) =>
-      executable && node.constructorName.element?.library.isDartCore == true
-      ? _listOf(node.staticType)
-      : null;
-
-  _Kind? _listKind(Expression node) {
-    if (!executable) return null;
-    switch (node) {
-      case ListLiteral() when !node.isConst:
-        return _listOf(node.staticType);
-      case InstanceCreationExpression() when !node.isConst:
-        return _listCreation(node);
-      // The exact element type is known, so a cast that passes changes nothing.
-      case AsExpression(:final expression):
-        if (_kind(expression) case final _ListOf list) return list;
-      case IndexExpression(target: final target?):
-        if (_kind(target) case final _ListOf list) return _elementKind(list);
-      case MethodInvocation(
-        target: final target?,
-        methodName: SimpleIdentifier(name: 'removeLast'),
-      ):
-        if (_kind(target) case final _ListOf list) return _elementKind(list);
-      default:
-        break;
-    }
-    return null;
-  }
-
-  /// A list the program declares. A library's own lists, such as those of an
-  /// Invocation, and the arguments of the command have other layouts.
-  _Kind? _declaredList(Expression node) {
-    final member = switch (node) {
-      Identifier(:final element) ||
-      PropertyAccess(propertyName: Identifier(:final element)) ||
-      MethodInvocation(methodName: Identifier(:final element)) => element,
-      MethodReferenceExpression(:final element) => element,
+  _Typed? _listProperty(_ListOf list, ValueId receiver, String name) {
+    ValueId count() => _define(ReadField(receiver, _lengthField));
+    return switch (name) {
+      'length' => _integer(count()),
+      'isEmpty' => _boolean(_define(_isZero(count()))),
+      'isNotEmpty' => _boolean(_define(IntLess(_literal(0), count()))),
       _ => null,
     };
-    if (executable && member?.library?.isInSdk != true) {
-      return _listOf(node.staticType);
-    }
-    final value = _valueType(node.staticType);
-    return value == _Value.list ? null : value;
   }
 
-  ValueId? _listExpression(Expression node) {
-    switch (node) {
-      case ListLiteral():
-        if (_kind(node) case final _ListOf list) return _literalOf(list, node);
-      case InstanceCreationExpression(:final argumentList):
-        if (_kind(node) case final _ListOf list) {
-          return _createList(
-            list,
-            node.constructorName.name?.name,
-            argumentList,
-          );
-        }
-      case PrefixedIdentifier(
-                prefix: final Expression source,
-                identifier: final member,
-              ) ||
-              PropertyAccess(target: final source?, propertyName: final member)
-          when _kind(source) is _ListOf:
-        final test = switch (member.name) {
-          'length' => null,
-          'isEmpty' => true,
-          'isNotEmpty' => false,
-          _ => throw const _OutsideSlice(),
-        };
-        final n = _define(ReadField(_expression(source), _lengthField));
-        if (test == null) return n;
-        final zero = _number(0);
-        return _define(test ? WordEquals(n, zero) : IntLess(zero, n));
-      // [Lists are equal only to themselves](https://github.com/medz/dartc/blob/e20eb0e9/src/sdk/std/lib/core/list.dart#L897-L906).
-      case BinaryExpression(
-            :final leftOperand,
-            :final rightOperand,
-            :final operator,
-          )
-          when const {'==', '!='}.contains(operator.lexeme) &&
-              _kind(leftOperand) is _ListOf &&
-              _kind(rightOperand) is _ListOf:
-        final same = WordEquals(
-          _expression(leftOperand),
-          _expression(rightOperand),
-        );
-        return _define(operator.lexeme == '==' ? same : _not(same));
-      case MethodInvocation(
-            target: final source?,
-            :final methodName,
-            :final argumentList,
-          )
-          when _kind(source) is _ListOf:
-        if (node.isCascaded) throw const _OutsideSlice();
-        final list = _kind(source) as _ListOf;
-        final receiver = _expression(source);
-        switch ((methodName.name, argumentList.arguments)) {
-          case ('add', [final Expression value]):
-            _append(list, receiver, _elementValue(list, value).checked);
-            return _define(NullLiteral());
-          case ('removeLast', []):
-            return _removeLast(list, receiver);
-          default:
-            throw const _OutsideSlice();
-        }
-      default:
-        return _elementExpression(node);
-    }
-    return null;
-  }
-
-  ValueId? _elementExpression(Expression node) {
-    switch (node) {
-      case IndexExpression(target: final source?, :final index):
-        if (_kind(source) case final _ListOf list) {
-          final receiver = _expression(source);
-          return _readElement(list, receiver, _listIndex(index));
-        }
-      case AssignmentExpression(
-            leftHandSide: IndexExpression(target: final source?, :final index),
-            :final rightHandSide,
-            :final operator,
-          )
-          when _kind(source) is _ListOf:
-        final list = _kind(source) as _ListOf;
-        final receiver = _expression(source), at = _listIndex(index);
-        if (operator.lexeme != '=') {
-          return _updateElement(list, receiver, at, operator.lexeme, node);
-        }
-        final (:result, :checked) = _elementValue(list, rightHandSide);
-        _modifiable(receiver);
-        _inList(receiver, at);
-        _storeElement(list, receiver, at, checked);
-        return result;
-      case PostfixExpression(
-                operand: IndexExpression(target: final source?, :final index),
-                :final operator,
-              ) ||
-              PrefixExpression(
-                operand: IndexExpression(target: final source?, :final index),
-                :final operator,
-              )
-          when const {'++', '--'}.contains(operator.lexeme) &&
-              _kind(source) is _ListOf:
-        final list = _kind(source) as _ListOf;
-        final receiver = _expression(source), at = _listIndex(index);
-        return _updateElement(list, receiver, at, operator.lexeme, node);
-      default:
-        break;
-    }
-    return null;
-  }
-
-  ValueId _listIndex(Expression index) =>
-      _evaluated(index, element.library.typeProvider.intType).value;
-
-  /// The value of the expression and the word an element holds. Storing
-  /// through a wider static element type is a covariant write (#226).
-  ({ValueId result, ValueId checked}) _elementValue(
+  _Typed? _listCall(
     _ListOf list,
-    Expression value,
+    ValueId receiver,
+    String name,
+    List<_Argument> args,
   ) {
-    if (!element.library.typeSystem.isAssignableTo(
-      value.staticType!,
-      list.element,
-    )) {
-      throw const _OutsideSlice();
+    switch ((name, args)) {
+      case ('add', [(name: null, :final value)]):
+        _append(list, receiver, _elementWord(list, value));
+        return _null;
+      case ('removeLast', []):
+        return _removeLast(list, receiver);
+      default:
+        return null;
     }
-    final (:result, checked: arg) = _incoming(value, list.element);
-    return (
-      result: result,
-      checked: _convert(arg.value, arg.kind, _elementKind(list)),
-    );
   }
+
+  /// [value] as the storage of [list] holds it, checked against the exact
+  /// element type.
+  ValueId _elementWord(_ListOf list, _Typed value) =>
+      _as(_as(_checked(list.element, value), list.item), _stored(list)).word;
 
   /// [Indices](https://github.com/medz/dartc/blob/e20eb0e9/src/sdk/std/lib/core/list.dart#L370-L382)
   /// run from zero to below the length.
@@ -342,54 +188,31 @@ extension on _Builder {
     cold: true,
   );
 
-  ValueId _readElement(_ListOf list, ValueId receiver, ValueId index) {
+  _Typed _readElement(_ListOf list, ValueId receiver, ValueId index) {
     _inList(receiver, index);
-    return _load(_elements(list), _elementsOf(receiver), index);
+    final word = _load(_elements(list), _elementsOf(receiver), index);
+    return _as(.of(_stored(list), word), list.item);
   }
 
   ValueId _elementsOf(ValueId list) =>
       _define(ReadField(list, _storageField, reference: true));
 
-  void _storeElement(
+  void _writeElement(
     _ListOf list,
     ValueId receiver,
     ValueId index,
-    ValueId value,
-  ) => _store(_elements(list), _elementsOf(receiver), index, value);
-
-  ValueId _updateElement(
-    _ListOf list,
-    ValueId receiver,
-    ValueId index,
-    String op,
-    Expression node,
+    _Typed value,
   ) {
-    if (_elementKind(list) != _Value.integer) throw const _OutsideSlice();
-    final old = _readElement(list, receiver, index);
-    final rhs = node is AssignmentExpression ? node.rightHandSide : null;
-    if (rhs != null && _kind(rhs) != _Value.integer) {
-      throw const _OutsideSlice();
-    }
-    final value = _integerOp(
-      switch (op) {
-        '++' => '+',
-        '--' => '-',
-        _ => op.substring(0, op.length - 1),
-      },
-      old,
-      rhs == null ? _number(1) : _expression(rhs),
-    );
-    // The right operand may have changed the length.
+    final word = _elementWord(list, value);
     _modifiable(receiver);
     _inList(receiver, index);
-    _storeElement(list, receiver, index, value);
-    return node is PostfixExpression ? old : value;
+    _store(_elements(list), _elementsOf(receiver), index, word);
   }
 
   void _modifiable(ValueId list) {
     final tag = _define(ClassTag(list));
     _require(
-      _define(_not(WordEquals(tag, _number(sources._listTags.unmodifiable)))),
+      _define(_not(WordEquals(tag, _literal(sources._listTags.unmodifiable)))),
       .unsupported,
       'UnsupportedError',
       cold: true,
@@ -398,7 +221,7 @@ extension on _Builder {
 
   void _growable(ValueId list) => _require(
     _define(
-      WordEquals(_define(ClassTag(list)), _number(sources._listTags.growable)),
+      WordEquals(_define(ClassTag(list)), _literal(sources._listTags.growable)),
     ),
     .unsupported,
     'UnsupportedError',
@@ -424,51 +247,56 @@ extension on _Builder {
     );
     full.end = Jump(Edge(ready.id));
     _current = ready;
-    _storeElement(list, receiver, n, value);
-    _define(WriteField(receiver, _lengthField, _define(IntAdd(n, _number(1)))));
+    _store(elements, _elementsOf(receiver), n, value);
+    _define(
+      WriteField(receiver, _lengthField, _define(IntAdd(n, _literal(1)))),
+    );
   }
 
   /// The vacated slot of a traced list must not keep its element alive.
-  ValueId _removeLast(_ListOf list, ValueId receiver) {
+  _Typed _removeLast(_ListOf list, ValueId receiver) {
     _growable(receiver);
     final last = _define(
-      IntSubtract(_define(ReadField(receiver, _lengthField)), _number(1)),
+      IntSubtract(_define(ReadField(receiver, _lengthField)), _literal(1)),
     );
     final value = _readElement(list, receiver, last);
     if (_elements(list) == .references) {
       _define(
-        WriteElement(
-          _elementsOf(receiver),
-          last,
-          _define(NullLiteral()),
-          reference: false,
-        ),
+        WriteElement(_elementsOf(receiver), last, _null.word, reference: false),
       );
     }
     _define(WriteField(receiver, _lengthField, last));
     return value;
   }
 
-  ValueId _literalOf(_ListOf list, ListLiteral node) {
-    final words = [
-      for (final item in node.elements)
-        item is Expression
-            ? _elementValue(list, item).checked
-            : throw const _OutsideSlice(),
-    ];
-    final n = _number(words.length);
+  /// A list in a library or a constant one shows only its type and length.
+  _Typed _listLiteral(ListLiteral node) {
+    final kind = node.isConst ? null : sources._declared(node.staticType);
+    final type = (node.staticType as InterfaceType).typeArguments.single;
+    final words = <ValueId>[];
+    for (final item in node.elements) {
+      if (item is! Expression) throw const _OutsideSlice();
+      final value = _evaluated(item, type);
+      if (kind is _ListOf) words.add(_elementWord(kind, value));
+    }
+    final n = _literal(node.elements.length);
+    if (kind is! _ListOf) {
+      final shape = _shape(node.staticType!, freshList: !node.isConst);
+      return _bundle(shape, shape.choices.single.tag, [n]);
+    }
     // No index is valid in an empty list, so nothing reads its storage.
     if (words.isEmpty) {
-      return _newList(sources._listTags.growable, n, _define(NullLiteral()));
+      return .of(kind, _newList(sources._listTags.growable, n, _null.word));
     }
-    final elements = _elements(list), storage = _newStorage(elements, n);
+    final elements = _elements(kind);
+    final storage = _newStorage(elements, n);
     for (final (i, word) in words.indexed) {
-      _store(elements, storage, _number(i), word);
+      _store(elements, storage, _literal(i), word);
     }
-    return _newList(sources._listTags.growable, n, storage);
+    return .of(kind, _newList(sources._listTags.growable, n, storage));
   }
 
-  ValueId _createList(_ListOf list, String? name, ArgumentList arguments) {
+  _Typed _createList(_ListOf list, String? name, ArgumentList arguments) {
     final tags = sources._listTags;
     var growable = false;
     final positional = <Expression>[];
@@ -486,10 +314,11 @@ extension on _Builder {
     final elements = _elements(list);
     switch ((name, positional)) {
       case ('empty', []):
-        return _newList(tag, _number(0), _define(NullLiteral()));
+        return .of(list, _newList(tag, _literal(0), _null.word));
       case ('filled', [final length, final fill]):
-        final n = _listIndex(length);
-        final word = _elementValue(list, fill).checked;
+        final intType = element.library.typeProvider.intType;
+        final n = _as(_evaluated(length, intType), _Value.integer).word;
+        final word = _elementWord(list, _evaluated(fill, list.element));
         final zero = _current.definitions.any(
           (d) =>
               d.$1 == word &&
@@ -501,16 +330,18 @@ extension on _Builder {
         if (!zero) {
           _eachIndex(n, (i) => _store(elements, storage, i, word));
         }
-        return _newList(tag, n, storage);
-      case ('unmodifiable', [final source]) when _kind(source) == list:
-        final from = _expression(source);
+        return .of(list, _newList(tag, n, storage));
+      case ('unmodifiable', [final argument]):
+        final source = _expression(argument);
+        if (source.kind != list) throw const _OutsideSlice();
+        final from = source.word;
         final n = _define(ReadField(from, _lengthField));
         final old = _elementsOf(from), storage = _newStorage(elements, n);
         _eachIndex(
           n,
           (i) => _store(elements, storage, i, _load(elements, old, i)),
         );
-        return _newList(tags.unmodifiable, n, storage);
+        return .of(list, _newList(tags.unmodifiable, n, storage));
       default:
         throw const _OutsideSlice();
     }

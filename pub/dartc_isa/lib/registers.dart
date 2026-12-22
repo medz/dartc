@@ -198,13 +198,17 @@ final class RegisterFile({
 
   /// Where a caller finds the results.
   List<Location> results(CallSignature signature) =>
-      signature.resultBanks.isEmpty
+      signature.resultLanes.isEmpty
       ? [
           .inRegister(
             (signature.returnsDouble ? floatingResults : wordResults).first,
           ),
         ]
-      : _places(signature.resultBanks, wordResults, floatingResults);
+      : _places(
+          [for (final lane in signature.resultLanes) lane == .floating],
+          wordResults,
+          floatingResults,
+        );
 
   /// Consumes each bank in order, then words of the outgoing area.
   static List<Location> _places(

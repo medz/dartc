@@ -80,7 +80,7 @@ final class LeafInliner(
       final id = f.declaration;
       if (id == root ||
           !f.signature.returnsReference ||
-          f.signature.carriesRecords ||
+          f.signature.returnsLanes ||
           _uses[id] != 1) {
         continue;
       }
@@ -160,7 +160,7 @@ final class LeafInliner(
   bool _movable(StaticCall call, _Leaf callee) =>
       _uses[call.target] == 1 &&
       !roots.contains(call.target) &&
-      !call.signature.carriesRecords &&
+      !call.signature.returnsLanes &&
       !(callee.loops && (plansThreads || (_shapes[callee.shape] ?? 0) > 1));
 
   /// Inlines bodies that take no more room than the call, or that no other
@@ -204,7 +204,7 @@ final class LeafInliner(
             case [BasicBlock(definitions: final inner, end: Return())]
             when (expose ||
                     id != tail ||
-                    op.signature.carriesRecords ||
+                    op.signature.returnsLanes ||
                     op.arguments.any(localCells.contains)) &&
                 (expose && _uses[op.target] == 1 ||
                     moves ||
