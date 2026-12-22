@@ -194,6 +194,12 @@ extension on _Builder {
       case 'clear':
         final start = word(0);
         _clearSlots(kind, self, start, _define(IntSubtract(word(1), start)));
+      case 'release':
+        _define(
+          StaticCall(releaseStorage, [
+            self,
+          ], signature: const CallSignature(references: {0})),
+        );
       default:
         throw const _OutsideSlice();
     }

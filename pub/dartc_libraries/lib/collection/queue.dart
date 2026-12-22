@@ -104,6 +104,7 @@ final class ListQueue<E>([int? initialCapacity])
   void _grow() {
     final slots = Storage<E>(2 * _slots.length);
     _copyTo(slots);
+    _slots.release();
     _slots = slots;
     _first = 0;
   }

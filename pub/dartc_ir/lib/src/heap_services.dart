@@ -15,6 +15,9 @@ const accountExternal = (library: 'dartc:runtime', name: 'externalBytes');
 /// Called after a reference is stored into an object that may be old.
 const rememberStore = (library: 'dartc:runtime', name: 'remember');
 
+/// Called with an array that nothing reads or writes any more.
+const releaseStorage = (library: 'dartc:runtime', name: 'releaseStorage');
+
 /// Whether a word is the address of an object that the collector owns.
 const inArena = (library: 'dartc:runtime', name: 'inArena');
 

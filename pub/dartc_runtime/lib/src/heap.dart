@@ -41,6 +41,12 @@ const youngCursor = _cursor, youngLimit = _limit;
 const youngGrant = _grant;
 
 extension on WordBlock {
+  /// Tells the array that is waiting for it that memory from [end] on is new.
+  void adds(ValueId heap, ValueId end) {
+    final first = smaller(add(LoadWord(heap, .word, _added)), end);
+    add(StoreWord(heap, first, .word, _added));
+  }
+
   void grant(ValueId heap, ValueId cursor) {
     final sequence = add(LoadWord(heap, .word, _grant));
     add(StoreWord(heap, cursor, .word, _cursor));
@@ -55,7 +61,10 @@ const _scanned = 88;
 // Charge grants, independent of a region restoring an earlier cursor.
 const _top = 144, _spent = 152;
 // The bytes of the marked objects in which there are no references.
-const _untraced = 160, _collections = 168;
+const _untraced = 160;
+// Where the arena began to grow for the array being made. What it adds is
+// still zero.
+const _added = 168, _collections = 176;
 
 const heapStateBytes = _collections + 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
@@ -162,17 +171,18 @@ final class HeapPlan(
     return [
       _reserveInstance(),
       if (entries.contains(allocateUnset))
-        _array(pages, allocateUnset, 1, alone),
+        _array(pages, allocateUnset, 1, alone: alone, indexed: indexed),
       if (entries.contains(allocateBytes))
-        _array(pages, allocateBytes, 1, alone),
+        _array(pages, allocateBytes, 1, alone: alone, indexed: indexed),
       if (entries.contains(allocateReferences))
-        _array(pages, allocateReferences, 8, alone),
+        _array(pages, allocateReferences, 8, alone: alone, indexed: indexed),
       _Allocator(pages, this).build(
         grant?.bytes != null &&
             entries.length == 1 &&
             entries.contains(allocateObject),
       ),
       if (entries.contains(rememberStore)) _remember(),
+      if (entries.contains(releaseStorage)) _releaseArray(features),
       if (indexed) _Refill().build() else if (!_rootless) _hole(),
       frameLookup(instructionBytes),
       _Collector(pages, anchor, features).build(),
@@ -267,13 +277,20 @@ const _returnsReference = CallSignature(returnsReference: true);
 
 /// An inline object is ready to scan as soon as its caller receives it.
 /// Only the tag and element count cross the call.
-LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
+LirFunction _array(
+  PageServices pages,
+  Declaration id,
+  int stride, {
+  required bool alone,
+  required bool indexed,
+}) {
   final f = WordBuilder(id);
   final entry = f.block(2);
   final [tag, length] = entry.parameters;
   final (fits, bytes) = _arrayBytes(f, entry, length, stride, pages);
   final WordBlock b;
   final ValueId result;
+  ValueId? heap;
   if (alone) {
     // Every older allocation is dead. No caller can observe a cursor,
     // a grant number or a high water mark between these requests.
@@ -281,6 +298,10 @@ LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
     b.add(StoreWord(result, tag, .word));
   } else {
     b = fits;
+    if (indexed && id != allocateUnset) {
+      heap = b.add(DataAddress(heapState));
+      b.add(StoreWord(heap, b.number(-1 >>> 1), .word, _added));
+    }
     result = b.add(
       CallDirect(
         allocateObject,
@@ -297,7 +318,12 @@ LirFunction _array(PageServices pages, Declaration id, int stride, bool alone) {
     b.write(result, heapFormat.offsetOf(0), zero);
     b.write(b.add(AddI64(result, bytes)), -8, zero);
   } else {
-    _clearPayload(b, result, bytes);
+    var used = bytes;
+    if (heap != null) {
+      final added = b.add(LoadWord(heap, .word, _added));
+      used = b.larger(b.number(8), b.smaller(bytes, b.distance(result, added)));
+    }
+    _clearPayload(b, result, used);
   }
   b.add(StoreWord(result, length, .word, heapFormat.count));
   b.end = Return(result);
@@ -531,14 +557,9 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
       grown.grant(heap, base);
       grown.charge(heap, base, rounded);
       grown.add(StoreWord(heap, rounded, .word, _scan));
+      grown.adds(heap, end);
     }
-    if (pages.commit != null) {
-      grown.call(_extendHeap, [
-        start,
-        grown.add(LoadWord(heap, .word, _end)),
-        rounded,
-      ]);
-    }
+    if (pages.commit != null) grown.call(_extendHeap, [start, end, rounded]);
     grown.add(StoreWord(heap, rounded, .word, _end));
     grown.add(StoreWord(heap, rounded, .word, _limit));
     grown.end = Jump(retry);

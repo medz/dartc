@@ -560,7 +560,9 @@ over a [storage](pub/dartc_libraries/lib/primitives.dart), whose slots the
 compiler reads and writes at the representation of their type. The front end
 knows the classes only where a
 [literal](pub/dartc_frontend/lib/src/collections.dart) creates one. Growth
-replaces the storage, so every alias sees the same elements.
+replaces the storage, so every alias sees the same elements. The list owned
+the old one alone and [gives it back](pub/dartc_runtime/lib/src/release.dart)
+at once, unless a sort is still at work in it.
 
 The collector takes any word of traced storage for a reference. Integers and
 doubles therefore use untraced words and Booleans use one byte each. A
@@ -1353,7 +1355,9 @@ cost in memory together are least. Numbers and text in an array count for
 neither.
 Before the arena grows, the collector traces the older objects too if enough
 of them may have died. An object of any width takes a constant time to mark,
-and the work stack holds one place in each array that is being read.
+and the work stack holds one place in each array that is being read. An array
+for which the arena grows is cleared only up to where it grew, since the
+memory after that is new and zero.
 Private objects can stay in a frame when their lifetime and all borrowed
 references fit within that frame. Native workers receive only independent
 scalar work. The owner retains the managed references until the join.

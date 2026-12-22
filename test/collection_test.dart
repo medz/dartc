@@ -43,6 +43,7 @@ void main() {
     ('messages', 'constants and bytes in a message', '44\n'),
     ('objects', 'objects', '55692097\n'),
     ('properties', 'conditional values and weak handles', '412341\n'),
+    ('released', 'the elements of outgrown lists', '9515 0 262\n900 600\n'),
     ('renew', 'new arrays after the last owner dies', ''),
     ('rows', 'neighbours of every width', '9 12\n'),
     ('scan', 'unaligned byte scans', '0\n4\n8\n9\n14\n0\n190\n'),

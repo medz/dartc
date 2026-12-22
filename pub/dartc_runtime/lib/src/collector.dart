@@ -212,6 +212,7 @@ final class _Collector(
     if (pages.commit != null) finish.call(_extendHeap, [start, end, stop]);
     finish.add(StoreWord(heap, stop, .word, _end));
     if (reuse) {
+      finish.adds(heap, end);
       finish.add(StoreWord(heap, finish.number(0), .word, _top));
       finish.add(StoreWord(heap, finish.number(0), .word, _spent));
       finish.add(StoreWord(heap, start, .word, _scan));

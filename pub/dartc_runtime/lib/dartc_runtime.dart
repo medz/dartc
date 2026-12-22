@@ -23,6 +23,7 @@ part 'src/linux.dart';
 part 'src/linux_workers.dart';
 part 'src/overflow.dart';
 part 'src/pool.dart';
+part 'src/release.dart';
 part 'src/spans.dart';
 part 'src/strings.dart';
 part 'src/threads.dart';
@@ -47,6 +48,7 @@ const libraryServices = {
   wallTime: 0,
   countCollections: 0,
   rememberStore: 1,
+  releaseStorage: 1,
   inArena: 1,
   sizeOfInstance: 1,
   numberOfPointers: 2,

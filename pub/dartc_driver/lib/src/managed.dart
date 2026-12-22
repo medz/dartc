@@ -21,6 +21,7 @@ enum HeapEntry(
   reserveReferences(allocateReferences, 2, .reference),
   clonePayload(copyPayload, 2, .reference),
   rememberOwner(rememberStore, 1, .none),
+  releaseArray(releaseStorage, 1, .none),
   frameInfo(lookupFrame, 1),
   objectHash(hashAddress, 1),
   containsObject(inArena, 1),

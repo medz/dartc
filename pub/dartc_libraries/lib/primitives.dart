@@ -32,6 +32,9 @@ final class Storage<E> {
   /// Returns the slots from [start] to [end] to their first state, so they
   /// keep no object alive.
   external void clear(int start, int end);
+
+  /// Gives the memory back. Nobody reads or writes this storage after that.
+  external void release();
 }
 
 /// A block of [length] zero bytes. Offsets count bytes and need no alignment.
