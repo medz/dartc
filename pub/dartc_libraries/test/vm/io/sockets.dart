@@ -8,6 +8,8 @@ import 'package:dartc_libraries/system/system.dart' as system;
 /// What the documentation comments of dart:io say about addresses, names,
 /// connections and messages.
 Future<void> main() async {
+  // Unless all is done.
+  exitCode = 1;
   addresses();
   await names();
   await interfaces();

@@ -5,14 +5,24 @@ abstract class HttpServer implements Stream<HttpRequest> {
   HttpHeaders get defaultResponseHeaders;
   abstract bool autoCompress;
   abstract Duration? idleTimeout;
-  external static Future<HttpServer> bind(
+  static Future<HttpServer> bind(
     address,
     int port, {
     int backlog = 0,
     bool v6Only = false,
     bool shared = false,
-  });
-  external static Future<HttpServer> bindSecure(
+  }) async {
+    final sockets = await ServerSocket.bind(
+      address,
+      port,
+      backlog: backlog,
+      v6Only: v6Only,
+      shared: shared,
+    );
+    return _HttpServer(sockets, isOwner: true);
+  }
+
+  static Future<HttpServer> bindSecure(
     address,
     int port,
     SecurityContext context, {
@@ -20,8 +30,21 @@ abstract class HttpServer implements Stream<HttpRequest> {
     bool v6Only = false,
     bool requestClientCertificate = false,
     bool shared = false,
-  });
-  external factory listenOn(ServerSocket serverSocket);
+  }) async {
+    final sockets = await SecureServerSocket.bind(
+      address,
+      port,
+      context,
+      backlog: backlog,
+      v6Only: v6Only,
+      requestClientCertificate: requestClientCertificate,
+      shared: shared,
+    );
+    return _HttpServer(sockets, isOwner: true);
+  }
+
+  factory listenOn(ServerSocket serverSocket) =>
+      _HttpServer(serverSocket, isOwner: false);
   Future close({bool force = false});
   int get port;
   InternetAddress get address;

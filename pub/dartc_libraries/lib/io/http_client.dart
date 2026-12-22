@@ -3,14 +3,19 @@ part of 'io.dart';
 abstract interface class HttpClient {
   static const int defaultHttpPort = 80;
   static const int defaultHttpsPort = 443;
-  external static set enableTimelineLogging(bool value);
-  external static bool get enableTimelineLogging;
+
+  /// Whether requests tell the timeline of `dart:developer` about themselves,
+  /// which nobody listens to in a compiled program.
+  static bool enableTimelineLogging = false;
   abstract Duration idleTimeout;
   abstract Duration? connectionTimeout;
   abstract int? maxConnectionsPerHost;
   abstract bool autoUncompress;
   abstract String? userAgent;
-  external factory({SecurityContext? context});
+  factory({SecurityContext? context}) => switch (HttpOverrides.current) {
+    null => _HttpClient(context),
+    final overrides => overrides.createHttpClient(context),
+  };
   Future<HttpClientRequest> open(
     String method,
     String host,
@@ -43,10 +48,13 @@ abstract interface class HttpClient {
     f,
   );
   set findProxy(String Function(Uri url)? f);
-  external static String findProxyFromEnvironment(
+  static String findProxyFromEnvironment(
     Uri url, {
     Map<String, String>? environment,
-  });
+  }) => switch (HttpOverrides.current) {
+    null => _findProxy(url, environment),
+    final overrides => overrides.findProxyFromEnvironment(url, environment),
+  };
   set authenticateProxy(
     Future<bool> Function(String host, int port, String scheme, String? realm)?
     f,
@@ -110,17 +118,17 @@ abstract interface class HttpClientCredentials() {}
 
 abstract final class HttpClientBasicCredentials
     implements HttpClientCredentials {
-  external factory(String username, String password);
+  factory(String username, String password) = _BasicCredentials;
 }
 
 abstract final class HttpClientBearerCredentials
     implements HttpClientCredentials {
-  external factory(String token);
+  factory(String token) = _BearerCredentials;
 }
 
 abstract final class HttpClientDigestCredentials
     implements HttpClientCredentials {
-  external factory(String username, String password);
+  factory(String username, String password) = _DigestCredentials;
 }
 
 abstract interface class RedirectInfo() {
@@ -139,21 +147,4 @@ class const RedirectException(
 
   @override
   Uri? get uri => redirects.isEmpty ? null : redirects.last.location;
-}
-
-abstract class HttpOverrides() {
-  external static HttpOverrides? get current;
-  external static set global(HttpOverrides? overrides);
-  external static R runZoned<R>(
-    R Function() body, {
-    HttpClient Function(SecurityContext?)? createHttpClient,
-    String Function(Uri uri, Map<String, String>? environment)?
-    findProxyFromEnvironment,
-  });
-  external static R runWithHttpOverrides<R>(
-    R Function() body,
-    HttpOverrides overrides,
-  );
-  HttpClient createHttpClient(SecurityContext? context);
-  String findProxyFromEnvironment(Uri url, Map<String, String>? environment);
 }

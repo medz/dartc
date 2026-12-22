@@ -1,0 +1,172 @@
+part of 'io.dart';
+
+/// What a server or proxy asks for.
+/// [RFC 9110, 11](https://www.rfc-editor.org/rfc/rfc9110#section-11)
+final class _Challenge(
+  final String scheme,
+  final Map<String, String?> _parameters,
+) {
+  static const _schemes = ['Basic', 'Bearer', 'Digest'];
+
+  /// The first of [values] with a scheme that is known.
+  static _Challenge? among(List<String> values) {
+    for (final text in values) {
+      final (name, parameters) = _ValueParser(text, ',', null, false).read();
+      for (final scheme in _schemes) {
+        if (scheme.toLowerCase() == name.toLowerCase()) {
+          return _Challenge(scheme, parameters);
+        }
+      }
+    }
+    return null;
+  }
+
+  String? get realm => _parameters['realm'];
+  bool get isStale => _parameters['stale']?.toLowerCase() == 'true';
+
+  /// How many answers it got.
+  var _uses = 0;
+}
+
+abstract final class _Credentials() implements HttpClientCredentials {
+  String get _scheme;
+
+  /// The header that answers [challenge], if that is possible.
+  String? _answer(
+    String realm,
+    _Challenge? challenge,
+    String method,
+    String target,
+  );
+}
+
+/// [RFC 7617](https://www.rfc-editor.org/rfc/rfc7617)
+final class _BasicCredentials(final String _user, final String _password)
+    extends _Credentials
+    implements HttpClientBasicCredentials {
+  @override
+  String get _scheme => 'Basic';
+
+  @override
+  String _answer(
+    String realm,
+    _Challenge? challenge,
+    String method,
+    String target,
+  ) => _of('$_user:$_password');
+
+  static String _of(String user) => 'Basic ${base64.encode(utf8.encode(user))}';
+}
+
+/// [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750)
+final class _BearerCredentials(final String _token)
+    extends _Credentials
+    implements HttpClientBearerCredentials {
+  this {
+    if (!RegExp(r'^[A-Za-z0-9._~+/-]+=*$').hasMatch(_token)) {
+      throw ArgumentError.value(_token, 'token', 'Invalid characters');
+    }
+  }
+
+  @override
+  String get _scheme => 'Bearer';
+
+  @override
+  String _answer(
+    String realm,
+    _Challenge? challenge,
+    String method,
+    String target,
+  ) => 'Bearer $_token';
+}
+
+/// [RFC 7616](https://www.rfc-editor.org/rfc/rfc7616) with MD5
+final class _DigestCredentials(final String _user, final String _password)
+    extends _Credentials
+    implements HttpClientDigestCredentials {
+  @override
+  String get _scheme => 'Digest';
+
+  static String _hash(String text) => [
+    for (final byte in digests.md5(utf8.encode(text)))
+      byte.toRadixString(16).padLeft(2, '0'),
+  ].join();
+
+  @override
+  String? _answer(
+    String realm,
+    _Challenge? challenge,
+    String method,
+    String target,
+  ) {
+    if (challenge == null) return null;
+    final parameters = challenge._parameters;
+    final nonce = parameters['nonce'];
+    final algorithm = parameters['algorithm'];
+    final qualities = parameters['qop']?.split(',').map((part) => part.trim());
+    if (nonce == null ||
+        algorithm != null && algorithm.toUpperCase() != 'MD5' ||
+        qualities != null && !qualities.contains('auth')) {
+      return null;
+    }
+    final secret = _hash('$_user:$realm:$_password');
+    final request = _hash('$method:$target');
+    final String response;
+    var quality = '';
+    if (qualities == null) {
+      response = _hash('$secret:$nonce:$request');
+    } else {
+      final random = Random.secure();
+      final own = [
+        for (var i = 0; i < 2; i++)
+          random.nextInt(1 << 32).toRadixString(16).padLeft(8, '0'),
+      ].join();
+      final count = (++challenge._uses).toRadixString(16).padLeft(8, '0');
+      response = _hash('$secret:$nonce:$count:$own:auth:$request');
+      quality = ', qop=auth, cnonce="$own", nc=$count';
+    }
+    final opaque = parameters['opaque'];
+    return 'Digest username=${_quoted(_user)}, realm=${_quoted(realm)}, '
+        'nonce=${_quoted(nonce)}, uri="$target", algorithm="MD5"$quality, '
+        'response="$response"'
+        '${opaque == null ? '' : ', opaque=${_quoted(opaque)}'}';
+  }
+}
+
+/// Credentials for a server or proxy, and what it asked for last.
+final class _Login(
+  /// The address of a server and the start of paths, or the address of a proxy.
+  final Uri _place,
+  final String _realm,
+  final _Credentials _credentials,
+) {
+  _Challenge? _challenge;
+
+  bool _fits(Uri url) =>
+      url.scheme == _place.scheme &&
+      url.host == _place.host &&
+      url.port == _place.port &&
+      url.path.startsWith(_place.path);
+
+  /// The one of [logins] that is closest to [url], and knows [scheme] and
+  /// [realm] if they are given.
+  static _Login? among(
+    List<_Login> logins,
+    Uri url, {
+    String? scheme,
+    String? realm,
+  }) {
+    _Login? best;
+    for (final login in logins) {
+      if (!login._fits(url) ||
+          scheme != null && scheme != login._credentials._scheme ||
+          realm != null && realm != login._realm) {
+        continue;
+      }
+      if (best == null || login._place.path.length >= best._place.path.length) {
+        best = login;
+      }
+    }
+    return best;
+  }
+}

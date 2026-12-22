@@ -140,16 +140,23 @@ abstract interface class HttpHeaders() {
 }
 
 abstract interface class HeaderValue {
-  external factory([
-    String value = '',
-    Map<String, String?> parameters = const {},
-  ]);
-  external static HeaderValue parse(
+  factory([String value = '', Map<String, String?> parameters = const {}]) =>
+      _HeaderValue(value, parameters);
+  static HeaderValue parse(
     String value, {
     String parameterSeparator = ';',
     String? valueSeparator,
     bool preserveBackslash = false,
-  });
+  }) {
+    final (text, parameters) = _ValueParser(
+      value,
+      parameterSeparator,
+      valueSeparator,
+      preserveBackslash,
+    ).read();
+    return _HeaderValue(text, parameters);
+  }
+
   String get value;
   Map<String, String?> get parameters;
   String toString();
@@ -160,13 +167,17 @@ abstract interface class ContentType implements HeaderValue {
   static final html = ContentType('text', 'html', charset: 'utf-8');
   static final json = ContentType('application', 'json', charset: 'utf-8');
   static final binary = ContentType('application', 'octet-stream');
-  external factory(
+  factory(
     String primaryType,
     String subType, {
     String? charset,
     Map<String, String?> parameters = const {},
-  });
-  external static ContentType parse(String value);
+  }) => _ContentType(
+    primaryType,
+    subType,
+    _ContentType._lowered(parameters, charset),
+  );
+  static ContentType parse(String value) => _ContentType.read(value);
   String get mimeType;
   String get primaryType;
   String get subType;
@@ -195,7 +206,7 @@ abstract interface class Cookie {
   abstract bool secure;
   abstract bool httpOnly;
   abstract SameSite? sameSite;
-  external factory(String name, String value);
-  external factory fromSetCookieValue(String value);
+  factory(String name, String value) = _Cookie;
+  factory fromSetCookieValue(String value) = _Cookie.read;
   String toString();
 }

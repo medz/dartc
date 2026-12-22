@@ -9,6 +9,8 @@ import 'package:dartc_libraries/tls/tls.dart';
 /// What the documentation comments of dart:io say about secure connections,
 /// against the program `openssl` too.
 Future<void> main() async {
+  // Unless all is done.
+  exitCode = 1;
   digests();
   final home = Directory.systemTemp.createTempSync();
   try {

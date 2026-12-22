@@ -366,6 +366,9 @@ final class _FilterSink(
 ) extends ByteConversionSink {
   var _isClosed = false;
 
+  /// Whether the data was damaged, which is told once.
+  var _isDamaged = false;
+
   @override
   void add(List<int> data) => addSlice(data, 0, data.length, false);
 
@@ -373,14 +376,22 @@ final class _FilterSink(
   void addSlice(List<int> data, int start, int end, bool isLast) {
     if (_isClosed) throw StateError('The sink is closed');
     RangeError.checkValidRange(start, end, data.length);
-    _filter.process(data, start, end);
-    _pass(isLast: false);
+    if (!_isDamaged) {
+      _filter.process(data, start, end);
+      _pass(isLast: false);
+    }
     if (isLast) close();
   }
 
   void _pass({required bool isLast}) {
     while (true) {
-      final part = _filter.processed(flush: false, end: isLast);
+      final List<int>? part;
+      try {
+        part = _filter.processed(flush: false, end: isLast);
+      } on FormatException {
+        _isDamaged = true;
+        rethrow;
+      }
       if (part == null) return;
       _sink.add(part);
     }
@@ -390,7 +401,7 @@ final class _FilterSink(
   void close() {
     if (_isClosed) return;
     _isClosed = true;
-    _pass(isLast: true);
+    if (!_isDamaged) _pass(isLast: true);
     _sink.close();
   }
 }

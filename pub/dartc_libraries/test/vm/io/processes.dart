@@ -4,6 +4,8 @@ import 'dart:io';
 
 /// What the documentation comments of dart:io say about processes.
 Future<void> main() async {
+  // Unless all is done.
+  exitCode = 1;
   await results();
   await conversation();
   await environments();

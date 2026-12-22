@@ -90,15 +90,13 @@ base class _Sink<T>(final StreamConsumer<T> _target) implements StreamSink<T> {
   }
 
   @override
-  Future addStream(Stream<T> stream) async {
-    if (!_accepts()) return;
+  Future addStream(Stream<T> stream) {
+    if (!_accepts()) return Future.value(this);
     _isBound = true;
-    try {
-      await _settle();
-      await _target.addStream(stream);
-    } finally {
-      _isBound = false;
-    }
+    return _settle()
+        .then((_) => _target.addStream(stream))
+        .whenComplete(() => _isBound = false)
+        .then((_) => this);
   }
 
   /// Ends what is being delivered.
@@ -110,8 +108,12 @@ base class _Sink<T>(final StreamConsumer<T> _target) implements StreamSink<T> {
 
   Future flush() {
     _checkFree();
-    return _settle();
+    _isBound = _additions != null;
+    return _drain().whenComplete(() => _isBound = false).then((_) => this);
   }
+
+  /// Completes when the target has taken all.
+  Future<void> _drain() => _settle();
 
   @override
   Future close() {

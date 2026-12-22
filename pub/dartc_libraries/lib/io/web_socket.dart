@@ -36,46 +36,68 @@ class const CompressionOptions({
 
 abstract class WebSocketTransformer
     implements StreamTransformer<HttpRequest, WebSocket> {
-  external factory({
+  factory({
     Function(List<String> protocols)? protocolSelector,
     CompressionOptions compression = CompressionOptions.compressionDefault,
     int maxPayloadLength = _mostPayload,
-  });
-  external static Future<WebSocket> upgrade(
+  }) => _WebSocketTransformer(protocolSelector, compression, maxPayloadLength);
+
+  static Future<WebSocket> upgrade(
     HttpRequest request, {
     Function(List<String> protocols)? protocolSelector,
     CompressionOptions compression = CompressionOptions.compressionDefault,
     int maxPayloadLength = _mostPayload,
-  });
-  external static bool isUpgradeRequest(HttpRequest request);
+  }) => _WebSocketTransformer(
+    protocolSelector,
+    compression,
+    maxPayloadLength,
+  )._upgrade(request);
+
+  static bool isUpgradeRequest(HttpRequest request) =>
+      _WebSocketTransformer._keyOf(request) != null;
 }
 
-abstract class WebSocket implements Stream<dynamic>, StreamSink<dynamic> {
+abstract class WebSocket() implements Stream<dynamic>, StreamSink<dynamic> {
   static const int connecting = 0;
   static const int open = 1;
   static const int closing = 2;
   static const int closed = 3;
   abstract Duration? pingInterval;
-  external static Future<WebSocket> connect(
+  static Future<WebSocket> connect(
     String url, {
     Iterable<String>? protocols,
     Map<String, dynamic>? headers,
     CompressionOptions compression = CompressionOptions.compressionDefault,
     HttpClient? customClient,
     int maxPayloadLength = _mostPayload,
-  });
+  }) => _connectWebSocket(
+    url,
+    [...?protocols],
+    headers ?? const {},
+    compression,
+    customClient,
+    maxPayloadLength,
+  );
   @Deprecated(
     'This constructor will be removed in Dart 2.0. Use `implements`'
     ' instead of `extends` if implementing this abstract class.',
   )
-  new();
-  external factory fromUpgradedSocket(
+  this;
+  factory fromUpgradedSocket(
     Socket socket, {
     String? protocol,
     bool? serverSide,
     CompressionOptions compression = CompressionOptions.compressionDefault,
     int maxPayloadLength = _mostPayload,
-  });
+  }) => _WebSocket(
+    socket,
+    protocol,
+    isServer: ArgumentError.checkNotNull(serverSide, 'serverSide'),
+    // Nobody knows what the sides agreed on, so messages go as they are.
+    deflate: null,
+    extensions: '',
+    most: maxPayloadLength,
+  );
   int get readyState;
   String get extensions;
   String? get protocol;
@@ -86,8 +108,9 @@ abstract class WebSocket implements Stream<dynamic>, StreamSink<dynamic> {
   void addError(Object error, [StackTrace? stackTrace]);
   Future addStream(Stream stream);
   void addUtf8Text(List<int> bytes);
-  external static String? get userAgent;
-  external static set userAgent(String? userAgent);
+
+  /// The header `user-agent` of connections without a client of their own.
+  static String? userAgent = _HttpClient._defaultAgent;
 }
 
 /// A web socket failed.
