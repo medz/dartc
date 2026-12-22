@@ -173,7 +173,7 @@ Future<(String, int)> ask(SecureSocket socket) async {
   await socket.close();
   assert(page.contains('server accepts'), page);
   return (
-    RegExp(r'New, (\S+), Cipher').firstMatch(page)![1]!,
+    RegExp(r'(?:New|Reused), (\S+), Cipher').firstMatch(page)![1]!,
     int.parse(RegExp(r'(\d+) server accepts').firstMatch(page)![1]!),
   );
 }
