@@ -38,6 +38,8 @@ void main() {
     expect(f.blocks.where((b) => b.end is Branch), hasLength(1));
   });
 
+  test('ways that decide a test can share an arm with others', _sharedArm);
+
   test('the lanes of a body that moves go on as words', () {
     final callee = MirFunction(_next, [
       BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
@@ -67,4 +69,28 @@ void main() {
     ).inline(caller, maxValues: 100).optimize();
     expect(f.callees, [_step]);
   });
+}
+
+void _sharedArm() {
+  const v = ValueId.new, b = BlockId.new;
+  // Only the last way still has to test. All leave through one block.
+  final f = MirFunction(_name, [
+    BasicBlock(b(0), [v(0), v(1)], [], Branch(v(0), Edge(b(1)), Edge(b(5)))),
+    BasicBlock(b(1), [], [
+      (v(2), StaticCall(_step, [v(1)])),
+      (v(3), IntLiteral(0)),
+    ], Branch(v(2), Edge(b(3), [v(3)]), Edge(b(2)))),
+    BasicBlock(b(2), [], [
+      (v(4), StaticCall(_step, [v(2)])),
+    ], Jump(Edge(b(3), [v(4)]))),
+    BasicBlock(b(3), [v(5)], [], Branch(v(5), Edge(b(4)), Edge(b(5)))),
+    BasicBlock(b(4), [], [
+      (v(6), StaticCall(_step, [v(1)])),
+    ], Return(v(6))),
+    BasicBlock(b(5), [], [], Return(v(1))),
+  ]).optimize();
+  final decided = f.blocks.singleWhere(
+    (b) => b.end.edges.any((e) => e.block == BlockId(2)),
+  );
+  expect(decided.end.edges.map((e) => e.block), contains(b(5)));
 }

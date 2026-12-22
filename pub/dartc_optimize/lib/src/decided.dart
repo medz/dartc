@@ -64,10 +64,7 @@ final class _Decided(final MirFunction _body) {
     if (decided.isEmpty) return;
     final arms = [yes.block, no.block];
     final changed = {test.id, ...arms, ...decided.keys};
-    if (changed.any(_touched.contains) ||
-        arms.any((arm) => _graph.incoming[arm]!.length != 1)) {
-      return;
-    }
+    if (changed.any(_touched.contains)) return;
     final own = {for (final (v, _) in test.definitions) v};
     final needed = {for (final arm in arms) arm: <ValueId>[]};
     for (final v in [...test.parameters, ...own]) {
@@ -81,6 +78,12 @@ final class _Decided(final MirFunction _body) {
       }
     }
     if ([yes, no].any((e) => e.arguments.any(own.contains))) return;
+    // Another way into an arm has nothing to give it.
+    if (arms.any(
+      (arm) => needed[arm]!.isNotEmpty && _graph.incoming[arm]!.length != 1,
+    )) {
+      return;
+    }
     _touched.addAll(changed);
     for (final MapEntry(key: arm, value: values) in needed.entries) {
       _added[arm] = {for (final v in values) v: ValueId(_next++)};
