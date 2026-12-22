@@ -450,8 +450,8 @@ void _floatingPair() {
         const BlockId(0),
         [v(0)],
         [
-          (v(1), LoadF64(v(0), 16)),
-          (v(2), LoadF64(v(0), 24)),
+          (v(1), LoadWord(v(0), .word, 16)),
+          (v(2), LoadWord(v(0), .word, 24)),
           (v(3), BinaryF64(.subtract, v(1), v(2))),
         ],
         Return(v(3)),

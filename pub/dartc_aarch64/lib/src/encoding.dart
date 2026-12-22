@@ -300,11 +300,12 @@ int atIndex(
 }) =>
     0x38206800 |
     (bytes.bitLength - 1) << 30 |
+    (t >= d0 ? 1 << 26 : 0) |
     (load ? 1 << 22 : 0) |
     m << 16 |
     (scaled ? 1 << 12 : 0) |
     n << 5 |
-    t;
+    (t & 31);
 
 /// `str` or `ldr` of one register that moves [n] by [bytes] before or after.
 int indexed(

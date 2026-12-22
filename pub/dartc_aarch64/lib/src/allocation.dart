@@ -82,8 +82,8 @@ final class Allocation(
       for (var i = 0; i + 1 < defs.length; i++) {
         if ((defs[i].$2, defs[i + 1].$2)
             case (
-              LoadF64(:final address, :final offset),
-              LoadF64(address: final other, offset: final after),
+              LoadWord(:final address, width: .word, :final offset),
+              LoadWord(address: final other, width: .word, offset: final after),
             )
             when address == other && after == offset + 8 && after <= 504) {
           pairs.update(address, (n) => n + 1, ifAbsent: () => 1);

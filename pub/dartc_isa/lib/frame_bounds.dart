@@ -43,7 +43,6 @@ bool _producesDouble(WordOp op) =>
     op is BinaryF64 ||
     op is ConvertFloat ||
     op is LaneOp ||
-    op is LoadF64 ||
     (op is CallAddress && (op.abi?.returnsDouble ?? false)) ||
     op is SqrtF64 ||
     op is RoundF64 ||

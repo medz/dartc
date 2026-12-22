@@ -11,8 +11,8 @@ void main() {
   test('binary64 reads go directly into SSE registers', () {
     const id = (library: 'test', name: 'difference');
     final f = WordBuilder(id), b = f.block(1);
-    final x = b.add(LoadF64(b.parameters.single, 16));
-    final y = b.add(LoadF64(b.parameters.single, 24));
+    final x = b.add(LoadWord(b.parameters.single, .word, 16));
+    final y = b.add(LoadWord(b.parameters.single, .word, 24));
     b.end = Return(b.add(BinaryF64(.subtract, x, y)));
     final body = f.finish(signature: const CallSignature(returnsDouble: true));
     final code = compileFunction(body, id.name, (d) => d.name).code;

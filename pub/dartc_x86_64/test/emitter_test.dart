@@ -25,7 +25,7 @@ void _floatingTests() {
     expect(code.skip(code.length - 6), [0xf2, 0x41, 0xf, 0x58, 0xc6, 0xc3]);
   });
 
-  test('a double stored as a word can feed a square root', () {
+  test('a double goes to memory and back in its own registers', () {
     const fn = (library: 'test', name: 'root');
     final builder = WordBuilder(fn), block = builder.block(2);
     final [pointer, value] = block.parameters;
@@ -42,11 +42,9 @@ void _floatingTests() {
 
     const at = Memory(X64Assembler.rdi);
     final expected = X64Assembler()
-      ..floatToBits(X64Assembler.r11, 0)
-      ..store(X64Assembler.r11, at)
-      ..load(X64Assembler.rax, at)
-      ..bitsToFloat(15, X64Assembler.rax)
-      ..sse(.sqrtsd, 0, 15)
+      ..store(0, at, float: true)
+      ..load(0, at, float: true)
+      ..sse(.sqrtsd, 0, 0)
       ..ret();
     expect(code.code, expected.finish().text.bytes);
   });

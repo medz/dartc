@@ -245,8 +245,6 @@ final class _Widening(final _Loop _loop, final _Names _names) {
         return !_loop.isInside(value);
       case LoadWord(:final address, :final width, :final offset):
         return _load(id, address, offset, width);
-      case LoadF64(:final address, :final offset):
-        return _load(id, address, offset, .word);
       case StoreWord(:final address, :final value, :final width, :final offset):
         final lanes = _inLanes(value);
         final at = _access(address, offset, width, writes: true);

@@ -56,7 +56,6 @@ sealed class WordOp() implements Operation {
     LoadAcquire32(:final address) ||
     AcquireWord(:final address) ||
     LoadWord(:final address) ||
-    LoadF64(:final address) ||
     LoadLanes(:final address) ||
     LoadReference(:final address) => [address],
     ReleaseWord(:final address, :final value) ||
@@ -76,7 +75,6 @@ sealed class WordOp() implements Operation {
     StackSpace() => .local,
     ComputeOp() => .none,
     LoadWord() ||
-    LoadF64() ||
     LoadLanes() ||
     LoadReference() => const Effects(reads: MemoryKind.values),
     StoreWord() ||
@@ -266,10 +264,6 @@ final class LoadWord(
 /// An aligned atomic 32-bit read, zero extended. Even a read whose value
 /// is discarded orders subsequent memory operations after the acquire.
 final class LoadAcquire32(final ValueId address) extends WordOp;
-
-/// Read all eight binary64 bytes into the floating-point register bank.
-final class LoadF64(final ValueId address, [final int offset = 0])
-    extends WordOp;
 
 /// Sixteen bytes in as many lanes of one width as they hold. Only another
 /// operation on lanes in the same loop or before it reads them: they cross no

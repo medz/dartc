@@ -120,11 +120,6 @@ final class _FrameWords(
         width,
         offset,
       ),
-      LoadF64(:final address, :final offset) => (
-        address,
-        AccessWidth.word,
-        offset,
-      ),
       StoreWord(:final address, :final width, :final offset) => (
         address,
         width,

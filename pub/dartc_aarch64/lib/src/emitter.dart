@@ -420,7 +420,7 @@ final class FunctionEmitter(
         final (base, place) = _memory(address, offset, width);
         _emitAccess(
           address,
-          storeSized(_wordRegister(value), base, width.bytes, 0) + place,
+          storeSized(_stored(value), base, width.bytes, 0) + place,
         );
       case CallAddress():
         _indirectCall(id, operation);
@@ -486,7 +486,6 @@ final class FunctionEmitter(
       case LoadWord(:final address, :final width, :final offset):
         final (base, place) = _memory(address, offset, width);
         _emitAccess(address, loadSized(d, base, width.bytes, 0) + place);
-      case LoadF64(:final address, :final offset):
       case LoadReference(:final address, :final offset):
         final (base, place) = _memory(address, offset, .word);
         _emitAccess(address, loadSized(d, base, 8, 0) + place);

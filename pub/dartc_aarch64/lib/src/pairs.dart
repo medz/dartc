@@ -5,6 +5,12 @@ extension on FunctionEmitter {
   int _wordRegister(ValueId value, [int scratch = _right]) =>
       _allocation.constants[value] == 0 ? zero : _read(value, scratch);
 
+  /// The register whose bits a store of [value] writes, of either bank.
+  int _stored(ValueId value, [int scratch = _right]) =>
+      _allocation.doubles.contains(value)
+      ? _read(value, scratch == _right ? _doubleScratch : d0 + 30)
+      : _wordRegister(value, scratch);
+
   void _shift(int d, ValueId left, ValueId right) {
     final n = _read(left, _left), bits = _allocation.constants[right];
     _words.add(
@@ -389,7 +395,7 @@ extension on FunctionEmitter {
       if (bytes == 16) {
         _lanesAtIndex(second, op, base, index);
       } else if (op is StoreWord) {
-        final value = _wordRegister(op.value);
+        final value = _stored(op.value);
         _words.add(atIndex(value, base, index, bytes, load: false));
       } else {
         final d = _target(second);
@@ -422,12 +428,9 @@ extension on FunctionEmitter {
         for (final v in [sum.left, value])
           if (_allocation.locations[v]?.isRegister != true) v,
       ];
-      if (_allocation.doubles.contains(value) ||
-          spilled.isNotEmpty && _allocation.constants[value] != 0) {
-        return false;
-      }
+      if (spilled.isNotEmpty && _allocation.constants[value] != 0) return false;
       final base = _read(sum.from, _left), index = _read(sum.left, _right);
-      final t = _wordRegister(value);
+      final t = _stored(value);
       _words.add(atIndex(t, base, index, bytes, load: false, scaled: true));
       return true;
     }
@@ -450,12 +453,6 @@ extension on FunctionEmitter {
           when after == offset + 8 =>
         (address, offset, other, false),
       (
-        LoadF64(:final address, :final offset),
-        LoadF64(address: final other, offset: final after),
-      )
-          when after == offset + 8 || after == offset - 8 =>
-        (address, after < offset ? after : offset, other, after < offset),
-      (
         LoadWord(:final address, width: .word, :final offset) ||
             LoadReference(:final address, :final offset),
         LoadWord(address: final other, width: .word, offset: final after) ||
@@ -471,9 +468,10 @@ extension on FunctionEmitter {
     if (offset % 8 != 0 || offset < -512 || offset > 496) return false;
     if (first case StoreWord(value: final a)) {
       final StoreWord(value: b) = op as StoreWord;
+      final doubles = _allocation.doubles;
+      if (doubles.contains(a) != doubles.contains(b)) return false;
       final base = _read(address, _left);
-      final left = _wordRegister(a);
-      final right = _allocation.constants[b] == 0 ? zero : _read(b, 8);
+      final left = _stored(a), right = _stored(b, 8);
       _words.add(pair(left, right, base, offset ~/ 8, load: false));
       return true;
     }
@@ -484,6 +482,7 @@ extension on FunctionEmitter {
     );
     if (at == null || one == null || two == null) return false;
     if (!at.isRegister || !one.isRegister || !two.isRegister) return false;
+    if ((one.register < d0) != (two.register < d0)) return false;
     if (one.register == two.register || one.register == at.register) {
       return false;
     }

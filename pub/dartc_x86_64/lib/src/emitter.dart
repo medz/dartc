@@ -158,9 +158,12 @@ final class _Emitter(
           }
         }
         final at = alloc.locations[id]!;
-        final dst = at.isRegister ? at.register : _tmp;
-        a.loadWidth(_width(op.width), dst, source);
-        if (!at.isRegister) _store(_tmp, at);
+        final double = alloc.doubles.contains(id);
+        final dst = at.isRegister ? at.register : (double ? _floatTemp : _tmp);
+        double
+            ? a.load(dst - _xmm, source, float: true)
+            : a.loadWidth(_width(op.width), dst, source);
+        if (!at.isRegister) _store(dst, at);
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id, comparison);
     }
@@ -273,6 +276,8 @@ final class _Emitter(
   void _storeAt(ValueId value, AccessWidth width, Memory at) {
     if (_immediate(value) case final bits?) {
       a._storeImmediate(width, bits, at);
+    } else if (alloc.doubles.contains(value) && width == .word) {
+      a.store(_read(value, _floatTemp) - _xmm, at, float: true);
     } else {
       a.storeWidth(_width(width), _read(value, _other), at, scratch: 0);
     }
@@ -418,8 +423,6 @@ final class _Emitter(
         _dataAddress(d, id, symbol);
       case FrameAddress():
         a.mov(d, _fp);
-      case LoadF64(:final address, :final offset):
-        a.load(d - _xmm, _access(address, offset), float: true);
       case ThreadPointer():
         a.threadPointer(d);
       case AcquireWord(:final address):

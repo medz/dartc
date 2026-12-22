@@ -185,8 +185,11 @@ extension on RegisterAllocation {
       };
       for (final (id, operation) in block.definitions) {
         if (operation case ConstI64(:final bits)) constants[id] = bits;
+        if (operation case CopyI64() || LoadWord(width: .word)
+            when floatingOnly(id)) {
+          doubles.add(id);
+        }
         if (operation is CopyI64) {
-          if (floatingOnly(id)) doubles.add(id);
           // Some targets can store a literal directly or synthesize a
           // single-bit mask with the index alone.
           if (constants[operation.value] case final bits?
