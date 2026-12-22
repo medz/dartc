@@ -11,6 +11,7 @@ import 'package:dartc_libraries/primitives.dart';
 part 'adapters.dart';
 part 'cast.dart';
 part 'filling.dart';
+part 'generated.dart';
 part 'hash.dart';
 part 'hashed.dart';
 part 'indexed.dart';

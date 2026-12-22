@@ -47,6 +47,8 @@ extension on _Builder {
           () => _untilFalse(condition),
           testsFirst: false,
         );
+      case YieldStatement() when _iterator != null:
+        return _yield(statement);
       case LabeledStatement():
         return _labeled(statement);
       case BreakStatement(:final target):

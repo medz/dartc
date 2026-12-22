@@ -9,7 +9,9 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
     for (final body in _bodies.values)
       for (final block in body.blocks)
         for (final (_, op) in block.definitions)
-          if (op is FunctionReference) op.target,
+          if (op
+              case FunctionReference(:final target) || Activate(:final target))
+            target,
   };
 
   /// The bodies that a throw can leave: those that reach [throwObject]

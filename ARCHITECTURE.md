@@ -552,6 +552,17 @@ the compiler, so a [constant set or map](pub/dartc_frontend/lib/src/constants.da
 and what holds one, is made when it is first evaluated and kept.
 [Measurements and controls](bench/list_operations.md)
 
+### Suspension
+
+A body that can stop is [split](pub/dartc_lowering/lib/src/suspension.dart)
+after the optimizer has seen it whole. Its call is an object with the function
+that goes on, the number of the place and the values that the rest needs. Two
+values share a field if no place needs both, and what is cheap to make again
+is not kept. For `sync*` the
+[front end](pub/dartc_frontend/lib/src/suspensions.dart) adds what makes a new
+call for each iterator, and [Dart classes](pub/dartc_libraries/lib/iterables/generated.dart)
+are the iterable and the iterator.
+
 ### Top-level integer bindings
 
 A constant integer getter becomes its resolved value. Each writable

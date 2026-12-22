@@ -144,6 +144,14 @@ external int wideUnitAt(String text, int index);
 /// them are inside the text.
 external int textWordAt(String text, int offset);
 
+/// A call of a function with `sync*`, `async` or `async*` whose body has not
+/// begun or has stopped.
+final class Suspended<A, R> {
+  /// Goes on until the body stops again or ends. The body gets [passed] where
+  /// it stopped, and this gives what the body has for it.
+  external R resume(A passed);
+}
+
 /// The IEEE 754 encoding of a number.
 external int doubleBits(double value);
 external double doubleFromBits(int bits);

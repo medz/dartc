@@ -200,11 +200,28 @@ extension on _Builder {
   /// Each element is bound to a fresh variable, or goes to a variable that
   /// was there.
   bool _forEach(AstNode node, ForEachParts parts, bool Function() body) {
-    final provider = library.typeProvider, retained = _bindings;
-    final own = scope.resolve(parts.iterable.staticType!);
+    final retained = _bindings;
+    final returns = _each(node, parts.iterable, (value, type) {
+      _bindElement(parts, value, type);
+      return body();
+    });
+    if (!returns) _lastUses(retained);
+    _retained?.length = retained;
+    return returns;
+  }
+
+  /// Runs [body] for each element of [iterable], which has the type [as].
+  bool _each(
+    AstNode node,
+    Expression iterable,
+    bool Function(_Typed value, DartType type) body, {
+    DartType? as,
+  }) {
+    final provider = library.typeProvider;
+    final own = scope.resolve(iterable.staticType!);
     final source = _checked(
-      provider.iterableDynamicType,
-      _expression(parts.iterable),
+      as ?? provider.iterableDynamicType,
+      _expression(iterable),
       source: own,
     );
     final element = switch (own) {
@@ -222,16 +239,14 @@ extension on _Builder {
         nullabilitySuffix: .none,
       ),
     );
-    final returns = _loop(
+    return _loop(
       node,
       () {
         final type = element ?? provider.dynamicType;
-        _bindElement(
-          parts,
+        return body(
           _send(iterator, _message(.getter, 'current'), const [], type),
           type,
         );
-        return body();
       },
       () => _decision(
         _send(
@@ -242,9 +257,6 @@ extension on _Builder {
         ).word,
       ),
     );
-    if (!returns) _lastUses(retained);
-    _retained?.length = retained;
-    return returns;
   }
 
   void _bindElement(ForEachParts parts, _Typed value, DartType type) {

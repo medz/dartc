@@ -22,6 +22,11 @@ final class Storage<E>._(final List<Object?> _slots) {
   void clear(int start, int end) => _slots.fillRange(start, end, null);
 }
 
+/// Only the compiler makes one.
+abstract final class Suspended<A, R> {
+  R resume(A passed);
+}
+
 @Native<Pointer<Uint8> Function(Size, Size)>(symbol: 'calloc')
 external Pointer<Uint8> _allocate(int count, int size);
 

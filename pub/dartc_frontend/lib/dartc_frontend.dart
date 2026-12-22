@@ -57,6 +57,7 @@ part 'src/traces.dart';
 part 'src/type_tests.dart';
 part 'src/records.dart';
 part 'src/patterns.dart';
+part 'src/suspensions.dart';
 part 'src/switches.dart';
 part 'src/cascades.dart';
 part 'src/asserts.dart';
@@ -106,6 +107,12 @@ final class LibraryMir(
 }) {
   final _pending = Queue<(Declaration, _Routine, List<_Kind>)>();
   final _callbacks = <Declaration, _Callback>{};
+
+  /// The parts of the functions that can suspend.
+  final _parts = <Declaration, _Part>{};
+
+  /// The class tags of their calls.
+  final _activationTags = <Declaration, int>{};
   int get callbackCount => _callbacks.length;
   int get callbackWords => _closures.plan(_Routine(entry!)).size;
   ({Declaration sender, Declaration body})? get singleListener {
@@ -128,7 +135,15 @@ final class LibraryMir(
     List<_Kind> kinds, [
     Declaration? origin,
   ]) {
-    final id = _instance(routine, kinds);
+    return _enqueue(_instance(routine, kinds), routine, kinds, origin);
+  }
+
+  Declaration _enqueue(
+    Declaration id,
+    _Routine routine,
+    List<_Kind> kinds,
+    Declaration? origin,
+  ) {
     if (!_origins.containsKey(id)) {
       if (_grows(routine, origin)) throw const _OutsideSlice();
       _origins[id] = (routine, origin);
@@ -390,13 +405,13 @@ final class LibraryMir(
       } else {
         final body = _bodyOf(element);
         if (body == null) return null;
-        if (!exported && !_canBuild(routine) ||
-            body.isAsynchronous ||
-            body.isGenerator) {
+        if (!exported && !_canBuild(routine) || body.isAsynchronous) {
           refusals[id] = body.parent!;
           return null;
         }
-        function = builder.build(body, id, types);
+        function = body.isGenerator
+            ? builder.generator(body, id, types)
+            : builder.build(body, id, types);
       }
     } on _Abrupt {
       function = builder._finish(id);

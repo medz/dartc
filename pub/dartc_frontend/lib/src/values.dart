@@ -162,6 +162,10 @@ bool _neverCompletes(Expression expression) =>
     expression.staticType!.nullabilitySuffix == .none;
 
 /// The kinds that have a general word.
+/// Whether only the libraries hold values of [kind]. They never let one out.
+bool _isHidden(_Kind kind) =>
+    kind is _Memory || kind is _Storage || kind is _Suspended;
+
 bool _representable(_Kind kind) =>
     kind is _Instances ||
     kind is _Numbers ||

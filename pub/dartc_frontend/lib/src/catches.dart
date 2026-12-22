@@ -94,7 +94,7 @@ extension on _Builder {
 
   /// Calls a body of the program. What it throws goes to the innermost
   /// handler here, or else to the caller.
-  ValueId _called(StaticCall call) {
+  ValueId _called(FunctionOp call) {
     final result = _define(call), handler = _handler;
     if (handler == null) return result;
     final next = _block(), landing = _block()..cold = true;

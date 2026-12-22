@@ -363,7 +363,7 @@ extension on _Builder {
         (nullable || !none) &&
             _isPrimitive(type.element) &&
             type.element!.name == own.name,
-      _Storage(type: final own) => fits(own),
+      _Storage(type: final own) || _Suspended(type: final own) => fits(own),
       final _Record record => _recordFits(record, type),
       _Functions(targets: []) => fits(library.typeProvider.functionType),
       _Functions(:final targets) => targets.every(

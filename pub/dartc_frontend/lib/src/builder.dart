@@ -56,6 +56,9 @@ final class _Builder(
   /// The innermost finally block that a jump out of here has to run.
   _Finally? _finally;
 
+  /// What keeps the current element while the body of a `sync*` runs.
+  _Typed? _iterator;
+
   /// The object that the enclosing catch clause has caught.
   _Caught? _caught;
 
@@ -77,6 +80,7 @@ final class _Builder(
 
   bool get _void =>
       routine.isBody ||
+      _iterator != null ||
       element.returnType is VoidType ||
       sources._discardsResult(element);
   _Breakable? _breakable;
@@ -174,8 +178,8 @@ final class _Builder(
     }
   }
 
-  void _parameters(List<_Kind> types) {
-    final values = _begin(types);
+  List<_Typed> _parameters(List<_Kind> types, [_Kind? result]) {
+    final values = _begin(types, result);
     final offset = _callback == null ? routine.offset : 0;
     if (_callback case final action?) {
       if (!action.listener) _define(StaticCall(checkCallbackThread, []));
@@ -191,6 +195,7 @@ final class _Builder(
         _initialize(p, _commandArguments(value));
       }
     }
+    return values;
   }
 
   /// The values of [kinds] whose lanes are, one after the other, [words].
@@ -220,16 +225,14 @@ final class _Builder(
     final kind = _result;
     if (_void) {
       final value = _expression(expression);
-      // The libraries never let their memory out.
-      final hidden = value.kind is _Memory || value.kind is _Storage;
-      return kind == _Value.managed && !hidden
+      return kind == _Value.managed && !_isHidden(value.kind)
           ? _exit(_toGeneral(value))
           : _finishVoid();
     }
     _exit(_as(_evaluated(expression, element.returnType), kind));
   }
 
-  void _finishVoid() => _exit(_null);
+  void _finishVoid() => _exit(_zero(_result));
 
   /// Returns [result], after each finally block around the return.
   void _exit(_Typed result) {

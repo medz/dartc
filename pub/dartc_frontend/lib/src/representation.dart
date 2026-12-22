@@ -52,6 +52,9 @@ extension on LibraryMir {
             ? null
             : _Storage.of(type, _declared(type.typeArguments.single));
       }
+      if (type.element.name == 'Suspended') {
+        return nullable ? null : _Suspended(type);
+      }
       final memory = _MemoryType.named(type.element.name);
       return memory == null ? null : _Memory(memory, nullable: nullable);
     }
@@ -91,10 +94,7 @@ extension on LibraryMir {
     for (final t in _fieldTypes(type)) {
       final kind = _declared(t);
       if (kind == null ||
-          !_representable(kind) &&
-              kind is! _Storage &&
-              kind is! _Memory &&
-              kind is! _Record) {
+          !_representable(kind) && !_isHidden(kind) && kind is! _Record) {
         return null;
       }
       fields.add(kind);
@@ -166,10 +166,7 @@ extension on LibraryMir {
     if (kind == _Value.integer || kind is _Instances) return kind;
     return entry != null &&
             kind != null &&
-            (kind is _Memory ||
-                kind is _Storage ||
-                kind is _Record ||
-                _representable(kind))
+            (_isHidden(kind) || kind is _Record || _representable(kind))
         ? kind
         : null;
   }
@@ -182,8 +179,7 @@ extension on LibraryMir {
     final scalar = kind.lanes.every((lane) => !lane.traced);
     final held =
         _representable(kind) && (scalar || entry != null) ||
-        kind is _Memory ||
-        kind is _Storage ||
+        _isHidden(kind) ||
         kind is _Record;
     if (!held) return null;
     return late ? _Late(kind) : kind;
@@ -211,8 +207,7 @@ extension on LibraryMir {
       _Record() => true,
       final kind when command =>
         _representable(kind) ||
-            kind is _Memory ||
-            kind is _Storage ||
+            _isHidden(kind) ||
             kind is _WeakHandle ||
             kind is _Functions,
       _Value.integer ||

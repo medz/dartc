@@ -45,6 +45,10 @@ extension on _Builder {
         for (final a in _arguments(node.argumentList)) a.value,
       ]);
     }
+    if (receiver.kind case final _Suspended kind) {
+      final [passed] = _arguments(node.argumentList);
+      return _resume(kind, receiver.word, passed.value);
+    }
     if (receiver.kind is _Memory) {
       return _memoryCall(receiver, node.methodName.name, [
         for (final a in _arguments(node.argumentList)) a.value,
