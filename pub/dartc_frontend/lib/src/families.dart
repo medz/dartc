@@ -166,11 +166,8 @@ extension on _Builder {
       () => _define(ClassTag(receiver.word)),
       (answer, from, to) {
         final own = classes.sublist(from, to);
-        final self = switch (answer.$1) {
-          final member? => _sharing(own, member),
-          null => _Instances(own),
-        };
-        return _dynamicMember(own.first, receiver.as(self), message, args);
+        final self = receiver.as(_Instances(own));
+        return _dynamicMember(own.first, self, message, args);
       },
     );
   }

@@ -53,10 +53,14 @@ extension on _Builder {
     );
     final kinds = [for (final a in arguments) a.kind];
     sources._parts[target] = part;
-    sources._enqueue(target, routine, [
-      ...kinds,
-      _declared(kind.type.typeArguments.first)!,
-    ], origin);
+    final passed = _declared(kind.type.typeArguments.first)!;
+    sources._enqueue(
+      target,
+      routine,
+      [...kinds, passed],
+      [...sources._limitsOf(routine), passed],
+      origin,
+    );
     final lanes = [for (final a in arguments) ...a.lanes];
     final tag = sources._activationTags[target] ??= sources._tag(heap: true);
     return .of(kind, _define(Activate(target, lanes, tag)));

@@ -301,8 +301,8 @@ reference that nothing else holds. Both compilers use the C headers from
 `dartc_ffi`.
 
 A command starts with its entry, a library with its C exports. Each
-requested specialization enters the queue once, so the output holds only
-what those roots reach. Nothing outside the image can call another body,
+requested specialization is one body, so the output holds only what those
+roots reach. Nothing outside the image can call another body,
 read its class tags or store into its objects.
 
 The CLI, Dart API and build hooks use the same selection. SSA builds a
@@ -317,7 +317,11 @@ For example, `work` in [calls.dart](test/language/calls.dart) evaluates
 just changed. Dispatch selects the method on the actual receiver. A
 [body](pub/dartc_frontend/lib/dartc_frontend.dart) is keyed by the resolved
 declaration and the representations of its arguments. The receiver
-precedes the parameters in declaration order.
+precedes the parameters in declaration order. What a body knows of an object
+holds for all that calls pass there: null or not, and at most a few classes,
+or else those of the parameter's type. A call that passes another class widens
+that and has the body built again. This only happens finitely often, since
+facts only widen, and calls never add a copy of the body for a class.
 
 The static type of a value decides its
 [lanes](pub/dartc_frontend/lib/src/representation.dart). An `int`, `bool` or

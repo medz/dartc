@@ -191,7 +191,9 @@ extension on _Builder {
     }
     if (source?.body case BlockFunctionBody(:final block)
         when block.statements.isNotEmpty) {
-      final words = [for (final p in _bodyParameters(target)) _locals[p]!];
+      final words = [
+        for (final p in sources._bodyParameters(target)) _locals[p]!,
+      ];
       parts.bodies.add(
         (object) => _staticCall(target.body, [object, ...words]),
       );
@@ -310,7 +312,7 @@ extension on _Builder {
     final values = _begin(types);
     _receive(values.first);
     closures.plan(element);
-    for (final (i, p) in _bodyParameters(routine).indexed) {
+    for (final (i, p) in sources._bodyParameters(routine).indexed) {
       final value = values[i + 1];
       value.kind is _Box ? _bind(p, value) : _initialize(p, value);
     }
@@ -318,17 +320,6 @@ extension on _Builder {
         sources._declarations.constructors[element]!.body as BlockFunctionBody;
     if (!_statement(body.block)) _finishVoid();
     return _finish(id);
-  }
-
-  /// The parameters that the body names. A shared one stays shared.
-  List<FormalParameterElement> _bodyParameters(_Routine target) {
-    final named = _names(
-      sources._declarations.constructors[target.element]!.body!,
-    );
-    return [
-      for (final p in target.element.formalParameters)
-        if (named.contains(p)) p,
-    ];
   }
 }
 
@@ -355,6 +346,15 @@ final class _Names() extends RecursiveAstVisitor<void> {
 }
 
 extension on LibraryMir {
+  /// The parameters that the body names. A shared one stays shared.
+  List<FormalParameterElement> _bodyParameters(_Routine target) {
+    final named = _names(_declarations.constructors[target.element]!.body!);
+    return [
+      for (final p in target.element.formalParameters)
+        if (named.contains(p)) p,
+    ];
+  }
+
   /// Whether creating an object with [c] only moves its arguments and
   /// literals into the fields, which takes no more code than a call.
   bool _isPlain(ConstructorElement c) =>

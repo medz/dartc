@@ -16,6 +16,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 import 'package:dartc_sources/types.dart';
 
+part 'src/instances.dart';
 part 'src/libraries.dart';
 part 'src/primitives.dart';
 part 'src/reasons.dart';
@@ -102,9 +103,6 @@ Declaration declarationOf(ExecutableElement element) {
   );
 }
 
-/// A function for values of the given kinds.
-typedef _Instance = (Declaration, _Routine, List<_Kind>);
-
 bool _hasReceiver(ExecutableElement e) =>
     e.enclosingElement is InstanceElement && !e.isStatic;
 
@@ -125,15 +123,18 @@ final class LibraryMir(
 }) {
   final _pending = Queue<_Instance>();
 
+  /// The functions that are asked for.
+  final _instances = <Declaration, _Instance>{};
+
   /// The functions that print to standard output without asking the library,
   /// which holds until the program changes where `print` sends its lines.
-  final _printing = <_Instance>[];
+  final _printing = <_Instance>{};
   bool _redirectsPrint = false;
 
   void _redirectPrint() {
     if (_redirectsPrint) return;
     _redirectsPrint = true;
-    _pending.addAll(_printing);
+    _printing.forEach(_wait);
   }
 
   /// The parts of the functions that can suspend.
@@ -155,100 +156,6 @@ final class LibraryMir(
   final _imports = <PrefixElement, Declaration>{};
   Map<String, ConstantData> get constants => _constants.data;
   final declarations = <Declaration, ExecutableElement>{};
-
-  /// Traced closure environments. Their slots have no user-visible accessors.
-
-  /// The instances of generic functions that are asked for, each with the
-  /// one that first did so.
-  final _origins = <Declaration, (_Routine, Declaration?)>{};
-
-  Declaration _request(
-    _Routine routine,
-    List<_Kind> kinds, [
-    Declaration? origin,
-  ]) {
-    final id = _instance(routine, kinds);
-    // A call of main in the program is not the end of it.
-    final Declaration own = (library: id.library, name: '${id.name}.called');
-    final isCall = origin != null && (id == start || _lending.contains(id));
-    return _enqueue(isCall ? own : id, routine, kinds, origin);
-  }
-
-  Declaration _enqueue(
-    Declaration id,
-    _Routine routine,
-    List<_Kind> kinds,
-    Declaration? origin,
-  ) {
-    if (!_origins.containsKey(id)) {
-      if (_grows(routine, origin)) throw const _OutsideSlice();
-      _origins[id] = (routine, origin);
-      declarations[id] = routine.element;
-      _represent(id, routine, kinds);
-      _pending.add((id, routine, kinds));
-    }
-    return id;
-  }
-
-  /// Whether [routine] comes from an instance of itself whose type arguments
-  /// it holds inside larger ones. An endless chain of instances always
-  /// reaches such a pair.
-  bool _grows(_Routine routine, Declaration? origin) {
-    if (routine.types.isEmpty) return false;
-    final size = routine.types.fold(0, (n, t) => n + _typeSize(t));
-    for (var from = origin; from != null;) {
-      final (earlier, next) = _origins[from]!;
-      if (earlier.element == routine.element &&
-          earlier.types.fold(0, (n, t) => n + _typeSize(t)) < size &&
-          earlier.types.indexed.every(
-            (t) => _embeds(t.$2, routine.types[t.$1]),
-          )) {
-        return true;
-      }
-      from = next;
-    }
-    return false;
-  }
-
-  /// A lane can also be an address or a closure context.
-  void _represent(Declaration id, _Routine routine, List<_Kind> types) {
-    var lane = 0;
-    for (final type in types) {
-      lane += type.lanes.length;
-    }
-    signatures?[id] = lane;
-    bool scalar(_Kind? type) => switch (type) {
-      _Value.integer || _Value.boolean || _Value.floating => true,
-      _Numbers() => true,
-      _Record(:final fields) => fields.every(scalar),
-      _ => false,
-    };
-    if (types.every(scalar) && scalar(_resultOf(routine))) {
-      scalarFunctions?.add(id);
-    }
-  }
-
-  Declaration _instance(_Routine routine, List<_Kind> types) {
-    final id = routine.declaration, offset = routine.offset;
-    // A general word in any position names every word, which cannot agree
-    // with a name of the specialized positions alone. The body of a
-    // constructor takes only the parameters that it names.
-    if (routine.isBody || types.contains(_Value.managed)) {
-      final keys = types.map((t) => t.key).join(',');
-      return (library: id.library, name: '${id.name}<$keys>');
-    }
-    final facts = [
-      if (offset != 0) types.first.key,
-      for (final (i, p) in routine.element.formalParameters.indexed)
-        if (types[i + offset] != _Value.arguments &&
-            types[i + offset] != _Value.address &&
-            _specializes(_declared(routine.typeOf(p))!))
-          types[i + offset].key,
-    ];
-    return facts.isEmpty
-        ? id
-        : (library: id.library, name: '${id.name}<${facts.join(',')}>');
-  }
 
   /// What [entry] reaches.
   Stream<MirFunction> command() {
@@ -299,6 +206,9 @@ final class LibraryMir(
   /// The shapes of the records that can be general words, each with its tag.
   final _records = <String, ({_Record kind, int tag})>{};
 
+  /// The answers of [_limitsOf].
+  final _limits = <_Routine, List<_Kind?>>{};
+
   /// The answers of [_isCalled].
   final _called = <FormalParameterElement, bool>{};
 
@@ -318,21 +228,23 @@ final class LibraryMir(
     final called = {...roots};
     while (true) {
       while (_pending.isNotEmpty) {
-        final instance = _pending.removeFirst();
-        final (_, routine, _) = instance;
+        final instance = _pending.removeFirst()..waits = false;
+        final routine = instance.routine;
         for (final library in routine.sources) {
           await _declarations.read(library);
         }
         final exported = exports.contains(routine.element);
-        final body = _build(instance, exported);
-        if (body == null) continue;
-        called.addAll(body.callees);
-        yield body;
+        refusals.remove(instance.id);
+        final body = instance.body = _build(instance, exported);
+        called.addAll(body?.callees ?? const {});
       }
       if (_completeAll(called)) continue;
       if (exports.isNotEmpty && eventLoop == null && _schedules) {
         eventLoop = _request(_objects.ownFunction(_eventLoop, const []), []);
         continue;
+      }
+      for (final instance in _instances.values) {
+        if (instance.body case final body?) yield body;
       }
       for (final id in called) {
         if (_deferred[id]?.body case final body?) yield body;
@@ -434,7 +346,7 @@ final class LibraryMir(
   final variables = <Declaration, LibraryVariable>{};
 
   MirFunction? _build(_Instance instance, bool exported) {
-    final (id, routine, types) = instance;
+    final _Instance(:id, :routine, kinds: types) = instance;
     final element = routine.element;
     final builder = _Builder(routine, this, origin: id);
     MirFunction function;

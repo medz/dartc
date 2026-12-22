@@ -92,24 +92,19 @@ extension on _Builder {
   }
 
   /// [value] as [p] of the type [type] takes it. It loses the function that it
-  /// is if the callee gains nothing from that. Each of the many functions that
-  /// an [isOpen] call can reach takes every object by its type alone, or else
-  /// there would be a body of each for every class.
+  /// is if the callee gains nothing from that, or if [isOpen] says that the
+  /// call can reach many functions.
   _Typed _argumentFor(
     FormalParameterElement p,
     DartType type,
     _Typed value,
     bool isOpen,
   ) {
-    final taken = _parameter(type, value), formal = _declared(type);
-    return switch ((taken.kind, formal)) {
+    final taken = _parameter(type, value);
+    return switch ((taken.kind, _declared(type))) {
       (_Functions(isOpen: false, :final nullable), final _Functions formal)
-          when !sources._isCalled(p) =>
+          when isOpen || !sources._isCalled(p) =>
         _as(taken, formal._or(nullable: nullable)),
-      (_Instances(), _Instances() || _Value.managed) when isOpen => _as(
-        taken,
-        formal!,
-      ),
       _ => taken,
     };
   }

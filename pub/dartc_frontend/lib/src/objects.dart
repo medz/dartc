@@ -170,10 +170,10 @@ extension on _Builder {
             result,
             (f, member, words) {
               f._bounding(member.routine);
-              final own = f._sharing([
+              final own = _Instances([
                 for (final c in kind.classes)
                   if (lookup(c) == member) c,
-              ], member);
+              ]);
               return f._access(
                 member,
                 words.first.as(own),
@@ -369,35 +369,8 @@ extension on _Builder {
     return _selectByTag(
       [for (final c in classes) (c.tag, lookup(c))],
       () => _define(ClassTag(receiver.word)),
-      (target, from, to) => emit(
-        target,
-        receiver.as(_sharing(classes.sublist(from, to), target)),
-      ),
-    );
-  }
-
-  /// What the implementation [member] of several [classes] knows of `this`.
-  /// More generic classes can turn up later, so it does not name them. What
-  /// Object declares is no code that could be built once for all.
-  _Instances _sharing(List<_Class> classes, _Member member) {
-    final generic = classes.any((c) => c.type.typeArguments.isNotEmpty);
-    final code = member.handler ?? member.routine;
-    final owner = code.element.enclosingElement;
-    if (classes.length == 1 ||
-        !generic ||
-        owner is! InterfaceElement ||
-        owner is ClassElement && owner.isDartCoreObject) {
-      return _Instances(classes);
-    }
-    final count = owner.typeParameters.length;
-    return _Instances(
-      const [],
-      types: [
-        owner.instantiate(
-          typeArguments: code.types.sublist(0, count),
-          nullabilitySuffix: .none,
-        ),
-      ],
+      (target, from, to) =>
+          emit(target, receiver.as(_Instances(classes.sublist(from, to)))),
     );
   }
 
