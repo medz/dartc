@@ -679,7 +679,9 @@ its answer. The proof follows sums that cannot wrap and the tests on the way,
 and argues by induction over the arrivals at a loop's header. After threads
 have divided the loops, [what each iteration would compute again](pub/dartc_optimize/lib/src/motion.dart)
 moves before the loop, and an index that is a product with its counter is
-stepped by an addition.
+stepped by an addition. A constant that a target needs several instructions
+for [stays in a register](pub/dartc_isa/lib/held.dart) through a loop without
+calls.
 
 ### Native auto-vectorization
 

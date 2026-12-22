@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_isa/allocation.dart' show holdConstants;
 import 'package:dartc_object/dartc_object.dart';
 
 import 'src/emitter.dart';
@@ -18,26 +19,28 @@ Fragment compileFunction(
   Map<String, int> isolated = const {},
   bool lse = false,
   bool frameRoots = false,
-}) =>
-    FunctionEmitter(
-      function,
-      symbol,
-      symbolOf,
-      pageStarts: pageStarts,
-      lse: lse,
-      frameRoots: frameRoots,
-      isolated: isolated,
-    ).emit() ??
-    FunctionEmitter(
-      function,
-      symbol,
-      symbolOf,
-      pageStarts: pageStarts,
-      lse: lse,
-      frameRoots: frameRoots,
-      isolated: isolated,
-      far: true,
-    ).emit()!;
+}) {
+  function = holdConstants(function, needsRegister);
+  return FunctionEmitter(
+        function,
+        symbol,
+        symbolOf,
+        pageStarts: pageStarts,
+        lse: lse,
+        frameRoots: frameRoots,
+        isolated: isolated,
+      ).emit() ??
+      FunctionEmitter(
+        function,
+        symbol,
+        symbolOf,
+        pageStarts: pageStarts,
+        lse: lse,
+        frameRoots: frameRoots,
+        isolated: isolated,
+        far: true,
+      ).emit()!;
+}
 
 /// A dynamic import jumps through its eight-byte slot, using the ABI's x16.
 const arm64StubBytes = 12;

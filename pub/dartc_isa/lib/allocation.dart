@@ -5,6 +5,7 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_object/dartc_object.dart' show FrameExit, Safepoint;
 
 part 'frame_bounds.dart';
+part 'held.dart';
 part 'loop_order.dart';
 part 'products.dart';
 part 'updates.dart';

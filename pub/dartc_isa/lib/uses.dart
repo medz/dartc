@@ -50,7 +50,12 @@ extension on RegisterAllocation {
           break;
       }
       for (final edge in block.end.edges) {
-        edge.arguments.forEach(use);
+        final parameters = blockParameters[edge.block]!;
+        for (final (i, v) in edge.arguments.indexed) {
+          use(v);
+          // A value that a loop passes on unchanged stays where it is.
+          if (v == parameters[i]) floating[v] = (floating[v] ?? 0) + 1;
+        }
       }
     }
     _fold(tests, floatingOnly, immediateCopies);

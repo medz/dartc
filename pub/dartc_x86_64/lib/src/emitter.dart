@@ -13,11 +13,15 @@ Fragment compileFunction(
   Map<String, int> isolated = const {},
   bool frameRoots = false,
 }) => _Emitter(
-  separateProducts(function),
+  holdConstants(separateProducts(function), _needsRegister),
   symbolOf,
   isolated,
   frameRoots: frameRoots,
 ).emit(symbol);
+
+/// A constant beyond 32 bits is no immediate, and a double never is one.
+bool _needsRegister(int bits, {required bool floating}) =>
+    floating ? bits != 0 : bits != bits.toSigned(32) && bits & (bits - 1) != 0;
 
 final class _Emitter(
   final LirFunction function,
