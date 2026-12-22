@@ -3,7 +3,9 @@ part of 'ffi.dart';
 /// A system and the processor it runs on, which decide how C passes values.
 class const Abi._(final String _system, final String _processor) {
   factory current() => isMacOS
-      ? macosArm64
+      ? isArm64
+            ? macosArm64
+            : macosX64
       : isArm64
       ? linuxArm64
       : linuxX64;
