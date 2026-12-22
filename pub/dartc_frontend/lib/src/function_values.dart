@@ -31,9 +31,8 @@ extension on _Builder {
     switch (node) {
       case ConstructorReference(:final constructorName):
         final e = constructorName.element;
-        if (e == null || !_directConstructor(constructorName)) {
-          throw const _OutsideSlice();
-        }
+        if (e == null) throw const _OutsideSlice();
+        _checkTypeLoaded(constructorName.type);
         return _constructorValue(
           e.baseElement,
           node.staticType!,
@@ -57,12 +56,18 @@ extension on _Builder {
         return _closure(declaredFragment.element as LocalFunctionElement);
     }
     final (source, member) = _selection(node);
+    if (member.element case final TopLevelFunctionElement e
+        when _loadsLibrary(e)) {
+      final import = _deferredImport(_prefixIn(source) as PrefixElement);
+      return _boundMethod(_importMethod(e.name!), import);
+    }
+    _checkLoaded(source);
     final function = switch (member.element) {
       final LocalFunctionElement e =>
         _locals[e] ?? (throw const _OutsideSlice()),
-      TopLevelFunctionElement() || MethodElement(isStatic: true)
-          when _staticSource(source) =>
-        _code(_Routine(member.element as ExecutableElement, const [])),
+      TopLevelFunctionElement() || MethodElement(isStatic: true) => _code(
+        _Routine(member.element as ExecutableElement, const []),
+      ),
       final ConstructorElement e => _constructorValue(
         e.baseElement,
         constructorType(e.baseElement),

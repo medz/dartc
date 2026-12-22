@@ -9,7 +9,7 @@ final class _Construction(final Map<_FieldOf, _Field> places) {
 
 extension on _Builder {
   _Typed _construct(InstanceCreationExpression node) {
-    if (!_directConstructor(node.constructorName)) throw const _OutsideSlice();
+    _checkTypeLoaded(node.constructorName.type);
     return _constructed(
       node.constructorName.element,
       node,
@@ -53,15 +53,6 @@ extension on _Builder {
         scope.resolve(t),
     ]);
     return _instantiate(target, _bindArguments(target, _arguments(list)));
-  }
-
-  bool _directConstructor(ConstructorName node) => _directType(node.type);
-
-  /// Whether naming [type] needs no library that is loaded later.
-  bool _directType(NamedType type) {
-    final prefix = type.importPrefix?.element;
-    return prefix == null ||
-        prefix is PrefixElement && !prefix.fragments.any((f) => f.isDeferred);
   }
 
   /// The constructor that a redirecting factory hands its arguments to.

@@ -307,7 +307,7 @@ extension on _Builder {
     return _object(sources._constantObject(c, value), c);
   }
 
-  /// Every evaluation gives the same object, so a variable keeps it.
+  /// Every evaluation gives the same object.
   _Typed _madeConstant(DartObject value) {
     final made = sources._constants.made;
     final id = made[value] ??= (
@@ -316,11 +316,17 @@ extension on _Builder {
     );
     final type = sources._constantType(value) as InterfaceType;
     final kind = sources._constantOwner(value, type).kind;
+    return _kept(id, kind, (f) => f._makeConstant(value, type));
+  }
+
+  /// The object that [make] gives when it is first asked for, and the variable
+  /// [id] ever after.
+  _Typed _kept(Declaration id, _Kind kind, _Typed Function(_Builder) make) {
     final BindingWord word = (getter: id, lane: 0, traced: true);
     return _defer(id, const [], kind, (f, _) {
       final known = f._define(ReadBinding(word));
       return f._choose(known, () => .of(kind, known), () {
-        final object = f._makeConstant(value, type);
+        final object = make(f);
         f._define(WriteBinding(word, object.word));
         return object;
       });

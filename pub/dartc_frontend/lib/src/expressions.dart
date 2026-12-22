@@ -80,7 +80,7 @@ extension on _Builder {
       node.argumentList,
       constant: node.isConst,
     ),
-    TypeLiteral(:final type) when _directType(type) => _typeValue(type.type!),
+    TypeLiteral(:final type) => _typeLiteral(type),
     CascadeExpression() => _cascade(node),
     ExtensionOverride(:final argumentList) => _expression(
       argumentList.arguments.single.argumentExpression,
@@ -92,6 +92,11 @@ extension on _Builder {
     ),
     _ => throw const _OutsideSlice(),
   };
+
+  _Typed _typeLiteral(NamedType type) {
+    _checkTypeLoaded(type);
+    return _typeValue(type.type!);
+  }
 
   _Typed _literalValue(Expression node) => switch (node) {
     IntegerLiteral() when node.staticType!.isDartCoreDouble => _double(
@@ -138,7 +143,7 @@ extension on _Builder {
           ConstructorElement():
         return _functionValue(node);
       case final GetterElement get when _ownerless(get):
-        if (!_staticSource(source)) throw const _OutsideSlice();
+        _checkLoaded(source);
         return _refined(_global(get), node.staticType!);
     }
     final value = _instantiated(
@@ -226,21 +231,6 @@ extension on _Builder {
   /// Whether [accessor] belongs to a library or a class, not to an object.
   bool _ownerless(PropertyAccessorElement accessor) =>
       accessor.isStatic || accessor.enclosingElement is LibraryElement;
-
-  /// Whether naming a static member through [source] loads no library.
-  bool _staticSource(Expression? source) => switch (source) {
-    SimpleIdentifier(element: PrefixElement()) => _directReceiver(source),
-    PrefixedIdentifier(:final prefix) => _directReceiver(prefix),
-    _ => true,
-  };
-
-  // A deferred prefix needs a load check before argument evaluation.
-  bool _directReceiver(Expression? receiver) => switch (receiver) {
-    null => true,
-    SimpleIdentifier(element: PrefixElement(:final fragments)) =>
-      !fragments.any((f) => f.isDeferred),
-    _ => false,
-  };
 
   /// An element of the receiver, by the family the receiver belongs to.
   _Typed _indexed(IndexExpression node) =>

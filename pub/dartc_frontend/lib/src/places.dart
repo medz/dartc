@@ -68,7 +68,7 @@ extension on _Builder {
     if (target is IndexExpression) return _elementPlace(target, node);
     final (source, member) = _selection(target);
     if (setter is SetterElement && _ownerless(setter)) {
-      if (!_staticSource(source)) throw const _OutsideSlice();
+      _checkLoaded(source);
       return _globalPlace(setter, node.readElement);
     }
     final receiver = _receiver(source), name = member.name;

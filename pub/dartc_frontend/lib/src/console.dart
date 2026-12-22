@@ -19,10 +19,10 @@ extension on _Builder {
     if (getter is! GetterElement ||
         getter.name != 'stderr' ||
         getter.enclosingElement is! LibraryElement ||
-        getter.library.uri.toString() != 'dart:io' ||
-        !_directReceiver(target is PrefixedIdentifier ? target.prefix : null)) {
+        getter.library.uri.toString() != 'dart:io') {
       return null;
     }
+    _checkLoaded(target);
     final value = _arguments(node.argumentList).single.value;
     if (value.kind != _Value.integer) throw const _OutsideSlice();
     _define(StaticCall(errorNumber, [value.word]));

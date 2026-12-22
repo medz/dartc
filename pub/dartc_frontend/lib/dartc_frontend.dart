@@ -54,6 +54,7 @@ part 'src/function_calls.dart';
 part 'src/function_apply.dart';
 part 'src/math.dart';
 part 'src/deferred.dart';
+part 'src/deferred_imports.dart';
 part 'src/dispatch.dart';
 part 'src/families.dart';
 part 'src/runtime_types.dart';
@@ -148,6 +149,9 @@ final class LibraryMir(
   final entries = <Declaration, ForeignPrototype>{};
 
   final _constants = _Constants();
+
+  /// The variable of each deferred import, by its prefix.
+  final _imports = <PrefixElement, Declaration>{};
   Map<String, ConstantData> get constants => _constants.data;
   final declarations = <Declaration, ExecutableElement>{};
 

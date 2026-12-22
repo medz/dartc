@@ -10,6 +10,7 @@ part 'bodies.dart';
 part 'broadcast.dart';
 part 'completer.dart';
 part 'controller.dart';
+part 'deferred_import.dart';
 part 'derived.dart';
 part 'future.dart';
 part 'future_or.dart';

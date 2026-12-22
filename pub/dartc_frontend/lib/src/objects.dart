@@ -16,12 +16,14 @@ extension on _Builder {
           node.staticType!,
           types: node.typeArgumentTypes ?? const [],
         );
-      case final TopLevelFunctionElement function when _directReceiver(target):
+      case final TopLevelFunctionElement function when _loadsLibrary(function):
+        final import = _deferredImport(_prefixIn(target) as PrefixElement);
+        return _callMember(_importMethod(function.name!), import, const []);
+      case final TopLevelFunctionElement function:
+        _checkLoaded(target);
         return _call(function, node.argumentList, node.typeArgumentTypes);
       case MethodElement(isStatic: true) && final method:
-        final direct =
-            target is! PrefixedIdentifier || _directReceiver(target.prefix);
-        if (!direct) throw const _OutsideSlice();
+        _checkLoaded(target);
         return _isApply(method)
             ? _apply(node)
             : _call(method, node.argumentList, node.typeArgumentTypes);
