@@ -122,7 +122,7 @@ extension _BindingPlan on ObjectPlan {
     final body = bodies[getter]!;
     if (_references(bodies, body.callees).contains(getter)) {
       if (_mir.entry != null) return;
-      _refuse(init, 'reentrant initialization of final variable ${init.name}');
+      _refuse(init, 'a final variable that its initializer assigns');
     }
     final bound = (getter: getter, bound: true);
     bodies[getter] = _pruneIntegerBranches(
@@ -160,10 +160,7 @@ extension _BindingPlan on ObjectPlan {
           ),
         );
     if (_references(bodies, [getter]).every((id) => silent(bodies[id]))) return;
-    _refuse(
-      init,
-      'initializer of ${init.name} outside nonthrowing integer MIR',
-    );
+    _refuse(init, 'an initializer that can throw, read in a try statement');
   }
 
   Never _refuse(BindingInitializer init, String reason) => throw SsaRefusal(

@@ -7,7 +7,7 @@ extension on LibraryMir {
     final (op, bits) = _generalCalls[id]!;
     final signature = op == _toStringGeneral ? _oneWord : _twoWords;
     final count = signature.references.length + (bits == 0 ? 0 : 1);
-    final f = _Builder(entry!, _request, this);
+    final f = _Builder(entry!, this);
     f._current = f._block(count);
     if (bits != 0) {
       f._inherited = bits;

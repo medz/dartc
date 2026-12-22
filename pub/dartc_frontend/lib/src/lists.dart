@@ -66,7 +66,7 @@ extension on LibraryMir {
   /// Doubling keeps the copies of n additions below 2n words. One more
   /// element lets an empty list grow.
   MirFunction _growth(_Elements elements) {
-    final f = _Builder(entry!, _request, this);
+    final f = _Builder(entry!, this);
     f._current = f._block(1);
     final list = f._current.parameters.single;
     final old = f._define(ReadField(list, _capacityField));

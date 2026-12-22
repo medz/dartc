@@ -90,7 +90,7 @@ final class Co19Compiler() {
     }
   }
 
-  Future<({String executable, Backend backend})> build(
+  Future<({String executable, Backend backend, SourceProblem? fallback})> build(
     String path, {
     required bool onlySsa,
   }) async {
@@ -105,7 +105,11 @@ final class Co19Compiler() {
           : _snapshot ??= SourceSnapshot(file, await _sdk, await _packages()),
       onlySsa: onlySsa,
     );
-    return (executable: _written(built.bytes), backend: built.backend);
+    return (
+      executable: _written(built.bytes),
+      backend: built.backend,
+      fallback: built.fallback,
+    );
   }
 }
 
@@ -198,11 +202,15 @@ Future<({int exitCode, String stdout, String stderr})?> runTestProgram(
 
 /// What [build] gives, or null after skipping the test with the reason
 /// `pub/` cannot build it yet.
-Future<T?> unlessUnsupported<T>(Future<T> build) async {
+Future<T?> unlessUnsupported<T>(
+  Future<T> build, {
+  void Function(SourceProblem)? onRefused,
+}) async {
   try {
     return await build;
   } on CompileFailure catch (failure) {
     if (!failure.problems.every(isUnsupported)) rethrow;
+    onRefused?.call(failure.problems.first);
     markTestSkipped('${failure.problems.first}');
     return null;
   }
@@ -210,7 +218,9 @@ Future<T?> unlessUnsupported<T>(Future<T> build) async {
 
 /// Whether [problem] says what `pub/` does not support yet.
 bool isUnsupported(SourceProblem problem) =>
-    problem.message.startsWith('Not supported yet: ');
+    problem.message.startsWith(unsupported);
+
+const unsupported = 'Not supported yet: ';
 
 /// Builds the Linux tracer, which observes a program that has no libc to
 /// interpose, and returns its path.

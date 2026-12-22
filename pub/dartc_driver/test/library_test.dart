@@ -93,19 +93,22 @@ void main() {
     expect(object.exports.keys, unorderedEquals(['add', 'same']));
   });
 
-  test(
-    'an internal call to an excluded export names its declaration',
-    () async {
-      final refused = await refusal([exports['invoke']!, exports['guarded']!]);
-      expect(refused.reason, 'SSA cannot emit guarded');
-      expect(refused.position, (path: path, line: 23, column: 5));
-    },
-  );
+  test('an internal call of an export that is not built is refused', () async {
+    final refused = await refusal([exports['invoke']!, exports['guarded']!]);
+    expect(
+      refused.reason,
+      'using a function returning type int: `guarded(value)`',
+    );
+    expect(refused.position, (path: path, line: 31, column: 26));
+  });
 
   test('a pointer entry reports the first unsupported expression', () async {
     expect((await refusal([])).reason, 'a library without C entries');
     final refused = await refusal([exports['evaluate']!]);
-    expect(refused.reason, '`unawaited(_run(delta, result))`');
+    expect(
+      refused.reason,
+      'calling unawaited: `unawaited(_run(delta, result))`',
+    );
     expect(refused.position, (path: path, line: 15, column: 3));
   });
 }

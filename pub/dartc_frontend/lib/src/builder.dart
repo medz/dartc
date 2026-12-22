@@ -23,7 +23,6 @@ final class _Block(final BlockId id, final List<ValueId> parameters) {
 
 final class _Builder(
   final ExecutableElement element,
-  final _Request request,
   final LibraryMir sources,
 ) {
   _Objects get objects => sources._objects;
@@ -41,6 +40,12 @@ final class _Builder(
 
   /// The innermost node being built, where a refusal stops.
   AstNode? at;
+
+  Declaration request(ExecutableElement target, List<_Kind> types) {
+    final id = sources._request(target, types);
+    if (at case final at?) sources.uses.putIfAbsent(id, () => at);
+    return id;
+  }
 
   bool get _void =>
       element is ConstructorElement ||

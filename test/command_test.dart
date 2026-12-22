@@ -350,7 +350,19 @@ void main() => print(add(2, 3));
     (
       'what pub/ does not support yet',
       'void main() { var s = 0; switch (s) { default: s++; } }',
-      'main.dart:1:26: Not supported yet: ',
+      'main.dart:1:26: Not supported yet: a switch statement on a value of '
+          'type int: `switch (s)',
+    ),
+    (
+      'a member of a library without a body',
+      "void main() { helper(); }\nvoid helper() { Uri.parse('/a'); }",
+      'main.dart:2:17: Not supported yet: calling Uri.parse: '
+          "`Uri.parse('/a')`.",
+    ),
+    (
+      'a function that suspends',
+      'Future<void> main() async {}',
+      'main.dart:1:1: Not supported yet: an async function: ',
     ),
   ]) {
     test('$name is reported at its position, and nothing written', () async {

@@ -116,7 +116,7 @@ Future<ExecutableBuild> buildExecutable(
         await loadProgram(path, sdk: sdk, packages: packages),
     target: options.target,
     checksAssertions: options.checksAssertions,
-    assets: assets,
+    assets: AssetDemands.checked(assets, sdk.assets, options.target.label),
   );
   return Future.microtask(
     () => _link(module, options, identifier, assets, problem),
