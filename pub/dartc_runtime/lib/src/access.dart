@@ -40,6 +40,8 @@ LirFunction _countCollections() {
 extension _Memory on WordBlock {
   ValueId scaled(ValueId offset, int width) =>
       add(MulI64(offset, number(width)));
+  ValueId shiftedRight(ValueId value, int bits) =>
+      add(ShiftRightI64(value, bits));
   ValueId distance(ValueId base, ValueId address) => add(SubI64(address, base));
   ValueId advance(ValueId base, ValueId index, int stride) =>
       add(SubProductI64(base, index, number(-stride)));
@@ -57,9 +59,6 @@ extension _Memory on WordBlock {
 
   ValueId alignedBytes(ValueId size, {int header = 0}) =>
       add(AndI64(offset(size, header + 7), number(-8)));
-
-  ValueId lineIndex(ValueId start, ValueId address) =>
-      add(UnsignedDivideI64(distance(start, address), number(_granule)));
 
   /// Heap bounds are word aligned. Rotating a candidate by three leaves
   /// any low tag bits above every valid word offset.

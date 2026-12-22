@@ -267,9 +267,10 @@ extension _Frames on _Collector {
     final op = f.block(1), action = f.block();
     final visit = f.block(2), resumeFrame = f.block();
     final bank = frames._saves ? entry.add(StackSpace(16 * 8)) : null;
+    final innermost = entry.add(FrameAddress());
     entry.end = Jump(
       walk.edge([
-        entry.add(FrameAddress()),
+        innermost,
         if (link != null)
           entry.add(LoadWord(entry.add(DataAddress(link)), .word)),
       ]),
@@ -309,9 +310,13 @@ extension _Frames on _Collector {
     _visit(visit, addressOfRoot, resumeFrame.edge());
     resumeFrame.end = Jump(op.edge([following]));
     final done = finish();
-    final outer = link == null ? done : f.block();
+    final outer = f.block();
     walk.end = Branch(descriptor, op.edge([descriptor]), outer.edge());
-    if (link != null) {
+    final stack = outer.distance(innermost, record);
+    outer.add(StoreWord(heap, stack, .word, _scanned));
+    if (link == null) {
+      outer.end = Jump(done.edge());
+    } else {
       final suspended = walk.parameters.last;
       final previous = f.block();
       outer.end = Branch(suspended, previous.edge(), done.edge());

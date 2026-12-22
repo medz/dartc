@@ -254,7 +254,8 @@ LirFunction _hole() {
   );
   final base = entry.add(SubI64(lines, index));
   final offset = entry.add(SubProductI64(i, index, entry.number(8)));
-  final scan = f.block(2), next = f.block(), free = f.block();
+  final scan = f.block(2), next = f.block(), test = f.block();
+  final wide = f.block(), free = f.block();
   entry.end = Jump(scan.edge([base, offset]));
   final ptr = scan.parameters.first;
   final word = scan.add(LoadWord(ptr, .word));
@@ -264,7 +265,19 @@ LirFunction _hole() {
   final busy = scan.add(OrI64(word, following));
   final starts = scan.add(SubI64(scan.number(-1), busy));
   final bits = scan.add(ShiftLeftI64(starts, scan.parameters.last));
-  scan.end = Branch(bits, free.edge(), next.edge());
+  scan.end = Branch(bits, test.edge(), next.edge());
+  final inside = test.offset(word, -_wideMark);
+  test.end = Branch(
+    test.add(UnsignedLessI64(inside, test.number(_wideMark ~/ 2))),
+    wide.edge(),
+    free.edge(),
+  );
+  wide.end = Jump(
+    scan.edge([
+      wide.add(SubProductI64(ptr, inside, wide.number(8))),
+      wide.number(0),
+    ]),
+  );
   next.end = Jump(scan.edge([next.offset(ptr, -8), next.number(0)]));
   final count = free.add(CountZerosI64(bits));
   final bit = free.add(AddI64(scan.parameters.last, count));

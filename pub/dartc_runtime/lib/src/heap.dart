@@ -50,16 +50,19 @@ extension on WordBlock {
 
 const _workTop = 48, _epoch = 56, _old = 64, _threshold = 72;
 const _budget = 80;
+// The bytes that this collection read apart from the objects it marked.
+const _scanned = 88;
 // Charge grants, independent of a region restoring an earlier cursor.
-const _top = 128, _spent = 136;
-const _collections = 144;
+const _top = 136, _spent = 144;
+// The bytes of the marked objects in which there are no references.
+const _untraced = 152, _collections = 160;
 
 const heapStateBytes = _collections + 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
 
 /// The address space the heap may grow into, reserved once, so objects
 /// never move. Occupancy bits run backwards from the work stack.
-/// A marked object covers every granule it touches.
+/// The marks of an object tell which granules it covers.
 /// Between collections it holds remembered owners. During tracing an
 /// object is either waiting for its strong scan or has had that scan
 /// and may be waiting for its weak decision at the opposite end.
@@ -67,6 +70,9 @@ const _reserve = 1 << 33;
 // Occupancy follows the allocation alignment. An isolated free word
 // cannot hold even the smallest object, but may join its neighbours.
 const _minimum = 16, _granule = 8;
+// A word of marks that starts free, busy, free would name an object of one
+// granule. It tells instead for how many words of marks its object goes on.
+const _wideMark = 1 << 62;
 // The gap below the bitmap holds one mask and 64 heads per row.
 const _rows = 26; // Exact words followed by exponents 9 through 33.
 const _indexBytes = _rows * 65 * 8;
@@ -76,6 +82,10 @@ const _workEnd = _work + _reserve ~/ _minimum * 8;
 /// The heap's first size.
 const _chunk = 1 << 16;
 const _minimumWindow = 8 * _chunk;
+
+/// Up to 4 MiB of traced objects have at least as much room as they take, and
+/// more than that have less.
+const _rootScale = 1 << 11;
 
 // Marking arms the barrier. The first store clears it without changing
 // the color. A fresh allocation starts with both bytes clear.
@@ -125,7 +135,7 @@ final class HeapPlan(
     if (indexed || counted) return heapStateBytes;
     if (layouts.any((c) => c.weak?.native != null)) return _releasing + 8;
     if (layouts.any((c) => c.weak?.dartEvent == true)) return _deliveries + 8;
-    return layouts.any((c) => c.weak != null) ? _waiting + 8 : _budget + 8;
+    return layouts.any((c) => c.weak != null) ? _waiting + 8 : _scanned + 8;
   }
 
   /// Native bodies use one cursor, mark set, work area and frame map. Callers

@@ -7,10 +7,10 @@ const closeResourcesAtExit = (library: 'dartc:runtime', name: 'shutdown');
 const _liveReference = (library: 'dartc:runtime', name: 'liveReference');
 const _releaseDue = (library: 'dartc:runtime', name: 'release');
 
-const _waiting = 88, _deliveries = 96, _registered = 104;
+const _waiting = 96, _deliveries = 104, _registered = 112;
 // One word holds two independent 32-bit fields. At most one registration
 // per two-word object fits in the reservation.
-const _external = 112, _releasing = 120;
+const _external = 120, _releasing = 128;
 
 extension on _Features {
   ValueId release(WordBlock b, int shutdown) =>
@@ -101,18 +101,18 @@ extension _Observations on _Collector {
     return done;
   }
 
-  WordBlock _observe(ValueId object, ValueId descriptor, WordBlock next) {
+  Edge _observe(ValueId object, ValueId descriptor, Edge next) {
     final test = f.block(), keep = f.block();
     test.end = Branch(
       test.add(LoadWord(descriptor, .word32, 4)),
       keep.edge(),
-      next.edge(),
+      next,
     );
     final slot = keep.offset(keep.add(LoadWord(heap, .word, _waiting)), -8);
     keep.add(StoreWord(slot, object, .word));
     keep.add(StoreWord(heap, slot, .word, _waiting));
-    keep.end = Jump(next.edge());
-    return test;
+    keep.end = Jump(next);
+    return test.edge();
   }
 
   WordBlock _observers(

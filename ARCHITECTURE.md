@@ -1326,6 +1326,14 @@ access, exception or unclassified value keeps the call on its owner.
 The [collector](pub/dartc_runtime/lib/src/collector.dart) traces without
 moving live objects. The [allocator](pub/dartc_runtime/lib/src/spans.dart)
 indexes free ranges and splits a selected range at the end of the grant.
+What the program may allocate between two collections pays for what each of
+them reads again: the stack, the older objects that changed and the marks. It
+grows with the root of what a full trace reads, where the cost in time and the
+cost in memory together are least. Numbers and text in an array count for
+neither.
+Before the arena grows, the collector traces the older objects too if enough
+of them may have died. An object of any width takes a constant time to mark,
+and the work stack holds one place in each array that is being read.
 Private objects can stay in a frame when their lifetime and all borrowed
 references fit within that frame. Native workers receive only independent
 scalar work. The owner retains the managed references until the join.
