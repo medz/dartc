@@ -307,3 +307,6 @@ void storeFloat32(int address, double value) =>
     Pointer<Float>.fromAddress(address).value = value;
 void storeFloat64(int address, double value) =>
     Pointer<Double>.fromAddress(address).value = value;
+
+/// The operations have no object that stands for memory of C.
+abstract interface class ForeignObject() {}
