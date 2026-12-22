@@ -4,6 +4,8 @@ part of '../dartc_optimize.dart';
 /// writes it back where something may read it: before the calls in cold blocks
 /// and behind the loop. That may take two writes for each one that goes away,
 /// for then what the field would hold needs no second parameter in the loop.
+/// A usual path with a call would need a register that the function saves, so
+/// such a loop writes as before.
 MirFunction _writeBack(MirFunction body) {
   if (body.dominators.loops.isEmpty) return body;
   final back = _WriteBacks(body);
@@ -63,13 +65,11 @@ final class _WriteBacks(final MirFunction _body) {
   }
 
   void _keep(Set<BlockId> loop, _Field field, List<ValueId> writes) {
-    if (loop.any(
-      (id) =>
-          !_graph.blocks[id]!.cold &&
-          _graph.blocks[id]!.definitions.any(
-            (d) => !writes.contains(d.$1) && _mayRead(d.$2, field),
-          ),
-    )) {
+    if (loop
+        .map((id) => _graph.blocks[id]!)
+        .where((b) => !b.cold)
+        .expand((b) => b.definitions)
+        .any((d) => d.$2.effects.calls || _mayRead(d.$2, field))) {
       return;
     }
     final changed = _changedAt(loop, field, writes);

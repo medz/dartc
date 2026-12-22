@@ -762,7 +762,7 @@ way to the loop's header knows, although the loop stores it, travels in a
 block parameter. Of its stores, those of a word
 [wait](pub/dartc_optimize/lib/src/write_backs.dart) for the end of the loop and
 for the calls in cold blocks that may read them, if nothing else in the loop
-does.
+reads them or calls.
 
 A check goes where the paths to it [prove](pub/dartc_optimize/lib/src/ranges.dart)
 its answer. The proof follows sums that cannot wrap and the tests on the way,
