@@ -195,9 +195,8 @@ assembleProgram(
     unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
   };
   final embedded = isolated.containsKey(heapState);
-  final state = embedded || text.relocations.any((r) => r.symbol == heapState)
-      ? heap!.bytes
-      : 0;
+  bool names(String symbol) => text.relocations.any((r) => r.symbol == symbol);
+  final state = embedded || names(heapState) ? heap!.bytes : 0;
   contract?._recordHeap(constants, state);
   return (
     text: text,
@@ -206,7 +205,8 @@ assembleProgram(
     zeroFill: {
       if (!embedded && state != 0) heapState: state,
       if (wrapper != null) threadPool: threadPoolBytes,
-      if (unwinding != null) caughtObject: 8,
+      // A handler can outlive all that threw to it.
+      if (names(caughtObject)) caughtObject: 8,
       ...transferStorage(text.relocations),
     },
   );
