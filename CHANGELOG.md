@@ -5,6 +5,7 @@
 - **Breaking change.** Use `--only-ssa` in place of `--require-ssa` for executables. Remove `--no-ssa`, `--experimental-ssa` and the `ssa` argument to `CompileOptions`. The compiler selects SSA for supported code on macOS ARM64, Linux ARM64 and Linux x64. Use `--report-backend` to see which backend built an executable.
 - SSA builds supported shared libraries on macOS ARM64, Linux ARM64 and Linux x64, as it does object files and static libraries. `--only-ssa` and `--report-backend` now apply to every kind of output. ([#404](https://github.com/medz/dartc/issues/404))
 - SSA builds `while` and `do` statements, `break`, labeled `continue`, labeled statements and `for` statements without a condition. Functions using them no longer fall back to the existing compiler. ([#238](https://github.com/medz/dartc/issues/238))
+- One compiler builds each output. A program or library that SSA does not support completely is now built by the existing compiler alone, where earlier versions could combine both. `--report-backend` reports `ssa` or `legacy`, no longer `mixed`.
 
 ## [0.7.0](https://github.com/medz/dartc/compare/v0.6.2...v0.7.0) — 2026-12-12
 

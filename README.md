@@ -230,11 +230,11 @@ In the Dart API, pass `CompileOptions(target: hostTarget!)` to
 or the `target` argument currently selects `Target.macosArm64`, including
 on Linux. [Target options](pub/dartc/lib/src/api/options.dart)
 
-On all three targets, dartc uses SSA by default for the executable, object,
-static library and shared library code it supports. The existing compiler
-handles the rest. Use `--report-backend` to see which compiler built the
-output. For a program that must use SSA throughout, combine it with
-`--only-ssa`. [Backend checks](ARCHITECTURE.md#native-acceptance)
+On all three targets, dartc uses SSA by default for each executable, object,
+static library or shared library that it supports completely. The existing
+compiler builds every other one, also completely. Use `--report-backend` to
+see which compiler built the output. To refuse a program that SSA cannot
+build, combine it with `--only-ssa`. [Backend checks](ARCHITECTURE.md#native-acceptance)
 
 On Linux, an SSA executable with no remaining imports starts directly
 from the kernel. It can print, allocate and run native workers without a
@@ -242,8 +242,8 @@ user-space loader or shared libraries. The same services can live inside
 a C-callable object, archive or shared library. Its host supplies the
 environment for loading and calling it.
 
-The Linux compiler itself, mixed programs and arbitrary dynamic symbol
-lookups still use a hosted environment. To check a particular executable,
+Programs that the existing compiler builds, such as the Linux compiler
+itself, and arbitrary dynamic symbol lookups still use a hosted environment. To check a particular executable,
 run `readelf -Wld program`. An independent image has no `INTERP` program
 header or `NEEDED` library. [Linux startup and services](ARCHITECTURE.md#linux-programs-without-imports)
 
@@ -275,9 +275,9 @@ dartc <source.dart> -o <output> [options]
 | `-D<name>=<value>` | Declare a value for `fromEnvironment`. Also `--define`. |
 | `--enable-asserts` | Check assertions. |
 | `--symbols` | Keep the names of functions, which profilers and debuggers show. |
-| `--only-ssa` | Require the entire output to use SSA. Report unsupported code at its source position and write nothing. |
+| `--only-ssa` | Refuse a program that SSA cannot build completely. Report unsupported code at its source position and write nothing. |
 | `--parallel` | Experimental. Let generated SSA code run independent work on native threads. The work and the CPUs available at run time determine the thread count. Off by default. |
-| `--report-backend` | Report the output's target, actual backend (`ssa`, `mixed` or `legacy`) and any fallback reason. |
+| `--report-backend` | Report the output's target, backend (`ssa` or `legacy`) and the reason for a fallback. |
 | `--asset <id>=<supply>` | Supply a dynamic library file, `system:<name>` for a library the system loads by name, or `process` for symbols in the running process. Repeat once per ID. A duplicate ID is an error. |
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
 | `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |
@@ -319,14 +319,14 @@ leaves other handles to the same library usable.
 In an SSA executable a constant ID selects just its supply. A command
 argument can name any supply, so all of them are placed. A native function
 resolves its symbol at the first call and reuses the address. Use
-`--report-assets --report-backend` to see placement and ownership. If
+`--report-assets --report-backend` to see placement and backend. If
 neither API is reachable, unused supplies leave the executable bytes
-unchanged. [Mixed and legacy builds](https://github.com/medz/dartc/issues/369)
+unchanged. [Legacy builds](https://github.com/medz/dartc/issues/369)
 still keep all supplies for a reachable `codeAsset` call.
 
 If you embed the compiler through `package:dartc_compiler/driver.dart`,
 migrate `buildProgram` calls that use `sdk.withAssets` to
-`buildExecutable`. Pass the same supplies to both backends. You can
+`buildExecutable`. Pass the same supplies in the SDK and `assets`. You can
 still take just the executable bytes.
 
 ```dart

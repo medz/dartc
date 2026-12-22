@@ -7,8 +7,8 @@ After cloning or changing dependencies, run `dart pub get` and then `dart run pa
 ```sh
 dart test                                     # the product's tests; each pub/ package and fuzz/ has its own
 dart test -P conformance                      # co19 through pub/ alone
-dart test -P conformance-mixed                # co19 in the default mixed build; tool/co19_report.dart totals the JSON reports
-dart test -P conformance-both                 # both builds per entry; CO19_SHARD=0/16 selects the first of 16 workers
+dart test -P conformance-default              # co19 in the default build; CO19_SHARD=0/16 selects the first of 16 workers
+dart run tool/co19_report.dart <report.json>  # totals JSON reports of either run
 cd fuzz && dart run dartc_fuzz --seconds 600  # finds differences from the official dart; the specification decides each
 seed=/absolute/path/to/verified/dartc
 mkdir -p build
@@ -23,7 +23,9 @@ The standard libraries are `src/sdk/std`, the official sources, patched by `src/
 
 Build each capability independently in `pub/`. Read [the migration order](ARCHITECTURE.md#integration-with-the-existing-compiler) and [#244](https://github.com/medz/dartc/issues/244) before starting. A list of old files in an issue names what to delete. It supplies no design. Start with a caller, the observable contract and the current SSA pipeline. Explain which data, checks and services that program actually needs.
 
-Delete the superseded code in `src/` with its last caller. Only an explicitly authorized cutover such as #364 may also redirect existing calls directly through `dartc_driver` to the new public API. Name those calls and the code retired. Add no implementation, adapter, parallel runtime or new legacy bridge. Never transplant, translate, rename or embed legacy code in `pub/`, or hide it behind an SDK overlay, analyzer exclusion or dependency exception. Resolve missing contracts before expanding scope. Keep the pinned upstream library sources intact until #274.
+One compiler builds each program or library: `pub/` when it supports all that the entry or exports reach, otherwise `src/`. No image holds code of both.
+
+Delete the superseded code in `src/` with its last caller. Only an explicitly authorized cutover such as #364 may also redirect existing calls directly through `dartc_driver` to the new public API. Name those calls and the code retired. Add no implementation, adapter, parallel runtime or legacy bridge. Never transplant, translate, rename or embed legacy code in `pub/`, or hide it behind an SDK overlay, analyzer exclusion or dependency exception. Resolve missing contracts before expanding scope. Keep the pinned upstream library sources intact until #274.
 
 macOS ARM64, Linux ARM64 and Linux x64 all select SSA by default for supported executable, object, static-library and shared-library code. A historical platform restriction, sample implementation or checked box cannot narrow [native acceptance](ARCHITECTURE.md#native-acceptance).
 
@@ -44,9 +46,9 @@ macOS ARM64, Linux ARM64 and Linux x64 all select SSA by default for supported e
 
 Exploratory tests build with `pub/` alone through `test/support/compile.dart` and can skip unsupported programs. Only claim an implemented capability when its required tests run.
 
-The `native` tests cover guarantees on each supported host. A refusal or skip cannot establish support. Verify the ordinary command and `--only-ssa --report-backend`, execute the binaries, and require the named SSA bodies for mixed calls and C callers. Run `dart test --tags native`. Keep performance timing out of tests.
+The `native` tests cover guarantees on each supported host. A refusal or skip cannot establish support. Verify the ordinary command and `--only-ssa --report-backend`, execute the binaries, and require the named SSA bodies for C callers. Run `dart test --tags native`. Keep performance timing out of tests.
 
-- The language is co19's: `test/conformance_test.dart` runs it. A run-time test passes by exiting normally, a static error test by being refused at a marked line. `test/conformance_mixed_test.dart` runs it in the default mixed build, to measure how much of each program `pub/` builds.
+- The language is co19's: `test/conformance_test.dart` runs it. A run-time test passes by exiting normally, a static error test by being refused at a marked line. `test/conformance_default_test.dart` runs it in the default build and reports for each program whether `pub/` (`ssa`) or `src/` (`legacy`) built it.
 - `test/programs` holds what co19 cannot tell: decisions against the official `dart`, each with an `// official:` line, and regressions that fuzzing saves. Each program prints what its `.out` file holds.
 - The other tests in `test/` are for what users see besides the language: the command, and libraries called from C.
 - A package's contract is tested in `pub/<package>/test/` through its documented entry points.

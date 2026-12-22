@@ -48,7 +48,7 @@ The latter printed `-1` and `2` with zero and three arguments.
 The old Linux compiler refused every strict SSA executable with
 `SSA executables require macOS ARM64`. The new one builds `count`, `lists`
 and `kept` in strict mode. Refusals now point to the unsupported source,
-including the nullable local at [objects.dart](../test/crossing/objects.dart#L67)
+including the nullable local at [objects.dart](https://github.com/medz/dartc/blob/9b2cd887/test/crossing/objects.dart#L67)
 and the loops in `sieve` and `trees`. The tables use the default fallback
 where strict SSA refused.
 

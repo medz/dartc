@@ -15,9 +15,8 @@ dart test test/code_rules_test.dart test/programs_test.dart -r expanded
 [Language tests](../language_test.dart) and [C callers](../library_test.dart)
 require native execution. The command uses the host by default. Run both
 `--report-backend` and `--only-ssa --report-backend`, first normally and
-then with `--no-simplify-mir`. The API controls explicitly select the host
-and compare all optimizations with the empty set. Report refusals, skips
-and remaining body owners separately. A pure test change claims no speedup.
+then with `--no-simplify-mir`. Report refusals and skips separately. A pure
+test change claims no speedup.
 
 ## What a caller observes
 
@@ -80,17 +79,16 @@ For a longer executable input use [sum](../../bench/programs/sum.dart) and
   The [throw operand](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L610-L611) may be any suitable non-null object.
   [Throw](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11764-L11777) and [matching](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19272-L19286) preserve the
   very same object. The [untyped catch](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19195-L19200) accepts it without
-  requiring an Error or Exception. SSA `delivered` calls the existing
-  compiler's `recover`, which calls SSA `fail`. A missing or substituted
+  requiring an Error or Exception. A missing or substituted
   marker gives −1, an eager conversion gives −2. Only the explicit call to
   the user's method produces the [interpolated text](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9759-L9776) and
   increments the counter.
 
 ### Public collection contracts
 
-[collections.dart](collections.dart) calls SSA `duplicates`, which passes the
+[collections.dart](collections.dart) calls `duplicates`, which passes the
 [low bit](../../src/sdk/std/lib/core/int.dart#L86-L98) of 3 to `distinct`.
-That function uses the same SSA `hash` as a callback. Keys 1 and 3 collide.
+That function uses the same `hash` as a callback. Keys 1 and 3 collide.
 Of the four inputs `3,1,2,1`, one is a duplicate.
 [Set](../../src/sdk/std/lib/core/set.dart#L155-L205) contains 1, 2 and 3 once
 each and excludes 4. Two [joins](../../src/sdk/std/lib/core/iterable.dart#L451-L464)
@@ -158,5 +156,5 @@ No particular hash, width or evaluation order is required.
   [NaN bit patterns](../../src/sdk/std/lib/core/double.dart#L25-L41)
   in [words.dart](../values/words.dart), #251 literals, #253 lookup,
   mutation and traversal, #254 UTF-16 and #269 native argument passing.
-  A named hash callback or throw body proves only that crossing. Neither
-  verifies a complete SSA collection or handler implementation.
+  The marker and collection programs run in the default build. They verify
+  no SSA collection or handler implementation.

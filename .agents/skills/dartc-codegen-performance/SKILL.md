@@ -19,7 +19,7 @@ Before editing, build the issue's complete program, `bench/programs` and the
 applications in `bench/run.dart` at the parent commit. Read that compiler's
 `--help` for its strict SSA flag. Run with `--report-backend` twice, first
 with default selection and then with that flag. Repeat with the candidate's
-own strict flag (currently `--only-ssa`). For mixed code and native libraries
+own strict flag (currently `--only-ssa`). For native libraries
 require the named SSA bodies and run their callers. Record the actual
 backend for each result. A fallback is a migration baseline only. Measure
 both of the following on macOS ARM64, Linux ARM64 and Linux x64.

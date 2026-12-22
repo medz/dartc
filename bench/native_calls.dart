@@ -1,4 +1,4 @@
-/// Reproduce the mixed and strict comparisons in native/mixed_calls.md.
+/// Reproduce the comparisons with C and assembly in native/calls.md.
 library;
 
 import 'dart:ffi' show Abi;
@@ -63,9 +63,6 @@ String _workers(int n, int m) {
   return '${result(37, n) + result(53, m) + n + 7}\n';
 }
 
-String _strict(String source) =>
-    source.replaceFirst('do {', '').replaceFirst('} while (false);', '');
-
 String _run(String exe, List<String> args) {
   final result = Process.runSync(exe, args);
   if (result.exitCode != 0) {
@@ -77,7 +74,7 @@ String _run(String exe, List<String> args) {
 void main(List<String> args) {
   final [base, previous, current, mode, ...names] = args;
   requireCommittedSources(Directory.current.path);
-  final scratch = Directory.systemTemp.createTempSync('mixed-');
+  final scratch = Directory.systemTemp.createTempSync('calls-');
   try {
     _Measurements(base, previous, current, mode, scratch).run(names);
   } finally {
@@ -102,7 +99,7 @@ final class _Measurements(
   final String mode,
   final Directory scratch,
 ) {
-  late final extract = referenceSources('bench/native/mixed_calls.md', scratch);
+  late final extract = referenceSources('bench/native/calls.md', scratch);
   final target = Abi.current().toString().replaceAll('_', '-');
   late final arch = target.split('-').last;
   bool get hot => mode == 'hot';
@@ -164,7 +161,7 @@ final class _Measurements(
     final input = _Input(name, length, args, answer, work);
     File(path('stdout')).writeAsStringSync(answer);
     var program = many
-        ? File('test/crossing/objects.dart')
+        ? File('test/collection/shapes.dart')
               .readAsStringSync()
               .replaceFirst('i < 20000;', 'i < $length;')
         : File(extract('$name.dart')).readAsStringSync().replaceFirst(
@@ -176,7 +173,7 @@ final class _Measurements(
       program = program.replaceRange(entry.end, entry.end, '\n  print(1);');
     }
     for (final policy in parallel ? ['0', 'auto', '1,none'] : ['']) {
-      final root = many ? _heap : 'bench/native/mixed_calls';
+      final root = many ? _heap : 'bench/native/calls';
       for (final (label, kernel) in [('c', 'kernel.c'), ('asm', '$arch.S')]) {
         build(label, [
           '-DLENGTH=$length',
@@ -199,106 +196,45 @@ final class _Measurements(
   void _commands(_Input input, String policy, String program) {
     final name = input.name;
     final parallel = name == 'workers';
-    String? measured;
-    for (final strict in [false, true]) {
-      final options = [
-        if (strict) '--only-ssa',
-        '--report-backend',
-        if (parallel) '--parallel=$policy',
-      ];
-      final code = strict ? _strict(program) : program;
-      final source = File(path('program.dart'))..writeAsStringSync(code);
-      final id = [
-        name,
-        if (!small && input.length != _lengths[name]) '${input.length}',
-        if (parallel) policy,
-        strict ? 'strict' : 'default',
-        mode,
-      ].join('-');
-      final app = path(id);
-      final report = _run(current, [source.path, ...options, '-o', app]);
-      final backend = strict || name == 'many' || name == 'local'
-          ? 'ssa'
-          : 'mixed';
-      print('\n$id ${report.trim()}');
-      final format = _run('file', ['-b', app]).trim();
-      final machine = switch (target) {
-        'linux-x64' => 'x86-64',
-        'linux-arm64' => 'ARM aarch64',
-        'macos-arm64' => 'arm64',
-        _ => throw UnsupportedError(target),
-      };
-      if (!format.startsWith(
-            Platform.isMacOS ? 'Mach-O 64-bit' : 'ELF 64-bit',
-          ) ||
-          !format.contains(machine) ||
-          !report.startsWith('backend=$backend target=$target\n') ||
-          _run(app, input.args) != input.answer) {
-        throw StateError('$id did not run the requested program.');
-      }
-      final build = (id: id, source: source, options: options);
-      if (backend == 'mixed') _requireBodies(name, build);
-      if (parallel && (mode == 'check' || hot || mode == 'whole')) {
-        final trips = input.length + input.args.length;
-        _observe(id, input.args, input.answer, policy, trips);
-      }
-      final hash = sha256.convert(File(app).readAsBytesSync()).toString();
-      print('$format, sha256=$hash');
-      if (hash == measured && (mode == 'hot' || mode == 'whole')) {
-        print('Same source and executable as the ordinary command.');
-        continue;
-      }
-      measured = hash;
-      _measure(input, build);
+    final source = File(path('program.dart'))..writeAsStringSync(program);
+    final id = [
+      name,
+      if (!small && input.length != _lengths[name]) '${input.length}',
+      if (parallel) policy,
+      mode,
+    ].join('-');
+    final app = path(id), ordinary = path('ordinary');
+    final options = [
+      '--only-ssa',
+      '--report-backend',
+      if (parallel) '--parallel=$policy',
+    ];
+    final report = _run(current, [source.path, ...options, '-o', app]);
+    _run(current, [source.path, ...options.skip(1), '-o', ordinary]);
+    final hash = sha256.convert(File(app).readAsBytesSync()).toString();
+    if (hash != '${sha256.convert(File(ordinary).readAsBytesSync())}') {
+      throw StateError('The ordinary and strict builds differ for $id.');
     }
-  }
-
-  // Name the actual crossing, without timing a different binary. Symbols
-  // may change file layout but must leave every instruction identical.
-  void _requireBodies(String name, _Build build) {
-    final (:id, :source, :options) = build;
-    final named = path('named');
-    final report = _run(current, [
-      source.path,
-      ...options,
-      '--symbols',
-      '-o',
-      named,
-    ]);
-    final (bodies, callee) = switch (name) {
-      'state' => (['run'], 'step'),
-      'collect' => (['run'], 'push'),
-      'workers' => (['together', 'mix'], 'observe'),
-      _ => throw ArgumentError.value(name),
+    print('\n$id ${report.trim()}');
+    final format = _run('file', ['-b', app]).trim();
+    final machine = switch (target) {
+      'linux-x64' => 'x86-64',
+      'linux-arm64' => 'ARM aarch64',
+      'macos-arm64' => 'arm64',
+      _ => throw UnsupportedError(target),
     };
-    final names = _run('nm', [named]).split('\n').map((s) => s.split(' ').last);
-    bool present(String prefix, String body) =>
-        names.any(RegExp('^$prefix\\.\\d+\\.$body\$').hasMatch);
-    final digest = _textHash(named);
-    if (!report.startsWith('backend=mixed target=$target\n') ||
-        !bodies.every((body) => present('ssa', body)) ||
-        !present(r'dart\.import', callee) ||
-        digest != _textHash(path(id))) {
-      throw StateError('Missing mixed bodies in $id: $bodies -> $callee');
+    if (!format.startsWith(Platform.isMacOS ? 'Mach-O 64-bit' : 'ELF 64-bit') ||
+        !format.contains(machine) ||
+        report != 'backend=ssa target=$target\n' ||
+        _run(app, input.args) != input.answer) {
+      throw StateError('$id did not run the requested program.');
     }
-    print('Verified $id SSA $bodies, imported $callee, text sha256=$digest');
-  }
-
-  String _textHash(String app) {
-    final mac = Platform.isMacOS;
-    final headers = mac
-        ? _run('otool', ['-l', app])
-        : _run('objdump', ['-h', app]);
-    final section = RegExp(
-      mac
-          ? r'sectname __text\s+segname __TEXT\s+addr \S+\s+size (\S+)\s+offset (\d+)'
-          : r'^\s*\d+\s+\.text\s+(\S+)\s+\S+\s+\S+\s+(\S+)',
-      multiLine: true,
-    ).firstMatch(headers)!;
-    final size = int.parse(section[1]!, radix: mac ? null : 16);
-    final offset = int.parse(section[2]!, radix: mac ? 10 : 16);
-    final bytes = File(app).readAsBytesSync();
-    return sha256.convert(bytes.sublist(offset, offset + size)).toString();
+    if (parallel && (mode == 'check' || hot || mode == 'whole')) {
+      final trips = input.length + input.args.length;
+      _observe(id, input.args, input.answer, policy, trips);
+    }
+    print('$format, sha256=$hash');
+    _measure(input, (id: id, source: source, options: options));
   }
 
   void _measure(_Input input, _Build build) {
@@ -392,51 +328,43 @@ final class _Measurements(
         final program = original
             .replaceFirst('24000000 + args.length', '$n + args.length')
             .replaceFirst('n + 1, 53', 'n + ${m - n}, 53');
-        for (final strict in [false, true]) {
-          source.writeAsStringSync(strict ? _strict(program) : program);
-          final label = "${strict ? 'strict' : 'mixed'}-$n-$m";
-          final serial = path('serial');
-          final options = [if (strict) '--only-ssa', '--report-backend'];
-          _compile(current, (
-            id: label,
+        source.writeAsStringSync(program);
+        final label = '$n-$m', serial = path('serial');
+        const options = ['--only-ssa', '--report-backend'];
+        _compile(current, (
+          id: label,
+          source: source,
+          options: options,
+        ), serial);
+        final omitted = sha256.convert(File(serial).readAsBytesSync());
+        for (final policy in ['0', 'auto', '1,none']) {
+          final id = policy == '0' ? 'serial' : '$label-$policy';
+          final build = (
+            id: id,
             source: source,
-            options: options,
-          ), serial);
-          final omitted = sha256.convert(File(serial).readAsBytesSync());
-          for (final policy in ['0', 'auto', '1,none']) {
-            final id = policy == '0' ? 'serial' : '$label-$policy';
-            final build = (
-              id: id,
-              source: source,
-              options: [...options, '--parallel=$policy'],
-            );
-            final report = _compile(current, build, path(id));
-            if (report == null ||
-                !report.startsWith('backend=${strict ? 'ssa' : 'mixed'} ')) {
-              throw StateError('Unexpected selection for $label $policy');
-            }
-            if (!strict) _requireBodies('workers', build);
-            _observe(id, [], answer, policy, n);
-            if (policy == '0') {
-              if (omitted != sha256.convert(File(serial).readAsBytesSync())) {
-                throw StateError(
-                  'The default and zero builds differ for $label',
-                );
-              }
-              continue;
-            }
-            compareExecutables(
-              id,
-              serial,
-              path(id),
-              [],
-              ExpectedOutput(answer),
-              scratch,
-              runs: 16,
-              work: n + m,
-              nativeTimer: path('clock'),
-            );
+            options: [...options, '--parallel=$policy'],
+          );
+          if (_compile(current, build, path(id)) == null) {
+            throw StateError('Lost support for $label $policy');
           }
+          _observe(id, [], answer, policy, n);
+          if (policy == '0') {
+            if (omitted != sha256.convert(File(serial).readAsBytesSync())) {
+              throw StateError('The default and zero builds differ for $label');
+            }
+            continue;
+          }
+          compareExecutables(
+            id,
+            serial,
+            path(id),
+            [],
+            ExpectedOutput(answer),
+            scratch,
+            runs: 16,
+            work: n + m,
+            nativeTimer: path('clock'),
+          );
         }
       }
     }

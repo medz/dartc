@@ -1,6 +1,6 @@
 # Native calls
 
-Run `dart run bench/mixed_calls.dart <base-ref> <base-dartc> <dartc> <mode> [names...]` from
+Run `dart run bench/native_calls.dart <base-ref> <base-dartc> <dartc> <mode> [names...]` from
 the checkout root. The two executable paths refer to compilers built by
 the same seed. See [the measurement protocol](../README.md#native-references).
 Use `apps` for both applications and all six programs from `bench/run.dart`,
@@ -21,18 +21,12 @@ or nonpositive measurements. Whole-process measurements use neither probe.
 Set `DARTC_BENCH_LOG` to retain each individual reading. To repeat a noisy
 comparison with longer inputs, pass e.g. `hot state=64000000 collect=16000000`.
 This changes the loop bound in all three sources and the independent answer.
-A single-trip
-loop around one body forces a mixed crossing. Only remove those two
-lines to produce its strict control. Neither native reference sees an
-extra iteration. The ordinary and strict commands both exercise the
-no-crossing control and the [many](../../test/crossing/objects.dart) source.
-The latter uses two million trips in the full runs and [heap controls](heap_calls/).
-For each mixed executable the runner requires the SSA caller and its
-imported callee by name in a second build with `--symbols`, then checks
-that its text section matches the measured executable byte for byte.
-For the other inputs the [caller](mixed_calls/caller.c) links against
-[optimized C](mixed_calls/kernel.c) or the corresponding assembly kernel
-([ARM64](mixed_calls/arm64.S), [x64](mixed_calls/x64.S)).
+The ordinary and strict commands must write the same executable. `many` runs
+[shapes.dart](../../test/collection/shapes.dart) with two million trips in
+the full runs and [heap controls](heap_calls/).
+For the other inputs the [caller](calls/caller.c) links against
+[optimized C](calls/kernel.c) or the corresponding assembly kernel
+([ARM64](calls/arm64.S), [x64](calls/x64.S)).
 
 Use `crossover` to vary both trip counts from zero to 24 million, then
 give the second call one eighth as many iterations as the first. Compare
@@ -50,9 +44,7 @@ in nanoseconds. A CPU sum exceeding elapsed time demonstrates overlap.
 int balance = 17;
 int accrue(int old, int i) => (old * 31 + i) & 16777215;
 int step(int i) {
-  do {
-    balance = accrue(balance, i);
-  } while (false);
+  balance = accrue(balance, i);
   return balance;
 }
 int run(int n) {
@@ -72,9 +64,7 @@ void main(List<String> args) {
 final class Node(final int value, final Node? next);
 int read(Node? x) => x == null ? 0 : x.value;
 Node push(Node? before, int i) {
-  do {
-    return Node(i + read(before), before);
-  } while (false);
+  return Node(i + read(before), before);
 }
 int run(int n) {
   Node? last;
@@ -114,9 +104,7 @@ int mix(int n, int h) {
   return h;
 }
 int observe(int i) {
-  do {
-    return i + 7;
-  } while (false);
+  return i + 7;
 }
 int together(int n) => mix(n, 37) + mix(n + 1, 53) + observe(n);
 void main(List<String> args) {
