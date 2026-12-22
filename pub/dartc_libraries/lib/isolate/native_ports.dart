@@ -52,4 +52,7 @@ final class _NativePort(final int _port, final int _handler) extends Receiver {
     callFunction(_handler, _port, object);
     memory.free();
   }
+
+  @override
+  void drop(int message) => _refuse(message);
 }

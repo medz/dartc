@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ffi';
+import 'dart:io';
 import 'dart:isolate';
 
 typedef Local = Int64 Function(Int64);
@@ -51,7 +52,47 @@ Future<List<Object>> work(int seed) async {
   return [calls == texts.length, known == calls, product];
 }
 
+typedef Lent = Void Function(Int64, Pointer<Int64>, Int64);
+typedef LentAddress = Pointer<NativeFunction<Lent>>;
+
+/// Ends with a message of C that nobody handled.
+void leave((int, SendPort) given) {
+  final (told, port) = given;
+  final listener = NativeCallable<Lent>.listener(
+    (int _, Pointer<Int64> memory, int length) => memory.value = 0,
+  );
+  port.send(listener.nativeFunction.address);
+  while (Pointer<Int64>.fromAddress(told).value == 0) {
+    sleep(const Duration(milliseconds: 1));
+  }
+  Isolate.exit();
+}
+
+/// What such a message leads to still belongs to C.
+Future<int> lend() async {
+  const size = 1 << 16;
+  final pages = DynamicLibrary.process()
+      .lookupFunction<
+        Pointer<Int64> Function(Size, Size),
+        Pointer<Int64> Function(int, int)
+      >('aligned_alloc')(size, 2 * size);
+  pages.value = 0;
+  final lent = Pointer<Int64>.fromAddress(pages.address + size)..value = 42;
+  final addresses = ReceivePort(), ends = ReceivePort();
+  await Isolate.spawn(leave, (
+    pages.address,
+    addresses.sendPort,
+  ), onExit: ends.sendPort);
+  final address = await addresses.first as int;
+  LentAddress.fromAddress(address)
+      .asFunction<void Function(int, Pointer<Int64>, int)>()(0, lent, size);
+  pages.value = 1;
+  await ends.first;
+  return lent.value;
+}
+
 Future<void> main() async {
+  print(await lend());
   final results = await Future.wait([
     for (var seed = 1; seed <= 8; seed++) Isolate.run(() => work(seed)),
   ]);

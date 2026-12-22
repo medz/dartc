@@ -20,6 +20,10 @@ abstract class Receiver() {
   /// ends with this call.
   void receive(int message);
 
+  /// Gives back what a [message] has besides its own memory, since the thread
+  /// ends before it is handled.
+  void drop(int message) {}
+
   /// Every message has come that was sent before the end.
   void onClosed() {}
 }
@@ -322,7 +326,12 @@ void awaitControls(bool Function() isOver) {
 void closeMailbox() {
   final mailbox = _Mailbox.instance, address = mailbox.address;
   mailbox._messages.close(address, (message) {
-    if (loadInt64(message + 8) >= 0) onUndelivered?.call(message);
+    final number = loadInt64(message + 8);
+    if (number < 0) return;
+    final receiver = _receivers[number & _indexMask];
+    receiver != null && receiver._number == number
+        ? receiver.drop(message)
+        : onUndelivered?.call(message);
   });
   mailbox._controlled.close(controlsOf(address), onUndelivered!);
   // Who took the word is going to write to the pipe.

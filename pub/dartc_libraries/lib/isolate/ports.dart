@@ -78,6 +78,9 @@ final class _RawReceivePort([Function? handler, String debugName = ''])
   }
 
   @override
+  void drop(int message) => _refuse(message);
+
+  @override
   void close() {
     if (!_isOpen) return;
     keepIsolateAlive = false;

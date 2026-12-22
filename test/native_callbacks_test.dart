@@ -33,7 +33,7 @@ void main() {
     ('batch', '0\n8192\n8193\n', <String>{}),
     (
       'isolates',
-      '${[for (var n = 1; n <= 8; n++) '[true, true, ${99 * n + 101}]\n'].join()}'
+      '42\n${[for (var n = 1; n <= 8; n++) '[true, true, ${99 * n + 101}]\n'].join()}'
           '0\n',
       <String>{},
     ),
