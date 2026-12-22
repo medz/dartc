@@ -192,8 +192,14 @@ final class _Builder(
     } else if (const {
       _Value.instance,
       _Value.weakHandle,
+      _Value.list,
+      _Value.stringList,
     }.contains(_returned(element))) {
-      if (kind == null || !_assignable(element.returnType, kind)) {
+      // Callers read a returned list by its declared element type.
+      final list = _inspects ? _listOf(element.returnType) : null;
+      if (kind == null ||
+          !_assignable(element.returnType, kind) ||
+          list != null && kind != list) {
         throw const _OutsideSlice();
       }
     } else if (kind != _returned(element)) {
@@ -336,20 +342,21 @@ final class _Builder(
       }
     }
     return _building(node, () {
+      if (_byteLists.isNotEmpty && node is! SimpleIdentifier) {
+        if (_byteExpression(node) case final value?) return value;
+      }
       if (_inspects) {
         if (node == _tested?.source) return _tested!.value;
         if (_firstGuard(node) case final source?) {
           return _shorted(node, source);
         }
         if (_stringExpression(node) case final value?) return value;
+        if (_listExpression(node) case final value?) return value;
       }
       if (_argumentAccess(node) case final access?) {
         return _readArgument(access);
       }
       if (_parsedArgument(node) case final text?) return _parseArgument(text);
-      if (_byteLists.isNotEmpty && node is! SimpleIdentifier) {
-        if (_byteExpression(node) case final value?) return value;
-      }
       if (_inspects && executable) {
         if (_watches != null) {
           if (_watchAccess(node) case final value?) return value;
@@ -544,29 +551,6 @@ final class _Builder(
 
   WordEquals _not(MirOp condition) =>
       WordEquals(_define(condition), _define(IntLiteral(0)));
-
-  ValueId _conditional(ConditionalExpression node) {
-    final kind = _kind(node);
-    final abrupt =
-        _neverCompletes(node.thenExpression) ||
-        _neverCompletes(node.elseExpression);
-    if (kind != _Value.integer &&
-        kind != _Value.managed &&
-        !(_inspects && _representable(kind)) &&
-        kind is! _Shapes &&
-        kind is! _Instances &&
-        kind is! _Functions &&
-        !(abrupt && kind != null) &&
-        !_neverCompletes(node)) {
-      throw const _OutsideSlice();
-    }
-    return _arms(
-      _condition(node.condition),
-      () => _joined(node.thenExpression, kind),
-      () => _joined(node.elseExpression, kind),
-      _modified(node),
-    );
-  }
 
   ValueId _choose(
     ValueId test,

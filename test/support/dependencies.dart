@@ -109,7 +109,7 @@ const _imports = <String, Set<String>>{
 
 const _irImports = <String, Set<String>>{
   'ssa.dart': {},
-  'mir.dart': {'ssa.dart'},
+  'mir.dart': {'ssa.dart', 'src/storage.dart'},
   'lir.dart': {'ssa.dart'},
   'verify.dart': {'lir.dart', 'mir.dart', 'ssa.dart'},
   'word_builder.dart': {'lir.dart', 'ssa.dart'},

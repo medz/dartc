@@ -77,10 +77,16 @@ MirFunction _nonNullPaths(
   }
   final live = pruneUnusedTests(_reachable(blocks).toList());
   final joined = body.withBlocks(_joinAdjacent(live, parents, aliases));
-  aliases.addAll(_freshReads(joined));
+  final reads = _KnownReads(joined);
+  aliases.addAll(reads.aliases);
   return aliases.isEmpty
       ? joined
-      : _substitute(joined, const {}, joined.valueLimit, aliases: aliases);
+      : _substitute(
+          reads.body,
+          const {},
+          reads.body.valueLimit,
+          aliases: aliases,
+        );
 }
 
 List<BasicBlock<MirOp>> _joinAdjacent(
@@ -539,48 +545,4 @@ int? _knownTag(
     found = tag;
   }
   return found;
-}
-
-/// A fresh allocation's own stores supply its first reads. At a join
-/// keep only identical stores reaching it from every predecessor. A
-/// missing predecessor (including a back edge) supplies no facts.
-Map<ValueId, ValueId> _freshReads(MirFunction body) {
-  final result = <ValueId, ValueId>{};
-  final out = <BlockId, (ValueId, Map<int, ValueId>)>{};
-  late final parents = _LoopGraph(body).incoming;
-  (ValueId, Map<int, ValueId>)? incoming(BlockId block) {
-    final edges = parents[block];
-    if (edges == null) return null;
-    final first = out[edges.first.id];
-    if (first == null) return null;
-    final (receiver, stored) = first;
-    final fields = {...stored};
-    for (final b in edges.skip(1)) {
-      final other = out[b.id];
-      if (other == null || other.$1 != receiver) return null;
-      fields.removeWhere((k, v) => other.$2[k] != v);
-    }
-    return (receiver, fields);
-  }
-
-  for (final b in body.blocks) {
-    var fresh = out.isEmpty ? null : incoming(b.id);
-    for (final (id, op) in b.definitions) {
-      if (op is NewInstance) {
-        fresh = (id, <int, ValueId>{});
-      } else if (fresh != null) {
-        final (receiver, fields) = fresh;
-        if (op is WriteField && op.receiver == receiver) {
-          fields[op.field] = op.value;
-        } else if (op is ReadField) {
-          final old = fields[op.field];
-          if (receiver == op.receiver && old != null) result[id] = old;
-        } else if (!_arithmetic(op) && op is! ValueTag && op is! ClassTag) {
-          fresh = null;
-        }
-      }
-    }
-    if (fresh != null && fresh.$2.isNotEmpty) out[b.id] = fresh;
-  }
-  return result;
 }

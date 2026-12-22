@@ -16,6 +16,7 @@ part 'src/chains.dart';
 part 'src/regions.dart';
 part 'src/young.dart';
 part 'src/bytes.dart';
+part 'src/arrays.dart';
 part 'src/bits.dart';
 part 'src/arguments.dart';
 part 'src/text.dart';
@@ -431,6 +432,7 @@ final class _Lowering(
       null => LoadWord(record, .word, index * 8),
     },
     ByteListOp() => _byteOperation(id, operation),
+    ArrayOp() => _arrayOperation(id, operation),
     GeneralOp() => _general(id, operation),
     ListLength(:final list) =>
       argumentVector ? LoadWord(list, .word) : CopyI64(list),
@@ -527,6 +529,7 @@ Map<Declaration, MirFunction> placeInstances(
   final incoming = _argumentSources(bodies, (from, _, op) {
     switch (op) {
       case WriteField(:final value) ||
+          WriteElement(:final value) ||
           WriteCell(:final value) ||
           WriteBinding(:final value):
         add((from, value));

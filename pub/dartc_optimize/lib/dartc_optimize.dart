@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 
@@ -13,10 +15,11 @@ part 'src/scans.dart';
 part 'src/counts.dart';
 part 'src/multiples.dart';
 part 'src/strides.dart';
-part 'src/string_lengths.dart';
+part 'src/reads.dart';
 part 'src/string_outputs.dart';
 part 'src/string_slices.dart';
 part 'src/leaf_calls.dart';
+part 'src/loads.dart';
 part 'src/members.dart';
 part 'src/parallel.dart';
 part 'src/projections.dart';
@@ -29,7 +32,7 @@ extension MirOptimization on MirFunction {
   /// made around them into loops, and bypasses empty arms of conditionals.
   /// [addShift] is the largest left shift a register add can absorb.
   MirFunction optimize({int addShift = 0}) {
-    final locals = _nonNullPaths(_foldLocalValues(_shareLengths(this)));
+    final locals = _nonNullPaths(_foldLocalValues(_shareReads(this)));
     final branches = _foldBooleanReturns(_byteLoops(locals));
     final loops = constructInLoops(chainLoops(accumulateSums(branches)));
     final folded = foldIntegerLoops(loops, addShift);
@@ -243,7 +246,7 @@ MirFunction _foldLocalValues(MirFunction body) {
   final native = <ValueId, Declaration>{};
   final records = <ValueId, List<ValueId>>{};
   final projections = <ValueId, ProjectRecord>{};
-  final aliases = _freshReads(body);
+  final aliases = <ValueId, ValueId>{};
   for (final block in body.blocks) {
     final stores = <BindingWord, ValueId>{};
     for (final (id, op) in block.definitions) {

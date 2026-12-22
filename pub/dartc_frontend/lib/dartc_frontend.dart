@@ -21,6 +21,7 @@ part 'src/loops.dart';
 part 'src/arguments.dart';
 part 'src/stopwatch.dart';
 part 'src/bytes.dart';
+part 'src/lists.dart';
 part 'src/text.dart';
 part 'src/strings.dart';
 part 'src/bindings.dart';
@@ -97,6 +98,8 @@ bool _specialized(_Value? type) => switch (type) {
   _Value.weakHandle ||
   _Value.invocation ||
   _Value.function ||
+  _Value.list ||
+  _Value.stringList ||
   _Value.dynamicValue => true,
   _ => false,
 };
@@ -117,7 +120,9 @@ Declaration _instance(ExecutableElement e, List<_Kind> types) {
   final representations = [
     if (offset != 0) types.first.key,
     for (final (i, p) in e.formalParameters.indexed)
-      if (_specialized(_valueType(p.type))) types[i + offset].key,
+      if (_specialized(_valueType(p.type)) &&
+          types[i + offset] != _Value.stringList)
+        types[i + offset].key,
     if (types.lastOrNull case final _CatchMode mode) mode.key,
   ];
   return representations.isEmpty
@@ -241,6 +246,7 @@ final class LibraryMir(
           domain == _domainSize &&
           needed == dispatchers.length) {
         yield* Stream.fromIterable(built);
+        yield* Stream.fromIterable(_listGrowth.map(_growth));
         if (_closed) {
           for (final action in _callbacks.values) {
             if (action.listener) yield action.sender();
@@ -307,6 +313,16 @@ final class LibraryMir(
   }
 
   late final _byteList = _tag(heap: true);
+  late final _ListTags _listTags = (
+    fixed: _tag(heap: true),
+    growable: _tag(heap: true),
+    unmodifiable: _tag(heap: true),
+    references: _tag(heap: true),
+    words: _tag(heap: true),
+  );
+
+  /// The storage that some growable list has to grow.
+  final _listGrowth = <_Elements>{};
   late final _weakReference = _traced((
     strong: const [],
     weak: WeakFields.reference(0),

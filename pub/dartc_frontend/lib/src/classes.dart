@@ -254,6 +254,7 @@ final class _Objects(
     if (_int(f.type)) return _Value.integer;
     if (declared(f.type) case final instances?) return instances;
     if (newTag == null) return null;
+    if (_listOf(f.type) case final list?) return list;
     return switch (_valueType(f.type)) {
       _Value.boolean => _Value.boolean,
       _Value.floating => _Value.floating,

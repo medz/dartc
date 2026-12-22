@@ -23,13 +23,15 @@ Map<int, HeapLayout> _heapLayouts(
           tags.narrow: HeapLayout(0, [], stride: 1),
           tags.wide: HeapLayout(0, [], stride: 1),
         } else if (op.heapAllocation case (:final tag, :final fields))
-          tag: op is NewByteList
-              ? HeapLayout(0, [], stride: 1)
-              : HeapLayout(
-                  fields,
-                  references[tag]!.strong,
-                  weak: references[tag]!.weak,
-                ),
+          tag: switch (op) {
+            NewArray(reference: true) => HeapLayout(0, [], stride: 8),
+            NewArray() || NewByteList() => HeapLayout(0, [], stride: 1),
+            _ => HeapLayout(
+              fields,
+              references[tag]!.strong,
+              weak: references[tag]!.weak,
+            ),
+          },
 };
 
 /// What lowering needs to know of calls in a program with a heap.

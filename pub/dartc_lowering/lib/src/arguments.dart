@@ -245,6 +245,7 @@ bool _privateCalls(CallInputs inputs) {
               KeepAlive() ||
               NewChain() ||
               ByteListOp() ||
+              ArrayOp() ||
               ReadBinding() ||
               WriteBinding():
           case FunctionReference(:final target)

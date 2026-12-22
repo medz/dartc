@@ -415,6 +415,9 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
   final _parents = <BlockId, BlockId>{};
   late final Map<BlockId, int> _rank;
 
+  /// The reached blocks. Only a loop's back edge leads to an earlier one.
+  late final List<BlockId> order;
+
   this {
     final blocks = {for (final b in body) b.id: b};
     final predecessors = <BlockId, List<BlockId>>{};
@@ -438,6 +441,7 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
         }
       }
     }
+    order = postorder.reversed.toList();
     final rank = _rank = {for (final (i, id) in postorder.indexed) id: i};
     BlockId commonParent(BlockId a, BlockId b) {
       while (a != b) {
@@ -454,7 +458,7 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
     _parents[entry] = entry;
     for (var changed = true; changed;) {
       changed = false;
-      for (final block in postorder.reversed.skip(1)) {
+      for (final block in order.skip(1)) {
         final parent = predecessors[block]!
             .where(_parents.containsKey)
             .reduce(commonParent);

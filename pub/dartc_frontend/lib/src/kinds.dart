@@ -10,6 +10,7 @@ enum _Value() implements _Kind {
   floating,
   boolean,
   stringList,
+  list,
   argument,
   string,
   object,
@@ -114,6 +115,7 @@ _Value? _valueType(DartType? type) {
       type.typeArguments.single.nullabilitySuffix == .none) {
     return .stringList;
   }
+  if (_listOf(type) != null) return .list;
   return null;
 }
 
@@ -217,7 +219,7 @@ extension on _Builder {
             )) {
       if (_kind(function) case final _Functions f) return _invokedKind(f);
     }
-    return _ordinaryKind(node);
+    return _listKind(node) ?? _ordinaryKind(node);
   }
 
   /// A known null stays known at conditional accesses. Inside a promoted
@@ -306,6 +308,7 @@ extension on _Builder {
       _Value.function => _functionKind(node),
       _Value.instance => objects.declared(node.staticType!),
       _Value.weakHandle => _weakKind(node.staticType),
+      _Value.list || _Value.stringList => _declaredList(node),
       _Value.object when _inspects => _Value.managed,
       final value => value,
     },

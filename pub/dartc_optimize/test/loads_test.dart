@@ -1,0 +1,90 @@
+import 'package:dartc_ir/mir.dart';
+import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_optimize/dartc_optimize.dart';
+import 'package:test/test.dart';
+
+const _name = (library: 'test', name: 'sum');
+const _call = (library: 'test', name: 'other');
+
+void main() {
+  test('a loop reads what it cannot change once and checks no index', () {
+    final f = _sum(const []);
+    final [entry, ...loop] = f.blocks;
+    expect(_fields(entry), [2, 1]);
+    expect(loop.expand(_fields), isEmpty);
+    expect(f.blocks.where((b) => b.end is Branch), hasLength(1));
+  });
+
+  test('a loop reads again what a store or a call can change', () {
+    // The other list may be the same one.
+    final stored = _sum([(v(20), WriteField(v(1), 1, v(3)))]);
+    expect(stored.blocks.skip(1).expand(_fields), [1]);
+    final called = _sum([(v(20), StaticCall(_call, const []))]);
+    expect(called.blocks.skip(1).expand(_fields), [2, 1]);
+  });
+
+  test('a field stored on every iteration travels in a parameter', () {
+    for (final (calls, reads) in [(false, 0), (true, 1)]) {
+      final f = MirFunction(_name, [
+        BasicBlock(
+          b(0),
+          [v(0), v(1)],
+          [(v(2), IntLiteral(0)), (v(3), WriteField(v(0), 0, v(2)))],
+          Jump(Edge(b(1))),
+        ),
+        BasicBlock(b(1), [], [
+          (v(4), ReadField(v(0), 0)),
+          (v(5), IntLess(v(4), v(1))),
+        ], Branch(v(5), Edge(b(2)), Edge(b(3)))),
+        BasicBlock(b(2), [], [
+          (v(6), IntLiteral(1)),
+          (v(7), IntAdd(v(4), v(6))),
+          (v(8), WriteField(v(0), 0, v(7))),
+          if (calls) (v(9), StaticCall(_call, const [])),
+        ], Jump(Edge(b(1)))),
+        BasicBlock(b(3), [], [], Return(v(4))),
+      ], signature: const CallSignature(references: {0})).optimize();
+      expect(f.blocks.expand(_fields), hasLength(reads));
+      final stores = f.blocks.expand((b) => b.definitions);
+      expect(stores.where((d) => d.$2 is WriteField), hasLength(2));
+    }
+  });
+}
+
+const v = ValueId.new, b = BlockId.new;
+
+Iterable<int> _fields(BasicBlock<MirOp> block) => [
+  for (final (_, op) in block.definitions)
+    if (op is ReadField) op.field,
+];
+
+/// Adds the elements of the list in the first argument, with [effect] in
+/// each iteration.
+MirFunction _sum(List<(ValueId, MirOp)> effect) => MirFunction(_name, [
+  BasicBlock(
+    b(0),
+    [v(0), v(1)],
+    [(v(2), IntLiteral(0))],
+    Jump(Edge(b(1), [v(2), v(2)])),
+  ),
+  BasicBlock(
+    b(1),
+    [v(3), v(4)],
+    [(v(5), ReadField(v(0), 2)), (v(6), IntLess(v(3), v(5)))],
+    Branch(v(6), Edge(b(2)), Edge(b(4))),
+  ),
+  BasicBlock(b(2), [], [
+    (v(7), ReadField(v(0), 2)),
+    (v(8), IntBelow(v(3), v(7))),
+  ], Branch(v(8), Edge(b(3)), Edge(b(5)))),
+  BasicBlock(b(3), [], [
+    (v(9), ReadField(v(0), 1, reference: true)),
+    (v(10), ReadElement(v(9), v(3), reference: false)),
+    (v(11), IntAdd(v(4), v(10))),
+    ...effect,
+    (v(12), IntLiteral(1)),
+    (v(13), IntAdd(v(3), v(12))),
+  ], Jump(Edge(b(1), [v(13), v(11)]))),
+  BasicBlock(b(4), [], [], Return(v(4))),
+  BasicBlock(b(5), [], [(v(14), IntLiteral(-1))], Return(v(14))),
+], signature: const CallSignature(references: {0, 1})).optimize();

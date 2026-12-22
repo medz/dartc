@@ -540,6 +540,30 @@ user conversions retain their evaluation order.
 
 Each issue owns its remaining public operations.
 
+### Lists
+
+A closed command keeps a [list](pub/dartc_frontend/lib/src/lists.dart) as one
+object with a capacity, a reference to its storage and a length. Growth
+replaces the storage, so every alias sees the same elements. Fixed-length,
+growable and unmodifiable lists have the same fields and different class
+tags. Reading an element checks only the index. A change also tests the tag.
+`List` requires a [growable list](src/sdk/std/lib/core/list.dart) to append
+and `UnsupportedError` reports an operation that a list does not allow.
+
+The collector takes any word of traced storage for a reference. Integers and
+doubles therefore use untraced words and Booleans use one byte each. All
+other elements are general values. Unused capacity is null, and
+`removeLast` clears the slot it leaves, so storage never keeps a removed
+element alive. Appending to a full list doubles its capacity and adds one.
+The copies of any number of appends stay below twice that number.
+
+The front end knows the exact element type of each list expression. A list
+crosses calls, fields, captures and other lists only at that type. A write
+through a [covariant](https://github.com/medz/dartc/issues/226) type and a
+list as an `Object`, `dynamic` or nullable value are refused. A local `bool`
+list that is only indexed keeps its [private storage](pub/dartc_frontend/lib/src/bytes.dart)
+and needs no list object.
+
 ### Top-level integer bindings
 
 A constant integer getter becomes its resolved value. Each writable
@@ -646,6 +670,16 @@ compares the loaded link with the address before the current one and
 continues without waiting for the load. The cold edge passes the trip's
 values on, so none of them stays live past its block and the sum keeps one
 register.
+
+A field, class tag or array element that nothing has changed since it was
+last [read or stored](pub/dartc_optimize/lib/src/loads.dart) keeps its value.
+Two values can name one object, so a store changes that field of every
+owner. An array element is never a field. A call or an allocation can change
+everything. What a loop cannot change is read before it. A field that every
+way to the loop's header knows, although the loop stores it, travels in a
+block parameter. The stores stay in place. Once two index checks read the
+same length, the [index facts](pub/dartc_optimize/lib/src/bounds.dart) drop
+the second one.
 
 ### Native auto-vectorization
 

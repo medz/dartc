@@ -83,11 +83,12 @@ extension on _Lowering {
           case StaticCall() ||
               Invoke() ||
               NewInstance(storage: .heap) ||
+              NewArray() ||
               JoinStrings() ||
               WriteString() ||
               NewChain():
             return false;
-          case WriteField(reference: true):
+          case WriteField(reference: true) || WriteElement(reference: true):
             if (found) return false;
             found = true;
           default:

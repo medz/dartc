@@ -13,6 +13,7 @@ extension on _Builder {
   bool _heapCell(VariableElement v) =>
       _inspects &&
       (objects.declared(v.type) != null ||
+          _listOf(v.type) != null ||
           const {
             _Value.managed,
             _Value.object,
@@ -23,7 +24,22 @@ extension on _Builder {
   /// A variable written after its declaration must admit every value of
   /// its declared type, even if the initializer has a narrower domain.
   _Kind _storage(VariableElement v, _Kind initial) {
-    if (!_inspects || !_representable(initial)) return initial;
+    if (!_inspects) return initial;
+    // Every read of a captured or reassigned list uses its declared type.
+    if (initial is _ListOf) {
+      if (initial != _listOf(v.type) &&
+          (_cells.containsKey(v) ||
+              closures.plan(element).writes.containsKey(v))) {
+        throw const _OutsideSlice();
+      }
+      return initial;
+    }
+    // The process arguments have the type of a list but not its layout.
+    if (initial == _Value.stringList && _cells.containsKey(v)) {
+      at = closures.plan(element).uses[v];
+      throw const _OutsideSlice();
+    }
+    if (!_representable(initial)) return initial;
     if (_cells.containsKey(v)) return _rawCell(v) ?? _Value.managed;
     if (!closures.plan(element).writes.containsKey(v)) return initial;
     return objects.declared(v.type) ?? _precise(v.type);
@@ -160,7 +176,9 @@ extension on _Builder {
       }
       return _locals[v] = _expression(rhs);
     }
-    if (!_representable(stored)) throw const _OutsideSlice();
+    if (stored is! _ListOf && !_representable(stored)) {
+      throw const _OutsideSlice();
+    }
     final (result: value, checked: arg) = _incoming(rhs, v.type);
     // Open code has only the initial representation and cannot widen it.
     if (!_inspects &&

@@ -159,7 +159,7 @@ Set<int>? _storedParameters(
   final fresh = {
     for (final block in body.blocks)
       for (final (id, op) in block.definitions)
-        if (op is NewInstance || op is NewByteList) id,
+        if (op is NewInstance || op is NewByteList || op is NewArray) id,
   };
   final stored = <int>{};
   bool into(ValueId object) {
@@ -172,7 +172,8 @@ Set<int>? _storedParameters(
     for (final (_, op) in block.definitions) {
       final kept = switch (op) {
         Invoke() || WriteBinding() || WriteString() => false,
-        WriteField(:final receiver, reference: true) => into(receiver),
+        WriteField(:final receiver, reference: true) ||
+        WriteElement(array: final receiver, reference: true) => into(receiver),
         StaticCall(:final target, :final arguments) =>
           writes[target]?.every((j) => into(arguments[j])) ?? false,
         _ => true,
