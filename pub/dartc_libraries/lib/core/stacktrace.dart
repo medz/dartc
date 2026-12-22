@@ -2,7 +2,7 @@ part of 'core.dart';
 
 abstract interface class StackTrace {
   static const StackTrace empty = _StringStackTrace('');
-  external StackTrace();
+  StackTrace();
   factory StackTrace.fromString(String stackTraceString) = _StringStackTrace;
   external static StackTrace get current;
   String toString();
