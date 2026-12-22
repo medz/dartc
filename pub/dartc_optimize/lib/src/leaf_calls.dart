@@ -45,7 +45,8 @@ final class LeafInliner(
   /// Replaces the body of a function. One that nothing names any longer takes
   /// its own calls with it.
   void update(MirFunction body) {
-    final id = body.declaration, old = _bodies[id]!;
+    // The counts include the calls of the old body, so they come first.
+    final id = body.declaration, old = _bodies[id]!, uses = _uses;
     _bodies[id] = body;
     _leaves.remove(id);
     if (_Leaf(body) case _Leaf(loops: true, :final shape)) {
@@ -53,12 +54,12 @@ final class LeafInliner(
     }
     if (identical(old, body)) return;
     for (final target in _calls(body)) {
-      _uses[target] = (_uses[target] ?? 0) + 1;
+      uses[target] = (uses[target] ?? 0) + 1;
     }
     final released = [..._calls(old)];
     while (released.isNotEmpty) {
       final target = released.removeLast();
-      final left = _uses[target] = _uses[target]! - 1;
+      final left = uses[target] = uses[target]! - 1;
       if (left == 0 && !roots.contains(target)) {
         if (_bodies[target] case final unused?) released.addAll(_calls(unused));
       }
