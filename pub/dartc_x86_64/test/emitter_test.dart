@@ -8,6 +8,8 @@ import 'package:test/test.dart';
 void _floatingTests() {
   test('a dying left operand stays in the SSE2 destination', _difference);
 
+  test('a branch on a mask tests the word in place', _maskedBranch);
+
   test('a polynomial step uses baseline SSE2', () {
     const id = (library: 'test', name: 'polynomial');
     final f = WordBuilder(id);
@@ -509,6 +511,33 @@ void _countedChoice() {
         ...zero == counts ? adc : sbb,
         0xc3,
       ]);
+    }
+  }
+}
+
+/// The argument stays as it is, and only the last mask needs all 64 bits.
+void _maskedBranch() {
+  const fn = (library: 'test', name: 'flagged');
+  for (final (mask, bytes) in [
+    (8, [0x40, 0xf6, 0xc7, 0x08, 0x74]), // TEST DIL, 8; JE
+    (0x100, [0xf7, 0xc7, 0x00, 0x01, 0x00, 0x00, 0x74]), // TEST EDI, 256; JE
+    (1 << 40, [0x48, 0x0f, 0xba, 0xe7, 40, 0x73]), // BT RDI, 40; JAE
+  ]) {
+    for (final inverted in [false, true]) {
+      final f = WordBuilder(fn), b = f.block(1), set = f.block();
+      final clear = f.block(), n = b.parameters.single;
+      final masked = b.add(AndI64(n, b.number(mask)));
+      b.end = inverted
+          ? Branch(
+              b.add(EqualI64(masked, b.number(0))),
+              clear.edge(),
+              set.edge(),
+            )
+          : Branch(masked, set.edge(), clear.edge());
+      set.end = Return(set.number(7));
+      clear.end = Return(clear.number(9));
+      final code = compileFunction(f.finish(), fn.name, (d) => d.name).code;
+      expect(code.take(bytes.length), bytes);
     }
   }
 }

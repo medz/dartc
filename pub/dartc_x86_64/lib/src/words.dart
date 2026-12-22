@@ -36,13 +36,16 @@ extension on _Emitter {
     if (d == _tmp) _copy(_ax, _floatTemp);
   }
 
-  void _logic(int d, ValueId left, ValueId right, Alu kind) {
+  /// Whether ZF tells whether the result is zero.
+  bool _logic(int d, ValueId left, ValueId right, Alu kind) {
     if (kind == .xor && _immediate(right) == -1) {
       _into(d, left);
       a._reg(0xf7, 2, d); // NOT r64
+      return false;
     } else if (_immediate(right) case final n? when kind == Alu.and) {
       if (n == 255) {
         a.extendByte(d, _read(left, _tmp));
+        return false;
       } else {
         _into(d, left);
         // A register AND saves at least three bytes per imm32. Two
@@ -60,6 +63,7 @@ extension on _Emitter {
       _into(d, left);
       a.binary(kind, d, _read(right, _other));
     }
+    return true;
   }
 
   void _shiftLeft(int d, ValueId left, ValueId right) {

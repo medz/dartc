@@ -219,13 +219,14 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   }
 
   void binaryAt(Alu op, Memory at, int m) => _memory(op.bits << 3 | 1, m, at);
-  void binaryImmediate(Alu op, int d, int value) {
+  void binaryImmediate(Alu op, int d, int value, {bool narrow = false}) {
     if (!isImmediate(value)) throw RangeError.value(value);
     final at = offset;
     final short = value.bitLength < 8;
     // A nonnegative sign-extended mask already clears the high word.
-    // A 32-bit AND has the same result and sign and zero flags.
-    final wide = op != .and || value < 0;
+    // A 32-bit AND has the same result and sign and zero flags. The caller
+    // knows a [narrow] word to have a high half of zeros.
+    final wide = !narrow && (op != .and || value < 0);
     if (d == rax && !short) {
       // The accumulator has its own imm32 opcode, without a ModR/M.
       _opcode(op.bits << 3 | 5, 0, 0, wide: wide);
@@ -350,7 +351,8 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   }
 
   void tzcnt(int d, int m) => _reg(0xf30fbc, d, m);
-  void test(int n, int m) => _reg(0x85, m, n);
+  void test(int n, int m, {bool narrow = false}) =>
+      _reg(0x85, m, n, wide: !narrow);
   void testByteImmediate(int n, int mask) {
     _reg(0xf6, 0, n, wide: false, byte: n >= 4);
     _byte(mask);

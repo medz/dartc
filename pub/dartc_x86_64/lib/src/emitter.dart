@@ -50,6 +50,21 @@ final class _Emitter(
     frameRoots: frameRoots,
   );
   late final _nonzeroScans = _guardedScans(function);
+
+  /// The words whose high half is zero.
+  late final _narrow = {
+    for (final b in function.blocks)
+      for (final (id, op) in b.definitions)
+        if (switch (op) {
+          LoadWord(:final width) => width != .word,
+          ZeroExtendI32() || LoadAcquire32() || CompareI64() => true,
+          AndI64(:final right) =>
+            alloc.constants[right]?.toUnsigned(32) ==
+                (alloc.constants[right] ?? -1),
+          _ => false,
+        })
+          id,
+  };
   late final relative = _relativeBases();
   late final blocks = alloc.layout(last: last);
   late final labels = {for (final block in blocks) block.id: CodeLabel()};
@@ -102,13 +117,8 @@ final class _Emitter(
           if (op is LoadReference) op = LoadWord(op.address, .word, op.offset);
         }
         if (!alloc.needed(id, op)) continue;
-        if (block.end case Branch(:final condition)
-            when j + 1 == ops.length &&
-                alloc.uses(id) == 1 &&
-                condition == id) {
-          comparison = _branchOnArithmetic(op);
-          if (comparison != null) break;
-        }
+        comparison = _branchOn(block.end, ops, j);
+        if (comparison != null) break;
         if (op is! LoadWord) {
           _operation(id, op);
           // SUB sets ZF from the same word the branch would test.
@@ -358,6 +368,7 @@ final class _Emitter(
       case ShiftRightI64(:final value, :final bits, :final signed):
         _into(d, value);
         a.shiftImmediate(signed ? .sar : .shr, d, bits);
+        return bits != 0;
       case PopulationI64(:final value):
         _population(d, value);
       case CountZerosI64(:final value, :final trailing):
@@ -368,11 +379,11 @@ final class _Emitter(
       case AddI64(:final left, :final right):
         return _add(d, left, right);
       case XorI64(:final left, :final right):
-        _logic(d, left, right, .xor);
+        return _logic(d, left, right, .xor);
       case OrI64(:final left, :final right):
-        _logic(d, left, right, .or);
+        return _logic(d, left, right, .or);
       case AndI64(:final left, :final right):
-        _logic(d, left, right, .and);
+        return _logic(d, left, right, .and);
       case ShiftLeftI64(:final left, :final right):
         _shiftLeft(d, left, right);
       case ShiftRightByI64(:final left, :final right, :final signed):
@@ -454,10 +465,11 @@ final class _Emitter(
     final flagged = op is EqualI64 && _zero == (l, a.offset);
     final n = _read(l, _tmp);
     if (_immediate(r) case final bits?) {
-      if (bits == 0) {
-        if (!flagged) a.test(n, n);
-      } else {
-        a.binaryImmediate(.cmp, n, bits);
+      final narrow = op is EqualI64 && bits >= 0 && _narrow.contains(l);
+      if (bits != 0) {
+        a.binaryImmediate(.cmp, n, bits, narrow: narrow);
+      } else if (!flagged) {
+        a.test(n, n, narrow: narrow);
       }
     } else {
       a.binary(.cmp, n, _read(r, _other));

@@ -90,9 +90,21 @@ extension on _Emitter {
 
   X64Condition _condition(ValueId id) {
     if (alloc.comparisons[id] case final op?) return _compare(op);
-    final r = _read(id, _tmp);
-    a.test(r, r);
+    if (_zero != (id, a.offset)) {
+      final r = _read(id, _tmp);
+      a.test(r, r, narrow: _narrow.contains(id));
+    }
     return .notEqual;
+  }
+
+  void _testMask(int input, int mask) {
+    if (mask >= 0 && mask <= 255) {
+      a.testByteImmediate(input, mask);
+    } else {
+      // The 64-bit form sign extends its 32-bit immediate.
+      a._reg(0xf7, 0, input, wide: mask < 0);
+      a._int32(mask);
+    }
   }
 
   /// Folds the field read at [j] into its only use, an addition or a
@@ -404,26 +416,16 @@ extension on _Emitter {
         return false;
       }
       final input = _read(op.left, _tmp);
-      void testMask() {
-        if (mask >= 0 && mask <= 255) {
-          a.testByteImmediate(input, mask);
-        } else {
-          // The 64-bit form sign extends its 32-bit immediate.
-          a._reg(0xf7, 0, input, wide: mask < 0);
-          a._int32(mask);
-        }
-      }
-
       // Zeroing the result before TEST preserves its flags for CMOV.
       // Both the tested word and the alternative must still be readable.
       if (_immediate(use.ifTrue) == 0 &&
           d != input &&
           alloc.locations[use.ifFalse] != Location.inRegister(d)) {
         a._reg(0x31, d, d, wide: false);
-        testMask();
+        _testMask(input, mask);
         a.moveIf(.notEqual, d, _read(use.ifFalse, _other));
       } else {
-        testMask();
+        _testMask(input, mask);
         _select(d, use.ifTrue, use.ifFalse, .equal);
       }
     } else {
@@ -466,6 +468,24 @@ extension on _Emitter {
     return true;
   }
 
+  /// How the branch at [end] tests what [ops] has at [i], if nothing else
+  /// reads that and only constants and comparisons come between.
+  X64Condition? _branchOn(Transfer end, List<(ValueId, WordOp)> ops, int i) {
+    final (id, op) = ops[i];
+    if (end is! Branch ||
+        alloc.uses(id) != 1 ||
+        ops.skip(i + 1).any((d) => alloc.needed(d.$1, d.$2))) {
+      return null;
+    }
+    if (end.condition == id) return _branchOnArithmetic(op);
+    return switch (alloc.comparisons[end.condition]) {
+      EqualI64(:final left, :final right)
+          when left == id && _immediate(right) == 0 =>
+        _branchOnArithmetic(op)?.inverse,
+      _ => null,
+    };
+  }
+
   // The zero test of a difference can branch directly on CMP.
   X64Condition? _branchOnArithmetic(WordOp op) {
     if (op is LoadAcquire32) {
@@ -473,6 +493,21 @@ extension on _Emitter {
       return .notEqual;
     }
     if (op is SubI64) return _compare(EqualI64(op.left, op.right)).inverse;
+    if (op case AndI64(:final left, :final right)) {
+      final input = _read(left, _tmp);
+      if (_immediate(right) case final mask?) {
+        _testMask(input, mask);
+      } else if (_shift(alloc.constants[right]) case final bit?) {
+        // BT puts the bit in the carry.
+        a
+          .._reg(0x0fba, 4, input)
+          .._byte(bit);
+        return .below;
+      } else {
+        a.test(input, _read(right, _other));
+      }
+      return .notEqual;
+    }
     if (op is AddI64) {
       final offset = _immediate(op.right);
       if (offset != null && X64Assembler.isImmediate(-offset)) {
