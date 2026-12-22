@@ -60,6 +60,50 @@ void main() {
   test('a function that passes its call on is the one it calls', _passes);
   test('a call tells the class that its function always gives', _gives);
   test('nothing follows a call to a function that never returns', _stays);
+  test('a call that a known class decides is the call it leads to', _chosen);
+}
+
+void _chosen() {
+  // Nothing tells the class of what comes from outside.
+  for (final (tag, found) in [
+    (3, {_other}),
+    (9, {_second}),
+    (null, {_other, _second}),
+  ]) {
+    final f = _optimized([
+      MirFunction(_first, [
+        BasicBlock(
+          _b(0),
+          [_v(0), _v(1)],
+          [
+            (_v(2), ClassTag(_v(0))),
+            (_v(3), IntLiteral(5)),
+            (_v(4), IntLess(_v(2), _v(3))),
+          ],
+          Branch(_v(4), Edge(_b(1)), Edge(_b(2))),
+        ),
+        BasicBlock(_b(1), [], [
+          (_v(5), StaticCall(_other, [_v(1), _v(0)])),
+        ], Jump(Edge(_b(3), [_v(5)]))),
+        BasicBlock(_b(2), [], [
+          (_v(6), StaticCall(_second, [_v(0), _v(1)])),
+        ], Jump(Edge(_b(3), [_v(6)]))),
+        BasicBlock(_b(3), [_v(7)], [], Return(_v(7))),
+      ], signature: const CallSignature(references: {0})),
+      MirFunction(_caller, [
+        BasicBlock(
+          _b(0),
+          [_v(0)],
+          [
+            (_v(1), NewInstance(tag ?? 1, 1, storage: .heap)),
+            (_v(2), StaticCall(_first, [tag == null ? _v(0) : _v(1), _v(1)])),
+          ],
+          Return(_v(2)),
+        ),
+      ], signature: const CallSignature(references: {0})),
+    ]);
+    expect(f.callees, found);
+  }
 }
 
 void _stays() {
@@ -240,6 +284,7 @@ MirFunction _optimized(List<MirFunction> bodies) {
   late MirFunction result;
   for (final body in bodies) {
     result = inliner.inline(body, maxValues: 1000).optimize();
+    result = inliner.inlineAgain(result, {}, maxValues: 1000).optimize();
     inliner.update(result);
   }
   return result;

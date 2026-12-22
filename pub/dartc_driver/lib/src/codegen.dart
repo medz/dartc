@@ -309,7 +309,7 @@ final class _Codegen(
             _verifyMir(next, .libraryOptimization, closed: true);
           }
           whole = _optimized(next);
-          next = inliner.inlineLocals(whole, inlined, maxValues: _maxInlined);
+          next = inliner.inlineAgain(whole, inlined, maxValues: _maxInlined);
         } while (!identical(next, whole));
         final rest = suspensions.expand(split(whole));
         // A way into the middle of a loop leaves it nothing to be found by.

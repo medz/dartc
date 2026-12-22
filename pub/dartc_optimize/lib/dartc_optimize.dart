@@ -10,6 +10,7 @@ part 'src/affine.dart';
 part 'src/checked_updates.dart';
 part 'src/cells.dart';
 part 'src/chain_loops.dart';
+part 'src/chosen.dart';
 part 'src/constant_fields.dart';
 part 'src/constructions.dart';
 part 'src/boolean_returns.dart';

@@ -29,6 +29,9 @@ final class LeafInliner(
           if (op is Activate) op.target,
   };
 
+  /// The calls that choices became, by the functions they are in.
+  final _choices = <(Declaration, Declaration, Declaration)>{};
+
   late final _uses = _callCounts();
 
   Map<Declaration, int> _callCounts() {
@@ -139,9 +142,15 @@ final class LeafInliner(
     }
   }
 
+  /// Makes [body] what the callers that come later see.
+  void update(MirFunction body) {
+    _replace(body);
+    _unite(body);
+  }
+
   /// Replaces the body of a function. One that nothing names any longer takes
   /// its own calls with it.
-  void update(MirFunction body) {
+  void _replace(MirFunction body) {
     // The counts include the calls of the old body, so they come first.
     final id = body.declaration, old = _bodies[id]!, uses = _uses;
     _bodies[id] = body;
@@ -157,7 +166,6 @@ final class LeafInliner(
         if (_bodies[target] case final unused?) released.addAll(_calls(unused));
       }
     }
-    _unite(body);
   }
 
   /// A function that calls itself has no last copy to inline. One that looks
