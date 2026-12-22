@@ -65,7 +65,7 @@ extension LeafLayout on RegisterAllocation {
     }
     bool after(BasicBlock<WordOp> b) =>
         b.id != blocks.first.id && (b.cold || defaults.contains(b.id));
-    return _loopOrder(
+    final ordered = _loopOrder(
       _stepsFirst([
         for (final b in blocks)
           if (!after(b) && b.id != earlyExit && !moved.contains(b)) ...[
@@ -77,6 +77,7 @@ extension LeafLayout on RegisterAllocation {
         if (earlyExit != null) blocks.firstWhere((b) => b.id == earlyExit),
       ]),
     );
+    return _fallThrough(ordered, fixed: earlyExit);
   }
 
   /// The moves of conditional back edges as blocks of their own. Each stands
@@ -192,6 +193,54 @@ List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
     for (final b in blocks)
       if (placed.contains(b.id)) ...?groups[b.id] else b,
   ];
+}
+
+/// Brings what a block leads to right behind it where nothing else falls into
+/// it, together with all that falls through from there. Every move saves one
+/// jump. A loop takes in no block from outside, and a path that runs none
+/// that rarely does.
+List<BasicBlock<WordOp>> _fallThrough(
+  List<BasicBlock<WordOp>> blocks, {
+  BlockId? fixed,
+}) {
+  final depths = <BlockId, int>{};
+  for (final loop in Dominators(blocks).loops.values) {
+    for (final id in loop) {
+      depths[id] = (depths[id] ?? 0) + 1;
+    }
+  }
+  int depth(BasicBlock<WordOp> b) => depths[b.id] ?? 0;
+  bool leads(BasicBlock<WordOp> from, BasicBlock<WordOp> to) =>
+      from.end.edges.any((e) => e.block == to.id);
+  final order = [...blocks];
+  for (var i = 0; i + 1 < order.length; i++) {
+    final b = order[i];
+    if (leads(b, order[i + 1])) continue;
+    var start = -1;
+    for (var j = i + 2; j < order.length; j++) {
+      final next = order[j];
+      if (leads(b, next) &&
+          next.id != fixed &&
+          next.cold == b.cold &&
+          (b.end is Jump || depth(next) >= depth(b)) &&
+          !leads(order[j - 1], next) &&
+          (start < 0 || depth(next) > depth(order[start]))) {
+        start = j;
+      }
+    }
+    if (start < 0) continue;
+    var end = start + 1;
+    while (end < order.length &&
+        order[end].id != fixed &&
+        leads(order[end - 1], order[end])) {
+      end++;
+    }
+    final run = order.sublist(start, end);
+    order
+      ..removeRange(start, end)
+      ..insertAll(i + 1, run);
+  }
+  return order;
 }
 
 /// The first and last position in [blocks] of each loop around no other.
