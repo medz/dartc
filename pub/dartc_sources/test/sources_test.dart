@@ -100,6 +100,16 @@ const used = value;
 }
 
 void _libraries() {
+  test('a value is what a FutureOr of its type takes', () async {
+    final path = _write('main.dart', '''
+import 'dart:async';
+FutureOr<int> one() => 1;
+FutureOr<void> nothing() {}
+void main() => print((one(), nothing));
+''');
+    await expectLater(Program.load(path, _standard), completes);
+  });
+
   test('every public library can be imported', () async {
     final path = _write(
       'main.dart',

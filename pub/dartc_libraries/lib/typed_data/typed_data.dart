@@ -1,5 +1,5 @@
 /// Lists and views of fixed-size numbers over shared bytes.
-library;
+library dart.typed_data;
 
 import 'dart:collection';
 import 'dart:math' as math;

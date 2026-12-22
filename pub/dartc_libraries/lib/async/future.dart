@@ -86,7 +86,7 @@ abstract interface class Future<T> {
     final iterator = elements.iterator;
     return doWhile(() {
       if (!iterator.moveNext()) return false as FutureOr<bool>;
-      final Object result = action(iterator.current);
+      final Object? result = action(iterator.current);
       if (result is! Future) return true as FutureOr<bool>;
       return result.then<bool>((_) => true as FutureOr<bool>) as FutureOr<bool>;
     });

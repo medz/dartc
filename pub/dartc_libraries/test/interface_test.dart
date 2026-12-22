@@ -19,13 +19,16 @@ void main() {
 
   for (final name in names) {
     test('dart:$name declares what std declares', () async {
-      final expected = await official.getLibraryByUri('dart:$name');
-      final actual = await ours.getLibraryByUri('dart:$name');
+      final expected = (await official.getLibraryByUri(
+        'dart:$name',
+      ) as LibraryElementResult).element;
+      final actual = (await ours.getLibraryByUri(
+        'dart:$name',
+      ) as LibraryElementResult).element;
+      // The analyzer knows FutureOr by the name of its library.
+      expect(actual.name, expected.name);
       expect(
-        _differences(
-          publicInterface((actual as LibraryElementResult).element),
-          publicInterface((expected as LibraryElementResult).element),
-        ),
+        _differences(publicInterface(actual), publicInterface(expected)),
         isEmpty,
       );
     });
