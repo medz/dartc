@@ -19,7 +19,8 @@ final class _Output(final String path) {
   final file = File('$path.tmp-$pid');
 
   void publish(bool executable) {
-    if (executable) _makeExecutable(file);
+    // The name alone tells it on Windows.
+    if (executable && !Platform.isWindows) _makeExecutable(file);
     file.renameSync(path);
   }
 
