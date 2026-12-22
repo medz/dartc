@@ -51,6 +51,9 @@ void addresses() {
   assert(ipv6.rawAddress.length == 16);
   assert(InternetAddress.fromRawAddress(ipv6.rawAddress) == ipv6);
   assert(InternetAddress('::').address == '::');
+  // No static type tells which address is meant.
+  dynamic any = ipv4;
+  assert(any.address == '127.0.0.1' && any.host == any.address);
   assert(InternetAddress('1:0:2:3:4:5:6:7').address == '1:0:2:3:4:5:6:7');
   assert(InternetAddress('fe80::1').isLinkLocal);
   assert(InternetAddress('224.0.0.1').isMulticast);

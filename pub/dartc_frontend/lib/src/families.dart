@@ -134,6 +134,18 @@ extension on _Builder {
     );
   }
 
+  /// What [c] has for a [message] that no static type checked. The libraries
+  /// never let a hidden value out, so a member that takes or gives one is not
+  /// there.
+  _Member? _openMember(_Class c, _Message message) {
+    final member = c.member(message), element = member?.routine.element;
+    final types = [
+      ?element?.returnType,
+      for (final p in element?.formalParameters ?? const []) p.type,
+    ];
+    return types.any((t) => _isPrimitive(t.element)) ? null : member;
+  }
+
   /// Neighbours among [classes] that answer [message] with the same members
   /// share the call.
   _Typed _dynamicObject(
@@ -144,9 +156,9 @@ extension on _Builder {
   ) {
     final (:access, :name, library: _, types: _) = message;
     (_Member?, _Member?, _Member?, _Routine?) answer(_Class c) => (
-      c.member(message),
-      access == .setter ? null : c.member(_message(.getter, name)),
-      access == .setter ? null : c.member(_message(.method, name)),
+      _openMember(c, message),
+      access == .setter ? null : _openMember(c, _message(.getter, name)),
+      access == .setter ? null : _openMember(c, _message(.method, name)),
       c.handler,
     );
     return _selectByTag(
@@ -172,7 +184,7 @@ extension on _Builder {
     List<_Argument> args,
   ) {
     final (:access, :name, library: _, :types) = message;
-    final found = switch (c.member(message)) {
+    final found = switch (_openMember(c, message)) {
       final generic? when types.isEmpty => _bounded(generic),
       final other => other,
     };
@@ -186,10 +198,11 @@ extension on _Builder {
         return _dynamicCall(found, receiver, args);
       }
     } else if (access == .method) {
-      if (c.member(_message(.getter, name)) case final getter?) {
+      if (_openMember(c, _message(.getter, name)) case final getter?) {
         return _callValue(_dynamicRead(getter, receiver), args, types);
       }
-    } else if (access == .getter && c.member(_message(.method, name)) != null) {
+    } else if (access == .getter &&
+        _openMember(c, _message(.method, name)) != null) {
       return _methodOf(receiver, _message(.method, name), null);
     }
     final handler = c.handler;
