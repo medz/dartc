@@ -373,8 +373,12 @@ final class _Leaf(final MirFunction body) {
     for (final b in body.blocks) {
       text.write('\n${label(b.id)}${b.parameters.map(number)}');
       for (final (id, op) in b.definitions) {
-        final literal = op is IntLiteral ? op.value : '';
-        text.write('${number(id)}=${op.runtimeType}$literal');
+        final kind = switch (op) {
+          IntLiteral(:final value) => value,
+          BinaryWord(:final function) => function,
+          _ => op.runtimeType,
+        };
+        text.write('${number(id)}=$kind');
         text.write('${op.inputs.map(number)}${op.callees}');
       }
       text.write('${b.end.inputs.map(number)}');

@@ -44,9 +44,7 @@ extension MirOptimization on MirFunction {
     final branches = _foldBooleanReturns(_byteLoops(locals));
     final loops = constructInLoops(chainLoops(accumulateSums(branches)));
     final folded = foldIntegerLoops(loops, addShift);
-    final live = identical(folded, loops)
-        ? loops
-        : folded.withBlocks(pruneScalars(folded.blocks));
+    final live = folded.withBlocks(pruneScalars(folded.blocks));
     return _sinkSums(_walkTails(_joinPaths(live).shortcutTransfers()));
   }
 

@@ -50,7 +50,11 @@ final class DoubleSqrt(final ValueId value) extends ScalarOp;
 final class IsNull(final ValueId value) extends ScalarOp;
 
 sealed class BinaryWord(final ValueId left, final ValueId right)
-    extends ScalarOp;
+    extends ScalarOp {
+  /// Which function of its operands this is. Two operations with equal ones
+  /// give the same word for the same operands.
+  Object get function => runtimeType;
+}
 
 /// The sum, wrapped to 64 bits.
 final class IntAdd(super.left, super.right) extends BinaryWord;
@@ -66,7 +70,10 @@ final class DoubleArithmetic(
   final FloatArithmetic operation,
   super.left,
   super.right,
-) extends BinaryWord;
+) extends BinaryWord {
+  @override
+  Object get function => operation;
+}
 
 final class DoubleEquals(super.left, super.right) extends BinaryWord;
 
