@@ -230,7 +230,7 @@ dartc math.dart --kind shared \
 
 For `macos-x64`, iOS and Android, dartc refuses a program that [SSA](ARCHITECTURE.md#native-acceptance) cannot build completely. There is no release of dartc itself for Intel Macs yet.
 
-An app links the libraries for iOS and Android with its usual build, which also signs them. `dart:io` has no secure connections on Android, whose apps cannot reach a TLS library of the system. On iOS it has them for clients without a private key of their own.
+An app links the libraries for iOS and Android with its usual build, which also signs them. A library cannot yet give C a callback of its own, so dartc refuses one for iOS that looks up the name of a host, and one for either system that opens a secure connection with `dart:io`. Calls of the app through function pointers work, and may call exports back.
 
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
 
