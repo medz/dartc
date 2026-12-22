@@ -37,7 +37,7 @@ extension on _Builder {
       _putReference(object, index, _toGeneral(values.last).word);
       return _null;
     }
-    final held = _define(ReadField(object, index, reference: true));
+    final held = _define(ReadField(object, index, reference: true, weak: true));
     return _as(.of(_Value.managed, held), _declared(target.returnType)!);
   }
 

@@ -19,6 +19,7 @@ sealed class InstanceOp() extends MirOp {
       o.field,
       reference: o.reference,
       size: o.size,
+      weak: o.weak,
     ),
     WriteField o => WriteField(
       use(o.receiver),
@@ -100,12 +101,14 @@ sealed class FieldAccess(
   required final int size,
 }) extends InstanceOp;
 
-/// Reads a field, which holds a heap [reference] or a scalar.
+/// Reads a field, which holds a heap [reference] or a scalar. The collector
+/// can clear a [weak] one.
 final class ReadField(
   super.receiver,
   super.field, {
   super.reference = false,
   super.size = 0,
+  final bool weak = false,
 }) extends FieldAccess;
 
 /// A store of a reference must tell the collector when an old object comes

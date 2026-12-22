@@ -6,6 +6,7 @@ part of '../dartc_optimize.dart';
 typedef _Place = ({ValueId owner, int? field, ValueId? index, bool reference});
 
 _Place? _readPlace(MirOp op) => switch (op) {
+  ReadField(weak: true) => null,
   ReadField(:final receiver, :final field, :final reference) => (
     owner: receiver,
     field: field,
@@ -28,45 +29,57 @@ _Place? _readPlace(MirOp op) => switch (op) {
 };
 
 /// What some operations can change. Different values can name one object,
-/// so a store changes the same field of every owner. An element of an array
-/// is never a field of an instance.
-final class _Changes() {
-  final _fields = <int>{}, _read = <int>{};
-  bool _elements = false, _all = false;
+/// so a store changes the same field of every owner that is not known to be
+/// another one. An element of an array is never a field of an instance.
+final class _Changes(final _Loops _loops) {
+  final _written = <int, Set<ValueId>>{}, _read = <int>{};
+  bool _elements = false, _fields = false;
 
   void add(MirOp op) {
     switch (op) {
-      case WriteField(:final field):
-        _fields.add(field);
-      case WriteElement() || MoveElements() || ClearElements():
-        _elements = true;
-      // The collector may clear a weak field at any allocation.
-      case NewByteList() || NewArray() || ExtendArray():
-        _all = true;
+      case WriteField(:final field, :final receiver):
+        (_written[field] ??= {}).add(receiver);
       case ReadField(:final field):
         _read.add(field);
-      case ReadElement() ||
-          ElementCount() ||
-          ClassTag() ||
-          ValueTag() ||
-          FromGeneral() ||
-          StringLength() ||
-          ByteListOp():
-        break;
       default:
-        _all |= op is! ScalarOp;
+        final Effects(:calls, :writes) = op.effects;
+        _fields |= calls;
+        _elements |= calls || writes.contains(MemoryKind.elements);
     }
   }
 
-  bool keeps(_Place place) =>
-      !_all &&
-      !(place.index != null ? _elements : _fields.contains(place.field));
+  bool keeps(_Place place) {
+    if (place.index != null) return !_elements;
+    final owners = _written[place.field];
+    return !_fields &&
+        (owners == null ||
+            owners.every((other) => _loops.differ(other, place.owner)));
+  }
 }
 
 /// The loops of a function by header. Every path into a loop enters its
 /// header, so what the loop keeps has the same value on each iteration.
 final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
   final _changes = <BlockId, _Changes>{};
+
+  /// The block of each value and its place there, parameters before all.
+  late final _places = <ValueId, (BlockId, int)>{
+    for (final b in graph.body.blocks) ...{
+      for (final p in b.parameters) p: (b.id, -1),
+      for (final (i, (v, _)) in b.definitions.indexed) v: (b.id, i),
+    },
+  };
+
+  /// Whether two values name different objects because one was there before
+  /// the other was made.
+  bool differ(ValueId a, ValueId b) => _made(a, after: b) || _made(b, after: a);
+
+  bool _made(ValueId v, {required ValueId after}) {
+    if (graph.ops[v] is! NewInstance) return false;
+    final (block, i) = _places[v]!;
+    final (before, j) = _places[after]!;
+    return block == before ? j < i : dominators.dominates(before, block);
+  }
 
   Iterable<BasicBlock<MirOp>> entering(BlockId block) =>
       (graph.incoming[block] ?? const []).where(
@@ -77,7 +90,7 @@ final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
   Set<BlockId> blocks(BlockId header) => dominators.loops[header] ?? const {};
 
   _Changes changes(BlockId header) => _changes.putIfAbsent(header, () {
-    final result = _Changes();
+    final result = _Changes(this);
     for (final id in blocks(header)) {
       for (final (_, op) in graph.blocks[id]!.definitions) {
         result.add(op);
@@ -164,7 +177,9 @@ final class _KnownReads(final MirFunction _source) {
         if (!changes.keeps(place) &&
             changes._read.contains(place.field) &&
             others.every((o) => o?.containsKey(place) ?? false)) {
-          (_parameters[id] ??= {})[place] = ValueId(_next++);
+          final parameter = ValueId(_next++);
+          (_parameters[id] ??= {})[place] = parameter;
+          _loops._places[parameter] = (id, -1);
         }
       }
     }
@@ -181,7 +196,7 @@ final class _KnownReads(final MirFunction _source) {
       return;
     }
     if (known.isNotEmpty) {
-      final change = _Changes()..add(op);
+      final change = _Changes(_loops)..add(op);
       known.removeWhere((place, _) => !change.keeps(place));
     }
     final (place, value) = switch (op) {

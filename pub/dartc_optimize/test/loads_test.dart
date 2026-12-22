@@ -23,6 +23,10 @@ void main() {
     expect(called.blocks.skip(1).expand(_fields), [2, 1]);
   });
 
+  test('only an object made later is known to be another one', _laterObject);
+
+  test('the collector can clear a weak field between two reads', _weakField);
+
   test('a root is not replaced by an untraced read of its slot', () {
     // Paths for two classes, one with an integer where the other has a
     // reference.
@@ -70,6 +74,47 @@ void main() {
 }
 
 const v = ValueId.new, b = BlockId.new;
+
+void _laterObject() {
+  for (final (fresh, reads) in [(true, 0), (false, 1)]) {
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [
+          (v(2), IntLiteral(0)),
+          (v(3), WriteField(v(0), 0, v(2))),
+          (v(4), NewInstance(7, 1, storage: .heap)),
+          (v(5), WriteField(fresh ? v(4) : v(1), 0, v(1))),
+          (v(6), ReadField(v(0), 0)),
+          (v(7), StaticCall(_call, [v(4)])),
+        ],
+        Return(v(6)),
+      ),
+    ], signature: const CallSignature(references: {0, 1})).optimize();
+    expect(f.blocks.expand(_fields), hasLength(reads));
+  }
+}
+
+void _weakField() {
+  for (final (weak, reads) in [(true, 2), (false, 1)]) {
+    ReadField read() => ReadField(v(0), 0, reference: true, weak: weak);
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [
+          (v(1), read()),
+          (v(2), NewInstance(7, 1, storage: .heap)),
+          (v(3), read()),
+          (v(4), StaticCall(_call, [v(1), v(2), v(3)])),
+        ],
+        Return(v(4)),
+      ),
+    ], signature: const CallSignature(references: {0})).optimize();
+    expect(f.blocks.expand(_fields), hasLength(reads));
+  }
+}
 
 Iterable<int> _fields(BasicBlock<MirOp> block) => [
   for (final (_, op) in block.definitions)
