@@ -29,6 +29,9 @@ extension on _Builder {
         from == _Value.optionalString && to == _Value.string) {
       return value.as(to);
     }
+    if (from is _Memory && to is _Memory && from.type == to.type) {
+      return value.as(to);
+    }
     if (from is _Functions && to is _Functions) {
       return _asFunction(value, from, to);
     }
@@ -196,6 +199,9 @@ extension on _Builder {
     for (final (one, other) in [(a, b), (b, a)]) {
       final optional = one == _Value.nullValue;
       switch (other) {
+        case _Memory(:final type)
+            when optional || one is _Memory && one.type == type:
+          return _Memory(type, nullable: true);
         case _Instances() when optional:
           return _Instances(other.classes, nullable: true);
         case _Value.boolean || _Value.optionalBoolean
@@ -224,9 +230,11 @@ extension on _Builder {
   ValueId? _isNull(_Typed value) => switch (value.kind) {
     _Value.nullValue => _literal(1),
     _Instances(nullable: false) || _Numbers(none: false) => null,
+    _Memory(nullable: false) => null,
     _Value.managed ||
     _Value.optionalString ||
     _Value.optionalBoolean ||
+    _Memory() ||
     _Instances() ||
     _Numbers() => _define(IsNull(value.lanes.first)),
     _ => null,
@@ -236,6 +244,7 @@ extension on _Builder {
   _Typed _present(_Typed value, DartType type) => switch (value.kind) {
     final _Instances kind => value.as(kind.nonNull),
     _Numbers(none: true, :final present) => _as(value, present),
+    _Memory(:final type) => value.as(_Memory(type)),
     _Value.optionalString => _as(value, _Value.string),
     _Value.optionalBoolean => _as(value, _Value.boolean),
     _Value.managed || _Value.nullValue => _refined(value, type),
@@ -257,6 +266,7 @@ extension on _Builder {
       _Value.nullValue => element.library.typeSystem.isNonNullable(type),
       _Value.optionalBoolean => to == _Value.boolean,
       _Value.optionalString => to == _Value.string,
+      _Memory(nullable: true) => to is _Memory && !to.nullable,
       final _Numbers wide => switch (_numbers(to)) {
         final narrow? => narrow != wide && wide.union(narrow) == wide,
         null => false,
@@ -318,6 +328,10 @@ extension on _Builder {
     final nullable = fits(element.library.typeProvider.nullType);
     return switch (actual) {
       _WeakHandle(type: final own) => own == type,
+      _Memory(type: final own, nullable: final none) =>
+        (nullable || !none) &&
+            _isPrimitive(type.element) &&
+            type.element!.name == own.name,
       _ListOf(type: final own) => fits(own),
       _Record(type: final own) => fits(own),
       _Functions(targets: []) => fits(

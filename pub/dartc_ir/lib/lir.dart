@@ -18,6 +18,8 @@ sealed class WordOp() implements Operation {
     SignedI64ToF64(:final value) ||
     ConvertFloat(:final value) ||
     SqrtF64(:final value) ||
+    RoundF64(:final value) ||
+    F64ToSignedI64(:final value) ||
     RotateRightI64(:final value) ||
     ShiftRightI64(:final value) ||
     PopulationI64(:final value) ||
@@ -26,6 +28,9 @@ sealed class WordOp() implements Operation {
     SignExtendI32(:final value) => [value],
     ResultLane(:final call) => [call],
     BinaryF64(:final left, :final right) ||
+    LessF64(:final left, :final right) ||
+    ShiftRightByI64(:final left, :final right) ||
+    MultiplyHighI64(:final left, :final right) ||
     AddI64(:final left, :final right) ||
     ShiftLeftI64(:final left, :final right) ||
     OrI64(:final left, :final right) ||
@@ -92,6 +97,22 @@ final class ConvertFloat(final ValueId value, {required final bool narrow})
     extends ComputeOp;
 
 final class SqrtF64(final ValueId value) extends ComputeOp;
+
+/// The nearest whole number in one [direction], with the sign of [value].
+final class RoundF64(final Rounding direction, final ValueId value)
+    extends ComputeOp;
+
+/// Rounds toward zero and gives the nearest word if that is out of range.
+/// Which word a NaN gives depends on the target.
+final class F64ToSignedI64(final ValueId value) extends ComputeOp;
+
+/// One when [left] is less than [right], or also when they are equal if
+/// [orEqual]. Zero if either is a NaN.
+final class LessF64(
+  final ValueId left,
+  final ValueId right, {
+  final bool orEqual = false,
+}) extends ComputeOp;
 
 final class BinaryF64(
   final FloatArithmetic operation,
@@ -161,6 +182,14 @@ final class AndI64(final ValueId left, final ValueId right) extends ComputeOp;
 final class ShiftLeftI64(final ValueId left, final ValueId right)
     extends ComputeOp;
 
+/// Shift right by the low six bits of the count, copying the sign bit when
+/// [signed] and otherwise filling with zeroes.
+final class ShiftRightByI64(
+  final ValueId left,
+  final ValueId right, {
+  required final bool signed,
+}) extends ComputeOp;
+
 final class AddI64(final ValueId left, final ValueId right) extends ComputeOp;
 
 /// A complete object's start within an allocation grant. Unlike an
@@ -170,6 +199,10 @@ final class ObjectAddress(super.left, super.right) extends AddI64;
 final class SubI64(final ValueId left, final ValueId right) extends ComputeOp;
 
 final class MulI64(final ValueId left, final ValueId right) extends ComputeOp;
+
+/// The upper word of the unsigned product.
+final class MultiplyHighI64(final ValueId left, final ValueId right)
+    extends ComputeOp;
 
 final class UnsignedDivideI64(final ValueId left, final ValueId right)
     extends ComputeOp;

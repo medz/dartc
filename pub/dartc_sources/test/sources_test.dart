@@ -120,7 +120,10 @@ void main() => print((one(), nothing));
   });
 
   test('our dart: libraries have bodies, std gives declarations', () async {
-    final path = _write('main.dart', "import 'dart:isolate';\nvoid main() {}\n");
+    final path = _write(
+      'main.dart',
+      "import 'dart:isolate';\nvoid main() {}\n",
+    );
     final program = await Program.load(path, _standard);
     final (:libraries, :read) = program.standard;
     final core = libraries.singleWhere((library) => library.isDartCore);

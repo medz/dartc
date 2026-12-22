@@ -24,6 +24,7 @@ part 'src/cells.dart';
 part 'src/arrays.dart';
 part 'src/bits.dart';
 part 'src/arguments.dart';
+part 'src/spans.dart';
 part 'src/text.dart';
 part 'src/general.dart';
 part 'src/choices.dart';
@@ -345,6 +346,7 @@ final class _Lowering(
     RecordOp() => _record(op),
     ByteListOp() => _byteOperation(id, op),
     ArrayOp() => _arrayOperation(id, op),
+    SpanOp() => _span(id, op),
     GeneralOp() => _general(id, op),
     TextOp() => _text(id, op),
     ForeignOp() => _foreign(id, op),

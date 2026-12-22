@@ -85,6 +85,10 @@ extension on _Emitter {
       _copy(d, target);
       return;
     }
+    _shiftByRegister(.shl, d, left, right);
+  }
+
+  void _shiftByRegister(Shift op, int d, ValueId left, ValueId right) {
     const cx = X64Assembler.rcx;
     final count = alloc.locations[right];
     final save = d != cx && count != const Location.inRegister(cx);
@@ -98,9 +102,94 @@ extension on _Emitter {
     if (save) _copy(_other, cx);
     _into(cx, right);
     if (early) _into(result, left);
-    a.shiftByCl(.shl, result);
+    a.shiftByCl(op, result);
     if (save) _copy(cx, _other);
     _copy(d, result);
+  }
+
+  void _onDoubles(int d, WordOp op) {
+    switch (op) {
+      case SignedI64ToF64(:final value):
+        a.intToFloat(d - _xmm, _read(value, _tmp));
+      case ConvertFloat(:final value, :final narrow):
+        final from = _read(value, _floatTemp) - _xmm;
+        a.sse(narrow ? .cvtsd2ss : .cvtss2sd, d - _xmm, from);
+      case SqrtF64(:final value):
+        a.sse(.sqrtsd, d - _xmm, _read(value, _floatTemp) - _xmm);
+      case RoundF64(:final direction, :final value):
+        _round(d, direction, value);
+      case F64ToSignedI64(:final value):
+        _truncate(d, _read(value, _floatTemp));
+      case LessF64(:final left, :final right, :final orEqual):
+        final n = _read(left, _floatTemp), m = _read(right, _floatRight);
+        // An unordered comparison sets the carry.
+        a.sse(.ucomisd, m - _xmm, n - _xmm);
+        _boolean(d, orEqual ? .aboveOrEqual : .above);
+      case BinaryF64():
+        _floating(d, op);
+      default:
+        throw StateError('No operation on doubles: $op');
+    }
+  }
+
+  void _multiplyHigh(int d, ValueId left, ValueId right) {
+    final factor = alloc.locations[right] == const Location.inRegister(_ax)
+        ? left
+        : right;
+    _into(_ax, factor == right ? left : right);
+    a.multiplyUnsigned(_read(factor, _other));
+    _copy(d, _dx);
+  }
+
+  /// The conversion gives the least word for every input out of range.
+  void _truncate(int d, int value) {
+    final done = CodeLabel();
+    a
+      ..floatToInt(d, value - _xmm)
+      ..constant(_other, 1 << 63)
+      ..binary(.cmp, d, _other)
+      ..jumpIf(.notEqual, done)
+      ..floatToBits(d, value - _xmm)
+      ..shiftImmediate(.sar, d, 63)
+      ..complement(_other)
+      ..binary(.xor, d, _other)
+      ..bind(done);
+  }
+
+  /// ROUNDSD is optional on the baseline target. A double of at least 2^52 is
+  /// whole. A smaller one goes through a word, which loses the sign of zero.
+  void _round(int d, Rounding direction, ValueId value) {
+    final done = CodeLabel(), x = d - _xmm, whole = _floatRight - _xmm;
+    _into(d, value);
+    a
+      ..floatToBits(_tmp, x)
+      ..lea(_other, const Memory(_tmp, index: _tmp))
+      ..shiftImmediate(.shr, _other, 53)
+      ..binaryImmediate(.cmp, _other, 1075)
+      ..jumpIf(.aboveOrEqual, done)
+      ..floatToInt(_other, x)
+      ..intToFloat(whole, _other);
+    // The comparison sets the carry if the word is on the wrong side.
+    switch (direction) {
+      case .down:
+        a
+          ..sse(.ucomisd, x, whole)
+          ..binaryImmediate(.sbb, _other, 0)
+          ..intToFloat(whole, _other);
+      case .up:
+        a
+          ..sse(.ucomisd, whole, x)
+          ..binaryImmediate(.adc, _other, 0)
+          ..intToFloat(whole, _other);
+      case .towardZero:
+        break;
+    }
+    a
+      ..shiftImmediate(.shr, _tmp, 63)
+      ..shiftImmediate(.shl, _tmp, 63)
+      ..bitsToFloat(x, _tmp)
+      ..sse(.por, x, whole)
+      ..bind(done);
   }
 
   void _subProduct(int d, ValueId id, SubProductI64 op) {

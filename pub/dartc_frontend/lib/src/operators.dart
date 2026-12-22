@@ -23,14 +23,32 @@ extension on _Builder {
 
   /// A binary operator that [method] implements. Without one the left operand
   /// is dynamic, and its kind says whether it is a number.
-  _Typed _operate(
-    MethodElement? method,
-    String op,
-    _Typed left,
-    _Typed right,
-  ) => method?.library.isDartCore ?? true
-      ? _arithmetic(op, left, right)
-      : throw const _OutsideSlice();
+  _Typed _operate(MethodElement? method, String op, _Typed left, _Typed right) {
+    if (_numbers(left.kind) != null) return _arithmetic(op, left, right);
+    if (left.kind == _Value.boolean && right.kind == _Value.boolean) {
+      return _boolean(
+        _define(switch (op) {
+          '&' => IntAnd(left.word, right.word),
+          '|' => IntOr(left.word, right.word),
+          _ => IntXor(left.word, right.word),
+        }),
+      );
+    }
+    if (left.kind == _Value.string && right.kind == _Value.string) {
+      return _concatenate([left.word, right.word]);
+    }
+    if (method == null) throw const _OutsideSlice();
+    return _operatorCall(op, left, [(name: null, value: right)]);
+  }
+
+  _Typed _operatorCall(String name, _Typed self, List<_Argument> args) =>
+      _dispatch(
+        self,
+        (c) =>
+            c.lookUpConcreteMethod(name, element.library) ??
+            (throw const _OutsideSlice()),
+        (target, self) => _callMember(target, self, args),
+      );
 
   _Typed _prefix(PrefixExpression node) {
     final op = node.operator.lexeme, operand = node.operand;
@@ -40,10 +58,13 @@ extension on _Builder {
       final word = _as(value, _Value.boolean).word;
       return _boolean(_define(_isZero(word)));
     }
-    if (op != '-' || node.element?.library.isDartCore != true) {
-      throw const _OutsideSlice();
+    final value = _expression(operand);
+    if (_numbers(value.kind) == null) {
+      return _operatorCall(op == '-' ? 'unary-' : op, value, const []);
     }
-    return _negative(_expression(operand));
+    if (op == '-') return _negative(value);
+    final word = _as(value, _Value.integer).word;
+    return _integer(_define(IntXor(word, _literal(-1))));
   }
 
   _Typed _negated(IntegerLiteral literal) {
@@ -84,7 +105,22 @@ extension on _Builder {
     if (left.kind == _Value.integer && right.kind == _Value.integer) {
       return _integerOp(op, left.word, right.word);
     }
+    switch (op) {
+      case '<':
+        return _boolean(_numberLess(left, right));
+      case '>':
+        return _boolean(_numberLess(right, left));
+      case '<=':
+        return _boolean(_numberLess(left, right, orEqual: true));
+      case '>=':
+        return _boolean(_numberLess(right, left, orEqual: true));
+    }
     final x = _asDouble(left), y = _asDouble(right);
+    if (op == '~/') {
+      return _operatorCall(op, .of(_Value.floating, x), [
+        (name: null, value: .of(_Value.floating, y)),
+      ]);
+    }
     return .of(
       _Value.floating,
       _define(switch (op) {
@@ -98,6 +134,44 @@ extension on _Builder {
     );
   }
 
+  /// Compares the numbers themselves, though an int can round when it becomes
+  /// a double. The order of the doubles is right unless they are equal, and
+  /// then both are whole.
+  ValueId _numberLess(_Typed left, _Typed right, {bool orEqual = false}) {
+    final x = _asDouble(left), y = _asDouble(right);
+    final integer = left.kind == _Value.integer ? left.word : right.word;
+    final constant = _constantOf(integer);
+    if (left.kind == right.kind ||
+        constant != null && constant.abs() <= 1 << 53) {
+      return _define(DoubleLess(x, y, orEqual: orEqual));
+    }
+    // The double 2^63 is above every int. It becomes the largest one, which
+    // no other double equals.
+    const largest = 0x7fffffffffffffff;
+    final whole = _define(
+      DoubleToInt(left.kind == _Value.integer ? right.word : left.word),
+    );
+    final beyond = _define(WordEquals(whole, _literal(largest)));
+    final ValueId tie;
+    if (left.kind == _Value.integer) {
+      final below = _define(
+        orEqual ? _not(IntLess(whole, integer)) : IntLess(integer, whole),
+      );
+      tie = _define(IntOr(below, beyond));
+    } else {
+      final below = _define(
+        orEqual ? _not(IntLess(integer, whole)) : IntLess(whole, integer),
+      );
+      tie = _define(IntAnd(below, _define(_isZero(beyond))));
+    }
+    return _define(
+      IntOr(
+        _define(DoubleLess(x, y)),
+        _define(IntAnd(_define(DoubleEquals(x, y)), tie)),
+      ),
+    );
+  }
+
   ValueId _asDouble(_Typed value) => switch (value.kind) {
     _Value.floating => value.word,
     _Value.integer => _define(IntToDouble(value.word)),
@@ -105,19 +179,18 @@ extension on _Builder {
   };
 
   _Typed _integerOp(String op, ValueId left, ValueId right) {
-    if (_current.definitions.lastOrNull
-        case (final id, IntLiteral(:final value))
-        when id == right && value > 0) {
-      if (op == '%') return _integer(_define(IntModulo(left, right)));
-      if (op == '~/') return _integer(_define(IntQuotient(left, right)));
-    }
-    if (op == '<<') _nonnegative(right);
+    if (op == '%' || op == '~/') return _division(op, left, right);
+    if (const {'<<', '>>', '>>>'}.contains(op)) _nonnegative(right);
     return switch (op) {
       '+' => _integer(_define(IntAdd(left, right))),
       '-' => _integer(_define(IntSubtract(left, right))),
       '*' => _integer(_define(IntMultiply(left, right))),
       '&' => _integer(_define(IntAnd(left, right))),
+      '|' => _integer(_define(IntOr(left, right))),
+      '^' => _integer(_define(IntXor(left, right))),
       '<<' => _integer(_define(IntShiftLeft(left, right))),
+      '>>' => _integer(_define(IntShiftRight(left, right))),
+      '>>>' => _integer(_define(IntShiftRight(left, right, signed: false))),
       '/' => _arithmetic(
         op,
         .of(_Value.floating, _define(IntToDouble(left))),
@@ -129,6 +202,33 @@ extension on _Builder {
       '>=' => _boolean(_define(_not(IntLess(left, right)))),
       _ => throw const _OutsideSlice(),
     };
+  }
+
+  /// Divides by the magnitude of the divisor. Its sign changes only the
+  /// quotient.
+  _Typed _division(String op, ValueId left, ValueId right) {
+    final constant = _constantOf(right);
+    if (constant != null && constant > 0) {
+      return _integer(
+        _define(op == '%' ? IntModulo(left, right) : IntQuotient(left, right)),
+      );
+    }
+    if (constant == null || constant == 0) {
+      _require(
+        _define(_isZero(_define(_isZero(right)))),
+        .unsupported,
+        'IntegerDivisionByZeroException',
+      );
+    }
+    final sign = _define(IntShiftRight(right, _literal(63)));
+    ValueId signed(ValueId word) =>
+        _define(IntSubtract(_define(IntXor(word, sign)), sign));
+    final magnitude = signed(right);
+    return _integer(
+      op == '%'
+          ? _define(IntModulo(left, magnitude))
+          : signed(_define(IntQuotient(left, magnitude))),
+    );
   }
 
   /// `==` with the null rule, then the left operand's operator.

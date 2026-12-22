@@ -15,6 +15,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 
 part 'src/libraries.dart';
+part 'src/primitives.dart';
 part 'src/reasons.dart';
 part 'src/values.dart';
 part 'src/representation.dart';
@@ -82,8 +83,13 @@ Declaration declarationOf(ExecutableElement element) {
 }
 
 bool _hasReceiver(ExecutableElement e) =>
-    e.enclosingElement is InterfaceElement && !e.isStatic ||
-    e is ConstructorElement;
+    e.enclosingElement is InterfaceElement && !e.isStatic && !_isFactory(e);
+
+bool _isFactory(ExecutableElement e) => e is ConstructorElement && e.isFactory;
+
+/// Whether [e] initializes an object that its caller has allocated.
+bool _initializes(ExecutableElement e) =>
+    e is ConstructorElement && e.isGenerative;
 
 /// The bodies that a command or a C library reaches, and no others. Each
 /// specialization enters the queue once, including refused bodies.
@@ -360,8 +366,12 @@ final class LibraryMir(
           when _nonlocal(variable)) {
         return builder.accessor(id, types, _variable(variable));
       }
-      if (element is ConstructorElement) {
-        function = builder.constructor(id, types, element);
+      if (_initializes(element)) {
+        function = builder.constructor(
+          id,
+          types,
+          element as ConstructorElement,
+        );
       } else {
         final body = _bodyOf(element);
         if (body == null) return null;
@@ -401,10 +411,12 @@ final class LibraryMir(
   bool _discardsResult(ExecutableElement element) =>
       element == entry && element.returnType is DynamicType;
 
-  /// All the code of a function or method. A constructor has none here, since
-  /// it also runs initializers and a superconstructor.
+  /// All the code of a function or method. A generative constructor has none
+  /// here, since it also runs initializers and a superconstructor.
   FunctionBody? _bodyOf(ExecutableElement e) => switch (e) {
     LocalFunctionElement() => _closures.literals[e]?.body,
+    ConstructorElement(:final isFactory) =>
+      isFactory ? _objects.of(e.enclosingElement).constructors[e]?.body : null,
     _ when e.enclosingElement is InterfaceElement =>
       _declarations.methods[e]?.body,
     _ => _declarations.functions[e]?.functionExpression.body,

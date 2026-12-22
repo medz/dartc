@@ -165,7 +165,8 @@ final class RegisterFile({
   required final List<int> wordResults,
   required final List<int> floatingResults,
 
-  /// Input and clobber registers of an integer division.
+  /// Input and clobber registers of an integer division. A product of two
+  /// words has its lower and upper word there.
   final ({int quotient, int remainder})? division,
 
   /// Addition and multiplication can read one source directly from memory.

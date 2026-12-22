@@ -17,7 +17,7 @@ extension on _Builder {
     ArgumentList list, {
     required bool constant,
   }) {
-    final c = named?.baseElement;
+    var c = named?.baseElement;
     if (c == null) throw const _OutsideSlice();
     if (constant) return _constant(node.computeConstantValue()?.value);
     if (executable) {
@@ -33,9 +33,19 @@ extension on _Builder {
           break;
       }
     }
-    if (!c.isGenerative) throw const _OutsideSlice();
+    if (_MemoryType.named(c.enclosingElement.name) case final type?
+        when _isPrimitive(c)) {
+      final args = [for (final a in _arguments(list)) a.value];
+      return _newMemory(type, c.name, args);
+    }
+    // The target takes the arguments and has its own default values.
+    while (c!.redirectedConstructor != null && c.isFactory) {
+      c = c.redirectedConstructor!.baseElement;
+    }
     final args = _bindArguments(c, _arguments(list));
-    return _instantiate(c, args);
+    if (c.isGenerative) return _instantiate(c, args);
+    if (!sources._supports(c)) throw const _OutsideSlice();
+    return _staticCall(c, args);
   }
 
   bool _directConstructor(ConstructorName node) {

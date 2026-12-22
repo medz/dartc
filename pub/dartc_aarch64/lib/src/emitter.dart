@@ -11,6 +11,7 @@ import 'encoding.dart';
 part 'branches.dart';
 part 'pairs.dart';
 part 'calls.dart';
+part 'words.dart';
 
 /// Scratch registers, which hold a value only within one operation or move.
 const _left = left, _right = right, _doubleScratch = d0 + 31;
@@ -381,28 +382,15 @@ final class FunctionEmitter(
         _write(id, result);
       case CopyI64(:final value):
         _write(id, _read(value, _target(id)));
-      case SignedI64ToF64(:final value):
-        final d = _target(id);
-        _words.add(signedToDouble(d, _read(value, _left)));
-        _write(id, d);
-      case ConvertFloat(:final value, :final narrow):
-        final d = _target(id);
-        _words.add(
-          convertFloat(d, _read(value, _doubleScratch), narrow: narrow),
-        );
-        _write(id, d);
-      case SqrtF64(:final value):
-        final d = _target(id);
-        _words.add(sqrtDouble(d, _read(value, _doubleScratch)));
-        _write(id, d);
-      case ProductF64():
-        _product(id, operation);
-      case BinaryF64(:final operation, :final left, :final right):
-        final d = _target(id);
-        final n = _read(left, _doubleScratch);
-        final m = _read(right, d0 + 30);
-        _words.add(binaryDouble(operation, d, n, m));
-        _write(id, d);
+      case SignedI64ToF64() ||
+          ConvertFloat() ||
+          SqrtF64() ||
+          RoundF64() ||
+          F64ToSignedI64() ||
+          LessF64() ||
+          ProductF64() ||
+          BinaryF64():
+        _floating(id, operation);
       case AddI64(:final left, :final right):
         final d = _target(id);
         if (_immediate(right) case final immediate?) {
@@ -442,15 +430,6 @@ final class FunctionEmitter(
     }
   }
 
-  void _product(ValueId id, ProductF64 op) {
-    final d = _target(id);
-    final n = _read(op.left, _doubleScratch);
-    final m = _read(op.right, d0 + 30);
-    final a = _read(op.term, d0 + 29);
-    _words.add(productDouble(op.mode, d, n, m, a));
-    _write(id, d);
-  }
-
   void _relative(int d, int base, int offset) {
     if (offset >= 4096) {
       _words.add(addImmediate(d, base, offset >> 12, shifted: true));
@@ -476,23 +455,15 @@ final class FunctionEmitter(
   void _nativeOperation(ValueId id, WordOp op) {
     final d = _target(id);
     switch (op) {
-      case RotateRightI64(:final value, :final bits):
-        _words.add(rotateRight(d, _read(value, _left), bits));
-      case ShiftRightI64(:final value, :final bits, :final signed):
-        final n = _read(value, _left);
-        _words.add(
-          signed ? shiftRightSigned(d, n, bits) : shiftRight(d, n, bits),
-        );
-      case CountZerosI64(:final value, :final trailing):
-        final src = _read(value, _left);
-        if (trailing) _words.add(reverseBits(d, src));
-        _words.add(leadingZeros(d, trailing ? d : src));
-      case SignExtendI32(:final value):
-        _words.add(signExtendWord32(d, _read(value, _left)));
-      case ZeroExtendI32(:final value):
-        _words.add(moveWord32(d, _read(value, _left)));
-      case PopulationI64(:final value):
-        _words.addAll(population(d, _read(value, _left), _doubleScratch));
+      case RotateRightI64() ||
+          ShiftRightI64() ||
+          ShiftRightByI64() ||
+          MultiplyHighI64() ||
+          CountZerosI64() ||
+          SignExtendI32() ||
+          ZeroExtendI32() ||
+          PopulationI64():
+        _bits(d, op);
       case StackArguments(:final outgoing):
         final incoming = outgoing == 0 && _framed;
         _relative(d, incoming ? frame : sp, incoming ? 16 : 0);

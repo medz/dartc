@@ -36,7 +36,7 @@ extension on _Builder {
       if (_enclosingContext case final area?) _bindContext(plan, area);
     }
     final plan = closures.plan(element);
-    if (element is! ConstructorElement &&
+    if (!_initializes(element) &&
         sources._declared(element.returnType) is _Functions) {
       closures.factory(element);
       final offset = _hasReceiver(element) || element is LocalFunctionElement

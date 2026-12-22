@@ -351,15 +351,14 @@ final class _Emitter(
     switch (op) {
       case CopyI64(:final value):
         _into(d, value);
-      case SignedI64ToF64(:final value):
-        a.intToFloat(d - _xmm, _read(value, _tmp));
-      case ConvertFloat(:final value, :final narrow):
-        final from = _read(value, _floatTemp) - _xmm;
-        a.sse(narrow ? .cvtsd2ss : .cvtss2sd, d - _xmm, from);
-      case SqrtF64(:final value):
-        a.sse(.sqrtsd, d - _xmm, _read(value, _floatTemp) - _xmm);
-      case BinaryF64():
-        _floating(d, op);
+      case SignedI64ToF64() ||
+          ConvertFloat() ||
+          SqrtF64() ||
+          RoundF64() ||
+          F64ToSignedI64() ||
+          LessF64() ||
+          BinaryF64():
+        _onDoubles(d, op);
       case RotateRightI64(:final value, :final bits):
         _into(d, value);
         a.shiftImmediate(.ror, d, bits);
@@ -383,10 +382,14 @@ final class _Emitter(
         _logic(d, left, right, .and);
       case ShiftLeftI64(:final left, :final right):
         _shiftLeft(d, left, right);
+      case ShiftRightByI64(:final left, :final right, :final signed):
+        _shiftByRegister(signed ? .sar : .shr, d, left, right);
       case SubI64(:final left, :final right):
         return _subtract(d, left, right);
       case MulI64(:final left, :final right):
         _multiply(d, left, right);
+      case MultiplyHighI64(:final left, :final right):
+        _multiplyHigh(d, left, right);
       case UnsignedDivideI64(:final left, :final right):
         _divide(d, left, right);
       case SubProductI64():
@@ -411,17 +414,7 @@ final class _Emitter(
         a.load(d, Memory(_read(address, _tmp)));
       case LoadReference(:final address, :final offset):
         a.load(d, _access(address, offset));
-      case SpinHint() ||
-          ReleaseWord() ||
-          LoadWord() ||
-          LoadAcquire32() ||
-          ProductF64() ||
-          CallAddress() ||
-          ResultLane() ||
-          CallDirect() ||
-          StoreWord() ||
-          ConstI64() ||
-          RetainReference():
+      default:
         throw StateError('Not a computed value: $op');
     }
     return false;

@@ -84,7 +84,7 @@ final class _Closures(final LibraryMir sources) {
       throw const _OutsideSlice();
     }
     final result = _CapturePlan(owner, literals, sources);
-    if (owner is ConstructorElement) {
+    if (owner is ConstructorElement && owner.isGenerative) {
       final source = sources._objects
           .of(owner.enclosingElement)
           .constructors[owner];

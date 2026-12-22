@@ -197,8 +197,14 @@ final class _Numbers(final MirFunction _body) {
       return n == null ? null : _Number(n);
     }
     return switch (op) {
-      IntAdd() || IntSubtract() || IntShiftLeft() when b == 0 => _Same(left),
-      IntAdd() when a == 0 => _Same(right),
+      IntAdd() ||
+      IntSubtract() ||
+      IntOr() ||
+      IntXor() ||
+      IntShiftLeft() ||
+      IntShiftRight() when b == 0 => _Same(left),
+      IntAdd() || IntOr() || IntXor() when a == 0 => _Same(right),
+      IntOr() when left == right => _Same(left),
       IntAdd() when b != null => switch (_ops[left]) {
         IntAdd(left: final x, right: final y) => switch (_literal(y)) {
           final c? => _WithNumber(x, b + c, IntAdd.new),
@@ -206,7 +212,10 @@ final class _Numbers(final MirFunction _body) {
         },
         _ => null,
       },
-      IntSubtract() || IntLess() || IntBelow() when left == right => _Number(0),
+      IntSubtract() ||
+      IntXor() ||
+      IntLess() ||
+      IntBelow() when left == right => _Number(0),
       IntMultiply() || IntQuotient() when b == 1 => _Same(left),
       IntMultiply() when a == 1 => _Same(right),
       IntMultiply() || IntAnd() when a == 0 || b == 0 => _Number(0),
@@ -232,6 +241,9 @@ final class _Numbers(final MirFunction _body) {
     IntSubtract() => a - b,
     IntMultiply() => a * b,
     IntAnd() => a & b,
+    IntOr() => a | b,
+    IntXor() => a ^ b,
+    IntShiftRight(:final signed) when b >= 0 => signed ? a >> b : a >>> b,
     // A count or divisor that its check refuses is never used.
     IntModulo() when b > 0 => a % b,
     IntQuotient() when b > 0 => a ~/ b,

@@ -6,6 +6,11 @@ sealed class ScalarOp() extends MirOp {
   ScalarOp withInputs(ValueId Function(ValueId) use) => switch (this) {
     IntLiteral() || NullLiteral() => this,
     IntToDouble o => IntToDouble(use(o.value)),
+    DoubleToInt o => DoubleToInt(use(o.value)),
+    DoubleRound o => DoubleRound(o.direction, use(o.value)),
+    DoubleToSingle o => DoubleToSingle(use(o.value)),
+    SingleToDouble o => SingleToDouble(use(o.value)),
+    BitCount o => BitCount(o.of, use(o.value)),
     DoubleSqrt o => DoubleSqrt(use(o.value)),
     IsNull o => IsNull(use(o.value)),
     NumericCall o => NumericCall(o.function, o.arguments.map(use)),
@@ -13,9 +18,17 @@ sealed class ScalarOp() extends MirOp {
     IntSubtract o => IntSubtract(use(o.left), use(o.right)),
     IntMultiply o => IntMultiply(use(o.left), use(o.right)),
     IntAnd o => IntAnd(use(o.left), use(o.right)),
+    IntOr o => IntOr(use(o.left), use(o.right)),
+    IntXor o => IntXor(use(o.left), use(o.right)),
+    IntMultiplyHigh o => IntMultiplyHigh(use(o.left), use(o.right)),
     IntModulo o => IntModulo(use(o.left), use(o.right)),
     IntQuotient o => IntQuotient(use(o.left), use(o.right)),
     IntShiftLeft o => IntShiftLeft(use(o.left), use(o.right)),
+    IntShiftRight o => IntShiftRight(
+      use(o.left),
+      use(o.right),
+      signed: o.signed,
+    ),
     IntLess o => IntLess(use(o.left), use(o.right)),
     IntBelow o => IntBelow(use(o.left), use(o.right)),
     WordEquals o => WordEquals(use(o.left), use(o.right)),
@@ -24,6 +37,7 @@ sealed class ScalarOp() extends MirOp {
       use(o.left),
       use(o.right),
     ),
+    DoubleLess o => DoubleLess(use(o.left), use(o.right), orEqual: o.orEqual),
     DoubleEquals o => DoubleEquals(use(o.left), use(o.right)),
     IntDoubleEquals o => IntDoubleEquals(use(o.left), use(o.right)),
   };
@@ -37,6 +51,30 @@ final class IntLiteral(final int value) extends ScalarOp;
 final class NullLiteral() extends ScalarOp;
 
 final class IntToDouble(final ValueId value) extends ScalarOp;
+
+/// Rounds toward zero. A result out of range is the nearest int, and a NaN
+/// gives any int.
+final class DoubleToInt(final ValueId value) extends ScalarOp;
+
+/// The nearest whole number in one [direction], with the sign of [value].
+final class DoubleRound(final Rounding direction, final ValueId value)
+    extends ScalarOp;
+
+/// The binary32 encoding of the nearest value, in the low 32 bits.
+final class DoubleToSingle(final ValueId value) extends ScalarOp;
+
+/// The value that the low 32 bits encode in binary32.
+final class SingleToDouble(final ValueId value) extends ScalarOp;
+
+enum CountedBits() {
+  leadingZeros,
+  trailingZeros,
+  ones,
+}
+
+/// A count of bits in the word, where all 64 can be zeros.
+final class BitCount(final CountedBits of, final ValueId value)
+    extends ScalarOp;
 
 final class NumericCall(final NumericFunction function, Iterable<ValueId> args)
     extends ScalarOp {
@@ -65,6 +103,13 @@ final class IntMultiply(super.left, super.right) extends BinaryWord;
 
 final class IntAnd(super.left, super.right) extends BinaryWord;
 
+final class IntOr(super.left, super.right) extends BinaryWord;
+
+final class IntXor(super.left, super.right) extends BinaryWord;
+
+/// The upper word of the product of two unsigned words.
+final class IntMultiplyHigh(super.left, super.right) extends BinaryWord;
+
 /// One operation of binary64 arithmetic, rounded to nearest.
 final class DoubleArithmetic(
   final FloatArithmetic operation,
@@ -75,18 +120,34 @@ final class DoubleArithmetic(
   Object get function => operation;
 }
 
+/// False if an operand is a NaN.
+final class DoubleLess(super.left, super.right, {final bool orEqual = false})
+    extends BinaryWord {
+  @override
+  Object get function => (DoubleLess, orEqual);
+}
+
 final class DoubleEquals(super.left, super.right) extends BinaryWord;
 
 final class IntDoubleEquals(super.left, super.right) extends BinaryWord;
 
-/// Euclidean remainder. The divisor has been proved strictly positive.
+/// Euclidean remainder. The divisor is an unsigned word other than zero.
 final class IntModulo(super.left, super.right) extends BinaryWord;
 
-/// Integer quotient rounded toward zero, with a strictly positive divisor.
+/// The signed left word divided by the right one, which is an unsigned word
+/// other than zero. The quotient is rounded toward zero.
 final class IntQuotient(super.left, super.right) extends BinaryWord;
 
 /// A checked, nonnegative count. Shifting out all bits yields zero.
 final class IntShiftLeft(super.left, super.right) extends BinaryWord;
+
+/// A checked, nonnegative count. Shifting out all bits leaves copies of the
+/// sign if [signed], and otherwise zero.
+final class IntShiftRight(super.left, super.right, {final bool signed = true})
+    extends BinaryWord {
+  @override
+  Object get function => (IntShiftRight, signed);
+}
 
 final class IntLess(super.left, super.right) extends BinaryWord;
 

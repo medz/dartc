@@ -147,6 +147,17 @@ extension on _Lowering {
     IntLiteral(:final value) => ConstI64(value),
     NullLiteral() => ConstI64(0),
     IntToDouble(:final value) => SignedI64ToF64(value),
+    DoubleToInt(:final value) => F64ToSignedI64(value),
+    DoubleRound(:final direction, :final value) => RoundF64(direction, value),
+    DoubleToSingle(:final value) => ZeroExtendI32(
+      _add(ConvertFloat(value, narrow: true)),
+    ),
+    SingleToDouble(:final value) => ConvertFloat(value, narrow: false),
+    BitCount(:final of, :final value) => switch (of) {
+      .leadingZeros => CountZerosI64(value),
+      .trailingZeros => CountZerosI64(value, trailing: true),
+      .ones => PopulationI64(value),
+    },
     DoubleSqrt(:final value) => SqrtF64(value),
     NumericCall() => _numericCall(op),
     IsNull(:final value) => EqualI64(value, _number(0)),
@@ -165,20 +176,52 @@ extension on _Lowering {
       _ => MulI64(left, right),
     },
     IntAnd() => AndI64(left, right),
+    IntOr() => OrI64(left, right),
+    IntXor() => XorI64(left, right),
+    IntMultiplyHigh() => MultiplyHighI64(left, right),
     IntModulo() => _modulo(left, right, _sourceBlock),
     IntQuotient() => _truncate(left, right, _sourceBlock),
-    IntShiftLeft() => SelectI64(
-      _add(SignedLessI64(right, _number(64))),
-      _add(ShiftLeftI64(left, right)),
-      _number(0),
-    ),
+    IntShiftLeft() =>
+      _countsBits(right)
+          ? ShiftLeftI64(left, right)
+          : SelectI64(
+              _add(SignedLessI64(right, _number(64))),
+              _add(ShiftLeftI64(left, right)),
+              _number(0),
+            ),
+    IntShiftRight(:final signed) => _shiftRight(left, right, signed: signed),
     WordEquals() => EqualI64(left, right),
     DoubleArithmetic(:final operation) => BinaryF64(operation, left, right),
+    DoubleLess(:final orEqual) => LessF64(left, right, orEqual: orEqual),
     DoubleEquals() => _equalDoubles(left, right),
     IntDoubleEquals() => _equalIntDouble(left, right),
     IntLess() => SignedLessI64(left, right),
     IntBelow() => UnsignedLessI64(left, right),
   };
+
+  /// Whether a count is below the number of bits in a word.
+  bool _countsBits(ValueId count) => switch (_sources[count]) {
+    IntLiteral(:final value) => value < 64,
+    IntAnd(:final right) => (_bounds.literal(right) ?? 64) < 64,
+    _ => false,
+  };
+
+  WordOp _shiftRight(ValueId value, ValueId count, {required bool signed}) {
+    if (_bounds.literal(count) case final n?) {
+      if (n == 0) return CopyI64(value);
+      if (n < 64) return ShiftRightI64(value, n, signed: signed);
+      return signed ? ShiftRightI64(value, 63, signed: true) : ConstI64(0);
+    }
+    if (_countsBits(count))
+      return ShiftRightByI64(value, count, signed: signed);
+    final inside = _add(SignedLessI64(count, _number(64)));
+    if (signed) {
+      final least = _add(SelectI64(inside, count, _number(63)));
+      return ShiftRightByI64(value, least, signed: true);
+    }
+    final shifted = _add(ShiftRightByI64(value, count, signed: false));
+    return SelectI64(inside, shifted, _number(0));
+  }
 
   /// The unsigned magnitude of the least int is representable as a word.
   /// Divide it before restoring the sign, as num.~/ requires.

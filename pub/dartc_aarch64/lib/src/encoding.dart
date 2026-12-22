@@ -5,7 +5,7 @@ library;
 import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart' show ProductMode;
-import 'package:dartc_ir/ssa.dart' show FloatArithmetic;
+import 'package:dartc_ir/ssa.dart' show FloatArithmetic, Rounding;
 
 /// Both emitters write instruction words in little-endian order.
 Uint8List instructionBytes(List<int> words) {
@@ -44,6 +44,16 @@ int convertFloat(int d, int n, {required bool narrow}) =>
     (narrow ? 0x1e624000 : 0x1e22c000) | (n - d0) << 5 | (d - d0);
 
 int sqrtDouble(int d, int n) => 0x1e61c000 | (n - d0) << 5 | (d - d0);
+int roundDouble(Rounding direction, int d, int n) =>
+    switch (direction) {
+      .down => 0x1e654000,
+      .up => 0x1e64c000,
+      .towardZero => 0x1e65c000,
+    } |
+    (n - d0) << 5 |
+    (d - d0);
+int doubleToSigned(int d, int n) => 0x9e780000 | (n - d0) << 5 | d;
+int compareDoubles(int n, int m) => 0x1e602000 | (m - d0) << 16 | (n - d0) << 5;
 int signedToDouble(int d, int n) => 0x9e620000 | n << 5 | (d - d0);
 
 int productDouble(ProductMode mode, int d, int n, int m, int a) {
@@ -105,6 +115,8 @@ int moveMask(int d, int mask) => Logic.orr.immediate(d, 31, mask);
 int shiftLeftRegister(int d, int n, int m) => 0x9ac02000 | m << 16 | n << 5 | d;
 int shiftRightRegister(int d, int n, int m) =>
     0x9ac02400 | m << 16 | n << 5 | d;
+int shiftRightSignedRegister(int d, int n, int m) =>
+    0x9ac02800 | m << 16 | n << 5 | d;
 int complement(int d, int n) => 0xaa2003e0 | n << 16 | d;
 
 /// An ADD or SUB shifted register with LSR instead of LSL.
@@ -116,6 +128,7 @@ int multiply(int d, int n, int m) => addProduct(d, n, m, zero);
 int addProduct(int d, int n, int m, int a) =>
     0x9b000000 | m << 16 | a << 10 | n << 5 | d;
 int divideUnsigned(int d, int n, int m) => 0x9ac00800 | m << 16 | n << 5 | d;
+int multiplyHigh(int d, int n, int m) => 0x9bc07c00 | m << 16 | n << 5 | d;
 int subtractProduct(int d, int n, int m, int a) =>
     0x9b008000 | m << 16 | a << 10 | n << 5 | d;
 int callRegister(int n) => 0xd63f0000 | n << 5;

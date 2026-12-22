@@ -34,6 +34,11 @@ extension on _Builder {
             : _call(method, node.argumentList);
     }
     final receiver = _receiver(target);
+    if (receiver.kind is _Memory) {
+      return _memoryCall(receiver, node.methodName.name, [
+        for (final a in _arguments(node.argumentList)) a.value,
+      ]);
+    }
     if (resolved?.library?.isInSdk ?? true) {
       if (_builtInCall(receiver, node) case final value?) return value;
     }
@@ -77,23 +82,9 @@ extension on _Builder {
         return _controlWatch(receiver.word, name);
       case _Value.nativeLibrary:
         return _libraryCall(receiver.word, node);
-      case _Value.integer || _Value.floating || _Numbers()
-          when name == 'remainder':
-        return _remainder(receiver, _arguments(list).single.value);
       default:
         return null;
     }
-  }
-
-  /// num.remainder keeps the sign of the receiver.
-  _Typed _remainder(_Typed left, _Typed right) {
-    if (left.kind != _Value.floating && right.kind != _Value.floating) {
-      throw const _OutsideSlice();
-    }
-    return .of(
-      _Value.floating,
-      _define(NumericCall(.remainder, [_asDouble(left), _asDouble(right)])),
-    );
   }
 
   _Typed _method(_Typed receiver, MethodInvocation call) {
@@ -138,7 +129,12 @@ extension on _Builder {
     List<_Argument> args, {
     bool dynamicCall = false,
   }) {
-    if (target is! ConstructorElement && !sources._supports(target)) {
+    final values = [receiver, for (final a in args) a.value];
+    if (target.isExternal) return _primitive(target.name!, values);
+    if (target.library.isDartCore && target.name == 'remainder') {
+      if (_floatingRemainder(values) case final result?) return result;
+    }
+    if (!_initializes(target) && !sources._supports(target)) {
       throw const _OutsideSlice();
     }
     return _staticCall(target, [

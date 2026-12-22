@@ -47,6 +47,10 @@ extension on LibraryMir {
       }
       return _objects.declared(type);
     }
+    if (_isPrimitive(type.element)) {
+      final memory = _MemoryType.named(type.element.name);
+      return memory == null ? null : _Memory(memory, nullable: nullable);
+    }
     return nullable ? null : _libraryKind(type);
   }
 
@@ -129,7 +133,7 @@ extension on LibraryMir {
   /// [Function execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12713-L12714)
   /// [Void](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22873-L22880)
   _Kind _resultOf(ExecutableElement e) {
-    if (e is ConstructorElement) return _Value.nothing;
+    if (_initializes(e)) return _Value.nothing;
     final kind = _declared(e.returnType);
     if (kind is _Functions) return _Functions([_closures.factory(e)]);
     if (kind == _Value.managed && entry == null) {
@@ -147,7 +151,7 @@ extension on LibraryMir {
     if (kind == _Value.integer || kind is _Instances) return kind;
     return entry != null &&
             kind != null &&
-            (kind is _ListOf || _representable(kind))
+            (kind is _ListOf || kind is _Memory || _representable(kind))
         ? kind
         : null;
   }
@@ -160,6 +164,7 @@ extension on LibraryMir {
     final scalar = kind.lanes.every((lane) => !lane.traced);
     return _representable(kind) && (scalar || entry != null) ||
             kind is _ListOf ||
+            kind is _Memory ||
             kind is _Record
         ? kind
         : null;
@@ -185,6 +190,7 @@ extension on LibraryMir {
       final kind when command =>
         _representable(kind) ||
             kind is _ListOf ||
+            kind is _Memory ||
             kind is _WeakHandle ||
             kind is _Functions,
       _Value.integer ||

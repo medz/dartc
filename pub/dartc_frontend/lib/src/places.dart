@@ -121,6 +121,7 @@ extension on _Builder {
         () => _readElement(kind, receiver.word, at),
         (value) => _writeElement(kind, receiver.word, at, value),
       ),
+      _Memory() => _unitPlace(receiver, at),
       _Bytes() => _bytePlace(kind, receiver, at),
       _Value.stringList => .readOnly(
         types.stringType,

@@ -62,7 +62,7 @@ final class _Builder(
   }
 
   bool get _void =>
-      element is ConstructorElement ||
+      _initializes(element) ||
       element.returnType is VoidType ||
       sources._discardsResult(element);
   _Breakable? _breakable;

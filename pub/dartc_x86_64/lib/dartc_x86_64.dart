@@ -231,6 +231,8 @@ final class X64Assembler() extends Assembler {
 
   void setBit(int d, int index) => _reg(0x0fab, index, d);
   void neg(int d) => _reg(0xf7, 3, d);
+  void complement(int d) => _reg(0xf7, 2, d);
+  void multiplyUnsigned(int m) => _reg(0xf7, 4, m);
   void divideUnsigned(int m) => _reg(0xf7, 6, m);
   int _dividend = -1, _extended = -1, _overflowTest = -1;
 

@@ -19,6 +19,9 @@ Set<Declaration> _wordResults(
     IntSubtract() ||
     IntMultiply() ||
     IntAnd() ||
+    IntOr() ||
+    IntXor() ||
+    IntShiftRight() ||
     IntShiftLeft() ||
     IntModulo() ||
     IntLess() ||

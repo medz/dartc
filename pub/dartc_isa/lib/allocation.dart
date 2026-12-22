@@ -252,6 +252,11 @@ base class RegisterAllocation(
     final bank = registers.division;
     if (bank == null) return;
     final (id, op) = defs[i];
+    if (op is MultiplyHighI64) {
+      _divides.add(position);
+      _hints[id] = bank.remainder;
+      return;
+    }
     final divisor = constants[(op as UnsignedDivideI64).right];
     if (divisor != null && divisor > 0 && divisor & (divisor - 1) == 0) return;
     _divides.add(position);
@@ -287,7 +292,7 @@ base class RegisterAllocation(
           }
         }
         if (needed(id, operation)) {
-          if (operation is UnsignedDivideI64) {
+          if (operation is UnsignedDivideI64 || operation is MultiplyHighI64) {
             _divide(block.definitions, i, position);
           }
           for (final value in operation.inputs.expand(_read)) {

@@ -28,7 +28,13 @@ int integerFrameBound(LirFunction body) {
 }
 
 bool _readsDoubles(WordOp op) =>
-    op is BinaryF64 || op is ProductF64 || op is SqrtF64 || op is ConvertFloat;
+    op is BinaryF64 ||
+    op is ProductF64 ||
+    op is SqrtF64 ||
+    op is RoundF64 ||
+    op is F64ToSignedI64 ||
+    op is LessF64 ||
+    op is ConvertFloat;
 
 bool _producesDouble(WordOp op) =>
     op is ProductF64 ||
@@ -37,5 +43,6 @@ bool _producesDouble(WordOp op) =>
     op is LoadF64 ||
     (op is CallAddress && (op.abi?.returnsDouble ?? false)) ||
     op is SqrtF64 ||
+    op is RoundF64 ||
     op is SignedI64ToF64 ||
     (op is CallDirect && op.signature.returnsDouble);

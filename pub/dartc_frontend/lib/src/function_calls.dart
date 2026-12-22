@@ -118,11 +118,13 @@ extension on _Builder {
     }
     return _selectTarget(kind.targets, function.word, (t) => t.tag, (t) {
       final target = t.element;
-      if (target is! ConstructorElement && !sources._supports(target)) {
+      if (!_initializes(target) && !sources._supports(target)) {
         throw const _OutsideSlice();
       }
       final bound = _bindArguments(target, args, dynamicCall: dynamicCall);
-      if (target is ConstructorElement) return _instantiate(target, bound);
+      if (target is ConstructorElement && target.isGenerative) {
+        return _instantiate(target, bound);
+      }
       final context = _contextKind(t);
       return _staticCall(target, [
         if (context != null)
@@ -213,6 +215,11 @@ extension on _Builder {
     }
     if (target.library.uri.toString() == 'dart:math') {
       if (_mathCall(target.name!, list) case final value?) return value;
+    }
+    if (_isPrimitive(target)) {
+      return _primitive(target.name!, [
+        for (final a in _arguments(list)) a.value,
+      ]);
     }
     if (!sources._supports(target)) throw const _OutsideSlice();
     return _staticCall(target, _bindArguments(target, _arguments(list)));
