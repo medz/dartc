@@ -9,6 +9,7 @@ void main() {
   group('controllers', _controllers);
   group('added', _added);
   group('broadcasts', _broadcasts);
+  group('abandoned', _abandoned);
   group('derived', _derived);
   group('subscriptions', _subscriptions);
 }
@@ -208,6 +209,24 @@ void _derived() {
         log('listening');
       }),
       ['listening', 'done'],
+    );
+  });
+}
+
+void _abandoned() {
+  test('hears once that nobody listens, even if it closes then', () {
+    expect(
+      run((log) {
+        late final StreamController<int> controller;
+        controller = StreamController.broadcast(
+          onCancel: () {
+            log('cancel');
+            controller.close();
+          },
+        );
+        controller.stream.listen(null).cancel();
+      }),
+      ['cancel'],
     );
   });
 }

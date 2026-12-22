@@ -89,8 +89,10 @@ base class _BroadcastController<T>(
 
   /// Tells that nobody listens any more, once an event has reached everyone.
   Future<void>? _leave() {
-    final canceled = _isListenedTo ? _runOnCancel() : null;
+    final wasListenedTo = _isListenedTo;
+    // The callback itself can close this or listen again.
     _isListenedTo = false;
+    final canceled = wasListenedTo ? _runOnCancel() : null;
     if (isClosed) _finishDone();
     return canceled;
   }
