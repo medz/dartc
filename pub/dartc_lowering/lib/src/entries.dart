@@ -58,9 +58,6 @@ extension on _Lowering {
           .word,
         );
     }
-    if (_area case final area? when area.target == call.target) {
-      return _constructIn(id, call, area);
-    }
     final bytes = _frames?[call.target] ?? 0;
     return _returned(
       id,

@@ -12,6 +12,33 @@ void main() {
   test('counters that move together are one', () => _counters(1, 1));
   test('counters with different steps stay apart', () => _counters(2, 2));
   test('an index that is a product is stepped', _products);
+  test('the last of two calls to itself becomes a loop', _lastCall);
+}
+
+/// `f(n) => n < 2 ? n : f(n - 1) + f(n - 2)`, which threads could divide.
+void _lastCall() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), IntLiteral(2)), (v(2), IntLess(v(0), v(1)))],
+      Branch(v(2), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [], Return(v(0))),
+    BasicBlock(b(2), [], [
+      (v(3), IntLiteral(-1)),
+      (v(4), IntAdd(v(0), v(3))),
+      (v(5), StaticCall(_sum, [v(4)])),
+      (v(6), IntLiteral(-2)),
+      (v(7), IntAdd(v(0), v(6))),
+      (v(8), StaticCall(_sum, [v(7)])),
+      (v(9), IntAdd(v(5), v(8))),
+    ], Return(v(9))),
+  ]).optimize();
+  int calls(MirFunction f) =>
+      f.indexDefinitions().values.whereType<StaticCall>().length;
+  expect((calls(f), calls(f.settleLoops())), (2, 1));
 }
 
 /// `for (i = 0; i < n; i++) list[i * n] = n * m;` multiplies once.

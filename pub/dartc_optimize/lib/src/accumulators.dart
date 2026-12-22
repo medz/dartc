@@ -1,10 +1,10 @@
 part of '../dartc_optimize.dart';
 
 /// Accumulate the addend of a returned recursive call before its back
-/// edge. Only eliminate recursion when every self call has this form.
-/// Addition wraps and is associative, so the order of effects is unchanged.
-MirFunction accumulateSums(MirFunction body) {
-  final recursive = _recursiveSums(body);
+/// edge. Addition wraps and is associative, so the order of effects is
+/// unchanged. Unless [some] calls may stay, recursion must end altogether.
+MirFunction accumulateSums(MirFunction body, {bool some = false}) {
+  final recursive = _recursiveSums(body, some: some);
   if (recursive == null) return body;
   var next = body.valueLimit;
   ValueId fresh() => ValueId(next++);
@@ -58,7 +58,10 @@ bool _makesFrameStorage(MirFunction body) => body.blocks.any(
 /// The blocks that return the sum of a value and a call to the function
 /// itself, with that value and the call's arguments. A block returns directly or by
 /// passing it to a block that only returns its parameter.
-Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
+Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(
+  MirFunction body, {
+  required bool some,
+}) {
   if (body.signature.returnsLanes || _makesFrameStorage(body)) return null;
   final self = body.declaration;
   final returning = _Returns(body);
@@ -96,19 +99,16 @@ Map<BlockId, (ValueId, List<ValueId>)>? _recursiveSums(MirFunction body) {
       }
     }
   }
-  return recursive.isEmpty || calls != recursive.length ? null : recursive;
+  return recursive.isEmpty || !some && calls != recursive.length
+      ? null
+      : recursive;
 }
 
 /// Every call to the function itself whose result it returns becomes a jump,
 /// which keeps the frame. Other calls to itself stay. No address borrowed
-/// from this frame may survive its reuse. A function of scalars alone keeps
-/// its calls, by which the thread planner measures it.
+/// from this frame may survive its reuse.
 MirFunction _walkTails(MirFunction body) {
-  if (body.signature.references.isEmpty ||
-      body.signature.returnsLanes ||
-      _makesFrameStorage(body)) {
-    return body;
-  }
+  if (body.signature.returnsLanes || _makesFrameStorage(body)) return body;
   final first = body.blocks.first;
   Transfer? again(BasicBlock<MirOp> b) =>
       switch ((b.definitions.lastOrNull, b.end)) {

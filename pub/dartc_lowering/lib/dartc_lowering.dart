@@ -6,16 +6,13 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
-part 'src/areas.dart';
 part 'src/arms.dart';
 part 'src/instance.dart';
 part 'src/integers.dart';
-part 'src/layers.dart';
 part 'src/negations.dart';
 part 'src/loads.dart';
 part 'src/fields.dart';
 part 'src/count_down.dart';
-part 'src/layer_sums.dart';
 part 'src/chains.dart';
 part 'src/regions.dart';
 part 'src/young.dart';
@@ -93,9 +90,6 @@ final class _Lowering(
   final LoweringPlan? inputs,
   final CEntry? entry,
 ) {
-  late final _area = _grants?.owners[function.declaration];
-  late final _grants = everyAllocation ? null : inputs?._grants;
-  late final ValueId _temporary;
   late var _next = function.valueLimit;
   late final _frames = everyAllocation ? null : inputs?._destinations;
   late final _result = _frames?[function.declaration] == null ? null : _fresh();
@@ -186,13 +180,7 @@ final class _Lowering(
   late var _nextBlock = function.blockLimit;
 
   LirFunction build() {
-    if (_grants?.builders[function.declaration] case final plan?) {
-      _layers(plan);
-    } else if (_grants?.sums[function.declaration] case final sum?) {
-      _layerSum(sum);
-    } else {
-      function.blocks.forEach(_block);
-    }
+    function.blocks.forEach(_block);
     for (final (at, id, parameters, definitions, end) in _cold.reversed) {
       _blocks.insert(
         at,
@@ -221,13 +209,6 @@ final class _Lowering(
 
   ValueId _bindingAddress() => _bindingBase ??= _add(DataAddress(bindingData));
 
-  // A complete replacement keeps no MIR labels or values.
-  List<ValueId> _entry(int count) {
-    _next = _nextBlock = 0;
-    _begin(_label(), [for (var i = 0; i < count; i++) _fresh()]);
-    return _segmentParameters;
-  }
-
   void _begin(BlockId id, List<ValueId> parameters) {
     _segment = id;
     _segmentParameters = parameters;
@@ -254,7 +235,7 @@ final class _Lowering(
     block.parameters.forEach(_keepPayload);
     _covered = _frames == null ? {..._youngIn[block.id]!} : {};
     _allocation = null;
-    final regions = everyAllocation || _area != null
+    final regions = everyAllocation
         ? const <int, int>{}
         : _regions[block.id] ?? const <int, int>{};
     _shares = everyAllocation || _frames != null || regions.isNotEmpty

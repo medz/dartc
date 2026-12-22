@@ -47,13 +47,17 @@ extension MirOptimization on MirFunction {
     final loops = constructInLoops(chainLoops(accumulateSums(branches)));
     final folded = foldIntegerLoops(loops, addShift);
     final live = folded.withBlocks(pruneScalars(folded.blocks));
-    return _sinkSums(_walkTails(_joinPaths(live).shortcutTransfers()));
+    final short = _joinPaths(live).shortcutTransfers();
+    // The thread planner measures a function of scalars alone by its calls.
+    return _sinkSums(signature.references.isEmpty ? short : _walkTails(short));
   }
 
-  /// Takes out of each loop what only the first iteration has to compute.
-  /// Threads divide the loops of [optimize], so this comes after that.
+  /// Turns the last of several calls to the function itself into a loop, and
+  /// takes out of each loop what only the first iteration has to compute.
+  /// Threads divide the calls and loops of [optimize], so this follows them.
   MirFunction settleLoops() {
-    final moved = _moveOut(this), stepped = _stepProducts(moved);
+    final turned = _walkTails(accumulateSums(this, some: true));
+    final stepped = _stepProducts(_moveOut(turned));
     return identical(stepped, this) ? this : _numberValues(stepped);
   }
 

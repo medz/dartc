@@ -132,14 +132,10 @@ final class CallInputs(
 }) {
   /// Keep only the facts lowering needs after the call graph is released.
   LoweringPlan finish() {
-    final destinations = frameBytes == 0 || closed.collecting.isEmpty
-        ? null
-        : _frameDestinations(this, frameBytes);
     return LoweringPlan._(
-      destinations,
-      destinations != null || closed.collecting.isEmpty
+      frameBytes == 0 || closed.collecting.isEmpty
           ? null
-          : _ConstructionGrants(this, closed),
+          : _frameDestinations(this, frameBytes),
       {
         for (final body in bodies)
           for (final block in body.blocks)
@@ -195,7 +191,6 @@ final class CallInputs(
 
 final class LoweringPlan._(
   final Map<Declaration, int>? _destinations,
-  final _ConstructionGrants? _grants,
   final Map<_Input, ({int maximum, bool fixed})> _lengths,
 ) {
   /// All storage for this closed command dies with its owning calls.
@@ -204,7 +199,7 @@ final class LoweringPlan._(
   /// The LIR of a private constructor may receive a destination.
   Map<Declaration, int>? arities(Map<Declaration, int>? source) {
     if (source == null) return null;
-    final extra = _destinations?.keys ?? _grants?.builders.keys;
+    final extra = _destinations?.keys;
     if (extra == null || extra.isEmpty) return source;
     return {...source, for (final id in extra) id: source[id]! + 1};
   }
