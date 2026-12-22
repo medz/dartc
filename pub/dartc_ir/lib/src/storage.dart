@@ -4,24 +4,6 @@ sealed class ByteListOp() extends MirOp {
   @override
   ByteListOp withInputs(ValueId Function(ValueId) use) => switch (this) {
     NewByteList o => NewByteList(o.classTag, use(o.length)),
-    ScanBytes o => ScanBytes(
-      use(o.list),
-      use(o.start),
-      use(o.length),
-      o.binary,
-    ),
-    CountZeroBytes o => CountZeroBytes(
-      use(o.list),
-      use(o.start),
-      use(o.length),
-    ),
-    FillBits o => FillBits(
-      use(o.list),
-      use(o.start),
-      use(o.last),
-      use(o.step),
-      o.bit,
-    ),
     ReadByte o => ReadByte(use(o.list), use(o.index)),
     WriteByte o => WriteByte(use(o.list), use(o.index), use(o.value)),
   };
@@ -31,10 +13,8 @@ sealed class ByteListOp() extends MirOp {
     NewByteList(:final classTag) => .allocation([
       (tag: classTag, fields: 0, stride: 1),
     ]),
-    ScanBytes() ||
-    CountZeroBytes() ||
     ReadByte() => const Effects(reads: [.bytes]),
-    FillBits() || WriteByte() => const Effects(writes: [.bytes], result: .none),
+    WriteByte() => const Effects(writes: [.bytes], result: .none),
   };
 }
 
@@ -42,32 +22,6 @@ sealed class ByteListOp() extends MirOp {
 /// allocation fits the address space, including the header and padding.
 final class NewByteList(final int classTag, final ValueId length)
     extends ByteListOp;
-
-/// First zero at or after start. Stop at length, leaving a start
-/// already beyond the end unchanged.
-final class ScanBytes(
-  final ValueId list,
-  final ValueId start,
-  final ValueId length,
-  final bool binary,
-) extends ByteListOp;
-
-/// Count zeros from an in-bounds index through the last binary byte.
-final class CountZeroBytes(
-  final ValueId list,
-  final ValueId start,
-  final ValueId length,
-) extends ByteListOp;
-
-/// Write a constant bit at each index of an in-bounds progression in
-/// a private binary list. A zero stride repeats the same store forever.
-final class FillBits(
-  final ValueId list,
-  final ValueId start,
-  final ValueId last,
-  final ValueId step,
-  final int bit,
-) extends ByteListOp;
 
 /// Index checks precede access. Stores truncate to the low byte.
 final class ReadByte(final ValueId list, final ValueId index)

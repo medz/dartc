@@ -19,7 +19,6 @@ part 'src/young.dart';
 part 'src/bytes.dart';
 part 'src/cells.dart';
 part 'src/arrays.dart';
-part 'src/bits.dart';
 part 'src/arguments.dart';
 part 'src/spans.dart';
 part 'src/suspension.dart';
@@ -132,7 +131,6 @@ final class _Lowering(
     for (final op in _sources.values.whereType<StringUnit>()) op.value,
   };
   late final _addressed = _arraysToAddress(function);
-  late final _packed = _bitArrays(function);
   late final _lastFields = _lastReads(function);
   late List<(ValueId, WordOp)> _definitions;
   ValueId? _bindingBase, _heapBase;

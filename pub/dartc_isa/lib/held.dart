@@ -128,6 +128,15 @@ WordOp _reading(
     AndI64(:final left, :final right) => AndI64(word(left), word(right)),
     OrI64(:final left, :final right) => OrI64(word(left), word(right)),
     XorI64(:final left, :final right) => XorI64(word(left), word(right)),
+    EqualI64(:final left, :final right) => EqualI64(word(left), word(right)),
+    SignedLessI64(:final left, :final right) => SignedLessI64(
+      word(left),
+      word(right),
+    ),
+    UnsignedLessI64(:final left, :final right) => UnsignedLessI64(
+      word(left),
+      word(right),
+    ),
     _ => op,
   };
 }

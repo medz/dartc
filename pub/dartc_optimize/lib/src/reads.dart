@@ -33,10 +33,9 @@ MirFunction _shareReads(MirFunction body) {
       }
     }
   }
-  final shared = identical(entered, body) && aliases.isEmpty
+  return identical(entered, body) && aliases.isEmpty
       ? body
       : _substitute(entered, const {}, entered.valueLimit, aliases: aliases);
-  return _simplifyIndexChecks(shared);
 }
 
 /// A loop's header runs whenever the loop is entered. What it reads from

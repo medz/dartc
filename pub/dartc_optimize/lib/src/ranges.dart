@@ -44,6 +44,40 @@ MirFunction _decideRanges(MirFunction body) {
   return body.withBlocks(pruneScalars(live.toList()));
 }
 
+/// Drop scalars that nothing uses. Returns, branches and arguments
+/// on every outgoing edge are uses, including those on back edges.
+List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
+  final tests = <ValueId, MirOp>{}, pending = <ValueId>[];
+  for (final b in blocks) {
+    for (final (v, op) in b.definitions) {
+      if (op is ScalarOp) {
+        tests[v] = op;
+      } else {
+        pending.addAll(op.inputs);
+      }
+    }
+    if (b.end case Return(:final value)) pending.add(value);
+    if (b.end case Branch(:final condition)) pending.add(condition);
+    for (final e in b.end.edges) {
+      pending.addAll(e.arguments);
+    }
+  }
+  while (pending.isNotEmpty) {
+    final op = tests.remove(pending.removeLast());
+    if (op != null) pending.addAll(op.inputs);
+  }
+  return [
+    for (final b in blocks)
+      BasicBlock(
+        b.id,
+        b.parameters,
+        b.definitions.where((d) => !tests.containsKey(d.$1)),
+        b.end,
+        cold: b.cold,
+      ),
+  ];
+}
+
 /// Where control stands in a block. An edge out of it also knows how the test
 /// at the end of the block came out.
 enum _Stage() {

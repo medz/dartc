@@ -11,12 +11,7 @@ part 'src/cells.dart';
 part 'src/chain_loops.dart';
 part 'src/constructions.dart';
 part 'src/boolean_returns.dart';
-part 'src/bounds.dart';
-part 'src/scans.dart';
-part 'src/counts.dart';
 part 'src/motion.dart';
-part 'src/multiples.dart';
-part 'src/strides.dart';
 part 'src/reads.dart';
 part 'src/string_outputs.dart';
 part 'src/string_slices.dart';
@@ -43,7 +38,7 @@ extension MirOptimization on MirFunction {
         _foldLocalValues(_mergeCounters(_shareReads(_numberValues(this)))),
       ),
     );
-    final branches = _foldBooleanReturns(_byteLoops(_decideRanges(locals)));
+    final branches = _foldBooleanReturns(_decideRanges(locals));
     final loops = constructInLoops(chainLoops(accumulateSums(branches)));
     final folded = foldIntegerLoops(loops, addShift);
     final live = folded.withBlocks(pruneScalars(folded.blocks));
@@ -160,35 +155,6 @@ bool _selectable(BasicBlock<MirOp> block) => switch (block.definitions) {
     id == right,
   _ => false,
 };
-
-MirFunction _byteLoops(MirFunction body) {
-  for (final b in body.blocks) {
-    for (final (_, op) in b.definitions) {
-      if (op is NewByteList) return optimizeByteLoops(body);
-    }
-  }
-  return body;
-}
-
-/// Only the result is needed in production. [onIntermediate] observes
-/// the graphs after checking indices, filling, scanning and counting.
-/// Counting changes the exit, so the last two passes both inspect the
-/// join before counting.
-MirFunction optimizeByteLoops(
-  MirFunction body, {
-  void Function(MirFunction)? onIntermediate,
-}) {
-  body = _simplifyIndexChecks(body);
-  onIntermediate?.call(body);
-  body = _fillBitRuns(body);
-  onIntermediate?.call(body);
-  body = _scanByteRuns(body);
-  onIntermediate?.call(body);
-  final graph = _LoopGraph(body);
-  body = _countZeroSuffixes(graph);
-  onIntermediate?.call(body);
-  return _reduceProductWrites(graph, body);
-}
 
 Map<ValueId, int> _useCounts(MirFunction body) {
   final counts = <ValueId, int>{};
