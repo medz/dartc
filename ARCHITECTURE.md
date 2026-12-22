@@ -555,13 +555,20 @@ doubles therefore use untraced words and Booleans use one byte each. All
 other elements are general values. Unused capacity is null, and
 `removeLast` clears the slot it leaves, so storage never keeps a removed
 element alive. Appending to a full list doubles its capacity and adds one.
-The copies of any number of appends stay below twice that number.
+The copies of any number of appends stay below twice that number. A
+[runtime service](pub/dartc_runtime/lib/src/heap.dart) allocates the new
+storage, copies the old elements as one block and clears only the rest.
+
+The collector never moves an object. A loop therefore computes the address
+of a list's first element [once](pub/dartc_lowering/lib/src/arrays.dart),
+while the storage itself stays a root.
 
 The front end knows the exact element type of each list expression. A list
 crosses calls, fields, captures and other lists only at that type. A write
 through a [covariant](https://github.com/medz/dartc/issues/226) type and a
 list as an [`Object`, `dynamic` or nullable value](https://github.com/medz/dartc/issues/420)
-are refused. A local `bool` list that is only indexed keeps its
+are refused. So are a choice between lists of different types and a
+constant list that a nested function reads. A local `bool` list that is only indexed keeps its
 [private storage](pub/dartc_frontend/lib/src/bytes.dart) and needs no list
 object. [Measurements and controls](bench/list_operations.md)
 
@@ -662,6 +669,12 @@ A String never changes, so one read of its [length](pub/dartc_optimize/lib/src/r
 serves everything it dominates, and a read in a loop's header moves before
 the loop. A check that repeats the loop's own test against that length
 disappears.
+
+Loop variables that start equal and take equal steps
+[are one variable](pub/dartc_optimize/lib/src/pressure.dart), such as the
+length of a list built by one append per trip and the counter. A sum used in
+one other block is computed there, so no register holds it across the calls
+in between.
 
 Lowering [counts](pub/dartc_lowering/lib/src/count_down.dart) a counter
 that only steps by one below an invariant bound down to zero. On AArch64
@@ -985,8 +998,11 @@ describes instruction fetch in aligned 16-byte blocks.
 
 x64 processors also deliver decoded instructions by the 64-byte line. A short
 loop that crosses into a second line took twice as long on two generations of
-EPYC. The emitter reports each innermost loop of at most one line, and
-[assembly](pub/dartc_object/lib/src/placement.dart) lets a function wait until
+EPYC. The emitter reports each innermost loop of at most one line. A short
+function without a loop or a frame counts as one, since it runs within its
+caller's. With a branch across two lines such a function made its caller's
+loop 18% slower on EPYC 9V74.
+[Assembly](pub/dartc_object/lib/src/placement.dart) lets a function wait until
 a position keeps its loops whole. Padding is the last resort. Text with such a
 loop starts on a line.
 
