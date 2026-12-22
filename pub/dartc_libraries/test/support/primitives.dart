@@ -20,6 +20,7 @@ final class Storage<E>._(final List<Object?> _slots) {
       _slots.setRange(at, at + count, source._slots, start);
 
   void clear(int start, int end) => _slots.fillRange(start, end, null);
+  void release() => _slots.fillRange(0, length, null);
 }
 
 /// Only the compiler makes one.
@@ -273,6 +274,23 @@ final class Ephemeron<K extends Object, V extends Object>._(
 }
 
 /// The VM does not tell, so every question may follow a collection.
+/// The target keeps its release, so the bytes can go with that.
+final class Release implements Finalizable {
+  final NativeFinalizer _finalizer;
+  bool isDue = true;
+
+  Release(Object target, int callback, int token, int size)
+    : _finalizer = NativeFinalizer(Pointer.fromAddress(callback)) {
+    final bytes = Pointer<Void>.fromAddress(token);
+    _finalizer.attach(this, bytes, detach: this, externalSize: size);
+  }
+
+  void cancel() {
+    _finalizer.detach(this);
+    isDue = false;
+  }
+}
+
 var _collections = 0;
 int collections() => ++_collections;
 
