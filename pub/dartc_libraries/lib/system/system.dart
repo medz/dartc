@@ -6,6 +6,7 @@ library;
 
 import 'dart:convert';
 import 'dart:ffi' hide Size;
+import 'dart:math' show max, min;
 
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/system/c_string.dart';
@@ -16,13 +17,18 @@ part 'environment.dart';
 part 'errors.dart';
 part 'file_status.dart';
 part 'files.dart';
+part 'interfaces.dart';
 part 'linux.dart';
 part 'macos.dart';
 part 'machine.dart';
+part 'messages.dart';
+part 'name_packets.dart';
+part 'names.dart';
 part 'polling.dart';
 part 'processes.dart';
 part 'random.dart';
 part 'signals.dart';
+part 'sockets.dart';
 part 'terminal.dart';
 part 'time_zone.dart';
 part 'zone_file.dart';

@@ -210,3 +210,107 @@ external int _posixSpawnattrSetsigmask(int attributes, int signals);
 
 @Native<UnsignedInt>(symbol: 'mach_task_self_')
 external final int _ownTask;
+
+@Native<Int Function(Int, Int, Int)>(symbol: 'socket')
+external int _socket(int family, int type, int protocol);
+
+@Native<Int Function(Int, IntPtr, UnsignedInt)>(symbol: 'connect')
+external int _connect(int socket, int address, int size);
+
+@Native<Int Function(Int, IntPtr, UnsignedInt)>(symbol: 'bind')
+external int _bind(int socket, int address, int size);
+
+@Native<Int Function(Int, Int)>(symbol: 'listen')
+external int _listen(int socket, int backlog);
+
+@Native<Int Function(Int, IntPtr, IntPtr)>(symbol: 'accept')
+external int _accept(int socket, int address, int size);
+
+@Native<Int Function(Int, IntPtr, IntPtr)>(symbol: 'getsockname')
+external int _getsockname(int socket, int address, int size);
+
+@Native<Int Function(Int, IntPtr, IntPtr)>(symbol: 'getpeername')
+external int _getpeername(int socket, int address, int size);
+
+@Native<Int Function(Int, Int, Int, IntPtr, UnsignedInt)>(symbol: 'setsockopt')
+external int _setsockopt(
+  int socket,
+  int level,
+  int option,
+  int value,
+  int size,
+);
+
+@Native<Int Function(Int, Int, Int, IntPtr, IntPtr)>(symbol: 'getsockopt')
+external int _getsockopt(
+  int socket,
+  int level,
+  int option,
+  int value,
+  int size,
+);
+
+@Native<Int Function(Int, Int)>(symbol: 'shutdown')
+external int _shutdown(int socket, int how);
+
+@Native<IntPtr Function(Int, IntPtr, IntPtr, Int, IntPtr, UnsignedInt)>(
+  symbol: 'sendto',
+)
+external int _sendto(
+  int socket,
+  int bytes,
+  int count,
+  int flags,
+  int address,
+  int size,
+);
+
+@Native<IntPtr Function(Int, IntPtr, IntPtr, Int, IntPtr, IntPtr)>(
+  symbol: 'recvfrom',
+)
+external int _recvfrom(
+  int socket,
+  int bytes,
+  int count,
+  int flags,
+  int address,
+  int size,
+);
+
+@Native<IntPtr Function(Int, IntPtr, Int)>(symbol: 'sendmsg')
+external int _sendmsg(int socket, int message, int flags);
+
+@Native<IntPtr Function(Int, IntPtr, Int)>(symbol: 'recvmsg')
+external int _recvmsg(int socket, int message, int flags);
+
+@Native<Int Function(IntPtr)>(symbol: 'getifaddrs')
+external int _getifaddrs(int first);
+
+@Native<Void Function(IntPtr)>(symbol: 'freeifaddrs')
+external void _freeifaddrs(int first);
+
+@Native<UnsignedInt Function(IntPtr)>(symbol: 'if_nametoindex')
+external int _ifNametoindex(int name);
+
+@Native<
+  Int32 Function(IntPtr, Uint32, Uint32, IntPtr, Uint16, Uint16, IntPtr, IntPtr)
+>(symbol: 'DNSServiceQueryRecord')
+external int _dnsServiceQueryRecord(
+  int reference,
+  int flags,
+  int interface,
+  int name,
+  int type,
+  int kind,
+  int callback,
+  int context,
+);
+
+@Native<Int Function(IntPtr)>(symbol: 'DNSServiceRefSockFD')
+external int _dnsServiceRefSockFD(int reference);
+
+@Native<Int32 Function(IntPtr)>(symbol: 'DNSServiceProcessResult')
+external int _dnsServiceProcessResult(int reference);
+
+@Native<Void Function(IntPtr)>(symbol: 'DNSServiceRefDeallocate')
+external void _dnsServiceRefDeallocate(int reference);

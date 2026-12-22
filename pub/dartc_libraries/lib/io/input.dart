@@ -3,18 +3,19 @@ part of 'io.dart';
 /// The most that one read gives.
 const _blockSize = 65536;
 
+/// Where reads put their bytes, before those get a list of their size.
+final _block = Bytes(_blockSize);
+
 /// Reads up to [most] bytes of what [file] has now. Gives an error code if it
 /// has none or fails, and no bytes at the end.
 (Uint8List, int) _readBlock(int file, [int most = _blockSize]) {
-  final bytes = Bytes(most);
-  final length = readFile(file, bytes, 0, most);
-  if (length <= 0) return (Uint8List(0), length);
-  // A small part must not keep the whole block.
-  final block = length > most >> 1
-      ? bytes
-      : (Bytes(length)..copy(0, bytes, 0, length));
-  return (listOf(block, length) as Uint8List, length);
+  final length = readFile(file, _block, 0, min(most, _blockSize));
+  return (_listOf(_block, max(0, length)), length);
 }
+
+/// A list of the first [length] bytes of [bytes].
+Uint8List _listOf(Bytes bytes, int length) =>
+    listOf(Bytes(length)..copy(0, bytes, 0, length), length) as Uint8List;
 
 /// What is left of [file], but no more than [most] bytes if that is not null.
 /// Closes the file at the end.

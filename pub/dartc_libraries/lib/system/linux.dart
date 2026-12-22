@@ -43,6 +43,20 @@ abstract final class _Call() {
   static int get readLinkAt => isArm64 ? 78 : 267;
   static int get changeDirectory => isArm64 ? 49 : 80;
   static int get pipe => isArm64 ? 59 : 293;
+  static int get socket => isArm64 ? 198 : 41;
+  static int get connect => isArm64 ? 203 : 42;
+  static int get accept => isArm64 ? 242 : 288;
+  static int get bind => isArm64 ? 200 : 49;
+  static int get listen => isArm64 ? 201 : 50;
+  static int get socketName => isArm64 ? 204 : 51;
+  static int get peerName => isArm64 ? 205 : 52;
+  static int get setSocketOption => isArm64 ? 208 : 54;
+  static int get getSocketOption => isArm64 ? 209 : 55;
+  static int get shutdown => isArm64 ? 210 : 48;
+  static int get sendTo => isArm64 ? 206 : 44;
+  static int get receiveFrom => isArm64 ? 207 : 45;
+  static int get sendMessage => isArm64 ? 211 : 46;
+  static int get receiveMessage => isArm64 ? 212 : 47;
   static int get readDirectory => isArm64 ? 61 : 217;
 }
 

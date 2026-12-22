@@ -11,6 +11,7 @@ abstract final class ErrorCode() {
   static const isDirectory = 21;
   static const outOfRange = 34;
   static int get again => isMacOS ? 35 : 11;
+  static int get aborted => isMacOS ? 53 : 103;
   static int get inProgress => isMacOS ? 36 : 115;
   static int get tooManyLinks => isMacOS ? 62 : 40;
 }

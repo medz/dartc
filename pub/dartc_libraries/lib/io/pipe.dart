@@ -44,6 +44,6 @@ final class _ReadPipe(final _Input _input)
   );
 }
 
-final class _WritePipe(int file) extends _IOSink implements WritePipe {
-  this : super(_Output(() => Future.value(file), ''), utf8);
+final class _WritePipe(final int _file) extends _IOSink implements WritePipe {
+  this : super(_Output(() => Future.value(_file), ''), utf8);
 }

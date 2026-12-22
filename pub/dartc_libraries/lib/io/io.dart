@@ -15,13 +15,14 @@ import 'package:dartc_libraries/system/poller.dart';
 import 'package:dartc_libraries/system/system.dart' hide sleep;
 import 'package:dartc_libraries/system/system.dart'
     as system
-    show sleep, environment;
+    show environment, remoteAddress, sendMessage, sleep;
 import 'package:dartc_libraries/primitives.dart' as system show isMacOS;
 
 export 'dart:typed_data' show BytesBuilder;
 
 part 'addresses.dart';
 part 'common.dart';
+part 'connecting.dart';
 part 'datagrams.dart';
 part 'directory.dart';
 part 'entities.dart';
@@ -43,6 +44,10 @@ part 'random_access.dart';
 part 'secure_sockets.dart';
 part 'signal.dart';
 part 'sink.dart';
+part 'server_sockets.dart';
+part 'socket.dart';
+part 'socket_events.dart';
+part 'socket_messages.dart';
 part 'sockets.dart';
 part 'stdio.dart';
 part 'synchronous_socket.dart';

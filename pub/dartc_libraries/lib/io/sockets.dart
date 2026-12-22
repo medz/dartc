@@ -1,39 +1,5 @@
 part of 'io.dart';
 
-abstract interface class RawServerSocket() implements Stream<RawSocket> {
-  external static Future<RawServerSocket> bind(
-    address,
-    int port, {
-    int backlog = 0,
-    bool v6Only = false,
-    bool shared = false,
-  });
-  int get port;
-  InternetAddress get address;
-  Future<RawServerSocket> close();
-}
-
-abstract interface class ServerSocket() implements _ServerSocketBase<Socket> {
-  external static Future<ServerSocket> bind(
-    address,
-    int port, {
-    int backlog = 0,
-    bool v6Only = false,
-    bool shared = false,
-  });
-  int get port;
-  InternetAddress get address;
-  Future<ServerSocket> close();
-
-  external static Future<ServerSocket> _bind(
-    address,
-    int port,
-    int backlog,
-    bool v6Only,
-    bool shared,
-  );
-}
-
 /// The directions in which a socket works.
 final class const SocketDirection._(final String _name) {
   static const receive = SocketDirection._('receive');
@@ -53,20 +19,32 @@ final class const SocketOption._(final String _name) {
   String toString() => 'SocketOption.$_name';
 }
 
-final class RawSocketOption {
-  const new(this.level, this.option, this.value);
-  external factory fromInt(int level, int option, int value);
-  external factory fromBool(int level, int option, bool value);
-  final int level;
-  final int option;
-  final Uint8List value;
-  external static int get levelSocket;
-  external static int get levelIPv4;
-  external static int get IPv4MulticastInterface;
-  external static int get levelIPv6;
-  external static int get IPv6MulticastInterface;
-  external static int get levelTcp;
-  external static int get levelUdp;
+/// An option as `setsockopt` and `getsockopt` take it.
+final class const RawSocketOption(
+  final int level,
+  final int option,
+
+  /// The value to set, or room for the one to get.
+  final Uint8List value,
+) {
+  /// An option that is an `int` of C.
+  factory fromInt(int level, int option, int value) =>
+      ._(level, option, Bytes(4)..set32(0, value));
+
+  factory fromBool(int level, int option, bool value) =>
+      .fromInt(level, option, value ? 1 : 0);
+
+  new _(int level, int option, Bytes value)
+    : this(level, option, listOf(value, value.length) as Uint8List);
+
+  static int get levelSocket => SocketLevel.socket;
+  static int get levelIPv4 => SocketLevel.ipv4;
+  static int get IPv4MulticastInterface => SocketOptionCode.multicastInterface;
+  static int get levelIPv6 => SocketLevel.ipv6;
+  static int get IPv6MulticastInterface =>
+      SocketOptionCode.ipv6MulticastInterface;
+  static int get levelTcp => SocketLevel.tcp;
+  static int get levelUdp => SocketLevel.udp;
 }
 
 /// What happened to a socket.
@@ -94,26 +72,48 @@ final class ConnectionTask<S>._(
   void cancel() => _onCancel();
 }
 
+/// A connection that tells when there is something to do, and does nothing by
+/// itself.
 abstract interface class RawSocket() implements Stream<RawSocketEvent> {
+  /// Whether the stream tells about something to read, and about its end.
   abstract bool readEventsEnabled;
+
+  /// Whether the stream tells once when the socket takes bytes.
   abstract bool writeEventsEnabled;
-  external static Future<RawSocket> connect(
+
+  /// Connects to [host], a name or an [InternetAddress].
+  static Future<RawSocket> connect(
     host,
     int port, {
     sourceAddress,
     int sourcePort = 0,
     Duration? timeout,
-  });
-  external static Future<ConnectionTask<RawSocket>> startConnect(
+  }) => _Connecting(host, port, sourceAddress, sourcePort, timeout).result;
+
+  /// Like [connect], for those who may give up.
+  static Future<ConnectionTask<RawSocket>> startConnect(
     host,
     int port, {
     sourceAddress,
     int sourcePort = 0,
-  });
+  }) async {
+    final attempt = _Connecting(host, port, sourceAddress, sourcePort, null);
+    return ConnectionTask._(attempt.result, attempt.cancel);
+  }
+
+  /// How many bytes can be read.
   int available();
+
+  /// Up to [len] bytes, or null if there are none.
   Uint8List? read([int? len]);
+
+  /// Like [read], with what else came with the bytes.
   SocketMessage? readMessage([int? count]);
+
+  /// Writes [count] bytes from [offset], and gives how many the system took.
   int write(List<int> buffer, [int offset = 0, int? count]);
+
+  /// Like [write], with [controlMessages].
   int sendMessage(
     List<SocketControlMessage> controlMessages,
     List<int> data, [
@@ -124,51 +124,104 @@ abstract interface class RawSocket() implements Stream<RawSocketEvent> {
   int get remotePort;
   InternetAddress get address;
   InternetAddress get remoteAddress;
+
+  /// Ends the connection. What was received and not read is lost.
   Future<RawSocket> close();
+
+  /// Ends the connection in one direction.
   void shutdown(SocketDirection direction);
+
+  /// Whether the system took the [option].
   bool setOption(SocketOption option, bool enabled);
   Uint8List getRawOption(RawSocketOption option);
   void setRawOption(RawSocketOption option);
 }
 
+/// A connection: a stream of what the other side sends, and a sink for it.
 abstract interface class Socket() implements Stream<Uint8List>, IOSink {
-  external static Future<Socket> connect(
+  /// Connects to [host], a name or an [InternetAddress].
+  static Future<Socket> connect(
     host,
     int port, {
     sourceAddress,
     int sourcePort = 0,
     Duration? timeout,
-  });
-  external static Future<ConnectionTask<Socket>> startConnect(
-    host,
-    int port, {
-    sourceAddress,
-    int sourcePort = 0,
-  });
-  external static Future<Socket> _connect(
-    host,
-    int port,
-    sourceAddress,
-    int sourcePort,
-    Duration? timeout,
-  );
-  external static Future<ConnectionTask<Socket>> _startConnect(
-    host,
-    int port,
-    sourceAddress,
-    int sourcePort,
-  );
+  }) => switch (IOOverrides.current) {
+    null => _connect(host, port, sourceAddress, sourcePort, timeout),
+    final overrides => overrides.socketConnect(
+      host,
+      port,
+      sourceAddress: sourceAddress,
+      sourcePort: sourcePort,
+      timeout: timeout,
+    ),
+  };
 
+  /// Like [connect], for those who may give up.
+  static Future<ConnectionTask<Socket>> startConnect(
+    host,
+    int port, {
+    sourceAddress,
+    int sourcePort = 0,
+  }) => switch (IOOverrides.current) {
+    null => _startConnect(host, port, sourceAddress, sourcePort),
+    final overrides => overrides.socketStartConnect(
+      host,
+      port,
+      sourceAddress: sourceAddress,
+      sourcePort: sourcePort,
+    ),
+  };
+
+  static Future<Socket> _connect(
+    host,
+    int port,
+    sourceAddress,
+    int sourcePort,
+    Duration? timeout,
+  ) => RawSocket.connect(
+    host,
+    port,
+    sourceAddress: sourceAddress,
+    sourcePort: sourcePort,
+    timeout: timeout,
+  ).then(_Socket.new);
+
+  static Future<ConnectionTask<Socket>> _startConnect(
+    host,
+    int port,
+    sourceAddress,
+    int sourcePort,
+  ) async {
+    final task = await RawSocket.startConnect(
+      host,
+      port,
+      sourceAddress: sourceAddress,
+      sourcePort: sourcePort,
+    );
+    return ConnectionTask._(task.socket.then(_Socket.new), task.cancel);
+  }
+
+  /// Ends the connection in both directions. What was not written is lost.
   void destroy();
+
+  /// Whether the system took the [option].
   bool setOption(SocketOption option, bool enabled);
   Uint8List getRawOption(RawSocketOption option);
   void setRawOption(RawSocketOption option);
+
+  /// Not supported, since the other side cannot be told an error.
+  @override
   void addError(Object error, [StackTrace? stackTrace]);
   int get port;
   int get remotePort;
   InternetAddress get address;
   InternetAddress get remoteAddress;
+
+  /// Ends the direction to the other side, once it has all.
+  @override
   Future close();
+  @override
   Future get done;
 }
 
@@ -195,11 +248,4 @@ class SocketException implements IOException {
     if (address != null) ', address = ${address!.host}',
     if (port != null) ', port = $port',
   ].join();
-}
-
-abstract interface class _ServerSocketBase<T extends Socket>()
-    implements Stream<T> {
-  int get port;
-  InternetAddress get address;
-  Future<_ServerSocketBase<T>> close();
 }

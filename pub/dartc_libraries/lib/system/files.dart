@@ -242,18 +242,33 @@ const _pollIn = 1;
 const _pollOut = 4;
 
 /// Waits until [file] can be read or written, for descriptors that do not wait
-/// themselves.
-void waitForFile(int file, {required bool forWriting}) => _waitForAny(
-  Bytes(8)
-    ..set32(0, file)
-    ..set16(4, forWriting ? _pollOut : _pollIn),
-);
+/// themselves. Waits no longer than [most] nanoseconds unless it is negative.
+void waitForFile(int file, {required bool forWriting, int most = -1}) =>
+    _waitForAny(
+      Bytes(8)
+        ..set32(0, file)
+        ..set16(4, forWriting ? _pollOut : _pollIn),
+      most,
+    );
 
 /// Waits for one of [entries]. Each is a `struct pollfd` with the file, the
 /// events to wait for and those that happened.
-void _waitForAny(Bytes entries) {
+void _waitForAny(Bytes entries, [int most = -1]) {
   final count = entries.length >> 3;
-  isMacOS
-      ? _poll(addressOf(entries), count, -1)
-      : systemCall(_Call.poll, addressOf(entries), count, 0, 0);
+  if (isMacOS) {
+    // Milliseconds, of which a part counts as a whole.
+    final left = most < 0 ? -1 : (most + 999999) ~/ 1000000;
+    _poll(addressOf(entries), count, left);
+    return;
+  }
+  final time = Bytes(16)
+    ..set64(0, most ~/ 1000000000)
+    ..set64(8, most % 1000000000);
+  systemCall(
+    _Call.poll,
+    addressOf(entries),
+    count,
+    most < 0 ? 0 : addressOf(time),
+    0,
+  );
 }
