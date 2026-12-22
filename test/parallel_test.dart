@@ -186,6 +186,39 @@ void main() {
     }
   });
 
+  test('independent sums share the work wherever they stand', () async {
+    const sum = '1954913424';
+    for (final (options, serial) in policies) {
+      final program = await build(
+        'test/parallel/contexts.dart',
+        options: options,
+      );
+      for (final MapEntry(key: name, value: lines) in {
+        'widened': ['[$sum]'],
+        'prefixes': ['match 1', 'false'],
+        'iterated': ['move 2', sum],
+        'literal':
+            ['if', 'move 2', 'move 1', 'move 0', 'last'] + ['[$sum, 1, 0, 0]'],
+        'keys': ['{1}', '{1, 2}', sum],
+        'text': ['text 1', 'text 2', '<1>$sum <2>'],
+        'drawn': [sum, 'true'],
+        'thrown': [sum, 'true', 'text 3', '<3>'],
+        'yielded': ['step', sum],
+        'awaited': ['caller', 'finally', sum],
+        'streamed': ['step', sum, 'finally'],
+        'zoned': ['> turn', '> $sum', '> next', '> timer'],
+        'ordered': ['between', sum],
+      }.entries) {
+        await observe(
+          program,
+          '${lines.join('\n')}\n',
+          args: [name, '24000000'],
+          serial: serial || name == 'ordered',
+        );
+      }
+    }
+  });
+
   test('every kind of counted loop runs on a worker', () async {
     for (final (options, serial) in policies) {
       final program = await build(
