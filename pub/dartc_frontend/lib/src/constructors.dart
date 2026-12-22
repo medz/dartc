@@ -48,6 +48,7 @@ extension on _Builder {
 
   /// An object that holds references is traced, so it lives on the heap.
   _Typed _newObject(_Class cls) {
+    objects.created.add(cls);
     sources.layouts[cls.tag] = (strong: cls.references, weak: null);
     return .of(
       cls.type,
@@ -124,9 +125,9 @@ extension on _Builder {
   /// A field that is neither initialized here nor [given] by the constructor
   /// starts as null, which a fresh object holds only in its traced words.
   void _initializeFields(_Class cls, Set<FieldElement?> given) {
-    for (final group in cls.members.whereType<FieldDeclaration>().where(
-      (g) => !g.isStatic,
-    )) {
+    for (final group in [
+      ...?cls.source?.members,
+    ].whereType<FieldDeclaration>().where((g) => !g.isStatic)) {
       for (final v in group.fields.variables) {
         final field = v.declaredFragment!.element as FieldElement;
         if (v.initializer case final init?) {

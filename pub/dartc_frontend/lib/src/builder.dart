@@ -45,6 +45,16 @@ final class _Builder(
   /// The innermost node being built, where a refusal stops.
   AstNode? at;
 
+  /// Whether the body depends on which classes the program creates.
+  bool open = false;
+
+  /// The classes that an object of any type can have. More of them can turn
+  /// up while other bodies are built, and then this one is built again.
+  Iterable<_Class> get _possible {
+    open = true;
+    return objects.possible;
+  }
+
   Declaration request(ExecutableElement target, List<_Kind> types) {
     final id = sources._request(target, types);
     if (at case final at?) sources.uses.putIfAbsent(id, () => at);
@@ -136,9 +146,8 @@ final class _Builder(
     }
     if (_hasReceiver(element)) {
       _this = values.first;
-      if ((_this.kind as _Instances).classes.any(
-        (c) => objects.finalizable(c.element),
-      )) {
+      if (_this.kind case _Instances(:final classes)
+          when classes.any((c) => objects.finalizable(c.element))) {
         (_retained ??= []).add(null);
       }
     }

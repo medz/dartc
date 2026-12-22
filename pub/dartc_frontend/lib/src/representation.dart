@@ -39,6 +39,7 @@ extension on LibraryMir {
       return nullable ? _Value.optionalString : _Value.string;
     }
     if (_objects.classes.containsKey(type.element)) {
+      if (_admitsText(type)) return _Value.managed;
       if (type.typeArguments.isNotEmpty) return null;
       final base = type.element.supertype;
       if (!nullable && (_ffi(base, 'Struct') || _ffi(base, 'Union'))) {
@@ -48,6 +49,13 @@ extension on LibraryMir {
     }
     return nullable ? null : _libraryKind(type);
   }
+
+  /// Whether a String is a value of the class type [type], as of Pattern.
+  bool _admitsText(InterfaceType type) =>
+      type.element.library.isDartCore &&
+      type.element.library.typeProvider.stringType.element.allSupertypes.any(
+        (t) => t.element == type.element,
+      );
 
   _Kind? _libraryKind(InterfaceType type) {
     if (_ffi(type, 'Pointer')) {
@@ -187,8 +195,7 @@ extension on LibraryMir {
       _Value.managed => e.returnType is VoidType || e is MethodElement,
       _ => false,
     };
-    return (command || !e.library.isInSdk) &&
-        e.typeParameters.isEmpty &&
+    return e.typeParameters.isEmpty &&
         (resultUnused || result()) &&
         e.formalParameters.every(parameter);
   }
@@ -207,7 +214,7 @@ extension on LibraryMir {
 
   /// The first parameter without a representation, or the whole function [e].
   AstNode _signatureFault(ExecutableElement e) {
-    final node = _nodes[e]!;
+    final node = _declarations.functions[e]!;
     return node.functionExpression.parameters!.parameters
             .where((p) => _declared(p.declaredFragment!.element.type) == null)
             .firstOrNull ??

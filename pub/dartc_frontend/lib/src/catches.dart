@@ -187,7 +187,7 @@ extension on _Builder {
     if (_binding(target) && _catchBits != 0) {
       sources.caughtGetters.add(declarationOf(target));
     }
-    final bits = target.library.isInSdk || _binding(target) ? 0 : _catchBits;
+    final bits = _binding(target) ? 0 : _catchBits;
     final call = bits == 0 || sources._nonthrowingLeaf(target)
         ? _define(
             StaticCall(request(target, types), words, signature: signature),

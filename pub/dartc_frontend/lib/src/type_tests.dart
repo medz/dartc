@@ -172,7 +172,7 @@ extension on _Builder {
       if (fits(provider.doubleType)) tags.floating,
       if (fits(provider.boolType)) tags.boolean,
       if (fits(provider.stringType)) ...[tags.narrow, tags.wide],
-      for (final c in objects.classes.values)
+      for (final c in _possible)
         if (fits(c.element.thisType)) c.tag,
     ];
     final tag = _define(ValueTag(value, tags));

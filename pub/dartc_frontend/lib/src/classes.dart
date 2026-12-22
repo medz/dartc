@@ -1,5 +1,33 @@
 part of '../dartc_frontend.dart';
 
+/// The types of dart:core whose values are no objects with fields.
+const _ownKinds = {
+  'Object',
+  'Null',
+  'num',
+  'int',
+  'double',
+  'bool',
+  'String',
+  'Function',
+  'Record',
+  'List',
+  'Symbol',
+  'Invocation',
+  'WeakReference',
+  'Expando',
+  'Finalizer',
+};
+
+bool _hasOwnKind(InterfaceElement element) =>
+    element.library.isDartCore && _ownKinds.contains(element.name) ||
+    '${element.library.uri}' == 'dart:ffi' ||
+    _isPrimitive(element);
+
+bool _isPrimitive(Element? element) =>
+    element?.library?.uri.toString() ==
+    'package:dartc_libraries/primitives.dart';
+
 /// The concrete classes a reference can denote, and whether it can be null.
 /// Construction supplies a singleton, a conditional takes the union, and calls
 /// carry that evidence. A reference of unknown origin can denote every class
@@ -27,11 +55,12 @@ final class _Instances(
 
 final class _Class(
   final InterfaceElement element,
-  final List<ClassMember> members,
   final int tag,
-  final _Objects objects, [
-  final ClassNamePart? namePart,
-]) {
+  final _Objects objects,
+) {
+  /// Known once the library of the class has been read.
+  _ClassSource? get source => objects.sources._declarations.classes[element];
+
   late final type = _Instances([this]);
 
   /// The first slot of each field. A field takes one word for each lane.
@@ -48,9 +77,9 @@ final class _Class(
         if (lane.traced) slot + i,
   ];
   late final constructors = {
-    for (final c in members.whereType<ConstructorDeclaration>())
+    for (final c in [...?source?.members].whereType<ConstructorDeclaration>())
       c.declaredFragment!.element: (body: c.body, initializers: c.initializers),
-    if (namePart case final PrimaryConstructorDeclaration c)
+    if (source?.namePart case final PrimaryConstructorDeclaration c)
       c.declaredFragment!.element: (
         body: c.body?.body,
         initializers: c.body?.initializers ?? const <ConstructorInitializer>[],
@@ -103,31 +132,38 @@ final class _Objects(final LibraryMir sources) {
 
   late final classes = _classes();
 
+  /// The classes of the program come first, so their tags do not depend on
+  /// the libraries it uses.
   Map<InterfaceElement, _Class> _classes() {
-    final declarations = sources.units.expand((u) => u.declarations);
-    final types = <InterfaceElement, _Class>{};
-    for (final node in declarations.whereType<ClassDeclaration>()) {
-      final element = node.declaredFragment!.element;
-      types[element] = _Class(
-        element,
-        node.body.members,
-        types.length,
-        this,
-        node.namePart,
-      );
-    }
-    for (final node in declarations.whereType<EnumDeclaration>()) {
-      final element = node.declaredFragment!.element;
-      types[element] = _Class(element, node.body.members, types.length, this);
-    }
-    return types;
+    final own = {
+      for (final unit in sources.units) unit.declaredFragment!.element,
+    };
+    final elements = [
+      for (final library in own) ...library.classes,
+      for (final library in own) ...library.enums,
+      for (final library in sources._declarations.standard) ...[
+        ...library.classes.where((c) => !_hasOwnKind(c)),
+        ...library.enums,
+      ],
+    ];
+    return {
+      for (final (tag, element) in elements.indexed)
+        element: _Class(element, tag, this),
+    };
   }
 
-  late final methods = {
-    for (final c in classes.values)
-      for (final m in c.members.whereType<MethodDeclaration>())
-        m.declaredFragment!.element: m,
-  };
+  /// The classes of the objects that the program can make.
+  final created = <_Class>{};
+
+  /// The classes of the program, and those of the libraries that it creates
+  /// as far as is known.
+  Iterable<_Class> get possible => classes.values.where(
+    (c) => !_isStandard(c.element) || created.contains(c),
+  );
+
+  bool _isStandard(InterfaceElement element) =>
+      sources._declarations.standard.contains(element.library);
+
   final _symbols = <(String, String), int>{};
   int symbol(String name, LibraryElement library) => _symbols.putIfAbsent((
     name.startsWith('_') ? '${library.uri}' : '',
@@ -168,12 +204,7 @@ final class _Objects(final LibraryMir sources) {
 
   _Class of(InterfaceElement element) {
     if (sources.entry != null && element.thisType.isDartCoreObject) {
-      return _root ??= _Class(
-        element,
-        const [],
-        sources._tag(heap: true),
-        this,
-      );
+      return _root ??= _Class(element, sources._tag(heap: true), this);
     }
     return classes[element] ?? (throw const _OutsideSlice());
   }

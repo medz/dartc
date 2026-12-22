@@ -80,6 +80,9 @@ final class _Closures(final LibraryMir sources) {
   /// is refused, since its target would need an owner for each constructor.
   /// [Execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4473-L4511)
   _CapturePlan plan(ExecutableElement owner) => _plans.putIfAbsent(owner, () {
+    if (!sources._declarations.complete(owner.library)) {
+      throw const _OutsideSlice();
+    }
     final result = _CapturePlan(owner, literals, sources);
     if (owner is ConstructorElement) {
       final source = sources._objects
@@ -88,7 +91,7 @@ final class _Closures(final LibraryMir sources) {
       for (final node in [...?source?.initializers, ?source?.body]) {
         node.accept(result);
       }
-    } else if (!owner.library.isInSdk) {
+    } else {
       sources._bodyOf(owner)?.accept(result);
     }
     return result;

@@ -103,6 +103,7 @@ final class ObjectPlan(
   bool simplifies = true,
   ({int resident, int? maximum}) parallel = (resident: 0, maximum: 0),
   TopLevelFunctionElement? entry,
+  StandardSources? standard,
   bool? verifiesSsa,
   final bool collectsAlways = false,
 }) {
@@ -124,6 +125,7 @@ final class ObjectPlan(
     _foreign = _ForeignTypes(target, _code._assets);
     _mir = LibraryMir(
       units,
+      standard: standard,
       foreign: _foreign,
       entry: entry,
       signatures: _code._signatures,

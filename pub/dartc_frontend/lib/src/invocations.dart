@@ -178,8 +178,7 @@ extension on _Builder {
       if (member(type.element) != null) throw const _OutsideSlice();
     }
     final selected = <_Class>[];
-    for (final c
-        in kind is _Instances ? kind.classes : objects.classes.values) {
+    for (final c in kind is _Instances ? kind.classes : _possible) {
       if (c.element case ClassElement(isAbstract: true)) continue;
       if (member(c.element) != null) {
         selected.add(c);
@@ -235,7 +234,7 @@ extension on _Builder {
 
     return _dispatch(
       _dynamicTargets(receiver, method),
-      (c) => method(c.element)!,
+      (c) => method(c)!,
       (m, self) => _applies(m, node)
           ? _callMember(m, self, args, dynamicCall: true)
           : _missing(m, self, name, args),
@@ -261,7 +260,7 @@ extension on _Builder {
 
     return _dispatch(
       _dynamicTargets(receiver, field),
-      (c) => field(c.element)!,
+      (c) => field(c)!,
       (accessor, self) => accessor is PropertyAccessorElement
           ? _access(accessor, self, value)
           : _missing(accessor, self, name, [

@@ -112,13 +112,13 @@ extension on _Builder {
     });
   }
 
-  ExecutableElement _lookupMethod(_Class c, MethodInvocation call) {
+  ExecutableElement _lookupMethod(InterfaceElement c, MethodInvocation call) {
     final name = call.methodName.name, library = element.library;
     if (call.methodName.element case final MethodElement m
         when call.target is SuperExpression) {
       return m;
     }
-    final target = c.element.lookUpConcreteMethod(name, library);
+    final target = c.lookUpConcreteMethod(name, library);
     if (target != null &&
         (!executable ||
             call.methodName.element != null ||
@@ -126,10 +126,10 @@ extension on _Builder {
       return target;
     }
     if (target == null &&
-        c.element.lookUpGetter(name: name, library: library) != null) {
+        c.lookUpGetter(name: name, library: library) != null) {
       throw const _OutsideSlice();
     }
-    return c.element.lookUpConcreteMethod('noSuchMethod', library) ??
+    return c.lookUpConcreteMethod('noSuchMethod', library) ??
         (throw const _OutsideSlice());
   }
 
@@ -160,14 +160,24 @@ extension on _Builder {
   /// Class-tag tests partition receivers without repeating argument effects.
   _Typed _dispatch(
     _Typed receiver,
-    ExecutableElement Function(_Class) lookup,
+    ExecutableElement Function(InterfaceElement) lookup,
     _Typed Function(ExecutableElement target, _Typed self) emit,
   ) {
     final kind = receiver.kind;
+    if (kind case final _Numbers numbers when !numbers.none) {
+      return _perNumber(
+        receiver,
+        numbers,
+        (single) => _dispatch(single, lookup, emit),
+      );
+    }
+    if (_coreType(kind) case final core?) {
+      return emit(lookup(core.element).baseElement, receiver);
+    }
     // A null receiver reached through dynamic needs noSuchMethod.
     if (kind is! _Instances || kind.nullable) throw const _OutsideSlice();
     final classes = kind.classes;
-    final targets = [for (final c in classes) lookup(c).baseElement];
+    final targets = [for (final c in classes) lookup(c.element).baseElement];
     return _selectByTag(
       targets.length,
       () => _define(ClassTag(receiver.word)),
@@ -216,8 +226,8 @@ extension on _Builder {
       (c) {
         if (source is SuperExpression) return resolved;
         final member = value == null
-            ? c.element.lookUpGetter(name: name, library: library)
-            : c.element.lookUpSetter(name: name, library: library);
+            ? c.lookUpGetter(name: name, library: library)
+            : c.lookUpSetter(name: name, library: library);
         return member ?? (throw const _OutsideSlice());
       },
       (target, self) => _access(target as PropertyAccessorElement, self, value),

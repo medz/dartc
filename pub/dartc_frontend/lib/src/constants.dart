@@ -50,6 +50,7 @@ extension on LibraryMir {
     final owner = field.enclosingElement as EnumElement;
     final cls = _objects.of(owner);
     if (cls.fields.isNotEmpty) throw const _OutsideSlice();
+    _objects.created.add(cls);
     return _constants.add(cls.tag, [_bits(owner.constants.indexOf(field))]);
   }
 
@@ -113,6 +114,7 @@ extension on LibraryMir {
   }
 
   _Word _instanceData(_Class c, DartObject value) {
+    _objects.created.add(c);
     final fields = <_Word>[];
     final names = <String>{};
     for (final field in c.fields.keys) {

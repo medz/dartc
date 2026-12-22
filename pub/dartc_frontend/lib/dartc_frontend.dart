@@ -85,6 +85,7 @@ bool _hasReceiver(ExecutableElement e) =>
 /// specialization enters the queue once, including refused bodies.
 final class LibraryMir(
   final Iterable<CompilationUnit> units, {
+  final StandardSources? standard,
   final TopLevelFunctionElement? entry,
   final ForeignTypes? foreign,
   final Map<Declaration, int>? signatures,
@@ -188,6 +189,9 @@ final class LibraryMir(
   final _generalCalls = <Declaration, (Declaration, int)>{};
   int get _domainSize => _generalClasses.length + _generalScalars.length;
 
+  /// The bodies built last that depend on the classes the program creates.
+  final _open = <Declaration>{};
+
   /// Dispatchers cover the general classes once the queue is empty. A
   /// dispatcher can request bodies that make more classes general, which
   /// only happens finitely often, so building them again ends.
@@ -195,15 +199,30 @@ final class LibraryMir(
     Set<ExecutableElement> exports = const {},
   ]) async* {
     final dispatchers = <Declaration>{};
+    final open = <Declaration, _OpenBody>{};
     while (true) {
       while (_pending.isNotEmpty) {
         final (id, types) = _pending.removeFirst();
         final element = declarations[id]!;
+        await _declarations.read(element.library);
+        final known = _objects.created.length;
         final body = _build(element, id, types, exports.contains(element));
-        if (body == null) continue;
-        dispatchers.addAll(body.callees.where(_generalCalls.containsKey));
-        yield body;
+        dispatchers.addAll([
+          ...?body?.callees.where(_generalCalls.containsKey),
+        ]);
+        if (_open.remove(id)) {
+          open[id] = (types: types, created: known, body: body);
+        } else if (body != null) {
+          yield body;
+        }
       }
+      open.removeWhere((id, last) {
+        if (last.created == _objects.created.length) return false;
+        refusals.remove(id);
+        _pending.add((id, last.types));
+        return true;
+      });
+      if (_pending.isNotEmpty) continue;
       final domain = _domainSize, needed = dispatchers.length;
       final built = [for (final id in dispatchers) ?_dispatcher(id)];
       for (final body in built) {
@@ -213,6 +232,7 @@ final class LibraryMir(
           domain == _domainSize &&
           needed == dispatchers.length) {
         yield* Stream.fromIterable(built);
+        yield* Stream.fromIterable(open.values.map((o) => o.body).nonNulls);
         yield* Stream.fromIterable(_listGrowth.map(_growth));
         for (final action in _callbacks.values) {
           if (action.listener) yield action.sender();
@@ -297,29 +317,13 @@ final class LibraryMir(
 
   late final _objects = _Objects(this);
   late final _closures = _Closures(this);
-  late final _userFunctions = _functions(units).toList();
+  late final _declarations = _Declarations(units, standard);
   final guarded = <Declaration>{};
 
   /// The getters of variables that some try statement reads.
   final caughtGetters = <Declaration>{};
-  late final initializers = {
-    for (final MapEntry(key: variable, value: node) in _variables.entries)
-      if (variable is TopLevelVariableElement &&
-          !variable.isConst &&
-          _int(variable.type))
-        if (node.initializer case final init?)
-          declarationOf(variable.getter!): BindingInitializer(variable, init),
-  };
-  late final _variables = {
-    for (final unit in units)
-      for (final group
-          in unit.declarations.whereType<TopLevelVariableDeclaration>())
-        for (final v in group.variables.variables)
-          v.declaredFragment!.element: v,
-  };
-  late final _nodes = {
-    for (final n in _userFunctions) n.declaredFragment!.element: n,
-  };
+  Map<Declaration, BindingInitializer> get initializers =>
+      _declarations.initializers;
 
   MirFunction? _build(
     ExecutableElement element,
@@ -329,6 +333,20 @@ final class LibraryMir(
   ) {
     final builder = _Builder(element, this);
     builder._callback = _callbacks[id];
+    try {
+      return _buildWith(builder, id, types, exported);
+    } finally {
+      if (builder.open) _open.add(id);
+    }
+  }
+
+  MirFunction? _buildWith(
+    _Builder builder,
+    Declaration id,
+    List<_Kind> types,
+    bool exported,
+  ) {
+    final element = builder.element;
     MirFunction function;
     try {
       if (element
@@ -337,7 +355,7 @@ final class LibraryMir(
             variable: final TopLevelVariableElement variable,
           )
           when _int(variable.type)) {
-        final init = _variables[variable]?.initializer;
+        final init = _declarations.variables[variable]?.initializer;
         if (init == null) return null;
         final getter = declarationOf(variable.getter!);
         final binding = initializers[getter];
@@ -393,8 +411,9 @@ final class LibraryMir(
   /// it also runs initializers and a superconstructor.
   FunctionBody? _bodyOf(ExecutableElement e) => switch (e) {
     LocalFunctionElement() => _closures.literals[e]?.body,
-    _ when e.enclosingElement is InterfaceElement => _objects.methods[e]?.body,
-    _ => _nodes[e]?.functionExpression.body,
+    _ when e.enclosingElement is InterfaceElement =>
+      _declarations.methods[e]?.body,
+    _ => _declarations.functions[e]?.functionExpression.body,
   };
 
   final _nonthrowingLeaves = <ExecutableElement, bool>{};
@@ -485,10 +504,9 @@ final class LibraryMir(
       return true;
     },
   );
-
-  static Iterable<FunctionDeclaration> _functions(
-    Iterable<CompilationUnit> units,
-  ) => units.expand((u) => u.declarations.whereType<FunctionDeclaration>());
 }
+
+/// A body built when the program was known to create so many classes.
+typedef _OpenBody = ({List<_Kind> types, int created, MirFunction? body});
 
 final class const _OutsideSlice() implements Exception;
