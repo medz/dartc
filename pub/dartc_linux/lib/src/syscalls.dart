@@ -8,6 +8,7 @@ Fragment? linuxLeaf(ElfMachine machine, String name, String label) {
     'linux.exchange' => _atomic(machine, tryLock: false),
     'linux.clone' => _clone(machine),
     'memcpy' => _bytes(machine, fill: false),
+    'memmove' => _bytes(machine, fill: false, overlap: true),
     'memset' => _bytes(machine, fill: true),
     _ => _syscalls[name]?.body(machine),
   };
