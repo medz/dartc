@@ -52,7 +52,7 @@ extension on _Builder {
           throw const _OutsideSlice();
         }
         final made = scope.resolve(type.returnType) as InterfaceType;
-        return _code(_constructor(e, made.typeArguments));
+        return _code(_Routine(e, made.typeArguments));
       case ast.FunctionReference(:final function, :final typeArgumentTypes):
         return _instantiated(_expression(function), typeArgumentTypes ?? []);
       case ImplicitCallReference(

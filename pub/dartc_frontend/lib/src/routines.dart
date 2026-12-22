@@ -130,7 +130,7 @@ String _functionKey(FunctionType type, List<TypeParameterElement> outer) {
   final bounds = type.typeParameters.map(
     (p) => switch (p.bound) {
       final limit? => _typeKey(limit, bound),
-      null => '',
+      null => 'Object?',
     },
   );
   final parameters = type.formalParameters.map(

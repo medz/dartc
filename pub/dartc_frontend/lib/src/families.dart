@@ -203,10 +203,12 @@ extension on _Builder {
     };
   }
 
-  /// Calls a [value] that no static type says is a function.
+  /// Calls a [value] that no static type says is a function. Only a method
+  /// `call` answers, never a getter.
+  /// [Function expression invocation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13596-L13641)
   _Typed _callValue(
     _Typed value,
     List<_Argument> args, [
     List<DartType>? types,
-  ]) => _dynamicSend(value, _message(.method, 'call', types), args);
+  ]) => _dynamicSend(value, _message(.call, 'call', types), args);
 }

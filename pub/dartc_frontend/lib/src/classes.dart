@@ -209,7 +209,7 @@ final class _Class(
     final handler = this.handler;
     if (promised == null ||
         handler == null ||
-        (promised is MethodElement) != (access == .method)) {
+        (promised is MethodElement) != (access == .method || access == .call)) {
       return null;
     }
     final e = promised.baseElement;
@@ -251,7 +251,7 @@ final class _Class(
   static ExecutableElement? _declared(InterfaceElement e, _Message message) {
     final (:access, :name, :library, types: _) = message;
     final found = switch (access) {
-      .method => e.getMethod(name),
+      .method || .call => e.getMethod(name),
       .getter => e.getGetter(name),
       .setter => e.getSetter(name),
     };

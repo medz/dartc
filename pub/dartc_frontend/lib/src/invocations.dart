@@ -4,6 +4,9 @@ enum _Access() {
   method,
   getter,
   setter,
+
+  /// A call of the object itself, which has the method `call` or nothing.
+  call,
 }
 
 String _symbolText(SymbolLiteral node) {
@@ -45,7 +48,9 @@ extension on _Builder {
     final fields = {for (final f in cls.fields.keys) f.name: f};
     final symbol = access == .setter ? '$name=' : name;
     final invocation = _newObject(cls, {
-      fields['_access']!: _number(access.index),
+      fields['_access']!: _number(
+        access == .call ? _Access.method.index : access.index,
+      ),
       fields['memberName']!: _symbol(symbol, from),
       fields['typeArguments']!: _objectList(provider.typeType, [
         for (final t in types) sources._typeObject(t, library),

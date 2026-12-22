@@ -81,7 +81,7 @@ extension on _Builder {
     final name = node.methodName.name, list = node.argumentList;
     switch (receiver.kind) {
       case _Functions() when name == 'call':
-        final type = node.target!.staticType!;
+        final type = _targetOf(node)!.staticType!;
         return _callFunction(
           receiver,
           _arguments(list),

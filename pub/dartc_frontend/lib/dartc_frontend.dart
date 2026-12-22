@@ -414,7 +414,8 @@ final class LibraryMir(
           when _nonlocal(variable) || variable.isLate) {
         return builder.accessor(id, types, variable);
       }
-      if (element is ConstructorElement && !element.isFactory) {
+      if (element is ConstructorElement &&
+          (!element.isFactory || element.redirectedConstructor != null)) {
         function = routine.isBody
             ? builder.constructorBody(id, types)
             : builder.constructor(id, types);

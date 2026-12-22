@@ -46,7 +46,7 @@ extension on _Builder {
       final args = [for (final a in _arguments(list)) a.value];
       return _newMemory(type, c.name, args);
     }
-    final target = _constructor(c, [
+    final target = _Routine(c, [
       for (final t in (node.staticType as InterfaceType).typeArguments)
         scope.resolve(t),
     ]);
@@ -59,29 +59,27 @@ extension on _Builder {
         prefix is PrefixElement && !prefix.fragments.any((f) => f.isDeferred);
   }
 
-  /// What a call of [c] for a class with [arguments] runs. A redirecting factory
-  /// hands its arguments on, and the defaults are those of its target.
+  /// The constructor that a redirecting factory hands its arguments to.
   /// [Redirecting factories](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4738-L4751)
-  _Routine _constructor(ConstructorElement c, List<DartType> arguments) {
-    while (c.isFactory) {
-      final next = c.redirectedConstructor;
-      if (next == null) break;
-      final target = substitute(
-        next.returnType,
-        c.enclosingElement.typeParameters,
-        arguments,
-      );
-      arguments = (target as InterfaceType).typeArguments;
-      c = next.baseElement;
-    }
-    return _Routine(c, arguments);
-  }
+  _Routine _redirection(_Routine factory, ConstructorElement next) => _Routine(
+    next.baseElement,
+    (factory.resolve(next.returnType) as InterfaceType).typeArguments,
+  );
 
   /// Direct calls and constructor tear-offs build the same object. A small
   /// one is built where it is wanted.
   _Typed _instantiate(_Routine target, List<_Typed> args) {
     final c = target.element as ConstructorElement;
-    if (c.isFactory) return _staticCall(target, args);
+    if (c.isFactory) {
+      final next = c.redirectedConstructor;
+      if (next == null) return _staticCall(target, args);
+      final to = _redirection(target, next);
+      final passed = [
+        for (final (i, p) in c.formalParameters.indexed)
+          (name: p.isNamed ? p.name : null, value: args[i]),
+      ];
+      return _instantiate(to, _bindArguments(to, passed));
+    }
     if (c.enclosingElement case ClassElement(isDartCoreObject: true)) {
       return _newObject(
         objects.at(target.returnType as InterfaceType),
@@ -96,8 +94,12 @@ extension on _Builder {
   /// Builds the function that [_instantiate] calls.
   MirFunction constructor(Declaration id, List<_Kind> types) {
     final values = _begin(types);
-    final count = element.formalParameters.length;
-    _exit(_createObject(routine, values.sublist(0, count)));
+    final args = values.sublist(0, element.formalParameters.length);
+    _exit(
+      (element as ConstructorElement).isFactory
+          ? _instantiate(routine, args)
+          : _createObject(routine, args),
+    );
     return _finish(id);
   }
 

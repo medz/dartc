@@ -119,9 +119,23 @@ extension on _Builder {
     return sources._specializes(formal) ? checked : _as(checked, formal);
   }
 
-  /// The constant a missing optional parameter takes.
-  _Typed _default(FormalParameterElement p) =>
-      p.hasDefaultValue ? _constant(p.computeConstantValue()) : _null;
+  /// The constant a missing optional parameter takes. That of a redirecting
+  /// factory comes from the constructor it leads to.
+  _Typed _default(FormalParameterElement p) {
+    if (p.enclosingElement case ConstructorElement(
+      isFactory: true,
+      :final formalParameters,
+      redirectedConstructor: final next?,
+    )) {
+      final parameters = next.baseElement.formalParameters;
+      return _default(
+        p.isNamed
+            ? parameters.firstWhere((q) => q.name == p.name)
+            : parameters[formalParameters.indexOf(p)],
+      );
+    }
+    return p.hasDefaultValue ? _constant(p.computeConstantValue()) : _null;
+  }
 
   /// A [function object](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22484-L22488)
   /// and its `call` method share a signature. The call gives a value of the
@@ -168,7 +182,7 @@ extension on _Builder {
     _Message message,
     List<_Argument> args,
   ) => switch ((message.access, message.name)) {
-    (.method, 'call') => _callFunction(
+    (.method || .call, 'call') => _callFunction(
       function,
       args,
       library.typeProvider.dynamicType,
