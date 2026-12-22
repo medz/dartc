@@ -27,6 +27,8 @@ void main() {
 
   test('a path reads what the others know where they join', _joinedRead);
 
+  test('only a rare call in a loop reads its field again', _coldRead);
+
   test('the collector can clear a weak field between two reads', _weakField);
 
   test('a root is not replaced by an untraced read of its slot', () {
@@ -109,6 +111,37 @@ void _joinedRead() {
     <int>[],
   ]);
   expect(reads(WriteField(v(0), 0, v(1))).expand((r) => r), [0]);
+}
+
+void _coldRead() {
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1), v(2)],
+      [(v(3), IntLiteral(0)), (v(4), WriteField(v(0), 0, v(3)))],
+      Jump(Edge(b(1))),
+    ),
+    BasicBlock(b(1), [], [
+      (v(5), ReadField(v(0), 0)),
+      (v(6), IntLess(v(5), v(1))),
+    ], Branch(v(6), Edge(b(2)), Edge(b(5)))),
+    BasicBlock(b(2), [], [
+      (v(7), IntAdd(v(5), v(2))),
+      (v(8), WriteField(v(0), 0, v(7))),
+      (v(9), WordEquals(v(7), v(2))),
+    ], Branch(v(9), Edge(b(3)), Edge(b(4)))),
+    BasicBlock(
+      b(3),
+      [],
+      [(v(10), StaticCall(_call, const []))],
+      Jump(Edge(b(4))),
+      cold: true,
+    ),
+    BasicBlock(b(4), [], [], Jump(Edge(b(1)))),
+    BasicBlock(b(5), [], [], Return(v(5))),
+  ], signature: const CallSignature(references: {0})).optimize();
+  final reading = f.blocks.where((block) => _fields(block).isNotEmpty);
+  expect(reading.single.cold, isTrue);
 }
 
 void _laterObject() {

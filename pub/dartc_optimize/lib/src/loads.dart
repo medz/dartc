@@ -131,6 +131,8 @@ final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
 /// such a field, a parameter carries the field from one iteration to the next.
 /// A block that reads a place first of all takes it from its edges in the same
 /// way if at most one of them does not know it. That one reads it instead.
+/// A cold way to a join in a loop reads again what it lost, the others still
+/// know and that loop reads.
 final class _KnownReads(final MirFunction _source) {
   late final _graph = _LoopGraph(_source);
   late final _loops = _Loops(_graph, _source.dominators);
@@ -213,7 +215,11 @@ final class _KnownReads(final MirFunction _source) {
           _carry(id, place);
         }
       }
-      for (final MapEntry(key: place, value: op) in _firstReads(id).entries) {
+      final wanted = {
+        ..._firstReads(id),
+        if (changes == null) ..._lostWhenCold(id, sources),
+      };
+      for (final MapEntry(key: place, value: op) in wanted.entries) {
         final v = known[place];
         if (_parameters[id]?.containsKey(place) != true &&
             (v == null || !stays(place, v))) {
@@ -255,6 +261,32 @@ final class _KnownReads(final MirFunction _source) {
       }
     }
     return reads;
+  }
+
+  /// What all but the only cold one of [sources] know and the innermost loop
+  /// around [id] reads. Before the ways part it was known too, so the object
+  /// has such a field on each of them.
+  Map<_Place, MirOp> _lostWhenCold(
+    BlockId id,
+    List<BasicBlock<MirOp>> sources,
+  ) {
+    final usual = [
+      for (final b in sources)
+        if (!b.cold) ?_out[b.id],
+    ];
+    final around = _loops.dominators.around(id);
+    if (around.isEmpty || usual.isEmpty || usual.length != sources.length - 1) {
+      return const {};
+    }
+    final loop = around.reduce((a, b) => a.length < b.length ? a : b);
+    usual.add(_out[_loops.dominators.parent(id)]!);
+    return {
+      for (final block in loop)
+        for (final (_, op) in _graph.blocks[block]!.definitions)
+          if (_readPlace(op) case final place?
+              when usual.every((o) => o[place] != null))
+            place: op,
+    };
   }
 
   void _readAhead(
