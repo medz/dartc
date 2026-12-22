@@ -69,6 +69,40 @@ void main() {
     });
   }
 
+  test('the standard input is read synchronously up to its end', () async {
+    final executable = await buildSource('''
+import 'dart:convert';
+import 'dart:io';
+
+void main() {
+  print(stdin.readLineSync());
+  print(jsonEncode(stdin.readLineSync(retainNewlines: true)));
+  print(stdin.readByteSync());
+  print(stdin.readLineSync(encoding: utf8));
+  print(stdin.readLineSync());
+  print([stdin.readLineSync(), stdin.readByteSync()]);
+  print([stdioType(stdin) == .pipe, stdioType(stdout) == .pipe]);
+  stderr.writeln('error');
+}
+''');
+    const input = r'one\r\ntwo\nth\303\251\n\nlast';
+    final run = await Process.run('sh', [
+      '-c',
+      'printf "\$1" | "\$0"',
+      executable,
+      input,
+    ]);
+    expect(
+      (run.exitCode, run.stdout, run.stderr),
+      (
+        0,
+        'one\n"two\\n"\n116\nh\u00e9\n\n[last, -1]\n[true, true]\n',
+        'error\n',
+      ),
+    );
+    expect(await servicesOf(executable), isEmpty);
+  });
+
   // RFC 3986 leaves only the slashes of this path as they are.
   test('Uri.base is the current directory, without dart:io', () async {
     final executable = await buildSource('''
