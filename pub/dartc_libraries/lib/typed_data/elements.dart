@@ -23,6 +23,9 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
   bool _sameBytes(Object source);
 
   @override
+  Type get runtimeType => L;
+
+  @override
   E operator [](int index) {
     if (index < 0 || index >= length) _badIndex(index, length, this);
     return _get(index);
@@ -116,18 +119,6 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
     for (var i = 0; i < count; i++) {
       if (!source.moveNext()) _tooFew();
       _put(start + i, source.current);
-    }
-  }
-
-  @override
-  void setAll(int index, Iterable<E> iterable) {
-    if (iterable is List<E>) {
-      setRange(index, index + iterable.length, iterable);
-      return;
-    }
-    RangeError.checkValueInInterval(index, 0, length, 'index');
-    for (final value in iterable) {
-      this[index++] = value;
     }
   }
 

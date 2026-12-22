@@ -1017,6 +1017,19 @@ index 6bc249928a00ee4a0ef15d985176fc1d429e0fad..8b40c92456a8fc538ad5f0a36c616e57
          return false;
        }
      }
+diff --git a/lib/src/dart/element/type_constraint_gatherer.dart b/lib/src/dart/element/type_constraint_gatherer.dart
+index bbe4f0be9bb4b034a7a6e74a0122ea1173c3c20d..1603868f67eaf021e48b359d9a89daafbd23afd1 100644
+--- a/lib/src/dart/element/type_constraint_gatherer.dart
++++ b/lib/src/dart/element/type_constraint_gatherer.dart
+@@ -142,7 +142,7 @@ class TypeConstraintGatherer
+   }
+ 
+   @override
+-  bool get enableDiscrepantObliviousnessOfNullabilitySuffixOfFutureOr => false;
++  bool get enableDiscrepantObliviousnessOfNullabilitySuffixOfFutureOr => true;
+ 
+   bool get isConstraintSetEmpty => _constraints.isEmpty;
+ 
 diff --git a/lib/src/dart/resolver/ast_resolver.dart b/lib/src/dart/resolver/ast_resolver.dart
 index 6c9e84eac7859e627129ea077367a393854c52be..05bac9bb43502a6d699febbf366e2b3c1176df70 100644
 --- a/lib/src/dart/resolver/ast_resolver.dart

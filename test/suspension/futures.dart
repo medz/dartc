@@ -116,6 +116,8 @@ Future<void> inOrder() async {
 void main() async {
   await inOrder();
   print('${either() is Future<Object>} ${await either()}');
+  final dynamic nothing = null;
+  print(await Future.value(nothing));
   print('start');
   final h = half(4);
   print('before');
