@@ -358,8 +358,8 @@ void _scaled() {
   final product = b.add(MulI64(x, b.number(3)));
   b.end = Return(b.add(AddI64(product, y)));
   final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
-  // LEA RAX, [RDI + 2*RDI]
-  expect(code.take(4), [0x48, 0x8d, 0x04, 0x7f]);
+  // LEA RDI, [RDI + 2*RDI]
+  expect(code.take(4), [0x48, 0x8d, 0x3c, 0x7f]);
 }
 
 void _signChoice() {

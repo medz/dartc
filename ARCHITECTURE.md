@@ -812,6 +812,8 @@ A value that only [cold calls](pub/dartc_isa/lib/cold_calls.dart) interrupt may
 stay in a register that they change. Each of them stores and loads it. A single
 such call can also have the frame to itself, which the other paths then need
 not build. The tables of Windows for x64 allow a frame only from the start.
+After the scan, values [exchange registers](pub/dartc_isa/lib/recolor.dart)
+where that saves moves, first of all in loops.
 
 AArch64 can write an add to a third register. On x64, LEA can compute a sum
 without overwriting either input. The two-operand IMUL needs one input in

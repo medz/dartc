@@ -197,8 +197,8 @@ final class RegisterFile({
   /// Addition and multiplication can read one source directly from memory.
   final bool memoryArithmetic = false,
 
-  /// A scalar floating-point operation overwrites its left operand.
-  final bool destructiveFloat = false,
+  /// Most operations write their result over an operand.
+  final bool overwrites = false,
 }) {
   /// The registers left to a function that may change [count] of them.
   RegisterFile first(int count) => RegisterFile(
@@ -228,9 +228,25 @@ final class RegisterFile({
         null => false,
       };
 
+  /// The operands of [op] in whose register its result takes no move.
+  List<ValueId> overwritten(WordOp op) => switch (op) {
+    CopyI64(:final value) => [value],
+    _ when !overwrites => const [],
+    BinaryF64(:final left) ||
+    SubI64(:final left) ||
+    ShiftLeftI64(:final left) ||
+    ShiftRightByI64(:final left) => [left],
+    ShiftRightI64(:final value) || RotateRightI64(:final value) => [value],
+    AndI64(:final left, :final right) ||
+    OrI64(:final left, :final right) ||
+    XorI64(:final left, :final right) ||
+    MulI64(:final left, :final right) => [left, right],
+    _ => const [],
+  };
+
   ValueId? _partner(WordOp op) => switch (op) {
     CopyI64(:final value) => value,
-    BinaryF64(:final left) when destructiveFloat => left,
+    BinaryF64(:final left) when overwrites => left,
     _ => null,
   };
 

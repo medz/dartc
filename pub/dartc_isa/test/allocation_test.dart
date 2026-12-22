@@ -1,6 +1,7 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_isa/allocation.dart';
+import 'package:dartc_isa/moves.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -62,6 +63,35 @@ void main() {
     _preferNextRead,
   );
   test('only a cold call stores and loads what it changes', _coldCall);
+  test('a value leaves its register to a later one', _exchange);
+}
+
+/// The parameter arrives where the call takes the product.
+void _exchange() {
+  const v = ValueId.new;
+  const next = (library: 'example', name: 'next');
+  final plan = RegisterAllocation(
+    LirFunction(
+      (library: 'example', name: 'run'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0)],
+          [
+            (v(1), MulI64(v(0), v(0))),
+            (v(2), CallDirect(next, [v(1), v(0)])),
+          ],
+          Return(v(2)),
+        ),
+      ],
+    ),
+    _bank,
+  );
+  final moves = [
+    ...plan.entryMoves,
+    ...plan.argumentMoves([v(1), v(0)], const CallSignature()),
+  ];
+  expect(moves.where((m) => m.from != m.to), hasLength(1));
 }
 
 /// A loop that calls in a cold block. Its parameters are the count and a
