@@ -42,10 +42,13 @@ final class _Target(
   ExecutableElement get element => routine.element;
 
   /// Two closurizations of a method are equal if the receivers are the same
-  /// object. Those of an extension method are not.
+  /// object, and two instances of a local function if they come from the same
+  /// one. Closurizations of an extension method are not.
   /// [Instance methods](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15313-L15324)
+  /// [Instantiation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13850-L13861)
   /// [Extensions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L7102-L7107)
-  bool get comparesBound => bound is _Instances && !_isExtension(element);
+  bool get comparesBound =>
+      bound is _Functions || bound is _Instances && !_isExtension(element);
 }
 
 /// A function object, whose class tag names its target. Either the [targets]

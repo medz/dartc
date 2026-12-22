@@ -1,5 +1,5 @@
 // A generic function is an object too, and type arguments make a non-generic
-// one from it. Equal instances of a method are equal.
+// one from it. Equal instances of a method or a local function are equal.
 // [Function instantiation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13725-L13760)
 
 class A {
@@ -43,6 +43,8 @@ void main() {
   gen(loc);
   print(a.me<int> == a.me<int>);
   print(top<int> == top<int>);
+  final same = loc;
+  print('${same<int> == loc<int>} ${same<int>.hashCode == loc<int>.hashCode}');
 }
 
 void gen(T Function<T>(T) f) {
