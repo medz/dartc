@@ -56,6 +56,32 @@ extension on RegisterAllocation {
     return (start, _lastRead[block]![value] ?? start);
   }
 
+  /// The registers that [value] can have.
+  List<int> _poolOf(ValueId value) => switch ((
+    crosses: _preserve.contains(value),
+    floating: doubles.contains(value),
+  )) {
+    (crosses: true, floating: true) => registers.preservedDoubles,
+    (crosses: true, floating: false) => registers.preserved,
+    (crosses: false, floating: true) => registers.doubles,
+    (crosses: false, floating: false) => registers.words,
+  };
+
+  /// The registers of a division that [value] outlives.
+  List<int> _divided(ValueId value) {
+    final (start, end) = _intervals[value]!;
+    return _divides.any((at) => start <= at && at <= end)
+        ? [registers.division!.quotient, registers.division!.remainder]
+        : const [];
+  }
+
+  /// The registers that [value] cannot have while [others] are kept.
+  Set<int> _busy(ValueId value, List<ValueId> others) => {
+    ..._divided(value),
+    for (final other in others)
+      if (locations[other]! case final at when at.isRegister) at.register,
+  };
+
   /// Prefer an ABI argument or result, then an assigned neighbour on an
   /// edge. Either choice saves a move only if the register is available.
   int? _registerFor(ValueId value, List<int> pool, Set<int> busy) {

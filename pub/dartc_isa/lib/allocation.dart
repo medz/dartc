@@ -464,38 +464,56 @@ base class RegisterAllocation(
     return slots++;
   }
 
-  /// Takes a register in [pool] from the value among [holders] that ends
-  /// last, after [value], and is used less often, and moves it to a slot.
-  /// The value read again sooner keeps a register, unless that costs more
-  /// accesses to memory than it saves.
+  /// Takes a register in [pool] from the value among [holders] that is read
+  /// least often, if that is less often than [value], and moves it to a slot.
+  /// Of several, the one that ends last gives way.
   int? _evict(ValueId value, Iterable<int> pool, Iterable<ValueId> holders) {
-    int? register(ValueId v) => switch (locations[v]!) {
-      final at when at.isRegister && pool.contains(at.register) => at.register,
-      _ => null,
-    };
-    ValueId? last;
-    var latest = _intervals[value]!.$2;
+    final held = <int, List<ValueId>>{};
     for (final other in holders) {
-      if (register(other) != null && _intervals[other]!.$2 > latest) {
-        (last, latest) = (other, _intervals[other]!.$2);
+      if (locations[other]! case final at
+          when at.isRegister && pool.contains(at.register)) {
+        (held[at.register] ??= []).add(other);
       }
     }
-    if (last == null || (_reads[last] ?? 0) >= (_reads[value] ?? 0))
-      return null;
-    final taken = register(last);
-    if (holders.any((o) => o != last && register(o) == taken)) return null;
-    if (_shelves.remove(last) case final slot?) {
-      locations[last] = .inSlot(slot);
-      return taken;
+    int reads(ValueId v) => _reads[v] ?? 0;
+    int? taken;
+    ValueId? last;
+    for (final MapEntry(key: register, value: values) in held.entries) {
+      if (values case [final other]
+          when reads(other) < reads(last ?? value) ||
+              last != null &&
+                  reads(other) == reads(last) &&
+                  _intervals[other]!.$2 > _intervals[last]!.$2) {
+        (taken, last) = (register, other);
+      }
     }
-    locations[last] = _memoryFor(last, [
-      for (final other in locations.keys)
-        if (other != last &&
-            _intervals.containsKey(other) &&
-            _meet(other, last))
-          other,
-    ]);
+    if (last == null) return null;
+    _move(last, taken!);
     return taken;
+  }
+
+  /// Moves [value] out of [register]. One that no call takes it from can use
+  /// any other that is free.
+  void _move(ValueId value, int register) {
+    final others = [
+      for (final other in locations.keys)
+        if (other != value &&
+            _intervals.containsKey(other) &&
+            _meet(other, value))
+          other,
+    ];
+    final slot = _shelves.remove(value);
+    final free = _registerFor(value, _poolOf(value), {
+      register,
+      ..._busy(value, others),
+    });
+    if (free != null) {
+      _take(value, free, others);
+    } else {
+      locations[value] = slot == null
+          ? _memoryFor(value, others)
+          : .inSlot(slot);
+    }
   }
 
   /// The slot [value] lives in, if any.
@@ -523,10 +541,9 @@ base class RegisterAllocation(
   /// frame must describe them after control has passed to a native caller.
   void _scan(Set<ValueId>? slotRoots) {
     final active = <ValueId>[];
-    var division = 0;
     for (final value in _scanOrder()) {
       if (locations.containsKey(value)) continue;
-      final (start, end) = _intervals[value]!;
+      final start = _intervals[value]!.$1;
       active.removeWhere((other) => _intervals[other]!.$2 < start);
       final others = active.where((other) => _meet(value, other)).toList();
       if (slotRoots?.contains(value) == true) {
@@ -534,30 +551,11 @@ base class RegisterAllocation(
         active.add(value);
         continue;
       }
-      // Starts are sorted. A value can use the ABI return register
-      // after a division even when earlier values needed other places.
-      while (division < _divides.length && _divides[division] < start) {
-        division++;
-      }
-      final fixed = division < _divides.length && _divides[division] <= end
-          ? [registers.division!.quotient, registers.division!.remainder]
-          : const <int>[];
-      final busy = {
-        ...fixed,
-        for (final other in others)
-          if (locations[other]! case final at when at.isRegister) at.register,
-      };
-      final crosses = _preserve.contains(value);
-      final floating = doubles.contains(value);
-      final preserved = floating
-          ? registers.preservedDoubles
-          : registers.preserved;
-      final pool = crosses
-          ? preserved
-          : (floating ? registers.doubles : registers.words);
+      final pool = _poolOf(value), busy = _busy(value, others);
+      final fixed = _divided(value);
       final register =
-          (_interruptions.containsKey(value) && !crosses
-              ? _interruptedRegister(value, pool, preserved, busy)
+          (_interruptions.containsKey(value) && !_preserve.contains(value)
+              ? _interruptedRegister(value, pool, busy)
               : _registerFor(value, pool, busy)) ??
           _evict(value, pool.where((r) => !fixed.contains(r)), others);
       if (register == null) {

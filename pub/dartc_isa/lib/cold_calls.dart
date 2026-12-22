@@ -55,13 +55,8 @@ extension ColdCalls on RegisterAllocation {
   /// leave alone and that needs no saving in this function costs nothing.
   /// Saving another takes the room of one store and one load, and spares the
   /// stack maps a slot that holds a reference.
-  int? _interruptedRegister(
-    ValueId value,
-    List<int> pool,
-    List<int> preserved,
-    Set<int> busy,
-  ) {
-    int cost(int r) => preserved.contains(r)
+  int? _interruptedRegister(ValueId value, List<int> pool, Set<int> busy) {
+    int cost(int r) => registers.preserves(r)
         ? (saved.contains(r) ? 0 : 1)
         : switch (_losses(value, r)) {
             0 => 0,
