@@ -419,13 +419,8 @@ final class _NetworkSession(super._identity, super._objects, super._request)
   @override
   void write(Uint8List data) {
     if (_failure case final failure?) throw failure;
-    // Looking it up could move the bytes.
-    final create = _dataCreate;
-    final content = withBytes(
-      data,
-      // Nobody frees the bytes, so the library copies them.
-      (address, length) => create(address, length, 0, 0),
-    );
+    // Nobody frees the bytes, so the library copies them.
+    final content = _dataCreate(startOf(data), data.length, 0, 0);
     _writes++;
     _pass(
       _block(_writtenCode, [_place]),

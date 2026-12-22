@@ -35,27 +35,18 @@ enum _Cipher(final int _code, final int _keySize) {
     const withPadding = 1;
     final result = Bytes(data.length);
     final length = Bytes(8);
-    final status = withBytes(
-      data,
-      (source, size) => withBytes(
-        key,
-        (key, keySize) => withBytes(
-          block,
-          (block, _) => _ccCrypt(
-            decrypts,
-            _code,
-            withPadding,
-            key,
-            keySize,
-            block,
-            source,
-            size,
-            addressOf(result),
-            result.length,
-            addressOf(length),
-          ),
-        ),
-      ),
+    final status = _ccCrypt(
+      decrypts,
+      _code,
+      withPadding,
+      startOf(key),
+      key.length,
+      startOf(block),
+      startOf(data),
+      data.length,
+      addressOf(result),
+      result.length,
+      addressOf(length),
     );
     if (status != 0) return null;
     final size = length.getInt64(0);
@@ -76,22 +67,16 @@ Uint8List _deriveKey(
 ) {
   const pkcs5 = 2;
   final key = Bytes(size);
-  withBytes(
-    password,
-    (password, length) => withBytes(
-      salt,
-      (salt, saltLength) => _ccKeyDerivation(
-        pkcs5,
-        password,
-        length,
-        salt,
-        saltLength,
-        digest,
-        rounds,
-        addressOf(key),
-        size,
-      ),
-    ),
+  _ccKeyDerivation(
+    pkcs5,
+    startOf(password),
+    password.length,
+    startOf(salt),
+    salt.length,
+    digest,
+    rounds,
+    addressOf(key),
+    size,
   );
   return listOf(key, size) as Uint8List;
 }

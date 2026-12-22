@@ -78,22 +78,24 @@ final class OpenSsl._() extends TlsLibrary {
   static int _parse(Uint8List data, int Function(int place, int length) read) {
     final size = data.length;
     // The pointer comes first, in the same block as the data.
-    final block = Bytes(8 + size)
-      ..copy(8, bytesOf(data), data.offsetInBytes, size);
-    final address = addressOf(block);
-    block.set64(0, address + 8);
-    return read(address, size);
+    final block = allocateMemory(8 + size);
+    Bytes.at(block, 8 + size).copy(8, bytesOf(data), data.offsetInBytes, size);
+    store64(block, block + 8);
+    final object = read(block, size);
+    freeMemory(block);
+    return object;
   }
 
   /// What [write] writes to a place once it has told the size.
   static Uint8List _serialize(int Function(int place) write) {
     final size = write(0);
     if (size <= 0) throw _failure('Cannot read a key or certificate');
-    final block = Bytes(8 + size);
-    final address = addressOf(block);
-    block.set64(0, address + 8);
-    write(address);
-    return bytesAt(addressOf(block) + 8, size);
+    final block = allocateMemory(8 + size);
+    store64(block, block + 8);
+    write(block);
+    final bytes = bytesAt(block + 8, size);
+    freeMemory(block);
+    return bytes;
   }
 
   static Uint8List _keyBytes(int key) {
@@ -117,10 +119,8 @@ final class OpenSsl._() extends TlsLibrary {
   @override
   Uint8List decryptKey(PemPart pem, String password) {
     final buffer = _makeBuffer();
-    withBytes(
-      utf8.encode(pem.text),
-      (address, length) => _bufferWrite(buffer, address, length),
-    );
+    final text = utf8.encode(pem.text);
+    _bufferWrite(buffer, startOf(text), text.length);
     final key = _keyReadPem(buffer, 0, 0, addressOf(toCString(password)));
     _bufferFree(buffer);
     return key == 0 ? throw _failure(_wrongPassword.message) : _keyBytes(key);
@@ -133,13 +133,12 @@ final class OpenSsl._() extends TlsLibrary {
     final secret = toCString(password);
     // The key, its certificate and the others.
     final results = Bytes(24);
-    final place = addressOf(results);
     final isRead = _bundleParse(
       bundle,
       addressOf(secret),
-      place,
-      place + 8,
-      place + 16,
+      addressOf(results),
+      addressOf(results) + 8,
+      addressOf(results) + 16,
     );
     _bundleFree(bundle);
     if (isRead == 0) throw _failure(_wrongPassword.message);
@@ -222,10 +221,8 @@ final class _OpenSslContext(TlsIdentity identity) {
 
   void _use(List<Uint8List> chain, Uint8List key) {
     const addToChain = 14;
-    final isUsed = withBytes(
-      chain.first,
-      (address, size) => _contextUseCertificate(context, size, address),
-    );
+    final own = chain.first;
+    final isUsed = _contextUseCertificate(context, own.length, startOf(own));
     if (isUsed != 1) throw OpenSsl._failure('Cannot use the certificate');
     for (final der in chain.skip(1)) {
       // The context keeps it.
@@ -302,10 +299,7 @@ final class _OpenSslSession(
         ...utf8.encode(protocol),
       ],
     ]);
-    withBytes(
-      protocols,
-      (address, length) => _sslSetAlpn(_connection, address, length),
-    );
+    _sslSetAlpn(_connection, startOf(protocols), protocols.length);
   }
 
   /// The session that the library works for. It calls the functions below only
@@ -361,10 +355,8 @@ final class _OpenSslSession(
   }
 
   @override
-  void receive(Uint8List data) => withBytes(
-    data,
-    (address, length) => _bufferWrite(_input, address, length),
-  );
+  void receive(Uint8List data) =>
+      _bufferWrite(_input, startOf(data), data.length);
 
   @override
   void receiveEnd() {
@@ -423,8 +415,7 @@ final class _OpenSslSession(
   String? get protocol {
     // A pointer and a length.
     final result = Bytes(16);
-    final place = addressOf(result);
-    _sslAlpn(_connection, place, place + 8);
+    _sslAlpn(_connection, addressOf(result), addressOf(result) + 8);
     final length = result.getInt32(8);
     return length == 0
         ? null
@@ -451,10 +442,7 @@ final class _OpenSslSession(
   @override
   void write(Uint8List data) {
     final result = _run(
-      () => withBytes(
-        data,
-        (address, length) => _sslWriteData(_connection, address, length),
-      ),
+      () => _sslWriteData(_connection, startOf(data), data.length),
     );
     if (result <= 0) throw OpenSsl._failure('Cannot write secure data');
   }

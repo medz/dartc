@@ -78,8 +78,7 @@ const _utf8 = 0x08000100;
 int constant(DynamicLibrary library, String name) =>
     loadInt64(library.lookup<IntPtr>(name).address);
 
-int makeData(Uint8List data) =>
-    withBytes(data, (address, length) => dataCreate(0, address, length));
+int makeData(Uint8List data) => dataCreate(0, startOf(data), data.length);
 
 Uint8List readData(int data) => bytesAt(dataAddress(data), dataLength(data));
 
@@ -88,8 +87,7 @@ int makeString(String text) =>
 
 String readString(int string) {
   final bytes = Bytes(4096);
-  final address = addressOf(bytes);
-  return stringRead(string, address, bytes.length, _utf8) == 0
+  return stringRead(string, addressOf(bytes), bytes.length, _utf8) == 0
       ? ''
       : textAt(addressOf(bytes));
 }
@@ -102,13 +100,17 @@ Bytes pointers(List<int> values) {
   return bytes;
 }
 
+/// The functions with which a collection keeps its values.
+int _calls(String name) => foundation.lookup<Void>(name).address;
+
 /// An array that takes over the [values].
 int makeArray(List<int> values) {
+  final calls = _calls('kCFTypeArrayCallBacks');
   final array = arrayCreate(
     0,
     addressOf(pointers(values)),
     values.length,
-    foundation.lookup<Void>('kCFTypeArrayCallBacks').address,
+    calls,
   );
   values.forEach(release);
   return array;
@@ -119,15 +121,16 @@ List<int> readArray(int array) => [
 ];
 
 int makeDictionary(Map<int, int> entries) {
+  final keyCalls = _calls('kCFTypeDictionaryKeyCallBacks');
+  final valueCalls = _calls('kCFTypeDictionaryValueCallBacks');
   // One block, since the second allocation could move the first.
   final all = pointers([...entries.keys, ...entries.values]);
-  final address = addressOf(all);
   return dictionaryCreate(
     0,
-    address,
-    address + 8 * entries.length,
+    addressOf(all),
+    addressOf(all) + 8 * entries.length,
     entries.length,
-    foundation.lookup<Void>('kCFTypeDictionaryKeyCallBacks').address,
-    foundation.lookup<Void>('kCFTypeDictionaryValueCallBacks').address,
+    keyCalls,
+    valueCalls,
   );
 }

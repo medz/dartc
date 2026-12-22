@@ -230,10 +230,9 @@ final class _TransportSession(super._identity, super._objects, super._request)
     if (_isOver) return null;
     // The number of bytes comes first.
     final bytes = Bytes(8 + most);
-    final status = _run(() {
-      final address = addressOf(bytes);
-      return _sslRead(_context, address + 8, most, address);
-    });
+    final status = _run(
+      () => _sslRead(_context, addressOf(bytes) + 8, most, addressOf(bytes)),
+    );
     final length = bytes.getInt64(0);
     if (length > 0) {
       return listOf(Bytes(length)..copy(0, bytes, 8, length), length)
@@ -256,11 +255,7 @@ final class _TransportSession(super._identity, super._objects, super._request)
   void write(Uint8List data) {
     final done = Bytes(8);
     final status = _run(
-      () => withBytes(
-        data,
-        (address, length) =>
-            _sslWrite(_context, address, length, addressOf(done)),
-      ),
+      () => _sslWrite(_context, startOf(data), data.length, addressOf(done)),
     );
     _checkSecurity(status, 'Cannot write secure data');
   }

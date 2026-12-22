@@ -19,9 +19,9 @@ Bytes toCString(String text) {
   return bytes;
 }
 
-/// Calls [body] with the address of [data] and its length.
-T withBytes<T>(Uint8List data, T Function(int address, int length) body) =>
-    body(addressOf(bytesOf(data)) + data.offsetInBytes, data.length);
+/// Where [data] starts. As with [addressOf], only the arguments of a call can
+/// have it, since even looking a function up can move the bytes.
+int startOf(Uint8List data) => addressOf(bytesOf(data)) + data.offsetInBytes;
 
 /// The [length] bytes at [address].
 Uint8List bytesAt(int address, int length) =>
