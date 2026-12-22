@@ -7,7 +7,10 @@ const _frameStorage = 4096;
 /// this state never holds an analyzer element or a source unit.
 final class _Codegen(
   final Target target,
-  final ({int resident, int? maximum}) parallel, {
+
+  /// The threads that share the work of a loop. The code of one isolate has
+  /// them to itself.
+  var ({int resident, int? maximum}) parallel, {
   required final bool simplifies,
   required bool? verifiesSsa,
 }) {
@@ -46,6 +49,7 @@ final class _Codegen(
             moveBytes: 3,
             fillBytes: 3,
             for (final e in HeapEntry.values) e.declaration: e.words,
+            ...isolateCalls,
           }
         : null;
   }
@@ -121,6 +125,7 @@ final class _Codegen(
     String Function(Declaration) symbol,
     bool hostLinked,
     bool frameRoots,
+    IsolateLayout? isolates,
   ) => (lir) {
     if (legal != null) verifyLir(lir, legal);
     grant?.inspect(lir);
@@ -129,6 +134,7 @@ final class _Codegen(
       lir,
       symbol(lir.declaration),
       symbol,
+      isolated: isolates?.offsets ?? const {},
       hostLinked: hostLinked,
       frameRoots: frameRoots,
     );
@@ -154,6 +160,7 @@ final class _Codegen(
     Map<Declaration, CEntry> entered = const {},
     _ExportPlan? exports,
     CallbackThread thread = .darwin,
+    IsolateLayout? isolates,
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap ? _heapCalls(prepared) : noHeapCalls;
@@ -187,7 +194,7 @@ final class _Codegen(
     // A native caller can interrupt the register chain at any depth. Use
     // the same slot convention throughout a reentrant image.
     final suspends = heapCalls.collecting.contains(suspendNative);
-    final emit = _emitter(legal, grant, symbol, hostLinked, suspends);
+    final emit = _emitter(legal, grant, symbol, hostLinked, suspends, isolates);
 
     LirFunction lower(MirFunction body) {
       final lir = body.lower(

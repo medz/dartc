@@ -7,6 +7,7 @@ Fragment? linuxLeaf(ElfMachine machine, String name, String label) {
     'pthread_mutex_trylock' => _atomic(machine, tryLock: true),
     'linux.exchange' => _atomic(machine, tryLock: false),
     'linux.clone' => _clone(machine),
+    'linux.endThread' => _endThread(machine),
     'linux.enter' => _enter(machine),
     'memcpy' => _bytes(machine, fill: false),
     'memmove' => _bytes(machine, fill: false, overlap: true),
@@ -126,6 +127,29 @@ TextSection _clone(ElfMachine machine) {
     ..breakpoint()
     ..bind(parent)
     ..ret();
+  return a.finish().text;
+}
+
+/// Frees the stack that it runs on, so it can only end the thread then.
+TextSection _endThread(ElfMachine machine) {
+  if (machine == .arm64) {
+    final a = Arm64Assembler()
+      ..constant(8, 215) // munmap
+      ..supervisorCall()
+      ..constant(0, 0)
+      ..constant(8, 93) // exit
+      ..supervisorCall()
+      ..breakpoint();
+    return a.finish().text;
+  }
+  const di = X64Assembler.rdi;
+  final a = X64Assembler()
+    ..constant(X64Assembler.rax, 11)
+    ..syscall()
+    ..binary(.xor, di, di)
+    ..constant(X64Assembler.rax, 60)
+    ..syscall()
+    ..breakpoint();
   return a.finish().text;
 }
 

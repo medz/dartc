@@ -23,6 +23,7 @@ sealed class WordOp() implements Operation {
     ShiftRightI64(:final value) ||
     PopulationI64(:final value) ||
     CountZerosI64(:final value) ||
+    SwapIsolate(:final value) ||
     ZeroExtendI32(:final value) ||
     SignExtendI32(:final value) => [value],
     ResultLane(:final call) => [call],
@@ -70,8 +71,9 @@ sealed class WordOp() implements Operation {
     LoadReference() => const Effects(reads: MemoryKind.values),
     StoreWord() ||
     ReleaseWord() => const Effects(writes: MemoryKind.values, result: .none),
-    // Another processor may have written since the last access.
-    AcquireWord() || LoadAcquire32() => const Effects(
+    // Another processor may have written since the last access, or the words
+    // are others.
+    AcquireWord() || LoadAcquire32() || SwapIsolate() => const Effects(
       reads: MemoryKind.values,
       writes: MemoryKind.values,
     ),
@@ -225,6 +227,10 @@ final class FrameAddress() extends ComputeOp;
 
 /// The System V thread pointer. Distinct for concurrently live threads.
 final class ThreadPointer() extends ComputeOp;
+
+/// Makes [value] the block that holds what this isolate has for itself, and
+/// gives the one before.
+final class SwapIsolate(final ValueId value) extends WordOp;
 
 /// Read a naturally aligned native word with acquire ordering.
 final class AcquireWord(final ValueId address) extends WordOp;

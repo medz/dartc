@@ -105,6 +105,22 @@ external void _deliver(int reader, Function function, int message);
 Pointer<NativeFunction<T>> _functionAt<T extends Function>(int code) =>
     Pointer._(code);
 
+/// A function of C for a static one, which has the same as long as the isolate
+/// lives.
+Pointer<NativeFunction<T>> _functionFor<T extends Function>(
+  Function function,
+  int failure,
+  int code,
+) => Pointer._(
+  (_functions[(function, failure, code)] ??= Trampoline.open(
+    code,
+    _callbacks.add(_Callback(function, failure)),
+    0,
+  )).code,
+);
+
+final _functions = <(Function, int, int), Trampoline>{};
+
 NativeCallable<T> _openDirect<T extends Function>(int code) =>
     _DirectCallable(code);
 

@@ -11,18 +11,18 @@ abstract interface class SendPort implements Capability {
   int get hashCode;
 }
 
-/// Leads to the receiver [_id] of the mailbox with the [_queue].
-final class const _SendPort(final int _queue, final int _id)
+/// Leads to the receiver [_id] of [_mailbox].
+final class const _SendPort(final int _mailbox, final int _id)
     implements SendPort {
   @override
-  void send(Object? message) => _Parcel(message).send(_queue, _id);
+  void send(Object? message) => _Parcel(message).send(_mailbox, _id);
 
   @override
   bool operator ==(Object other) =>
-      other is _SendPort && other._queue == _queue && other._id == _id;
+      other is _SendPort && other._mailbox == _mailbox && other._id == _id;
 
   @override
-  int get hashCode => Object.hash(_queue, _id);
+  int get hashCode => Object.hash(_mailbox, _id);
 }
 
 /// Receives messages in the root zone.

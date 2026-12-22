@@ -29,6 +29,12 @@ void main() {
     ('local', '4193\n-1\n256\n', {'respond'}),
     ('listener', '0\n1\n13\n42\n', {'onOwner'}),
     ('batch', '0\n8192\n8193\n', <String>{}),
+    (
+      'isolates',
+      '${[for (var n = 1; n <= 8; n++) '[true, true, ${99 * n + 101}]\n'].join()}'
+          '0\n',
+      <String>{},
+    ),
     ('sequence', '1\n63\n', <String>{}),
     (
       'values',

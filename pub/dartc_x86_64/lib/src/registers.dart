@@ -3,6 +3,7 @@ part of '../dartc_x86_64.dart';
 const _ax = X64Assembler.rax, _dx = X64Assembler.rdx;
 const _sp = X64Assembler.rsp, _fp = X64Assembler.rbp;
 const _tmp = X64Assembler.r10, _other = X64Assembler.r11;
+const _isolate = 15;
 const _xmm = 32, _floatRight = _xmm + 14, _floatTemp = _xmm + 15;
 const _words = [
   X64Assembler.rdi,
@@ -24,7 +25,7 @@ const _floats = [
   _xmm + 7,
 ];
 
-const preservedWords = [X64Assembler.rbx, 12, 13, 14, 15];
+const preservedWords = [X64Assembler.rbx, 12, 13, 14, _isolate];
 
 RegisterFile _registers({bool isolated = false}) {
   final kept = isolated ? preservedWords.sublist(0, 4) : preservedWords;

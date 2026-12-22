@@ -9,6 +9,9 @@ const _lengthStart = 32;
 const _copiesStart = 40;
 const _mostInside = 1 << 14;
 
+/// The receiver of the commands for an isolate.
+const _controlId = -1;
+
 /// A copy of a value that is ready to be sent.
 final class _Parcel(Object? value) {
   final _Copier _copier = _Copier(value);
@@ -18,22 +21,69 @@ final class _Parcel(Object? value) {
     _word = _copier.run();
   }
 
-  /// Sends it to the receiver [id] through the [queue] of a mailbox, unless
-  /// its isolate has ended.
-  void send(int queue, int id) {
+  /// Sends it to the receiver [id] of [mailbox], unless its isolate has ended.
+  void send(int mailbox, int id) =>
+      _post(mailbox, id, _word, _copier.copies, _copier.length);
+
+  /// Leaves it to [_LastWord.send]. Gives where it is.
+  int keep(_SendPort port, int next) {
     final length = _copier.length;
-    final isInside = length <= _mostInside;
-    final size = _copiesStart + (isInside ? length : 0);
-    final message = reserveMessage(queue, size);
-    if (message == 0) return;
-    final address = isInside ? message + _copiesStart : mapMemory(length);
-    Bytes.at(address, length).copy(0, _copier.copies, 0, length);
-    store64(message + 8, id);
-    store64(message + _rootStart, _word);
-    store64(message + _addressStart, address);
-    store64(message + _lengthStart, length);
-    postMessage(queue, message, size);
+    final memory = mapMemory(_LastWord._start + length);
+    store64(memory, next);
+    store64(memory + 8, port._mailbox);
+    store64(memory + 16, port._id);
+    store64(memory + 24, _word);
+    store64(memory + 32, length);
+    Bytes.at(
+      memory + _LastWord._start,
+      length,
+    ).copy(0, _copier.copies, 0, length);
+    return memory;
   }
+}
+
+// These also run when nothing of the heap can be used any more. They must not
+// make an object.
+
+void _post(int mailbox, int id, int root, Bytes copies, int length) {
+  final queue = id == _controlId ? controlsOf(mailbox) : mailbox;
+  final isInside = length <= _mostInside;
+  final size = _copiesStart + (isInside ? length : 0);
+  final message = reserveMessage(queue, size);
+  if (message == 0) return;
+  final address = isInside ? message + _copiesStart : mapMemory(length);
+  Bytes.at(address, length).copy(0, copies, 0, length);
+  store64(message + 8, id);
+  store64(message + _rootStart, root);
+  store64(message + _addressStart, address);
+  store64(message + _lengthStart, length);
+  postMessage(mailbox, message, size);
+}
+
+/// What the isolate says when it ends, in memory that belongs to nobody: the
+/// next of these, a mailbox, a receiver, the word for the root and the length of
+/// the copies, which follow.
+abstract final class _LastWord() {
+  static const _start = 40;
+
+  static int next(int word) => loadInt64(word);
+
+  static _SendPort portOf(int word) =>
+      _SendPort(loadInt64(word + 8), loadInt64(word + 16));
+
+  static void send(int word) {
+    final length = loadInt64(word + 32);
+    _post(
+      loadInt64(word + 8),
+      loadInt64(word + 16),
+      loadInt64(word + 24),
+      Bytes.at(word + _start, length),
+      length,
+    );
+  }
+
+  static void free(int word) =>
+      unmapMemory(word, _start + loadInt64(word + 32));
 }
 
 Object? _open(int message) {

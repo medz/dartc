@@ -128,6 +128,21 @@ void postMessage(int mailbox, int message, int bytes) {
   }
 }
 
+/// Lets [mailbox] take no more messages when its thread can use no object. What
+/// is in it stays in memory.
+void abandonMailbox(int mailbox) {
+  _closePlace(mailbox);
+  _closePlace(controlsOf(mailbox));
+}
+
+/// Gives the last place.
+int _closePlace(int queue) {
+  while (true) {
+    final place = loadInt64(queue);
+    if (compareExchange(queue, place, _closed) == place) return place;
+  }
+}
+
 /// The messages from [_next] on, in the order of their places.
 final class _Queue(var int _next) {
   int get next => _next;
@@ -155,10 +170,7 @@ final class _Queue(var int _next) {
 
   /// Ends the queue at [place] and gives [drop] what is left in it.
   void close(int place, void Function(int message) drop) {
-    var end = loadInt64(place);
-    while (compareExchange(place, end, _closed) != end) {
-      end = loadInt64(place);
-    }
+    final end = _closePlace(place);
     // Who has a place still writes there.
     while (_next != end) {
       isReady ? take(drop) : sleep(1000);

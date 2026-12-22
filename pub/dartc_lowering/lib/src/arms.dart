@@ -21,8 +21,9 @@ MirFunction _shareArms(MirFunction body) {
     final a = byId[end.yes.block]!, b = byId[end.no.block]!;
     final common = <(ValueId, MirOp)>[];
     for (final (i, (value, op)) in a.definitions.indexed) {
-      if (i == b.definitions.length || a.catches(value)) break;
+      if (i == b.definitions.length) break;
       final (other, same) = b.definitions[i];
+      if (a.catches(value) || b.catches(other)) break;
       if (!_sameEffect(op, same, (v) => shared[v] ?? v)) break;
       final kept = ValueId(next++);
       shared[value] = shared[other] = kept;

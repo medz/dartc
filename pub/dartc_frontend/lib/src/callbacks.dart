@@ -77,7 +77,8 @@ extension on _Builder {
       (ByteData(8)..setFloat64(0, value)).getInt64(0);
 
   /// A callback for the current thread, which C calls like any function. One
-  /// that needs nothing but its code has an entry of its own.
+  /// that needs nothing but its code has an entry of its own, unless C has to
+  /// lead to one of several isolates.
   _Typed _localCallback(
     FunctionType native,
     _Typed function,
@@ -94,10 +95,25 @@ extension on _Builder {
         [function, _number(failure), _codeOf(_localEntry(native))],
       );
     }
-    return _callOwn(
-      isCallable ? '_openDirect' : '_functionAt',
-      [native],
-      [_codeOf(entry)],
+    final (shared, own) = isCallable
+        ? ('_openDirect', '_openLocal')
+        : ('_functionAt', '_functionFor');
+    final target = objects.ownFunction(shared, [native]);
+    return _defer(
+      (library: 'dartc:callbacks', name: '$shared ${entry.name}'),
+      [function],
+      _declared(target.returnType)!,
+      (f, given) => f.sources._startsIsolates
+          ? f._callOwn(
+              own,
+              [native],
+              [
+                given.single,
+                f._number(failure),
+                f._codeOf(f._localEntry(native)),
+              ],
+            )
+          : f._callOwn(shared, [native], [f._codeOf(entry)]),
     );
   }
 

@@ -1,14 +1,29 @@
 part of '../dartc_driver.dart';
 
-HeapRoots _heapRoots(Set<String> called, _Bindings bindings) => HeapRoots(
-  suspended: called.contains(suspendedFrames) ? suspendedFrames : null,
-  globals: bindings.roots,
-);
+ManagedHeap? _managedHeap(
+  Map<int, HeapLayout>? layouts,
+  Set<String> called,
+  _Bindings bindings, {
+  required bool always,
+}) => layouts == null
+    ? null
+    : ManagedHeap(
+        layouts,
+        everyAllocation: always,
+        roots: HeapRoots(
+          suspended: called.contains(_serviceSymbol(suspendNative))
+              ? suspendedFrames
+              : null,
+          globals: bindings.roots,
+        ),
+      );
 
 Map<String, int> _runtimeStorage(Set<String> called) => {
   if (called.contains(suspendedFrames)) suspendedFrames: 8,
   if (called.contains(callbackOwner)) callbackOwner: 8,
   if (called.contains(signalStack)) signalStack: signalStackBytes,
+  if (called.contains(_serviceSymbol(sharedWord)))
+    _serviceSymbol(sharedWord): 8,
 };
 
 /// Consumes the selected bodies once, without retaining source units.
@@ -25,6 +40,7 @@ extension on _Codegen {
     Map<Declaration, MirFunction> bodies,
     Map<int, HeapLayout> heap, {
     required CallbackThread thread,
+    required IsolateLayout? isolates,
     required Map<Declaration, CEntry> entered,
     required _Bindings bindings,
     required AssetDemands? demands,
@@ -39,7 +55,8 @@ extension on _Codegen {
         ? maxUtf8Argument(bodies.values, consoleLine, 0)
         : null;
     if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
-    final grant = simplifies && !collectsAlways && heap.isNotEmpty
+    final grant =
+        simplifies && !collectsAlways && heap.isNotEmpty && isolates == null
         ? InitialGrant(root, symbols[root]!)
         : null;
     final watches = _nestsWithoutLimit(bodies);
@@ -56,6 +73,7 @@ extension on _Codegen {
       usesHeap: heap.isNotEmpty,
       grant: grant,
       thread: thread,
+      isolates: isolates,
       entered: entered,
     );
     contract?._checkBodies(symbols, code.fragments, aliases);
@@ -74,6 +92,7 @@ extension on _Codegen {
       symbol,
       assets: assets,
       mode: mode,
+      isolates: isolates,
       grant: grant,
       lineBytes: lineBytes,
       literals: _literals,

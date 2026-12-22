@@ -13,7 +13,7 @@ void scheduleMicrotask(void Function() callback) {
 final class _Microtask(final Zone _zone, final void Function() _callback)
     extends Task {
   @override
-  void run() => _zone._enter(_callback);
+  void run() => _zone._start(_callback);
 }
 
 /// Runs [task] later, as a microtask of [zone].

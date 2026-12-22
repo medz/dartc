@@ -294,6 +294,9 @@ int compareExchange(int address, int expected, int value) {
   return old;
 }
 
+int currentIsolate() => throw UnsupportedError('Code of the compiler');
+int sharedWord() => _shared.address;
+final _shared = _allocate(1, 8);
 int trampolines() => throw UnsupportedError('Code of the compiler');
 
 int systemCall(

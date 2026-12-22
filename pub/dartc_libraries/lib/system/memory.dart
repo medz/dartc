@@ -64,8 +64,8 @@ void wake(int signal, int place) {
 void clearWait(int signal) => readFile(signal, Bytes(8), 0, 8);
 
 /// A function of C, made while the program runs, that goes on with another
-/// one. That finds a number and the address of a mailbox in a register that
-/// has no argument.
+/// one. That finds a number, the address of a mailbox and that of the isolate
+/// in a register that has no argument.
 ///
 /// The processor gives code no address but its own, so each function needs a
 /// copy of [trampolines] with other data next to it.
@@ -85,6 +85,7 @@ final class Trampoline._(final int code, final int _data) {
     store64(trampoline._data, target);
     store64(trampoline._data + 8, index);
     store64(trampoline._data + 16, mailbox);
+    store64(trampoline._data + 24, currentIsolate());
     return trampoline;
   }
 

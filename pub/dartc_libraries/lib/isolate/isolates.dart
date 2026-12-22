@@ -18,7 +18,7 @@ final class Isolate {
 
   /// The isolate with the [mailbox] and the right to control it.
   Isolate._(int mailbox, this.debugName)
-    : controlPort = _SendPort(controlsOf(mailbox), 0),
+    : controlPort = _SendPort(mailbox, _controlId),
       pauseCapability = _Capability._(mailbox, _pauseNumber),
       terminateCapability = _Capability._(mailbox, _terminateNumber);
 
@@ -94,7 +94,7 @@ final class Isolate {
       ),
     );
     final mailbox = makeMailbox();
-    start.send(controlsOf(mailbox), 0);
+    start.send(mailbox, _controlId);
     if (!startIsolate(mailbox)) {
       throw IsolateSpawnException('The system gives no thread');
     }

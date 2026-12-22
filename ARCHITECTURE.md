@@ -1126,6 +1126,26 @@ Constants keep their address. Bytes borrow an address in another object, and
 some objects belong to one isolate. The [front end](pub/dartc_frontend/lib/src/messages.dart)
 tells which classes these are.
 
+### Isolates
+
+An [isolate](pub/dartc_libraries/lib/isolate/life.dart) is a thread with an
+event loop, a mailbox and a heap. In a program that starts any, all that an
+isolate has for itself lies in [one block](pub/dartc_runtime/lib/src/isolates.dart):
+the variables, which start as a copy of their first values, the heap, the
+suspended frames and the signal stack. A register that no other code uses holds
+its address, X28 on ARM64 and R15 on x86-64, so an access costs what an
+absolute address does. Any other program keeps its variables at addresses of the
+image and has that register for values.
+
+C can use the register before it calls back. Each function that such a program
+gives to C is therefore a trampoline, whose data has the address of the block.
+Loops share no work with helper threads there, since each isolate has a thread.
+
+A new isolate finds its first message in its mailbox, with the function to call
+as a closure like in any message. Commands for an isolate come through a second
+queue before other messages, so a paused one still hears them. The process ends
+with the first isolate.
+
 ### Runtime support
 
 The closure returned by `counter(10)` yields 10 and then 11. A second counter
@@ -1272,7 +1292,10 @@ than a page touches its pages in order, so the first access outside the stack
 is close to the stack pointer. A command whose call graph has a cycle installs
 [one signal handler](pub/dartc_runtime/lib/src/overflow.dart) and a signal
 stack at its entry. The handler reports a fault near the stack pointer and
-exits. Any other fault keeps its default action. A command without a cycle
+exits. For any but the first isolate it goes on at the start of the exhausted
+stack instead, with code that ends the isolate. Its objects can be in any state
+then, so what it has to say at its end lies ready outside the heap. Any other
+fault keeps its default action. A command without a cycle
 has neither, and a library called from C installs nothing in its host. Helper
 threads only run tasks whose calls fit in a small part of their stack.
 

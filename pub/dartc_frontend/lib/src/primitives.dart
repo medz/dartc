@@ -375,6 +375,7 @@ extension on _Builder {
         for (var i = 0; i < 3; i++) word(i),
       ]),
       'trampolines' => _integer(_define(FunctionReference(trampolines))),
+      'sharedWord' => _integer(_define(FunctionReference(sharedWord))),
       'collections' => service(countCollections, []),
       'addRelease' => _command(
         StaticCall(registerResource, [

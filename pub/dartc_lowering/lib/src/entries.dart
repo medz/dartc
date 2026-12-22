@@ -7,13 +7,22 @@ typedef CEntry = ({
   String? mutex,
   bool reentrantHeap,
   bool rewinds,
+
+  /// Whether the last argument is the address of words, the fourth of which
+  /// leads to what the isolate has for itself.
+  bool entersIsolate,
   ForeignPrototype? prototype,
 });
 
 const exportLock = (library: 'libc', name: 'pthread_mutex_lock');
 const exportUnlock = (library: 'libc', name: 'pthread_mutex_unlock');
 
-typedef _Entered = ({String? mutex, ValueId? cursor, ValueId? grant});
+typedef _Entered = ({
+  String? mutex,
+  ValueId? cursor,
+  ValueId? grant,
+  ValueId? isolate,
+});
 
 extension on _Lowering {
   WordOp? _function(ValueId id, FunctionOp op) => switch (op) {
@@ -97,6 +106,20 @@ extension on _Lowering {
   /// Takes the lock before anything reads heap state, then notes where
   /// young memory stands.
   void _enter(CEntry entry) {
+    // C can have used the register for something else.
+    final isolate = entry.entersIsolate
+        ? _add(
+            SwapIsolate(
+              _add(
+                LoadWord(
+                  function.blocks.first.parameters.last,
+                  .word,
+                  trampolineIsolate,
+                ),
+              ),
+            ),
+          )
+        : null;
     if (entry.mutex case final mutex?) {
       _add(CallDirect(exportLock, [_add(DataAddress(mutex))]));
       if (entry.reentrantHeap) {
@@ -116,6 +139,7 @@ extension on _Lowering {
       mutex: entry.mutex,
       cursor: heap == null ? null : _add(LoadWord(heap, .word, youngCursor)),
       grant: heap == null ? null : _add(LoadWord(heap, .word, youngGrant)),
+      isolate: isolate,
     );
   }
 
@@ -136,6 +160,7 @@ extension on _Lowering {
     if (entered.mutex case final mutex?) {
       _add(CallDirect(exportUnlock, [_add(DataAddress(mutex))]));
     }
+    if (entered.isolate case final isolate?) _add(SwapIsolate(isolate));
     return end;
   }
 }

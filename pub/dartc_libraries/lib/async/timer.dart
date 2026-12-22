@@ -47,7 +47,7 @@ final class _OneShotTimer(
   @override
   void ring() {
     tick = 1;
-    _zone._enter(_callback);
+    _zone._start(_callback);
   }
 }
 
@@ -77,7 +77,7 @@ final class _PeriodicTimer(
         ? tick + 1
         : (monotonicNanoseconds() - _start) ~/ _period;
     set(_start + (tick + 1) * _period);
-    _zone._enter(() => _callback(this));
+    _zone._start(() => _callback(this));
   }
 }
 

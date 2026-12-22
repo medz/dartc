@@ -126,6 +126,7 @@ final class _ExportPlan(
         mutex: exclusive && !observe ? exportMutex : null,
         reentrantHeap: heap && reentrant,
         rewinds: rewinds.contains(id),
+        entersIsolate: false,
       );
       if (entry.prototype == null &&
           entry.mutex == null &&
@@ -304,6 +305,7 @@ extension on _Codegen {
       lineBytes: null,
       direct: false,
       general: general,
+      isolates: null,
     );
     return (called, places);
   }

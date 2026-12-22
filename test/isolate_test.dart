@@ -15,6 +15,10 @@ void main() {
     await expectRuns(await build('test/isolates/messages.dart'));
   });
 
+  test('isolates start, are controlled and end', () async {
+    await expectRuns(await build('test/isolates/lives.dart'));
+  });
+
   test('packages are where the configuration says', () async {
     final program = await build('test/isolates/packages.dart');
     final work = Directory.systemTemp.createTempSync('dartc-packages-');

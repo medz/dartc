@@ -217,6 +217,10 @@ final class ObjectPlan(
     _code.general = _mir.generalTags;
     _code.constants = .of(_mir.constants);
     _code.labels = _mir.labels;
+    final hasIsolates = selected.values.any(
+      (f) => f.callees.contains(startIsolate),
+    );
+    if (hasIsolates) _code.parallel = (resident: 0, maximum: 0);
     _code._prepare([root], selected, named: _named(selected.keys, contract));
     _code._split(selected, _mir.layouts);
     final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
@@ -224,15 +228,20 @@ final class ObjectPlan(
     if (heap.isNotEmpty && reached.contains(checkCallbackThread)) {
       _nativeExits(selected);
     }
+    final bindings = _bindingLayout(selected.values);
+    final thread = _callbackThread(selected.values);
     return _code._command(
       root,
       selected,
       heap,
-      thread: _code.target.system != .linux
-          ? .darwin
-          : selected.values.any((f) => f.callees.contains(openLibrary))
-          ? .linuxHost
-          : .linuxKernel,
+      isolates: hasIsolates
+          ? IsolateLayout(
+              bindings.length,
+              hasTemplate: bindings.template != null,
+              kernel: thread == .linuxKernel,
+            )
+          : null,
+      thread: thread,
       entered: {
         for (final MapEntry(:key, :value) in _mir.entries.entries)
           if (selected.containsKey(key))
@@ -241,9 +250,10 @@ final class ObjectPlan(
               mutex: null,
               reentrantHeap: false,
               rewinds: false,
+              entersIsolate: hasIsolates,
             ),
       },
-      bindings: _bindingLayout(selected.values),
+      bindings: bindings,
       demands: assets,
       identifier: identifier,
       namesFunctions: namesFunctions,
@@ -252,6 +262,13 @@ final class ObjectPlan(
       aliases: contract == null ? const {} : _aliases(selected.keys),
     );
   }
+
+  CallbackThread _callbackThread(Iterable<MirFunction> bodies) =>
+      _code.target.system != .linux
+      ? .darwin
+      : bodies.any((f) => f.callees.contains(openLibrary))
+      ? .linuxHost
+      : .linuxKernel;
 
   /// Where and why [declaration] has no body: where building it stopped, or
   /// else its first use.

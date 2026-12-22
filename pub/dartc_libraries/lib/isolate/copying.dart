@@ -135,9 +135,10 @@ final class _Copier(final Object? _root) {
     final tag = loadUint32(address);
     if (_shapeOf(tag) < 0) {
       throw ArgumentError.value(
-        valueOf(address),
+        // The type of the object itself may have no name in this program.
+        _root,
         'message',
-        'Objects of this class cannot be sent',
+        'An object that it leads to cannot be sent',
       );
     }
     final size = objectSize(address);

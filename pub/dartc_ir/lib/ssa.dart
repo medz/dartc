@@ -406,6 +406,13 @@ const checkCallbackThread = (
   name: 'checkCallbackThread',
 );
 
+/// The address of what the isolate has for itself, in a program that starts any.
+/// The register that holds it is only right while the program runs.
+const currentIsolate = (library: 'dartc', name: 'isolate');
+
+/// The address of a word that all isolates share. It starts with zero.
+const sharedWord = (library: 'dartc', name: 'shared');
+
 /// The code of [trampolineCount] functions that C can call. Each has an
 /// address of its own for the arguments of C to go on with, whose place is
 /// [trampolineDistance] bytes after the first function. There are
@@ -414,6 +421,9 @@ const trampolines = (library: 'dartc:runtime', name: 'trampolines');
 const trampolineCount = 64;
 const trampolineBytes = 12;
 const trampolineDataBytes = 32;
+
+/// Where among them [currentIsolate] of who made the function is.
+const trampolineIsolate = 24;
 const trampolineDistance = 1 << 16;
 
 /// Replaces a naturally aligned word, whose address is the first argument, by

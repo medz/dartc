@@ -42,7 +42,7 @@ final class _Emitter(
     function,
     isolated.isNotEmpty ? _local : _ordinary,
     isolated: isolated,
-    isolate: 15,
+    isolate: _isolate,
     immediateCopies: true,
     frameRoots: frameRoots,
   );
@@ -304,6 +304,13 @@ final class _Emitter(
         final result = at != null && at.isRegister ? at.register : _tmp;
         a.loadWidth(.u32, result, _access(address, 0));
         _write(id, result);
+        return;
+      case SwapIsolate(:final value):
+        final next = _read(value, _tmp);
+        a
+          ..mov(_other, _isolate)
+          ..mov(_isolate, next);
+        _write(id, _other);
         return;
       case StoreWord(:final address, :final value, :final width, :final offset):
         _storeAt(value, width, _access(address, offset));

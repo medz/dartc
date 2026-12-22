@@ -303,6 +303,12 @@ external int compareExchange(int address, int expected, int value);
 /// The address of the code that `Trampoline` copies.
 external int trampolines();
 
+/// The address of what the isolate has for itself, in a program that starts any.
+external int currentIsolate();
+
+/// The address of a word that all isolates share. It starts with zero.
+external int sharedWord();
+
 /// Enters the kernel on Linux with the number and arguments of a system call.
 /// The result is negative for an error, whose code it negates.
 external int systemCall(

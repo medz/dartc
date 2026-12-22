@@ -38,6 +38,9 @@ void post(Listener listener) {
   offer(1);
 }
 
+/// Any number of threads can be here at once.
+void tell(Listener listener) { listener(NULL); }
+
 typedef void (*Notice)(int64_t);
 struct series { Notice send; int step; };
 

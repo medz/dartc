@@ -31,6 +31,9 @@ final class _Life._(
 ) {
   static _Life? _known;
 
+  /// The first [_LastWord], or 0.
+  static var _lastWords = 0;
+
   /// The first isolate finds out about itself when it is asked.
   static _Life get current => _known ??= _Life._(true, 'main');
 
@@ -43,7 +46,6 @@ final class _Life._(
   late final isolate = Isolate._(mailbox, _name);
 
   final _pauses = <Object?>{};
-  final _exitListeners = <Object?, Object?>{};
   final _errorListeners = <Object?>{};
   var _errorsAreFatal = true;
 
@@ -66,13 +68,32 @@ final class _Life._(
           _errorsAreFatal = second as bool;
         }
       case .addExitListener:
-        _exitListeners[first] = second;
+        _removeLastWord(first as _SendPort);
+        _lastWords = _Parcel(second).keep(first, _lastWords);
       case .removeExitListener:
-        _exitListeners.remove(first);
+        _removeLastWord(first as _SendPort);
       case .addErrorListener:
         _errorListeners.add(first);
       case .removeErrorListener:
         _errorListeners.remove(first);
+    }
+  }
+
+  void _removeLastWord(_SendPort port) {
+    var before = 0;
+    for (var word = _lastWords; word != 0; word = _LastWord.next(word)) {
+      if (port == _LastWord.portOf(word)) {
+        final next = _LastWord.next(word);
+        before == 0 ? _lastWords = next : store64(before, next);
+        return _LastWord.free(word);
+      }
+      before = word;
+    }
+  }
+
+  static void _sayLastWords() {
+    for (var word = _lastWords; word != 0; word = _LastWord.next(word)) {
+      _LastWord.send(word);
     }
   }
 
@@ -100,7 +121,9 @@ final class _Life._(
 
   void _begin(_Start start) {
     _errorsAreFatal = start.errorsAreFatal;
-    if (start.onExit case final port?) _exitListeners[port] = null;
+    if (start.onExit case final _SendPort port?) {
+      _lastWords = _Parcel(null).keep(port, 0);
+    }
     if (start.onError case final port?) _errorListeners.add(port);
     if (start.isPaused) {
       _pauses.add(isolate.pauseCapability);
@@ -111,9 +134,7 @@ final class _Life._(
 
   /// Ends the isolate, of which no more code runs.
   Never end() {
-    for (final MapEntry(key: port, value: response) in _exitListeners.entries) {
-      (port as SendPort).send(response);
-    }
+    _sayLastWords();
     if (_isMain) exitProgram(exitStatus);
     closeMailbox();
     endIsolate();
@@ -134,4 +155,11 @@ void _runIsolate(int mailbox) {
   holdProgram();
   runEventLoop();
   _Life.current.end();
+}
+
+/// Runs in place of all code of an isolate that has exhausted its stack.
+// ignore: unused_element
+void _abandonIsolate(int mailbox) {
+  _Life._sayLastWords();
+  abandonMailbox(mailbox);
 }

@@ -1,5 +1,6 @@
 part of '../dartc_frontend.dart';
 
+const _isolateOrNone = (library: 'dartc:general', name: 'currentIsolate');
 const _messageShape = (library: 'dartc:general', name: 'messageShape');
 
 /// What `primitives.dart` has for the messages between isolates.
@@ -30,6 +31,16 @@ extension on _Builder {
       'edgeOffset' => number(pointerOffset, [word(0), word(1)]),
       'copyObject' => object(copyPayload, [word(0), word(1)]),
       'rememberEdges' => _command(given(rememberStore)),
+      'startIsolate' => _startIsolate(word(0)),
+      'currentIsolate' => _defer(
+        _isolateOrNone,
+        const [],
+        _Value.integer,
+        (f, _) => sources._startsIsolates
+            ? f._integer(f._define(FunctionReference(currentIsolate)))
+            : f._number(0),
+      ),
+      'endIsolate' => _endIsolate(),
       'messageShape' => _defer(
         _messageShape,
         [_as(args.single, _Value.integer)],
@@ -38,6 +49,31 @@ extension on _Builder {
       ),
       _ => _doublePrimitive(name, args),
     };
+  }
+
+  /// Only this names what the new thread runs.
+  _Typed _startIsolate(ValueId mailbox) {
+    // The threads of C share what a library has.
+    if (sources.entry == null) throw const _OutsideSlice();
+    sources.startsIsolates = true;
+    ValueId function(String name) => _define(
+      FunctionReference(
+        sources._request(objects.ownFunction(name, const []), const [
+          _Value.integer,
+        ], origin),
+      ),
+    );
+    final started = StaticCall(startIsolate, [
+      mailbox,
+      function('_runIsolate'),
+      function('_abandonIsolate'),
+    ]);
+    return _boolean(_define(started));
+  }
+
+  Never _endIsolate() {
+    _stop(_define(StaticCall(endIsolate, const [])));
+    throw const _Abrupt();
   }
 
   /// A number for each class whose objects a message cannot copy as they are,

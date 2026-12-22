@@ -187,14 +187,20 @@ final class _Bindings(
     }
   }
 
+  bool get _areZero => _words.every((w) => w.bits == 0 && w.reference == null);
+
   // A single initialized word would back a whole writable Mach-O page.
   // A closed command can instead write its constants once, before Dart
   // runs. Allow two instructions for the address and at most four moves
   // and one store per word. All offsets then fit an unsigned STR offset.
-  (DataFragment?, _Bindings?) commandData(Target target, _Arguments mode) {
-    if (_words.every((w) => w.bits == 0 && w.reference == null)) {
-      return (null, null);
-    }
+  // Each isolate copies what it starts with.
+  (DataFragment?, _Bindings?) commandData(
+    Target target,
+    _Arguments mode, {
+    required bool isCopied,
+  }) {
+    if (isCopied) return (template, null);
+    if (_areZero) return (null, null);
     if (mode != .direct &&
         target.system == .macos &&
         4 * (2 + 5 * offsets.length) < macho.pageBytes) {
@@ -206,7 +212,10 @@ final class _Bindings(
     return (storage(spacing: spacing), null);
   }
 
-  DataFragment storage({int spacing = 0}) {
+  /// What each isolate starts with, unless that is only zeros.
+  DataFragment? get template => _areZero ? null : storage(writable: false);
+
+  DataFragment storage({int spacing = 0, bool writable = true}) {
     final data = ByteData(length);
     final references = <int, String>{};
     forEachWord((at, word) {
@@ -218,7 +227,7 @@ final class _Bindings(
       references,
       alignment: 8,
       spacing: spacing,
-      writable: true,
+      writable: writable,
     );
   }
 }

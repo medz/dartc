@@ -128,6 +128,17 @@ final class Zone {
     }
   }
 
+  /// Runs what the event loop calls. An error leaves the loop and so ends the
+  /// program, unless something wants to know of it.
+  void _start(void Function() action) {
+    if (onUncaughtError == null) return _enter(action);
+    try {
+      _enter(action);
+    } catch (error, stackTrace) {
+      root.handleUncaughtError(error, stackTrace);
+    }
+  }
+
   R _enterUnary<R, T>(R Function(T) action, T argument) {
     final outer = _current;
     if (identical(outer, this)) return action(argument);

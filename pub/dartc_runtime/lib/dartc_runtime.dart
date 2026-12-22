@@ -15,6 +15,7 @@ part 'src/diagnostics.dart';
 part 'src/frames.dart';
 part 'src/heap.dart';
 part 'src/initial.dart';
+part 'src/isolates.dart';
 part 'src/layout.dart';
 part 'src/lifetime.dart';
 part 'src/linux.dart';
@@ -48,6 +49,8 @@ const libraryServices = {
   numberOfPointers: 2,
   pointerOffset: 2,
   copyPayload: 2,
+  startIsolate: 3,
+  endIsolate: 0,
   wordOfReference: 1,
   referenceOfWord: 1,
   enterKernel: 7,
@@ -62,6 +65,8 @@ const libraryServices = {
   checkCallbackThread: 0,
   compareExchange: 3,
   trampolines: 0,
+  currentIsolate: 0,
+  sharedWord: 0,
 };
 const decimalLine = (library: 'dartc:runtime', name: 'decimalLine');
 const decimalText = (library: 'dartc:runtime', name: 'decimalText');

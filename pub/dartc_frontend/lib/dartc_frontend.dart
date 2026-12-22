@@ -393,6 +393,9 @@ final class LibraryMir(
   /// Whether some code can read the trace of a throw.
   bool readsTraces = false;
 
+  /// Whether each isolate has what others keep at one place for the process.
+  bool startsIsolates = false;
+
   /// The names of the program's functions, if some code asks for them, and
   /// the one that their addresses count from, if some code looks one up.
   ({Declaration? base, Map<Declaration, String> names})? get labels =>

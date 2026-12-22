@@ -11,9 +11,14 @@ List<LirFunction> _helpers(
   int? lineBytes, {
   required bool direct,
   GeneralTags? general,
+  IsolateLayout? isolates,
 }) => [
   if (called.contains(_serviceSymbol(watchStack)))
-    ...stackServices(_signalHost(target), symbol: _serviceSymbol),
+    ...stackServices(
+      _signalHost(target),
+      symbol: _serviceSymbol,
+      isolates: isolates,
+    ),
   if (general != null) ..._stringServices(called, general),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
@@ -83,6 +88,7 @@ _Arguments _argumentsOf(MirFunction main) {
   Fragment Function(LirFunction) compile,
   GeneralTags? general, {
   required bool watches,
+  required IsolateLayout? isolates,
 }) {
   final called = _calledIn(code);
   if (called.contains(_serviceSymbol(registerResource))) {
@@ -95,6 +101,7 @@ _Arguments _argumentsOf(MirFunction main) {
     mode: mode,
     initial: initial,
     watches: watches,
+    hasIsolates: isolates != null,
   );
   // The command is public and the first private body has no predecessor
   // with which it could share an address.
@@ -105,6 +112,20 @@ _Arguments _argumentsOf(MirFunction main) {
     code.fragments.insert(0, entry);
     called.addAll(entry.relocations.map((r) => r.symbol));
   }
+  if (isolates != null) {
+    final services = isolateServices(
+      isolates,
+      _pages(linux: target.system == .linux),
+      signals: _signalHost(target),
+      watches: watches,
+      resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
+      symbol: _serviceSymbol,
+    ).map(compile).toList();
+    for (final service in services) {
+      called.addAll(service.relocations.map((r) => r.symbol));
+    }
+    code.fragments.addAll(services);
+  }
   _addHelpers(
     code,
     called,
@@ -113,6 +134,7 @@ _Arguments _argumentsOf(MirFunction main) {
     lineBytes: lineBytes,
     direct: mode == .direct,
     general: general,
+    isolates: isolates,
   );
   return (entry, called);
 }
@@ -144,6 +166,7 @@ void _addHelpers(
   required int? lineBytes,
   required bool direct,
   required GeneralTags? general,
+  required IsolateLayout? isolates,
 }) {
   void addService(Fragment f) {
     called.addAll(f.relocations.map((r) => r.symbol));
@@ -156,6 +179,7 @@ void _addHelpers(
     lineBytes,
     direct: direct,
     general: general,
+    isolates: isolates,
   );
   for (final helper in helpers) {
     addService(compile(helper));
@@ -170,7 +194,7 @@ void _addHelpers(
   }
   if (target.system == .linux) {
     // The kernel's frame returns through an address, not through a call.
-    if (called.contains(signalStack)) {
+    if (called.contains(_serviceSymbol(watchStack))) {
       code.imports.add(_serviceSymbol(signalReturn));
     }
     final exchange = _serviceSymbol(compareExchange);
@@ -251,7 +275,7 @@ Fragment _compileService(
         if (called.contains(name))
           name: cString ? utf8.encode('$text\x00') : textConstant(text),
       ...services,
-      if (called.contains(signalStack)) ...stackMessage,
+      if (called.contains(_serviceSymbol(watchStack))) ...stackMessage,
       ...plain,
       _assetIndex: ?index,
     },
@@ -282,6 +306,7 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
   required FunctionLabels? labels,
   required _Bindings bindings,
   required bool watches,
+  required IsolateLayout? isolates,
   SsaCodeContract? contract,
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
@@ -289,7 +314,12 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
   final (:fragments, :imports) = code;
   final first = fragments.first;
   final private = {for (final f in fragments) f.symbol};
-  final (backed, initial) = bindings.commandData(target, mode);
+  final (backed, initial) = bindings.commandData(
+    target,
+    mode,
+    isCopied: isolates != null,
+  );
+  final isolated = isolates?.offsets ?? const <String, int>{};
   final (entry, called) = _commandServices(
     code,
     layouts,
@@ -298,9 +328,10 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
     mode,
     lineBytes,
     initial,
-    (fn) => _compileService(target, fn, imports, symbolOf),
+    (fn) => _compileService(target, fn, imports, symbolOf, isolated: isolated),
     general,
     watches: watches,
+    isolates: isolates,
   );
   called.addAll(backed?.references.values ?? const []);
   final start = entry?.symbol ?? symbolOf(main);
@@ -309,14 +340,9 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
     code,
     anchor: (_mapped(entry, fragments) ?? first).symbol,
     entry: start,
-    heap: layouts == null
-        ? null
-        : ManagedHeap(
-            layouts,
-            everyAllocation: collectsAlways,
-            roots: _heapRoots(called, bindings),
-          ),
+    heap: _managedHeap(layouts, called, bindings, always: collectsAlways),
     grant: grant,
+    isolated: isolated,
     contract: contract,
     privateFunctions: private..remove(start),
   );
@@ -329,12 +355,16 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
     alignment: 8,
     externals: imports,
     constants: plain,
-    objects: {bindingData: ?backed, ...pointers},
+    objects: {
+      isolates == null ? bindingData : bindingTemplate: ?backed,
+      ...pointers,
+    },
     // Keep the Mach-O heap first for the single ADRP in emitNativeFunction.
     zeroFill: {
       ...image.zeroFill,
       ..._runtimeStorage(called),
-      if (backed == null && bindings.length > 0) bindingData: bindings.length,
+      if (backed == null && isolates == null && bindings.length > 0)
+        bindingData: bindings.length,
       ...assets.storage,
     },
   );
@@ -350,6 +380,7 @@ LirFunction? _commandEntry(
   required _Arguments mode,
   required _Bindings? initial,
   required bool watches,
+  required bool hasIsolates,
 }) {
   if (mode == .direct) return null;
   final ignoreBrokenPipes =
@@ -363,11 +394,17 @@ LirFunction? _commandEntry(
       !ignoreBrokenPipes &&
       !resources &&
       !watches &&
+      !hasIsolates &&
       initial == null) {
     return null;
   }
   final builder = WordBuilder(_start);
   final block = builder.block(2);
+  final outer = hasIsolates
+      ? block.add(
+          SwapIsolate(block.add(CallDirect(openIsolate, [block.number(0)]))),
+        )
+      : null;
   if (initial != null) {
     final data = block.add(DataAddress(bindingData));
     initial.forEachWord((at, word) {
@@ -382,6 +419,7 @@ LirFunction? _commandEntry(
   final arguments = _commandArguments(block, mode, ignoreBrokenPipes);
   final result = block.add(CallDirect(main, arguments));
   if (resources) block.add(CallDirect(closeResourcesAtExit, []));
+  if (outer != null) block.add(SwapIsolate(outer));
   block.end = Return(result);
   return builder.finish();
 }
