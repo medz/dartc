@@ -66,7 +66,7 @@ extension on _Builder {
 
   _Place _placeOf(Expression target, CompoundAssignmentExpression node) {
     final setter = node.writeElement;
-    if (setter is VariableElement && _bound(setter)) {
+    if (setter is VariableElement && _bound(_shared(setter))) {
       return _variablePlace(setter);
     }
     if (_nativePlace(target, setter) case final place?) return place;
@@ -102,7 +102,7 @@ extension on _Builder {
 
   /// An element of the receiver that [node] indexes.
   _Place _elementPlace(IndexExpression node) {
-    final target = node.target, index = node.index;
+    final target = _targetOf(node), index = node.index;
     if (target == null || node.isNullAware && target != _tested?.source) {
       throw const _OutsideSlice();
     }

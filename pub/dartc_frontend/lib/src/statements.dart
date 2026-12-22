@@ -47,8 +47,16 @@ extension on _Builder {
       case ExpressionStatement(:final expression):
         _expression(expression);
         return false;
-      case IfStatement(caseClause: null):
+      case IfStatement():
         return _if(statement);
+      case SwitchStatement():
+        return _switch(statement);
+      case PatternVariableDeclarationStatement(:final declaration):
+        _destructure(declaration.pattern, declaration.expression);
+        return false;
+      case AssertStatement():
+        _assert(statement);
+        return false;
       default:
         throw const _OutsideSlice();
     }

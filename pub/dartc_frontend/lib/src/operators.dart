@@ -235,7 +235,10 @@ extension on _Builder {
 
   /// [Null check](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1408-L1413)
   _Typed _nonNull(Expression operand, DartType result) {
-    final value = _expression(operand);
+    return _presentOrThrow(_expression(operand), result);
+  }
+
+  _Typed _presentOrThrow(_Typed value, DartType result) {
     if (value.kind == _Value.nullValue) _callError(.typeError, 'TypeError');
     final absent = _isNull(value);
     if (absent == null) return value;

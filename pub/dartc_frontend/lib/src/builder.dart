@@ -277,27 +277,31 @@ final class _Builder(
     final a = _normal(whenTrue), yesExit = _current;
     final after = _values(variables);
     _enter(no, variables, before);
-    final b = _normal(whenFalse), noExit = _current;
-    final written = _values(variables);
-    final kind = switch ((a?.kind, b?.kind)) {
-      (null, null) => throw const _Abrupt(),
-      (final x?, null) || (null, final x?) => x,
-      (final x?, final y?) => _joinKinds(x, y) ?? (throw const _OutsideSlice()),
-    };
-    (_Block, List<ValueId>) leave(
-      _Block exit,
-      _Typed value,
-      List<ValueId> bindings,
-    ) {
+    final b = _normal(whenFalse);
+    return _joinValues(variables, [
+      if (a != null) (yesExit, a, after),
+      if (b != null) (_current, b, _values(variables)),
+    ]);
+  }
+
+  /// The value of the path that was taken. Each converts its own to a kind
+  /// that holds all of them, once they are known.
+  _Typed _joinValues(
+    List<Element> variables,
+    List<(_Block, _Typed, List<ValueId>)> paths,
+  ) {
+    if (paths.isEmpty) throw const _Abrupt();
+    final kind = paths
+        .map((path) => path.$2.kind)
+        .reduce((a, b) => _joinKinds(a, b) ?? (throw const _OutsideSlice()));
+    (_Block, List<ValueId>) leave((_Block, _Typed, List<ValueId>) path) {
+      final (exit, value, bindings) = path;
       _current = exit;
       final lanes = _as(value, kind).lanes;
       return (_current, [...bindings, ...lanes]);
     }
 
-    final values = _joinPaths(variables, [
-      if (a != null) leave(yesExit, a, after),
-      if (b != null) leave(noExit, b, written),
-    ]);
+    final values = _joinPaths(variables, paths.map(leave).toList());
     return _Typed(kind, values.sublist(values.length - kind.lanes.length));
   }
 }

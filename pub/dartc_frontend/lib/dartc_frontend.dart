@@ -50,6 +50,10 @@ part 'src/constants.dart';
 part 'src/catches.dart';
 part 'src/type_tests.dart';
 part 'src/records.dart';
+part 'src/patterns.dart';
+part 'src/switches.dart';
+part 'src/cascades.dart';
+part 'src/asserts.dart';
 
 /// The declaration that MIR calls [element] by.
 Declaration declarationOf(ExecutableElement element) {
@@ -90,6 +94,7 @@ final class LibraryMir(
   final ForeignTypes? foreign,
   final Map<Declaration, int>? signatures,
   final Set<Declaration>? scalarFunctions,
+  final bool checksAssertions = false,
 }) {
   final _pending = Queue<(Declaration, List<_Kind>)>();
   final _callbacks = <Declaration, _Callback>{};

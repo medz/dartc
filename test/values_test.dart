@@ -147,6 +147,70 @@ void main() {
             'null\n',
       ],
     ),
+    (
+      'cases',
+      {'color', 'number', 'jump', 'word', 'area', 'once', 'guarded', 'main'},
+      [
+        '7 3 9\n'
+            '5\n'
+            'null\n'
+            '3 4\n'
+            '1 2 3 3 3\n'
+            '10 20 20 70 5 -1 -1\n'
+            '7 6 107 7\n'
+            'ab ab c long dddd other\n'
+            '9 12 0 1003 7\n'
+            'v 1 1\n'
+            '-1 5\n'
+            '105 205 300 400\n'
+            '4 n3\n'
+            '2 3\n'
+            '3 2.5\n'
+            'hit\n'
+            'z 2\n'
+            '3 8\n'
+            'two\n'
+            'i 3\n'
+            '0\n'
+            '1\n'
+            '1\n'
+            '2\n'
+            '3\n'
+            '5\n'
+            '8\n'
+            '13\n'
+            '1\n',
+        '8 3 9\n'
+            '5\n'
+            'null\n'
+            '4 4\n'
+            '1 2 3 3 3\n'
+            '10 20 20 70 5 -1 -1\n'
+            '7 6 107 7\n'
+            'ab ab c long dddd other\n'
+            '16 12 0 1003 7\n'
+            'v 1 1\n'
+            '-1 5\n'
+            '105 205 300 400\n'
+            '5 n4\n'
+            '2 3\n'
+            '4 2.5\n'
+            'hit\n'
+            'w 4\n'
+            '4 8\n'
+            'two\n'
+            'i 4\n'
+            '0\n'
+            '1\n'
+            '1\n'
+            '2\n'
+            '3\n'
+            '5\n'
+            '8\n'
+            '13\n'
+            '1\n',
+      ],
+    ),
   ]) {
     final source = File('test/values/$name.dart').absolute;
     test(

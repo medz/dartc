@@ -185,7 +185,7 @@ ObjectPlan _plan(
   ),
   entry: entry,
   standard: program.standard,
-  verifiesSsa: verifiesSsa,
+  verifiesSsa: verifiesSsa, checksAssertions: options.checksAssertions,
   collectsAlways: options.collectsAlways,
 );
 

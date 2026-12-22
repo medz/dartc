@@ -11,10 +11,14 @@ final class _Breakable(
   final int retained,
   final _Breakable? outer, {
   required bool loop,
+  final List<_Body> bodies = const [],
 }) {
   final bool repeats = loop || (outer?.repeats ?? false);
   final _Paths steps = [];
   final _Paths exits = [];
+
+  /// The bodies of a switch that a continue can enter again.
+  ({_Block header, List<_Body> bodies})? repeated;
 }
 
 /// [Flow analysis](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md)
@@ -126,28 +130,31 @@ extension on _Builder {
   }
 
   bool _if(IfStatement statement) {
-    final test = _condition(statement.expression);
-    final yes = _block(), no = _block();
-    test(yes, no);
     final variables = _modified(statement);
-    final before = _values(variables);
-    _current = yes;
-    final yesReturns = _statement(statement.thenStatement), yesExit = _current;
-    final after = _values(variables);
-    _enter(no, variables, before);
-    final otherwise = statement.elseStatement;
-    final noReturns = otherwise != null && _statement(otherwise);
-    if (yesReturns) return noReturns;
-    _joinPaths(variables, [
-      (yesExit, after),
-      if (!noReturns) (_current, _values(variables)),
-    ]);
+    final (:enters, :otherwise) = _selects(
+      statement.expression,
+      statement.caseClause,
+      variables,
+    );
+    final exits = <(_Block, List<ValueId>)>[
+      if (enters && !_statement(statement.thenStatement))
+        (_current, _values(variables)),
+    ];
+    if (otherwise()) {
+      final other = statement.elseStatement;
+      if (other == null || !_statement(other)) {
+        exits.add((_current, _values(variables)));
+      }
+    }
+    if (exits.isEmpty) return true;
+    _joinPaths(variables, exits);
     return false;
   }
 
   /// A break or continue goes to the statement its label names, or else
   /// to the innermost one it can leave.
   bool _leave(AstNode? target, {required bool breaking}) {
+    if (target is SwitchMember) return _continueCase(target);
     final node = target is LabeledStatement ? target.unlabeled : target;
     var left = _breakable;
     while (left != null && left.node != node) {
@@ -157,6 +164,25 @@ extension on _Builder {
     _lastUses(left.retained);
     final paths = breaking ? left.exits : left.steps;
     paths.add((_current, _values(left.variables)));
+    return true;
+  }
+
+  /// A continue can name a case of a switch around it.
+  bool _continueCase(SwitchMember target) {
+    var left = _breakable!;
+    while (left.node != target.parent) {
+      left = left.outer!;
+    }
+    _lastUses(left.retained);
+    final values = _values(left.variables);
+    bool named(_Body body) => body.members.contains(target);
+    if (left.repeated case (:final header, :final bodies)) {
+      final index = _literal(bodies.indexWhere(named));
+      _current.end = Jump(Edge(header.id, [...values, index]));
+    } else {
+      final body = left.bodies.firstWhere(named);
+      body.entries.add((_current, values, const {}));
+    }
     return true;
   }
 
@@ -209,10 +235,10 @@ extension on _Builder {
           throw const _OutsideSlice();
         }
         _declare(variables);
+      case ForPartsWithPattern(:final variables):
+        _destructure(variables.pattern, variables.expression);
       case ForPartsWithExpression(:final initialization):
         if (initialization != null) _expression(initialization);
-      default:
-        throw const _OutsideSlice();
     }
     final returns = _loop(
       statement,

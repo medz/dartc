@@ -94,6 +94,7 @@ ObjectPlan _plan(
   ),
   standard: program.standard,
   entry: isExecutable ? program.library.entryPoint : null,
+  checksAssertions: options.checksAssertions,
   collectsAlways: options.collectsAlways,
 );
 

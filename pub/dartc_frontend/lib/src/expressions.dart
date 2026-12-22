@@ -28,7 +28,8 @@ extension on _Builder {
     RecordLiteral() => _recordLiteral(node),
     SimpleIdentifier() ||
     PrefixedIdentifier() ||
-    PropertyAccess() => _named(node),
+    PropertyAccess() ||
+    DotShorthandPropertyAccess() => _named(node),
     IndexExpression() => _indexed(node),
     ThisExpression() || SuperExpression() => _receiver(node),
     AssignmentExpression(:final leftHandSide, :final rightHandSide) => _update(
@@ -67,6 +68,21 @@ extension on _Builder {
     FunctionExpression() || ConstructorReference() => _functionValue(node),
     FunctionExpressionInvocation() => _applied(node),
     MethodInvocation() => _invocation(node),
+    DotShorthandInvocation(:final memberName, :final argumentList)
+        when memberName.element is MethodElement =>
+      _call(memberName.element as MethodElement, argumentList),
+    DotShorthandConstructorInvocation() => _constructed(
+      node.constructorName.element as ConstructorElement?,
+      node,
+      node.argumentList,
+      constant: node.isConst,
+    ),
+    CascadeExpression() => _cascade(node),
+    SwitchExpression() => _switched(node),
+    PatternAssignment(:final pattern, :final expression) => _destructure(
+      pattern,
+      expression,
+    ),
     _ => throw const _OutsideSlice(),
   };
 
@@ -95,13 +111,10 @@ extension on _Builder {
       prefix,
       identifier,
     ),
-    PropertyAccess(
-      target: final target?,
-      :final propertyName,
-      :final isNullAware,
-    )
-        when !isNullAware || target == _tested?.source =>
-      (target, propertyName),
+    PropertyAccess(:final propertyName, :final isNullAware)
+        when !isNullAware || _targetOf(node) == _tested?.source =>
+      (_targetOf(node), propertyName),
+    DotShorthandPropertyAccess(:final propertyName) => (null, propertyName),
     _ => throw const _OutsideSlice(),
   };
 
@@ -111,8 +124,9 @@ extension on _Builder {
       if (_handles[element] case final action?) {
         return _Typed(_Registration(action), const []);
       }
-      if (_bound(element)) {
-        return _refined(_readVariable(element), node.staticType!);
+      final variable = _shared(element);
+      if (_bound(variable)) {
+        return _refined(_readVariable(variable), node.staticType!);
       }
     }
     if (_nativePlace(node, null) case final place?) return place.read();
@@ -132,7 +146,12 @@ extension on _Builder {
             ? _enumValue(field)
             : _constant(field.computeConstantValue());
     }
-    final value = _property(_receiver(source), source, member);
+    final value = _property(
+      _receiver(source),
+      source,
+      member.name,
+      member.element,
+    );
     return _refined(value, node.staticType!);
   }
 
@@ -148,9 +167,9 @@ extension on _Builder {
   _Typed _property(
     _Typed receiver,
     Expression? source,
-    SimpleIdentifier member,
+    String name,
+    Element? resolved,
   ) {
-    final name = member.name, resolved = member.element;
     if (resolved?.library?.isInSdk ?? true) {
       final known = switch (receiver.kind) {
         _Registration(:final action) => _registered(action, name),

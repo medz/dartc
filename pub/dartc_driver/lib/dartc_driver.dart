@@ -105,6 +105,7 @@ final class ObjectPlan(
   TopLevelFunctionElement? entry,
   StandardSources? standard,
   bool? verifiesSsa,
+  bool checksAssertions = false,
   final bool collectsAlways = false,
 }) {
   final _functions = <Declaration, MirFunction>{};
@@ -130,6 +131,7 @@ final class ObjectPlan(
       entry: entry,
       signatures: _code._signatures,
       scalarFunctions: _code._scalars,
+      checksAssertions: checksAssertions,
     );
   }
 

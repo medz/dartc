@@ -171,29 +171,34 @@ final class _CapturePlan(
 
   final writes = <VariableElement, List<int>>{};
 
-  void _write(CompoundAssignmentExpression e) {
-    if (e.writeElement case final VariableElement v when v is LocalElement) {
-      (writes[v] ??= []).add(e.offset);
+  void _write(Element? variable, AstNode node) {
+    if (variable is LocalElement && variable is VariableElement) {
+      final v = _shared(variable) as VariableElement;
+      (writes[v] ??= []).add(node.offset);
     }
   }
 
   @override
   void visitAssignmentExpression(AssignmentExpression node) {
-    _write(node);
+    _write(node.writeElement, node);
     super.visitAssignmentExpression(node);
   }
 
   @override
   void visitPrefixExpression(PrefixExpression node) {
-    _write(node);
+    _write(node.writeElement, node);
     super.visitPrefixExpression(node);
   }
 
   @override
   void visitPostfixExpression(PostfixExpression node) {
-    _write(node);
+    _write(node.writeElement, node);
     super.visitPostfixExpression(node);
   }
+
+  @override
+  void visitAssignedVariablePattern(AssignedVariablePattern node) =>
+      _write(node.element, node);
 
   /// The first use of each captured variable in a closure.
   final uses = <VariableElement, AstNode>{};
@@ -282,7 +287,7 @@ final class _FreeVariables(
         e is LocalElement &&
         e.enclosingElement == owner) {
       if (_ffi(e.type, 'NativeCallable')) return;
-      uses.putIfAbsent(e, () => node);
+      uses.putIfAbsent(_shared(e) as VariableElement, () => node);
     }
   }
 
@@ -294,4 +299,8 @@ final class _FreeVariables(
     _use(node.writeElement, node.leftHandSide);
     super.visitAssignmentExpression(node);
   }
+
+  @override
+  void visitAssignedVariablePattern(AssignedVariablePattern node) =>
+      _use(node.element, node);
 }

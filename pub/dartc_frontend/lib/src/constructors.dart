@@ -2,29 +2,39 @@ part of '../dartc_frontend.dart';
 
 extension on _Builder {
   _Typed _construct(InstanceCreationExpression node) {
-    final c = node.constructorName.element?.baseElement;
-    if (c == null || !_directConstructor(node.constructorName)) {
-      throw const _OutsideSlice();
-    }
-    if (node.isConst) return _constant(node.computeConstantValue()?.value);
+    if (!_directConstructor(node.constructorName)) throw const _OutsideSlice();
+    return _constructed(
+      node.constructorName.element,
+      node,
+      node.argumentList,
+      constant: node.isConst,
+    );
+  }
+
+  _Typed _constructed(
+    ConstructorElement? named,
+    Expression node,
+    ArgumentList list, {
+    required bool constant,
+  }) {
+    final c = named?.baseElement;
+    if (c == null) throw const _OutsideSlice();
+    if (constant) return _constant(node.computeConstantValue()?.value);
     if (executable) {
       switch (sources._declared(node.staticType)) {
         case final _WeakHandle kind:
-          return _createHandle(kind, node.argumentList);
-        case _Value.nativeLibrary:
+          return _createHandle(kind, list);
+        case _Value.nativeLibrary when node is InstanceCreationExpression:
           return _newLibrary(node);
         case final _ListOf kind when c.library.isDartCore:
-          return _createList(
-            kind,
-            node.constructorName.name?.name,
-            node.argumentList,
-          );
+          final name = c.name == 'new' ? null : c.name;
+          return _createList(kind, name, list);
         default:
           break;
       }
     }
     if (!c.isGenerative) throw const _OutsideSlice();
-    final args = _bindArguments(c, _arguments(node.argumentList));
+    final args = _bindArguments(c, _arguments(list));
     return _instantiate(c, args);
   }
 
@@ -155,6 +165,8 @@ extension on _Builder {
         for (final a in argumentList.arguments) {
           superArgs[a.correspondingParameter!.baseElement] = _argument(a);
         }
+      case AssertInitializer():
+        _assert(init);
       default:
         throw const _OutsideSlice();
     }

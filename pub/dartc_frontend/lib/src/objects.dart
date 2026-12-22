@@ -10,11 +10,10 @@ extension on _Builder {
       final kind = sources._declared(node.staticType)!;
       return .of(kind, _define(FunctionReference(symbol)));
     }
-    final target = node.target, resolved = node.methodName.element;
+    final target = _targetOf(node), resolved = node.methodName.element;
     // The type argument of a symbol lookup is part of its static type.
     if (node.typeArguments != null &&
             !_ffi(target?.staticType, 'DynamicLibrary') ||
-        node.isCascaded ||
         node.isNullAware && target != _tested?.source) {
       throw const _OutsideSlice();
     }

@@ -115,14 +115,16 @@ extension on _Builder {
     }
   }
 
-  _Place _variablePlace(VariableElement v) =>
-      _Place(v.type, () => _readVariable(v), (value) {
-        if (_cells[v] case final cell?) {
-          _writeCell(v, _as(value, cell.kind));
-          return;
-        }
-        final old = _locals[v]!;
-        if (_retained?.contains(v) ?? false) _define(KeepAlive(old.word));
-        _locals[v] = _as(value, old.kind);
-      });
+  _Place _variablePlace(VariableElement variable) {
+    final v = _shared(variable);
+    return _Place(variable.type, () => _readVariable(v), (value) {
+      if (_cells[v] case final cell?) {
+        _writeCell(v, _as(value, cell.kind));
+        return;
+      }
+      final old = _locals[v]!;
+      if (_retained?.contains(v) ?? false) _define(KeepAlive(old.word));
+      _locals[v] = _as(value, old.kind);
+    });
+  }
 }
