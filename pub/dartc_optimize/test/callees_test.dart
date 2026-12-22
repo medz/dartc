@@ -58,6 +58,35 @@ void main() {
   test('a call leaves the fields that its function does not write', _writes);
   test('a function that passes its call on is the one it calls', _passes);
   test('a call tells the class that its function always gives', _gives);
+  test('nothing follows a call to a function that never returns', _stays);
+}
+
+void _stays() {
+  final f = _optimized([
+    MirFunction(_first, [
+      BasicBlock(_b(0), [_v(0)], [], Jump(Edge(_b(1), [_v(0)]))),
+      BasicBlock(
+        _b(1),
+        [_v(1)],
+        [
+          (_v(2), StaticCall(_other, [_v(1)])),
+        ],
+        Jump(Edge(_b(1), [_v(2)])),
+      ),
+    ]),
+    MirFunction(_caller, [
+      BasicBlock(
+        _b(0),
+        [_v(0)],
+        [
+          (_v(1), StaticCall(_first, [_v(0)])),
+          (_v(2), StaticCall(_other, [_v(1)])),
+        ],
+        Return(_v(2)),
+      ),
+    ]),
+  ]);
+  expect(f.blocks.where((b) => b.end is Return), isEmpty);
 }
 
 void _passes() {
