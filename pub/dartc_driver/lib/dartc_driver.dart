@@ -166,11 +166,13 @@ final class ObjectPlan(
         declarationOf(e): _code.symbols[id]!,
   };
 
-  /// The bodies that [contract] wants to find in the code.
+  /// The bodies that [contract] wants to find in the code, and the one that a
+  /// reader of its text can do without.
   Set<Declaration> _named(
     Iterable<Declaration> ids,
     SsaCodeContract? contract,
   ) => {
+    integerString,
     if (contract case SsaCodeContract(:final requiredBodies))
       for (final id in ids)
         if (requiredBodies.contains(id) ||
@@ -214,11 +216,11 @@ final class ObjectPlan(
       throw _unbuilt(missing);
     }
     _functions.clear();
-    _code._prepare([root], selected, named: _named(selected.keys, contract));
-    _code._split(selected, _mir.layouts);
     _code.general = _mir.generalTags;
     _code.constants = _mir.constants;
     _code.labels = _mir.labels;
+    _code._prepare([root], selected, named: _named(selected.keys, contract));
+    _code._split(selected, _mir.layouts);
     final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
     // A listener only posts a message, which runs outside the foreign call.
     if (heap.isNotEmpty && reached.contains(checkCallbackThread)) {

@@ -307,12 +307,7 @@ extension on _Builder {
       return _define(WordEquals(left.word, right.word));
     }
     if (a == _Value.string && b == _Value.string) {
-      return _define(
-        StaticCall(stringEquals, [
-          left.word,
-          right.word,
-        ], signature: stringSignatures[stringEquals]!),
-      );
+      return _callOwn('_textEquals', const [], [left, right]).word;
     }
     if (a is _Functions && b is _Functions) {
       return _functionEquals(left, right);

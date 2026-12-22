@@ -6,9 +6,10 @@ part of 'core.dart';
 /// product up gives the same as rounding the power up. Checked for each power.
 (int, int) _powerOfTen(int exponent) {
   final index = exponent + 351, base = index ~/ 27;
-  final five = _fives[index - base * 27];
-  final low = _powerBases[3 * base + 2], middle = _powerBases[3 * base + 1];
-  final top = _powerBases[3 * base];
+  final five = _entryOf(_fives, index - base * 27);
+  final low = _entryOf(_powerBases, 3 * base + 2),
+      middle = _entryOf(_powerBases, 3 * base + 1);
+  final top = _entryOf(_powerBases, 3 * base);
   final low1 = low * five;
   var low2 = middle * five;
   final carry1 = multiplyHigh(low, five);

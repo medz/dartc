@@ -141,8 +141,8 @@ external bool isNarrow(String text);
 external int narrowUnitAt(String text, int index);
 external int wideUnitAt(String text, int index);
 
-/// Eight bytes of the units of [text] from the byte at [offset] on. All of
-/// them are inside the text.
+/// Eight bytes of the units of [text] from the byte at [offset] on, which is a
+/// multiple of eight if some of them are after the text. Those are zero.
 external int textWordAt(String text, int offset);
 
 /// The hash that [text] keeps, or zero if it has none yet. A constant always

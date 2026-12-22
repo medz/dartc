@@ -254,14 +254,10 @@ extension on _Builder {
         right,
         [tags.narrow, tags.wide],
         () => _exit(
-          _boolean(
-            _define(
-              StaticCall(stringEquals, [
-                a,
-                b,
-              ], signature: stringSignatures[stringEquals]!),
-            ),
-          ),
+          _callOwn('_textEquals', const [], [
+            .of(_Value.string, a),
+            .of(_Value.string, b),
+          ]),
         ),
       );
       _exit(_flag(false));

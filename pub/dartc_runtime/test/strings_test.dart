@@ -43,24 +43,4 @@ void main() {
     expect(calls.single.target, allocateString);
     expect(calls.single.collects, isTrue);
   });
-
-  test('binary64 conversion finishes before allocating the String', () {
-    final digits = floatingDigitsService();
-    final calls = digits.indexDefinitions().values.whereType<CallDirect>();
-    expect(calls.any((call) => call.collects), isFalse);
-    final render = floatingStringService(_tags);
-    final ops = render.indexDefinitions();
-    final [format, allocate, copy] = ops.values
-        .whereType<CallDirect>()
-        .toList();
-    expect(format.target, digits.declaration);
-    expect(format.arguments.first, render.parameters.single);
-    expect(allocate.target, allocateString);
-    expect(allocate.collects, isTrue);
-    expect(ops[allocate.arguments.last], format);
-    expect(copy.arguments.skip(1), [
-      format.arguments.last,
-      allocate.arguments.last,
-    ]);
-  });
 }

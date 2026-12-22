@@ -510,7 +510,7 @@ asks for the same shape and identical fields, so a record needs no object.
 code units. A [String object](pub/dartc_runtime/lib/src/strings.dart)
 holds a byte count and one byte per unit if every unit fits, otherwise two.
 Concatenation widens narrow parts as needed and preserves zero padding.
-This invariant lets equality compare tag, size and payload. A slice of a wide
+This invariant lets [equality](pub/dartc_libraries/lib/core/string_search.dart) compare width, length and words. A slice of a wide
 String is narrow if its own units fit. A UTF-8 view
 borrowed by a writer must keep its owner alive for the entire call.
 MIR retains the parts until lowering. A [single-use join](pub/dartc_optimize/lib/src/string_outputs.dart)

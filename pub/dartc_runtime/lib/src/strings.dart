@@ -46,53 +46,6 @@ int _hashOf(List<int> units, int width) {
   return mixed(hash, rest) & 0x3fffffff | 0x40000000;
 }
 
-/// Only a String with a unit above 0xff is wide, so those of different widths
-/// differ.
-LirFunction stringEqualsService() {
-  final f = WordBuilder(stringEquals);
-  final entry = f.block(2), check = f.block(), loop = f.block(1);
-  final body = f.block(), yes = f.block(), no = f.block();
-  final [a, b] = entry.parameters;
-  entry.end = Branch(entry.add(EqualI64(a, b)), yes.edge(), check.edge());
-  final size = check.add(LoadWord(a, .word, _size));
-  final tag = check.add(LoadWord(a, .word32));
-  final different = check.add(XorI64(tag, check.add(LoadWord(b, .word32))));
-  final other = check.add(LoadWord(b, .word, _size));
-  final unequal = check.add(XorI64(size, other));
-  final start = loop.edge([check.number(0)]);
-  check.end = Branch(check.add(OrI64(different, unequal)), no.edge(), start);
-  // Unused bytes of the last word are zero in every String.
-  final i = loop.parameters.single;
-  loop.end = Branch(loop.add(SignedLessI64(i, size)), body.edge(), yes.edge());
-  final x = body.add(LoadWord(body.add(AddI64(a, i)), .word, _units));
-  final y = body.add(LoadWord(body.add(AddI64(b, i)), .word, _units));
-  body.end = Branch(
-    body.add(XorI64(x, y)),
-    no.edge(),
-    loop.edge([body.offset(i, 8)]),
-  );
-  yes.end = Return(yes.number(1));
-  no.end = Return(no.number(0));
-  return f.finish(signature: stringSignatures[stringEquals]!);
-}
-
-/// The decimal digits of an int, formatted in this frame and then copied.
-LirFunction integerStringService(GeneralTags tags) {
-  final f = WordBuilder(integerString);
-  final entry = f.block(1);
-  final end = entry.offset(
-    entry.add(StackSpace(maxDecimalBytes)),
-    maxDecimalBytes,
-  );
-  final finish = decimalDigits(f, entry, entry.parameters.single, end);
-  final first = finish.parameters.single;
-  final size = finish.add(SubI64(end, first));
-  final text = _string(finish, finish.number(tags.narrow), size);
-  finish.add(CallDirect(_memcpy, [finish.offset(text, _units), first, size]));
-  finish.end = Return(text);
-  return f.finish(signature: stringSignatures[integerString]!);
-}
-
 ValueId _string(WordBlock b, ValueId tag, ValueId size) => b.add(
   CallDirect(
     allocateString,

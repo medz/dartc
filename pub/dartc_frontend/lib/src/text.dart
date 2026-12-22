@@ -8,8 +8,8 @@ extension on _Builder {
   /// A String for [value], from its own `toString` when it has one.
   _Typed _stringOf(_Typed value) => switch (value.kind) {
     _Value.string => value,
-    _Value.floating => _decimal(floatingString, value.word),
-    _Value.integer => _decimal(integerString, value.word),
+    _Value.floating => _callOwn(floatingString.name, const [], [value]),
+    _Value.integer => _callOwn(integerString.name, const [], [value]),
     _Value.boolean => _choose(
       value.word,
       () => _text('true'),
@@ -41,18 +41,6 @@ extension on _Builder {
     ),
     _ => throw const _OutsideSlice(),
   };
-
-  _Typed _decimal(Declaration service, ValueId value) {
-    // Conversion allocates a narrow string even in a program without
-    // string constants or boxed arguments.
-    sources._generalTags;
-    return .of(
-      _Value.string,
-      _define(
-        StaticCall(service, [value], signature: stringSignatures[service]!),
-      ),
-    );
-  }
 
   _Typed _concatenate(List<ValueId> parts) => .of(
     _Value.string,

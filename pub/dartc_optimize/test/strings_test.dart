@@ -48,7 +48,7 @@ void _stringOutput() {
               v(2),
               StaticCall(integerString, [
                 v(0),
-              ], signature: stringSignatures[integerString]!),
+              ], signature: const CallSignature(returnsReference: true)),
             ),
             (v(3), JoinStrings([v(1), v(2)], tags)),
             if (shared) (v(4), WriteString(v(3))),

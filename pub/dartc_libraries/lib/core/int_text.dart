@@ -7,35 +7,23 @@ const _digitPairs =
     '50515253545556575859606162636465666768697071727374'
     '75767778798081828384858687888990919293949596979899';
 
-/// The negative powers of ten from -10 on. The negative ints reach further
-/// than the positive ones, so decimal text works on them.
-const _negativePowers = <int>[
-  -10,
-  -100,
-  -1000,
-  -10000,
-  -100000,
-  -1000000,
-  -10000000,
-  -100000000,
-  -1000000000,
-  -10000000000,
-  -100000000000,
-  -1000000000000,
-  -10000000000000,
-  -100000000000000,
-  -1000000000000000,
-  -10000000000000000,
-  -100000000000000000,
-  -1000000000000000000,
-];
-
-/// The number of decimal digits of [value], which is not positive.
+/// The number of decimal digits of [value], which is not positive. The negative
+/// ints reach further than the positive ones, so decimal text works on them.
 int _decimalLength(int value) {
-  // 1233 / 4096 is just above log 2, so the guess is the length or one less.
-  final guess = value.bitLength * 1233 >> 12;
-  if (guess == 0) return 1;
-  return value > _negativePowers[guess - 1] ? guess : guess + 1;
+  var length = 1;
+  while (value <= -100000000) {
+    value ~/= 100000000;
+    length += 8;
+  }
+  if (value <= -10000) {
+    value ~/= 10000;
+    length += 4;
+  }
+  if (value <= -100) {
+    value ~/= 100;
+    length += 2;
+  }
+  return value <= -10 ? length + 1 : length;
 }
 
 /// Writes the digits of [value], which is not positive, before [end].

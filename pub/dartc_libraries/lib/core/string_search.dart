@@ -39,9 +39,17 @@ bool _hasTextAt(String text, int at, String part) {
       _commonLength(text, at, part, 0, count) == count;
 }
 
-bool _textEquals(String a, String b) =>
-    identical(a, b) ||
-    a.length == b.length && isNarrow(a) == isNarrow(b) && _hasTextAt(a, 0, b);
+bool _textEquals(String a, String b) {
+  if (identical(a, b)) return true;
+  final length = a.length, narrow = isNarrow(a);
+  if (length != b.length || narrow != isNarrow(b)) return false;
+  // What a last word has after the text is zero.
+  final bytes = narrow ? length : 2 * length;
+  for (var at = 0; at < bytes; at += 8) {
+    if (textWordAt(a, at) != textWordAt(b, at)) return false;
+  }
+  return true;
+}
 
 int _compareText(String a, String b) {
   final m = a.length, n = b.length, count = m < n ? m : n;

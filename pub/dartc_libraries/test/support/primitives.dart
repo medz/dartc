@@ -163,7 +163,9 @@ int wideUnitAt(String text, int index) => text.codeUnitAt(index);
 int textWordAt(String text, int offset) {
   final width = isNarrow(text) ? 1 : 2, word = Bytes(8);
   for (var i = 0; i < 8; i += width) {
-    final unit = text.codeUnitAt((offset + i) ~/ width);
+    final at = (offset + i) ~/ width;
+    if (at == text.length) break;
+    final unit = text.codeUnitAt(at);
     width == 1 ? word.set8(i, unit) : word.set16(i, unit);
   }
   return word.getInt64(0);

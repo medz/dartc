@@ -277,7 +277,7 @@ final class _Codegen(
           _verifyMir(next, .libraryOptimization, closed: true);
         }
         final optimized = dissolveObjects(
-          next,
+          readConstantFields(next, _constantField),
           maxValues: _maxInlined,
         ).optimize(addShift: target.architecture == .arm64 ? 63 : 3);
         if (!identical(next, optimized)) {
@@ -299,6 +299,20 @@ final class _Codegen(
     _verifyPrepared(folded.values);
     bodies.addAll(folded);
     prune();
+  }
+
+  ConstantField? _constantField(String symbol, int field) {
+    final data = constants[symbol];
+    // Code for objects of other classes reads fields that this one has not.
+    if (data == null || data.text != null || field >= data.fields.length) {
+      return null;
+    }
+    final (:bits, :reference) = data.fields[field];
+    return (
+      bits: bits,
+      reference: reference,
+      text: reference == null ? null : constants[reference]?.text,
+    );
   }
 
   /// Splits the bodies that suspend, once nothing changes them any more.

@@ -14,7 +14,6 @@ part 'src/circular.dart';
 part 'src/collector.dart';
 part 'src/diagnostics.dart';
 part 'src/exponent.dart';
-part 'src/floating.dart';
 part 'src/frames.dart';
 part 'src/heap.dart';
 part 'src/initial.dart';
@@ -80,9 +79,6 @@ LirFunction _numberFunction(NumericFunction fn) => switch (fn) {
 
 /// Word counts of calls implemented by the runtime at the library boundary.
 const libraryServices = {
-  stringEquals: 2,
-  integerString: 1,
-  floatingString: 1,
   copyString: 3,
   joinStrings: 2,
   stringUtf8: 1,

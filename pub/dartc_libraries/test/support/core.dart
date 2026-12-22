@@ -77,3 +77,5 @@ String upperCase(String text) => _withCase(text, _upperRanges, 0x61);
 List<int> codeUnits(String text) => _CodeUnits(text);
 Iterable<Match> textMatches(String text, String pattern, int start) =>
     _TextMatches(text, pattern, start);
+
+int _entryOf(List<int> table, int index) => table[index];

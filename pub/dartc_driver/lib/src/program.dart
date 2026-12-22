@@ -46,12 +46,6 @@ Iterable<LirFunction> _stringServices(
   GeneralTags tags,
 ) sync* {
   bool uses(Declaration id) => called.contains(_serviceSymbol(id));
-  if (uses(stringEquals)) yield stringEqualsService();
-  if (uses(integerString)) yield integerStringService(tags);
-  if (uses(floatingString)) {
-    yield floatingStringService(tags);
-    yield floatingDigitsService();
-  }
   final joins = uses(joinStrings);
   if (joins) yield joinStringsService(tags);
   if (joins || uses(copyString)) yield copyStringService(tags);

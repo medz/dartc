@@ -7,8 +7,7 @@ Map<int, HeapLayout> _heapLayouts(
   GeneralTags? general,
 ]) => {
   // A String stores its byte count.
-  if (general != null &&
-      functions.any((f) => f.callees.any(allocatingStringServices.contains)))
+  if (general != null && functions.any((f) => f.callees.contains(stringUtf8)))
     general.narrow: HeapLayout(0, [], stride: 1),
   for (final body in functions)
     for (final block in body.blocks)
@@ -46,7 +45,7 @@ Set<Declaration> _collecting(Map<Declaration, MirFunction> bodies) {
   }
   final pending = [
     if (callers.containsKey(suspendNative)) suspendNative,
-    ...allocatingStringServices.where(callers.containsKey),
+    if (callers.containsKey(stringUtf8)) stringUtf8,
     for (final MapEntry(key: id, value: body) in bodies.entries)
       if (body.blocks.any(
         (b) => b.definitions.any(

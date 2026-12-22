@@ -389,9 +389,10 @@ extension on _Builder {
     if (_numbers(a) != null && _numbers(b) != null) {
       return _sameLanes(left, right);
     }
-    if (a is _Instances && b is _Instances ||
-        a is _Functions && b is _Functions ||
-        a == b && (_comparesWords(a) || _isHidden(a))) {
+    if (_isNamed(a) || _isNamed(b)) {
+      return _define(WordEquals(_toGeneral(left).word, _toGeneral(right).word));
+    }
+    if (a == b && (_comparesWords(a) || _isHidden(a))) {
       return [
         for (final (i, word) in left.lanes.indexed)
           _define(WordEquals(word, right.lanes[i])),
@@ -402,4 +403,12 @@ extension on _Builder {
       _toGeneral(right).word,
     ]);
   }
+
+  /// Whether one word names each object of [kind]. A number has a word in each
+  /// of its boxes.
+  bool _isNamed(_Kind kind) =>
+      kind is _Instances ||
+      kind is _Functions ||
+      kind == _Value.string ||
+      kind == _Value.optionalString;
 }
