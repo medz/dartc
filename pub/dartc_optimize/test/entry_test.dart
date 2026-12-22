@@ -6,6 +6,7 @@ import 'package:test/test.dart';
 const _sum = (library: 'test', name: 'sum');
 
 void main() {
+  test('a failure keeps the call of what describes it', _describes);
   test('only one internal edge removes both entry calls', _entries);
 
   test('a body that no other call needs moves into its caller', _moves);
@@ -99,6 +100,50 @@ void _moves() {
   expect(aside.blocks.where((b) => b.cold), hasLength(5));
   expect(inline(caller(calls: 2)).callees, [larger]);
   expect(inline(caller(), const {_sum, larger}).callees, [larger]);
+}
+
+/// A failure that a helper of the size of its call describes. The call takes
+/// the least room in every copy of the function.
+void _describes() {
+  const v = ValueId.new, b = BlockId.new;
+  const describe = (library: 'test', name: 'describe');
+  const fail = (library: 'test', name: 'fail');
+  final helper = MirFunction(describe, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [
+        (v(2), IntAdd(v(1), v(1))),
+        (v(3), StaticCall(fail, [v(0), v(1), v(2)])),
+      ],
+      Return(v(3)),
+    ),
+  ]);
+  Iterable<Declaration> callees({required bool fails}) {
+    final f = MirFunction(_sum, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [(v(2), IntLess(v(0), v(1)))],
+        Branch(v(2), Edge(b(1)), Edge(b(2))),
+      ),
+      BasicBlock(b(1), [], [
+        (v(3), StaticCall(describe, [v(0), v(1)])),
+        (v(4), fails ? StaticCall(throwObject, [v(3)]) : IntAdd(v(3), v(0))),
+      ], Return(v(4))),
+      BasicBlock(b(2), [], [], Return(v(0))),
+    ]);
+    return LeafInliner(
+      {_sum: f, describe: helper},
+      roots: const {_sum, describe},
+    ).inline(f, maxValues: 100).callees;
+  }
+
+  expect(callees(fails: false), {fail});
+  expect(
+    callees(fails: true),
+    allOf(contains(describe), isNot(contains(fail))),
+  );
 }
 
 /// Reads a field after a check. Two callers, one of them in a loop.

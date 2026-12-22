@@ -324,7 +324,8 @@ final class LeafInliner(
                     op.arguments.any(localCells.contains)) &&
                 (expose && _uses[op.target] == 1 ||
                     moves ||
-                    _size(inner) <= 2 + op.arguments.length)) {
+                    _size(inner) <=
+                        (block.cold ? 1 : 2 + op.arguments.length))) {
           final (definitions, result) = callee.expand(op.arguments, nextValue);
           expansions[id] = definitions;
           aliases[id] = result;
