@@ -14,18 +14,14 @@ Future<void> main() async {
   final home = Directory.systemTemp.createTempSync();
   try {
     final files = Files(home.path);
-    await conversation(files);
-    await formats(files);
-    await rejection(files);
-    await protocols(files);
-    await rawEvents(files);
-    await upgrade(files);
-    await clientCertificates(files);
-    await otherSides(files);
-    await large(files);
-    await otherLibrary(files).onError<TlsFailure>(
-      (failure, _) => throw '${failure.message}: ${failure.reason}',
-    );
+    for (final (i, step) in [
+      conversation, formats, rejection, protocols, rawEvents, upgrade, //
+      clientCertificates, otherSides, large, otherLibrary,
+    ].indexed) {
+      // Tells where an error comes from.
+      stderr.writeln('Step $i');
+      await step(files);
+    }
   } finally {
     home.deleteSync(recursive: true);
   }
@@ -439,6 +435,7 @@ Future<void> otherSides(Files files) async {
   await other.close();
   assert((await utf8.decodeStream(client.stdout)).endsWith('answer'));
   client.kill();
+  await client.exitCode;
   other.destroy();
 }
 

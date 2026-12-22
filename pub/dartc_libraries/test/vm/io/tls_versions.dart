@@ -139,7 +139,10 @@ final class Peer(final Process _process, final int port) {
     supportedProtocols: ['h2', 'http/1.1'],
   );
 
-  void stop() => Platform.isWindows ? _process.kill() : _process.stdin.close();
+  Future<void> stop() async {
+    Platform.isWindows ? _process.kill() : unawaited(_process.stdin.close());
+    await _process.exitCode;
+  }
 }
 
 /// The version that the server saw, and how many connections it got so far.
@@ -174,7 +177,7 @@ Future<void> versions(String home) async {
     await failure(current.connect(SecurityContext())) is CertificateException,
   );
   assert(await ask(await current.connect(context)) == ('TLSv1.3', 4));
-  current.stop();
+  await current.stop();
 
   final old = await Peer.start(home, const ['-tls1_2']);
   final other = await Peer.start(home, const ['-tls1_2']);
@@ -185,8 +188,8 @@ Future<void> versions(String home) async {
   assert(await ask(open) == ('TLSv1.2', 1));
   context.minimumTlsProtocolVersion = .tls1_2;
   assert(await ask(await old.connect(context)) == ('TLSv1.2', 2));
-  old.stop();
-  other.stop();
+  await old.stop();
+  await other.stop();
 }
 
 /// The log is complete, or the connection does not begin.
@@ -207,7 +210,7 @@ Future<void> keyLogs(String home) async {
     }
     final (_, count) = await ask(await peer.connect(trusting(home)));
     assert(count == (Platform.isLinux ? 2 : 1));
-    peer.stop();
+    await peer.stop();
   }
 }
 
@@ -222,7 +225,7 @@ Future<void> systemRoots(String home) async {
     environment: {'SSL_CERT_FILE': '$home/cert.pem'},
   );
   assert(result.exitCode == 0, '${result.stderr}');
-  peer.stop();
+  await peer.stop();
 }
 
 Future<void> trustsSystem(int port) async {
@@ -257,5 +260,5 @@ Future<void> release(String home) async {
   while (open() > before) {
     await Future<void>.delayed(const Duration(milliseconds: 5));
   }
-  peer.stop();
+  await peer.stop();
 }
