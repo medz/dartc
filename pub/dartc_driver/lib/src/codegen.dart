@@ -39,6 +39,8 @@ final class _Codegen(
             currentThread: 0,
             if (target.system == .linux) ...linuxCallbackCalls,
             sameThread: 2,
+            moveBytes: 3,
+            fillBytes: 3,
             decimalLine: 1,
             decimalText: 2,
             for (final e in HeapEntry.values) e.declaration: e.words,

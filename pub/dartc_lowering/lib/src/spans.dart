@@ -16,7 +16,7 @@ extension on _Lowering {
     ], CallDirect(moveBytes, [op.to, op.from, op.count])),
     FillSpan(:final owner) => _onSpans([
       owner,
-    ], CallDirect(_fillBytes, [op.to, op.value, op.count])),
+    ], CallDirect(fillBytes, [op.to, op.value, op.count])),
   };
 
   WordOp _offsetOf(ValueId object, int bytes) => AddI64(object, _number(bytes));
@@ -62,5 +62,3 @@ extension on _Lowering {
     return call;
   }
 }
-
-const _fillBytes = (library: 'libc', name: 'memset');
