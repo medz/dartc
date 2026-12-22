@@ -50,9 +50,7 @@ extension on LibraryMir {
     if (variables[getter] case final known?) return known;
     final node = _declarations.variables[variable];
     final kind = _declared(variable.type.extensionTypeErasure);
-    if (node == null || kind == null || !_stored(kind)) {
-      throw const _OutsideSlice();
-    }
+    if (node == null || kind == null) throw const _OutsideSlice();
     final initial = _initial(node, kind);
     return variables[getter] = ._(
       variable,
@@ -61,8 +59,6 @@ extension on LibraryMir {
       initial,
     );
   }
-
-  bool _stored(_Kind kind) => _representable(kind) || _isHidden(kind);
 
   List<_Word>? _initial(VariableDeclaration node, _Kind kind) {
     final init = node.initializer;

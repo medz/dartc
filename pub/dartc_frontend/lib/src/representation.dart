@@ -72,10 +72,7 @@ extension on LibraryMir {
     final fields = <_Kind>[];
     for (final t in _fieldTypes(type)) {
       final kind = _declared(t);
-      if (kind == null ||
-          !_representable(kind) && !_isHidden(kind) && kind is! _Record) {
-        return null;
-      }
+      if (kind == null) return null;
       fields.add(kind);
     }
     return _Record(
@@ -141,7 +138,7 @@ extension on LibraryMir {
   /// What a field or a captured variable of [type] holds.
   _Kind? _heldKind(DartType type, {required bool late}) {
     final kind = _declared(type);
-    if (kind == null || !_stored(kind)) return null;
+    if (kind == null) return null;
     return late ? _Late(kind) : kind;
   }
 
@@ -149,11 +146,7 @@ extension on LibraryMir {
   bool _supports(_Routine routine, {bool resultUnused = false}) {
     final e = routine.element;
     if (e is ConstructorElement && !e.isFactory) return true;
-    bool result() => switch (_declared(routine.returnType)) {
-      null => false,
-      final kind => _stored(kind),
-    };
-    return (resultUnused || result()) &&
+    return (resultUnused || _declared(routine.returnType) != null) &&
         e.formalParameters.every((p) => _declared(routine.typeOf(p)) != null);
   }
 

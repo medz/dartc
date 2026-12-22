@@ -283,6 +283,9 @@ abstract class _Entity(
   }
 }
 
+/// What a directory holds. The [kind] is null where the system does not tell.
+final class _Entry(final Bytes path, final FileKind? kind);
+
 /// Deletes the entity of this [kind] with all it holds. Gives an error code of
 /// the system.
 int _deleteTree(Bytes path, FileKind kind) {
@@ -292,12 +295,12 @@ int _deleteTree(Bytes path, FileKind kind) {
   // A directory that changes while it is read may repeat or skip names.
   final entries = [
     for (Bytes? name; (name = reader.readName()) != null;)
-      (_joined(path, name!), reader.kind),
+      _Entry(_joined(path, name!), reader.kind),
   ];
   reader.close();
-  for (final (entry, known) in entries) {
-    final kind = known ?? FileStatus.ofPath(entry, followsLinks: false)?.kind;
-    final result = _deleteTree(entry, kind ?? .other);
+  for (final _Entry(:path, :kind) in entries) {
+    final known = kind ?? FileStatus.ofPath(path, followsLinks: false)?.kind;
+    final result = _deleteTree(path, known ?? .other);
     if (result < 0) return result;
   }
   return removeDirectory(path);
