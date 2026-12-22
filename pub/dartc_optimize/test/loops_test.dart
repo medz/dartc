@@ -11,6 +11,41 @@ void main() {
   test('a loop whose test is read later keeps it', _testReadLater);
   test('counters that move together are one', () => _counters(1, 1));
   test('counters with different steps stay apart', () => _counters(2, 2));
+  test('an index that is a product is stepped', _products);
+}
+
+/// `for (i = 0; i < n; i++) list[i * n] = n * m;` multiplies once.
+void _products() {
+  const v = ValueId.new, b = BlockId.new;
+  final optimized = MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1), v(2)],
+      [(v(3), IntLiteral(0))],
+      Jump(Edge(b(1), [v(3)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(4)],
+      [(v(5), IntLess(v(4), v(0)))],
+      Branch(v(5), Edge(b(2)), Edge(b(3))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(6), IntMultiply(v(4), v(0))),
+      (v(7), IntMultiply(v(0), v(1))),
+      (v(8), WriteElement(v(2), v(6), v(7), reference: false)),
+      (v(9), IntLiteral(1)),
+      (v(10), IntAdd(v(4), v(9))),
+    ], Jump(Edge(b(1), [v(10)]))),
+    BasicBlock(b(3), [], [], Return(v(4))),
+  ], signature: const CallSignature(references: {2})).settleLoops();
+  Iterable<IntMultiply> products(Iterable<BlockId> ids) => ids
+      .expand((id) => optimized.indexBlocks()[id]!.definitions)
+      .map((d) => d.$2)
+      .whereType();
+  final loop = Dominators(optimized.blocks).loops.values.single;
+  expect(products(loop), isEmpty);
+  expect(products(optimized.blocks.map((b) => b.id)), hasLength(1));
 }
 
 /// `for (i = 0, j = 0; i < n; i++, j += step) read(j); return j;`

@@ -61,7 +61,7 @@ extension _NativeThreads on _Codegen {
     final work = scalarWork(
       bodies.values,
       scalars: _scalars,
-      frameBytes: (body) => _taskFrames(body.lower()),
+      frameBytes: (body) => _taskFrames(body.settleLoops().lower()),
     );
     final ranges = <Declaration, SumRange>{
       for (final MapEntry(key: id, value: bounds) in work.entries)
@@ -131,7 +131,7 @@ extension _NativeThreads on _Codegen {
     }
     final services = [
       if (transfers) ...transferServices(_serviceSymbol, _transferBytes),
-      for (final fn in reductions) fn.lower(),
+      for (final fn in reductions) fn.settleLoops().lower(),
       ...entries.values,
       ...runtime,
     ];

@@ -5,8 +5,8 @@ import 'package:test/test.dart';
 
 const _name = (library: 'test', name: 'ranges');
 
-/// The index checks that stay in a loop over a list of [length] words, which
-/// starts at [start], runs while [more] and moves by [step].
+/// The index checks that stay in a loop over a list, which
+/// starts at `start`, runs while `more` holds and moves by `step`.
 int _checks({
   required int start,
   required int step,

@@ -14,6 +14,7 @@ part 'src/boolean_returns.dart';
 part 'src/bounds.dart';
 part 'src/scans.dart';
 part 'src/counts.dart';
+part 'src/motion.dart';
 part 'src/multiples.dart';
 part 'src/strides.dart';
 part 'src/reads.dart';
@@ -47,6 +48,13 @@ extension MirOptimization on MirFunction {
     final folded = foldIntegerLoops(loops, addShift);
     final live = folded.withBlocks(pruneScalars(folded.blocks));
     return _sinkSums(_walkTails(_joinPaths(live).shortcutTransfers()));
+  }
+
+  /// Takes out of each loop what only the first iteration has to compute.
+  /// Threads divide the loops of [optimize], so this comes after that.
+  MirFunction settleLoops() {
+    final moved = _moveOut(this), stepped = _stepProducts(moved);
+    return identical(stepped, this) ? this : _numberValues(stepped);
   }
 
   /// Bypass empty arms and expose tail returns behind identity joins.

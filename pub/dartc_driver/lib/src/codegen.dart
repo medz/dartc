@@ -143,6 +143,10 @@ final class _Codegen(
       persistent: persistent,
     );
     if (!identical(scheduled, prepared)) prepared.clear();
+    if (simplifies) {
+      scheduled.updateAll((_, body) => body.settleLoops());
+      _verifyPrepared(scheduled.values);
+    }
     final (functions, inputs, entry, arities) = _outputs(
       scheduled,
       roots,

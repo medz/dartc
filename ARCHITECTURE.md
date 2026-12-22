@@ -662,9 +662,14 @@ Two values can name one object, so a store changes that field of every
 owner. An array element is never a field. A call or an allocation can change
 everything. What a loop cannot change is read before it. A field that every
 way to the loop's header knows, although the loop stores it, travels in a
-block parameter. The stores stay in place. Once two checks of one index read
-the same length, the [index facts](pub/dartc_optimize/lib/src/bounds.dart)
-drop the second one.
+block parameter. The stores stay in place.
+
+A check goes where the paths to it [prove](pub/dartc_optimize/lib/src/ranges.dart)
+its answer. The proof follows sums that cannot wrap and the tests on the way,
+and argues by induction over the arrivals at a loop's header. After threads
+have divided the loops, [what each iteration would compute again](pub/dartc_optimize/lib/src/motion.dart)
+moves before the loop, and an index that is a product with its counter is
+stepped by an addition.
 
 ### Native auto-vectorization
 
