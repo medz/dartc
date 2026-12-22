@@ -287,14 +287,28 @@ void main(List<String> args) => stderr.writeln(args.length);
     () async {
       final program = '${work.path}/missing/program';
       final built = await command([
-        source("import 'dart:isolate'; void main() => Isolate.exit();"),
+        source(r'''
+import 'dart:isolate';
+
+final kept = List.generate(3, (i) => 'kept $i');
+
+void main() {
+  var sum = kept.length;
+  for (var i = 0; i < 3000000; i++) {
+    sum += List.filled(8, i).length;
+  }
+  print('$sum $kept');
+  Isolate.exit();
+}
+'''),
         '--report-backend',
         '-o',
         program,
       ]);
       expect(built.code, 0, reason: built.errors);
       expect(built.output, startsWith('backend=legacy '));
-      expect(File(program).existsSync(), isTrue);
+      final ran = await Process.run(program, []);
+      expect(ran.stdout, '24000003 [kept 0, kept 1, kept 2]\n');
     },
   );
 

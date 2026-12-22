@@ -191,7 +191,7 @@ final class StaticData(
       },
       roots: .new(
         globals: [
-          if (rootCount != 0) (symbol: globalsSymbol, first: firstGlobal, count: rootCount),
+          if (rootCount != 0) (symbol: globalsSymbol, first: firstGlobal ~/ 8, count: rootCount),
         ],
         suspended: suspended,
       ),
