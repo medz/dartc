@@ -30,7 +30,7 @@ void main() { print(read(false, 'x')); }
       StandardLibraries.read(Directory.current.uri.resolve('../../')),
     );
     final mir = LibraryMir(
-      machine: (isMacOS: true, isArm64: true),
+      machine: (isDarwin: true, isMobile: false, isArm64: true),
       program.units,
       entry: program.library.entryPoint!,
       standard: program.standard,

@@ -279,7 +279,8 @@ int monotonicNanoseconds() =>
     _clock.elapsedTicks * 1000000000 ~/ _clock.frequency;
 int wallMicroseconds() => DateTime.now().microsecondsSinceEpoch;
 
-bool get isMacOS => Platform.isMacOS;
+bool get isDarwin => Platform.isMacOS;
+bool get isMobile => false;
 bool get isArm64 =>
     const {Abi.macosArm64, Abi.linuxArm64}.contains(Abi.current());
 

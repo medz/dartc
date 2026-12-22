@@ -58,7 +58,7 @@ void Function() watchChanges(
   final status = FileStatus.ofPath(path, followsLinks: true);
   if (status == null) throw const WatchFailure(ErrorCode.noFile);
   final isDirectory = status.kind == .directory;
-  return isMacOS
+  return isDarwin
       ? _EventStream(
           listener,
           _resolved(path),

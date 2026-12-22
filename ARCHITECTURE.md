@@ -131,9 +131,16 @@ registers, stack alignment and final image layout.
 
 WebAssembly is a planned backend. `dartc_windows` writes objects and images, and
 the driver cannot select it yet. The current targets are
-macOS ARM64, macOS x64, Linux ARM64 and Linux x64. [Supported platforms](README.md#supported-platforms)
+macOS ARM64, macOS x64, Linux ARM64, Linux x64, and iOS on ARM64 devices and
+simulators. [Supported platforms](README.md#supported-platforms)
 
-macOS x64 has SSA alone. A program that SSA refuses is refused, since `src/`
+iOS takes objects and static libraries, which the build of an app links and
+signs. It shares the code and the services of macOS ARM64. Its files name the
+platform, a device or a simulator, and Apple's linker refuses to mix them.
+[Library kinds](pub/dartc/lib/src/api/target.dart) ·
+[Mobile test](test/mobile_test.dart)
+
+macOS x64 and iOS have SSA alone. A program that SSA refuses is refused, since `src/`
 builds for the other three targets only. An image for it uses pages of
 4 KiB, for its segments and its signature. Darwin's x64 functions that give
 64-bit inode numbers have names of their own, such as `stat$INODE64`.

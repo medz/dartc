@@ -18,10 +18,10 @@ final class const ControlMessage(
 }
 
 // A `struct cmsghdr` has a size, a level and a type before its data.
-int get _controlSize => isMacOS ? 12 : 16;
+int get _controlSize => isDarwin ? 12 : 16;
 
 int _alignControl(int size) {
-  final mask = isMacOS ? 3 : 7;
+  final mask = isDarwin ? 3 : 7;
   return size + mask & ~mask;
 }
 
@@ -80,7 +80,7 @@ int sendMessage(
   }
   return _retried(() {
     final header = message.prepare();
-    return isMacOS
+    return isDarwin
         ? _checked(_sendmsg(socket, header, 0))
         : systemCall(_Call.sendMessage, socket, header, _noSignal);
   });
@@ -96,7 +96,7 @@ int sendMessage(
   final length = _retried(() {
     final header = message.prepare();
     const closeOnExec = 0x40000000;
-    return isMacOS
+    return isDarwin
         ? _checked(_recvmsg(socket, header, 0))
         : systemCall(_Call.receiveMessage, socket, header, closeOnExec);
   });

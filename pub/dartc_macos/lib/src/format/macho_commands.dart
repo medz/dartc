@@ -282,7 +282,7 @@ void _writeLoaderCommands(
     ..u32(0x1b) // LC_UUID.
     ..u32(24)
     ..bytes(uuid);
-  writeMachoBuildVersion(out);
+  writeMachoBuildVersion(out, .macos);
   if (kind is MachoExecutable) {
     out
       ..u32(0x80000028) // LC_MAIN.

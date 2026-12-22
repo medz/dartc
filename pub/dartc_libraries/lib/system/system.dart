@@ -42,7 +42,7 @@ void sleep(int nanoseconds) {
   final time = Bytes(16)
     ..set64(0, nanoseconds ~/ 1000000000)
     ..set64(8, nanoseconds % 1000000000);
-  isMacOS
+  isDarwin
       ? _nanosleep(addressOf(time), 0)
       : systemCall(_Call.nanosleep, addressOf(time), 0);
 }

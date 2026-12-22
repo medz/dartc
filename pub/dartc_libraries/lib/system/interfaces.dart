@@ -20,7 +20,7 @@ const _isLoopback = 8;
 
 /// The addresses of all interfaces.
 List<InterfaceEntry> listInterfaces() =>
-    isMacOS ? _macInterfaces() : _LinuxInterfaces().read();
+    isDarwin ? _macInterfaces() : _LinuxInterfaces().read();
 
 List<InterfaceEntry> _macInterfaces() {
   final first = Bytes(8);

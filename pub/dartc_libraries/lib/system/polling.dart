@@ -1,7 +1,7 @@
 part of 'system.dart';
 
 /// A new queue of events, which ends with the program.
-int openPoller() => isMacOS
+int openPoller() => isDarwin
     ? _checked(_kqueue())
     : systemCall(_Call.makePoller, OpenFlags.closeOnExec);
 
@@ -16,7 +16,7 @@ bool changePoller(
   required bool forReading,
   required bool forWriting,
 }) {
-  if (isMacOS) {
+  if (isDarwin) {
     var isWatched = true;
     if (wasReading != forReading) {
       isWatched = _changeFilter(queue, file, _readFilter, token, forReading);
@@ -96,7 +96,7 @@ final class PollerEvents(final int _most) {
   /// negative. Gives the number of events that came.
   int wait(int queue, int nanoseconds) {
     final int count;
-    if (isMacOS) {
+    if (isDarwin) {
       final time = Bytes(16);
       if (nanoseconds >= 0) {
         time
@@ -128,7 +128,7 @@ final class PollerEvents(final int _most) {
 
   /// The token of an event, and whether its file can be read and written.
   (int, bool, bool) at(int index) {
-    if (isMacOS) {
+    if (isDarwin) {
       final at = index * 32;
       final filter = _bytes.getInt16(at + 8);
       return (

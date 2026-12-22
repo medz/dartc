@@ -24,7 +24,7 @@ Map<String, String> readEnvironment() {
     }
   }
 
-  if (isMacOS) {
+  if (isDarwin) {
     var entries = loadInt64(_environmentLocation());
     for (var entry = loadInt64(entries); entry != 0; entries += 8) {
       add(textAt(entry));
@@ -51,7 +51,7 @@ String? readCurrentDirectory() {
   for (var size = 256; ; size *= 2) {
     final bytes = Bytes(size);
     final int result;
-    if (isMacOS) {
+    if (isDarwin) {
       final found = _getcwd(addressOf(bytes), size);
       result = found == 0 ? _checked(-1) : 0;
     } else {

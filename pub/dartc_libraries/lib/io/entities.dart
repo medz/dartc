@@ -162,7 +162,8 @@ abstract class FileSystemEntity() {
   }
 
   static bool get isWatchSupported => switch (IOOverrides.current) {
-    null => true,
+    // iOS keeps the events of its file system to itself.
+    null => !(system.isDarwin && system.isMobile),
     final overrides => overrides.fsWatchIsSupported(),
   };
 

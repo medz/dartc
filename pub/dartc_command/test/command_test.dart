@@ -133,7 +133,12 @@ int main(void) { printf("%lld\\n", (long long)add(2, 3)); }
     final program = File('${_work.path}/program')..writeAsStringSync('old');
     for (final (text, told) in [
       ("int x = 'a'; void main() {}", 'main.dart:1:9: '),
-      ('void main() async {}', 'Not supported yet: an async function'),
+      (
+        "import 'dart:ffi'; void main() => f(1); "
+            '@Native<Void Function(VarArgs<(Handle,)>)>() '
+            'external void f(Object o);',
+        'main.dart:1:35: Not supported yet: calling an external function',
+      ),
     ]) {
       final result = await _command([_source(text), '-o', program.path]);
       expect((result.code, result.output), (1, ''));

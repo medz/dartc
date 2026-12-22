@@ -20,6 +20,7 @@ import 'package:dartc_driver/dartc_driver.dart'
         SsaCodeContract,
         SsaObjectContract,
         SsaRefusal,
+        checkOutput,
         linkNativeExecutable,
         readCInterface,
         writeNativeLibrary;
@@ -108,6 +109,7 @@ Future<ExecutableBuild> buildExecutable(
 
   final SourceProblem problem;
   try {
+    checkOutput(options.target, null);
     final emit = await select();
     return await Future.microtask(emit).then(ExecutableBuild.new);
   } on SsaRefusal catch (refusal) {
@@ -239,6 +241,7 @@ Future<LibraryBuild> buildLibrary(
 
   final SourceProblem problem;
   try {
+    checkOutput(options.target, kind);
     final source = await _load(path, sdk);
     final api = readCInterface(source, options.target);
     return write(
@@ -247,7 +250,9 @@ Future<LibraryBuild> buildLibrary(
     );
   } on SsaRefusal catch (refusal) {
     final strict =
-        onlySsa || ssaContract != null || !legacyTargets.contains(options.target);
+        onlySsa ||
+        ssaContract != null ||
+        !legacyTargets.contains(options.target);
     problem = _refused(refusal, path, 'library', strict: strict);
   }
   final program = await loadProgram(path, sdk: sdk);

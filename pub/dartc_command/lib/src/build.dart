@@ -8,6 +8,7 @@ import 'package:dartc_driver/dartc_driver.dart'
         EmitCommand,
         ObjectPlan,
         SsaRefusal,
+        checkOutput,
         readCInterface,
         writeNativeLibrary;
 import 'package:dartc_sources/dartc_sources.dart';
@@ -28,6 +29,7 @@ Future<CommandImage> buildExecutable(
 }) async {
   // Its frame ends before the code is emitted, and the analysis with it.
   Future<EmitCommand> select() async {
+    checkOutput(options.target, null);
     final program = await Program.load(
       path,
       libraries,
@@ -60,6 +62,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   required String name,
   String? installName,
 }) => _reported(path, () async {
+  checkOutput(options.target, kind);
   final program = await Program.load(
     path,
     libraries,

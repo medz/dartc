@@ -2,7 +2,7 @@ part of 'system.dart';
 
 /// How many processors the program can use.
 int processorCount() {
-  if (isMacOS) {
+  if (isDarwin) {
     const online = 58;
     return _sysconf(online);
   }
@@ -18,7 +18,7 @@ int processorCount() {
 
 /// The name of the machine in its network.
 String hostName() {
-  if (!isMacOS) return _unameField(1);
+  if (!isDarwin) return _unameField(1);
   final name = Bytes(256);
   _gethostname(addressOf(name), name.length);
   return _textIn(name, 0);
@@ -26,7 +26,7 @@ String hostName() {
 
 /// The system with its version.
 String systemVersion() {
-  if (!isMacOS) {
+  if (!isDarwin) {
     return [
       for (final field in const [0, 2, 3]) _unameField(field),
     ].join(' ');
@@ -61,7 +61,7 @@ String _textIn(Bytes bytes, int start) {
 
 /// The path of the running program without links.
 String programPath() {
-  if (!isMacOS) {
+  if (!isDarwin) {
     final (path, length) = readLink(toCString('/proc/self/exe'));
     return textOf(path, 0, length);
   }
@@ -75,7 +75,7 @@ String programPath() {
 
 /// The name that the program was started with, or null if it got none.
 String? programName() {
-  if (isMacOS) {
+  if (isDarwin) {
     final arguments = loadInt64(_argumentsPointer());
     final first = loadInt64(arguments);
     return first == 0 ? null : textAt(first);

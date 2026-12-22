@@ -32,6 +32,14 @@ final class SsaRefusal(
   final ({String path, int line, int column})? position,
 ]) implements Exception;
 
+/// Refuses to make a library of [kind], or an executable without one, for a
+/// [target] that has none.
+void checkOutput(Target target, LibraryKind? kind) {
+  if (target.makes(kind)) return;
+  final output = kind == null ? 'an executable' : 'a ${kind.name} library';
+  throw SsaRefusal('$output for ${target.label.replaceAll('_', '-')}');
+}
+
 extension on _Codegen {
   EmitCommand _command(
     Declaration root,

@@ -333,7 +333,7 @@ external int _task;
     IntPtr,
     UnsignedInt,
   )
->(symbol: 'mach_vm_remap')
+>(symbol: 'vm_remap')
 external int _vmRemap(
   int targetTask,
   int target,

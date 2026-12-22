@@ -201,6 +201,7 @@ const _compilerApi = <String, Set<String>>{
   'pub/dartc_driver/lib/dartc_driver.dart': {
     'CompileFailure',
     'SourceProblem',
+    'LibraryKind',
     'Target',
   },
   'pub/dartc_driver/lib/src/output.dart': {'LibraryKind', 'Target'},

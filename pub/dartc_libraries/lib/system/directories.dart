@@ -2,13 +2,13 @@ part of 'system.dart';
 
 // Changes to directories: what they list, not what is in the files.
 
-int removeFile(Bytes path) => isMacOS
+int removeFile(Bytes path) => isDarwin
     ? _checked(_unlink(addressOf(path)))
     : systemCall(_Call.unlinkAt, _linuxCurrentDirectory, addressOf(path));
 
 int removeDirectory(Bytes path) {
   const forDirectory = 0x200;
-  return isMacOS
+  return isDarwin
       ? _checked(_rmdir(addressOf(path)))
       : systemCall(
           _Call.unlinkAt,
@@ -19,7 +19,7 @@ int removeDirectory(Bytes path) {
 }
 
 /// [mode] loses the rights that the process masks.
-int makeDirectory(Bytes path, [int mode = 0x1ff]) => isMacOS
+int makeDirectory(Bytes path, [int mode = 0x1ff]) => isDarwin
     ? _checked(_mkdir(addressOf(path), mode))
     : systemCall(
         _Call.makeDirectoryAt,
@@ -28,7 +28,7 @@ int makeDirectory(Bytes path, [int mode = 0x1ff]) => isMacOS
         mode,
       );
 
-int renameFile(Bytes from, Bytes to) => isMacOS
+int renameFile(Bytes from, Bytes to) => isDarwin
     ? _checked(_rename(addressOf(from), addressOf(to)))
     : systemCall(
         _Call.renameAt,
@@ -38,7 +38,7 @@ int renameFile(Bytes from, Bytes to) => isMacOS
         addressOf(to),
       );
 
-int makeLink(Bytes path, Bytes target) => isMacOS
+int makeLink(Bytes path, Bytes target) => isDarwin
     ? _checked(_symlink(addressOf(target), addressOf(path)))
     : systemCall(
         _Call.symbolicLinkAt,
@@ -47,7 +47,7 @@ int makeLink(Bytes path, Bytes target) => isMacOS
         addressOf(path),
       );
 
-int changeDirectory(Bytes path) => isMacOS
+int changeDirectory(Bytes path) => isDarwin
     ? _checked(_chdir(addressOf(path)))
     : systemCall(_Call.changeDirectory, addressOf(path));
 
@@ -55,7 +55,7 @@ int changeDirectory(Bytes path) => isMacOS
 (Bytes, int) readLink(Bytes path) {
   for (var size = 256; ; size *= 2) {
     final target = Bytes(size);
-    final length = isMacOS
+    final length = isDarwin
         ? _checked(_readlink(addressOf(path), addressOf(target), size))
         : systemCall(
             _Call.readLinkAt,
@@ -71,7 +71,7 @@ int changeDirectory(Bytes path) => isMacOS
 /// The path without links, `.` or `..` of what [path] names, and how many bytes
 /// it has, or an error.
 (Bytes, int) resolvePath(Bytes path) {
-  if (isMacOS) {
+  if (isDarwin) {
     // PATH_MAX of macOS.
     final result = Bytes(1024);
     if (_realpath(addressOf(path), addressOf(result)) == 0) {
@@ -101,7 +101,7 @@ final class DirectoryReader._(
   /// Gives an error code if [path] cannot be opened.
   static (DirectoryReader?, int) open(Bytes path) {
     final int directory;
-    if (isMacOS) {
+    if (isDarwin) {
       directory = _opendir(addressOf(path));
       if (directory == 0) return (null, _checked(-1));
     } else {
@@ -124,7 +124,7 @@ final class DirectoryReader._(
     while (true) {
       final Bytes record;
       final int start;
-      if (isMacOS) {
+      if (isDarwin) {
         final entry = _readdir(_directory);
         if (entry == 0) return null;
         record = .at(entry, loadUint16(entry + 16));
@@ -148,7 +148,7 @@ final class DirectoryReader._(
         _next += length;
         start = 19;
       }
-      kind = switch (record.getUint8(isMacOS ? 20 : 18)) {
+      kind = switch (record.getUint8(isDarwin ? 20 : 18)) {
         1 => .pipe,
         2 => .characters,
         4 => .directory,
@@ -173,5 +173,5 @@ final class DirectoryReader._(
     }
   }
 
-  void close() => isMacOS ? _closedir(_directory) : closeFile(_directory);
+  void close() => isDarwin ? _closedir(_directory) : closeFile(_directory);
 }

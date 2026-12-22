@@ -59,6 +59,13 @@ MachoMachine _machoMachineFor(Target target) => switch (target.architecture) {
   .x64 => .x64,
 };
 
+MachoPlatform _platformOf(Target target) => switch (target.system) {
+  .macos => .macos,
+  .ios => .ios,
+  .iosSimulator => .iosSimulator,
+  .linux => throw ArgumentError.value(target),
+};
+
 /// The unit of protection of writable data in an image for macOS.
 int dataPageBytes(Target target) => _machoMachineFor(target).pageBytes;
 
@@ -190,7 +197,7 @@ Uint8List writeNativeLibrary(
           );
   }
   final object = machine == null
-      ? writeMachoObject(code, _machoMachineFor(target))
+      ? writeMachoObject(code, _machoMachineFor(target), _platformOf(target))
       : writeElfObject(code, machine);
   if (kind == .object) return object;
   return machine == null

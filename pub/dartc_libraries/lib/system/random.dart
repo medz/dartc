@@ -8,12 +8,12 @@ bool fillRandom(Bytes bytes) {
   for (var at = 0; at < bytes.length;) {
     final left = bytes.length - at;
     final count = left < most ? left : most;
-    final result = isMacOS
+    final result = isDarwin
         ? _checked(_getentropy(addressOf(bytes) + at, count))
         : systemCall(_Call.getRandom, addressOf(bytes) + at, count);
     if (result == -ErrorCode.interrupted) continue;
     if (result < 0) return false;
-    at += isMacOS ? count : result;
+    at += isDarwin ? count : result;
   }
   return true;
 }

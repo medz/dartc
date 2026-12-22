@@ -5,15 +5,15 @@ abstract final class OpenFlags() {
   static const read = 0;
   static const write = 1;
   static const readWrite = 2;
-  static int get create => isMacOS ? 0x200 : 0x40;
-  static int get exclusive => isMacOS ? 0x800 : 0x80;
-  static int get truncate => isMacOS ? 0x400 : 0x200;
-  static int get append => isMacOS ? 8 : 0x400;
-  static int get nonBlocking => isMacOS ? 4 : 0x800;
-  static int get closeOnExec => isMacOS ? 0x1000000 : 0x80000;
+  static int get create => isDarwin ? 0x200 : 0x40;
+  static int get exclusive => isDarwin ? 0x800 : 0x80;
+  static int get truncate => isDarwin ? 0x400 : 0x200;
+  static int get append => isDarwin ? 8 : 0x400;
+  static int get nonBlocking => isDarwin ? 4 : 0x800;
+  static int get closeOnExec => isDarwin ? 0x1000000 : 0x80000;
 
   /// Refuses what is no directory.
-  static int get directory => isMacOS
+  static int get directory => isDarwin
       ? 0x100000
       : isArm64
       ? 0x4000
@@ -24,7 +24,7 @@ abstract final class OpenFlags() {
 int openFile(Bytes path, int flags, [int mode = 0]) {
   final all = flags | OpenFlags.closeOnExec;
   return _retried(
-    () => isMacOS
+    () => isDarwin
         ? _checked(_open(addressOf(path), all, mode))
         : systemCall(
             _Call.openAt,
@@ -37,18 +37,18 @@ int openFile(Bytes path, int flags, [int mode = 0]) {
 }
 
 int closeFile(int file) =>
-    isMacOS ? _checked(_close(file)) : systemCall(_Call.close, file);
+    isDarwin ? _checked(_close(file)) : systemCall(_Call.close, file);
 
 /// Reads up to [count] bytes to [at] in [bytes]. Gives 0 at the end.
 int readFile(int file, Bytes bytes, int at, int count) => _retried(
-  () => isMacOS
+  () => isDarwin
       ? _checked(_read(file, addressOf(bytes) + at, count))
       : systemCall(_Call.read, file, addressOf(bytes) + at, count),
 );
 
 /// Writes up to [count] bytes from [at] in [bytes] and gives their number.
 int writeFile(int file, Bytes bytes, int at, int count) => _retried(
-  () => isMacOS
+  () => isDarwin
       ? _checked(_write(file, addressOf(bytes) + at, count))
       : systemCall(_Call.write, file, addressOf(bytes) + at, count),
 );
@@ -81,22 +81,22 @@ enum SeekFrom() {
   end,
 }
 
-int seekFile(int file, int offset, SeekFrom from) => isMacOS
+int seekFile(int file, int offset, SeekFrom from) => isDarwin
     ? _checked(_lseek(file, offset, from.index))
     : systemCall(_Call.seek, file, offset, from.index);
 
 int truncateFile(int file, int length) => _retried(
-  () => isMacOS
+  () => isDarwin
       ? _checked(_ftruncate(file, length))
       : systemCall(_Call.truncate, file, length),
 );
 
 /// Waits until the device has what was written.
 int synchronizeFile(int file) => _retried(
-  () => isMacOS ? _checked(_fsync(file)) : systemCall(_Call.synchronize, file),
+  () => isDarwin ? _checked(_fsync(file)) : systemCall(_Call.synchronize, file),
 );
 
-int _control(int file, int command, int argument) => isMacOS
+int _control(int file, int command, int argument) => isDarwin
     ? _checked(_fcntl(file, command, argument))
     : systemCall(_Call.control, file, command, argument);
 
@@ -126,7 +126,7 @@ int lockFile(
 }) {
   final Bytes lock;
   final int command;
-  if (isMacOS) {
+  if (isDarwin) {
     // off_t start, off_t length, pid_t, short type, short whence.
     lock = Bytes(24)
       ..set64(0, start)
@@ -148,13 +148,13 @@ int lockFile(
 /// both.
 (int, int) makePipe() {
   final files = Bytes(8);
-  final result = isMacOS
+  final result = isDarwin
       ? _checked(_pipe(addressOf(files)))
       : systemCall(_Call.pipe, addressOf(files), OpenFlags.closeOnExec);
   if (result < 0) return (result, result);
   ignoreBrokenPipes();
   final ends = (files.getInt32(0), files.getInt32(4));
-  if (isMacOS) {
+  if (isDarwin) {
     const setFlags = 2;
     _control(ends.$1, setFlags, 1);
     _control(ends.$2, setFlags, 1);
@@ -235,7 +235,7 @@ final class _Contents(final int _file, int size) {
 int copyContents(int source, int target) {
   final result = truncateFile(target, 0);
   if (result < 0) return result;
-  if (isMacOS) {
+  if (isDarwin) {
     const onlyData = 8;
     return _checked(_fcopyfile(source, target, 0, onlyData));
   }
@@ -262,7 +262,7 @@ void waitForFile(int file, {required bool forWriting, int most = -1}) =>
 /// events to wait for and those that happened.
 void _waitForAny(Bytes entries, [int most = -1]) {
   final count = entries.length >> 3;
-  if (isMacOS) {
+  if (isDarwin) {
     // Milliseconds, of which a part counts as a whole.
     final left = most < 0 ? -1 : (most + 999999) ~/ 1000000;
     _poll(addressOf(entries), count, left);

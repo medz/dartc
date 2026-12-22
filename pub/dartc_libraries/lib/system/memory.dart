@@ -6,7 +6,7 @@ const _writable = 2;
 const _executable = 4;
 const _private = 2;
 const _fixed = 0x10;
-int get _anonymous => isMacOS ? 0x1000 : 0x20;
+int get _anonymous => isDarwin ? 0x1000 : 0x20;
 
 /// New memory of [bytes] that holds zeros and does not belong to the collector.
 /// It starts at a multiple of [alignment], a power of two.
@@ -38,12 +38,12 @@ const _keptBytes = 1 << 14;
 var _kept = 0;
 
 void unmapMemory(int address, int bytes) {
-  isMacOS ? _munmap(address, bytes) : systemCall(_Call.unmap, address, bytes);
+  isDarwin ? _munmap(address, bytes) : systemCall(_Call.unmap, address, bytes);
 }
 
 /// Nothing can go on without this memory.
 int _map(int address, int bytes, int protection, int flags, int file) {
-  final result = isMacOS
+  final result = isDarwin
       ? _mmap(address, bytes, protection, flags, file, 0)
       : systemCall(_Call.map, address, bytes, protection, flags, file, 0);
   if (result < 0 && result >= -4095) _abort();
@@ -56,7 +56,7 @@ int _map(int address, int bytes, int protection, int flags, int file) {
 
 /// Sends the byte at [place], whose value does not matter.
 void wake(int signal, int place) {
-  isMacOS
+  isDarwin
       ? _write(signal, place, 1)
       : systemCall(_Call.write, signal, place, 1);
 }
@@ -93,7 +93,7 @@ final class Trampoline._(final int code, final int _data) {
 
   static void _add() {
     final code = mapMemory(2 * _distance);
-    final start = isMacOS ? _shareCode(code) : _copyCode(code);
+    final start = isDarwin ? _shareCode(code) : _copyCode(code);
     for (var i = _count - 1; i >= 0; i--) {
       _free.add(._(start + i * _codeBytes, start + _distance + i * _dataBytes));
     }
@@ -142,7 +142,7 @@ final class Trampoline._(final int code, final int _data) {
 }
 
 Never _abort() {
-  if (isMacOS) {
+  if (isDarwin) {
     _abortProcess();
   } else {
     const aborted = 6;

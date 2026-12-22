@@ -88,7 +88,7 @@ final class const TlsRequest({
 /// A library of the system.
 abstract final class TlsLibrary() {
   /// Those that this system has.
-  static final List<TlsLibrary> all = isMacOS
+  static final List<TlsLibrary> all = isDarwin
       ? [?_NetworkFramework.load(), _SecureTransport()]
       : [?OpenSsl.load()];
 

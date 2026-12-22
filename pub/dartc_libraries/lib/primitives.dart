@@ -392,8 +392,10 @@ external Never throwAgain(Object error, Object trace);
 /// operation that may allocate, while [bytes] is alive.
 external int addressOf(Bytes bytes);
 
-/// What the program is compiled for: macOS or Linux, on ARM64 or x64.
-external bool get isMacOS;
+/// What the program is compiled for. Darwin is the system below macOS and iOS,
+/// as Linux is below Android.
+external bool get isDarwin;
+external bool get isMobile;
 external bool get isArm64;
 
 /// Writes [line] and a line feed to standard output in UTF-8.

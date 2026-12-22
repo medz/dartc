@@ -1,14 +1,14 @@
 part of 'system.dart';
 
-int processId() => isMacOS ? _getpid() : systemCall(_Call.processId);
+int processId() => isDarwin ? _getpid() : systemCall(_Call.processId);
 
 /// Ends the program with the low eight bits of [status].
 Never exitProgram(int status) {
-  isMacOS ? _exit(status) : systemCall(_Call.exitAll, status);
+  isDarwin ? _exit(status) : systemCall(_Call.exitAll, status);
   throw StateError('The program is over');
 }
 
-int sendSignal(int process, int signal) => isMacOS
+int sendSignal(int process, int signal) => isDarwin
     ? _checked(_kill(process, signal))
     : systemCall(_Call.kill, process, signal);
 
@@ -110,7 +110,7 @@ final class ProcessStart._(
   }
 
   /// Starts the process and gives its number, or an error code.
-  int start() => isMacOS ? _spawn() : _fork();
+  int start() => isDarwin ? _spawn() : _fork();
 
   int _spawn() {
     const defaultSignals = 0x4;
@@ -213,7 +213,7 @@ final class ProcessStart._(
 int waitForProcess(int process) {
   final status = Bytes(4);
   final result = _retried(
-    () => isMacOS
+    () => isDarwin
         ? _checked(_waitpid(process, addressOf(status), 0))
         : systemCall(_Call.waitForProcess, process, addressOf(status)),
   );
@@ -226,7 +226,7 @@ int waitForProcess(int process) {
 /// A descriptor that can be read once [process] is over, or an error code if
 /// it is already.
 int openProcess(int process) {
-  if (!isMacOS) return systemCall(_Call.openProcess, process);
+  if (!isDarwin) return systemCall(_Call.openProcess, process);
   const onExit = 0x80000000;
   return _openFilter(process, _processFilter, onExit);
 }
@@ -245,7 +245,7 @@ int _openFilter(int id, int filter, [int filterFlags = 0]) {
 /// The least and the most bytes of memory that the process has used so far, as
 /// the system counts them: now and at the peak.
 (int, int) processMemory() {
-  if (isMacOS) {
+  if (isDarwin) {
     // The basic information about a task: sizes in memory and at the peak
     // follow the virtual size.
     const basic = 20;

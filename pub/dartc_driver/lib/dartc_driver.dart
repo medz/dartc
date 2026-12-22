@@ -12,7 +12,7 @@ import 'package:analyzer/dart/element/element.dart'
         TopLevelFunctionElement;
 import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart'
-    show CompileFailure, SourceProblem, Target;
+    show CompileFailure, LibraryKind, SourceProblem, Target;
 import 'package:dartc_aarch64/assembler.dart'
     show
         arm64Bank,
@@ -134,7 +134,8 @@ final class ObjectPlan(
     _mir = LibraryMir(
       units,
       machine: (
-        isMacOS: target.kernel == .darwin,
+        isDarwin: target.kernel == .darwin,
+        isMobile: target.system.isMobile,
         isArm64: target.architecture == .arm64,
       ),
       standard: standard,

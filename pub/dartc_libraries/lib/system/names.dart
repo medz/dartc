@@ -12,7 +12,7 @@ abstract final class NameRecord() {
 /// Whoever asks waits for [file] and then calls [proceed], until [isOver].
 abstract class NameQuery._() {
   /// Asks for the addresses or, for [NameRecord.pointer], the name of [name].
-  factory(String name, int type) => isMacOS
+  factory(String name, int type) => isDarwin
       ? _ServiceQuery(name, type)
       : _PacketQuery(_Resolution.system, name, type);
 

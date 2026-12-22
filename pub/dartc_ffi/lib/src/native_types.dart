@@ -75,7 +75,9 @@ final class NativeTypes(final Target target) {
       if (value?.type case InterfaceType(:final element)
           when isFfi(element) && element.name == 'AbiSpecificIntegerMapping') {
         final abi = element.library.getClass('Abi')!;
-        final key = abi.getField(target.name)!.computeConstantValue();
+        // A simulator has the ABI of its system.
+        final name = target == .iosSimulatorArm64 ? 'iosArm64' : target.name;
+        final key = abi.getField(name)!.computeConstantValue();
         final type = value!.getField('mapping')?.toMapValue()?[key]?.type;
         return type == null ? null : of(type);
       }

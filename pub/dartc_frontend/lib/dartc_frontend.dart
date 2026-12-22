@@ -114,7 +114,7 @@ final class LibraryMir(
   final Iterable<CompilationUnit> units, {
 
   /// What the program is compiled for.
-  required final ({bool isMacOS, bool isArm64}) machine,
+  required final ({bool isDarwin, bool isMobile, bool isArm64}) machine,
   final StandardSources? standard,
   final TopLevelFunctionElement? entry,
   final ForeignTypes? foreign,

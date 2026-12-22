@@ -8,7 +8,7 @@ enum AddressFamily() {
 
   int get code => switch (this) {
     .ipv4 => 2,
-    .ipv6 => isMacOS ? 30 : 10,
+    .ipv6 => isDarwin ? 30 : 10,
     .unix => 1,
   };
 }
@@ -35,7 +35,7 @@ final class const SocketAddress(
   /// The `struct sockaddr`.
   Bytes _encode() {
     final bytes = Bytes(max(_size, 16));
-    if (isMacOS) {
+    if (isDarwin) {
       bytes
         ..set8(0, _size)
         ..set8(1, family.code);
@@ -61,7 +61,7 @@ final class const SocketAddress(
   /// The address at [at] in [bytes], where the system wrote [length] bytes. A
   /// socket without a name has an empty path.
   static SocketAddress _decode(Bytes bytes, int at, int length) {
-    final code = isMacOS ? bytes.getUint8(at + 1) : bytes.getUint16(at);
+    final code = isDarwin ? bytes.getUint8(at + 1) : bytes.getUint16(at);
     final family = AddressFamily.values.firstWhere(
       (family) => family.code == code,
       orElse: () => .unix,
@@ -96,7 +96,7 @@ enum SocketKind() {
 /// Makes a socket that never waits.
 int openSocket(AddressFamily family, SocketKind kind) {
   final type = kind.index + 1;
-  if (!isMacOS) {
+  if (!isDarwin) {
     return systemCall(
       _Call.socket,
       family.code,
@@ -120,25 +120,25 @@ int _prepareSocket(int socket) {
 
 int connectSocket(int socket, SocketAddress address) {
   final bytes = address._encode();
-  return isMacOS
+  return isDarwin
       ? _checked(_connect(socket, addressOf(bytes), address._size))
       : systemCall(_Call.connect, socket, addressOf(bytes), address._size);
 }
 
 int bindSocket(int socket, SocketAddress address) {
   final bytes = address._encode();
-  return isMacOS
+  return isDarwin
       ? _checked(_bind(socket, addressOf(bytes), address._size))
       : systemCall(_Call.bind, socket, addressOf(bytes), address._size);
 }
 
-int listenSocket(int socket, int backlog) => isMacOS
+int listenSocket(int socket, int backlog) => isDarwin
     ? _checked(_listen(socket, backlog))
     : systemCall(_Call.listen, socket, backlog);
 
 /// Takes a connection that waits.
 int acceptSocket(int socket) => _retried(() {
-  if (!isMacOS) {
+  if (!isDarwin) {
     final flags = OpenFlags.nonBlocking | OpenFlags.closeOnExec;
     return systemCall(_Call.accept, socket, 0, 0, flags);
   }
@@ -147,18 +147,18 @@ int acceptSocket(int socket) => _retried(() {
 });
 
 int duplicateSocket(int socket) {
-  final duplicateWithClose = isMacOS ? 67 : 1030;
+  final duplicateWithClose = isDarwin ? 67 : 1030;
   return _control(socket, duplicateWithClose, 0);
 }
 
 SocketAddress? localAddress(int socket) => _addressOf(
-  (address, size) => isMacOS
+  (address, size) => isDarwin
       ? _checked(_getsockname(socket, address, size))
       : systemCall(_Call.socketName, socket, address, size),
 );
 
 SocketAddress? remoteAddress(int socket) => _addressOf(
-  (address, size) => isMacOS
+  (address, size) => isDarwin
       ? _checked(_getpeername(socket, address, size))
       : systemCall(_Call.peerName, socket, address, size),
 );
@@ -175,14 +175,14 @@ SocketAddress? _addressOf(int Function(int address, int size) ask) {
 /// Ends the directions of a socket.
 int shutdownSocket(int socket, {required bool reads, required bool writes}) {
   final how = reads ? (writes ? 2 : 0) : 1;
-  return isMacOS
+  return isDarwin
       ? _checked(_shutdown(socket, how))
       : systemCall(_Call.shutdown, socket, how);
 }
 
 /// The levels of the options of a socket.
 abstract final class SocketLevel() {
-  static int get socket => isMacOS ? 0xffff : 1;
+  static int get socket => isDarwin ? 0xffff : 1;
   static const ipv4 = 0;
   static const tcp = 6;
   static const udp = 17;
@@ -192,23 +192,23 @@ abstract final class SocketLevel() {
 /// The options that the libraries use themselves.
 abstract final class SocketOptionCode() {
   static const noDelay = 1;
-  static int get error => isMacOS ? 0x1007 : 4;
-  static int get reuseAddress => isMacOS ? 4 : 2;
-  static int get reusePort => isMacOS ? 0x200 : 15;
-  static int get broadcast => isMacOS ? 0x20 : 6;
-  static int get onlyIpv6 => isMacOS ? 27 : 26;
-  static int get hops => isMacOS ? 4 : 2;
-  static int get ipv6Hops => isMacOS ? 4 : 16;
-  static int get multicastInterface => isMacOS ? 9 : 32;
-  static int get multicastHops => isMacOS ? 10 : 33;
-  static int get multicastLoop => isMacOS ? 11 : 34;
-  static int get join => isMacOS ? 12 : 35;
-  static int get leave => isMacOS ? 13 : 36;
-  static int get ipv6MulticastInterface => isMacOS ? 9 : 17;
-  static int get ipv6MulticastHops => isMacOS ? 10 : 18;
-  static int get ipv6MulticastLoop => isMacOS ? 11 : 19;
-  static int get ipv6Join => isMacOS ? 12 : 20;
-  static int get ipv6Leave => isMacOS ? 13 : 21;
+  static int get error => isDarwin ? 0x1007 : 4;
+  static int get reuseAddress => isDarwin ? 4 : 2;
+  static int get reusePort => isDarwin ? 0x200 : 15;
+  static int get broadcast => isDarwin ? 0x20 : 6;
+  static int get onlyIpv6 => isDarwin ? 27 : 26;
+  static int get hops => isDarwin ? 4 : 2;
+  static int get ipv6Hops => isDarwin ? 4 : 16;
+  static int get multicastInterface => isDarwin ? 9 : 32;
+  static int get multicastHops => isDarwin ? 10 : 33;
+  static int get multicastLoop => isDarwin ? 11 : 34;
+  static int get join => isDarwin ? 12 : 35;
+  static int get leave => isDarwin ? 13 : 36;
+  static int get ipv6MulticastInterface => isDarwin ? 9 : 17;
+  static int get ipv6MulticastHops => isDarwin ? 10 : 18;
+  static int get ipv6MulticastLoop => isDarwin ? 11 : 19;
+  static int get ipv6Join => isDarwin ? 12 : 20;
+  static int get ipv6Leave => isDarwin ? 13 : 21;
 }
 
 int setSocketOption(
@@ -218,7 +218,7 @@ int setSocketOption(
   Bytes value,
   int at,
   int size,
-) => isMacOS
+) => isDarwin
     ? _checked(_setsockopt(socket, level, option, addressOf(value) + at, size))
     : systemCall(
         _Call.setSocketOption,
@@ -239,7 +239,7 @@ int getSocketOption(int socket, int level, int option, Bytes value) {
     ..copy(0, value, 0, length)
     ..set32(length, length);
   final place = addressOf(bytes);
-  final result = isMacOS
+  final result = isDarwin
       ? _checked(_getsockopt(socket, level, option, place, place + length))
       : systemCall(
           _Call.getSocketOption,
@@ -272,9 +272,9 @@ int takeSocketError(int socket) {
 
 /// How many bytes wait to be read.
 int availableBytes(int socket) {
-  final request = isMacOS ? 0x4004667f : 0x541b;
+  final request = isDarwin ? 0x4004667f : 0x541b;
   final count = Bytes(4);
-  final result = isMacOS
+  final result = isDarwin
       ? _checked(_ioctl(socket, request, addressOf(count)))
       : systemCall(_Call.deviceControl, socket, request, addressOf(count));
   return result < 0 ? 0 : count.getInt32(0);
@@ -290,7 +290,7 @@ const _noSignal = 0x4000;
 int isAtEnd(int socket) {
   final byte = Bytes(1);
   final result = _retried(
-    () => isMacOS
+    () => isDarwin
         ? _checked(_recvfrom(socket, addressOf(byte), 1, _peek, 0, 0))
         : systemCall(
             _Call.receiveFrom,
@@ -310,7 +310,7 @@ int isAtEnd(int socket) {
 }
 
 /// Writes up to [count] bytes from [at] in [bytes].
-int writeSocket(int socket, Bytes bytes, int at, int count) => isMacOS
+int writeSocket(int socket, Bytes bytes, int at, int count) => isDarwin
     ? writeFile(socket, bytes, at, count)
     : _retried(
         () => systemCall(
@@ -334,7 +334,7 @@ int sendDatagram(
 ) {
   final target = address._encode();
   return _retried(
-    () => isMacOS
+    () => isDarwin
         ? _checked(
             _sendto(
               socket,
@@ -363,7 +363,7 @@ int sendDatagram(
   var length = 0;
   final from = _addressOf(
     (address, size) => length = _retried(
-      () => isMacOS
+      () => isDarwin
           ? _checked(
               _recvfrom(
                 socket,

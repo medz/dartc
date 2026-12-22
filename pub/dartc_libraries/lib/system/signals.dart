@@ -11,7 +11,7 @@ const _default = 0;
 const _ignore = 1;
 
 void _setSignalHandler(int signal, int handler) {
-  if (isMacOS) {
+  if (isDarwin) {
     _signal(signal, handler);
   } else {
     final action = Bytes(32)..set64(0, handler);
@@ -22,7 +22,7 @@ void _setSignalHandler(int signal, int handler) {
 /// A descriptor that can be read whenever [signal] arrived, which no longer has
 /// its usual effect.
 int openSignal(int signal) {
-  if (isMacOS) {
+  if (isDarwin) {
     final file = _openFilter(signal, _signalFilter);
     if (file >= 0) _setSignalHandler(signal, _ignore);
     return file;
@@ -41,7 +41,7 @@ int openSignal(int signal) {
 /// Takes what [file] of [openSignal] has. The same signal may have arrived more
 /// than once.
 void readSignal(int file) {
-  if (isMacOS) {
+  if (isDarwin) {
     PollerEvents(1).wait(file, 0);
   } else {
     readFile(file, Bytes(128), 0, 128);
@@ -51,7 +51,7 @@ void readSignal(int file) {
 /// Gives [signal] its usual effect again.
 void closeSignal(int file, int signal) {
   closeFile(file);
-  if (isMacOS) return _setSignalHandler(signal, _default);
+  if (isDarwin) return _setSignalHandler(signal, _default);
   final signals = Bytes(8)..set64(0, 1 << signal - 1);
   systemCall(_Call.setMask, 1, addressOf(signals), 0, 8);
 }

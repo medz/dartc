@@ -377,7 +377,8 @@ extension on _Builder {
     _Typed service(Declaration id, List<ValueId> words) =>
         _integer(_define(StaticCall(id, words)));
     return switch (name) {
-      'isMacOS' => _flag(sources.machine.isMacOS),
+      'isDarwin' => _flag(sources.machine.isDarwin),
+      'isMobile' => _flag(sources.machine.isMobile),
       'isArm64' => _flag(sources.machine.isArm64),
       'monotonicNanoseconds' => service(monotonicTime, []),
       'wallMicroseconds' => _integer(
@@ -417,7 +418,7 @@ extension on _Builder {
       ),
       'addExternalBytes' => _command(StaticCall(accountExternal, [word()])),
       'writeLine' => _writeLine(args.single.word),
-      'systemCall' when !sources.machine.isMacOS => service(enterKernel, [
+      'systemCall' when !sources.machine.isDarwin => service(enterKernel, [
         for (var i = 0; i < 7; i++) i < args.length ? word(i) : _literal(0),
       ]),
       'openLibrary' => service(openLibrary, [

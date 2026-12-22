@@ -6,7 +6,13 @@ abstract final class Platform() {
   static final String pathSeparator = '/';
   static String get lineTerminator => '\n';
 
-  static final String operatingSystem = system.isMacOS ? 'macos' : 'linux';
+  static final String operatingSystem = system.isDarwin
+      ? system.isMobile
+            ? 'ios'
+            : 'macos'
+      : system.isMobile
+      ? 'android'
+      : 'linux';
   static final String operatingSystemVersion = systemVersion();
   static final String localHostname = hostName();
 
@@ -16,11 +22,11 @@ abstract final class Platform() {
       '${const String.fromEnvironment('dart.version', defaultValue: '3.14.0')}'
       ' on "${operatingSystem}_${system.isArm64 ? 'arm64' : 'x64'}"';
 
-  static final bool isLinux = !system.isMacOS;
-  static final bool isMacOS = system.isMacOS;
+  static final bool isLinux = !system.isDarwin && !system.isMobile;
+  static final bool isMacOS = system.isDarwin && !system.isMobile;
   static bool isWindows = false;
-  static final bool isAndroid = false;
-  static final bool isIOS = false;
+  static final bool isAndroid = !system.isDarwin && system.isMobile;
+  static final bool isIOS = system.isDarwin && system.isMobile;
   static final bool isFuchsia = false;
 
   /// The language and region of the user, such as `en_US.UTF-8`.

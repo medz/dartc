@@ -38,7 +38,7 @@ interface class const ProcessSignal._(
   static const sigpoll = ProcessSignal._(29, 'SIGPOLL', 23);
   static const sigsys = ProcessSignal._(31, 'SIGSYS', 12);
 
-  int get _systemNumber => system.isMacOS ? _macNumber : signalNumber;
+  int get _systemNumber => system.isDarwin ? _macNumber : signalNumber;
 
   /// The arrivals of this signal, which no longer has its usual effect while
   /// someone listens. Only SIGHUP, SIGINT, SIGTERM, SIGUSR1, SIGUSR2 and

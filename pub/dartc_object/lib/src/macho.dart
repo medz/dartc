@@ -45,6 +45,16 @@ enum MachoMachine(
   int pageAlign(int value) => aligned(value, pageBytes);
 }
 
+/// The systems of Mach-O files, by their numbers in `<mach-o/loader.h>`, with
+/// the first version that the code runs on.
+enum MachoPlatform(final int number, final int minimum) {
+  macos(1, 11),
+  ios(2, 13),
+
+  // Its first version for ARM64.
+  iosSimulator(7, 14),
+}
+
 /// A section of an object file.
 final class _Section(
   final String name,
@@ -79,21 +89,29 @@ final class _Section(
 }
 
 /// Only references that survive local branch binding need local symbols.
-Uint8List writeMachoObject(NativeObject code, MachoMachine machine) {
+Uint8List writeMachoObject(
+  NativeObject code,
+  MachoMachine machine,
+  MachoPlatform platform,
+) {
   code.checkPageOffsets();
-  return _ObjectWriter(code, machine).write();
+  return _ObjectWriter(code, machine, platform).write();
 }
 
-/// Objects and linked images target the same macOS ABI on every build host.
-void writeMachoBuildVersion(ByteWriter out) => out
+/// The same on every build host.
+void writeMachoBuildVersion(ByteWriter out, MachoPlatform platform) => out
   ..u32(0x32) // LC_BUILD_VERSION.
   ..u32(24)
-  ..u32(1) // PLATFORM_MACOS.
-  ..u32(11 << 16) // Minimum system.
+  ..u32(platform.number)
+  ..u32(platform.minimum << 16)
   ..u32(27 << 16 | 3 << 8) // Target SDK.
   ..u32(0);
 
-final class _ObjectWriter(final NativeObject code, final MachoMachine machine) {
+final class _ObjectWriter(
+  final NativeObject code,
+  final MachoMachine machine,
+  final MachoPlatform platform,
+) {
   late final _references = [
     for (final r in code.text.relocations)
       if (!r.kind.isCall || !code.text.symbols.containsKey(r.symbol)) r,
@@ -332,7 +350,7 @@ final class _ObjectWriter(final NativeObject code, final MachoMachine machine) {
   }) {
     final external = code.exports.length, undefined = code.externals.length;
     final local = _symbols.length - external - undefined;
-    writeMachoBuildVersion(out);
+    writeMachoBuildVersion(out, platform);
     out
       ..u32(0x2) // LC_SYMTAB.
       ..u32(24)

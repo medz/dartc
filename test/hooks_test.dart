@@ -99,8 +99,9 @@ void main() => print($body);
           File('test/hooks/prebuilt/$file').readAsStringSync(),
         );
     }
+    final targets = Target.values.where((target) => target.makes(null));
     final libraries = <Target, List<int>>{};
-    for (final target in Target.values) {
+    for (final target in targets) {
       final library = File('${package.path}/native/${target.label}/add.bin')
         ..createSync(recursive: true);
       final built = await command([
@@ -111,7 +112,7 @@ void main() => print($body);
       libraries[target] = library.readAsBytesSync();
     }
     final main = await app('prebuilt', package.path, 'abs(-42) + abs(-42)');
-    for (final to in Target.values) {
+    for (final to in targets) {
       final out = '${work.path}/${to.label}';
       for (final (flags, hook) in [
         (<String>[], 'ran'),

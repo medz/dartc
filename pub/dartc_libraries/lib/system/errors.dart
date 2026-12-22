@@ -10,10 +10,10 @@ abstract final class ErrorCode() {
   static const noDirectory = 20;
   static const isDirectory = 21;
   static const outOfRange = 34;
-  static int get again => isMacOS ? 35 : 11;
-  static int get aborted => isMacOS ? 53 : 103;
-  static int get inProgress => isMacOS ? 36 : 115;
-  static int get tooManyLinks => isMacOS ? 62 : 40;
+  static int get again => isDarwin ? 35 : 11;
+  static int get aborted => isDarwin ? 53 : 103;
+  static int get inProgress => isDarwin ? 36 : 115;
+  static int get tooManyLinks => isDarwin ? 62 : 40;
 }
 
 /// The outcome of a libSystem call that returned [result].
@@ -29,7 +29,7 @@ int _retried(int Function() call) {
 }
 
 /// What the system says about the error [code].
-String errorMessage(int code) => isMacOS
+String errorMessage(int code) => isDarwin
     ? textAt(_strerror(code))
     : _linuxErrors[code] ?? 'Unknown error $code';
 

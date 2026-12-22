@@ -19,7 +19,9 @@ const _usage = '''
 Usage: dartc <source.dart> -o <output> [options]
 
   --kind <kind>        exe, which is the default, object, static or shared
-  --target <target>    macos-arm64, linux-arm64 or linux-x64
+  --target <target>    macos-arm64, macos-x64, linux-arm64, linux-x64,
+                       ios-arm64 or ios-simulator-arm64, which take objects and
+                       static libraries
   --install-name <id>  name used to load a macOS shared library
   --header <file.h>    where to write declarations for C
   -D<name>=<value>     what fromEnvironment knows; also --define <name>=<value>
@@ -172,6 +174,12 @@ final class _Command(
     }
     if (_header != null && _kind == null) {
       throw _UsageError('Only libraries have headers.');
+    }
+    if (_target case final target? when !target.makes(_kind)) {
+      throw _UsageError(
+        'dartc makes no ${_kind == null ? 'executable' : '${_kind!.name} library'} '
+        'for ${target.label}.',
+      );
     }
     if (_installName != null &&
         (_kind != LibraryKind.shared ||

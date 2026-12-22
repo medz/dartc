@@ -213,6 +213,8 @@ Functions exported by name are top-level, synchronous and not generic, and have 
 | --- | --- | --- |
 | macOS | Apple Silicon / ARM64 | `macos-arm64` |
 | macOS | Intel / x86-64 | `macos-x64` |
+| iOS 13 or later, objects and static libraries | ARM64 device | `ios-arm64` |
+| iOS Simulator 14 or later, objects and static libraries | ARM64 | `ios-simulator-arm64` |
 | Linux, glibc 2.34 or later | ARM64 | `linux-arm64` |
 | Linux, glibc 2.34 or later | x86-64 | `linux-x64` |
 
@@ -224,7 +226,7 @@ dartc math.dart --kind shared \
   --target linux-arm64 -o build/libmath.so
 ```
 
-For `macos-x64`, dartc refuses a program that [SSA](ARCHITECTURE.md#native-acceptance) cannot build completely. There is no release of dartc itself for Intel Macs yet.
+For `macos-x64` and iOS, dartc refuses a program that [SSA](ARCHITECTURE.md#native-acceptance) cannot build completely. There is no release of dartc itself for Intel Macs yet.
 
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
 

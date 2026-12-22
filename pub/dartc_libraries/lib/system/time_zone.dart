@@ -11,7 +11,7 @@ abstract interface class TimeZone() {
 }
 
 /// The time zone of the program.
-final TimeZone localTimeZone = isMacOS ? _SystemZone() : _readZone();
+final TimeZone localTimeZone = isDarwin ? _SystemZone() : _readZone();
 
 /// Asks libSystem, which knows where the zone files are and what the user
 /// chose.

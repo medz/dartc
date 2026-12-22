@@ -7,7 +7,7 @@ final class FileStatus._(final Bytes _bytes) {
   static FileStatus? ofPath(Bytes path, {required bool followsLinks}) {
     final status = FileStatus._(Bytes(_size));
     final result = status._bytes;
-    final code = isMacOS
+    final code = isDarwin
         ? followsLinks
               ? _stat(addressOf(path), addressOf(result))
               : _lstat(addressOf(path), addressOf(result))
@@ -23,7 +23,7 @@ final class FileStatus._(final Bytes _bytes) {
   static FileStatus? ofFile(int file) {
     const emptyPath = 0x1000;
     final status = FileStatus._(Bytes(_size));
-    final code = isMacOS
+    final code = isDarwin
         ? _fstat(file, addressOf(status._bytes))
         : _statx(file, Bytes(1), status._bytes, emptyPath);
     return code < 0 ? null : status;
@@ -43,8 +43,8 @@ final class FileStatus._(final Bytes _bytes) {
   // A `struct stat` on macOS and a `struct statx` on Linux.
   static const _size = 256;
 
-  int get mode => _bytes.getUint16(isMacOS ? 4 : 28);
-  int get size => _bytes.getInt64(isMacOS ? 96 : 40);
+  int get mode => _bytes.getUint16(isDarwin ? 4 : 28);
+  int get size => _bytes.getInt64(isDarwin ? 96 : 40);
 
   FileKind get kind => switch (mode & 0xf000) {
     0x8000 => .file,
@@ -60,13 +60,13 @@ final class FileStatus._(final Bytes _bytes) {
   bool isSame(FileStatus other) =>
       _inode == other._inode && _device == other._device;
 
-  int get _inode => _bytes.getInt64(isMacOS ? 8 : 32);
-  int get _device => isMacOS ? _bytes.getInt32(0) : _bytes.getInt64(136);
+  int get _inode => _bytes.getInt64(isDarwin ? 8 : 32);
+  int get _device => isDarwin ? _bytes.getInt32(0) : _bytes.getInt64(136);
 
   // Times in microseconds.
-  int get accessed => _time(isMacOS ? 32 : 64);
-  int get modified => _time(isMacOS ? 48 : 112);
-  int get changed => _time(isMacOS ? 64 : 96);
+  int get accessed => _time(isDarwin ? 32 : 64);
+  int get modified => _time(isDarwin ? 48 : 112);
+  int get changed => _time(isDarwin ? 64 : 96);
   int get created => _time(80);
 
   int _time(int at) =>
@@ -89,7 +89,7 @@ int setFileTimes(Bytes path, int? accessed, int? modified) {
   final times = Bytes(32);
   void set(int at, int? time) {
     if (time == null) {
-      times.set64(at + 8, isMacOS ? -2 : 0x3ffffffe);
+      times.set64(at + 8, isDarwin ? -2 : 0x3ffffffe);
     } else {
       final micros = time % 1000000;
       times
@@ -100,7 +100,7 @@ int setFileTimes(Bytes path, int? accessed, int? modified) {
 
   set(0, accessed);
   set(16, modified);
-  return isMacOS
+  return isDarwin
       ? _checked(
           _utimensat(
             _macCurrentDirectory,

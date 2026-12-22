@@ -47,8 +47,9 @@ void main() {
       ..setUint32(0, 0x90000001, .little)
       ..setUint32(4, 0xf9480020, .little); // ldr x0, [x1, #4096]
     final code = NativeObject(_accesses(words), zeroFill: const {'data': 4104});
-    expect(() => writeMachoObject(code, .arm64), throwsA(isA<ImageError>()));
-    expect(() => writeElfObject(code, .arm64), throwsA(isA<ImageError>()));
+    final fails = throwsA(isA<ImageError>());
+    expect(() => writeMachoObject(code, .arm64, .macos), fails);
+    expect(() => writeElfObject(code, .arm64), fails);
   });
 
   test('a gap before zero-filled data needs no file bytes', () {
