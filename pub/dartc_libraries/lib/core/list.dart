@@ -116,7 +116,7 @@ E _entryOf<E>(List<E> table, int index) => (table as _List<E>)._slots[index];
 
 /// A list over one storage, of which it uses the first [_length] slots. Reads
 /// are the same for every subclass, so a call to one needs no dispatch.
-abstract final class _List<E> extends ListBase<E> {
+abstract final class _List<E> extends ListBase<E> implements List<E> {
   Storage<E> _slots;
   int _length;
 

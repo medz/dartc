@@ -161,7 +161,7 @@ extension on _Builder {
     if (c.element case final EnumElement e) {
       return _constantName(e, receiver, '${e.name}.');
     }
-    return _text("Instance of '${c.type.getDisplayString()}'");
+    return _text("Instance of '${c.shown.getDisplayString()}'");
   }
 
   _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) =>

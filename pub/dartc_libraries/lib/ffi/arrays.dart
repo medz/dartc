@@ -117,7 +117,7 @@ final class _ArrayElements<E>(
   @override final int length,
   final E Function(int index) _read,
   final void Function(int index, E value) _write,
-) extends ListBase<E> {
+) extends ListBase<E> implements List<E> {
   @override
   set length(int length) =>
       throw UnsupportedError('Cannot change the length of a fixed-length list');

@@ -188,7 +188,8 @@ final class GeneratedView<E>(
 
 /// The positions of a list as the keys of a map.
 final class ListAsMap<E>(final List<E> _list)
-    extends UnmodifiableMapBase<int, E> {
+    extends UnmodifiableMapBase<int, E>
+    implements Map<int, E> {
   @override
   int get length => _list.length;
   @override

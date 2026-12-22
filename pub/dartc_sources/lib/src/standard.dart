@@ -72,7 +72,8 @@ final class StandardLibraries(
   };
 
   /// Gives each file with its path below [place] to [add], and what the
-  /// analyzer reads about the libraries.
+  /// analyzer reads about the libraries. `dart:dartc.` begins the names of
+  /// those that are no part of the language.
   void install(void Function(String path, String text) add) {
     final mains = <String, String>{};
     files.forEach((path, text) {
@@ -80,7 +81,12 @@ final class StandardLibraries(
       add('$place/lib/$path', text);
       if (path.split('/') case [_, final directory, final file]
           when file == '${_mainOf(directory)}.dart') {
-        final name = directory == 'internal' ? '_internal' : directory;
+        final name = switch (directory) {
+          'internal' => '_internal',
+          _ when path.startsWith('own/') && !public.contains(directory) =>
+            'dartc.$directory',
+          _ => directory,
+        };
         mains[name] = path;
       }
     });

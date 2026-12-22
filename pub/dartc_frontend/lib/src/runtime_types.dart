@@ -97,7 +97,7 @@ extension on _Builder {
         (t, _, _) => _typeValue(t.type, t.element),
       ),
       _Instances(:final classes, types: [], nullable: false) => _selectByTag(
-        [for (final c in classes) (c.tag, c.type)],
+        [for (final c in classes) (c.tag, c.shown)],
         () => _define(ClassTag(value.word)),
         (type, _, _) => _typeValue(type),
       ),

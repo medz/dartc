@@ -23,9 +23,6 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
   bool _sameBytes(Object source);
 
   @override
-  Type get runtimeType => L;
-
-  @override
   E operator [](int index) {
     if (!isIndex(index, length)) _badIndex(index, length, this);
     return _get(index);

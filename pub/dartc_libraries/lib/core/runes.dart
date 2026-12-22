@@ -1,7 +1,7 @@
 part of 'core.dart';
 
 /// The units of a text as a list that cannot change.
-final class _CodeUnits extends ListBase<int> {
+final class _CodeUnits extends ListBase<int> implements List<int> {
   final String _text;
 
   _CodeUnits(this._text);

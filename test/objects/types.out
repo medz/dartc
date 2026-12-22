@@ -25,3 +25,6 @@ true
 String
 (int, {String s})
 Null
+true
+(List<int>, LinkedHashMap<int, String>, RegExp)
+Iterable<String>

@@ -21,6 +21,20 @@ bool _isPrimitive(Element? element) =>
     element?.library?.uri.toString() ==
     'package:dartc_libraries/primitives.dart';
 
+/// [type], or the first that it declares to be if its class is one that the
+/// libraries of the language keep to themselves. Null if there is none.
+InterfaceType? _publicType(InterfaceType type) {
+  final library = type.element.library;
+  final isHidden =
+      type.element.isPrivate || library.uri.path.startsWith('dartc.');
+  if (!library.isInSdk || !isHidden) return type;
+  return [
+    ...type.interfaces,
+    ?type.superclass,
+    ...type.mixins,
+  ].where((t) => !t.isDartCoreObject).map(_publicType).nonNulls.firstOrNull;
+}
+
 /// What is known of the class of a reference, and whether it can be null.
 /// Construction supplies one of [classes], a conditional takes the union, and
 /// calls carry that evidence. An instance of one of [types] can be of any
@@ -116,6 +130,10 @@ final class _Class(
 ) {
   InterfaceElement get element => type.element;
   late final kind = _Instances([this]);
+
+  /// The type that `runtimeType` gives. A representation of the class is all
+  /// that it promises, so it names none that no program can.
+  late final InterfaceType shown = _publicType(type) ?? type;
 
   late final _Class? parent = switch (type.superclass) {
     null => null,

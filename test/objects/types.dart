@@ -47,6 +47,11 @@ void main() {
   print(k);
   print(of<FutureOr2<int>>());
   print(null.runtimeType);
+  // A class that the libraries keep to themselves shows what it implements.
+  final fixed = [2].toList(growable: false);
+  print([1].runtimeType == fixed.runtimeType);
+  print(([1].runtimeType, {1: 'a'}.runtimeType, RegExp('a').runtimeType));
+  print({1}.map((e) => '$e').runtimeType);
 }
 
 typedef FutureOr2<T> = (T, {String s});

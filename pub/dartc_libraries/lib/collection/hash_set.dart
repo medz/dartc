@@ -20,4 +20,4 @@ abstract final class HashSet<E> implements Set<E> {
 /// Both public hash sets, and what a set literal creates.
 final class _HashSet<E>(super.keying)
     extends HashedSet<E>
-    implements HashSet<E>, LinkedHashSet<E>;
+    implements LinkedHashSet<E>, HashSet<E>;
