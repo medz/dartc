@@ -196,14 +196,6 @@ double arcCosine(double value) => math.acos(value);
 double arcTangent(double value) => math.atan(value);
 double arcTangent2(double y, double x) => math.atan2(y, x);
 
-bool fillRandom(Bytes bytes) {
-  final random = math.Random.secure();
-  for (var i = 0; i < bytes.length; i++) {
-    bytes.set8(i, random.nextInt(256));
-  }
-  return true;
-}
-
 int identityHash(Object object) => identityHashCode(object);
 int classTag(Object object) => object.runtimeType.hashCode;
 String instanceText(Object object) => "Instance of '${object.runtimeType}'";
@@ -263,3 +255,26 @@ int systemCall(
 }
 
 int addressOf(Bytes bytes) => bytes._address;
+
+int loadInt8(int address) => Pointer<Int8>.fromAddress(address).value;
+int loadUint8(int address) => Pointer<Uint8>.fromAddress(address).value;
+int loadInt16(int address) => Pointer<Int16>.fromAddress(address).value;
+int loadUint16(int address) => Pointer<Uint16>.fromAddress(address).value;
+int loadInt32(int address) => Pointer<Int32>.fromAddress(address).value;
+int loadUint32(int address) => Pointer<Uint32>.fromAddress(address).value;
+int loadInt64(int address) => Pointer<Int64>.fromAddress(address).value;
+double loadFloat32(int address) => Pointer<Float>.fromAddress(address).value;
+double loadFloat64(int address) => Pointer<Double>.fromAddress(address).value;
+
+void store8(int address, int value) =>
+    Pointer<Uint8>.fromAddress(address).value = value;
+void store16(int address, int value) =>
+    Pointer<Uint16>.fromAddress(address).value = value;
+void store32(int address, int value) =>
+    Pointer<Uint32>.fromAddress(address).value = value;
+void store64(int address, int value) =>
+    Pointer<Int64>.fromAddress(address).value = value;
+void storeFloat32(int address, double value) =>
+    Pointer<Float>.fromAddress(address).value = value;
+void storeFloat64(int address, double value) =>
+    Pointer<Double>.fromAddress(address).value = value;

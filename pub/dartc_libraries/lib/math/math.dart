@@ -2,6 +2,7 @@
 library;
 
 import 'package:dartc_libraries/primitives.dart';
+import 'package:dartc_libraries/system/system.dart' show fillRandom;
 
 part 'point.dart';
 part 'random.dart';

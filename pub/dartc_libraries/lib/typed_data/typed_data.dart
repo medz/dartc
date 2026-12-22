@@ -1,4 +1,4 @@
 /// Lists and views of fixed-size numbers over shared bytes.
-library dart.typed_data;
+library;
 
 export 'package:dartc_libraries/typed_data/views.dart' hide bufferOf, bytesOf;

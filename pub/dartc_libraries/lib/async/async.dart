@@ -1,5 +1,5 @@
 /// Futures, streams, timers and zones.
-library dart.async;
+library;
 
 import 'package:dartc_libraries/event_loop.dart';
 import 'package:dartc_libraries/primitives.dart';

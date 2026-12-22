@@ -177,10 +177,6 @@ external double arcCosine(double value);
 external double arcTangent(double value);
 external double arcTangent2(double y, double x);
 
-/// Fills [bytes] with random bits for cryptography. False if the system has
-/// no source of them.
-external bool fillRandom(Bytes bytes);
-
 /// A number that stays the same for as long as [object] lives. [object] is
 /// neither a number, a String, a bool nor a record.
 external int identityHash(Object object);

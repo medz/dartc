@@ -1,6 +1,6 @@
 /// Queues, trees, linked lists, hash tables and the base classes for
 /// collections written by a program.
-library dart.collection;
+library;
 
 import 'dart:math' show Random;
 

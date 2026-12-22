@@ -2,7 +2,7 @@
 ///
 /// No tool can attach to a compiled program, so nothing here records or sends
 /// anything. The callbacks of the program run as ever.
-library dart.developer;
+library;
 
 import 'dart:async';
 import 'dart:isolate' show Isolate;

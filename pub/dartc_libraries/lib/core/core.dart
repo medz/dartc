@@ -11,6 +11,7 @@ import 'dart:typed_data' show Uint8List;
 
 import 'package:dartc_libraries/iterables/iterables.dart';
 import 'package:dartc_libraries/primitives.dart';
+import 'package:dartc_libraries/printing.dart';
 
 export 'dart:async'
     show
