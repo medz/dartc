@@ -124,11 +124,6 @@ extension on _Emitter {
         _round(d, direction, value);
       case F64ToSignedI64(:final value):
         _truncate(d, _read(value, _floatTemp));
-      case LessF64(:final left, :final right, :final orEqual):
-        final n = _read(left, _floatTemp), m = _read(right, _floatRight);
-        // An unordered comparison sets the carry.
-        a.sse(.ucomisd, m - _xmm, n - _xmm);
-        _boolean(d, orEqual ? .aboveOrEqual : .above);
       case BinaryF64():
         _floating(d, op);
       default:

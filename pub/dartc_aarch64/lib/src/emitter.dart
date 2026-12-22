@@ -308,7 +308,6 @@ final class FunctionEmitter(
           SqrtF64() ||
           RoundF64() ||
           F64ToSignedI64() ||
-          LessF64() ||
           ProductF64() ||
           BinaryF64():
         _floating(id, operation);
@@ -324,7 +323,7 @@ final class FunctionEmitter(
         _flagSource = (id, _words.length - 1, settingAddFlags);
         _lowSource = (id, _words.length - 1);
         _write(id, d);
-      case CompareI64():
+      case Comparison():
         final d = _target(id);
         _words.add(setIf(d, _compare(operation)));
         _write(id, d);

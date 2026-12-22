@@ -197,7 +197,7 @@ extension on RegisterAllocation {
             constants[id] = bits;
           }
         }
-        if (operation is CompareI64 &&
+        if (operation is Comparison &&
             (uses(id) == 1 && tested.contains(id) ||
                 operation is SignedLessI64 &&
                     constants[operation.right] == 0 &&

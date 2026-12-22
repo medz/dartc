@@ -85,6 +85,37 @@ void identity() {
   check(pass(1e21).toString() == '1e+21', 36);
 }
 
+/// Which comparisons hold, told by a branch, a choice and a value each.
+int relations(double a, double b) {
+  var held = 0;
+  if (a < b) held += 1;
+  if (!(a < b)) held += 2;
+  if (a <= b) held += 4;
+  if (!(a > b)) held += 8;
+  held += a >= b ? 16 : 0;
+  held += !(a <= b) ? 32 : 0;
+  final less = a < b, more = a > b;
+  return less == more ? held + 64 : held;
+}
+
+void order() {
+  const values = [double.negativeInfinity, -1.0, 0.0, 1.5, double.infinity];
+  for (final (i, a) in values.indexed) {
+    for (final (k, b) in values.indexed) {
+      final expected = i < k
+          ? 1 + 4 + 8
+          : i == k
+          ? 2 + 4 + 8 + 16 + 64
+          : 2 + 16 + 32;
+      check(relations(a, b) == expected, 40);
+    }
+    check(relations(a, double.nan) == 2 + 8 + 32 + 64, 41);
+    check(relations(double.nan, a) == 2 + 8 + 32 + 64, 42);
+  }
+  check(relations(-0.0, 0.0) == relations(0.0, 0.0), 43);
+  check(relations(double.nan, double.nan) == 2 + 8 + 32 + 64, 44);
+}
+
 int observed = 0;
 
 void effects(int n) {
@@ -200,6 +231,7 @@ int abrupt(int n) {
 }
 
 void main(List<String> args) {
+  order();
   final n = args.length;
   Reader first = A();
   if (n != 0) first = B();

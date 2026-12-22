@@ -56,7 +56,7 @@ extension on FunctionEmitter {
     final (id, first) = defs[i];
     var j = i + 1;
     if (first is StackSpace ||
-        first is CompareI64 ||
+        first is Comparison ||
         first is MulI64 ||
         first is ShiftLeftI64 ||
         first is ShiftRightI64) {
@@ -149,7 +149,7 @@ extension on FunctionEmitter {
   bool _tested(ValueId id, WordOp first, (ValueId, WordOp) following) {
     final (out, next) = following;
     if (!_allocation.needed(out, next)) return false;
-    if (first is CompareI64 && _allocation.negates(id, next)) {
+    if (first is Comparison && _allocation.negates(id, next)) {
       final d = _target(out);
       _words.add(setIf(d, _compare(first).inverse));
       _write(out, d);

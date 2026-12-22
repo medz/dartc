@@ -57,7 +57,7 @@ final class _Emitter(
       for (final (id, op) in b.definitions)
         if (switch (op) {
           LoadWord(:final width) => width != .word,
-          ZeroExtendI32() || LoadAcquire32() || CompareI64() => true,
+          ZeroExtendI32() || LoadAcquire32() || Comparison() => true,
           AndI64(:final right) =>
             alloc.constants[right]?.toUnsigned(32) ==
                 (alloc.constants[right] ?? -1),
@@ -372,7 +372,6 @@ final class _Emitter(
           SqrtF64() ||
           RoundF64() ||
           F64ToSignedI64() ||
-          LessF64() ||
           BinaryF64():
         _onDoubles(d, op);
       case RotateRightI64(:final value, :final bits):
@@ -411,7 +410,7 @@ final class _Emitter(
         _divide(d, left, right);
       case SubProductI64():
         _subProduct(d, id, op);
-      case CompareI64():
+      case Comparison():
         _boolean(d, _compare(op));
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
         _choose(d, condition, ifTrue, ifFalse);
@@ -459,11 +458,23 @@ final class _Emitter(
       ..extendByte(d, d);
   }
 
-  X64Condition _compare(CompareI64 op) {
+  X64Condition _compare(Comparison op) => switch (op) {
+    CompareI64() => _compareWords(op),
+    LessF64() => _compareDoubles(op),
+  };
+
+  X64Condition _compareDoubles(LessF64 op) {
+    final n = _read(op.left, _floatTemp), m = _read(op.right, _floatRight);
+    // An unordered comparison sets the carry.
+    a.sse(.ucomisd, m - _xmm, n - _xmm);
+    return op.orEqual ? .aboveOrEqual : .above;
+  }
+
+  X64Condition _compareWords(CompareI64 op) {
     final l = op.left, r = op.right;
     // An immediate is compared as the right operand, in reversed order.
     if (_immediate(l) != null && _immediate(r) == null) {
-      return switch (_compare(switch (op) {
+      return switch (_compareWords(switch (op) {
         EqualI64() => EqualI64(r, l),
         SignedLessI64() => SignedLessI64(r, l),
         UnsignedLessI64() => UnsignedLessI64(r, l),

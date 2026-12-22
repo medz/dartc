@@ -17,11 +17,6 @@ extension on FunctionEmitter {
         _words.add(roundDouble(direction, d, _read(value, _doubleScratch)));
       case F64ToSignedI64(:final value):
         _words.add(doubleToSigned(d, _read(value, _doubleScratch)));
-      case LessF64(:final left, :final right, :final orEqual):
-        final n = _read(left, _doubleScratch), m = _read(right, d0 + 30);
-        _words
-          ..add(compareDoubles(n, m))
-          ..add(setIf(d, orEqual ? .ls : .mi));
       case ProductF64():
         _product(d, operation);
       case BinaryF64(:final operation, :final left, :final right):

@@ -49,7 +49,7 @@ base class RegisterAllocation(
         b.id: [for (final (id, _) in b.definitions.where(_collects)) id],
   };
   final constants = <ValueId, int>{};
-  final comparisons = <ValueId, CompareI64>{};
+  final comparisons = <ValueId, Comparison>{};
   late final Map<ValueId, int> displacements;
   final locations = <ValueId, Location>{};
   late final _coldBlocks = {
@@ -286,7 +286,7 @@ base class RegisterAllocation(
   /// The values that using [value] reads from places.
   Iterable<ValueId> _read(ValueId value) {
     if (constants.containsKey(value)) return const [];
-    if (comparisons[value] case CompareI64(:final left, :final right)) {
+    if (comparisons[value] case Comparison(:final left, :final right)) {
       return [..._read(left), ..._read(right)];
     }
     return [value];

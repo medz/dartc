@@ -35,7 +35,6 @@ sealed class WordOp() implements Operation {
     ResultLane(:final call) => [call],
     BinaryF64(:final left, :final right) ||
     BinaryLanes(:final left, :final right) ||
-    LessF64(:final left, :final right) ||
     ShiftRightByI64(:final left, :final right) ||
     MultiplyHighI64(:final left, :final right) ||
     AddI64(:final left, :final right) ||
@@ -46,7 +45,7 @@ sealed class WordOp() implements Operation {
     SubI64(:final left, :final right) ||
     MulI64(:final left, :final right) ||
     UnsignedDivideI64(:final left, :final right) ||
-    CompareI64(:final left, :final right) => [left, right],
+    Comparison(:final left, :final right) => [left, right],
     ProductF64(:final left, :final right, :final term) => [left, right, term],
     SubProductI64(:final from, :final left, :final right) => [
       from,
@@ -118,11 +117,8 @@ final class F64ToSignedI64(final ValueId value) extends ComputeOp;
 
 /// One when [left] is less than [right], or also when they are equal if
 /// [orEqual]. Zero if either is a NaN.
-final class LessF64(
-  final ValueId left,
-  final ValueId right, {
-  final bool orEqual = false,
-}) extends ComputeOp;
+final class LessF64(super.left, super.right, {final bool orEqual = false})
+    extends Comparison;
 
 final class BinaryF64(
   final FloatArithmetic operation,
@@ -209,8 +205,10 @@ final class SubProductI64(
 ) extends ComputeOp;
 
 /// One when the comparison holds, otherwise zero.
-sealed class CompareI64(final ValueId left, final ValueId right)
+sealed class Comparison(final ValueId left, final ValueId right)
     extends ComputeOp;
+
+sealed class CompareI64(super.left, super.right) extends Comparison;
 
 final class EqualI64(super.left, super.right) extends CompareI64;
 

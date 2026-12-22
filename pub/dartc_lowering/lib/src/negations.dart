@@ -27,7 +27,7 @@ BasicBlock<WordOp>? _swapped(BasicBlock<WordOp> block, Map<ValueId, int> uses) {
         (ConstI64(bits: 0), _) => (right, left),
         _ => (null, null),
       };
-      if (tested != null && ops[tested] is CompareI64) {
+      if (tested != null && ops[tested] is Comparison) {
         return block.changed(
           definitions: [
             for (final (id, op) in block.definitions)

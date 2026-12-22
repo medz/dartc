@@ -113,20 +113,23 @@ extension on FunctionEmitter {
   /// Compares the operands of [comparison], unless the flags already hold
   /// the same comparison, and gives the condition that holds where it is
   /// true.
-  Condition _compare(CompareI64 comparison) {
-    final CompareI64(:left, :right) = comparison;
+  Condition _compare(Comparison comparison) {
+    final Comparison(:left, :right) = comparison;
     final kind = switch (comparison) {
       SignedLessI64() => Condition.lt,
       UnsignedLessI64() => Condition.lo,
       EqualI64() => Condition.eq,
+      LessF64(:final orEqual) => orEqual ? Condition.ls : Condition.mi,
     };
     final compared = (kind, left, right);
     if (_flags case (final held, final holds) when held == compared) {
       return holds;
     }
-    final holds = kind == .eq
-        ? _compareEqual(left, right)
-        : _compareLess(left, right, kind);
+    final holds = switch (comparison) {
+      EqualI64() => _compareEqual(left, right),
+      CompareI64() => _compareLess(left, right, kind),
+      LessF64() => _compareDoubles(left, right, kind),
+    };
     _flags = (compared, holds);
     return holds;
   }
@@ -168,6 +171,12 @@ extension on FunctionEmitter {
         _words.add(compareRegisters(_read(left, _left), _read(right, _right)));
     }
     return .eq;
+  }
+
+  Condition _compareDoubles(ValueId left, ValueId right, Condition kind) {
+    final n = _read(left, _doubleScratch), m = _read(right, d0 + 30);
+    _words.add(compareDoubles(n, m));
+    return kind;
   }
 
   Condition _compareLess(ValueId left, ValueId right, Condition kind) {

@@ -235,7 +235,7 @@ extension on _Emitter {
       return null;
     }
     final op = alloc.comparisons[condition];
-    if (op == null || op.left != id && op.right != id) return null;
+    if (op is! CompareI64 || op.left != id && op.right != id) return null;
     final reverse = op.left == id;
     final other = reverse ? op.right : op.left;
     if (alloc.constants.containsKey(other)) return null;
@@ -320,7 +320,7 @@ extension on _Emitter {
                 op is AndI64 ||
                 op is AddI64 ||
                 op is StackSpace ||
-                op is CompareI64 && alloc.needed(id, op)) &&
+                op is Comparison && alloc.needed(id, op)) &&
             alloc.uses(id) == 1) {
       var j = i + 1;
       while (j < ops.length && !alloc.needed(ops[j].$1, ops[j].$2)) {
@@ -380,7 +380,7 @@ extension on _Emitter {
     final place = alloc.locations[result];
     if (place == null) return false;
     final d = place.isRegister ? place.register : _tmp;
-    if (op is CompareI64 && alloc.negates(id, use)) {
+    if (op is Comparison && alloc.negates(id, use)) {
       _boolean(d, _compare(op).inverse);
     } else if (op is MulI64 && use is AddI64 && use.left == id) {
       final factor = _immediate(op.right);
