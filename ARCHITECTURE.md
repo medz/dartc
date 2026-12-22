@@ -381,7 +381,11 @@ use a class-tag branch after evaluating the receiver and arguments. Where
 the static type admits generic classes, only the end tells which of them the
 program creates. The branch is then a function of its own, built when that is
 known. It converts results to what the caller expects and checks a covariant
-argument against the types of the object. A receiver of any kind takes such a
+argument against the types of the object. The check runs after the arguments and
+before the body, so a refused write changes nothing. It is left out only where
+the argument has the type for every type argument that the receiver can have.
+Such a check never fails, and no other moves, so the first failure stays where
+it was. A receiver of any kind takes such a
 [function](pub/dartc_frontend/lib/src/families.dart) too, which does for each
 kind what code that knows it does. What a class has no code for goes to its
 `noSuchMethod` with the selector, the argument names and the values. A
@@ -546,6 +550,27 @@ the compiler, so a [constant set or map](pub/dartc_frontend/lib/src/constants.da
 and what holds one, is made when it is first evaluated and kept.
 [Measurements and controls](bench/list_operations.md)
 
+### Library choices
+
+The interfaces of the libraries leave these open.
+
+- An interpolation makes the text of each value in order and then copies all of
+  them once. A [StringBuffer](pub/dartc_libraries/lib/core/string_buffer.dart)
+  copies at each write into a block that doubles, and once more for the result.
+  It is for text of many parts, where joining again at each step would copy
+  what is already there. A program that never uses it holds none of it.
+- [Random](pub/dartc_libraries/lib/math/random.dart) is an ordinary object whose
+  field is the state of SplitMix64. The words of the system are a second class,
+  which only `Random()` and `Random.secure()` reach. `sqrt` is one operation
+  that the front end builds in place. Both reach the machine through
+  `primitives.dart` and share nothing else, so neither needs a facility of
+  its own.
+- An [error](pub/dartc_libraries/lib/core/errors.dart) holds the values it was
+  made with and becomes text only when asked. The text names the argument, the
+  message, the limits and the value. The message is converted like in an
+  interpolation, the value by `Error.safeToString`, which runs no code of its
+  class. The error of a failed cast has only its name.
+
 ### Suspension
 
 A body that can stop is [split](pub/dartc_lowering/lib/src/suspension.dart)
@@ -559,8 +584,14 @@ are the iterable and the iterator. For `async` the body gives the future that it
 waits for, and [Dart code](pub/dartc_libraries/lib/async/bodies.dart) resumes
 it from that future's listeners. With `async*` that code is the subscription,
 which goes on with the body once the listener has the value that it stopped at.
+The object keeps nothing for a diagnostic: a stack trace that is recorded after
+an `await` holds the functions that resumed the body and not who waits for it.
 What a program schedules runs before the function that the process enters
-returns.
+returns. [One queue](pub/dartc_libraries/lib/event_loop.dart) holds the tasks and
+a heap the timers, by their time and then by the order of their setting. The
+queue is emptied before each timer. An export therefore blocks its caller while
+a timer waits. Returning first would need a second entry through which the host
+goes on, and could not promise that a batch is complete.
 
 `print` writes to standard output without asking the library. Once the program
 reaches code that changes [where lines go](pub/dartc_libraries/lib/printing.dart),
