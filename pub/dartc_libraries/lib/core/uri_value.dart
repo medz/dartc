@@ -229,7 +229,7 @@ final class _Uri(
     if (hasQuery || hasFragment) {
       throw UnsupportedError('A file has no query or fragment: $this');
     }
-    return windows ?? false ? _toWindowsPath(this) : _toPath(this);
+    return windows ?? isWindows ? _toWindowsPath(this) : _toPath(this);
   }
 
   @override

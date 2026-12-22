@@ -11,7 +11,9 @@ abstract interface class TimeZone() {
 }
 
 /// The time zone of the program.
-final TimeZone localTimeZone = isDarwin || isMobile
+final TimeZone localTimeZone = isWindows
+    ? _WindowsZone()
+    : isDarwin || isMobile
     ? _SystemZone()
     : _readZone();
 

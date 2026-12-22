@@ -1,5 +1,6 @@
-/// What the libraries ask of the operating system: calls of libSystem on macOS
-/// and of the kernel on Linux, so that a static program needs no C library.
+/// What the libraries ask of the operating system: calls of libSystem on macOS,
+/// of the Windows API, and of the kernel on Linux, so that a static program
+/// needs no C library.
 ///
 /// A call that fails returns the negated error code.
 library;
@@ -35,11 +36,18 @@ part 'signals.dart';
 part 'sockets.dart';
 part 'terminal.dart';
 part 'time_zone.dart';
+part 'windows.dart';
+part 'windows_directories.dart';
+part 'windows_files.dart';
+part 'windows_machine.dart';
+part 'windows_text.dart';
+part 'windows_waits.dart';
 part 'zone_file.dart';
 part 'zone_rule.dart';
 
 /// Waits for [nanoseconds], or less if a signal arrives.
 void sleep(int nanoseconds) {
+  if (isWindows) return _sleepOnWindows(nanoseconds);
   final time = Bytes(16)
     ..set64(0, nanoseconds ~/ 1000000000)
     ..set64(8, nanoseconds % 1000000000);

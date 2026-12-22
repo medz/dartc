@@ -97,6 +97,15 @@ final class _ForeignTypes(Target target, final _Assets assets)
   }
 
   @override
+  Declaration? imported(Element target) {
+    if (types.target.kernel != .windows) return null;
+    final note = nativeAnnotation(target);
+    return note != null && note.asset.startsWith('dart:')
+        ? (library: windowsLibrary, name: note.symbol)
+        : null;
+  }
+
+  @override
   ForeignPrototype? prototype(ExecutableElement target) =>
       switch (nativeTypeOf(target)) {
         final FunctionType type => _lookup(

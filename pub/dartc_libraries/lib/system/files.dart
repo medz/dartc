@@ -22,6 +22,7 @@ abstract final class OpenFlags() {
 
 /// Opens the file at [path]. No other program that this one starts gets it.
 int openFile(Bytes path, int flags, [int mode = 0]) {
+  if (isWindows) return _openWindowsFile(path, flags);
   final all = flags | OpenFlags.closeOnExec;
   return _retried(
     () => isDarwin
@@ -36,13 +37,20 @@ int openFile(Bytes path, int flags, [int mode = 0]) {
   );
 }
 
-int closeFile(int file) =>
-    isDarwin ? _checked(_close(file)) : systemCall(_Call.close, file);
+int closeFile(int file) => isDarwin
+    ? _checked(_close(file))
+    : isWindows
+    ? (_isRecord(file)
+          ? _closeRecord(file)
+          : _called(_closeHandle(_handleOf(file))))
+    : systemCall(_Call.close, file);
 
 /// Reads up to [count] bytes to [at] in [bytes]. Gives 0 at the end.
 int readFile(int file, Bytes bytes, int at, int count) => _retried(
   () => isDarwin
       ? _checked(_read(file, addressOf(bytes) + at, count))
+      : isWindows
+      ? _readWindowsFile(file, bytes, at, count)
       : systemCall(_Call.read, file, addressOf(bytes) + at, count),
 );
 
@@ -50,6 +58,10 @@ int readFile(int file, Bytes bytes, int at, int count) => _retried(
 int writeFile(int file, Bytes bytes, int at, int count) => _retried(
   () => isDarwin
       ? _checked(_write(file, addressOf(bytes) + at, count))
+      : isWindows
+      ? (_isRecord(file)
+            ? _writeRecord(file, bytes, at, count)
+            : _writeBytes(file, addressOf(bytes) + at, count))
       : systemCall(_Call.write, file, addressOf(bytes) + at, count),
 );
 
@@ -83,24 +95,34 @@ enum SeekFrom() {
 
 int seekFile(int file, int offset, SeekFrom from) => isDarwin
     ? _checked(_lseek(file, offset, from.index))
+    : isWindows
+    ? _seekWindowsFile(file, offset, from)
     : systemCall(_Call.seek, file, offset, from.index);
 
 int truncateFile(int file, int length) => _retried(
   () => isDarwin
       ? _checked(_ftruncate(file, length))
+      : isWindows
+      ? _truncateWindowsFile(file, length)
       : systemCall(_Call.truncate, file, length),
 );
 
 /// Waits until the device has what was written.
 int synchronizeFile(int file) => _retried(
-  () => isDarwin ? _checked(_fsync(file)) : systemCall(_Call.synchronize, file),
+  () => isDarwin
+      ? _checked(_fsync(file))
+      : isWindows
+      ? _called(_flushFile(_handleOf(file)))
+      : systemCall(_Call.synchronize, file),
 );
 
 int _control(int file, int command, int argument) => isDarwin
     ? _checked(_fcntl(file, command, argument))
     : systemCall(_Call.control, file, command, argument);
 
+/// On Windows how a file is opened says that.
 int setNonBlocking(int file, {required bool isNonBlocking}) {
+  if (isWindows) return 0;
   const getFlags = 3;
   const setFlags = 4;
   final flags = _control(file, getFlags, 0);
@@ -124,6 +146,9 @@ int lockFile(
   int length, {
   required bool waits,
 }) {
+  if (isWindows) {
+    return _lockWindowsFile(file, kind, start, length, waits: waits);
+  }
   final Bytes lock;
   final int command;
   if (isDarwin) {
@@ -147,6 +172,9 @@ int lockFile(
 /// Makes a pipe and gives the ends for reading and for writing, or an error in
 /// both.
 (int, int) makePipe() {
+  if (isWindows) {
+    return _makeWindowsPipe(givesReader: false, givesWriter: false);
+  }
   final files = Bytes(8);
   final result = isDarwin
       ? _checked(_pipe(addressOf(files)))
@@ -189,15 +217,9 @@ int lockFile(
   final (one, other) = (_Contents(first, 4096), _Contents(second, 4096));
   final open = [one, other];
   while (open.isNotEmpty) {
-    final entries = Bytes(8 * open.length);
-    for (final (i, contents) in open.indexed) {
-      entries
-        ..set32(8 * i, contents._file)
-        ..set16(8 * i + 4, _pollIn);
-    }
-    _waitForAny(entries);
+    final ready = _waitForAny([for (final contents in open) contents._file]);
     for (var i = open.length - 1; i >= 0; i--) {
-      if (entries.getInt16(8 * i + 6) == 0 || open[i].readMore()) continue;
+      if (!ready[i] || open[i].readMore()) continue;
       closeFile(open.removeAt(i)._file);
     }
   }
@@ -235,6 +257,7 @@ final class _Contents(final int _file, int size) {
 int copyContents(int source, int target) {
   final result = truncateFile(target, 0);
   if (result < 0) return result;
+  if (isWindows) return _copyRest(source, target);
   if (isDarwin) {
     const onlyData = 8;
     return _checked(_fcopyfile(source, target, 0, onlyData));
@@ -245,37 +268,45 @@ int copyContents(int source, int target) {
   }
 }
 
-const _pollIn = 1;
-const _pollOut = 4;
-
 /// Waits until [file] can be read or written, for descriptors that do not wait
 /// themselves. Waits no longer than [most] nanoseconds unless it is negative.
-void waitForFile(int file, {required bool forWriting, int most = -1}) =>
-    _waitForAny(
-      Bytes(8)
-        ..set32(0, file)
-        ..set16(4, forWriting ? _pollOut : _pollIn),
-      most,
-    );
+void waitForFile(int file, {required bool forWriting, int most = -1}) {
+  _waitForAny([file], forWriting: forWriting, most: most);
+}
 
-/// Waits for one of [entries]. Each is a `struct pollfd` with the file, the
-/// events to wait for and those that happened.
-void _waitForAny(Bytes entries, [int most = -1]) {
-  final count = entries.length >> 3;
+/// Waits for one of [files] and gives which of them are ready.
+List<bool> _waitForAny(
+  List<int> files, {
+  bool forWriting = false,
+  int most = -1,
+}) {
+  if (isWindows) return _waitForRecords(files, most);
+  // Each is a `struct pollfd` with the file, the events to wait for and those
+  // that happened.
+  const input = 1;
+  const output = 4;
+  final count = files.length;
+  final entries = Bytes(8 * count);
+  for (final (i, file) in files.indexed) {
+    entries
+      ..set32(8 * i, file)
+      ..set16(8 * i + 4, forWriting ? output : input);
+  }
   if (isDarwin) {
     // Milliseconds, of which a part counts as a whole.
     final left = most < 0 ? -1 : (most + 999999) ~/ 1000000;
     _poll(addressOf(entries), count, left);
-    return;
+  } else {
+    final time = Bytes(16)
+      ..set64(0, most ~/ 1000000000)
+      ..set64(8, most % 1000000000);
+    systemCall(
+      _Call.poll,
+      addressOf(entries),
+      count,
+      most < 0 ? 0 : addressOf(time),
+      0,
+    );
   }
-  final time = Bytes(16)
-    ..set64(0, most ~/ 1000000000)
-    ..set64(8, most % 1000000000);
-  systemCall(
-    _Call.poll,
-    addressOf(entries),
-    count,
-    most < 0 ? 0 : addressOf(time),
-    0,
-  );
+  return [for (var i = 0; i < count; i++) entries.getInt16(8 * i + 6) != 0];
 }

@@ -11,14 +11,15 @@ int get _anonymous => isDarwin ? 0x1000 : 0x20;
 /// New memory of [bytes] that holds zeros and does not belong to the collector.
 /// It starts at a multiple of [alignment], a power of two.
 int mapMemory(int bytes, {int alignment = 1}) {
+  if (isWindows) return _mapWindows(bytes, alignment);
   final size = alignment == 1 ? bytes : bytes + alignment;
   final flags = _private | _anonymous;
   final start = _map(0, size, _readable | _writable, flags, -1);
   if (alignment == 1) return start;
   final address = (start + alignment - 1) & -alignment;
-  if (address > start) unmapMemory(start, address - start);
+  if (address > start) _unmap(start, address - start);
   if (address < start + alignment) {
-    unmapMemory(address + bytes, start + alignment - address);
+    _unmap(address + bytes, start + alignment - address);
   }
   return address;
 }
@@ -37,8 +38,28 @@ int keepMemory(int bytes) {
 const _keptBytes = 1 << 14;
 var _kept = 0;
 
+/// Gives back all that one call of [mapMemory] gave.
 void unmapMemory(int address, int bytes) {
+  isWindows ? _unmapWindows(address) : _unmap(address, bytes);
+}
+
+void _unmap(int address, int bytes) {
   isDarwin ? _munmap(address, bytes) : systemCall(_Call.unmap, address, bytes);
+}
+
+/// Every address that Windows gives is a multiple of 64 KiB.
+int _mapWindows(int bytes, int alignment) {
+  assert(alignment <= 1 << 16);
+  const reservedAndCommitted = 0x3000;
+  const readWrite = 4;
+  final address = _allocatePages(0, bytes, reservedAndCommitted, readWrite);
+  if (address == 0) _abort();
+  return address;
+}
+
+void _unmapWindows(int address) {
+  const releases = 0x8000;
+  _freePages(address, 0, releases);
 }
 
 /// Nothing can go on without this memory.
@@ -52,16 +73,20 @@ int _map(int address, int bytes, int protection, int flags, int file) {
 
 /// What one thread waits for at the first descriptor, until another calls
 /// [wake] with the second.
-(int, int) openWait() => makePipe();
+(int, int) openWait() => isWindows ? _openWindowsWait() : makePipe();
 
 /// Sends the byte at [place], whose value does not matter.
 void wake(int signal, int place) {
-  isDarwin
+  isWindows
+      ? _wakeRecord(signal)
+      : isDarwin
       ? _write(signal, place, 1)
       : systemCall(_Call.write, signal, place, 1);
 }
 
-void clearWait(int signal) => readFile(signal, Bytes(8), 0, 8);
+void clearWait(int signal) {
+  isWindows ? _clearRecord(signal) : readFile(signal, Bytes(8), 0, 8);
+}
 
 /// A function of C, made while the program runs, that goes on with another
 /// one. That finds a number, the address of a mailbox and that of the isolate
@@ -144,6 +169,9 @@ final class Trampoline._(final int code, final int _data) {
 Never _abort() {
   if (isDarwin) {
     _abortProcess();
+  } else if (isWindows) {
+    // What `abort` of C ends with.
+    _exitProcess(3);
   } else {
     const aborted = 6;
     systemCall(_Call.kill, systemCall(_Call.processId), aborted);

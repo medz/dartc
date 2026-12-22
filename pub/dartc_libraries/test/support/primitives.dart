@@ -283,6 +283,7 @@ int wallMicroseconds() => DateTime.now().microsecondsSinceEpoch;
 
 bool get isDarwin => Platform.isMacOS;
 bool get isMobile => false;
+bool get isWindows => Platform.isWindows;
 bool get isArm64 =>
     const {Abi.macosArm64, Abi.linuxArm64}.contains(Abi.current());
 

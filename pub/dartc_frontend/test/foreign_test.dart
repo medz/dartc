@@ -42,6 +42,9 @@ final class _Loader() implements ForeignTypes {
       (resolver: _bind, slot: 'advance');
 
   @override
+  Declaration? imported(Element target) => null;
+
+  @override
   ForeignPrototype? prototype(ExecutableElement target) =>
       const ForeignPrototype([word], word, 0);
 

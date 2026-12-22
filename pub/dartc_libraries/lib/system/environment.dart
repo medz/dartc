@@ -25,11 +25,16 @@ Map<String, String> readEnvironment() {
   void add(String entry) {
     final split = entry.indexOf('=');
     if (split > 0) {
-      variables[entry.substring(0, split)] = entry.substring(split + 1);
+      final name = entry.substring(0, split);
+      variables[isWindows ? name.toUpperCase() : name] = entry.substring(
+        split + 1,
+      );
     }
   }
 
-  if (isDarwin || isMobile) {
+  if (isWindows) {
+    _readWindowsVariables(add);
+  } else if (isDarwin || isMobile) {
     var entries = isDarwin ? loadInt64(_environmentLocation()) : _environment;
     for (var entry = loadInt64(entries); entry != 0; entries += 8) {
       add(textAt(entry));
@@ -53,6 +58,7 @@ final environment = readEnvironment();
 
 /// The current directory, or null if it is gone or out of reach.
 String? readCurrentDirectory() {
+  if (isWindows) return _windowsDirectory();
   for (var size = 256; ; size *= 2) {
     final bytes = Bytes(size);
     final int result;

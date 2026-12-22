@@ -1,10 +1,19 @@
 part of 'system.dart';
 
-int processId() => isDarwin ? _getpid() : systemCall(_Call.processId);
+int processId() => isDarwin
+    ? _getpid()
+    : isWindows
+    ? _currentProcessId()
+    : systemCall(_Call.processId);
 
-/// Ends the program with the low eight bits of [status].
+/// Ends the program with the low eight bits of [status], or all that Windows
+/// takes.
 Never exitProgram(int status) {
-  isDarwin ? _exit(status) : systemCall(_Call.exitAll, status);
+  isDarwin
+      ? _exit(status)
+      : isWindows
+      ? _exitProcess(status)
+      : systemCall(_Call.exitAll, status);
   throw StateError('The program is over');
 }
 
@@ -245,6 +254,7 @@ int _openFilter(int id, int filter, [int filterFlags = 0]) {
 /// The least and the most bytes of memory that the process has used so far, as
 /// the system counts them: now and at the peak.
 (int, int) processMemory() {
+  if (isWindows) return _windowsMemory();
   if (isDarwin) {
     // The basic information about a task: sizes in memory and at the peak
     // follow the virtual size.

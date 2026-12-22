@@ -98,13 +98,15 @@ int _checked(int result, String message, String path) =>
 
 FileSystemException _failure(int code, String message, String path) {
   final error = _osError(code);
-  return switch (code) {
-    ErrorCode.notPermitted ||
-    ErrorCode.noAccess => PathAccessException(path, error, message),
-    ErrorCode.exists => PathExistsException(path, error, message),
-    ErrorCode.noFile => PathNotFoundException(path, error, message),
-    _ => FileSystemException(message, path, error),
-  };
+  if (code == ErrorCode.notPermitted || code == ErrorCode.noAccess) {
+    return PathAccessException(path, error, message);
+  }
+  if (code == ErrorCode.exists) {
+    return PathExistsException(path, error, message);
+  }
+  return code == ErrorCode.noFile
+      ? PathNotFoundException(path, error, message)
+      : FileSystemException(message, path, error);
 }
 
 /// Runs [operation] in an event of its own, since the system calls for files do

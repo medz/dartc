@@ -235,6 +235,7 @@ final class ObjectPlan(
               !selected.containsKey(id) &&
               id != throwObject &&
               !libraryServices.containsKey(id) &&
+              id.library != windowsLibrary &&
               !_code._assets.owns(id),
         )
         .firstOrNull;
@@ -397,7 +398,8 @@ final class ObjectPlan(
               id != throwObject &&
               id != uncaughtObject &&
               !_code._assets.owns(id) &&
-              !libraryServices.containsKey(id),
+              !libraryServices.containsKey(id) &&
+              id.library != windowsLibrary,
         )
         .firstOrNull;
     if (missing != null) {

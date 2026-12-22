@@ -1,5 +1,5 @@
-/// Waits for descriptors, processes and signals: with a kqueue on macOS and an
-/// epoll on Linux.
+/// Waits for descriptors, processes and signals: with a kqueue on macOS, an
+/// epoll on Linux and a completion port on Windows.
 library;
 
 import 'package:dartc_libraries/event_loop.dart';

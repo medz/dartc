@@ -5,6 +5,18 @@ final class FileStatus._(final Bytes _bytes) {
   /// The status at [path], or null if there is none. [followsLinks] asks for
   /// what a link there points to.
   static FileStatus? ofPath(Bytes path, {required bool followsLinks}) {
+    if (isWindows) {
+      const readsAttributes = 0x80;
+      final file = _openPlace(
+        path,
+        readsAttributes,
+        followsLinks: followsLinks,
+      );
+      if (file < 0) return null;
+      final status = ofFile(file);
+      closeFile(file);
+      return status;
+    }
     final status = FileStatus._(Bytes(_size));
     final result = status._bytes;
     final code = isDarwin
@@ -21,6 +33,10 @@ final class FileStatus._(final Bytes _bytes) {
   }
 
   static FileStatus? ofFile(int file) {
+    if (isWindows) {
+      final bytes = _windowsStatus(_handleOf(file));
+      return bytes == null ? null : FileStatus._(bytes);
+    }
     const emptyPath = 0x1000;
     final status = FileStatus._(Bytes(_size));
     final code = isDarwin
@@ -40,7 +56,7 @@ final class FileStatus._(final Bytes _bytes) {
         addressOf(result),
       );
 
-  // A `struct stat` on macOS and a `struct statx` on Linux.
+  // A `struct stat` on macOS and a `struct statx` elsewhere.
   static const _size = 256;
 
   int get mode => _bytes.getUint16(isDarwin ? 4 : 28);
@@ -86,6 +102,7 @@ enum FileKind() {
 /// Sets the times of the file at [path] in microseconds. Null leaves one as it
 /// is.
 int setFileTimes(Bytes path, int? accessed, int? modified) {
+  if (isWindows) return _setWindowsTimes(path, accessed, modified);
   final times = Bytes(32);
   void set(int at, int? time) {
     if (time == null) {

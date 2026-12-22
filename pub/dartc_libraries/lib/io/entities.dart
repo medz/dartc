@@ -150,7 +150,7 @@ abstract class FileSystemEntity() {
     return status(path1).isSame(status(path2));
   }
 
-  bool get isAbsolute => path.startsWith('/');
+  bool get isAbsolute => _isAbsolute(path);
 
   /// This entity with an absolute path.
   FileSystemEntity get absolute;
@@ -158,7 +158,16 @@ abstract class FileSystemEntity() {
   String get _absolutePath {
     if (isAbsolute) return path;
     final current = Directory.current.path;
-    return current.endsWith('/') ? '$current$path' : '$current/$path';
+    if (!system.isWindows) return _within(current, path);
+    // Without its drive a path starts at the root of the current one, and with
+    // one but no root at the current directory there.
+    final start = _isSeparator(path, 0) ? 1 : (path.startsWith(':', 1) ? 2 : 0);
+    return start == 0
+        ? _within(current, path)
+        : _within(
+            absoluteWindowsPath(path.substring(0, start)),
+            path.substring(start),
+          );
   }
 
   static bool get isWatchSupported => switch (IOOverrides.current) {
@@ -200,17 +209,19 @@ abstract class FileSystemEntity() {
 
   /// The path before the last component, or `.` if there is none.
   static String parentOf(String path) {
+    final root = _rootOf(path);
     int trim(int end) {
-      while (end > 1 && path[end - 1] == '/') {
+      while (end > root && _isSeparator(path, end - 1)) {
         end--;
       }
       return end;
     }
 
-    if (path.isEmpty) return '.';
-    final last = path.lastIndexOf('/', trim(path.length) - 1);
-    if (last < 0) return '.';
-    return path.substring(0, last == 0 ? 1 : trim(last));
+    var last = trim(path.length);
+    while (last > root && !_isSeparator(path, last - 1)) {
+      last--;
+    }
+    return last == 0 ? '.' : path.substring(0, trim(last));
   }
 
   Directory get parent => Directory(parentOf(path));
@@ -310,10 +321,14 @@ int _deleteTree(Bytes path, FileKind kind) {
 /// The path of [name] in [directory], which has a zero at its end.
 Bytes _joined(Bytes directory, Bytes name) {
   const slash = 0x2f;
+  final separator = system.isWindows ? 0x5c : slash;
   var length = directory.length - 1;
-  if (length > 0 && directory.getUint8(length - 1) == slash) length--;
+  if (length > 0) {
+    final last = directory.getUint8(length - 1);
+    if (last == slash || last == separator) length--;
+  }
   return Bytes(length + name.length + 2)
     ..copy(0, directory, 0, length)
-    ..set8(length, slash)
+    ..set8(length, separator)
     ..copy(length + 1, name, 0, name.length);
 }

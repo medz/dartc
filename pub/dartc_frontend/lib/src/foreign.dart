@@ -32,6 +32,10 @@ abstract interface class ForeignTypes() {
   /// its address stays.
   ({Declaration resolver, String slot})? symbol(Element target, AstNode at);
   ForeignPrototype? prototype(ExecutableElement target);
+
+  /// The function of the system that the annotation of [target] names, if the
+  /// linker binds it. The libraries of Dart know where each comes from.
+  Declaration? imported(Element target);
 }
 
 bool _isForeign(Element? element) => '${element?.library?.uri}' == 'dart:ffi';
@@ -276,6 +280,9 @@ extension on _Builder {
   /// one. The first successful resolution keeps its library for the rest of
   /// the command. Never hoist loading above a branch or another effect.
   ValueId? _symbolAddress(Element target) {
+    if (sources.foreign?.imported(target) case final function?) {
+      return _define(FunctionReference(function));
+    }
     final found = sources.foreign?.symbol(target, at!);
     if (found == null) return null;
     final slot = _define(ForeignSlot(found.slot));

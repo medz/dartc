@@ -1,0 +1,345 @@
+part of 'system.dart';
+
+// A file of Windows is one of the three standard ones, a handle that waits by
+// itself, or the address of a record with a mark. A record is for what the
+// program waits for elsewhere: it has an event that is set once the file is
+// ready. Handles are multiples of four.
+const _recordMark = 1;
+
+// The words of a record: the event, the completion port that hears of it or
+// zero, the token there, a registered wait, what the record is for, its kind,
+// whether an operation goes on, and that with what a write holds.
+const _recordPort = 8;
+const _recordToken = 16;
+const _recordWait = 24;
+const _recordObject = 32;
+const _recordKind = 40;
+const _recordBusy = 48;
+const _recordHeld = 56;
+const _operation = 64;
+const _recordBytes = 96;
+
+/// Set by [wake] alone.
+const _wakeKind = 0;
+const _readerKind = 1;
+const _writerKind = 2;
+
+const _isPending = 997;
+const _forever = 0xffffffff;
+const _heldBytes = 1 << 16;
+
+/// Records of closed files.
+final _records = <int>[];
+
+/// A file that waits for [object], which is its own event unless [event] is
+/// given.
+int _openRecord(int kind, int object, [int? event]) {
+  final record = _records.isEmpty
+      ? keepMemory(_recordBytes)
+      : _records.removeLast();
+  store64(record, event ?? object);
+  store64(record + _recordObject, object);
+  store64(record + _recordKind, kind);
+  store64(record + _operation + 24, event ?? object);
+  return record | _recordMark;
+}
+
+bool _isRecord(int file) => file > 2 && file & _recordMark != 0;
+
+int _recordOf(int file) => file - _recordMark;
+
+/// An event that stays set until it is cleared.
+int _newEvent() => _createEvent(0, 1, 0, 0);
+
+(int, int) _openWindowsWait() {
+  final file = _openRecord(_wakeKind, _newEvent());
+  return (file, file);
+}
+
+/// Any thread can call this. The event comes first, since whoever waits stores
+/// its port before it looks at the event.
+void _wakeRecord(int file) {
+  final record = _recordOf(file);
+  _setEvent(loadInt64(record));
+  final port = loadInt64(record + _recordPort);
+  if (port != 0) _postEvent(port, 0, record, 0);
+}
+
+void _clearRecord(int file) {
+  final event = loadInt64(_recordOf(file));
+  _waitForObject(event, _forever);
+  _resetEvent(event);
+}
+
+/// Makes a pipe whose ends do not wait themselves. An end for another program
+/// waits, and that program can inherit it.
+(int, int) _makeWindowsPipe({
+  required bool givesReader,
+  required bool givesWriter,
+}) {
+  const inbound = 1;
+  const readsAttributes = 0x80;
+  final name = Bytes(16);
+  fillRandom(name);
+  final path = _wide(
+    toCString(
+      '\\\\.\\pipe\\dartc-${name.getInt64(0).toRadixString(16)}'
+      '${name.getInt64(8).toRadixString(16)}',
+    ),
+  );
+  const isAlone = 0x80000;
+  const refusesRemote = 8;
+  const overlapped = 0x40000000;
+  final inherited = Bytes(24)
+    ..set32(0, 24)
+    ..set32(16, 1);
+  final reader = _createNamedPipe(
+    addressOf(path),
+    inbound | isAlone | (givesReader ? 0 : overlapped),
+    refusesRemote,
+    1,
+    _heldBytes,
+    _heldBytes,
+    0,
+    givesReader ? addressOf(inherited) : 0,
+  );
+  if (reader == -1) return _failedPipe();
+  final writer = _createFile(
+    addressOf(path),
+    _writeAccess | readsAttributes,
+    0,
+    givesWriter ? addressOf(inherited) : 0,
+    _openExisting,
+    givesWriter ? 0 : overlapped,
+    0,
+  );
+  if (writer == -1) {
+    final failed = _failedPipe();
+    _closeHandle(reader);
+    return failed;
+  }
+  return (
+    givesReader ? reader : _openRecord(_readerKind, reader, _newEvent()),
+    givesWriter ? writer : _openRecord(_writerKind, writer, _newEvent()),
+  );
+}
+
+(int, int) _failedPipe() {
+  final result = -_failureCode();
+  return (result, result);
+}
+
+/// Starts what sets the event of [record] once it is ready.
+void _beginWait(int record) {
+  final kind = loadInt64(record + _recordKind);
+  if (kind == _wakeKind || loadInt64(record + _recordBusy) != 0) return;
+  if (kind == _readerKind) {
+    // A read of nothing ends when there is something.
+    final result = _called(
+      _readFile(
+        loadInt64(record + _recordObject),
+        record,
+        0,
+        0,
+        record + _operation,
+      ),
+    );
+    if (result > 0) return;
+    if (result == -_isPending) return store64(record + _recordBusy, 1);
+  }
+  _setEvent(loadInt64(record));
+}
+
+/// Whether [record] is ready now.
+bool _isReady(int record) => _waitForObject(loadInt64(record), 0) == 0;
+
+int _readRecord(int file, Bytes bytes, int at, int count) {
+  final record = _recordOf(file);
+  if (loadInt64(record + _recordBusy) != 0) {
+    if (!_isReady(record)) return -ErrorCode.again;
+    store64(record + _recordBusy, 0);
+  }
+  final pipe = loadInt64(record + _recordObject);
+  final available = Bytes(4);
+  final result = _called(_peekPipe(pipe, 0, 0, 0, addressOf(available), 0));
+  if (result < 0) return result == -_brokenPipe ? 0 : result;
+  final size = min(count, available.getUint32(0));
+  if (size == 0) return -ErrorCode.again;
+  _readFile(pipe, addressOf(bytes) + at, size, 0, record + _operation);
+  return _finishOperation(record);
+}
+
+/// Waits for the end of the operation of [record] and gives how many bytes it
+/// moved.
+int _finishOperation(int record) {
+  final done = Bytes(4);
+  final result = _called(
+    _overlappedResult(
+      loadInt64(record + _recordObject),
+      record + _operation,
+      addressOf(done),
+      1,
+    ),
+  );
+  return result < 0 ? result : done.getUint32(0);
+}
+
+/// Writes a copy, since a write goes on when this returns. That gives
+/// [ErrorCode.again], and the same bytes again learn how it ended.
+int _writeRecord(int file, Bytes bytes, int at, int count) {
+  final record = _recordOf(file);
+  if (loadInt64(record + _recordBusy) != 0) {
+    if (!_isReady(record)) return -ErrorCode.again;
+    store64(record + _recordBusy, 0);
+    return _finishOperation(record);
+  }
+  if (loadInt64(record + _recordHeld) == 0) {
+    store64(record + _recordHeld, mapMemory(_heldBytes));
+  }
+  final held = loadInt64(record + _recordHeld);
+  final size = min(count, _heldBytes);
+  var copied = 0;
+  for (; copied + 8 <= size; copied += 8) {
+    store64(held + copied, bytes.getInt64(at + copied));
+  }
+  for (; copied < size; copied++) {
+    store8(held + copied, bytes.getUint8(at + copied));
+  }
+  final result = _called(
+    _writeFile(
+      loadInt64(record + _recordObject),
+      held,
+      size,
+      0,
+      record + _operation,
+    ),
+  );
+  if (result != -_isPending) return result < 0 ? result : size;
+  store64(record + _recordBusy, 1);
+  return -ErrorCode.again;
+}
+
+int _closeRecord(int file) {
+  final record = _recordOf(file);
+  final object = loadInt64(record + _recordObject);
+  if (loadInt64(record + _recordBusy) != 0) {
+    _cancelOperation(object, record + _operation);
+    _finishOperation(record);
+  }
+  final event = loadInt64(record);
+  if (event != object) _closeHandle(event);
+  final held = loadInt64(record + _recordHeld);
+  if (held != 0) unmapMemory(held, _heldBytes);
+  for (var at = 0; at < _recordBytes; at += 8) {
+    store64(record + at, 0);
+  }
+  _records.add(record);
+  return _called(_closeHandle(object));
+}
+
+/// Waits for one of [files], each of which is a record or waits by itself, and
+/// gives which are ready.
+List<bool> _waitForRecords(List<int> files, int most) {
+  final events = Bytes(8 * files.length);
+  for (final (i, file) in files.indexed) {
+    if (!_isRecord(file)) return List.filled(files.length, true);
+    _beginWait(_recordOf(file));
+    events.set64(8 * i, loadInt64(_recordOf(file)));
+  }
+  _waitForObjects(files.length, addressOf(events), 0, _millisecondsOf(most));
+  return [for (final file in files) _isReady(_recordOf(file))];
+}
+
+/// Milliseconds for a wait, of which a part counts as a whole.
+int _millisecondsOf(int nanoseconds) => nanoseconds < 0
+    ? _forever
+    : min((nanoseconds + 999999) ~/ 1000000, _forever - 1);
+
+/// Lets [port] hear once when [record] is ready.
+void _armRecord(int record) {
+  _beginWait(record);
+  if (loadInt64(record + _recordKind) == _wakeKind) {
+    if (_isReady(record)) {
+      _postEvent(loadInt64(record + _recordPort), 0, record, 0);
+    }
+    return;
+  }
+  const once = 8;
+  _registerWait(
+    record + _recordWait,
+    loadInt64(record),
+    _tellPortCode,
+    record,
+    _forever,
+    once,
+  );
+}
+
+/// Ends the wait, and waits for a call of [_tellPort] that goes on.
+void _disarmRecord(int record) {
+  final wait = loadInt64(record + _recordWait);
+  if (wait == 0) return;
+  const untilCallsEnd = -1;
+  _unregisterWait(wait, untilCallsEnd);
+  store64(record + _recordWait, 0);
+}
+
+final _tellPortCode = codeForThreads<Void Function(IntPtr, Int32)>(_tellPort);
+
+void _tellPort(int record, int _) {
+  _postEvent(loadInt64(record + _recordPort), 0, record, 0);
+}
+
+int _openPort() => _createPort(-1, 0, 0, 1);
+
+bool _changePort(int port, int file, int token, {required bool isWatched}) {
+  if (!_isRecord(file)) return false;
+  final record = _recordOf(file);
+  _disarmRecord(record);
+  store64(record + _recordToken, token);
+  store64(record + _recordPort, isWatched ? port : 0);
+  if (isWatched) _armRecord(record);
+  return true;
+}
+
+/// Takes the events of a completion port. Each is the address of a record.
+final class _PortEvents(final int _most) {
+  static const _size = 32;
+  late final _bytes = Bytes(_most * _size);
+
+  /// The records of the last events. What they are ready for may last, but a
+  /// port tells it once.
+  final _told = <int>[];
+
+  int wait(int port, int nanoseconds) {
+    for (final record in _told) {
+      if (loadInt64(record + _recordPort) == 0) continue;
+      _disarmRecord(record);
+      _armRecord(record);
+    }
+    _told.clear();
+    final count = Bytes(4);
+    final result = _takeEvents(
+      port,
+      addressOf(_bytes),
+      _most,
+      addressOf(count),
+      _millisecondsOf(nanoseconds),
+      0,
+    );
+    return result == 0 ? 0 : count.getUint32(0);
+  }
+
+  /// An event may be from before the last change of its record.
+  (int, bool, bool) at(int index) {
+    final record = _bytes.getInt64(index * _size);
+    final isReady = loadInt64(record + _recordPort) != 0 && _isReady(record);
+    if (isReady) _told.add(record);
+    final writes = loadInt64(record + _recordKind) == _writerKind;
+    return (
+      loadInt64(record + _recordToken),
+      isReady && !writes,
+      isReady && writes,
+    );
+  }
+}

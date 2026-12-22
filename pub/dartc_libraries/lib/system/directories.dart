@@ -2,11 +2,14 @@ part of 'system.dart';
 
 // Changes to directories: what they list, not what is in the files.
 
-int removeFile(Bytes path) => isDarwin
+int removeFile(Bytes path) => isWindows
+    ? _removeWindowsFile(path)
+    : isDarwin
     ? _checked(_unlink(addressOf(path)))
     : systemCall(_Call.unlinkAt, _linuxCurrentDirectory, addressOf(path));
 
 int removeDirectory(Bytes path) {
+  if (isWindows) return _calledFor(path, _removeDirectory);
   const forDirectory = 0x200;
   return isDarwin
       ? _checked(_rmdir(addressOf(path)))
@@ -19,7 +22,9 @@ int removeDirectory(Bytes path) {
 }
 
 /// [mode] loses the rights that the process masks.
-int makeDirectory(Bytes path, [int mode = 0x1ff]) => isDarwin
+int makeDirectory(Bytes path, [int mode = 0x1ff]) => isWindows
+    ? _calledFor(path, (name) => _createDirectory(name, 0))
+    : isDarwin
     ? _checked(_mkdir(addressOf(path), mode))
     : systemCall(
         _Call.makeDirectoryAt,
@@ -28,7 +33,9 @@ int makeDirectory(Bytes path, [int mode = 0x1ff]) => isDarwin
         mode,
       );
 
-int renameFile(Bytes from, Bytes to) => isDarwin
+int renameFile(Bytes from, Bytes to) => isWindows
+    ? _renameWindowsFile(from, to)
+    : isDarwin
     ? _checked(_rename(addressOf(from), addressOf(to)))
     : systemCall(
         _Call.renameAt,
@@ -38,7 +45,9 @@ int renameFile(Bytes from, Bytes to) => isDarwin
         addressOf(to),
       );
 
-int makeLink(Bytes path, Bytes target) => isDarwin
+int makeLink(Bytes path, Bytes target) => isWindows
+    ? _makeWindowsLink(path, target)
+    : isDarwin
     ? _checked(_symlink(addressOf(target), addressOf(path)))
     : systemCall(
         _Call.symbolicLinkAt,
@@ -47,12 +56,15 @@ int makeLink(Bytes path, Bytes target) => isDarwin
         addressOf(path),
       );
 
-int changeDirectory(Bytes path) => isDarwin
+int changeDirectory(Bytes path) => isWindows
+    ? _calledFor(path, _setCurrentDirectory)
+    : isDarwin
     ? _checked(_chdir(addressOf(path)))
     : systemCall(_Call.changeDirectory, addressOf(path));
 
 /// The target of the link at [path] and how many bytes it has, or an error.
 (Bytes, int) readLink(Bytes path) {
+  if (isWindows) return _readWindowsLink(path);
   for (var size = 256; ; size *= 2) {
     final target = Bytes(size);
     final length = isDarwin
@@ -71,6 +83,7 @@ int changeDirectory(Bytes path) => isDarwin
 /// The path without links, `.` or `..` of what [path] names, and how many bytes
 /// it has, or an error.
 (Bytes, int) resolvePath(Bytes path) {
+  if (isWindows) return _resolveWindowsPath(path);
   if (isDarwin) {
     // PATH_MAX of macOS.
     final result = Bytes(1024);
@@ -94,11 +107,24 @@ int changeDirectory(Bytes path) => isDarwin
 }
 
 /// Reads the names in a directory one after the other.
-final class DirectoryReader._(
+abstract interface class DirectoryReader {
+  /// Gives an error code if [path] cannot be opened.
+  static (DirectoryReader?, int) open(Bytes path) =>
+      isWindows ? _WindowsReader.open(path) : _UnixReader.open(path);
+
+  /// The kind of the last name, or null if the file system does not tell.
+  FileKind? get kind;
+
+  /// The next name, or null at the end.
+  Bytes? readName();
+
+  void close();
+}
+
+final class _UnixReader._(
   /// A `DIR` on macOS and a descriptor on Linux.
   final int _directory,
-) {
-  /// Gives an error code if [path] cannot be opened.
+) implements DirectoryReader {
   static (DirectoryReader?, int) open(Bytes path) {
     final int directory;
     if (isDarwin) {
@@ -108,7 +134,7 @@ final class DirectoryReader._(
       directory = openFile(path, OpenFlags.directory);
       if (directory < 0) return (null, directory);
     }
-    return (DirectoryReader._(directory), 0);
+    return (_UnixReader._(directory), 0);
   }
 
   // On Linux, the records that wait in the buffer.
@@ -116,10 +142,10 @@ final class DirectoryReader._(
   var _next = 0;
   var _end = 0;
 
-  /// The kind of the last name, or null if the file system does not tell.
+  @override
   FileKind? kind;
 
-  /// The next name, or null at the end.
+  @override
   Bytes? readName() {
     while (true) {
       final Bytes record;
@@ -173,5 +199,6 @@ final class DirectoryReader._(
     }
   }
 
+  @override
   void close() => isDarwin ? _closedir(_directory) : closeFile(_directory);
 }

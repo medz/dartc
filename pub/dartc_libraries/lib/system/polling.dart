@@ -3,6 +3,8 @@ part of 'system.dart';
 /// A new queue of events, which ends with the program.
 int openPoller() => isDarwin
     ? _checked(_kqueue())
+    : isWindows
+    ? _openPort()
     : systemCall(_Call.makePoller, OpenFlags.closeOnExec);
 
 /// Changes what [queue] waits for at [file]. Its events carry [token]. False
@@ -16,6 +18,9 @@ bool changePoller(
   required bool forReading,
   required bool forWriting,
 }) {
+  if (isWindows) {
+    return _changePort(queue, file, token, isWatched: forReading || forWriting);
+  }
   if (isDarwin) {
     var isWatched = true;
     if (wasReading != forReading) {
@@ -91,10 +96,12 @@ Bytes _epollEvent(int events, int token) => Bytes(16)
 /// Room for [_most] events at a time.
 final class PollerEvents(final int _most) {
   late final _bytes = Bytes(_most * 32);
+  late final _ofPort = _PortEvents(_most);
 
   /// Waits for the first event, but no longer than [nanoseconds] unless it is
   /// negative. Gives the number of events that came.
   int wait(int queue, int nanoseconds) {
+    if (isWindows) return _ofPort.wait(queue, nanoseconds);
     final int count;
     if (isDarwin) {
       final time = Bytes(16);
@@ -128,6 +135,7 @@ final class PollerEvents(final int _most) {
 
   /// The token of an event, and whether its file can be read and written.
   (int, bool, bool) at(int index) {
+    if (isWindows) return _ofPort.at(index);
     if (isDarwin) {
       final at = index * 32;
       final filter = _bytes.getInt16(at + 8);

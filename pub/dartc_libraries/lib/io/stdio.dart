@@ -39,14 +39,6 @@ StdioType _kindOf(int file) => switch (FileStatus.ofFile(file)?.kind) {
   _ => .other,
 };
 
-/// Whether the terminal on [file] understands ANSI escape sequences, as far as
-/// its name tells.
-bool _knowsEscapes(int file) {
-  final terminal = environment['TERM'] ?? '';
-  return isTerminal(file) &&
-      const ['xterm', 'screen', 'rxvt', 'tmux'].any(terminal.contains);
-}
-
 /// The input of the program: a stream, or read synchronously, but not both.
 class Stdin._(final _Input _input) extends Stream<List<int>> {
   int get _file => _input.file;
@@ -139,7 +131,7 @@ class Stdin._(final _Input _input) extends Stream<List<int>> {
   bool get lineMode => _get(.lines);
   set lineMode(bool lineMode) => _set(.lines, lineMode);
 
-  bool get supportsAnsiEscapes => _knowsEscapes(_file);
+  bool get supportsAnsiEscapes => knowsEscapes(_file);
   bool get hasTerminal => isTerminal(_file);
 }
 
@@ -152,7 +144,7 @@ class Stdout._(final int _file) implements IOSink {
   IOSink get nonBlocking => _later;
 
   bool get hasTerminal => isTerminal(_file);
-  bool get supportsAnsiEscapes => _knowsEscapes(_file);
+  bool get supportsAnsiEscapes => knowsEscapes(_file);
   int get terminalColumns => _size.$1;
   int get terminalLines => _size.$2;
 

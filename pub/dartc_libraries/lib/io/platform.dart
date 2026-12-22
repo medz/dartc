@@ -3,13 +3,15 @@ part of 'io.dart';
 /// What a program can know about where it runs.
 abstract final class Platform() {
   static final int numberOfProcessors = processorCount();
-  static final String pathSeparator = '/';
-  static String get lineTerminator => '\n';
+  static final String pathSeparator = isWindows ? r'\' : '/';
+  static String get lineTerminator => isWindows ? '\r\n' : '\n';
 
   static final String operatingSystem = system.isDarwin
       ? system.isMobile
             ? 'ios'
             : 'macos'
+      : system.isWindows
+      ? 'windows'
       : system.isMobile
       ? 'android'
       : 'linux';
@@ -22,9 +24,10 @@ abstract final class Platform() {
       '${const String.fromEnvironment('dart.version', defaultValue: '3.14.0')}'
       ' on "${operatingSystem}_${system.isArm64 ? 'arm64' : 'x64'}"';
 
-  static final bool isLinux = !system.isDarwin && !system.isMobile;
+  static final bool isLinux =
+      !system.isDarwin && !system.isMobile && !system.isWindows;
   static final bool isMacOS = system.isDarwin && !system.isMobile;
-  static bool isWindows = false;
+  static bool isWindows = system.isWindows;
   static final bool isAndroid = !system.isDarwin && system.isMobile;
   static final bool isIOS = system.isDarwin && system.isMobile;
   static final bool isFuchsia = false;
@@ -40,9 +43,9 @@ abstract final class Platform() {
   }
 
   /// The variables that the program started with. Cannot be changed.
-  static final Map<String, String> environment = Map.unmodifiable(
-    system.environment,
-  );
+  static final Map<String, String> environment = system.isWindows
+      ? _WindowsVariables(system.environment)
+      : Map.unmodifiable(system.environment);
 
   /// How the program was started, which may be a relative path.
   static final String executable = programName() ?? resolvedExecutable;
@@ -57,4 +60,15 @@ abstract final class Platform() {
   static List<String> get executableArguments => [];
 
   static String? get packageConfig => null;
+}
+
+/// Variables whose names have no case. The map has them in capitals.
+final class _WindowsVariables(final Map<String, String> _values)
+    extends UnmodifiableMapBase<String, String> {
+  @override
+  Iterable<String> get keys => _values.keys;
+
+  @override
+  String? operator [](Object? key) =>
+      key is String ? _values[key.toUpperCase()] : null;
 }

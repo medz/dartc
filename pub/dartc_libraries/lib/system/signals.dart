@@ -3,6 +3,7 @@ part of 'system.dart';
 /// Lets writing to a pipe or connection that nobody reads fail, instead of
 /// ending the program.
 void ignoreBrokenPipes() {
+  if (isWindows) return;
   const brokenPipe = 13;
   _setSignalHandler(brokenPipe, _ignore);
 }

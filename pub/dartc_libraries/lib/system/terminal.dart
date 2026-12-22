@@ -6,18 +6,21 @@ int _deviceControl(int file, int request, Bytes argument) => isDarwin
 
 /// The columns and lines of the terminal [file], or an error in both.
 (int, int) terminalSize(int file) {
+  if (isWindows) return _windowSize(file);
   final size = Bytes(8);
   final result = _deviceControl(file, isDarwin ? 0x40087468 : 0x5413, size);
   return result < 0 ? (result, result) : (size.getUint16(2), size.getUint16(0));
 }
 
 /// What a terminal does with the text that the user types.
-enum TerminalOption(final int _mac, final int _linux) {
-  echo(8, 8),
-  echoNewline(0x10, 0x40),
+enum TerminalOption(final int _mac, final int _linux, final int _windows) {
+  echo(8, 8, 4),
+
+  /// Windows has none for this.
+  echoNewline(0x10, 0x40, 0),
 
   /// Whether a program gets the text by lines.
-  lines(0x100, 2);
+  lines(0x100, 2, 2);
 
   int get _bit => isDarwin ? _mac : _linux;
 }
@@ -31,6 +34,14 @@ int _readTerminal(int file, Bytes settings) =>
 
 /// 1 if [option] is on in the terminal [file], 0 if not, or an error.
 int terminalOption(int file, TerminalOption option) {
+  if (isWindows) {
+    final mode = _readConsoleMode(file);
+    return mode < 0
+        ? mode
+        : mode & option._windows == 0
+        ? 0
+        : 1;
+  }
   final settings = Bytes(72);
   final result = _readTerminal(file, settings);
   if (result < 0) return result;
@@ -38,6 +49,14 @@ int terminalOption(int file, TerminalOption option) {
 }
 
 int setTerminalOption(int file, TerminalOption option, {required bool isOn}) {
+  if (isWindows) {
+    final mode = _readConsoleMode(file);
+    if (mode < 0) return mode;
+    final bit = option._windows;
+    return _called(
+      _setConsoleMode(_handleOf(file), isOn ? mode | bit : mode & ~bit),
+    );
+  }
   final settings = Bytes(72);
   final result = _readTerminal(file, settings);
   if (result < 0) return result;
@@ -49,4 +68,21 @@ int setTerminalOption(int file, TerminalOption option, {required bool isOn}) {
   return _deviceControl(file, isDarwin ? 0x80487414 : 0x5402, settings);
 }
 
-bool isTerminal(int file) => _readTerminal(file, Bytes(72)) >= 0;
+bool isTerminal(int file) =>
+    (isWindows ? _readConsoleMode(file) : _readTerminal(file, Bytes(72))) >= 0;
+
+/// Whether the terminal [file] understands ANSI escape sequences, as far as its
+/// name tells. A console of Windows does if it lets the program turn them on.
+bool knowsEscapes(int file) {
+  if (isWindows) {
+    const readsEscapes = 0x200;
+    const writesEscapes = 4;
+    final mode = _readConsoleMode(file);
+    final bit = file == 0 ? readsEscapes : writesEscapes;
+    return mode >= 0 &&
+        (mode & bit != 0 || _setConsoleMode(_handleOf(file), mode | bit) != 0);
+  }
+  final terminal = environment['TERM'] ?? '';
+  return isTerminal(file) &&
+      const ['xterm', 'screen', 'rxvt', 'tmux'].any(terminal.contains);
+}

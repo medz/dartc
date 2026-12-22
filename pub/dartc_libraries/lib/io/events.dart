@@ -118,11 +118,7 @@ final class _ChangeWatcher(
     if (event.type & _events != 0) _controller.add(event);
   }
 
-  String _pathOf(String name) => name.isEmpty
-      ? _path
-      : _path.endsWith('/')
-      ? '$_path$name'
-      : '$_path/$name';
+  String _pathOf(String name) => name.isEmpty ? _path : _within(_path, name);
 
   @override
   void onEnd() => _controller.close();

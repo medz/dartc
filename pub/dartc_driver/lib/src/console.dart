@@ -3,6 +3,8 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
+part 'console_windows.dart';
+
 const _terminal = (library: 'libc', name: 'isatty');
 const _write = (library: 'libc', name: 'write');
 const _writev = (library: 'libc', name: 'writev');
@@ -17,6 +19,7 @@ const _sigaction = (library: 'libc', name: 'rt_sigaction');
 /// A short line fits in one contiguous write, even when it contains zeroes.
 /// Longer lines borrow the string bytes for a vectored write without copying.
 LirFunction writeConsoleLine(int? maximum, {required Host host}) {
+  if (host == .windows) return _writeWindowsLine();
   // The bound comes from every reaching argument, in bytes after encoding.
   if (maximum != null && maximum < _pipeBuffer) {
     return _boundedLine(maximum, host: host);
@@ -116,6 +119,18 @@ void _drain(
 
 const _pipeBuffer = 512;
 
+/// How many bytes end a line.
+int _feedBytes(Host host) => host == .windows ? 2 : 1;
+
+void _endLine(WordBlock b, ValueId at, Host host) {
+  const windowsFeed = 0x0a0d;
+  b.add(
+    host == .windows
+        ? StoreWord(at, b.number(windowsFeed), .half)
+        : StoreWord(at, b.number(10), .byte),
+  );
+}
+
 /// A proved bound allows caller-owned bytes plus LF to fit in one small frame.
 LirFunction _boundedLine(int maximum, {required Host host}) {
   final f = WordBuilder(consoleLine);
@@ -141,9 +156,9 @@ LirFunction _boundedLine(int maximum, {required Host host}) {
 LirFunction writeDecimalLine({required Host host}) {
   final f = WordBuilder(decimalLine);
   final start = f.block(1);
-  final buffer = start.add(StackSpace(maxDecimalBytes + 1));
+  final buffer = start.add(StackSpace(maxDecimalBytes + _feedBytes(host)));
   final end = start.offset(buffer, maxDecimalBytes);
-  start.add(StoreWord(end, start.number(10), .byte));
+  _endLine(start, end, host);
   final ready = decimalDigits(f, start, start.parameters.single, end);
   final first = ready.parameters.single;
   return _sendLine(f, ready, first, ready.add(SubI64(end, first)), host);
@@ -191,7 +206,7 @@ void emitLineRun(
   final fresh = f.block(), flush = f.block(), exit = f.block();
   // Leave space in a 4 KiB frame for saved registers, arguments and pollfd.
   const limit = 4096 - 128;
-  const size = 11;
+  final size = 10 + _feedBytes(host);
   final capacity = count <= limit ~/ size ? count * size : limit;
   // TCGETS can use the start of the as yet empty line buffer for termios.
   final buffer = first.add(
@@ -224,8 +239,8 @@ void emitLineRun(
     ready.edge([append.add(SubI64(at, width))]),
     fresh.edge(),
   );
-  final next = fresh.offset(at, -1);
-  fresh.add(StoreWord(next, fresh.number(10), .byte));
+  final next = fresh.offset(at, -_feedBytes(host));
+  _endLine(fresh, next, host);
   final rendered = decimalDigits(f, fresh, value, next, narrow: true);
   rendered.end = Jump(ready.edge(rendered.parameters));
   final begin = ready.parameters.single;
@@ -261,7 +276,7 @@ LirFunction _sendLine(
     f,
     ready,
     buffer,
-    ready.offset(length, 1),
+    ready.offset(length, _feedBytes(host)),
     host,
     descriptor: descriptor,
   );

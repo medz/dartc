@@ -2,10 +2,9 @@ part of 'system.dart';
 
 /// How many processors the program can use.
 int processorCount() {
-  if (isDarwin) {
-    const online = 58;
-    return _sysconf(online);
-  }
+  const online = 58;
+  if (isDarwin) return _sysconf(online);
+  if (isWindows) return _configured(online);
   // One bit for each processor that the program may run on.
   final set = Bytes(1024);
   final length = systemCall(_Call.processors, 0, set.length, addressOf(set));
@@ -18,6 +17,7 @@ int processorCount() {
 
 /// The name of the machine in its network.
 String hostName() {
+  if (isWindows) return _windowsHostName();
   if (!isDarwin) return _unameField(1);
   final name = Bytes(256);
   _gethostname(addressOf(name), name.length);
@@ -26,6 +26,7 @@ String hostName() {
 
 /// The system with its version.
 String systemVersion() {
+  if (isWindows) return _windowsVersion();
   if (!isDarwin) {
     return [
       for (final field in const [0, 2, 3]) _unameField(field),
@@ -61,6 +62,7 @@ String _textIn(Bytes bytes, int start) {
 
 /// The path of the running program without links.
 String programPath() {
+  if (isWindows) return _windowsProgram();
   if (!isDarwin) {
     final (path, length) = readLink(toCString('/proc/self/exe'));
     return textOf(path, 0, length);
@@ -75,6 +77,7 @@ String programPath() {
 
 /// The name that the program was started with, or null if it got none.
 String? programName() {
+  if (isWindows) return _windowsProgramName();
   if (isDarwin) {
     final arguments = loadInt64(_argumentsPointer());
     final first = loadInt64(arguments);

@@ -406,6 +406,7 @@ external int addressOf(Bytes bytes);
 /// as Linux is below Android.
 external bool get isDarwin;
 external bool get isMobile;
+external bool get isWindows;
 external bool get isArm64;
 
 /// Writes [line] and a line feed to standard output in UTF-8.

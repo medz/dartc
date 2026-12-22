@@ -52,6 +52,4 @@ jobs:
       - run: dart run patchwork apply
       - run: dart test pub/dartc_windows
       # Grows to all that the other hosts run, with what is supported (#219).
-      - run: >-
-          dart test test/values_test.dart test/lists_test.dart
-          test/iteration_test.dart
+      - run: dart test pub/dartc_command/test/windows_test.dart

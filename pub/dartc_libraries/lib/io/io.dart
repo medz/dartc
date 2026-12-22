@@ -2,7 +2,7 @@
 library dart.io;
 
 import 'dart:async';
-import 'dart:collection' show MapBase;
+import 'dart:collection' show MapBase, UnmodifiableMapBase;
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -13,7 +13,7 @@ import 'package:dartc_libraries/compression/compression.dart';
 import 'package:dartc_libraries/digests.dart' as digests;
 import 'package:dartc_libraries/event_loop.dart';
 import 'package:dartc_libraries/primitives.dart'
-    hide isArm64, isDarwin, isMobile;
+    hide isArm64, isDarwin, isMobile, isWindows;
 import 'package:dartc_libraries/system/c_string.dart';
 import 'package:dartc_libraries/tls/tls.dart';
 import 'package:dartc_libraries/system/poller.dart';
@@ -23,7 +23,7 @@ import 'package:dartc_libraries/system/system.dart'
     show environment, remoteAddress, sendMessage, sleep;
 import 'package:dartc_libraries/primitives.dart'
     as system
-    show isArm64, isDarwin, isMobile;
+    show isArm64, isDarwin, isMobile, isWindows;
 
 export 'dart:typed_data' show BytesBuilder;
 
@@ -58,6 +58,7 @@ part 'input.dart';
 part 'link.dart';
 part 'output.dart';
 part 'overrides.dart';
+part 'paths.dart';
 part 'pipe.dart';
 part 'platform.dart';
 part 'process.dart';

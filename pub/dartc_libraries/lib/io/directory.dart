@@ -110,7 +110,11 @@ final class _Directory(super.path, super._name)
     const mobile = '/data/local/tmp';
     final path =
         environment['TMPDIR'] ??
-        (system.isMobile && !system.isDarwin ? mobile : '/tmp');
+        (system.isWindows
+            ? windowsTemporaryDirectory()
+            : system.isMobile && !system.isDarwin
+            ? mobile
+            : '/tmp');
     return _Directory(path, toCString(path));
   }
 
@@ -155,7 +159,7 @@ final class _Directory(super.path, super._name)
     const letters = 'abcdefghijklmnopqrstuvwxyz0123456789';
     const onlyUser = 0x1c0;
     final random = Random.secure();
-    final start = path.isEmpty || path.endsWith('/') ? path : '$path/';
+    final start = path.isEmpty ? path : _within(path, '');
     while (true) {
       final name = [
         for (var i = 0; i < 8; i++) letters[random.nextInt(letters.length)],

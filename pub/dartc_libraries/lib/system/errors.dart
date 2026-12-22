@@ -2,18 +2,28 @@ part of 'system.dart';
 
 /// Error codes that the libraries tell apart.
 abstract final class ErrorCode() {
-  static const notPermitted = 1;
   static const noFile = 2;
-  static const interrupted = 4;
-  static const noAccess = 13;
-  static const exists = 17;
-  static const noDirectory = 20;
-  static const isDirectory = 21;
+  static int get notPermitted => isWindows ? noAccess : 1;
+  static int get interrupted => isWindows ? 10004 : 4;
+  static int get noAccess => isWindows ? 5 : 13;
+  static int get exists => isWindows ? 183 : 17;
+  static int get noDirectory => isWindows ? 267 : 20;
+
+  /// Windows denies the access to a directory as a file.
+  static int get isDirectory => isWindows ? noAccess : 21;
   static const outOfRange = 34;
-  static int get again => isDarwin ? 35 : 11;
-  static int get aborted => isDarwin ? 53 : 103;
-  static int get inProgress => isDarwin ? 36 : 115;
-  static int get tooManyLinks => isDarwin ? 62 : 40;
+  static int get again => _choose(35, 11, 10035);
+
+  /// Who wanted a connection is gone before it was taken.
+  static int get aborted => _choose(53, 103, 10054);
+  static int get inProgress => _choose(36, 115, 10036);
+  static int get tooManyLinks => _choose(62, 40, 1921);
+
+  static int _choose(int darwin, int linux, int windows) => isDarwin
+      ? darwin
+      : isWindows
+      ? windows
+      : linux;
 }
 
 /// The outcome of a libSystem call that returned [result].
@@ -31,6 +41,8 @@ int _retried(int Function() call) {
 /// What the system says about the error [code].
 String errorMessage(int code) => isDarwin
     ? textAt(_strerror(code))
+    : isWindows
+    ? _windowsMessage(code)
     : _linuxErrors[code] ?? 'Unknown error $code';
 
 /// The kernel has no words for its codes.
