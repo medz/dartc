@@ -42,6 +42,8 @@ final class Bytes._(final int _address, final Uint8List _bytes) {
   factory at(int address, int length) =>
       Bytes._(address, Pointer<Uint8>.fromAddress(address).asTypedList(length));
 
+  factory over(ByteBuffer buffer) => Bytes._(0, buffer.asUint8List());
+
   late final _data = ByteData.sublistView(_bytes);
 
   int get length => _bytes.length;

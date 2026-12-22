@@ -1,5 +1,5 @@
 /// Constants and functions of real numbers, and a source of random ones.
-library;
+library dart.math;
 
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/system/system.dart' show fillRandom;

@@ -10,6 +10,7 @@ Future<File> openOnVm() async {
   final lib = Directory('${copy.path}/lib')..createSync();
   final replaced = {
     'primitives.dart': 'primitives.dart',
+    'bytes.dart': 'bytes.dart',
     'async/future_or.dart': 'future_or.dart',
     'core/core.dart': 'core.dart',
   };

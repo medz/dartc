@@ -1,0 +1,350 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:test/test.dart';
+
+/// The result of [converter] for [input] cut into three at every two places.
+void _expectPieces<T, R>(
+  Converter<List<T>, R> converter,
+  List<T> input,
+  void Function(List<R> results) check,
+) {
+  for (var i = 0; i <= input.length; i++) {
+    for (var j = i; j <= input.length; j++) {
+      final results = <R>[];
+      converter.startChunkedConversion(
+          ChunkedConversionSink.withCallback(results.addAll),
+        )
+        ..add(input.sublist(0, i))
+        ..add(input.sublist(i, j))
+        ..add(input.sublist(j))
+        ..close();
+      check(results);
+    }
+  }
+}
+
+/// Characters of each length in UTF-8, at the bounds of the lengths.
+final _characters = {
+  '\x7f': [0x7f],
+  '\x80': [0xc2, 0x80],
+  '\u07ff': [0xdf, 0xbf],
+  '\u0800': [0xe0, 0xa0, 0x80],
+  '\ud7ff': [0xed, 0x9f, 0xbf],
+  '\ue000': [0xee, 0x80, 0x80],
+  '\uffff': [0xef, 0xbf, 0xbf],
+  '\u{10000}': [0xf0, 0x90, 0x80, 0x80],
+  '\u{10ffff}': [0xf4, 0x8f, 0xbf, 0xbf],
+};
+
+void _checkUtf8() {
+  final text = _characters.keys.join(),
+      bytes = [for (final bytes in _characters.values) ...bytes];
+  for (var padding = 0; padding < 9; padding++) {
+    final wide = '${'a' * padding}$text', narrow = '${'a' * padding}é\xff';
+    expect(utf8.encode(wide), [...List.filled(padding, 0x61), ...bytes]);
+    for (final text in [wide, narrow, 'a' * padding]) {
+      final encoded = utf8.encode(text);
+      expect(utf8.decode(encoded), text);
+      expect(utf8.decode([...encoded]), text);
+      expect(utf8.decoder.convert(Uint8List.sublistView(encoded, 0)), text);
+    }
+  }
+  _expectPieces(utf8.decoder, bytes, (results) => expect(results.join(), text));
+  for (var i = 0; i <= text.length; i++) {
+    final results = <int>[];
+    utf8.encoder.startChunkedConversion(
+        ByteConversionSink.withCallback(results.addAll),
+      )
+      ..add(text.substring(0, i))
+      ..add(text.substring(i))
+      ..close();
+    expect(results, bytes);
+  }
+  expect(utf8.encode('a\udc00\ud800b\ud800'), [
+    ...[0x61, 0xef, 0xbf, 0xbd, 0xef, 0xbf, 0xbd],
+    ...[0x62, 0xef, 0xbf, 0xbd],
+  ]);
+}
+
+void _checkMalformed() {
+  // Chapter 3.9 of the Unicode Standard, tables 3-8 to 3-11.
+  const cases = {
+    [0xc0, 0xaf, 0xe0, 0x80, 0xbf, 0xf0, 0x81, 0x82, 0x41]: '��������A',
+    [0xed, 0xa0, 0x80, 0xed, 0xbf, 0xbf, 0xed, 0xaf, 0x41]: '��������A',
+    [0xf4, 0x91, 0x92, 0x93, 0xff, 0x41, 0x80, 0xbf, 0x42]: '�����A��B',
+    [0xe1, 0x80, 0xe2, 0xf0, 0x91, 0x92, 0xf1, 0xbf, 0x41]: '����A',
+    [0x41, 300, -1, 0xe2, 0x82]: 'A���',
+  };
+  const lenient = Utf8Decoder(allowMalformed: true);
+  cases.forEach((bytes, text) {
+    expect(lenient.convert(bytes), text);
+    _expectPieces(lenient, bytes, (results) => expect(results.join(), text));
+    expect(() => utf8.decode(bytes), throwsFormatException);
+    expect(
+      () =>
+          utf8.decoder.startChunkedConversion(
+              StringConversionSink.from(
+                StringConversionSink.withCallback((_) {}),
+              ),
+            )
+            ..add(bytes)
+            ..close(),
+      throwsFormatException,
+    );
+  });
+  expect(
+    () => utf8.decode(Uint8List.fromList([0x61, 0x62, 0xff])),
+    throwsA(isA<FormatException>().having((e) => e.offset, 'offset', 2)),
+  );
+}
+
+void _checkMark() {
+  const marked = [0xef, 0xbb, 0xbf, 0x61, 0xef, 0xbb, 0xbf];
+  expect(utf8.decode(marked), 'a\ufeff');
+  _expectPieces(
+    utf8.decoder,
+    marked,
+    (results) => expect(results.join(), 'a\ufeff'),
+  );
+}
+
+void _checkBase64() {
+  // Section 10 of RFC 4648.
+  const vectors = {
+    '': '',
+    'f': 'Zg==',
+    'fo': 'Zm8=',
+    'foo': 'Zm9v',
+    'foob': 'Zm9vYg==',
+    'fooba': 'Zm9vYmE=',
+    'foobar': 'Zm9vYmFy',
+  };
+  vectors.forEach((text, encoded) {
+    expect(base64.encode(text.codeUnits), encoded);
+    expect(base64.decode(encoded), text.codeUnits);
+  });
+
+  // All sextets in order.
+  final bytes = Uint8List(48);
+  for (var i = 0; i < 64; i++) {
+    final bit = 6 * i;
+    bytes[bit ~/ 8] |= i << 2 >> bit % 8;
+    if (bit % 8 > 2) bytes[bit ~/ 8 + 1] |= i << 10 - bit % 8;
+  }
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  expect(base64.encode(bytes), '${letters}0123456789+/');
+  expect(base64Url.encode(bytes), '${letters}0123456789-_');
+  expect(base64.decode('${letters}0123456789-_'), bytes);
+
+  _expectPieces(
+    base64.encoder,
+    bytes.sublist(0, 13),
+    (results) => expect(results.join(), base64.encode(bytes.sublist(0, 13))),
+  );
+  for (final wrong in [
+    'A',
+    'AA=',
+    'A===',
+    'AB==',
+    'A*==',
+    'AA==AAAA',
+    'AA\n=',
+  ]) {
+    expect(() => base64.decode(wrong), throwsFormatException, reason: wrong);
+  }
+  expect(base64.normalize('-_%2BA'), '+/+A');
+  expect(base64.normalize('AA%3d%3D'), 'AA==');
+  expect(base64.normalize('AAA'), 'AAA=');
+  expect(() => base64.normalize('AA='), throwsFormatException);
+}
+
+void _checkJsonText() {
+  final object = {
+    'a': [1, -2.5, true, false, null, <Object>[], <String, Object>{}],
+    '"\\\b\f\n\r\t\x01/é€\u{1f600}\ud800': 'x',
+  };
+  const text =
+      r'{"a":[1,-2.5,true,false,null,[],{}],'
+      '"\\"\\\\\\b\\f\\n\\r\\t\\u0001/é€\u{1f600}\\ud800":"x"}';
+  expect(json.encode(object), text);
+  expect(utf8.decode(JsonUtf8Encoder().convert(object)), text);
+  for (final size in [1, 2, 7]) {
+    final pieces = <List<int>>[];
+    JsonUtf8Encoder(null, null, size)
+        .startChunkedConversion(
+          ChunkedConversionSink.withCallback(pieces.addAll),
+        )
+        .add(object);
+    expect(
+      pieces.take(pieces.length - 1).map((piece) => piece.length),
+      everyElement(size),
+    );
+    expect(utf8.decode([for (final piece in pieces) ...piece]), text);
+  }
+  expect(json.decode(text), object);
+  expect(
+    const JsonEncoder.withIndent('  ').convert(<String, Object?>{
+      'a': [1, <Object>[]],
+      'b': <String, Object>{},
+    }),
+    '''
+{
+  "a": [
+    1,
+    []
+  ],
+  "b": {}
+}''',
+  );
+}
+
+void _checkJsonErrors() {
+  for (final wrong in [
+    ...['', ' ', '[', ']', '[1', '[1,', '[1,]', '[,1]', '{', '{"a"', '{"a":'],
+    ...['{"a":1,}', '{a:1}', '{1:1}', '[1}', '{"a":1]', '1 2', '[] x', 'tru'],
+    ...['nulll', '01', '-', '1.', '.5', '1e', '1e+', '+1', '-01', '0x1'],
+    ...['"', r'"\', r'"\x"', r'"\u12g4"', r'"\u12', '"\n"', "'a'", 'NaN'],
+    ...['\u00a01', '//\n1'],
+  ]) {
+    expect(() => json.decode(wrong), throwsFormatException, reason: wrong);
+  }
+  final cyclic = <Object?>[];
+  cyclic.add({'a': cyclic});
+  expect(() => json.encode(cyclic), throwsA(isA<JsonCyclicError>()));
+  expect(json.encode([cyclic.sublist(0, 0), cyclic.sublist(0, 0)]), '[[],[]]');
+  expect(
+    () => json.encode([1, double.nan]),
+    throwsA(
+      isA<JsonUnsupportedObjectError>()
+          .having((e) => e.cause, 'cause', isA<NoSuchMethodError>())
+          .having((e) => e.partialResult, 'partialResult', '[1,'),
+    ),
+  );
+  expect(
+    () => json.encode(Object(), toEncodable: (object) => object),
+    throwsA(
+      isA<JsonUnsupportedObjectError>().having((e) => e.cause, 'cause', null),
+    ),
+  );
+}
+
+void _checkJsonNumbers() {
+  const numbers = {
+    '0': 0,
+    '-0': -0.0,
+    '-12': -12,
+    '9223372036854775807': 9223372036854775807,
+    '-9223372036854775808': -9223372036854775808,
+    '9223372036854775808': 9223372036854775808.0,
+    '1.5': 1.5,
+    '0.1': 0.1,
+    '12345678901234567890.5e-3': 12345678901234567.8905,
+    '1e22': 1e22,
+    '1E+23': 1e23,
+    '2.2250738585072014e-308': 2.2250738585072014e-308,
+    '-0.0': -0.0,
+    '1e400': double.infinity,
+  };
+  numbers.forEach((text, value) {
+    final decoded = json.decode(' $text ');
+    expect(decoded, value, reason: text);
+    expect(decoded is int, value is int, reason: text);
+    expect((decoded as num).isNegative, value.isNegative, reason: text);
+  });
+}
+
+void _checkJsonCallbacks() {
+  final calls = <Object?>[];
+  final result = json.decode(
+    '{"a":[1,{"b":2}],"c":3}',
+    reviver: (key, value) {
+      calls.add('$key=$value');
+      return value is int ? value * 10 : value;
+    },
+  );
+  expect(calls, [
+    ...['0=1', 'b=2', '1={b: 20}', 'a=[10, {b: 20}]', 'c=3'],
+    'null={a: [10, {b: 20}], c: 30}',
+  ]);
+  expect(result, {
+    'a': [
+      10,
+      {'b': 20},
+    ],
+    'c': 30,
+  });
+  final converted = <Object?>[];
+  expect(
+    json.encode(
+      {
+        'x': #x,
+        'y': [
+          {1: #y},
+        ],
+      },
+      toEncodable: (object) {
+        converted.add(object);
+        return object is Map ? object.values.toList() : '$object';
+      },
+    ),
+    '{"x":"Symbol(\\"x\\")","y":[["Symbol(\\"y\\")"]]}',
+  );
+  expect(converted, [
+    #x,
+    {1: #y},
+    #y,
+  ]);
+}
+
+void _checkLines() {
+  const text = 'a\n\nb\r\nc\r\rdeéĀ\n\re';
+  const lines = ['a', '', 'b', 'c', '', 'deéĀ', '', 'e'];
+  expect(const LineSplitter().convert(text), lines);
+  expect(LineSplitter.split('$text\r\n'), lines);
+  expect(LineSplitter.split(text, 1, 4), ['', '', 'b']);
+  for (var i = 0; i <= text.length; i++) {
+    final results = <String>[];
+    const LineSplitter().startChunkedConversion(
+        ChunkedConversionSink.withCallback(results.addAll),
+      )
+      ..add(text.substring(0, i))
+      ..add('')
+      ..add(text.substring(i))
+      ..close();
+    expect(results, lines, reason: 'cut at $i');
+  }
+}
+
+Future<void> _checkStreams() async {
+  final bytes = utf8.encode('{"a":"é€"}\n[1]');
+  final lines = await Stream.fromIterable([
+    for (final byte in bytes) [byte],
+  ]).transform(utf8.decoder).transform(const LineSplitter()).toList();
+  expect(lines, ['{"a":"é€"}', '[1]']);
+  expect(
+    Stream.value([0xff]).transform(utf8.decoder).toList(),
+    throwsFormatException,
+  );
+  expect(
+    await json
+        .fuse(utf8)
+        .decoder
+        .bind(Stream.value(bytes.sublist(0, 13)))
+        .single,
+    {'a': 'é€'},
+  );
+}
+
+void main() {
+  test('UTF-8 in each length and cut anywhere', _checkUtf8);
+  test('malformed UTF-8 in both modes', _checkMalformed);
+  test('a byte order mark is left out only at the start', _checkMark);
+  test('base64', _checkBase64);
+  test('JSON text', _checkJsonText);
+  test('JSON that is refused', _checkJsonErrors);
+  test('JSON numbers', _checkJsonNumbers);
+  test('the order of the JSON callbacks', _checkJsonCallbacks);
+  test('lines', _checkLines);
+  test('conversions of streams', _checkStreams);
+}
