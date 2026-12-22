@@ -171,6 +171,7 @@ Future<(String, int)> ask(SecureSocket socket) async {
   socket.write('GET / HTTP/1.0\r\n\r\n');
   final page = await utf8.decodeStream(socket);
   await socket.close();
+  assert(page.contains('server accepts'), page);
   return (
     RegExp(r'New, (\S+), Cipher').firstMatch(page)![1]!,
     int.parse(RegExp(r'(\d+) server accepts').firstMatch(page)![1]!),
