@@ -396,6 +396,19 @@ final class _Objects(final LibraryMir sources) {
 
   final _own = <String, ClassElement>{};
 
+  final _ownFunctions = <String, TopLevelFunctionElement>{};
+
+  /// The function [name], which the libraries keep to themselves.
+  _Routine ownFunction(String name, List<DartType> arguments) => _Routine(
+    _ownFunctions[name] ??=
+        sources._declarations.standard
+            .map((library) => library.getTopLevelFunction(name))
+            .nonNulls
+            .firstOrNull ??
+        (throw const _OutsideSlice()),
+    arguments,
+  );
+
   /// The class [name], which the libraries keep to themselves.
   _Class own(String name, List<DartType> arguments) => at(
     (_own[name] ??=

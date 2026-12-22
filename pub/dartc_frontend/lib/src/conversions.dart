@@ -308,13 +308,16 @@ extension on _Builder {
       return value;
     }
     final test = _hasType(value, type);
-    if (_current.definitions.lastOrNull case (final id, IntLiteral(value: 0))
-        when id == test) {
-      _fail(.typeError);
-    }
+    if (_answerOf(test) == false) _fail(.typeError);
     _require(test, .typeError);
     return _sharesValues(kind, _declared(type)) ? _refined(value, type) : _null;
   }
+
+  /// What [test], which was just made, always gives, or null if that depends.
+  bool? _answerOf(ValueId test) => switch (_current.definitions.lastOrNull) {
+    (final id, IntLiteral(:final value)) when id == test => value != 0,
+    _ => null,
+  };
 
   /// Whether [from] and [to] have more in common than null.
   bool _sharesValues(_Kind from, _Kind? to) {

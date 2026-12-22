@@ -369,11 +369,6 @@ void main() => print(add(2, 3));
           'void helper() { Isolate.exit(); }',
       'main.dart:3:17: Not supported yet: calling Isolate.exit: ',
     ),
-    (
-      'a function that suspends',
-      'Future<void> main() async {}',
-      'main.dart:1:1: Not supported yet: an async function: ',
-    ),
   ]) {
     test('$name is reported at its position, and nothing written', () async {
       final program = '${work.path}/program';

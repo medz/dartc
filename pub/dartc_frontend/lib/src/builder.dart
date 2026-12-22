@@ -59,6 +59,9 @@ final class _Builder(
   /// What keeps the current element while the body of a `sync*` runs.
   _Typed? _iterator;
 
+  /// The future that the body of an `async` function settles.
+  _Typed? _future;
+
   /// The object that the enclosing catch clause has caught.
   _Caught? _caught;
 
@@ -78,11 +81,15 @@ final class _Builder(
     return id;
   }
 
+  /// Whether this is the function that the process enters.
+  bool get _isEntry => origin != null && origin == sources._start;
+
   bool get _void =>
       routine.isBody ||
       _iterator != null ||
+      _future != null ||
       element.returnType is VoidType ||
-      sources._discardsResult(element);
+      _isEntry;
   _Breakable? _breakable;
   _TestedReceiver? _tested;
 
@@ -137,12 +144,7 @@ final class _Builder(
   void _body(FunctionBody body) {
     switch (body) {
       case ExpressionFunctionBody(:final expression):
-        if (element == sources.entry) {
-          _expression(expression);
-          _finishVoid();
-        } else {
-          _return(expression);
-        }
+        _return(expression);
       case BlockFunctionBody(:final block):
         if (!_statement(block)) {
           at = body;
@@ -164,7 +166,8 @@ final class _Builder(
   /// Starts a function that takes values of [types].
   List<_Typed> _begin(List<_Kind> types, [_Kind? result]) {
     _types = types;
-    _result = result ?? sources._resultOf(routine);
+    _result =
+        result ?? (_isEntry ? _Value.managed : sources._resultOf(routine));
     _current = _block(types.fold(0, (n, t) => n + t.lanes.length));
     final values = _typed(types, _current.parameters);
     return values;
@@ -223,6 +226,7 @@ final class _Builder(
   /// void result.
   void _return(Expression expression) {
     final kind = _result;
+    if (_future != null) return _exit(_as(_settling(expression), kind));
     if (_void) {
       final value = _expression(expression);
       return kind == _Value.managed && !_isHidden(value.kind)
@@ -243,7 +247,13 @@ final class _Builder(
   }
 
   void _end(_Typed result) {
+    if (_isEntry && executable) _runEvents();
     _lastUses();
+    if (_future case final future?) {
+      _callOwn('_returned', [_futureType], [future, result]);
+      _current.end = Return(_null.word);
+      return;
+    }
     _current.end = Return(
       result.lanes.length == 1
           ? result.word
@@ -253,13 +263,17 @@ final class _Builder(
 
   /// Ends a path that control cannot reach.
   Never _unreachable() {
-    _end(_zero(_result));
+    _stop(_null.word);
     throw const _Abrupt();
   }
 
   /// Ends the path with the service call [last], which does not return.
   void _stop(ValueId last) {
-    _end(_result.lanes.length == 1 ? .of(_result, last) : _zero(_result));
+    if (_future != null || _result.lanes.length == 1) {
+      _current.end = Return(last);
+    } else {
+      _end(_zero(_result));
+    }
   }
 
   void _lastUses([int from = 0]) {

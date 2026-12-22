@@ -62,7 +62,7 @@ void main() {
     }
   });
 
-  // [Yield](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19693-L19703)
+  // [Yield](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19698-L19708)
   // suspends the body, which goes on with the values and handlers it had.
   test('a generator goes on where it stopped, for each iterator', () async {
     for (final optimizations in [

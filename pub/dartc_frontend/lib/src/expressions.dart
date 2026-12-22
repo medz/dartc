@@ -64,6 +64,7 @@ extension on _Builder {
       _evaluated(expression, type.type!),
       type.type!,
     ),
+    AwaitExpression() when _future != null => _await(node),
     ThrowExpression(:final expression) => _sourceThrow(expression),
     RethrowExpression() => _rethrow(),
     InstanceCreationExpression() => _construct(node),

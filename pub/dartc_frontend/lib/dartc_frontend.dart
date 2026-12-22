@@ -135,7 +135,11 @@ final class LibraryMir(
     List<_Kind> kinds, [
     Declaration? origin,
   ]) {
-    return _enqueue(_instance(routine, kinds), routine, kinds, origin);
+    final id = _instance(routine, kinds);
+    // A call of main in the program is not the end of it.
+    final Declaration own = (library: id.library, name: '${id.name}.called');
+    final isCall = id == _start && origin != null;
+    return _enqueue(isCall ? own : id, routine, kinds, origin);
   }
 
   Declaration _enqueue(
@@ -405,12 +409,15 @@ final class LibraryMir(
       } else {
         final body = _bodyOf(element);
         if (body == null) return null;
-        if (!exported && !_canBuild(routine) || body.isAsynchronous) {
+        if (!exported && !_canBuild(routine, id) ||
+            body.isAsynchronous && body.isGenerator) {
           refusals[id] = body.parent!;
           return null;
         }
         function = body.isGenerator
             ? builder.generator(body, id, types)
+            : body.isAsynchronous
+            ? builder.asynchronous(body, id, types)
             : builder.build(body, id, types);
       }
     } on _Abrupt {
@@ -431,14 +438,16 @@ final class LibraryMir(
   }
 
   /// Whether [element] has parameters and a result this front end builds.
-  bool _canBuild(_Routine routine) =>
-      _supports(routine, resultUnused: _discardsResult(routine.element));
+  bool _canBuild(_Routine routine, Declaration id) =>
+      _supports(routine, resultUnused: id == _start);
 
-  /// Whether [element] is an entry point whose `dynamic` result is built as
-  /// none, since nothing uses it. Calls in the program still refuse it.
+  /// The function that the process enters. Nothing uses its result, and what
+  /// it scheduled runs before it returns.
   /// [Scripts](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20957-L20963)
-  bool _discardsResult(ExecutableElement element) =>
-      element == entry && element.returnType is DynamicType;
+  late final _start = switch (entry) {
+    final main? => declarationOf(main),
+    null => null,
+  };
 
   /// All the code of a function, method or factory. A generative constructor
   /// has none here, since it also runs initializers and a superconstructor.

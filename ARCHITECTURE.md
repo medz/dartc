@@ -560,7 +560,10 @@ values share a field if no place needs both, and what is cheap to make again
 is not kept. For `sync*` the
 [front end](pub/dartc_frontend/lib/src/suspensions.dart) adds what makes a new
 call for each iterator, and [Dart classes](pub/dartc_libraries/lib/iterables/generated.dart)
-are the iterable and the iterator.
+are the iterable and the iterator. For `async` the body gives the future that it
+waits for, and [Dart code](pub/dartc_libraries/lib/async/bodies.dart) resumes
+it from that future's listeners. What a program schedules runs before the
+function that the process enters returns.
 
 ### Top-level integer bindings
 

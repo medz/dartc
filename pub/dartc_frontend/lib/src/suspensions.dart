@@ -16,9 +16,10 @@ final class _Suspended(final InterfaceType type) implements _Kind {
   int get hashCode => key.hashCode;
 }
 
-/// The functions that a function with `sync*` becomes, besides the one that
-/// its callers know. That one gives an iterable with the call of [start],
-/// which makes a call of [body] for each iterator.
+/// The functions that one which can suspend becomes, besides the one that its
+/// callers know. With `async` that one begins with the call of [body]. With
+/// `sync*` it gives an iterable with the call of [start], which makes a call of
+/// [body] for each iterator.
 /// [Generators](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12785-L12828)
 enum _Part() {
   start,
@@ -84,18 +85,22 @@ extension on _Builder {
         final arguments = values.sublist(0, values.length - 1);
         _exit(_activate(.body, id, arguments, calls));
       case .body:
-        final plan = closures.plan(routine);
-        // A context in the frame ends with the first suspension.
-        if (plan.slots.isNotEmpty && !plan.traced ||
-            this.element is LocalFunctionElement &&
-                !closures.plan(routine.outer).traced) {
-          at = body;
-          throw const _OutsideSlice();
-        }
+        _keepsContexts(body);
         _iterator = _parameters(types, _Value.boolean).last.as(iterator.kind);
         _body(body);
     }
     return _finish(id);
+  }
+
+  /// A context in the frame ends with the first suspension.
+  void _keepsContexts(FunctionBody body) {
+    final plan = closures.plan(routine);
+    if (plan.slots.isNotEmpty && !plan.traced ||
+        element is LocalFunctionElement &&
+            !closures.plan(routine.outer).traced) {
+      at = body;
+      throw const _OutsideSlice();
+    }
   }
 
   _Field _fieldNamed(_Class cls, String name) =>
@@ -123,5 +128,105 @@ extension on _Builder {
     final current = _fieldNamed(cls, '_current');
     _writeField(iterator.word, current, _as(value, current.kind));
     _define(Suspend(_literal(1)));
+  }
+
+  /// Runs what the program scheduled, if anything in it can.
+  void _runEvents() => _defer(
+    (library: 'dartc:runtime', name: 'runEvents'),
+    const [],
+    _Value.nullValue,
+    (f, _) {
+      const name = 'runEventLoop';
+      final events = sources._declarations.standard
+          .where((library) => library.getTopLevelFunction(name) != null)
+          .firstOrNull;
+      if (sources._origins.values.any((o) => o.$1.library == events)) {
+        f._callOwn(name, const [], const []);
+      }
+      return f._null;
+    },
+  );
+
+  _Typed _callOwn(String name, List<DartType> types, List<_Typed> arguments) {
+    final target = objects.ownFunction(name, types);
+    return _staticCall(target, [
+      for (final (i, p) in target.element.formalParameters.indexed)
+        _parameter(target.typeOf(p), arguments[i]),
+    ]);
+  }
+
+  /// The type of the object that the future of this function completes with.
+  DartType get _futureType {
+    final provider = library.typeProvider;
+    DartType valueOf(DartType type) => switch (type) {
+      VoidType() || DynamicType() => type,
+      InterfaceType(typeArguments: [final value])
+          when type.isDartAsyncFuture || type.isDartAsyncFutureOr =>
+        value,
+      InterfaceType() when type.nullabilitySuffix != .none => valueOf(
+        library.typeSystem.promoteToNonNull(type),
+      ),
+      _ => provider.objectQuestionType,
+    };
+    return valueOf(routine.returnType);
+  }
+
+  /// Builds [id], which is one of the functions for a body with `async`.
+  MirFunction asynchronous(
+    FunctionBody body,
+    Declaration id,
+    List<_Kind> types,
+  ) {
+    if (sources._parts[id] == null) {
+      final values = _begin(types),
+          begin = objects.ownFunction('_begin', [_futureType]);
+      final kind = _declared(begin.element.formalParameters.single.type);
+      final call = _activate(.body, id, values, kind as _Suspended);
+      final future = _staticCall(begin, [call]);
+      _void ? _finishVoid() : _exit(_as(future, _result));
+      return _finish(id);
+    }
+    _keepsContexts(body);
+    final result = _declared(_futureType) ?? (throw const _OutsideSlice());
+    final future = objects.own('_Future', [_futureType]);
+    _future = _parameters(types, result).last.as(future.kind);
+    _body(body);
+    return _finish(
+      id,
+      signature: .lanes([for (final t in types) ...t.lanes], const [.pointer]),
+    );
+  }
+
+  /// [Await](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16875-L16899)
+  _Typed _await(AwaitExpression node) =>
+      _waitFor(_expression(node.expression), node.staticType!);
+
+  /// Waits for [value], where the result has the type [type].
+  _Typed _waitFor(_Typed value, DartType type) {
+    type = scope.resolve(type);
+    final isFuture = _assignable(
+      library.typeProvider.futureType(type),
+      value.kind,
+    );
+    final source = _callOwn(
+      isFuture ? '_awaitedFuture' : '_awaited',
+      [type],
+      [value],
+    );
+    final done = _define(Suspend(source.word));
+    return _callOwn('_received', [type], [.of(source.kind, done)]);
+  }
+
+  /// The object that a return of [expression] settles the future with.
+  /// [Return](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L451-L462)
+  _Typed _settling(Expression expression) {
+    final value = _expression(expression), type = _futureType;
+    final future = library.typeProvider.futureType(scope.resolve(type));
+    final waits = _hasType(value, future);
+    return _checked(type, switch (_answerOf(waits)) {
+      true => _waitFor(value, type),
+      false => value,
+      null => _choose(waits, () => _waitFor(value, type), () => value),
+    });
   }
 }

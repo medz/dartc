@@ -6,6 +6,7 @@ import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/printing.dart';
 
 part 'async_error.dart';
+part 'bodies.dart';
 part 'broadcast.dart';
 part 'completer.dart';
 part 'controller.dart';

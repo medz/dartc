@@ -19,6 +19,7 @@ extension on LibraryMir {
     final nullable = type.nullabilitySuffix != .none;
     if (type.isDartCoreNull) return _Value.nullValue;
     if (type.isDartCoreObject || type.isDartCoreRecord) return _Value.managed;
+    if (type.isDartAsyncFutureOr) return _Value.managed;
     if (type.isDartCoreInt) {
       return nullable
           ? const _Numbers(none: true, integer: true)
@@ -249,11 +250,7 @@ bool _isArguments(DartType type) =>
 
 /// The native entry supplies either no argument or the process argument list.
 bool _commandSignature(TopLevelFunctionElement element) {
-  final result = element.returnType;
-  if (result is! VoidType && result is! DynamicType ||
-      element.typeParameters.isNotEmpty) {
-    return false;
-  }
+  if (element.typeParameters.isNotEmpty) return false;
   return switch (element.formalParameters) {
     [] => true,
     [FormalParameterElement(isRequiredPositional: true, :final type)] =>
