@@ -83,6 +83,30 @@ extension on _Builder {
       },
   ];
 
+  /// Gives the parts of an interpolation to [buffer] one by one, since nothing
+  /// else sees the String that they are.
+  _Typed? _append(_Typed buffer, MethodInvocation node) {
+    final name = node.methodName.name;
+    if ((name, node.argumentList.arguments) case (
+      'write' || 'writeln',
+      [final StringInterpolation text],
+    )) {
+      _Typed send(String name, List<_Argument> args) => _send(
+        buffer,
+        _message(.method, name),
+        args,
+        library.typeProvider.voidType,
+      );
+      for (final part in _interpolated(text)) {
+        if (part == '') continue;
+        final value = part is _Typed ? part : _text(part as String);
+        send('write', [(name: null, value: value)]);
+      }
+      return name == 'write' ? _null : send('writeln', const []);
+    }
+    return null;
+  }
+
   /// The console borrows a view of a literal, an int or a bool directly.
   _Typed _print(Expression argument) {
     final node = argument.unParenthesized;

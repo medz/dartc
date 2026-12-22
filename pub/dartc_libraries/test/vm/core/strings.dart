@@ -140,9 +140,9 @@ void _checkBuffer() {
     final buffer = StringBuffer(), parts = <Object?>[];
     for (var j = _random.nextInt(20); j > 0; j--) {
       final part = switch (_random.nextInt(4)) {
-        0 => _random.nextInt(1 << 32) - (1 << 31),
+        0 => _random.nextInt(1 << 32) - (1 << 31) >> _random.nextInt(32),
         1 => null,
-        _ => _text(5),
+        _ => _text(j.isEven ? 5 : 40),
       };
       parts.add(part);
       buffer.write(part);

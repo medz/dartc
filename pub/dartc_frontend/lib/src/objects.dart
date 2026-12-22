@@ -83,6 +83,9 @@ extension on _Builder {
           types: node.typeArgumentTypes ?? const [],
           dynamicCall: type is! FunctionType,
         );
+      case _Instances(classes: [final cls], nullable: false)
+          when cls == objects.own('StringBuffer', const []):
+        return _append(receiver, node);
       default:
         return null;
     }

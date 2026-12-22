@@ -20,7 +20,8 @@ final class _LoopBounds(final MirFunction body) {
     _ => null,
   };
 
-  /// The blocks entered only after a test has shown a value nonnegative.
+  /// The blocks entered only after a test has shown a value nonnegative, each
+  /// with the greatest number that it can be, if the test tells.
   late final _nonnegative = () {
     final incoming = <BlockId, int>{};
     for (final b in body.blocks) {
@@ -28,43 +29,67 @@ final class _LoopBounds(final MirFunction body) {
         incoming[edge.block] = (incoming[edge.block] ?? 0) + 1;
       }
     }
-    final facts = <ValueId, List<BlockId>>{};
+    final facts = <ValueId, List<(BlockId, int?)>>{};
+    void hold(ValueId value, Edge edge, [int? limit]) {
+      if (incoming[edge.block] == 1) {
+        (facts[value] ??= []).add((edge.block, limit));
+      }
+    }
+
+    int? number(ValueId id) => switch (_defs[id]?.$2) {
+      IntLiteral(:final value) => value,
+      _ => null,
+    };
     for (final b in body.blocks) {
-      if (b.end case Branch(:final condition, :final yes, :final no)) {
-        if (_defs[condition]?.$2 case IntLess(:final left, :final right)) {
-          // At least -1 is less than the value, or it is no less than zero.
-          for (final (value, limit, least, edge) in [
-            (right, left, -1, yes),
-            (left, right, 0, no),
-          ]) {
-            if (_defs[limit]?.$2 case IntLiteral(value: final n)
-                when n >= least && incoming[edge.block] == 1) {
-              (facts[value] ??= []).add(edge.block);
-            }
-          }
+      if (b.end case final Branch end) {
+        final (test, yes, no) = _test(end);
+        switch (test) {
+          case IntBelow(:final left, :final right):
+            final limit = number(right);
+            hold(left, yes, limit == null ? null : limit - 1);
+          case IntLess(:final left, :final right):
+            // At least -1 is less than the value, or it is no less than zero.
+            if (number(left) case final n? when n >= -1) hold(right, yes);
+            if (number(right) case final n? when n >= 0) hold(left, no);
+          default:
+            break;
         }
       }
     }
     return facts;
   }();
 
-  bool nonnegative(ValueId id, BlockId use) =>
-      _nonnegative[id]?.any((b) => dominators.dominates(b, use)) ?? false;
+  /// What decides [end], and where it leads if that holds and if not.
+  (MirOp?, Edge, Edge) _test(Branch end) {
+    final test = _defs[end.condition]?.$2;
+    return switch (test) {
+      WordEquals(:final left, :final right) when literal(right) == 0 => (
+        _defs[left]?.$2,
+        end.no,
+        end.yes,
+      ),
+      _ => (test, end.yes, end.no),
+    };
+  }
+
+  Iterable<(BlockId, int?)> _shown(ValueId id, BlockId use) =>
+      (_nonnegative[id] ?? const []).where(
+        (fact) => dominators.dominates(fact.$1, use),
+      );
+
+  bool nonnegative(ValueId id, BlockId use) => _shown(id, use).isNotEmpty;
 
   int? bound(ValueId id, BlockId use) {
     final direct = literal(id);
     if (direct != null) return direct;
+    for (final (_, limit) in _shown(id, use)) {
+      if (limit != null) return limit;
+    }
     final head = _owners[id];
     if (head == null || head.id == body.blocks.first.id) return null;
     final end = head.end;
     if (end is! Branch) return null;
-    var test = _defs[end.condition]?.$2;
-    var inverted = false;
-    if (test case WordEquals(:final left, :final right)
-        when literal(right) == 0) {
-      test = _defs[left]?.$2;
-      inverted = true;
-    }
+    final (test, yes, no) = _test(end);
     if (test is! IntLess) return null;
     final inclusive = test.right == id;
     if (!inclusive && test.left != id) return null;
@@ -73,7 +98,7 @@ final class _LoopBounds(final MirFunction body) {
     final maximum = inclusive ? limit : limit - 1;
     // After taking the failing edge, a use must first pass the test
     // again. Also exclude any path that bypasses this header.
-    final other = inclusive != inverted ? end.yes : end.no;
+    final other = inclusive ? yes : no;
     final excluded = <BlockId>{head.id};
     final pending = [body.blocks.first.id, other.block];
     while (pending.isNotEmpty) {
@@ -193,6 +218,9 @@ extension on _Lowering {
   /// The unsigned magnitude of the least int is representable as a word.
   /// Divide it before restoring the sign, as num.~/ requires.
   WordOp _truncate(ValueId x, ValueId divisor, BlockId where) {
+    if (_bounds.bound(x, where) case final bound?) {
+      return CopyI64(_quotient(x, divisor, bound, _bounds.literal(divisor)));
+    }
     if (_bounds.nonnegative(x, where)) return UnsignedDivideI64(x, divisor);
     if (_bounds.literal(divisor) case final n? when n & (n - 1) == 0) {
       final bits = n.bitLength - 1;

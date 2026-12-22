@@ -43,26 +43,28 @@ void _writeDecimal(NarrowText text, int end, int value) {
   }
 }
 
-/// The number of characters of the decimal text of [value].
-int _intTextLength(int value) =>
-    value < 0 ? _decimalLength(value) + 1 : _decimalLength(-value);
-
-/// Writes the decimal text of [value] before [end], where it has [length]
-/// characters.
-void _writeIntText(NarrowText text, int end, int length, int value) {
-  if (value < 0) {
-    text[end - length] = 0x2d;
-    _writeDecimal(text, end, value);
-  } else {
-    _writeDecimal(text, end, -value);
-  }
+String _intText(int value) {
+  final negative = value < 0 ? value : -value;
+  final length = _decimalLength(negative) + (value < 0 ? 1 : 0);
+  final text = NarrowText(length);
+  if (value < 0) text[0] = 0x2d;
+  _writeDecimal(text, length, negative);
+  return text.finish();
 }
 
-String _intText(int value) {
-  final length = _intTextLength(value);
-  final text = NarrowText(length);
-  _writeIntText(text, length, length, value);
-  return text.finish();
+/// The first number that has more than eight digits.
+const _eightDigits = 100000000;
+
+/// The eight decimal digits of [value], which is below [_eightDigits], one in
+/// each byte from the first in the lowest one. Each step splits the numbers in
+/// all lanes of the word at once. A product and a shift divide what is as small
+/// as they are.
+int _digitsOf(int value) {
+  final high = value ~/ 10000, fours = high | (value - high * 10000) << 32;
+  final hundreds = fours * 5243 >>> 19 & 0x0000007f0000007f;
+  final twos = hundreds | (fours - hundreds * 100) << 16;
+  final tens = twos * 103 >>> 10 & 0x000f000f000f000f;
+  return tens | (twos - tens * 10) << 8;
 }
 
 String _intRadixText(int value, int radix) {
