@@ -1305,6 +1305,12 @@ The owner judges certificates and calls the program. Resumption is off, because 
 resumed session would not ask whether to trust the other side. The program waits
 until the library has let go of a session that was closed.
 
+[Schannel](pub/dartc_libraries/lib/tls/schannel.dart) works on memory as well.
+Each connection has its certificate judged here, also one that resumes a session,
+by an [engine](pub/dartc_libraries/lib/tls/schannel_identity.dart) that knows the
+roots of the program. A process of the system signs, which finds only keys with a
+name, so a private key has a random one until Schannel holds it.
+
 ### Runtime support
 
 The closure returned by `counter(10)` yields 10 and then 11. A second counter

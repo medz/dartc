@@ -230,7 +230,7 @@ dartc math.dart --kind shared \
   --target linux-arm64 -o build/libmath.so
 ```
 
-For `macos-x64`, Windows, iOS and Android, dartc refuses a program that [SSA](ARCHITECTURE.md#native-acceptance) cannot build completely. There is no release of dartc itself for Intel Macs or Windows yet, and the secure connections of `dart:io` are not proven on Windows so far.
+For `macos-x64`, Windows, iOS and Android, dartc refuses a program that [SSA](ARCHITECTURE.md#native-acceptance) cannot build completely. There is no release of dartc itself for Intel Macs or Windows yet.
 
 An app links the libraries for iOS and Android with its usual build, which also signs them. A library cannot yet give C a callback of its own, so dartc refuses one for iOS that looks up the name of a host, and one for either system that opens a secure connection with `dart:io`. Calls of the app through function pointers work, and may call exports back.
 
@@ -406,7 +406,7 @@ Explicit Dart isolates and the event loop retain their own semantics.
 [Native measurements](bench/parallel.md)
 
 Programs that use TLS load the libraries of the system: OpenSSL 3 on Linux,
-Network.framework and Secure Transport on macOS. Before a connection begins, it
+Network.framework and Secure Transport on macOS, Schannel on Windows. Before a connection begins, it
 gets the library with the newest version of TLS that has all it asks for. It
 keeps that library and never tries again with less. All honor the roots of the
 system or of the program, check the name of the server and use certificates of
@@ -416,6 +416,7 @@ clients. If no library has what a connection asks for, it fails with a
 | | Newest version | Chooses a protocol (ALPN) | Tells the keys |
 | --- | --- | --- | --- |
 | Linux, both sides | TLS 1.3 | yes | yes |
+| Windows, both sides | TLS 1.3 | yes | no |
 | macOS, client | TLS 1.3 | yes | no |
 | macOS, server | TLS 1.2 | no | no |
 
@@ -424,6 +425,10 @@ macOS no public function serves TLS 1.3 on a connection that a socket accepted,
 chooses a protocol for such a server or tells the keys. A side that ends its
 output while the other still sends tells that on macOS only by closing its half
 of the TCP connection.
+
+On Windows a server or client sends the certificates between its own and the
+root only if the system finds them. So dartc puts these into the store of the
+user for intermediate authorities, where they stay. Nobody trusts them for that.
 
 The exit code is 0 if the output was written, 1 if the program cannot be compiled, and 64 if the command is wrong.
 
