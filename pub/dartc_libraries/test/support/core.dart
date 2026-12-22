@@ -3,9 +3,12 @@
 library;
 
 import 'dart:collection';
+import 'dart:convert' show Encoding, ascii, base64, utf8;
 import 'dart:core';
+import 'dart:typed_data' show Uint8List;
 
 import 'package:dartc_libraries/primitives.dart';
+import 'package:dartc_libraries/system/system.dart' show readCurrentDirectory;
 
 part 'bigint.dart';
 part 'bigint_text.dart';
@@ -22,6 +25,13 @@ part 'string_build.dart';
 part 'string_case.dart';
 part 'string_search.dart';
 part 'unicode_case.dart';
+part 'uri.dart';
+part 'uri_data.dart';
+part 'uri_escapes.dart';
+part 'uri_file.dart';
+part 'uri_parser.dart';
+part 'uri_parts.dart';
+part 'uri_value.dart';
 part 'whitespace.dart';
 
 const intText = _intText;
