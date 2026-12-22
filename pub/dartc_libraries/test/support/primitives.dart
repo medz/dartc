@@ -191,17 +191,18 @@ int oneBits(int value) {
 }
 
 double squareRoot(double value) => math.sqrt(value);
-double exponential(double value) => math.exp(value);
-double logarithm(double value) => math.log(value);
-double power(double base, double exponent) =>
-    math.pow(base, exponent).toDouble();
-double sine(double radians) => math.sin(radians);
-double cosine(double radians) => math.cos(radians);
-double tangent(double radians) => math.tan(radians);
-double arcSine(double value) => math.asin(value);
-double arcCosine(double value) => math.acos(value);
-double arcTangent(double value) => math.atan(value);
-double arcTangent2(double y, double x) => math.atan2(y, x);
+double productSum(double term, double x, double y) => term + x * y;
+
+double productError(double x, double y, double product) {
+  (double, double) split(double value) {
+    final shifted = 134217729.0 * value, high = shifted - (shifted - value);
+    return (high, value - high);
+  }
+
+  final (a, b) = split(x);
+  final (c, d) = split(y);
+  return a * c - product + a * d + b * c + b * d;
+}
 
 int identityHash(Object object) => identityHashCode(object);
 int classTag(Object object) => object.runtimeType.hashCode;

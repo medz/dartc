@@ -164,18 +164,12 @@ external int oneBits(int value);
 
 external double squareRoot(double value);
 
-/// The elementary functions as dart:math describes them, with an error below
-/// one unit in the last place.
-external double exponential(double value);
-external double logarithm(double value);
-external double power(double base, double exponent);
-external double sine(double radians);
-external double cosine(double radians);
-external double tangent(double radians);
-external double arcSine(double value);
-external double arcCosine(double value);
-external double arcTangent(double value);
-external double arcTangent2(double y, double x);
+/// [term] + [x] * [y], where the product may be rounded or not, as is faster.
+external double productSum(double term, double x, double y);
+
+/// The exact [x] * [y] - [product], where [product] is the rounded one. The
+/// numbers are far enough from the ends of the range to split them.
+external double productError(double x, double y, double product);
 
 /// A number that stays the same for as long as [object] lives. [object] is
 /// neither a number, a String, a bool nor a record.

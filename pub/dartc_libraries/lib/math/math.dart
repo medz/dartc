@@ -4,6 +4,9 @@ library dart.math;
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/system/system.dart' show fillRandom;
 
+part 'circular.dart';
+part 'exponent.dart';
+part 'inverse.dart';
 part 'point.dart';
 part 'random.dart';
 part 'rectangle.dart';
@@ -35,7 +38,7 @@ T max<T extends num>(T a, T b) {
 /// An int if both are ints and [exponent] is not negative, wrapped to 64 bits.
 num pow(num x, num exponent) => x is int && exponent is int && exponent >= 0
     ? _integerPower(x, exponent)
-    : power(x.toDouble(), exponent.toDouble());
+    : _power(x.toDouble(), exponent.toDouble());
 
 int _integerPower(int x, int exponent) {
   var result = 1, square = x;
@@ -47,14 +50,3 @@ int _integerPower(int x, int exponent) {
 }
 
 double sqrt(num x) => squareRoot(x.toDouble());
-double exp(num x) => exponential(x.toDouble());
-double log(num x) => logarithm(x.toDouble());
-double sin(num radians) => sine(radians.toDouble());
-double cos(num radians) => cosine(radians.toDouble());
-double tan(num radians) => tangent(radians.toDouble());
-double asin(num x) => arcSine(x.toDouble());
-double acos(num x) => arcCosine(x.toDouble());
-double atan(num x) => arcTangent(x.toDouble());
-
-/// The angle of the vector ([b], [a]), with the sign of [a].
-double atan2(num a, num b) => arcTangent2(a.toDouble(), b.toDouble());
