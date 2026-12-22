@@ -16,6 +16,14 @@ void main() {
       ['45\n45\n45\n210\n45\n', '55\n55\n55\n231\n55\n'],
     ),
     (
+      'initializers',
+      {'main'},
+      [
+        '3\n6\n88\n1\n7\n8\n2\n2\n2\n3\n0\n18\n-1\n',
+        '4\n8\n110\n5\n5\n6\n4\n4\n4\n5\n1\n18\n1\n-1\n',
+      ],
+    ),
+    (
       'slices',
       {'main', 'keep<integer,managed>', 'ranges'},
       [

@@ -442,10 +442,10 @@ final class LibraryMir(
   bool _discardsResult(ExecutableElement element) =>
       element == entry && element.returnType is DynamicType;
 
+  /// All the code of a function or method. A constructor has none here, since
+  /// it also runs initializers and a superconstructor.
   FunctionBody? _bodyOf(ExecutableElement e) => switch (e) {
     LocalFunctionElement() => _closures.literals[e]?.body,
-    ConstructorElement() =>
-      _objects.of(e.enclosingElement).constructors[e]?.body,
     _ when e.enclosingElement is InterfaceElement => _objects.methods[e]?.body,
     _ => _nodes[e]?.functionExpression.body,
   };

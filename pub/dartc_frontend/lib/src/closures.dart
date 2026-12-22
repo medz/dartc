@@ -63,12 +63,22 @@ final class _Closures(final LibraryMir sources) {
         ),
       );
 
+  /// One activation of a constructor evaluates the initializing expressions of
+  /// the fields, then runs its initializer list and its body. The plan leaves
+  /// out the expressions. They cannot assign a parameter, and a closure in one
+  /// is refused, since its target would need an owner for each constructor.
+  /// [Execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4473-L4511)
   _CapturePlan plan(ExecutableElement owner) => _plans.putIfAbsent(owner, () {
     final result = _CapturePlan(owner, literals);
-    final body = sources._bodyOf(owner);
-    if (body != null && !owner.library.isInSdk) {
-      if (body is ExpressionFunctionBody) result.returned(body.expression);
-      body.accept(result);
+    if (owner is ConstructorElement) {
+      final source = sources._objects
+          .of(owner.enclosingElement)
+          .constructors[owner];
+      for (final node in [...?source?.initializers, ?source?.body]) {
+        node.accept(result);
+      }
+    } else if (!owner.library.isInSdk) {
+      sources._bodyOf(owner)?.accept(result);
     }
     return result;
   });
@@ -170,12 +180,18 @@ final class _CapturePlan(
   }
 
   @override
+  void visitExpressionFunctionBody(ExpressionFunctionBody node) {
+    _returned(node.expression);
+    super.visitExpressionFunctionBody(node);
+  }
+
+  @override
   void visitReturnStatement(ReturnStatement node) {
-    returned(node.expression);
+    _returned(node.expression);
     super.visitReturnStatement(node);
   }
 
-  void returned(Expression? expression) {
+  void _returned(Expression? expression) {
     if (expression == null || !_neverCompletes(expression)) {
       returns.add(expression);
     }

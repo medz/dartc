@@ -98,7 +98,7 @@ extension on _Builder {
       for (final v in group.fields.variables) {
         if (v.initializer case final init?) {
           final field = v.declaredFragment!.element as FieldElement;
-          write(field, _fieldValue(field, init));
+          _building(init, () => write(field, _fieldValue(field, init)));
         }
       }
     }
@@ -117,19 +117,20 @@ extension on _Builder {
         value: _locals[p]!,
       );
     }
-    for (final init
-        in source?.initializers ?? const <ConstructorInitializer>[]) {
-      switch (init) {
-        case ConstructorFieldInitializer(:final fieldName, :final expression):
-          final field = cls.element.getField(fieldName.name)!;
-          write(field, _fieldValue(field, expression));
-        case SuperConstructorInvocation(:final argumentList):
-          for (final a in argumentList.arguments) {
-            superArgs[a.correspondingParameter!.baseElement] = _argument(a);
-          }
-        default:
-          throw const _OutsideSlice();
-      }
+    for (final init in [...?source?.initializers]) {
+      _building(init, () {
+        switch (init) {
+          case ConstructorFieldInitializer(:final fieldName, :final expression):
+            final field = cls.element.getField(fieldName.name)!;
+            write(field, _fieldValue(field, expression));
+          case SuperConstructorInvocation(:final argumentList):
+            for (final a in argumentList.arguments) {
+              superArgs[a.correspondingParameter!.baseElement] = _argument(a);
+            }
+          default:
+            throw const _OutsideSlice();
+        }
+      });
     }
     final parent = c.superConstructor?.baseElement;
     if (parent == null) throw const _OutsideSlice();
