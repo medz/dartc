@@ -26,11 +26,7 @@ Future<void> main() async {
   for (final program in programs) {
     final config = program.path.startsWith('test/vm/io/') ? onEvents : alone;
     test(program.path, () async {
-      final run = await Process.run(Platform.resolvedExecutable, [
-        '--packages=${config.path}',
-        '--enable-asserts',
-        copyTest(config, program.path).path,
-      ]);
+      final run = await runOnVm(config, copyTest(config, program.path).path);
       expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');
     });
   }

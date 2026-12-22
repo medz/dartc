@@ -391,7 +391,7 @@ Future<void> otherSides(Files files) async {
   final server = await Process.start('openssl', [
     's_server',
     ...['-accept', '$port', '-cert', 'rsa.pem', '-key', 'rsa.key'],
-    ...['-alpn', 'http/1.1,h3', '-quiet'],
+    ...['-alpn', 'http/1.1,h3', '-quiet', '-naccept', '1'],
   ], workingDirectory: files.home);
   SecureSocket? socket;
   while (socket == null) {

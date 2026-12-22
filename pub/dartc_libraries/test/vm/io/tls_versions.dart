@@ -81,8 +81,10 @@ final class Peer(final Process _process, final int port) {
     final free = await ServerSocket.bind('127.0.0.1', 0);
     final port = free.port;
     await free.close();
-    final process = await Process.start('openssl', [
-      ...['s_server', '-accept', '$port', '-www', '-alpn', 'http/1.1'],
+    // The input ends with this program, however that ends.
+    final process = await Process.start('sh', [
+      ...['-c', r'openssl s_server "$@" & cat; kill $!', 'sh'],
+      ...['-accept', '$port', '-www', '-alpn', 'http/1.1'],
       ...['-cert', 'cert.pem', '-key', 'key.pem', ...flags],
     ], workingDirectory: home);
     final started = Completer<void>();
@@ -104,7 +106,7 @@ final class Peer(final Process _process, final int port) {
     supportedProtocols: ['h2', 'http/1.1'],
   );
 
-  void stop() => _process.kill();
+  void stop() => _process.stdin.close();
 }
 
 /// The version that the server saw, and how many connections it got so far.
