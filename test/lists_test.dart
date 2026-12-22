@@ -27,8 +27,8 @@ void main() {
       'places',
       {'Shelf.put', 'ones', 'marked', 'main'},
       [
-        '1002 500\n1002 8\n6\n2\n3 3 2\n1 12\n2 true false\ntrue false\n',
-        '1003 500\n1003 8\n6\n2\n3 3 2\n1 12\n1 true false\ntrue false\n',
+        '1002 500\n1002 8\n6\n2\n3 3 2\n1 12\n2 true false\ntrue false\n3 8 3\n',
+        '1003 500\n1003 8\n6\n2\n3 3 2\n1 12\n1 true false\ntrue false\n3 8 3\n',
       ],
     ),
   ]) {
@@ -125,17 +125,6 @@ void main() {
 }
 ''',
     ['1\n'],
-  ),
-  'a cast gives the same list': (
-    '''
-void main() {
-  final xs = <int>[7, 8];
-  final ys = xs as List<int>;
-  xs.add(9);
-  print('\${ys.length} \${ys[1]} \${(xs as List<int>).length}');
-}
-''',
-    ['3 8 3\n'],
   ),
 };
 

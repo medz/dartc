@@ -72,4 +72,11 @@ void main(List<String> args) {
   print('${either.length} ${either == same} ${either == <int>[1, 2]}');
   final Object typed = <int>[n];
   print('${typed is List<Object>} ${typed is List<String>}');
+
+  final numbers = <int>[7, 8];
+  // ignore: unnecessary_cast
+  final cast = numbers as List<int>;
+  numbers.add(9);
+  // ignore: unnecessary_cast
+  print('${cast.length} ${cast[1]} ${(numbers as List<int>).length}');
 }
