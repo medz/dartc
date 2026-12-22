@@ -14,7 +14,6 @@ part 'src/boolean_returns.dart';
 part 'src/motion.dart';
 part 'src/reads.dart';
 part 'src/string_outputs.dart';
-part 'src/string_slices.dart';
 part 'src/leaf_calls.dart';
 part 'src/loads.dart';
 part 'src/members.dart';

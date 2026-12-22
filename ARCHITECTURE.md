@@ -505,12 +505,8 @@ allows a negative answer even with matching fields. Both operands still run.
 code units. A [String object](pub/dartc_runtime/lib/src/strings.dart)
 holds a byte count and one byte per unit if every unit fits, otherwise two.
 Concatenation widens narrow parts as needed and preserves zero padding.
-This invariant lets equality compare tag, size and payload. A
-[slice](https://github.com/medz/dartc/blob/3c824c52/src/sdk/std/lib/core/string.dart#L354-L367)
-copies its units at the width of its source, so a wide slice can hold only
-narrow units, and a program with slices compares unequal widths by unit. A
-slice read only for its length and units [borrows](pub/dartc_optimize/lib/src/string_slices.dart)
-from its source. A UTF-8 view
+This invariant lets equality compare tag, size and payload. A slice of a wide
+String is narrow if its own units fit. A UTF-8 view
 borrowed by a writer must keep its owner alive for the entire call.
 MIR retains the parts until lowering. A [single-use join](pub/dartc_optimize/lib/src/string_outputs.dart)
 of constants and integer conversions consumed only by a write can use

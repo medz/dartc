@@ -6,13 +6,10 @@ Map<int, HeapLayout> _heapLayouts(
   Map<int, InstanceEdges> references, [
   GeneralTags? general,
 ]) => {
-  // Both String widths store their byte count. A slice keeps the width
-  // of its source even when all the units in the slice would fit a byte.
+  // A String stores its byte count.
   if (general != null &&
       functions.any((f) => f.callees.any(allocatingStringServices.contains)))
     general.narrow: HeapLayout(0, [], stride: 1),
-  if (general != null && functions.any((f) => f.callees.contains(sliceString)))
-    general.wide: HeapLayout(0, [], stride: 1),
   for (final body in functions)
     for (final block in body.blocks)
       for (final (_, op) in block.definitions)

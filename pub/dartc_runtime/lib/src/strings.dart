@@ -23,9 +23,9 @@ Uint8List stringConstant(String text, int tag) {
   return data.buffer.asUint8List();
 }
 
-/// A slice can contain only Latin-1 units even when its source was wide.
-/// Without slices, different widths already establish inequality.
-LirFunction stringEqualsService({int? wideTag}) {
+/// Only a String with a unit above 0xff is wide, so those of different widths
+/// differ.
+LirFunction stringEqualsService() {
   final f = WordBuilder(stringEquals);
   final entry = f.block(2), check = f.block(), loop = f.block(1);
   final body = f.block(), yes = f.block(), no = f.block();
@@ -37,19 +37,7 @@ LirFunction stringEqualsService({int? wideTag}) {
   final other = check.add(LoadWord(b, .word, _size));
   final unequal = check.add(XorI64(size, other));
   final start = loop.edge([check.number(0)]);
-  if (wideTag == null) {
-    check.end = Branch(check.add(OrI64(different, unequal)), no.edge(), start);
-  } else {
-    final same = f.block(), choose = f.block(), widths = f.block(4);
-    check.end = Branch(different, choose.edge(), same.edge());
-    same.end = Branch(unequal, no.edge(), start);
-    choose.end = Branch(
-      choose.add(EqualI64(tag, choose.number(wideTag))),
-      widths.edge([a, size, b, other]),
-      widths.edge([b, other, a, size]),
-    );
-    _differentWidths(f, widths, yes, no);
-  }
+  check.end = Branch(check.add(OrI64(different, unequal)), no.edge(), start);
   // Unused bytes of the last word are zero in every String.
   final i = loop.parameters.single;
   loop.end = Branch(loop.add(SignedLessI64(i, size)), body.edge(), yes.edge());
@@ -63,63 +51,6 @@ LirFunction stringEqualsService({int? wideTag}) {
   yes.end = Return(yes.number(1));
   no.end = Return(no.number(0));
   return f.finish(signature: stringSignatures[stringEquals]!);
-}
-
-void _differentWidths(
-  WordBuilder f,
-  WordBlock widths,
-  WordBlock yes,
-  WordBlock no,
-) {
-  final [wide, bytes, narrow, count] = widths.parameters;
-  final loop = f.block(1), unit = f.block();
-  widths.end = Branch(
-    widths.add(EqualI64(bytes, widths.add(AddI64(count, count)))),
-    loop.edge([widths.number(0)]),
-    no.edge(),
-  );
-  final i = loop.parameters.single;
-  loop.end = Branch(loop.add(SignedLessI64(i, count)), unit.edge(), yes.edge());
-  final a = unit.add(AddI64(wide, unit.add(AddI64(i, i))));
-  final b = unit.add(AddI64(narrow, i));
-  final x = unit.add(LoadWord(a, .half, _units));
-  final y = unit.add(LoadWord(b, .byte, _units));
-  unit.end = Branch(
-    unit.add(XorI64(x, y)),
-    no.edge(),
-    loop.edge([unit.offset(i, 1)]),
-  );
-}
-
-/// The caller established 0 <= start <= end <= length. A full slice
-/// already owns exactly its payload. No proper slice retains its source.
-LirFunction sliceStringService(GeneralTags tags, {required bool parallel}) {
-  final f = WordBuilder(sliceString);
-  final b = f.block(3), whole = f.block(), copy = f.block();
-  final [text, start, end] = b.parameters;
-  final tag = b.add(LoadWord(text, heapFormat.tagWidth));
-  final wide = b.add(EqualI64(tag, b.number(tags.wide)));
-  final size = b.add(ShiftLeftI64(b.add(SubI64(end, start)), wide));
-  b.end = Branch(
-    b.add(EqualI64(size, b.add(LoadWord(text, .word, _size)))),
-    whole.edge(),
-    copy.edge(),
-  );
-  whole.end = Return(text);
-  final result = _string(copy, tag, size);
-  // Derive the payload addresses after the collecting call. The owner
-  // lends only disjoint bytes to workers and cannot collect until join.
-  final offset = copy.add(ShiftLeftI64(start, wide));
-  final from = copy.add(AddI64(copy.offset(text, _units), offset));
-  copy.add(
-    CallDirect(parallel ? moveMemory : _memcpy, [
-      copy.offset(result, _units),
-      from,
-      size,
-    ]),
-  );
-  copy.end = Return(result);
-  return f.finish(signature: stringSignatures[sliceString]!);
 }
 
 /// The decimal digits of an int, formatted in this frame and then copied.

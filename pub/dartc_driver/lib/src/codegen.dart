@@ -91,8 +91,10 @@ final class _Codegen(
 
   String Function(Declaration) _resolver(
     Set<String> libraries,
-    _ExportPlan? exports,
-  ) => (id) {
+    _ExportPlan? exports, {
+    required bool transfers,
+  }) => (id) {
+    if (transfers && id == moveBytes) return _serviceSymbol(moveMemory);
     if (_isService(id)) {
       final name = exports?.service(id) ?? _serviceSymbol(id);
       libraries.add(name);
@@ -167,7 +169,7 @@ final class _Codegen(
     final libraries = helpers.isEmpty
         ? <String>{}
         : _workerImports(transfers, persistent);
-    final symbol = _resolver(libraries, exports);
+    final symbol = _resolver(libraries, exports, transfers: transfers);
 
     // A native caller can interrupt the register chain at any depth. Use
     // the same slot convention throughout a reentrant image.

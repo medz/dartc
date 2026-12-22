@@ -148,14 +148,8 @@ bool _accesses(BasicBlock<MirOp> b, Set<Declaration> initialized) =>
 
 /// Each call splits its block at the original sequence point. Evaluated
 /// arguments name the callee inputs and every return supplies the single
-/// parameter of the continuation. With a proven sole normal result, bind
-/// it directly and keep the other, terminating exits on their own paths.
-/// Preserve source block order for loop proofs.
-MirFunction _splice(
-  MirFunction body,
-  Map<ValueId, MirFunction> calls, {
-  Map<ValueId, ValueId> normal = const {},
-}) {
+/// parameter of the continuation. Preserve source block order for loop proofs.
+MirFunction _splice(MirFunction body, Map<ValueId, MirFunction> calls) {
   var block = 0, offset = body.valueLimit;
   final starts = <BlockId, BlockId>{};
   for (final b in body.blocks) {
@@ -188,10 +182,8 @@ MirFunction _splice(
         continue;
       }
       final args = (op as StaticCall).arguments;
-      final result = normal[id];
       final input = {
         for (final (i, p) in callee.parameters.indexed) p: args[i],
-        ?result: id,
       };
       final names = {
         for (final (i, inner) in callee.blocks.indexed)
@@ -207,13 +199,11 @@ MirFunction _splice(
           defs.add((use(v), instruction.withInputs(use)));
         }
         emit(switch (inner.end) {
-          Return(:final value) when result != null =>
-            value == result ? Jump(Edge(join)) : Return(use(value)),
           Return(:final value) => Jump(Edge(join, [use(value)])),
           final end => mapTransfer(end, use, (target) => names[target]!),
         }, cold: inner.cold);
       }
-      parameters = result == null ? [id] : [];
+      parameters = [id];
       offset += callee.valueLimit;
     }
     emit(mapTransfer(b.end, (v) => v, (target) => starts[target]!));

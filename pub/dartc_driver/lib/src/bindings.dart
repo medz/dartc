@@ -56,11 +56,10 @@ extension _BindingPlan on ObjectPlan {
       return f;
     });
     if (_mir.generalTags != null) {
-      final strings = LeafInliner(locals);
       locals.updateAll((_, body) {
         var available = _frameStorage;
         final output = projectStringOutputs(
-          strings.borrowSlices(body, maxValues: _maxInlined),
+          body,
           locals,
           reserve: (text) {
             final size = textFrameBytes(text);

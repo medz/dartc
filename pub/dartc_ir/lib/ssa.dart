@@ -303,7 +303,6 @@ const floatingString = (library: 'dartc:runtime', name: 'floatingString');
 const integerString = (library: 'dartc:runtime', name: 'integerString');
 const copyString = (library: 'dartc:runtime', name: 'copyString');
 const joinStrings = (library: 'dartc:runtime', name: 'joinStrings');
-const sliceString = (library: 'dartc:runtime', name: 'sliceString');
 const stringUtf8 = (library: 'dartc:runtime', name: 'stringUtf8');
 
 /// [stringUtf8] returns its argument when it is narrow ASCII, and otherwise a new UTF-8 copy with
@@ -314,17 +313,11 @@ const stringSignatures = {
   floatingString: CallSignature(returnsReference: true),
   copyString: CallSignature(references: {0, 2}),
   joinStrings: CallSignature(returnsReference: true),
-  sliceString: CallSignature(references: {0}, returnsReference: true),
   stringUtf8: CallSignature(references: {0}, returnsReference: true),
 };
 
 /// The services that allocate a String.
-const allocatingStringServices = {
-  integerString,
-  floatingString,
-  stringUtf8,
-  sliceString,
-};
+const allocatingStringServices = {integerString, floatingString, stringUtf8};
 
 /// The candidates whose dependencies are all available, callees first.
 /// Each ready declaration removes its edges once. Unknown callees and

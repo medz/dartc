@@ -44,29 +44,6 @@ void main() {
     expect(calls.single.collects, isTrue);
   });
 
-  test('a slice allocates before exposing either payload to a copy', () {
-    for (final parallel in [false, true]) {
-      final slice = sliceStringService(_tags, parallel: parallel);
-      expect(slice.signature.references, {0});
-      expect(slice.signature.returnsReference, isTrue);
-      final ops = slice.indexDefinitions();
-      final [allocate, copy] = ops.values.whereType<CallDirect>().toList();
-      final after = ops.entries
-          .skipWhile((e) => e.value != allocate)
-          .skip(1)
-          .map((e) => e.key);
-      expect(after, containsAll(copy.arguments.take(2)));
-      expect(allocate.target, allocateString);
-      expect(allocate.collects, isTrue);
-      expect(
-        copy.target,
-        parallel ? moveMemory : (library: 'libc', name: 'memcpy'),
-      );
-      expect(copy.collects, isFalse);
-      expect(copy.arguments.last, allocate.arguments.last);
-    }
-  });
-
   test('binary64 conversion finishes before allocating the String', () {
     final digits = floatingDigitsService();
     final calls = digits.indexDefinitions().values.whereType<CallDirect>();

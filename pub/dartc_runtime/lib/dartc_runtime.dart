@@ -85,7 +85,6 @@ const libraryServices = {
   floatingString: 1,
   copyString: 3,
   joinStrings: 2,
-  sliceString: 3,
   stringUtf8: 1,
 
   commandError: 1,

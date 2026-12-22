@@ -70,7 +70,7 @@ extension on _Codegen {
       bodies,
       persistent: true,
       watches: watches,
-      transfers: parallel.maximum != 0 && bodies.values.any(_canSplitSlice),
+      transfers: parallel.maximum != 0 && bodies.values.any(_movesMuch),
       mode: _argumentsOf(bodies[root]!),
       everyAllocation: collectsAlways,
       contract: contract,
@@ -130,29 +130,17 @@ extension on _Codegen {
   }
 }
 
-/// A unit takes at most two bytes. Two full transfer grains are necessary
-/// even for a wide source. This excludes indexing and bounded short copies
-/// before linking any thread support. Larger copies still decide at runtime.
-bool _canSplitSlice(MirFunction body) {
-  if (!body.callees.contains(sliceString)) return false;
+/// Whether [body] moves a range that a worker could share. A bounded copy
+/// needs no thread support. Others still decide when they run.
+bool _movesMuch(MirFunction body) {
   final ops = body.indexDefinitions();
-  for (final op in ops.values) {
-    if (op is! StaticCall || op.target != sliceString) continue;
-    final [text, start, end] = op.arguments;
-    if (ops[text] case ConstantReference(text: final s?)
-        when s.length < _transferBytes) {
-      continue;
-    }
-    final bound = switch (ops[end]) {
-      IntLiteral(:final value) => value,
-      IntAdd(:final left, :final right) when left == start =>
-        switch (ops[right]) {
-          IntLiteral(:final value) => value,
-          _ => null,
-        },
-      _ => null,
-    };
-    if (bound == null || bound >= _transferBytes) return true;
-  }
-  return false;
+  return ops.values.any(
+    (op) => switch (op) {
+      CopySpan(:final count) => switch (ops[count]) {
+        IntLiteral(:final value) => value >= 2 * _transferBytes,
+        _ => true,
+      },
+      _ => false,
+    },
+  );
 }
