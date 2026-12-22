@@ -38,14 +38,20 @@ class StringBuffer implements StringSink {
 
   void _writeInt(int value) {
     final count = _intTextLength(value), end = _length + count;
-    if (end > _capacity) _grow(end);
+    if (end > _capacity) {
+      rare();
+      _grow(end);
+    }
     _writeIntText(_narrow, end, count, value);
     _length = end;
   }
 
   void writeCharCode(int charCode) {
     if (charCode >>> 8 == 0 && _wide == null) {
-      if (_length == _capacity) _grow(_length + 1);
+      if (_length == _capacity) {
+        rare();
+        _grow(_length + 1);
+      }
       _narrow[_length++] = charCode;
     } else {
       final text = _textOfCode(charCode);
@@ -79,7 +85,10 @@ class StringBuffer implements StringSink {
   /// Writes the units of [text] from [start] to [end].
   void _writeBetween(String text, int start, int end) {
     final count = end - start, at = _length;
-    if (at + count > _capacity) _grow(at + count);
+    if (at + count > _capacity) {
+      rare();
+      _grow(at + count);
+    }
     _length = at + count;
     if (_wide == null) {
       if (isNarrow(text)) {

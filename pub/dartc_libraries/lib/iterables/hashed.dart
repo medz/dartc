@@ -188,7 +188,7 @@ base class HashedSet<E>(super.keying) extends HashTable<E> with SetBase<E> {
 
   @override
   bool add(E value) {
-    if (cellOf(value) >= 0) return false;
+    if (indexOf(value) >= 0) return false;
     addNew(value);
     return true;
   }

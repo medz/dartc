@@ -173,6 +173,8 @@ int textWordAt(String text, int offset) {
   return word.getInt64(0);
 }
 
+void rare() {}
+
 int knownHash(String text) => 0;
 void keepHash(String text, int hash) {}
 
@@ -186,6 +188,8 @@ double singleFromBits(int bits) => (_number..set32(0, bits)).getFloat32(0);
 int truncated(double value) => value.isNaN
     ? 0
     : value.clamp(-double.maxFinite, double.maxFinite).truncate();
+
+bool isIndex(int index, int length) => index >= 0 && index < length;
 
 int multiplyHigh(int a, int b) =>
     ((BigInt.from(a).toUnsigned(64) * BigInt.from(b).toUnsigned(64)) >> 64)

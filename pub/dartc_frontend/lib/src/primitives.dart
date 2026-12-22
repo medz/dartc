@@ -316,6 +316,7 @@ extension on _Builder {
       );
     }
     return switch (name) {
+      'isIndex' => _boolean(_define(IntBelow(word(), word(1)))),
       'multiplyHigh' => _integer(_define(IntMultiplyHigh(word(), word(1)))),
       'leadingZeros' => _integer(_define(BitCount(.leadingZeros, word()))),
       'trailingZeros' => _integer(_define(BitCount(.trailingZeros, word()))),
@@ -339,7 +340,11 @@ extension on _Builder {
         _define(IdentityHash(_toGeneral(args.single).word)),
       ),
       'classTag' => _integer(
-        _define(ValueTag(_toGeneral(args.single).word, _tags)),
+        _define(
+          args.single.kind == _Value.string
+              ? ClassTag(args.single.word)
+              : ValueTag(_toGeneral(args.single).word, _tags),
+        ),
       ),
       'addressOf' => _addressOf(args.single),
       'name' => _enumName(args.single),
@@ -348,11 +353,17 @@ extension on _Builder {
       'namesBase' => _integer(
         _define(FunctionReference(sources._namesBase ??= origin!)),
       ),
+      'rare' => _rare(),
       'keepsTraces' => _keepsTraces(),
       'throwAgain' => _throwAgain(args),
       'runtimeType' => _runtimeType(args.single),
       _ => _systemPrimitive(name, args),
     };
+  }
+
+  _Typed _rare() {
+    _current.cold = true;
+    return _null;
   }
 
   /// The number alone would not keep the owner of [bytes] until here.

@@ -658,7 +658,11 @@ Other calls retain exclusive access throughout their observable work.
 Name resolution respects Dart libraries and their `part` files. Once a
 direct call has a resolved target, `dartc_optimize` uses the available MIR
 body for inlining. It handles callees first. A call goes when the body takes
-no more room than the call, or when no other call needs the body. A loop
+no more room than the call, not counting what [rarely runs](pub/dartc_libraries/lib/primitives.dart),
+or when no other call needs the body. Failures are found, and a library names
+the growth of its tables and buffers. A call there stays a call. A new object
+that [only calls take](pub/dartc_optimize/lib/src/local_objects.dart) brings
+their bodies with it, so that its fields become values. A loop
 stays a function where threads could run it or another function is equal to
 it, since the linker keeps one copy of those. The same rules apply to an imported constructor and a local one. A declaration with only an interface
 cannot be inlined. Native exports keep their ABI, and calls with an open set

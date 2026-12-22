@@ -168,7 +168,8 @@ final class IntShiftRight(super.left, super.right, {final bool signed = true})
 
 final class IntLess(super.left, super.right) extends BinaryWord;
 
-/// Unsigned comparison. A negative index exceeds every valid length.
+/// Unsigned comparison with a length, which is not negative. A negative index
+/// exceeds every length.
 final class IntBelow(super.left, super.right) extends BinaryWord;
 
 /// Identity of two references, or equality of two unboxed scalar words.

@@ -130,12 +130,12 @@ abstract final class _List<E> extends ListBase<E> {
   int get length => _length;
 
   E operator [](int index) {
-    if (index < 0 || index >= _length) throw _outOfRange(index);
+    if (!isIndex(index, _length)) throw _outOfRange(index);
     return _slots[index];
   }
 
   void operator []=(int index, E value) {
-    if (index < 0 || index >= _length) throw _outOfRange(index);
+    if (!isIndex(index, _length)) throw _outOfRange(index);
     _slots[index] = value;
   }
 
@@ -143,6 +143,8 @@ abstract final class _List<E> extends ListBase<E> {
       IndexError.withLength(index, _length, indexable: this, name: 'index');
 
   E elementAt(int index) => this[index];
+
+  Iterator<E> get iterator => _ListIterator<E>(this);
 
   /// Elements that are in a [_List] move as a block.
   void setRange(int start, int end, Iterable<E> iterable, [int skipCount = 0]) {
@@ -200,7 +202,10 @@ final class _GrowableList<E> extends _List<E> {
 
   void add(E value) {
     final length = _length;
-    if (length == _slots.length) _reserve(length + 1);
+    if (length == _slots.length) {
+      rare();
+      _reserve(length + 1);
+    }
     _slots[length] = value;
     _length = length + 1;
   }
@@ -294,4 +299,26 @@ final class _FixedList<E> extends _List<E> with FixedLength<E> {
 final class _UnmodifiableList<E> extends _List<E>
     with FixedLength<E>, UnmodifiableElements<E> {
   _UnmodifiableList(super._slots, super._length);
+}
+
+/// Goes through a list and fails if its length changes.
+final class _ListIterator<E>(final _List<E> _list) implements Iterator<E> {
+  final int _length = _list._length;
+  int _next = 0;
+  E? _current;
+
+  bool moveNext() {
+    final length = _length;
+    if (_list._length != length) throwChanged(_list);
+    final index = _next;
+    if (index == length) {
+      _current = null;
+      return false;
+    }
+    _next = index + 1;
+    _current = _list._slots[index];
+    return true;
+  }
+
+  E get current => _current as E;
 }

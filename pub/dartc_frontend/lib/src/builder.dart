@@ -243,16 +243,20 @@ final class _Builder(
   }
 
   MirFunction _finish(Declaration declaration, {CallSignature? signature}) =>
-      MirFunction(declaration, [
-        for (final block in _blocks)
-          BasicBlock(
-            block.id,
-            block.parameters,
-            block.definitions,
-            block.end,
-            cold: block.cold,
-          ),
-      ], signature: signature ?? _callSignature(_types, _result));
+      MirFunction(
+        declaration,
+        coolDominated([
+          for (final block in _blocks)
+            BasicBlock(
+              block.id,
+              block.parameters,
+              block.definitions,
+              block.end,
+              cold: block.cold,
+            ),
+        ]),
+        signature: signature ?? _callSignature(_types, _result),
+      );
 
   /// A cast may observe the object that an expression gives, even through a
   /// void result.

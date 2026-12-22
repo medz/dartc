@@ -56,6 +56,9 @@ final class LeafInliner(
   /// The class of every object that each function returns.
   final _classes = <Declaration, int>{};
 
+  /// Functions that no call returns from.
+  final _failing = <Declaration>{};
+
   /// Names in [body] the function that each one it names became, and tells
   /// what each call can write and gives.
   MirFunction _named(MirFunction body) {
@@ -122,6 +125,12 @@ final class LeafInliner(
     final id = body.declaration, uses = _uses;
     if (_writesOf(body) case final writes?) _writes[id] = writes;
     if (_classOf(body) case final tag?) _classes[id] = tag;
+    if (_wordResult(body.signature) &&
+        body.blocks.every(
+          (b) => b.end is! Return || _failureIn(b, _failing) != null,
+        )) {
+      _failing.add(id);
+    }
     if (roots.contains(id) || _activated.contains(id)) return;
     final form = _Form(body.blocks, signature: body.signature.form, self: id);
     final first = _passedOn(body) ?? _forms.putIfAbsent(form, () => id);
@@ -264,16 +273,20 @@ final class LeafInliner(
   /// call needs, and then what the loops call.
   MirFunction inline(MirFunction function, {required int maxValues}) =>
       _inlineRepeated(
-        _inline(
-          _endFailures(_named(function)),
+        _inlineLocals(
+          _inline(
+            _endFailures(_named(function), _failing),
+            maxValues,
+            (call) => _leaf(call.target),
+          ),
           maxValues,
-          (call) => _leaf(call.target),
         ),
         maxValues,
       );
 
-  /// Puts guarded bodies into the loops that call them. None calls anything
-  /// that a loop repeats, so one pass finds all.
+  /// Puts guarded bodies into the loops that call them, and into any place
+  /// where they take no more room than the call but for what rarely runs. None
+  /// calls anything that a loop repeats, so one pass finds all.
   MirFunction _inlineRepeated(MirFunction function, int maxValues) {
     final calls = <ValueId, MirFunction>{};
     late final repeated = _repeated(function);
@@ -285,7 +298,8 @@ final class LeafInliner(
         if (callee == null ||
             !callee.guarded ||
             values + callee.body.valueLimit > maxValues ||
-            !repeated.contains(block.id)) {
+            block.cold ||
+            !callee.brief && !repeated.contains(block.id)) {
           continue;
         }
         calls[id] = callee.body;
@@ -317,9 +331,6 @@ final class LeafInliner(
     final expansions = <ValueId, List<(ValueId, MirOp)>>{};
     final tails = <ValueId, MirFunction>{}, moved = <ValueId, MirFunction>{};
     var nextValue = function.valueLimit, tailValues = 0;
-    // What only a failure needs stays out of the copies that loops take.
-    late final copied =
-        (_uses[function.declaration] ?? 0) > 1 && _Leaf(function).guarded;
     late final wraps = _wraps(function);
     for (final block in function.blocks) {
       final tail = switch (block.end) {
@@ -336,11 +347,8 @@ final class LeafInliner(
         if (op is! StaticCall || block.catches(id)) continue;
         final callee = select(op);
         if (callee == null) continue;
-        final moves =
-            !expose &&
-            _movable(op, callee) &&
-            !(block.cold && copied) &&
-            !wraps;
+        // What rarely runs stays out of the bodies that callers take.
+        final moves = !expose && _movable(op, callee) && !block.cold && !wraps;
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
           saved += 2 + op.arguments.length;
@@ -512,61 +520,4 @@ MirFunction _substitute(
     offset += tail.valueLimit;
   }
   return function.withBlocks(blocks);
-}
-
-final class _Leaf(final MirFunction body) {
-  /// The callee's parameters already have values at the call site.
-  (List<(ValueId, MirOp)>, ValueId) expand(
-    List<ValueId> arguments,
-    int offset, {
-    ValueId? destination,
-  }) {
-    final block = body.blocks.single;
-    final inputs = {
-      for (final (i, p) in block.parameters.indexed) p: arguments[i],
-    };
-    if (destination != null) inputs[(block.end as Return).value] = destination;
-    ValueId value(ValueId id) => inputs[id] ?? ValueId(offset + id.index);
-    return (
-      [
-        for (final (id, op) in block.definitions)
-          (value(id), op.withInputs(value)),
-      ],
-      value((block.end as Return).value),
-    );
-  }
-
-  late final int? parameter = switch (body.blocks) {
-    [BasicBlock(definitions: [], end: Return(:final value))] =>
-      body.parameters.indexOf(value),
-    _ => null,
-  };
-
-  late final loops = body.blocks.any(
-    (b) => b.end.edges.any((e) => e.block.index <= b.id.index),
-  );
-
-  /// Whether every call runs the same operations, without a call of its own,
-  /// unless it fails. Such a body takes about the time of the call.
-  late final guarded =
-      !loops &&
-      body.blocks.every((b) {
-        if (b.cold) return b.definitions.length <= 4;
-        final ways = b.end.edges.where((e) => !_cold.contains(e.block));
-        return ways.length <= 1 &&
-            b.definitions.every(
-              (d) => !d.$2.effects.calls && !d.$2.effects.collects,
-            );
-      });
-
-  late final _cold = {
-    for (final b in body.blocks)
-      if (b.cold) b.id,
-  };
-
-  // Each definition and each control transfer contributes one unit of MIR.
-  late final cost = body.blocks.fold(
-    0,
-    (sum, b) => sum + b.definitions.length + 1,
-  );
 }

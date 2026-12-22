@@ -1,0 +1,110 @@
+part of '../dartc_optimize.dart';
+
+/// A body that calls can become, and what decides where it does.
+final class _Leaf(final MirFunction body) {
+  /// The callee's parameters already have values at the call site.
+  (List<(ValueId, MirOp)>, ValueId) expand(
+    List<ValueId> arguments,
+    int offset, {
+    ValueId? destination,
+  }) {
+    final block = body.blocks.single;
+    final inputs = {
+      for (final (i, p) in block.parameters.indexed) p: arguments[i],
+    };
+    if (destination != null) inputs[(block.end as Return).value] = destination;
+    ValueId value(ValueId id) => inputs[id] ?? ValueId(offset + id.index);
+    return (
+      [
+        for (final (id, op) in block.definitions)
+          (value(id), op.withInputs(value)),
+      ],
+      value((block.end as Return).value),
+    );
+  }
+
+  late final int? parameter = switch (body.blocks) {
+    [BasicBlock(definitions: [], end: Return(:final value))] =>
+      body.parameters.indexOf(value),
+    _ => null,
+  };
+
+  late final loops = body.blocks.any(
+    (b) => b.end.edges.any((e) => e.block.index <= b.id.index),
+  );
+
+  /// Whether every call runs the same operations, without a call of its own,
+  /// unless it fails. Such a body takes about the time of the call.
+  late final guarded =
+      !loops &&
+      body.blocks.every((b) {
+        if (b.cold) return b.definitions.length <= 4;
+        final ways = b.end.edges.where((e) => !_cold.contains(e.block));
+        return ways.length <= 1 &&
+            b.definitions.every(
+              (d) => !d.$2.effects.calls && !d.$2.effects.collects,
+            );
+      });
+
+  late final _cold = {
+    for (final b in body.blocks)
+      if (b.cold) b.id,
+  };
+
+  /// Whether what a call usually runs takes no more room than the call. Most
+  /// literals are part of what reads them.
+  late final brief =
+      body.blocks.length > 1 &&
+      body.blocks
+              .where((b) => !b.cold)
+              .fold(
+                0,
+                (sum, b) =>
+                    sum +
+                    b.definitions
+                        .where(
+                          (d) => d.$2 is! IntLiteral && d.$2 is! NullLiteral,
+                        )
+                        .length +
+                    (b.end is Branch ? 1 : 0),
+              ) <=
+          2 + body.parameters.length;
+
+  /// Whether every call gives a new object that nothing else names.
+  late final makes = switch (body.blocks) {
+    [BasicBlock(:final definitions, end: Return(:final value))] =>
+      definitions.any((d) => d.$1 == value && d.$2 is NewInstance) &&
+          definitions.every((d) => _onlyFields(d.$2, value)),
+    _ => false,
+  };
+
+  final _users = <int, bool>{};
+
+  /// Whether the body only reads and writes the fields of parameter [index],
+  /// and is short enough to stand where an object is made: it has no loop and
+  /// calls only what rarely runs.
+  bool uses(int index) => _users.putIfAbsent(index, () {
+    final object = body.parameters[index];
+    return !loops &&
+        body.blocks.every(
+          (b) =>
+              !b.end.inputs.contains(object) &&
+              b.definitions.every((d) => _onlyFields(d.$2, object)) &&
+              (b.cold
+                  ? b.definitions.length <= 4
+                  : b.definitions.every((d) => !d.$2.effects.calls)),
+        );
+  });
+
+  static bool _onlyFields(MirOp op, ValueId object) => switch (op) {
+    ReadField() || IsNull() => true,
+    WriteField(:final value) => value != object,
+    _ => !op.inputs.contains(object),
+  };
+
+  // Each definition and each control transfer contributes one unit of MIR.
+  late final cost = body.blocks.fold(
+    0,
+    (sum, b) => sum + b.definitions.length + 1,
+  );
+}

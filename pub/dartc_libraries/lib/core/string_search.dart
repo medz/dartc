@@ -42,7 +42,7 @@ bool _hasTextAt(String text, int at, String part) {
 bool _textEquals(String a, String b) {
   if (identical(a, b)) return true;
   final bytes = textBytes(a);
-  if (bytes != textBytes(b) || isNarrow(a) != isNarrow(b)) return false;
+  if (bytes != textBytes(b) || classTag(a) != classTag(b)) return false;
   // What a last word has after the text is zero.
   for (var at = 0; at < bytes; at += 8) {
     if (textWordAt(a, at) != textWordAt(b, at)) return false;
@@ -60,7 +60,11 @@ int _compareText(String a, String b) {
 /// compiler, which finds it in the same way.
 int _textHash(String text) {
   final known = knownHash(text);
-  return known == 0 ? _findHash(text) : known;
+  if (known == 0) {
+    rare();
+    return _findHash(text);
+  }
+  return known;
 }
 
 int _findHash(String text) {

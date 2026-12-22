@@ -90,9 +90,8 @@ enum _Stage() {
 typedef _Point = (BlockId, _Stage);
 
 /// A value lies at or below a base plus an offset, or at or above it. Without a
-/// base it is a number. The bound holds from its point on, if `natural` is
-/// not negative there.
-typedef _Bound = ({_Point point, ValueId? base, int offset, ValueId? natural});
+/// base it is a number. The bound holds from its point on.
+typedef _Bound = ({_Point point, ValueId? base, int offset});
 
 /// Whether a value is at most (or at least) another value plus a distance.
 /// Without another value the distance is the bound.
@@ -170,14 +169,8 @@ final class _Ranges(final MirFunction _body) {
     ValueId v,
     _Point point,
     ValueId? base,
-    int offset, [
-    ValueId? natural,
-  ]) => (side[v] ??= []).add((
-    point: point,
-    base: base,
-    offset: offset,
-    natural: natural,
-  ));
+    int offset,
+  ) => (side[v] ??= []).add((point: point, base: base, offset: offset));
 
   void _between(ValueId v, _Point point, int low, int high) {
     _bound(_lower, v, point, null, low);
@@ -217,12 +210,10 @@ final class _Ranges(final MirFunction _body) {
       case IntLess(:final left, :final right):
         _bound(_lower, left, point, right, 0);
         _bound(_upper, right, point, left, 0);
-      // An unsigned test says something about signed words only below a
-      // bound that is not negative.
       case IntBelow(:final left, :final right) when holds:
-        _bound(_upper, left, point, right, -1, right);
-        _bound(_lower, left, point, null, 0, right);
-        _bound(_lower, right, point, left, 1, right);
+        _bound(_upper, left, point, right, -1);
+        _bound(_lower, left, point, null, 0);
+        _bound(_lower, right, point, left, 1);
       default:
         break;
     }
@@ -367,7 +358,6 @@ final class _Ranges(final MirFunction _body) {
     final (v, _, :above, :at) = claim;
     for (final b in (above ? _lower : _upper)[v] ?? const <_Bound>[]) {
       if (_reaches(b.point, at) &&
-          (b.natural == null || _natural(b.natural!, at)) &&
           _through(b.base, b.offset, claim, distance)) {
         return true;
       }

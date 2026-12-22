@@ -51,22 +51,21 @@ extension ColdCalls on RegisterAllocation {
           .where((signature) => !registers.keeps(register, signature))
           .length;
 
-  /// A register for a value that only cold calls interrupt. One that they
-  /// leave alone and that needs no saving in this function costs nothing.
-  /// Saving another takes the room of one store and one load, and spares the
-  /// stack maps a slot that holds a reference.
+  /// A register for a value that only cold calls interrupt: one that they
+  /// leave alone and that needs no saving in this function, or else one that
+  /// one of them changes. That takes no more room than to save another, and
+  /// only the call pays for it.
   int? _interruptedRegister(ValueId value, List<int> pool, Set<int> busy) {
-    int cost(int r) => registers.preserves(r)
-        ? (saved.contains(r) ? 0 : 1)
-        : switch (_losses(value, r)) {
-            0 => 0,
-            final n => references.contains(value) ? n + 1 : n,
-          };
-    int? within(int most) => _registerFor(value, [
-      for (final r in pool)
-        if (cost(r) <= most) r,
-    ], busy);
-    return within(0) ?? within(1) ?? _registerFor(value, pool, busy);
+    int? where(bool Function(int) suits) =>
+        _registerFor(value, pool.where(suits).toList(), busy);
+    return where(
+          (r) => registers.preserves(r)
+              ? saved.contains(r)
+              : _losses(value, r) == 0,
+        ) ??
+        where((r) => !registers.preserves(r) && _losses(value, r) == 1) ??
+        where(registers.preserves) ??
+        _registerFor(value, pool, busy);
   }
 
   /// How often each value is read, first in the innermost loops.

@@ -27,7 +27,7 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
 
   @override
   E operator [](int index) {
-    if (index < 0 || index >= length) _badIndex(index, length, this);
+    if (!isIndex(index, length)) _badIndex(index, length, this);
     return _get(index);
   }
 

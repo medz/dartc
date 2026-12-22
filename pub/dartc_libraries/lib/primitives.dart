@@ -171,6 +171,9 @@ external double singleFromBits(int bits);
 /// some int.
 external int truncated(double value);
 
+/// Whether [index] is at least zero and below [length], which is not negative.
+external bool isIndex(int index, int length);
+
 /// The upper 64 bits of the product of two unsigned words.
 external int multiplyHigh(int a, int b);
 
@@ -374,6 +377,10 @@ external int frameRecord();
 /// at 1 is not for the reader, and at 0 is no function of Dart.
 external int functionNames();
 external int namesBase();
+
+/// Tells the compiler that the code from here to where another path joins it
+/// runs rarely. It then takes no register and no place from the rest.
+external void rare();
 
 /// Tells the compiler that throws have to record traces. Always true.
 external bool keepsTraces();

@@ -543,3 +543,23 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
     return places;
   }();
 }
+
+/// Makes every block that all paths reach through a cold one cold too.
+List<BasicBlock<O>> coolDominated<O>(List<BasicBlock<O>> blocks) {
+  final cold = {
+    for (final b in blocks)
+      if (b.cold) b.id,
+  };
+  if (cold.isEmpty) return blocks;
+  final tree = Dominators(blocks);
+  // The parent of a block comes before it.
+  for (final id in tree.order) {
+    if (cold.contains(tree.parent(id))) cold.add(id);
+  }
+  return [
+    for (final b in blocks)
+      b.cold || !cold.contains(b.id)
+          ? b
+          : BasicBlock(b.id, b.parameters, b.definitions, b.end, cold: true),
+  ];
+}
