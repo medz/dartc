@@ -311,6 +311,7 @@ final class CallAddress(
   final ValueId address,
   super.arguments, {
   final CallSignature? abi,
+  final bool variadic = false,
   super.collects,
 }) extends CallOp;
 

@@ -109,7 +109,7 @@ extension on _Codegen {
       collectsAlways: collectsAlways,
     );
     return linkNativeExecutable(
-      _closedObject(object, target, command: true),
+      _closedObject(object, target),
       target,
       entry: entry,
       capabilities: capabilities,

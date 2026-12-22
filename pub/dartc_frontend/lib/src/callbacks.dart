@@ -86,8 +86,9 @@ extension on _Builder {
         target.formalParameters.length != 1) {
       throw const _OutsideSlice();
     }
-    final argument = _declared(target.formalParameters.single.type);
-    if (argument != _Value.integer && argument != _Value.nativeAddress) {
+    final type = target.formalParameters.single.type;
+    final argument = _ffi(type, 'Pointer') ? _Value.address : _declared(type);
+    if (argument != _Value.integer && argument != _Value.address) {
       throw const _OutsideSlice();
     }
     final abi = sources.foreign!.lookup(native, target.type, callback: true);
@@ -208,8 +209,10 @@ extension on _Builder {
   }
 
   _Typed? _registered(_Callback action, String name) => switch (name) {
-    'nativeFunction' => .of(
-      _Value.nativeAddress,
+    'nativeFunction' => _pointerTo(
+      (action.variable.type as InterfaceType)
+          .getGetter('nativeFunction')!
+          .returnType,
       _define(FunctionReference(action.pointer)),
     ),
     'keepIsolateAlive' => _boolean(

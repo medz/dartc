@@ -29,7 +29,6 @@ Map<Declaration, LirFunction Function()> linuxServices({
   required bool foreign,
   required bool workers,
   required bool resources,
-  bool slots = false,
 }) => {
   ...linuxWorkerServices,
   linuxRecursiveLock: () => _enterRecursive(tryOnly: false),
@@ -37,11 +36,7 @@ Map<Declaration, LirFunction Function()> linuxServices({
   linuxRecursiveUnlock: _leaveRecursive,
   // A foreign library can return a pointer for a process free or consume
   // one from a process malloc. Never cross allocator families.
-  if (!foreign) ...{
-    if (slots) _mapAllocation: () => _reserveNative(_mapAllocation),
-    nativeAllocate: slots ? _takeSlot : () => _reserveNative(nativeAllocate),
-    nativeFree: () => _releaseNative(slots),
-  },
+  if (!foreign) ...{nativeAllocate: _reserveNative, nativeFree: _releaseNative},
   if (workers || resources || foreign)
     terminateCommand: () => _terminate(workers, resources, foreign),
 };
@@ -60,44 +55,7 @@ LirFunction _terminate(bool workers, bool resources, bool foreign) {
   return f.finish();
 }
 
-// A word tracks one minimum Linux page of small allocations. A set bit
-// denotes a live slot. Only the owner allocates, releases and runs native
-// finalizers here. The parallel scalar workers never use these addresses.
-const linuxNativeSlots = 'linux.nativeSlots';
-const _slotShift = 6, _slotBytes = 1 << _slotShift;
-const _slotCount = 64;
 const _header = 16;
-const linuxNativeBytes = _header + _slotCount * _slotBytes;
-
-// Storage is word-aligned. Leave the first word for the bitmap, rounding
-// the payload up to the alignment required by both malloc ABIs.
-ValueId _firstSlot(WordBlock b, ValueId slots) =>
-    b.add(AndI64(b.offset(slots, _header), b.number(-_header)));
-
-const _mapAllocation = (library: 'linux', name: 'mapAllocation');
-
-/// Tail-transfer the original request when it needs a mapping. Only that
-/// path needs a frame to preserve the extent across the call to mmap.
-LirFunction _takeSlot() {
-  final f = WordBuilder(nativeAllocate), start = f.block(1);
-  final size = start.parameters.single;
-  final search = f.block(), take = f.block(), map = f.block()..cold = true;
-  start.end = Branch(
-    start.add(UnsignedLessI64(size, start.number(_slotBytes + 1))),
-    search.edge(),
-    map.edge(),
-  );
-  final slots = search.add(DataAddress(linuxNativeSlots));
-  final used = search.read(slots, 0);
-  final free = search.add(XorI64(used, search.number(-1)));
-  search.end = Branch(free, take.edge(), map.edge());
-  // OR with the successor sets just the first clear bit, including bit 63.
-  take.write(slots, 0, take.add(OrI64(used, take.offset(used, 1))));
-  final index = take.add(CountZerosI64(free, trailing: true));
-  take.end = Return(take.advance(_firstSlot(take, slots), index, _slotBytes));
-  map.end = Return(map.call(_mapAllocation, [size]));
-  return f.finish();
-}
 
 ValueId _mapPrivate(WordBlock block, ValueId bytes) {
   final zero = block.number(0);
@@ -111,10 +69,10 @@ ValueId _mapPrivate(WordBlock block, ValueId bytes) {
   ]);
 }
 
-// Larger or simultaneous excess requests own a mapping. Keep the complete
-// extent immediately before the result. Even a zero request is releasable.
-LirFunction _reserveNative(Declaration entry) {
-  final f = WordBuilder(entry), check = f.block(1);
+// Every request owns a mapping. Keep the complete extent immediately before
+// the result. Even a zero request is releasable.
+LirFunction _reserveNative() {
+  final f = WordBuilder(nativeAllocate), check = f.block(1);
   final size = check.parameters.single;
   final map = f.block(), done = f.block(), fail = f.block();
   final bytes = check.offset(size, _header);
@@ -132,33 +90,14 @@ LirFunction _reserveNative(Declaration entry) {
   return f.finish();
 }
 
-LirFunction _releaseNative(bool slots) {
+LirFunction _releaseNative() {
   final f = WordBuilder(nativeFree), start = f.block(1);
   final live = f.block(), done = f.block();
   final address = start.parameters.single;
   start.end = Branch(address, live.edge(), done.edge());
-  final release = slots ? f.block() : live;
-  if (slots) {
-    done.cold = release.cold = true;
-    final drop = f.block();
-    final base = live.add(DataAddress(linuxNativeSlots));
-    // A slot starts 8 or 16 bytes after the word, plus i whole strides.
-    // Dropping the low bits removes that gap too. A mapped allocation
-    // cannot start in this reservation, and a lower address wraps high.
-    final offset = live.distance(base, address);
-    final index = live.add(ShiftRightI64(offset, _slotShift));
-    live.end = Branch(
-      live.add(UnsignedLessI64(index, live.number(_slotCount))),
-      drop.edge(),
-      release.edge(),
-    );
-    final bit = drop.add(ShiftLeftI64(drop.number(1), index));
-    drop.write(base, 0, drop.add(XorI64(drop.read(base, 0), bit)));
-    drop.end = Return(drop.number(0));
-  }
-  final base = release.offset(address, -_header);
+  final base = live.offset(address, -_header);
   // The C release function returns void.
-  release.end = Return(release.call(_unmap, [base, release.read(base, 0)]));
+  live.end = Return(live.call(_unmap, [base, live.read(base, 0)]));
   done.end = Return(done.number(0));
   return f.finish();
 }
@@ -178,7 +117,6 @@ const linuxServiceCalls = {
   _exchange: 2,
   _futex: 4,
   ..._stackCalls,
-  _mapAllocation: 1,
   _map: 6,
   _unmap: 2,
   _protect: 3,

@@ -38,7 +38,7 @@ final class _Target(
   /// object. Those of an extension method are not.
   /// [Instance methods](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15313-L15324)
   /// [Extensions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L7102-L7107)
-  bool get comparesBound => bound != null && !_isExtension(element);
+  bool get comparesBound => bound is _Instances && !_isExtension(element);
 }
 
 /// A function object, whose class tag names its target. Either the [targets]
@@ -190,6 +190,7 @@ final class _Closures(final LibraryMir sources) {
   /// The type of a function object made from [routine].
   DartType _typeOf(_Routine routine) {
     final e = routine.element;
+    if (_isForeign(e) && e.isExternal) return routine.types.last;
     final type = sources._functionTypeOf(e);
     final outer = routine.parameters.length - type.typeParameters.length;
     final own = routine.types.skip(outer).toList();

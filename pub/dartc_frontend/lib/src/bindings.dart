@@ -95,6 +95,7 @@ extension on _Builder {
       return _constant(constant.computeConstantValue());
     }
     if (_isPrimitive(get)) return _primitive(get.name!, const []);
+    if (_isNative(get)) return _externalVariable(get);
     return switch (_startsBound(get)) {
       final variable? => _load(variable),
       null => _staticCall(_Routine(get), []),
@@ -105,7 +106,9 @@ extension on _Builder {
     final type = setter.formalParameters.single.type;
     return _Place(type, () => _global(getter as GetterElement), (value) {
       final taken = _parameter(type, value);
-      if (_startsBound(setter) case final variable?) {
+      if (_isNative(setter)) {
+        _externalVariable(setter, taken);
+      } else if (_startsBound(setter) case final variable?) {
         _store(variable, taken);
       } else {
         _staticCall(_Routine(setter), [taken]);

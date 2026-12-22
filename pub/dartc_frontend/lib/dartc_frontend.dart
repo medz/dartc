@@ -43,7 +43,6 @@ part 'src/classes.dart';
 part 'src/objects.dart';
 part 'src/constructors.dart';
 part 'src/weak.dart';
-part 'src/native.dart';
 part 'src/callbacks.dart';
 part 'src/foreign.dart';
 part 'src/invocations.dart';
@@ -145,6 +144,9 @@ final class LibraryMir(
     return action == null ? null : (sender: action.pointer, body: action.body);
   }
 
+  /// The C entries whose result C takes as an address.
+  final _lending = <Declaration>{};
+
   final _constants = _Constants();
   Map<String, ConstantData> get constants => _constants.data;
   final declarations = <Declaration, ExecutableElement>{};
@@ -163,7 +165,7 @@ final class LibraryMir(
     final id = _instance(routine, kinds);
     // A call of main in the program is not the end of it.
     final Declaration own = (library: id.library, name: '${id.name}.called');
-    final isCall = id == _start && origin != null;
+    final isCall = origin != null && (id == _start || _lending.contains(id));
     return _enqueue(isCall ? own : id, routine, kinds, origin);
   }
 
@@ -231,8 +233,9 @@ final class LibraryMir(
     final facts = [
       if (offset != 0) types.first.key,
       for (final (i, p) in routine.element.formalParameters.indexed)
-        if (_specializes(_declared(routine.typeOf(p))!) &&
-            types[i + offset] != _Value.arguments)
+        if (types[i + offset] != _Value.arguments &&
+            types[i + offset] != _Value.address &&
+            _specializes(_declared(routine.typeOf(p))!))
           types[i + offset].key,
     ];
     return facts.isEmpty
@@ -259,7 +262,9 @@ final class LibraryMir(
       if (kinds == null) {
         refusals[declarationOf(e)] = _signatureFault(e);
       } else {
-        _request(_Routine(e), kinds);
+        final routine = _Routine(e);
+        if (_isForeignObject(e.returnType)) _lending.add(routine.declaration);
+        _request(routine, kinds);
       }
     }
     return _buildPending(exports);
@@ -440,14 +445,6 @@ final class LibraryMir(
       return null;
     }
     if (builder._prints) _printing.add(instance);
-    if (builder._nativeResults case final results?) {
-      final areas = <ValueId, NewCells>{};
-      if (_overwrittenView(function, results.keys, areas) case final at?) {
-        refusals[id] = results[at]!;
-        return null;
-      }
-      if (areas.isNotEmpty) function = _reserveAreas(function, areas);
-    }
     return function;
   }
 

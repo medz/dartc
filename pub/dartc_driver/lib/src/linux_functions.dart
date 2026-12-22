@@ -2,20 +2,9 @@ part of '../dartc_driver.dart';
 
 /// Follow calls from the actual object. A C export needing only a mutex
 /// has no worker pool, stack or condition-variable code.
-NativeObject _closedObject(
-  NativeObject object,
-  Target target, {
-  bool command = false,
-}) {
+NativeObject _closedObject(NativeObject object, Target target) {
   if (target.system != .linux) return object;
   final imports = object.externals.toSet();
-  // Only the command's owner can reach a closed pair. Host callers may
-  // enter concurrently, and an arbitrary lookup can cross allocator ABIs.
-  final slots =
-      command &&
-      !imports.contains(openLibrary.name) &&
-      imports.contains(nativeAllocate.name) &&
-      imports.contains(nativeFree.name);
   bool defines(Declaration id) =>
       object.text.symbols.containsKey(_serviceSymbol(id));
   final functions = _linuxFunctions(
@@ -23,13 +12,11 @@ NativeObject _closedObject(
     imports,
     workers: defines(threadMain),
     resources: defines(closeResourcesAtExit),
-    slots: slots,
   );
   return object.including(
     functions,
     imports: imports,
     zeroFill: {
-      if (slots) linuxNativeSlots: linuxNativeBytes,
       if (transferStorage(object.text.relocations).isEmpty)
         for (final f in functions) ...transferStorage(f.relocations),
     },
@@ -56,14 +43,12 @@ List<Fragment> _linuxFunctions(
   bool isolated = false,
   bool workers = false,
   bool resources = false,
-  bool slots = false,
 }) {
   final services = {
     for (final entry in linuxServices(
       foreign: imports.contains(openLibrary.name),
       workers: workers,
       resources: resources,
-      slots: slots,
     ).entries)
       _serviceSymbol(entry.key): entry.value,
   };

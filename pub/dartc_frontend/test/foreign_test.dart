@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:analyzer/dart/ast/ast.dart' show AstNode;
 import 'package:analyzer/dart/element/element.dart'
-    show ExecutableElement, FieldElement;
+    show Element, ExecutableElement, FieldElement, PropertyInducingElement;
 import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/mir.dart';
@@ -38,16 +38,12 @@ final class _Loader() implements ForeignTypes {
   }
 
   @override
-  ({Declaration resolver, String slot, ForeignPrototype prototype})? binding(
-    ExecutableElement target,
-    AstNode at,
-  ) => target.name == 'advance'
-      ? (
-          resolver: _bind,
-          slot: 'advance',
-          prototype: const ForeignPrototype([word], word, 0),
-        )
-      : null;
+  ({Declaration resolver, String slot})? symbol(Element target, AstNode at) =>
+      (resolver: _bind, slot: 'advance');
+
+  @override
+  ForeignPrototype? prototype(ExecutableElement target) =>
+      const ForeignPrototype([word], word, 0);
 
   @override
   ForeignPrototype? lookup(
@@ -63,7 +59,10 @@ final class _Loader() implements ForeignTypes {
   ForeignStorage? storage(DartType type) => null;
 
   @override
-  (int, ForeignStorage)? field(FieldElement field) => null;
+  ForeignField? field(FieldElement field) => null;
+
+  @override
+  ForeignField? variable(PropertyInducingElement variable) => null;
 }
 
 Future<MirFunction> _command(String source, _Loader loader) async {
@@ -101,36 +100,23 @@ void main() { advance(advance(argument())); }
     ]);
   });
 
-  test('aliases share a close state, separate opens do not', () async {
+  test('a constant asset ID opens its library without a comparison', () async {
     final loader = _Loader();
     final body = await _command('''
 import 'dart:ffi';
 void main() {
-  final first = DynamicLibrary.codeAsset('image');
-  final alias = first;
-  final second = DynamicLibrary.codeAsset('image');
-  first.close();
-  second.close();
-  alias.close();
+  DynamicLibrary.codeAsset('image');
+  DynamicLibrary.codeAsset('image');
 }
 ''', loader);
     expect(loader.ids, ['image', 'image']);
     expect(loader.names, loader.ids);
-    expect(_calls(body), [
-      'open(uncaught)',
-      'open(uncaught)',
-      'dlclose(open(uncaught))',
-      'dlclose(open(uncaught))',
-      'closed()',
-      'recordTrace(closed(), 0)',
-      'keepTrace(recordTrace(closed(), 0))',
-      'throwObject(closed())',
-    ]);
+    expect(_calls(body), ['open(uncaught)', 'open(uncaught)', 'runEvents()']);
   });
 }
 
 /// Follow the acyclic caller, naming a successful result by the call that
-/// produced it. In particular both opens return the *same* native handle.
+/// produced it.
 List<String> _calls(MirFunction body) {
   final calls = <String>[];
   final blocks = body.indexBlocks();
@@ -152,7 +138,8 @@ List<String> _calls(MirFunction body) {
         NullLiteral() => 0,
         Uncaught() => 'uncaught',
         ConstantReference(:final symbol) => symbol,
-        NewCells() => Object(),
+        NewInstance() => Object(),
+        WriteField() => 0,
         ForeignSlot(:final symbol) => symbol,
         ReadCell(:final area, :final slot) => cells[(read(area), slot)] ?? 0,
         WriteCell(:final area, :final slot, :final value) =>

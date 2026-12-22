@@ -30,6 +30,10 @@ extension on _Builder {
         from == _Value.optionalString && to == _Value.string) {
       return value.as(to);
     }
+    if (to == _Value.address) {
+      final type = (from as _Instances).bounds.first;
+      return .of(to, _toC(value, type, []));
+    }
     if (from is _Memory && to is _Memory && from.type == to.type) {
       return value.as(to);
     }

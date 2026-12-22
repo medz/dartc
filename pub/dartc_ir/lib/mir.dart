@@ -6,13 +6,8 @@ export 'ssa.dart'
         WeakFields,
         consoleLine,
         commandError,
-        resourceEntry,
-        resourceFields,
-        registerResource,
-        settleResources,
         accountExternal,
-        nativeAllocate,
-        nativeFree;
+        registerResource;
 
 part 'src/call.dart';
 part 'src/cells.dart';

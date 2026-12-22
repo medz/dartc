@@ -2,7 +2,7 @@ part of '../dartc_lowering.dart';
 
 extension on _Lowering {
   WordOp _cell(CellOp op) => switch (op) {
-    NewCells(:final count, :final live) => _cells(count, live),
+    NewCells(:final count) => StackSpace(8 * max(count, 1)),
     ReadCell(:final area, :final slot) => LoadWord(area, .word, 8 * slot),
     WriteCell(:final area, :final slot, :final value) => StoreWord(
       area,

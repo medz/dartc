@@ -24,6 +24,7 @@ extension on _Builder {
     List<DartType>? types,
   }) {
     final e = resolved.baseElement;
+    if (_isForeign(e) && e.name == 'address') _lend(receiver);
     final owner = e.enclosingElement as InstanceElement;
     if (owner is ExtensionTypeElement &&
         e is GetterElement &&

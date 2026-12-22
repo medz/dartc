@@ -259,7 +259,6 @@ final class _Returns(MirFunction body, {bool throughJoins = false}) {
 
 MirFunction _foldLocalValues(MirFunction body) {
   final cells = <ValueId, BlockId>{};
-  final native = <ValueId, Declaration>{};
   final records = <ValueId, List<ValueId>>{};
   final projections = <ValueId, ProjectRecord>{};
   final aliases = <ValueId, ValueId>{};
@@ -273,9 +272,6 @@ MirFunction _foldLocalValues(MirFunction body) {
           if (stores[word] case final value?) aliases[id] = value;
         case MirOp(effects: Effects(calls: true)):
           stores.clear();
-        case FunctionReference(:final target)
-            when target == nativeFree || target == nativeAllocate:
-          native[id] = target;
         case NewCells() || NewInstance(storage: .frame):
           cells[id] = block.id;
         case ConstructRecord(:final fields):
@@ -287,21 +283,13 @@ MirFunction _foldLocalValues(MirFunction body) {
       }
     }
   }
-  if (records.isEmpty && native.isEmpty && aliases.isEmpty) {
+  if (records.isEmpty && aliases.isEmpty) {
     return cells.isEmpty ? body : _promoteCells(body, cells);
   }
   for (final MapEntry(:key, :value) in projections.entries) {
     if (records[value.record] case final fields?) {
       aliases[key] = fields[value.index];
     }
-  }
-
-  MirOp direct(MirOp op) {
-    if (op case Invoke(:final function, :final arguments)
-        when native.containsKey(function)) {
-      return StaticCall(native[function]!, arguments);
-    }
-    return op;
   }
 
   final retained = {
@@ -329,7 +317,7 @@ MirFunction _foldLocalValues(MirFunction body) {
           for (final (id, op) in block.definitions)
             if ((op is! ConstructRecord || retained.contains(id)) &&
                 !aliases.containsKey(id))
-              (id, (direct(op)).withInputs(use)),
+              (id, op.withInputs(use)),
         ],
         mapTransfer(block.end, use, (id) => id),
         cold: block.cold,

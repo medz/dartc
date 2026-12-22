@@ -135,7 +135,6 @@ extension on _Builder {
         return _refined(_readVariable(variable), node.staticType!);
       }
     }
-    if (_nativePlace(node, null) case final place?) return place.read();
     final (source, member) = _selection(node);
     switch (member.element) {
       case TopLevelFunctionElement() ||
@@ -192,9 +191,6 @@ extension on _Builder {
         _extensionMember(baseElement, source: source, type: type),
         receiver,
       );
-    }
-    if (_isAddress(receiver.kind) && name == 'address') {
-      return _integer(receiver.word);
     }
     if ((resolved?.library?.isInSdk ?? true) || _isPrimitive(resolved)) {
       final known = switch (receiver.kind) {
@@ -255,10 +251,8 @@ extension on _Builder {
   };
 
   /// An element of the receiver, by the family the receiver belongs to.
-  _Typed _indexed(IndexExpression node) {
-    if (_nativePlace(node, null) case final place?) return place.read();
-    return _refined(_elementPlace(node).read(), node.staticType!);
-  }
+  _Typed _indexed(IndexExpression node) =>
+      _refined(_elementPlace(node).read(), node.staticType!);
 
   /// [Null shorting](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L1446-L1510).
   /// Find the first conditional receiver in evaluation order. Selectors

@@ -5,9 +5,11 @@ import 'dart:typed_data';
 import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
     show
+        Element,
         ExecutableElement,
         FieldElement,
         InterfaceElement,
+        PropertyInducingElement,
         TopLevelFunctionElement;
 import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart'
@@ -202,9 +204,6 @@ final class ObjectPlan(
       scope: _code.simplifies && !collectsAlways,
       assets: assets,
     );
-    // A pruned branch may have sent a declaration to the frontend.
-    // Only retained callers can put this command in the host namespace.
-    if (_code.target.system == .linux) _code._bindProcess(selected);
     final reached = _references(selected, [root]);
     final missing = reached
         .where(

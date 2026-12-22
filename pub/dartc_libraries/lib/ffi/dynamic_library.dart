@@ -25,6 +25,8 @@ final class DynamicLibrary._(final int _handle) {
 
   int _find(String name) {
     if (_isClosed) throw StateError('The library is closed');
+    // C ends a name at the first of these.
+    if (name.contains('\u0000')) return 0;
     final text = toCString(name);
     return findSymbol(_handle, addressOf(text));
   }

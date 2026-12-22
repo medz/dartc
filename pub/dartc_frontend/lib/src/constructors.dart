@@ -27,13 +27,9 @@ extension on _Builder {
     var c = named?.baseElement;
     if (c == null) throw const _OutsideSlice();
     if (constant) return _constant(node.computeConstantValue()?.value);
-    if (executable) {
-      switch (_declared(node.staticType)) {
-        case _Value.nativeLibrary when node is InstanceCreationExpression:
-          return _newLibrary(node);
-        default:
-          break;
-      }
+    if (_isForeign(c) && c.name == 'codeAsset' && executable) {
+      final id = list.arguments.single.argumentExpression;
+      if (_codeAsset(node.staticType!, id) case final known?) return known;
     }
     if (_declared(node.staticType) case final _Storage kind) {
       final args = [for (final a in _arguments(list)) a.value];

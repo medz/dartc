@@ -30,13 +30,8 @@ enum _Value(@override final List<Lane> lanes) implements _Kind {
   /// address.
   arguments([.word]),
 
-  allocate([.address]),
-  free([.address]),
-  aggregate([.address]),
-
-  nativeAddress([.address]),
-  nativeLibrary([.address]),
-  nativeCallback([.address]);
+  /// What C passes for a pointer, or where it has a struct or union.
+  address([.address]);
 
   @override
   String get key => name;
@@ -154,10 +149,6 @@ bool _neverCompletes(Expression expression) =>
 /// Whether only the libraries hold values of [kind]. They never let one out.
 bool _isHidden(_Kind kind) =>
     kind is _Memory || kind is _Storage || kind is _Suspended;
-
-/// Whether [kind] is an address outside the heap.
-bool _isAddress(_Kind kind) =>
-    kind == _Value.nativeAddress || kind == _Value.nativeCallback;
 
 /// Whether [kind] has a general word.
 bool _representable(_Kind kind) =>

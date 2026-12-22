@@ -32,9 +32,9 @@ extension on _Builder {
         _declareEmpty(v);
         continue;
       }
-
-      if (sources.foreign != null &&
-          (_bindPointer(v, init) || executable && _linkLocal(v, init))) {
+      if (init is InstanceCreationExpression &&
+          _ffi(init.staticType, 'NativeCallable')) {
+        _register(v, init);
         continue;
       }
       _initialize(v, _evaluated(init, v.type));

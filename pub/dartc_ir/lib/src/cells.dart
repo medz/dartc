@@ -4,11 +4,9 @@ part of '../mir.dart';
 sealed class CellOp() extends MirOp {
   @override
   CellOp withInputs(ValueId Function(ValueId) use) => switch (this) {
-    NewCells(:final count, :final live) =>
-      live.isEmpty ? this : NewCells(count, live.map(use)),
     ReadCell o => ReadCell(use(o.area), o.slot),
     WriteCell o => WriteCell(use(o.area), o.slot, use(o.value)),
-    ReadBinding() => this,
+    NewCells() || ReadBinding() => this,
     WriteBinding o => WriteBinding(o.word, use(o.value)),
   };
 
@@ -22,11 +20,8 @@ sealed class CellOp() extends MirOp {
   };
 }
 
-/// Frame cells disjoint from [live] areas borrowed across this allocation.
-final class NewCells(final int count, [Iterable<ValueId> live = const []])
-    extends CellOp {
-  final List<ValueId> live = live.isEmpty ? const [] : .unmodifiable(live);
-}
+/// Cells of the frame.
+final class NewCells(final int count) extends CellOp;
 
 final class ReadCell(final ValueId area, final int slot) extends CellOp;
 

@@ -24,10 +24,11 @@ enum CAbi() {
   aapcs64,
   sysvX64;
 
-  /// Classify both sides of a fixed prototype. Handle lifetimes and
-  /// variadic promotions do not follow the rules for these calls.
+  /// Classify both sides of a prototype. Darwin passes variable arguments in
+  /// words of the stack, the others like named ones. Handle lifetimes do not
+  /// follow the rules for these calls.
   NativeCall? classify(NativeSignature signature) {
-    if (signature.fixedCount != null || signature.hasHandles) return null;
+    if (signature.hasHandles) return null;
     final result = _classify(signature.result, result: true);
     if (result == null) return null;
     final arguments = <Placement>[];
@@ -36,7 +37,10 @@ enum CAbi() {
       sysvX64 => result.indirect ? 5 : 6,
     };
     var floats = 8, stack = 0;
-    for (final type in signature.parameters) {
+    for (final (i, declared) in signature.parameters.indexed) {
+      final varies = signature.isVariable(i);
+      final type = varies ? _promoted(declared) : declared;
+      if (varies && this == darwinArm64) words = floats = 0;
       final value = _classify(type, result: false);
       if (value == null) return null;
       final fp = value.floating.where((f) => f).length;
@@ -56,6 +60,7 @@ enum CAbi() {
       // Darwin spills scalars at their natural width. A composite uses
       // the width of its ABI lanes even when its fields are packed.
       final slot = switch (this) {
+        darwinArm64 when varies => 8,
         darwinArm64 => type is NativeCompound ? value.stride : type.alignment,
         aapcs64 || sysvX64 => 8,
       };
@@ -71,6 +76,14 @@ enum CAbi() {
       stackBytes: alignTo(stack, 16),
     );
   }
+
+  /// C passes no variable argument that is narrower than an int or a double.
+  static NativeType _promoted(NativeType type) => switch (type) {
+    NativeInteger(size: < 4) ||
+    NativeBoolean() => const NativeInteger(4, isSigned: true),
+    NativeFloating(size: 4) => const NativeFloating(8),
+    _ => type,
+  };
 
   Placement? _classify(NativeType type, {required bool result}) {
     if (type is NativeVoid) return result ? Placement(type, const []) : null;

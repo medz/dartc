@@ -296,14 +296,6 @@ extension on _Builder {
     if (a is _Functions && b is _Functions) {
       return _functionEquals(left, right);
     }
-    if (a == _Value.nativeLibrary && b == _Value.nativeLibrary) {
-      return _define(
-        WordEquals(
-          _define(ReadCell(left.word, 1)),
-          _define(ReadCell(right.word, 1)),
-        ),
-      );
-    }
     if (a is _Instances) return _equalInstances(left, a, right, after);
     if (!executable) throw const _OutsideSlice();
     return _generalCall(_equalsGeneral, [

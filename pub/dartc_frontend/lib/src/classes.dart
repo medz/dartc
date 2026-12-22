@@ -13,13 +13,8 @@ const _ownKinds = {
   'Record',
 };
 
-/// The classes of dart:ffi that are Dart code.
-const _nativeObjects = {'Finalizable', 'NativeFinalizer', '_NativeFinalizer'};
-
 bool _hasOwnKind(InterfaceElement element) =>
     element.library.isDartCore && _ownKinds.contains(element.name) ||
-    '${element.library.uri}' == 'dart:ffi' &&
-        !_nativeObjects.contains(element.name) ||
     _isPrimitive(element) && _Observer.of(element) == null;
 
 bool _isPrimitive(Element? element) =>
@@ -276,7 +271,7 @@ final class _Class(
 final class _Objects(final LibraryMir sources) {
   late final _finalizable = <InterfaceElement, bool>{};
 
-  // dart:ffi Finalizable includes nullable types and FutureOr recursively.
+  // Finalizable includes nullable types and FutureOr recursively.
   bool includesFinalizable(DartType type) => switch (type) {
     TypeParameterType(:final bound) => includesFinalizable(bound),
     InterfaceType() when type.isDartAsyncFutureOr => includesFinalizable(
@@ -287,8 +282,7 @@ final class _Objects(final LibraryMir sources) {
   };
 
   bool finalizable(InterfaceElement type) {
-    bool marker(InterfaceElement e) =>
-        e.name == 'Finalizable' && e.library.uri.toString() == 'dart:ffi';
+    bool marker(InterfaceElement e) => e.name == 'Finalizable' && _isForeign(e);
     return _finalizable[type] ??=
         marker(type) || type.allSupertypes.any((t) => marker(t.element));
   }

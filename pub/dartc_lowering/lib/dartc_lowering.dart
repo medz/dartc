@@ -135,7 +135,6 @@ final class _Lowering(
   ValueId? _bindingBase, _heapBase;
   _Entered? _entered;
   ValueId? _resultArea;
-  late final _lanes = <ValueId, List<ValueId>>{};
 
   /// A young receiver or one already recorded needs no further barrier
   /// until the next operation that can collect.

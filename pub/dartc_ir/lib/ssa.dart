@@ -364,12 +364,12 @@ final class WeakFields {
       native = null;
   new attachment({
     required int target,
-    required int detach,
-    required int owner,
     required int callback,
     required int token,
     required int charge,
-  }) : slots = [target, detach, owner],
+    int? detach,
+    int? owner,
+  }) : slots = [target, ?detach, ?owner],
        native = (callback: callback, token: token, charge: charge);
 
   final List<int> slots;
@@ -390,26 +390,8 @@ const ticksPerSecond = 1000000000;
 
 const commandError = (library: 'dartc:runtime', name: 'commandError');
 
-/// A native registration owns an untraced address and a charge. Neither
-/// the owner nor the key keeps the watched object alive.
-const resourceEntry = (
-  target: 0,
-  detach: 1,
-  owner: 2,
-  callback: 3,
-  token: 4,
-  charge: 5,
-);
-final resourceFields = WeakFields.attachment(
-  target: resourceEntry.target,
-  detach: resourceEntry.detach,
-  owner: resourceEntry.owner,
-  callback: resourceEntry.callback,
-  token: resourceEntry.token,
-  charge: resourceEntry.charge,
-);
+/// Keeps a native registration until its target dies.
 const registerResource = (library: 'dartc:runtime', name: 'retainRegistration');
-const settleResources = (library: 'dartc:runtime', name: 'settleResources');
 
 /// How often the collector has run.
 const countCollections = (library: 'dartc:runtime', name: 'countCollections');
@@ -466,8 +448,11 @@ final class const ForeignValue(
 final class const ForeignPrototype(
   final List<ForeignValue> arguments,
   final ForeignValue result,
-  final int stackBytes,
-) {
+  final int stackBytes, {
+
+  /// Whether some arguments have no parameter that names them.
+  final bool variadic = false,
+}) {
   int get arity =>
       arguments.fold(0, (n, p) => n + p.banks.length) +
       (result.indirect ? 1 : 0);

@@ -6,10 +6,6 @@ extension on _Builder {
     if (executable) {
       if (_stderrLine(node) case final value?) return value;
     }
-    if (_processSymbol(node) case final symbol?) {
-      final kind = _declared(node.staticType)!;
-      return .of(kind, _define(FunctionReference(symbol)));
-    }
     final target = _targetOf(node), resolved = node.methodName.element;
     if (node.isNullAware && target != _tested?.source) {
       throw const _OutsideSlice();
@@ -91,8 +87,6 @@ extension on _Builder {
         );
       case _Registration(:final action) when name == 'close':
         return _closeCallback(action);
-      case _Value.nativeLibrary:
-        return _libraryCall(receiver.word, node);
       default:
         return null;
     }
@@ -236,11 +230,17 @@ extension on _Builder {
     bool dynamicCall = false,
   }) {
     final values = [receiver, for (final a in args) a.value];
-    if (target.element.isExternal &&
-        (target.library.isInSdk || _isPrimitive(target.element))) {
+    if (_isExternal(target.element)) {
       if (_Observer.of(target.element.enclosingElement) != null) {
         return _observing(target, values);
       }
+      final owner = target.element.enclosingElement;
+      if (owner is InterfaceElement && _isCompound(owner)) {
+        return _compoundMember(target, values);
+      }
+    }
+    if (target.element.isExternal &&
+        (target.library.isInSdk || _isPrimitive(target.element))) {
       return _primitive(target.element.name!, values);
     }
     if (target.library.isDartCore && target.element.name == 'remainder') {

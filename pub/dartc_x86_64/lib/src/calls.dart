@@ -71,7 +71,13 @@ extension on _Emitter {
     final (:target, :moves) = alloc.indirectMoves(site, _ax);
     _moveAll(alloc.shelve(id));
     _moveAll(moves);
-    a.callRegister(target);
+    var callee = target;
+    if (site.variadic) {
+      // A variadic function finds how many floating registers it got in AL.
+      if (callee == _ax) a.mov(callee = _other, _ax);
+      a.constant(_ax, signature.doubles.length);
+    }
+    a.callRegister(callee);
     _called(id, signature);
   }
 }

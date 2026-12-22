@@ -88,6 +88,9 @@ final class _Builder(
   _Kind? _declared(DartType? type) =>
       type == null ? null : sources._declared(scope.resolve(type));
 
+  /// The objects whose memory the arguments of the current call name.
+  final _lenders = <ValueId>[];
+
   Declaration request(_Routine target, List<_Kind> types) {
     final id = sources._request(target, types, origin);
     if (at case final at?) sources.uses.putIfAbsent(id, () => at);
@@ -109,7 +112,6 @@ final class _Builder(
 
   /// The variables in scope. A shared one is in a [_Box].
   final _locals = <Element, _Typed>{};
-  Map<ValueId, Expression>? _nativeResults;
   // A scope retains bindings, not their initial values. The receiver has
   // no variable element and never changes.
   List<VariableElement?>? _retained;
@@ -176,6 +178,11 @@ final class _Builder(
           for (final p in element.formalParameters) _readVariable(p),
         ]);
         _void ? _finishVoid() : _exit(_as(result, _result));
+      case EmptyFunctionBody() when _isNative(element):
+        final result = _callExternal(element, [
+          for (final p in element.formalParameters) _readVariable(p),
+        ]);
+        _void ? _finishVoid() : _exit(_as(result, _result));
       case EmptyFunctionBody():
         at = body;
         _exit(_as(_unwritten(), _result));
@@ -210,7 +217,12 @@ final class _Builder(
   List<_Typed> _begin(List<_Kind> types, [_Kind? result]) {
     _types = types;
     _result =
-        result ?? (_isEntry ? _Value.managed : sources._resultOf(routine));
+        result ??
+        (_isEntry
+            ? _Value.managed
+            : sources._lending.contains(origin)
+            ? _Value.address
+            : sources._resultOf(routine));
     _current = _block(types.fold(0, (n, t) => n + t.lanes.length));
     final values = _typed(types, _current.parameters);
     return values;
@@ -239,7 +251,9 @@ final class _Builder(
     }
     for (final (i, p) in element.formalParameters.indexed) {
       final value = values[i + offset];
-      if (value.kind != _Value.arguments) {
+      if (value.kind == _Value.address) {
+        _initialize(p, _fromC(value.word, routine.typeOf(p)));
+      } else if (value.kind != _Value.arguments) {
         _initialize(p, value);
       } else if (_names(sources._bodyOf(element)!).contains(p)) {
         _initialize(p, _commandArguments(value));

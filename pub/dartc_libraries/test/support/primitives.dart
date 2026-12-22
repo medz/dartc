@@ -44,7 +44,7 @@ final class Bytes._(final int _address, final Uint8List _bytes) {
     );
   }
 
-  factory at(int address, int length) =>
+  factory at(int address, int length, [Object? owner]) =>
       Bytes._(address, Pointer<Uint8>.fromAddress(address).asTypedList(length));
 
   factory over(ByteBuffer buffer) => Bytes._(0, buffer.asUint8List());

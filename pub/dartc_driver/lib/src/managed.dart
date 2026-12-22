@@ -37,7 +37,6 @@ enum HeapEntry(
   takeCollected(nextAttachment, 0, .reference),
   inFinalizer(runningFinalizer, 0),
   collectionCount(countCollections, 0),
-  settle(settleResources, 3, .none),
   closeResources(closeResourcesAtExit, 0, .none),
   disposeArena(disposeHeap, 0, .none);
 

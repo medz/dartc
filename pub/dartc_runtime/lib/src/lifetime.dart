@@ -1,6 +1,6 @@
 part of '../dartc_runtime.dart';
 
-/// The owner of a native registration owes one call until detach or release.
+/// A native registration owes one call until its release.
 /// A Dart delivery is optional and only becomes available to the event loop.
 const nextAttachment = (library: 'dartc:runtime', name: 'popDelivery');
 const runningFinalizer = (library: 'dartc:runtime', name: 'insideRelease');
@@ -11,16 +11,21 @@ const _releaseDue = (library: 'dartc:runtime', name: 'release');
 const _waiting = 88, _deliveries = 96, _registered = 104;
 // One word holds two independent 32-bit fields. At most one registration
 // per two-word object fits in the reservation.
-const _external = 112, _releasing = 120, _unkeyed = 124;
+const _external = 112, _releasing = 120;
 
 extension on _Features {
-  ValueId release(WordBlock b, int shutdown) {
-    final mode = b.number(shutdown);
-    if (entries.contains(settleResources)) {
-      final zero = b.number(0);
-      return b.add(CallDirect(settleResources, [zero, zero, mode]));
-    }
-    return b.add(CallDirect(_releaseDue, [mode]));
+  ValueId release(WordBlock b, int shutdown) =>
+      b.add(CallDirect(_releaseDue, [b.number(shutdown)]));
+
+  /// Where a registration has its words.
+  ({int target, int action, int token, int external}) get registration {
+    final fields = attachment!, native = fields.native!;
+    return (
+      target: heapFormat.offsetOf(fields.slots.first),
+      action: heapFormat.offsetOf(native.callback),
+      token: heapFormat.offsetOf(native.token),
+      external: heapFormat.offsetOf(native.charge),
+    );
   }
 
   /// The vectors need no growth or allocation during a collection.
@@ -51,51 +56,6 @@ extension on WordBlock {
     for (final offset in [action, target, external]) {
       add(StoreWord(object, zero, .word, offset));
     }
-  }
-
-  void invoke(
-    ValueId h,
-    ValueId object,
-    ValueId zero,
-    ValueId address,
-    int token,
-  ) {
-    final arg = add(LoadWord(object, .word, heapFormat.offsetOf(token)));
-    add(StoreWord(h, number(1), .word32, _releasing));
-    add(CallAddress(address, [arg]));
-    add(StoreWord(h, zero, .word32, _releasing));
-  }
-
-  ValueId differentKey(
-    WeakFields fields,
-    ValueId object,
-    ValueId owner,
-    ValueId key,
-  ) {
-    final receiver = add(
-      LoadWord(object, .word, heapFormat.offsetOf(fields.slots[2])),
-    );
-    final stored = add(
-      LoadWord(object, .word, heapFormat.offsetOf(fields.slots[1])),
-    );
-    return add(OrI64(add(XorI64(receiver, owner)), add(XorI64(stored, key))));
-  }
-
-  /// Keep unkeyed registrations together. A displaced keyed entry
-  /// moves to the tail of the retained region, never past the reader.
-  ValueId partition(
-    WeakFields fields,
-    ValueId object,
-    ValueId boundary,
-    ValueId dest,
-  ) {
-    final key = add(
-      LoadWord(object, .word, heapFormat.offsetOf(fields.slots[1])),
-    );
-    final slot = add(SelectI64(key, dest, boundary));
-    add(StoreWord(dest, add(LoadWord(slot, .word)), .word));
-    add(StoreWord(slot, object, .word));
-    return add(SelectI64(key, boundary, offset(boundary, 8)));
   }
 
   ValueId alive(ValueId address) =>
@@ -264,9 +224,7 @@ extension _Observations on _Collector {
 
 Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
   if (features.weak) yield _checkReference();
-  if (features.native || features.entries.contains(settleResources)) {
-    yield _settle(features);
-  }
+  if (features.native) yield _settle(features);
   for (final id in features.entries) {
     if (id != registerResource &&
         id != nextAttachment &&
@@ -316,79 +274,42 @@ Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
   }
 }
 
-/// Sweep registrations in order. An owner and key select a detach.
-/// Without an owner, release unreachable targets or close everything
-/// at shutdown. Only the releasing path may call back into native code.
+/// Sweep registrations in order. Release unreachable targets or close
+/// everything at shutdown. Only this path may call back into native code.
 LirFunction _settle(_Features features) {
-  final canDetach = features.entries.contains(settleResources);
-  final f = WordBuilder(canDetach ? settleResources : _releaseDue);
-  final b = f.block(canDetach ? 3 : 1);
-  if (!features.native) {
-    b.end = Return(b.number(0));
-    return f.finish();
-  }
-  final fields = features.attachment!;
-  final (:callback, :token, :charge) = fields.native!;
-  final target = heapFormat.offsetOf(fields.slots.first);
-  final action = heapFormat.offsetOf(callback);
-  final external = heapFormat.offsetOf(charge);
-  final test = f.block(canDetach ? 3 : 2), read = f.block();
-  final active = f.block(), keep = f.block();
+  final f = WordBuilder(_releaseDue);
+  final b = f.block(1);
+  final (:target, :action, :token, :external) = features.registration;
+  final test = f.block(2), read = f.block(), active = f.block();
+  final check = f.block(), keep = f.block();
   final consume = f.block(), done = f.block();
   final h = b.add(DataAddress(heapState));
   final zero = b.number(0);
-  final owner = canDetach ? b.parameters[0] : null;
   final last = b.add(LoadWord(h, .word, _registered));
   final start = b.add(LoadWord(h, .word, _start));
   final first = b.offset(start, features.registrations);
-  var begin = first;
-  if (owner != null) {
-    final count = b.add(LoadWord(h, .word32, _unkeyed));
-    begin = b.advance(first, b.add(SelectI64(owner, count, zero)), 8);
-  }
-  b.end = Jump(test.edge([begin, begin, if (canDetach) begin]));
-  final [at, dest, ...] = test.parameters;
-  final boundary = canDetach ? test.parameters.last : null;
+  b.end = Jump(test.edge([first, first]));
+  final [at, dest] = test.parameters;
   final more = test.add(SignedLessI64(at, last));
   test.end = Branch(more, read.edge(), done.edge());
   final object = read.add(LoadWord(at, .word));
   final next = read.offset(at, 8);
-  final skip = test.edge([next, dest, ?boundary]);
+  final skip = test.edge([next, dest]);
   final address = read.add(LoadWord(object, .word, action));
   final watched = read.add(LoadWord(object, .word, target));
   final attached = read.add(SelectI64(address, watched, zero));
   read.end = Branch(attached, active.edge(), skip);
-
-  final after = keep.offset(dest, 8);
-  var trace = active;
-  ValueId? prefix;
-  if (owner != null) {
-    final detach = f.block();
-    trace = f.block();
-    active.end = Branch(owner, detach.edge(), trace.edge());
-    final different = detach.differentKey(
-      fields,
-      object,
-      owner,
-      b.parameters[1],
-    );
-    detach.end = Branch(different, keep.edge(), consume.edge());
-    prefix = keep.partition(fields, object, boundary!, dest);
-    final bytes = done.distance(first, boundary);
-    final count = done.add(UnsignedDivideI64(bytes, done.number(8)));
-    done.add(StoreWord(h, count, .word32, _unkeyed));
-  }
-  final check = f.block();
-  trace.end = Branch(b.parameters.last, consume.edge(), check.edge());
+  active.end = Branch(b.parameters.single, consume.edge(), check.edge());
   final reachable = check.add(CallDirect(_liveReference, [watched]));
   check.end = Branch(reachable, keep.edge(), consume.edge());
-  if (owner == null) keep.add(StoreWord(dest, object, .word));
-  keep.end = Jump(test.edge([next, after, ?prefix]));
+  keep.add(StoreWord(dest, object, .word));
+  keep.end = Jump(test.edge([next, keep.offset(dest, 8)]));
+  final argument = consume.add(LoadWord(object, .word, token));
   consume.retire(h, object, zero, action, target, external);
-  final release = owner == null ? consume : f.block();
-  if (owner != null) consume.end = Branch(owner, skip, release.edge());
-  release.invoke(h, object, zero, address, token);
-  release.end = Jump(skip);
+  consume.add(StoreWord(h, consume.number(1), .word32, _releasing));
+  consume.add(CallAddress(address, [argument]));
+  consume.add(StoreWord(h, zero, .word32, _releasing));
+  consume.end = Jump(skip);
   done.add(StoreWord(h, dest, .word, _registered));
   done.end = Return(zero);
   return f.finish();

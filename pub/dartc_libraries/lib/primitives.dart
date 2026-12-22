@@ -39,8 +39,9 @@ final class Storage<E> {
 final class Bytes {
   external factory(int length);
 
-  /// The [length] bytes at [address], which nobody else moves or frees.
-  external factory at(int address, int length);
+  /// The [length] bytes at [address], which nobody else moves or frees as long
+  /// as [owner] is alive.
+  external factory at(int address, int length, [Object? owner]);
 
   external int get length;
 
@@ -211,8 +212,6 @@ final class Ephemeron<K extends Object, V extends Object> {
 final class Release {
   // ignore_for_file: unused_field
   Object? _target;
-  // Only the compiler in src/ sets these two.
-  Object? _key, _owner;
   int _callback;
   final int _token;
   int _size;

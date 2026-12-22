@@ -103,9 +103,12 @@ extension on _Builder {
   }
 
   _Typed _newMemory(_MemoryType type, String? constructor, List<_Typed> args) {
-    final words = [for (final a in args) _as(a, _Value.integer).word];
+    final words = [for (final a in args.take(2)) _as(a, _Value.integer).word];
     if (constructor == 'at') {
-      return _Typed(_Memory(type), [...words, _null.word]);
+      return _Typed(_Memory(type), [
+        ...words,
+        args.length == 3 ? _toGeneral(args.last).word : _null.word,
+      ]);
     }
     final [length] = words;
     if (type != .bytes) {
@@ -369,6 +372,7 @@ extension on _Builder {
         _literal(sources.foreign!.localBinding),
       ]),
       'findSymbol' => service(findSymbol, [word(), word(1)]),
+      'openAsset' => _integer(_openAsset(args.single)),
       'closeLibrary' => service(closeLibrary, [word()]),
       _ => _doublePrimitive(name, args),
     };

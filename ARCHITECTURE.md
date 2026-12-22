@@ -828,32 +828,6 @@ maps its pages directly and uses its own lock. An open program gives the
 compiler's private calls distinct names, so a surrounding caller can still
 use its own allocator, thread library and errno.
 
-For [process handles](src/sdk/std/lib/ffi/dynamic_library.dart#L12-L16)
-the front end records the native declaration as well as the symbol name.
-If every open denotes the process and every lookup names the matching
-allocator or deallocator, the [driver](pub/dartc_driver/lib/src/foreign.dart)
-can bind the addresses locally. A checked `lookupFunction` can give the
-address a [pointee type](src/sdk/std/lib/ffi/ffi.dart#L40-L43). The native
-and Dart signatures must agree, and the allocation still takes
-[`Size`](src/sdk/std/lib/ffi/c_type.dart#L539-L575). The finalizer has its
-own `Pointer<Void>` contract. Each handle keeps its own open bit, shared
-by its aliases. Once a lookup has a local definition, calls to that
-address use the same word ABI directly. A named library may supply its
-own functions with those same names. Any named open or arbitrary lookup
-keeps the host's symbol resolution and allocator pair together.
-
-When a closed command uses both allocation and release, one 64-bit
-occupancy word can describe a minimum Linux page of storage in 64-byte
-slots. Only the owner can reach them, including through a native
-finalizer. A set bit means the slot is live. For a non-full word `w`,
-`w | (w + 1)` sets just its lowest clear bit. The trailing zero count of
-`~w` gives the slot index. Release clears that bit. The storage is
-zero-filled by the kernel and carries no bytes in the file. Align its
-start to 16 bytes after the word. A larger request or a full word uses
-a separate mapping with its extent immediately before the result.
-The [recursive caller](test/collection/slots.dart) keeps both kinds
-live at once and reads the first and last byte of each before release.
-
 An executable without imports is a position-independent ELF image with
 neither `PT_INTERP` nor a dynamic table. The
 [startup sequence](pub/dartc_linux/lib/src/standalone.dart) obtains the
@@ -1017,7 +991,6 @@ and [compound assignment](https://github.com/dart-lang/language/blob/6a254a68b6e
 evaluate the receiver and index once, before the right operand.
 [Library lookup and close](src/sdk/std/lib/ffi/dynamic_library.dart#L50-L130)
 and native memory operations stay in source order on the caller thread.
-Local lookups with literal names are supported in closed executables.
 On Linux [glibc 2.34](https://sourceware.org/pipermail/libc-alpha/2021-July/129356.html)
 supplies the loader functions in libc. The ELF writer matches unresolved
 C function and data references against [the target's ABI lists](pub/dartc_linux/lib/src/providers.dart)
@@ -1031,13 +1004,12 @@ A [process handle](https://man7.org/linux/man-pages/man3/dlopen.3.html)
 searches the symbols already visible to the process.
 
 [Two opens of one file](src/sdk/std/lib/ffi/dynamic_library.dart#L25-L35)
-may share an OS handle. Each bound library has its own frame slot.
-Closing it clears the slot for all its aliases before any loader call.
-A later lookup through that object fails even if another open keeps the
-image resident. Previously returned addresses still depend on the OS.
-An exported library cannot depend on the command's loader and error
-services. The command reports use of a closed library as a
-[StateError](src/sdk/std/lib/core/errors.dart#L607-L619) and a missing
+may share an OS handle. The [library](pub/dartc_libraries/lib/ffi/dynamic_library.dart)
+that a program opened is an object shared by its aliases, and closing it
+clears the handle there before the loader is called. A later lookup through
+that object fails even if another open keeps the image resident. Previously
+returned addresses still depend on the OS. The object reports its use after
+that as a [StateError](src/sdk/std/lib/core/errors.dart#L607-L619) and a missing
 library or symbol as an [ArgumentError](src/sdk/std/lib/core/errors.dart#L146-L163).
 These error types are compiler choices. The [first matching clause](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19254-L19286)
 handles it. A handler for ArgumentError also covers its subtype

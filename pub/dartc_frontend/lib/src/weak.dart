@@ -10,7 +10,7 @@ enum _Observer(final String name, final int size) {
   WeakFields get weak => switch (this) {
     slot => .reference(0),
     pair => .property(0, 1),
-    release => resourceFields,
+    release => .attachment(target: 0, callback: 1, token: 2, charge: 3),
   };
 
   static _Observer? of(Element? element) =>

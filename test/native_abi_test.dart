@@ -129,9 +129,13 @@ void main() {
       '-o',
       output,
     ]);
-    expect(result.code, 1);
-    expect(result.errors, contains('retained.dart:15:21: Not supported yet: '));
-    expect(File(output).existsSync(), isFalse);
+    expect(result.code, 0, reason: result.errors);
+    await _fixture(work);
+    expect(await runTestProgram(output, workingDirectory: work), (
+      exitCode: 0,
+      stdout: '0\n1\n2\n',
+      stderr: '',
+    ));
   });
 
   test(

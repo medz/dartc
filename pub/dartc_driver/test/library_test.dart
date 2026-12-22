@@ -12,7 +12,7 @@ import 'dart:ffi';
 
 typedef Sum = Int64 Function(Int64, Int64);
 typedef Same = Uint32 Function(Uint32);
-typedef Evaluate = Void Function(Int64, Pointer<Int64>);
+typedef Evaluate = Void Function(Int64);
 
 int add(int x, int y) => _clamp(x + y);
 
@@ -20,12 +20,12 @@ int _clamp(int sum) => sum < 0 ? 0 : sum;
 
 int same(int x) => x;
 
-void evaluate(int delta, Pointer<Int64> result) {
-  unawaited(_run(delta, result));
+void evaluate(int delta) {
+  unawaited(_run(delta));
 }
 
-Future<void> _run(int delta, Pointer<Int64> result) async {
-  result.value = await Future<int>.value(delta);
+Future<void> _run(int delta) async {
+  await Future<int>.value(delta);
 }
 
 typedef Unary = Int64 Function(Int64);
@@ -95,13 +95,10 @@ void main() {
     expect(refused.position, (path: path, line: 24, column: 10));
   });
 
-  test('a pointer entry reports the first unsupported expression', () async {
+  test('an entry reports the first unsupported expression', () async {
     expect((await refusal([])).reason, 'a library without C entries');
     final refused = await refusal([exports['evaluate']!]);
-    expect(
-      refused.reason,
-      'calling unawaited: `unawaited(_run(delta, result))`',
-    );
+    expect(refused.reason, 'calling unawaited: `unawaited(_run(delta))`');
     expect(refused.position, (path: path, line: 15, column: 3));
   });
 }

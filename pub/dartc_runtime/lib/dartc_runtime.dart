@@ -96,7 +96,6 @@ const libraryServices = {
   enterKernel: 7,
   registerResource: 1,
   accountExternal: 1,
-  settleResources: 3,
   nativeAllocate: 1,
   nativeFree: 1,
   openLibrary: 2,

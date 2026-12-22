@@ -44,10 +44,6 @@ extension on LibraryMir {
     }
     if (_objects.elements.contains(type.element)) {
       if (_admitsText(type)) return _Value.managed;
-      final base = type.element.supertype;
-      if (!nullable && (_ffi(base, 'Struct') || _ffi(base, 'Union'))) {
-        return _Value.aggregate;
-      }
       return _objects.declared(type);
     }
     if (_isPrimitive(type.element)) {
@@ -62,7 +58,7 @@ extension on LibraryMir {
       final memory = _MemoryType.named(type.element.name);
       return memory == null ? null : _Memory(memory, nullable: nullable);
     }
-    return nullable ? null : _libraryKind(type);
+    return null;
   }
 
   /// Whether a String is a value of the class type [type], as of Pattern.
@@ -71,16 +67,6 @@ extension on LibraryMir {
       type.element.library.typeProvider.stringType.element.allSupertypes.any(
         (t) => t.element == type.element,
       );
-
-  _Kind? _libraryKind(InterfaceType type) {
-    if (_ffi(type, 'Pointer')) {
-      return _nativeCallback(type.typeArguments.single)
-          ? _Value.nativeCallback
-          : _Value.nativeAddress;
-    }
-    if (_ffi(type, 'DynamicLibrary')) return _Value.nativeLibrary;
-    return null;
-  }
 
   _Kind? _recordKind(RecordType type) {
     final fields = <_Kind>[];
@@ -100,24 +86,11 @@ extension on LibraryMir {
     );
   }
 
-  _Kind _functionType(FunctionType type) {
-    if (type case FunctionType(
-      typeParameters: [],
-      nullabilitySuffix: .none,
-      returnType: final result,
-      formalParameters: [
-        FormalParameterElement(isRequiredPositional: true, type: final arg),
-      ],
-    )) {
-      if (_voidPointer(result) && _int(arg)) return _Value.allocate;
-      if (result is VoidType && _voidPointer(arg)) return _Value.free;
-    }
-    return _Functions(
-      const [],
-      type: _plainType(type),
-      nullable: type.nullabilitySuffix != .none,
-    );
-  }
+  _Kind _functionType(FunctionType type) => _Functions(
+    const [],
+    type: _plainType(type),
+    nullable: type.nullabilitySuffix != .none,
+  );
 
   DartType _plainType(DartType type) =>
       units.first.declaredFragment!.element.typeSystem.promoteToNonNull(type);
@@ -171,7 +144,7 @@ extension on LibraryMir {
   };
 
   /// The word or words a field holds. A library has no general words, text
-  /// or lists, so its objects hold ints and other objects.
+  /// or lists, so its objects hold ints, memory and other objects.
   _Kind? _fieldKind(DartType type, {required bool late}) {
     final kind = _fieldValue(type);
     return late && kind != null ? _Late(kind) : kind;
@@ -179,10 +152,12 @@ extension on LibraryMir {
 
   _Kind? _fieldValue(DartType type) {
     final kind = _declared(type);
-    if (kind == _Value.integer || kind is _Instances) return kind;
+    if (kind == _Value.integer || kind is _Instances || kind is _Memory) {
+      return kind;
+    }
     return entry != null &&
             kind != null &&
-            (_isHidden(kind) || _isAddress(kind) || _representable(kind))
+            (_isHidden(kind) || _representable(kind))
         ? kind
         : null;
   }
@@ -235,7 +210,11 @@ extension on LibraryMir {
   List<_Kind>? _entryKinds(ExecutableElement e) {
     final kinds = <_Kind>[];
     for (final p in e.formalParameters) {
-      final kind = _isArguments(p.type) ? _Value.arguments : _declared(p.type);
+      final kind = _isArguments(p.type)
+          ? _Value.arguments
+          : _isForeignObject(p.type)
+          ? _Value.address
+          : _declared(p.type);
       if (kind == null || _specializes(kind)) return null;
       kinds.add(kind);
     }

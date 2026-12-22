@@ -28,32 +28,17 @@ extension on _Builder {
             );
     }
     final type = node.function.staticType!;
-    switch (function.kind) {
-      case final _ForeignFunction kind:
-        return _invokeForeign(
-          node,
-          function.word,
-          kind.prototype,
-          _foreignArguments(type as FunctionType, node.argumentList),
-        );
-      case _Value.allocate || _Value.free:
-        final dart = type as FunctionType;
-        final args = _foreignArguments(dart, node.argumentList);
-        final result = _define(Invoke(function.word, args));
-        return function.kind == _Value.free
-            ? _null
-            : .of(_Value.nativeAddress, result);
-      default:
-        final args = _arguments(node.argumentList);
-        return type is FunctionType
-            ? _callFunction(
-                function,
-                args,
-                node.staticType!,
-                types: node.typeArgumentTypes ?? const [],
-              )
-            : _callValue(function, args, node.typeArgumentTypes);
-    }
+    return _lent(() {
+      final args = _arguments(node.argumentList);
+      return type is FunctionType
+          ? _callFunction(
+              function,
+              args,
+              node.staticType!,
+              types: node.typeArgumentTypes ?? const [],
+            )
+          : _callValue(function, args, node.typeArgumentTypes);
+    });
   }
 
   /// Actual indices in formal parameter order. A missing optional
@@ -256,6 +241,9 @@ extension on _Builder {
     List<_Argument> args,
     bool dynamicCall,
   ) {
+    if (_isForeign(target.element) && target.element.isExternal) {
+      return _callPointer(target, self!.word, args, dynamicCall);
+    }
     if (!sources._supports(target)) throw const _OutsideSlice();
     final bound = _bindArguments(target, args, dynamicCall: dynamicCall);
     return target.element is ConstructorElement
@@ -311,11 +299,6 @@ extension on _Builder {
     ArgumentList list, [
     List<DartType>? types,
   ]) {
-    if (executable && target.isExternal) {
-      if (sources.foreign?.binding(target, list) case final binding?) {
-        return _boundCall(target, list, binding);
-      }
-    }
     if (target.library.isDartCore) {
       switch (target.name) {
         case 'print' when executable && !sources._redirectsPrint:
@@ -334,9 +317,19 @@ extension on _Builder {
         for (final a in _arguments(list)) a.value,
       ]);
     }
-    final routine = _Routine(target.baseElement, [
+    final given = [
       for (final t in types ?? const <DartType>[]) scope.resolve(t),
-    ]);
+    ];
+    if (target.isExternal && _isForeign(target)) {
+      return _foreignCall(target, given, list);
+    }
+    if (_isNative(target)) {
+      return _lent(
+        () =>
+            _callExternal(target, [for (final a in _arguments(list)) a.value]),
+      );
+    }
+    final routine = _Routine(target.baseElement, given);
     if (!sources._supports(routine)) throw const _OutsideSlice();
     return _staticCall(routine, _bindArguments(routine, _arguments(list)));
   }
@@ -344,23 +337,10 @@ extension on _Builder {
   /// [An external function that has no body](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2816-L2821)
   /// throws. Only the libraries and C can give one.
   void _connect(ExecutableElement target) {
-    final (external, metadata) = switch (target) {
-      PropertyAccessorElement(
-        isOriginVariable: true,
-        variable: FieldElement(:final isExternal, :final metadata) ||
-            TopLevelVariableElement(:final isExternal, :final metadata),
-      ) =>
-        (isExternal, metadata),
-      _ => (target.isExternal, target.metadata),
-    };
-    if (!external || _isPrimitive(target)) return;
-    if (!executable ||
-        target.library.isInSdk ||
-        metadata.annotations.any(
-          (a) => _ffi(a.computeConstantValue()?.type, 'Native'),
-        )) {
-      throw const _OutsideSlice();
+    if (!_isExternal(target) || _isPrimitive(target) || _isNative(target)) {
+      return;
     }
+    if (!executable || target.library.isInSdk) throw const _OutsideSlice();
     _absentMember();
   }
 

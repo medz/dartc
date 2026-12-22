@@ -34,11 +34,10 @@ ByteBuffer _externalBuffer(
   Pointer<Void>? token,
 ) {
   if (length < 0) throw RangeError.range(length, 0, null, 'length');
-  final bytes = Bytes.at(address, length);
-  if (finalizer != null) {
-    Release(bytes, finalizer.address, token?.address ?? address, length);
-  }
-  return bufferOf(bytes);
+  if (finalizer == null) return bufferOf(.at(address, length));
+  final owner = Object();
+  Release(owner, finalizer.address, token?.address ?? address, length);
+  return bufferOf(.at(address, length, owner));
 }
 
 extension PointerPointer<T extends NativeType> on Pointer<Pointer<T>> {

@@ -66,7 +66,6 @@ extension on _Builder {
     if (setter is VariableElement && _locals.containsKey(_shared(setter))) {
       return _variablePlace(setter);
     }
-    if (_nativePlace(target, setter) case final place?) return place;
     if (target is IndexExpression) return _elementPlace(target, node);
     final (source, member) = _selection(target);
     if (setter is SetterElement && _ownerless(setter)) {

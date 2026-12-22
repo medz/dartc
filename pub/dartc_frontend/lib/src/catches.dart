@@ -12,7 +12,6 @@ enum _Failure(final String type, final String text, [final String? message]) {
   ),
   assertion('AssertionError', 'Assertion failed'),
   noMatch('StateError', 'Bad state: No pattern matches', 'No pattern matches'),
-  closed('StateError', 'Bad state: Library is closed', 'Library is closed'),
   range('RangeError', 'RangeError: Index out of range', 'Index out of range'),
   unresolved(
     'ArgumentError',
