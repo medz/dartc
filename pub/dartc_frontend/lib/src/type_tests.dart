@@ -152,6 +152,17 @@ extension on _Builder {
     if (type is! InterfaceType && type is! NeverType) {
       throw const _OutsideSlice();
     }
+    // [FutureOr](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21931-L21957)
+    if (type.isDartAsyncFutureOr) {
+      final own = (type as InterfaceType).typeArguments.single;
+      final self = _Typed.of(_Value.managed, value);
+      return [
+        // Its null can be its own.
+        _isOneOf(value, type, const []),
+        _hasType(self, own),
+        _hasType(self, library.typeProvider.futureType(own)),
+      ].reduce((a, b) => _define(IntOr(a, b)));
+    }
     if (type is! InterfaceType ||
         !type.isDartCoreRecord && !objects.isOpen(type.element)) {
       return _isOneOf(value, type, objects.declared(type)?.classes ?? const []);

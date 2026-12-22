@@ -178,18 +178,18 @@ final class LibraryMir(
   Declaration _instance(_Routine routine, List<_Kind> types) {
     final id = routine.declaration, offset = routine.offset;
     // A general word in any position names every word, which cannot agree
-    // with a name of the specialized positions alone.
-    if (types.contains(_Value.managed)) {
+    // with a name of the specialized positions alone. The body of a
+    // constructor takes only the parameters that it names.
+    if (routine.isBody || types.contains(_Value.managed)) {
       final keys = types.map((t) => t.key).join(',');
       return (library: id.library, name: '${id.name}<$keys>');
     }
     final facts = [
       if (offset != 0) types.first.key,
-      if (!routine.isBody)
-        for (final (i, p) in routine.element.formalParameters.indexed)
-          if (_specializes(_declared(routine.typeOf(p))!) &&
-              types[i + offset] != _Value.stringList)
-            types[i + offset].key,
+      for (final (i, p) in routine.element.formalParameters.indexed)
+        if (_specializes(_declared(routine.typeOf(p))!) &&
+            types[i + offset] != _Value.stringList)
+          types[i + offset].key,
     ];
     return facts.isEmpty
         ? id
