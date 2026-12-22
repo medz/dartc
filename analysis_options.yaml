@@ -15,6 +15,9 @@ analyzer:
     # The parts of it that the Dart VM can load, and their tests.
     - pub/dartc_libraries/test/support/core.dart
     - pub/dartc_libraries/test/vm/core/**
+  errors:
+    # The analyzer knows types such as FutureOr by the name of their library.
+    unnecessary_library_name: ignore
 
 linter:
   rules:
