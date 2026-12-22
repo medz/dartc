@@ -16,7 +16,7 @@ Map<String, String> _describe(String name, Element element) =>
       InterfaceElement() => {
         name: _header(element),
         for (final constructor in element.constructors)
-          if (constructor.isPublic)
+          if (constructor.isPublic && _isVisible(constructor, element))
             '$name.${constructor.name}':
                 '${constructor.isConst ? 'const ' : ''}'
                 '${constructor.isFactory ? 'factory ' : ''}'
@@ -55,6 +55,12 @@ Map<String, String> _members(String name, List<ExecutableElement> members) => {
 bool _isPublic(Element element) =>
     element.isPublic && element.library?.uri.toString() != 'dart:_internal';
 
+/// Whether a program can call [constructor]. Nothing outside its library can
+/// extend a final class, so that an abstract one cannot be constructed.
+bool _isVisible(ConstructorElement constructor, InterfaceElement owner) =>
+    constructor.isFactory ||
+    !(owner is ClassElement && owner.isAbstract && owner.isFinal);
+
 String _header(InterfaceElement element) {
   // A private supertype is not a promise, so the public ones that it brings
   // stand for it.
@@ -64,7 +70,7 @@ String _header(InterfaceElement element) {
   }.toList()..sort();
   final modifiers = [
     if (element is ClassElement) ...[
-      if (element.isAbstract) 'abstract',
+      if (element.isAbstract && !element.isFinal) 'abstract',
       if (element.isBase) 'base',
       if (element.isInterface) 'interface',
       if (element.isFinal) 'final',

@@ -34,6 +34,9 @@ final class Storage<E> {
 final class Bytes {
   external factory(int length);
 
+  /// The [length] bytes at [address], which nobody else moves or frees.
+  external factory at(int address, int length);
+
   external int get length;
 
   external int getInt8(int offset);
