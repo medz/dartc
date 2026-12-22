@@ -188,7 +188,7 @@ MirFunction _pruneIntegerBranches(MirFunction body) {
           : BasicBlock(block.id, block.parameters, block.definitions, end),
     );
   }
-  return changed ? body.withBlocks(pruneUnusedTests(blocks)) : body;
+  return changed ? body.withBlocks(pruneScalars(blocks)) : body;
 }
 
 int? _integerValue(MirOp op, int? Function(ValueId) read) => switch (op) {

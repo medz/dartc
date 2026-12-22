@@ -72,6 +72,7 @@ base class RegisterAllocation(
       bufferBytes != 0;
 
   final _uses = <ValueId, int>{};
+  late var _nextBlock = function.blockLimit;
   final _start = <BlockId, int>{}, _end = <BlockId, int>{};
   final _origin = <ValueId, BlockId>{};
   final _intervals = <ValueId, (int, int)>{};

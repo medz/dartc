@@ -74,7 +74,7 @@ MirFunction _nonNullPaths(
     }
     blocks.add(BasicBlock(b.id, b.parameters, defs, end, cold: b.cold));
   }
-  final live = pruneUnusedTests(_reachable(blocks).toList());
+  final live = pruneScalars(_reachable(blocks).toList());
   final joined = body.withBlocks(_joinBlocks(live, aliases));
   final reads = _KnownReads(joined);
   aliases.addAll(reads.aliases);

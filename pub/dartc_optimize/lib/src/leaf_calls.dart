@@ -17,6 +17,9 @@ final class LeafInliner(
 }) {
   final _leaves = <Declaration, _Leaf?>{};
 
+  /// How many optimized functions have each shape with a loop.
+  final _shapes = <String, int>{};
+
   late final _uses = _callCounts();
 
   Map<Declaration, int> _callCounts() {
@@ -43,6 +46,9 @@ final class LeafInliner(
     final id = body.declaration, old = _bodies[id]!;
     _bodies[id] = body;
     _leaves.remove(id);
+    if (_Leaf(body) case _Leaf(loops: true, :final shape)) {
+      _shapes[shape] = (_shapes[shape] ?? 0) + 1;
+    }
     if (identical(old, body)) return;
     for (final target in _calls(body)) {
       _uses[target] = (_uses[target] ?? 0) + 1;
@@ -149,13 +155,13 @@ final class LeafInliner(
   }
 
   /// Whether the call to [callee] is the only way into it, so that inlining
-  /// moves the body and saves the call. A loop makes up for its own call and
-  /// can run on other threads as a function.
+  /// moves the body and saves the call. A loop can run on other threads as a
+  /// function, and the linker keeps one copy of functions that are equal.
   bool _movable(StaticCall call, _Leaf callee) =>
       _uses[call.target] == 1 &&
       !roots.contains(call.target) &&
       !call.signature.carriesRecords &&
-      !callee.loops;
+      !(callee.loops && (plansThreads || (_shapes[callee.shape] ?? 0) > 1));
 
   /// Inlines bodies that take no more room than the call, or that no other
   /// call needs.
@@ -356,6 +362,26 @@ final class _Leaf(final MirFunction body) {
   late final loops = body.blocks.any(
     (b) => b.end.edges.any((e) => e.block.index <= b.id.index),
   );
+
+  /// The same for all bodies that could give equal code, whatever numbers
+  /// their values and blocks have.
+  late final shape = () {
+    final values = <ValueId, int>{}, blocks = <BlockId, int>{};
+    int number(ValueId v) => values.putIfAbsent(v, () => values.length);
+    int label(BlockId b) => blocks.putIfAbsent(b, () => blocks.length);
+    final text = StringBuffer();
+    for (final b in body.blocks) {
+      text.write('\n${label(b.id)}${b.parameters.map(number)}');
+      for (final (id, op) in b.definitions) {
+        final literal = op is IntLiteral ? op.value : '';
+        text.write('${number(id)}=${op.runtimeType}$literal');
+        text.write('${op.inputs.map(number)}${op.callees}');
+      }
+      text.write('${b.end.inputs.map(number)}');
+      text.write('${b.end.edges.map((e) => label(e.block))}');
+    }
+    return '$text';
+  }();
 
   // Each definition and each control transfer contributes one unit of MIR.
   late final cost = body.blocks.fold(

@@ -89,11 +89,14 @@ extension on _Lowering {
 Map<Declaration, MirFunction> decimalOutputs(Iterable<MirFunction> bodies) {
   final output = <Declaration, MirFunction>{};
   for (final body in bodies) {
-    final digits = <ValueId, ValueId>{};
-    var writes = false;
+    final digits = <ValueId, ValueId>{}, homes = <ValueId, BlockId>{};
+    var writes = false, apart = false, repeats = false;
     for (final b in body.blocks) {
       for (final (id, op) in b.definitions) {
-        if (op is IntToString) digits[id] = op.value;
+        if (op is IntToString) {
+          digits[id] = op.value;
+          homes[id] = b.id;
+        }
         if (op case StaticCall(target: consoleLine)) writes = true;
         if (op case FunctionReference(target: consoleLine)) return const {};
       }
@@ -108,6 +111,7 @@ Map<Declaration, MirFunction> decimalOutputs(Iterable<MirFunction> bodies) {
         if (op case StaticCall(target: consoleLine, :final arguments)) {
           final text = arguments.single;
           if (!remaining.remove(text)) return const {};
+          apart |= homes[text] != b.id;
           defs.add((id, StaticCall(decimalLine, [digits[text]!])));
         } else {
           if (op.inputs.any(digits.containsKey)) return const {};
@@ -122,15 +126,13 @@ Map<Declaration, MirFunction> decimalOutputs(Iterable<MirFunction> bodies) {
         return const {};
       }
       for (final edge in b.end.edges) {
-        // A loop might execute the writer more often than the conversion.
-        if (edge.block.index <= b.id.index ||
-            edge.arguments.any(digits.containsKey)) {
-          return const {};
-        }
+        if (edge.arguments.any(digits.containsKey)) return const {};
+        repeats |= edge.block.index <= b.id.index;
       }
       blocks.add(BasicBlock(b.id, b.parameters, defs, b.end, cold: b.cold));
     }
-    if (remaining.isNotEmpty) return const {};
+    // A loop might execute a writer more often than its conversion.
+    if (remaining.isNotEmpty || apart && repeats) return const {};
     output[body.declaration] = body.withBlocks(blocks);
   }
   return output;

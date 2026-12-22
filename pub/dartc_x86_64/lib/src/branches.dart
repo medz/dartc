@@ -119,7 +119,7 @@ Set<ValueId> _guardedScans(LirFunction function) {
 }
 
 extension on _Emitter {
-  Fragment _finish(String symbol, List<BasicBlock<WordOp>> blocks) {
+  Fragment _finish(String symbol) {
     final length = a.offset;
     for (final (label, edge) in _landings) {
       a.bind(label);

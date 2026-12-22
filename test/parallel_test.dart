@@ -402,11 +402,13 @@ void main() {
     test(
       'dependencies and observable effects keep their order in $name',
       () async {
-        final source = 'test/parallel/$name.dart';
-        final before = await build(source);
-        final after = await build(source, options: parallel);
-        expect(File(after).readAsBytesSync(), File(before).readAsBytesSync());
-        await observe(after, output, serial: true);
+        for (final (options, _) in policies) {
+          final program = await build(
+            'test/parallel/$name.dart',
+            options: options,
+          );
+          await observe(program, output, serial: true);
+        }
       },
     );
   }

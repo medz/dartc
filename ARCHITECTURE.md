@@ -596,8 +596,9 @@ Other calls retain exclusive access throughout their observable work.
 Name resolution respects Dart libraries and their `part` files. Once a
 direct call has a resolved target, `dartc_optimize` uses the available MIR
 body for inlining. It handles callees first. A call goes when the body takes
-no more room than the call, or when no other call needs a body without a
-loop. The same rules apply to an imported constructor and a local one. A declaration with only an interface
+no more room than the call, or when no other call needs the body. A loop
+stays a function where threads could run it or another function is equal to
+it, since the linker keeps one copy of those. The same rules apply to an imported constructor and a local one. A declaration with only an interface
 cannot be inlined. Native exports keep their ABI, and calls with an open set
 of targets keep their dispatch semantics. [Dart libraries and parts](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20871-L20883)
 
@@ -636,6 +637,11 @@ compares the loaded link with the address before the current one and
 continues without waiting for the load. The cold edge passes the trip's
 values on, so none of them stays live past its block and the sum keeps one
 register.
+
+[Each pure word](pub/dartc_optimize/lib/src/values.dart) is computed once on
+the paths that repeat it. Literals and the branches already taken decide
+what follows from them at compile time. A comparison of an earlier block is
+made again where its result is needed, because a branch keeps only flags.
 
 A field, class tag or array element that nothing has changed since it was
 last [read or stored](pub/dartc_optimize/lib/src/loads.dart) keeps its value.

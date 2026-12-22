@@ -36,9 +36,8 @@ final class _Emitter(
   );
   late final _nonzeroScans = _guardedScans(function);
   late final relative = _relativeBases();
-  late final labels = {
-    for (final block in function.blocks) block.id: CodeLabel(),
-  };
+  late final blocks = alloc.layout();
+  late final labels = {for (final block in blocks) block.id: CodeLabel()};
   late final bytes =
       (8 * (alloc.saved.length + alloc.slots) + alloc.bufferBytes + 15) & -16;
   late final localBytes = bytes - 8 * alloc.saved.length;
@@ -52,7 +51,6 @@ final class _Emitter(
 
   Fragment emit(String symbol) {
     _enter();
-    final blocks = alloc.layout();
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
       _zero = null;
@@ -123,7 +121,7 @@ final class _Emitter(
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id, comparison);
     }
-    return _finish(symbol, blocks);
+    return _finish(symbol);
   }
 
   Memory get _incoming =>

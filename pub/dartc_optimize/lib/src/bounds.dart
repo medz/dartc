@@ -213,19 +213,16 @@ MirFunction _simplifyIndexChecks(MirFunction f) {
       else
         b,
   ]).toList();
-  return f.withBlocks(pruneUnusedTests(live));
+  return f.withBlocks(pruneScalars(live));
 }
 
-/// Drop unused literal and test chains. Returns, branches and arguments
+/// Drop scalars that nothing uses. Returns, branches and arguments
 /// on every outgoing edge are uses, including those on back edges.
-List<BasicBlock<MirOp>> pruneUnusedTests(List<BasicBlock<MirOp>> blocks) {
+List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
   final tests = <ValueId, MirOp>{}, pending = <ValueId>[];
   for (final b in blocks) {
     for (final (v, op) in b.definitions) {
-      if (op is IntLiteral ||
-          op is WordEquals ||
-          op is IntLess ||
-          op is IntBelow) {
+      if (op is ScalarOp) {
         tests[v] = op;
       } else {
         pending.addAll(op.inputs);

@@ -47,7 +47,7 @@ Map<Declaration, MirFunction> scopeCallbacks(
       BasicBlock(b.id, b.parameters, definitions, b.end, cold: b.cold),
     );
   }
-  return {...bodies, root: main.withBlocks(pruneUnusedTests(blocks))};
+  return {...bodies, root: main.withBlocks(pruneScalars(blocks))};
 }
 
 /// The entry runs once. A private target lives through the unique
