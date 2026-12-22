@@ -47,7 +47,16 @@ extension on _Builder {
         type: type,
       );
     }
-    if (_numbers(left.kind) != null) return _arithmetic(op, left, right);
+    if (_numbers(left.kind) case final numbers?) {
+      if (left.kind is _Numbers) {
+        return _perNumber(
+          left,
+          numbers,
+          (single) => _operate(method, op, single, right),
+        );
+      }
+      return _numberOperator(op, left, right);
+    }
     if (left.kind == _Value.boolean && right.kind == _Value.boolean) {
       return _boolean(
         _define(switch (op) {
@@ -61,6 +70,16 @@ extension on _Builder {
       return _concatenate([left.word, right.word]);
     }
     return _operatorCall(method, op, left, [right]);
+  }
+
+  /// What [left], an int or a double, does with [right], which can be dynamic.
+  /// Only an int has the operators on bits.
+  _Typed _numberOperator(String op, _Typed left, _Typed right) {
+    final provider = library.typeProvider;
+    final bits = const {'&', '|', '^', '<<', '>>', '>>>'}.contains(op);
+    if (bits && left.kind == _Value.floating) _absentMember();
+    final type = bits ? provider.intType : provider.numType;
+    return _arithmetic(op, left, _checked(type, right));
   }
 
   /// Calls the operator [name], which [method] declares unless [self] is

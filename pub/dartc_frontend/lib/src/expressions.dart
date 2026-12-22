@@ -271,7 +271,8 @@ extension on _Builder {
         case PrefixExpression(:final operand, :final operator)
             when operator.lexeme == '++' || operator.lexeme == '--':
           node = operand;
-        case FunctionExpressionInvocation(:final function):
+        case FunctionExpressionInvocation(:final function) ||
+            ast.FunctionReference(:final function):
           node = function;
         default:
           return first;

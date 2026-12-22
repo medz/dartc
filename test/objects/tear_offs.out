@@ -35,3 +35,6 @@ NSM
 TE
 abc
 true
+[true, false, false]
+1
+null

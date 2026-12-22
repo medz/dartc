@@ -105,4 +105,9 @@ void main() {
   }
   print(Function.apply(id, args.sublist(2, 3)));
   print(Function.apply(C.n, args.sublist(0, 1)) is C<dynamic>);
+
+  // The language's own functions are objects too.
+  const same = identical;
+  print([same(2, 2), same(2, 2.5), same('a', null)]);
+  [1, null].forEach(print);
 }
