@@ -126,7 +126,7 @@ extension on _Builder {
     final cls = (iterator.kind as _Instances).classes.single;
     final current = _fieldNamed(cls, '_current');
     _writeField(iterator.word, current, _as(value, current.kind));
-    _define(Suspend(_literal(1)));
+    _define(Suspend(_literal(1), toOne: true));
   }
 
   /// Runs what the program scheduled, if anything in it can.

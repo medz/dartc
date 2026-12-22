@@ -117,6 +117,12 @@ final class _Split(final MirFunction body, final int classTag) {
 
   bool get suspends => _resumptions.isNotEmpty;
 
+  /// The last parameter, if every resumer passes the same for it.
+  late final ValueId? _resumer =
+      _ops.values.any((op) => op is Suspend && op.toOne)
+      ? body.parameters.last
+      : null;
+
   ValueId get _value => ValueId(_nextValue++);
   BlockId get _label => BlockId(_nextBlock++);
 
@@ -176,7 +182,11 @@ final class _Split(final MirFunction body, final int classTag) {
   void _flow() {
     final made = {
       for (final b in _blocks)
-        b.id: {...b.parameters, for (final (id, _) in b.definitions) id},
+        b.id: {
+          ...b.parameters,
+          for (final (id, _) in b.definitions) id,
+          ?_resumer,
+        },
     };
     final after = {for (final r in _resumptions) r.from: r};
     for (final b in _blocks) {
@@ -282,6 +292,7 @@ final class _Resumer(final _Split split) {
   final _aliases = <ValueId, ValueId>{};
 
   MirFunction build() {
+    if (split._resumer case final resumer?) _aliases[resumer] = _passed;
     for (final r in split._resumptions) {
       _aliases[r.passed] = _passed;
       _read(r);

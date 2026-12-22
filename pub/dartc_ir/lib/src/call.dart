@@ -14,7 +14,7 @@ sealed class FunctionOp() extends MirOp {
       signature: o.signature,
     ),
     Activate o => Activate(o.target, o.arguments.map(use), o.classTag),
-    Suspend o => Suspend(use(o.value)),
+    Suspend o => Suspend(use(o.value), toOne: o.toOne),
     StaticCall o => StaticCall(
       o.target,
       o.arguments.map(use),
@@ -85,8 +85,10 @@ final class Activate(
 }
 
 /// Returns [value] to whoever resumed this activation. The next one to do so
-/// passes the reference that is the result here, where the body goes on.
-final class Suspend(final ValueId value) extends FunctionOp;
+/// passes the reference that is the result here, where the body goes on. In a
+/// body that suspends [toOne], everyone passes what the last parameter is.
+final class Suspend(final ValueId value, {final bool toOne = false})
+    extends FunctionOp;
 
 /// Calls a top-level function with positional arguments.
 final class StaticCall(

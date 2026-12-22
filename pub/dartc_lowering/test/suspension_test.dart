@@ -97,6 +97,8 @@ void main() {
     expect(references, hasLength(1));
   });
 
+  test('a body with one resumer keeps nothing for it', _oneResumer);
+
   test('a body that never suspends starts anew each time', () {
     final (:body, :maker, :references) = _split([
       BasicBlock(
@@ -110,4 +112,24 @@ void main() {
     expect(_all<WriteField>(maker), hasLength(2));
     expect(references, isEmpty);
   });
+}
+
+void _oneResumer() {
+  for (final toOne in [false, true]) {
+    final (:body, maker: _, :references) = _split([
+      BasicBlock(
+        _b(0),
+        [_v(0), _v(1)],
+        [
+          (_v(2), Suspend(_v(0), toOne: toOne)),
+          (_v(3), WriteField(_v(1), 0, _v(0), reference: false)),
+        ],
+        Return(_v(0)),
+      ),
+    ]);
+    expect(references, hasLength(toOne ? 0 : 1));
+    final written = _all<WriteField>(body).last.receiver;
+    final passed = body.blocks.first.parameters.last;
+    expect(written == passed, toOne);
+  }
 }
