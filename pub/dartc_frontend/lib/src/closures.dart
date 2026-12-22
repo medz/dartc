@@ -18,6 +18,13 @@ Element _localOwner(LocalFunctionElement local) {
   throw const _OutsideSlice();
 }
 
+/// The function that declares [v]. A variable in the initializer of another one
+/// is enclosed by that.
+Element? _declarerOf(VariableElement v) => switch (v.enclosingElement) {
+  final LocalVariableElement outer => _declarerOf(outer),
+  final owner => owner,
+};
+
 /// What owns the outermost source around [e].
 Element _rootOf(Element e) =>
     e is LocalFunctionElement ? _rootOf(_localOwner(e)) : e;
@@ -344,7 +351,7 @@ final class _CapturePlan(final Element root, final _Closures closures)
         if (_ffi(e.type, 'NativeCallable')) return;
         final v = _shared(e) as VariableElement;
         if (lateInitializers.containsKey(v)) _lateReads.add((v, node.offset));
-        _use(v, v.enclosingElement);
+        _use(v, _declarerOf(v));
       case final e? when _isOfThis(e, node):
         _useThis();
       default:
@@ -363,7 +370,7 @@ final class _CapturePlan(final Element root, final _Closures closures)
     if (variable is LocalElement && variable is VariableElement) {
       final v = _shared(variable) as VariableElement;
       (writes[v] ??= []).add(node.offset);
-      _use(v, v.enclosingElement);
+      _use(v, _declarerOf(v));
     } else if (node
         case AssignmentExpression(leftHandSide: Identifier name) ||
             PrefixExpression(operand: Identifier name) ||
@@ -452,7 +459,7 @@ final class _InitializerNames(final _CapturePlan plan)
       case final LocalFunctionElement f:
         plan._use(f, _localOwner(f));
       case final VariableElement v when v is LocalElement:
-        plan._use(_shared(v), v.enclosingElement);
+        plan._use(_shared(v), _declarerOf(v));
       case final e? when _isOfThis(e, node):
         plan._useThis();
     }

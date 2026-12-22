@@ -504,7 +504,7 @@ uses integer values and double bits, including zero signs and NaN payloads.
 [Constants](pub/dartc_frontend/lib/src/constants.dart) intern children before
 parents and address them by relocation. A shared child needs one visit
 even when many paths through the constant graph lead to it. [Record identity](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L773-L782)
-allows a negative answer even with matching fields. Both operands still run.
+asks for the same shape and identical fields, so a record needs no object.
 
 [String](src/sdk/std/lib/core/string.dart#L7-L35) contains immutable UTF-16
 code units. A [String object](pub/dartc_runtime/lib/src/strings.dart)

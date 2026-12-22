@@ -170,4 +170,13 @@ void main(List<String> args) {
   };
   both();
   print('${both()} $d $maybe');
+
+  // Each variable of a collection belongs to the function that builds it.
+  final limits = [2, 3];
+  List<int Function()> readers() => [
+    for (final limit in limits)
+      for (var i = 0; i < limit; i++)
+        if ((i, limit) case (final x, final y) when x.isEven) () => x * y + i,
+  ];
+  print([for (final read in readers()) read()]);
 }
