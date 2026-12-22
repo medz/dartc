@@ -139,6 +139,9 @@ abstract final class SecurityContext {
 }
 
 final class _SecurityContext(final bool _hasRoots) implements SecurityContext {
+  static _SecurityContext _of(SecurityContext? context) =>
+      (context ?? SecurityContext.defaultContext) as _SecurityContext;
+
   Uint8List? _key;
   List<Uint8List> _chain = const [];
   final _trusted = <Uint8List>[];
@@ -253,6 +256,16 @@ final class _SecurityContext(final bool _hasRoots) implements SecurityContext {
 
   @override
   TlsProtocolVersion minimumTlsProtocolVersion = .tls1_2;
+
+  /// The library of the system that has what [request] needs. Throws a
+  /// [TlsException] if there is none.
+  TlsLibrary _libraryFor(TlsRequest request) {
+    try {
+      return TlsLibrary.choose(_identity, request);
+    } on TlsFailure catch (failure) {
+      throw TlsException._of(failure);
+    }
+  }
 
   /// What new connections use. It is made anew once something changed.
   TlsIdentity get _identity {

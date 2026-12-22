@@ -5,14 +5,59 @@ late DynamicLibrary _ssl;
 late DynamicLibrary _crypto;
 
 /// The library of Linux.
-final class OpenSsl({
-  String ssl = 'libssl.so.3',
-  String crypto = 'libcrypto.so.3',
-}) extends TlsLibrary {
-  this {
-    _crypto = DynamicLibrary.open(crypto);
-    _ssl = DynamicLibrary.open(ssl);
+final class OpenSsl._() extends TlsLibrary {
+  /// The library in these files, or null if the system has them not. Each name
+  /// is that of the interface, which all of version 3 have.
+  static OpenSsl? load({
+    String ssl = 'libssl.so.3',
+    String crypto = 'libcrypto.so.3',
+  }) {
+    try {
+      final first = DynamicLibrary.open(crypto);
+      _ssl = DynamicLibrary.open(ssl);
+      _crypto = first;
+      return OpenSsl._();
+    } on ArgumentError {
+      return null;
+    }
   }
+
+  @override
+  TlsAbilities? abilities({required bool isServer}) => _abilities;
+
+  /// The system can be set to leave versions out.
+  late final TlsAbilities? _abilities = () {
+    final context = _contextNew(_sslMethod());
+    final knows = [
+      for (final version in const [_tls12, _tls13])
+        _contextControl(context, _setLeastVersion, version, 0) == 1 &&
+            switch (_contextControl(context, _getMostVersion, 0, 0)) {
+              0 => true,
+              final most => most >= version,
+            },
+    ];
+    _contextFree(context);
+    return switch (knows) {
+      [_, true] => const TlsAbilities(
+        'OpenSSL',
+        newest: .tls13,
+        choosesProtocol: true,
+        logged: {.tls12, .tls13},
+      ),
+      [true, _] => const TlsAbilities(
+        'OpenSSL',
+        newest: .tls12,
+        choosesProtocol: true,
+        logged: {.tls12},
+      ),
+      _ => null,
+    };
+  }();
+
+  static const _setLeastVersion = 123;
+  static const _getMostVersion = 131;
+  static const _tls12 = 0x303;
+  static const _tls13 = 0x304;
 
   /// What the library says about the last error of a call.
   static TlsFailure _failure(String message) {
@@ -125,16 +170,13 @@ final class OpenSsl({
 /// What the library keeps for all connections of an identity.
 final class _OpenSslContext(TlsIdentity identity) {
   this {
-    const setLeastVersion = 123;
-    const tls12 = 0x303;
-    const tls13 = 0x304;
     const noRenegotiation = 1 << 30;
     // Others may leave without a word, as most libraries let them.
     const ignoreEnd = 1 << 7;
     _contextControl(
       context,
-      setLeastVersion,
-      identity.needsTls13 ? tls13 : tls12,
+      OpenSsl._setLeastVersion,
+      identity.needsTls13 ? OpenSsl._tls13 : OpenSsl._tls12,
       0,
     );
     _contextSetOptions(

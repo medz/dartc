@@ -1,5 +1,6 @@
-/// Secure connections with the library of the system: Secure Transport on macOS
-/// and OpenSSL on Linux. They work on memory, so that others move the bytes.
+/// Secure connections with the libraries of the system: Network.framework and
+/// Secure Transport on macOS and OpenSSL on Linux. They work on memory, so that
+/// others move the bytes.
 library;
 
 import 'dart:convert';
@@ -8,19 +9,28 @@ import 'dart:typed_data';
 
 import 'package:dartc_libraries/bytes.dart';
 import 'package:dartc_libraries/digests.dart';
+import 'package:dartc_libraries/mailbox.dart';
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/system/c_string.dart';
 import 'package:dartc_libraries/system/core_foundation.dart' as cf;
-import 'package:dartc_libraries/system/system.dart' show parseAddress, textAt;
+import 'package:dartc_libraries/system/poller.dart';
+import 'package:dartc_libraries/system/system.dart'
+    show keepMemory, parseAddress, textAt;
 
+part 'abilities.dart';
 part 'certificate.dart';
 part 'common_crypto.dart';
 part 'der.dart';
 part 'keys.dart';
+part 'network_events.dart';
+part 'network_framework.dart';
+part 'network_functions.dart';
 part 'openssl.dart';
 part 'openssl_functions.dart';
 part 'secure_transport.dart';
 part 'secure_transport_functions.dart';
+part 'security.dart';
+part 'security_functions.dart';
 
 /// Why there is no secure connection, or why a key or certificate is of no use.
 final class const TlsFailure(
@@ -52,7 +62,7 @@ final class TlsIdentity({
   final bool needsTls13 = false,
   final bool allowsRenegotiation = false,
 }) {
-  /// What the library made of this for the first connection.
+  /// What the libraries of the system made of this for the first connection.
   Object? _native;
 }
 
@@ -75,9 +85,29 @@ final class const TlsRequest({
   bool get isServer => host == null;
 }
 
-/// The library of the system.
+/// A library of the system.
 abstract final class TlsLibrary() {
-  static final TlsLibrary instance = isMacOS ? _SecureTransport() : OpenSsl();
+  /// Those that this system has.
+  static final List<TlsLibrary> all = isMacOS
+      ? [?_NetworkFramework.load(), _SecureTransport()]
+      : [?OpenSsl.load()];
+
+  /// Reads keys and certificates.
+  static TlsLibrary get instance =>
+      all.firstOrNull ?? (throw const TlsFailure('The system has no TLS'));
+
+  /// The library that has what a connection needs, which keeps it whatever
+  /// happens.
+  static TlsLibrary choose(TlsIdentity identity, TlsRequest request) {
+    final libraries = {
+      for (final library in all)
+        ?library.abilities(isServer: request.isServer): library,
+    };
+    return libraries[TlsAbilities.best(libraries.keys, identity, request)]!;
+  }
+
+  /// What it can do for that side of a connection, or null if nothing.
+  TlsAbilities? abilities({required bool isServer});
 
   /// The key in [pem], which is encrypted with [password].
   Uint8List decryptKey(PemPart pem, String password);
@@ -85,8 +115,8 @@ abstract final class TlsLibrary() {
   /// The certificates and the key of PKCS #12.
   (List<Uint8List>, Uint8List?) readBundle(Uint8List data, String password);
 
-  /// Begins a connection.
-  TlsSession connect(TlsIdentity identity, TlsRequest request) =>
+  /// Begins a connection, for which it has the abilities.
+  TlsSession open(TlsIdentity identity, TlsRequest request) =>
       _connect(identity, identity._native ??= _prepare(identity), request);
 
   Object _prepare(TlsIdentity identity);
@@ -95,6 +125,13 @@ abstract final class TlsLibrary() {
 
 /// One side of a connection.
 abstract base class TlsSession() {
+  /// Called when a library that works on threads of its own went on.
+  void Function()? onProgress;
+
+  /// Whether the library still works on what it was given to write, on the end
+  /// or on closing, and calls [onProgress] when it is done.
+  bool get isBusy => false;
+
   /// Takes what the other side sent.
   void receive(Uint8List data);
 
@@ -119,7 +156,7 @@ abstract base class TlsSession() {
   /// side read.
   void end();
 
-  /// Gives the memory back.
+  /// Gives the memory back. While this [isBusy] there can still be output.
   void close();
 
   /// The certificate of the other side.

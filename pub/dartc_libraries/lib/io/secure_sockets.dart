@@ -12,8 +12,11 @@ abstract interface class SecureSocket._() implements Socket {
   /// Connects to [host] and checks its certificate with [context].
   ///
   /// [onBadCertificate] decides about one that is not trusted. [keyLog] gets the
-  /// keys in the format of NSS, where the system tells them. The two sides
-  /// choose one of [supportedProtocols], of which the first is the best.
+  /// keys in the format of NSS. The two sides choose one of
+  /// [supportedProtocols], of which the first is the best.
+  ///
+  /// Throws a [TlsException] before it connects if the system has no TLS for
+  /// what this asks. That of macOS tells nobody the keys.
   static Future<SecureSocket> connect(
     host,
     int port, {
@@ -103,8 +106,7 @@ abstract interface class SecureSocket._() implements Socket {
   /// The certificate of the other side, or null if a client has none.
   X509Certificate? get peerCertificate;
 
-  /// The protocol that both sides chose, or null. Servers choose none on macOS,
-  /// whose library does not know how.
+  /// The protocol that both sides chose, or null.
   String? get selectedProtocol;
 
   /// Does nothing.
@@ -150,20 +152,22 @@ abstract interface class RawSecureSocket() implements RawSocket {
     void keyLog(String line)?,
     List<String>? supportedProtocols,
   }) async {
+    final request = _clientRequest(
+      host,
+      context,
+      onBadCertificate,
+      keyLog,
+      supportedProtocols,
+    );
+    // Without a library for it, nobody hears of the attempt.
+    _SecurityContext._of(context)._libraryFor(request);
     final connecting = _Connecting(host, port, null, 0, null);
     _RawSecureSocket? secure;
     final socket = connecting.result.then((raw) {
       secure = _RawSecureSocket(
         raw,
         context,
-        _clientRequest(
-          raw,
-          host,
-          context,
-          onBadCertificate,
-          keyLog,
-          supportedProtocols,
-        ),
+        request,
         host is String ? host : null,
       );
       return secure!._handshake.future;
@@ -188,7 +192,6 @@ abstract interface class RawSecureSocket() implements RawSocket {
     socket,
     context,
     _clientRequest(
-      socket,
       host ?? socket.remoteAddress,
       context,
       onBadCertificate,
@@ -212,8 +215,9 @@ abstract interface class RawSecureSocket() implements RawSocket {
   }) async => _RawSecureSocket(
     socket,
     context,
-    TlsRequest(
-      protocols: _protocolsOf(context, supportedProtocols, isServer: true),
+    _serverRequest(
+      context,
+      supportedProtocols,
       requestsCertificate: requestClientCertificate,
       requiresCertificate: requireClientCertificate,
     ),
@@ -233,13 +237,22 @@ abstract interface class RawSecureSocket() implements RawSocket {
   /// The certificate of the other side, or null if a client has none.
   X509Certificate? get peerCertificate;
 
-  /// The protocol that both sides chose, or null. Servers choose none on macOS,
-  /// whose library does not know how.
+  /// The protocol that both sides chose, or null.
   String? get selectedProtocol;
 }
 
+TlsRequest _serverRequest(
+  SecurityContext? context,
+  List<String>? protocols, {
+  required bool requestsCertificate,
+  required bool requiresCertificate,
+}) => TlsRequest(
+  protocols: _protocolsOf(context, protocols, isServer: true),
+  requestsCertificate: requestsCertificate,
+  requiresCertificate: requiresCertificate,
+);
+
 TlsRequest _clientRequest(
-  RawSocket socket,
   Object? host,
   SecurityContext? context,
   bool Function(X509Certificate certificate)? onBadCertificate,

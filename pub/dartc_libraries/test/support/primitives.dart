@@ -305,8 +305,16 @@ void setThreadValue(int key, int value) => throw UnsupportedError('Threads');
 void claimThread() => throw UnsupportedError('Threads');
 bool isReleasing() => false;
 Never returnFromC() => throw UnsupportedError('Code of C');
-void callFunction(int address, int first, int second) =>
-    throw UnsupportedError('Code of C');
+int callFunction(
+  int address,
+  int first, [
+  int second = 0,
+  int third = 0,
+  int fourth = 0,
+  int fifth = 0,
+]) => throw UnsupportedError('Code of C');
+int codeForThreads<T extends Function>(Function function) =>
+    throw UnsupportedError('Code of the compiler');
 int currentIsolate() => throw UnsupportedError('Code of the compiler');
 int sharedWord() => _shared.address;
 final _shared = _allocate(1, 8);

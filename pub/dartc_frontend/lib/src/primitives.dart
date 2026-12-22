@@ -372,8 +372,13 @@ extension on _Builder {
       'wallMicroseconds' => _integer(
         _define(IntQuotient(_define(StaticCall(wallTime, [])), _literal(1000))),
       ),
-      'callFunction' => _command(
-        ForeignCall(word(), _takesWords, [word(1), word(2)]),
+      'callFunction' => _integer(
+        _define(
+          ForeignCall(word(), _takesWords, [
+            for (var i = 1; i <= _takesWords.arguments.length; i++)
+              i < args.length ? word(i) : _literal(0),
+          ]),
+        ),
       ),
       'allocateMemory' => service(nativeAllocate, [word()]),
       'freeMemory' => _command(StaticCall(nativeFree, [word()])),
@@ -452,10 +457,10 @@ extension on _Builder {
   }
 }
 
-/// A function of C that takes two words and never calls back. What it gives is
-/// of no use.
+/// A function of C that takes up to five words and never calls back. It finds
+/// each where one with fewer looks for its own.
 const _takesWords = ForeignPrototype(
-  [_wordOfC, _wordOfC],
+  [_wordOfC, _wordOfC, _wordOfC, _wordOfC, _wordOfC],
   _wordOfC,
   0,
   leaf: true,

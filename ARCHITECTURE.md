@@ -1196,6 +1196,27 @@ program that lets C do this has that code, and no other. A
 [port of C](pub/dartc_libraries/lib/isolate/native_ports.dart) has an isolate of
 its own, which calls the handler for one message after the other.
 
+### Secure connections
+
+A session of [TLS](pub/dartc_libraries/lib/tls/tls.dart) works on memory, and a
+raw socket moves its bytes, so a new connection and one that becomes secure later
+are the same. What each library of the system can do for a client or a server is
+[a small record](pub/dartc_libraries/lib/tls/abilities.dart), and one function
+chooses among these records for each connection. OpenSSL is asked for its
+versions, and Network.framework for its functions. A log of keys that the best
+library cannot write completely is an error, since a library with an older
+version would make the connection weaker.
+
+[Network.framework](pub/dartc_libraries/lib/tls/network_framework.dart) works on
+threads of its own. TLS stands there on a framer, the public interface for a
+protocol of the program. It sends the output to the mailbox of the thread that
+owns the session and delivers the input from there, so the connection below it
+sends nothing. The [functions that run on those
+threads](pub/dartc_libraries/lib/tls/network_events.dart) only write messages.
+The owner judges certificates and calls the program. Resumption is off, because a
+resumed session would not ask whether to trust the other side. The program waits
+until the library has let go of a session that was closed.
+
 ### Runtime support
 
 The closure returned by `counter(10)` yields 10 and then 11. A second counter

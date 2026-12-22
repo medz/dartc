@@ -6,6 +6,8 @@ class SecureServerSocket._(final RawSecureServerSocket _raw)
     implements _ServerSocketBase<SecureSocket> {
   /// Listens at [address], an [InternetAddress] or its numbers. With [port] 0
   /// the system chooses one. The certificate and key are those of [context].
+  /// Throws a [TlsException] if the system has no TLS with what this asks for:
+  /// servers on macOS have no TLS 1.3 and choose no protocol.
   static Future<SecureServerSocket> bind(
     address,
     int port,
@@ -67,6 +69,8 @@ class RawSecureServerSocket._(
 ) extends Stream<RawSecureSocket> {
   /// Listens at [address], an [InternetAddress] or its numbers. With [port] 0
   /// the system chooses one. The certificate and key are those of [context].
+  /// Throws a [TlsException] if the system has no TLS with what this asks for:
+  /// servers on macOS have no TLS 1.3 and choose no protocol.
   static Future<RawSecureServerSocket> bind(
     address,
     int port,
@@ -77,19 +81,28 @@ class RawSecureServerSocket._(
     bool requireClientCertificate = false,
     List<String>? supportedProtocols,
     bool shared = false,
-  }) async => ._(
-    await RawServerSocket.bind(
-      address,
-      port,
-      backlog: backlog,
-      v6Only: v6Only,
-      shared: shared,
-    ),
-    context,
-    requestClientCertificate,
-    requireClientCertificate,
-    supportedProtocols,
-  );
+  }) async {
+    final request = _serverRequest(
+      context,
+      supportedProtocols,
+      requestsCertificate: requestClientCertificate,
+      requiresCertificate: requireClientCertificate,
+    );
+    _SecurityContext._of(context)._libraryFor(request);
+    return ._(
+      await RawServerSocket.bind(
+        address,
+        port,
+        backlog: backlog,
+        v6Only: v6Only,
+        shared: shared,
+      ),
+      context,
+      requestClientCertificate,
+      requireClientCertificate,
+      supportedProtocols,
+    );
+  }
 
   StreamSubscription<RawSocket>? _accepted;
 

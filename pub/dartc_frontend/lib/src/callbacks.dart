@@ -223,6 +223,12 @@ extension on _Builder {
     [function, _codeOf(_reader(native)), _codeOf(_sender(native))],
   );
 
+  /// As [_wordFunction] for what sends objects of C to a port.
+  _Typed _senderFor(FunctionType native, _Typed function) {
+    sources.receivesFromC = true;
+    return _wordFunction(native, function, .current);
+  }
+
   /// Code that C calls with words, which the static [function] gets.
   _Typed _wordFunction(
     FunctionType native,
@@ -231,10 +237,10 @@ extension on _Builder {
   ) {
     final target = (function.kind as _Functions).targets.single;
     if (isolate == .fresh) sources.startsIsolates = true;
-    if (isolate == .current) sources.receivesFromC = true;
     if (isolate == .ofThread) sources.servesHandles = true;
+    final (:library, :name) = target.routine.declaration;
     final entry = _entry(
-      target.routine.declaration.name,
+      '$library $name',
       native,
       hasContext: false,
       isolate: isolate,

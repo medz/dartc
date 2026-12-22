@@ -28,6 +28,7 @@ const _programs = {
   'io/processes': {'processes'},
   'io/sockets': {'sockets'},
   'io/tls': {'processes', 'sockets'},
+  'io/tls_versions': {'processes', 'sockets'},
   'io/watching': {'changes'},
   'io/web_sockets': {'sockets', 'compression'},
   'io/zlib': {'compression'},

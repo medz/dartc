@@ -46,6 +46,26 @@ void main(List<String> args) => print(Random($seed).nextInt(9));
     },
   );
 
+  test('a client of TCP alone knows no library of TLS', () async {
+    for (final (type, uses) in [('Socket', false), ('SecureSocket', true)]) {
+      final bytes = latin1.decode(
+        await image('''
+import 'dart:io';
+Future<void> main(List<String> args) async {
+  final socket = await $type.connect(args.first, int.parse(args.last));
+  await socket.close();
+}
+'''),
+      );
+      for (final name
+          in Platform.isMacOS
+              ? ['Network.framework/', 'Security.framework/']
+              : ['libssl', 'libcrypto']) {
+        expect(bytes.contains(name), uses, reason: name);
+      }
+    }
+  });
+
   // The [arguments of a call](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13358-L13363)
   // can only be wrong where an object has a narrower type argument than its
   // type says. Elsewhere a program is the one that never uses the argument.

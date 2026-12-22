@@ -330,9 +330,15 @@ extension on _Builder {
     ];
     if (_isPrimitive(target)) {
       final args = [for (final a in _arguments(list)) a.value];
-      return target.name == 'entryOf'
-          ? _callOwn('_entryOf', given, args)
-          : _primitive(target.name!, args);
+      return switch (target.name!) {
+        'entryOf' => _callOwn('_entryOf', given, args),
+        'codeForThreads' => _wordFunction(
+          given.single as FunctionType,
+          args.single,
+          .current,
+        ),
+        final name => _primitive(name, args),
+      };
     }
     if (target.isExternal && _isForeign(target)) {
       return _foreignCall(target, given, list);

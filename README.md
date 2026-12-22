@@ -379,7 +379,25 @@ Explicit Dart isolates and the event loop retain their own semantics.
 [Eligible work and scheduling](ARCHITECTURE.md#native-parallelism) ·
 [Native measurements](bench/parallel.md)
 
-Programs that use TLS load system OpenSSL 3 on Linux and system LibreSSL on macOS. Both support ALPN, honor system trust, application-provided roots and client authorities, and verify the peer hostname. On macOS, LibreSSL 48 supports TLS 1.3 and LibreSSL 46 supports TLS 1.2. System LibreSSL can log TLS 1.2 keys and reports a TLS exception if the connection requests TLS 1.3 key logging.
+Programs that use TLS load the libraries of the system: OpenSSL 3 on Linux,
+Network.framework and Secure Transport on macOS. Before a connection begins, it
+gets the library with the newest version of TLS that has all it asks for. It
+keeps that library and never tries again with less. All honor the roots of the
+system or of the program, check the name of the server and use certificates of
+clients. If no library has what a connection asks for, it fails with a
+`TlsException` that names what is missing.
+
+| | Newest version | Chooses a protocol (ALPN) | Tells the keys |
+| --- | --- | --- | --- |
+| Linux, both sides | TLS 1.3 | yes | yes |
+| macOS, client | TLS 1.3 | yes | no |
+| macOS, server | TLS 1.2 | no | no |
+
+On Linux an administrator can turn TLS 1.3 off, and programs then have 1.2. On
+macOS no public function serves TLS 1.3 on a connection that a socket accepted,
+chooses a protocol for such a server or tells the keys. A side that ends its
+output while the other still sends tells that on macOS only by closing its half
+of the TCP connection.
 
 The exit code is 0 if the output was written, 1 if the program cannot be compiled, and 64 if the command is wrong.
 

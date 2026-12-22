@@ -327,9 +327,21 @@ external bool isReleasing();
 /// program has called C.
 external Never returnFromC();
 
-/// Calls the function of C at [address], which must not call the program back in
-/// this isolate.
-external void callFunction(int address, int first, int second);
+/// Calls the function of C at [address], which takes words and may give one. It
+/// must not call the program back in this isolate.
+external int callFunction(
+  int address,
+  int first, [
+  int second = 0,
+  int third = 0,
+  int fourth = 0,
+  int fifth = 0,
+]);
+
+/// The address of a function of C with the native type [T] that calls the
+/// static [function] with the words that it gets. That must not touch an object
+/// or a variable, since the thread can be one that no isolate knows.
+external int codeForThreads<T extends Function>(Function function);
 
 /// The address of the code that `Trampoline` copies.
 external int trampolines();

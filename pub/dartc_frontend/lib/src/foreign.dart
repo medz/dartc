@@ -372,11 +372,7 @@ extension on _Builder {
         isCallable: target.name == 'isolateLocal',
       ),
       'listener' => _listener(type as FunctionType, args.first),
-      '_codeAnywhere' => _wordFunction(
-        type as FunctionType,
-        args.first,
-        .current,
-      ),
+      '_codeAnywhere' => _senderFor(type as FunctionType, args.first),
       '_codeInIsolate' => _wordFunction(
         type as FunctionType,
         args.first,

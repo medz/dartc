@@ -277,6 +277,19 @@ void main() {
     }
   });
 
+  test('a secure session stays in order beside work on a worker', () async {
+    final (chain, key) = ('${work.path}/chain', '${work.path}/key');
+    const request = 'req -x509 -newkey rsa:2048 -nodes -subj /CN=localhost';
+    final files = [...request.split(' '), '-keyout', key, '-out', chain];
+    final made = await Process.run('openssl', files);
+    expect(made.exitCode, 0, reason: '${made.stderr}');
+    await observe(
+      await build('test/parallel/secure.dart', options: parallel),
+      'judged accepted 24000000 3 end [1954913424, 50049939]\n',
+      args: [chain, key, '24000000'],
+    );
+  });
+
   test('scalar C calls stay ordered on the owner across a join', () async {
     const source = 'test/parallel/foreign.dart';
     for (final (options, serial) in policies) {
