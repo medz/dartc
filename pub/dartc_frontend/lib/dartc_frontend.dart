@@ -44,6 +44,7 @@ part 'src/objects.dart';
 part 'src/constructors.dart';
 part 'src/weak.dart';
 part 'src/callbacks.dart';
+part 'src/callees.dart';
 part 'src/foreign.dart';
 part 'src/invocations.dart';
 part 'src/closures.dart';
@@ -279,6 +280,9 @@ final class LibraryMir(
 
   /// The shapes of the records that can be general words, each with its tag.
   final _records = <String, ({_Record kind, int tag})>{};
+
+  /// The answers of [_isCalled].
+  final _called = <FormalParameterElement, bool>{};
 
   /// What the deferred function being built has asked so far.
   List<_Answer>? _asked;

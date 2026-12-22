@@ -73,6 +73,7 @@ extension on _Builder {
     _Routine target,
     List<_Argument> args, {
     bool dynamicCall = false,
+    bool isOpen = false,
   }) {
     final slots = _argumentSlots(target.element, args.map((a) => a.name));
     if (slots == null) {
@@ -86,8 +87,31 @@ extension on _Builder {
     ];
     return [
       for (final (i, p) in parameters.indexed)
-        _parameter(target.typeOf(p), actual[i]),
+        _argumentFor(p, target.typeOf(p), actual[i], isOpen),
     ];
+  }
+
+  /// [value] as [p] of the type [type] takes it. It loses the function that it
+  /// is if the callee gains nothing from that. Each of the many functions that
+  /// an [isOpen] call can reach takes every object by its type alone, or else
+  /// there would be a body of each for every class.
+  _Typed _argumentFor(
+    FormalParameterElement p,
+    DartType type,
+    _Typed value,
+    bool isOpen,
+  ) {
+    final taken = _parameter(type, value), formal = _declared(type);
+    return switch ((taken.kind, formal)) {
+      (_Functions(isOpen: false, :final nullable), final _Functions formal)
+          when !sources._isCalled(p) =>
+        _as(taken, formal._or(nullable: nullable)),
+      (_Instances(), _Instances() || _Value.managed) when isOpen => _as(
+        taken,
+        formal!,
+      ),
+      _ => taken,
+    };
   }
 
   /// [value] as a parameter of [type] takes it.
@@ -148,11 +172,19 @@ extension on _Builder {
               (name: a.name, value: words[i + 1]),
           ],
           types,
-          dynamicCall,
+          dynamicCall: dynamicCall,
+          isOpen: true,
         ),
       );
     }
-    return _callTargets(kind.targets, function.word, args, types, dynamicCall);
+    return _callTargets(
+      kind.targets,
+      function.word,
+      args,
+      types,
+      dynamicCall: dynamicCall,
+      isOpen: false,
+    );
   }
 
   /// What a [function] itself has for [message].
@@ -182,9 +214,10 @@ extension on _Builder {
     List<_Target> targets,
     ValueId function,
     List<_Argument> args,
-    List<DartType> types,
-    bool dynamicCall,
-  ) {
+    List<DartType> types, {
+    required bool dynamicCall,
+    required bool isOpen,
+  }) {
     if (targets.isEmpty) _unreachable();
     return _selectByTag(
       targets.length,
@@ -196,7 +229,13 @@ extension on _Builder {
         final code = dynamicCall
             ? _dynamicTarget(t.routine, types)
             : t.routine.instantiate(types);
-        return _enterFunction(code, _boundIn(function, t), args, dynamicCall);
+        return _enterFunction(
+          code,
+          _boundIn(function, t),
+          args,
+          dynamicCall: dynamicCall,
+          isOpen: isOpen,
+        );
       },
     );
   }
@@ -233,14 +272,20 @@ extension on _Builder {
   _Typed _enterFunction(
     _Routine target,
     _Typed? self,
-    List<_Argument> args,
-    bool dynamicCall,
-  ) {
+    List<_Argument> args, {
+    required bool dynamicCall,
+    required bool isOpen,
+  }) {
     if (_isForeign(target.element) && target.element.isExternal) {
       return _callPointer(target, self!.word, args, dynamicCall);
     }
     if (!sources._supports(target)) throw const _OutsideSlice();
-    final bound = _bindArguments(target, args, dynamicCall: dynamicCall);
+    final bound = _bindArguments(
+      target,
+      args,
+      dynamicCall: dynamicCall,
+      isOpen: isOpen,
+    );
     return target.element is ConstructorElement
         ? _instantiate(target, bound)
         : _staticCall(target, [?self, ...bound]);

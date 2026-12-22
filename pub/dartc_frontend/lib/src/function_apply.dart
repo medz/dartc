@@ -97,7 +97,10 @@ extension on _Builder {
           (named, names),
         );
         final self = _boundIn(function, targets[lo]);
-        return _as(_enterFunction(code, self, args, true), _Value.managed);
+        return _as(
+          _enterFunction(code, self, args, dynamicCall: true, isOpen: true),
+          _Value.managed,
+        );
       },
     );
   }
