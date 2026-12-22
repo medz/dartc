@@ -71,7 +71,11 @@ extension on _Builder {
     MethodInvocation() => _invocation(node),
     DotShorthandInvocation(:final memberName, :final argumentList)
         when memberName.element is MethodElement =>
-      _call(memberName.element as MethodElement, argumentList),
+      _call(
+        memberName.element as MethodElement,
+        argumentList,
+        node.typeArgumentTypes,
+      ),
     DotShorthandConstructorInvocation() => _constructed(
       node.constructorName.element as ConstructorElement?,
       node,
@@ -136,7 +140,8 @@ extension on _Builder {
     switch (member.element) {
       case TopLevelFunctionElement() ||
           LocalFunctionElement() ||
-          MethodElement(isStatic: true):
+          MethodElement(isStatic: true) ||
+          ConstructorElement():
         return _functionValue(node);
       case final GetterElement get when _ownerless(get):
         if (!_staticSource(source)) throw const _OutsideSlice();
@@ -148,7 +153,10 @@ extension on _Builder {
       member.name,
       member.element,
     );
-    return _refined(value, node.staticType!);
+    return _refined(
+      _instantiated(value, _tearOffTypes(node)),
+      node.staticType!,
+    );
   }
 
   _Typed _receiver(Expression? node) {

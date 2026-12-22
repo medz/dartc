@@ -5,15 +5,19 @@ extension on _Builder {
   _Typed _recordLiteral(RecordLiteral literal) {
     if (literal.isConst)
       return _constant(literal.computeConstantValue()?.value);
-    final kind = _declared(literal.staticType);
+    final type = literal.staticType as RecordType;
+    final kind = _declared(type);
     if (kind is! _Record) throw const _OutsideSlice();
     final positional = <_Typed>[], named = <String, _Typed>{};
     for (final field in literal.fields) {
-      final value = _expression(field.fieldExpression);
+      final expression = field.fieldExpression;
       if (field is RecordLiteralNamedField) {
-        named[field.name.lexeme] = value;
+        final name = field.name.lexeme;
+        final own = type.namedFields.firstWhere((f) => f.name == name);
+        named[name] = _evaluated(expression, own.type);
       } else {
-        positional.add(value);
+        final own = type.positionalFields[positional.length];
+        positional.add(_evaluated(expression, own.type));
       }
     }
     final values = [...positional, for (final name in kind.names) named[name]!];
@@ -61,6 +65,10 @@ extension on _Builder {
         (.getter, final name) => _recordProperty(value, name),
         (.method, 'toString') when args.isEmpty => _recordText(value),
         (.method, '==') => _boolean(_equality(value, args.single.value)),
+        (.method, final name) => switch (_recordProperty(value, name)) {
+          final field? => _callValue(field, args, message.types),
+          null => null,
+        },
         _ => null,
       };
 

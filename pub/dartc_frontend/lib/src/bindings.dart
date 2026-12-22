@@ -49,7 +49,7 @@ extension on LibraryMir {
     final getter = declarationOf(variable.getter!);
     if (variables[getter] case final known?) return known;
     final node = _declarations.variables[variable];
-    final kind = _declared(variable.type);
+    final kind = _declared(variable.type.extensionTypeErasure);
     if (node == null || kind == null || !_stored(kind)) {
       throw const _OutsideSlice();
     }

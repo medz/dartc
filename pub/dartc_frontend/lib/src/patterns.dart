@@ -114,6 +114,11 @@ final class _PatternReads() {
         for (final (key, item) in _elementKeys(parent, elements)) {
           if (item != null) visit(item, _add(key));
         }
+      case MapPattern(:final elements):
+        for (final e in elements.cast<MapPatternEntry>()) {
+          _add(_entryKey(parent, e, 'present'));
+          visit(e.value, _add(_entryKey(parent, e, 'map[]')));
+        }
       default:
         break;
     }
@@ -142,34 +147,10 @@ _ReadKey _relationalKey(Object parent, RelationalPattern pattern) => _readKey(
   argument: pattern.operand.computeConstantValue()?.value,
 );
 
-/// The key and the pattern of each element. A rest element without a pattern
-/// reads nothing.
-Iterable<(_ReadKey, DartPattern?)> _elementKeys(
-  Object parent,
-  List<ListPatternElement> elements,
-) sync* {
-  final rest = elements.indexWhere((e) => e is RestPatternElement);
-  for (final (i, e) in elements.indexed) {
-    final after = elements.length - 1 - i;
-    yield switch (e) {
-      RestPatternElement(:final pattern) => (
-        _readKey(parent, 'sublist()', argument: (i, after)),
-        pattern,
-      ),
-      final item => (
-        rest < 0 || i < rest
-            ? _readKey(parent, '[]', argument: i)
-            : _readKey(parent, 'tail[]', argument: after),
-        item as DartPattern,
-      ),
-    };
-  }
-}
-
 /// [Matching](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/patterns/feature-specification.md#L2842-L3152)
 extension on _Builder {
   /// Goes on in the current block only if [value] matches [pattern].
-  void _match(
+  void _matchPattern(
     _Matching m,
     DartPattern pattern,
     _Typed value, [
@@ -189,7 +170,7 @@ extension on _Builder {
   ) {
     switch (pattern) {
       case ParenthesizedPattern(:final pattern):
-        _match(m, pattern, value, key);
+        _matchPattern(m, pattern, value, key);
       case WildcardPattern(:final type):
         if (type != null) _narrowed(m, pattern, value, type.type!);
       case DeclaredVariablePattern(:final declaredFragment?):
@@ -199,14 +180,19 @@ extension on _Builder {
         m.assigned.add((v, _narrowed(m, pattern, value, v.type)));
       case CastPattern(:final pattern, :final type):
         final cast = _checked(type.type!, value);
-        _match(m, pattern, _refined(cast, type.type!), key);
+        _matchPattern(m, pattern, _refined(cast, type.type!), key);
       case NullCheckPattern(:final pattern):
         if (_isNull(value) case final absent?) {
           _pass(m, _define(_isZero(absent)));
         }
-        _match(m, pattern, _present(value, pattern.matchedValueType!), key);
+        _matchPattern(
+          m,
+          pattern,
+          _present(value, pattern.matchedValueType!),
+          key,
+        );
       case NullAssertPattern(:final pattern):
-        _match(
+        _matchPattern(
           m,
           pattern,
           _presentOrThrow(value, pattern.matchedValueType!),
@@ -217,9 +203,9 @@ extension on _Builder {
       case RelationalPattern():
         _matchRelation(m, pattern, value, key);
       case LogicalAndPattern(:final leftOperand, :final rightOperand):
-        _match(m, leftOperand, value, key);
+        _matchPattern(m, leftOperand, value, key);
         final type = rightOperand.matchedValueType!;
-        _match(m, rightOperand, _refined(value, type), key);
+        _matchPattern(m, rightOperand, _refined(value, type), key);
       case LogicalOrPattern():
         _matchEither(m, pattern, value, key);
       case RecordPattern():
@@ -228,6 +214,8 @@ extension on _Builder {
         _matchObject(m, pattern, value, key);
       case ListPattern():
         _matchList(m, pattern, value, key);
+      case MapPattern():
+        _matchMap(m, pattern, value, key);
       default:
         throw const _OutsideSlice();
     }
@@ -309,7 +297,12 @@ extension on _Builder {
     _ReadKey key,
   ) {
     _Typed equal() => _boolean(_equality(_expression(constant), value));
-    final result = value.kind is _Instances || value.kind == _Value.managed
+    final own = _declared(constant.staticType);
+    final result =
+        [
+          value.kind,
+          own,
+        ].any((kind) => kind is _Instances || kind == _Value.managed)
         ? _once(m, _constantKey(key, constant), equal)
         : equal();
     _pass(m, result.word);
@@ -328,7 +321,13 @@ extension on _Builder {
       if (op == '!=') {
         return _boolean(_define(_isZero(_equality(value, operand))));
       }
-      final result = _operate(pattern.element, op, value, operand);
+      final result = _operate(
+        pattern.element,
+        op,
+        value,
+        operand,
+        type: pattern.matchedValueType,
+      );
       return _checked(element.library.typeProvider.boolType, result);
     }
 
@@ -351,7 +350,7 @@ extension on _Builder {
     final ways = <_Way>[];
     late List<Element> variables;
     void alternative(DartPattern p) => _normal(() {
-      _match(m, p, value, key);
+      _matchPattern(m, p, value, key);
       variables = [...m.variables, ...bound.where(_locals.containsKey)];
       ways.add((_current, _values(variables), m.reads));
     });
@@ -379,7 +378,7 @@ extension on _Builder {
     for (final f in pattern.fields) {
       final name = f.effectiveName ?? '\$${++position}';
       final field = _recordProperty(record, name)!;
-      _match(m, f.pattern, field, _fieldKey(key, f));
+      _matchPattern(m, f.pattern, field, _fieldKey(key, f));
     }
   }
 
@@ -418,69 +417,7 @@ extension on _Builder {
         );
         return _refined(given, f.pattern.matchedValueType!);
       });
-      _match(m, f.pattern, field, read);
-    }
-  }
-
-  void _matchList(
-    _Matching m,
-    ListPattern pattern,
-    _Typed value,
-    _ReadKey key,
-  ) {
-    final list = _narrowed(m, pattern, value, pattern.requiredType!);
-    final elements = pattern.elements, type = pattern.requiredType!;
-    final provider = library.typeProvider;
-    _Typed call(String name, List<_Typed> args, DartType result) => _send(
-      list,
-      _message(name == 'length' ? .getter : .method, name),
-      [for (final a in args) (name: null, value: a)],
-      result,
-    );
-    final rest = elements.indexWhere((e) => e is RestPatternElement);
-    final fixed = elements.length - (rest < 0 ? 0 : 1);
-    ValueId? length;
-    if (rest < 0 || fixed > 0) {
-      length = _once(
-        m,
-        _readKey(key, 'length'),
-        () => call('length', const [], provider.intType),
-      ).word;
-      final count = _literal(fixed);
-      _pass(
-        m,
-        _define(
-          rest >= 0
-              ? _not(IntLess(length, count))
-              : fixed > 0
-              ? WordEquals(length, count)
-              : _not(IntLess(count, length)),
-        ),
-      );
-    }
-    for (final (i, (read, item)) in _elementKeys(key, elements).indexed) {
-      if (item == null || item is WildcardPattern && item.type == null) {
-        continue;
-      }
-      final element = _once(m, read, () {
-        _Typed fromEnd(int count) => count == 0
-            ? _integer(length!)
-            : _integer(_define(IntSubtract(length!, _literal(count))));
-        if (i == rest) {
-          return call('sublist', [
-            _number(i),
-            if (i < fixed) fromEnd(fixed - i),
-          ], type);
-        }
-        return call(
-          '[]',
-          [rest < 0 || i < rest ? _number(i) : fromEnd(elements.length - i)],
-          list.kind is _Instances
-              ? (scope.resolve(type) as InterfaceType).typeArguments.single
-              : provider.dynamicType,
-        );
-      });
-      _match(m, item, element, read);
+      _matchPattern(m, f.pattern, field, read);
     }
   }
 
@@ -571,7 +508,7 @@ extension on _Builder {
       refuted: .throws,
       repeated: (_PatternReads()..visit(pattern, _matchedValue)).repeated,
     );
-    _match(m, pattern, value);
+    _matchPattern(m, pattern, value);
     for (final (v, value) in m.assigned) {
       _variablePlace(v).write(value);
     }
@@ -580,8 +517,8 @@ extension on _Builder {
   /// Matches [value] and then tests the guard. Gives false if no value does
   /// both.
   bool _matches(_Matching m, GuardedPattern pattern, _Typed value) =>
-      _normal(() {
-        _match(m, pattern.pattern, value);
+      _holds(() {
+        _matchPattern(m, pattern.pattern, value);
         if (pattern.whenClause case final guard?) {
           final test = _condition(guard.expression);
           final yes = _block(), no = _block();
@@ -589,6 +526,12 @@ extension on _Builder {
           m.misses.add((no, _values(m.variables), Map.of(m.reads)));
           _current = yes;
         }
+      });
+
+  /// Whether control gets to the end of [test].
+  bool _holds(void Function() test) =>
+      _normal(() {
+        test();
         return true;
       }) ??
       false;

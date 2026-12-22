@@ -29,6 +29,7 @@ part 'src/operators.dart';
 part 'src/loops.dart';
 part 'src/arguments.dart';
 part 'src/console.dart';
+part 'src/collection_patterns.dart';
 part 'src/collections.dart';
 part 'src/storages.dart';
 part 'src/text.dart';

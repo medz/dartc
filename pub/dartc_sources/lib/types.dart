@@ -3,9 +3,12 @@ library;
 
 // The analyzer only substitutes the types of members publicly.
 // ignore_for_file: implementation_imports
+import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/dart/element/type_system.dart';
+import 'package:analyzer/src/dart/constant/value.dart'
+    show DartObjectImpl, FunctionState;
 import 'package:analyzer/src/dart/element/element.dart'
     show TypeParameterElementImpl;
 import 'package:analyzer/src/dart/element/extensions.dart'
@@ -49,6 +52,24 @@ FunctionType closurizedType(MethodElement method, DartType object) {
     nullabilitySuffix: type.nullabilitySuffix,
   );
 }
+
+/// The type of a function object made from [constructor], which has the type
+/// parameters of the class.
+/// [Tear-offs](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L66)
+FunctionType constructorType(ConstructorElement constructor) {
+  final type = constructor.type as FunctionTypeImpl;
+  return FunctionTypeImpl(
+    typeParameters: constructor.enclosingElement.typeParameters.cast(),
+    formalParameters: type.formalParameters,
+    returnType: type.returnType,
+    nullabilitySuffix: type.nullabilitySuffix,
+  );
+}
+
+/// What the type parameters of a constant function object stand for.
+List<DartType> instantiation(DartObject function) =>
+    ((function as DartObjectImpl).state as FunctionState).typeArguments ??
+    const [];
 
 /// Whether the parameter at [index] is covariant by declaration or by class,
 /// here or in a class that [method] overrides one of.

@@ -43,18 +43,11 @@ extension on _Builder {
   _Typed _functionValue(Expression node) {
     switch (node) {
       case ConstructorReference(:final constructorName):
-        final e = constructorName.element?.baseElement;
-        final type = node.staticType;
-        if (e == null ||
-            type is! FunctionType ||
-            type.typeParameters.isNotEmpty ||
-            !_directConstructor(constructorName)) {
+        final e = constructorName.element;
+        if (e == null || !_directConstructor(constructorName)) {
           throw const _OutsideSlice();
         }
-        final made = type.returnType as InterfaceType;
-        return _code(
-          _Routine(e, made.typeArguments.map(scope.resolve).toList()),
-        );
+        return _constructorValue(e.baseElement, node.staticType!);
       case ast.FunctionReference(:final function, :final typeArgumentTypes):
         return _instantiated(_expression(function), typeArgumentTypes ?? []);
       case ImplicitCallReference(
@@ -68,33 +61,57 @@ extension on _Builder {
           'call',
           element,
         );
-        return typeArgumentTypes.isEmpty
-            ? call
-            : _instantiated(call, typeArgumentTypes);
+        return _instantiated(call, typeArgumentTypes);
       case FunctionExpression(:final declaredFragment?):
         return _closure(declaredFragment.element as LocalFunctionElement);
     }
     final (source, member) = _selection(node);
-    final types = switch (node) {
-      SimpleIdentifier(:final tearOffTypeArgumentTypes) ||
-      PrefixedIdentifier(
-        identifier: SimpleIdentifier(:final tearOffTypeArgumentTypes),
-      ) ||
-      PropertyAccess(
-        propertyName: SimpleIdentifier(:final tearOffTypeArgumentTypes),
-      ) => tearOffTypeArgumentTypes,
-      _ => null,
-    };
     final function = switch (member.element) {
       final LocalFunctionElement e =>
         _locals[e] ?? (throw const _OutsideSlice()),
       TopLevelFunctionElement() || MethodElement(isStatic: true)
           when _staticSource(source) =>
         _code(_Routine(member.element as ExecutableElement)),
+      final ConstructorElement e => _constructorValue(
+        e.baseElement,
+        node.staticType!,
+      ),
       _ => throw const _OutsideSlice(),
     };
-    return types == null ? function : _instantiated(function, types);
+    return _instantiated(function, _tearOffTypes(node));
   }
+
+  /// The function object of [e], which has the [type].
+  _Typed _constructorValue(ConstructorElement e, DartType type) {
+    type as FunctionType;
+    if (type.typeParameters.isNotEmpty) {
+      // A type alias can have other parameters than its class.
+      if (type != constructorType(e)) throw const _OutsideSlice();
+      return _code(_Routine(e));
+    }
+    return _code(
+      _Routine(e, [
+        for (final t in (type.returnType as InterfaceType).typeArguments)
+          scope.resolve(t),
+      ]),
+    );
+  }
+
+  /// What the type parameters of a function stand for where the context of
+  /// its name [node] wants a function without any.
+  List<DartType> _tearOffTypes(Expression node) => switch (node) {
+    SimpleIdentifier(:final tearOffTypeArgumentTypes) ||
+    PrefixedIdentifier(
+      identifier: SimpleIdentifier(:final tearOffTypeArgumentTypes),
+    ) ||
+    PropertyAccess(
+      propertyName: SimpleIdentifier(:final tearOffTypeArgumentTypes),
+    ) ||
+    DotShorthandPropertyAccess(
+      propertyName: SimpleIdentifier(:final tearOffTypeArgumentTypes),
+    ) => tearOffTypeArgumentTypes ?? const [],
+    _ => const [],
+  };
 
   /// A function without a context. Naming it twice gives the same object.
   _Typed _code(_Routine routine) =>
@@ -104,6 +121,7 @@ extension on _Builder {
   /// types alone tell it from others.
   /// [Instantiation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13725-L13760)
   _Typed _instantiated(_Typed function, List<DartType> types) {
+    if (types.isEmpty) return function;
     final kind = function.kind;
     if (kind is! _Functions || kind.nullable) throw const _OutsideSlice();
     types = [for (final t in types) scope.resolve(t)];

@@ -54,7 +54,11 @@ final class _Routine(
   };
 
   /// Whether this still has type parameters of its own.
-  bool get isGeneric => types.length < _parametersOf(element).length;
+  bool get isGeneric => ownParameters.isNotEmpty;
+
+  /// The type parameters that nothing stands for yet.
+  List<TypeParameterElement> get ownParameters =>
+      _parametersOf(element).sublist(types.length);
 
   bool get hasReceiver =>
       isBody || element is! ConstructorElement && _hasReceiver(element);

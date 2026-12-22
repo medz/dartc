@@ -233,9 +233,7 @@ extension on _Builder {
   /// [routine] with the [types] of a call that no static type checked.
   /// [Actual type arguments](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13317-L13349)
   _Routine _dynamicTarget(_Routine routine, List<DartType> types) {
-    final parameters = [
-      if (routine.isGeneric) ...routine.element.typeParameters,
-    ];
+    final parameters = routine.ownParameters;
     if (types.isEmpty && parameters.isNotEmpty) return _withBounds(routine);
     if (parameters.length != types.length) _absentMember();
     final target = _Routine(routine.element, [...routine.types, ...types]);

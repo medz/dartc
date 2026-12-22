@@ -148,7 +148,7 @@ extension on _Builder {
           .firstOrNull;
       if (other != null) {
         other.entries.add((_current, _values(variables), const {}));
-      } else if (_alwaysExhaustive(node.expression.staticType!)) {
+      } else if (_covers(node)) {
         _normal(_unreachable);
       } else {
         left.exits.add((_current, _values(variables)));
@@ -161,6 +161,12 @@ extension on _Builder {
     _joinPaths(variables, left.exits);
     return false;
   }
+
+  /// Whether one of the cases matches any value. Before patterns a value could
+  /// match none.
+  bool _covers(SwitchStatement node) =>
+      node.members.every((m) => m is SwitchPatternCase) &&
+      _alwaysExhaustive(node.expression.staticType!);
 
   /// Tries the cases one after the other. Gives whether a value can match
   /// none, and then goes on there.
@@ -177,22 +183,26 @@ extension on _Builder {
       }
     }
     final m = _Matching(variables, repeated: reads.repeated);
-    final covers =
-        node.members.every((m) => m is! SwitchDefault) &&
-        _alwaysExhaustive(node.expression.staticType!);
+    final covers = _covers(node);
     for (final body in bodies) {
       for (final member in body.members) {
-        if (member is! SwitchPatternCase) {
-          if (member is SwitchDefault) continue;
-          throw const _OutsideSlice();
+        final bool enters;
+        switch (member) {
+          case SwitchDefault():
+            continue;
+          case SwitchCase(:final expression):
+            enters = _holds(
+              () => _matchConstant(m, expression, value, _matchedValue),
+            );
+          case SwitchPatternCase(:final guardedPattern):
+            if (covers &&
+                member == node.members.last &&
+                guardedPattern.whenClause == null) {
+              m.refuted = .never;
+            }
+            enters = _matches(m, guardedPattern, value);
         }
-        final pattern = member.guardedPattern;
-        if (covers &&
-            member == node.members.last &&
-            pattern.whenClause == null) {
-          m.refuted = .never;
-        }
-        if (_matches(m, pattern, value)) {
+        if (enters) {
           final bound = body.bound.where(_locals.containsKey);
           final values = _values([...variables, ...bound]);
           body.entries.add((_current, values, const {}));

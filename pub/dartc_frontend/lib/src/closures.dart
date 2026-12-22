@@ -190,9 +190,9 @@ final class _Closures(final LibraryMir sources) {
   /// The type of a function object made from [routine].
   DartType _typeOf(_Routine routine) {
     final e = routine.element;
-    final outer = routine.parameters.length - e.typeParameters.length;
-    final own = routine.types.sublist(outer);
     final type = sources._functionTypeOf(e);
+    final outer = routine.parameters.length - type.typeParameters.length;
+    final own = routine.types.skip(outer).toList();
     return routine.resolve(own.isEmpty ? type : type.instantiate(own));
   }
 
@@ -202,10 +202,14 @@ final class _Closures(final LibraryMir sources) {
 }
 
 extension on LibraryMir {
-  FunctionType _functionTypeOf(ExecutableElement e) =>
-      e is MethodElement && !e.isStatic
-      ? closurizedType(e, e.library.typeProvider.objectQuestionType)
-      : e.type;
+  FunctionType _functionTypeOf(ExecutableElement e) => switch (e) {
+    ConstructorElement() => constructorType(e),
+    MethodElement(isStatic: false) => closurizedType(
+      e,
+      e.library.typeProvider.objectQuestionType,
+    ),
+    _ => e.type,
+  };
 }
 
 List<int> _tracedLanes(_Kind kind, int slot) => [

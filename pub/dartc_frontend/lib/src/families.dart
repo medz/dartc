@@ -169,7 +169,7 @@ extension on _Builder {
   }
 
   _Routine _withBounds(_Routine routine) {
-    final parameters = routine.element.typeParameters;
+    final parameters = routine.ownParameters;
     final bounds = [
       for (final p in parameters)
         routine.resolve(p.bound ?? library.typeProvider.dynamicType),

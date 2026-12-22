@@ -121,14 +121,13 @@ extension on LibraryMir {
   _Routine? _constantFunction(DartObject value) {
     final e = value.toFunctionValue()?.baseElement, type = value.type;
     if (e == null || type is! FunctionType) return null;
-    if (e is ConstructorElement) {
-      final made = type.returnType as InterfaceType;
-      return _Routine(e, made.typeArguments);
+    if (type.typeParameters.isNotEmpty) {
+      if (type != _functionTypeOf(e)) throw const _OutsideSlice();
+      return _Routine(e);
     }
-    if (type.typeParameters.length != e.typeParameters.length) {
-      throw const _OutsideSlice();
-    }
-    return _Routine(e);
+    return _Routine(e, [
+      for (final t in instantiation(value)) t.extensionTypeErasure,
+    ]);
   }
 
   _Class _constantClass(DartObject value) {

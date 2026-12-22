@@ -33,6 +33,9 @@ extension on _Builder {
       case ReturnStatement() when _void:
         _finishVoid();
         return true;
+      case ReturnStatement():
+        _exit(_as(_null, _result));
+        return true;
       case ForStatement(:final forLoopParts, :final body):
         return _for(statement, forLoopParts, () => _statement(body));
       case WhileStatement(:final condition, :final body):
@@ -77,6 +80,8 @@ extension on _Builder {
         return false;
       case AssertStatement():
         _assert(statement);
+        return false;
+      case EmptyStatement():
         return false;
       default:
         throw const _OutsideSlice();

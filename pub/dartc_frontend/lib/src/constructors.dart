@@ -68,7 +68,7 @@ extension on _Builder {
   /// [Redirecting factories](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4738-L4751)
   _Routine _redirection(_Routine factory, ConstructorElement next) => _Routine(
     next.baseElement,
-    (factory.resolve(next.returnType) as InterfaceType).typeArguments,
+    [for (final t in next.returnType.typeArguments) factory.resolve(t)],
   );
 
   /// Direct calls and constructor tear-offs build the same object. A small
