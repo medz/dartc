@@ -1,0 +1,166 @@
+part of 'typed_data.dart';
+
+/// The bytes that typed data objects share.
+final class ByteBuffer._(final Bytes _bytes, final bool _readOnly) {
+  int get lengthInBytes => _bytes.length;
+
+  Uint8List asUint8List([int offsetInBytes = 0, int? length]) =>
+      _Uint8List.of(this, offsetInBytes, _elements(offsetInBytes, length, 1));
+
+  Int8List asInt8List([int offsetInBytes = 0, int? length]) =>
+      _Int8List.of(this, offsetInBytes, _elements(offsetInBytes, length, 1));
+
+  Uint8ClampedList asUint8ClampedList([int offsetInBytes = 0, int? length]) =>
+      _Uint8ClampedList.of(
+        this,
+        offsetInBytes,
+        _elements(offsetInBytes, length, 1),
+      );
+
+  Uint16List asUint16List([int offsetInBytes = 0, int? length]) =>
+      _Uint16List.of(this, offsetInBytes, _elements(offsetInBytes, length, 2));
+
+  Int16List asInt16List([int offsetInBytes = 0, int? length]) =>
+      _Int16List.of(this, offsetInBytes, _elements(offsetInBytes, length, 2));
+
+  Uint32List asUint32List([int offsetInBytes = 0, int? length]) =>
+      _Uint32List.of(this, offsetInBytes, _elements(offsetInBytes, length, 4));
+
+  Int32List asInt32List([int offsetInBytes = 0, int? length]) =>
+      _Int32List.of(this, offsetInBytes, _elements(offsetInBytes, length, 4));
+
+  Uint64List asUint64List([int offsetInBytes = 0, int? length]) =>
+      _Uint64List.of(this, offsetInBytes, _elements(offsetInBytes, length, 8));
+
+  Int64List asInt64List([int offsetInBytes = 0, int? length]) =>
+      _Int64List.of(this, offsetInBytes, _elements(offsetInBytes, length, 8));
+
+  Int32x4List asInt32x4List([int offsetInBytes = 0, int? length]) =>
+      _Int32x4List.of(
+        this,
+        offsetInBytes,
+        _elements(offsetInBytes, length, 16),
+      );
+
+  Float32List asFloat32List([int offsetInBytes = 0, int? length]) =>
+      _Float32List.of(this, offsetInBytes, _elements(offsetInBytes, length, 4));
+
+  Float64List asFloat64List([int offsetInBytes = 0, int? length]) =>
+      _Float64List.of(this, offsetInBytes, _elements(offsetInBytes, length, 8));
+
+  Float32x4List asFloat32x4List([int offsetInBytes = 0, int? length]) =>
+      _Float32x4List.of(
+        this,
+        offsetInBytes,
+        _elements(offsetInBytes, length, 16),
+      );
+
+  Float64x2List asFloat64x2List([int offsetInBytes = 0, int? length]) =>
+      _Float64x2List.of(
+        this,
+        offsetInBytes,
+        _elements(offsetInBytes, length, 16),
+      );
+
+  ByteData asByteData([int offsetInBytes = 0, int? length]) =>
+      ByteData._of(this, offsetInBytes, _elements(offsetInBytes, length, 1));
+
+  /// Two buffers over the same bytes are equal, because views create theirs
+  /// when asked.
+  @override
+  bool operator ==(Object other) =>
+      other is ByteBuffer && identical(_bytes, other._bytes);
+
+  @override
+  int get hashCode => identityHashCode(_bytes);
+
+  /// How many elements of [size] bytes a view from [offset] holds: [length],
+  /// or as many as fit.
+  int _elements(int offset, int? length, int size) {
+    final bytes = lengthInBytes;
+    if (offset < 0 || offset > bytes) {
+      throw RangeError.range(offset, 0, bytes, 'offsetInBytes');
+    }
+    if (offset % size != 0) {
+      throw ArgumentError.value(
+        offset,
+        'offsetInBytes',
+        'must be a multiple of $size',
+      );
+    }
+    final most = (bytes - offset) ~/ size;
+    if (length == null) return most;
+    if (length < 0 || length > most) {
+      throw RangeError.range(length, 0, most, 'length');
+    }
+    return length;
+  }
+}
+
+/// A view of bytes in a [ByteBuffer].
+abstract final class TypedData() {
+  int get elementSizeInBytes;
+  int get offsetInBytes;
+  int get lengthInBytes;
+  ByteBuffer get buffer;
+}
+
+/// The bytes from [offsetInBytes] on that hold [_length] elements.
+///
+/// Reads compare an index with [_length] and writes with [_writable], which is
+/// negative for a read-only view, so that neither needs another check.
+abstract base class _View(
+  final Bytes _bytes,
+  @override final int offsetInBytes,
+  final int _length,
+  final int _writable,
+) implements TypedData {
+  @override
+  int get lengthInBytes => _length * elementSizeInBytes;
+
+  bool get _readOnly => _writable < 0;
+
+  @override
+  ByteBuffer get buffer => ByteBuffer._(_bytes, _readOnly);
+}
+
+/// New zeroed memory for [length] elements of [size] bytes.
+Bytes _allocate(int length, int size) {
+  const most = 0x7ffffffffffff;
+  if (length < 0 || length > most) {
+    throw RangeError.range(length, 0, most, 'length');
+  }
+  return Bytes(length * size);
+}
+
+/// The offset in the buffer of [data] of its element [start], and how many
+/// elements of [size] bytes follow until [end].
+(int, int) _part(TypedData data, int start, int? end, int size) {
+  final from = data.elementSizeInBytes;
+  final last = RangeError.checkValidRange(
+    start,
+    end,
+    data.lengthInBytes ~/ from,
+  );
+  final offset = data.offsetInBytes + start * from;
+  final bytes = (last - start) * from;
+  if (bytes % size != 0 || offset % size != 0) {
+    throw ArgumentError('The range is not aligned to $size bytes');
+  }
+  return (offset, bytes ~/ size);
+}
+
+Never _badIndex(int index, int length, Object indexable) =>
+    throw IndexError.withLength(index, length, indexable: indexable);
+
+/// The failure of a write at [index] of a view that cannot take it.
+Never _badWrite(int index, _View view) {
+  if (view._readOnly) _unmodifiable();
+  _badIndex(index, view._length, view);
+}
+
+Never _unmodifiable() =>
+    throw UnsupportedError('Cannot modify an unmodifiable view');
+
+Never _fixedLength() =>
+    throw UnsupportedError('Cannot change the length of a fixed-length list');

@@ -63,24 +63,21 @@ final class _SdkLibrary(
 /// reached outside the SDK. Of the SDK, [sdk] has those that can be compiled
 /// and are reached, and the runtime.
 final class SourceProgram._(
-  final List<SourceLibrary> libraries, [
-  final List<SourceLibrary> sdk = const [],
-]) {
+  final List<SourceLibrary> libraries,
+  final List<SourceLibrary> sdk,
+) {
   SourceLibrary get main => libraries.first;
 }
 
 /// Resolves the program at [path] against the libraries of [sdk], and its
 /// packages with the package configuration file [packages], if given.
 ///
-/// [needsRuntime] inspects the checked source before any runtime libraries
-/// are prepared. The same analysis supplies them if requested.
 /// Throws [CompileFailure] if it, or any library it reaches outside the SDK,
 /// has a static error.
 Future<SourceProgram> loadProgram(
   String path, {
   required SdkSources sdk,
   String? packages,
-  Future<bool> Function(SourceProgram)? needsRuntime,
 }) async {
   final file = File(path);
   if (!file.existsSync()) {
@@ -89,7 +86,7 @@ Future<SourceProgram> loadProgram(
   final resolved = file.resolveSymbolicLinksSync();
   final analysis = Analysis(resolved, sdk, packages);
   try {
-    return await _read(analysis, resolved, needsRuntime: needsRuntime);
+    return await _read(analysis, resolved);
   } finally {
     await analysis.close();
   }
@@ -105,12 +102,11 @@ final class SourceSnapshot(String root, SdkSources sdk, String packages) {
   Future<void> close() => _analysis.close();
 }
 
-/// Check every reachable source unit before asking which bodies to build.
+/// Checks every reachable source unit before preparing runtime libraries.
 Future<SourceProgram> _read(
   Analysis analysis,
   String path, {
   bool fixed = false,
-  Future<bool> Function(SourceProgram)? needsRuntime,
 }) async {
   final libraries = await analysis.resolve(path, fixed: fixed);
   SourceUnit unitOf(ResolvedUnitResult result) =>
@@ -126,10 +122,6 @@ Future<SourceProgram> _read(
   SourceLibrary library(ResolvedLibraryResult result) =>
       SourceLibrary(result.element, result.units.map(unitOf));
   final own = List<SourceLibrary>.unmodifiable(libraries.map(library));
-  if (needsRuntime != null) {
-    final source = SourceProgram._(own);
-    if (!await needsRuntime(source)) return source;
-  }
   return SourceProgram._(
     own,
     List.unmodifiable([

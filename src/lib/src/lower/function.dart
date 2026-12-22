@@ -19,7 +19,7 @@ LirType _typeOf(HirType type) => switch (type) {
 };
 
 /// The machine-level signature of [function].
-LirSignature signatureOf(HirCallable function) => LirSignature(
+LirSignature signatureOf(HirFunction function) => LirSignature(
   function.parameters.map(_typeOf),
   function.result == null ? null : _typeOf(function.result!),
 );
@@ -32,7 +32,7 @@ LirSignature _selectorSignature(HirSelector selector) => LirSignature([
 /// Lowers one function, block by block.
 final class FunctionLowering(
   final HirFunction function,
-  final Map<HirCallable, String> symbols,
+  final Map<HirFunction, String> symbols,
   final ObjectLayout layout,
   final StaticData statics,
   final MachineLowering machine,
@@ -346,11 +346,8 @@ final class FunctionLowering(
           values,
         );
       case HirCall(:final target, :final arguments):
-        if (target is HirLeafFunction) {
-          machine.dartFunctions[target.name] = target;
-        }
         return Call(
-          target is HirLeafFunction ? target.name : symbols[target]!,
+          symbols[target]!,
           signatureOf(target),
           arguments.map(_value),
         );

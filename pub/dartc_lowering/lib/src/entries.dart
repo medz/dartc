@@ -25,6 +25,16 @@ typedef _Entered = ({
 });
 
 extension on _Lowering {
+  WordOp? _function(ValueId id, FunctionOp op) => switch (op) {
+    FunctionReference(:final target) => DataAddress(symbol!(target)),
+    StaticCall() => _call(id, op),
+    Invoke(:final function, :final arguments) => CallAddress(
+      function,
+      arguments,
+      collects: heapCalls.collecting.isNotEmpty,
+    ),
+  };
+
   WordOp? _call(ValueId id, StaticCall call) {
     switch (call.target) {
       case checkCallbackThread:

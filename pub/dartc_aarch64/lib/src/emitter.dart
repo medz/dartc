@@ -27,7 +27,6 @@ final class FunctionEmitter(
   final bool far = false,
   final bool lse = false,
   final bool frameRoots = false,
-  final bool fallThrough = false,
   final Set<String> pageStarts = const {},
   final Map<String, int> isolated = const {},
 }) {
@@ -78,11 +77,8 @@ final class FunctionEmitter(
   /// The code, or null where a conditional branch does not reach its target
   /// and the function needs to be [far].
   Fragment? emit() {
-    if (fallThrough && !_allocation.canFallThrough) return null;
     final early = _earlyReturn();
-    final blocks = fallThrough
-        ? _allocation.fallThroughOrder()
-        : _allocation.layout(earlyExit: early?.exit);
+    final blocks = _allocation.layout(earlyExit: early?.exit);
     for (final (i, block) in blocks.indexed) {
       _flagSource = null;
       _flags = null;

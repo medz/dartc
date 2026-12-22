@@ -1,96 +1,66 @@
 part of '../dartc_driver.dart';
 
-bool _knownStackOp(MirOp op) =>
-    isNonthrowingScalarOp(op) ||
-    op is GeneralOp ||
-    op is ForeignOp ||
-    op is StringLiteral ||
-    op is ConstantReference ||
-    op is IntToString ||
-    op is IntegerText ||
-    op is ListLength ||
-    op is ArgumentAt ||
-    op is FunctionReference;
+bool _observesStorage(MirFunction body) => body.blocks.any(
+  (b) => b.definitions.any((d) {
+    final Effects(:reads, :writes) = d.$2.effects;
+    return d.$2 is! StaticCall &&
+        [
+          ...reads,
+          ...writes,
+        ].any(const [MemoryKind.variables, MemoryKind.native].contains);
+  }),
+);
 
-bool _observesStorage(MirFunction body) =>
-    body.bindingWords.isNotEmpty ||
-    body.blocks.any((b) => b.definitions.any((d) => d.$2 is ForeignOp));
-
-/// Propagates termination, storage effects and maximum native stack use
-/// from each returning callee to its callers.
-({Set<Declaration> total, Set<Declaration> pure, Set<Declaration> boundedStack})
-_integerReturns(
-  Iterable<MirFunction> functions, {
-  _Frame Function(Declaration)? frame,
-  Map<Declaration, int>? knownStackFrames,
-}) {
-  // Typed catches keep their exception behavior. They need a stack proof
-  // without claiming the console and string operations are pure or total.
-  final stackOnly = knownStackFrames != null;
-  bool allows(MirOp op) =>
-      op is ForeignRead ||
-      op is ForeignWrite ||
-      (stackOnly ? _knownStackOp(op) : isNonthrowingScalarOp(op));
+/// Propagates termination and storage effects from each returning callee to
+/// its callers.
+({Set<Declaration> total, Set<Declaration> pure}) _integerReturns(
+  Iterable<MirFunction> functions,
+) {
+  bool allows(MirOp op) => op is StaticCall || !op.effects.calls;
   final dependencies = <Declaration, Set<Declaration>>{};
-  final stateful = <Declaration>{}, selfCalls = <Declaration>{};
-  final calleePeaks = <Declaration, int>{};
+  final stateful = <Declaration>{};
   for (final body in functions) {
     final calls = body.callees, id = body.declaration;
-    // A loop reuses the same native frame. Termination and the ordering
-    // argument for recursive calls still require a forward graph.
-    final forward = !stackOnly || calls.contains(id);
     if (body.blocks.any(
       (b) =>
-          forward && b.end.edges.any((e) => e.block.index <= b.id.index) ||
+          b.end.edges.any((e) => e.block.index <= b.id.index) ||
           b.definitions.any((d) => !allows(d.$2)),
     )) {
       continue;
     }
-    if (knownStackFrames != null) {
-      if (body.blocks.any(
-        (b) => b.definitions.any(
-          (d) => d.$2 is IntToString || d.$2 is IntegerText,
-        ),
-      )) {
-        calls.add(decimalText);
-      }
-      calls.removeWhere((target) {
-        final bytes = knownStackFrames[target];
-        if (bytes == null) return false;
-        final previous = calleePeaks[id] ?? 0;
-        if (bytes > previous) calleePeaks[id] = bytes;
-        return true;
-      });
-    }
-    if (calls.remove(id)) {
-      if (!_boundedRecursion(body)) continue;
-      selfCalls.add(id);
-    }
+    if (calls.remove(id) && !_boundedRecursion(body)) continue;
     if (_observesStorage(body)) stateful.add(id);
     dependencies[id] = calls;
   }
   final total = calleeOrder(dependencies.keys, (id) => dependencies[id]!);
-  final boundedStack = <Declaration>{};
   for (final next in total) {
-    final calls = dependencies.remove(next)!;
-    if (calls.any(stateful.contains)) stateful.add(next);
-    if (frame == null) continue;
-    var peak = calleePeaks[next] ?? 0;
-    for (final callee in calls) {
-      peak = max(peak, calleePeaks[callee]!);
-    }
-    if (peak <= _uncheckedStackBytes) {
-      final (:own, :service) = frame(next);
-      peak = max(peak, service) + (selfCalls.contains(next) ? 3 : 1) * own;
-      if (peak <= _uncheckedStackBytes) boundedStack.add(next);
-    }
-    calleePeaks[next] = peak;
+    if (dependencies[next]!.any(stateful.contains)) stateful.add(next);
   }
-  return (
-    total: stackOnly ? const {} : total,
-    pure: stackOnly ? const {} : total.difference(stateful),
-    boundedStack: boundedStack,
-  );
+  return (total: total, pure: total.difference(stateful));
+}
+
+/// Whether calls can nest without a limit given by the code. An indirect or
+/// foreign call can enter every function whose address is taken.
+bool _nestsWithoutLimit(Map<Declaration, MirFunction> bodies) {
+  final entered = <Declaration>{}, indirect = <Declaration>{};
+  for (final body in bodies.values) {
+    for (final block in body.blocks) {
+      for (final (_, op) in block.definitions) {
+        if (op is FunctionReference) entered.add(op.target);
+        if (op.effects.calls && op.callees.isEmpty) {
+          indirect.add(body.declaration);
+        }
+      }
+    }
+  }
+  return calleeOrder(
+        bodies.keys,
+        (id) => {
+          ...bodies[id]!.callees,
+          if (indirect.contains(id)) ...entered,
+        }.where(bodies.containsKey),
+      ).length !=
+      bodies.length;
 }
 
 /// A pair of integer arguments has three possible orderings. If every

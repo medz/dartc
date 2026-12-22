@@ -41,7 +41,7 @@ extension on _Builder {
   ValueId _shorted(Expression node, Expression source) {
     final kind = _kind(source);
     if (!_representable(kind)) throw const _OutsideSlice();
-    final value = _expression(source, passing: true);
+    final value = _expression(source);
     ValueId absent() => _define(NullLiteral());
     if (kind == _Value.nullValue) return absent();
     ValueId present() {
@@ -57,7 +57,7 @@ extension on _Builder {
         value: _convert(value, kind, promoted),
       );
       try {
-        final result = _expression(node, passing: true);
+        final result = _expression(node);
         return node.staticType is VoidType
             ? absent()
             : _toGeneral(result, _kind(node));

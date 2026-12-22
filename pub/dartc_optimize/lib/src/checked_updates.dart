@@ -113,7 +113,7 @@ final class _EqualPath(
             original is WordEquals) {
           continue;
         }
-        final op = mapMirInputs(original, read);
+        final op = original.withInputs(read);
         final key = switch (op) {
           IntLiteral(:final value) => (IntLiteral, value, null),
           IntAdd(:final left, :final right) ||

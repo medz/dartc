@@ -41,6 +41,7 @@ const _imports = <String, Set<String>>{
     'dartc_object/macho_archive.dart',
     'dartc_optimize/dartc_optimize.dart',
     'dartc_runtime/dartc_runtime.dart',
+    'dartc_sources/dartc_sources.dart',
     'dartc_x86_64/dartc_x86_64.dart',
   },
   'dartc_ffi': {'analyzer/dart/', 'dartc/compiler_api.dart'},
@@ -63,6 +64,7 @@ const _imports = <String, Set<String>>{
     'dartc_ir/ssa.dart',
     'dartc_object/dartc_object.dart',
   },
+  'dartc_libraries': {'analyzer/dart/', 'analyzer/diagnostic/diagnostic.dart'},
   'dartc_linker': {'dartc_object/dartc_object.dart'},
   'dartc_linux': {
     'dartc_aarch64/assembler.dart',
@@ -96,6 +98,7 @@ const _imports = <String, Set<String>>{
     'dartc_ir/ssa.dart',
     'dartc_ir/word_builder.dart',
   },
+  'dartc_sources': {'analyzer/', 'dartc/compiler_api.dart'},
   'dartc_x86_64': {
     'dartc_ir/lir.dart',
     'dartc_ir/ssa.dart',
@@ -109,7 +112,7 @@ const _imports = <String, Set<String>>{
 
 const _irImports = <String, Set<String>>{
   'ssa.dart': {},
-  'mir.dart': {'ssa.dart', 'src/storage.dart'},
+  'mir.dart': {'ssa.dart'},
   'lir.dart': {'ssa.dart'},
   'verify.dart': {'lir.dart', 'mir.dart', 'ssa.dart'},
   'word_builder.dart': {'lir.dart', 'ssa.dart'},
@@ -126,13 +129,14 @@ const _legacyBridges = {
   'src/lib/native.dart',
   'src/lib/src/driver/compile.dart',
   'src/lib/src/driver/packaged.dart',
+  'src/lib/src/driver/sdk.dart',
   'src/lib/src/emit/code.dart',
   'src/lib/src/lower/system_calls.dart',
   'src/lib/src/source/analysis.dart',
+  'src/lib/src/source/archive.dart',
+  'src/lib/src/source/sdk.dart',
   'src/lib/src/source/sdk_files.dart',
-  'src/lib/src/translate/function_table.dart',
   'src/lib/src/translate/program.dart',
-  'src/lib/src/translate/scope.dart',
   'src/lib/src/translate/translate.dart',
 };
 
@@ -148,12 +152,16 @@ const _exports = <String, Map<String, Set<String>>>{
       'parseAssets',
     },
     'dartc_ffi/dartc_ffi.dart': {},
-    'dartc_frontend/dartc_frontend.dart': {'LibraryResolver', 'declarationOf'},
+    'dartc_frontend/dartc_frontend.dart': {'LibraryResolver'},
     'dartc_hooks/dartc_hooks.dart': {'runBuildHooks'},
-    'dartc_ir/ssa.dart': {'Declaration'},
     'dartc_ir/verify.dart': {'SsaVerificationError'},
     'dartc_isa/dartc_isa.dart': {'Access', 'Assembler', 'CodeLabel'},
     'dartc_object/dartc_object.dart': {'DataFragment', 'NativeObject'},
+    'dartc_sources/dartc_sources.dart': {
+      'Program',
+      'Sources',
+      'StandardLibraries',
+    },
     'dartc_x86_64/dartc_x86_64.dart': {
       'Alu',
       'Memory',
@@ -163,6 +171,19 @@ const _exports = <String, Map<String, Set<String>>>{
       'X64Condition',
     },
   },
+};
+
+/// What compiler packages use of the published compiler API.
+const _compilerApi = <String, Set<String>>{
+  'pub/dartc_driver/lib/dartc_driver.dart': {
+    'CompileFailure',
+    'SourceProblem',
+    'Target',
+  },
+  'pub/dartc_driver/lib/src/output.dart': {'LibraryKind', 'Target'},
+  'pub/dartc_ffi/lib/src/native_types.dart': {'Target'},
+  'pub/dartc_sources/lib/src/session.dart': {'CompileFailure', 'SourceProblem'},
+  'pub/dartc_sources/test/sources_test.dart': {'CompileFailure'},
 };
 
 /// Diagnostics for declarations in production manifests and Dart libraries.
@@ -321,14 +342,9 @@ String? _boundary(
       reference == 'test/test.dart') {
     return null;
   }
-  // Only target and output selection use the published compiler API.
   if (reference == 'dartc/compiler_api.dart' &&
-      !((path == 'pub/dartc_ffi/lib/src/native_types.dart' ||
-              path == 'pub/dartc_driver/lib/dartc_driver.dart') &&
-          _showsOnly(directive, const {'Target'})) &&
-      !(path == 'pub/dartc_driver/lib/src/output.dart' &&
-          _showsOnly(directive, const {'Target', 'LibraryKind'}))) {
-    return 'only the FFI and target selection bridges may import the published compiler API';
+      !_showsOnly(directive, _compilerApi[path] ?? const {'-'})) {
+    return 'outside the names this file may use of the published compiler API';
   }
   final allowed = _imports[owner] ?? const <String>{};
   return allowed.any(
@@ -344,7 +360,8 @@ String? _withinPackage(String owner, String path, String target) {
   final prefix = 'pub/$owner/lib/';
   if (!path.startsWith(prefix)) return null;
   if (!target.startsWith(prefix)) return 'library references must stay in lib/';
-  if (owner != 'dartc_ir') return null;
+  // The files in src/ are parts of one of the libraries.
+  if (owner != 'dartc_ir' || target.startsWith('${prefix}src/')) return null;
   final imports = _irImports[path.substring(prefix.length)];
   return imports == null || imports.contains(target.substring(prefix.length))
       ? null

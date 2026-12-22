@@ -51,7 +51,7 @@ final class ReturnClasses() {
       final end = pending.removeLast().terminator!;
       if (end case HirReturn(value: final value?)) {
         final found = switch (value) {
-          HirCall(target: final HirFunction target, :final arguments) => _call(
+          HirCall(:final target, :final arguments) => _call(
             target,
             arguments,
             bindings,

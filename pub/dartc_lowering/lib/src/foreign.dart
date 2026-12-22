@@ -160,7 +160,7 @@ extension on _Lowering {
       return false;
     }
     for (final (_, op) in block.definitions) {
-      if (!mirInputs(op).contains(id)) continue;
+      if (!op.inputs.contains(id)) continue;
       switch (op) {
         case ForeignRead(:final base, :final offset, :final storage) ||
                 ForeignWrite(:final base, :final offset, :final storage)

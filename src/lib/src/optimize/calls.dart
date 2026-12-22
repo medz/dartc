@@ -35,27 +35,23 @@ List<HirFunction> calleesFirst(Iterable<HirFunction> roots) {
 }
 
 Iterable<HirFunction> _targets(HirFunction function) =>
-    _directCalls(function).map((call) => call.target).whereType<HirFunction>();
+    _directCalls(function).map((call) => call.target);
 
 /// The entry points that can be called from outside the program's HIR.
-Set<HirFunction> entryPoints(HirModule module, {bool includeImports = true}) =>
-    {
-      if (includeImports)
-        for (final function in module.functions)
-          if (function.linkedAs != null) function,
-      module.main,
-      ?module.raise,
-      ?module.stackOverflow,
-      ?module.uncaught,
-      ?module.callback,
-      ?module.api,
-      ?module.spawned,
-      ?module.handleImmediateKill,
-      ?module.eventLoop,
-      ?module.isInstance,
-      ?module.castTo,
-      ...module.exports.values,
-    };
+Set<HirFunction> entryPoints(HirModule module) => {
+  module.main,
+  ?module.raise,
+  ?module.stackOverflow,
+  ?module.uncaught,
+  ?module.callback,
+  ?module.api,
+  ?module.spawned,
+  ?module.handleImmediateKill,
+  ?module.eventLoop,
+  ?module.isInstance,
+  ?module.castTo,
+  ...module.exports.values,
+};
 
 /// The class of the first argument when every call supplies the same class.
 Map<HirFunction, HirClass?> receiverClasses(HirModule module) {
@@ -82,10 +78,7 @@ Map<HirFunction, HirClass?> receiverClasses(HirModule module) {
   for (final caller in module.functions) {
     for (final call in _directCalls(caller)) {
       final target = call.target;
-      if (target is! HirFunction ||
-          target.parameters.firstOrNull != HirType.reference) {
-        continue;
-      }
+      if (target.parameters.firstOrNull != HirType.reference) continue;
       final first = call.arguments.first;
       if (first == caller.entry.parameters.firstOrNull) {
         (forwarded[caller] ??= {}).add(target);
@@ -240,8 +233,7 @@ final class Calls(
 
   bool _callsNonReturning(HirBlock block) {
     for (final op in block.instructions) {
-      if (op case HirCall(target: final HirFunction target)
-          when !_shapeOf(target).returns) {
+      if (op case HirCall(:final target) when !_shapeOf(target).returns) {
         return true;
       }
     }

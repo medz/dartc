@@ -11,7 +11,7 @@ import 'support/compile.dart';
 /// static library or a shared library, through the header it writes.
 void main() {
   final plain = CompileOptions(target: target);
-  for (final (program, kind, options, callerSource, bodies, mixed, output) in [
+  for (final (program, kind, options, callerSource, bodies, output) in [
     // Dart's addition wraps where C's would overflow. Each list_sum call
     // allocates its own list, in both MIR modes and collecting always.
     for (final kind in LibraryKind.values)
@@ -34,7 +34,6 @@ void main() {
             'listSum',
             'listSums',
           ],
-          false,
           '5 1 -2147483648 1333333000 10201\n',
         ),
     // A straight-line entry that allocates still takes turns with the heap.
@@ -43,15 +42,7 @@ void main() {
         plain,
         CompileOptions(target: target, optimizations: {}),
       ])
-        (
-          'pairs',
-          kind,
-          options,
-          'threads',
-          ['pairSum'],
-          false,
-          '40000000000\n',
-        ),
+        ('pairs', kind, options, 'threads', ['pairSum'], '40000000000\n'),
     for (final kind in LibraryKind.values)
       for (final options in [
         plain,
@@ -63,18 +54,9 @@ void main() {
           options,
           'reentry',
           ['outer', 'inner', 'sum'],
-          false,
           '33\n4950\n',
         ),
-    (
-      'bindings',
-      LibraryKind.object,
-      plain,
-      'bindings',
-      ['deposit'],
-      false,
-      '11 15\n',
-    ),
+    ('bindings', LibraryKind.object, plain, 'bindings', ['deposit'], '11 15\n'),
     for (final kind in LibraryKind.values)
       (
         'numbers',
@@ -98,12 +80,12 @@ void main() {
           'wrappedInterval',
           'root',
         ],
-        false,
         'numbers\n',
       ),
     // The native entry resumes a generic callback and catches its throw.
+    // The existing compiler builds it, so no body has to come from pub/.
     for (final kind in [LibraryKind.static, LibraryKind.shared])
-      ('features', kind, plain, 'features', ['step'], true, '13\n'),
+      ('features', kind, plain, 'features', null, '13\n'),
   ]) {
     final mode = options.optimizations.isEmpty
         ? ' without MIR optimization'
@@ -126,13 +108,14 @@ void main() {
         await packagedSdk(target),
         name: library,
         options: options,
-        ssaContract: SsaObjectContract(
-          allowsLegacy: mixed,
-          requiredBodies: {
-            for (final name in bodies)
-              (library: Uri.file(source).toString(), name: name),
-          },
-        ),
+        ssaContract: bodies == null
+            ? null
+            : SsaObjectContract(
+                requiredBodies: {
+                  for (final name in bodies)
+                    (library: Uri.file(source).toString(), name: name),
+                },
+              ),
       );
       File(library).writeAsBytesSync(bytes);
       File('${work.path}/$program.h').writeAsStringSync(header);
@@ -276,7 +259,7 @@ void main() {
     );
   });
 
-  test('a mixed library names what SSA left out', () async {
+  test('a library that SSA refuses tells the reason', () async {
     final work = Directory.systemTemp.createTempSync('dartc-library-');
     addTearDown(() => work.deleteSync(recursive: true));
     final source = File('test/library/features.dart').absolute.path;
@@ -290,15 +273,17 @@ void main() {
       '-o',
       strict ? refused : '${work.path}/features',
     ];
-    final mixed = await command(arguments(false));
-    expect(mixed.code, 0, reason: mixed.errors);
+    final built = await command(arguments(false));
+    expect(built.code, 0, reason: built.errors);
     // The C entry is an async function's caller, which SSA leaves out.
     final problem = '$source:8:3: Not supported yet: ';
     expect(
-      mixed.output,
-      startsWith('backend=mixed target=${target.label.replaceAll('_', '-')}\n'),
+      built.output,
+      startsWith(
+        'backend=legacy target=${target.label.replaceAll('_', '-')}\n',
+      ),
     );
-    expect(mixed.output, contains(problem));
+    expect(built.output, contains(problem));
     final strict = await command(arguments(true));
     expect(strict.code, 1);
     expect(strict.errors, contains(problem));

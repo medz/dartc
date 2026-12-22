@@ -25,8 +25,8 @@ void main() {
 
   test('a carried library keeps its address when the next one opens', () {
     const v = ValueId.new;
-    final cells = mapMirInputs(NewCells(2, [v(3)]), (_) => v(0));
-    expect(mirInputs(cells), [v(0)]);
+    final cells = (NewCells(2, [v(3)])).withInputs((_) => v(0));
+    expect(cells.inputs, [v(0)]);
     final f = MirFunction(
       (library: 'test', name: 'borrow'),
       [

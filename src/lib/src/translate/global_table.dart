@@ -51,14 +51,11 @@ final class GlobalTable(
     final (unit, node) = declared;
     final initializer = (node as VariableDeclaration).initializer;
     final name = element.displayName;
-    final slot = _scope.linked?.bindings[element];
-    final initial = switch (slot) {
-      null when element.isLate && initializer == null => null,
-      null => _initial(type, initializer),
-      _ => slot.initial == null ? null : Constant(slot.initial),
-    };
+    final initial = element.isLate && initializer == null
+        ? null
+        : _initial(type, initializer);
     if (initial != null) {
-      final global = HirGlobal(name, type, initial.value, slot?.valueAt);
+      final global = HirGlobal(name, type, initial.value);
       return _variables[element] = GlobalVariable(global);
     }
     final variable = GlobalVariable(
@@ -67,8 +64,8 @@ final class GlobalTable(
         .float => 0.0,
         .boolean => false,
         .reference => null,
-      }, slot?.valueAt),
-      HirGlobal('$name is set', .boolean, false, slot?.flagAt),
+      }),
+      HirGlobal('$name is set', .boolean, false),
       HirFunction(name, const [], type),
     );
     _variables[element] = variable;

@@ -20,7 +20,7 @@ Map<ValueId, ValueId?> _bitArrays(MirFunction body) {
         ) when lengths[list] == length => list,
         _ => null,
       };
-      for (final input in mirInputs(op)) {
+      for (final input in op.inputs) {
         if (input != owner) lengths.remove(input);
       }
     }

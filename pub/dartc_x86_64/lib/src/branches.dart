@@ -129,12 +129,10 @@ extension on _Emitter {
       return finalOffset?.call(offset) ?? offset;
     }
 
-    // A body placed in its caller has no position of its own. A function
-    // without a loop or a frame is part of whichever loop calls it.
-    final loops = [if (!fallThrough) ...innerLoops(blocks)];
-    if (loops.isEmpty && !fallThrough && !framed) {
-      loops.add((0, blocks.length - 1));
-    }
+    // A function without a loop or a frame is part of whichever loop
+    // calls it.
+    final loops = innerLoops(blocks).toList();
+    if (loops.isEmpty && !framed) loops.add((0, blocks.length - 1));
     return Fragment.assembled(
       symbol,
       text,

@@ -10,7 +10,7 @@ const _reservedBytes = 128 << 10;
 /// [module] supplies for them. Allocations call that of [module] itself.
 List<LirFunction> runtimeFunctions(
   HirModule module,
-  Map<HirCallable, String> symbols,
+  Map<HirFunction, String> symbols,
 ) => [
   if (module.raise case final raise?)
     _forward(throwSymbol, LirSignature([.ref, .ref]), symbols[raise]!),

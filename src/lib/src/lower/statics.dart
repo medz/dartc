@@ -39,7 +39,6 @@ final class StaticData(
   this {
     for (final (i, global) in _globals.indexed) {
       _offsets[global] = firstGlobal + i * 8;
-      global.place?.call(_offsets[global]!);
     }
     if (_globals.isNotEmpty) {
       final words = _Words(firstGlobal + _globals.length * 8);
@@ -161,36 +160,34 @@ final class StaticData(
   ManagedHeap heap(bool everyAllocation, String? suspended) {
     int slot(HirClass c, HirObserver role) =>
         c.fields.indexed.singleWhere((p) => p.$2.observer == role).$1;
-    final box = module.integers;
     return ManagedHeap(
       {
         for (final (tag, c) in _layout.classes.indexed)
-          if (c != null)
-            tag: .new(
-              c.fields.length,
-              [
-                for (final (i, field) in c.fields.indexed)
-                  if (field.type == .reference && !field.isWeak) i,
-              ],
-              stride: switch (c.elements) {
-                null => 0,
-                .references => 8,
-                .bytes => 1,
-              },
-              weak: switch (c.weakness) {
-                null => null,
-                .references => .reference(slot(c, .target)),
-                .properties => .property(slot(c, .key), slot(c, .value)),
-                .entries => .attachment(
-                  target: slot(c, .target),
-                  detach: slot(c, .detach),
-                  owner: slot(c, .owner),
-                  callback: slot(c, .callback),
-                  token: slot(c, .token),
-                  charge: slot(c, .charge),
-                ),
-              },
-            ),
+          tag: .new(
+            c.fields.length,
+            [
+              for (final (i, field) in c.fields.indexed)
+                if (field.type == .reference && !field.isWeak) i,
+            ],
+            stride: switch (c.elements) {
+              null => 0,
+              .references => 8,
+              .bytes => 1,
+            },
+            weak: switch (c.weakness) {
+              null => null,
+              .references => .reference(slot(c, .target)),
+              .properties => .property(slot(c, .key), slot(c, .value)),
+              .entries => .attachment(
+                target: slot(c, .target),
+                detach: slot(c, .detach),
+                owner: slot(c, .owner),
+                callback: slot(c, .callback),
+                token: slot(c, .token),
+                charge: slot(c, .charge),
+              ),
+            },
+          ),
       },
       roots: .new(
         globals: rootCount == 0 ? null : globalsSymbol,
@@ -198,7 +195,6 @@ final class StaticData(
         count: rootCount,
         suspended: suspended,
       ),
-      integerTag: box == null ? null : _layout.numberOf(box),
       everyAllocation: everyAllocation,
     );
   }

@@ -92,7 +92,7 @@ void main() {
     expect(Directory('${work.path}/lib').existsSync(), isFalse);
   }, tags: 'native');
 
-  test('inlining preserves a catch that uses the error', () async {
+  test('a catch keeps the error that it binds', () async {
     final main = source('''
 int classify(bool typeError) => typeError ? 17 : -1;
 
@@ -106,14 +106,83 @@ int read(Object? value) {
 }
 void main() { print(read('x')); }
 ''');
-    // The bound error needs the existing compiler. Only a catch that
-    // actually runs can enter the SSA body with the result of the test.
-    final program = await buildMixed(
-      File(main).resolveSymbolicLinksSync(),
-      const {'classify'},
-      calledFromLegacy: const {'classify'},
-    );
+    final program = '${work.path}/caught';
+    final built = await command([main, '-o', program]);
+    expect((built.code, built.errors), (0, ''));
     await expectRuns(program, output: '17\n');
+  }, tags: 'native');
+
+  test('the main stack guard follows the process limit', () async {
+    final main = source('''
+class Counter() {
+  int entered = 0;
+  int exited = 0;
+}
+
+void visit(Counter c) {
+  c.entered++;
+  if (c.entered == 100000) return;
+  visit(c);
+  c.exited++;
+}
+
+void main() {
+  final c = Counter();
+  try {
+    visit(c);
+  } on StackOverflowError {
+    if (c.exited == 0) print(c.entered);
+  }
+}
+''');
+    final program = '${work.path}/stack';
+    final built = await command([main, '-o', program]);
+    expect((built.code, built.errors), (0, ''));
+    if (Platform.isLinux) {
+      final imports = await Process.run('nm', [
+        '-D',
+        '--undefined-only',
+        program,
+      ]);
+      expect(imports.exitCode, 0, reason: '${imports.stderr}');
+      expect(
+        imports.stdout,
+        isNot(matches(RegExp(r'\b(pthread_getattr_np|getrlimit|prlimit64)\b'))),
+      );
+    }
+    Future<int> depth(int kib) async {
+      final run = await Process.run('/bin/sh', [
+        '-c',
+        r'ulimit -S -s "$1" && exec "$2"',
+        'stack',
+        '$kib',
+        program,
+      ]);
+      expect(run.exitCode, 0, reason: '${run.stderr}');
+      return int.parse(run.stdout as String);
+    }
+
+    final small = await depth(512);
+    expect(small, greaterThan(0));
+    expect(await depth(1536), greaterThan(small));
+  }, tags: 'native');
+
+  /// [An isolate that exhausts its stack is suspended](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12672-L12679).
+  test('an exhausted stack ends the program with one message', () async {
+    final main = source('''
+int depth(int n) => n == 0 ? 0 : 1 + depth(n - 1) * 3;
+void main(List<String> args) {
+  print('before');
+  print(depth(1000000000 + args.length));
+}
+''');
+    final program = '${work.path}/exhausted';
+    final built = await command([main, '--only-ssa', '-o', program]);
+    expect((built.code, built.errors), (0, ''));
+    final run = await Process.run(program, []);
+    expect(run.exitCode, 1);
+    expect(run.stdout, 'before\n');
+    expect(run.stderr, 'Unhandled exception: stack exhausted\n');
   }, tags: 'native');
 
   test('a checked argument bounds a loop with a continue edge', () async {
@@ -208,8 +277,7 @@ void main(List<String> args) => stderr.writeln(args.length);
         program,
       ]);
       expect(built.code, 0, reason: built.errors);
-      final backend = RegExp(r'^backend=(\w+) ').firstMatch(built.output)?[1];
-      expect(backend, isIn(['legacy', 'mixed']));
+      expect(built.output, startsWith('backend=legacy '));
       expect(File(program).existsSync(), isTrue);
     },
   );

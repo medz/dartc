@@ -52,8 +52,9 @@ final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
     return linux ? _linux : supplies;
   }
 
-  /// Both backends of a mixed build must select the same suppliers. Check
-  /// even when only one side has been configured, before emitting any code.
+  /// The SDK that a program was resolved with must place what [demands]
+  /// supplies. Check even when only one side has been configured, before
+  /// emitting any code.
   static AssetDemands? checked(
     AssetDemands? demands,
     Map<String, String> placements, [

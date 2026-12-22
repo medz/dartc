@@ -106,7 +106,7 @@ final class _ExportPlan(
       (f) => f.blocks.any((b) => b.definitions.any((d) => d.$2 is ForeignCall)),
     );
     serialized = bindings || !allReturn || heap;
-    final shared = heap ? _collecting(bodies, const []) : const <Declaration>{};
+    final shared = heap ? _collecting(bodies) : const <Declaration>{};
     final rewinds = {
       if (heap)
         for (final MapEntry(key: id, value: stored) in storedParameters(

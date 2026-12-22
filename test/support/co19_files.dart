@@ -2,12 +2,7 @@ import 'dart:io';
 
 const co19Root = 'third_party/co19';
 
-enum Mode() {
-  pub,
-  mixed,
-}
-
-/// The names each mode must report, including skipped programs.
+/// The names a complete run must report, including skipped programs.
 List<String> co19Files() {
   final test = RegExp(r'_t\d+\.dart$');
   return [

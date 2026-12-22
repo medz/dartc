@@ -11,6 +11,36 @@ extension on IntegerText {
 }
 
 extension on _Lowering {
+  WordOp? _text(ValueId id, TextOp op) => switch (op) {
+    StringLiteral(:final text) => _stringAddress(text),
+    IntegerText() => _integerText(op),
+    IntToString(:final value) => CallDirect(decimalText, [
+      value,
+      _add(StackSpace(decimalBufferBytes)),
+    ]),
+    StringLength(:final value, :final wideTag) => _stringLength(value, wideTag),
+    StringUnit() => _stringUnit(id, op),
+    JoinStrings() => _join(id, op),
+    WriteString() => _writeString(id, op),
+    ListLength(:final list) =>
+      argumentVector ? LoadWord(list, .word) : CopyI64(list),
+    ArgumentAt(:final list, :final index) => _argument(list, index),
+  };
+
+  Null _writeString(ValueId id, WriteString op) {
+    final bytes = _add(
+      CallDirect(
+        stringUtf8,
+        [op.value],
+        signature: stringSignatures[stringUtf8]!,
+        collects: true,
+      ),
+    );
+    final view = _offset(bytes, heapFormat.count);
+    _definitions.add((id, CallDirect(op.target, [view])));
+    _add(RetainReference(bytes));
+  }
+
   // Inputs have already been evaluated from left to right. Place the
   // results backwards so each conversion can end at the previous start.
   WordOp _integerText(IntegerText op) {
@@ -80,7 +110,7 @@ Map<Declaration, MirFunction> decimalOutputs(Iterable<MirFunction> bodies) {
           if (!remaining.remove(text)) return const {};
           defs.add((id, StaticCall(decimalLine, [digits[text]!])));
         } else {
-          if (mirInputs(op).any(digits.containsKey)) return const {};
+          if (op.inputs.any(digits.containsKey)) return const {};
           if (op is! IntToString) defs.add((id, op));
         }
       }

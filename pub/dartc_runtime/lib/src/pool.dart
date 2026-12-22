@@ -23,7 +23,6 @@ const _serve = (library: 'dartc:runtime', name: 'worker');
 /// A process owns one pool. A C caller lends its pool only until it returns.
 const threadPool = 'dartc.pool';
 const threadMain = (library: 'dartc:runtime', name: 'threadMain');
-const threadFinish = (library: 'dartc:runtime', name: 'threadFinish');
 const threadBody = (library: 'dartc:runtime', name: 'threadBody');
 
 // pthread_mutex_t takes up to 64 bytes and pthread_cond_t 48 on these ABIs.
@@ -58,20 +57,18 @@ extension _PoolCode on WordBlock {
       call(limit == null ? _wake : _notify, [offset(pool, condition), ?limit]);
 }
 
-/// A closed Linux command owns the entire lifetime. A hosted process can
-/// terminate through its host without returning from main. Its cleanup runs
-/// through DT_FINI on Linux and a registered exit handler on Darwin.
+/// A Linux command owns its entire lifetime. On Darwin the host can end the
+/// process without returning from main, so cleanup is an exit handler.
 LirFunction threadEntry(
   String Function(Declaration) symbol, {
   required bool linux,
-  required bool hosted,
 }) {
   final f = WordBuilder(threadMain), start = f.block(2);
   final pool = start.add(DataAddress(threadPool));
   if (linux) {
     start.call(_open, [pool]);
     final status = start.call(threadBody, start.parameters);
-    if (!hosted) start.call(_close, [pool]);
+    start.call(_close, [pool]);
     start.end = Return(status);
     return f.finish();
   }
@@ -82,12 +79,6 @@ LirFunction threadEntry(
   open.call(_open, [pool]);
   open.end = Jump(main.edge());
   main.end = Return(main.call(threadBody, start.parameters));
-  return f.finish();
-}
-
-LirFunction finishThreads() {
-  final f = WordBuilder(threadFinish), start = f.block();
-  start.end = Return(start.call(_close, [start.add(DataAddress(threadPool))]));
   return f.finish();
 }
 

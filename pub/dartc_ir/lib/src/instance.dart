@@ -1,0 +1,107 @@
+part of '../mir.dart';
+
+/// Objects with fields.
+sealed class InstanceOp() extends MirOp {
+  @override
+  InstanceOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+    ConstantReference() || NewInstance() => this,
+    NewChain o => NewChain(
+      use(o.length),
+      o.classTag,
+      o.link,
+      o.values,
+      nonEmpty: o.nonEmpty,
+    ),
+    ClassTag o => ClassTag(use(o.receiver)),
+    IdentityHash o => IdentityHash(use(o.receiver)),
+    ReadField o => ReadField(use(o.receiver), o.field, reference: o.reference),
+    WriteField o => WriteField(
+      use(o.receiver),
+      o.field,
+      use(o.value),
+      reference: o.reference,
+    ),
+    KeepAlive o => KeepAlive(use(o.value)),
+  };
+
+  @override
+  Effects get effects => switch (this) {
+    ConstantReference() || ClassTag() || IdentityHash() => .none,
+    KeepAlive() => const Effects(result: .none),
+    NewInstance(storage: .frame) => .local,
+    NewInstance(storage: .unlessEscaping) => const Effects(
+      collects: true,
+      result: .frame,
+    ),
+    NewInstance(:final classTag, :final fields) => .allocation([
+      (tag: classTag!, fields: fields, stride: null),
+    ]),
+    NewChain(:final classTag, :final values) => .allocation([
+      (tag: classTag, fields: values.length, stride: null),
+    ]),
+    ReadField() => const Effects(reads: [.fields]),
+    WriteField() => const Effects(writes: [.fields], result: .none),
+  };
+}
+
+/// Where a fresh instance lives.
+enum InstanceStorage() {
+  /// Borrowed within the activation that creates it.
+  frame,
+
+  /// Collected once unreachable.
+  heap,
+
+  /// The frame unless the instance can outlive it, which the driver decides
+  /// for the closed program before lowering.
+  unlessEscaping,
+}
+
+/// The canonical address of an immutable object outside the heap.
+final class ConstantReference(final String symbol, {final String? text})
+    extends InstanceOp;
+
+final class NewInstance(
+  final int? classTag,
+  final int fields, {
+  final InstanceStorage storage = .frame,
+}) extends InstanceOp;
+
+/// A null-terminated sequence of fresh instances. The first instance built
+/// has index one, and its link is null. Each later link points back to the
+/// previous instance. The result is the last instance or null at zero.
+/// A [nonEmpty] chain's length has been tested to be at least one.
+final class NewChain(
+  final ValueId length,
+  final int classTag,
+  final int link,
+  List<int?> values, {
+  final bool nonEmpty = false,
+}) extends InstanceOp {
+  /// Other fields hold their constant word, or the index for a null entry.
+  final List<int?> values = .unmodifiable(values);
+}
+
+final class ClassTag(final ValueId receiver) extends InstanceOp;
+
+/// The identity hash of a non-null object with a stable address.
+final class IdentityHash(final ValueId receiver) extends InstanceOp;
+
+/// Reads a field, which holds a heap [reference] or a scalar.
+final class ReadField(
+  final ValueId receiver,
+  final int field, {
+  final bool reference = false,
+}) extends InstanceOp;
+
+/// A store of a reference must tell the collector when an old object comes
+/// to name a young one.
+final class WriteField(
+  final ValueId receiver,
+  final int field,
+  final ValueId value, {
+  final bool reference = false,
+}) extends InstanceOp;
+
+/// A lexical use after the last expression in a Finalizable scope.
+final class KeepAlive(final ValueId value) extends InstanceOp;

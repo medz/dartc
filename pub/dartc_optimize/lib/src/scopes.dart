@@ -107,11 +107,11 @@ final class _Scope(
       }
       for (final (id, op) in b.definitions) {
         if (erased.contains(id)) continue;
-        if (mirInputs(op).any(erased.contains)) return null;
-        if (mirInputs(op).contains(target) && !_privateUse(op)) return null;
+        if (op.inputs.any(erased.contains)) return null;
+        if (op.inputs.contains(target) && !_privateUse(op)) return null;
       }
     }
-    if (exit == null || claims.any((c) => mirInputs(c.$2).any(_hidden))) {
+    if (exit == null || claims.any((c) => c.$2.inputs.any(_hidden))) {
       return null;
     }
     return body.withBlocks([

@@ -1,6 +1,8 @@
 /// SSA control flow shared by Dart MIR and native LIR.
 library;
 
+part 'src/operation.dart';
+
 /// A top-level function, by its library and name.
 typedef Declaration = ({String library, String name});
 

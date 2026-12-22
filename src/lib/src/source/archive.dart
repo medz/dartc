@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/token.dart';
+import 'package:dartc_driver/dartc_driver.dart' show StandardLibraries;
 
 import 'sdk.dart';
 
@@ -19,15 +20,12 @@ final class SdkArchive(final String _bytes) {
       return [start, data.length];
     });
 
+    Map<String, List<int>> addAll(Map<String, String> files) => {
+      for (final MapEntry(:key, :value) in files.entries) key: add(key, value),
+    };
     final directory = [
-      for (final sdk in targets)
-        [
-          sdk.names,
-          {
-            for (final file in sdk.files.entries)
-              file.key: add(file.key, file.value),
-          },
-        ],
+      addAll(targets.first.standard.files),
+      for (final sdk in targets) [sdk.names, addAll(sdk.files)],
     ];
     final offset = data.length;
     data.add(utf8.encode(jsonEncode(directory)));
@@ -47,15 +45,21 @@ final class SdkArchive(final String _bytes) {
     final end = data.length - 4;
     final offset = ByteData.sublistView(data, end).getUint32(0);
     final directory = jsonDecode(text(offset, end)) as List<Object?>;
-    final [names as List<Object?>, files as Map<String, Object?>] =
-        directory[index] as List<Object?>;
-    return SdkSources({
-      for (final MapEntry(:key, :value) in files.entries)
+    Map<String, String> files(Object? ranges) => {
+      for (final MapEntry(:key, :value)
+          in (ranges as Map<String, Object?>).entries)
         key: switch (value) {
           [int start, int stop] => text(start, stop),
           _ => throw const FormatException('Invalid file range.'),
         },
-    }, names.cast());
+    };
+    final [names as List<Object?>, ranges] =
+        directory[index + 1] as List<Object?>;
+    return SdkSources(
+      files(ranges),
+      names.cast(),
+      standard: StandardLibraries(files(directory.first)),
+    );
   }
 }
 

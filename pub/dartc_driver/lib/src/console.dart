@@ -1,7 +1,6 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
-import 'package:dartc_isa/allocation.dart' show wordServiceFrameBound;
 import 'package:dartc_runtime/dartc_runtime.dart';
 
 const _terminal = (library: 'libc', name: 'isatty');
@@ -14,16 +13,6 @@ const _errno = (library: 'libc', name: '__error');
 const _ioctl = (library: 'libc', name: 'ioctl');
 const _waitForFd = (library: 'libc', name: 'ppoll');
 const _sigaction = (library: 'libc', name: 'rt_sigaction');
-
-/// The general and bounded writers borrow different amounts of storage.
-/// Their callees are accounted for separately, including terminal failure.
-int consoleFrameBound() {
-  final general = wordServiceFrameBound(writeConsoleLine(null, linux: true));
-  final short = wordServiceFrameBound(
-    _boundedLine(_pipeBuffer - 1, linux: true),
-  );
-  return general > short ? general : short;
-}
 
 /// A short line fits in one contiguous write, even when it contains zeroes.
 /// Longer lines borrow the string bytes for a vectored write without copying.

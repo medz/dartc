@@ -1,0 +1,40 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+
+/// A copy of this package that runs on the Dart VM: its libraries with
+/// test/support/primitives.dart in place of the operations that only the
+/// compiler has. Returns the package configuration that names the copy.
+Future<File> openOnVm() async {
+  final copy = Directory.systemTemp.createTempSync('dartc_libraries_vm_');
+  final lib = Directory('${copy.path}/lib')..createSync();
+  final replaced = {
+    'primitives.dart': 'primitives.dart',
+    'async/future_or.dart': 'future_or.dart',
+    'core/core.dart': 'core.dart',
+  };
+  for (final file in Directory('lib').listSync(recursive: true)) {
+    final name = file.path.substring('lib/'.length);
+    switch (file) {
+      case Directory():
+        Directory('${lib.path}/$name').createSync(recursive: true);
+      case File():
+        final source = replaced[name];
+        final path = source == null ? file.path : 'test/support/$source';
+        Link('${lib.path}/$name')
+            .createSync(File(path).absolute.path, recursive: true);
+    }
+  }
+
+  final used = (await Isolate.packageConfig)!;
+  final config =
+      jsonDecode(File.fromUri(used).readAsStringSync()) as Map<String, Object?>;
+  for (final package in config['packages'] as List<Object?>) {
+    final entry = package as Map<String, Object?>;
+    entry['rootUri'] = entry['name'] == 'dartc_libraries'
+        ? copy.uri.toString()
+        : used.resolve(entry['rootUri'] as String).toString();
+  }
+  return File('${copy.path}/package_config.json')
+    ..writeAsStringSync(jsonEncode(config));
+}

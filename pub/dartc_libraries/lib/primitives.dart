@@ -1,0 +1,176 @@
+/// What the libraries need from the machine and the compiler. The compiler
+/// knows each operation here by its name and builds it in place. None checks
+/// its arguments, so the caller proves that they are in range.
+///
+/// Dart code comes first: an operation belongs here only if a library cannot
+/// express it. test/support/primitives.dart holds the same operations for the
+/// Dart VM, so a library can run before the compiler builds it.
+library;
+
+/// An array of [length] values, each in the representation of [E]. A slot of
+/// a scalar starts as zero. A slot of another type must be written before it
+/// is read as an [E], unless null is one.
+final class Storage<E> {
+  external factory(int length);
+
+  external int get length;
+  external E operator [](int index);
+  external void operator []=(int index, E value);
+
+  /// Whether the slot at [index] holds no reference. Only for types that are
+  /// kept as a reference.
+  external bool isUnset(int index);
+
+  /// Moves [count] values from [start] of [source] to [at]. The ranges may
+  /// overlap.
+  external void copy(int at, Storage<E> source, int start, int count);
+
+  /// Returns the slots from [start] to [end] to their first state.
+  external void clear(int start, int end);
+}
+
+/// A block of [length] zero bytes. Offsets count bytes and need no alignment.
+/// Words are read and written in the byte order of the machine.
+final class Bytes {
+  external factory(int length);
+
+  /// The [length] bytes at [address], which nobody else moves or frees.
+  external factory at(int address, int length);
+
+  external int get length;
+
+  external int getInt8(int offset);
+  external int getUint8(int offset);
+  external int getInt16(int offset);
+  external int getUint16(int offset);
+  external int getInt32(int offset);
+  external int getUint32(int offset);
+  external int getInt64(int offset);
+  external double getFloat32(int offset);
+  external double getFloat64(int offset);
+
+  external void set8(int offset, int value);
+  external void set16(int offset, int value);
+  external void set32(int offset, int value);
+  external void set64(int offset, int value);
+  external void setFloat32(int offset, double value);
+  external void setFloat64(int offset, double value);
+
+  /// Moves [count] bytes. The ranges may overlap.
+  external void copy(int at, Bytes source, int start, int count);
+
+  external void fill(int start, int end, int byte);
+}
+
+/// Text of [length] units under construction, with one byte for each. Its
+/// units are undefined until they are written. [finish] makes it a String
+/// without a copy, and nothing writes it after that.
+final class NarrowText {
+  external factory NarrowText(int length);
+
+  external int operator [](int index);
+  external void operator []=(int index, int unit);
+  external void fill(int start, int end, int unit);
+
+  /// Copies [count] units of [from], which is narrow.
+  external void copyText(int at, String from, int start, int count);
+  external void copyBytes(int at, Bytes from, int start, int count);
+
+  external String finish();
+}
+
+/// As [NarrowText] with two bytes for each unit.
+final class WideText {
+  external factory WideText(int length);
+
+  external int operator [](int index);
+  external void operator []=(int index, int unit);
+  external void fill(int start, int end, int unit);
+
+  /// Copies [count] units of [from], whether it is narrow or wide.
+  external void copyText(int at, String from, int start, int count);
+
+  /// Copies [count] units from the byte at [start].
+  external void copyBytes(int at, Bytes from, int start, int count);
+
+  external String finish();
+}
+
+/// Whether [text] keeps one byte for each unit, so none is above 0xff. A wide
+/// text may hold only such units too.
+external bool isNarrow(String text);
+
+external int narrowUnitAt(String text, int index);
+external int wideUnitAt(String text, int index);
+
+/// Eight bytes of the units of [text] from the byte at [offset] on. All of
+/// them are inside the text.
+external int textWordAt(String text, int offset);
+
+/// The IEEE 754 encoding of a number.
+external int doubleBits(double value);
+external double doubleFromBits(int bits);
+external int singleBits(double value);
+external double singleFromBits(int bits);
+
+/// Rounds toward zero. [value] is finite, and a result out of range is the
+/// nearest int.
+external int truncated(double value);
+
+/// The upper 64 bits of the product of two unsigned words.
+external int multiplyHigh(int a, int b);
+
+/// The number of zero bits before and after the ones of [value], or 64.
+external int leadingZeros(int value);
+external int trailingZeros(int value);
+external int oneBits(int value);
+
+external double squareRoot(double value);
+
+/// A number that stays the same for as long as [object] lives. [object] is
+/// neither a number, a String, a bool nor a record.
+external int identityHash(Object object);
+
+/// A number for the class of [object], equal for objects of one class.
+external int classTag(Object object);
+
+/// `Instance of 'C'` for an object of class C.
+external String instanceText(Object object);
+
+/// A reference that does not keep [target] alive. The collector clears it.
+final class WeakSlot<T extends Object> {
+  external factory(T target);
+
+  external T? get target;
+}
+
+/// A value that is alive only while its [key] and this entry both are. The
+/// collector clears both together.
+final class Ephemeron<K extends Object, V extends Object> {
+  external factory(K key, V value);
+
+  external K? get key;
+  external V? get value;
+  external set value(V? value);
+}
+
+/// Nanoseconds of a clock that never goes back, and microseconds since the
+/// start of 1970 in UTC.
+external int monotonicNanoseconds();
+external int wallMicroseconds();
+
+/// Enters the kernel on Linux with the number and arguments of a system call.
+/// The result is negative for an error, whose code it negates.
+external int systemCall(
+  int number, [
+  int a = 0,
+  int b = 0,
+  int c = 0,
+  int d = 0,
+  int e = 0,
+  int f = 0,
+]);
+
+/// The address of the first byte of [bytes]. It is good until the next
+/// operation that may allocate, while [bytes] is alive.
+external int addressOf(Bytes bytes);

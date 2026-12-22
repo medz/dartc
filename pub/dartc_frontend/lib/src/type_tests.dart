@@ -73,7 +73,7 @@ extension on _Builder {
         _neverCompletes(node.elseExpression);
     if (kind != _Value.integer &&
         kind != _Value.managed &&
-        !(_inspects && _representable(kind)) &&
+        !(executable && _representable(kind)) &&
         kind is! _Shapes &&
         kind is! _Instances &&
         kind is! _Functions &&
@@ -94,7 +94,7 @@ extension on _Builder {
   /// one result representation before either arm is emitted.
   _Kind? _joinValues(_Kind? a, _Kind? b) =>
       _joinKinds(a, b) ??
-      (_inspects && _representable(a) && _representable(b)
+      (executable && _representable(a) && _representable(b)
           ? _Value.managed
           : null);
 

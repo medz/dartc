@@ -23,6 +23,7 @@ void main() {
       '-2\n3\n5\n3\n2\n4\n从2到4。\n-9223372036854775808 0 -1\n20\n',
     ),
     ('contexts', 'empty, shared and receiver contexts', '108\n16\n19\n'),
+    ('edges', 'young objects that only old ones name', '16809984\n'),
     ('events', 'active Dart finalizer attachments', '24\n'),
     ('grants', 'individual objects in the same grant', '41\n73\n'),
     ('grid', 'intersecting sets of byte flags', '0\n29\n43\n371\n1551\n'),
@@ -43,6 +44,7 @@ void main() {
     ('renew', 'new arrays after the last owner dies', ''),
     ('scan', 'unaligned byte scans', '0\n4\n8\n9\n14\n0\n190\n'),
     ('table', 'visible marks between rows', '0\n8\n55\n449\n3286\n9471\n'),
+    ('shapes', 'dispatched objects and aliases', '616686296\n'),
     ('storage', 'array elements across large allocations', ''),
     ('wide', 'objects wider than a heap line', '4614300\n'),
   ]) {

@@ -22,7 +22,7 @@ final class _Instances(
   int get hashCode => key.hashCode;
 }
 
-/// Null is the same zero word in the closed and shared ABIs.
+/// Null is the zero word of a general value.
 bool _managedAndNull(_Kind? a, _Kind? b) =>
     a == _Value.managed && b == _Value.nullValue ||
     b == _Value.managed && a == _Value.nullValue;
@@ -142,12 +142,6 @@ final class _Objects(
     return types;
   }
 
-  /// Only source classes have public tags in a mixed build.
-  late final tags = {
-    for (final c in classes.values)
-      if (c.element is ClassElement) c.element: c.tag,
-  };
-
   late final methods = {
     for (final c in classes.values)
       for (final m in c.members.whereType<MethodDeclaration>())
@@ -177,64 +171,14 @@ final class _Objects(
     return byType;
   }
 
-  /// What a reference of [type] can denote, if it is a closed user class
-  /// that some concrete class implements.
+  /// What a reference of [type] can denote, if it is a source class that some
+  /// concrete class implements.
   _Instances? declared(DartType type) {
     if (type is! InterfaceType || type.typeArguments.isNotEmpty) return null;
     final concrete = _implementations[type.element];
     if (concrete == null) return null;
     return _Instances(concrete, nullable: type.nullabilitySuffix != .none);
   }
-
-  /// What a reference of [type] can denote when code compiled elsewhere
-  /// passes it: [declared], unless a class without a shared tag,
-  /// such as an enum, implements the type or a type that its objects reach
-  /// through fields.
-  _Instances? closed(DartType type) =>
-      _domains.putIfAbsent(type, () => _closed(type, {}));
-
-  final _domains = <DartType, _Instances?>{};
-
-  _Instances? _closed(DartType type, Set<InterfaceElement> seen) {
-    final kind = declared(type);
-    if (kind == null) return null;
-    final bound = (type as InterfaceType).element;
-    if (_open.contains(bound)) return null;
-    if (!seen.add(bound)) return kind;
-    try {
-      for (final c in kind.classes) {
-        for (final field in c.fields.keys) {
-          if (!_int(field.type) && _closed(field.type, seen) == null) {
-            return null;
-          }
-        }
-      }
-    } on _OutsideSlice {
-      return null;
-    }
-    return kind;
-  }
-
-  late final _open = {
-    for (final other in _unshared) ...[
-      other,
-      for (final type in other.allSupertypes) type.element,
-    ],
-  };
-
-  /// Classes without shared tags and layouts.
-  late final _unshared = [
-    for (final node in units.expand((u) => u.declarations))
-      if (switch (node) {
-            EnumDeclaration(:final declaredFragment) =>
-              declaredFragment?.element,
-            ClassTypeAlias(:final declaredFragment) =>
-              declaredFragment?.element,
-            _ => null,
-          }
-          case final InterfaceElement element)
-        element,
-  ];
 
   // The public Object() constructor creates a stateless object whose
   // only property is identity. Its exact class is distinct from the
@@ -249,7 +193,7 @@ final class _Objects(
   }
 
   /// The word a field holds: a raw int or bool, or a traced reference that
-  /// is general in a closed program unless its type is a source class.
+  /// is general in a command unless its type is a source class.
   _Kind? fieldKind(FieldElement f) {
     if (_int(f.type)) return _Value.integer;
     if (declared(f.type) case final instances?) return instances;

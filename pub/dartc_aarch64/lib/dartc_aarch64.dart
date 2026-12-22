@@ -14,16 +14,6 @@ const maxParameters = 8;
 /// takes one slot and each distinct saved register needs at least one value.
 const maxValues = 4096;
 
-/// Emit a frame-free fragment with a single fall-through exit.
-Fragment? inlineFragment(LirFunction function, Map<String, int> isolated) =>
-    FunctionEmitter(
-      function,
-      '',
-      (d) => d.name,
-      isolated: isolated,
-      fallThrough: true,
-    ).emit();
-
 /// Compiles [function] to the code of [symbol], following the AArch64
 /// procedure call standard. It calls each function by the symbol [symbolOf]
 /// gives. With [lse], atomic increments use the architecture extension

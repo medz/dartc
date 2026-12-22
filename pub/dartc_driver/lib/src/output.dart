@@ -122,7 +122,7 @@ Map<String, int> transferStorage(Iterable<Relocation> code) =>
     linuxStorage(code);
 
 /// A linked command can be streamed to a file or read as a single buffer.
-final class CommandImage._(final ByteImage _file, final int functions) {
+final class CommandImage._(final ByteImage _file) {
   Stream<Uint8List> get stream => _file.stream;
   Uint8List get bytes => _file.bytes;
 }
@@ -154,7 +154,7 @@ CommandImage linkNativeExecutable(
       entry = searchPathEntry;
     }
   }
-  final file = switch (elfMachineFor(target)) {
+  return ._(switch (elfMachineFor(target)) {
     final machine? => linkLinuxCommand(
       code,
       machine,
@@ -168,11 +168,7 @@ CommandImage linkNativeExecutable(
       identifier: identifier,
       namesFunctions: namesFunctions,
     ),
-  };
-  return CommandImage._(
-    file,
-    code.functionNames.length + code.text.inlineOnly.length,
-  );
+  });
 }
 
 /// Every backend opens the libraries itself, so the check belongs to the

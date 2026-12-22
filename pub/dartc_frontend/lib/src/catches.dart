@@ -78,7 +78,7 @@ extension on _Builder {
     throw const _Abrupt();
   }
 
-  ValueId _sourceThrow(Expression e) {
+  Never _sourceThrow(Expression e) {
     final kind = _kind(e);
     if (kind == _Value.integer &&
         _catchBits & _ExceptionKind.integer.bit != 0) {
@@ -94,48 +94,14 @@ extension on _Builder {
     if (!executable || _catchBits != 0 && kind != _Value.integer) {
       throw const _OutsideSlice();
     }
-    if (_inspects) _uncaught(e);
-    if (kind != _Value.integer &&
-        (kind is! _Instances || kind.nullable) &&
-        !(kind == _Value.managed &&
-            element.library.typeSystem.isNonNullable(e.staticType!))) {
-      throw const _OutsideSlice();
-    }
-    final value = _expression(e, passing: true);
-    final error = kind == _Value.integer ? _asObject(value) : value;
-    // The distinct exceptional edge never returns. Keep the payload live
-    // while capturing the trace, even if either library operation collects.
-    final core = element.library.typeProvider.objectElement.library;
-    final current = core.getClass('StackTrace')!.getGetter('current')!;
-    final raise = core.getClass('Error')!.getMethod('throwWithStackTrace')!;
-    final trace = _define(
-      StaticCall(
-        sources._libraryCall(current, e),
-        [],
-        signature: const CallSignature(returnsReference: true),
-      ),
-    );
-    final thrown = _define(
-      StaticCall(sources._libraryCall(raise, e), [
-        error,
-        trace,
-      ], signature: const CallSignature(references: {0, 1})),
-    );
-    _exit(thrown);
-    throw const _Abrupt();
-  }
-
-  ValueId _asObject(ValueId word) {
-    final value = _define(NewInstance(sources.integerTag, 1, storage: .heap));
-    _define(WriteField(value, 0, word));
-    return value;
+    _uncaught(e);
   }
 
   /// A [wildcard](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.7/wildcard-variables/feature-specification.md#L116-L138)
   /// needs no exception object. Only a closed call can route every
   /// exceptional exit to a local block.
   bool _wildcardHandler(CatchClause c) =>
-      _inspects &&
+      executable &&
       c.exceptionType == null &&
       c.stackTraceParameter == null &&
       c.exceptionParameter?.name.lexeme == '_' &&
@@ -163,7 +129,6 @@ extension on _Builder {
         return _protected(node.body);
       }
     }
-    typedGuard = true;
     final outer = Map.of(_handlers);
     _handlers.addAll(own);
     final normal = <(_Block, List<ValueId>)>[
@@ -204,11 +169,11 @@ extension on _Builder {
       closures.factory(target);
       final plan = closures.plan(target);
       final area = _newContext(plan);
-      types = [
-        ...types,
-        _inspects && plan.traced ? _Value.heapContext : _Value.context,
-      ];
+      types = [...types, plan.traced ? _Value.heapContext : _Value.context];
       args = [...args, area];
+    }
+    if (_binding(target) && _catchBits != 0) {
+      sources.caughtGetters.add(declarationOf(target));
     }
     final bits = target.library.isInSdk || _binding(target) ? 0 : _catchBits;
     if (bits == 0 || sources._nonthrowingLeaf(target)) {
@@ -216,7 +181,7 @@ extension on _Builder {
         StaticCall(
           request(target, types),
           args,
-          signature: _callSignature(target, types, closed: sources._closed),
+          signature: _callSignature(target, types, executable: executable),
         ),
       );
     }
@@ -227,7 +192,7 @@ extension on _Builder {
     return _catching(
       request(target, [...types, _CatchMode(bits)]),
       args,
-      _callSignature(target, types, closed: sources._closed),
+      _callSignature(target, types, executable: executable),
       bits,
     );
   }
@@ -287,7 +252,7 @@ extension on _Builder {
   Never _uncaught(Expression e) {
     if (_tries != 0) throw const _OutsideSlice();
     final kind = _kind(e);
-    final value = _expression(e, passing: true);
+    final value = _expression(e);
     if (kind == _Value.managed || kind is _Instances && kind.nullable) {
       final present = _define(
         WordEquals(_define(IsNull(value)), _define(IntLiteral(0))),

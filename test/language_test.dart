@@ -11,10 +11,6 @@ import 'support/compile.dart';
 void main() {
   setUpAll(setUpFixtures);
   for (final optimize in [true, false]) {
-    final options = CompileOptions(
-      target: target,
-      optimizations: {if (optimize) ...Optimization.values},
-    );
     group('MIR optimization $optimize', () {
       for (final strict in [false, true]) {
         test(
@@ -100,6 +96,20 @@ void main() {
           }
         });
 
+        test(
+          'calls keep arguments, effects and identity, strict $strict',
+          () async {
+            final exe = await _compile('calls', strict, optimize);
+            for (final n in [0, 1, 4, 5, 17]) {
+              expect(
+                await runTestProgram(exe, arguments: List.filled(n, 'x')),
+                (exitCode: 0, stdout: '${_calls(n).join('\n')}\n', stderr: ''),
+                reason: '$n arguments',
+              );
+            }
+          },
+        );
+
         test('dartc reports an uncaught marker, strict $strict', () async {
           final exe = await _compile('uncaught', strict, optimize);
           final run = (await runTestProgram(exe, arguments: ['x']))!;
@@ -108,14 +118,8 @@ void main() {
         });
       }
 
-      test('a mixed caller catches the object thrown by SSA', () async {
-        final exe = await buildMixed(
-          'test/language/marker.dart',
-          {'delivered', 'fail'},
-          calledFromLegacy: {'delivered', 'fail'},
-          callsToLegacy: {('delivered', 'recover')},
-          options: options,
-        );
+      test('an untyped catch gives the object thrown', () async {
+        final exe = await _built('marker', optimize);
         expect(await runTestProgram(exe, arguments: ['x']), (
           exitCode: 0,
           stdout: '1\nmarker(1)\n1\n',
@@ -124,13 +128,7 @@ void main() {
       });
 
       test('hash membership, stable iteration and linked order', () async {
-        final exe = await buildMixed(
-          'test/language/collections.dart',
-          {'duplicates', 'hash'},
-          calledFromLegacy: {'duplicates', 'hash'},
-          callsToLegacy: {('duplicates', 'distinct')},
-          options: options,
-        );
+        final exe = await _built('collections', optimize);
         final run = (await runTestProgram(exe))!;
         expect((run.exitCode, run.stderr), (0, ''));
         final lines = run.stdout.split('\n');
@@ -153,22 +151,86 @@ void main() {
   }
 }
 
-Future<String> _compile(String name, bool strict, bool optimize) async {
+/// Builds a program that `pub/` supports.
+Future<String> _compile(String name, bool strict, bool optimize) =>
+    _built(name, optimize, [if (strict) '--only-ssa'], .ssa);
+
+/// Builds the program called [name] in `language/`, with [backend] if given.
+Future<String> _built(
+  String name,
+  bool optimize, [
+  List<String> options = const [],
+  Backend? backend,
+]) async {
   final dir = Directory.systemTemp.createTempSync('dartc-language-');
   addTearDown(() => dir.deleteSync(recursive: true));
   final exe = '${dir.path}/$name';
   final result = await command([
     'test/language/$name.dart',
     if (!optimize) '--no-simplify-mir',
-    if (strict) '--only-ssa',
+    ...options,
     '--report-backend',
     '-o',
     exe,
   ]);
-  expect(result, (
-    code: 0,
-    output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
-    errors: '',
-  ));
+  expect((result.code, result.errors), (0, ''));
+  if (backend != null) {
+    expect(result.output, startsWith('backend=${backend.name} '));
+  }
   return exe;
+}
+
+/// What each call prints with [n] arguments. Argument effects append 2 then 1
+/// in source order, the callee appends 6 for null or 7 from the object.
+/// Matching by name puts 1 in the tens.
+List<int> _calls(int n) {
+  final last = n == 0 ? 6 : 7;
+  return [
+    1000 * n + 3335 + last,
+    3210 + last,
+    1000 * n + 7335 + last,
+    7210 + last,
+    101 * n + 41,
+    n + 3,
+    2 * n + 4,
+    5 * n + 8,
+    n < 2 ? n + 100 : n + 3,
+    n == 0 ? 190 : n + 50,
+    n + 400,
+    n + 401,
+    1,
+    n == 0 ? 1 : 0,
+    n == 0 ? 112 : 2 * n + 1,
+    1,
+    13 * (n + 1),
+    n + 42,
+    n * (n + 1) ~/ 2,
+    (n - (1 << 62) - (1 << 62)) % 1000000007,
+    _prefixes(n),
+    _runningSum(n),
+    n == 0 ? 1 : 0,
+  ];
+}
+
+// A group and its tail must expose every low word to the sum. Start
+// outside the mask and compute each residue in unbounded arithmetic.
+int _prefixes(int n) {
+  var h = BigInt.from(-9223372036854775807);
+  var sum = 0;
+  for (var i = 0; i < n; i++) {
+    h = (h * BigInt.from(37) + BigInt.from(1 - 13 * i)) % BigInt.from(4096);
+    sum += h.toInt();
+  }
+  return sum + h.toInt();
+}
+
+// The first difference depends on the loop counter. Compute the
+// residues directly for both the scalar and grouped native bodies.
+int _runningSum(int n) {
+  var x = 17, total = 0;
+  for (var i = 0; i < n; i++) {
+    x = (31 * x + i) % 256;
+    total += x;
+  }
+  return x + total;
 }

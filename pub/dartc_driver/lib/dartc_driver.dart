@@ -8,10 +8,10 @@ import 'package:analyzer/dart/element/element.dart'
         ExecutableElement,
         FieldElement,
         InterfaceElement,
-        TopLevelFunctionElement,
-        TopLevelVariableElement;
+        TopLevelFunctionElement;
 import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
-import 'package:dartc/compiler_api.dart' show Target;
+import 'package:dartc/compiler_api.dart'
+    show CompileFailure, SourceProblem, Target;
 import 'package:dartc_aarch64/assembler.dart' show arm64Ticket;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_assets/dartc_assets.dart';
@@ -22,19 +22,13 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
-import 'package:dartc_isa/dartc_isa.dart' show NativeCalls;
-import 'package:dartc_isa/allocation.dart'
-    show
-        calleeFrameBound,
-        callFrameBounds,
-        integerFrameBound,
-        ownerCallBound,
-        wordServiceFrameBound;
+import 'package:dartc_isa/allocation.dart' show integerFrameBound;
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:dartc_macos/dartc_macos.dart' as macho show pageBytes;
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
+import 'package:dartc_sources/dartc_sources.dart' show Program;
 import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
 
 import 'src/console.dart';
@@ -49,11 +43,11 @@ export 'package:dartc_assets/dartc_assets.dart'
     show AssetDemands, AssetFailure, CodeSupply, parseAssets;
 export 'package:dartc_hooks/dartc_hooks.dart' show runBuildHooks;
 export 'package:dartc_ffi/dartc_ffi.dart';
-export 'package:dartc_frontend/dartc_frontend.dart'
-    show LibraryResolver, declarationOf;
-export 'package:dartc_ir/ssa.dart' show Declaration;
+export 'package:dartc_frontend/dartc_frontend.dart' show LibraryResolver;
 export 'package:dartc_ir/verify.dart' show SsaVerificationError;
 export 'package:dartc_object/dartc_object.dart' show DataFragment, NativeObject;
+export 'package:dartc_sources/dartc_sources.dart'
+    show Program, Sources, StandardLibraries;
 
 export 'src/output.dart'
     show
@@ -67,20 +61,19 @@ export 'src/runtime_sources.dart' show readRuntimePatches;
 part 'src/binding_flow.dart';
 part 'src/asset_index.dart';
 part 'src/asset_loader.dart';
-part 'src/bridge.dart';
+part 'src/linux_functions.dart';
 part 'src/linux_stack.dart';
 part 'src/bindings.dart';
 part 'src/command.dart';
 part 'src/heap.dart';
+part 'src/interface.dart';
 part 'src/managed.dart';
-part 'src/initializer_summary.dart';
 part 'src/library_object.dart';
 part 'src/export_order.dart';
 part 'src/parallel.dart';
 part 'src/program.dart';
 part 'src/foreign.dart';
 part 'src/returns.dart';
-part 'src/stack.dart';
 part 'src/codegen.dart';
 
 // Lowering can add a selection per block parameter, a conversion buffer or
@@ -100,8 +93,8 @@ final _maxMirValues = maxValues ~/ 2;
 /// Code and the native imports it introduces.
 typedef CompiledCode = ({List<Fragment> fragments, Set<String> imports});
 
-/// Selects closed commands, C exports and separately callable Dart functions
-/// from a single set of resolved libraries.
+/// Selects what a command or the C entries of a library reach in a single set
+/// of resolved libraries. The output holds nothing from another compiler.
 ///
 /// If [collectsAlways], the collector runs before every allocation.
 final class ObjectPlan(
@@ -174,7 +167,7 @@ final class ObjectPlan(
   }
 
   /// Bodies with a source declaration. A dispatcher of general words has
-  /// none, so no caller outside can name it.
+  /// none.
   Map<Declaration, String> _aliases(Iterable<Declaration> ids) => {
     for (final id in ids)
       if (_mir.declarations[id] case final e?)
@@ -312,8 +305,8 @@ final class ObjectPlan(
     }
   }
 
-  /// Builds a native object when this compiler owns all of its C entries,
-  /// or throws [SsaRefusal] at the first one it does not.
+  /// Builds a native object from all that its C [entries] reach, or throws
+  /// [SsaRefusal] at the first declaration it does not support.
   ///
   /// C passes native values and borrows no Dart objects across an
   /// export call. The collector stops at the C caller or resumes at the
@@ -324,7 +317,7 @@ final class ObjectPlan(
     SsaObjectContract? contract,
   }) async {
     await _accept(
-      _mir.library(exports: {for (final e in entries) e.element}),
+      _mir.library({for (final e in entries) e.element}),
       exports: {for (final e in entries) declarationOf(e.element)},
     );
     if (entries.isEmpty) throw SsaRefusal('a library without C entries');
@@ -347,7 +340,7 @@ final class ObjectPlan(
     _checkLibrary(bodies, exports);
     _functions.clear();
     final layout = _bindingLayout(bodies.values);
-    final (:total, :pure, boundedStack: _) = _integerReturns(bodies.values);
+    final (:total, :pure) = _integerReturns(bodies.values);
     final aliases = contract == null
         ? const <Declaration, String>{}
         : _aliases(bodies.keys);
@@ -395,11 +388,6 @@ final class ObjectPlan(
 /// What a native code fixture requires this compiler to produce.
 final class SsaCodeContract({
   required final Set<Declaration> requiredBodies,
-  final bool allowsLegacy = false,
-  final Set<(Declaration, Declaration)> callsToLegacy = const {},
-  final Set<Declaration> calledFromLegacy = const {},
-  final Set<(Declaration, Declaration)> inlinedFromLegacy = const {},
-  final Map<Declaration, bool> guardedReservations = const {},
   final void Function(int state, int layouts, int stackMaps)? onHeap,
 }) {
   /// Exact input bytes to the linker, without section padding.
@@ -415,65 +403,12 @@ final class SsaCodeContract({
   void _checkBodies(
     Map<Declaration, String> symbols,
     Iterable<Fragment> fragments,
-    Map<Declaration, String> aliases, {
-    Map<Declaration, String> imported = const {},
-    TextSection? callers,
-  }) {
-    final emitted = {
-      for (final fragment in fragments) fragment.symbol: fragment,
-    };
-    for (final (caller, callee) in callsToLegacy) {
-      final fragment = emitted[symbols[caller] ?? aliases[caller]];
-      final name = imported[callee];
-      if (fragment != null &&
-          fragment.relocations.any((r) => r.kind.isCall && r.symbol == name)) {
-        continue;
-      }
-      throw StateError(
-        'Missing SSA call from ${caller.name} to the existing compiler’s ${callee.name}.',
-      );
-    }
-    for (final (from, to) in inlinedFromLegacy) {
-      final site =
-          callers?.inlined[(imported[from], symbols[to] ?? aliases[to])];
-      if (site == null || !_matches(callers!.bytes, site.pc, site.bytes)) {
-        throw StateError('Missing inline body of ${to.name} in ${from.name}.');
-      }
-    }
-    for (final MapEntry(key: from, value: guarded)
-        in guardedReservations.entries) {
-      final service = HeapEntry.reserve.symbol;
-      final site = callers?.inlined[(imported[from], service)];
-      if (site == null && !guarded) continue;
-      if (site != null &&
-          guarded &&
-          _matches(callers!.bytes, site.pc, site.bytes) &&
-          callers.relocations.any(
-            (r) =>
-                r.symbol == service &&
-                r.kind.isCall &&
-                r.offset ==
-                    site.pc + site.bytes.length + (r.kind == .call32 ? 1 : 0),
-          )) {
-        continue;
-      }
-      throw StateError('Unexpected allocation site in ${from.name}.');
-    }
-    for (final body in calledFromLegacy) {
-      final symbol = symbols[body] ?? aliases[body];
-      if (!emitted.containsKey(symbol) ||
-          callers == null ||
-          !callers.relocations.any(
-            (r) => r.kind.isCall && r.symbol == symbol,
-          )) {
-        throw StateError(
-          'Missing call from the existing compiler to SSA ${body.name}.',
-        );
-      }
-    }
+    Map<Declaration, String> aliases,
+  ) {
+    final emitted = {for (final fragment in fragments) fragment.symbol};
     for (final body in requiredBodies) {
       final symbol = symbols[body] ?? aliases[body];
-      if (emitted.containsKey(symbol)) continue;
+      if (emitted.contains(symbol)) continue;
       throw StateError(
         'The new backend did not emit ${body.name} in ${body.library}.',
       );
@@ -481,5 +416,5 @@ final class SsaCodeContract({
   }
 }
 
-/// Ownership requirements for an object or static library.
+/// What a fixture requires of an object or a library.
 typedef SsaObjectContract = SsaCodeContract;

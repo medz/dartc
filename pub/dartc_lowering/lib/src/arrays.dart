@@ -34,9 +34,6 @@ extension on _Lowering {
         collects: true,
       ),
     ));
-    // No object is known to be young or remembered after a collection.
-    _covered = {};
-    _allocation = null;
     if (op.reference) _add(CallDirect(rememberStore, [id]));
   }
 

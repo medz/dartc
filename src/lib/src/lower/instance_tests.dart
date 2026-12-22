@@ -23,7 +23,7 @@ final class InstanceTests(
   HirModule get _module => _layout.module;
 
   /// Whether a call of [target] with [type] is lowered here.
-  bool lowers(HirCallable target, HirValue type) =>
+  bool lowers(HirFunction target, HirValue type) =>
       (target == _module.isInstance || target == _module.castTo) &&
       switch (type) {
         HirStatic(:final object) => _module.sealedTypes.containsKey(object),

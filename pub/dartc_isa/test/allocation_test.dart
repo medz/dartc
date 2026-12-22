@@ -304,7 +304,6 @@ void _products() {
   final split = separateProducts(body);
   expect(usesProducts(split), isFalse);
   expect(split.valueLimit, greaterThan(body.valueLimit));
-  expect(wordServiceFrameBound(body), integerFrameBound(split));
   expect(split.blocks.single.end, same(body.blocks.single.end));
 }
 

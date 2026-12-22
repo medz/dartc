@@ -30,8 +30,7 @@ Map<HirFunction, String> _symbols(
 ) {
   final names = {
     for (final (i, function) in module.functions.indexed)
-      if (!shared.containsKey(function))
-        function: function.linkedAs ?? 'dart.$i.${function.name}',
+      if (!shared.containsKey(function)) function: 'dart.$i.${function.name}',
   };
   for (final MapEntry(:key, :value) in shared.entries) {
     names[key] = names[value]!;
@@ -233,8 +232,6 @@ List<LirExternal> _externals(MachineLowering machine, Set<String> called) {
     for (final MapEntry(key: name, value: signature) in systemFunctions.entries)
       if (called.contains(name))
         LirExternal(name, signature, readsObjects: signature.result == .ref),
-    for (final leaf in machine.dartFunctions.values)
-      LirExternal(leaf.name, signatureOf(leaf), readsObjects: true),
     for (final name in machine.nativeFunctions)
       if (!called.contains(name)) LirExternal(name, LirSignature([])),
     if (machine.callsNative) LirExternal(callNativeSymbol, callNativeSignature),
@@ -249,11 +246,8 @@ void _data(
   Set<String> called,
 ) {
   final module = statics.module;
-  final needsHeap =
-      HeapEntry.values.any((e) => called.contains(e.symbol)) ||
-      machine.dartFunctions.values.any((f) => f.creates.isNotEmpty);
   final output = statics.output;
-  if (needsHeap) {
+  if (HeapEntry.values.any((e) => called.contains(e.symbol))) {
     final heap = statics.heap(
       machine.collectsAlways,
       machine.keepsNativeFrame ? nativeFrameSymbol : null,
@@ -276,7 +270,7 @@ void _data(
 
 ({List<LirFunction> functions, Map<String, String> names}) _exports(
   HirModule module,
-  Map<HirCallable, String> symbols,
+  Map<HirFunction, String> symbols,
   SystemCalls system, {
   required bool startsThread,
 }) {
@@ -300,7 +294,7 @@ void _data(
 /// Starts the program and reports what nothing catches.
 LirFunction _startFunction(
   HirModule module,
-  Map<HirCallable, String> symbols,
+  Map<HirFunction, String> symbols,
   MachineLowering machine,
   SystemCalls system,
 ) {

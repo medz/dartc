@@ -4,6 +4,7 @@ import 'package:analyzer/dart/analysis/features.dart';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/file_system/overlay_file_system.dart';
+import 'package:dartc_driver/dartc_driver.dart' show StandardLibraries;
 
 import 'patch.dart';
 import 'sdk_files.dart';
@@ -12,6 +13,9 @@ import 'sdk_files.dart';
 final class SdkSources(
   final SdkFiles files,
   final List<String> names, {
+
+  /// The libraries that `pub/` compiles programs with.
+  required final StandardLibraries standard,
   final Map<String, String> declared = const {},
 
   /// How the program finds each code asset ID, which `dart:ffi` looks up.
@@ -24,13 +28,25 @@ final class SdkSources(
   SdkSources withEnvironment(Map<String, String> declared) =>
       declared.isEmpty && this.declared.isEmpty
       ? this
-      : SdkSources(files, names, declared: declared, assets: assets);
+      : SdkSources(
+          files,
+          names,
+          standard: standard,
+          declared: declared,
+          assets: assets,
+        );
 
   /// Shares the SDK's files with a program that finds its assets so.
   SdkSources withAssets(Map<String, String> assets) =>
       assets.isEmpty && this.assets.isEmpty
       ? this
-      : SdkSources(files, names, declared: declared, assets: assets);
+      : SdkSources(
+          files,
+          names,
+          standard: standard,
+          declared: declared,
+          assets: assets,
+        );
 
   /// What `fromEnvironment` knows.
   late final Map<String, String> environment = {
@@ -86,7 +102,11 @@ final class SdkSources(
 }
 
 /// The official SDK, its native patches and our patches for [systems].
-final class SdkLayers(final SdkFiles files, final List<String> systems) {
+final class SdkLayers(
+  final SdkFiles files,
+  final StandardLibraries standard,
+  final List<String> systems,
+) {
   /// The libraries that official code for native programs uses inside.
   static const _hidden = ['_compact_hash', '_vm'];
 
@@ -144,7 +164,7 @@ final class SdkLayers(final SdkFiles files, final List<String> systems) {
       for (final path in names) "export '${path.split('/').last}';\n",
     ].join();
     result.addAll(_register(libraries));
-    return SdkSources(result, _names.toList());
+    return SdkSources(result, _names.toList(), standard: standard);
   }
 
   /// Whether the file at [path] patches the library [name] for [systems].

@@ -17,7 +17,7 @@ const _stackCalls = {
 
 // One inaccessible guard and one writable stack, each a multiple of every
 // supported page size. The top 32 bytes are the worker's join record. The
-// adapter and scalar call chain were admitted with a 4 KiB stack bound.
+// driver only sends a helper tasks that fit in a small part of the stack.
 const _guard = 64 * 1024;
 const _workerBytes = 2 * _guard;
 const _recordAt = _workerBytes - _nodeBytes;

@@ -1,6 +1,42 @@
 part of '../mir.dart';
 
-sealed class ByteListOp() extends MirOp;
+sealed class ByteListOp() extends MirOp {
+  @override
+  ByteListOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+    NewByteList o => NewByteList(o.classTag, use(o.length)),
+    ScanBytes o => ScanBytes(
+      use(o.list),
+      use(o.start),
+      use(o.length),
+      o.binary,
+    ),
+    CountZeroBytes o => CountZeroBytes(
+      use(o.list),
+      use(o.start),
+      use(o.length),
+    ),
+    FillBits o => FillBits(
+      use(o.list),
+      use(o.start),
+      use(o.last),
+      use(o.step),
+      o.bit,
+    ),
+    ReadByte o => ReadByte(use(o.list), use(o.index)),
+    WriteByte o => WriteByte(use(o.list), use(o.index), use(o.value)),
+  };
+
+  @override
+  Effects get effects => switch (this) {
+    NewByteList(:final classTag) => .allocation([
+      (tag: classTag, fields: 0, stride: 1),
+    ]),
+    ScanBytes() ||
+    CountZeroBytes() ||
+    ReadByte() => const Effects(reads: [.bytes]),
+    FillBits() || WriteByte() => const Effects(writes: [.bytes], result: .none),
+  };
+}
 
 /// A fixed count of zeroed bytes with no outgoing edges. A successful
 /// allocation fits the address space, including the header and padding.
@@ -43,24 +79,45 @@ final class WriteByte(
   final ValueId value,
 ) extends ByteListOp;
 
-ByteListOp _mapByteList(ByteListOp op, ValueId Function(ValueId) id) =>
-    switch (op) {
-      FillBits b => FillBits(
-        id(b.list),
-        id(b.start),
-        id(b.last),
-        id(b.step),
-        b.bit,
-      ),
-      NewByteList b => NewByteList(b.classTag, id(b.length)),
-      ScanBytes b => ScanBytes(id(b.list), id(b.start), id(b.length), b.binary),
-      CountZeroBytes b => CountZeroBytes(id(b.list), id(b.start), id(b.length)),
-      ReadByte b => ReadByte(id(b.list), id(b.index)),
-      WriteByte b => WriteByte(id(b.list), id(b.index), id(b.value)),
-    };
-
 /// Words of a list's storage. Index checks precede every access.
-sealed class ArrayOp() extends MirOp;
+sealed class ArrayOp() extends MirOp {
+  @override
+  ArrayOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+    NewArray o => NewArray(o.classTag, use(o.length), reference: o.reference),
+    ExtendArray o => ExtendArray(
+      o.classTag,
+      use(o.source),
+      use(o.count),
+      use(o.length),
+      bytes: o.bytes,
+      reference: o.reference,
+    ),
+    ReadElement o => ReadElement(
+      use(o.array),
+      use(o.index),
+      reference: o.reference,
+    ),
+    WriteElement o => WriteElement(
+      use(o.array),
+      use(o.index),
+      use(o.value),
+      reference: o.reference,
+    ),
+  };
+
+  @override
+  Effects get effects => switch (this) {
+    NewArray(:final classTag, :final reference) => .allocation([
+      (tag: classTag, fields: 0, stride: reference ? 8 : 1),
+    ]),
+    ExtendArray(:final classTag, :final reference) => .allocation(
+      [(tag: classTag, fields: 0, stride: reference ? 8 : 1)],
+      reads: const [.elements, .bytes],
+    ),
+    ReadElement() => const Effects(reads: [.elements]),
+    WriteElement() => const Effects(writes: [.elements], result: .none),
+  };
+}
 
 /// A nonnegative number of zero words. The collector traces every word of
 /// an array of [reference]s and never reads one of raw scalars.
@@ -94,26 +151,3 @@ final class WriteElement(
   final ValueId value, {
   required final bool reference,
 }) extends ArrayOp;
-
-ArrayOp _mapArray(ArrayOp op, ValueId Function(ValueId) id) => switch (op) {
-  NewArray a => NewArray(a.classTag, id(a.length), reference: a.reference),
-  ExtendArray a => ExtendArray(
-    a.classTag,
-    id(a.source),
-    id(a.count),
-    id(a.length),
-    bytes: a.bytes,
-    reference: a.reference,
-  ),
-  ReadElement a => ReadElement(
-    id(a.array),
-    id(a.index),
-    reference: a.reference,
-  ),
-  WriteElement a => WriteElement(
-    id(a.array),
-    id(a.index),
-    id(a.value),
-    reference: a.reference,
-  ),
-};

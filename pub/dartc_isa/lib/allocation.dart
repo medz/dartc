@@ -160,15 +160,14 @@ base class RegisterAllocation(
         live.remove(id);
         if (_calls.contains(id)) {
           _preserve.addAll(live);
-          if (operation
-              case CallDirect(collects: true) || CallAddress(collects: true)) {
+          if (operation.effects.collects) {
             final at = live.where(references.contains).toList();
             roots[id] = at;
             inFrame?.addAll(at);
           }
         }
         if (needed(id, operation)) {
-          live.addAll(operandsOf(operation).expand(_read));
+          live.addAll(operation.inputs.expand(_read));
         }
       }
     }
@@ -182,15 +181,8 @@ base class RegisterAllocation(
   /// explicit keeps matter even when their result is unused. Constants
   /// and folded comparisons are evaluated at their uses.
   bool needed(ValueId id, WordOp op) =>
-      op is CallDirect ||
-      op is CallAddress ||
-      op is StoreWord ||
-      op is LoadAcquire32 ||
-      op is ReleaseWord ||
-      op is TryLock32 ||
-      op is ReleaseLock32 ||
-      op is SpinHint ||
-      op is RetainReference ||
+      op.effects.result == .none ||
+      op.effects.writes.isNotEmpty ||
       uses(id) != 0 &&
           !constants.containsKey(id) &&
           !comparisons.containsKey(id) &&
@@ -231,7 +223,7 @@ base class RegisterAllocation(
         }
         if (operation is SelectI64) test(operation.condition);
         final fp = _readsDoubles(operation);
-        for (final v in operandsOf(operation)) {
+        for (final v in operation.inputs) {
           use(v);
           if (fp) floating[v] = (floating[v] ?? 0) + 1;
         }
@@ -328,17 +320,13 @@ base class RegisterAllocation(
       }
       for (final (i, (id, operation)) in block.definitions.indexed) {
         _origin[id] = block.id;
-        if ((operation is CallDirect || operation is CallAddress) &&
-            !tailCalls.contains(id)) {
+        if (operation is CallOp && !tailCalls.contains(id)) {
           _calls.add(id);
-          if (operation
-              case CallDirect(collects: true) || CallAddress(collects: true)) {
-            if (operation case CallDirect(:final capture)) {
-              final bank = registers.preserved;
-              for (final r
-                  in capture == null ? bank : capture.map((i) => bank[i])) {
-                if (!saved.contains(r)) saved.add(r);
-              }
+          if (operation case CallDirect(collects: true, :final capture)) {
+            final bank = registers.preserved;
+            for (final r
+                in capture == null ? bank : capture.map((i) => bank[i])) {
+              if (!saved.contains(r)) saved.add(r);
             }
           }
         }
@@ -348,7 +336,7 @@ base class RegisterAllocation(
           } else if (operation is TryLock32) {
             _exchangeThroughResult(id, position);
           }
-          for (final value in operandsOf(operation).expand(_read)) {
+          for (final value in operation.inputs.expand(_read)) {
             reads[value] = position;
             _extend(value, position);
           }

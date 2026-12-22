@@ -40,20 +40,7 @@ extension on _Lowering {
   Set<ValueId> _youngThrough(BasicBlock<MirOp> block, Set<ValueId> young) {
     var through = young;
     for (final (id, op) in block.definitions) {
-      through = switch (op) {
-        NewInstance(storage: .heap) ||
-        NewChain() ||
-        NewByteList() ||
-        JoinStrings() => {id},
-        ToGeneral(boxTag: _?) ||
-        WriteString() ||
-        NewArray() ||
-        ExtendArray() => {},
-        StaticCall(:final target) when heapCalls.collecting.contains(target) =>
-          {},
-        Invoke() when heapCalls.collecting.isNotEmpty => {},
-        _ => through,
-      };
+      if (heapCalls.mayCollect(op)) through = {if (op is InstanceOp) id};
     }
     return through;
   }
@@ -83,14 +70,7 @@ extension on _Lowering {
     for (final b in function.blocks) {
       for (final (_, op) in b.definitions) {
         switch (op) {
-          case StaticCall() ||
-              Invoke() ||
-              NewInstance(storage: .heap) ||
-              NewArray() ||
-              ExtendArray() ||
-              JoinStrings() ||
-              WriteString() ||
-              NewChain():
+          case MirOp(effects: Effects(collects: true) || Effects(calls: true)):
             return false;
           case WriteField(reference: true) || WriteElement(reference: true):
             if (found) return false;
@@ -160,11 +140,8 @@ extension on _Lowering {
       var after = before;
       for (final (id, op) in b.definitions) {
         // A library store has no local proof of the stored word's layout.
-        if (op is Invoke || op is StaticCall || op is WriteBinding) return null;
-        if (op is WriteField && op.reference && op.receiver != object) {
-          return null;
-        }
-        if (!op.allocates) continue;
+        if (op.effects.calls || op is WriteBinding) return null;
+        if (!op.effects.collects) continue;
         if (op is! NewInstance || object != null) return null;
         object = id;
         after = true;
@@ -273,7 +250,6 @@ extension on _Lowering {
       Jump(Edge(join, args)),
     ));
     _allocation = (object: id, before: _covered, slow: collecting);
-    _covered = {id};
     return id;
   }
 }

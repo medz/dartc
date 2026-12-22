@@ -48,7 +48,6 @@ final class ProgramTranslator(
   final SourceProgram program,
   @override final Target target, {
   @override required final bool checksAssertions,
-  @override final ssa.DartLibrary? linked,
 
   /// Where to record why functions are part of the program, if anywhere.
   final Reasons? reasons,
@@ -64,11 +63,7 @@ final class ProgramTranslator(
     ...program.libraries,
     ...program.sdk,
   ]);
-  late final _classes = ClassTable(
-    _declarations,
-    linked?.classTags ?? const {},
-    linked?.stores ?? const {},
-  );
+  late final _classes = ClassTable(_declarations);
   late final _dispatch = DispatchBuilder(this, _declarations, _unit);
   @override
   late final ConstantTable constants = ConstantTable(

@@ -178,13 +178,7 @@ final class Declarations(Iterable<SourceLibrary> libraries) {
 typedef FieldPlace = ({HirField value, HirField? isSet});
 
 /// The program's classes and their fields.
-final class ClassTable(
-  final Declarations _declarations, [
-
-  /// The numbers that code compiled elsewhere reads from objects of classes.
-  final Map<InterfaceElement, int> _numbers = const {},
-  final Set<FieldElement> _externalStores = const {},
-]) {
+final class ClassTable(final Declarations _declarations) {
   final levels = LevelTable();
   final _classes = <Level, HirClass>{};
   final _fields = <(Level, FieldElement), FieldPlace>{};
@@ -226,7 +220,6 @@ final class ClassTable(
       level.isMixin ? null : _declarations.elementsOf(class_),
       level.isMixin ? null : _declarations.weaknessOf(class_),
       _encoding(element),
-      level.isMixin ? null : _numbers[element],
     );
   }
 
@@ -281,7 +274,7 @@ final class ClassTable(
         final name? => HirObserver.values.byName(name),
         null => null,
       },
-      hasKnownStores: type == .reference && !_externalStores.contains(element),
+      hasKnownStores: type == .reference,
     );
     final isSet = element.isLate ? HirField('$name is set', .boolean) : null;
     _fields[(level, element)] = (value: value, isSet: isSet);

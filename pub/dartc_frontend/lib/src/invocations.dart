@@ -53,12 +53,13 @@ extension on _Builder {
     List<_Argument> args, {
     _Access access = .method,
   }) {
-    if (_inspects && handler.library.isDartCore) _absentMember();
+    if (executable && handler.library.isDartCore) _absentMember();
     if (handler.library.isInSdk ||
         handler.formalParameters.length != 1 ||
         _valueType(handler.formalParameters.single.type) != _Value.invocation ||
         args.any(
-          (a) => _inspects ? !_representable(a.kind) : a.kind != _Value.integer,
+          (a) =>
+              executable ? !_representable(a.kind) : a.kind != _Value.integer,
         )) {
       throw const _OutsideSlice();
     }
@@ -112,7 +113,7 @@ extension on _Builder {
         }
       }
     }
-    if (_inspects &&
+    if (executable &&
         (node is MethodInvocation ||
             node is BinaryExpression && node.operator.lexeme == '??' ||
             node is PropertyAccess ||
@@ -274,7 +275,7 @@ extension on _Builder {
   /// Evaluate the receiver and arguments before looking up the method.
   ValueId _dynamicMethod(MethodInvocation node) {
     final target = node.target!;
-    final receiver = _expression(target, passing: true);
+    final receiver = _expression(target);
     final args = _arguments(node.argumentList);
     final name = node.methodName.name;
     MethodElement? method(InterfaceElement e) {
@@ -303,10 +304,10 @@ extension on _Builder {
   /// [Setter lookup](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15936-L15957)
   ValueId _dynamicField(Expression source, String name, [Expression? rhs]) {
     if (source.staticType is! DynamicType) throw const _OutsideSlice();
-    final receiver = _expression(source, passing: true);
+    final receiver = _expression(source);
     final kind = rhs == null ? _Value.integer : _kind(rhs);
     if (kind == null) throw const _OutsideSlice();
-    final value = rhs == null ? null : _expression(rhs, passing: true);
+    final value = rhs == null ? null : _expression(rhs);
     ExecutableElement? field(InterfaceElement e) {
       if (rhs != null) {
         return e.lookUpSetter(name: name, library: element.library) ??

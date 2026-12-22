@@ -1,6 +1,6 @@
-/// Builds programs with the `pub/` compiler alone, or with both compilers as
-/// the command does by default for co19's mixed run. Until `pub/` builds dartc,
-/// it reaches `pub/` through the wiring in `src/`, which only this file names.
+/// Builds programs with the `pub/` compiler alone, or as the command does by
+/// default. Until `pub/` builds dartc, it reaches `pub/` through the wiring in
+/// `src/`, which only this file names.
 library;
 
 import 'dart:io';
@@ -11,21 +11,21 @@ import 'package:dartc/compiler_api.dart';
 import 'package:dartc_compiler/driver.dart'
     show
         Backend,
-        Ownership,
+        Program,
+        Sources,
         SsaExecutableContract,
         buildExecutable,
         packagedSdk,
         packagedSdkFor,
         runCommand,
         writeProgram;
-import 'package:dartc_compiler/source.dart' show SourceProgram, SourceSnapshot;
+import 'package:dartc_compiler/source.dart' show SourceSnapshot;
 import 'package:test/test.dart';
 
 export 'package:dartc/compiler_api.dart';
 export 'package:dartc_compiler/driver.dart'
     show
         Backend,
-        Ownership,
         SsaExecutableContract,
         SsaObjectContract,
         buildLibrary,
@@ -34,18 +34,18 @@ export 'package:dartc_compiler/driver.dart'
 /// What tests build for, so that they can run what they build.
 final target = hostTarget!;
 final _sdk = packagedSdk(target);
-SourceSnapshot? _fixtures;
+Sources? _fixtures;
 
 /// Share library analysis for the lifetime of a suite of immutable programs.
 Future<void> setUpFixtures() async {
-  final sources = SourceSnapshot(
-    Directory.current.resolveSymbolicLinksSync(),
-    await _sdk,
-    File.fromUri((await Isolate.packageConfig)!).path,
-  );
-  _fixtures = sources;
-  addTearDown(sources.close);
+  _fixtures = await _sourcesAt(Directory.current.resolveSymbolicLinksSync());
 }
+
+Future<String> _packages() async =>
+    File.fromUri((await Isolate.packageConfig)!).path;
+
+Future<Sources> _sourcesAt(String root) async =>
+    Sources(root, (await _sdk).standard, packages: await _packages());
 
 /// Builds the program at [path] into a temporary directory.
 ///
@@ -68,53 +68,44 @@ Future<String> build(
 }
 
 /// One worker owns a fixed co19 checkout, host SDK and package configuration.
-/// Only the two builds of the current entry share a checked program or errors.
 final class Co19Compiler() {
-  SourceSnapshot? _analysis;
-  ({String path, SourceProgram Function() read})? _entry;
+  Sources? _sources;
+  SourceSnapshot? _snapshot;
 
   Future<void> close() async {
-    _entry = null;
-    await _analysis?.close();
-    _analysis = null;
+    await _snapshot?.close();
+    _sources = null;
+    _snapshot = null;
   }
 
-  Future<SourceProgram Function()> _read(String path) async {
-    final file = File(path).resolveSymbolicLinksSync();
-    final analysis = _analysis ??= SourceSnapshot(
-      file,
-      await _sdk,
-      File.fromUri((await Isolate.packageConfig)!).path,
-    );
+  Future<Program> _read(String file) async {
+    final sources = _sources ??= await _sourcesAt(file);
     try {
-      final program = await analysis.load(file);
-      return () => program;
-    } catch (error, stack) {
+      return await sources.load(file);
+    } catch (error) {
       // Ordinary diagnostics leave the session usable. A parser crash can
       // leave a partial file that even dispose cannot read.
-      if (error is! CompileFailure) _analysis = null;
-      // Errors on a Future cannot cross the two tests' error zones.
-      return () => Error.throwWithStackTrace(error, stack);
+      if (error is! CompileFailure) _sources = null;
+      rethrow;
     }
   }
 
-  Future<({String executable, Backend backend, Ownership functions})> build(
+  Future<({String executable, Backend backend})> build(
     String path, {
-    required bool mixed,
+    required bool onlySsa,
   }) async {
-    if (_entry?.path != path) _entry = (path: path, read: await _read(path));
+    final file = File(path).resolveSymbolicLinksSync();
     final built = await buildExecutable(
-      path,
+      file,
       await _sdk,
       CompileOptions(target: target),
-      program: _entry!.read(),
-      onlySsa: !mixed,
+      program: await _read(file),
+      snapshot: onlySsa
+          ? null
+          : _snapshot ??= SourceSnapshot(file, await _sdk, await _packages()),
+      onlySsa: onlySsa,
     );
-    return (
-      executable: _written(built.bytes),
-      backend: built.backend,
-      functions: built.functions,
-    );
+    return (executable: _written(built.bytes), backend: built.backend);
   }
 }
 
@@ -125,50 +116,6 @@ String _written(Uint8List bytes) {
   final executable = '${directory.path}/program';
   writeProgram(bytes, executable);
   return executable;
-}
-
-/// Builds the program at [path] with both compilers: `pub/` builds at least
-/// the top-level functions named [bodies], and the existing compiler the rest.
-Future<String> buildMixed(
-  String path,
-  Set<String> bodies, {
-  Set<({String library, String name})> services = const {},
-  Set<(String, String)> callsToLegacy = const {},
-  Set<(String, String)> inlinedFromLegacy = const {},
-  Map<String, bool> guardedReservations = const {},
-  Set<String> calledFromLegacy = const {},
-  CompileOptions? options,
-}) async {
-  final library = Uri.file(File(path).absolute.path).toString();
-  final built = await buildExecutable(
-    path,
-    await _sdk,
-    options ?? CompileOptions(target: target),
-    program: await _fixtures?.load(File(path).resolveSymbolicLinksSync()),
-    contract: SsaExecutableContract(
-      requiredBodies: {
-        for (final name in bodies) (library: library, name: name),
-        ...services,
-      },
-      calledFromLegacy: {
-        for (final name in calledFromLegacy) (library: library, name: name),
-      },
-      callsToLegacy: {
-        for (final (from, to) in callsToLegacy)
-          ((library: library, name: from), (library: library, name: to)),
-      },
-      guardedReservations: {
-        for (final e in guardedReservations.entries)
-          (library: library, name: e.key): e.value,
-      },
-      inlinedFromLegacy: {
-        for (final (from, to) in inlinedFromLegacy)
-          ((library: library, name: from), (library: library, name: to)),
-      },
-      allowsLegacy: true,
-    ),
-  );
-  return _written(built.bytes);
 }
 
 /// Builds and runs the program at [path], which passes by exiting normally

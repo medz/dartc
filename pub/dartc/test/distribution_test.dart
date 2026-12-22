@@ -11,63 +11,54 @@ void main() {
   final libraryName = Platform.isMacOS ? 'libdartc.dylib' : 'libdartc.so';
   final built =
       host != null && File('native/${host.label}/$libraryName').existsSync();
-  test(
-    'the CLI and compiler API use the bundled compiler',
-    () async {
-      final directory = Directory.systemTemp.createTempSync('dartc-package-');
-      addTearDown(() => directory.deleteSync(recursive: true));
-      final source = await _source(directory);
-      final options = CompileOptions(
-        target: hostTarget!,
-        environment: _Environment({'COLOR': 'green'}),
-      );
-      // The two independent requests can reach the library from different isolates.
-      final (program, library) = await (
-        compileProgram(source.path, options),
-        compileLibrary(
-          source.path,
-          .object,
-          name: 'answer.o',
-          options: options,
-        ),
-      ).wait;
-      expect(library.bytes, isNotEmpty);
-      expect(library.header, contains('int32_t answer(void)'));
-      final executable = File.fromUri(directory.uri.resolve('hello'));
-      final cli = await Process.run(Platform.resolvedExecutable, [
-        'run',
-        'dartc',
-        source.path,
-        '-DCOLOR=green',
-        '-o',
-        executable.path,
-      ]);
-      expect(cli.exitCode, 0, reason: cli.stderr.toString());
-      expect(executable.readAsBytesSync(), program);
-      final run = await Process.run(executable.path, const []);
-      expect((run.exitCode, run.stdout), (0, 'green\n'));
+  test('the CLI and compiler API use the bundled compiler', () async {
+    final directory = Directory.systemTemp.createTempSync('dartc-package-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final source = await _source(directory);
+    final options = CompileOptions(
+      target: hostTarget!,
+      environment: _Environment({'COLOR': 'green'}),
+    );
+    // The two independent requests can reach the library from different isolates.
+    final (program, library) = await (
+      compileProgram(source.path, options),
+      compileLibrary(source.path, .object, name: 'answer.o', options: options),
+    ).wait;
+    expect(library.bytes, isNotEmpty);
+    expect(library.header, contains('int32_t answer(void)'));
+    final executable = File.fromUri(directory.uri.resolve('hello'));
+    final cli = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'dartc',
+      source.path,
+      '-DCOLOR=green',
+      '-o',
+      executable.path,
+    ]);
+    expect(cli.exitCode, 0, reason: cli.stderr.toString());
+    expect(executable.readAsBytesSync(), program);
+    final run = await Process.run(executable.path, const []);
+    expect((run.exitCode, run.stdout), (0, 'green\n'));
 
-      source.writeAsStringSync('void main() => missing();');
-      await expectLater(
-        compileProgram(source.path, options),
-        throwsA(
-          isA<CompileFailure>().having(
-            (failure) => failure.problems.first,
-            'diagnostic',
-            isA<SourceProblem>()
-                .having((problem) => problem.line, 'line', 1)
-                .having((problem) => problem.column, 'column', 16)
-                .having(
-                  (problem) => problem.message,
-                  'message',
-                  contains('missing'),
-                ),
-          ),
+    source.writeAsStringSync('void main() => missing();');
+    await expectLater(
+      compileProgram(source.path, options),
+      throwsA(
+        isA<CompileFailure>().having(
+          (failure) => failure.problems.first,
+          'diagnostic',
+          isA<SourceProblem>()
+              .having((problem) => problem.line, 'line', 1)
+              .having((problem) => problem.column, 'column', 16)
+              .having(
+                (problem) => problem.message,
+                'message',
+                contains('missing'),
+              ),
         ),
-      );
-    },
-    skip: built ? false : 'Build the release libraries with tool/build.dart.',
-  );
+      ),
+    );
+  }, skip: built ? false : 'Build the release libraries with tool/build.dart.');
 }
 
 // A caller's map can belong to its isolate. Only the entries travel.

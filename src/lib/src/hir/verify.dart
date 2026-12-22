@@ -13,12 +13,6 @@ final class HirError(final String message) implements Exception {
   String toString() => 'HirError: $message';
 }
 
-void _verifyFixedNumbers(Iterable<int> numbers) {
-  if (numbers.toSet().length != numbers.length || numbers.any((n) => n < 0)) {
-    throw HirError('fixed class numbers are not distinct and not negative');
-  }
-}
-
 /// Throws [HirError] unless [module] satisfies every HIR rule.
 bool verifyHir(HirModule module) {
   final functions = module.functions.toSet();
@@ -31,7 +25,6 @@ bool verifyHir(HirModule module) {
   if (classes.length != module.classes.length) {
     throw HirError('a class is listed twice');
   }
-  _verifyFixedNumbers(module.fixedNumbers.values);
   for (final class_ in module.classes) {
     final superclass = class_.superclass;
     if (superclass?.elements != null) {
@@ -351,7 +344,7 @@ final class _FunctionVerifier(
           HirCompare():
         _checkOperator(instruction);
       case HirCall(:final target, :final arguments):
-        if (target is! HirLeafFunction && !functions.contains(target)) {
+        if (!functions.contains(target)) {
           _fail('unlisted callee ${target.name}');
         }
         _checkTypes(target.parameters, arguments, 'call to ${target.name}');

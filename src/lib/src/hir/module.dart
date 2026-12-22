@@ -3,26 +3,16 @@ import 'class.dart';
 import 'global.dart';
 import 'value.dart';
 
-/// A function compiled elsewhere, called by its symbol with the platform's C
-/// convention. It uses the same heap and frame maps.
-final class HirLeafFunction(
-  @override final String name,
-  Iterable<HirType> parameters,
-  @override final HirType? result,
-  final List<HirClass> creates,
-  final List<HirFunction> calls,
-) extends HirCallable {
-  @override
-  final List<HirType> parameters = .unmodifiable(parameters);
-}
-
-/// A function, which may be called before its body is known.
+/// A function, which may be called before its body is known. It is identified
+/// by itself rather than its name.
 ///
 /// One that [checksStack] throws instead of running where the stack is used up.
 final class HirFunction(
-  @override final String name,
+  final String name,
   Iterable<HirType> parameters, [
-  @override final HirType? result,
+
+  /// The type of the result, if there is one.
+  final HirType? result,
   final bool checksStack = true,
 
   /// Shared by the applications of one mixin member.
@@ -31,11 +21,7 @@ final class HirFunction(
   /// Whether calls stay calls, as `@pragma('vm:never-inline')` asks: for paths
   /// that are rarely taken.
   final bool staysCalled = false,
-
-  /// The name used by SSA callers.
-  final String? linkedAs,
-]) extends HirCallable {
-  @override
+]) {
   final List<HirType> parameters = .unmodifiable(parameters);
   List<HirBlock>? _blocks;
 
@@ -120,11 +106,6 @@ final class HirModule(
   /// Whether C has an entry that can queue messages for this program.
   final bool hasNativeMessageEntry = true,
 }) {
-  /// The numbers of classes whose objects code compiled elsewhere reads.
-  Map<HirClass, int> get fixedNumbers => {
-    for (final class_ in classes) class_: ?class_.fixedNumber,
-  };
-
   final Map<HirConstObject, HirTypeTest> sealedTypes = .unmodifiable(
     sealedTypes,
   );

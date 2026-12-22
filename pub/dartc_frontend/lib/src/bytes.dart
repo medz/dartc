@@ -34,7 +34,7 @@ extension on _Builder {
         type is! InterfaceType ||
         type != v.type ||
         init.isConst ||
-        _inspects && _listOf(type) != null && !_indexedOnly(v)) {
+        executable && _listOf(type) != null && !_indexedOnly(v)) {
       return false;
     }
     final args = init.argumentList.arguments;

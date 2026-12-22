@@ -96,34 +96,21 @@ final class TestBit(final String table, final int bit) extends ClassTest {
 
 /// How objects are laid out and where calls on them go.
 final class ObjectLayout(final HirModule module) {
-  final _classNumbers = <HirClass, int>{...module.fixedNumbers};
+  final _classNumbers = <HirClass, int>{};
   final _fieldOffsets = <HirField, int>{};
   final _selectorOffsets = <HirSelector, int>{};
   late final List<HirFunction?> _entries;
 
-  /// Each class by its number, which is null where no class has it.
-  late final List<HirClass?> classes;
+  /// Each class by its number.
+  List<HirClass> get classes => module.classes;
 
   this {
-    // The other classes take the numbers left free, in order.
-    final taken = {...module.fixedNumbers.values};
-    var free = 0;
-    for (final class_ in module.classes) {
-      _classNumbers.putIfAbsent(class_, () {
-        while (taken.contains(free)) {
-          free++;
-        }
-        return free++;
-      });
+    for (final (number, class_) in module.classes.indexed) {
+      _classNumbers[class_] = number;
       for (final (i, field) in class_.fields.indexed) {
         _fieldOffsets[field] = ManagedHeap.format.offsetOf(i);
       }
     }
-    classes = List.filled(
-      _classNumbers.values.fold(-1, (a, b) => a > b ? a : b) + 1,
-      null,
-    );
-    _classNumbers.forEach((class_, number) => classes[number] = class_);
     final selectors = module.dispatch.keys.toList();
     final (:offsets, :entries) = packRows([
       for (final selector in selectors)
@@ -140,7 +127,7 @@ final class ObjectLayout(final HirModule module) {
   }
 
   /// The tables the program needs.
-  List<LirTable> tables(Map<HirCallable, String> symbols) => [
+  List<LirTable> tables(Map<HirFunction, String> symbols) => [
     if (module.dispatch.isNotEmpty)
       LirTable(dispatchSymbol, [
         for (final function in _entries)

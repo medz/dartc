@@ -66,7 +66,7 @@ extension on LibraryMir {
   /// Doubling keeps the copies of n additions below 2n words. One more
   /// element lets an empty list grow.
   MirFunction _growth(_Elements elements) {
-    final f = _Builder(entry!, true, _request, this);
+    final f = _Builder(entry!, _request, this);
     f._current = f._block(1);
     final list = f._current.parameters.single;
     final old = f._define(ReadField(list, _capacityField));
@@ -159,12 +159,12 @@ extension on _Builder {
   }
 
   _Kind? _listCreation(InstanceCreationExpression node) =>
-      _inspects && node.constructorName.element?.library.isDartCore == true
+      executable && node.constructorName.element?.library.isDartCore == true
       ? _listOf(node.staticType)
       : null;
 
   _Kind? _listKind(Expression node) {
-    if (!_inspects) return null;
+    if (!executable) return null;
     switch (node) {
       case ListLiteral() when !node.isConst:
         return _listOf(node.staticType);
@@ -196,7 +196,7 @@ extension on _Builder {
       MethodReferenceExpression(:final element) => element,
       _ => null,
     };
-    if (_inspects && member?.library?.isInSdk != true) {
+    if (executable && member?.library?.isInSdk != true) {
       return _listOf(node.staticType);
     }
     final value = _valueType(node.staticType);

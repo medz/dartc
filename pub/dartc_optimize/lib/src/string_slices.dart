@@ -21,7 +21,7 @@ extension StringSlices on LeafInliner {
             observed.add(index);
             indexed[value] = (indexed[value] ?? 0) + 1;
           default:
-            observed.addAll(mirInputs(op));
+            observed.addAll(op.inputs);
         }
       }
       observed.addAll(block.end.inputs);
@@ -72,7 +72,7 @@ ValueId? _checkedSlice(MirFunction f) {
   for (final b in f.blocks) {
     if (b.end.edges.any((e) => e.block.index <= b.id.index)) return null;
     for (final (id, op) in b.definitions) {
-      if (_arithmetic(op) || op is StringLength || op is StringLiteral) {
+      if (op is ScalarOp || op is StringLength || op is StringLiteral) {
         continue;
       }
       if (b.end is! Return ||

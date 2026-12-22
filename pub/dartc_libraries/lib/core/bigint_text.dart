@@ -1,0 +1,122 @@
+part of 'core.dart';
+
+/// The digits of [radix] that one base-2^32 digit always holds, and the power
+/// that they count up to.
+(int, int) _radixChunk(int radix) {
+  var count = 1, power = radix;
+  while (power * radix <= _digitMask) {
+    power *= radix;
+    count++;
+  }
+  return (count, power);
+}
+
+String _bigIntText(BigInt value, int radix) {
+  if (value._used == 0) return '0';
+  final bits =
+      32 * (value._used - 1) + value._digits[value._used - 1].bitLength;
+  return radix & radix - 1 == 0
+      ? _bitGroupText(value, bits, radix.bitLength - 1)
+      : _dividedText(value, bits, radix);
+}
+
+/// Text in base `2^width`, where each character is a group of bits.
+String _bitGroupText(BigInt value, int bits, int width) {
+  final sign = value.isNegative ? 1 : 0;
+  final length = (bits + width - 1) ~/ width + sign;
+  final text = NarrowText(length);
+  if (sign != 0) text[0] = 0x2d;
+  final digits = value._digits, mask = (1 << width) - 1;
+  var held = 0, count = 0, next = 0;
+  for (var at = length - 1; at >= sign; at--) {
+    if (count < width && next < value._used) {
+      held |= digits[next++] << count;
+      count += 32;
+    }
+    text[at] = _digitCharacter(held & mask);
+    held >>>= width;
+    count -= width;
+  }
+  return text.finish();
+}
+
+String _dividedText(BigInt value, int bits, int radix) {
+  final (count, power) = _radixChunk(radix);
+  var used = value._used;
+  final digits = _Digits(used)..copy(0, value._digits, 0, used);
+  // A chunk covers at least `power.bitLength - 1` bits.
+  final chunks = _Digits(bits ~/ (power.bitLength - 1) + 1);
+  var last = -1;
+  while (used > 0) {
+    chunks[++last] = _divideByDigit(digits, used, power);
+    used = _usedDigits(digits, used);
+  }
+  var high = 0;
+  for (var rest = chunks[last]; rest > 0; rest ~/= radix) {
+    high++;
+  }
+  final sign = value.isNegative ? 1 : 0;
+  final text = NarrowText(sign + high + last * count);
+  if (sign != 0) text[0] = 0x2d;
+  _writeChunk(text, sign, high, chunks[last], radix);
+  for (var i = last - 1, at = sign + high; i >= 0; i--, at += count) {
+    _writeChunk(text, at, count, chunks[i], radix);
+  }
+  return text.finish();
+}
+
+void _writeChunk(NarrowText text, int start, int count, int value, int radix) {
+  for (var at = start + count - 1; at >= start; at--) {
+    final quotient = value ~/ radix;
+    text[at] = _digitCharacter(value - quotient * radix);
+    value = quotient;
+  }
+}
+
+BigInt? _parseBigInt(String source, int? radix) {
+  final end = source.length;
+  var at = 0;
+  var negative = false;
+  if (end > 0) {
+    final first = source.codeUnitAt(0);
+    negative = first == 0x2d;
+    if (negative || first == 0x2b) at = 1;
+  }
+  if (radix == null && _startsHexadecimal(source, at)) {
+    at += 2;
+    radix = 16;
+  }
+  if (at == end) return null;
+  return _parseMagnitude(source, at, end, radix ?? 10, negative);
+}
+
+/// Whether `0x` and a further character follow [at].
+bool _startsHexadecimal(String source, int at) =>
+    at + 2 < source.length &&
+    source.codeUnitAt(at) == 0x30 &&
+    source.codeUnitAt(at + 1) | 0x20 == 0x78;
+
+BigInt? _parseMagnitude(
+  String source,
+  int at,
+  int end,
+  int radix,
+  bool negative,
+) {
+  final (count, _) = _radixChunk(radix);
+  final digits = _Digits(((end - at) * (radix - 1).bitLength >> 5) + 1);
+  var used = 0;
+  while (at < end) {
+    final stop = end - at < count ? end : at + count;
+    var value = 0, power = 1;
+    for (; at < stop; at++) {
+      final digit = _digitValue(source.codeUnitAt(at));
+      if (digit >= radix) return null;
+      value = value * radix + digit;
+      power *= radix;
+    }
+    final carry = _scaleDigits(digits, used, power, value);
+    if (carry != 0) digits[used++] = carry;
+  }
+  return _BigInt(negative, used, digits);
+}

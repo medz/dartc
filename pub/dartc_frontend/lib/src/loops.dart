@@ -214,7 +214,7 @@ extension on _Builder {
         }
         _declare(variables);
       case ForPartsWithExpression(:final initialization):
-        if (initialization != null) _expression(initialization, passing: true);
+        if (initialization != null) _expression(initialization);
       default:
         throw const _OutsideSlice();
     }
@@ -265,7 +265,7 @@ extension on _Builder {
       _joinPaths(variables, loop.steps);
       _normal(() {
         for (final update in updates) {
-          _expression(update, passing: true);
+          _expression(update);
         }
         if (!testsFirst) tested = test();
         _current.end = Jump(Edge(header.id, _values(variables)));

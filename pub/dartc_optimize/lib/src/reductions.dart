@@ -41,7 +41,7 @@ _Sum? _sum(MirFunction body, Map<Declaration, ScalarWork> work) {
   // _countdown established the comparison and unit step.
   final test = header.end as Branch;
   if (header.definitions.lastOrNull?.$1 != test.condition ||
-      !header.definitions.every((d) => _arithmetic(d.$2))) {
+      !header.definitions.every((d) => d.$2 is ScalarOp)) {
     return null;
   }
   final compare = header.definitions.last.$2;
@@ -219,8 +219,8 @@ ValueId? _independentTerm(
       found = term;
     } else {
       final pure =
-          _arithmetic(op) || op is StaticCall && work.containsKey(op.target);
-      if (!pure || !mirInputs(op).every(known.contains)) return null;
+          op is ScalarOp || op is StaticCall && work.containsKey(op.target);
+      if (!pure || !op.inputs.every(known.contains)) return null;
       known.add(id);
     }
   }
@@ -302,10 +302,10 @@ bool _returnsSum(Map<BlockId, BasicBlock<MirOp>> blocks, Edge edge) {
     final live = {value}, keep = <(ValueId, MirOp)>[];
     for (final (v, inner) in ds.reversed) {
       if ((op.left == v || op.right == v) && !live.contains(v)) continue;
-      if (!_arithmetic(inner)) return null;
+      if (inner is! ScalarOp) return null;
       if (!live.contains(v)) continue;
-      final next = mapMirInputs(inner, use);
-      live.addAll(mirInputs(next));
+      final next = inner.withInputs(use);
+      live.addAll(next.inputs);
       keep.add((v, next));
     }
     return (

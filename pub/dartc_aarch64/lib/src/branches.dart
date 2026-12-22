@@ -18,7 +18,7 @@ extension on FunctionEmitter {
             yes.block != no.block) {
       final parameters = function.parameters.toSet();
       final tested = switch (comparisons[condition]) {
-        final comparison? => operandsOf(comparison),
+        final comparison? => comparison.inputs,
         null => [condition],
       };
       final quiet = entry.definitions.every(
@@ -277,7 +277,6 @@ extension on FunctionEmitter {
       case Return(:final value):
         if (_allocation.tailCalls.contains(value)) return;
         _moveAll(_allocation.returnMoves(end));
-        if (fallThrough) return;
         if (_frameless) {
           _words.add(returnToLink);
         } else if (_epilogue case final shared?) {

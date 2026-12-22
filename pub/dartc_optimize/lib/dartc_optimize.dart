@@ -179,7 +179,7 @@ Map<ValueId, int> _useCounts(MirFunction body) {
   void read(ValueId id) => counts[id] = (counts[id] ?? 0) + 1;
   for (final b in body.blocks) {
     for (final (_, op) in b.definitions) {
-      mirInputs(op).forEach(read);
+      op.inputs.forEach(read);
     }
     b.end.inputs.forEach(read);
   }
@@ -275,7 +275,7 @@ MirFunction _foldLocalValues(MirFunction body) {
           stores[word] = value;
         case ReadBinding(:final word):
           if (stores[word] case final value?) aliases[id] = value;
-        case StaticCall() || Invoke():
+        case MirOp(effects: Effects(calls: true)):
           stores.clear();
         case FunctionReference(:final target)
             when target == nativeFree || target == nativeAllocate:
@@ -331,7 +331,7 @@ MirFunction _foldLocalValues(MirFunction body) {
         for (final (id, op) in block.definitions)
           if ((op is! ConstructRecord || retained.contains(id)) &&
               !aliases.containsKey(id))
-            (id, mapMirInputs(direct(op), use)),
+            (id, (direct(op)).withInputs(use)),
       ], mapTransfer(block.end, use, (id) => id)),
   ]);
   return cells.isEmpty ? projected : _promoteCells(projected, cells);

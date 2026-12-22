@@ -51,21 +51,6 @@ Map<Declaration, LirFunction Function()> linuxServices({
 const _exitGroup = (library: 'linux', name: 'exitGroup');
 const _exit = (library: 'libc', name: 'exit');
 
-/// The longest fatal exit path can include both resource finalization
-/// and retiring a persistent pool. Only a private free can add a generated
-/// frame through an indirect native finalizer call.
-({LirFunction release, List<LirFunction> services}) linuxCommandFrames() => (
-  release: _releaseNative(true),
-  services: [
-    _takeSlot(),
-    _reserveNative(_mapAllocation),
-    _terminate(true, true, false),
-    _closePool(true, .linux),
-    _trimPool(.linux),
-    for (final build in linuxWorkerServices.values) build(),
-  ],
-);
-
 /// A fatal command error and a failed print can both bypass threadMain's
 /// return. The owner has joined the current batch before either effect.
 /// A hosted process also owes its native libraries their exit handlers.

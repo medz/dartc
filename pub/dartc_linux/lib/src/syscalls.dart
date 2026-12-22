@@ -23,6 +23,8 @@ const _syscalls = {
   'ioctl': _Call(29, 16),
   'ppoll': _Call(73, 271, fourth: true),
   'rt_sigaction': _Call(134, 13, fourth: true),
+  'sigaltstack': _Call(132, 131),
+  'linux.signalReturn': _Call(139, 15),
   'mmap': _Call(222, 9, fourth: true, map: true),
   'munmap': _Call(215, 11),
   'linux.terminate': _exitGroup,

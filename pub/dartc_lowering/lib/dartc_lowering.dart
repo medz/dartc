@@ -6,6 +6,7 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
 part 'src/areas.dart';
+part 'src/instance.dart';
 part 'src/integers.dart';
 part 'src/layers.dart';
 part 'src/negations.dart';
@@ -16,6 +17,7 @@ part 'src/chains.dart';
 part 'src/regions.dart';
 part 'src/young.dart';
 part 'src/bytes.dart';
+part 'src/cells.dart';
 part 'src/arrays.dart';
 part 'src/bits.dart';
 part 'src/arguments.dart';
@@ -30,6 +32,15 @@ typedef HeapCalls = ({
   Set<Declaration> collecting,
   Set<Declaration> retainingNothing,
 });
+
+extension on HeapCalls {
+  /// Whether [op] can run the collector in this program.
+  bool mayCollect(MirOp op) => switch (op) {
+    StaticCall(:final target) => collecting.contains(target),
+    Invoke() => collecting.isNotEmpty,
+    _ => op.effects.collects,
+  };
+}
 
 const HeapCalls noHeapCalls = (collecting: {}, retainingNothing: {});
 
@@ -144,7 +155,7 @@ final class _Lowering(
     void use(ValueId v) => counts[v] = (counts[v] ?? 0) + 1;
     for (final block in _blocks) {
       for (final (_, op) in block.definitions) {
-        operandsOf(op).forEach(use);
+        op.inputs.forEach(use);
       }
       block.end.inputs.forEach(use);
     }
@@ -239,14 +250,16 @@ final class _Lowering(
       if (regions[i] case final last?) {
         mark ??= _mark();
         until = last;
-      } else if (i > until && mark != null && _movesCursor(op, heapCalls)) {
+      } else if (i > until && mark != null && heapCalls.mayCollect(op)) {
         mark = null;
       }
       final writing = op is WriteField && !_unwritten.containsKey(op.value);
-      final reads = writing ? [op.value] : mirInputs(op);
+      final reads = writing ? [op.value] : op.inputs;
+      // A later part of a shared grant cannot collect.
+      final collects =
+          heapCalls.mayCollect(op) && (_shares[id]?.offset ?? 0) == 0;
       if (op is NewInstance ||
-          op is NewChain ||
-          op is ToGeneral && op.boxTag != null ||
+          collects && !op.effects.calls ||
           reads.any(_unwritten.containsKey)) {
         _definitions.addAll(_clearing());
       }
@@ -255,14 +268,13 @@ final class _Lowering(
       if (word != null) _definitions.add((id, word));
       _keepPayload(id);
       if (writing) _unwritten[op.receiver]?.remove(op.field);
-      if (_definitions
-          .skip(before)
-          .any((d) => d.$2 is CallDirect || d.$2 is CallAddress)) {
+      if (_definitions.skip(before).any((d) => d.$2 is CallOp)) {
         _definitions.insertAll(before, _clearing());
       }
-      if (word case CallDirect(collects: true) || CallAddress(collects: true)) {
-        _covered = {};
-        _allocation = null;
+      // Only an instance is known to be young after its own allocation.
+      if (collects) {
+        _covered = {if (op is InstanceOp) id};
+        if (_allocation?.object != id) _allocation = null;
       }
       if (i == until) mark = _release(mark!);
     }
@@ -317,135 +329,17 @@ final class _Lowering(
     );
   }
 
-  Null _allocate(ValueId id, int tag, int fields) {
-    final share = _shares[id];
-    if (share == null) {
-      _reserve(id, tag, _number(heapFormat.allocationSize(fields)));
-    } else if (share.offset == 0) {
-      _reserve(id, tag, _number(share.bytes));
-      _allocation = null;
-    } else {
-      _definitions.add((id, ObjectAddress(share.first, _number(share.offset))));
-      _add(StoreWord(id, _number(tag), .word));
-      _covered.add(id);
-    }
-  }
-
-  void _writeFields(ValueId area, int width, ValueId Function(int) field) {
-    for (var i = 0; i < width; i++) {
-      _add(StoreWord(area, field(i), .word, 8 * i));
-    }
-  }
-
-  Null _construct(ValueId id, List<ValueId> fields) {
-    _records[id] = fields;
-    if (_borrowed.contains(id)) {
-      _definitions.add((id, StackSpace(8 * fields.length)));
-      _writeFields(id, fields.length, fields.elementAt);
-    }
-    return null;
-  }
-
-  WordOp _binary(BinaryWord op, ValueId left, ValueId right) => switch (op) {
-    IntAdd() => AddI64(left, right),
-    IntSubtract() => SubI64(left, right),
-    // A comparison is one or zero, so its product chooses.
-    IntMultiply() => switch ((_sources[left], _sources[right])) {
-      (IntLess() || WordEquals(), _) => SelectI64(left, right, _number(0)),
-      (_, IntLess() || WordEquals()) => SelectI64(right, left, _number(0)),
-      // Targets read a constant factor from the right.
-      (IntLiteral(), _) => MulI64(right, left),
-      _ => MulI64(left, right),
-    },
-    IntAnd() => AndI64(left, right),
-    IntModulo() => _modulo(left, right, _sourceBlock),
-    IntQuotient() => _truncate(left, right, _sourceBlock),
-    IntShiftLeft() => SelectI64(
-      _add(SignedLessI64(right, _number(64))),
-      _add(ShiftLeftI64(left, right)),
-      _number(0),
-    ),
-    WordEquals() => EqualI64(left, right),
-    DoubleEquals() => _equalDoubles(left, right),
-    IntDoubleEquals() => _equalIntDouble(left, right),
-    IntLess() => SignedLessI64(left, right),
-    IntBelow() => UnsignedLessI64(left, right),
-  };
-
-  WordOp? _operation(ValueId id, MirOp operation) => switch (operation) {
-    ForeignOp() => _foreign(id, operation),
-    KeepAlive(:final value) => RetainReference(value),
-    NewChain() => _chain(id, operation),
-    NewInstance(:final classTag, :final fields, :final storage) => _newInstance(
-      id,
-      classTag,
-      fields,
-      storage,
-    ),
-    NewCells(:final count, :final live) => _cells(count, live),
-    ReadCell(:final area, :final slot) => LoadWord(area, .word, 8 * slot),
-    WriteCell(:final area, :final slot, :final value) => StoreWord(
-      area,
-      value,
-      .word,
-      8 * slot,
-    ),
-    IdentityHash(:final receiver) => identityHash(receiver, _add),
-    ClassTag(:final receiver) => LoadWord(receiver, heapFormat.tagWidth),
-    ReadField(:final receiver, :final field, reference: true) => LoadReference(
-      receiver,
-      heapFormat.offsetOf(field),
-    ),
-    ReadField(:final receiver, :final field) => LoadWord(
-      receiver,
-      .word,
-      heapFormat.offsetOf(field),
-    ),
-    WriteField(:final receiver, :final field, :final value, :final reference) =>
-      _writeField(id, receiver, field, value, reference: reference),
-    IntLiteral(:final value) => ConstI64(value),
-    IntToDouble(:final value) => SignedI64ToF64(value),
-    DoubleSqrt(:final value) => SqrtF64(value),
-    NumericCall() => _numericCall(operation),
-    ConstantReference(:final symbol) => DataAddress(symbol),
-    StringLiteral(:final text) => _stringAddress(text),
-    final IntegerText text => _integerText(text),
-    IntToString(:final value) => CallDirect(decimalText, [
-      value,
-      _add(StackSpace(decimalBufferBytes)),
-    ]),
-    IsNull(:final value) => EqualI64(value, _number(0)),
-    FunctionReference(:final target) => DataAddress(symbol!(target)),
-    Invoke(:final function, :final arguments) => CallAddress(
-      function,
-      arguments,
-      collects: heapCalls.collecting.isNotEmpty,
-    ),
-    NullLiteral() => ConstI64(0),
-    BinaryWord(:final left, :final right) => _binary(operation, left, right),
-    ReadBinding(:final word) => LoadWord(
-      _bindingAddress(),
-      .word,
-      bindings[word]!,
-    ),
-    WriteBinding(:final word, :final value) => StoreWord(
-      _bindingAddress(),
-      value,
-      .word,
-      bindings[word]!,
-    ),
-    ProjectRecord(:final record, :final index) => switch (_records[record]) {
-      final fields? => CopyI64(fields[index]),
-      null => LoadWord(record, .word, index * 8),
-    },
-    ByteListOp() => _byteOperation(id, operation),
-    ArrayOp() => _arrayOperation(id, operation),
-    GeneralOp() => _general(id, operation),
-    ListLength(:final list) =>
-      argumentVector ? LoadWord(list, .word) : CopyI64(list),
-    ArgumentAt(:final list, :final index) => _argument(list, index),
-    StaticCall() => _call(id, operation),
-    ConstructRecord(:final fields) => _construct(id, fields),
+  WordOp? _operation(ValueId id, MirOp op) => switch (op) {
+    ScalarOp() => _scalar(op),
+    InstanceOp() => _instance(id, op),
+    CellOp() => _cell(op),
+    RecordOp() => _record(id, op),
+    ByteListOp() => _byteOperation(id, op),
+    ArrayOp() => _arrayOperation(id, op),
+    GeneralOp() => _general(id, op),
+    TextOp() => _text(id, op),
+    ForeignOp() => _foreign(id, op),
+    FunctionOp() => _function(id, op),
   };
 
   late final _bounds = _LoopBounds(function);
@@ -455,41 +349,6 @@ final class _Lowering(
     final offset = _consumed;
     _consumed += bytes;
     return ObjectAddress(_result, _number(offset));
-  }
-
-  Null _writeField(
-    ValueId id,
-    ValueId receiver,
-    int field,
-    ValueId value, {
-    required bool reference,
-  }) {
-    _definitions.add((
-      id,
-      StoreWord(receiver, value, .word, heapFormat.offsetOf(field)),
-    ));
-    if (reference && _frames == null && _covered.add(receiver)) {
-      _remember(receiver, value);
-    }
-  }
-
-  WordOp? _newInstance(
-    ValueId id,
-    int? tag,
-    int fields,
-    InstanceStorage storage,
-  ) {
-    if (storage == .heap) {
-      _unwritten[id] = {for (var i = 0; i < fields; i++) i};
-      if (_frames == null) return _allocate(id, tag!, fields);
-      _definitions.add((id, _space(heapFormat.allocationSize(fields))));
-    } else {
-      _definitions.add((id, StackSpace(heapFormat.offsetOf(fields))));
-    }
-    if (needsClassTags && tag != null) {
-      _add(StoreWord(id, _number(tag), .word));
-    }
-    return null;
   }
 }
 

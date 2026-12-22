@@ -1,6 +1,6 @@
 import 'dart:ffi';
 
-import '../crossing/ownership.dart' show respond;
+import 'respond.dart' show respond;
 
 final class Lease(final int id) implements Finalizable;
 

@@ -1,0 +1,14 @@
+name: dartc_sources
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  analyzer: 14.7.0
+  dartc:
+    path: ../dartc
+
+dev_dependencies:
+  test: 1.33.0

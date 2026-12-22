@@ -99,7 +99,7 @@ Map<ValueId, int> _useCounts(MirFunction f) {
   void use(ValueId v) => uses[v] = (uses[v] ?? 0) + 1;
   for (final b in f.blocks) {
     for (final (_, op) in b.definitions) {
-      mirInputs(op).forEach(use);
+      op.inputs.forEach(use);
     }
     b.end.inputs.forEach(use);
   }
@@ -335,7 +335,7 @@ MirFunction _rotateCall(
             part == b ? inputs.values.toList() : part.parameters,
             [
               for (final (id, op) in part.definitions)
-                if (id != back.arguments[at]) (id, mapMirInputs(op, local)),
+                if (id != back.arguments[at]) (id, op.withInputs(local)),
             ],
             part == body
                 ? Jump(Edge(check, after))
@@ -363,6 +363,6 @@ MirFunction _rotateCall(
 }
 
 Iterable<ValueId> _reads(BasicBlock<MirOp> b) => [
-  for (final (_, op) in b.definitions) ...mirInputs(op),
+  for (final (_, op) in b.definitions) ...op.inputs,
   ...b.end.inputs,
 ];

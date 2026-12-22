@@ -21,14 +21,11 @@ final class HirConstObject(
 }
 
 /// A program variable starting with the constant [initial] value.
-/// For a shared variable [place] records its byte offset when the
-/// program assigns storage to its value or initialization flag.
 final class HirGlobal(
   final String name,
   final HirType type,
-  final Object? initial, [
-  final void Function(int)? place,
-]);
+  final Object? initial,
+);
 
 /// Whether a constant's field or a global of [type] can be [value].
 bool isConstant(HirType type, Object? value) => switch (type) {

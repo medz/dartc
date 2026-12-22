@@ -13,7 +13,7 @@ generated serial and threaded programs.
 four artifact kinds on each native host. It separates executed SSA
 bodies, mixed calls and refusals, and lists remaining performance gaps.
 
-[Mixed and strict calls](native/mixed_calls.md) covers state, collection,
+[Native calls](native/calls.md) covers state, collection,
 the many-object loop, local arithmetic and independent calls. It includes
 the inputs, C and assembly controls, and commands for each comparison.
 
@@ -23,7 +23,7 @@ the inputs, C and assembly controls, and commands for each comparison.
 implementation that affects a generated program. Run on **macos-arm64**,
 **linux-arm64** and **linux-x64**. Use a native machine and the compiler
 built from the commit under review. Record default and strict backend
-reports, or the actual SSA bodies exercised by a mixed or C caller.
+reports, or the actual SSA bodies exercised by a C caller.
 
 Write the same work in C and the hot path in assembly, with one caller for
 both. Use AArch64 on ARM64 and x86-64 on x64. Match input, outputs, lifetime,
@@ -73,8 +73,7 @@ depends on it.
 [Native sources](native/) pair a common caller with a C or assembly kernel.
 Compile both with `clang -O2 -g0 -fwrapv` and select `arm64.S` or `x64.S` for the
 target. For [historical programs](native/history/), set `REPEATS` to 1 or 8,
-`ROUNDS` to 4 or 32 and `EXTRA` to 4 or 6. Mixed calls are checked for
-correctness separately.
+`ROUNDS` to 4 or 32 and `EXTRA` to 4 or 6.
 
 For custom callers, with the two controls and an independent expected stdout file
 in `$work`, run the following at the candidate commit. Set `base` to the

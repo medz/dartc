@@ -221,7 +221,7 @@ extension on _Builder {
     if (node is BinaryExpression) {
       if (_compareLibraries(node) case final value?) return value;
     }
-    if (_inspects) {
+    if (executable) {
       final handle = _callbackAccess(node) ?? _finalizerPointer(node);
       if (handle != null) return handle;
     }
@@ -505,7 +505,7 @@ ValueId? _overwrittenView(
             areas[id] = NewCells(op.count, aliases);
           }
         }
-        for (final v in mirInputs(op).where(origins.containsKey)) {
+        for (final v in op.inputs.where(origins.containsKey)) {
           if (op is WriteCell && op.value == v || op is WriteField) {
             return origins[v]!.first;
           }

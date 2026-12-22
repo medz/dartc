@@ -25,7 +25,7 @@ MirFunction projectGeneralWords(
           continue;
         }
       }
-      mirInputs(op).forEach(seen.add);
+      op.inputs.forEach(seen.add);
     }
     if (b.end case Return(:final value)) seen.add(value);
     if (b.end case Branch(:final condition)) seen.add(condition);

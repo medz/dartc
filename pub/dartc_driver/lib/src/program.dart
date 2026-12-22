@@ -3,105 +3,6 @@ part of '../dartc_driver.dart';
 String _serviceSymbol(Declaration d) =>
     d.library == 'libc' ? d.name : '${d.library}.${d.name}';
 
-/// Follow calls from the actual object. A C export needing only a mutex
-/// has no worker pool, stack or condition-variable code.
-NativeObject _closedObject(
-  NativeObject object,
-  Target target, {
-  bool command = false,
-}) {
-  if (target.system != .linux) return object;
-  final imports = object.externals.toSet();
-  // Only the command's owner can reach a closed pair. Host callers may
-  // enter concurrently, and an arbitrary lookup can cross allocator ABIs.
-  final slots =
-      command &&
-      !imports.contains(openLibrary.name) &&
-      imports.contains(nativeAllocate.name) &&
-      imports.contains(nativeFree.name);
-  bool defines(Declaration id) =>
-      object.text.symbols.containsKey(_serviceSymbol(id));
-  final functions = _linuxFunctions(
-    target,
-    imports,
-    workers: defines(threadMain),
-    resources: defines(closeResourcesAtExit),
-    slots: slots,
-  );
-  return object.including(
-    functions,
-    imports: imports,
-    zeroFill: {
-      if (slots) linuxNativeSlots: linuxNativeBytes,
-      if (transferStorage(object.text.relocations).isEmpty)
-        for (final f in functions) ...transferStorage(f.relocations),
-    },
-  );
-}
-
-String _localLinux(String name) => 'linux.local.$name';
-
-bool _isService(Declaration id) =>
-    id.library == 'libc' || id.library == 'linux';
-
-String _privateService(Declaration id, Set<String> local) {
-  final name = _serviceSymbol(id);
-  local.add(name);
-  return _localLinux(name);
-}
-
-/// Give compiler services local names in an open program. The enclosing
-/// code keeps its own ABI, including any references to host pthread objects,
-/// the process allocator, or the C library's errno.
-List<Fragment> _linuxFunctions(
-  Target target,
-  Set<String> imports, {
-  bool isolated = false,
-  bool workers = false,
-  bool resources = false,
-  bool slots = false,
-}) {
-  final services = {
-    for (final entry in linuxServices(
-      foreign: imports.contains(openLibrary.name),
-      workers: workers,
-      resources: resources,
-      slots: slots,
-    ).entries)
-      _serviceSymbol(entry.key): entry.value,
-  };
-  final pending = imports.toList();
-  final functions = <Fragment>[];
-  String label(String name) => isolated ? _localLinux(name) : name;
-  String symbol(Declaration id) {
-    final name = _serviceSymbol(id);
-    if (!_isService(id)) return name;
-    if (imports.add(name)) pending.add(name);
-    return label(name);
-  }
-
-  while (pending.isNotEmpty) {
-    final name = pending.removeLast();
-    final build = services[name];
-    if (build == null) {
-      final leaf = linuxLeafFor(target, name, label(name));
-      if (leaf != null) {
-        functions.add(leaf);
-      } else if (isolated) {
-        throw StateError('Unbound Linux service $name');
-      }
-      continue;
-    }
-    final body = build();
-    assert(() {
-      verifyLir(body, linuxServiceCalls);
-      return true;
-    }());
-    functions.add(emitNativeFunction(target, body, label(name), symbol));
-  }
-  return functions;
-}
-
 const _start = (library: 'dartc', name: 'start');
 
 const _hwcap = 'dartc.hwcap';
@@ -115,6 +16,8 @@ List<LirFunction> _helpers(
   required int sites,
   GeneralTags? general,
 }) => [
+  if (called.contains(_serviceSymbol(watchStack)))
+    ...stackServices(_signalHost(target), symbol: _serviceSymbol),
   if (called.contains(_serviceSymbol(openCallback)))
     ...callbackServices(
       sites,
@@ -172,6 +75,11 @@ Iterable<LirFunction> _stringServices(
   if (uses(stringUtf8)) yield stringUtf8Service(tags);
 }
 
+SignalHost _signalHost(Target target) => signalHost(
+  linux: target.system == .linux,
+  arm64: target.architecture == .arm64,
+);
+
 enum _Arguments() {
   direct,
   unused,
@@ -199,8 +107,9 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   ByteData? initial,
   Fragment Function(LirFunction) compile,
   GeneralTags? general,
-  _Callbacks callbacks,
-) {
+  _Callbacks callbacks, {
+  required bool watches,
+}) {
   final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
   final called = {
     if (events) _serviceSymbol(nextAttachment),
@@ -224,13 +133,17 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     events: events,
     callbacks: callbacks,
     initial: initial,
+    watches: watches,
   );
   // The command is public and the first private body has no predecessor
   // with which it could share an address.
   final entry = command == null
       ? null
       : compile(command).before(code.fragments.first.symbol);
-  if (entry != null) code.fragments.insert(0, entry);
+  if (entry != null) {
+    code.fragments.insert(0, entry);
+    called.addAll(entry.relocations.map((r) => r.symbol));
+  }
   // Runtime helpers can also allocate. Include their calls and maps
   // before selecting the collector and its frame reader.
   final helpers = _helpers(
@@ -250,18 +163,24 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   for (final helper in helpers) {
     addService(compile(helper));
   }
-  final ticket = _serviceSymbol(nextTicket);
-  if (target == .linuxArm64 && called.contains(ticket)) {
-    addService(
-      arm64Ticket(
-        ticket,
-        capabilities: _hwcap,
-        lseMask: 1 << 8, // HWCAP_ATOMICS
-      ),
-    );
+  if (target.system == .linux) {
+    // The kernel's frame returns through an address, not through a call.
+    if (called.contains(signalStack)) {
+      code.imports.add(_serviceSymbol(signalReturn));
+    }
+    final ticket = _serviceSymbol(nextTicket);
+    if (target.architecture == .arm64 && called.contains(ticket)) {
+      addService(_ticket(ticket));
+    }
   }
   return (entry, called);
 }
+
+Fragment _ticket(String symbol) => arm64Ticket(
+  symbol,
+  capabilities: _hwcap,
+  lseMask: 1 << 8, // HWCAP_ATOMICS
+);
 
 Fragment _compileService(
   Target target,
@@ -334,6 +253,7 @@ Fragment _compileService(
         if (called.contains(name))
           name: cString ? utf8.encode('$text\x00') : textConstant(text),
       ...services,
+      if (called.contains(signalStack)) ...stackMessage,
       ...plain,
       _assetIndex: ?index,
     },
@@ -356,6 +276,7 @@ Fragment _compileService(
   required _Callbacks callbacks,
   required GeneralTags? general,
   required _Bindings bindings,
+  required bool watches,
   SsaCodeContract? contract,
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
@@ -375,6 +296,7 @@ Fragment _compileService(
     (fn) => _compileService(target, fn, imports, symbolOf),
     general,
     callbacks,
+    watches: watches,
   );
   final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
   final start = entry?.symbol ?? symbolOf(main);
@@ -417,8 +339,7 @@ Fragment _compileService(
       ...assets.storage,
     },
   );
-  final capabilities = called.contains(_hwcap) ? _hwcap : null;
-  return (object, image.entry!, capabilities);
+  return (object, image.entry!, called.contains(_hwcap) ? _hwcap : null);
 }
 
 /// The C entry receives int argc and char **argv. Exclude the executable
@@ -431,6 +352,7 @@ LirFunction? _commandEntry(
   required bool events,
   required _Callbacks callbacks,
   required ByteData? initial,
+  required bool watches,
 }) {
   if (mode == .direct) return null;
   final ignoreBrokenPipes =
@@ -451,6 +373,7 @@ LirFunction? _commandEntry(
       !registered &&
       !local &&
       !resources &&
+      !watches &&
       initial == null) {
     return null;
   }
@@ -465,6 +388,7 @@ LirFunction? _commandEntry(
       }
     }
   }
+  if (watches) block.add(CallDirect(watchStack, []));
   final arguments = _commandArguments(block, mode, ignoreBrokenPipes);
   final invoke = registered || local
       ? startCallbacks(
@@ -523,12 +447,19 @@ List<ValueId> _commandArguments(
 
 /// Fuse the only command loop with its sink. The owner retains all calls
 /// and argv checks. No other work or callbacks can observe pending bytes.
+/// Every line comes from the same call, so the stack can only be exhausted
+/// before the first.
 ({
   LirFunction entry,
   Map<Declaration, MirFunction> producers,
   Map<Declaration, int> arities,
 })?
-lineCommand(CallInputs inputs, {required bool linux, required bool vector}) {
+lineCommand(
+  CallInputs inputs, {
+  required bool linux,
+  required bool vector,
+  required bool watches,
+}) {
   final root = inputs.roots.singleOrNull;
   if (root == null) return null;
   final owner = inputs[root]!;
@@ -543,6 +474,7 @@ lineCommand(CallInputs inputs, {required bool linux, required bool vector}) {
       : _Arguments.count;
   final f = WordBuilder(owner.declaration);
   final first = f.block(2);
+  if (watches) first.add(CallDirect(watchStack, []));
   final args = _commandArguments(first, mode, linux);
   final actual = [
     for (final v in loop.call.arguments)
@@ -555,7 +487,7 @@ lineCommand(CallInputs inputs, {required bool linux, required bool vector}) {
   return (
     entry: f.finish(),
     producers: producers,
-    arities: {root: 2, ...lineArities(linux)},
+    arities: {root: 2, watchStack: 0, ...lineArities(linux)},
   );
 }
 

@@ -49,9 +49,7 @@ final class _Closures(final LibraryMir sources) {
   );
 
   bool traced(ExecutableElement e) =>
-      sources._closed &&
-      e is LocalFunctionElement &&
-      plan(_localOwner(e)).traced;
+      e is LocalFunctionElement && plan(_localOwner(e)).traced;
 
   _Target target(ExecutableElement element, [_Class? receiver]) =>
       _targets.putIfAbsent(
@@ -63,12 +61,22 @@ final class _Closures(final LibraryMir sources) {
         ),
       );
 
+  /// One activation of a constructor evaluates the initializing expressions of
+  /// the fields, then runs its initializer list and its body. The plan leaves
+  /// out the expressions. They cannot assign a parameter, and a closure in one
+  /// is refused, since its target would need an owner for each constructor.
+  /// [Execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L4473-L4511)
   _CapturePlan plan(ExecutableElement owner) => _plans.putIfAbsent(owner, () {
     final result = _CapturePlan(owner, literals);
-    final body = sources._bodyOf(owner);
-    if (body != null && !owner.library.isInSdk) {
-      if (body is ExpressionFunctionBody) result.returned(body.expression);
-      body.accept(result);
+    if (owner is ConstructorElement) {
+      final source = sources._objects
+          .of(owner.enclosingElement)
+          .constructors[owner];
+      for (final node in [...?source?.initializers, ?source?.body]) {
+        node.accept(result);
+      }
+    } else if (!owner.library.isInSdk) {
+      sources._bodyOf(owner)?.accept(result);
     }
     return result;
   });
@@ -170,12 +178,18 @@ final class _CapturePlan(
   }
 
   @override
+  void visitExpressionFunctionBody(ExpressionFunctionBody node) {
+    _returned(node.expression);
+    super.visitExpressionFunctionBody(node);
+  }
+
+  @override
   void visitReturnStatement(ReturnStatement node) {
-    returned(node.expression);
+    _returned(node.expression);
     super.visitReturnStatement(node);
   }
 
-  void returned(Expression? expression) {
+  void _returned(Expression? expression) {
     if (expression == null || !_neverCompletes(expression)) {
       returns.add(expression);
     }
@@ -251,7 +265,7 @@ extension on _Builder {
   _Closures get closures => sources._closures;
 
   ValueId _newContext(_CapturePlan plan) {
-    if (_inspects && plan.traced) {
+    if (plan.traced) {
       return _define(
         NewInstance(
           closures.environment(plan),
@@ -262,7 +276,7 @@ extension on _Builder {
     }
     // One activation of main owns the scalar slots. A native listener
     // may still need them when main's stack frame has gone away.
-    if (_inspects && plan.owner == sources.entry && plan.native) {
+    if (plan.owner == sources.entry && plan.native) {
       return _define(StaticCall(callbackStorage, []));
     }
     return _define(NewCells(plan.slots.length));
@@ -288,7 +302,7 @@ extension on _Builder {
       if (_enclosingContext case final area?) _bindContext(plan, area);
     }
     final plan = closures.plan(element);
-    if (!_managed && _valueType(element.returnType) == _Value.function) {
+    if (_valueType(element.returnType) == _Value.function) {
       closures.factory(element);
       _context =
           _current.parameters[count +
@@ -349,7 +363,7 @@ extension on _Builder {
     }
     final (source, member) = _property(node);
     if (member.element case final LocalFunctionElement e
-        when _inspects &&
+        when executable &&
             (_localOwner(e) == element || _sibling(e)) &&
             closures.literals.containsKey(e)) {
       return _Functions([closures.target(e)]);
@@ -423,7 +437,7 @@ extension on _Builder {
   }
 
   ValueId _joined(Expression branch, _Kind? result) {
-    final value = _expression(branch, passing: result == _Value.managed);
+    final value = _expression(branch);
     if (result == _Value.managed) return _toGeneral(value, _kind(branch));
     if (result is _Shapes) return _represented(branch, value, result);
     if (_neverCompletes(branch)) throw const _OutsideSlice();

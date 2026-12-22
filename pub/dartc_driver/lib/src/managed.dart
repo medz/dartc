@@ -43,13 +43,12 @@ enum HeapEntry(
   String get symbol => _serviceSymbol(declaration);
 }
 
-/// The tag table is shared by all code in an image. Each instance of the
+/// All code in an image uses one tag table. Each instance of the
 /// program needs its own writable storage. Closed commands can specialize
 /// the frame reader to the roots in their machine code. A library's
 /// [release] unmaps the heap when its image is unloaded.
 final class ManagedHeap(
   final Map<int, HeapLayout> classes, {
-  final int? integerTag,
   final bool everyAllocation = false,
   final String? release,
   HeapRoots roots = const HeapRoots(),
@@ -124,7 +123,6 @@ final _requests = {
 /// helpers. Place all code once, then encode return PCs in the final layout.
 ({
   TextSection text,
-  int owned,
   String? entry,
   Map<String, Uint8List> constants,
   Map<String, int> zeroFill,
@@ -143,12 +141,10 @@ assembleProgram(
   bool hostLinked = false,
 }) {
   final fragments = code.fragments;
-  final bodies = fragments.length;
   final used = _requested(code, prefix);
   final stack = used.contains(linuxMainStack)
       ? linuxMainStackQuery(target)
       : null;
-  final hosted = prefix != null;
   final leaves = _appendServices(
     target,
     code,
@@ -156,11 +152,11 @@ assembleProgram(
       ...?stack?.bodies,
       if (heap != null) ...heap._services(target, used, anchor, grant: grant),
     ],
-    hosted: hosted,
+    hosted: prefix != null,
     hostLinked: hostLinked,
     isolated: isolated,
   );
-  final (wrapper, fini) = _startup(target, entry, fragments, hosted: hosted);
+  final wrapper = _startup(target, entry, fragments);
   late final frames = FrameTable(
     target.architecture == .arm64 ? 4 : 1,
     uses: heap!._plan.frames,
@@ -168,7 +164,6 @@ assembleProgram(
   final text = TextSection.assemble(
     fragments,
     prefix: prefix,
-    finalizer: fini,
     frames: heap == null ? null : (anchor: anchor, add: frames.add),
     leaves: leaves,
     privateFunctions: privateFunctions,
@@ -186,7 +181,6 @@ assembleProgram(
   contract?._recordHeap(constants, state);
   return (
     text: text,
-    owned: bodies + text.inlineOnly.length,
     entry: wrapper ?? entry,
     constants: constants,
     zeroFill: {
@@ -234,9 +228,6 @@ Set<String> _appendServices(
 /// The runtime services that [code] and [prefix] name.
 Set<String> _requested(CompiledCode code, TextSection? prefix) {
   final (:fragments, :imports) = code;
-  // A single-use leaf placed in its caller has no remaining definition or
-  // call relocation. Its name must not become a dynamic library import.
-  if (prefix != null) imports.removeAll(prefix.inlineOnly);
   final used = _requests.intersection(imports);
   for (final r in (prefix?.relocations ?? const <Relocation>[]).followedBy(
     fragments.expand((f) => f.relocations),
@@ -246,10 +237,8 @@ Set<String> _requested(CompiledCode code, TextSection? prefix) {
   return used;
 }
 
-bool _leaf(LirFunction fn) => fn.blocks.every(
-  (b) =>
-      b.definitions.every((d) => d.$2 is! CallDirect && d.$2 is! CallAddress),
-);
+bool _leaf(LirFunction fn) =>
+    fn.blocks.every((b) => b.definitions.every((d) => d.$2 is! CallOp));
 
 bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
   final signatures = {

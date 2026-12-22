@@ -117,7 +117,7 @@ final class _MaskedUpdates(final MirFunction body) {
           op is IntSubtract ||
           op is IntMultiply ||
           op is IntAnd) {
-        for (final v in mirInputs(op!)) {
+        for (final v in op!.inputs) {
           if (v == input) return id;
           pending.add(v);
         }
@@ -173,10 +173,7 @@ final class _MaskedUpdates(final MirFunction body) {
           ..add(mask);
       } else {
         final move = rename[id];
-        defs.add((
-          id,
-          move == null ? op : mapMirInputs(op, (v) => move[v] ?? v),
-        ));
+        defs.add((id, move == null ? op : op.withInputs((v) => move[v] ?? v)));
       }
     }
     return BasicBlock(

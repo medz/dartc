@@ -38,7 +38,6 @@ final class MachineLowering(
   bool get callsNative =>
       _calls.output.isolate.offsets.containsKey(callBlockSymbol);
   final nativeFunctions = <String>{};
-  final dartFunctions = <String, HirLeafFunction>{};
 
   /// The address of the function of C called [name].
   LirValue nativeFunction(LirBlock block, String name) {

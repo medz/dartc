@@ -26,7 +26,7 @@ void main() {
     expect(cc.exitCode, 0, reason: cc.stderr);
   });
   for (final (name, expected, bodies) in [
-    ('local', '4193\n256\n', {'respond.native0', 'main.captured.native1'}),
+    ('local', '4193\n-1\n256\n', {'respond.native0', 'main.captured.native1'}),
     ('listener', '0\n1\n13\n42\n', {'onOwner', 'main.listener.native0'}),
     ('batch', '0\n8192\n8193\n', {'main.listener.native0'}),
     (

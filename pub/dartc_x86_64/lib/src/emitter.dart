@@ -19,23 +19,10 @@ Fragment compileFunction(
   frameRoots: frameRoots,
 ).emit(symbol);
 
-/// Supply the ordinary System V result without establishing a call frame.
-Fragment? inlineFragment(LirFunction function, Map<String, int> isolated) {
-  final emitter = _Emitter(
-    separateProducts(function),
-    (d) => d.name,
-    isolated,
-    fallThrough: true,
-  );
-  if (!emitter.alloc.canFallThrough) return null;
-  return emitter.emit('');
-}
-
 final class _Emitter(
   final LirFunction function,
   final String Function(Declaration) symbolOf,
   final Map<String, int> isolated, {
-  final bool fallThrough = false,
   final bool frameRoots = false,
 }) {
   final a = X64Assembler();
@@ -44,9 +31,6 @@ final class _Emitter(
     isolated.isNotEmpty ? _local : _ordinary,
     isolated: isolated,
     isolate: 15,
-    direct: fallThrough
-        ? (offset, _) => X64Assembler.isImmediate(offset)
-        : null,
     immediateCopies: true,
     frameRoots: frameRoots,
   );
@@ -62,7 +46,7 @@ final class _Emitter(
 
   Fragment emit(String symbol) {
     _enter();
-    final blocks = fallThrough ? _fallThrough() : alloc.layout();
+    final blocks = alloc.layout();
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
       _zero = null;
@@ -539,7 +523,6 @@ final class _Emitter(
         } else {
           _moveAll(alloc.returnMoves(end));
         }
-        if (fallThrough) return;
         if (_epilogue case final label?) {
           a.jump(label);
         } else {

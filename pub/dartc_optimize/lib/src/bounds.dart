@@ -228,7 +228,7 @@ List<BasicBlock<MirOp>> pruneUnusedTests(List<BasicBlock<MirOp>> blocks) {
           op is IntBelow) {
         tests[v] = op;
       } else {
-        pending.addAll(mirInputs(op));
+        pending.addAll(op.inputs);
       }
     }
     if (b.end case Return(:final value)) pending.add(value);
@@ -239,7 +239,7 @@ List<BasicBlock<MirOp>> pruneUnusedTests(List<BasicBlock<MirOp>> blocks) {
   }
   while (pending.isNotEmpty) {
     final op = tests.remove(pending.removeLast());
-    if (op != null) pending.addAll(mirInputs(op));
+    if (op != null) pending.addAll(op.inputs);
   }
   return [
     for (final b in blocks)

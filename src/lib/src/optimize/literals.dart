@@ -142,7 +142,7 @@ final class _LiteralProof(final HirModule module) {
       });
 
   HirFunction? _target(HirCalling call) => switch (call) {
-    HirCall(target: final HirFunction target) => target,
+    HirCall(:final target) => target,
     HirVirtualCall() => _possible(call).singleOrNull,
     _ => null,
   };
@@ -353,10 +353,7 @@ final class _LiteralProof(final HirModule module) {
           continue;
         }
       }
-      if (instruction case HirCall(
-        target: final HirFunction target,
-        :final arguments,
-      )) {
+      if (instruction case HirCall(:final target, :final arguments)) {
         final receiver = arguments.firstOrNull;
         if (fresh[receiver] case final fields?
             when !arguments.skip(1).contains(receiver)) {

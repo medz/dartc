@@ -130,8 +130,8 @@ Declaration _instance(ExecutableElement e, List<_Kind> types) {
       : (library: id.library, name: '${id.name}<${representations.join(',')}>');
 }
 
-/// Requests from a command and from a separately compiled caller share
-/// one queue. Each specialization enters it once, including refused bodies.
+/// The bodies that a command or a C library reaches, and no others. Each
+/// specialization enters the queue once, including refused bodies.
 final class LibraryMir(
   final Iterable<CompilationUnit> units, {
   final TopLevelFunctionElement? entry,
@@ -152,64 +152,32 @@ final class LibraryMir(
   Map<String, ConstantData> get constants => _constants.data;
   final declarations = <Declaration, ExecutableElement>{};
   final listParameters = <Declaration, Set<int>>{};
-  final _declared = <Declaration>{};
-  final _external = <Declaration, ExecutableElement>{};
 
   /// Traced closure environments. Their slots have no user-visible accessors.
   Iterable<int> get captureTags => _closures._environments.values;
-  Map<InterfaceElement, int> get classTags => _objects.tags;
+  Iterable<int> get classTags => _objects.classes.values.map((c) => c.tag);
 
-  final _requested = <(Declaration, bool)>{};
+  final _requested = <Declaration>{};
 
-  /// Has this specialization already been requested with the shared ABI?
-  bool sharedBody(Declaration id) => _requested.contains((id, false));
-
-  /// A closed command requests no other public entries.
+  /// What [entry] reaches.
   Stream<MirFunction> command() {
     final main = entry!;
     if (!_commandSignature(main)) return const Stream.empty();
-    final kinds = _declaredKinds(main, _objects);
+    final kinds = _declaredKinds(main);
     if (kinds == null) return const Stream.empty();
-    _closed = true;
     _request(main, kinds);
     return _buildPending();
   }
 
-  /// Every public entry, for a program that the other compiler joins.
-  Stream<MirFunction> library({Set<ExecutableElement> exports = const {}}) {
-    _closed = false;
-    for (final variable
-        in _variables.keys.whereType<TopLevelVariableElement>()) {
-      final getter = variable.getter;
-      if (!variable.isConst && getter != null && _binding(getter)) {
-        _request(getter, []);
-      }
-    }
-    for (final e in [
-      for (final node in _userFunctions) node.declaredFragment!.element,
-      ..._objects.methods.keys,
-    ]) {
-      for (final types in _entries(e, entry != null, exports.contains(e))) {
-        _declared.add(_request(e, types));
-      }
+  /// What the C entries of a library, [exports], reach.
+  Stream<MirFunction> library(Set<ExecutableElement> exports) {
+    for (final e in exports) {
+      if (_declaredKinds(e) case final kinds?) _request(e, kinds);
     }
     return _buildPending(exports);
   }
 
-  /// Only the entry built for the full declared domain can accept a call
-  /// from outside. A specialization may still call out with those same words.
-  ExecutableElement? entryOf(Declaration id) =>
-      _declared.contains(id) ? _external[id] : null;
-
-  /// The source declaration of a call with externally usable arguments
-  /// and result. Hidden parameters and local representations have no entry.
-  ExecutableElement? targetOf(Declaration id) => _external[id];
-
-  /// Whether this is a closed command, whose general words all have layouts
-  /// that the front end chose.
-  var _closed = false;
-
-  /// The classes whose instances can be general words in a closed program.
+  /// The classes whose instances can be general words.
   final _generalClasses = <_Class>{};
   final _generalScalars = <Scalar>{};
   final _generalCalls = <Declaration, (Declaration, int)>{};
@@ -226,13 +194,7 @@ final class LibraryMir(
       while (_pending.isNotEmpty) {
         final (id, types) = _pending.removeFirst();
         final element = declarations[id]!;
-        final body = _build(
-          element,
-          entry != null,
-          id,
-          types,
-          exports.contains(element),
-        );
+        final body = _build(element, id, types, exports.contains(element));
         if (body == null) continue;
         dispatchers.addAll(body.callees.where(_generalCalls.containsKey));
         yield body;
@@ -246,11 +208,9 @@ final class LibraryMir(
           domain == _domainSize &&
           needed == dispatchers.length) {
         yield* Stream.fromIterable(built);
-        if (_closed) {
-          yield* Stream.fromIterable(_listGrowth.map(_growth));
-          for (final action in _callbacks.values) {
-            if (action.listener) yield action.sender();
-          }
+        yield* Stream.fromIterable(_listGrowth.map(_growth));
+        for (final action in _callbacks.values) {
+          if (action.listener) yield action.sender();
         }
         return;
       }
@@ -284,33 +244,17 @@ final class LibraryMir(
     return id;
   }
 
-  Declaration? _print;
-
-  /// A native integer that must reach a public Object parameter. The client
-  /// supplies the class identity. Its only payload is the full signed word.
-  late final integerTag = _traced((strong: const [], weak: null));
-
   /// The tags of general values, assigned when a body first needs one.
   GeneralTags? get generalTags => _general;
   GeneralTags? _general;
   GeneralTags get _generalTags => _general ??= (
     none: _tag(heap: true),
-    integer: integerTag,
+    integer: _traced((strong: const [], weak: null)),
     boolean: _tag(heap: true),
     floating: _traced((strong: const [], weak: null)),
     narrow: _tag(heap: true),
     wide: _tag(heap: true),
   );
-
-  /// A call on a public library declaration is resolved by its owner. A
-  /// closed command still has to supply every service it actually uses.
-  Declaration _libraryCall(ExecutableElement target, AstNode at) {
-    final id = declarationOf(target);
-    signatures?[id] = target.formalParameters.length;
-    _external[id] = target;
-    refusals.putIfAbsent(id, () => at);
-    return id;
-  }
 
   late final _byteList = _tag(heap: true);
   late final _ListTags _listTags = (
@@ -343,14 +287,16 @@ final class LibraryMir(
     ),
   ));
 
-  final stores = <ExecutableElement, Set<FieldElement>>{};
-  late final _privateObjects = _Objects(units, newTag: () => _tag(heap: true));
-  late final _publicObjects = _Objects(units);
-  _Objects get _objects => _closed ? _privateObjects : _publicObjects;
+  late final _objects = _Objects(
+    units,
+    newTag: entry == null ? null : () => _tag(heap: true),
+  );
   late final _closures = _Closures(this);
   late final _userFunctions = _functions(units).toList();
   final guarded = <Declaration>{};
-  final typedGuards = <Declaration>{};
+
+  /// The getters of variables that some try statement reads.
+  final caughtGetters = <Declaration>{};
   late final initializers = {
     for (final MapEntry(key: variable, value: node) in _variables.entries)
       if (variable is TopLevelVariableElement &&
@@ -372,12 +318,11 @@ final class LibraryMir(
 
   MirFunction? _build(
     ExecutableElement element,
-    bool executable,
     Declaration id,
     List<_Kind> types,
     bool exported,
   ) {
-    final builder = _Builder(element, executable, _request, this);
+    final builder = _Builder(element, _request, this);
     builder._callback = _callbacks[id];
     MirFunction function;
     try {
@@ -396,7 +341,7 @@ final class LibraryMir(
         if (variable.setter case final setter?) {
           _request(setter, [_Value.integer]);
         }
-        return builder.accessor(id, getter, init, binding.constant == null);
+        return builder.accessor(id, getter, init, binding);
       }
       if (element is ConstructorElement) {
         function = builder.constructor(id, types, element);
@@ -405,7 +350,7 @@ final class LibraryMir(
         if (body == null) return null;
         if (!exported &&
                 !types.contains(_Value.managed) &&
-                !_canBuild(element, executable) ||
+                !_canBuild(element) ||
             body.isAsynchronous ||
             body.isGenerator) {
           refusals[id] = body.parent!;
@@ -428,13 +373,15 @@ final class LibraryMir(
       if (areas.isNotEmpty) function = _reserveAreas(function, areas);
     }
     if (builder.guarded) guarded.add(id);
-    if (builder.typedGuard) typedGuards.add(id);
     return function;
   }
 
   /// Whether [element] has parameters and a result this front end builds.
-  bool _canBuild(ExecutableElement element, bool executable) =>
-      _signature(element, executable, resultUnused: _discardsResult(element));
+  bool _canBuild(ExecutableElement element) => _signature(
+    element,
+    entry != null,
+    resultUnused: _discardsResult(element),
+  );
 
   /// Whether [element] is an entry point whose `dynamic` result is built as
   /// none, since nothing uses it. Calls in the program still refuse it.
@@ -442,10 +389,10 @@ final class LibraryMir(
   bool _discardsResult(ExecutableElement element) =>
       element == entry && element.returnType is DynamicType;
 
+  /// All the code of a function or method. A constructor has none here, since
+  /// it also runs initializers and a superconstructor.
   FunctionBody? _bodyOf(ExecutableElement e) => switch (e) {
     LocalFunctionElement() => _closures.literals[e]?.body,
-    ConstructorElement() =>
-      _objects.of(e.enclosingElement).constructors[e]?.body,
     _ when e.enclosingElement is InterfaceElement => _objects.methods[e]?.body,
     _ => _nodes[e]?.functionExpression.body,
   };

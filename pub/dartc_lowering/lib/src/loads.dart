@@ -17,21 +17,14 @@ List<BasicBlock<WordOp>> _adjacentLoads(List<BasicBlock<WordOp>> blocks) => [
 ];
 
 /// One pass: each load joins the earliest unpaired load before it from a
-/// neighbouring word of the same address, and a store, call or atomic
-/// access ends the stretch in which loads may pair.
+/// neighbouring word of the same address, and a store or call ends the
+/// stretch in which loads may pair.
 List<(ValueId, WordOp)> _pairLoads(List<(ValueId, WordOp)> definitions) {
   final groups = <List<(ValueId, WordOp)>>[];
   final open = <(ValueId, int), List<int>>{};
   for (final d in definitions) {
     final op = d.$2;
-    if (op is StoreWord ||
-        op is InitializeWord ||
-        op is TryLock32 ||
-        op is ReleaseLock32 ||
-        op is CallAddress ||
-        op is CallDirect) {
-      open.clear();
-    }
+    if (op.effects.writes.isNotEmpty) open.clear();
     if (_wordAccess(op) case (final address, final offset)) {
       final below = open[(address, offset - 8)],
           above = open[(address, offset + 8)];

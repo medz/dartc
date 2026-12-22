@@ -25,7 +25,7 @@ const _longer = {
 };
 
 /// Deleting a legacy caller lowers these counts.
-const _legacy = (files: 307, lines: 52513);
+const _legacy = (files: 307, lines: 52308);
 
 /// The files of this repository matching [patterns], without the official
 /// sources.
@@ -50,6 +50,15 @@ List<String> _sources([List<String> patterns = const ['*.dart']]) {
 /// formatter would move away from their statements.
 bool _isProgram(String path) => path.startsWith('test/programs/');
 
+/// Whether [path] belongs to our dart:core, which is only valid as an SDK
+/// library, so its interface test analyzes it. Its parts run on the Dart VM
+/// in a library of their own.
+bool _isOwnCore(String path) => const [
+  'pub/dartc_libraries/lib/core/',
+  'pub/dartc_libraries/test/support/core.dart',
+  'pub/dartc_libraries/test/vm/core/',
+].any(path.startsWith);
+
 void main() {
   test('compiler dependencies follow the package and phase boundaries', () {
     expect(dependencyViolations(_sources()), isEmpty);
@@ -62,9 +71,11 @@ void main() {
     addTearDown(analysis.dispose);
     final excluded = [
       for (final path in _sources(['pub/*.dart']))
-        if (!analysis.contexts.any(
-          (context) => context.contextRoot.isAnalyzed(File(path).absolute.path),
-        ))
+        if (!_isOwnCore(path) &&
+            !analysis.contexts.any(
+              (context) =>
+                  context.contextRoot.isAnalyzed(File(path).absolute.path),
+            ))
           path,
     ];
     expect(excluded, isEmpty);

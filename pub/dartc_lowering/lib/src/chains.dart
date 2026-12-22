@@ -113,7 +113,7 @@ extension on _Lowering {
       (b) =>
           b.id != test.id &&
           [
-            for (final (_, op) in b.definitions) ...mirInputs(op),
+            for (final (_, op) in b.definitions) ...op.inputs,
             ...b.end.inputs,
           ].any(own.contains),
     );
@@ -196,8 +196,6 @@ extension on _Lowering {
         [result],
       );
     }
-    _covered = {result};
-    _allocation = null;
   }
 
   /// A negative length never ends, so its batches stay full.

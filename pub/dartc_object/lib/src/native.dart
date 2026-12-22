@@ -73,7 +73,7 @@ final class NativeObject._(
          ),
          externals,
          .unmodifiable(exports),
-         _finalizer(text.finalizer, finalizer),
+         finalizer,
          buildIdSymbol,
          textSymbol,
          alignment,

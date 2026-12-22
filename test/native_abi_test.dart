@@ -77,7 +77,6 @@ void main() {
         options: CompileOptions(target: target),
         name: output,
         ssaContract: SsaObjectContract(
-          allowsLegacy: false,
           requiredBodies: {
             for (final name in [
               'add',
