@@ -57,10 +57,10 @@ final class _FrameWords(
     }
     final bodies = [for (final b in _blocks) _rewritten(b)];
     _settle();
-    return _withoutUnused([
+    return [
       for (final (i, b) in _blocks.indexed)
         _finished(b, _withoutLostWrites(bodies[i], b.end is Return)),
-    ]);
+    ];
   }
 
   void _findSpaces() {

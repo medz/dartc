@@ -196,11 +196,9 @@ final class _Lowering(
         BasicBlock(id, parameters, definitions, end, cold: true),
       );
     }
-    final blocks = _FrameWords(
-      _carriedChoices().toList(),
-      signature,
-      _fresh,
-    ).build();
+    final blocks = _withoutUnused(
+      _FrameWords(_carriedChoices().toList(), signature, _fresh).build(),
+    );
     return LirFunction(
       function.declaration,
       _adjacentLoads(

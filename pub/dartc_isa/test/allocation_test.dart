@@ -347,6 +347,7 @@ void _floatingTests() {
   test('only scalar arithmetic may move a copy to the floating bank', _copies);
   test('portable product temporaries count toward the frame', _products);
   test('only exclusively floating joins use the floating bank', _joins);
+  test('a sum of nested loops stays in the floating bank', _nestedSum);
 }
 
 void _joins() {
@@ -365,6 +366,44 @@ void _joins() {
   );
   final plan = RegisterAllocation(f, _bank);
   expect(plan.doubles, {v(2), v(4)});
+}
+
+void _nestedSum() {
+  const v = ValueId.new, b = BlockId.new;
+  // An inner loop takes the sum from the outer one and gives it back.
+  RegisterAllocation sum(WordOp use) => RegisterAllocation(
+    LirFunction(
+      (library: 'test', name: 'sum'),
+      [
+        BasicBlock(
+          b(0),
+          [v(0), v(1)],
+          [(v(2), BinaryF64(.multiply, v(1), v(1)))],
+          Jump(Edge(b(1), [v(2)])),
+        ),
+        BasicBlock(b(1), [v(3)], [], Jump(Edge(b(2), [v(3)]))),
+        BasicBlock(
+          b(2),
+          [v(4)],
+          [(v(5), BinaryF64(.add, v(4), v(4)))],
+          Branch(v(0), Edge(b(2), [v(5)]), Edge(b(3), [v(5)])),
+        ),
+        BasicBlock(
+          b(3),
+          [v(6)],
+          [(v(7), use)],
+          Branch(v(0), Edge(b(1), [v(6)]), Edge(b(4))),
+        ),
+        BasicBlock(b(4), [], [], Return(v(7))),
+      ],
+    ),
+    _bank,
+  );
+  expect(
+    sum(BinaryF64(.add, v(6), v(6))).doubles,
+    containsAll([v(3), v(4), v(6)]),
+  );
+  expect(sum(AndI64(v(6), v(6))).doubles, isNot(contains(v(6))));
 }
 
 void _products() {

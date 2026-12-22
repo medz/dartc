@@ -5,6 +5,7 @@ extension on RegisterAllocation {
     void use(ValueId value) => _uses[value] = uses(value) + 1;
     final tests = <ValueId, int>{};
     late final floating = <ValueId, int>{};
+    final passes = <ValueId, List<ValueId>>{};
     bool floatingOnly(ValueId id) =>
         floating[id] == uses(id) && !references.contains(id);
     void test(ValueId v) => tests[v] = (tests[v] ?? 0) + 1;
@@ -61,12 +62,42 @@ extension on RegisterAllocation {
         final parameters = blockParameters[edge.block]!;
         for (final (i, v) in edge.arguments.indexed) {
           use(v);
-          // A value that a loop passes on unchanged stays where it is.
-          if (v == parameters[i]) floating[v] = (floating[v] ?? 0) + 1;
+          (passes[parameters[i]] ??= []).add(v);
         }
       }
     }
+    _passFloating(floating, passes);
     _fold(tests, floatingOnly, immediateCopies);
+  }
+
+  /// Counts the passing of a value to a parameter in [floating] unless
+  /// something other than floating-point arithmetic reads that, itself or
+  /// through the parameters that it is passed to in turn. [passes] has the
+  /// values for each parameter.
+  void _passFloating(
+    Map<ValueId, int> floating,
+    Map<ValueId, List<ValueId>> passes,
+  ) {
+    final edges = <ValueId, int>{};
+    for (final v in passes.values.expand((values) => values)) {
+      edges[v] = (edges[v] ?? 0) + 1;
+    }
+    bool isWord(ValueId p) =>
+        references.contains(p) ||
+        uses(p) > (floating[p] ?? 0) + (edges[p] ?? 0);
+    final words = {...function.parameters, ...passes.keys.where(isWord)};
+    final pending = words.toList();
+    while (pending.isNotEmpty) {
+      for (final v in passes[pending.removeLast()] ?? const <ValueId>[]) {
+        if (words.add(v)) pending.add(v);
+      }
+    }
+    for (final MapEntry(key: parameter, value: values) in passes.entries) {
+      if (words.contains(parameter)) continue;
+      for (final v in values) {
+        floating[v] = (floating[v] ?? 0) + 1;
+      }
+    }
   }
 
   /// Finds the constants, the comparisons made where they are tested and the

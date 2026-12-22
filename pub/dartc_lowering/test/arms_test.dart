@@ -59,7 +59,8 @@ void main() {
       other: [_v(3)],
       before: [(_v(4), ReadField(_v(0), 0, reference: true, size: 2))],
     );
-    expect(_ops(f).whereType<LoadReference>(), hasLength(3));
+    // Nothing uses the word that the read before loads.
+    expect(_ops(f).whereType<LoadReference>(), hasLength(2));
     expect(_ops(f).whereType<AddI64>(), isEmpty);
   });
 
