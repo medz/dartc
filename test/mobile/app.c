@@ -10,7 +10,8 @@ typedef int (*start)(pthread_t *, const pthread_attr_t *, void *(*)(void *),
 
 static atomic_int threads;
 
-/// What the library calls instead of the function of the system.
+/// What the library calls instead of the function of iOS. On Android it asks
+/// the kernel for threads, which ../parallel/linux.c observes.
 int pthread_create(pthread_t *thread, const pthread_attr_t *attributes,
                    void *(*body)(void *), void *argument) {
   threads++;
@@ -31,4 +32,5 @@ int main(void) {
   int alone = threads - before;
   double both = independent(20000000);
   printf("%g %d %g %d\n", serial, alone, both, threads - before > 0);
+  return 0;
 }

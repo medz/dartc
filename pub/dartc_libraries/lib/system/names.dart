@@ -14,6 +14,8 @@ abstract class NameQuery._() {
   /// Asks for the addresses or, for [NameRecord.pointer], the name of [name].
   factory(String name, int type) => isDarwin
       ? _ServiceQuery(name, type)
+      : isMobile
+      ? _NetworkQuery(name, type)
       : _PacketQuery(_Resolution.system, name, type);
 
   /// Asks [servers] themselves.
@@ -52,6 +54,34 @@ abstract class NameQuery._() {
         ),
       );
     }
+  }
+
+  // RFC 1035, 4.1.1.
+  static const _header = 12;
+
+  static int _number(Bytes bytes, int at) =>
+      bytes.getUint8(at) << 8 | bytes.getUint8(at + 1);
+
+  /// Takes the records of the kind [type], for whatever name: the others
+  /// before them tell that it is another one of the same. False if the answer
+  /// is damaged.
+  bool _readRecords(Bytes answer, int length, int type) {
+    var at = _header;
+    for (var left = _number(answer, 4); left > 0; left--) {
+      final name = _readName(answer, at);
+      if (name == null) return false;
+      at = name.$2 + 4;
+    }
+    for (var left = _number(answer, 6); left > 0; left--) {
+      final name = _readName(answer, at);
+      if (name == null || name.$2 + 10 > length) return false;
+      at = name.$2 + 10;
+      final size = _number(answer, at - 2);
+      if (at + size > length) return false;
+      if (_number(answer, name.$2) == type) _take(type, answer, at, size);
+      at += size;
+    }
+    return true;
   }
 
   static const _noName = 'No such name';

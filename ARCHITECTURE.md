@@ -131,8 +131,8 @@ registers, stack alignment and final image layout.
 
 WebAssembly is a planned backend. `dartc_windows` writes objects and images, and
 the driver cannot select it yet. The current targets are
-macOS ARM64, macOS x64, Linux ARM64, Linux x64, and iOS on ARM64 devices and
-simulators. [Supported platforms](README.md#supported-platforms)
+macOS ARM64, macOS x64, Linux ARM64, Linux x64, iOS on ARM64 devices and
+simulators, and Android on ARM64 and x64. [Supported platforms](README.md#supported-platforms)
 
 iOS takes objects and static libraries, which the build of an app links and
 signs. It shares the code and the services of macOS ARM64. Its files name the
@@ -140,7 +140,15 @@ platform, a device or a simulator, and Apple's linker refuses to mix them.
 [Library kinds](pub/dartc/lib/src/api/target.dart) ·
 [Mobile test](test/mobile_test.dart)
 
-macOS x64 and iOS have SSA alone. A program that SSA refuses is refused, since `src/`
+Android takes libraries of every kind. It shares the code and the kernel of
+Linux, so a library imports nothing unless it opens others. The
+[C library](pub/dartc_linux/lib/src/providers.dart) names its files and the
+largest page, 16 KiB. What an app may not ask of the kernel or finds in no file,
+[dart:system](pub/dartc_libraries/lib/system/system.dart) asks of Android's own
+libraries: the names of hosts, the interfaces, the time zone and the variables
+that the system sets after the start.
+
+macOS x64, iOS and Android have SSA alone. A program that SSA refuses is refused, since `src/`
 builds for the other three targets only. An image for it uses pages of
 4 KiB, for its segments and its signature. Darwin's x64 functions that give
 64-bit inode numbers have names of their own, such as `stat$INODE64`.

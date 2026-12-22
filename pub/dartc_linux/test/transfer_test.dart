@@ -83,7 +83,9 @@ DynamicLibrary _library() {
   final dir = Directory.systemTemp.createTempSync('dartc-transfer-');
   addTearDown(() => dir.deleteSync(recursive: true));
   final file = File('${dir.path}/transfer.so')
-    ..writeAsBytesSync(linkElfLibrary(object, machine, name: 'transfer.so'));
+    ..writeAsBytesSync(
+      linkElfLibrary(object, machine, .glibc, name: 'transfer.so'),
+    );
   final library = DynamicLibrary.open(file.path);
   addTearDown(library.close);
   return library;

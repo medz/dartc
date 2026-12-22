@@ -14,6 +14,11 @@ String textAt(int address) {
   return textOf(.at(address, length), 0, length);
 }
 
+/// The variables of a C library, which an Android app also gets from the system
+/// after its process has started.
+@Native<IntPtr>(symbol: 'environ')
+external int _environment;
+
 /// The variables that the program started with.
 Map<String, String> readEnvironment() {
   final variables = <String, String>{};
@@ -24,8 +29,8 @@ Map<String, String> readEnvironment() {
     }
   }
 
-  if (isDarwin) {
-    var entries = loadInt64(_environmentLocation());
+  if (isDarwin || isMobile) {
+    var entries = isDarwin ? loadInt64(_environmentLocation()) : _environment;
     for (var entry = loadInt64(entries); entry != 0; entries += 8) {
       add(textAt(entry));
       entry = loadInt64(entries + 8);

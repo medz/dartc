@@ -26,7 +26,7 @@ void main() {
           },
         );
         for (final bytes in [
-          linkElfLibrary(code, target, name: 'lookup.so'),
+          linkElfLibrary(code, target, .glibc, name: 'lookup.so'),
           linkElf(code, target, entry: 'entry').bytes,
         ]) {
           final image = String.fromCharCodes(bytes);

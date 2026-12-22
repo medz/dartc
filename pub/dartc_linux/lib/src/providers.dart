@@ -1,5 +1,37 @@
 part of '../dartc_linux.dart';
 
+/// The C library of a system. A name can be in another of its files.
+enum CLibrary() {
+  glibc,
+
+  /// That of Android, from the version whose apps may call `statx`.
+  bionic;
+
+  /// The files that have [symbols].
+  Set<String> providers(Iterable<String> symbols, ElfMachine machine) => {
+    for (final symbol in symbols)
+      switch (this) {
+        .glibc => _isMath(symbol, machine) ? 'libm.so.6' : 'libc.so.6',
+        .bionic when _loading.contains(symbol) => 'libdl.so',
+        .bionic when symbol != 'ldexp' && _isMath(symbol, machine) => 'libm.so',
+        .bionic => 'libc.so',
+      },
+  };
+
+  /// The largest page of a machine that runs the system.
+  int pageBytes(ElfMachine machine) => switch ((this, machine)) {
+    (.bionic, _) => 0x4000,
+    (.glibc, .arm64) => 0x10000,
+    (.glibc, .x64) => 0x1000,
+  };
+
+  static const _loading = {'dlopen', 'dlsym', 'dlclose', 'dlerror', 'dladdr'};
+
+  static bool _isMath(String symbol, ElfMachine machine) =>
+      _libm.contains(symbol) ||
+      machine == ElfMachine.x64 && _libmX64.contains(symbol);
+}
+
 // Exported names in libm.abilist absent from libc.abilist through glibc
 // 2.44. A newer name matters only when the input object imports it.
 // https://sourceware.org/git/?p=glibc.git;a=tree;f=sysdeps/unix/sysv/linux/aarch64;hb=glibc-2.44

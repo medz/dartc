@@ -155,7 +155,6 @@ final class _PacketQuery(
   late Bytes _answer;
   var _received = 0;
 
-  static const _header = 12;
   static const _mostPacket = 4096;
 
   @override
@@ -226,19 +225,20 @@ final class _PacketQuery(
   /// The message that asks for [name], or null if it is no name.
   Bytes? _writeQuestion(String name) {
     final text = toCString(name);
-    final end = _header + text.length;
+    final end = NameQuery._header + text.length;
     // Each part has its length in front, where the text has a dot before all
     // but the first.
     const most = 255;
     if (text.length + 1 > most) return null;
-    final question = Bytes(end + 5)..copy(_header + 1, text, 0, text.length);
+    final question = Bytes(end + 5)
+      ..copy(NameQuery._header + 1, text, 0, text.length);
     fillRandom(_identity);
     question
       ..copy(0, _identity, 0, 2)
       // Let the server ask others.
       ..set8(2, 1)
       ..set8(5, 1);
-    var start = _header;
+    var start = NameQuery._header;
     for (var at = start + 1; at <= end; at++) {
       if (at < end && question.getUint8(at) != 0x2e) continue;
       final length = at - start - 1;
@@ -274,7 +274,7 @@ final class _PacketQuery(
     if (_received < _answer.length) return;
     if (_answer.length == 2) {
       // The length of the message, which comes next.
-      final size = _number(_answer, 0);
+      final size = NameQuery._number(_answer, 0);
       _answer = Bytes(2 + size)..copy(0, _answer, 0, 2);
       if (size == 0) _nextServer();
       return;
@@ -283,14 +283,11 @@ final class _PacketQuery(
     _read(Bytes(size)..copy(0, _answer, 2, size), size);
   }
 
-  static int _number(Bytes bytes, int at) =>
-      bytes.getUint8(at) << 8 | bytes.getUint8(at + 1);
-
   void _read(Bytes answer, int length) {
     // Anything that does not answer this question is left out.
     final start = _isStream ? 2 : 0;
-    if (length < _header ||
-        _number(answer, 0) != _number(_question, start) ||
+    if (length < NameQuery._header ||
+        NameQuery._number(answer, 0) != NameQuery._number(_question, start) ||
         answer.getUint8(2) & 0x80 == 0) {
       return;
     }
@@ -307,30 +304,8 @@ final class _PacketQuery(
     const noSuchName = 3;
     final code = answer.getUint8(3) & 15;
     if (code == noSuchName) return _nextName();
-    if (code != 0 || !_readRecords(answer, length)) return _nextServer();
+    if (code != 0 || !_readRecords(answer, length, _type)) return _nextServer();
     addresses.isEmpty && name == null ? _nextName() : _finish();
-  }
-
-  /// Takes the records of the kind asked for, for whatever name: the others
-  /// before them tell that it is another one of the same. False if the answer
-  /// is damaged.
-  bool _readRecords(Bytes answer, int length) {
-    var at = _header;
-    for (var left = _number(answer, 4); left > 0; left--) {
-      final name = _readName(answer, at);
-      if (name == null) return false;
-      at = name.$2 + 4;
-    }
-    for (var left = _number(answer, 6); left > 0; left--) {
-      final name = _readName(answer, at);
-      if (name == null || name.$2 + 10 > length) return false;
-      at = name.$2 + 10;
-      final size = _number(answer, at - 2);
-      if (at + size > length) return false;
-      if (_number(answer, name.$2) == _type) _take(_type, answer, at, size);
-      at += size;
-    }
-    return true;
   }
 
   @override

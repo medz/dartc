@@ -9,7 +9,8 @@ import 'support/compile.dart';
 
 /// Apps call the libraries that dartc makes for mobile systems. The tools of
 /// the system link them on every host that has the tools. The app also runs with
-/// the command in `DARTC_IOS_SIMULATOR`, such as `xcrun simctl spawn booted`.
+/// the command in `DARTC_IOS_SIMULATOR`, such as `xcrun simctl spawn booted`,
+/// and on the ARM64 device or emulator whose serial number `DARTC_ANDROID` has.
 void main() {
   late final Directory work;
   setUpAll(() => work = Directory.systemTemp.createTempSync('dartc-mobile-'));
@@ -65,6 +66,67 @@ void main() {
     }
   }, testOn: 'mac-os');
 
+  final ndk = Platform.environment['ANDROID_NDK_ROOT'];
+  group('Android', () {
+    late final tools = Directory('$ndk/toolchains/llvm/prebuilt')
+        .listSync()
+        .single
+        .path;
+    for (final (to, processor) in [
+      (Target.androidArm64, 'aarch64'),
+      (Target.androidX64, 'x86_64'),
+    ]) {
+      final compiler = '$processor-linux-android30-clang';
+      for (final (kind, extension) in [
+        (LibraryKind.object, 'o'),
+        (LibraryKind.static, 'a'),
+        (LibraryKind.shared, 'so'),
+      ]) {
+        test('an app links the ${kind.name} library for ${to.label}', () async {
+          final code = await library(to, kind, extension);
+          final app = '${work.path}/app-${to.label}-$extension';
+          await tool('$tools/bin/$compiler', [
+            ...['-Wall', '-Werror', '-iquote', work.path],
+            ...['test/mobile/app.c', code, '-o', app],
+          ]);
+          if (kind == .shared) {
+            final facts = await tool('$tools/bin/llvm-readelf', ['-dlW', code]);
+            // Android 15 has pages of 16 KiB on some devices.
+            final loads = RegExp(r'^  LOAD .* (0x\w+)$', multiLine: true);
+            expect({for (final m in loads.allMatches(facts)) m[1]}, {'0x4000'});
+            final needed = RegExp(r'\(NEEDED\).*\[(.*)\]');
+            expect(
+              {for (final m in needed.allMatches(facts)) m[1]},
+              {'libc.so', 'libdl.so'},
+            );
+          }
+          final device = Platform.environment['DARTC_ANDROID'];
+          if (to != .androidArm64 || device == null) return;
+          final watcher = '${work.path}/watcher';
+          await tool('$tools/bin/$compiler', [
+            ...['test/parallel/linux.c', '-o', watcher],
+          ]);
+          const place = '/data/local/tmp';
+          Future<String> adb(List<String> arguments) =>
+              tool('adb', ['-s', device, ...arguments]);
+          await adb(['push', watcher, app, code, place]);
+          String name(String path) => path.split('/').last;
+          final told = await adb([
+            'shell',
+            'cd $place && TEST_CPUS=4 LD_LIBRARY_PATH=. '
+                './watcher ./${name(app)} 2>&1',
+          ]);
+          final joined = RegExp(r'^joined .*\n', multiLine: true);
+          expect(joined.allMatches(told), hasLength(1));
+          expect(
+            told.replaceAll(joined, ''),
+            _output('android android_arm64 8 false true', counted: 0),
+          );
+        });
+      }
+    }
+  }, skip: ndk == null ? 'ANDROID_NDK_ROOT is not set' : false);
+
   test('an output that a mobile system has not is refused', () async {
     for (final (kind, told) in [
       ('exe', 'dartc makes no executable for ios_arm64.\n'),
@@ -81,5 +143,7 @@ void main() {
   });
 }
 
-/// The calls that depend on each other start no thread, and the others do.
-String _output(String system) => '$system false false\n903\n1000\n3 0 13 1\n';
+/// The calls that depend on each other start no thread, and the others do. The
+/// app has [counted] whether it saw one.
+String _output(String system, {int counted = 1}) =>
+    '$system false false\n903\n1000\n3 0 13 $counted\n';

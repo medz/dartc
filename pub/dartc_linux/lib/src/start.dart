@@ -57,6 +57,7 @@ ByteImage _executable(
   return _ElfImage(
     image,
     machine,
+    .glibc,
     entry: start,
     initialization: init.direct || init.hosted ? null : init,
     namesFunctions: namesFunctions,

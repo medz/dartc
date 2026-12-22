@@ -1,11 +1,10 @@
 part of '../dartc_linux.dart';
 
-/// The loader, page size and dynamic relocations for each Linux ABI.
+/// The loader and dynamic relocations for each Linux ABI.
 extension on ElfMachine {
   String get interpreter => this == .arm64
       ? '/lib/ld-linux-aarch64.so.1'
       : '/lib64/ld-linux-x86-64.so.2';
-  int get pageBytes => this == .arm64 ? 0x10000 : 0x1000;
   int get slotRelocation => this == .arm64 ? 1025 : 6;
   int get baseRelocation => this == .arm64 ? 1027 : 8;
   int get indirectRelocation => this == .arm64 ? 1032 : 37;

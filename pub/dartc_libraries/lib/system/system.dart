@@ -14,6 +14,7 @@ import 'package:dartc_libraries/system/c_string.dart';
 import 'package:dartc_libraries/system/calendar.dart';
 import 'package:dartc_libraries/utf8.dart';
 
+part 'android_names.dart';
 part 'directories.dart';
 part 'environment.dart';
 part 'errors.dart';

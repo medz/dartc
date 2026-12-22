@@ -215,6 +215,8 @@ Functions exported by name are top-level, synchronous and not generic, and have 
 | macOS | Intel / x86-64 | `macos-x64` |
 | iOS 13 or later, objects and static libraries | ARM64 device | `ios-arm64` |
 | iOS Simulator 14 or later, objects and static libraries | ARM64 | `ios-simulator-arm64` |
+| Android 11 (API 30) or later, libraries | ARM64 (`arm64-v8a`) | `android-arm64` |
+| Android 11 (API 30) or later, libraries | x86-64 (`x86_64`) | `android-x64` |
 | Linux, glibc 2.34 or later | ARM64 | `linux-arm64` |
 | Linux, glibc 2.34 or later | x86-64 | `linux-x64` |
 
@@ -226,7 +228,9 @@ dartc math.dart --kind shared \
   --target linux-arm64 -o build/libmath.so
 ```
 
-For `macos-x64` and iOS, dartc refuses a program that [SSA](ARCHITECTURE.md#native-acceptance) cannot build completely. There is no release of dartc itself for Intel Macs yet.
+For `macos-x64`, iOS and Android, dartc refuses a program that [SSA](ARCHITECTURE.md#native-acceptance) cannot build completely. There is no release of dartc itself for Intel Macs yet.
+
+An app links the libraries for iOS and Android with its usual build, which also signs them. `dart:io` has no secure connections on Android, whose apps cannot reach a TLS library of the system. On iOS it has them for clients without a private key of their own.
 
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
 

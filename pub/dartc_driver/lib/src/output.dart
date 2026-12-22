@@ -63,7 +63,7 @@ MachoPlatform _platformOf(Target target) => switch (target.system) {
   .macos => .macos,
   .ios => .ios,
   .iosSimulator => .iosSimulator,
-  .linux => throw ArgumentError.value(target),
+  .linux || .android => throw ArgumentError.value(target),
 };
 
 /// The unit of protection of writable data in an image for macOS.
@@ -192,6 +192,7 @@ Uint8List writeNativeLibrary(
         : linkElfLibrary(
             code,
             machine,
+            target.system == .android ? .bionic : .glibc,
             name: file,
             namesFunctions: namesFunctions,
           );

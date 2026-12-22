@@ -106,7 +106,11 @@ final class _Directory(super.path, super._name)
   );
 
   static Directory get _temporary {
-    final path = environment['TMPDIR'] ?? '/tmp';
+    // Android gives an app the variable. A shell has this place.
+    const mobile = '/data/local/tmp';
+    final path =
+        environment['TMPDIR'] ??
+        (system.isMobile && !system.isDarwin ? mobile : '/tmp');
     return _Directory(path, toCString(path));
   }
 

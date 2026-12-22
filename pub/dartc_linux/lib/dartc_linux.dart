@@ -30,19 +30,22 @@ part 'src/syscalls.dart';
 /// Builds a Linux library that programs load as [name].
 Uint8List linkElfLibrary(
   NativeObject code,
-  ElfMachine machine, {
+  ElfMachine machine,
+  CLibrary libraries, {
   required String name,
   bool namesFunctions = false,
 }) => _ElfImage(
   code,
   machine,
+  libraries,
   name: name,
   namesFunctions: namesFunctions,
 ).build().bytes;
 
 final class _ElfImage(
   final NativeObject code,
-  final ElfMachine machine, {
+  final ElfMachine machine,
+  final CLibrary libraries, {
   final String? entry,
   final _Entry? initialization,
   final String? name,
@@ -69,13 +72,7 @@ final class _ElfImage(
 
   // The object has already removed local definitions. A name passed to
   // dlsym is data, regardless of which handle the caller uses.
-  late final _libraries = [
-    if (_imported.any((symbol) => !_needsLibm(symbol))) 'libc.so.6',
-    if (_imported.any(_needsLibm)) 'libm.so.6',
-  ];
-  bool _needsLibm(String symbol) =>
-      _libm.contains(symbol) ||
-      machine == ElfMachine.x64 && _libmX64.contains(symbol);
+  late final _libraries = libraries.providers(_imported, machine).toList();
 
   late final _imported = code.externals;
   late final _exported = code.exports.keys.toList();
@@ -191,7 +188,7 @@ final class _ElfImage(
     final packedCount = packed?.sites.length ?? 0;
     return ElfLayout(
       pageBytes: max(
-        machine.pageBytes,
+        libraries.pageBytes(machine),
         max(constants.alignment, max(constObjects.alignment, data.alignment)),
       ),
       alignment: max(16, max(code.alignment, code.text.alignment)),

@@ -20,9 +20,11 @@ const _isLoopback = 8;
 
 /// The addresses of all interfaces.
 List<InterfaceEntry> listInterfaces() =>
-    isDarwin ? _macInterfaces() : _LinuxInterfaces().read();
+    // The kernel does not tell the apps of Android about links.
+    isDarwin || isMobile ? _hostInterfaces() : _LinuxInterfaces().read();
 
-List<InterfaceEntry> _macInterfaces() {
+/// Asks the C library.
+List<InterfaceEntry> _hostInterfaces() {
   final first = Bytes(8);
   if (_getifaddrs(addressOf(first)) < 0) return const [];
   final entries = <InterfaceEntry>[];
@@ -57,18 +59,19 @@ List<InterfaceEntry> _macInterfaces() {
 /// The address at [place], unless it is of another kind.
 SocketAddress? _addressAt(int place) {
   if (place == 0) return null;
-  final family = loadUint8(place + 1);
+  final family = isDarwin ? loadUint8(place + 1) : loadUint16(place);
   if (family != AddressFamily.ipv4.code && family != AddressFamily.ipv6.code) {
     return null;
   }
   return SocketAddress._decode(Bytes.at(place, 28), 0, 28);
 }
 
-/// How many bits the mask at [place] has, of which the system leaves out the
-/// zeros at the end.
+/// How many bits the mask at [place] has, of which Darwin leaves out the zeros
+/// at the end.
 int _maskLength(int place, SocketAddress address) {
   final start = SocketAddress._start(address.family);
-  final end = min(loadUint8(place), start + address.address.length);
+  final whole = start + address.address.length;
+  final end = isDarwin ? min(loadUint8(place), whole) : whole;
   var length = 0;
   for (var at = start; at < end; at++) {
     for (var bits = loadUint8(place + at); bits & 0x80 != 0; bits <<= 1) {
