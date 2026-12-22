@@ -63,7 +63,9 @@ extension on RegisterAllocation {
                 CallAddress(abi: final signature?)) {
           lanes = signature.resultLanes;
         }
-        if (operation case CallDirect(:final arguments, :final signature)) {
+        if (operation
+            case CallDirect(:final arguments, :final signature) ||
+                CallAddress(:final arguments, abi: final signature?)) {
           _passes(registers.arguments(arguments.length, signature));
           _passes(registers.results(signature));
         }
