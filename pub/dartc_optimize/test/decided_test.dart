@@ -40,6 +40,8 @@ void main() {
 
   test('ways that decide a test can share an arm with others', _sharedArm);
 
+  test('a loop does not ask for a state that each way to it knows', _states);
+
   test('the lanes of a body that moves go on as words', () {
     final callee = MirFunction(_next, [
       BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
@@ -93,4 +95,48 @@ void _sharedArm() {
     (b) => b.end.edges.any((e) => e.block == BlockId(2)),
   );
   expect(decided.end.edges.map((e) => e.block), contains(b(5)));
+}
+
+void _states() {
+  const v = ValueId.new, b = BlockId.new;
+  // The states 0 and 1 take turns until a step tells to stop. Both count the
+  // trip in the same block.
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), IntLiteral(0))],
+      Jump(Edge(b(1), [v(1), v(1)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(2), v(3)],
+      [(v(4), IntLiteral(0)), (v(5), WordEquals(v(2), v(4)))],
+      Branch(v(5), Edge(b(3)), Edge(b(2))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(6), IntLiteral(1)),
+      (v(7), WordEquals(v(2), v(6))),
+    ], Branch(v(7), Edge(b(4)), Edge(b(6)))),
+    BasicBlock(b(3), [], [
+      (v(8), StaticCall(_step, [v(3)])),
+      (v(9), IntLiteral(1)),
+    ], Jump(Edge(b(5), [v(9)]))),
+    BasicBlock(b(4), [], [
+      (v(10), StaticCall(_next, [v(3)])),
+      (v(11), IntLiteral(0)),
+      (v(12), IntLiteral(2)),
+    ], Branch(v(10), Edge(b(5), [v(11)]), Edge(b(5), [v(12)]))),
+    BasicBlock(
+      b(5),
+      [v(13)],
+      [(v(14), IntLiteral(1)), (v(15), IntAdd(v(3), v(14)))],
+      Jump(Edge(b(1), [v(13), v(15)])),
+    ),
+    BasicBlock(b(6), [], [], Return(v(3))),
+  ]).optimize().settleLoops();
+  // What is left to ask is the result of the call.
+  final ends = [for (final block in f.blocks) block.end];
+  expect(ends.whereType<Branch>(), hasLength(1));
+  expect(f.dominators.isReducible, isTrue);
 }

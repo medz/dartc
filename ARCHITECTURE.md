@@ -767,7 +767,11 @@ reads them or calls.
 A check goes where the paths to it [prove](pub/dartc_optimize/lib/src/ranges.dart)
 its answer. The proof follows sums that cannot wrap and the tests on the way,
 and argues by induction over the arrivals at a loop's header. After threads
-have divided the loops, [what each iteration would compute again](pub/dartc_optimize/lib/src/motion.dart)
+have divided the loops, a loop that starts each trip by testing which of several
+states the last one left, as an inlined generator does, is
+[dissolved](pub/dartc_optimize/lib/src/dispatch.dart): every way back leads to
+what follows from its state, if that makes the function shorter. Then
+[what each iteration would compute again](pub/dartc_optimize/lib/src/motion.dart)
 moves before the loop, and an index that is a product with its counter is
 stepped by an addition. A constant that a target needs several instructions
 for [stays in a register](pub/dartc_isa/lib/held.dart) through a loop without

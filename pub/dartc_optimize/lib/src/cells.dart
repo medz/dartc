@@ -315,7 +315,7 @@ final class _CaptureFlow(
         return ValueId(next++);
       });
 
-  MirFunction promote(int maxValues) {
+  MirFunction promote([int? maxValues]) {
     for (final b in body.blocks) {
       final latest = stores[b.id] ??= {};
       for (final (id, op) in b.definitions) {
@@ -350,7 +350,9 @@ final class _CaptureFlow(
     }
     while (pending.isNotEmpty) {
       final (b, field) = pending.removeLast();
-      if (b == body.blocks.first.id || next > maxValues) return body;
+      if (b == body.blocks.first.id || maxValues != null && next > maxValues) {
+        return body;
+      }
       for (final p in predecessors[b]!) {
         if (!stores[p.id]!.containsKey(field)) input(p.id, field);
       }

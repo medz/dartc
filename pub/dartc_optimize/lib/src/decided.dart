@@ -106,40 +106,14 @@ final class _Decided(final MirFunction _body) {
     }
   }
 
-  /// What the condition of [test] is on the way through [edge], if literals
-  /// tell.
+  /// Whether the condition of [test] holds on the way through [edge], if
+  /// literals tell.
   bool? _holds(BasicBlock<MirOp> test, ValueId condition, Edge edge) {
-    int? literal(ValueId v) => switch (_graph.ops[v]) {
-      IntLiteral(:final value) => value,
-      NullLiteral() => 0,
-      _ => null,
-    };
-    final known = <ValueId, int?>{
+    final word = _known(_graph, test, condition, {
       for (final (i, p) in test.parameters.indexed)
-        p: literal(edge.arguments[i]),
-    };
-    int? read(ValueId v) => known.containsKey(v) ? known[v] : literal(v);
-    for (final (id, op) in test.definitions) {
-      known[id] = switch (op) {
-        IntLiteral() || NullLiteral() => literal(id),
-        IsNull(:final value) => switch (read(value)) {
-          final n? => n == 0 ? 1 : 0,
-          null => null,
-        },
-        BinaryWord(:final left, :final right) => switch ((
-          read(left),
-          read(right),
-        )) {
-          (final a?, final b?) => _Numbers._computed(op, a, b),
-          _ => null,
-        },
-        _ => null,
-      };
-    }
-    return switch (read(condition)) {
-      final n? => n != 0,
-      null => null,
-    };
+        p: _literalOf(_graph, edge.arguments[i]),
+    });
+    return word == null ? null : word != 0;
   }
 
   MirFunction _rewritten() {
@@ -169,4 +143,40 @@ final class _Decided(final MirFunction _body) {
       ]),
     );
   }
+}
+
+int? _literalOf(_LoopGraph graph, ValueId v) => switch (graph.ops[v]) {
+  IntLiteral(:final value) => value,
+  NullLiteral() => 0,
+  _ => null,
+};
+
+/// The word [v] behind the definitions of [test], if [known] and literals
+/// tell. [known] learns what they define.
+int? _known(
+  _LoopGraph graph,
+  BasicBlock<MirOp> test,
+  ValueId v,
+  Map<ValueId, int?> known,
+) {
+  int? read(ValueId v) =>
+      known.containsKey(v) ? known[v] : _literalOf(graph, v);
+  for (final (id, op) in test.definitions) {
+    known[id] = switch (op) {
+      IntLiteral() || NullLiteral() => _literalOf(graph, id),
+      IsNull(:final value) => switch (read(value)) {
+        final n? => n == 0 ? 1 : 0,
+        null => null,
+      },
+      BinaryWord(:final left, :final right) => switch ((
+        read(left),
+        read(right),
+      )) {
+        (final a?, final b?) => _Numbers._computed(op, a, b),
+        _ => null,
+      },
+      _ => null,
+    };
+  }
+  return read(v);
 }
