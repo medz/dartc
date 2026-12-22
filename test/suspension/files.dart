@@ -30,7 +30,7 @@ void main() async {
           FileSystemEntity.typeSync(link.path, followLinks: false) == .link,
     );
     print(
-      directory.listSync().map((e) => e.path.split('/').last).toList()..sort(),
+      directory.listSync().map((e) => e.uri.pathSegments.last).toList()..sort(),
     );
   } finally {
     directory.deleteSync(recursive: true);

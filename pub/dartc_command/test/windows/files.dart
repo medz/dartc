@@ -2,13 +2,16 @@ import 'dart:io';
 
 /// What the documentation of `dart:io` and `Uri` says about Windows.
 void main() {
-  assert(Platform.isWindows && !Platform.isLinux && !Platform.isMacOS);
-  assert(Platform.pathSeparator == r'\' && Platform.lineTerminator == '\r\n');
-  assert(Platform.environment['path'] == Platform.environment['PATH']);
-  assert(Platform.environment['PATH'] != null);
-  assert(Platform.numberOfProcessors > 0);
-  assert(Platform.localHostname.isNotEmpty);
-  assert(File(Platform.resolvedExecutable).existsSync());
+  assert(Platform.isWindows && !Platform.isLinux && !Platform.isMacOS, '1');
+  assert(
+    Platform.pathSeparator == r'\' && Platform.lineTerminator == '\r\n',
+    '2',
+  );
+  assert(Platform.environment['path'] == Platform.environment['PATH'], '3');
+  assert(Platform.environment['PATH'] != null, '4');
+  assert(Platform.numberOfProcessors > 0, '5');
+  assert(Platform.localHostname.isNotEmpty, '6');
+  assert(File(Platform.resolvedExecutable).existsSync(), '7');
   _paths();
   final directory = Directory.systemTemp.createTempSync('dartc-ä-');
   try {
@@ -18,7 +21,7 @@ void main() {
   } finally {
     directory.deleteSync(recursive: true);
   }
-  assert(!directory.existsSync());
+  assert(!directory.existsSync(), '8');
 }
 
 void _paths() {
@@ -35,21 +38,21 @@ void _paths() {
     assert(File(path).isAbsolute == isAbsolute, path);
   }
   final current = Directory.current.path;
-  assert(File('a').absolute.path == '$current\\a');
-  assert(File(r'\a').absolute.path == '${current.substring(0, 2)}\\a');
-  assert('${Uri.file(r'C:\a b\c')}' == 'file:///C:/a%20b/c');
-  assert(Uri.parse('file:///C:/a%20b/c').toFilePath() == r'C:\a b\c');
+  assert(File('a').absolute.path == '$current\\a', '9');
+  assert(File(r'\a').absolute.path == '${current.substring(0, 2)}\\a', '10');
+  assert('${Uri.file(r'C:\a b\c')}' == 'file:///C:/a%20b/c', '11');
+  assert(Uri.parse('file:///C:/a%20b/c').toFilePath() == r'C:\a b\c', '12');
 }
 
 void _files(Directory directory) {
   final file = File('${directory.path}/text')..writeAsStringSync('a\nü');
   file.writeAsStringSync('+', mode: .append);
-  assert(file.readAsStringSync() == 'a\nü+' && file.lengthSync() == 5);
+  assert(file.readAsStringSync() == 'a\nü+' && file.lengthSync() == 5, '13');
   final time = DateTime.utc(2001, 2, 3, 4, 5, 6);
   file.setLastModifiedSync(time);
-  assert(file.lastModifiedSync().isAtSameMomentAs(time));
+  assert(file.lastModifiedSync().isAtSameMomentAs(time), '14');
   final status = file.statSync();
-  assert(status.type == .file && status.size == 5);
+  assert(status.type == .file && status.size == 5, '15');
   final inner = Directory('${directory.path}/a/b')..createSync(recursive: true);
   file.copySync('${inner.path}/copy');
   file.renameSync('${directory.path}/a/moved');
@@ -72,7 +75,7 @@ void _files(Directory directory) {
   }
   Directory(deep).createSync(recursive: true);
   File('$deep\\file').writeAsStringSync('deep');
-  assert(File('$deep\\file').readAsStringSync() == 'deep');
+  assert(File('$deep\\file').readAsStringSync() == 'deep', '16');
 }
 
 void _locks(Directory directory) {
@@ -81,14 +84,14 @@ void _locks(Directory directory) {
     ..writeStringSync('0123456789')
     ..setPositionSync(4);
   final other = File(path).openSync(mode: .append);
-  assert(String.fromCharCodes(file.readSync(3)) == '456');
+  assert(String.fromCharCodes(file.readSync(3)) == '456', '17');
   file.lockSync(.exclusive, 0, 4);
   _fails<FileSystemException>(() => other.lockSync(.exclusive, 0, 4));
   other.lockSync(.exclusive, 4, 8);
   file.unlockSync(0, 4);
   other.lockSync(.exclusive, 0, 4);
   file.truncateSync(5);
-  assert(file.lengthSync() == 5);
+  assert(file.lengthSync() == 5, '18');
   other.closeSync();
   file.closeSync();
 }
@@ -97,10 +100,10 @@ void _links(Directory directory) {
   final target = Directory('${directory.path}/target')..createSync();
   File('${target.path}/inside').createSync();
   final link = Link('${directory.path}/link')..createSync(target.path);
-  assert(FileSystemEntity.isLinkSync(link.path));
-  assert(FileSystemEntity.isDirectorySync(link.path));
-  assert(link.targetSync() == target.path);
-  assert(File('${link.path}/inside').existsSync());
+  assert(FileSystemEntity.isLinkSync(link.path), '19');
+  assert(FileSystemEntity.isDirectorySync(link.path), '20');
+  assert(link.targetSync() == target.path, '21');
+  assert(File('${link.path}/inside').existsSync(), '22');
   assert(
     FileSystemEntity.identicalSync(
       link.resolveSymbolicLinksSync(),
@@ -108,7 +111,7 @@ void _links(Directory directory) {
     ),
   );
   link.deleteSync();
-  assert(target.existsSync() && !link.existsSync());
+  assert(target.existsSync() && !link.existsSync(), '23');
 }
 
 void _fails<E>(void Function() action) {
