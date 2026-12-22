@@ -37,12 +37,7 @@ const _teamImports = {
   _join: 2,
   nativeAllocate: 1,
   nativeFree: 1,
-  _mutexInit: 2,
-  _mutexDestroy: 1,
-  _condInit: 2,
-  _condDestroy: 1,
 };
-const _adaptiveImports = {..._teamImports, _sysconf: 1, _clock: 2};
 
 /// The same declarations name the imports and check calls in a team.
 Map<Declaration, int> threadImports({
@@ -64,8 +59,17 @@ Map<Declaration, int> threadImports({
       },
     };
   }
-  if (!adaptive) return _teamImports;
-  return const {..._adaptiveImports, _sysctl: 6};
+  return {
+    ..._teamImports,
+    if (host == .darwin) ...{
+      _mutexInit: 2,
+      _mutexDestroy: 1,
+      _condInit: 2,
+      _condDestroy: 1,
+      if (adaptive) _sysctl: 6,
+    },
+    if (adaptive) ...{_sysconf: 1, _clock: 2},
+  };
 }
 
 /// A record holds an entry, result, upper limit, remaining slice count and

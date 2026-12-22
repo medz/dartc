@@ -34,27 +34,28 @@ const _capacity = (library: 'dartc:runtime', name: 'capacity');
 /// CPU set by the host's share of runnable work under contention.
 LirFunction _capacityOf(Host host) {
   final f = WordBuilder(_capacity);
-  final begin = f.block(), serial = f.block();
-  final zero = begin.number(0);
+  final begin = f.block();
+  ValueId online() => begin.call(_sysconf, [begin.number(58)]);
+  if (host == .windows) {
+    begin.end = Return(online());
+    return f.finish();
+  }
+  final serial = f.block(), zero = begin.number(0);
   serial.end = Return(zero);
   if (host == .linux) {
     final load = _permittedCpus(f, begin, serial);
     return _scaleCapacity(f, load, null, zero, true);
   }
-  final online = begin.call(_sysconf, [begin.number(58)]);
-  if (host == .windows) {
-    begin.end = Return(online);
-    return f.finish();
-  }
+  final all = online();
   final query = f.block();
   begin.end = Branch(
-    begin.add(SignedLessI64(zero, online)),
+    begin.add(SignedLessI64(zero, all)),
     query.edge(),
     serial.edge(),
   );
   final load = f.block(1);
-  query.end = Jump(load.edge([online]));
-  return _scaleCapacity(f, load, online, zero, false);
+  query.end = Jump(load.edge([all]));
+  return _scaleCapacity(f, load, all, zero, false);
 }
 
 /// The kernel returns the number of bytes it actually initialized. Count

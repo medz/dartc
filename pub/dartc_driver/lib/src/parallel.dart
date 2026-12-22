@@ -105,7 +105,7 @@ extension _NativeThreads on _Codegen {
 
   Set<String> _workerImports(bool transfers, bool persistent) => {
     for (final id in _threadImports.keys) _serviceSymbol(id),
-    if (transfers && _host == .darwin) moveBytes.name,
+    if (transfers && _host != .linux) moveBytes.name,
     if (persistent && _host == .darwin) onProcessExit.name,
   };
 
