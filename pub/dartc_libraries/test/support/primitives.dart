@@ -157,6 +157,8 @@ final class WideText._(final Uint16List _units) {
 
 bool isNarrow(String text) => text.codeUnits.every((unit) => unit < 0x100);
 
+int textBytes(String text) => isNarrow(text) ? text.length : 2 * text.length;
+
 int narrowUnitAt(String text, int index) => text.codeUnitAt(index);
 int wideUnitAt(String text, int index) => text.codeUnitAt(index);
 
