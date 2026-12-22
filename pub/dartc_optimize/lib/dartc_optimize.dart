@@ -28,6 +28,7 @@ part 'src/projections.dart';
 part 'src/reductions.dart';
 part 'src/scalars.dart';
 part 'src/scopes.dart';
+part 'src/throws.dart';
 
 extension MirOptimization on MirFunction {
   /// Folds local projections, turns sums of returned self calls and objects
@@ -105,7 +106,7 @@ extension MirOptimization on MirFunction {
           }
         case Jump(:final edge):
           end = tails[block.id] ?? Jump(forward(edge));
-        case Return():
+        case Return() || Catch():
           break;
       }
       forwarded.add(

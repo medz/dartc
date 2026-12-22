@@ -1,6 +1,6 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
-import 'package:dartc_object/dartc_object.dart' show Safepoint;
+import 'package:dartc_object/dartc_object.dart' show FrameExit, Safepoint;
 
 part 'frame_bounds.dart';
 part 'loop_order.dart';
@@ -35,6 +35,18 @@ base class RegisterAllocation(
   late final doubles = {
     for (final i in function.signature.doubles) function.parameters[i],
   };
+
+  /// What a throw through this frame restores: the saved registers, which
+  /// lie [distance] bytes below the frame record, and [frame], the distance
+  /// from there to the stack pointer.
+  FrameExit frameExit({required int distance, required int frame}) {
+    final bank = [...registers.preserved, ...registers.preservedDoubles];
+    return (
+      saved: saved.fold(0, (mask, r) => mask | 1 << bank.indexOf(r)),
+      distance: distance,
+      frame: frame,
+    );
+  }
 
   /// Calls that can return directly in the caller's result register.
   final tailCalls = <ValueId>{};
@@ -234,7 +246,7 @@ base class RegisterAllocation(
         case Branch(:final condition):
           test(condition);
           use(condition);
-        case Jump():
+        case Jump() || Catch():
           break;
       }
       for (final edge in block.end.edges) {
@@ -372,7 +384,7 @@ base class RegisterAllocation(
     ...switch (end) {
       Return(:final inputs) => inputs.expand(_read),
       Branch(:final condition) => _read(condition),
-      Jump() => const <ValueId>[],
+      Jump() || Catch() => const <ValueId>[],
     },
     for (final edge in end.edges) ...edge.arguments.expand(_read),
   ];

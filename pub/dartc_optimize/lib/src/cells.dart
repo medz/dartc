@@ -456,15 +456,7 @@ final class _CaptureFlow(final MirFunction body, final Set<ValueId> locals) {
           if (!erase.contains(d.$1)) d,
         ...?extra[b.id],
       ],
-      switch (b.end) {
-        Jump(:final edge) => Jump(pass(edge)),
-        Branch(:final condition, :final yes, :final no) => Branch(
-          condition,
-          pass(yes),
-          pass(no),
-        ),
-        final end => end,
-      },
+      b.end.mapEdges(pass),
       cold: b.cold,
     );
   }

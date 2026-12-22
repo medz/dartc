@@ -4,7 +4,7 @@ part of '../mir.dart';
 sealed class FunctionOp() extends MirOp {
   @override
   FunctionOp withInputs(ValueId Function(ValueId) use) => switch (this) {
-    FunctionReference() => this,
+    FunctionReference() || CaughtObject() => this,
     Invoke o => Invoke(use(o.function), o.arguments.map(use)),
     StaticCall o => StaticCall(
       o.target,
@@ -16,6 +16,7 @@ sealed class FunctionOp() extends MirOp {
   @override
   Effects get effects => switch (this) {
     FunctionReference() => .none,
+    CaughtObject() => const Effects(reads: [.variables]),
     StaticCall(:final signature) when signature.recordResult != 0 =>
       const Effects.call(result: .frame),
     Invoke() || StaticCall() => const Effects.call(),
@@ -23,12 +24,18 @@ sealed class FunctionOp() extends MirOp {
 
   @override
   List<Declaration> get callees => switch (this) {
+    // What nothing catches is reported.
+    StaticCall(target: throwObject) => const [throwObject, uncaughtObject],
     FunctionReference(:final target) || StaticCall(:final target) => [target],
-    Invoke() => const [],
+    Invoke() || CaughtObject() => const [],
   };
 }
 
 final class FunctionReference(final Declaration target) extends FunctionOp;
+
+/// The general value that led to the handler of a [Catch], before anything
+/// else there runs.
+final class CaughtObject() extends FunctionOp;
 
 /// Invokes a resolved function value with positional arguments.
 final class Invoke(final ValueId function, Iterable<ValueId> arguments)

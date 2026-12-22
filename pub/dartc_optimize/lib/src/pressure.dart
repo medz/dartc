@@ -80,15 +80,7 @@ MirFunction _withoutParameters(
         b.id,
         b.parameters.where((p) => !aliases.containsKey(p)),
         b.definitions,
-        switch (b.end) {
-          Jump(:final edge) => Jump(pass(edge)),
-          Branch(:final condition, :final yes, :final no) => Branch(
-            condition,
-            pass(yes),
-            pass(no),
-          ),
-          final end => end,
-        },
+        b.end.mapEdges(pass),
         cold: b.cold,
       ),
   ]);

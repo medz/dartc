@@ -12,7 +12,8 @@ import 'package:analyzer/dart/element/element.dart'
 import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart'
     show CompileFailure, SourceProblem, Target;
-import 'package:dartc_aarch64/assembler.dart' show arm64Ticket;
+import 'package:dartc_aarch64/assembler.dart'
+    show arm64Bank, arm64Throw, arm64Ticket;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ffi/dartc_ffi.dart';

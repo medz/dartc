@@ -18,6 +18,7 @@ typedef _Entered = ({String? mutex, ValueId? cursor, ValueId? grant});
 extension on _Lowering {
   WordOp? _function(ValueId id, FunctionOp op) => switch (op) {
     FunctionReference(:final target) => DataAddress(symbol!(target)),
+    CaughtObject() => LoadReference(_add(DataAddress(caughtObject))),
     StaticCall() => _call(id, op),
     Invoke(:final function, :final arguments) => CallAddress(
       function,

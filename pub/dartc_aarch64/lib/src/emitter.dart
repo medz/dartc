@@ -62,6 +62,11 @@ final class FunctionEmitter(
   final _addresses = <AddressSite>[];
   final _safepoints = <Safepoint>[];
 
+  /// The return address of each caught call, with the label and the moves of
+  /// its handler, and the last return address.
+  final _handlers = <(int, Edge)>[];
+  var _returned = 0;
+
   /// The registers parameters arrive in, read while the guard of an early
   /// return runs before the frame is built.
   Map<ValueId, Location>? _incoming;
@@ -115,6 +120,10 @@ final class FunctionEmitter(
         _ => block.end,
       }, blocks.elementAtOrNull(i + 1)?.id);
     }
+    final handlers = [
+      for (final (returned, edge) in _handlers)
+        (returned: returned, handler: 4 * _landing(edge)),
+    ];
     for (final (at, label, bits, encode) in _fixups) {
       final distance = _labels[label]! - at;
       if (distance.bitLength >= bits) {
@@ -127,8 +136,12 @@ final class FunctionEmitter(
       symbol,
       instructionBytes(_words),
       _calls,
-      _addresses,
-      _safepoints,
+      addresses: _addresses,
+      safepoints: _safepoints,
+      exit: _framed
+          ? _allocation.frameExit(distance: _extra, frame: recordOffset)
+          : null,
+      handlers: handlers,
     );
   }
 
@@ -269,7 +282,10 @@ final class FunctionEmitter(
     (slot) => recordOffset - 8 * _slot(.inSlot(slot)),
   );
 
-  void _safepoint(ValueId call) {
+  /// After each call.
+  void _return(ValueId call) {
+    _flags = null;
+    _returned = _words.length * 4;
     if (_allocation.safepoints[call] case final live?) {
       _frame.safepoint(_words.length * 4, live);
     }

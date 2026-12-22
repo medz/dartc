@@ -251,14 +251,6 @@ final class _KnownReads(final MirFunction _source) {
       ]),
       null => edge,
     };
-    return switch (block.end) {
-      Jump(:final edge) => Jump(pass(edge)),
-      Branch(:final condition, :final yes, :final no) => Branch(
-        condition,
-        pass(yes),
-        pass(no),
-      ),
-      final end => end,
-    };
+    return block.end.mapEdges(pass);
   }
 }

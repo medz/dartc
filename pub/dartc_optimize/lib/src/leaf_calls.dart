@@ -102,6 +102,7 @@ final class LeafInliner(
         for (final (_, op) in block.definitions) {
           if (op is! ReadField) op.inputs.forEach(calls.remove);
         }
+        if (block.end case Catch(:final call)) calls.remove(call);
         if (block.end case Jump(:final edge)
             when edge.block.index <= block.id.index) {
           continue;
@@ -183,7 +184,7 @@ final class LeafInliner(
       final localCells = <ValueId>{};
       for (final (id, op) in block.definitions) {
         if (op is NewCells) localCells.add(id);
-        if (op is! StaticCall) continue;
+        if (op is! StaticCall || block.catches(id)) continue;
         final callee = select(op);
         if (callee == null) continue;
         final moves = !expose && !block.cold && _movable(op, callee);

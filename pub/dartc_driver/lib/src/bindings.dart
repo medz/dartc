@@ -83,7 +83,10 @@ extension _BindingPlan on ObjectPlan {
     bool scope = false,
     AssetDemands? assets,
   }) {
-    var candidates = _reachable(_functions, roots);
+    var candidates = _reachable(
+      settleThrows(_reachable(_functions, roots)),
+      roots,
+    );
     // A handler omitted from MIR needs a proof on its original callee
     // graph. Inlining can erase the only call naming that obligation.
     if (_mir.guarded.any(candidates.containsKey)) {

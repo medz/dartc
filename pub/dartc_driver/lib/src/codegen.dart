@@ -11,7 +11,9 @@ final class _Codegen(
   required final bool simplifies,
   required bool? verifiesSsa,
 }) {
-  final symbols = <Declaration, String>{};
+  final symbols = <Declaration, String>{
+    uncaughtObject: _serviceSymbol(uncaughtObject),
+  };
   final _literals = <StringData, String>{};
   Map<String, ConstantData> constants = const {};
   GeneralTags? general;
@@ -31,6 +33,7 @@ final class _Codegen(
             _waitToPublish: 1,
             ...threadImports(host: _host, adaptive: false),
             nextTicket: 1,
+            throwObject: 1,
             suspendNative: 1,
             resumeNative: 1,
             currentThread: 0,

@@ -398,6 +398,41 @@ final class Arm64Assembler() extends Assembler {
   }
 }
 
+/// The words that [arm64Throw] saves, in ascending order in every frame.
+const arm64Bank = (words: 17, step: 8);
+
+/// Throws the value in x0. [search] receives it with the preserved registers
+/// and this frame's record. It returns the address of the handler and leaves
+/// what the handler's frame holds in the registers' place.
+Fragment arm64Throw(String symbol, {required String search}) {
+  final a = Arm64Assembler();
+  void bank({required bool load}) {
+    void pair(int t, int u, int at) =>
+        a._emit(a64.pair(t, u, a64.sp, at, load: load));
+    for (var i = 0; i < 8; i += 2) {
+      pair(19 + i, 20 + i, i);
+      pair(a64.d0 + 8 + i, a64.d0 + 9 + i, 9 + i);
+    }
+    a._emit((load ? a64.loadWord : a64.store)(27, a64.sp, 8));
+  }
+
+  a
+    ..pushFrame()
+    .._emit(a64.addImmediate(a64.frame, a64.sp, 0))
+    .._emit(a64.subImmediate(a64.sp, a64.sp, 160));
+  bank(load: false);
+  a
+    .._emit(a64.addImmediate(1, a64.sp, 0))
+    ..mov(2, a64.frame)
+    ..call(search);
+  bank(load: true);
+  a
+    .._emit(a64.pair(a64.frame, 1, a64.sp, 17, load: true))
+    .._emit(a64.addImmediate(a64.sp, 1, 0))
+    ..jumpRegister(0);
+  return Fragment.assembled(symbol, a.finish().text);
+}
+
 /// A shared atomic increment for targets that can run on either Armv8.0 or
 /// LSE hardware. The process sets [capabilities] before publishing any
 /// entry that may call this function. Both paths return the old word in x0.

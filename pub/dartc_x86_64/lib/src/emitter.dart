@@ -44,6 +44,12 @@ final class _Emitter(
   late final localBytes = bytes - 8 * alloc.saved.length;
   late final framed = alloc.needsFrame;
 
+  /// The return address of each caught call with its handler, the handlers
+  /// that start with moves, and the last return address.
+  final _handlers = <(int, CodeLabel)>[];
+  final _landings = <(CodeLabel, Edge)>[];
+  var _returned = 0;
+
   Fragment emit(String symbol) {
     _enter();
     final blocks = alloc.layout();
@@ -529,6 +535,9 @@ final class _Emitter(
         }
         _moveAll(alloc.edgeMoves(rest));
         if (rest.block != next) a.jump(labels[rest.block]!);
+      case Catch(next: final edge, :final handler):
+        _handlers.add((_returned, _landing(handler)));
+        _transfer(Jump(edge), next, null);
     }
   }
 }

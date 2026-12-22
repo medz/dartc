@@ -1256,6 +1256,23 @@ address it with a single ADRP. A host linker places library data anywhere.
 Library code names the low twelve bits of each access in its relocation,
 which costs no instruction.
 
+### Throwing
+
+A call with a handler ends its block with `Catch`, which has one edge for a
+return and one for a throw. The call has no value on the second edge, and
+`CaughtObject` reads the general value that was thrown. Nothing runs at the
+call itself, so a call costs the same with a handler. `settleThrows` removes
+the handlers of calls that cannot throw. If none is left in the program, a
+throw reports its value directly.
+
+Otherwise `throwObject` looks for each return address in a table of the calls
+with handlers, from the innermost frame outwards. A second table tells which
+preserved registers a function saves and where, including the floating-point
+ones, and how large its frame is. Leaving a frame reloads those registers.
+The handler continues with its own registers and stack pointer. If no frame of
+the image has a handler, the value is reported while all frames still exist.
+No throw crosses a frame of C.
+
 ### Stack exhaustion
 
 An exhausted stack [ends the isolate](https://github.com/medz/dartc/issues/424)

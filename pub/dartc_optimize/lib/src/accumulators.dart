@@ -35,12 +35,7 @@ MirFunction accumulateSums(MirFunction body) {
               definitions.add((total, IntAdd(sum, value)));
               return Return(total);
             }(),
-            Jump(:final edge) => Jump(carry(edge, sum)),
-            Branch(:final condition, :final yes, :final no) => Branch(
-              condition,
-              carry(yes, sum),
-              carry(no, sum),
-            ),
+            final other => other.mapEdges((edge) => carry(edge, sum)),
           };
         }
         return BasicBlock(

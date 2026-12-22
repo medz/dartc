@@ -19,8 +19,7 @@ extension on FunctionEmitter {
       _calls.add(CallSite(_words.length * 4, symbolOf(target)));
       _words.add(tail ? branch(0) : call(0));
     }
-    _flags = null;
-    _safepoint(id);
+    _return(id);
     if (!tail) _write(id, resultRegister(signature));
   }
 
@@ -34,8 +33,7 @@ extension on FunctionEmitter {
     );
     _moveAll(moves);
     _words.add(callRegister(target));
-    _flags = null;
-    _safepoint(id);
+    _return(id);
     if (site.destination case final area?) {
       _storeResult(signature, _bufferBase + _allocation.buffers[area]!);
     } else {

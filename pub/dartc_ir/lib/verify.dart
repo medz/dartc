@@ -180,6 +180,9 @@ final class _Verifier<O extends Operation>(
   final _definitions = <ValueId, (BlockId, int?)>{};
   late final Dominators<O> _dominators;
 
+  /// Where each caught call has returned.
+  final _returned = <ValueId, BlockId>{};
+
   Never fail(String reason, [BlockId? block, ValueId? value]) =>
       throw SsaVerificationError(
         phase,
@@ -222,8 +225,10 @@ final class _Verifier<O extends Operation>(
         _define(value, id, op.effects.result == .none ? null : position);
       }
     }
+    final entered = <BlockId, int>{};
     for (final block in body.blocks) {
       for (final edge in block.end.edges) {
+        entered.update(edge.block, (n) => n + 1, ifAbsent: () => 1);
         final target = blocks[edge.block];
         if (target == null) {
           fail('edge targets absent block ${edge.block.index}', block.id);
@@ -233,8 +238,9 @@ final class _Verifier<O extends Operation>(
       }
     }
     _dominators = Dominators(body.blocks);
-    for (final id in blocks.keys) {
-      if (!_dominators.reaches(id)) fail('unreachable block', id);
+    for (final block in body.blocks) {
+      if (!_dominators.reaches(block.id)) fail('unreachable block', block.id);
+      if (block.end case final Catch end) _checkCatch(block, end, entered);
     }
     for (final block in body.blocks) {
       final id = block.id;
@@ -261,6 +267,22 @@ final class _Verifier<O extends Operation>(
         }
       }
     }
+  }
+
+  void _checkCatch(BasicBlock<O> block, Catch end, Map<BlockId, int> entered) {
+    final Catch(:call, :next, :handler) = end;
+    if (block.definitions.lastOrNull case (final id, final op)
+        when id == call && op.effects.calls) {
+      if (end.edges.any((edge) => entered[edge.block] != 1)) {
+        fail('another edge enters a destination of a caught call', block.id);
+      }
+      _returned[call] = next.block;
+      if (handler.arguments.contains(call)) {
+        fail('a call that threw has no value', block.id, call);
+      }
+      return;
+    }
+    fail('a caught call must end its block', block.id, call);
   }
 
   void prototype(
@@ -309,7 +331,7 @@ final class _Verifier<O extends Operation>(
     if (definedAt == null) fail('operation has no result', block, value);
     if (definedIn == block) {
       if (definedAt < position) return;
-    } else if (_dominators.dominates(definedIn, block)) {
+    } else if (_dominators.dominates(_returned[value] ?? definedIn, block)) {
       return;
     }
     fail('definition does not dominate the use', block, value);

@@ -6,9 +6,12 @@ import 'package:test/test.dart';
 
 TextSection _accesses(ByteData words, [List<int>? lows]) =>
     TextSection.assemble([
-      Fragment('f', words.buffer.asUint8List(), const [], [
-        AddressSite(0, 'data', lows),
-      ]),
+      Fragment(
+        'f',
+        words.buffer.asUint8List(),
+        const [],
+        addresses: [AddressSite(0, 'data', lows)],
+      ),
     ]);
 
 void main() {

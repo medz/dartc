@@ -41,7 +41,7 @@ extension on FunctionEmitter {
         final value = switch (block.end) {
           Return(:final value) => value,
           Jump(:final edge) => _passedOn(edge, blocks),
-          Branch() => null,
+          Branch() || Catch() => null,
         };
         if (exit != entry.id &&
             reached.length == 1 &&
@@ -307,7 +307,20 @@ extension on FunctionEmitter {
         if (edge.block != next) _jump(edge.block.index);
       case Branch(:final condition, :final yes, :final no):
         _branch(condition, yes, no, next);
+      case Catch(next: final edge, :final handler):
+        _handlers.add((_returned, handler));
+        _transfer(Jump(edge), next);
     }
+  }
+
+  /// The word at which the handler of [edge] starts, after its moves.
+  int _landing(Edge edge) {
+    final moves = _allocation.edgeMoves(edge), block = edge.block.index;
+    if (moves.isEmpty) return _labels[_passed[block] ?? block]!;
+    final at = _words.length;
+    _moveAll(moves);
+    _jump(block);
+    return at;
   }
 
   void _jump(Object label) => _fixup(label, 26, branch);
