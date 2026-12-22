@@ -40,6 +40,7 @@ RegisterFile _bank(List<int> doubles) => RegisterFile(
   doubles: doubles,
   preserved: preservedWords,
   preservedDoubles: _preservedDoubles,
+  bank: [...preservedWords, ..._preservedDoubles],
   wordArguments: _wordArguments,
   floatingArguments: _floatingArguments,
   resultArea: 8,

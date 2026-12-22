@@ -55,12 +55,11 @@ base class RegisterAllocation(
   /// lie [distance] bytes below the frame record, and [frame], the distance
   /// from there to the stack pointer.
   FrameExit frameExit({required int distance, required int frame}) {
-    final bank = [...registers.preserved, ...registers.preservedDoubles];
-    return (
-      saved: saved.fold(0, (mask, r) => mask | 1 << bank.indexOf(r)),
-      distance: distance,
-      frame: frame,
-    );
+    var bits = 0;
+    for (final (i, r) in registers.bank.indexed) {
+      if (saved.contains(r)) bits |= 1 << i;
+    }
+    return (saved: bits, distance: distance, frame: frame);
   }
 
   /// Calls that can return directly where the caller returns.
@@ -161,8 +160,6 @@ base class RegisterAllocation(
         }
       }
     }
-    // A callee can read storage borrowed from this frame until it returns.
-    if (buffers.isNotEmpty) tailCalls.clear();
     _live();
     final inFrame = frameRoots && calls && references.isNotEmpty
         ? <ValueId>{}

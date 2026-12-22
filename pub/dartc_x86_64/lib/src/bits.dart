@@ -529,7 +529,7 @@ extension on _Emitter {
       j++;
     }
     if (j - i < 2) return i;
-    const zero = _floatTemp - _xmm;
+    final zero = _floatTemp - _xmm;
     final base = _read(first.address, _tmp);
     final offset = alloc.offsetOf(first.address, first.offset);
     Memory at(int k) => Memory(base, offset: offset + 8 * (k - i));

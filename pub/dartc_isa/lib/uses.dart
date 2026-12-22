@@ -66,8 +66,23 @@ extension on RegisterAllocation {
         }
       }
     }
+    _lendWords();
     _passFloating(floating, passes);
     _fold(tests, floatingOnly, immediateCopies);
+  }
+
+  /// Settles what calls need of this frame. A callee can read storage that it
+  /// borrows until it returns.
+  void _lendWords() {
+    final definitions = function.blocks.expand((b) => b.definitions);
+    if (definitions.any((d) => d.$2 is StackSpace && uses(d.$1) != 0)) {
+      tailCalls.clear();
+    }
+    final home = registers.homeWords;
+    if (home != null &&
+        definitions.any((d) => d.$2 is CallOp && !tailCalls.contains(d.$1))) {
+      outgoingBytes = max(outgoingBytes, 8 * home);
+    }
   }
 
   /// Counts the passing of a value to a parameter in [floating] unless

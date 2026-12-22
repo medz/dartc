@@ -190,6 +190,10 @@ final class RegisterFile({
   required final List<int> doubles,
   required final List<int> preserved,
   required final List<int> preservedDoubles,
+
+  /// The registers that a frame can save, in the order of their words from
+  /// the frame record down or up. One of two words is there twice.
+  required final List<int> bank,
   required final List<int> wordArguments,
   required final List<int> floatingArguments,
 
@@ -200,6 +204,10 @@ final class RegisterFile({
   required final int context,
   required final List<int> wordResults,
   required final List<int> floatingResults,
+
+  /// What a call takes of the outgoing area for the callee's own use, if each
+  /// argument has a place by its position, whichever bank it is in.
+  final int? homeWords,
 
   /// Input and clobber registers of an integer division. A product of two
   /// words has its lower and upper word there.
@@ -217,6 +225,7 @@ final class RegisterFile({
     doubles: const [],
     preserved: const [],
     preservedDoubles: const [],
+    bank: const [],
     wordArguments: wordArguments,
     floatingArguments: const [],
     resultArea: resultArea,
@@ -224,6 +233,7 @@ final class RegisterFile({
     wordResults: wordResults,
     floatingResults: const [],
     memoryArithmetic: memoryArithmetic,
+    homeWords: homeWords,
   );
 
   bool preserves(int register) =>
@@ -246,19 +256,31 @@ final class RegisterFile({
   /// Where a caller puts [count] arguments. The last ones are the address of
   /// an indirect result and the context.
   List<Location> arguments(int count, CallSignature signature) => [
-    ..._places(
-      [
-        for (var i = 0; i < count - _hidden(signature); i++)
-          signature.doubles.contains(i),
-      ],
-      signature.indirectResult
-          ? wordArguments.where((r) => r != resultArea)
-          : wordArguments,
-      floatingArguments,
-    ),
+    if (homeWords != null)
+      for (var i = 0; i < count - _hidden(signature); i++)
+        _positioned(
+          signature.indirectResult ? i + 1 : i,
+          floating: signature.doubles.contains(i),
+        )
+    else
+      ..._places(
+        [
+          for (var i = 0; i < count - _hidden(signature); i++)
+            signature.doubles.contains(i),
+        ],
+        signature.indirectResult
+            ? wordArguments.where((r) => r != resultArea)
+            : wordArguments,
+        floatingArguments,
+      ),
     if (signature.indirectResult) .inRegister(resultArea),
     if (signature.context) .inRegister(context),
   ];
+
+  Location _positioned(int slot, {required bool floating}) {
+    final bank = floating ? floatingArguments : wordArguments;
+    return slot < bank.length ? .inRegister(bank[slot]) : .outgoing(slot);
+  }
 
   static int _hidden(CallSignature signature) =>
       (signature.indirectResult ? 1 : 0) + (signature.context ? 1 : 0);

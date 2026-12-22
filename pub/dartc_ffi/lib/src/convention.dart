@@ -22,17 +22,19 @@ typedef NativeCall = ({
 enum CAbi() {
   darwinArm64,
   aapcs64,
-  sysvX64;
+  sysvX64,
+  windowsX64;
 
   /// Classify both sides of a prototype. Darwin passes variable arguments in
   /// words of the stack, the others like named ones.
   NativeCall? classify(NativeSignature signature) {
+    if (this == windowsX64) return _classifySlots(signature);
     final result = _classify(signature.result, result: true);
     if (result == null) return null;
     final arguments = <Placement>[];
     var words = switch (this) {
       darwinArm64 || aapcs64 => 8,
-      sysvX64 => result.indirect ? 5 : 6,
+      _ => result.indirect ? 5 : 6,
     };
     var floats = 8, stack = 0;
     for (final (i, declared) in signature.parameters.indexed) {
@@ -60,7 +62,7 @@ enum CAbi() {
       final slot = switch (this) {
         darwinArm64 when varies => 8,
         darwinArm64 => type is NativeCompound ? value.stride : type.alignment,
-        aapcs64 || sysvX64 => 8,
+        _ => 8,
       };
       stack = alignTo(stack, slot);
       arguments.add(
@@ -74,6 +76,52 @@ enum CAbi() {
       stackBytes: alignTo(stack, 16),
     );
   }
+
+  /// Every value takes one slot of eight bytes, and so does the address of
+  /// the result, before the others. Four slots are in registers, for which the
+  /// caller leaves space on the stack as well.
+  NativeCall? _classifySlots(NativeSignature signature) {
+    const registers = 4;
+    final result = _slot(signature.result);
+    if (result == null) return null;
+    final arguments = <Placement>[];
+    var slot = result.indirect ? 1 : 0;
+    for (final (i, declared) in signature.parameters.indexed) {
+      final value = _slot(
+        signature.isVariable(i) ? _promoted(declared) : declared,
+      );
+      if (value == null || value.type is NativeVoid) return null;
+      arguments.add(
+        slot < registers
+            ? value
+            : Placement(
+                value.type,
+                const [],
+                stack: 8 * slot,
+                indirect: value.indirect,
+              ),
+      );
+      slot++;
+    }
+    return (
+      arguments: arguments,
+      // The address of an indirect result is no lane of its own.
+      result: result.indirect
+          ? Placement(result.type, const [], indirect: true)
+          : result,
+      stackBytes: alignTo(8 * (slot < registers ? registers : slot), 16),
+    );
+  }
+
+  /// A compound that is as large as an integer goes like one. Another goes by
+  /// the address of a copy.
+  static Placement? _slot(NativeType type) => switch (type) {
+    NativeVoid() => Placement(type, const []),
+    NativeArray() || NativeCompound(size: 0) => null,
+    NativeCompound(size: 1 || 2 || 4 || 8) => Placement(type, const [false]),
+    NativeCompound() => Placement(type, const [false], indirect: true),
+    _ => Placement(type, [type is NativeFloating]),
+  };
 
   /// C passes no variable argument that is narrower than an int or a double.
   static NativeType _promoted(NativeType type) => switch (type) {

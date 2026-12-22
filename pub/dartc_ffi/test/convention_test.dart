@@ -67,4 +67,34 @@ void main() {
     expect(offsets(CAbi.darwinArm64), [0, 1, 8, 24, 28, 40]);
     expect(offsets(CAbi.aapcs64), [0, 8, 16, 32, 40, 56]);
   });
+
+  test('on Windows each value takes the slot of its position', () {
+    final small = NativeCompound('Small')..define([single, single]);
+    final signature = NativeSignature(
+      [word, number, small, mixed, single],
+      large,
+      fixedCount: 4,
+    );
+    final call = CAbi.windowsX64.classify(signature)!;
+    expect(call.result.indirect, isTrue);
+    final arguments = call.arguments;
+    expect(arguments.take(3).map((p) => p.floating), [
+      [false],
+      [true],
+      [false],
+    ]);
+    expect(arguments.map((p) => p.stack), [null, null, null, 32, 40]);
+    expect(arguments.map((p) => p.indirect), [
+      false,
+      false,
+      false,
+      true,
+      false,
+    ]);
+    expect(call.arguments.last.type.size, 8);
+    expect(call.stackBytes, 48);
+    final short = CAbi.windowsX64.classify(NativeSignature([word], small))!;
+    expect(short.result.floating, [false]);
+    expect(short.stackBytes, 32);
+  });
 }

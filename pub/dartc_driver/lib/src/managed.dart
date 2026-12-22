@@ -225,7 +225,7 @@ LirFunction _unwinding(Target target, String anchor, List<Fragment> fragments) {
 
 PreservedBank _preservedBank(Target target) => switch (target.architecture) {
   .arm64 => arm64Bank,
-  .x64 => x64.x64Bank,
+  .x64 => x64.X64Abi.systemV.bank,
 };
 
 Fragment _throwEntry(Target target) => switch (target.architecture) {

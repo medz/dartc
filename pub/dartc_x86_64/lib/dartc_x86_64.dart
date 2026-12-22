@@ -13,6 +13,7 @@ part 'src/words.dart';
 part 'src/calls.dart';
 part 'src/branches.dart';
 part 'src/emitter.dart';
+part 'src/frames.dart';
 part 'src/opcodes.dart';
 part 'src/registers.dart';
 part 'src/vectors.dart';
@@ -54,7 +55,7 @@ final class const Memory._(
 
 /// x86-64 instructions with register numbers 0 to 15 in each bank.
 /// Local branch widths are chosen when all labels are bound.
-final class X64Assembler() extends Assembler {
+final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   static const rax = 0, rcx = 1, rdx = 2, rbx = 3, rsp = 4, rbp = 5;
   static const rsi = 6, rdi = 7, r8 = 8, r9 = 9, r10 = 10, r11 = 11;
 
@@ -63,7 +64,7 @@ final class X64Assembler() extends Assembler {
   final _branches = <_Branch>[];
 
   @override
-  List<int> get preserved => preservedWords;
+  List<int> get preserved => abi.preserved;
 
   @override
   int get offset => _bytes.length;
@@ -379,14 +380,15 @@ final class X64Assembler() extends Assembler {
     short ? _byte(value) : _int32(value);
   }
 
-  /// MOV d, FS:[0]. A SIB with neither base nor index addresses the
-  /// thread pointer by absolute displacement within the segment.
+  /// Loads what tells threads apart from FS:[0], or on Windows the address of
+  /// the TEB from GS:[0x30]. A SIB with neither base nor index addresses it
+  /// by its displacement within the segment.
   void threadPointer(int d) {
-    _byte(0x64);
+    _byte(abi == .windows ? 0x65 : 0x64);
     _opcode(0x8b, d, 0);
     _byte((d & 7) << 3 | 4);
     _byte(0x25);
-    _int32(0);
+    _int32(abi == .windows ? 0x30 : 0);
   }
 
   void load(int d, Memory at, {bool float = false}) =>

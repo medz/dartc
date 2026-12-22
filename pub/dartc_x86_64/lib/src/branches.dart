@@ -150,6 +150,7 @@ extension on _Emitter {
         for (final (returned, label) in _handlers)
           (returned: moved(returned), handler: moved(label.offset)),
       ],
+      frames: abi._framesOf(text, _steps),
     );
   }
 }
