@@ -176,11 +176,11 @@ int lockFile(
   return contents.result;
 }
 
-/// What is left of each of [files], which are read as they become ready.
-/// Closes them.
-List<(Bytes, int)> readAll(List<int> files) {
-  final all = [for (final file in files) _Contents(file, 4096)];
-  final open = [...all];
+/// What is left of [first] and of [second], which are read as they become
+/// ready. Closes them.
+((Bytes, int), (Bytes, int)) readBoth(int first, int second) {
+  final (one, other) = (_Contents(first, 4096), _Contents(second, 4096));
+  final open = [one, other];
   while (open.isNotEmpty) {
     final entries = Bytes(8 * open.length);
     for (final (i, contents) in open.indexed) {
@@ -194,7 +194,7 @@ List<(Bytes, int)> readAll(List<int> files) {
       closeFile(open.removeAt(i)._file);
     }
   }
-  return [for (final contents in all) contents.result];
+  return (one.result, other.result);
 }
 
 /// What was read of a file so far.

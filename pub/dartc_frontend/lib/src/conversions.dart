@@ -346,6 +346,7 @@ extension on _Builder {
     if (from == _Value.managed || to == null || to == _Value.managed) {
       return true;
     }
+    if (from is _Record && to is _Record) return from.shape == to.shape;
     int family(_Kind kind) => switch (kind) {
       _Instances() => 0,
       _Value.string || _Value.optionalString => 1,

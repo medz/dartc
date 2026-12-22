@@ -159,8 +159,11 @@ final class _WhenComplete<T>(
   @override
   FutureOr<T> _handle(_Future<Object?> source) {
     final result = _zone.run<Object?>(_action);
-    if (result is! Future<Object?>) return source as FutureOr<T>;
-    return result.then((_) => source as FutureOr<T>) as FutureOr<T>;
+    final own = source as _Future<T>;
+    if (result is! Future<Object?>) return own as FutureOr<T>;
+    final waited = _Future<T>();
+    _watch(result, (_) => _tell(waited.._copy(own)), waited._fail);
+    return waited as FutureOr<T>;
   }
 }
 

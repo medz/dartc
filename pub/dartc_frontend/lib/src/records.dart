@@ -137,9 +137,13 @@ extension on _Builder {
       return _hasType(value, typeArguments.single);
     }
     if (type is! RecordType || !_hasShape(kind, type)) return _literal(0);
-    return _fieldTypes(type).indexed
-        .map((f) => _hasType(_fieldOf(value, f.$1), f.$2))
-        .reduce((a, b) => _define(IntAnd(a, b)));
+    ValueId? all;
+    for (final (i, own) in _fieldTypes(type).indexed) {
+      final test = _hasType(_fieldOf(value, i), own);
+      if (_answerOf(test) == false) return _literal(0);
+      all = all == null ? test : _define(IntAnd(all, test));
+    }
+    return all ?? _literal(1);
   }
 
   /// Two records are equal if they have the same shape and equal fields.

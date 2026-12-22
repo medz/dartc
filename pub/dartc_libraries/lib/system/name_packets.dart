@@ -225,32 +225,31 @@ final class _PacketQuery(
 
   /// The message that asks for [name], or null if it is no name.
   Bytes? _writeQuestion(String name) {
-    final parts = name.split('.');
-    final encoded = [for (final part in parts) toCString(part)];
-    // Each part has its length in front, and the zero at its end is left out.
-    final size = encoded.fold(1, (sum, part) => sum + part.length);
+    final text = toCString(name);
+    final end = _header + text.length;
+    // Each part has its length in front, where the text has a dot before all
+    // but the first.
     const most = 255;
-    if (size > most) return null;
-    final question = Bytes(_header + size + 4);
+    if (text.length + 1 > most) return null;
+    final question = Bytes(end + 5)..copy(_header + 1, text, 0, text.length);
     fillRandom(_identity);
     question
       ..copy(0, _identity, 0, 2)
       // Let the server ask others.
       ..set8(2, 1)
       ..set8(5, 1);
-    var at = _header;
-    for (final part in encoded) {
-      final length = part.length - 1;
+    var start = _header;
+    for (var at = start + 1; at <= end; at++) {
+      if (at < end && question.getUint8(at) != 0x2e) continue;
+      final length = at - start - 1;
       if (length == 0 || length > 63) return null;
-      question
-        ..set8(at, length)
-        ..copy(at + 1, part, 0, length);
-      at += 1 + length;
+      question.set8(start, length);
+      start = at;
     }
     const internet = 1;
     return question
-      ..set8(at + 2, _type)
-      ..set8(at + 4, internet);
+      ..set8(end + 2, _type)
+      ..set8(end + 4, internet);
   }
 
   final _identity = Bytes(2);

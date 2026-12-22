@@ -283,12 +283,7 @@ final class _Lookup(final String _host, final InternetAddressType _type) {
   List<NameQuery> queries = const [];
 
   List<InternetAddress> get result {
-    final all = [
-      ..._known,
-      for (final query in queries)
-        for (final bytes in query.addresses)
-          SocketAddress(bytes.length == 4 ? .ipv4 : .ipv6, bytes, 0),
-    ];
+    final all = [..._known, for (final query in queries) ...query.addresses];
     final addresses = [
       for (final address in all)
         if (_type == .any || _type == ._of(address.family))

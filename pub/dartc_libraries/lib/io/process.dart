@@ -161,7 +161,7 @@ abstract interface class Process() {
     );
     final (input, output, error) = started.files!;
     closeFile(input);
-    final [outputBytes, errorBytes] = readAll([output, error]);
+    final (outputBytes, errorBytes) = readBoth(output, error);
     final status = waitForProcess(started.pid);
     return ProcessResult(
       started.pid,

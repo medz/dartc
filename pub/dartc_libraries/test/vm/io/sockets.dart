@@ -139,7 +139,7 @@ Future<void> names() async {
   }
 
   final one = await ask('one.test', system.NameRecord.ipv4);
-  assert(one.addresses.single.getUint8(0) == 10 && one.failure == null);
+  assert(one.addresses.single.address.getUint8(0) == 10 && one.failure == null);
   final many = await ask('many.test', system.NameRecord.ipv4);
   assert(many.addresses.length == 40);
   final far = await ask('1.0.0.10.in-addr.arpa', system.NameRecord.pointer);

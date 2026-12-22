@@ -57,24 +57,26 @@ final class ProcessStart._(
     required bool isDetached,
   }) {
     final texts = [
-      toCString(program),
-      for (final argument in arguments) toCString(argument),
-      for (final MapEntry(:key, :value) in environment.entries)
-        toCString('$key=$value'),
-      if (directory != null) toCString(directory),
+      program,
+      ...arguments,
+      for (final MapEntry(:key, :value) in environment.entries) '$key=$value',
+      ?directory,
     ];
+    if (texts.where((text) => text.contains('\x00')).firstOrNull
+        case final text?) {
+      throw ArgumentError.value(text, 'text', 'Contains a zero');
+    }
+    final encoded = utf8.encode(texts.map((text) => '$text\x00').join());
     // The first argument is the name of the program itself.
     final tables = (texts.length + 3) * 8;
-    final bytes = Bytes(
-      tables + texts.fold(0, (size, text) => size + text.length),
-    );
-    final places = <int>[];
-    var at = tables;
-    for (final text in texts) {
-      places.add(at);
-      bytes.copy(at, text, 0, text.length);
-      at += text.length;
-    }
+    final bytes = Bytes(tables + encoded.length)
+      ..copy(tables, bytesOf(encoded), 0, encoded.length);
+    // Where each text starts, and the end.
+    final places = [
+      tables,
+      for (final (i, byte) in encoded.indexed)
+        if (byte == 0) tables + i + 1,
+    ];
     // Offsets until [_relocate] knows the address of the block.
     final start = arguments.length + 1;
     final environmentAt = (start + 1) * 8;
@@ -87,7 +89,7 @@ final class ProcessStart._(
     return ._(
       bytes,
       places.first,
-      directory == null ? -1 : places.last,
+      directory == null ? -1 : places[texts.length - 1],
       0,
       environmentAt,
       files: files,

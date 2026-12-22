@@ -258,7 +258,9 @@ extension on _Builder {
     if (m.refuted == .throws) {
       return _refined(_checked(type, value, source: from), type);
     }
-    if (element.library.typeSystem.isSubtypeOf(from, type)) return value;
+    if (element.library.typeSystem.isSubtypeOf(from, type)) {
+      return _refined(value, from);
+    }
     _pass(m, _hasType(value, type));
     return _refined(value, type);
   }

@@ -88,7 +88,9 @@ abstract interface class Future<T> {
       if (!iterator.moveNext()) return false as FutureOr<bool>;
       final result = action(iterator.current) as Object?;
       if (result is! Future) return true as FutureOr<bool>;
-      return result.then<bool>((_) => true as FutureOr<bool>) as FutureOr<bool>;
+      final goesOn = _Future<bool>();
+      _watch<Object?>(result, (_) => goesOn._finish(true), goesOn._fail);
+      return goesOn as FutureOr<bool>;
     });
   }
 

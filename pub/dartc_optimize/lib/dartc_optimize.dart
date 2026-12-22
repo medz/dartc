@@ -434,8 +434,10 @@ void forwardVoidExits(
 MirFunction _shareFailures(MirFunction body, Declaration service) {
   final seen = <(String, CallSignature), BlockId>{};
   final shared = <BlockId, BlockId>{};
+  final caught = _caughtTargets(body.blocks);
   for (final b in body.blocks.reversed) {
     if (b.parameters.isNotEmpty ||
+        caught.contains(b.id) ||
         b.definitions.length != 2 ||
         !_voidExit(b, service)) {
       continue;

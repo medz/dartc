@@ -20,7 +20,7 @@ abstract class NameQuery._() {
   factory toServers(List<SocketAddress> servers, String name, int type) =>
       _PacketQuery(_Resolution(servers), name, type);
 
-  final addresses = <Bytes>[];
+  final addresses = <SocketAddress>[];
   String? name;
 
   /// Why there is no answer.
@@ -44,7 +44,13 @@ abstract class NameQuery._() {
     if (type == NameRecord.pointer) {
       name = _readName(bytes, at)?.$1;
     } else {
-      addresses.add(Bytes(length)..copy(0, bytes, at, length));
+      addresses.add(
+        SocketAddress(
+          type == NameRecord.ipv4 ? .ipv4 : .ipv6,
+          Bytes(length)..copy(0, bytes, at, length),
+          0,
+        ),
+      );
     }
   }
 
