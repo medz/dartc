@@ -150,10 +150,12 @@ ValueId _string(WordBlock b, ValueId tag, ValueId size) => b.add(
 
 /// Copies all of a String into a String being built, from byte `at` on.
 /// Only a narrow String can go into a wide one with a different width.
+/// Returns how many bytes it wrote.
 LirFunction copyStringService(GeneralTags tags) {
   final f = WordBuilder(copyString);
   final entry = f.block(3), same = f.block(), widen = f.block();
-  final loop = f.block(1), unit = f.block(), done = f.block();
+  final loop = f.block(1), unit = f.block(), widened = f.block();
+  final done = f.block(1);
   final [to, at, from] = entry.parameters;
   final wide = entry.add(
     EqualI64(entry.add(LoadWord(to, .word32)), entry.number(tags.wide)),
@@ -169,18 +171,98 @@ LirFunction copyStringService(GeneralTags tags) {
     widen.edge(),
     same.edge(),
   );
-  final large = _copyShort(f, same, start, source, size, done);
+  final large = _copyShort(f, same, start, source, size, done.edge([size]));
   large.add(CallDirect(_memcpy, [start, source, size]));
-  large.end = Jump(done.edge());
+  large.end = Jump(done.edge([size]));
   widen.end = Jump(loop.edge([widen.number(0)]));
   final i = loop.parameters.single;
-  loop.end = Branch(loop.add(SignedLessI64(i, size)), unit.edge(), done.edge());
+  loop.end = Branch(
+    loop.add(SignedLessI64(i, size)),
+    unit.edge(),
+    widened.edge(),
+  );
+  widened.end = Jump(done.edge([widened.add(AddI64(size, size))]));
   final byte = unit.add(LoadWord(unit.add(AddI64(source, i)), .byte));
   final target = unit.add(AddI64(start, unit.add(AddI64(i, i))));
   unit.add(StoreWord(target, byte, .half));
   unit.end = Jump(loop.edge([unit.offset(i, 1)]));
-  done.end = Return(done.number(0));
+  done.end = Return(done.parameters.single);
   return f.finish(signature: stringSignatures[copyString]!);
+}
+
+/// The text of `count` Strings, whose addresses are in the words at `parts`.
+/// The caller keeps them alive. The result is wide if any of them is.
+LirFunction joinStringsService(GeneralTags tags) {
+  final f = WordBuilder(joinStrings), entry = f.block(2);
+  final measure = f.block(3), add = f.block(), measured = f.block();
+  final copy = f.block(2), done = f.block();
+  final [parts, count] = entry.parameters;
+  final zero = entry.number(0);
+  final end = entry.advance(parts, count, 8);
+  entry.end = Jump(measure.edge([parts, zero, zero]));
+
+  final [at, units, wide] = measure.parameters;
+  measure.end = Branch(
+    measure.add(EqualI64(at, end)),
+    measured.edge(),
+    add.edge(),
+  );
+  final part = add.read(at, 0);
+  final isWide = add.add(
+    EqualI64(add.add(LoadWord(part, .word32)), add.number(tags.wide)),
+  );
+  final length = add.add(
+    ShiftRightByI64(
+      add.add(LoadWord(part, .word, _size)),
+      isWide,
+      signed: false,
+    ),
+  );
+  add.end = Jump(
+    measure.edge([
+      add.offset(at, 8),
+      add.add(AddI64(units, length)),
+      add.add(OrI64(wide, isWide)),
+    ]),
+  );
+
+  final tag = measured.add(
+    SelectI64(wide, measured.number(tags.wide), measured.number(tags.narrow)),
+  );
+  final size = measured.add(ShiftLeftI64(units, wide));
+  final text = _string(measured, tag, size);
+  measured.end = Jump(copy.edge([parts, measured.offset(text, _units)]));
+  final [from, to] = copy.parameters;
+  final source = copy.read(from, 0);
+  final narrow = f.block(), widen = f.block(), copied = f.block(1);
+  copy.end = Branch(wide, widen.edge(), narrow.edge());
+  final bytes = narrow.add(LoadWord(source, .word, _size));
+  final large = _copyShort(
+    f,
+    narrow,
+    to,
+    narrow.offset(source, _units),
+    bytes,
+    copied.edge([bytes]),
+  );
+  large.add(CallDirect(_memcpy, [to, large.offset(source, _units), bytes]));
+  large.end = Jump(copied.edge([bytes]));
+  final written = widen.add(
+    CallDirect(copyString, [
+      text,
+      widen.add(SubI64(to, widen.offset(text, _units))),
+      source,
+    ], signature: stringSignatures[copyString]!),
+  );
+  widen.end = Jump(copied.edge([written]));
+  final next = copied.offset(from, 8);
+  copied.end = Branch(
+    copied.add(EqualI64(next, end)),
+    done.edge(),
+    copy.edge([next, copied.add(AddI64(to, copied.parameters.single))]),
+  );
+  done.end = Return(text);
+  return f.finish(signature: stringSignatures[joinStrings]!);
 }
 
 /// Copies at most 16 bytes without a call, and goes on in the block that it
@@ -192,7 +274,7 @@ WordBlock _copyShort(
   ValueId to,
   ValueId from,
   ValueId size,
-  WordBlock done,
+  Edge done,
 ) {
   final large = f.block();
   var next = f.block();
@@ -226,10 +308,10 @@ WordBlock _copyShort(
     }
     fits.add(StoreWord(to, first, width));
     fits.add(StoreWord(fits.add(AddI64(to, last)), second, width));
-    fits.end = Jump(done.edge());
+    fits.end = Jump(done);
     next = below;
   }
-  next.end = Jump(done.edge());
+  next.end = Jump(done);
   return large;
 }
 

@@ -70,7 +70,9 @@ Iterable<LirFunction> _stringServices(
     yield floatingStringService(tags);
     yield floatingDigitsService();
   }
-  if (uses(copyString)) yield copyStringService(tags);
+  final joins = uses(joinStrings);
+  if (joins) yield joinStringsService(tags);
+  if (joins || uses(copyString)) yield copyStringService(tags);
   if (uses(stringUtf8)) yield stringUtf8Service(tags);
 }
 

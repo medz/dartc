@@ -26,6 +26,8 @@ void main(List<String> args) {
     final value = size * 1000003, digits = '$value';
     right += joined('$part, $value;$part', 0, part, digits);
     right += joined('水$part, $value;$part', 1, part, digits);
+    final wide = '水$part';
+    right += joined('$wide, $value;$wide', 0, wide, digits);
   }
   print(right);
   final low = -0x8000000000000000 + args.length;

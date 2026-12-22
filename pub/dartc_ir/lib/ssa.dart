@@ -302,6 +302,7 @@ const stringEquals = (library: 'dartc:runtime', name: 'stringEquals');
 const floatingString = (library: 'dartc:runtime', name: 'floatingString');
 const integerString = (library: 'dartc:runtime', name: 'integerString');
 const copyString = (library: 'dartc:runtime', name: 'copyString');
+const joinStrings = (library: 'dartc:runtime', name: 'joinStrings');
 const sliceString = (library: 'dartc:runtime', name: 'sliceString');
 const stringUtf8 = (library: 'dartc:runtime', name: 'stringUtf8');
 
@@ -312,6 +313,7 @@ const stringSignatures = {
   integerString: CallSignature(returnsReference: true),
   floatingString: CallSignature(returnsReference: true),
   copyString: CallSignature(references: {0, 2}),
+  joinStrings: CallSignature(returnsReference: true),
   sliceString: CallSignature(references: {0}, returnsReference: true),
   stringUtf8: CallSignature(references: {0}, returnsReference: true),
 };

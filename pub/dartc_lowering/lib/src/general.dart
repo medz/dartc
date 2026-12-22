@@ -231,51 +231,26 @@ extension on _Lowering {
     _ => null,
   };
 
-  /// Sum UTF-16 lengths, then convert offsets to bytes at the selected
-  /// width. Each part is still an owning reference across the allocation.
+  /// The widths of the parts select a call that finds them all, unless they are
+  /// known. Each part is an owning reference across the allocation.
   Null _join(ValueId id, JoinStrings op) {
     final pieces = op.values;
     final wide = pieces.any((v) => _strings[v]?.wide == true);
-    final tags = op.tags;
-    late final narrow = _number(tags.narrow);
-    final zero = _number(0);
-    ValueId? allNarrow;
-    ValueId units(ValueId part) {
-      final known = _strings[part];
-      if (known?.units case final n?) return _number(n);
-      final size = _add(LoadWord(part, .word, heapFormat.count));
-      if (known != null) return known.wide ? _down(size, 1) : size;
-      final small = _add(EqualI64(_add(LoadWord(part, .word32)), narrow));
-      if (!wide) {
-        final before = allNarrow;
-        allNarrow = before == null ? small : _add(AndI64(before, small));
-      }
-      return _add(SelectI64(small, size, _down(size, 1)));
+    if (!wide && pieces.any((v) => _strings[v] == null)) {
+      return _joinAny(id, pieces);
     }
-
     final starts = <ValueId>[];
-    var total = zero;
+    ValueId? total;
     for (final part in pieces) {
-      starts.add(total);
-      final count = units(part);
-      total = total == zero ? count : _add(AddI64(total, count));
+      starts.add(total ?? _number(0));
+      final count = _units(part, op.tags);
+      total = total == null ? count : _add(AddI64(total, count));
     }
-    final test = allNarrow;
-    ValueId select(ValueId a, ValueId b) => _add(SelectI64(test!, a, b));
-    ValueId bytes(ValueId n) {
-      if (n == zero || !wide && test == null) return n;
-      final twice = _add(AddI64(n, n));
-      return wide ? twice : select(n, twice);
-    }
-
-    final tag = wide
-        ? _number(tags.wide)
-        : test == null
-        ? narrow
-        : select(narrow, _number(tags.wide));
-    _definitions.add((id, _storage(allocateString, tag, bytes(total))));
+    ValueId bytes(ValueId n) => wide ? _add(AddI64(n, n)) : n;
+    final tag = _number(wide ? op.tags.wide : op.tags.narrow);
+    _definitions.add((id, _storage(allocateString, tag, bytes(total!))));
     for (final (i, part) in pieces.indexed) {
-      if (_shortUnits(part) case final text? when !wide && test == null) {
+      if (_shortUnits(part) case final text? when !wide) {
         final at = _add(AddI64(_payload(id), starts[i]));
         _literalBytes(at, text);
         continue;
@@ -287,6 +262,36 @@ extension on _Lowering {
           part,
         ], signature: stringSignatures[copyString]!),
       );
+    }
+  }
+
+  ValueId _units(ValueId part, GeneralTags tags) {
+    final known = _strings[part];
+    if (known?.units case final n?) return _number(n);
+    final size = _add(LoadWord(part, .word, heapFormat.count));
+    if (known != null) return known.wide ? _down(size, 1) : size;
+    final tag = _add(LoadWord(part, heapFormat.tagWidth));
+    final narrow = _add(EqualI64(tag, _number(tags.narrow)));
+    return _add(SelectI64(narrow, size, _down(size, 1)));
+  }
+
+  Null _joinAny(ValueId id, List<ValueId> pieces) {
+    final bytes = 8 * pieces.length;
+    final area = _add(StackArguments(outgoing: bytes + 15 & -16));
+    for (final (i, part) in pieces.indexed) {
+      _add(StoreWord(area, part, .word, 8 * i));
+    }
+    _definitions.add((
+      id,
+      CallDirect(
+        joinStrings,
+        [area, _number(pieces.length)],
+        signature: stringSignatures[joinStrings]!,
+        collects: true,
+      ),
+    ));
+    for (final part in pieces) {
+      if (_sources[part] is! ConstantReference) _add(RetainReference(part));
     }
   }
 }
