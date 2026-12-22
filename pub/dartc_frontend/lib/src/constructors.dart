@@ -82,9 +82,12 @@ extension on _Builder {
   _Typed _instantiate(_Routine target, List<_Typed> args) {
     final c = target.element as ConstructorElement;
     if (c.isFactory) return _staticCall(target, args);
-    final type = target.returnType;
-    if (type is InterfaceType && type.isDartCoreObject)
-      return _newObject(objects.at(type), const {});
+    if (c.enclosingElement case ClassElement(isDartCoreObject: true)) {
+      return _newObject(
+        objects.at(target.returnType as InterfaceType),
+        const {},
+      );
+    }
     return sources._isPlain(c)
         ? _createObject(target, args)
         : _staticCall(target, args);

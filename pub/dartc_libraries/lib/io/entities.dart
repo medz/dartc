@@ -206,8 +206,9 @@ abstract class FileSystemEntity() {
       return end;
     }
 
+    if (path.isEmpty) return '.';
     final last = path.lastIndexOf('/', trim(path.length) - 1);
-    if (last < 0 || path.isEmpty) return '.';
+    if (last < 0) return '.';
     return path.substring(0, last == 0 ? 1 : trim(last));
   }
 
