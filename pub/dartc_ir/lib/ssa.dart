@@ -14,7 +14,8 @@ extension type const BlockId(int index) {}
 
 /// Logical register classes for a call. Dart signatures also describe
 /// records and managed roots. A C prototype supplies the result lanes
-/// or an indirect result. The ISA assigns physical registers.
+/// or an indirect result. The ISA assigns physical registers, and words of
+/// the caller's outgoing area to what they cannot hold.
 final class const CallSignature({
   final Set<int> doubles = const {},
   final bool returnsDouble = false,
@@ -24,9 +25,7 @@ final class const CallSignature({
   final bool returnsReference = false,
   final bool indirectResult = false,
   final List<bool> resultBanks = const [],
-  final int resultStride = 8,
 }) {
-  bool get usesResultArea => recordResult != 0 || indirectResult;
   bool get carriesRecords => recordResult != 0 || recordParameters.isNotEmpty;
 }
 
@@ -454,7 +453,6 @@ final class const ForeignPrototype(
       returnsDouble: result.banks.firstOrNull ?? false,
       indirectResult: result.indirect,
       resultBanks: composite ? result.banks : const [],
-      resultStride: result.stride,
     );
   }
 }

@@ -263,7 +263,7 @@ final class _Codegen(
       );
       for (final id in _calleesFirst(bodies, roots)) {
         final body = bodies[id]!;
-        final next = inliner.inline(body, maxValues: _maxMirValues);
+        final next = inliner.inline(body, maxValues: _maxInlined);
         if (!identical(next, body)) {
           _verifyMir(next, .libraryOptimization, closed: true);
         }
@@ -284,7 +284,7 @@ final class _Codegen(
     prune();
     if (!simplifies) return;
     final folded = LeafInliner(bodies)
-        .inlineDifferences(maxValues: _maxMirValues);
+        .inlineDifferences(maxValues: _maxInlined);
     if (folded.isEmpty) return;
     _verifyPrepared(folded.values);
     bodies.addAll(folded);

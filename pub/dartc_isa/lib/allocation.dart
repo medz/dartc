@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_object/dartc_object.dart' show FrameExit, Safepoint;
@@ -6,6 +8,7 @@ part 'frame_bounds.dart';
 part 'loop_order.dart';
 part 'products.dart';
 part 'updates.dart';
+part 'uses.dart';
 part 'registers.dart';
 
 /// Where each value of [function] is kept. Constants are made where they are
@@ -48,8 +51,24 @@ base class RegisterAllocation(
     );
   }
 
-  /// Calls that can return directly in the caller's result register.
+  /// Calls that can return directly where the caller returns.
   final tailCalls = <ValueId>{};
+
+  /// Where the parameters arrive.
+  late final List<Location> incoming = [
+    for (final at in registers.arguments(
+      function.parameters.length,
+      function.signature,
+    ))
+      at.received,
+  ];
+
+  /// The results after the first that each call's lanes read, by index.
+  final _lanes = <ValueId, Map<int, ValueId>>{};
+
+  /// The value that holds result [index] of [call], if one does.
+  ValueId? laneOf(ValueId call, int index) =>
+      index == 0 ? call : _lanes[call]?[index];
 
   /// Values that hold a heap reference or null.
   final references = <ValueId>{};
@@ -67,6 +86,8 @@ base class RegisterAllocation(
   bool get needsFrame =>
       calls ||
       _addressesFrame ||
+      // Forming an address beyond this takes the link register on ARM64.
+      incoming.length > 4096 ||
       saved.isNotEmpty ||
       slots != 0 ||
       bufferBytes != 0;
@@ -192,11 +213,13 @@ base class RegisterAllocation(
 
   /// Whether this definition needs its operands here. Calls, writes and
   /// explicit keeps matter even when their result is unused. Constants
-  /// and folded comparisons are evaluated at their uses.
+  /// and folded comparisons are evaluated at their uses. A lane has its
+  /// value since the call.
   bool needed(ValueId id, WordOp op) =>
       op.effects.result == .none ||
       op.effects.writes.isNotEmpty ||
       uses(id) != 0 &&
+          op is! ResultLane &&
           !constants.containsKey(id) &&
           !comparisons.containsKey(id) &&
           (op is! DataAddress || !displacements.containsKey(id));
@@ -208,87 +231,6 @@ base class RegisterAllocation(
       return [..._read(left), ..._read(right)];
     }
     return [value];
-  }
-
-  void _count(bool immediateCopies) {
-    void use(ValueId value) => _uses[value] = uses(value) + 1;
-    final tests = <ValueId, int>{};
-    late final floating = <ValueId, int>{};
-    bool floatingOnly(ValueId id) =>
-        floating[id] == uses(id) && !references.contains(id);
-    void test(ValueId v) => tests[v] = (tests[v] ?? 0) + 1;
-    for (final block in function.blocks) {
-      if ((block.definitions.lastOrNull, block.end)
-          case (
-            (final id, CallDirect(:final signature)),
-            Return(:final value, rest: []),
-          )
-          when id == value &&
-              registers.result(signature) ==
-                  registers.result(function.signature)) {
-        tailCalls.add(id);
-      }
-      for (final (id, operation) in block.definitions) {
-        if (_producesDouble(operation)) doubles.add(id);
-        if (operation is FrameAddress) _addressesFrame = true;
-        if (operation is StackArguments && operation.outgoing > outgoingBytes) {
-          outgoingBytes = operation.outgoing;
-        }
-        if (operation is SelectI64) test(operation.condition);
-        final fp = _readsDoubles(operation);
-        for (final v in operation.inputs) {
-          use(v);
-          if (fp) floating[v] = (floating[v] ?? 0) + 1;
-        }
-      }
-      switch (block.end) {
-        case Return(:final inputs):
-          inputs.forEach(use);
-        case Branch(:final condition):
-          test(condition);
-          use(condition);
-        case Jump() || Catch():
-          break;
-      }
-      for (final edge in block.end.edges) {
-        edge.arguments.forEach(use);
-      }
-    }
-    // A sign test needs only the original word. Keep that word live in
-    // place of a boolean when every observer can test its sign directly.
-    for (final block in function.blocks) {
-      // Internal values used only by scalar arithmetic can stay in
-      // floating registers. Entry parameters must retain their ABI.
-      if (doubles.isNotEmpty && block != function.blocks.first) {
-        for (final p in block.parameters) {
-          if (floatingOnly(p)) doubles.add(p);
-        }
-      }
-      final tested = {
-        for (final (_, operation) in block.definitions)
-          if (operation case SelectI64(:final condition)) condition,
-        if (block.end case Branch(:final condition)) condition,
-      };
-      for (final (id, operation) in block.definitions) {
-        if (operation case ConstI64(:final bits)) constants[id] = bits;
-        if (operation is CopyI64) {
-          if (floatingOnly(id)) doubles.add(id);
-          // Some targets can store a literal directly or synthesize a
-          // single-bit mask with the index alone.
-          if (constants[operation.value] case final bits?
-              when immediateCopies) {
-            constants[id] = bits;
-          }
-        }
-        if (operation is CompareI64 &&
-            (uses(id) == 1 && tested.contains(id) ||
-                operation is SignedLessI64 &&
-                    constants[operation.right] == 0 &&
-                    tests[id] == uses(id))) {
-          comparisons[id] = operation;
-        }
-      }
-    }
   }
 
   void _extend(ValueId value, int position) {
@@ -318,12 +260,15 @@ base class RegisterAllocation(
     for (final block in function.blocks) {
       final reads = _lastRead[block.id] = {};
       _start[block.id] = position++;
+      var returned = 0;
       for (final parameter in block.parameters) {
         _origin[parameter] = block.id;
         if (uses(parameter) > 0) _extend(parameter, _start[block.id]!);
       }
       for (final (i, (id, operation)) in block.definitions.indexed) {
         _origin[id] = block.id;
+        if (operation is CallOp) returned = position + 1;
+        if (operation is ResultLane && uses(id) != 0) _extend(id, returned);
         if (operation is CallOp && !tailCalls.contains(id)) {
           _calls.add(id);
           if (operation case CallDirect(collects: true, :final capture)) {
@@ -393,11 +338,8 @@ base class RegisterAllocation(
   /// Propagate ABI preferences to incoming arguments. A back edge can
   /// also give a loop parameter its register, saving a move per iteration.
   void _hint() {
-    for (final (parameter, register) in registers.arguments(
-      function.parameters,
-      function.signature,
-    )) {
-      _hints[parameter] = register;
+    for (final (i, at) in incoming.indexed) {
+      if (at.isRegister) _hints[function.parameters[i]] = at.register;
     }
     for (final block in function.blocks) {
       if (registers.memoryArithmetic) _memoryOperands(block.definitions);
@@ -408,23 +350,22 @@ base class RegisterAllocation(
         if (operation
             case CallDirect(:final arguments, :final signature) ||
                 CallAddress(:final arguments, abi: final signature?)) {
-          _hints[id] = registers.result(signature);
-          for (final (argument, register) in registers.arguments(
-            arguments,
-            signature,
-          )) {
-            _hints.putIfAbsent(argument, () => register);
+          for (final (i, at) in registers.results(signature).indexed) {
+            if (laneOf(id, i) case final lane? when at.isRegister) {
+              _hints[lane] = at.register;
+            }
+          }
+          for (final (i, at)
+              in registers.arguments(arguments.length, signature).indexed) {
+            if (at.isRegister) {
+              _hints.putIfAbsent(arguments[i], () => at.register);
+            }
           }
         }
       }
-      if (block.end case Return(:final value, :final rest)) {
-        if (rest.isEmpty) {
-          _hints[value] = registers.result(function.signature);
-        } else {
-          final results = registers.results(function.signature);
-          for (final (i, v) in block.end.inputs.indexed) {
-            _hints[v] = results[i];
-          }
+      if (block.end case Return(:final inputs)) {
+        for (final (i, at) in registers.results(function.signature).indexed) {
+          if (at.isRegister) _hints[inputs[i]] = at.register;
         }
       }
     }
@@ -453,6 +394,17 @@ base class RegisterAllocation(
         }
       }
     }
+  }
+
+  /// Where [value] is without a register. A word that came on the stack can
+  /// stay there. A stack map names references only below the frame record.
+  Location _memoryFor(ValueId value, List<ValueId> active) {
+    final i = references.contains(value)
+        ? -1
+        : function.parameters.indexOf(value);
+    return i >= 0 && !incoming[i].isRegister
+        ? incoming[i]
+        : .inSlot(_slotFor(value, active));
   }
 
   /// A slot no value in [active] holds: preferably one a value passed to or
@@ -489,20 +441,15 @@ base class RegisterAllocation(
     final taken = register(last);
     if (holders.any((o) => o != last && register(o) == taken)) return null;
     final (start, end) = _intervals[last]!;
-    locations[last] = .inSlot(
-      _slotFor(last, [
-        for (final MapEntry(key: other, value: (s, e)) in _intervals.entries)
-          if (other != last && s <= end && start <= e) other,
-      ]),
-    );
+    locations[last] = _memoryFor(last, [
+      for (final MapEntry(key: other, value: (s, e)) in _intervals.entries)
+        if (other != last && s <= end && start <= e) other,
+    ]);
     return taken;
   }
 
   /// The slot [value] lives in, if any.
-  int? _slotOf(ValueId value) => switch (locations[value]) {
-    final at? when !at.isRegister => at.slot,
-    _ => null,
-  };
+  int? _slotOf(ValueId value) => locations[value]?.slot;
 
   /// Gives each live value a register for its whole interval, or a slot.
   /// Values live across a call can use preserved registers unless their
@@ -573,7 +520,7 @@ base class RegisterAllocation(
             active.where(holds),
           );
       if (register == null) {
-        locations[value] = .inSlot(_slotFor(value, active));
+        locations[value] = _memoryFor(value, active);
       } else {
         locations[value] = .inRegister(register);
         if (preserved.contains(register) && !saved.contains(register)) {

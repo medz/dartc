@@ -23,7 +23,7 @@ extension _BindingPlan on ObjectPlan {
       _mir.callbackCount == 0 ? reached : scopeCallbacks(root, reached),
     );
     final products = LeafInliner(scopes)
-        .inlineProducts(root, maxValues: _maxMirValues);
+        .inlineProducts(root, maxValues: _maxInlined);
     for (final MapEntry(:key, :value) in products.entries) {
       if (!identical(value, reached[key])) {
         _code._verifyMir(value, .libraryOptimization, structured: true);
@@ -36,7 +36,7 @@ extension _BindingPlan on ObjectPlan {
     Map<Declaration, MirFunction> bodies,
   ) {
     final locals = LeafInliner(bodies).inlineMembers(
-      maxValues: _maxMirValues,
+      maxValues: _maxInlined,
       initialized: {
         for (final e in _mir.initializers.entries)
           if (e.value.constant != null) e.key,
@@ -45,7 +45,7 @@ extension _BindingPlan on ObjectPlan {
     final private = _mir.classTags.toSet();
     final captures = _mir.captureTags.toSet();
     locals.updateAll((id, body) {
-      final local = promoteCaptures(body, captures, maxValues: _maxMirValues);
+      final local = promoteCaptures(body, captures, maxValues: _maxInlined);
       final projected = _mir.generalTags == null
           ? local
           : projectGeneralWords(local, locals, (s) => _mir.constants[s]?.tag);
@@ -60,7 +60,7 @@ extension _BindingPlan on ObjectPlan {
       locals.updateAll((_, body) {
         var available = _frameStorage;
         final output = projectStringOutputs(
-          strings.borrowSlices(body, maxValues: _maxMirValues),
+          strings.borrowSlices(body, maxValues: _maxInlined),
           locals,
           reserve: (text) {
             final size = textFrameBytes(text);

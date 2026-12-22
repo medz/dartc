@@ -7,7 +7,10 @@ extension on FunctionEmitter {
   /// arguments where they arrive, and the entry's other successor follows
   /// the frame's setup. The block, the constant and that successor.
   ({BlockId exit, ValueId value, BlockId rest})? _earlyReturn() {
-    if (function.signature.resultBanks.length > 1) return null;
+    if (function.signature.resultBanks.length > 1 ||
+        _allocation.incoming.any((at) => !at.isRegister)) {
+      return null;
+    }
     if (!_framed && !_smallFrame) return null;
     final blocks = function.blocks, entry = blocks.first;
     final constants = _allocation.constants;
@@ -68,11 +71,8 @@ extension on FunctionEmitter {
   /// Branches to the early return on the arguments as they arrive.
   void _guard(Branch end, BlockId rest) {
     _incoming = {
-      for (final (parameter, register) in argumentRegisters(
-        function.parameters,
-        function.signature,
-      ))
-        parameter: .inRegister(register),
+      for (final (i, at) in _allocation.incoming.indexed)
+        function.parameters[i]: at,
     };
     _branch(end.condition, end.yes, end.no, rest);
     _incoming = null;

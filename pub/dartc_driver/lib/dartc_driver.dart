@@ -14,7 +14,6 @@ import 'package:dartc/compiler_api.dart'
     show CompileFailure, SourceProblem, Target;
 import 'package:dartc_aarch64/assembler.dart'
     show arm64Bank, arm64Throw, arm64Ticket;
-import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
@@ -77,9 +76,9 @@ part 'src/foreign.dart';
 part 'src/returns.dart';
 part 'src/codegen.dart';
 
-// Lowering can add a selection per block parameter, a conversion buffer or
-// one binding base per block accessing a variable.
-final _maxMirValues = maxValues ~/ 2;
+/// Passes that copy a body into another stop at this size. What the program
+/// itself writes has no limit.
+const _maxInlined = 2048;
 
 ({String path, int line, int column}) _position(AstNode node) {
   final unit = node.root as CompilationUnit;
@@ -132,16 +131,9 @@ final class ObjectPlan(
     );
   }
 
-  bool _fits(int count, CallSignature signature) =>
-      switch (_code.target.architecture) {
-        .arm64 => count <= maxParameters,
-        .x64 => x64.fitsRegisters(count, signature),
-      };
-
   Future<bool> _accept(
     Stream<MirFunction> functions, {
     Declaration? root,
-    Set<Declaration> exports = const {},
   }) async {
     var needsCount = false;
     await for (final candidate in functions) {
@@ -149,15 +141,6 @@ final class ObjectPlan(
       final body = _pruneIntegerBranches(candidate);
       if (!identical(body, candidate)) {
         _code._verifyMir(body, .bindingPruning, structured: true);
-      }
-      if (!exports.contains(body.declaration) &&
-          !_fits(body.parameters.length, body.signature)) {
-        _excluded[body.declaration] = 'a function with this many parameters';
-        continue;
-      }
-      if (body.valueLimit > _maxMirValues) {
-        _excluded[body.declaration] = 'a function of this size';
-        continue;
       }
       if (_mir.entry != null) {
         final use = listUse(body, _mir.listParameters);
@@ -335,14 +318,6 @@ final class ObjectPlan(
     if (missing != null) {
       throw _unbuilt(missing);
     }
-    for (final body in bodies.values) {
-      for (final id in body.callees.where(exports.containsKey)) {
-        final target = bodies[id]!;
-        if (!_fits(target.parameters.length, target.signature)) {
-          throw _at(id, 'calling an export with this many parameters');
-        }
-      }
-    }
   }
 
   /// Builds a native object from all that its C [entries] reach, or throws
@@ -356,10 +331,7 @@ final class ObjectPlan(
     List<CExport<Object?>> entries, {
     SsaObjectContract? contract,
   }) async {
-    await _accept(
-      _mir.library({for (final e in entries) e.element}),
-      exports: {for (final e in entries) declarationOf(e.element)},
-    );
+    await _accept(_mir.library({for (final e in entries) e.element}));
     if (entries.isEmpty) throw SsaRefusal('a library without C entries');
     final exports = <Declaration, String>{};
     final abis = <Declaration, ForeignPrototype>{};

@@ -43,13 +43,20 @@ extension on _Lowering {
     if (_area case final area? when area.target == call.target) {
       return _constructIn(id, call, area);
     }
-    final bytes = _frames?[call.target] ?? 8 * call.signature.recordResult;
-    return CallDirect(
+    final bytes = _frames?[call.target] ?? 0;
+    final arguments = _spread(call.arguments, call.signature);
+    final op = CallDirect(
       call.target,
-      bytes == 0 ? call.arguments : [...call.arguments, _add(_space(bytes))],
-      signature: call.signature,
+      bytes == 0 ? arguments : [...arguments, _add(_space(bytes))],
+      signature: _laneSignature(call.signature),
       collects: heapCalls.collecting.contains(call.target),
     );
+    if (call.signature.recordResult < 2) return op;
+    _definitions.add((id, op));
+    for (final (i, lane) in _fields(id).indexed.skip(1)) {
+      _definitions.add((lane, ResultLane(id, i)));
+    }
+    return null;
   }
 
   /// Takes the lock before anything reads heap state, then notes where

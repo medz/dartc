@@ -315,14 +315,19 @@ extension on _Lowering {
       _definitions.add((id, StackSpace(result.storage.bytes)));
       if (result.indirect) args.add(id);
     }
-    final op = CallAddress(
-      call.address,
-      args,
-      abi: abi.registers,
-      destination: aggregate && !result.indirect ? id : null,
-    );
+    final op = CallAddress(call.address, args, abi: abi.registers);
     if (aggregate) {
-      _add(op);
+      final first = _add(op);
+      final lanes = [
+        first,
+        for (var i = 1; i < result.banks.length; i++)
+          _add(ResultLane(first, i)),
+      ];
+      if (!result.indirect) {
+        for (final (i, lane) in lanes.indexed) {
+          _add(StoreWord(id, lane, _width(result.stride), i * result.stride));
+        }
+      }
       return null;
     }
     return result.storage.format == .none || result.storage.bytes == 8

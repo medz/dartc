@@ -6,14 +6,6 @@ import 'package:dartc_object/dartc_object.dart';
 
 import 'src/emitter.dart';
 
-/// The most parameters of a function here, which are those passed in
-/// registers.
-const maxParameters = 8;
-
-/// A scaled load or store can reach 4096 stack words. Each spilled value
-/// takes one slot and each distinct saved register needs at least one value.
-const maxValues = 4096;
-
 /// Compiles [function] to the code of [symbol], following the AArch64
 /// procedure call standard. It calls each function by the symbol [symbolOf]
 /// gives. With [lse], atomic increments use the architecture extension

@@ -65,10 +65,7 @@ extension ValueMoves on RegisterAllocation {
     int scratch,
   ) {
     final signature = site.abi ?? const CallSignature();
-    final moves = [
-      for (final (v, r) in registers.arguments(site.arguments, signature))
-        moveOf(v, .inRegister(r)),
-    ];
+    final moves = [...argumentMoves(site.arguments, signature)];
     final at = locations[site.address];
     if (at != null &&
         at.isRegister &&
@@ -80,17 +77,30 @@ extension ValueMoves on RegisterAllocation {
     return (target: scratch, moves: moves);
   }
 
-  List<Move> returnMoves(Return end) {
-    final signature = function.signature;
-    if (end.rest.isEmpty) {
-      return [moveOf(end.value, .inRegister(registers.result(signature)))];
-    }
-    final results = registers.results(signature);
-    return [
-      for (final (i, v) in end.inputs.indexed)
-        moveOf(v, .inRegister(results[i])),
-    ];
-  }
+  List<Move> argumentMoves(List<ValueId> values, CallSignature signature) => [
+    for (final (i, to) in registers.arguments(values.length, signature).indexed)
+      moveOf(values[i], to),
+  ];
+
+  /// Takes the parameters from where the caller put them.
+  List<Move> get entryMoves => [
+    for (final (i, from) in incoming.indexed)
+      if (locations[function.parameters[i]] case final to?)
+        (from: from, bits: null, to: to),
+  ];
+
+  /// Takes the results of [call], all at once, as each can be where another
+  /// one goes.
+  List<Move> resultMoves(ValueId call, CallSignature signature) => [
+    for (final (i, from) in registers.results(signature).indexed)
+      if (locations[laneOf(call, i)] case final to?)
+        (from: from, bits: null, to: to),
+  ];
+
+  List<Move> returnMoves(Return end) => [
+    for (final (i, to) in registers.results(function.signature).indexed)
+      moveOf(end.inputs[i], to.received),
+  ];
 
   /// The moves an edge needs: a value already where its parameter lives
   /// needs none, which lets the branch fall through to that block.

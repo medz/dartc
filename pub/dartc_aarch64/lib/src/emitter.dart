@@ -222,14 +222,7 @@ final class FunctionEmitter(
       }
     }
     _reserve(_outgoing);
-    _moveAll([
-      for (final (parameter, register) in argumentRegisters(
-        function.parameters,
-        function.signature,
-      ))
-        if (_allocation.locations[parameter] case final to?)
-          (from: .inRegister(register), bits: null, to: to),
-    ]);
+    _moveAll(_allocation.entryMoves);
   }
 
   // Touch pages in order so a large frame meets the guard page.
@@ -270,7 +263,26 @@ final class FunctionEmitter(
     }
   }
 
-  int _slot(Location at) => _outgoing ~/ 8 + _allocation.saved.length + at.slot;
+  int _slot(int slot) => _outgoing ~/ 8 + _allocation.saved.length + slot;
+
+  /// Loads or stores [register] at a place in memory. The return address is
+  /// saved in the frame of a function with that many words, so its register
+  /// forms the address.
+  void _transferWord(int register, Location at, {required bool load}) {
+    final (base, index) = switch (at.incomingWord) {
+      final word? when _framed => (frame, word + 2),
+      final word? => (sp, word),
+      null => (sp, at.outgoingWord ?? _slot(at.slot!)),
+    };
+    final access = load ? loadWord : store;
+    if (index < 4096) {
+      _words.add(access(register, base, index));
+    } else {
+      _words
+        ..add(addImmediate(link, base, index >> 9, shifted: true))
+        ..add(access(register, link, index & 511));
+    }
+  }
 
   late final _frame = ManagedFrame(
     _safepoints,
@@ -279,7 +291,7 @@ final class FunctionEmitter(
       for (final (i, reg) in _allocation.saved.indexed)
         if (reg < d0) reg: _extra - 8 * i,
     },
-    (slot) => recordOffset - 8 * _slot(.inSlot(slot)),
+    (slot) => recordOffset - 8 * _slot(slot),
   );
 
   /// After each call.
@@ -319,7 +331,7 @@ final class FunctionEmitter(
       if ((at.register < d0) == (scratch < d0)) return at.register;
       _words.add(move(scratch, at.register));
     } else {
-      _words.add(loadWord(scratch, sp, _slot(at)));
+      _transferWord(scratch, at, load: true);
     }
     return scratch;
   }
@@ -335,7 +347,7 @@ final class FunctionEmitter(
     final at = _allocation.locations[value];
     if (at == null) return;
     if (!at.isRegister) {
-      _words.add(store(register, sp, _slot(at)));
+      _transferWord(register, at, load: false);
     } else if (at.register != register) {
       _words.add(move(at.register, register));
     }
@@ -574,9 +586,9 @@ final class FunctionEmitter(
         case (final from?, true) when from.isRegister:
           _words.add(move(to.register, from.register));
         case (final from?, true):
-          _words.add(loadWord(to.register, sp, _slot(from)));
+          _transferWord(to.register, from, load: true);
         case (final from?, false):
-          _words.add(store(from.register, sp, _slot(to)));
+          _transferWord(from.register, to, load: false);
       }
     }
   }

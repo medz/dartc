@@ -250,8 +250,11 @@ final _bank = RegisterFile(
   doubles: [],
   preserved: [2, 3, 4],
   preservedDoubles: [],
-  arguments: (args, _) => args.indexed.map((e) => (e.$2, e.$1)),
-  result: (_) => 0,
+  wordArguments: [0, 1, 2, 3, 4],
+  floatingArguments: [],
+  resultArea: 4,
+  wordResults: [0],
+  floatingResults: [],
 );
 
 void _disjoint() {

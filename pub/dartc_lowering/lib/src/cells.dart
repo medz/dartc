@@ -23,26 +23,65 @@ extension on _Lowering {
     ),
   };
 
-  WordOp? _record(ValueId id, RecordOp op) => switch (op) {
-    ConstructRecord(:final fields) => _construct(id, fields),
-    ProjectRecord(:final record, :final index) => switch (_records[record]) {
-      final fields? => CopyI64(fields[index]),
-      null => LoadWord(record, .word, index * 8),
-    },
+  WordOp? _record(RecordOp op) => switch (op) {
+    ConstructRecord() => null,
+    ProjectRecord(:final record, :final index) => CopyI64(
+      _fields(record)[index],
+    ),
   };
 
-  Null _construct(ValueId id, List<ValueId> fields) {
-    _records[id] = fields;
-    if (_borrowed.contains(id)) {
-      _definitions.add((id, StackSpace(8 * fields.length)));
-      _writeFields(id, fields.length, fields.elementAt);
+  /// A record is the values of its fields everywhere. A use can come before
+  /// the definition in the order of the blocks.
+  List<ValueId> _fields(ValueId record) => _records.putIfAbsent(
+    record,
+    () => switch (_sources[record]) {
+      ConstructRecord(:final fields) => fields,
+      StaticCall(:final signature) => [
+        record,
+        for (var i = 1; i < signature.recordResult; i++) _fresh(),
+      ],
+      _ => [
+        for (
+          var i = 0;
+          i <
+              function.signature.recordParameters[function.parameters.indexOf(
+                record,
+              )]!;
+          i++
+        )
+          _fresh(),
+      ],
+    },
+  );
+
+  /// The [values] a call or the entry passes, with records as their fields.
+  List<ValueId> _spread(List<ValueId> values, CallSignature signature) => [
+    for (final (i, value) in values.indexed)
+      if (signature.recordParameters.containsKey(i))
+        ..._fields(value)
+      else
+        value,
+  ];
+}
+
+/// The signature that passes each field of a record on its own.
+CallSignature _laneSignature(CallSignature signature) {
+  if (!signature.carriesRecords) return signature;
+  int at(int parameter) {
+    var lane = parameter;
+    for (final MapEntry(key: i, value: width)
+        in signature.recordParameters.entries) {
+      if (i < parameter) lane += width - 1;
     }
-    return null;
+    return lane;
   }
 
-  void _writeFields(ValueId area, int width, ValueId Function(int) field) {
-    for (var i = 0; i < width; i++) {
-      _add(StoreWord(area, field(i), .word, 8 * i));
-    }
-  }
+  return CallSignature(
+    doubles: {for (final i in signature.doubles) at(i)},
+    returnsDouble: signature.returnsDouble,
+    recordParameters: signature.recordParameters,
+    references: {for (final i in signature.references) at(i)},
+    returnsReference: signature.returnsReference,
+    resultBanks: List.filled(signature.recordResult, false),
+  );
 }

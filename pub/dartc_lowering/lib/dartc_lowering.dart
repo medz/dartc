@@ -96,15 +96,10 @@ final class _Lowering(
   late final ValueId _temporary;
   late var _next = function.valueLimit;
   late final _frames = everyAllocation ? null : inputs?._destinations;
-  late final _result =
-      function.signature.recordResult != 0 ||
-          _frames?[function.declaration] != null
-      ? _fresh()
-      : null;
+  late final _result = _frames?[function.declaration] == null ? null : _fresh();
   var _consumed = 0;
   final _records = <ValueId, List<ValueId>>{};
   final _payloads = <ValueId, ValueId>{};
-  late final _borrowed = function.borrowedArguments.toSet();
   late final _sources = function.indexDefinitions();
 
   late final _sourceBlocks = function.indexBlocks();
@@ -205,7 +200,8 @@ final class _Lowering(
     return LirFunction(
       function.declaration,
       _adjacentLoads(_branchesOnComparisons(_carriedChoices())),
-      signature: entry?.prototype?.registers ?? function.signature,
+      signature:
+          entry?.prototype?.registers ?? _laneSignature(function.signature),
     );
   }
 
@@ -243,8 +239,8 @@ final class _Lowering(
     _coldSource = block.cold;
     _begin(
       block.id,
-      _result != null && block.id == function.blocks.first.id
-          ? [...block.parameters, _result]
+      block.id == function.blocks.first.id
+          ? [..._spread(block.parameters, function.signature), ?_result]
           : block.parameters,
     );
     _bindingBase = null;
@@ -313,15 +309,9 @@ final class _Lowering(
         end = _send(abi.result, end as Return);
       }
     }
-    if (_result case final result?
-        when end is Return && function.signature.recordResult != 0) {
-      final value = end.value, fields = _records[value];
-      _writeFields(
-        result,
-        function.signature.recordResult,
-        (i) => fields?[i] ?? _add(LoadWord(value, .word, 8 * i)),
-      );
-      end = Return(result);
+    if (end is Return && function.signature.recordResult != 0) {
+      final fields = _fields(end.value);
+      end = Return(fields.first, fields.sublist(1));
     }
     _end(end);
   }
@@ -353,7 +343,7 @@ final class _Lowering(
     ScalarOp() => _scalar(op),
     InstanceOp() => _instance(id, op),
     CellOp() => _cell(op),
-    RecordOp() => _record(id, op),
+    RecordOp() => _record(op),
     ByteListOp() => _byteOperation(id, op),
     ArrayOp() => _arrayOperation(id, op),
     GeneralOp() => _general(id, op),

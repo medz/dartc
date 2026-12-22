@@ -431,7 +431,7 @@ extension on _Emitter {
     } else {
       return false;
     }
-    if (!place.isRegister) _store(d, place.slot);
+    if (!place.isRegister) _store(d, place);
     return true;
   }
 

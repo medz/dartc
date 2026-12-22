@@ -11,6 +11,14 @@ void main() {
   setUpAll(setUpFixtures);
   for (final (name, bodies, answers) in [
     (
+      'arguments',
+      {'mixed', 'lanes', 'turned'},
+      [
+        '312\n43\n15.0\n9 10 1 2 3 4 5 6\n16\n',
+        '288\n45\n13.0\n9 9 10 1 2 3 4 5\n15\n',
+      ],
+    ),
+    (
       'roots',
       {'frame', 'field', 'captured', 'many', 'caught', 'make'},
       ['45\n45\n45\n210\n45\n', '55\n55\n55\n231\n55\n'],

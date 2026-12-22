@@ -270,10 +270,14 @@ by the preceding segment.
 The SSA driver follows the resolved call edges from the Dart entry or C
 exports before any optional optimization. Functions pass unboxed words in
 the C calling convention. AArch64 uses AAPCS64. Linux x64 uses System V AMD64,
-with six integer and eight floating-point argument registers. A record
-result uses a caller-supplied buffer in x8 on AArch64 or the first integer
-argument register on x64. A signature beyond the register subset is
-refused. Both compilers use the C headers from `dartc_ffi`.
+with six integer and eight floating-point argument registers. A record is
+passed as its fields. Its lanes come back in the argument registers on
+AArch64 and in seven integer and eight floating-point registers on x64, two
+of each as in C. Arguments and results that find no register use words that
+the caller keeps at the bottom of its frame. The callee takes an argument
+from there into a register or a slot of its own, so its stack map covers a
+reference that nothing else holds. Both compilers use the C headers from
+`dartc_ffi`.
 
 A command starts with its entry, a library with its C exports. Each
 requested specialization enters the queue once, so the output holds only
