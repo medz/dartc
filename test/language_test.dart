@@ -170,6 +170,17 @@ void main() {
         ));
       });
 
+      test('a program ends with the exit code that it set', () async {
+        final exe = await _built('exits', optimize);
+        for (final arguments in [
+          <String>[],
+          ['x', 'y'],
+        ]) {
+          final run = (await runTestProgram(exe, arguments: arguments))!;
+          expect(run.exitCode, arguments.length);
+        }
+      });
+
       test('an untyped catch gives the object thrown', () async {
         final exe = await _built('marker', optimize);
         expect(await runTestProgram(exe, arguments: ['x']), (

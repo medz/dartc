@@ -267,8 +267,13 @@ base class _Controller<T>(
   @override
   bool get hasListener => _subscription != null;
 
+  /// A listener that was resumed first gets the events that wait. More of them
+  /// still have to wait until [onResume].
   @override
-  bool get isPaused => _subscription?.isPaused ?? !_wasListened;
+  bool get isPaused => switch (_subscription) {
+    null => !_wasListened,
+    final own => own.isPaused || own._isSourcePaused,
+  };
 
   @override
   bool get _isAbandoned => _wasListened && _subscription == null;

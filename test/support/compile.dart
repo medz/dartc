@@ -113,11 +113,12 @@ final class Co19Compiler() {
   }
 }
 
-/// The path of a temporary executable holding [bytes].
+/// The path of a temporary executable holding [bytes]. co19 looks for a dot in
+/// the name of its script.
 String _written(Uint8List bytes) {
   final directory = Directory.systemTemp.createTempSync('dartc-test-');
   addTearDown(() => directory.deleteSync(recursive: true));
-  final executable = '${directory.path}/program';
+  final executable = '${directory.path}/program.exe';
   writeProgram(bytes, executable);
   return executable;
 }

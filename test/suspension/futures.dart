@@ -62,6 +62,20 @@ Future<(int, String)> rec() async {
 }
 
 Future<(int, String)> rec2() async => (1, 'r');
+
+/// An async function gives a future also if it is declared void.
+/// [Function execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12831-L12841)
+void unseen() async {
+  await null;
+  print('unseen');
+}
+
+Future<void> waits(Object? Function() f) async {
+  final given = f();
+  print(given is Future<void>);
+  await given;
+}
+
 void main() async {
   print('start');
   final h = half(4);
@@ -84,4 +98,6 @@ void main() async {
   }
   final f = [one(), one()];
   for (final x in f) print(await x);
+  await waits(unseen);
+  print('seen');
 }

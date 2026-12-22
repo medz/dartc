@@ -197,7 +197,7 @@ final class _Builder(
     _result =
         result ??
         (_isEntry
-            ? _Value.managed
+            ? _Value.integer
             : sources._lending.contains(origin)
             ? _Value.address
             : sources._resultOf(routine));
@@ -279,7 +279,7 @@ final class _Builder(
   }
 
   void _end(_Typed result) {
-    if (_isEntry) _runEvents();
+    if (_isEntry) result = _runEvents();
     _lastUses();
     if (_future case final future?) {
       _callOwn('_returned', [_futureType], [future, result]);

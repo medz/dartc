@@ -155,8 +155,8 @@ void _noticeCollections() {
 /// What the program ends with once nothing is left to do.
 var exitStatus = 0;
 
-/// Runs until nothing is left to do.
-void runEventLoop() {
+/// Runs until nothing is left to do, and gives [exitStatus].
+int runEventLoop() {
   runTasks();
   while (_alarms.isNotEmpty || (eventSource?.isActive ?? false)) {
     _ring();
@@ -172,6 +172,7 @@ void runEventLoop() {
       sleep(wait);
     }
   }
+  return exitStatus;
 }
 
 /// Rings the alarms that are due by now, but none that they set.

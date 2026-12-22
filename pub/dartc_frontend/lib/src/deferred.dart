@@ -76,7 +76,10 @@ extension on LibraryMir {
     final events = _declarations.standard
         .where((library) => library.getTopLevelFunction(_eventLoop) != null)
         .firstOrNull;
-    return [_origins.values.any((origin) => origin.$1.library == events)];
+    return [
+      _origins.values.any((origin) => origin.$1.library == events) ||
+          variables.values.any((v) => v._variable.library == events),
+    ];
   }).single;
 
   bool get _recordsThrows => _ask(() => [readsTraces]).single;

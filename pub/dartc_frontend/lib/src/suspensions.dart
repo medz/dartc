@@ -129,15 +129,15 @@ extension on _Builder {
     _define(Suspend(_literal(1), toOne: true));
   }
 
-  /// Runs what the program scheduled, if anything in it can.
-  void _runEvents() => _defer(
+  /// Runs what the program scheduled, if anything in it can. Gives the exit code
+  /// of the process.
+  _Typed _runEvents() => _defer(
     (library: 'dartc:runtime', name: 'runEvents'),
     const [],
-    _Value.nullValue,
-    (f, _) {
-      if (sources._schedules) f._callOwn(_eventLoop, const [], const []);
-      return f._null;
-    },
+    _Value.integer,
+    (f, _) => sources._schedules
+        ? f._callOwn(_eventLoop, const [], const [])
+        : f._number(0),
   );
 
   _Typed _callOwn(String name, List<DartType> types, List<_Typed> arguments) {
@@ -176,7 +176,7 @@ extension on _Builder {
       final kind = _declared(begin.element.formalParameters.single.type);
       final call = _activate(.body, id, values, kind as _Suspended);
       final future = _staticCall(begin, [call]);
-      _void ? _finishVoid() : _exit(_as(future, _result));
+      _isEntry ? _finishVoid() : _exit(_as(future, _result));
       return _finish(id);
     }
     final result = _declared(_futureType) ?? (throw const _OutsideSlice());
