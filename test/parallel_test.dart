@@ -219,6 +219,39 @@ void main() {
     }
   });
 
+  test('independent loops overlap between the effects of a library', () async {
+    // The loops contribute 1954913424 to each.
+    const sum = 1954913424;
+    for (final (options, serial) in policies) {
+      final program = await build(
+        'test/parallel/services.dart',
+        options: options,
+      );
+      for (final MapEntry(key: service, value: output) in {
+        'base': '$sum true true',
+        'bytes':
+            '[1, 2, 1, 2, 3, 4, 7, 8]\n'
+            '$sum [1, 2, 10, 11, 12, 13, 14, 15]',
+        'files': '$sum netwo 6\nclosed',
+        'text': '$sum a\u20ac\n1',
+        'json': '[0, a, 1, null] [1, {a: $sum}]\n4',
+        'weak': '$sum true kept',
+        'processes': '$sum sent 0',
+        'sockets': '$sum onetwo',
+        'changes': '$sum watched/new 0',
+        'compression': '$sum onetwo\ndamaged',
+        'tracing': '$sum [sum, error]',
+      }.entries) {
+        await observe(
+          program,
+          '$output\n',
+          args: [service, '24000000'],
+          serial: serial,
+        );
+      }
+    }
+  });
+
   test('every kind of counted loop runs on a worker', () async {
     for (final (options, serial) in policies) {
       final program = await build(
