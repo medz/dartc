@@ -32,7 +32,8 @@ Fragment _framed(String symbol, void Function(X64Assembler) body) {
 }
 
 /// Writes the text that a pointer in constant data names, and exits with a
-/// number from a table and one from zeroed storage.
+/// number that it gets through a table, if the storage that starts as zero
+/// has the length of the text.
 NativeObject _program() {
   const text = 'read through two pointers\n';
   return NativeObject(
@@ -56,6 +57,7 @@ NativeObject _program() {
           ..mov(_cx, _ax)
           ..load(_ax, const Memory.relative('zero', 8))
           ..binary(.add, _cx, _ax)
+          ..binaryImmediate(.sub, _cx, text.length)
           ..call('ExitProcess');
       }),
       Fragment.assembled(
@@ -185,9 +187,10 @@ void main() {
         linkPe(_program(), .x64, entry: 'main', namesFunctions: true).bytes,
       );
       final result = Process.runSync(file.path, const []);
-      expect(result.stderr, isEmpty);
-      expect(result.stdout, 'read through two pointers\n');
-      expect(result.exitCode, 7);
+      expect(
+        (result.exitCode, result.stdout, result.stderr),
+        (7, 'read through two pointers\n', ''),
+      );
     });
 
     test('a program loads a library and calls it', () {
