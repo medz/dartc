@@ -231,7 +231,7 @@ Fragment _compileService(
         final at = heapFormat.offsetOf(i);
         if (word.reference case final symbol?) {
           pointers[at] = symbol;
-          pending.add(symbol);
+          if (pool.containsKey(symbol)) pending.add(symbol);
         } else {
           object.setInt64(at, word.bits, .little);
         }

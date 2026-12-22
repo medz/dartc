@@ -46,10 +46,7 @@ bool _nestsWithoutLimit(Map<Declaration, MirFunction> bodies) {
   for (final body in bodies.values) {
     for (final block in body.blocks) {
       for (final (_, op) in block.definitions) {
-        if (op
-            case FunctionReference(:final target) || Activate(:final target)) {
-          entered.add(target);
-        }
+        if (op case FunctionOp(:final named)) entered.addAll(named);
         if (op.effects.calls && op.callees.isEmpty) {
           indirect.add(body.declaration);
         }

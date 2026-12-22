@@ -18,6 +18,7 @@ typedef _Entered = ({String? mutex, ValueId? cursor, ValueId? grant});
 extension on _Lowering {
   WordOp? _function(ValueId id, FunctionOp op) => switch (op) {
     FunctionReference(:final target) => DataAddress(symbol!(target)),
+    SelectedFunction() => _selected(op),
     CaughtObject() => LoadReference(_add(DataAddress(caughtObject))),
     FrameRecord() => FrameAddress(),
     FunctionNames() => DataAddress(functionNames),
@@ -25,6 +26,21 @@ extension on _Lowering {
     Invoke() => _invoke(id, op),
     Activate() || Suspend() => throw StateError('An unsplit activation: $op'),
   };
+
+  WordOp _selected(SelectedFunction op) {
+    final (from, words) = _distance(op.index);
+    return LoadWord(
+      _add(
+        SubProductI64(
+          _add(DataAddress(functions!(op.targets))),
+          from ?? _number(0),
+          _number(-8),
+        ),
+      ),
+      .word,
+      heapFormat.offsetOf(words),
+    );
+  }
 
   WordOp? _invoke(ValueId id, Invoke call) => _returned(
     id,

@@ -80,9 +80,11 @@ void verifyMir(
           signatures,
           closed,
         );
-      case FunctionReference(:final target):
-        if (closed && !signatures.containsKey(target)) {
-          verifier.fail('missing signature for ${target.name}', block, value);
+      case FunctionReference() || SelectedFunction():
+        for (final target in operation.callees) {
+          if (closed && !signatures.containsKey(target)) {
+            verifier.fail('missing signature for ${target.name}', block, value);
+          }
         }
       case ForeignCall(:final prototype, :final arguments):
         verifier.prototype(block, value, prototype, arguments.length);

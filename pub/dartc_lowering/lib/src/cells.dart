@@ -35,7 +35,7 @@ extension on _Lowering {
     record,
     () => switch (_sources[record]) {
       ConstructRecord(:final fields) => fields,
-      StaticCall(:final signature) => [
+      StaticCall(:final signature) || Invoke(:final signature) => [
         record,
         for (var i = 1; i < signature.resultLanes.length; i++) _fresh(),
       ],

@@ -154,15 +154,23 @@ extension on _Builder {
     if (kind is _Instances && kind.types.isNotEmpty) {
       return _sendLater(receiver, message, args, _declared(result), after);
     }
-    return _dispatch(
-      after == null ? receiver : _extending(receiver, after),
-      (c) => c.member(message, after: after) ?? (throw const _OutsideSlice()),
-      (member, self) {
-        _bounding(member.routine);
-        final value = _access(member, self, args);
-        return held == null ? value : _as(value, held);
-      },
-    );
+    final self = after == null ? receiver : _extending(receiver, after);
+    _Member lookup(_Class c) =>
+        c.member(message, after: after) ?? (throw const _OutsideSlice());
+    if (self.kind case final _Instances kind) {
+      if (held ?? _declared(result) case final result?) {
+        final targets = [for (final c in kind.classes) lookup(c)];
+        if (_needsTable(kind.classes, targets)) {
+          final key = '${_messageKey(message, args)}${_afterKey(after)}';
+          return _callSelected(self, args, key, targets, result);
+        }
+      }
+    }
+    return _dispatch(self, lookup, (member, self) {
+      _bounding(member.routine);
+      final value = _access(member, self, args);
+      return held == null ? value : _as(value, held);
+    });
   }
 
   /// `this` in the code of [owner], which only classes that extend it or mix

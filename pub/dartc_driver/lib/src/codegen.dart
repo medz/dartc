@@ -77,6 +77,20 @@ final class _Codegen(
   String _literal(StringData data) =>
       _literals.putIfAbsent(data, () => 'dartc.string.${_literals.length}');
 
+  /// The object whose fields are the addresses of [targets].
+  String Function(List<Declaration>) _tables(
+    String Function(Declaration) symbol,
+  ) => (targets) {
+    final names = [for (final t in targets) symbol(t)];
+    final name = 'dartc.functions.${names.join(' ')}';
+    constants[name] ??= (
+      tag: 0,
+      text: null,
+      fields: [for (final n in names) (bits: 0, reference: n)],
+    );
+    return name;
+  };
+
   Map<Declaration, int>? _entryArities(
     Map<Declaration, int>? base,
     Map<Declaration, CEntry> entered,
@@ -180,6 +194,7 @@ final class _Codegen(
       final lir = body.lower(
         literal: _literal,
         symbol: symbol,
+        functions: _tables(symbol),
         callbackThread: thread,
         bindings: bindings,
         needsClassTags: needsClassTags,

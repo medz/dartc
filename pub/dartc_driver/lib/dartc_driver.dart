@@ -217,7 +217,7 @@ final class ObjectPlan(
     }
     _functions.clear();
     _code.general = _mir.generalTags;
-    _code.constants = _mir.constants;
+    _code.constants = .of(_mir.constants);
     _code.labels = _mir.labels;
     _code._prepare([root], selected, named: _named(selected.keys, contract));
     _code._split(selected, _mir.layouts);
@@ -387,7 +387,7 @@ final class ObjectPlan(
     _checkLibrary(bodies, exports);
     _functions.clear();
     _code.general = _mir.generalTags;
-    _code.constants = _mir.constants;
+    _code.constants = .of(_mir.constants);
     _code.labels = _mir.labels;
     final layout = _bindingLayout(bodies.values);
     final (:total, :pure) = _integerReturns(bodies.values);

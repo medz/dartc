@@ -8,6 +8,7 @@ sealed class FunctionOp() extends MirOp {
     CaughtObject() ||
     FrameRecord() ||
     FunctionNames() => this,
+    SelectedFunction o => SelectedFunction(use(o.index), o.targets),
     Invoke o => Invoke(
       use(o.function),
       o.arguments.map(use),
@@ -24,7 +25,10 @@ sealed class FunctionOp() extends MirOp {
 
   @override
   Effects get effects => switch (this) {
-    FunctionReference() || FrameRecord() || FunctionNames() => .none,
+    FunctionReference() ||
+    SelectedFunction() ||
+    FrameRecord() ||
+    FunctionNames() => .none,
     CaughtObject() => const Effects(reads: [.variables]),
     StaticCall(:final signature) || Invoke(:final signature)
         when signature.returnsLanes =>
@@ -40,15 +44,28 @@ sealed class FunctionOp() extends MirOp {
     FunctionReference(:final target) ||
     StaticCall(:final target) ||
     Activate(:final target) => [target],
+    SelectedFunction(:final targets) => targets,
     Invoke() ||
     CaughtObject() ||
     FrameRecord() ||
     FunctionNames() ||
     Suspend() => const [],
   };
+
+  /// The functions that a value names from here on.
+  List<Declaration> get named => switch (this) {
+    FunctionReference() || SelectedFunction() || Activate() => callees,
+    _ => const [],
+  };
 }
 
 final class FunctionReference(final Declaration target) extends FunctionOp;
+
+/// The address of the function at [index] among [targets].
+final class SelectedFunction(final ValueId index, Iterable<Declaration> targets)
+    extends FunctionOp {
+  final List<Declaration> targets = .unmodifiable(targets);
+}
 
 /// The general value that led to the handler of a [Catch], before anything
 /// else there runs.

@@ -363,12 +363,16 @@ extension on _Builder {
     return _calling(id, args, result);
   }
 
-  _Typed _calling(Declaration id, List<_Typed> args, _Kind result) {
-    final call = _called(
-      StaticCall(id, [
-        for (final a in args) ...a.lanes,
-      ], signature: _callSignature([for (final a in args) a.kind], result)),
-    );
+  _Typed _calling(Declaration id, List<_Typed> args, _Kind result) => _resultOf(
+    StaticCall(id, [
+      for (final a in args) ...a.lanes,
+    ], signature: _callSignature([for (final a in args) a.kind], result)),
+    result,
+  );
+
+  /// Makes the call [op], which gives a value of the kind [result].
+  _Typed _resultOf(FunctionOp op, _Kind result) {
+    final call = _called(op);
     final width = result.lanes.length;
     return _Typed(result, [
       if (width == 1)

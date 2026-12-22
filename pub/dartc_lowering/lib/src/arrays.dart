@@ -117,10 +117,17 @@ extension on _Lowering {
       _ => null,
     };
     if (near(index) case final n?) return (null, n);
-    if (_sources[index] case IntAdd(:final left, :final right)) {
-      if (near(right) case final n?) return (left, n);
-    }
-    return (index, 0);
+    return switch (_sources[index]) {
+      IntAdd(:final left, :final right) when near(right) != null => (
+        left,
+        near(right)!,
+      ),
+      IntSubtract(:final left, :final right) when near(right) != null => (
+        left,
+        -near(right)!,
+      ),
+      _ => (index, 0),
+    };
   }
 
   void _keepPayload(ValueId array) {

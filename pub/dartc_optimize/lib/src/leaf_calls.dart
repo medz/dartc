@@ -35,11 +35,10 @@ final class LeafInliner(
   static Iterable<Declaration> _calls(MirFunction body) => [
     for (final b in body.blocks)
       for (final (_, op) in b.definitions)
-        if (op
-            case StaticCall(:final target) ||
-                FunctionReference(:final target) ||
-                Activate(:final target))
-          target,
+        if (op case StaticCall(:final target))
+          target
+        else if (op case FunctionOp(:final named))
+          ...named,
   ];
 
   /// Replaces the body of a function. One that nothing names any longer takes

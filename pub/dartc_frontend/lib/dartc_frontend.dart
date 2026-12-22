@@ -32,6 +32,7 @@ part 'src/console.dart';
 part 'src/collection_patterns.dart';
 part 'src/collections.dart';
 part 'src/storages.dart';
+part 'src/tables.dart';
 part 'src/text.dart';
 part 'src/places.dart';
 part 'src/variables.dart';

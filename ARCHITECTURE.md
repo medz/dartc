@@ -490,6 +490,10 @@ combinations of a bit mask one for one, each level of a balanced decision
 tests one bit. This shortens the chain without adding selects or a table.
 Shared conditions and sparse choices keep their original tests.
 
+A call with up to eight targets compares tags and calls the member directly.
+With more, [a table](pub/dartc_frontend/lib/src/tables.dart) by tag gives the
+function to call if it takes less space than the comparisons.
+
 A [checked recurrence](pub/dartc_optimize/lib/src/checked_updates.dart)
 can group equal integer updates until a possible deviation. The proof
 stops at the first repeated block, unknown test or effect. Unequal inputs,

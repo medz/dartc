@@ -20,8 +20,8 @@ int? maxUtf8Argument(
             sizes[id] = maxDecimalBytes;
           case StringLiteral(:final text):
             sizes[id] = utf8.encode(text).length;
-          case FunctionReference(:final target) || WriteString(:final target)
-              when target == callee:
+          case FunctionOp(:final named) when named.contains(callee):
+          case WriteString(:final target) when target == callee:
             return null;
           case StaticCall(:final target, :final arguments)
               when target == callee:
@@ -108,7 +108,7 @@ final class CallInputs(
   Map<_Input, List<_Input>> _index() {
     final unknown = roots.toSet();
     final incoming = _argumentSources(_functions, (from, _, id, op) {
-      if (op is FunctionReference) unknown.add(op.target);
+      if (op case FunctionOp(:final named)) unknown.addAll(named);
       if (op is IntLiteral) _literals[(from, id)] = op.value;
     });
     for (final f in unknown) {
@@ -189,8 +189,7 @@ bool _privateCalls(CallInputs inputs) {
               SpanOp() ||
               ReadBinding() ||
               WriteBinding():
-          case FunctionReference(:final target)
-              when collecting.contains(target):
+          case FunctionOp(:final named) when named.any(collecting.contains):
           case StaticCall(:final target)
               when inputs[target] == null && !services.contains(target):
             return false;
