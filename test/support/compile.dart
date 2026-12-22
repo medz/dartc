@@ -11,13 +11,15 @@ import 'package:dartc/compiler_api.dart';
 import 'package:dartc_compiler/driver.dart'
     show
         Backend,
+        Program,
+        Sources,
         SsaExecutableContract,
         buildExecutable,
         packagedSdk,
         packagedSdkFor,
         runCommand,
         writeProgram;
-import 'package:dartc_compiler/source.dart' show SourceProgram, SourceSnapshot;
+import 'package:dartc_compiler/source.dart' show SourceSnapshot;
 import 'package:test/test.dart';
 
 export 'package:dartc/compiler_api.dart';
@@ -32,18 +34,22 @@ export 'package:dartc_compiler/driver.dart'
 /// What tests build for, so that they can run what they build.
 final target = hostTarget!;
 final _sdk = packagedSdk(target);
-SourceSnapshot? _fixtures;
+Sources? _fixtures;
 
 /// Share library analysis for the lifetime of a suite of immutable programs.
 Future<void> setUpFixtures() async {
-  final sources = SourceSnapshot(
+  final sources = await _sourcesAt(
     Directory.current.resolveSymbolicLinksSync(),
-    await _sdk,
-    File.fromUri((await Isolate.packageConfig)!).path,
   );
   _fixtures = sources;
   addTearDown(sources.close);
 }
+
+Future<String> _packages() async =>
+    File.fromUri((await Isolate.packageConfig)!).path;
+
+Future<Sources> _sourcesAt(String root) async =>
+    Sources(root, (await _sdk).standard, packages: await _packages());
 
 /// Builds the program at [path] into a temporary directory.
 ///
@@ -67,26 +73,24 @@ Future<String> build(
 
 /// One worker owns a fixed co19 checkout, host SDK and package configuration.
 final class Co19Compiler() {
-  SourceSnapshot? _analysis;
+  Sources? _sources;
+  SourceSnapshot? _snapshot;
 
   Future<void> close() async {
-    await _analysis?.close();
-    _analysis = null;
+    await _sources?.close();
+    await _snapshot?.close();
+    _sources = null;
+    _snapshot = null;
   }
 
-  Future<SourceProgram> _read(String path) async {
-    final file = File(path).resolveSymbolicLinksSync();
-    final analysis = _analysis ??= SourceSnapshot(
-      file,
-      await _sdk,
-      File.fromUri((await Isolate.packageConfig)!).path,
-    );
+  Future<Program> _read(String file) async {
+    final sources = _sources ??= await _sourcesAt(file);
     try {
-      return await analysis.load(file);
+      return await sources.load(file);
     } catch (error) {
       // Ordinary diagnostics leave the session usable. A parser crash can
       // leave a partial file that even dispose cannot read.
-      if (error is! CompileFailure) _analysis = null;
+      if (error is! CompileFailure) _sources = null;
       rethrow;
     }
   }
@@ -95,11 +99,15 @@ final class Co19Compiler() {
     String path, {
     required bool onlySsa,
   }) async {
+    final file = File(path).resolveSymbolicLinksSync();
     final built = await buildExecutable(
-      path,
+      file,
       await _sdk,
       CompileOptions(target: target),
-      program: await _read(path),
+      program: await _read(file),
+      snapshot: onlySsa
+          ? null
+          : _snapshot ??= SourceSnapshot(file, await _sdk, await _packages()),
       onlySsa: onlySsa,
     );
     return (executable: _written(built.bytes), backend: built.backend);

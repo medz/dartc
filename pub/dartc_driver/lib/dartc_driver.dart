@@ -10,7 +10,8 @@ import 'package:analyzer/dart/element/element.dart'
         InterfaceElement,
         TopLevelFunctionElement;
 import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
-import 'package:dartc/compiler_api.dart' show Target;
+import 'package:dartc/compiler_api.dart'
+    show CompileFailure, SourceProblem, Target;
 import 'package:dartc_aarch64/assembler.dart' show arm64Ticket;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_assets/dartc_assets.dart';
@@ -32,6 +33,7 @@ import 'package:dartc_macos/dartc_macos.dart' as macho show pageBytes;
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
+import 'package:dartc_sources/dartc_sources.dart' show Program;
 import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
 
 import 'src/console.dart';
@@ -49,6 +51,8 @@ export 'package:dartc_ffi/dartc_ffi.dart';
 export 'package:dartc_frontend/dartc_frontend.dart' show LibraryResolver;
 export 'package:dartc_ir/verify.dart' show SsaVerificationError;
 export 'package:dartc_object/dartc_object.dart' show DataFragment, NativeObject;
+export 'package:dartc_sources/dartc_sources.dart'
+    show Program, Sources, StandardLibraries;
 
 export 'src/output.dart'
     show
@@ -66,6 +70,7 @@ part 'src/linux_stack.dart';
 part 'src/bindings.dart';
 part 'src/command.dart';
 part 'src/heap.dart';
+part 'src/interface.dart';
 part 'src/managed.dart';
 part 'src/initializer_summary.dart';
 part 'src/library_object.dart';

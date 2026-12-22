@@ -6,6 +6,7 @@ import 'package:dartc/compiler_api.dart';
 import 'package:dartc_compiler/driver.dart' show sdkFor;
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
+import 'package:dartc_driver/dartc_driver.dart' show StandardLibraries;
 
 import 'release.dart' show writeRelease;
 
@@ -131,8 +132,9 @@ String _sdkArchive() {
     native: Directory('src/sdk/native'),
     heap: Directory('src/lib/src/heap'),
   );
+  final standard = StandardLibraries.read(Directory.current.uri);
   return SdkArchive.pack([
-    for (final target in Target.values) sdkFor(target, files),
+    for (final target in Target.values) sdkFor(target, files, standard),
   ]);
 }
 

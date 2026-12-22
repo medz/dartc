@@ -1,0 +1,208 @@
+// The analyzer's public sessions choose the target, the options and the
+// caches themselves, so this file builds one from the parts.
+// ignore_for_file: implementation_imports
+import 'dart:async';
+import 'dart:io' as io;
+
+import 'package:analyzer/dart/analysis/declared_variables.dart';
+import 'package:analyzer/dart/analysis/results.dart';
+import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
+import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/diagnostic/diagnostic.dart' show Severity;
+import 'package:analyzer/error/error.dart' show DiagnosticSeverity;
+import 'package:analyzer/file_system/overlay_file_system.dart';
+import 'package:analyzer/file_system/physical_file_system.dart';
+import 'package:analyzer/src/analysis_options/analysis_options.dart'
+    show AnalysisOptionsBuilder;
+import 'package:analyzer/src/context/packages.dart';
+import 'package:analyzer/src/dart/analysis/analysis_options_map.dart';
+import 'package:analyzer/src/dart/analysis/byte_store.dart';
+import 'package:analyzer/src/dart/analysis/driver.dart';
+import 'package:analyzer/src/dart/analysis/library_context.dart';
+import 'package:analyzer/src/dart/analysis/performance_logger.dart';
+import 'package:analyzer/src/dart/sdk/sdk.dart';
+import 'package:analyzer/src/diagnostic/diagnostic_code_values.dart'
+    show diagnosticCodeValues;
+import 'package:analyzer/src/file_system/file_system.dart'
+    show ResourceUriResolver;
+import 'package:analyzer/src/generated/source.dart'
+    show DartUriResolver, SourceFactory;
+import 'package:analyzer/src/source/package_map_resolver.dart';
+import 'package:dartc/compiler_api.dart' show CompileFailure, SourceProblem;
+
+import 'standard.dart';
+
+/// A program or C library free of static errors.
+final class Program._(
+  /// The entry library first, then each library it reaches outside the SDK.
+  final List<ResolvedLibraryResult> libraries,
+) {
+  /// Loads the file at [path] alone, as [Sources.load] does.
+  static Future<Program> load(
+    String path,
+    StandardLibraries standard, {
+    String? packages,
+    Map<String, String> declared = const {},
+  }) async {
+    final file = io.File(path);
+    if (!file.existsSync()) {
+      throw CompileFailure([SourceProblem(path, 1, 1, 'File not found.')]);
+    }
+    final entry = file.resolveSymbolicLinksSync();
+    final sources = Sources(
+      entry,
+      standard,
+      packages: packages,
+      declared: declared,
+    );
+    try {
+      return await sources.load(entry);
+    } finally {
+      await sources.close();
+    }
+  }
+
+  LibraryElement get library => libraries.first.element;
+
+  /// The files of the libraries, each parsed and resolved.
+  Iterable<CompilationUnit> get units =>
+      libraries.expand((library) => library.units.map((unit) => unit.unit));
+
+  Iterable<String> get paths =>
+      libraries.expand((library) => library.units.map((unit) => unit.path));
+}
+
+/// The files around `root`, a file or directory, taken as they are at the
+/// first use of each. Programs loaded from here share what they import.
+///
+/// `package:` URIs mean what the package configuration file `packages` says,
+/// or else the one that `pub` wrote for `root`.
+final class Sources(
+  String root,
+  StandardLibraries standard, {
+  String? packages,
+  Map<String, String> declared = const {},
+}) {
+  final AnalysisDriver _driver = _start(root, standard, packages, declared);
+  final _imports = <LibraryElement, ResolvedLibraryResult>{};
+
+  static AnalysisDriver _start(
+    String root,
+    StandardLibraries standard,
+    String? packages,
+    Map<String, String> declared,
+  ) {
+    final files = OverlayResourceProvider(PhysicalResourceProvider.INSTANCE);
+    standard.install(
+      (path, text) =>
+          files.setOverlay(path, content: text, modificationStamp: 0),
+    );
+    final known = packages == null
+        ? findPackagesFrom(files, files.getFile(root))
+        : parsePackageConfigJsonFile(files, files.getFile(packages));
+    final log = PerformanceLog(null);
+    final scheduler = AnalysisDriverScheduler(log)..start();
+    unawaited(scheduler.events.drain<void>());
+    final driver = AnalysisDriver(
+      scheduler: scheduler,
+      logger: log,
+      resourceProvider: files,
+      byteStore: MemoryByteStore(),
+      sourceFactory: SourceFactory([
+        DartUriResolver(
+          FolderBasedDartSdk(files, files.getFolder(StandardLibraries.place)),
+        ),
+        PackageMapUriResolver(files, {
+          for (final package in known.packages) package.name: package.libFolder,
+        }),
+        ResourceUriResolver(files),
+      ]),
+      packages: known,
+      withFineDependencies: false,
+      loadLibraryCycle: LibraryContext.sourceCycles,
+      analysisOptionsMap: AnalysisOptionsMap.forSharedOptions(_options.build()),
+      declaredVariables: DeclaredVariables.fromMap(
+        StandardLibraries.environment(declared),
+        nativeTarget: true,
+      ),
+      shouldReportInconsistentAnalysisException: false,
+    );
+    // The caller of [load] receives each exception.
+    unawaited(driver.exceptions.drain<void>());
+    return driver;
+  }
+
+  /// Only errors refuse a program, and a comment never hides one.
+  static AnalysisOptionsBuilder get _options => AnalysisOptionsBuilder()
+    ..warning = false
+    ..unignorableDiagnosticCodeNames = {
+      for (final code in diagnosticCodeValues)
+        if (code.severity == DiagnosticSeverity.ERROR) code.lowerCaseName,
+    };
+
+  /// Resolves the program or library in the file at the absolute [path],
+  /// which names no symbolic link.
+  ///
+  /// Throws [CompileFailure] with all static errors in it and in what it
+  /// reaches outside the SDK.
+  Future<Program> load(String path) async {
+    // Only here does an exception of the parser reach the caller. On the
+    // driver's queue it would end the session.
+    _driver.currentSession.getFile(path);
+    final result = await _driver.currentSession.getResolvedLibrary(path);
+    if (result is! ResolvedLibraryResult) {
+      throw CompileFailure([
+        SourceProblem(path, 1, 1, 'Not a library that can be compiled.'),
+      ]);
+    }
+    final libraries = await _reachedFrom(result);
+    final problems = [
+      for (final library in libraries)
+        for (final unit in library.units)
+          for (final diagnostic in unit.diagnostics)
+            if (diagnostic.severity == Severity.error)
+              _problem(unit, diagnostic.offset, diagnostic.message),
+    ];
+    if (problems.isNotEmpty) throw CompileFailure(problems);
+    return Program._(List.unmodifiable(libraries));
+  }
+
+  Future<List<ResolvedLibraryResult>> _reachedFrom(
+    ResolvedLibraryResult entry,
+  ) async {
+    final found = [entry];
+    final seen = {entry.element};
+    for (var i = 0; i < found.length; i++) {
+      final library = found[i].element;
+      for (final next in [
+        for (final fragment in library.fragments) ...fragment.importedLibraries,
+        ...library.exportedLibraries,
+      ]) {
+        if (!next.isInSdk && seen.add(next)) {
+          found.add(_imports[next] ??= await _resolve(next));
+        }
+      }
+    }
+    return found;
+  }
+
+  Future<ResolvedLibraryResult> _resolve(LibraryElement library) async {
+    final result = await _driver.currentSession.getResolvedLibraryByElement(
+      library,
+    );
+    return result is ResolvedLibraryResult
+        ? result
+        : throw StateError('Unresolved library ${library.uri}.');
+  }
+
+  static SourceProblem _problem(
+    ResolvedUnitResult unit,
+    int offset,
+    String message,
+  ) {
+    final at = unit.lineInfo.getLocation(offset);
+    return SourceProblem(unit.path, at.lineNumber, at.columnNumber, message);
+  }
+
+  Future<void> close() => _driver.dispose2();
+}
