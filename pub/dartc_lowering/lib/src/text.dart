@@ -19,7 +19,6 @@ extension on _Lowering {
       _add(StackSpace(decimalBufferBytes)),
     ]),
     StringLength(:final value, :final wideTag) => _stringLength(value, wideTag),
-    StringUnit() => _stringUnit(id, op),
     JoinStrings() => _join(id, op),
     WriteString() => _writeString(id, op),
   };

@@ -129,12 +129,9 @@ final class _Lowering(
   late final _strings = _stringParts(function);
   late final _digits = _joinedDigits(function);
 
-  /// The first read of a String's header serves every block it dominates.
-  final _stringViews =
-      <ValueId, ({BlockId block, ValueId wide, ValueId? payload})>{};
-  late final _indexedStrings = {
-    for (final op in _sources.values.whereType<StringUnit>()) op.value,
-  };
+  /// Whether a String is wide. The first read of its header serves every block
+  /// it dominates.
+  final _stringViews = <ValueId, ({BlockId block, ValueId wide})>{};
   late final _addressed = _arraysToAddress(function);
   late final _lastFields = _lastReads(function);
   late List<(ValueId, WordOp)> _definitions;

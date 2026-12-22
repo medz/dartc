@@ -8,7 +8,6 @@ sealed class TextOp() extends MirOp {
     IntToString o => IntToString(use(o.value)),
     IntegerText o => IntegerText(o.literals, o.values.map(use)),
     StringLength o => StringLength(use(o.value), o.wideTag),
-    StringUnit o => StringUnit(use(o.value), use(o.index), o.wideTag),
     JoinStrings o => JoinStrings(o.values.map(use), o.tags),
     WriteString o => WriteString(use(o.value), error: o.error),
   };
@@ -19,7 +18,6 @@ sealed class TextOp() extends MirOp {
     IntToString() => IntToString,
     IntegerText() => this,
     StringLength(:final wideTag) => (StringLength, wideTag),
-    StringUnit(:final wideTag) => (StringUnit, wideTag),
     JoinStrings(:final tags) => (JoinStrings, tags),
     WriteString(:final error) => (WriteString, error),
   };
@@ -32,7 +30,7 @@ sealed class TextOp() extends MirOp {
     ]),
     WriteString() => const Effects(writes: [.output], collects: true),
     IntToString() || IntegerText() => .local,
-    StringLiteral() || StringLength() || StringUnit() => .none,
+    StringLiteral() || StringLength() => .none,
   };
 
   @override
@@ -55,14 +53,8 @@ final class IntegerText(Iterable<String> literals, Iterable<ValueId> values)
   final List<ValueId> values = .unmodifiable(values);
 }
 
-/// Length and checked reads count UTF-16 units, including lone surrogates.
+/// Counts the UTF-16 units, including lone surrogates.
 final class StringLength(final ValueId value, final int wideTag) extends TextOp;
-
-final class StringUnit(
-  final ValueId value,
-  final ValueId index,
-  final int wideTag,
-) extends TextOp;
 
 /// A new immutable String containing the UTF-16 units of each input.
 /// Keep the parts separate until their last observer is known.

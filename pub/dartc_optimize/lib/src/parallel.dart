@@ -10,6 +10,9 @@ final class ParallelCalls({
   required final int stackBytes,
   required final int maxValues,
 }) {
+  /// What some body names, so that it can run more than once.
+  late final Set<Declaration> _named;
+
   /// [work] is the callee-first result of [scalarWork] on [bodies]. Once
   /// a function starts workers, neither it nor its callers can be workers.
   Map<Declaration, MirFunction> schedule(
@@ -17,6 +20,7 @@ final class ParallelCalls({
     Map<Declaration, ScalarWork> work,
   ) {
     if (work.isEmpty) return bodies;
+    _named = {for (final body in bodies.values) ...body.callees};
     final ready = <Declaration, ScalarWork>{};
     final scheduled = Map.of(bodies);
     for (final MapEntry(key: id, value: bounds) in work.entries) {
@@ -43,16 +47,19 @@ final class ParallelCalls({
   ) {
     // A borrowed record makes the frame ineligible for tail calls. Preserve
     // transfers whose stack use would then no longer be bounded. Neither a
-    // service nor an exit recurses through this frame.
-    for (final block in body.blocks) {
-      if ((block.definitions.lastOrNull, block.end)
-          case ((final id, StaticCall(:final target)), Return(:final value))
-          when id == value &&
-              bodies.containsKey(target) &&
-              !endings.contains(target) &&
-              !work.containsKey(target)) {
-        return body;
-      }
+    // service nor an exit recurses through this frame, and nothing does if no
+    // body names it.
+    bool transfers(BasicBlock<MirOp> block) =>
+        switch ((block.definitions.lastOrNull, block.end)) {
+          ((final id, StaticCall(:final target)), Return(:final value)) =>
+            id == value &&
+                bodies.containsKey(target) &&
+                !endings.contains(target) &&
+                !work.containsKey(target),
+          _ => false,
+        };
+    if (_named.contains(body.declaration) && body.blocks.any(transfers)) {
+      return body;
     }
     final plan = _Groups(this, body.valueLimit, work);
     final blocks = body.blocks.map(plan.block).toList();

@@ -176,20 +176,15 @@ extension on _Lowering {
     return CopyI64(text);
   }
 
-  ({BlockId block, ValueId wide, ValueId? payload}) _view(
-    ValueId value,
-    int tag,
-  ) {
+  ValueId _isWide(ValueId value, int tag) {
     if (_stringViews[value] case final view?
         when _bounds.dominators.dominates(view.block, _sourceBlock)) {
-      return view;
+      return view.wide;
     }
     final header = _add(LoadWord(value, heapFormat.tagWidth));
-    return _stringViews[value] = (
-      block: _sourceBlock,
-      wide: _add(EqualI64(header, _number(tag))),
-      payload: _indexedStrings.contains(value) ? _payload(value) : null,
-    );
+    final wide = _add(EqualI64(header, _number(tag)));
+    _stringViews[value] = (block: _sourceBlock, wide: wide);
+    return wide;
   }
 
   WordOp _stringLength(ValueId value, int tag) {
@@ -199,25 +194,7 @@ extension on _Lowering {
     if (known != null) {
       return known.wide ? ShiftRightI64(size, 1) : CopyI64(size);
     }
-    return SelectI64(_view(value, tag).wide, _down(size, 1), size);
-  }
-
-  WordOp? _stringUnit(ValueId id, StringUnit op) {
-    final known = _strings[op.value], i = op.index;
-    final view = known == null ? _view(op.value, op.wideTag) : null;
-    _add(RetainReference(op.value));
-    final base = view?.payload ?? _payload(op.value);
-    WordOp load(bool wide) {
-      final at = wide ? SubProductI64(base, i, _number(-2)) : AddI64(base, i);
-      return LoadWord(_add(at), wide ? .half : .byte);
-    }
-
-    if (view == null) return load(known!.wide);
-    final small = _label(), large = _label(), join = _label();
-    _split(Branch(view.wide, Edge(large), Edge(small)), large, []);
-    _split(Jump(Edge(join, [_add(load(true))])), small, []);
-    _split(Jump(Edge(join, [_add(load(false))])), join, [id]);
-    return null;
+    return SelectI64(_isWide(value, tag), _down(size, 1), size);
   }
 
   /// The units of a narrow literal that a few stores can write in no more

@@ -92,8 +92,7 @@ void _length() {
       (v(8), IntBelow(v(3), v(7))),
     ], Branch(v(8), Edge(b(3)), Edge(b(5)))),
     BasicBlock(b(3), [], [
-      (v(9), StringUnit(v(0), v(3), 5)),
-      (v(10), IntAdd(v(4), v(9))),
+      (v(10), IntAdd(v(4), v(3))),
       (v(11), IntLiteral(1)),
       (v(12), IntAdd(v(3), v(11))),
     ], Jump(Edge(b(1), [v(12), v(10)]))),
