@@ -1,42 +1,40 @@
 import 'dart:io';
 
 /// The `dart:` libraries that programs can use.
-final class StandardLibraries._(
+final class StandardLibraries(
   /// Dart files by their paths below `lib/`, and the language's `version`.
+  /// Those of `pub/dartc_libraries` are below `own/`, and those of the
+  /// pinned `std` below `std/`.
   final Map<String, String> files,
 ) {
-  /// Takes what [files] of another instance held.
-  new of(Map<String, String> files) : this._(files);
-
   /// Reads our own libraries in the repository [checkout]. A library that
   /// has none yet gives its declarations only, from the pinned `std`.
-  factory read(Uri checkout) {
+  static StandardLibraries read(Uri checkout) {
     final files = <String, String>{};
-    void add(String name, Directory directory) {
-      final from = directory.uri.path.length;
-      for (final file
-          in directory.listSync(recursive: true).whereType<File>()) {
+    void add(String under, Uri from, FileSystemEntity entry) {
+      final found = switch (entry) {
+        Directory() => entry.listSync(recursive: true).whereType<File>(),
+        _ => [entry as File],
+      };
+      for (final file in found) {
         if (!file.path.endsWith('.dart')) continue;
-        final path = file.uri.path.substring(from);
-        files['$name/$path'] = file.readAsStringSync();
+        final path = file.uri.path.substring(from.path.length);
+        files['$under/$path'] = file.readAsStringSync();
       }
     }
 
     final std = checkout.resolve('src/sdk/std/');
     files[_version] = File.fromUri(std.resolve(_version)).readAsStringSync();
-    final own = {
-      if (Directory.fromUri(checkout.resolve('pub/dartc_libraries/lib/'))
-          case final written when written.existsSync())
-        for (final library in written.listSync().whereType<Directory>())
-          library.uri.pathSegments[library.uri.pathSegments.length - 2]:
-              library,
-    };
-    own.forEach(add);
-    for (final name in [...public, ..._internal]) {
-      if (own.containsKey(name)) continue;
-      add(name, Directory.fromUri(std.resolve('lib/$name/')));
+    final written = checkout.resolve('pub/dartc_libraries/lib/');
+    for (final entry in Directory.fromUri(written).listSync()) {
+      add('own', written, entry);
     }
-    return StandardLibraries._(files);
+    final declared = std.resolve('lib/');
+    for (final name in [...public, ..._internal]) {
+      if (files.containsKey('own/$name/${_mainOf(name)}.dart')) continue;
+      add('std', declared, Directory.fromUri(declared.resolve('$name/')));
+    }
+    return StandardLibraries(files);
   }
 
   /// What a program can import.
@@ -61,8 +59,12 @@ final class StandardLibraries._(
   /// Where the analyzer finds the libraries, which no real file is below.
   static const place = '/dartc';
 
-  /// What `fromEnvironment` and conditional imports know, with [declared].
-  /// [Conditional imports](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21047-L21062)
+  /// Where it finds those that `pub/` compiles, which are also what
+  /// `package:dartc_libraries/` means inside them.
+  static const own = '$place/lib/own';
+
+  /// What `fromEnvironment` and configurable imports know, with [declared].
+  /// [Configurable URIs](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21047-L21062)
   static Map<String, String> environment(Map<String, String> declared) => {
     for (final name in public) 'dart.library.$name': 'true',
     'dart.vm.product': 'true',
@@ -72,15 +74,15 @@ final class StandardLibraries._(
   /// Gives each file with its path below [place] to [add], and what the
   /// analyzer reads about the libraries.
   void install(void Function(String path, String text) add) {
-    // The main file of `dart:_http` is `_http/http.dart`.
     final mains = <String, String>{};
     files.forEach((path, text) {
       if (path == _version) return add('$place/$path', text);
       add('$place/lib/$path', text);
-      final directory = path.substring(0, path.indexOf('/'));
-      final name = directory == 'internal' ? '_internal' : directory;
-      final main = name.startsWith('_') ? name.substring(1) : name;
-      mains[name] = '$directory/$main.dart';
+      if (path.split('/') case [_, final directory, final file]
+          when file == '${_mainOf(directory)}.dart') {
+        final name = directory == 'internal' ? '_internal' : directory;
+        mains[name] = path;
+      }
     });
     add('$place/lib/_internal/allowed_experiments.json', _experiments);
     add(
@@ -93,6 +95,10 @@ final class StandardLibraries._(
       ].join('\n'),
     );
   }
+
+  /// The main file of `dart:_http` is `_http/http.dart`.
+  static String _mainOf(String directory) =>
+      directory.startsWith('_') ? directory.substring(1) : directory;
 
   static const _experiments =
       '{"version": 1, "experimentSets": {"none": []}, '

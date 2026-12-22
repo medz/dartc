@@ -38,11 +38,7 @@ Sources? _fixtures;
 
 /// Share library analysis for the lifetime of a suite of immutable programs.
 Future<void> setUpFixtures() async {
-  final sources = await _sourcesAt(
-    Directory.current.resolveSymbolicLinksSync(),
-  );
-  _fixtures = sources;
-  addTearDown(sources.close);
+  _fixtures = await _sourcesAt(Directory.current.resolveSymbolicLinksSync());
 }
 
 Future<String> _packages() async =>
@@ -77,7 +73,6 @@ final class Co19Compiler() {
   SourceSnapshot? _snapshot;
 
   Future<void> close() async {
-    await _sources?.close();
     await _snapshot?.close();
     _sources = null;
     _snapshot = null;

@@ -105,6 +105,17 @@ const used = value;
     );
     expect((await Program.load(path, _standard)).paths, [path]);
   });
+
+  test('our dart: libraries have bodies, std gives declarations', () async {
+    final path = _write('main.dart', "import 'dart:io';\nvoid main() {}\n");
+    final program = await Program.load(path, _standard);
+    final libraries = {
+      for (final library in program.library.firstFragment.importedLibraries)
+        '${library.uri}': await program.bodiesOf(library),
+    };
+    expect(libraries['dart:core'], isNotEmpty);
+    expect(libraries['dart:io'], isEmpty);
+  });
 }
 
 void _errors() {
@@ -141,7 +152,6 @@ void main() {
       "import 'shared.dart';\nint x = shared();",
     );
     final sources = Sources(_work.path, _standard);
-    addTearDown(sources.close);
     await expectLater(sources.load(bad), _problems([('bad.dart', 2, 9)]));
     final program = await sources.load(good);
     expect(

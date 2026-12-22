@@ -11,9 +11,11 @@ real caller needs its responsibilities. [Implementation roadmap](https://github.
 ```text
 dartc CLI / public API
   ▼
+dartc_sources                           load, resolve and check the program
+  ▼
 dartc_driver                            select output and target
   ▼
-dartc_frontend                          resolve libraries in their analyzer session
+dartc_frontend                          visit the resolved AST
   │  analyzer AST → SSA MIR per function (dartc_ir/mir.dart)
   ▼
 dartc_optimize                          optional MIR pass over one library and its parts
@@ -80,7 +82,8 @@ LIR makes their machine representations, control flow and calls explicit.
 | --- | --- |
 | `dartc` | Provides the CLI, public compiler API and interop declarations. The CLI and API submit compilation requests to `dartc_driver`. |
 | `dartc_driver` | Selects the target and output kind, schedules compilation from the program's entry points and passes the ordered fragments to the selected writer or linker. |
-| `dartc_frontend` | Uses analyzer to parse and resolve source. It visits the resolved AST in the owning isolate and emits declarations and function MIR with stable references and source locations. |
+| `dartc_sources` | Loads a program with the analyzer, its packages and the `dart:` libraries, and reports every static error. A `dart:` library comes from `dartc_libraries`, or for its declarations only from the unpatched `std` until that package has it. Analyzer internals stay in this package. |
+| `dartc_frontend` | Visits the resolved AST in the owning isolate and emits declarations and function MIR with stable references and source locations. |
 | `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. |
 | `dartc_optimize` | Rewrites SSA MIR at two scopes. A library pass can use visible callee bodies across functions. Local passes optimize a single function. Both are optional and preserve observable results, effects and exceptions. |
 | `dartc_lowering` | Translates MIR into LIR on every build. It chooses value representations for the target and makes required checks, memory accesses, calls and runtime dependencies explicit. |

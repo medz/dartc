@@ -36,6 +36,7 @@ import 'standard.dart';
 final class Program._(
   /// The entry library first, then each library it reaches outside the SDK.
   final List<ResolvedLibraryResult> libraries,
+  final Sources _sources,
 ) {
   /// Loads the file at [path] alone, as [Sources.load] does.
   static Future<Program> load(
@@ -49,17 +50,12 @@ final class Program._(
       throw CompileFailure([SourceProblem(path, 1, 1, 'File not found.')]);
     }
     final entry = file.resolveSymbolicLinksSync();
-    final sources = Sources(
+    return Sources(
       entry,
       standard,
       packages: packages,
       declared: declared,
-    );
-    try {
-      return await sources.load(entry);
-    } finally {
-      await sources.close();
-    }
+    ).load(entry);
   }
 
   LibraryElement get library => libraries.first.element;
@@ -70,6 +66,13 @@ final class Program._(
 
   Iterable<String> get paths =>
       libraries.expand((library) => library.units.map((unit) => unit.path));
+
+  /// The files of [library], one of the `dart:` libraries, or none if only
+  /// its declarations are there. Each is resolved when first asked for.
+  Future<List<CompilationUnit>> bodiesOf(LibraryElement library) async =>
+      library.firstFragment.source.fullName.startsWith(StandardLibraries.own)
+      ? [for (final unit in (await _sources._reach(library)).units) unit.unit]
+      : const [];
 }
 
 /// The files around `root`, a file or directory, taken as they are at the
@@ -114,6 +117,7 @@ final class Sources(
         ),
         PackageMapUriResolver(files, {
           for (final package in known.packages) package.name: package.libFolder,
+          'dartc_libraries': files.getFolder(StandardLibraries.own),
         }),
         ResourceUriResolver(files),
       ]),
@@ -164,7 +168,7 @@ final class Sources(
               _problem(unit, diagnostic.offset, diagnostic.message),
     ];
     if (problems.isNotEmpty) throw CompileFailure(problems);
-    return Program._(List.unmodifiable(libraries));
+    return Program._(List.unmodifiable(libraries), this);
   }
 
   Future<List<ResolvedLibraryResult>> _reachedFrom(
@@ -179,12 +183,15 @@ final class Sources(
         ...library.exportedLibraries,
       ]) {
         if (!next.isInSdk && seen.add(next)) {
-          found.add(_imports[next] ??= await _resolve(next));
+          found.add(await _reach(next));
         }
       }
     }
     return found;
   }
+
+  Future<ResolvedLibraryResult> _reach(LibraryElement library) async =>
+      _imports[library] ??= await _resolve(library);
 
   Future<ResolvedLibraryResult> _resolve(LibraryElement library) async {
     final result = await _driver.currentSession.getResolvedLibraryByElement(
@@ -203,6 +210,4 @@ final class Sources(
     final at = unit.lineInfo.getLocation(offset);
     return SourceProblem(unit.path, at.lineNumber, at.columnNumber, message);
   }
-
-  Future<void> close() => _driver.dispose2();
 }

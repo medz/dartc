@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/token.dart';
+import 'package:dartc_driver/dartc_driver.dart' show StandardLibraries;
 
 import 'sdk.dart';
 
@@ -57,7 +58,7 @@ final class SdkArchive(final String _bytes) {
     return SdkSources(
       files(ranges),
       names.cast(),
-      standard: .of(files(directory.first)),
+      standard: StandardLibraries(files(directory.first)),
     );
   }
 }

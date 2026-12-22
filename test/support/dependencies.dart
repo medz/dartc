@@ -133,6 +133,7 @@ const _legacyBridges = {
   'src/lib/src/emit/code.dart',
   'src/lib/src/lower/system_calls.dart',
   'src/lib/src/source/analysis.dart',
+  'src/lib/src/source/archive.dart',
   'src/lib/src/source/sdk.dart',
   'src/lib/src/source/sdk_files.dart',
   'src/lib/src/translate/program.dart',
