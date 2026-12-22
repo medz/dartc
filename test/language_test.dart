@@ -159,6 +159,17 @@ void main() {
         ]);
       });
 
+      test('a throw comes with a stack trace that an Error keeps', () async {
+        final exe = await _built('traces', optimize);
+        expect(await runTestProgram(exe), (
+          exitCode: 0,
+          stdout:
+              'bottom true\nnull\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\n'
+              'fault 4 given given\ntrue\n',
+          stderr: '',
+        ));
+      });
+
       test('an untyped catch gives the object thrown', () async {
         final exe = await _built('marker', optimize);
         expect(await runTestProgram(exe, arguments: ['x']), (

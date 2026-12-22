@@ -282,6 +282,7 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
   required Map<String, ConstantData> constants,
   required _Callbacks callbacks,
   required GeneralTags? general,
+  required FunctionLabels? labels,
   required _Bindings bindings,
   required bool watches,
   SsaCodeContract? contract,
@@ -323,13 +324,10 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
     contract: contract,
     privateFunctions: private..remove(start),
   );
-  final (plain, pointers) = _commandConstants(
-    called,
-    constants,
-    literals,
-    image.constants,
-    assets.index,
-  );
+  final (plain, pointers) = _commandConstants(called, constants, literals, {
+    ...image.constants,
+    ...?labels?.data(called, image.text),
+  }, assets.index);
   final object = NativeObject(
     image.text,
     alignment: 8,

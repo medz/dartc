@@ -19,6 +19,8 @@ extension on _Lowering {
   WordOp? _function(ValueId id, FunctionOp op) => switch (op) {
     FunctionReference(:final target) => DataAddress(symbol!(target)),
     CaughtObject() => LoadReference(_add(DataAddress(caughtObject))),
+    FrameRecord() => FrameAddress(),
+    FunctionNames() => DataAddress(functionNames),
     StaticCall() => _call(id, op),
     Invoke() => _invoke(id, op),
     Activate() || Suspend() => throw StateError('An unsplit activation: $op'),

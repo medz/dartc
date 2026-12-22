@@ -119,7 +119,10 @@ void main() {
       'open(uncaught)',
       'dlclose(open(uncaught))',
       'dlclose(open(uncaught))',
-      startsWith('throwObject('),
+      'closed()',
+      'recordTrace(closed(), 0)',
+      'keepTrace(recordTrace(closed(), 0))',
+      'throwObject(closed())',
     ]);
   });
 }

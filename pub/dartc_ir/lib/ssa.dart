@@ -2,6 +2,7 @@
 library;
 
 part 'src/operation.dart';
+part 'src/throws.dart';
 
 /// A top-level function, by its library and name.
 typedef Declaration = ({String library, String name});
@@ -384,13 +385,6 @@ const readProperty = (library: 'dartc:runtime', name: 'readProperty');
 const updateProperty = (library: 'dartc:runtime', name: 'updateProperty');
 const propertyRead = CallSignature(references: {0, 1}, returnsReference: true);
 const propertyUpdate = CallSignature(references: {0, 1, 2});
-
-/// Throws a general value to the nearest handler among the callers.
-const throwObject = (library: 'dartc:runtime', name: 'throwObject');
-
-/// Reports a general value that nothing catches and ends the program. The
-/// front end supplies its body.
-const uncaughtObject = (library: 'dartc:runtime', name: 'uncaughtObject');
 
 /// Write one UTF-8 string followed by a line feed in the root zone.
 const consoleLine = (library: 'dartc:runtime', name: 'consoleLine');

@@ -229,6 +229,23 @@ external int systemCall(
   int f = 0,
 ]);
 
+/// The record of the function that calls this: the address of its caller's
+/// record, then the address where it returns to that caller.
+external int frameRecord();
+
+/// The addresses of the program's functions: how many there are, and for each
+/// where it starts and where its name is. The first counts from [namesBase]
+/// and the second from here. The name is its length and then the bytes. One
+/// at 1 is not for the reader, and at 0 is no function of Dart.
+external int functionNames();
+external int namesBase();
+
+/// Tells the compiler that throws have to record traces. Always true.
+external bool keepsTraces();
+
+/// Throws [error] with [trace] as its trace.
+external Never throwAgain(Object error, Object trace);
+
 /// The address of the first byte of [bytes]. It is good until the next
 /// operation that may allocate, while [bytes] is alive.
 external int addressOf(Bytes bytes);

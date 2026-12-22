@@ -104,6 +104,7 @@ extension on _Codegen {
       constants: constants,
       callbacks: callbacks,
       general: general,
+      labels: _functionLabels,
       bindings: bindings,
       contract: contract,
       watches: watches,

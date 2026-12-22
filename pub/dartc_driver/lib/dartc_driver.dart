@@ -75,6 +75,7 @@ part 'src/program.dart';
 part 'src/foreign.dart';
 part 'src/returns.dart';
 part 'src/codegen.dart';
+part 'src/traces.dart';
 
 /// Passes that copy a body into another stop at this size. What the program
 /// itself writes has no limit.
@@ -231,6 +232,7 @@ final class ObjectPlan(
     _code._split(selected, _mir.layouts);
     _code.general = _mir.generalTags;
     _code.constants = _mir.constants;
+    _code.labels = _mir.labels;
     final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
     // Only a synchronous callback can enter Dart while C holds this stack.
     // A listener only posts. Its owner drains outside the foreign call.

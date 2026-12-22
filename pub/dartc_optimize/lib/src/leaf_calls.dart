@@ -66,11 +66,17 @@ final class LeafInliner(
     }
   }
 
-  /// A function that calls itself has no last copy to inline.
+  /// A function that calls itself has no last copy to inline. One that looks
+  /// at its own frame needs it.
   _Leaf? _leaf(Declaration target) => _leaves.putIfAbsent(target, () {
     final body = _bodies[target];
-    return body == null || body.callees.contains(target) ? null : _Leaf(body);
+    return body == null || body.callees.contains(target) || _readsFrame(body)
+        ? null
+        : _Leaf(body);
   });
+
+  static bool _readsFrame(MirFunction body) =>
+      body.blocks.any((b) => b.definitions.any((d) => d.$2 is FrameRecord));
 
   /// Bring a fresh result into its sole caller before placement. Leave
   /// the producers themselves unchanged so a copied call retains its target.

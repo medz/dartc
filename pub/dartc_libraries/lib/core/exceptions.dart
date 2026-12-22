@@ -71,11 +71,12 @@ class FormatException implements Exception {
   }
 }
 
-class IntegerDivisionByZeroException implements Exception, UnsupportedError {
+class IntegerDivisionByZeroException
+    with _Untraced
+    implements Exception, UnsupportedError {
   const IntegerDivisionByZeroException();
 
   String? get message => 'Division resulted in non-finite value';
-  StackTrace? get stackTrace => null;
 
   String toString() => 'IntegerDivisionByZeroException';
 }

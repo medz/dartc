@@ -24,6 +24,7 @@ extension MemberCalls on LeafInliner {
             f.signature.references.isNotEmpty &&
             _uses[f.declaration] == 1 &&
             !f.callees.contains(f.declaration) &&
+            !LeafInliner._readsFrame(f) &&
             _guardedReturn(f))
           f.declaration: f,
     };

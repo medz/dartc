@@ -15,7 +15,7 @@ extension on _Builder {
     _normal(() {
       final message = node.message;
       if (message == null) _fail(.assertion);
-      _throw(_toGeneral(_assertionError(_expression(message))).word);
+      _throwNew(_toGeneral(_assertionError(_expression(message))).word);
     });
     _enter(pass, variables, values);
   }

@@ -5,7 +5,10 @@ part of 'core.dart';
 class Error {
   Error();
 
-  external StackTrace? get stackTrace;
+  StackTrace? _trace;
+  StackTrace? get stackTrace => keepsTraces() ? _trace : null;
+
+  void _record(StackTrace trace) => _trace ??= trace;
 
   /// Describes [object] without running code of its class.
   static String safeToString(Object? object) => switch (object) {
@@ -41,10 +44,8 @@ class Error {
 
   static String _digit(int n) => '0123456789abcdef'.substring(n, n + 1);
 
-  external static Never throwWithStackTrace(
-    Object error,
-    StackTrace stackTrace,
-  );
+  static Never throwWithStackTrace(Object error, StackTrace stackTrace) =>
+      throwAgain(error, stackTrace);
 }
 
 class AssertionError extends Error {
@@ -67,6 +68,14 @@ final class _TypeError extends TypeError {
 /// A late variable that was read before its value or that got a second one.
 final class _LateError extends Error {
   String toString() => 'LateInitializationError';
+}
+
+/// An error that is no object of its own for each throw.
+mixin _Untraced implements Error {
+  StackTrace? get stackTrace => null;
+  StackTrace? get _trace => null;
+  set _trace(StackTrace? trace) {}
+  void _record(StackTrace trace) {}
 }
 
 /// An argument that the function does not accept.
@@ -347,18 +356,14 @@ class ConcurrentModificationError extends Error {
             '${Error.safeToString(modifiedObject)}.';
 }
 
-final class OutOfMemoryError implements Error {
+final class OutOfMemoryError with _Untraced {
   const OutOfMemoryError();
-
-  StackTrace? get stackTrace => null;
 
   String toString() => 'Out of Memory';
 }
 
-final class StackOverflowError implements Error {
+final class StackOverflowError with _Untraced {
   const StackOverflowError();
-
-  StackTrace? get stackTrace => null;
 
   String toString() => 'Stack Overflow';
 }

@@ -1299,6 +1299,13 @@ call itself, so a call costs the same with a handler.
 that cannot throw. A body that no call with a handler leads to reports what it
 throws at once. The error of a failed check is a constant object.
 
+A throw records a stack trace only in a program with code that reads one: a
+clause with a second parameter or `Error.stackTrace`. There each failed check
+makes an error of its own. The trace holds the functions around the throw,
+found from their return addresses in a table of names, and is written in
+[dart:core](pub/dartc_libraries/lib/core/stacktrace.dart). A function that was
+inlined is not in it.
+
 Otherwise `throwObject` looks for each return address in a table of the calls
 with handlers, from the innermost frame outwards. A second table tells which
 preserved registers a function saves and where, including the floating-point

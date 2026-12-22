@@ -57,7 +57,7 @@ final class _Builder(
   _Finally? _finally;
 
   /// The object that the enclosing catch clause has caught.
-  ValueId? _caught;
+  _Caught? _caught;
 
   /// The innermost node being built, where a refusal stops.
   AstNode? at;

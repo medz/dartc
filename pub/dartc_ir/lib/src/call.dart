@@ -4,7 +4,10 @@ part of '../mir.dart';
 sealed class FunctionOp() extends MirOp {
   @override
   FunctionOp withInputs(ValueId Function(ValueId) use) => switch (this) {
-    FunctionReference() || CaughtObject() => this,
+    FunctionReference() ||
+    CaughtObject() ||
+    FrameRecord() ||
+    FunctionNames() => this,
     Invoke o => Invoke(
       use(o.function),
       o.arguments.map(use),
@@ -21,7 +24,7 @@ sealed class FunctionOp() extends MirOp {
 
   @override
   Effects get effects => switch (this) {
-    FunctionReference() => .none,
+    FunctionReference() || FrameRecord() || FunctionNames() => .none,
     CaughtObject() => const Effects(reads: [.variables]),
     StaticCall(:final signature) || Invoke(:final signature)
         when signature.returnsLanes =>
@@ -37,7 +40,11 @@ sealed class FunctionOp() extends MirOp {
     FunctionReference(:final target) ||
     StaticCall(:final target) ||
     Activate(:final target) => [target],
-    Invoke() || CaughtObject() || Suspend() => const [],
+    Invoke() ||
+    CaughtObject() ||
+    FrameRecord() ||
+    FunctionNames() ||
+    Suspend() => const [],
   };
 }
 
@@ -46,6 +53,13 @@ final class FunctionReference(final Declaration target) extends FunctionOp;
 /// The general value that led to the handler of a [Catch], before anything
 /// else there runs.
 final class CaughtObject() extends FunctionOp;
+
+/// The address where the running function keeps that of its caller's record
+/// and then the address it returns to. The function stays one of its own.
+final class FrameRecord() extends FunctionOp;
+
+/// The address of [functionNames].
+final class FunctionNames() extends FunctionOp;
 
 /// Invokes a resolved function value with positional arguments.
 final class Invoke(

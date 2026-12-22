@@ -52,6 +52,7 @@ part 'src/math.dart';
 part 'src/dispatch.dart';
 part 'src/constants.dart';
 part 'src/catches.dart';
+part 'src/traces.dart';
 part 'src/type_tests.dart';
 part 'src/records.dart';
 part 'src/patterns.dart';
@@ -233,6 +234,7 @@ final class LibraryMir(
     _generalScalars.length,
     _records.length,
     _objects.created.length,
+    readsTraces,
   );
 
   /// Deferred functions cover all classes once the queue is empty. Building
@@ -348,8 +350,28 @@ final class LibraryMir(
   late final _declarations = _Declarations(units, standard);
   late final _failures = _Failures(this);
 
-  /// The text of each error object that a failed check throws, by symbol.
-  Map<String, String> get failures => _failures.texts;
+  /// The text of the error object that a failed check throws, and the symbol
+  /// of the constant for it, by the function that makes the object.
+  Map<Declaration, ({String text, String symbol})> get failures =>
+      _failures.made;
+
+  /// Whether some code can read the trace of a throw.
+  bool readsTraces = false;
+
+  /// The names of the program's functions, if some code asks for them, and
+  /// the one that their addresses count from.
+  ({Declaration base, Map<Declaration, String> names})? get labels =>
+      switch (_namesBase) {
+        final base? => (
+          base: base,
+          names: {
+            for (final MapEntry(:key, :value) in declarations.entries)
+              key: _label(value),
+          },
+        ),
+        null => null,
+      };
+  Declaration? _namesBase;
 
   /// The library and static variables that bodies use, by getter.
   final variables = <Declaration, LibraryVariable>{};

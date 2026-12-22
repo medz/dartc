@@ -208,6 +208,14 @@ int identityHash(Object object) => identityHashCode(object);
 int classTag(Object object) => object.runtimeType.hashCode;
 String instanceText(Object object) => "Instance of '${object.runtimeType}'";
 
+/// The VM records its own traces.
+int frameRecord() => 0;
+int functionNames() => 0;
+int namesBase() => 0;
+bool keepsTraces() => true;
+Never throwAgain(Object error, Object trace) =>
+    Error.throwWithStackTrace(error, trace as StackTrace);
+
 final class WeakSlot<T extends Object>._(final WeakReference<T> _reference) {
   factory(T target) => WeakSlot._(WeakReference(target));
 

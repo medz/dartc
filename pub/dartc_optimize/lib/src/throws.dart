@@ -67,8 +67,12 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
   /// Keeps a handler only at a call that can throw. No handler is around a
   /// body that no such call leads to. A throw that leaves it reports the
   /// value at once, since no code would run in between. The text for the
-  /// object of a failed check is known from its symbol in [failures].
-  Map<Declaration, MirFunction> settle(Map<String, String> failures) => {
+  /// object of a failed check is known from the function in [failures] that
+  /// makes it, which gives a constant unless the program [readsTraces].
+  Map<Declaration, MirFunction> settle(
+    Map<Declaration, ({String text, String symbol})> failures, {
+    required bool readsTraces,
+  }) => {
     for (final MapEntry(key: id, value: body) in _bodies.entries)
       id: body.withBlocks(
         _reachable([
@@ -76,9 +80,13 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
             BasicBlock(
               block.id,
               block.parameters,
-              _guarded.contains(id)
-                  ? _passOn(block.definitions)
-                  : _report(block.definitions, failures),
+              [
+                for (final (value, op)
+                    in _guarded.contains(id)
+                        ? _passOn(block.definitions)
+                        : _report(block.definitions, failures))
+                  (value, readsTraces ? op : _untraced(op, failures)),
+              ],
               switch (block.end) {
                 Catch(:final next) when !_throws(block.definitions.last.$2) =>
                   Jump(next),
@@ -90,6 +98,18 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
       ),
   };
 
+  /// [op] where nothing reads a trace.
+  MirOp _untraced(
+    MirOp op,
+    Map<Declaration, ({String text, String symbol})> failures,
+  ) => switch (op) {
+    StaticCall(:final target) when traceServices.contains(target) =>
+      NullLiteral(),
+    StaticCall(:final target) when failures.containsKey(target) =>
+      ConstantReference(failures[target]!.symbol),
+    _ => op,
+  };
+
   Iterable<(ValueId, MirOp)> _passOn(List<(ValueId, MirOp)> definitions) => [
     for (final (id, op) in definitions)
       (id, op is Uncaught ? IntLiteral(0) : op),
@@ -97,7 +117,7 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
 
   Iterable<(ValueId, MirOp)> _report(
     List<(ValueId, MirOp)> definitions,
-    Map<String, String> failures,
+    Map<Declaration, ({String text, String symbol})> failures,
   ) {
     final thrown = {
       for (final (_, op) in definitions)
@@ -106,8 +126,8 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
     };
     final texts = {
       for (final (id, op) in definitions)
-        if (op is ConstantReference && thrown.contains(id))
-          id: ?failures[op.symbol],
+        if (op case StaticCall(:final target) when thrown.contains(id))
+          id: ?failures[target]?.text,
     };
     return [
       for (final (id, op) in definitions)
@@ -115,7 +135,7 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
           id,
           switch (op) {
             Uncaught() => IntLiteral(1),
-            ConstantReference() when texts.containsKey(id) => StringLiteral(
+            StaticCall() when texts.containsKey(id) => StringLiteral(
               'Unhandled exception:\n${texts[id]}\n',
             ),
             StaticCall(target: throwObject, :final arguments) => StaticCall(

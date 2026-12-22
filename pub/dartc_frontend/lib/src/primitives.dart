@@ -349,6 +349,13 @@ extension on _Builder {
       ),
       'addressOf' => _integer(args.single.lanes.first),
       'name' => _enumName(args.single),
+      'frameRecord' when executable => _integer(_define(FrameRecord())),
+      'functionNames' => _integer(_define(FunctionNames())),
+      'namesBase' => _integer(
+        _define(FunctionReference(sources._namesBase ??= origin!)),
+      ),
+      'keepsTraces' => _keepsTraces(),
+      'throwAgain' => _throwAgain(args),
       'writeLine' => _writeLine(args.single.word),
       _ => throw const _OutsideSlice(),
     };

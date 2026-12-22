@@ -88,7 +88,10 @@ extension _BindingPlan on ObjectPlan {
       final leaving = roots.where(throws.leaving.contains).firstOrNull;
       if (leaving != null) throw _at(leaving, 'an exception that reaches C');
     }
-    var candidates = _reachable(throws.settle(_mir.failures), roots);
+    var candidates = _reachable(
+      throws.settle(_mir.failures, readsTraces: _mir.readsTraces),
+      roots,
+    );
     if (scope) candidates = _localBodies(roots.single, candidates);
     final selected = placeInstances(candidates);
     if (_mir.variables.isEmpty) return selected;

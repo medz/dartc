@@ -33,8 +33,11 @@ enum _Failure(final String type, final String text, [final String? message]) {
 }
 
 final class _Failures(final LibraryMir sources) {
-  /// The text of each object, by its symbol.
-  final texts = <String, String>{};
+  /// The text and the constant of each object, by the function that makes it.
+  final made = <Declaration, ({String text, String symbol})>{};
+
+  static Declaration declaration(_Failure failure) =>
+      (library: 'dartc:failures', name: failure.name);
 
   _Class of(_Failure failure, LibraryElement library) {
     final core = library.typeProvider.objectType.element.library;
@@ -53,13 +56,13 @@ final class _Failures(final LibraryMir sources) {
         else
           for (final _ in kind.lanes) _bits(0),
     ]);
-    texts[symbol] = failure.text;
+    made[declaration(failure)] = (text: failure.text, symbol: symbol);
     return ConstantReference(symbol);
   }
 }
 
-/// A path that throws the last of its values, which may be the object of a
-/// known failure.
+/// A path that throws. Its last values are the object, which may be that of a
+/// known failure, and the trace.
 typedef _Thrown = (_Block, List<ValueId>, _Failure?);
 
 /// Where a throw inside a try statement goes on. It supplies the values of
@@ -67,6 +70,18 @@ typedef _Thrown = (_Block, List<ValueId>, _Failure?);
 /// [retained].
 final class _Handler(final List<Element> variables, final int retained) {
   final throws = <_Thrown>[];
+}
+
+/// The general words of a thrown object and its trace.
+typedef _Caught = ({ValueId object, ValueId trace});
+
+/// How a finally block keeps what it throws again.
+final class const _CaughtKind() implements _Kind {
+  @override
+  List<Lane> get lanes => const [.pointer, .pointer];
+
+  @override
+  String get key => 'caught';
 }
 
 /// Ends the current expression when control has left it.
@@ -96,14 +111,15 @@ extension on _Builder {
     final next = _block(), landing = _block()..cold = true;
     _current.end = Catch(result, Edge(next.id), Edge(landing.id));
     _current = landing;
-    _throw(_define(CaughtObject()));
+    final object = _define(CaughtObject());
+    _throw((object: object, trace: _keptTrace()));
     _current = next;
     return result;
   }
 
-  /// Ends the path by throwing the general word [value]. Only the object of
-  /// a [failure] is reported without asking for its text.
-  void _throw(ValueId value, [_Failure? failure]) {
+  /// Ends the path by throwing [caught]. Only the object of a [failure] is
+  /// reported without asking for its text.
+  void _throw(_Caught caught, [_Failure? failure]) {
     if (failure == null && executable) {
       _deferred(uncaughtObject, const [_Value.managed], _Value.nullValue, (
         f,
@@ -119,14 +135,21 @@ extension on _Builder {
       // successful one is what the handler sees.
       handler.throws.add((
         _current,
-        [..._values(handler.variables), value],
+        [..._values(handler.variables), caught.object, caught.trace],
         failure,
       ));
       return;
     }
     const signature = CallSignature(references: {0});
-    _stop(_define(StaticCall(throwObject, [value], signature: signature)));
+    _keepTrace(caught.trace);
+    _stop(
+      _define(StaticCall(throwObject, [caught.object], signature: signature)),
+    );
   }
+
+  /// Ends the path by throwing the general word [object] here.
+  void _throwNew(ValueId object, [_Failure? failure]) =>
+      _throw((object: object, trace: _traceOf(object)), failure);
 
   /// [Throw](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11747-L11790)
   Never _sourceThrow(Expression e) {
@@ -134,7 +157,7 @@ extension on _Builder {
     if (_isNull(value) case final absent?) {
       _require(_define(_isZero(absent)), .typeError);
     }
-    _throw(_toGeneral(value).word);
+    _throwNew(_toGeneral(value).word);
     throw const _Abrupt();
   }
 
@@ -148,12 +171,12 @@ extension on _Builder {
     fail.cold = cold;
     _current.end = Branch(condition, Edge(pass.id), Edge(fail.id));
     _current = fail;
-    _throw(_define(sources._failures.object(failure, library)), failure);
+    _throwNew(_failed(failure), failure);
     _current = pass;
   }
 
   Never _fail(_Failure failure) {
-    _throw(_define(sources._failures.object(failure, library)), failure);
+    _throwNew(_failed(failure), failure);
     throw const _Abrupt();
   }
 
@@ -168,9 +191,14 @@ extension on _Builder {
   }
 
   /// Continues with what reached [handler].
-  ValueId _handle(_Handler handler) => _joinPaths(handler.variables, [
-    for (final (block, values, _) in handler.throws) (block, values),
-  ]).last;
+  _Caught _handle(_Handler handler) => _thrown(
+    _joinPaths(handler.variables, [
+      for (final (block, values, _) in handler.throws) (block, values),
+    ]),
+  );
+
+  _Caught _thrown(List<ValueId> values) =>
+      (object: values[values.length - 2], trace: values.last);
 
   bool _try(TryStatement node) {
     final last = node.finallyBlock;
@@ -188,8 +216,13 @@ extension on _Builder {
     });
     if (!returns) _leaveTry(scope, #normal, (_) {});
     if (handler.throws.isNotEmpty) {
-      final thrown = _Typed.of(_Value.managed, _handle(handler));
-      _leaveTry(scope, #throws, (value) => _throw(value!.word), thrown);
+      final (:object, :trace) = _handle(handler);
+      _leaveTry(
+        scope,
+        #throws,
+        (value) => _throw(_thrown(value!.lanes)),
+        _Typed(const _CaughtKind(), [object, trace]),
+      );
     }
     return _afterwards(scope, last);
   }
@@ -267,14 +300,14 @@ extension on _Builder {
       final (accepted, others) = _match(clause, variables, pending);
       pending = others;
       if (accepted.isEmpty) continue;
-      final caught = _joinPaths(variables, accepted).last;
-      if (!_clause(clause, .of(_Value.managed, caught))) {
+      final caught = _thrown(_joinPaths(variables, accepted));
+      if (!_clause(clause, caught)) {
         normal.add((_current, _values(variables)));
       }
     }
     for (final (block, values, failure) in pending) {
       _enter(block, variables, values);
-      _throw(values.last, failure);
+      _throw(_thrown(values), failure);
     }
     if (normal.isEmpty) return true;
     _joinPaths(variables, normal);
@@ -311,7 +344,7 @@ extension on _Builder {
     }
     if (unknown.isNotEmpty) {
       final values = _joinPaths(variables, unknown);
-      final test = _hasType(.of(_Value.managed, values.last), type!);
+      final test = _hasType(.of(_Value.managed, _thrown(values).object), type!);
       final yes = _block(), no = _block();
       _current.end = Branch(test, Edge(yes.id), Edge(no.id));
       accepted.add((yes, values));
@@ -320,14 +353,16 @@ extension on _Builder {
     return (accepted, others);
   }
 
-  /// The stack trace has no representation yet, so a clause that reads it is
-  /// refused at that place.
-  bool _clause(CatchClause clause, _Typed value) {
+  bool _clause(CatchClause clause, _Caught caught) {
     final outer = _caught;
-    _caught = value.word;
+    _caught = caught;
     final parameter = clause.exceptionParameter?.declaredFragment?.element;
     if (parameter != null) {
+      final value = _Typed.of(_Value.managed, caught.object);
       _initialize(parameter, _refined(value, parameter.type));
+    }
+    if (clause.stackTraceParameter case final node?) {
+      _bindTrace(node, caught.trace);
     }
     final returns = _statement(clause.body);
     _caught = outer;
