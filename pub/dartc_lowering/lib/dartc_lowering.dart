@@ -216,8 +216,10 @@ final class _Lowering(
   ValueId _number(int n) => _add(ConstI64(n));
   ValueId _offset(ValueId base, int n) => _add(AddI64(base, _number(n)));
 
-  /// The numbers that lowering itself has made.
+  /// The numbers that lowering itself has made, and its sums of a value and a
+  /// number.
   final _numbers = <ValueId, int>{};
+  final _sums = <ValueId, (ValueId, int)>{};
 
   int? _knownNumber(ValueId v) => switch (_sources[v]) {
     IntLiteral(:final value) => value,
@@ -225,20 +227,35 @@ final class _Lowering(
   };
 
   ValueId _add(WordOp op) {
-    if (op case AddI64(:final left, :final right)) {
-      switch ((_knownNumber(left), _knownNumber(right))) {
-        case (final a?, final b?):
-          return _number(a + b);
-        case (_, 0):
-          return left;
-        case (0, _):
-          return right;
-      }
+    if (op is AddI64) {
+      if (_added(op) case final known?) return known;
     }
     final id = _fresh();
-    if (op case ConstI64(:final bits)) _numbers[id] = bits;
+    switch (op) {
+      case ConstI64(:final bits):
+        _numbers[id] = bits;
+      case AddI64(:final left, :final right):
+        if (_knownNumber(right) case final n?) _sums[id] = (left, n);
+      default:
+        break;
+    }
     _definitions.add((id, op));
     return id;
+  }
+
+  /// A sum that needs no addition, or adds to a value that comes before.
+  ValueId? _added(AddI64 op) {
+    final AddI64(:left, :right) = op;
+    return switch ((_knownNumber(left), _knownNumber(right))) {
+      (final a?, final b?) => _number(a + b),
+      (_, 0) => left,
+      (0, _) => right,
+      (_, final b?) => switch (_sums[left]) {
+        (final base, final a) => _offset(base, a + b),
+        null => null,
+      },
+      _ => null,
+    };
   }
 
   ValueId _bindingAddress() => _bindingBase ??= _add(DataAddress(bindingData));
