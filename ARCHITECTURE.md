@@ -552,10 +552,11 @@ and `UnsupportedError` reports an operation that a list does not allow.
 
 The collector takes any word of traced storage for a reference. Integers and
 doubles therefore use untraced words and Booleans use one byte each. All
-other elements are general values. Unused capacity is null, and
-`removeLast` clears the slot it leaves, so storage never keeps a removed
-element alive. Appending to a full list doubles its capacity and adds one.
-The copies of any number of appends stay below twice that number. A
+other elements are general values. Unused traced capacity is null, and
+`removeLast` clears the traced slot it leaves, so storage never keeps a
+removed element alive. Appending to a full list doubles its capacity and
+adds one. The appends to a list that starts empty copy fewer than twice
+their number of elements. A
 [runtime service](pub/dartc_runtime/lib/src/heap.dart) allocates the new
 storage, copies the old elements as one block and clears only the rest.
 
@@ -691,9 +692,9 @@ Two values can name one object, so a store changes that field of every
 owner. An array element is never a field. A call or an allocation can change
 everything. What a loop cannot change is read before it. A field that every
 way to the loop's header knows, although the loop stores it, travels in a
-block parameter. The stores stay in place. Once two index checks read the
-same length, the [index facts](pub/dartc_optimize/lib/src/bounds.dart) drop
-the second one.
+block parameter. The stores stay in place. Once two checks of one index read
+the same length, the [index facts](pub/dartc_optimize/lib/src/bounds.dart)
+drop the second one.
 
 ### Native auto-vectorization
 
