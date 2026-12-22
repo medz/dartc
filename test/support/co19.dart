@@ -49,7 +49,7 @@ void co19({required bool onlySsa}) {
       if (built.fallback case final problem?) {
         _report({'refused': _reason(problem)});
       }
-      if (_needsDartLauncher.contains(name)) {
+      if (_needsDartLauncher.contains(name) || _locksInChild(path)) {
         markTestSkipped(
           'needs the Dart CLI as Platform.resolvedExecutable because '
           'a standalone executable would start itself recursively',
@@ -78,10 +78,17 @@ const _needsDartLauncher = {
   'LibTest/io/ProcessResult/stderr_A01_t02.dart',
   'LibTest/io/ProcessResult/stdout_A01_t01.dart',
   'LibTest/io/ProcessResult/stdout_A01_t02.dart',
+  'LibTest/io/ProcessSignal/watch_A01_t02.dart',
   'LibTest/io/Stdout/Stdout_A01_t01.dart',
+  'LibTest/io/Stdout/add_A04_t01.dart',
   'LibTest/io/Stdout/nonBlocking_A01_t01.dart',
   'LibTest/io/stderr/stderr_A01_t01.dart',
 };
+
+/// Whether the test at [path] starts a child that takes its first argument for
+/// the file to lock, where a standalone executable gets the script.
+bool _locksInChild(String path) =>
+    RegExp(r'lock_check_\d_lib').hasMatch(File(path).readAsStringSync());
 
 /// The libraries a test may import. The others are for the web or mirrors.
 const _libraries = {

@@ -286,11 +286,11 @@ final class _Child(final _Started _started, final ProcessStartMode _mode)
       _started.files ??
       (throw StateError('The process has no pipes to this program'));
 
+  static IOSink _writing(int file) =>
+      _IOSink(_Output(() => Future.value(file), ''), systemEncoding);
+
   @override
-  late final IOSink stdin = _IOSink(
-    _Output(() => Future.value(_files.$1), ''),
-    systemEncoding,
-  );
+  late final IOSink stdin = _writing(_files.$1);
   @override
   late final Stream<List<int>> stdout = _Input(_files.$2, '').stream;
   @override
