@@ -268,35 +268,60 @@ void main() {
     );
   });
 
-  test('the end of an export runs what it scheduled or threw', () async {
-    final work = Directory.systemTemp.createTempSync('dartc-library-');
-    addTearDown(() => work.deleteSync(recursive: true));
-    final library = '${work.path}/language.o', caller = '${work.path}/caller';
-    final built = await command([
-      'test/library/language.dart',
-      '--kind',
-      'object',
-      '--only-ssa',
-      '--header',
-      '${work.path}/language.h',
-      '-o',
-      library,
-    ]);
-    expect(built.code, 0, reason: built.errors);
-    final cc = await Process.run('cc', [
-      '-Wall',
-      '-Werror',
-      '-iquote',
-      work.path,
-      File('test/library/language.c').absolute.path,
-      library,
-      '-o',
-      caller,
-    ]);
-    expect(cc.exitCode, 0, reason: '${cc.stderr}');
-    final run = await Process.run(caller, const []);
-    expect(run.stdout, 'square 5 of [5]\n25\nlater 3\nback\n3.5\nfine\n');
-    expect(run.stderr, startsWith('Unhandled exception:\nBad state: no 3\n'));
-    expect(run.exitCode, isNot(0));
-  });
+  for (final (kind, extension) in [
+    ('object', 'o'),
+    ('static', 'a'),
+    ('shared', target == .macosArm64 ? 'dylib' : 'so'),
+  ]) {
+    test(
+      'the end of an export runs what it scheduled or threw, $kind',
+      () async {
+        final work = Directory.systemTemp.createTempSync('dartc-library-');
+        addTearDown(() => work.deleteSync(recursive: true));
+        final library = '${work.path}/language.$extension';
+        final caller = '${work.path}/caller';
+        for (final strict in [false, true]) {
+          final built = await command([
+            'test/library/language.dart',
+            '--kind',
+            kind,
+            if (strict) '--only-ssa',
+            '--report-backend',
+            '--header',
+            '${work.path}/language.h',
+            '-o',
+            library,
+          ]);
+          expect(built, (
+            code: 0,
+            output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
+            errors: '',
+          ));
+          final cc = await Process.run('cc', [
+            '-Wall',
+            '-Werror',
+            '-iquote',
+            work.path,
+            'test/library/language.c',
+            library,
+            if (kind == 'shared') '-Wl,-rpath,${work.path}',
+            '-o',
+            caller,
+          ]);
+          expect(cc.exitCode, 0, reason: '${cc.stderr}');
+          final run = await Process.run(caller, const []);
+          expect(
+            run.stdout,
+            'square 5 of [5]\n25\nlater 3\nback\n'
+            'turn 5\nBad state: after 18\ntimer 18\n36\n3.5\nfine\n',
+          );
+          expect(
+            run.stderr,
+            startsWith('Unhandled exception:\nBad state: no 3\n'),
+          );
+          expect(run.exitCode, isNot(0));
+        }
+      },
+    );
+  }
 }
