@@ -50,20 +50,28 @@ List<String> _sources([List<String> patterns = const ['*.dart']]) {
 /// formatter would move away from their statements.
 bool _isProgram(String path) => path.startsWith('test/programs/');
 
+/// Whether [path] belongs to our dart:core, which is only valid as an SDK
+/// library, so its interface test analyzes it. Its parts run on the Dart VM
+/// in a library of their own.
+bool _isOwnCore(String path) => const [
+  'pub/dartc_libraries/lib/core/',
+  'pub/dartc_libraries/test/support/core.dart',
+  'pub/dartc_libraries/test/vm/core/',
+].any(path.startsWith);
+
 void main() {
   test('compiler dependencies follow the package and phase boundaries', () {
     expect(dependencyViolations(_sources()), isEmpty);
   });
 
   test('the analyzer covers every Dart source in pub/', () {
-    // Our dart:core is analyzed as an SDK library by its interface test.
     final analysis = AnalysisContextCollection(
       includedPaths: [Directory('pub').absolute.path],
     );
     addTearDown(analysis.dispose);
     final excluded = [
       for (final path in _sources(['pub/*.dart']))
-        if (!path.startsWith('pub/dartc_libraries/lib/core/') &&
+        if (!_isOwnCore(path) &&
             !analysis.contexts.any(
               (context) =>
                   context.contextRoot.isAnalyzed(File(path).absolute.path),

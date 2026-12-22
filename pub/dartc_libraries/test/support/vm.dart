@@ -11,6 +11,7 @@ Future<File> openOnVm() async {
   final replaced = {
     'primitives.dart': 'primitives.dart',
     'async/future_or.dart': 'future_or.dart',
+    'core/core.dart': 'core.dart',
   };
   for (final file in Directory('lib').listSync(recursive: true)) {
     final name = file.path.substring('lib/'.length);

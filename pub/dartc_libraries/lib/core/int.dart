@@ -33,8 +33,13 @@ abstract final class int extends num {
   double floorToDouble();
   double ceilToDouble();
   double truncateToDouble();
-  String toString();
-  String toRadixString(int radix);
-  external static int parse(String source, {int? radix});
-  external static int? tryParse(String source, {int? radix});
+  String toString() => _intText(this);
+  String toRadixString(int radix) => _intRadixText(this, radix);
+
+  /// Reads digits of [radix] after an optional sign. Without a radix the
+  /// digits are decimal, or after `0x` those of an unsigned word.
+  static int parse(String source, {int? radix}) =>
+      _parseInt(source, radix) ??
+      (throw FormatException('Not an integer', source));
+  static int? tryParse(String source, {int? radix}) => _parseInt(source, radix);
 }

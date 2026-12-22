@@ -33,13 +33,17 @@ sealed class num implements Comparable<num> {
   num clamp(num lowerLimit, num upperLimit);
   int toInt();
   double toDouble();
-  String toStringAsFixed(int fractionDigits);
-  String toStringAsExponential([int? fractionDigits]);
-  String toStringAsPrecision(int precision);
+  String toStringAsFixed(int fractionDigits) =>
+      _doubleFixedText(toDouble(), fractionDigits);
+  String toStringAsExponential([int? fractionDigits]) =>
+      _doubleExponentialText(toDouble(), fractionDigits);
+  String toStringAsPrecision(int precision) =>
+      _doublePrecisionText(toDouble(), precision);
   String toString();
-  external static num parse(
-    String input, [
-    @deprecated num onError(String input)?,
-  ]);
-  external static num? tryParse(String input);
+
+  static num parse(String input, [@deprecated num onError(String input)?]) =>
+      tryParse(input) ??
+      (onError ?? (throw FormatException('Not a number', input)))(input);
+  static num? tryParse(String input) =>
+      _parseInt(input, null) ?? _parseDouble(input);
 }

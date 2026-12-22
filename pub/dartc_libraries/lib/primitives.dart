@@ -62,30 +62,50 @@ final class Bytes {
   external void fill(int start, int end, int byte);
 }
 
-/// Creates text whose units a library then writes with [setUnit] or
-/// [copyUnits], before anything else can see it.
-external String newOneByteString(int length);
-external String newTwoByteString(int length);
+/// Text of [length] units under construction, with one byte for each. Its
+/// units are undefined until they are written. [finish] makes it a String
+/// without a copy, and nothing writes it after that.
+final class NarrowText {
+  external factory NarrowText(int length);
 
-/// Whether [text] keeps one byte for each unit, so none is above 0xff.
-external bool isOneByte(String text);
+  external int operator [](int index);
+  external void operator []=(int index, int unit);
+  external void fill(int start, int end, int unit);
 
-external int unitAt(String text, int index);
-external void setUnit(String text, int index, int unit);
+  /// Copies [count] units of [from], which is narrow.
+  external void copyText(int at, String from, int start, int count);
+  external void copyBytes(int at, Bytes from, int start, int count);
 
-/// Copies [count] units. [to] has two bytes for each unit if [from] does.
-external void copyUnits(String to, int at, String from, int start, int count);
+  external String finish();
+}
 
-/// Copies [count] units that [from] holds as [width] bytes each, from the byte
-/// at [start]. [to] keeps at least that many bytes for each unit.
-external void copyBytes(
-  String to,
-  int at,
-  Bytes from,
-  int start,
-  int count,
-  int width,
-);
+/// As [NarrowText] with two bytes for each unit.
+final class WideText {
+  external factory WideText(int length);
+
+  external int operator [](int index);
+  external void operator []=(int index, int unit);
+  external void fill(int start, int end, int unit);
+
+  /// Copies [count] units of [from], whether it is narrow or wide.
+  external void copyText(int at, String from, int start, int count);
+
+  /// Copies [count] units from the byte at [start].
+  external void copyBytes(int at, Bytes from, int start, int count);
+
+  external String finish();
+}
+
+/// Whether [text] keeps one byte for each unit, so none is above 0xff. A wide
+/// text may hold only such units too.
+external bool isNarrow(String text);
+
+external int narrowUnitAt(String text, int index);
+external int wideUnitAt(String text, int index);
+
+/// Eight bytes of the units of [text] from the byte at [offset] on. All of
+/// them are inside the text.
+external int textWordAt(String text, int offset);
 
 /// The IEEE 754 encoding of a number.
 external int doubleBits(double value);

@@ -9,8 +9,9 @@ Future<void> main() async {
   final config = await openOnVm();
   tearDownAll(() => config.parent.deleteSync(recursive: true));
 
-  final programs = Directory('test/vm').listSync().whereType<File>().toList()
-    ..sort((a, b) => a.path.compareTo(b.path));
+  final programs =
+      Directory('test/vm').listSync(recursive: true).whereType<File>().toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
   for (final program in programs) {
     test(program.path, () async {
       final run = await Process.run(Platform.resolvedExecutable, [

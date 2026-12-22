@@ -65,6 +65,69 @@ final class Bytes._(final Uint8List _bytes) {
   void fill(int start, int end, int byte) => _bytes.fillRange(start, end, byte);
 }
 
+final class NarrowText._(final Uint8List _units) {
+  factory(int length) => NarrowText._(Uint8List(length));
+
+  int operator [](int index) => _units[index];
+  void operator []=(int index, int unit) {
+    assert(unit >>> 8 == 0);
+    _units[index] = unit;
+  }
+
+  void fill(int start, int end, int unit) => _units.fillRange(start, end, unit);
+
+  void copyText(int at, String from, int start, int count) {
+    for (var i = 0; i < count; i++) {
+      this[at + i] = from.codeUnitAt(start + i);
+    }
+  }
+
+  void copyBytes(int at, Bytes from, int start, int count) =>
+      _units.setRange(at, at + count, from._bytes, start);
+
+  String finish() => String.fromCharCodes(_units);
+}
+
+final class WideText._(final Uint16List _units) {
+  factory(int length) => WideText._(Uint16List(length));
+
+  int operator [](int index) => _units[index];
+  void operator []=(int index, int unit) {
+    assert(unit >>> 16 == 0);
+    _units[index] = unit;
+  }
+
+  void fill(int start, int end, int unit) => _units.fillRange(start, end, unit);
+
+  void copyText(int at, String from, int start, int count) {
+    for (var i = 0; i < count; i++) {
+      _units[at + i] = from.codeUnitAt(start + i);
+    }
+  }
+
+  void copyBytes(int at, Bytes from, int start, int count) {
+    for (var i = 0; i < count; i++) {
+      _units[at + i] = from.getUint16(start + 2 * i);
+    }
+  }
+
+  String finish() => String.fromCharCodes(_units);
+}
+
+bool isNarrow(String text) => text.codeUnits.every((unit) => unit < 0x100);
+
+int narrowUnitAt(String text, int index) => text.codeUnitAt(index);
+int wideUnitAt(String text, int index) => text.codeUnitAt(index);
+
+int textWordAt(String text, int offset) {
+  final width = isNarrow(text) ? 1 : 2, word = Bytes(8);
+  for (var i = 0; i < 8; i += width) {
+    final unit = text.codeUnitAt((offset + i) ~/ width);
+    width == 1 ? word.set8(i, unit) : word.set16(i, unit);
+  }
+  return word.getInt64(0);
+}
+
 final _number = Bytes(8);
 
 int doubleBits(double value) => (_number..setFloat64(0, value)).getInt64(0);
@@ -80,8 +143,7 @@ int multiplyHigh(int a, int b) =>
         .toInt();
 
 int leadingZeros(int value) => value < 0 ? 0 : 64 - value.bitLength;
-int trailingZeros(int value) =>
-    value == 0 ? 64 : (value & -value).toUnsigned(64).bitLength - 1;
+int trailingZeros(int value) => oneBits((value & -value) - 1);
 int oneBits(int value) {
   var count = 0;
   for (var rest = value; rest != 0; rest &= rest - 1) {

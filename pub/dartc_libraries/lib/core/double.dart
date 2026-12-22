@@ -24,7 +24,9 @@ abstract final class double extends num {
   double floorToDouble();
   double ceilToDouble();
   double truncateToDouble();
-  String toString();
-  external static double parse(String source);
-  external static double? tryParse(String source);
+  String toString() => _doubleText(this);
+
+  static double parse(String source) =>
+      _parseDouble(source) ?? (throw FormatException('Not a double', source));
+  static double? tryParse(String source) => _parseDouble(source);
 }
