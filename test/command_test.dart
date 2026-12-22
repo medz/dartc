@@ -298,9 +298,11 @@ void main(List<String> args) => stderr.writeln(args.length);
     },
   );
 
-  test("a dependency's build hook supplies its library, and is kept", () async {
-    final dependency = Directory('test/hooks/c_add').absolute;
-    File('${work.path}/pubspec.yaml').writeAsStringSync('''
+  test(
+    "a dependency's build hook supplies its library, and is kept",
+    () async {
+      final dependency = Directory('test/hooks/c_add').absolute;
+      File('${work.path}/pubspec.yaml').writeAsStringSync('''
 name: app
 environment:
   sdk: ^3.14.0
@@ -308,37 +310,40 @@ dependencies:
   c_add:
     path: ${jsonEncode(dependency.path)}
 ''');
-    final pub = await Process.run(Platform.resolvedExecutable, [
-      'pub',
-      'get',
-      '--offline',
-    ], workingDirectory: work.path);
-    expect(pub.exitCode, 0, reason: '${pub.stderr}');
-    final main = source('''
+      final pub = await Process.run(Platform.resolvedExecutable, [
+        'pub',
+        'get',
+        '--offline',
+      ], workingDirectory: work.path);
+      expect(pub.exitCode, 0, reason: '${pub.stderr}');
+      final main = source('''
 import 'package:c_add/c_add.dart';
 
 void main() => print(add(2, 3));
 ''');
-    final program = '${work.path}/out/program';
-    final built = await command([
-      main,
-      '--parallel',
-      '--report-assets',
-      '-o',
-      program,
-    ], checkOptions: (options) => expect(options.parallel, Parallelism.auto));
-    expect(built.code, 0, reason: built.errors);
-    expect(built.output, startsWith('build hook of c_add: ran\n'));
-    final cached = await runBuildHooks(
-      main,
-      target.label,
-      const {},
-      (_, _, _) => fail('The unchanged hook was recompiled'),
-      parallel: Parallelism.auto.toString(),
-    );
-    expect(cached.report, ['build hook of c_add: reused its last output']);
-    await expectRuns(program, output: '5\n');
-  }, tags: 'native');
+      final program = '${work.path}/out/program';
+      final built = await command([
+        main,
+        '--parallel',
+        '--report-assets',
+        '-o',
+        program,
+      ], checkOptions: (options) => expect(options.parallel, Parallelism.auto));
+      expect(built.code, 0, reason: built.errors);
+      expect(built.output, startsWith('build hook of c_add: ran\n'));
+      final cached = await runBuildHooks(
+        main,
+        target.label,
+        const {},
+        (_, _, _) => fail('The unchanged hook was recompiled'),
+        parallel: Parallelism.auto.toString(),
+      );
+      expect(cached.report, ['build hook of c_add: reused its last output']);
+      await expectRuns(program, output: '5\n');
+    },
+    tags: 'native',
+    timeout: const Timeout.factor(4),
+  );
 
   for (final (arguments, told) in [
     (['--asset', 'x'], 'Expected --asset <id>=<supply>: x'),

@@ -203,15 +203,18 @@ extension on _Builder {
     }
   }
 
-  /// The C string behind a command argument lives as long as the command.
-  /// A constant ID, in contrast, needs no runtime mapping or string comparison.
+  /// A constant ID needs no comparison while the program runs.
   ValueId _codeAsset(Expression source) {
     final id = source.computeConstantValue()?.value?.toStringValue();
     if (id != null) {
       sources.foreign!.checkName(id, source);
       return _resolveAsset(sources.foreign!.codeAsset(id), []);
     }
-    throw const _OutsideSlice();
+    final text = _callOwn('toCString', const [], [_expression(source)]);
+    final span = _spanOf(text), dynamic = sources.foreign!.codeAsset(null);
+    final handle = _resolveAsset(dynamic, [span.address]);
+    _define(KeepAlive(span.owner));
+    return handle;
   }
 
   ValueId _resolveAsset(Declaration target, List<ValueId> arguments) {
