@@ -1,20 +1,24 @@
 part of 'core.dart';
 
 abstract interface class Map<K, V> {
-  external factory Map();
-  external factory Map.from(Map other);
-  external factory Map.of(Map<K, V> other);
-  external factory Map.unmodifiable(Map<dynamic, dynamic> other);
-  external factory Map.unmodifiableOf(Map<K, V> other);
-  external factory Map.identity();
-  external factory Map.fromIterable(
+  factory Map() = LinkedHashMap<K, V>;
+  factory Map.from(Map other) = LinkedHashMap<K, V>.from;
+  factory Map.of(Map<K, V> other) = LinkedHashMap<K, V>.of;
+  factory Map.unmodifiable(Map<dynamic, dynamic> other) =>
+      ConstantMap<K, V>.of(Map<K, V>.from(other));
+  factory Map.unmodifiableOf(Map<K, V> other) => ConstantMap<K, V>.of(other);
+  factory Map.identity() = LinkedHashMap<K, V>.identity;
+  factory Map.fromIterable(
     Iterable iterable, {
     K key(dynamic element)?,
     V value(dynamic element)?,
-  });
-  external factory Map.fromIterables(Iterable<K> keys, Iterable<V> values);
-  external static Map<K2, V2> castFrom<K, V, K2, V2>(Map<K, V> source);
-  external factory Map.fromEntries(Iterable<MapEntry<K, V>> entries);
+  }) = LinkedHashMap<K, V>.fromIterable;
+  factory Map.fromIterables(Iterable<K> keys, Iterable<V> values) =
+      LinkedHashMap<K, V>.fromIterables;
+  static Map<K2, V2> castFrom<K, V, K2, V2>(Map<K, V> source) =>
+      CastMap<K, V, K2, V2>(source);
+  factory Map.fromEntries(Iterable<MapEntry<K, V>> entries) =
+      LinkedHashMap<K, V>.fromEntries;
   Map<RK, RV> cast<RK, RV>();
   bool containsValue(Object? value);
   bool containsKey(Object? key);

@@ -1,8 +1,11 @@
 /// Queues, trees, linked lists, hash tables and the base classes for
 /// collections written by a program.
-library;
+library dart.collection;
 
 import 'dart:math' show Random;
+
+import 'package:dartc_libraries/iterables/iterables.dart';
+import 'package:dartc_libraries/primitives.dart';
 
 part 'collections.dart';
 part 'hash_map.dart';
@@ -16,4 +19,5 @@ part 'list.dart';
 part 'maps.dart';
 part 'queue.dart';
 part 'set.dart';
+part 'sorted_tree.dart';
 part 'splay_tree.dart';

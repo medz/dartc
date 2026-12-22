@@ -2,18 +2,13 @@
 library;
 
 import 'dart:ffi';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 final class Storage<E>._(final List<Object?> _slots) {
-  factory(int length) => Storage._(
-    List.filled(length, switch (E) {
-      const (int) => 0,
-      const (double) => 0.0,
-      const (bool) => false,
-      _ => null,
-    }),
-  );
+  factory(int length) => Storage._(List.filled(length, null));
+  factory empty() => Storage(0);
 
   int get length => _slots.length;
   E operator [](int index) => _slots[index] as E;
@@ -24,14 +19,30 @@ final class Storage<E>._(final List<Object?> _slots) {
   void copy(int at, Storage<E> source, int start, int count) =>
       _slots.setRange(at, at + count, source._slots, start);
 
-  void clear(int start, int end) => _slots.fillRange(start, end);
+  void clear(int start, int end) => _slots.fillRange(start, end, null);
 }
 
-final class Bytes._(final Uint8List _bytes) {
-  factory(int length) => Bytes._(Uint8List(length));
+@Native<Pointer<Uint8> Function(Size, Size)>(symbol: 'calloc')
+external Pointer<Uint8> _allocate(int count, int size);
+
+@Native<Void Function(Pointer<Void>)>(symbol: 'free')
+external void _free(Pointer<Void> bytes);
+
+/// Lives outside the heap of the VM, so that system calls can have its
+/// address.
+final class Bytes._(final int _address, final Uint8List _bytes) {
+  factory(int length) {
+    final address = _allocate(length + 1, 1);
+    return Bytes._(
+      address.address,
+      address.asTypedList(length, finalizer: Native.addressOf(_free)),
+    );
+  }
 
   factory at(int address, int length) =>
-      Bytes._(Pointer<Uint8>.fromAddress(address).asTypedList(length));
+      Bytes._(address, Pointer<Uint8>.fromAddress(address).asTypedList(length));
+
+  factory over(ByteBuffer buffer) => Bytes._(0, buffer.asUint8List());
 
   late final _data = ByteData.sublistView(_bytes);
 
@@ -62,6 +73,14 @@ final class Bytes._(final Uint8List _bytes) {
   void copy(int at, Bytes source, int start, int count) =>
       _bytes.setRange(at, at + count, source._bytes, start);
 
+  void copyText(int at, String from, int start, int count) {
+    final width = isNarrow(from) ? 1 : 2;
+    for (var i = 0; i < count; i++) {
+      final unit = from.codeUnitAt(start + i);
+      width == 1 ? set8(at + i, unit) : set16(at + 2 * i, unit);
+    }
+  }
+
   void fill(int start, int end, int byte) => _bytes.fillRange(start, end, byte);
 }
 
@@ -75,6 +94,12 @@ final class NarrowText._(final Uint8List _units) {
   }
 
   void fill(int start, int end, int unit) => _units.fillRange(start, end, unit);
+
+  void setWord(int index, int word) =>
+      ByteData.sublistView(_units).setInt64(index, word, Endian.host);
+
+  void copy(int at, NarrowText from, int start, int count) =>
+      _units.setRange(at, at + count, from._units, start);
 
   void copyText(int at, String from, int start, int count) {
     for (var i = 0; i < count; i++) {
@@ -99,6 +124,9 @@ final class WideText._(final Uint16List _units) {
 
   void fill(int start, int end, int unit) => _units.fillRange(start, end, unit);
 
+  void copy(int at, WideText from, int start, int count) =>
+      _units.setRange(at, at + count, from._units, start);
+
   void copyText(int at, String from, int start, int count) {
     for (var i = 0; i < count; i++) {
       _units[at + i] = from.codeUnitAt(start + i);
@@ -111,7 +139,10 @@ final class WideText._(final Uint16List _units) {
     }
   }
 
-  String finish() => String.fromCharCodes(_units);
+  String finish() {
+    assert(_units.any((unit) => unit > 0xff));
+    return String.fromCharCodes(_units);
+  }
 }
 
 bool isNarrow(String text) => text.codeUnits.every((unit) => unit < 0x100);
@@ -135,7 +166,9 @@ double doubleFromBits(int bits) => (_number..set64(0, bits)).getFloat64(0);
 int singleBits(double value) => (_number..setFloat32(0, value)).getUint32(0);
 double singleFromBits(int bits) => (_number..set32(0, bits)).getFloat32(0);
 
-int truncated(double value) => value.truncate();
+int truncated(double value) => value.isNaN
+    ? 0
+    : value.clamp(-double.maxFinite, double.maxFinite).truncate();
 
 int multiplyHigh(int a, int b) =>
     ((BigInt.from(a).toUnsigned(64) * BigInt.from(b).toUnsigned(64)) >> 64)
@@ -153,10 +186,101 @@ int oneBits(int value) {
 }
 
 double squareRoot(double value) => math.sqrt(value);
+double exponential(double value) => math.exp(value);
+double logarithm(double value) => math.log(value);
+double power(double base, double exponent) =>
+    math.pow(base, exponent).toDouble();
+double sine(double radians) => math.sin(radians);
+double cosine(double radians) => math.cos(radians);
+double tangent(double radians) => math.tan(radians);
+double arcSine(double value) => math.asin(value);
+double arcCosine(double value) => math.acos(value);
+double arcTangent(double value) => math.atan(value);
+double arcTangent2(double y, double x) => math.atan2(y, x);
 
 int identityHash(Object object) => identityHashCode(object);
+int classTag(Object object) => object.runtimeType.hashCode;
+String instanceText(Object object) => "Instance of '${object.runtimeType}'";
+
+final class WeakSlot<T extends Object>._(final WeakReference<T> _reference) {
+  factory(T target) => WeakSlot._(WeakReference(target));
+
+  T? get target => _reference.target;
+}
+
+final class Ephemeron<K extends Object, V extends Object>._(
+  final WeakReference<K> _key,
+) {
+  final _value = Expando<V>();
+
+  factory(K key, V value) =>
+      Ephemeron._(WeakReference(key)).._value[key] = value;
+
+  K? get key => _key.target;
+  V? get value => switch (key) {
+    final key? => _value[key],
+    null => null,
+  };
+  set value(V? value) => _value[key!] = value;
+}
+
+/// The VM does not tell, so every question may follow a collection.
+var _collections = 0;
+int collections() => ++_collections;
 
 final _clock = Stopwatch()..start();
 int monotonicNanoseconds() =>
     _clock.elapsedTicks * 1000000000 ~/ _clock.frequency;
 int wallMicroseconds() => DateTime.now().microsecondsSinceEpoch;
+
+bool get isMacOS => Platform.isMacOS;
+bool get isArm64 =>
+    const {Abi.macosArm64, Abi.linuxArm64}.contains(Abi.current());
+
+void writeLine(String line) => print(line);
+
+@Native<
+  IntPtr Function(IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, IntPtr)
+>(symbol: 'syscall')
+external int _syscall(int number, int a, int b, int c, int d, int e, int f);
+
+@Native<Pointer<Int> Function()>(symbol: '__errno_location')
+external Pointer<Int> _errno();
+
+int systemCall(
+  int number, [
+  int a = 0,
+  int b = 0,
+  int c = 0,
+  int d = 0,
+  int e = 0,
+  int f = 0,
+]) {
+  final result = _syscall(number, a, b, c, d, e, f);
+  return result < 0 ? -_errno().value : result;
+}
+
+int addressOf(Bytes bytes) => bytes._address;
+
+int loadInt8(int address) => Pointer<Int8>.fromAddress(address).value;
+int loadUint8(int address) => Pointer<Uint8>.fromAddress(address).value;
+int loadInt16(int address) => Pointer<Int16>.fromAddress(address).value;
+int loadUint16(int address) => Pointer<Uint16>.fromAddress(address).value;
+int loadInt32(int address) => Pointer<Int32>.fromAddress(address).value;
+int loadUint32(int address) => Pointer<Uint32>.fromAddress(address).value;
+int loadInt64(int address) => Pointer<Int64>.fromAddress(address).value;
+double loadFloat32(int address) => Pointer<Float>.fromAddress(address).value;
+double loadFloat64(int address) => Pointer<Double>.fromAddress(address).value;
+
+void store8(int address, int value) =>
+    Pointer<Uint8>.fromAddress(address).value = value;
+void store16(int address, int value) =>
+    Pointer<Uint16>.fromAddress(address).value = value;
+void store32(int address, int value) =>
+    Pointer<Uint32>.fromAddress(address).value = value;
+void store64(int address, int value) =>
+    Pointer<Int64>.fromAddress(address).value = value;
+void storeFloat32(int address, double value) =>
+    Pointer<Float>.fromAddress(address).value = value;
+void storeFloat64(int address, double value) =>
+    Pointer<Double>.fromAddress(address).value = value;

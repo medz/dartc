@@ -51,15 +51,22 @@ Map<String, String> _members(String name, List<ExecutableElement> members) => {
     if (member.isPublic) '$name.${member.lookupName}': _executable(member),
 };
 
-/// Whether a program can name [element].
-bool _isPublic(Element element) =>
-    element.isPublic && element.library?.uri.toString() != 'dart:_internal';
-
 /// Whether a program can call [constructor]. Nothing outside its library can
 /// extend a final class, so that an abstract one cannot be constructed.
 bool _isVisible(ConstructorElement constructor, InterfaceElement owner) =>
     constructor.isFactory ||
     !(owner is ClassElement && owner.isAbstract && owner.isFinal);
+
+/// Whether a program can name [element].
+bool _isPublic(Element element) =>
+    element.isPublic &&
+    switch (element.library?.uri.toString()) {
+      'dart:_internal' => false,
+      // dart:typed_data exports all of it that is public.
+      'package:dartc_libraries/typed_data/views.dart' => true,
+      final uri? => !uri.startsWith('package:'),
+      null => true,
+    };
 
 String _header(InterfaceElement element) {
   // A private supertype is not a promise, so the public ones that it brings

@@ -3,7 +3,9 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dartc_driver/dartc_driver.dart' show runBuildHooks;
+import 'package:dartc_command/dartc_command.dart' as pub;
+import 'package:dartc_driver/dartc_driver.dart'
+    show StandardLibraries, runBuildHooks;
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
@@ -91,6 +93,41 @@ void main() {
     );
     expect(Directory('${work.path}/lib').existsSync(), isFalse);
   }, tags: 'native');
+
+  test('the command of pub/ writes what a strict build writes', () async {
+    final libraries = StandardLibraries.read(Directory.current.uri);
+    for (final (fixture, kind) in [
+      ('assets/bindings', 'exe'),
+      ('library/numbers', 'object'),
+      ('library/numbers', 'static'),
+      ('library/bindings', 'shared'),
+    ]) {
+      final output = '${work.path}/$kind';
+      final arguments = [
+        File('test/$fixture.dart').absolute.path,
+        '--kind=$kind',
+        if (kind == 'exe') '--no-hooks' else '--header=$output.h',
+        '-o',
+        output,
+      ];
+      List<List<int>> written() => [
+        File(output).readAsBytesSync(),
+        if (kind != 'exe') File('$output.h').readAsBytesSync(),
+      ];
+      final strict = await command([...arguments, '--only-ssa']);
+      expect(strict, (code: 0, output: '', errors: ''));
+      final expected = written();
+      final errors = StringBuffer();
+      final code = await pub.runCommand(
+        arguments,
+        libraries,
+        output: StringBuffer(),
+        errors: errors,
+      );
+      expect((code, '$errors'), (0, ''));
+      expect(written(), expected, reason: '$fixture as $kind');
+    }
+  });
 
   test('a catch keeps the error that it binds', () async {
     final main = source('''
@@ -350,7 +387,19 @@ void main() => print(add(2, 3));
     (
       'what pub/ does not support yet',
       'void main() { var s = 0; switch (s) { default: s++; } }',
-      'main.dart:1:26: Not supported yet: ',
+      'main.dart:1:26: Not supported yet: a switch statement on a value of '
+          'type int: `switch (s)',
+    ),
+    (
+      'a member of a library without a body',
+      "void main() { helper(); }\nvoid helper() { Uri.parse('/a'); }",
+      'main.dart:2:17: Not supported yet: calling Uri.parse: '
+          "`Uri.parse('/a')`.",
+    ),
+    (
+      'a function that suspends',
+      'Future<void> main() async {}',
+      'main.dart:1:1: Not supported yet: an async function: ',
     ),
   ]) {
     test('$name is reported at its position, and nothing written', () async {

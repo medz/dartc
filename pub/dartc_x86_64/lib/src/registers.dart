@@ -13,32 +13,16 @@ const _words = [
   X64Assembler.r9,
 ];
 
-/// The System V register subset. An indirect record result takes RDI.
-bool fitsRegisters(int count, CallSignature signature) {
-  final floats = signature.doubles.length;
-  final result = signature.recordResult == 0 ? 0 : 1;
-  return floats <= 8 && count - floats + result <= _words.length;
-}
-
-Iterable<(ValueId, int)> _arguments(
-  List<ValueId> arguments,
-  CallSignature signature,
-) sync* {
-  final indirect = signature.usesResultArea;
-  var word = indirect ? 1 : 0, floating = _xmm;
-  for (final (i, value) in arguments.indexed) {
-    yield (
-      value,
-      indirect && i == arguments.length - 1
-          ? _words.first
-          : signature.doubles.contains(i)
-          ? floating++
-          : _words[word++],
-    );
-  }
-}
-
-int _result(CallSignature signature) => signature.returnsDouble ? _xmm : _ax;
+const _floats = [
+  _xmm,
+  _xmm + 1,
+  _xmm + 2,
+  _xmm + 3,
+  _xmm + 4,
+  _xmm + 5,
+  _xmm + 6,
+  _xmm + 7,
+];
 
 const preservedWords = [X64Assembler.rbx, 12, 13, 14, 15];
 
@@ -50,10 +34,20 @@ RegisterFile _registers({bool isolated = false}) {
     doubles: [for (var r = _xmm; r < _floatRight; r++) r],
     preserved: kept,
     preservedDoubles: const [],
-    arguments: _arguments,
-    result: _result,
-    wordResults: const [_ax, _dx],
-    floatingResults: const [_xmm, _xmm + 1],
+    wordArguments: _words,
+    floatingArguments: _floats,
+    resultArea: _words.first,
+    // More results than a C function has use other volatile registers.
+    wordResults: const [
+      _ax,
+      _dx,
+      X64Assembler.rcx,
+      X64Assembler.rsi,
+      X64Assembler.rdi,
+      X64Assembler.r8,
+      X64Assembler.r9,
+    ],
+    floatingResults: _floats,
     memoryArithmetic: true,
     destructiveFloat: true,
   );

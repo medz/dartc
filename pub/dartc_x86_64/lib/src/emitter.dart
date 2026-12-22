@@ -36,17 +36,21 @@ final class _Emitter(
   );
   late final _nonzeroScans = _guardedScans(function);
   late final relative = _relativeBases();
-  late final labels = {
-    for (final block in function.blocks) block.id: CodeLabel(),
-  };
+  late final blocks = alloc.layout();
+  late final labels = {for (final block in blocks) block.id: CodeLabel()};
   late final bytes =
       (8 * (alloc.saved.length + alloc.slots) + alloc.bufferBytes + 15) & -16;
   late final localBytes = bytes - 8 * alloc.saved.length;
   late final framed = alloc.needsFrame;
 
+  /// The return address of each caught call with its handler, the handlers
+  /// that start with moves, and the last return address.
+  final _handlers = <(int, CodeLabel)>[];
+  final _landings = <(CodeLabel, Edge)>[];
+  var _returned = 0;
+
   Fragment emit(String symbol) {
     _enter();
-    final blocks = alloc.layout();
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
       _zero = null;
@@ -113,18 +117,24 @@ final class _Emitter(
         final at = alloc.locations[id]!;
         final dst = at.isRegister ? at.register : _tmp;
         a.loadWidth(_width(op.width), dst, source);
-        if (!at.isRegister) _store(_tmp, at.slot);
+        if (!at.isRegister) _store(_tmp, at);
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id, comparison);
     }
-    return _finish(symbol, blocks);
+    return _finish(symbol);
   }
 
   Memory get _incoming =>
       framed ? const Memory(_fp, offset: 16) : const Memory(_sp, offset: 8);
 
   Memory _place(int index) => Memory(_fp, offset: -8 * (index + 1));
-  Memory _slot(int index) => _place(alloc.saved.length + index);
+  Memory _slot(Location at) {
+    if (at.outgoingWord case final word?) return Memory(_sp, offset: 8 * word);
+    if (at.incomingWord case final word?) {
+      return Memory(_incoming.base, offset: _incoming.offset + 8 * word);
+    }
+    return _place(alloc.saved.length + at.slot!);
+  }
 
   void _enter() {
     if (framed) {
@@ -144,14 +154,7 @@ final class _Emitter(
         }
       }
     }
-    _moveAll([
-      for (final (value, r) in _arguments(
-        function.parameters,
-        function.signature,
-      ))
-        if (alloc.locations[value] case final to?)
-          (from: .inRegister(r), bits: null, to: to),
-    ]);
+    _moveAll(alloc.entryMoves);
   }
 
   void _leave() {
@@ -198,11 +201,11 @@ final class _Emitter(
     }
   }
 
-  void _store(int r, int slot) =>
-      a.store(r >= _xmm ? r - _xmm : r, _slot(slot), float: r >= _xmm);
+  void _store(int r, Location at) =>
+      a.store(r >= _xmm ? r - _xmm : r, _slot(at), float: r >= _xmm);
 
-  void _load(int r, int slot) =>
-      a.load(r >= _xmm ? r - _xmm : r, _slot(slot), float: r >= _xmm);
+  void _load(int r, Location at) =>
+      a.load(r >= _xmm ? r - _xmm : r, _slot(at), float: r >= _xmm);
 
   void _constant(int d, int bits) {
     final word = d < _xmm ? d : _tmp;
@@ -221,7 +224,7 @@ final class _Emitter(
   void _move(Move move) {
     final (:from, :bits, :to) = move;
     if (!to.isRegister) {
-      _store(_register(from!), to.slot);
+      _store(_register(from!), to);
       return;
     }
     final d = _register(to);
@@ -234,7 +237,7 @@ final class _Emitter(
     } else if (from.isRegister) {
       _copy(d, _register(from));
     } else {
-      _load(d, from.slot);
+      _load(d, from);
     }
   }
 
@@ -247,7 +250,7 @@ final class _Emitter(
         if ((at.register < _xmm) == (scratch < _xmm)) return at.register;
         _copy(scratch, at.register);
       } else {
-        _load(scratch, at.slot);
+        _load(scratch, at);
       }
     }
     return scratch;
@@ -261,7 +264,7 @@ final class _Emitter(
     if (at.isRegister) {
       _copy(at.register, r);
     } else {
-      _store(r, at.slot);
+      _store(r, at);
     }
   }
 
@@ -321,10 +324,7 @@ final class _Emitter(
           }
           return;
         }
-        _moveAll([
-          for (final (value, r) in _arguments(arguments, signature))
-            alloc.moveOf(value, .inRegister(r)),
-        ]);
+        _moveAll(alloc.argumentMoves(arguments, signature));
         if (variadic) a.constant(_ax, signature.doubles.length);
         if (alloc.tailCalls.contains(id)) {
           _leave();
@@ -332,7 +332,7 @@ final class _Emitter(
           return;
         }
         a.call(symbolOf(target));
-        _called(id, _result(signature));
+        _called(id, signature);
         return;
       case CallAddress():
         _indirectCall(id, op);
@@ -347,13 +347,13 @@ final class _Emitter(
         ? _floatTemp
         : _tmp;
     final flags = _compute(d, id, op);
-    if (!at.isRegister) _store(d, at.slot);
+    if (!at.isRegister) _store(d, at);
     _zero = flags ? (id, a.offset) : null;
   }
 
   late final _frame = a.managedFrame({
     for (final (i, reg) in alloc.saved.indexed) reg: -_place(i).offset,
-  }, (slot) => -_slot(slot).offset);
+  }, (slot) => -_slot(.inSlot(slot)).offset);
 
   /// Whether ZF now tells whether the result is zero.
   bool _compute(int d, ValueId id, WordOp op) {
@@ -444,6 +444,7 @@ final class _Emitter(
           LoadAcquire32() ||
           ProductF64() ||
           CallAddress() ||
+          ResultLane() ||
           CallDirect() ||
           StoreWord() ||
           ConstI64() ||
@@ -518,11 +519,7 @@ final class _Emitter(
     switch (end) {
       case Return(:final value):
         if (alloc.tailCalls.contains(value)) return;
-        if (end.rest.isEmpty) {
-          _move(alloc.moveOf(value, .inRegister(_result(function.signature))));
-        } else {
-          _moveAll(alloc.returnMoves(end));
-        }
+        _moveAll(alloc.returnMoves(end));
         if (_epilogue case final label?) {
           a.jump(label);
         } else {
@@ -556,6 +553,9 @@ final class _Emitter(
         }
         _moveAll(alloc.edgeMoves(rest));
         if (rest.block != next) a.jump(labels[rest.block]!);
+      case Catch(next: final edge, :final handler):
+        _handlers.add((_returned, _landing(handler)));
+        _transfer(Jump(edge), next, null);
     }
   }
 }

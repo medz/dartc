@@ -65,16 +65,61 @@ extension LeafLayout on RegisterAllocation {
     }
     bool after(BasicBlock<WordOp> b) =>
         b.id != blocks.first.id && (b.cold || defaults.contains(b.id));
-    return _loopOrder([
-      for (final b in blocks)
-        if (!after(b) && b.id != earlyExit && !moved.contains(b)) ...[
-          ?before[b.id],
-          b,
-        ],
-      for (final b in blocks)
-        if (after(b) && b.id != earlyExit) b,
-      if (earlyExit != null) blocks.firstWhere((b) => b.id == earlyExit),
-    ]);
+    return _loopOrder(
+      _stepsFirst([
+        for (final b in blocks)
+          if (!after(b) && b.id != earlyExit && !moved.contains(b)) ...[
+            ?before[b.id],
+            b,
+          ],
+        for (final b in blocks)
+          if (after(b) && b.id != earlyExit) b,
+        if (earlyExit != null) blocks.firstWhere((b) => b.id == earlyExit),
+      ]),
+    );
+  }
+
+  /// The moves of conditional back edges as blocks of their own. Each stands
+  /// before the header of its loop and falls into it, so that a trip takes
+  /// one branch.
+  List<BasicBlock<WordOp>> _stepsFirst(List<BasicBlock<WordOp>> blocks) {
+    final steps = <BlockId, BasicBlock<WordOp>>{};
+    BasicBlock<WordOp> returning(BasicBlock<WordOp> block) {
+      final end = block.end;
+      if (end is! Branch || block.cold) return block;
+      bool returns(Edge e) => _start[e.block]! <= _start[block.id]!;
+      final Branch(:yes, :no) = end;
+      final back = returns(yes) ? yes : no;
+      if (returns(yes) == returns(no) ||
+          back.block == blocks.first.id ||
+          steps.containsKey(back.block) ||
+          !_moves(back)) {
+        return block;
+      }
+      final step = BlockId(_nextBlock++);
+      blockParameters[step] = const [];
+      steps[back.block] = BasicBlock(step, const [], const [], Jump(back));
+      return BasicBlock(
+        block.id,
+        block.parameters,
+        block.definitions,
+        end.mapEdges((e) => e == back ? Edge(step) : e),
+      );
+    }
+
+    final returned = blocks.map(returning).toList();
+    return [
+      for (final b in returned) ...[?steps[b.id], b],
+    ];
+  }
+
+  bool _moves(Edge edge) {
+    final parameters = blockParameters[edge.block]!;
+    return edge.arguments.indexed.any(
+      (a) =>
+          uses(parameters[a.$1]) != 0 &&
+          locations[a.$2] != locations[parameters[a.$1]],
+    );
   }
 }
 
@@ -118,13 +163,6 @@ List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
       groups[step.id] = [step, test, next];
       placed.add(next.id);
     } else {
-      // A counted indirect call also benefits from falling directly into
-      // its decrement and test, without an extra taken branch on each trip.
-      if (!test.definitions.any((d) => d.$2 is SignedLessI64) &&
-          !(step.definitions.any((d) => d.$2 is CallAddress) &&
-              test.definitions.any((d) => d.$2 is EqualI64))) {
-        continue;
-      }
       if (!(end.yes.block == next.id && end.no.block == exit ||
           end.no.block == next.id && end.yes.block == exit)) {
         continue;

@@ -216,4 +216,8 @@ final class _Objects(
   int slot(FieldElement f) =>
       of(f.enclosingElement as InterfaceElement).fields[f.baseElement] ??
       (throw const _OutsideSlice());
+
+  /// How many fields every object with the field [f] has at least.
+  int sizeWith(FieldElement f) =>
+      of(f.enclosingElement as InterfaceElement).fields.length;
 }

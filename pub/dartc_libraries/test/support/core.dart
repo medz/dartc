@@ -2,9 +2,13 @@
 /// the Dart VM can run them, with public names for what they are tested by.
 library;
 
+import 'dart:collection';
+import 'dart:convert' show Encoding, ascii, base64, utf8;
 import 'dart:core';
+import 'dart:typed_data' show Uint8List;
 
 import 'package:dartc_libraries/primitives.dart';
+import 'package:dartc_libraries/system/system.dart' show readCurrentDirectory;
 
 part 'bigint.dart';
 part 'bigint_text.dart';
@@ -15,6 +19,19 @@ part 'double_text.dart';
 part 'int_parse.dart';
 part 'int_text.dart';
 part 'powers_of_ten.dart';
+part 'runes.dart';
+part 'string_buffer.dart';
+part 'string_build.dart';
+part 'string_case.dart';
+part 'string_search.dart';
+part 'unicode_case.dart';
+part 'uri.dart';
+part 'uri_data.dart';
+part 'uri_escapes.dart';
+part 'uri_file.dart';
+part 'uri_parser.dart';
+part 'uri_parts.dart';
+part 'uri_value.dart';
 part 'whitespace.dart';
 
 const intText = _intText;
@@ -25,3 +42,26 @@ const doubleFixedText = _doubleFixedText;
 const doubleExponentialText = _doubleExponentialText;
 const doublePrecisionText = _doublePrecisionText;
 const parseDouble = _parseDouble;
+
+/// The members of our String as functions, since it is no type on the VM.
+const textEquals = _textEquals;
+const compareText = _compareText;
+const textHash = _textHash;
+const indexOfText = _indexOfText;
+const lastIndexOfText = _lastIndexOfText;
+const lastIndexOfMatch = _lastIndexOfMatch;
+const textBetween = _textBetween;
+const joinTwo = _joinTwo;
+const repeatedText = _repeatedText;
+const textOfCodes = _textOfCodes;
+const replaceText = _replaceText;
+const replaceFirstText = _replaceFirstText;
+const replaceMatches = _replaceMatches;
+const splitAtText = _splitAtText;
+const splitAtMatches = _splitAtMatches;
+const splitMapJoin = _splitMapJoin;
+String lowerCase(String text) => _withCase(text, _lowerRanges, 0x41);
+String upperCase(String text) => _withCase(text, _upperRanges, 0x61);
+List<int> codeUnits(String text) => _CodeUnits(text);
+Iterable<Match> textMatches(String text, String pattern, int start) =>
+    _TextMatches(text, pattern, start);

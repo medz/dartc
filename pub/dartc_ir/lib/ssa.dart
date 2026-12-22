@@ -14,7 +14,8 @@ extension type const BlockId(int index) {}
 
 /// Logical register classes for a call. Dart signatures also describe
 /// records and managed roots. A C prototype supplies the result lanes
-/// or an indirect result. The ISA assigns physical registers.
+/// or an indirect result. The ISA assigns physical registers, and words of
+/// the caller's outgoing area to what they cannot hold.
 final class const CallSignature({
   final Set<int> doubles = const {},
   final bool returnsDouble = false,
@@ -24,9 +25,7 @@ final class const CallSignature({
   final bool returnsReference = false,
   final bool indirectResult = false,
   final List<bool> resultBanks = const [],
-  final int resultStride = 8,
 }) {
-  bool get usesResultArea => recordResult != 0 || indirectResult;
   bool get carriesRecords => recordResult != 0 || recordParameters.isNotEmpty;
 }
 
@@ -93,6 +92,13 @@ final class BasicBlock<O>(
 }) {
   final List<ValueId> parameters = .unmodifiable(parameters);
   final List<(ValueId, O)> definitions = .unmodifiable(definitions);
+
+  /// Whether [id] is a call here whose exceptions go to a handler. Only the
+  /// call itself can end the block, so no body can take its place.
+  bool catches(ValueId id) => switch (end) {
+    Catch(:final call) => call == id,
+    _ => false,
+  };
 }
 
 final class Edge(
@@ -112,10 +118,29 @@ sealed class Transfer() {
       ...yes.arguments,
       ...no.arguments,
     ],
+    Catch(:final next, :final handler) => [
+      ...next.arguments,
+      ...handler.arguments,
+    ],
   };
 
   /// The edges that leave the block.
   List<Edge> get edges => const [];
+
+  Transfer mapEdges(Edge Function(Edge) map) => switch (this) {
+    Return() => this,
+    Jump(:final edge) => Jump(map(edge)),
+    Branch(:final condition, :final yes, :final no) => Branch(
+      condition,
+      map(yes),
+      map(no),
+    ),
+    Catch(:final call, :final next, :final handler) => Catch(
+      call,
+      map(next),
+      map(handler),
+    ),
+  };
 }
 
 /// A native aggregate can return several independent words in parallel.
@@ -131,6 +156,15 @@ final class Branch(final ValueId condition, final Edge yes, final Edge no)
     extends Transfer {
   @override
   List<Edge> get edges => [yes, no];
+}
+
+/// Ends a block after [call], its last definition. When that throws, control
+/// goes to [handler], where the call has no value. No other edge enters
+/// either destination, so each can hold what only its own path needs.
+final class Catch(final ValueId call, final Edge next, final Edge handler)
+    extends Transfer {
+  @override
+  List<Edge> get edges => [next, handler];
 }
 
 /// Rewrites the values and block destinations of a control transfer.
@@ -150,6 +184,11 @@ Transfer mapTransfer(
       value(condition),
       edge(yes),
       edge(no),
+    ),
+    Catch(:final call, :final next, :final handler) => Catch(
+      value(call),
+      edge(next),
+      edge(handler),
     ),
   };
 }
@@ -301,6 +340,13 @@ const updateProperty = (library: 'dartc:runtime', name: 'updateProperty');
 const propertyRead = CallSignature(references: {0, 1}, returnsReference: true);
 const propertyUpdate = CallSignature(references: {0, 1, 2});
 
+/// Throws a general value to the nearest handler among the callers.
+const throwObject = (library: 'dartc:runtime', name: 'throwObject');
+
+/// Reports a general value that nothing catches and ends the program. The
+/// front end supplies its body.
+const uncaughtObject = (library: 'dartc:runtime', name: 'uncaughtObject');
+
 /// Write one UTF-8 string followed by a line feed in the root zone.
 const consoleLine = (library: 'dartc:runtime', name: 'consoleLine');
 const errorNumber = (library: 'dartc:runtime', name: 'errorNumber');
@@ -407,7 +453,6 @@ final class const ForeignPrototype(
       returnsDouble: result.banks.firstOrNull ?? false,
       indirectResult: result.indirect,
       resultBanks: composite ? result.banks : const [],
-      resultStride: result.stride,
     );
   }
 }

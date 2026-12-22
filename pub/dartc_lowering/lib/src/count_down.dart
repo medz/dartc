@@ -164,15 +164,7 @@ MirFunction _countingDown(
       for (final d in b.definitions)
         if (d.$1 != step && (b != header || d.$1 != condition)) d,
     ];
-    var end = switch (b.end) {
-      Jump(:final edge) => Jump(enter(edge, definitions)),
-      Branch(:final condition, :final yes, :final no) => Branch(
-        condition,
-        enter(yes, definitions),
-        enter(no, definitions),
-      ),
-      final Return end => end,
-    };
+    var end = b.end.mapEdges((edge) => enter(edge, definitions));
     if (b == header) {
       final one = fresh(), zero = fresh(), done = fresh();
       definitions.addAll([

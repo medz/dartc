@@ -10,6 +10,7 @@ Future<File> openOnVm() async {
   final lib = Directory('${copy.path}/lib')..createSync();
   final replaced = {
     'primitives.dart': 'primitives.dart',
+    'bytes.dart': 'bytes.dart',
     'async/future_or.dart': 'future_or.dart',
     'core/core.dart': 'core.dart',
   };
@@ -37,4 +38,24 @@ Future<File> openOnVm() async {
   }
   return File('${copy.path}/package_config.json')
     ..writeAsStringSync(jsonEncode(config));
+}
+
+/// Copies the test at [path], and what it imports from test/support, next to
+/// [config]. The file or directory in test/vm that holds it names the library
+/// it tests, of which it gets ours, unless it needs that of the VM as well and
+/// imports ours itself.
+File copyTest(File config, String path) {
+  final source = File(path).readAsStringSync();
+  final name = path.split('/')[2].split('.').first;
+  final ours = "'package:dartc_libraries/$name/$name.dart'";
+  for (final import in RegExp("'../../(support/.*)'").allMatches(source)) {
+    copyTest(config, 'test/${import[1]}');
+  }
+  return File('${config.parent.path}/$path')
+    ..createSync(recursive: true)
+    ..writeAsStringSync(
+      source.contains(ours)
+          ? source
+          : source.replaceFirst("'dart:$name'", ours),
+    );
 }

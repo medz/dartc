@@ -1,0 +1,6 @@
+/// The `dartc` command, and the entry of the library behind `package:dartc`.
+library;
+
+export 'src/build.dart' show buildExecutable, buildLibrary;
+export 'src/command.dart' show runCommand;
+export 'src/request.dart' show invokeCompiler;

@@ -23,7 +23,7 @@ extension _BindingPlan on ObjectPlan {
       _mir.callbackCount == 0 ? reached : scopeCallbacks(root, reached),
     );
     final products = LeafInliner(scopes)
-        .inlineProducts(root, maxValues: _maxMirValues);
+        .inlineProducts(root, maxValues: _maxInlined);
     for (final MapEntry(:key, :value) in products.entries) {
       if (!identical(value, reached[key])) {
         _code._verifyMir(value, .libraryOptimization, structured: true);
@@ -36,7 +36,7 @@ extension _BindingPlan on ObjectPlan {
     Map<Declaration, MirFunction> bodies,
   ) {
     final locals = LeafInliner(bodies).inlineMembers(
-      maxValues: _maxMirValues,
+      maxValues: _maxInlined,
       initialized: {
         for (final e in _mir.initializers.entries)
           if (e.value.constant != null) e.key,
@@ -45,7 +45,7 @@ extension _BindingPlan on ObjectPlan {
     final private = _mir.classTags.toSet();
     final captures = _mir.captureTags.toSet();
     locals.updateAll((id, body) {
-      final local = promoteCaptures(body, captures, maxValues: _maxMirValues);
+      final local = promoteCaptures(body, captures, maxValues: _maxInlined);
       final projected = _mir.generalTags == null
           ? local
           : projectGeneralWords(local, locals, (s) => _mir.constants[s]?.tag);
@@ -60,7 +60,7 @@ extension _BindingPlan on ObjectPlan {
       locals.updateAll((_, body) {
         var available = _frameStorage;
         final output = projectStringOutputs(
-          strings.borrowSlices(body, maxValues: _maxMirValues),
+          strings.borrowSlices(body, maxValues: _maxInlined),
           locals,
           reserve: (text) {
             final size = textFrameBytes(text);
@@ -83,7 +83,10 @@ extension _BindingPlan on ObjectPlan {
     bool scope = false,
     AssetDemands? assets,
   }) {
-    var candidates = _reachable(_functions, roots);
+    var candidates = _reachable(
+      settleThrows(_reachable(_functions, roots)),
+      roots,
+    );
     // A handler omitted from MIR needs a proof on its original callee
     // graph. Inlining can erase the only call naming that obligation.
     if (_mir.guarded.any(candidates.containsKey)) {
@@ -99,7 +102,9 @@ extension _BindingPlan on ObjectPlan {
         .where((d) => _mir.initializers[d]!.constant == null)
         .toSet();
     final bodies = _bindReads(selected, roots, lazy);
-    for (final id in _references(bodies, roots).where(lazy.contains)) {
+    // The caller refuses a getter that has no body.
+    final built = lazy.where(bodies.containsKey).toSet();
+    for (final id in _references(bodies, roots).where(built.contains)) {
       final init = _mir.initializers[id]!;
       if (init.isFinal) _bindOnce(id, init, bodies);
       if (_mir.caughtGetters.contains(id)) _checkNonthrowing(id, init, bodies);
@@ -122,7 +127,7 @@ extension _BindingPlan on ObjectPlan {
     final body = bodies[getter]!;
     if (_references(bodies, body.callees).contains(getter)) {
       if (_mir.entry != null) return;
-      _refuse(init, 'reentrant initialization of final variable ${init.name}');
+      _refuse(init, 'a final variable that its initializer assigns');
     }
     final bound = (getter: getter, bound: true);
     bodies[getter] = _pruneIntegerBranches(
@@ -160,10 +165,7 @@ extension _BindingPlan on ObjectPlan {
           ),
         );
     if (_references(bodies, [getter]).every((id) => silent(bodies[id]))) return;
-    _refuse(
-      init,
-      'initializer of ${init.name} outside nonthrowing integer MIR',
-    );
+    _refuse(init, 'an initializer that can throw, read in a try statement');
   }
 
   Never _refuse(BindingInitializer init, String reason) => throw SsaRefusal(

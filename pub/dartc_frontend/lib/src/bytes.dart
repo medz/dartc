@@ -47,7 +47,8 @@ extension on _Builder {
         !(args.last as BooleanLiteral).value) {
       booleans = true;
     } else if (type.element.name == 'Uint8List' &&
-        type.element.library.uri.toString() == 'dart:typed_data' &&
+        type.element.library.uri.isScheme('dart') &&
+        type.element.library.uri.pathSegments.first == 'typed_data' &&
         (name == null || name == 'new') &&
         args.length == 1) {
       booleans = false;

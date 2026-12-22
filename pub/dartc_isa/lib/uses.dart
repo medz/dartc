@@ -1,0 +1,135 @@
+part of 'allocation.dart';
+
+extension on RegisterAllocation {
+  void _count(bool immediateCopies) {
+    void use(ValueId value) => _uses[value] = uses(value) + 1;
+    final tests = <ValueId, int>{};
+    late final floating = <ValueId, int>{};
+    bool floatingOnly(ValueId id) =>
+        floating[id] == uses(id) && !references.contains(id);
+    void test(ValueId v) => tests[v] = (tests[v] ?? 0) + 1;
+    for (final block in function.blocks) {
+      var banks = const <bool>[];
+      for (final (id, operation) in block.definitions) {
+        if (operation case ResultLane(:final call, :final index)) {
+          (_lanes[call] ??= {})[index] = id;
+          if (banks[index]) doubles.add(id);
+          continue;
+        }
+        if (operation
+            case CallDirect(:final signature) ||
+                CallAddress(abi: final signature?)) {
+          banks = signature.resultBanks;
+        }
+        if (operation case CallDirect(:final arguments, :final signature)) {
+          _passes(registers.arguments(arguments.length, signature));
+          _passes(registers.results(signature));
+        }
+        if (_producesDouble(operation)) doubles.add(id);
+        if (operation is FrameAddress) _addressesFrame = true;
+        if (operation is StackArguments && operation.outgoing > outgoingBytes) {
+          outgoingBytes = operation.outgoing;
+        }
+        if (operation is SelectI64) test(operation.condition);
+        final fp = _readsDoubles(operation);
+        for (final v in operation.inputs) {
+          use(v);
+          if (fp) floating[v] = (floating[v] ?? 0) + 1;
+        }
+      }
+      switch (block.end) {
+        case Return(:final inputs) && final end:
+          if (_tail(block.definitions, end) case final call?) {
+            tailCalls.add(call);
+          }
+          inputs.forEach(use);
+        case Branch(:final condition):
+          test(condition);
+          use(condition);
+        case Jump() || Catch():
+          break;
+      }
+      for (final edge in block.end.edges) {
+        edge.arguments.forEach(use);
+      }
+    }
+    _fold(tests, floatingOnly, immediateCopies);
+  }
+
+  /// Finds the constants, the comparisons made where they are tested and the
+  /// words that only floating-point arithmetic reads.
+  void _fold(
+    Map<ValueId, int> tests,
+    bool Function(ValueId) floatingOnly,
+    bool immediateCopies,
+  ) {
+    // A sign test needs only the original word. Keep that word live in
+    // place of a boolean when every observer can test its sign directly.
+    for (final block in function.blocks) {
+      // Internal values used only by scalar arithmetic can stay in
+      // floating registers. Entry parameters must retain their ABI.
+      if (doubles.isNotEmpty && block != function.blocks.first) {
+        for (final p in block.parameters) {
+          if (floatingOnly(p)) doubles.add(p);
+        }
+      }
+      final tested = {
+        for (final (_, operation) in block.definitions)
+          if (operation case SelectI64(:final condition)) condition,
+        if (block.end case Branch(:final condition)) condition,
+      };
+      for (final (id, operation) in block.definitions) {
+        if (operation case ConstI64(:final bits)) constants[id] = bits;
+        if (operation is CopyI64) {
+          if (floatingOnly(id)) doubles.add(id);
+          // Some targets can store a literal directly or synthesize a
+          // single-bit mask with the index alone.
+          if (constants[operation.value] case final bits?
+              when immediateCopies) {
+            constants[id] = bits;
+          }
+        }
+        if (operation is CompareI64 &&
+            (uses(id) == 1 && tested.contains(id) ||
+                operation is SignedLessI64 &&
+                    constants[operation.right] == 0 &&
+                    tests[id] == uses(id))) {
+          comparisons[id] = operation;
+        }
+      }
+    }
+  }
+
+  /// Reserves the words of the outgoing area among [places].
+  void _passes(List<Location> places) {
+    for (final at in places) {
+      final end = 8 * ((at.outgoingWord ?? -1) + 1);
+      outgoingBytes = max(outgoingBytes, (end + 15) & -16);
+    }
+  }
+
+  /// The call that ends the block and returns just what [end] returns. Its
+  /// arguments fit in registers, as the frame that would hold others is gone.
+  ValueId? _tail(List<(ValueId, WordOp)> definitions, Return end) {
+    final at = definitions.length - end.inputs.length;
+    if (at < 0) return null;
+    if (definitions[at] case (
+      final id,
+      CallDirect(:final arguments, :final signature),
+    )) {
+      for (final (i, value) in end.inputs.indexed) {
+        if (laneOf(id, i) != value) return null;
+      }
+      final ours = registers.results(function.signature);
+      final theirs = registers.results(signature);
+      if (ours.length == theirs.length &&
+          ours.indexed.every((r) => r.$2 == theirs[r.$1]) &&
+          registers
+              .arguments(arguments.length, signature)
+              .every((a) => a.isRegister)) {
+        return id;
+      }
+    }
+    return null;
+  }
+}

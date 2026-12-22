@@ -4,6 +4,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 
 part 'src/accumulators.dart';
+part 'src/bodies.dart';
 part 'src/affine.dart';
 part 'src/checked_updates.dart';
 part 'src/cells.dart';
@@ -27,6 +28,8 @@ part 'src/projections.dart';
 part 'src/reductions.dart';
 part 'src/scalars.dart';
 part 'src/scopes.dart';
+part 'src/throws.dart';
+part 'src/values.dart';
 
 extension MirOptimization on MirFunction {
   /// Folds local projections, turns sums of returned self calls and objects
@@ -34,14 +37,16 @@ extension MirOptimization on MirFunction {
   /// [addShift] is the largest left shift a register add can absorb.
   MirFunction optimize({int addShift = 0}) {
     final locals = _nonNullPaths(
-      _foldLocalValues(_mergeCounters(_shareReads(this))),
+      _numberValues(
+        _foldLocalValues(_mergeCounters(_shareReads(_numberValues(this)))),
+      ),
     );
     final branches = _foldBooleanReturns(_byteLoops(locals));
     final loops = constructInLoops(chainLoops(accumulateSums(branches)));
     final folded = foldIntegerLoops(loops, addShift);
     final live = identical(folded, loops)
         ? loops
-        : folded.withBlocks(pruneUnusedTests(folded.blocks));
+        : folded.withBlocks(pruneScalars(folded.blocks));
     return _sinkSums(_walkTails(_joinPaths(live).shortcutTransfers()));
   }
 
@@ -104,7 +109,7 @@ extension MirOptimization on MirFunction {
           }
         case Jump(:final edge):
           end = tails[block.id] ?? Jump(forward(edge));
-        case Return():
+        case Return() || Catch():
           break;
       }
       forwarded.add(
@@ -345,7 +350,7 @@ MirFunction _joinPaths(MirFunction body) {
   final named = aliases.isEmpty
       ? joined
       : _substitute(joined, const {}, joined.valueLimit, aliases: aliases);
-  return named.withBlocks(pruneUnusedTests(named.blocks));
+  return named.withBlocks(pruneScalars(named.blocks));
 }
 
 /// A block that only one jump reaches continues the block of that jump. Its

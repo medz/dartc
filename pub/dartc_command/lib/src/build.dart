@@ -1,0 +1,114 @@
+import 'dart:typed_data';
+
+import 'package:dartc/compiler_api.dart';
+import 'package:dartc_driver/dartc_driver.dart'
+    show
+        AssetDemands,
+        CommandImage,
+        EmitCommand,
+        ObjectPlan,
+        SsaRefusal,
+        readCInterface,
+        writeNativeLibrary;
+import 'package:dartc_sources/dartc_sources.dart';
+
+/// Compiles the program at [path], with the package configuration file
+/// [packages] if given.
+///
+/// Records the code assets that its code references in [assets], and its
+/// files outside the SDK in [sources].
+/// Throws [CompileFailure] if it has an error or is not supported yet.
+Future<CommandImage> buildExecutable(
+  String path,
+  StandardLibraries libraries,
+  CompileOptions options, {
+  AssetDemands? assets,
+  String? packages,
+  Set<String>? sources,
+}) async {
+  // Its frame ends before the code is emitted, and the analysis with it.
+  Future<EmitCommand> select() async {
+    final program = await Program.load(
+      path,
+      libraries,
+      packages: packages,
+      declared: options.environment,
+    );
+    sources?.addAll(program.paths);
+    return _plan(program, options, isExecutable: true).command(
+      identifier: Uri.file(path).pathSegments.last,
+      namesFunctions: options.namesFunctions,
+      assets: assets,
+    );
+  }
+
+  final emit = await _reported(path, select);
+  return emit();
+}
+
+/// Compiles the functions that the library at [path] exports, and declares
+/// them for C.
+///
+/// [name] is what the file will be called. Programs load a macOS library
+/// from there, unless [installName] names another place.
+/// Throws [CompileFailure] if it has an error or is not supported yet.
+Future<({Uint8List bytes, String header})> buildLibrary(
+  String path,
+  LibraryKind kind,
+  StandardLibraries libraries,
+  CompileOptions options, {
+  required String name,
+  String? installName,
+}) => _reported(path, () async {
+  final program = await Program.load(
+    path,
+    libraries,
+    declared: options.environment,
+  );
+  final (:entries, :header) = readCInterface(program, options.target);
+  final code = await _plan(program, options).library(entries);
+  return (
+    bytes: writeNativeLibrary(
+      code,
+      options.target,
+      kind,
+      name: name,
+      installName: installName,
+      namesFunctions: options.namesFunctions,
+    ),
+    header: header,
+  );
+});
+
+ObjectPlan _plan(
+  Program program,
+  CompileOptions options, {
+  bool isExecutable = false,
+}) => ObjectPlan(
+  program.units,
+  target: options.target,
+  simplifies: options.optimizations.contains(Optimization.simplifyMir),
+  parallel: (
+    resident: options.parallel.resident,
+    maximum: options.parallel.maximum,
+  ),
+  entry: isExecutable ? program.library.entryPoint : null,
+  collectsAlways: options.collectsAlways,
+);
+
+/// What [build] gives. A refusal without a place concerns all of [path].
+Future<T> _reported<T>(String path, Future<T> Function() build) async {
+  try {
+    return await build();
+  } on SsaRefusal catch (refusal) {
+    final at = refusal.position ?? (path: path, line: 1, column: 1);
+    throw CompileFailure([
+      SourceProblem(
+        at.path,
+        at.line,
+        at.column,
+        'Not supported yet: ${refusal.reason}.',
+      ),
+    ]);
+  }
+}

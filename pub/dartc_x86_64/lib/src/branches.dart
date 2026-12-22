@@ -119,15 +119,18 @@ Set<ValueId> _guardedScans(LirFunction function) {
 }
 
 extension on _Emitter {
-  Fragment _finish(String symbol, List<BasicBlock<WordOp>> blocks) {
+  Fragment _finish(String symbol) {
     final length = a.offset;
-    final Assembly(:text, :finalOffset) = a.finish();
-    int at(int position) {
-      final offset = position < blocks.length
-          ? labels[blocks[position].id]!.offset
-          : length;
-      return finalOffset?.call(offset) ?? offset;
+    for (final (label, edge) in _landings) {
+      a.bind(label);
+      _moveAll(alloc.edgeMoves(edge));
+      a.jump(labels[edge.block]!);
     }
+    final Assembly(:text, :finalOffset) = a.finish();
+    int moved(int offset) => finalOffset?.call(offset) ?? offset;
+    int at(int position) => moved(
+      position < blocks.length ? labels[blocks[position].id]!.offset : length,
+    );
 
     // A function without a loop or a frame is part of whichever loop
     // calls it.
@@ -141,6 +144,11 @@ extension on _Emitter {
           if ((start: at(first), end: at(last + 1)) case final span
               when span.end - span.start <= codeLine)
             span,
+      ],
+      exit: framed ? alloc.frameExit(distance: 8, frame: bytes) : null,
+      handlers: [
+        for (final (returned, label) in _handlers)
+          (returned: moved(returned), handler: moved(label.offset)),
       ],
     );
   }

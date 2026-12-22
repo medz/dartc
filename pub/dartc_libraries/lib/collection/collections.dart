@@ -1,15 +1,13 @@
 part of 'collection.dart';
 
-class UnmodifiableListView<E> extends ListBase<E> {
-  external new(Iterable<E> source);
+/// A view of a list that cannot be changed through it.
+class UnmodifiableListView<E>(final Iterable<E> _source)
+    extends ListBase<E>
+    with FixedLength<E>, UnmodifiableElements<E> {
   @override
-  external List<R> cast<R>();
+  List<R> cast<R>() => UnmodifiableListView<R>(_source.cast<R>());
   @override
-  external int get length;
+  int get length => _source.length;
   @override
-  external set length(int length);
-  @override
-  external void operator []=(int index, E value);
-  @override
-  external E operator [](int index);
+  E operator [](int index) => _source.elementAt(index);
 }

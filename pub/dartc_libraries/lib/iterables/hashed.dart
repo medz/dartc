@@ -1,0 +1,239 @@
+part of 'iterables.dart';
+
+/// The one hash map, which keeps the order in which its keys were added.
+base class HashedMap<K, V>(super.keying)
+    extends HashTable<K>
+    with MapBase<K, V> {
+  Storage<V> _values = Storage<V>.empty();
+
+  @override
+  void packEntries(int capacity) =>
+      _values = capacity == 0 ? Storage<V>.empty() : pack(_values, capacity);
+
+  @override
+  int get length => count;
+  @override
+  bool get isEmpty => count == 0;
+  @override
+  bool containsKey(Object? key) => indexOfAny(key) >= 0;
+
+  @override
+  V? operator [](Object? key) {
+    final index = indexOfAny(key);
+    return index < 0 ? null : _values[index];
+  }
+
+  @override
+  void operator []=(K key, V value) {
+    final index = indexOf(key);
+    // Adding a key may replace the storage of the values.
+    final at = index < 0 ? addNew(key) : index;
+    _values[at] = value;
+  }
+
+  @override
+  V putIfAbsent(K key, V Function() ifAbsent) {
+    final index = indexOf(key);
+    if (index >= 0) return _values[index];
+    final value = ifAbsent();
+    // The function may have added the key.
+    this[key] = value;
+    return value;
+  }
+
+  @override
+  V update(K key, V Function(V value) update, {V Function()? ifAbsent}) {
+    final index = indexOf(key);
+    if (index < 0) {
+      if (ifAbsent == null) throw absentKey(key);
+      return this[key] = ifAbsent();
+    }
+    final changes = this.changes;
+    final value = update(_values[index]);
+    checkChanges(changes);
+    return _values[index] = value;
+  }
+
+  @override
+  void updateAll(V Function(K key, V value) update) {
+    final changes = this.changes;
+    for (var i = 0; i < used; i++) {
+      if (!isLive(i)) continue;
+      final value = update(keySlots[i], _values[i]);
+      checkChanges(changes);
+      _values[i] = value;
+    }
+  }
+
+  @override
+  void forEach(void Function(K key, V value) action) {
+    final changes = this.changes;
+    for (var i = 0; i < used; i++) {
+      if (!isLive(i)) continue;
+      action(keySlots[i], _values[i]);
+      checkChanges(changes);
+    }
+  }
+
+  @override
+  void addAll(Map<K, V> other) {
+    if (isEmpty) reserve(other.length);
+    other.forEach((key, value) => this[key] = value);
+  }
+
+  @override
+  V? remove(Object? key) {
+    final index = removeKey(key);
+    if (index < 0) return null;
+    final value = _values[index];
+    _values.clear(index, index + 1);
+    if (length == 0) clear();
+    return value;
+  }
+
+  @override
+  void removeWhere(bool Function(K key, V value) test) =>
+      removeIndices((index) => test(keySlots[index], _values[index]));
+
+  @override
+  Iterable<K> get keys => _HashKeys<K>(this);
+  @override
+  Iterable<V> get values => _HashValues<V>(this);
+  @override
+  Iterable<MapEntry<K, V>> get entries => _HashEntries<K, V>(this);
+}
+
+/// A constant map, or one that `Map.unmodifiable` creates.
+final class ConstantMap<K, V>._(Storage<K> keys, int length)
+    extends HashedMap<K, V>
+    with LazyTable<K>, UnmodifiableEntries<K, V> {
+  factory of(Map<K, V> other) {
+    final source = HashedMap<K, V>(EqualKeys<K>())..addAll(other);
+    return ConstantMap._(source.keySlots, source.length)
+      .._values = source._values;
+  }
+
+  /// [keys] are all different.
+  this : super(EqualKeys<K>()) {
+    adopt(keys, length);
+  }
+}
+
+final class _HashKeys<K>(final HashTable<K> _table)
+    extends Iterable<K>
+    implements Sized<K> {
+  @override
+  Iterator<K> get iterator => HashIterator<K>(_table, _table.keySlots);
+  @override
+  int get length => _table.count;
+  @override
+  bool get isEmpty => length == 0;
+  @override
+  bool contains(Object? element) => _table.indexOfAny(element) >= 0;
+}
+
+final class _HashValues<V>(final HashedMap<Object?, V> _map)
+    extends Iterable<V>
+    implements Sized<V> {
+  @override
+  Iterator<V> get iterator => HashIterator<V>(_map, _map._values);
+  @override
+  int get length => _map.count;
+  @override
+  bool get isEmpty => length == 0;
+}
+
+final class _HashEntries<K, V>(final HashedMap<K, V> _map)
+    extends Iterable<MapEntry<K, V>>
+    implements Sized<MapEntry<K, V>> {
+  @override
+  Iterator<MapEntry<K, V>> get iterator => _HashEntryIterator<K, V>(
+    HashIterator<K>(_map, _map.keySlots),
+    HashIterator<V>(_map, _map._values),
+  );
+  @override
+  int get length => _map.count;
+  @override
+  bool get isEmpty => length == 0;
+}
+
+final class _HashEntryIterator<K, V>(
+  final HashIterator<K> _keys,
+  final HashIterator<V> _values,
+) implements Iterator<MapEntry<K, V>> {
+  @override
+  bool moveNext() => _keys.moveNext() && _values.moveNext();
+  @override
+  MapEntry<K, V> get current => MapEntry<K, V>(_keys.current, _values.current);
+}
+
+/// The one hash set, which keeps the order in which its elements were added.
+base class HashedSet<E>(super.keying) extends HashTable<E> with SetBase<E> {
+  @override
+  void packEntries(int capacity) {}
+
+  @override
+  int get length => count;
+  @override
+  Iterator<E> get iterator => HashIterator<E>(this, keySlots);
+
+  @override
+  bool contains(Object? element) => indexOfAny(element) >= 0;
+
+  @override
+  E? lookup(Object? element) {
+    final index = indexOfAny(element);
+    return index < 0 ? null : keySlots[index];
+  }
+
+  @override
+  bool add(E value) {
+    if (cellOf(value) >= 0) return false;
+    addNew(value);
+    return true;
+  }
+
+  @override
+  void addAll(Iterable<E> elements) {
+    if (length == 0 && isSized(elements)) reserve(elements.length);
+    for (final element in elements) {
+      add(element);
+    }
+  }
+
+  @override
+  bool remove(Object? value) {
+    if (removeKey(value) < 0) return false;
+    if (length == 0) clear();
+    return true;
+  }
+
+  @override
+  void removeWhere(bool Function(E element) test) =>
+      removeIndices((index) => test(keySlots[index]));
+  @override
+  void retainWhere(bool Function(E element) test) =>
+      removeIndices((index) => !test(keySlots[index]));
+
+  /// A set that compares its elements in the same way.
+  @override
+  Set<E> toSet() => HashedSet<E>(keying)..addAll(this);
+}
+
+/// A constant set, or one that `Set.unmodifiable` creates.
+final class ConstantSet<E>._(Storage<E> elements, int length)
+    extends HashedSet<E>
+    with LazyTable<E>, UnmodifiableElementsOfSet<E> {
+  factory of(Iterable<E> elements) {
+    final source = HashedSet<E>(EqualKeys<E>())..addAll(elements);
+    return ConstantSet._(source.keySlots, source.length);
+  }
+
+  /// [elements] are all different.
+  this : super(EqualKeys<E>()) {
+    adopt(elements, length);
+  }
+
+  @override
+  Set<E> toSet() => HashedSet<E>(keying)..addAll(this);
+}

@@ -81,6 +81,7 @@ LIR makes their machine representations, control flow and calls explicit.
 | Package | Responsibility |
 | --- | --- |
 | `dartc` | Provides the CLI, public compiler API and interop declarations. The CLI and API submit compilation requests to `dartc_driver`. |
+| `dartc_command` | Reads command lines and the requests of `package:dartc`, and builds with `pub/` alone. `tool/build.dart --pub` makes a standalone compiler of it. The shipped command stays in `src/` until `pub/` can build dartc. |
 | `dartc_driver` | Selects the target and output kind, schedules compilation from the program's entry points and passes the ordered fragments to the selected writer or linker. |
 | `dartc_sources` | Loads a program with the analyzer, its packages and the `dart:` libraries, and reports every static error. A `dart:` library comes from `dartc_libraries`, or for its declarations only from the unpatched `std` until that package has it. Analyzer internals stay in this package. |
 | `dartc_frontend` | Visits the resolved AST in the owning isolate and emits declarations and function MIR with stable references and source locations. |
@@ -103,7 +104,7 @@ own instructions and SSA value types.
 | `dartc_isa` | Defines the interface that native backends implement for instruction selection and encoding. It describes register classes and aliases, operand constraints, and the registers an instruction reads or writes, including implicit operands. |
 | `dartc_assets` | Decides where executables find the code assets they reference: reads `--asset` supplies, checks each library against the target, and places it in `lib/` beside the executable for [native lookup](#code-assets). |
 | `dartc_hooks` | Runs the build hooks of the packages a program reaches, as `package:hooks` defines the protocol: finds them through pub's package config and graph, has dartc compile each hook for this machine, runs them in dependency order with metadata passed on, keeps executables and outputs while their sources, inputs and dependencies stay the same, and gives their code assets to `dartc_assets` as supplies. |
-| `dartc_libraries` | Holds the `dart:` libraries in Dart, each at `lib/x/x.dart`. What they need from the machine goes through `lib/primitives.dart`, whose operations the front end builds in place. The [interface test](pub/dartc_libraries/test/interface_test.dart) compares their public declarations with `src/sdk/std`. |
+| `dartc_libraries` | Holds the `dart:` libraries in Dart, each at `lib/x/x.dart`. What they need from the machine goes through `lib/primitives.dart`, whose operations the front end builds in place. `lib/event_loop.dart` runs microtasks, timers and events, and only a program that schedules one holds it. System calls are in `lib/system`. The [interface test](pub/dartc_libraries/test/interface_test.dart) compares their public declarations with `src/sdk/std`. |
 | `dartc_ffi` | Describes the C-facing types, signatures and symbol names of foreign calls and native exports. It writes C headers from those declarations. Native call lowering uses the same signatures with the selected target ABI. |
 | `dartc_runtime` | Supplies target-program code and data for operations that need a runtime helper. Each helper identifies its dependencies. |
 | `dartc_object` | Collects native fragments into aligned sections, symbols and relocations. It writes relocatable Mach-O, ELF or COFF objects and packages object members into static archives in the format selected by the platform. |
@@ -269,10 +270,14 @@ by the preceding segment.
 The SSA driver follows the resolved call edges from the Dart entry or C
 exports before any optional optimization. Functions pass unboxed words in
 the C calling convention. AArch64 uses AAPCS64. Linux x64 uses System V AMD64,
-with six integer and eight floating-point argument registers. A record
-result uses a caller-supplied buffer in x8 on AArch64 or the first integer
-argument register on x64. A signature beyond the register subset is
-refused. Both compilers use the C headers from `dartc_ffi`.
+with six integer and eight floating-point argument registers. A record is
+passed as its fields. Its lanes come back in the argument registers on
+AArch64 and in seven integer and eight floating-point registers on x64, two
+of each as in C. Arguments and results that find no register use words that
+the caller keeps at the bottom of its frame. The callee takes an argument
+from there into a register or a slot of its own, so its stack map covers a
+reference that nothing else holds. Both compilers use the C headers from
+`dartc_ffi`.
 
 A command starts with its entry, a library with its C exports. Each
 requested specialization enters the queue once, so the output holds only
@@ -604,8 +609,10 @@ image cannot know that, so its entries always make both accesses.
 
 Name resolution respects Dart libraries and their `part` files. Once a
 direct call has a resolved target, `dartc_optimize` uses the available MIR
-body for leaf inlining. The same cost and substitution rules apply to an
-imported constructor and a local one. A declaration with only an interface
+body for inlining. It handles callees first. A call goes when the body takes
+no more room than the call, or when no other call needs the body. A loop
+stays a function where threads could run it or another function is equal to
+it, since the linker keeps one copy of those. The same rules apply to an imported constructor and a local one. A declaration with only an interface
 cannot be inlined. Native exports keep their ABI, and calls with an open set
 of targets keep their dispatch semantics. [Dart libraries and parts](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20871-L20883)
 
@@ -644,6 +651,11 @@ compares the loaded link with the address before the current one and
 continues without waiting for the load. The cold edge passes the trip's
 values on, so none of them stays live past its block and the sum keeps one
 register.
+
+[Each pure word](pub/dartc_optimize/lib/src/values.dart) is computed once on
+the paths that repeat it. Literals and the branches already taken decide
+what follows from them at compile time. A comparison of an earlier block is
+made again where its result is needed, because a branch keeps only flags.
 
 A field, class tag or array element that nothing has changed since it was
 last [read or stored](pub/dartc_optimize/lib/src/loads.dart) keeps its value.
@@ -1264,6 +1276,23 @@ dartc's Mach-O layout starts the heap state on a page, so its executables
 address it with a single ADRP. A host linker places library data anywhere.
 Library code names the low twelve bits of each access in its relocation,
 which costs no instruction.
+
+### Throwing
+
+A call with a handler ends its block with `Catch`, which has one edge for a
+return and one for a throw. The call has no value on the second edge, and
+`CaughtObject` reads the general value that was thrown. Nothing runs at the
+call itself, so a call costs the same with a handler. `settleThrows` removes
+the handlers of calls that cannot throw. If none is left in the program, a
+throw reports its value directly.
+
+Otherwise `throwObject` looks for each return address in a table of the calls
+with handlers, from the innermost frame outwards. A second table tells which
+preserved registers a function saves and where, including the floating-point
+ones, and how large its frame is. Leaving a frame reloads those registers.
+The handler continues with its own registers and stack pointer. If no frame of
+the image has a handler, the value is reported while all frames still exist.
+No throw crosses a frame of C.
 
 ### Stack exhaustion
 

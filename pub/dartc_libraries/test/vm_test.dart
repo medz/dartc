@@ -17,7 +17,7 @@ Future<void> main() async {
       final run = await Process.run(Platform.resolvedExecutable, [
         '--packages=${config.path}',
         '--enable-asserts',
-        program.path,
+        copyTest(config, program.path).path,
       ]);
       expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');
     });

@@ -44,19 +44,25 @@ final class Fragment._(
   final List<Relocation> relocations,
   Iterable<Safepoint> safepoints, {
   final List<CodeSpan> loops = const [],
+  final FrameExit? exit,
+  final List<HandlerSite> handlers = const [],
   final bool _continues = false,
 }) {
   new(
     String symbol,
     Uint8List code,
-    Iterable<CallSite> calls, [
+    Iterable<CallSite> calls, {
     Iterable<AddressSite> addresses = const [],
     Iterable<Safepoint> safepoints = const [],
-  ]) : this._(
+    FrameExit? exit,
+    List<HandlerSite> handlers = const [],
+  }) : this._(
          symbol,
          code.asUnmodifiableView(),
          .unmodifiable(_arm64(code, calls, addresses)),
          safepoints,
+         exit: exit,
+         handlers: handlers,
        );
 
   /// A single function with its references already expressed as relocations.
@@ -65,12 +71,16 @@ final class Fragment._(
     String symbol,
     TextSection text, {
     List<CodeSpan> loops = const [],
+    FrameExit? exit,
+    List<HandlerSite> handlers = const [],
   }) : this._(
          symbol,
          text.bytes,
          text.relocations,
          text.safepoints,
          loops: loops,
+         exit: exit,
+         handlers: handlers,
        );
 
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
@@ -94,6 +104,8 @@ final class Fragment._(
         .unmodifiable(relocations.where((other) => other != r)),
         safepoints,
         loops: loops,
+        exit: exit,
+        handlers: handlers,
         continues: true,
       );
     }
@@ -134,6 +146,22 @@ final class const Safepoint(
   Safepoint at(int pc) =>
       Safepoint(pc, slots, registers: registers, saved: saved);
 }
+
+/// How a throw leaves a frame. The registers of the preserved bank that are
+/// set in [saved] lie [distance] bytes below the frame record, in order of
+/// the bank. The stack pointer is [frame] bytes below the record.
+typedef FrameExit = ({int saved, int distance, int frame});
+
+/// Where a call returns, and where it continues when it throws.
+typedef HandlerSite = ({int returned, int handler});
+
+/// Receives, in the order of the text, where each function with a frame
+/// starts and where its calls have handlers, from the start of [anchor].
+typedef UnwindOutput = ({
+  String anchor,
+  void Function(int start, FrameExit exit) enter,
+  void Function(HandlerSite) handle,
+});
 
 /// A final link can consume the roots as soon as their PCs are known.
 /// The anchor precedes the first caller and need not start the section.
@@ -216,6 +244,7 @@ final class TextSection.take(
     Iterable<Fragment> fragments, {
     TextSection? prefix,
     FrameOutput? frames,
+    UnwindOutput? unwinding,
     Set<String> leaves = const {},
     Set<String> privateFunctions = const {},
   }) {
@@ -261,6 +290,13 @@ final class TextSection.take(
       }
       for (final point in fragment.safepoints) {
         record(at + point.offset, point);
+      }
+      if ((unwinding, fragment.exit) case (final output?, final exit?)) {
+        final start = at - definitions[output.anchor]!;
+        output.enter(start, exit);
+        for (final (:returned, :handler) in fragment.handlers) {
+          output.handle((returned: start + returned, handler: start + handler));
+        }
       }
     }
 
@@ -386,6 +422,8 @@ final class _PrivateBody(final Fragment f) {
     final g = other.f;
     if (f.relocations.length != g.relocations.length ||
         f.safepoints.length != g.safepoints.length ||
+        f.exit != g.exit ||
+        f.handlers.length != g.handlers.length ||
         !_words(f.code, g.code)) {
       return false;
     }
@@ -397,6 +435,9 @@ final class _PrivateBody(final Fragment f) {
           a.addend != b.addend) {
         return false;
       }
+    }
+    for (var i = 0; i < f.handlers.length; i++) {
+      if (f.handlers[i] != g.handlers[i]) return false;
     }
     for (var i = 0; i < f.safepoints.length; i++) {
       final a = f.safepoints[i], b = g.safepoints[i];

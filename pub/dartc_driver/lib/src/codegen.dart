@@ -11,7 +11,9 @@ final class _Codegen(
   required final bool simplifies,
   required bool? verifiesSsa,
 }) {
-  final symbols = <Declaration, String>{};
+  final symbols = <Declaration, String>{
+    uncaughtObject: _serviceSymbol(uncaughtObject),
+  };
   final _literals = <StringData, String>{};
   Map<String, ConstantData> constants = const {};
   GeneralTags? general;
@@ -31,6 +33,7 @@ final class _Codegen(
             _waitToPublish: 1,
             ...threadImports(host: _host, adaptive: false),
             nextTicket: 1,
+            throwObject: 1,
             suspendNative: 1,
             resumeNative: 1,
             currentThread: 0,
@@ -245,45 +248,76 @@ final class _Codegen(
     return (run.producers, plan, run.entry, arities);
   }
 
-  /// Keep declaration order when inlining removes unreachable callees.
+  /// Optimizes each function after those it calls, so that an inlined body
+  /// is the one that would run. Keep declaration order when inlining removes
+  /// unreachable callees. A [named] body stays a function of its own.
   void _prepare(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
+    Set<Declaration> named = const {},
     Set<Declaration> returningEntries = const {},
   }) {
-    final pending = roots.toList();
-    final leaves = simplifies
-        ? LeafInliner(bodies, returningEntries: returningEntries)
-        : null;
-    final reached = <Declaration, MirFunction>{};
-    while (pending.isNotEmpty) {
-      final declaration = pending.removeLast();
-      if (reached.containsKey(declaration)) continue;
-      final body = bodies[declaration]!;
-      final next = leaves?.inline(body, maxValues: _maxMirValues) ?? body;
-      if (!identical(next, body)) {
-        _verifyMir(next, .libraryOptimization, closed: true);
+    if (simplifies) {
+      final inliner = LeafInliner(
+        bodies,
+        returningEntries: returningEntries,
+        roots: {...roots, ...named},
+        plansThreads: parallel.maximum != 0,
+      );
+      for (final id in _calleesFirst(bodies, roots)) {
+        final body = bodies[id]!;
+        final next = inliner.inline(body, maxValues: _maxInlined);
+        if (!identical(next, body)) {
+          _verifyMir(next, .libraryOptimization, closed: true);
+        }
+        final optimized = next.optimize(
+          addShift: target.architecture == .arm64 ? 63 : 3,
+        );
+        if (!identical(next, optimized)) {
+          _verifyMir(optimized, .functionOptimization, closed: true);
+        }
+        inliner.update(optimized);
       }
-      final optimized = simplifies
-          ? next.optimize(addShift: target.architecture == .arm64 ? 63 : 3)
-          : next;
-      if (!identical(next, optimized)) {
-        _verifyMir(optimized, .functionOptimization, closed: true);
-      }
-      reached[declaration] = optimized;
-      pending.addAll(next.callees.where(bodies.containsKey));
     }
-    bodies.removeWhere((id, _) => !reached.containsKey(id));
-    bodies.addAll(reached);
+    void prune() {
+      final live = _references(bodies, roots);
+      bodies.removeWhere((id, _) => !live.contains(id));
+    }
+
+    prune();
     if (!simplifies) return;
     final folded = LeafInliner(bodies)
-        .inlineDifferences(maxValues: _maxMirValues);
+        .inlineDifferences(maxValues: _maxInlined);
     if (folded.isEmpty) return;
     _verifyPrepared(folded.values);
     bodies.addAll(folded);
-    final live = _references(bodies, roots);
-    bodies.removeWhere((id, _) => !live.contains(id));
+    prune();
   }
+}
+
+/// The functions that [roots] reach. Each follows its callees, except on a
+/// cycle.
+List<Declaration> _calleesFirst(
+  Map<Declaration, MirFunction> bodies,
+  Iterable<Declaration> roots,
+) {
+  final order = <Declaration>[], seen = <Declaration>{};
+  Iterator<Declaration> callees(Declaration id) =>
+      bodies[id]!.callees.where(bodies.containsKey).iterator;
+  for (final root in roots) {
+    if (!seen.add(root)) continue;
+    final path = [(root, callees(root))];
+    while (path.isNotEmpty) {
+      final (id, rest) = path.last;
+      if (!rest.moveNext()) {
+        order.add(id);
+        path.removeLast();
+      } else if (seen.add(rest.current)) {
+        path.add((rest.current, callees(rest.current)));
+      }
+    }
+  }
+  return order;
 }
 
 /// Cross-function analysis is complete. Keep the emission order, releasing

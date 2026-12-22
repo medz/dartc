@@ -12,8 +12,8 @@ import 'package:analyzer/dart/element/element.dart'
 import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart'
     show CompileFailure, SourceProblem, Target;
-import 'package:dartc_aarch64/assembler.dart' show arm64Ticket;
-import 'package:dartc_aarch64/dartc_aarch64.dart';
+import 'package:dartc_aarch64/assembler.dart'
+    show arm64Bank, arm64Throw, arm64Ticket;
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
@@ -76,9 +76,9 @@ part 'src/foreign.dart';
 part 'src/returns.dart';
 part 'src/codegen.dart';
 
-// Lowering can add a selection per block parameter, a conversion buffer or
-// one binding base per block accessing a variable.
-final _maxMirValues = maxValues ~/ 2;
+/// Passes that copy a body into another stop at this size. What the program
+/// itself writes has no limit.
+const _maxInlined = 2048;
 
 ({String path, int line, int column}) _position(AstNode node) {
   final unit = node.root as CompilationUnit;
@@ -107,6 +107,9 @@ final class ObjectPlan(
   final bool collectsAlways = false,
 }) {
   final _functions = <Declaration, MirFunction>{};
+
+  /// Why each body that the front end built is still refused.
+  final _excluded = <Declaration, String>{};
   late final _Codegen _code;
   late final LibraryMir _mir;
   late final _ForeignTypes _foreign;
@@ -128,16 +131,9 @@ final class ObjectPlan(
     );
   }
 
-  bool _fits(int count, CallSignature signature) =>
-      switch (_code.target.architecture) {
-        .arm64 => count <= maxParameters,
-        .x64 => x64.fitsRegisters(count, signature),
-      };
-
   Future<bool> _accept(
     Stream<MirFunction> functions, {
     Declaration? root,
-    Set<Declaration> exports = const {},
   }) async {
     var needsCount = false;
     await for (final candidate in functions) {
@@ -146,14 +142,12 @@ final class ObjectPlan(
       if (!identical(body, candidate)) {
         _code._verifyMir(body, .bindingPruning, structured: true);
       }
-      if (!exports.contains(body.declaration) &&
-              !_fits(body.parameters.length, body.signature) ||
-          body.valueLimit > _maxMirValues) {
-        continue;
-      }
       if (_mir.entry != null) {
         final use = listUse(body, _mir.listParameters);
-        if (use == .other) continue;
+        if (use == .other) {
+          _excluded[body.declaration] = 'this use of a list of strings';
+          continue;
+        }
         if (body.declaration == root) needsCount = use == .length;
       }
       final id = body.declaration;
@@ -174,6 +168,21 @@ final class ObjectPlan(
         declarationOf(e): _code.symbols[id]!,
   };
 
+  /// The bodies that [contract] wants to find in the code.
+  Set<Declaration> _named(
+    Iterable<Declaration> ids,
+    SsaCodeContract? contract,
+  ) => {
+    if (contract case SsaCodeContract(:final requiredBodies))
+      for (final id in ids)
+        if (requiredBodies.contains(id) ||
+            switch (_mir.declarations[id]) {
+              final e? => requiredBodies.contains(declarationOf(e)),
+              null => false,
+            })
+          id,
+  };
+
   /// Selects the reachable command or throws [SsaRefusal] at its first unsupported declaration.
   Future<EmitCommand> command({
     required String identifier,
@@ -186,14 +195,11 @@ final class ObjectPlan(
     final root = declarationOf(entry);
     final needsCount = await _accept(_mir.command(), root: root);
     if (!_functions.containsKey(root)) {
-      throw _reason(
-        'the entry point falls outside the SSA executable subset',
-        root,
-      );
+      throw _unbuilt(root);
     }
     if (_mir.callbackCount != 0 &&
         _functions.values.any((body) => body.callees.contains(root))) {
-      throw _reason('recursive registration of a native callback', root);
+      throw _at(root, 'recursive registration of a native callback');
     }
     final selected = _select(
       [root],
@@ -213,10 +219,10 @@ final class ObjectPlan(
         )
         .firstOrNull;
     if (missing != null) {
-      throw _reason('SSA cannot emit ${missing.name}', missing);
+      throw _unbuilt(missing);
     }
     _functions.clear();
-    _code._prepare([root], selected);
+    _code._prepare([root], selected, named: _named(selected.keys, contract));
     _code.general = _mir.generalTags;
     _code.constants = _mir.constants;
     final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
@@ -254,25 +260,42 @@ final class ObjectPlan(
     );
   }
 
-  /// Where and why [declaration] was left out, or [reason] at its name,
-  /// which [element] gives when the front end recorded none.
-  SsaRefusal _reason(
-    String reason,
-    Declaration declaration, [
-    ExecutableElement? element,
-  ]) {
+  /// Where and why [declaration] has no body: where building it stopped, or
+  /// else its first use.
+  SsaRefusal _unbuilt(Declaration declaration, [ExecutableElement? element]) {
+    if (_excluded[declaration] case final reason?) {
+      return _at(declaration, reason);
+    }
     if (_mir.refusals[declaration] case final node?) {
-      final text = node.toSource().split('\n').first;
       return SsaRefusal(
-        '`${text.length > 60 ? '${text.substring(0, 60)}…' : text}`',
+        '${unsupportedReason(node)}: ${_excerpt(node)}',
         _position(node),
       );
     }
-    final fragment = (element ?? _mir.declarations[declaration] ?? _mir.entry)
-        ?.firstFragment;
-    if (fragment == null) {
-      return SsaRefusal('$reason in ${declaration.library}');
-    }
+    final target = element ?? _mir.declarations[declaration];
+    final reason = target == null
+        ? 'an operation on values of any type'
+        : unsupportedUse(target);
+    return switch (_mir.uses[declaration]) {
+      final use? => SsaRefusal('$reason: ${_excerpt(use)}', _position(use)),
+      null => _at(declaration, reason, element),
+    };
+  }
+
+  String _excerpt(AstNode node) {
+    final text = node.toSource().split('\n').first;
+    return '`${text.length > 60 ? '${text.substring(0, 60)}…' : text}`';
+  }
+
+  /// Refuses [declaration] for [reason] at its name, or at that of the entry
+  /// point if no source declares it.
+  SsaRefusal _at(
+    Declaration declaration,
+    String reason, [
+    ExecutableElement? element,
+  ]) {
+    final fragment = (element ?? _mir.declarations[declaration] ?? _mir.entry)!
+        .firstFragment;
     final unit = fragment.libraryFragment;
     final at = unit.lineInfo.getLocation(
       fragment.nameOffset ?? fragment.offset,
@@ -293,15 +316,7 @@ final class ObjectPlan(
       exports.keys,
     ).where((id) => !bodies.containsKey(id)).firstOrNull;
     if (missing != null) {
-      throw _reason('SSA cannot emit ${missing.name}', missing);
-    }
-    for (final body in bodies.values) {
-      for (final id in body.callees.where(exports.containsKey)) {
-        final target = bodies[id]!;
-        if (!_fits(target.parameters.length, target.signature)) {
-          throw _reason('an internal call outside the register ABI', id);
-        }
-      }
+      throw _unbuilt(missing);
     }
   }
 
@@ -316,21 +331,18 @@ final class ObjectPlan(
     List<CExport<Object?>> entries, {
     SsaObjectContract? contract,
   }) async {
-    await _accept(
-      _mir.library({for (final e in entries) e.element}),
-      exports: {for (final e in entries) declarationOf(e.element)},
-    );
+    await _accept(_mir.library({for (final e in entries) e.element}));
     if (entries.isEmpty) throw SsaRefusal('a library without C entries');
     final exports = <Declaration, String>{};
     final abis = <Declaration, ForeignPrototype>{};
     for (final export in entries) {
       final id = declarationOf(export.element);
       if (!_functions.containsKey(id)) {
-        throw _reason('a C entry outside the SSA subset', id, export.element);
+        throw _unbuilt(id, export.element);
       }
       final abi = _foreign.classify(export.signature);
       if (abi == null || _functions[id]!.signature.carriesRecords) {
-        throw _reason('an unsupported C signature', id, export.element);
+        throw _at(id, 'exporting this signature', export.element);
       }
       exports[id] = export.name;
       abis[id] = abi;
@@ -349,6 +361,7 @@ final class ObjectPlan(
     _code._prepare(
       roots,
       bodies,
+      named: _named(bodies.keys, contract),
       returningEntries: linux && !allReturn ? roots.toSet() : const {},
     );
     final heap = _heapLayouts(bodies.values, _mir.layouts);

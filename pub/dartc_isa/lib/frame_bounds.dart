@@ -11,6 +11,13 @@ int integerFrameBound(LirFunction body) {
     for (final (_, op) in block.definitions) {
       if (op is StackArguments) bytes += op.outgoing;
       if (op is StackSpace) bytes += (op.bytes + 7) & -8;
+      if (op is CallDirect) {
+        // No bank passes fewer than six arguments or returns fewer than
+        // seven results in registers.
+        final arguments = op.arguments.length - 6;
+        final results = op.signature.resultBanks.length - 7;
+        bytes += 16 * ((max(0, max(arguments, results)) + 1) ~/ 2);
+      }
       if (op is CallDirect && (op.capture?.isNotEmpty ?? true)) captures = true;
     }
   }

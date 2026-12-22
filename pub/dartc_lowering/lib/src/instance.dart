@@ -8,14 +8,10 @@ extension on _Lowering {
     KeepAlive(:final value) => RetainReference(value),
     IdentityHash(:final receiver) => identityHash(receiver, _add),
     ClassTag(:final receiver) => LoadWord(receiver, heapFormat.tagWidth),
-    ReadField(:final receiver, :final field, reference: true) => LoadReference(
+    ReadField(:final receiver, :final field, :final reference) => _load(
       receiver,
       heapFormat.offsetOf(field),
-    ),
-    ReadField(:final receiver, :final field) => LoadWord(
-      receiver,
-      .word,
-      heapFormat.offsetOf(field),
+      reference,
     ),
     WriteField() => _writeField(id, op),
   };
@@ -26,9 +22,12 @@ extension on _Lowering {
       id,
       StoreWord(receiver, value, .word, heapFormat.offsetOf(field)),
     ));
-    if (reference && _frames == null && _covered.add(receiver)) {
-      _remember(receiver, value);
-    }
+    if (reference) _named(receiver, value);
+  }
+
+  /// [receiver] now names the object [value].
+  void _named(ValueId receiver, ValueId value) {
+    if (_frames == null && _covered.add(receiver)) _remember(receiver, value);
   }
 
   Null _newInstance(ValueId id, NewInstance op) {

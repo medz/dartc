@@ -47,7 +47,7 @@ Map<Declaration, MirFunction> scopeCallbacks(
       BasicBlock(b.id, b.parameters, definitions, b.end, cold: b.cold),
     );
   }
-  return {...bodies, root: main.withBlocks(pruneUnusedTests(blocks))};
+  return {...bodies, root: main.withBlocks(pruneScalars(blocks))};
 }
 
 /// The entry runs once. A private target lives through the unique
@@ -58,9 +58,11 @@ Map<Declaration, MirFunction> scopeRegistrations(
 ) {
   Map<Declaration, MirFunction>? changed;
   for (final body in bodies.values) {
-    // An argument error can close the registry and exit without returning
+    // A throw or an argument error can close the registry and exit without returning
     // through the frames that hold the private registrations.
-    if (body.callees.any((id) => id == commandError || id == parseArgument)) {
+    if (body.callees.any(
+      const {commandError, parseArgument, throwObject}.contains,
+    )) {
       return bodies;
     }
     if (!body.callees.contains(registerResource)) continue;

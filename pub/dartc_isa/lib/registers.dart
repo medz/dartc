@@ -92,15 +92,26 @@ extension on RegisterAllocation {
   }
 }
 
-/// Where a value is kept for all of its life: a register, or a slot of the
-/// frame.
+/// Where a value is kept for all of its life: a register, a slot of the
+/// frame, or a word of the area through which a call passes what registers
+/// do not hold. The callee can overwrite the words that came [incoming].
 extension type const Location._(int _code) {
   const factory inRegister(int number) = Location._;
   factory inSlot(int index) => Location._(-1 - index);
+  factory incoming(int index) => Location._(_area + 2 * index);
+  factory outgoing(int index) => Location._(_area + 2 * index + 1);
 
-  bool get isRegister => _code >= 0;
+  static const _area = 1 << 16;
+
+  bool get isRegister => _code >= 0 && _code < _area;
   int get register => _code;
-  int get slot => -1 - _code;
+  int? get slot => _code < 0 ? -1 - _code : null;
+  int? get incomingWord => _code >= _area && _code.isEven ? _word : null;
+  int? get outgoingWord => _code >= _area && _code.isOdd ? _word : null;
+  int get _word => (_code - _area) ~/ 2;
+
+  /// The same place as the function that is called sees it.
+  Location get received => outgoingWord == null ? this : .incoming(_word);
 }
 
 /// Order slots by their final distance from FP, whichever way the
@@ -123,7 +134,7 @@ final class ManagedFrame(
         assert(index >= 0);
         (registers ??= []).add(index);
       } else {
-        (slots ??= []).add(_distance(at.slot));
+        (slots ??= []).add(_distance(at.slot!));
       }
     }
     slots?.sort();
@@ -146,14 +157,16 @@ final class RegisterFile({
   required final List<int> doubles,
   required final List<int> preserved,
   required final List<int> preservedDoubles,
-  required final Iterable<(ValueId, int)> Function(List<ValueId>, CallSignature)
-  arguments,
-  required final int Function(CallSignature) result,
+  required final List<int> wordArguments,
+  required final List<int> floatingArguments,
+
+  /// Receives the address of an indirect result.
+  required final int resultArea,
+  required final List<int> wordResults,
+  required final List<int> floatingResults,
 
   /// Input and clobber registers of an integer division.
   final ({int quotient, int remainder})? division,
-  final List<int> wordResults = const [],
-  final List<int> floatingResults = const [],
 
   /// Addition and multiplication can read one source directly from memory.
   final bool memoryArithmetic = false,
@@ -167,12 +180,46 @@ final class RegisterFile({
     _ => null,
   };
 
-  /// Independent result banks are consumed in memory order.
-  List<int> results(CallSignature signature) {
-    var word = 0, fp = 0;
+  /// Where a caller puts [count] arguments. The last one is the address of an
+  /// indirect result.
+  List<Location> arguments(int count, CallSignature signature) => [
+    ..._places(
+      [
+        for (var i = 0; i < count - (signature.indirectResult ? 1 : 0); i++)
+          signature.doubles.contains(i),
+      ],
+      signature.indirectResult
+          ? wordArguments.where((r) => r != resultArea)
+          : wordArguments,
+      floatingArguments,
+    ),
+    if (signature.indirectResult) .inRegister(resultArea),
+  ];
+
+  /// Where a caller finds the results.
+  List<Location> results(CallSignature signature) =>
+      signature.resultBanks.isEmpty
+      ? [
+          .inRegister(
+            (signature.returnsDouble ? floatingResults : wordResults).first,
+          ),
+        ]
+      : _places(signature.resultBanks, wordResults, floatingResults);
+
+  /// Consumes each bank in order, then words of the outgoing area.
+  static List<Location> _places(
+    List<bool> banks,
+    Iterable<int> words,
+    List<int> doubles,
+  ) {
+    final free = (words.iterator, doubles.iterator);
+    var area = 0;
     return [
-      for (final floating in signature.resultBanks)
-        floating ? floatingResults[fp++] : wordResults[word++],
+      for (final floating in banks)
+        if (floating ? free.$2 : free.$1 case final bank when bank.moveNext())
+          .inRegister(bank.current)
+        else
+          .outgoing(area++),
     ];
   }
 }

@@ -51,12 +51,7 @@ MirFunction constructInLoops(MirFunction body) {
           definitions.add((result, ReadField(carried, field, reference: true)));
           return Return(result);
         }(),
-        Jump(:final edge) => Jump(carry(edge, carried, hole)),
-        Branch(:final condition, :final yes, :final no) => Branch(
-          condition,
-          carry(yes, carried, hole),
-          carry(no, carried, hole),
-        ),
+        final other => other.mapEdges((edge) => carry(edge, carried, hole)),
       };
     }
     blocks.add(

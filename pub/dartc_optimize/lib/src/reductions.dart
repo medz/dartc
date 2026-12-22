@@ -255,7 +255,7 @@ bool _returnsSum(Map<BlockId, BasicBlock<MirOp>> blocks, Edge edge) {
         return values[value] == 1;
       case Jump(edge: final next):
         edge = next; // _countdown established a forward path.
-      case Branch():
+      case Branch() || Catch():
         return false;
     }
   }

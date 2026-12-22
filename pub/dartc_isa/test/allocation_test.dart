@@ -7,33 +7,12 @@ void main() {
   test('the selected load falls through to the loop test', _selectedLoad);
   _floatingTests();
   test('a call borrows a register only on a disjoint arm', _disjoint);
-  test('a suspended frame owns its roots without saving the entire bank', () {
-    const v = ValueId.new;
-    const suspend = (library: 'example', name: 'suspend');
-    final plan = RegisterAllocation(
-      LirFunction(
-        (library: 'example', name: 'outer'),
-        [
-          BasicBlock(
-            const BlockId(0),
-            [v(0)],
-            [
-              (v(1), CallDirect(suspend, [], collects: true)),
-              (v(2), CallAddress(v(1), [])),
-            ],
-            Return(v(0)),
-          ),
-        ],
-        signature: const CallSignature(references: {0}, returnsReference: true),
-      ),
-      _bank,
-      frameRoots: true,
-    );
-    expect(plan.saved, isEmpty);
-    expect(plan.safepoints[v(1)]!.single.isRegister, isFalse);
-  });
-
+  test(
+    'a suspended frame owns its roots without saving the entire bank',
+    _suspended,
+  );
   test('a counted native call falls through to its next test', _nativeLoop);
+  test('the moves of a walk fall into its next test', _walkToLast);
   test('the updated arm reuses a loop value kept across a call', _loopJoin);
 
   test(
@@ -82,6 +61,32 @@ void main() {
     'a value read again sooner takes the register of one read once',
     _preferNextRead,
   );
+}
+
+void _suspended() {
+  const v = ValueId.new;
+  const suspend = (library: 'example', name: 'suspend');
+  final plan = RegisterAllocation(
+    LirFunction(
+      (library: 'example', name: 'outer'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0)],
+          [
+            (v(1), CallDirect(suspend, [], collects: true)),
+            (v(2), CallAddress(v(1), [])),
+          ],
+          Return(v(0)),
+        ),
+      ],
+      signature: const CallSignature(references: {0}, returnsReference: true),
+    ),
+    _bank,
+    frameRoots: true,
+  );
+  expect(plan.saved, isEmpty);
+  expect(plan.safepoints[v(1)]!.single.isRegister, isFalse);
 }
 
 void _loopJoin() {
@@ -184,6 +189,28 @@ void _nativeLoop() {
   expect(order.map((block) => block.id), [b(0), b(2), b(1), b(3)]);
 }
 
+/// The next link differs from the last one, which the exit still needs.
+void _walkToLast() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = LirFunction(
+    (library: 'test', name: 'last'),
+    [
+      BasicBlock(b(0), [v(0)], const [], Jump(Edge(b(1), [v(0)]))),
+      BasicBlock(
+        b(1),
+        [v(1)],
+        [(v(2), LoadWord(v(1), .word))],
+        Branch(v(2), Edge(b(1), [v(2)]), Edge(b(2))),
+      ),
+      BasicBlock(b(2), [], [], Return(v(1))),
+    ],
+  );
+  final [entry, step, header, exit] = RegisterAllocation(f, _bank).layout();
+  expect([entry.id, header.id, exit.id], [b(0), b(1), b(2)]);
+  expect((step.end as Jump).edge.block, b(1));
+  expect((header.end as Branch).yes.block, step.id);
+}
+
 void _preferNextRead() {
   const v = ValueId.new, b = BlockId.new;
   const read = (library: 'example', name: 'read');
@@ -223,8 +250,11 @@ final _bank = RegisterFile(
   doubles: [],
   preserved: [2, 3, 4],
   preservedDoubles: [],
-  arguments: (args, _) => args.indexed.map((e) => (e.$2, e.$1)),
-  result: (_) => 0,
+  wordArguments: [0, 1, 2, 3, 4],
+  floatingArguments: [],
+  resultArea: 4,
+  wordResults: [0],
+  floatingResults: [],
 );
 
 void _disjoint() {

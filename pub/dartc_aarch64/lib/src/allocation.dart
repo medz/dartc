@@ -21,24 +21,11 @@ final _volatileDoubles = [
 final _wordRegisters = [..._volatile, ...preservedWords];
 final _doubleRegisters = [..._volatileDoubles, ..._preservedDoubles];
 
-/// AAPCS64 assigns integer and floating-point arguments independently.
-Iterable<(ValueId, int)> argumentRegisters(
-  List<ValueId> arguments,
-  CallSignature signature,
-) sync* {
-  var word = 0, floating = d0;
-  for (final (i, argument) in arguments.indexed) {
-    // AAPCS64 reserves x8 for the caller's indirect result area.
-    final register = signature.usesResultArea && i == arguments.length - 1
-        ? 8
-        : signature.doubles.contains(i)
-        ? floating++
-        : word++;
-    yield (argument, register);
-  }
-}
-
-int resultRegister(CallSignature signature) => signature.returnsDouble ? d0 : 0;
+/// AAPCS64 passes integers and floating-point values independently, and
+/// reserves x8 for the address of an indirect result. More results than a C
+/// function has use the rest of the same registers.
+const _wordArguments = [0, 1, 2, 3, 4, 5, 6, 7];
+final _floatingArguments = [for (var i = 0; i < 8; i++) d0 + i];
 
 // Reserve a third scratch lane only for bodies that may need three
 // floating operands at once, all of which could have been spilled.
@@ -53,10 +40,11 @@ RegisterFile _bank(List<int> doubles) => RegisterFile(
   doubles: doubles,
   preserved: preservedWords,
   preservedDoubles: _preservedDoubles,
-  arguments: argumentRegisters,
-  result: resultRegister,
-  wordResults: const [0, 1],
-  floatingResults: const [d0, d0 + 1, d0 + 2, d0 + 3],
+  wordArguments: _wordArguments,
+  floatingArguments: _floatingArguments,
+  resultArea: 8,
+  wordResults: _wordArguments,
+  floatingResults: _floatingArguments,
 );
 
 final class Allocation(

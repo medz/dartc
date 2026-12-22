@@ -5,13 +5,29 @@ typedef IterableMixin<E> = Iterable<E>;
 typedef IterableBase<E> = Iterable<E>;
 
 extension NullableIterableExtensions<T extends Object> on Iterable<T?> {
-  external Iterable<T> get nonNulls;
+  Iterable<T> get nonNulls => WhereTypeIterable<T>(this);
 }
 
 extension IterableExtensions<T> on Iterable<T> {
-  external Iterable<(int, T)> get indexed;
-  external T? get firstOrNull;
-  external T? get lastOrNull;
-  external T? get singleOrNull;
-  external T? elementAtOrNull(int index);
+  Iterable<(int, T)> get indexed => IndexedIterable<T>(this);
+
+  T? get firstOrNull {
+    final rest = iterator;
+    return rest.moveNext() ? rest.current : null;
+  }
+
+  T? get lastOrNull => isEmpty ? null : last;
+
+  T? get singleOrNull {
+    final rest = iterator;
+    if (!rest.moveNext()) return null;
+    final element = rest.current;
+    return rest.moveNext() ? null : element;
+  }
+
+  T? elementAtOrNull(int index) {
+    RangeError.checkNotNegative(index, 'index');
+    if (isSized(this)) return index < length ? elementAt(index) : null;
+    return skip(index).firstOrNull;
+  }
 }

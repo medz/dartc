@@ -134,43 +134,57 @@ void _verifyRecordResults(
 void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
   final verifier = _Verifier(body, SsaPhase.lowering);
   final arity = signatures[body.declaration];
-  late final definitions = body.indexDefinitions();
-  verifier.verify(
-    false,
-    arity == null ? null : arity + (body.signature.recordResult == 0 ? 0 : 1),
-    (block, value, operation) {
-      switch (operation) {
-        case CallDirect(:final target, :final arguments, :final signature):
-          verifier.call(
-            block,
-            value,
-            target,
-            arguments.length - (signature.recordResult == 0 ? 0 : 1),
-            signatures,
-            true,
-          );
-        case CallAddress(:final arguments, abi: null):
-          verifier.callback(block, value, arguments.length);
-        case CallAddress(:final arguments, abi: final abi?, :final destination):
-          final ordinary = arguments.length - (abi.indirectResult ? 1 : 0);
-          if (ordinary < 0 || abi.doubles.any((i) => i < 0 || i >= ordinary)) {
-            verifier.fail('invalid foreign argument index', block, value);
-          }
-          if ((destination == null) != abi.resultBanks.isEmpty) {
-            verifier.fail('missing or unexpected result storage', block, value);
-          }
-          if (destination != null) {
-            final space = definitions[destination];
-            final bytes = abi.resultBanks.length * abi.resultStride;
-            if (space is! StackSpace || bytes > ((space.bytes + 7) & -8)) {
-              verifier.fail('invalid native result area', block, value);
-            }
-          }
+  final lanes = _checkLanes(body, verifier);
+  int extra(CallSignature signature) =>
+      signature.recordParameters.values.fold(0, (sum, n) => sum + n - 1);
+  verifier.verify(false, arity == null ? null : arity + extra(body.signature), (
+    block,
+    value,
+    operation,
+  ) {
+    switch (operation) {
+      case CallDirect(:final target, :final arguments, :final signature):
+        verifier.call(
+          block,
+          value,
+          target,
+          arguments.length - extra(signature),
+          signatures,
+          true,
+        );
+      case CallAddress(:final arguments, abi: null):
+        verifier.callback(block, value, arguments.length);
+      case CallAddress(:final arguments, abi: final abi?):
+        final ordinary = arguments.length - (abi.indirectResult ? 1 : 0);
+        if (ordinary < 0 || abi.doubles.any((i) => i < 0 || i >= ordinary)) {
+          verifier.fail('invalid foreign argument index', block, value);
+        }
+      case ResultLane() when !lanes.contains(value):
+        verifier.fail('a result lane must follow its call', block, value);
+      default:
+        break;
+    }
+  });
+}
+
+/// The lanes that directly follow a call with as many results.
+Set<ValueId> _checkLanes(LirFunction body, _Verifier<WordOp> verifier) {
+  final lanes = <ValueId>{};
+  for (final block in body.blocks) {
+    ValueId? call;
+    var results = 0;
+    for (final (id, op) in block.definitions) {
+      switch (op) {
+        case ResultLane(call: final of, :final index):
+          if (of == call && index > 0 && index < results) lanes.add(id);
+        case CallDirect(:final signature) || CallAddress(abi: final signature?):
+          (call, results) = (id, signature.resultBanks.length);
         default:
-          break;
+          call = null;
       }
-    },
-  );
+    }
+  }
+  return lanes;
 }
 
 final class _Verifier<O extends Operation>(
@@ -179,6 +193,9 @@ final class _Verifier<O extends Operation>(
 ) {
   final _definitions = <ValueId, (BlockId, int?)>{};
   late final Dominators<O> _dominators;
+
+  /// Where each caught call has returned.
+  final _returned = <ValueId, BlockId>{};
 
   Never fail(String reason, [BlockId? block, ValueId? value]) =>
       throw SsaVerificationError(
@@ -222,8 +239,10 @@ final class _Verifier<O extends Operation>(
         _define(value, id, op.effects.result == .none ? null : position);
       }
     }
+    final entered = <BlockId, int>{};
     for (final block in body.blocks) {
       for (final edge in block.end.edges) {
+        entered.update(edge.block, (n) => n + 1, ifAbsent: () => 1);
         final target = blocks[edge.block];
         if (target == null) {
           fail('edge targets absent block ${edge.block.index}', block.id);
@@ -233,8 +252,9 @@ final class _Verifier<O extends Operation>(
       }
     }
     _dominators = Dominators(body.blocks);
-    for (final id in blocks.keys) {
-      if (!_dominators.reaches(id)) fail('unreachable block', id);
+    for (final block in body.blocks) {
+      if (!_dominators.reaches(block.id)) fail('unreachable block', block.id);
+      if (block.end case final Catch end) _checkCatch(block, end, entered);
     }
     for (final block in body.blocks) {
       final id = block.id;
@@ -261,6 +281,34 @@ final class _Verifier<O extends Operation>(
         }
       }
     }
+  }
+
+  /// What [call] defines, which must end [block].
+  List<ValueId>? _results(BasicBlock<O> block, ValueId call) {
+    final lanes = <ValueId>[];
+    for (final (id, op) in block.definitions.reversed) {
+      lanes.add(id);
+      if (id == call) return op.effects.calls ? lanes : null;
+      if (op is! ResultLane) return null;
+    }
+    return null;
+  }
+
+  void _checkCatch(BasicBlock<O> block, Catch end, Map<BlockId, int> entered) {
+    final Catch(:call, :next, :handler) = end;
+    if (_results(block, call) case final results?) {
+      if (end.edges.any((edge) => entered[edge.block] != 1)) {
+        fail('another edge enters a destination of a caught call', block.id);
+      }
+      for (final result in results) {
+        _returned[result] = next.block;
+      }
+      if (handler.arguments.any(results.contains)) {
+        fail('a call that threw has no value', block.id, call);
+      }
+      return;
+    }
+    fail('a caught call must end its block', block.id, call);
   }
 
   void prototype(
@@ -309,7 +357,7 @@ final class _Verifier<O extends Operation>(
     if (definedAt == null) fail('operation has no result', block, value);
     if (definedIn == block) {
       if (definedAt < position) return;
-    } else if (_dominators.dominates(definedIn, block)) {
+    } else if (_dominators.dominates(_returned[value] ?? definedIn, block)) {
       return;
     }
     fail('definition does not dominate the use', block, value);

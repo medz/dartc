@@ -7,11 +7,14 @@
 /// Dart VM, so a library can run before the compiler builds it.
 library;
 
-/// An array of [length] values, each in the representation of [E]. A slot of
-/// a scalar starts as zero. A slot of another type must be written before it
-/// is read as an [E], unless null is one.
+/// An array of [length] values, each in the representation of [E]. A slot
+/// starts as null if [E] has null. Another slot must be written before it is
+/// read.
 final class Storage<E> {
   external factory(int length);
+
+  /// The storage of no values, which takes no memory.
+  external factory empty();
 
   external int get length;
   external E operator [](int index);
@@ -22,10 +25,12 @@ final class Storage<E> {
   external bool isUnset(int index);
 
   /// Moves [count] values from [start] of [source] to [at]. The ranges may
-  /// overlap.
+  /// overlap. If [source] was created for a subtype of [E], its values may be
+  /// in another representation, and then they are converted.
   external void copy(int at, Storage<E> source, int start, int count);
 
-  /// Returns the slots from [start] to [end] to their first state.
+  /// Returns the slots from [start] to [end] to their first state, so they
+  /// keep no object alive.
   external void clear(int start, int end);
 }
 
@@ -59,18 +64,46 @@ final class Bytes {
   /// Moves [count] bytes. The ranges may overlap.
   external void copy(int at, Bytes source, int start, int count);
 
+  /// Copies [count] units of [from] in its own width to the byte at [at].
+  external void copyText(int at, String from, int start, int count);
+
   external void fill(int start, int end, int byte);
 }
 
-/// Text of [length] units under construction, with one byte for each. Its
+/// Values in memory that no object owns, at [address] in the byte order of the
+/// machine.
+external int loadInt8(int address);
+external int loadUint8(int address);
+external int loadInt16(int address);
+external int loadUint16(int address);
+external int loadInt32(int address);
+external int loadUint32(int address);
+external int loadInt64(int address);
+external double loadFloat32(int address);
+external double loadFloat64(int address);
+
+external void store8(int address, int value);
+external void store16(int address, int value);
+external void store32(int address, int value);
+external void store64(int address, int value);
+external void storeFloat32(int address, double value);
+external void storeFloat64(int address, double value);
+
+/// Text under construction, with one byte for each unit. Its
 /// units are undefined until they are written. [finish] makes it a String
 /// without a copy, and nothing writes it after that.
 final class NarrowText {
-  external factory NarrowText(int length);
+  external factory(int length);
 
   external int operator [](int index);
   external void operator []=(int index, int unit);
   external void fill(int start, int end, int unit);
+
+  /// Writes eight units, the first of them from the low byte of [word].
+  external void setWord(int index, int word);
+
+  /// Moves [count] units. The ranges may overlap.
+  external void copy(int at, NarrowText from, int start, int count);
 
   /// Copies [count] units of [from], which is narrow.
   external void copyText(int at, String from, int start, int count);
@@ -79,13 +112,17 @@ final class NarrowText {
   external String finish();
 }
 
-/// As [NarrowText] with two bytes for each unit.
+/// As [NarrowText] with two bytes for each unit, at least one of which is
+/// above 0xff at the end.
 final class WideText {
-  external factory WideText(int length);
+  external factory(int length);
 
   external int operator [](int index);
   external void operator []=(int index, int unit);
   external void fill(int start, int end, int unit);
+
+  /// Moves [count] units. The ranges may overlap.
+  external void copy(int at, WideText from, int start, int count);
 
   /// Copies [count] units of [from], whether it is narrow or wide.
   external void copyText(int at, String from, int start, int count);
@@ -96,8 +133,8 @@ final class WideText {
   external String finish();
 }
 
-/// Whether [text] keeps one byte for each unit, so none is above 0xff. A wide
-/// text may hold only such units too.
+/// Whether [text] keeps one byte for each unit. It does exactly if none is
+/// above 0xff, so texts of different widths are not equal.
 external bool isNarrow(String text);
 
 external int narrowUnitAt(String text, int index);
@@ -113,8 +150,8 @@ external double doubleFromBits(int bits);
 external int singleBits(double value);
 external double singleFromBits(int bits);
 
-/// Rounds toward zero. [value] is finite, and a result out of range is the
-/// nearest int.
+/// Rounds toward zero. A result out of range is the nearest int. A NaN gives
+/// some int.
 external int truncated(double value);
 
 /// The upper 64 bits of the product of two unsigned words.
@@ -126,6 +163,19 @@ external int trailingZeros(int value);
 external int oneBits(int value);
 
 external double squareRoot(double value);
+
+/// The elementary functions as dart:math describes them, with an error below
+/// one unit in the last place.
+external double exponential(double value);
+external double logarithm(double value);
+external double power(double base, double exponent);
+external double sine(double radians);
+external double cosine(double radians);
+external double tangent(double radians);
+external double arcSine(double value);
+external double arcCosine(double value);
+external double arcTangent(double value);
+external double arcTangent2(double y, double x);
 
 /// A number that stays the same for as long as [object] lives. [object] is
 /// neither a number, a String, a bool nor a record.
@@ -154,6 +204,20 @@ final class Ephemeron<K extends Object, V extends Object> {
   external set value(V? value);
 }
 
+/// A call of a function of C that is due when an object dies.
+final class Release {
+  /// Calls the function at [callback] with [token] once: when [target] is not
+  /// alive any more, or else when the program ends. [size] tells the collector
+  /// how many bytes that frees.
+  external factory(Object target, int callback, int token, int size);
+
+  external void cancel();
+}
+
+/// How often the collector has run, so that a change tells to look for the
+/// references that it cleared.
+external int collections();
+
 /// Nanoseconds of a clock that never goes back, and microseconds since the
 /// start of 1970 in UTC.
 external int monotonicNanoseconds();
@@ -174,3 +238,21 @@ external int systemCall(
 /// The address of the first byte of [bytes]. It is good until the next
 /// operation that may allocate, while [bytes] is alive.
 external int addressOf(Bytes bytes);
+
+/// What the program is compiled for: macOS or Linux, on ARM64 or x64.
+external bool get isMacOS;
+external bool get isArm64;
+
+/// Writes [line] and a line feed to standard output in UTF-8.
+external void writeLine(String line);
+
+/// Opens the library that the bytes at [path] name up to a zero, or the process
+/// for the address 0. Gives its handle, or 0 if that fails.
+external int openLibrary(int path);
+
+/// As [openLibrary] for the code asset [id] of a build hook.
+external int openAsset(String id);
+
+/// The address of the symbol that the bytes at [name] name up to a zero, or 0.
+external int findSymbol(int handle, int name);
+external void closeLibrary(int handle);

@@ -1,132 +1,214 @@
 part of 'collection.dart';
 
-final class SplayTreeMap<K, V> extends MapBase<K, V> {
-  external new([
-    int Function(K key1, K key2)? compare,
-    bool Function(dynamic potentialKey)? isValidKey,
-  ]);
-  external factory from(
+/// A map in the order of its keys.
+final class SplayTreeMap<K, V>([super.compare, super.isValidKey])
+    extends _SortedTree<K, _MapNode<K, V>>
+    with MapBase<K, V> {
+  factory from(
     Map<Object?, Object?> other, [
     int Function(K key1, K key2)? compare,
     bool Function(dynamic potentialKey)? isValidKey,
-  ]);
-  external factory of(
+  ]) => SplayTreeMap<K, V>(compare, isValidKey)..fillFrom(other);
+  factory of(
     Map<K, V> other, [
     int Function(K key1, K key2)? compare,
     bool Function(dynamic potentialKey)? isValidKey,
-  ]);
-  external factory fromIterable(
+  ]) => SplayTreeMap<K, V>(compare, isValidKey)..addAll(other);
+  factory fromIterable(
     Iterable iterable, {
     K Function(dynamic element)? key,
     V Function(dynamic element)? value,
     int Function(K key1, K key2)? compare,
     bool Function(dynamic potentialKey)? isValidKey,
-  });
-  external factory fromIterables(
+  }) =>
+      SplayTreeMap<K, V>(compare, isValidKey)
+        ..fillFromEach(iterable, key, value);
+  factory fromIterables(
     Iterable<K> keys,
     Iterable<V> values, [
     int Function(K key1, K key2)? compare,
     bool Function(dynamic potentialKey)? isValidKey,
-  ]);
+  ]) => SplayTreeMap<K, V>(compare, isValidKey)..fillFromPairs(keys, values);
+
   @override
-  external V? operator [](Object? key);
+  int get length => _length;
   @override
-  external V? remove(Object? key);
+  bool get isEmpty => _length == 0;
   @override
-  external void operator []=(K key, V value);
+  bool containsKey(Object? key) => _findAny(key) != null;
   @override
-  external V putIfAbsent(K key, V Function() ifAbsent);
+  V? operator [](Object? key) => _findAny(key)?.value;
+
   @override
-  external V update(
-    K key,
-    V Function(V value) update, {
-    V Function()? ifAbsent,
-  });
+  void operator []=(K key, V value) {
+    final node = _seek(key);
+    if (node == null) {
+      _insert(_MapNode<K, V>(key, value));
+    } else {
+      node.value = value;
+    }
+  }
+
   @override
-  external void updateAll(V Function(K key, V value) update);
+  V putIfAbsent(K key, V Function() ifAbsent) {
+    final node = _find(key);
+    if (node != null) return node.value;
+    final value = ifAbsent();
+    this[key] = value;
+    return value;
+  }
+
   @override
-  external void addAll(Map<K, V> other);
+  V update(K key, V Function(V value) update, {V Function()? ifAbsent}) {
+    final node = _find(key);
+    if (node == null) {
+      if (ifAbsent == null) throw absentKey(key);
+      return this[key] = ifAbsent();
+    }
+    final changes = _changes;
+    final value = update(node.value);
+    if (changes != _changes) throw ConcurrentModificationError(this);
+    return node.value = value;
+  }
+
   @override
-  external bool get isEmpty;
+  void updateAll(V Function(K key, V value) update) =>
+      _forEachNode((node) => node.value = update(node.key, node.value));
   @override
-  external bool get isNotEmpty;
+  void forEach(void Function(K key, V value) action) =>
+      _forEachNode((node) => action(node.key, node.value));
+
   @override
-  external void forEach(void Function(K key, V value) action);
+  V? remove(Object? key) => _remove(key)?.value;
   @override
-  external int get length;
+  void clear() => _clear();
+
   @override
-  external void clear();
+  Iterable<K> get keys => _TreeKeys<K, V>(this);
   @override
-  external bool containsKey(Object? key);
+  Iterable<V> get values => _TreeValues<K, V>(this);
   @override
-  external bool containsValue(Object? value);
-  @override
-  external Iterable<K> get keys;
-  @override
-  external Iterable<V> get values;
-  @override
-  external Iterable<MapEntry<K, V>> get entries;
-  external K? firstKey();
-  external K? lastKey();
-  external K? lastKeyBefore(K key);
-  external K? firstKeyAfter(K key);
+  Iterable<MapEntry<K, V>> get entries => _TreeEntries<K, V>(this);
+
+  K? firstKey() => _firstNode()?.key;
+  K? lastKey() => _lastNode()?.key;
+
+  K? lastKeyBefore(K key) {
+    K? best;
+    for (var node = _root; node != null;) {
+      final isBefore = _compare(node.key, key) < 0;
+      if (isBefore) best = node.key;
+      node = isBefore ? node.right : node.left;
+    }
+    return best;
+  }
+
+  K? firstKeyAfter(K key) {
+    K? best;
+    for (var node = _root; node != null;) {
+      final isAfter = _compare(node.key, key) > 0;
+      if (isAfter) best = node.key;
+      node = isAfter ? node.left : node.right;
+    }
+    return best;
+  }
 }
 
-final class SplayTreeSet<E> extends SetBase<E> {
-  external new([
-    int Function(E key1, E key2)? compare,
-    bool Function(dynamic potentialKey)? isValidKey,
-  ]);
-  external factory from(
+final class _MapNode<K, V>(super.key, var V value)
+    extends _Node<K, _MapNode<K, V>>;
+
+final class _TreeKeys<K, V>(final SplayTreeMap<K, V> _map)
+    extends Iterable<K>
+    implements Sized<K> {
+  @override
+  Iterator<K> get iterator => _KeyWalk<K, _MapNode<K, V>>(_map);
+  @override
+  int get length => _map.length;
+  @override
+  bool get isEmpty => _map.isEmpty;
+  @override
+  bool contains(Object? element) => _map.containsKey(element);
+}
+
+final class _TreeValues<K, V>(final SplayTreeMap<K, V> _map)
+    extends Iterable<V>
+    implements Sized<V> {
+  @override
+  Iterator<V> get iterator => _ValueWalk<K, V>(_map);
+  @override
+  int get length => _map.length;
+  @override
+  bool get isEmpty => _map.isEmpty;
+}
+
+final class _TreeEntries<K, V>(final SplayTreeMap<K, V> _map)
+    extends Iterable<MapEntry<K, V>>
+    implements Sized<MapEntry<K, V>> {
+  @override
+  Iterator<MapEntry<K, V>> get iterator => _EntryWalk<K, V>(_map);
+  @override
+  int get length => _map.length;
+  @override
+  bool get isEmpty => _map.isEmpty;
+}
+
+final class _ValueWalk<K, V>(super._tree)
+    extends _NodeWalk<K, _MapNode<K, V>>
+    implements Iterator<V> {
+  @override
+  V get current => _node == null ? null as V : _node!.value;
+}
+
+final class _EntryWalk<K, V>(super._tree)
+    extends _NodeWalk<K, _MapNode<K, V>>
+    implements Iterator<MapEntry<K, V>> {
+  @override
+  MapEntry<K, V> get current => MapEntry<K, V>(_node!.key, _node!.value);
+}
+
+/// A set in the order of its elements.
+final class SplayTreeSet<E>([super.compare, super.isValidKey])
+    extends _SortedTree<E, _SetNode<E>>
+    with SetBase<E> {
+  factory from(
     Iterable elements, [
     int Function(E key1, E key2)? compare,
     bool Function(dynamic potentialKey)? isValidKey,
-  ]);
-  external factory of(
+  ]) => SplayTreeSet<E>(compare, isValidKey)..addEach(elements);
+  factory of(
     Iterable<E> elements, [
     int Function(E key1, E key2)? compare,
     bool Function(dynamic potentialKey)? isValidKey,
-  ]);
+  ]) => SplayTreeSet<E>(compare, isValidKey)..addAll(elements);
+
   @override
-  external Set<R> cast<R>();
+  Iterator<E> get iterator => _KeyWalk<E, _SetNode<E>>(this);
   @override
-  external Iterator<E> get iterator;
+  int get length => _length;
+
   @override
-  external int get length;
+  E get first => (_firstNode() ?? (throw noElement())).key;
   @override
-  external bool get isEmpty;
+  E get last => (_lastNode() ?? (throw noElement())).key;
+
   @override
-  external bool get isNotEmpty;
+  bool contains(Object? element) => _findAny(element) != null;
   @override
-  external E get first;
+  E? lookup(Object? object) => _findAny(object)?.key;
+
   @override
-  external E get last;
+  bool add(E element) {
+    if (_seek(element) != null) return false;
+    _insert(_SetNode<E>(element));
+    return true;
+  }
+
   @override
-  external E get single;
+  bool remove(Object? object) => _remove(object) != null;
   @override
-  external bool contains(Object? element);
+  void clear() => _clear();
   @override
-  external bool add(E element);
-  @override
-  external bool remove(Object? object);
-  @override
-  external void addAll(Iterable<E> elements);
-  @override
-  external void removeAll(Iterable<Object?> elements);
-  @override
-  external void retainAll(Iterable<Object?> elements);
-  @override
-  external E? lookup(Object? object);
-  @override
-  external Set<E> intersection(Set<Object?> other);
-  @override
-  external Set<E> difference(Set<Object?> other);
-  @override
-  external Set<E> union(Set<E> other);
-  @override
-  external void clear();
-  @override
-  external Set<E> toSet();
-  @override
-  external String toString();
+  Set<E> toSet() => SplayTreeSet<E>(_compare, _isValidKey)..addAll(this);
 }
+
+final class _SetNode<E>(super.key) extends _Node<E, _SetNode<E>>;

@@ -1,6 +1,6 @@
 import 'dart:math';
+import 'dart:typed_data';
 
-import 'package:dartc_libraries/typed_data/typed_data.dart';
 import 'package:test/test.dart';
 
 /// One list type: its name, a new list and whether it holds what it is given.

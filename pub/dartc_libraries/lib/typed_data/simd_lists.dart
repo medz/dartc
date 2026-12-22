@@ -1,4 +1,4 @@
-part of 'typed_data.dart';
+part of 'views.dart';
 
 /// The operations of lists of [Float32x4], [Int32x4] and [Float64x2].
 base mixin _Lanes<E, L extends TypedDataList<E>> on _Elements<E, L> {

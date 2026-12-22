@@ -1,12 +1,15 @@
-/// Writes what the official `RegExp` knows about characters, for ours.
+/// Writes what dart:core knows about the characters of Unicode.
 ///
 /// Usage: dart run tool/unicode_properties.dart
+///
+/// The tables come from Node.js, whose strings and regular expressions follow
+/// the latest version of Unicode, as ECMAScript requires.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
-const _propertiesTarget = 'src/sdk/native/core/unicode_properties.dart';
-const _scriptsTarget = 'src/sdk/native/core/unicode_scripts.dart';
+const _target = 'pub/dartc_libraries/lib/core';
 
 /// The general categories, by their short and long names. Those that are made
 /// of others tell these.
@@ -79,42 +82,67 @@ Tutg,Tulu_Tigalari Ugar,Ugaritic Vaii,Vai Vith,Vithkuqi Wara,Warang_Citi
 Wcho,Wancho Xpeo,Old_Persian Xsux,Cuneiform Yezi,Yezidi Yiii,Yi
 Zanb,Zanabazar_Square Zinh,Inherited,Qaai Zyyy,Common Zzzz,Unknown''';
 
-final _belowSurrogates = String.fromCharCodes([
-  for (var i = 0; i < 0xd800; i++) i,
-]);
-final _aboveSurrogates = String.fromCharCodes([
-  for (var i = 0xe000; i < 0x110000; i++) i,
-]);
+/// Reads the properties to describe, and answers with the ranges of each and
+/// three mappings, as pairs of a character and what it maps to.
+///
+/// A character has a simple mapping if its full mapping is one character. If it
+/// is more, the simple mapping is the title case letter that a few Greek
+/// letters have, or for U+0130 the first of them.
+///
+/// Two characters are the same without their case if a pattern for one matches
+/// the other. One of them stands for all: the lower case of their upper case,
+/// or the first where that is more than one character.
+const _script = r'''
+const names = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const all = [];
+for (let i = 0; i < 0x110000; i++) all.push(String.fromCodePoint(i));
+const code = s => s.codePointAt(0), single = s => [...s].length == 1;
+const ranges = {};
+for (const name of names) {
+  const pattern = new RegExp(`^\\p{${name}}$`, "u"), found = [];
+  let last = false;
+  for (let i = 0; i <= 0x110000; i++) {
+    const now = i < 0x110000 && pattern.test(all[i]);
+    if (now != last) found.push(i);
+    last = now;
+  }
+  ranges[name] = found;
+}
+const upper = [], lower = [], fold = [], titles = new Map(), alike = {};
+for (const c of all) (alike[c.toUpperCase()] ??= []).push(c);
+for (const c of all) if (/^\p{Lt}$/u.test(c)) titles.set(c.toLowerCase(), c);
+for (const c of all) {
+  const u = c.toUpperCase(), l = c.toLowerCase();
+  const up = single(u) ? u : titles.get(c) ?? c;
+  const low = single(l) ? l : "i";
+  if (up != c) upper.push([code(c), code(up)]);
+  if (low != c) lower.push([code(c), code(low)]);
+  if (!/^[\p{CWCM}\p{CWCF}\p{Lt}]$/u.test(c)) continue;
+  const same = new RegExp(`^${c}$`, "iu"), back = u.toLowerCase();
+  const to = single(back) && same.test(back) ? back
+    : alike[u].find(d => same.test(d));
+  if (to != low) fold.push([code(c), code(to)]);
+}
+console.log(JSON.stringify({ranges, upper, lower, fold}));
+''';
 
-/// The first characters that the property [name] holds for, and those where
-/// it ends, in order.
-List<int> _rangesOf(String name) {
-  final pattern = RegExp('\\p{$name}+', unicode: true);
-  final result = <int>[];
-  void add(int first, int end) {
-    if (result.isNotEmpty && result.last == first) {
-      result.last = end;
-    } else {
-      result.addAll([first, end]);
-    }
+Future<Map<String, Object?>> _describe(List<String> names) async {
+  final node = await Process.start('node', [
+    '--max-old-space-size=8000',
+    '-e',
+    _script,
+  ]);
+  node.stdin.write(jsonEncode(names));
+  await node.stdin.close();
+  final output = await node.stdout.transform(utf8.decoder).join();
+  if (await node.exitCode != 0) {
+    throw ProcessException('node', const [], 'Cannot describe Unicode');
   }
-
-  for (final match in pattern.allMatches(_belowSurrogates)) {
-    add(match.start, match.end);
-  }
-  for (var i = 0xd800; i < 0xe000; i++) {
-    if (pattern.hasMatch(String.fromCharCode(i))) add(i, i + 1);
-  }
-  int character(int at) =>
-      at <= 0x2000 ? 0xe000 + at : 0x10000 + ((at - 0x2000) >> 1);
-  for (final match in pattern.allMatches(_aboveSurrogates)) {
-    add(character(match.start), character(match.end));
-  }
-  return result;
+  return jsonDecode(output) as Map<String, Object?>;
 }
 
-/// [values], which grow, as the digits of their differences to base 43. Those
-/// of one number but the last are 43 higher.
+/// [values], which grow, as the digits of their differences to base 43, the
+/// lowest first. Those of one number but the last are 43 higher.
 String _encode(List<int> values) {
   final codes = <int>[];
   var last = 0;
@@ -132,130 +160,127 @@ String _encode(List<int> values) {
 
 List<String> _words(String text) => text.split(RegExp(r'\s+'));
 
-String _text(String text) => "r'$text'";
-
-/// Where characters are told apart only by their case: the first of some, how
-/// many there are, how far they are apart, and how far the one is that stands
-/// for all that are the same.
-List<int> _folds({required bool isUnicode}) {
-  final cased = [
-    for (var i = 0; i < (isUnicode ? 0x110000 : 0x10000); i++)
-      if (i & 0xfff800 != 0xd800) i,
-  ];
-  // All of these, and what looks the same where case does not count.
-  final candidates = RegExp(
-    r'[\p{CWCM}\p{CWCF}\p{Lu}\p{Ll}\p{Lt}]',
-    unicode: true,
-  );
-  final known = [
-    for (final i in cased)
-      if (candidates.hasMatch(String.fromCharCode(i))) i,
-  ];
-  final all = String.fromCharCodes(known);
-  final least = <int, int>{};
-  for (final i in known) {
-    if (least.containsKey(i)) continue;
-    final same = RegExp(
-      RegExp.escape(String.fromCharCode(i)),
-      caseSensitive: false,
-      unicode: isUnicode,
-    ).allMatches(all);
-    for (final match in same) {
-      least.putIfAbsent(match[0]!.runes.single, () => i);
+/// A String constant of [words] with a space between them.
+String _constant(String name, List<String> words) {
+  final lines = StringBuffer('const $name =');
+  var line = '';
+  void end() => lines.write("\n    r'$line'");
+  for (final (index, word) in words.indexed) {
+    var rest = index == 0 ? word : ' $word';
+    while (line.length + rest.length > 70) {
+      final fits = 70 - line.length;
+      line += rest.substring(0, fits);
+      rest = rest.substring(fits);
+      end();
+      line = '';
     }
+    line += rest;
   }
-  final changes = [
-    for (final MapEntry(:key, :value) in least.entries)
-      if (key != value) (key, value - key),
-  ]..sort((a, b) => a.$1 - b.$1);
-  final result = <int>[];
-  for (var i = 0; i < changes.length;) {
-    final (first, distance) = changes[i];
-    var count = 1, step = 0;
-    while (i + count < changes.length) {
-      final (next, other) = changes[i + count];
-      final own = next - changes[i + count - 1].$1;
-      if (other != distance || own > 2 || step != 0 && own != step) break;
-      step = own;
+  end();
+  return '$lines;\n';
+}
+
+/// Packs [pairs] into ranges with one distance, whose characters follow each
+/// other or leave out every second one: the first character from bit 40 on, how
+/// many there are from bit 23, a bit for a step of two at 22, and below it the
+/// distance as a signed number.
+String _mapping(String name, Object? pairs) {
+  final all = [
+    for (final pair in pairs as List<Object?>)
+      (pair as List<Object?>).cast<int>(),
+  ];
+  final lines = StringBuffer('const $name = <int>[\n');
+  for (var i = 0; i < all.length;) {
+    final [first, target] = all[i];
+    bool continues(int at, int step) =>
+        at < all.length &&
+        all[at][0] - all[at - 1][0] == step &&
+        all[at][1] - all[at][0] == target - first;
+    final step = continues(i + 1, 2) ? 2 : 1;
+    var count = 1;
+    while (continues(i + count, step)) {
       count++;
     }
-    result.addAll([first, count, step, distance]);
+    final distance = (target - first).toUnsigned(22);
+    final packed = first << 40 | count << 23 | (step - 1) << 22 | distance;
+    lines.writeln('  0x${packed.toRadixString(16)},');
     i += count;
   }
-  return result;
+  return '$lines];\n';
 }
 
-String _table(String name, List<int> values) {
-  final lines = StringBuffer('const $name = [\n');
-  var line = ' ';
-  for (final value in values) {
-    if (line.length + '$value'.length > 72) {
-      lines.writeln('$line //');
-      line = ' ';
-    }
-    line += ' $value,';
-  }
-  return '$lines$line //\n];\n';
-}
-
-void main() {
-  final out = StringBuffer();
-  void write(String name, List<String> lines) {
-    out.writeln('const $name = [');
-    for (final line in lines) {
-      out.writeln('  $line,');
-    }
-    out.writeln('];\n');
-  }
-
-  void finish(String target) {
-    File(target).writeAsStringSync('''
-// What is known of characters. Made by tool/unicode_properties.dart.
-//
-// Sets have the first characters of ranges, and those where they end. They are
-// the digits of their differences to base 43, the lowest first. Those of one
-// number but the last are 43 higher.
-
-$out''');
-    out.clear();
-  }
-
-  final single = [
+Future<void> main() async {
+  final categories = [
     for (final word in _words(_categories))
       if (!word.contains('=')) word,
   ];
-  write('_categoryNames', [for (final word in single) _text(word)]);
-  write('_categoryGroups', [
-    for (final word in _words(_categories))
-      if (word.contains('=')) _text(word),
+  final properties = _words(_properties), scripts = _words(_scripts);
+  String main(String word) => word.split(',').first;
+  final found = await _describe([
+    for (final word in categories.followedBy(properties)) main(word),
+    for (final word in scripts) ...['sc=${main(word)}', 'scx=${main(word)}'],
   ]);
-  write('_categorySets', [
-    for (final word in single) _text(_encode(_rangesOf(word.split(',').first))),
+  final ranges = found['ranges'] as Map<String, Object?>;
+  String set(String name) =>
+      _encode((ranges[name] as List<Object?>).cast<int>());
+
+  void write(String name, String about, List<String> parts) =>
+      File('$_target/$name.dart').writeAsStringSync(
+        [
+          "part of 'core.dart';\n",
+          '// Made by tool/unicode_properties.dart.\n',
+          about,
+          ...parts,
+        ].join('\n'),
+      );
+  write(
+    'unicode_case',
+    '''
+/// Letters that a mapping changes, in ranges with one distance: the first of
+/// them from bit 40 on, how many there are from bit 23, whether it leaves out
+/// every second letter at bit 22, and below it the distance as a signed number.
+'''
+        .trimRight(),
+    [
+      _mapping('_upperRanges', found['upper']),
+      _mapping('_lowerRanges', found['lower']),
+      '/// Letters that are the same without their case as one that is not their\n/// lower case. That one stands for all of them.',
+      _mapping('_foldRanges', found['fold']),
+    ],
+  );
+  const encoding = '''
+// The words of the names and of the sets are in the same order. A set has the
+// first characters of ranges and those after their ends, as the digits of the
+// differences between them to base 43, the lowest first. The digits of one
+// number but the last are 43 higher.
+''';
+  write('unicode_sets', encoding, [
+    _constant('_categoryNames', [
+      ...categories,
+      for (final word in _words(_categories))
+        if (word.contains('=')) word,
+    ]),
+    _constant('_categorySets', [
+      for (final word in categories) set(main(word)),
+    ]),
+    _constant('_propertyNames', properties),
+    _constant('_propertySets', [
+      for (final word in properties) set(main(word)),
+    ]),
   ]);
-  final properties = _words(_properties);
-  write('_propertyNames', [for (final word in properties) _text(word)]);
-  write('_propertySets', [
-    for (final word in properties)
-      _text(_encode(_rangesOf(word.split(',').first))),
+  write('unicode_scripts', encoding, [
+    _constant('_scriptNames', scripts),
+    _constant('_scriptSets', [
+      for (final word in scripts) set('sc=${main(word)}'),
+    ]),
+    '/// The sets of characters used in a script, or `-` if they are its own.',
+    _constant('_scriptExtensionSets', [
+      for (final word in scripts)
+        if ((set('sc=${main(word)}'), set('scx=${main(word)}')) case (
+          final own,
+          final used,
+        ))
+          used == own ? '-' : used,
+    ]),
   ]);
-  out
-    ..writeln('''
-// Characters that differ only in their case: the first of some, how many there
-// are, how far they are apart, and how far the one is that stands for them.
-''')
-    ..writeln(_table('_folds', _folds(isUnicode: false)))
-    ..write(_table('_unicodeFolds', _folds(isUnicode: true)));
-  finish(_propertiesTarget);
-  final scripts = _words(_scripts);
-  write('_scriptNames', [for (final word in scripts) _text(word)]);
-  String script(String kind, String word) =>
-      _encode(_rangesOf('$kind=${word.split(',').first}'));
-  write('_scriptSets', [for (final word in scripts) _text(script('sc', word))]);
-  out.writeln('// With what is also used in them, if there is something.');
-  write('_scriptExtensionSets', [
-    for (final word in scripts)
-      if (script('scx', word) case final found)
-        _text(found == script('sc', word) ? '' : found),
-  ]);
-  finish(_scriptsTarget);
 }

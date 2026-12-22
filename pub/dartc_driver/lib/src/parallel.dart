@@ -67,7 +67,7 @@ extension _NativeThreads on _Codegen {
       for (final MapEntry(key: id, value: bounds) in work.entries)
         if (bounds.counter != null &&
             bounds.stackBytes + sumRangeValues * 8 <= _taskStackBytes &&
-            bodies[id]!.valueLimit + sumRangeValues <= _maxMirValues)
+            bodies[id]!.valueLimit + sumRangeValues <= _maxInlined)
           id: ?sumRange(bodies[id]!, (
             library: 'dartc:sum',
             name: symbols[id]!,
@@ -86,7 +86,7 @@ extension _NativeThreads on _Codegen {
       worker: worker,
       minimumIterations: _threadCost,
       stackBytes: _taskStackBytes,
-      maxValues: _maxMirValues,
+      maxValues: _maxInlined,
     ).schedule(bodies, work);
 
     if (entries.isEmpty && !transfers) return (bodies, const []);

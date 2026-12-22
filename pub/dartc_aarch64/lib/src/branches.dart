@@ -7,7 +7,10 @@ extension on FunctionEmitter {
   /// arguments where they arrive, and the entry's other successor follows
   /// the frame's setup. The block, the constant and that successor.
   ({BlockId exit, ValueId value, BlockId rest})? _earlyReturn() {
-    if (function.signature.resultBanks.length > 1) return null;
+    if (function.signature.resultBanks.length > 1 ||
+        _allocation.incoming.any((at) => !at.isRegister)) {
+      return null;
+    }
     if (!_framed && !_smallFrame) return null;
     final blocks = function.blocks, entry = blocks.first;
     final constants = _allocation.constants;
@@ -41,7 +44,7 @@ extension on FunctionEmitter {
         final value = switch (block.end) {
           Return(:final value) => value,
           Jump(:final edge) => _passedOn(edge, blocks),
-          Branch() => null,
+          Branch() || Catch() => null,
         };
         if (exit != entry.id &&
             reached.length == 1 &&
@@ -68,11 +71,8 @@ extension on FunctionEmitter {
   /// Branches to the early return on the arguments as they arrive.
   void _guard(Branch end, BlockId rest) {
     _incoming = {
-      for (final (parameter, register) in argumentRegisters(
-        function.parameters,
-        function.signature,
-      ))
-        parameter: .inRegister(register),
+      for (final (i, at) in _allocation.incoming.indexed)
+        function.parameters[i]: at,
     };
     _branch(end.condition, end.yes, end.no, rest);
     _incoming = null;
@@ -144,25 +144,30 @@ extension on FunctionEmitter {
         compare is SignedLessI64 && _allocation.constants[compare.right] == 0
         ? compare.left
         : null;
+    final bit = compare == null || zero != null
+        ? _takeBit(zero ?? condition)
+        : null;
     // A step that ends at zero sets the flags it is tested on.
-    final holds = zero != null && _resultFlags(zero)
+    final holds = bit != null
+        ? null
+        : zero != null && _resultFlags(zero)
         ? Condition.eq
         : zero == null && sign == null && compare != null
         ? _compare(compare)
         : null;
-    final tested = holds == null ? _read(sign ?? zero ?? condition, _left) : 0;
+    final (tested, position) = switch ((bit, sign)) {
+      (final bit?, _) => bit,
+      (_, final sign?) => (_read(sign, _left), 63),
+      _ => (holds == null ? _read(zero ?? condition, _left) : 0, null),
+    };
     int branchOn(bool expected, int distance) {
       if (holds != null) {
         return branchIf(expected ? holds : holds.inverse, distance);
       }
-      if (sign != null) {
-        return branchOnSign(tested, distance, negative: expected);
-      }
-      return branchIfZero(
-        tested,
-        distance,
-        ifNonzero: expected != (zero != null),
-      );
+      final set = expected != (zero != null);
+      return position == null
+          ? branchIfZero(tested, distance, ifNonzero: set)
+          : branchOnBit(tested, position, distance, set: set);
     }
 
     void jumpIf(bool expected, Object label) {
@@ -172,7 +177,7 @@ extension on FunctionEmitter {
       } else {
         _fixup(
           label,
-          sign == null ? 19 : 14,
+          position == null ? 19 : 14,
           (distance) => branchOn(expected, distance),
         );
       }
@@ -229,6 +234,17 @@ extension on FunctionEmitter {
       return true;
     }
     return false;
+  }
+
+  /// The register and the bit of it that [id] holds, which a branch tests in
+  /// place of the instruction that selects it.
+  (int, int)? _takeBit(ValueId id) {
+    if (_bitSource case (final value, final word, final register, final bit)
+        when value == id && word == _words.length - 1) {
+      _words.removeLast();
+      return (register, bit);
+    }
+    return null;
   }
 
   Condition _compareEqual(ValueId left, ValueId right) {
@@ -291,7 +307,20 @@ extension on FunctionEmitter {
         if (edge.block != next) _jump(edge.block.index);
       case Branch(:final condition, :final yes, :final no):
         _branch(condition, yes, no, next);
+      case Catch(next: final edge, :final handler):
+        _handlers.add((_returned, handler));
+        _transfer(Jump(edge), next);
     }
+  }
+
+  /// The word at which the handler of [edge] starts, after its moves.
+  int _landing(Edge edge) {
+    final moves = _allocation.edgeMoves(edge), block = edge.block.index;
+    if (moves.isEmpty) return _labels[_passed[block] ?? block]!;
+    final at = _words.length;
+    _moveAll(moves);
+    _jump(block);
+    return at;
   }
 
   void _jump(Object label) => _fixup(label, 26, branch);

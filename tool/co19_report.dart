@@ -1,5 +1,5 @@
 /// Totals from the JSON reports of a co19 preset, per compiler that built the
-/// run-time tests.
+/// run-time tests, and how many of them `pub/` refused for each reason.
 ///
 /// With `--check` the reports must cover each entry of the pinned suite once,
 /// and code built by `pub/` must have passed a run-time test. An individual
@@ -23,6 +23,7 @@ void main(List<String> reports) {
   final tests = [for (final path in reports) ..._tests(path)];
   if (check) _requireComplete(tests);
   final results = _summary(tests);
+  _printRefusals(tests);
   if (check && !results['runtime, ssa']!.containsKey('pass')) {
     stderr.writeln('No co19 run-time test passed with code built by pub/.');
     exitCode = 1;
@@ -73,6 +74,23 @@ Map<String, Map<String, int>> _summary(List<_Test> tests) {
     );
   });
   return results;
+}
+
+/// Prints the reasons of the refusals, the most frequent first.
+void _printRefusals(List<_Test> tests) {
+  final counts = <String, int>{};
+  for (final test in tests) {
+    if (test.facts['refused'] case final String reason) {
+      counts.update(reason, (n) => n + 1, ifAbsent: () => 1);
+    }
+  }
+  if (counts.isEmpty) return;
+  print('\n| refused by pub/ | tests |');
+  print('| --- | ---: |');
+  final reasons = counts.entries.toList()..sort((a, b) => b.value - a.value);
+  for (final MapEntry(key: reason, value: count) in reasons) {
+    print('| $reason | $count |');
+  }
 }
 
 /// The result of each test in the JSON report at [path], and what it printed

@@ -117,7 +117,7 @@ void _callbacks() {
 
 void _backEdge() {
   const v = ValueId.new, b = BlockId.new;
-  final blocks = pruneUnusedTests([
+  final blocks = pruneScalars([
     BasicBlock(b(0), [v(0)], [(v(1), IntLiteral(0))], Jump(Edge(b(1), [v(1)]))),
     BasicBlock(
       b(1),

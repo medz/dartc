@@ -11,7 +11,7 @@ part of 'core.dart';
   return (count, power);
 }
 
-String _bigIntText(BigInt value, int radix) {
+String _bigIntText(_BigInt value, int radix) {
   if (value._used == 0) return '0';
   final bits =
       32 * (value._used - 1) + value._digits[value._used - 1].bitLength;
@@ -21,7 +21,7 @@ String _bigIntText(BigInt value, int radix) {
 }
 
 /// Text in base `2^width`, where each character is a group of bits.
-String _bitGroupText(BigInt value, int bits, int width) {
+String _bitGroupText(_BigInt value, int bits, int width) {
   final sign = value.isNegative ? 1 : 0;
   final length = (bits + width - 1) ~/ width + sign;
   final text = NarrowText(length);
@@ -40,7 +40,7 @@ String _bitGroupText(BigInt value, int bits, int width) {
   return text.finish();
 }
 
-String _dividedText(BigInt value, int bits, int radix) {
+String _dividedText(_BigInt value, int bits, int radix) {
   final (count, power) = _radixChunk(radix);
   var used = value._used;
   final digits = _Digits(used)..copy(0, value._digits, 0, used);
@@ -73,7 +73,7 @@ void _writeChunk(NarrowText text, int start, int count, int value, int radix) {
   }
 }
 
-BigInt? _parseBigInt(String source, int? radix) {
+_BigInt? _parseBigInt(String source, int? radix) {
   final end = source.length;
   var at = 0;
   var negative = false;
@@ -96,7 +96,7 @@ bool _startsHexadecimal(String source, int at) =>
     source.codeUnitAt(at) == 0x30 &&
     source.codeUnitAt(at + 1) | 0x20 == 0x78;
 
-BigInt? _parseMagnitude(
+_BigInt? _parseMagnitude(
   String source,
   int at,
   int end,

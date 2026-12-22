@@ -3,9 +3,9 @@ part of 'core.dart';
 /// An integer of any size, as a sign and a magnitude. The highest digit in use
 /// is not zero, so zero uses none, and it is never negative.
 abstract final class BigInt implements Comparable<BigInt> {
-  static final BigInt zero = _BigInt.fromInt(0);
-  static final BigInt one = _BigInt.fromInt(1);
-  static final BigInt two = _BigInt.fromInt(2);
+  static BigInt get zero => _BigInt.zero;
+  static BigInt get one => _BigInt.one;
+  static BigInt get two => _BigInt.two;
 
   /// Reads digits of [radix] after an optional sign. Without a radix the
   /// digits are decimal, or hexadecimal after `0x`.
@@ -24,25 +24,103 @@ abstract final class BigInt implements Comparable<BigInt> {
     double() => _BigInt.fromDouble(value),
   };
 
+  bool get isNegative;
+  bool get isValidInt;
+  bool get isEven;
+  bool get isOdd;
+  int get bitLength;
+  int get sign;
+
+  BigInt abs();
+  BigInt operator -();
+  BigInt operator +(BigInt other);
+  BigInt operator -(BigInt other);
+  BigInt operator *(BigInt other);
+  double operator /(BigInt other);
+  BigInt operator ~/(BigInt other);
+  BigInt operator %(BigInt other);
+  BigInt remainder(BigInt other);
+  BigInt operator <<(int shiftAmount);
+  BigInt operator >>(int shiftAmount);
+  BigInt operator &(BigInt other);
+  BigInt operator |(BigInt other);
+  BigInt operator ^(BigInt other);
+  BigInt operator ~();
+  bool operator <(BigInt other);
+  bool operator <=(BigInt other);
+  bool operator >(BigInt other);
+  bool operator >=(BigInt other);
+  int compareTo(BigInt other);
+
+  BigInt pow(int exponent);
+  BigInt modPow(BigInt exponent, BigInt modulus);
+  BigInt modInverse(BigInt modulus);
+  BigInt gcd(BigInt other);
+  BigInt toUnsigned(int width);
+  BigInt toSigned(int width);
+  int toInt();
+  double toDouble();
+  String toRadixString(int radix);
+}
+
+/// The only integers there are. A program written before Dart 3 can still
+/// implement or mix in [BigInt], and arithmetic refuses such an object.
+final class _BigInt implements BigInt {
+  static final zero = _BigInt.fromInt(0);
+  static final one = _BigInt.fromInt(1);
+  static final two = _BigInt.fromInt(2);
+
   final bool isNegative;
   final int _used;
   final _Digits _digits;
 
-  const BigInt._(this.isNegative, this._used, this._digits);
+  const _BigInt._(this.isNegative, this._used, this._digits);
 
-  BigInt _withSign(bool isNegative) =>
+  factory _BigInt(bool isNegative, int length, _Digits digits) {
+    final used = _usedDigits(digits, length);
+    return _BigInt._(isNegative && used != 0, used, digits);
+  }
+
+  factory _BigInt.fromInt(int value) =>
+      // The negation of the least integer is its magnitude as unsigned bits.
+      _BigInt.fromBits(value < 0, value < 0 ? -value : value);
+
+  factory _BigInt.fromBits(bool isNegative, int magnitude) => _BigInt(
+    isNegative,
+    2,
+    _Digits(2)
+      ..[0] = magnitude
+      ..[1] = magnitude >>> 32,
+  );
+
+  factory _BigInt.fromDouble(double value) {
+    if (!value.isFinite) throw UnsupportedError('$value is not an integer');
+    final bits = doubleBits(value);
+    final exponent = (bits >>> 52 & 0x7ff) - 1075;
+    if (exponent < -52) return _BigInt.fromInt(0);
+    final mantissa = bits & 0xfffffffffffff | 0x10000000000000;
+    if (exponent <= 0) {
+      return _BigInt.fromBits(value < 0, mantissa >>> -exponent);
+    }
+    final digits = _Digits((exponent >> 5) + 3);
+    final parts = _BigInt.fromBits(false, mantissa);
+    _shiftLeftDigits(digits, parts._digits, 2, exponent >> 5, exponent & 31);
+    return _BigInt(value < 0, digits.length, digits);
+  }
+
+  _BigInt _withSign(bool isNegative) =>
       _BigInt._(isNegative && _used != 0, _used, _digits);
 
-  BigInt abs() => isNegative ? _withSign(false) : this;
+  _BigInt abs() => isNegative ? _withSign(false) : this;
 
-  BigInt operator -() => _withSign(!isNegative);
+  _BigInt operator -() => _withSign(!isNegative);
 
-  BigInt operator +(BigInt other) => _sum(other, other.isNegative);
+  _BigInt operator +(covariant _BigInt other) => _sum(other, other.isNegative);
 
-  BigInt operator -(BigInt other) => _sum(other, !other.isNegative);
+  _BigInt operator -(covariant _BigInt other) => _sum(other, !other.isNegative);
 
   /// Adds the magnitude of [other] with the sign [negative].
-  BigInt _sum(BigInt other, bool negative) {
+  _BigInt _sum(_BigInt other, bool negative) {
     final m = _used, n = other._used;
     if (isNegative == negative) {
       final out = _Digits((m > n ? m : n) + 1);
@@ -63,7 +141,7 @@ abstract final class BigInt implements Comparable<BigInt> {
     return _BigInt(negative, n, out);
   }
 
-  BigInt operator *(BigInt other) {
+  _BigInt operator *(covariant _BigInt other) {
     final m = _used, n = other._used;
     final out = _Digits(m + n);
     if (identical(_digits, other._digits)) {
@@ -74,21 +152,21 @@ abstract final class BigInt implements Comparable<BigInt> {
     return _BigInt(isNegative != other.isNegative, m + n, out);
   }
 
-  double operator /(BigInt other) => toDouble() / other.toDouble();
+  double operator /(covariant _BigInt other) => toDouble() / other.toDouble();
 
   /// The quotient without its fraction.
-  BigInt operator ~/(BigInt other) => _divide(other).$1;
+  _BigInt operator ~/(covariant _BigInt other) => _divide(other).$1;
 
   /// The remainder of `~/`, with the sign of this integer.
-  BigInt remainder(BigInt other) => _remainder(other);
+  _BigInt remainder(covariant _BigInt other) => _remainder(other);
 
   /// The remainder of the Euclidean division, never negative.
-  BigInt operator %(BigInt other) {
+  _BigInt operator %(covariant _BigInt other) {
     final rest = _remainder(other);
     return rest.isNegative ? rest._sum(other, false) : rest;
   }
 
-  (BigInt, BigInt) _divide(BigInt divisor) {
+  (_BigInt, _BigInt) _divide(_BigInt divisor) {
     final m = _used, n = divisor._used;
     if (n == 0) throw UnsupportedError('Division by zero');
     if (m < n) return (_BigInt.fromInt(0), this);
@@ -106,14 +184,14 @@ abstract final class BigInt implements Comparable<BigInt> {
     return (_BigInt(negative, m - n + 1, quotient), rest);
   }
 
-  BigInt _remainder(BigInt divisor) {
+  _BigInt _remainder(_BigInt divisor) {
     if (divisor._used < 2) return _divide(divisor).$2;
     return _used < divisor._used ? this : _divideInto(null, divisor);
   }
 
   /// Divides by [divisor], which has at least two digits and no more than this
   /// integer, and returns the remainder.
-  BigInt _divideInto(_Digits? quotient, BigInt divisor) {
+  _BigInt _divideInto(_Digits? quotient, _BigInt divisor) {
     final m = _used, n = divisor._used;
     final shift = 32 - divisor._digits[n - 1].bitLength;
     final scaled = _Digits(n + 1);
@@ -125,7 +203,7 @@ abstract final class BigInt implements Comparable<BigInt> {
     return _BigInt(isNegative, n, rest);
   }
 
-  BigInt operator <<(int shiftAmount) {
+  _BigInt operator <<(int shiftAmount) {
     RangeError.checkNotNegative(shiftAmount, 'shiftAmount');
     if (_used == 0) return this;
     final digits = shiftAmount >> 5;
@@ -134,7 +212,7 @@ abstract final class BigInt implements Comparable<BigInt> {
     return _BigInt(isNegative, out.length, out);
   }
 
-  BigInt operator >>(int shiftAmount) {
+  _BigInt operator >>(int shiftAmount) {
     RangeError.checkNotNegative(shiftAmount, 'shiftAmount');
     final digits = shiftAmount >> 5;
     if (digits >= _used) return _BigInt.fromInt(isNegative ? -1 : 0);
@@ -163,33 +241,36 @@ abstract final class BigInt implements Comparable<BigInt> {
 
   /// The complement of a negative number has the opposite of each of its bits
   /// and is not negative. The bit operators work on such magnitudes.
-  BigInt operator ~() => _complementOf(this);
+  _BigInt operator ~() => _complementOf(this);
 
-  static BigInt _complementOf(BigInt value) =>
+  static _BigInt _complementOf(_BigInt value) =>
       value._withSign(!value.isNegative)._sum(one, true);
 
-  BigInt operator &(BigInt other) => switch ((isNegative, other.isNegative)) {
-    (false, false) => _and(other),
-    (true, true) => ~(~this)._or(~other),
-    (false, true) => _andNot(~other),
-    (true, false) => other._andNot(~this),
-  };
+  _BigInt operator &(covariant _BigInt other) =>
+      switch ((isNegative, other.isNegative)) {
+        (false, false) => _and(other),
+        (true, true) => ~(~this)._or(~other),
+        (false, true) => _andNot(~other),
+        (true, false) => other._andNot(~this),
+      };
 
-  BigInt operator |(BigInt other) => switch ((isNegative, other.isNegative)) {
-    (false, false) => _or(other),
-    (true, true) => ~(~this)._and(~other),
-    (false, true) => ~(~other)._andNot(this),
-    (true, false) => ~(~this)._andNot(other),
-  };
+  _BigInt operator |(covariant _BigInt other) =>
+      switch ((isNegative, other.isNegative)) {
+        (false, false) => _or(other),
+        (true, true) => ~(~this)._and(~other),
+        (false, true) => ~(~other)._andNot(this),
+        (true, false) => ~(~this)._andNot(other),
+      };
 
-  BigInt operator ^(BigInt other) => switch ((isNegative, other.isNegative)) {
-    (false, false) => _xor(other),
-    (true, true) => (~this)._xor(~other),
-    (false, true) => ~_xor(~other),
-    (true, false) => ~(~this)._xor(other),
-  };
+  _BigInt operator ^(covariant _BigInt other) =>
+      switch ((isNegative, other.isNegative)) {
+        (false, false) => _xor(other),
+        (true, true) => (~this)._xor(~other),
+        (false, true) => ~_xor(~other),
+        (true, false) => ~(~this)._xor(other),
+      };
 
-  BigInt _and(BigInt other) {
+  _BigInt _and(_BigInt other) {
     final n = _used < other._used ? _used : other._used;
     final a = _digits, b = other._digits, out = _Digits(n);
     for (var i = 0; i < n; i++) {
@@ -198,7 +279,7 @@ abstract final class BigInt implements Comparable<BigInt> {
     return _BigInt(false, n, out);
   }
 
-  BigInt _andNot(BigInt other) {
+  _BigInt _andNot(_BigInt other) {
     final m = _used, n = m < other._used ? m : other._used;
     final a = _digits, b = other._digits, out = _Digits(m);
     for (var i = 0; i < n; i++) {
@@ -208,7 +289,7 @@ abstract final class BigInt implements Comparable<BigInt> {
     return _BigInt(false, m, out);
   }
 
-  BigInt _or(BigInt other) {
+  _BigInt _or(_BigInt other) {
     if (_used < other._used) return other._or(this);
     final m = _used, n = other._used;
     final a = _digits, b = other._digits, out = _Digits(m);
@@ -219,7 +300,7 @@ abstract final class BigInt implements Comparable<BigInt> {
     return _BigInt(false, m, out);
   }
 
-  BigInt _xor(BigInt other) {
+  _BigInt _xor(_BigInt other) {
     if (_used < other._used) return other._xor(this);
     final m = _used, n = other._used;
     final a = _digits, b = other._digits, out = _Digits(m);
@@ -230,22 +311,22 @@ abstract final class BigInt implements Comparable<BigInt> {
     return _BigInt(false, m, out);
   }
 
-  bool operator <(BigInt other) => compareTo(other) < 0;
+  bool operator <(covariant _BigInt other) => compareTo(other) < 0;
 
-  bool operator <=(BigInt other) => compareTo(other) <= 0;
+  bool operator <=(covariant _BigInt other) => compareTo(other) <= 0;
 
-  bool operator >(BigInt other) => compareTo(other) > 0;
+  bool operator >(covariant _BigInt other) => compareTo(other) > 0;
 
-  bool operator >=(BigInt other) => compareTo(other) >= 0;
+  bool operator >=(covariant _BigInt other) => compareTo(other) >= 0;
 
-  int compareTo(BigInt other) {
+  int compareTo(covariant _BigInt other) {
     if (isNegative != other.isNegative) return isNegative ? -1 : 1;
     final order = _compareDigits(_digits, _used, other._digits, other._used);
     return isNegative ? -order : order;
   }
 
   bool operator ==(Object other) =>
-      other is BigInt &&
+      other is _BigInt &&
       isNegative == other.isNegative &&
       _compareDigits(_digits, _used, other._digits, other._used) == 0;
 
@@ -276,7 +357,7 @@ abstract final class BigInt implements Comparable<BigInt> {
 
   bool get isOdd => !isEven;
 
-  BigInt pow(int exponent) {
+  _BigInt pow(int exponent) {
     RangeError.checkNotNegative(exponent, 'exponent');
     if (exponent == 0) return one;
     var result = this;
@@ -287,7 +368,7 @@ abstract final class BigInt implements Comparable<BigInt> {
     return result;
   }
 
-  BigInt modPow(BigInt exponent, BigInt modulus) {
+  _BigInt modPow(covariant _BigInt exponent, covariant _BigInt modulus) {
     if (exponent.isNegative) {
       throw ArgumentError.value(exponent, 'exponent', 'Is negative');
     }
@@ -299,13 +380,13 @@ abstract final class BigInt implements Comparable<BigInt> {
         : _power(base, exponent, modulus);
   }
 
-  static void _checkModulus(BigInt modulus) {
+  static void _checkModulus(_BigInt modulus) {
     if (modulus.sign <= 0) {
       throw ArgumentError.value(modulus, 'modulus', 'Is not positive');
     }
   }
 
-  static BigInt _power(BigInt base, BigInt exponent, BigInt modulus) {
+  static _BigInt _power(_BigInt base, _BigInt exponent, _BigInt modulus) {
     var result = base;
     for (var bit = exponent.bitLength - 2; bit >= 0; bit--) {
       result = (result * result)._remainder(modulus);
@@ -316,7 +397,7 @@ abstract final class BigInt implements Comparable<BigInt> {
 
   bool _bit(int index) => _digits[index >> 5] >> (index & 31) & 1 != 0;
 
-  BigInt modInverse(BigInt modulus) {
+  _BigInt modInverse(covariant _BigInt modulus) {
     _checkModulus(modulus);
     // Each remainder is the matching factor times this integer, modulo
     // [modulus].
@@ -337,7 +418,7 @@ abstract final class BigInt implements Comparable<BigInt> {
     return previousFactor % modulus;
   }
 
-  BigInt gcd(BigInt other) {
+  _BigInt gcd(covariant _BigInt other) {
     var a = _withSign(false), b = other._withSign(false);
     while (b._used != 0) {
       if (a.isValidInt && b.isValidInt) {
@@ -349,7 +430,7 @@ abstract final class BigInt implements Comparable<BigInt> {
   }
 
   /// The low [width] bits as a number that is not negative.
-  BigInt toUnsigned(int width) {
+  _BigInt toUnsigned(int width) {
     RangeError.checkNotNegative(width, 'width');
     if (!isNegative && bitLength <= width) return this;
     final length = width + 31 >> 5;
@@ -372,7 +453,7 @@ abstract final class BigInt implements Comparable<BigInt> {
   }
 
   /// The low [width] bits, the highest of which is the sign.
-  BigInt toSigned(int width) {
+  _BigInt toSigned(int width) {
     if (width < 1) throw RangeError.range(width, 1, null, 'width');
     if (bitLength < width) return this;
     final low = toUnsigned(width);
@@ -418,41 +499,5 @@ abstract final class BigInt implements Comparable<BigInt> {
   String toRadixString(int radix) {
     RangeError.checkValueInInterval(radix, 2, 36, 'radix');
     return _bigIntText(this, radix);
-  }
-}
-
-final class _BigInt extends BigInt {
-  const _BigInt._(super.isNegative, super._used, super._digits) : super._();
-
-  factory _BigInt(bool isNegative, int length, _Digits digits) {
-    final used = _usedDigits(digits, length);
-    return _BigInt._(isNegative && used != 0, used, digits);
-  }
-
-  factory _BigInt.fromInt(int value) =>
-      // The negation of the least integer is its magnitude as unsigned bits.
-      _BigInt.fromBits(value < 0, value < 0 ? -value : value);
-
-  factory _BigInt.fromBits(bool isNegative, int magnitude) => _BigInt(
-    isNegative,
-    2,
-    _Digits(2)
-      ..[0] = magnitude
-      ..[1] = magnitude >>> 32,
-  );
-
-  factory _BigInt.fromDouble(double value) {
-    if (!value.isFinite) throw UnsupportedError('$value is not an integer');
-    final bits = doubleBits(value);
-    final exponent = (bits >>> 52 & 0x7ff) - 1075;
-    if (exponent < -52) return _BigInt.fromInt(0);
-    final mantissa = bits & 0xfffffffffffff | 0x10000000000000;
-    if (exponent <= 0) {
-      return _BigInt.fromBits(value < 0, mantissa >>> -exponent);
-    }
-    final digits = _Digits((exponent >> 5) + 3);
-    final parts = _BigInt.fromBits(false, mantissa);
-    _shiftLeftDigits(digits, parts._digits, 2, exponent >> 5, exponent & 31);
-    return _BigInt(value < 0, digits.length, digits);
   }
 }

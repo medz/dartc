@@ -181,6 +181,47 @@ extension on FunctionEmitter {
     }
   }
 
+  void _mask(ValueId id, int d, ValueId left, ValueId right) {
+    if (_narrow(d, left, right)) return;
+    _logic(.and, d, left, right);
+    _flagSource = (id, _words.length - 1, settingAndFlags);
+    _bitSource = _selectedBit(id, left, right);
+  }
+
+  /// The low half of a word made just before for this alone needs no mask.
+  /// The instruction that makes it clears the high half on 32-bit registers.
+  bool _narrow(int d, ValueId left, ValueId right) {
+    final constants = _allocation.constants;
+    if (_lowSource case (final value, final word)
+        when word == _words.length - 1 &&
+            _allocation.uses(value) == 1 &&
+            (value == left && constants[right] == 0xffffffff ||
+                value == right && constants[left] == 0xffffffff)) {
+      _words[word] = narrowed(_words[word], d);
+      return true;
+    }
+    return false;
+  }
+
+  /// The bit that an AND with a power of two just selected.
+  (ValueId, int, int, int)? _selectedBit(
+    ValueId id,
+    ValueId left,
+    ValueId right,
+  ) {
+    final (value, mask) = _allocation.constants.containsKey(left)
+        ? (right, left)
+        : (left, right);
+    final bit = switch (_allocation.constants[mask]) {
+      const (1 << 63) => 63,
+      final bits? => exponentOf(bits),
+      null => null,
+    };
+    return bit == null || _allocation.uses(id) != 1
+        ? null
+        : (id, _words.length - 1, (_words.last >> 5) & 31, bit);
+  }
+
   (ValueId, int)? _factor(MulI64 op) {
     final constants = _allocation.constants;
     if (constants[op.right] case final n?) return (op.left, n);
@@ -188,34 +229,21 @@ extension on FunctionEmitter {
     return null;
   }
 
-  void _multiply(int d, MulI64 op) {
+  /// Whether the last word multiplies or adds, not only shifts.
+  bool _multiply(int d, MulI64 op) {
     if (_factor(op) case (final value, final n)) {
       if (exponentOf(n) case final shift?) {
         _words.add(shiftLeft(d, _read(value, _left), shift));
-        return;
+        return false;
       }
       if (exponentOf(n - 1) case final shift?) {
         final x = _read(value, _left);
         _words.add(addRegisters(d, x, x, shift));
-        return;
+        return shift < 32;
       }
     }
     _words.add(multiply(d, _read(op.left, _left), _read(op.right, _right)));
-  }
-
-  // The low word of a multiply-add depends only on the low words
-  // of its operands. Its high word must be dead on every path.
-  bool _lowWord(List<(ValueId, WordOp)> defs, int at) {
-    final sum = defs[at].$1;
-    if (_allocation.uses(sum) != 1) return false;
-    for (var i = at + 1; i < defs.length; i++) {
-      final op = defs[i].$2;
-      if (op is ConstI64) continue;
-      if (op is! AndI64 || op.left != sum && op.right != sum) return false;
-      final mask = _allocation.constants[op.left == sum ? op.right : op.left];
-      return mask != null && mask >= 0 && mask.bitLength <= 32;
-    }
-    return false;
+    return true;
   }
 
   int? _resident(ValueId value) {
@@ -233,8 +261,13 @@ extension on FunctionEmitter {
   ) {
     if (factor == null) {
       final n = _resident(product.left), m = _resident(product.right);
-      final a = _resident(other);
-      return n == null || m == null || a == null ? null : (n, m, a);
+      final addend = _allocation.constants[other];
+      final a = addend == null || addend.bitLength > 16
+          ? _resident(other)
+          : _right;
+      if (n == null || m == null || a == null) return null;
+      if (addend != null) _constant(a, addend);
+      return (n, m, a);
     }
     final value = _resident(factor.$1);
     final addend = _allocation.constants[other];
@@ -281,7 +314,8 @@ extension on FunctionEmitter {
     if (factor == null || shift == null) {
       if (scale is! MulI64 || op is! AddI64) return false;
       if (_sumOperands(scale, other, factor) case (final n, final m, final a)) {
-        _words.add(addProduct(d, n, m, a, narrow: _lowWord(defs, j)));
+        _words.add(addProduct(d, n, m, a));
+        _lowSource = (out, _words.length - 1);
         _write(out, d);
         return true;
       }
@@ -296,6 +330,7 @@ extension on FunctionEmitter {
       _words
         ..add(subRegisters(_right, b, a))
         ..add(addRegisters(d, _right, a, bits));
+      if (bits < 32) _lowSource = (out, _words.length - 1);
     } else {
       // LSL and ADD immediate use no extra register for the addend.
       if (scale is MulI64 &&
@@ -307,7 +342,9 @@ extension on FunctionEmitter {
       final combine = op is SubI64 ? subRegisters : addRegisters;
       final a = _wordRegister(other, _left), b = _read(factor.$1, _right);
       final word = combine(d, a, b, shift);
-      _words.add(scale is UnsignedDivideI64 ? logicalRight(word) : word);
+      final divided = scale is UnsignedDivideI64;
+      _words.add(divided ? logicalRight(word) : word);
+      if (!divided && shift < 32) _lowSource = (out, _words.length - 1);
     }
     _write(out, d);
     return true;

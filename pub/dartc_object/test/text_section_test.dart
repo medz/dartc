@@ -48,8 +48,7 @@ void main() {
         name,
         code,
         const [CallSite(0, 'f')],
-        const [],
-        const [
+        safepoints: const [
           Safepoint(4, [16]),
         ],
       ),

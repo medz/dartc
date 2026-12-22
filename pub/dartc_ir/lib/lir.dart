@@ -24,6 +24,7 @@ sealed class WordOp() implements Operation {
     CountZerosI64(:final value) ||
     ZeroExtendI32(:final value) ||
     SignExtendI32(:final value) => [value],
+    ResultLane(:final call) => [call],
     BinaryF64(:final left, :final right) ||
     AddI64(:final left, :final right) ||
     ShiftLeftI64(:final left, :final right) ||
@@ -49,11 +50,7 @@ sealed class WordOp() implements Operation {
     LoadReference(:final address) => [address],
     ReleaseWord(:final address, :final value) ||
     StoreWord(:final address, :final value) => [address, value],
-    CallAddress(:final address, :final arguments, :final destination) => [
-      address,
-      ...arguments,
-      ?destination,
-    ],
+    CallAddress(:final address, :final arguments) => [address, ...arguments],
     SelectI64(:final condition, :final ifTrue, :final ifFalse) => [
       condition,
       ifTrue,
@@ -293,13 +290,16 @@ sealed class CallOp(Iterable<ValueId> arguments, {final bool collects = false})
   final List<ValueId> arguments = .unmodifiable(arguments);
 }
 
+/// The result at [index] of [call], which counts as the first. The lanes a
+/// caller reads follow the call at once.
+final class ResultLane(final ValueId call, final int index) extends ComputeOp;
+
 /// Calls the function at [address]. A call that [collects] can run the
 /// collector before it returns.
 final class CallAddress(
   final ValueId address,
   super.arguments, {
   final CallSignature? abi,
-  final ValueId? destination,
   super.collects,
 }) extends CallOp;
 

@@ -3,13 +3,19 @@
 /// one that is not written yet. The compiler refuses the latter at its call.
 library dart.core;
 
-import 'dart:async' show Future;
+import 'dart:async' show Future, Zone;
 import 'dart:collection';
-import 'dart:convert' show Encoding, utf8;
+import 'dart:convert' show Encoding, ascii, base64, utf8;
 import 'dart:math' show Random;
 import 'dart:typed_data' show Uint8List;
 
+import 'package:dartc_libraries/event_loop.dart';
+import 'package:dartc_libraries/iterables/iterables.dart';
 import 'package:dartc_libraries/primitives.dart';
+import 'package:dartc_libraries/system/system.dart' show readCurrentDirectory;
+import 'package:dartc_libraries/printing.dart';
+import 'package:dartc_libraries/system/calendar.dart';
+import 'package:dartc_libraries/system/system.dart';
 
 export 'dart:async'
     show
@@ -61,15 +67,26 @@ part 'powers_of_ten.dart';
 part 'print.dart';
 part 'record.dart';
 part 'regexp.dart';
+part 'runes.dart';
 part 'set.dart';
 part 'sink.dart';
 part 'stacktrace.dart';
 part 'stopwatch.dart';
 part 'string.dart';
 part 'string_buffer.dart';
+part 'string_build.dart';
+part 'string_case.dart';
+part 'string_search.dart';
 part 'string_sink.dart';
 part 'symbol.dart';
 part 'type.dart';
+part 'unicode_case.dart';
 part 'uri.dart';
+part 'uri_data.dart';
+part 'uri_escapes.dart';
+part 'uri_file.dart';
+part 'uri_parser.dart';
+part 'uri_parts.dart';
+part 'uri_value.dart';
 part 'weak.dart';
 part 'whitespace.dart';

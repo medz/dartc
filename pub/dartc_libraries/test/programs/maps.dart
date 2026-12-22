@@ -1,0 +1,317 @@
+// ignore_for_file: collection_methods_unrelated_type
+
+import 'dart:collection';
+import 'dart:math';
+
+void main() {
+  _againstModel(<int, int>{}, isSorted: false);
+  _againstModel(HashMap<int, int>(), isSorted: false);
+  _againstModel(SplayTreeMap<int, int>(), isSorted: true);
+  _order();
+  _creation();
+  _keys();
+  _updates();
+  _concurrent();
+  _constants();
+  _trees();
+  _ofUsers();
+  _sets();
+}
+
+/// Does the same operations on [map] and on two plain lists.
+void _againstModel(Map<int, int> map, {required bool isSorted}) {
+  final random = Random(11);
+  final keys = <int>[];
+  final values = <int>[];
+  for (var step = 0; step < 6000; step++) {
+    // First the map grows, and then it shrinks.
+    final isAdding = random.nextInt(8) < (step < 3000 ? 6 : 2);
+    final key = random.nextInt(400) * 0x100000001 - 200;
+    final at = keys.indexOf(key);
+    if (isAdding) {
+      map[key] = step;
+      if (at < 0) {
+        final place = isSorted
+            ? keys.where((own) => own < key).length
+            : keys.length;
+        keys.insert(place, key);
+        values.insert(place, step);
+      } else {
+        values[at] = step;
+      }
+    } else {
+      assert(map.remove(key) == (at < 0 ? null : values.removeAt(at)));
+      if (at >= 0) keys.removeAt(at);
+    }
+    assert(map.length == keys.length && map.containsKey(key) == isAdding);
+    if (step % 97 == 0) {
+      assert(_isList(map.keys, keys) && _isList(map.values, values));
+    }
+  }
+  map.removeWhere((key, value) => key.isEven);
+  assert(map.keys.every((key) => key.isOdd));
+  assert(map.length == keys.where((key) => key.isOdd).length);
+  assert(keys.every((key) => map.containsKey(key) == key.isOdd));
+  map.clear();
+  assert(map.isEmpty && map.keys.isEmpty && map[keys.first] == null);
+}
+
+void _order() {
+  final map = <String, int>{'c': 1, 'a': 2, 'b': 3};
+  map['a'] = 4;
+  map.remove('c');
+  map['c'] = 5;
+  assert('$map' == '{a: 4, b: 3, c: 5}');
+  assert(
+    _isList(map.entries.map((e) => '${e.key}${e.value}'), ['a4', 'b3', 'c5']),
+  );
+  final own = <String, Object?>{};
+  own['own'] = own;
+  assert('$own' == '{own: {...}}');
+}
+
+void _creation() {
+  assert(Map<int, int>.from(<num, num>{1: 2})[1] == 2);
+  assert(_throws<TypeError>(() => Map<int, int>.from(<num, num>{1.5: 2})));
+  assert('${Map.fromIterables([1, 2, 1], ['a', 'b', 'c'])}' == '{1: c, 2: b}');
+  assert(_throws<ArgumentError>(() => Map.fromIterables([1], <int>[])));
+  assert(_throws<ArgumentError>(() => Map.fromIterables(<int>[], [1])));
+  final squares = Map<int, int>.fromIterable([
+    1,
+    2,
+    3,
+  ], value: (x) => (x as int) * x);
+  assert('$squares' == '{1: 1, 2: 4, 3: 9}');
+  assert('${Map.fromEntries([const MapEntry(1, 2)])}' == '{1: 2}');
+  final texts = squares.map((k, v) => MapEntry('$k', v));
+  assert(texts['3'] == 9);
+}
+
+void _keys() {
+  // A key of another type finds an equal one.
+  final ints = <int, String>{1: 'one'};
+  assert(ints[1.0] == 'one' && ints['1'] == null && ints.remove(1.0) == 'one');
+  final nullable = <int?, int?>{null: 1, 2: null};
+  assert(nullable[null] == 1 && nullable.containsKey(2) && nullable[2] == null);
+  final doubles = <double, int>{0.0: 1, double.nan: 2};
+  assert(doubles[-0.0] == 1 && !doubles.containsKey(double.nan));
+
+  final folded = HashMap<String, int>(
+    equals: (a, b) => a.toLowerCase() == b.toLowerCase(),
+    hashCode: (key) => key.toLowerCase().hashCode,
+    isValidKey: (key) => key is String && key != '',
+  );
+  folded['Key'] = 1;
+  folded['KEY'] = 2;
+  assert(folded.length == 1 && folded['key'] == 2);
+  assert(
+    folded.keys.single == 'Key' && folded[''] == null && folded[1] == null,
+  );
+
+  final a = _Same();
+  final b = _Same();
+  assert(<_Same, int>{a: 1, b: 2}.length == 1);
+  final identities = Map<_Same, int>.identity()
+    ..[a] = 1
+    ..[b] = 2;
+  assert(identities.length == 2 && identities[b] == 2);
+}
+
+class _Same() {
+  @override
+  int get hashCode => 7;
+  @override
+  bool operator ==(Object other) => other is _Same;
+}
+
+void _updates() {
+  for (final map in <Map<int, int>>[
+    {1: 1},
+    SplayTreeMap.of({1: 1}),
+    _Pairs()..[1] = 1,
+  ]) {
+    assert(
+      map.putIfAbsent(1, () => 5) == 1 && map.putIfAbsent(2, () => 5) == 5,
+    );
+    assert(map.update(1, (x) => x + 1) == 2);
+    assert(map.update(3, (x) => 0, ifAbsent: () => 9) == 9);
+    assert(_throws<ArgumentError>(() => map.update(4, (x) => x)));
+    map.updateAll((key, value) => key + value);
+    assert(_isList(map.values, [3, 7, 12]) && map.containsValue(7));
+    map.addEntries([const MapEntry(0, 0)]);
+    // The function may change the map.
+    assert(
+      map.putIfAbsent(6, () {
+                for (var i = 6; i < 40; i++) {
+                  map[i] = i;
+                }
+                return 1;
+              }) ==
+              1 &&
+          map[6] == 1,
+    );
+    assert(map.length == 38);
+  }
+}
+
+void _concurrent() {
+  for (final map in <Map<int, int>>[
+    {1: 1, 2: 2},
+    SplayTreeMap.of({1: 1, 2: 2}),
+  ]) {
+    for (final walk in <void Function()>[
+      () => map.forEach((key, value) => map[key + 10] = 0),
+      () {
+        for (final key in map.keys) {
+          map.remove(key);
+        }
+      },
+      () => map.update(2, (value) {
+        map.clear();
+        return value;
+      }),
+    ]) {
+      assert(_throws<ConcurrentModificationError>(walk));
+    }
+  }
+  // A new value for a key that is there changes no order.
+  final map = {1: 1, 2: 2};
+  for (final key in map.keys) {
+    map[key] = 0;
+  }
+  assert(_isList(map.values, [0, 0]));
+}
+
+void _constants() {
+  final source = {for (var i = 0; i < 20; i++) i: '$i'};
+  final constant = Map<int, String>.unmodifiable(source);
+  source.clear();
+  assert(constant.length == 20 && constant[7] == '7' && constant[20] == null);
+  final view = UnmodifiableMapView({1: 'b'});
+  for (final map in <Map<int, String>>[constant, view]) {
+    for (final change in <void Function()>[
+      () => map[1] = 'a',
+      () => map.remove(1),
+      () => map.putIfAbsent(1, () => 'a'),
+      () => map.updateAll((key, value) => value),
+      () => map.removeWhere((key, value) => false),
+      map.clear,
+    ]) {
+      assert(_throws<UnsupportedError>(change));
+    }
+  }
+  final set = Set<int>.unmodifiable([3, 1, 3]);
+  assert(_isList(set, [3, 1]) && set.contains(1) && !set.contains(2));
+  assert(_throws<UnsupportedError>(() => set.add(4)));
+  assert(set.toSet().add(4));
+  final casts = <num, Object>{1: 'a'}.cast<int, String>();
+  casts[2] = 'b';
+  assert(casts[2] == 'b' && _isList(casts.keys, [1, 2]));
+}
+
+void _trees() {
+  final map = SplayTreeMap<int, String>((a, b) => b - a);
+  for (var i = 0; i < 100; i += 10) {
+    map[i] = '$i';
+  }
+  assert(map.firstKey() == 90 && map.lastKey() == 0);
+  assert(map.lastKeyBefore(45) == 50 && map.firstKeyAfter(50) == 40);
+  assert(map.lastKeyBefore(90) == null && map.firstKeyAfter(0) == null);
+  assert(map[10.0] == null && map['a'] == null);
+  assert(_throws<TypeError>(() => SplayTreeMap<Object, int>()[_Same()] = 1));
+  final set = SplayTreeSet<String>((a, b) => a.length - b.length)
+    ..addAll(['ccc', 'a', 'bb', 'b']);
+  assert(_isList(set, ['a', 'bb', 'ccc']) && set.lookup('x') == 'a');
+  assert(!set.toSet().add('y') && set.first == 'a' && set.last == 'ccc');
+}
+
+/// Gives only what MapBase asks for.
+class _Pairs() extends MapBase<int, int> {
+  final List<int> _keys = [];
+  final List<int> _values = [];
+
+  @override
+  Iterable<int> get keys => _keys;
+  @override
+  int? operator [](Object? key) {
+    final at = _keys.indexOf(key as int);
+    return at < 0 ? null : _values[at];
+  }
+
+  @override
+  void operator []=(int key, int value) {
+    final at = _keys.indexOf(key);
+    if (at >= 0) {
+      _values[at] = value;
+      return;
+    }
+    _keys.add(key);
+    _values.add(value);
+  }
+
+  @override
+  int? remove(Object? key) {
+    final at = _keys.indexOf(key as int);
+    if (at < 0) return null;
+    _keys.removeAt(at);
+    return _values.removeAt(at);
+  }
+
+  @override
+  void clear() {
+    _keys.clear();
+    _values.clear();
+  }
+}
+
+void _ofUsers() {
+  final pairs = _Pairs()..addAll({1: 2, 3: 4});
+  assert('$pairs' == '{1: 2, 3: 4}' && pairs.length == 2);
+  pairs.removeWhere((key, value) => value == 2);
+  assert(_isList(pairs.values, [4]) && pairs.isNotEmpty);
+}
+
+void _sets() {
+  for (final set in <Set<int>>[{}, HashSet(), SplayTreeSet()]) {
+    assert(set.add(1) && !set.add(1));
+    set.addAll([2, 3, 4]);
+    assert(set.containsAll([1, 4]) && !set.containsAll([1, 5]));
+    assert(_isList(set.union({5}), [1, 2, 3, 4, 5]));
+    assert(_isList(set.intersection({2, 9, 4}), [2, 4]));
+    assert(_isList(set.difference({2, 9}), [1, 3, 4]));
+    set.retainAll([4, 'a', 1.0]);
+    assert(set.contains(4) && set.length == (set is SplayTreeSet ? 1 : 2));
+    set
+      ..addAll([6, 7, 8])
+      ..removeWhere((x) => x.isEven);
+    assert(set.contains(7) && !set.contains(6) && set.remove(7));
+    set.removeAll([1]);
+    assert(set.isEmpty && '$set' == '{}');
+    set.addAll([1, 2]);
+    assert(_throws<ConcurrentModificationError>(() => set.forEach(set.remove)));
+  }
+  final set = {'a', 'b'};
+  assert(set.lookup('b') == 'b' && set.lookup('c') == null);
+  assert(set.first == 'a' && set.last == 'b' && set.elementAt(1) == 'b');
+  assert(set.join() == 'ab' && set.map((x) => '$x$x').contains('bb'));
+  assert('$set' == '{a, b}' && set.skip(1).single == 'b');
+  final wide = <Object>{1}.cast<int>()..add(2);
+  assert(_isList(wide.toSet()..add(3), [1, 2, 3]) && wide.length == 2);
+}
+
+bool _isList(Iterable<Object?> actual, Iterable<Object?> expected) {
+  final rest = actual.iterator;
+  for (final element in expected) {
+    if (!rest.moveNext() || rest.current != element) return false;
+  }
+  return !rest.moveNext() && actual.length == expected.length;
+}
+
+bool _throws<T extends Object>(void Function() action) {
+  try {
+    action();
+  } on T {
+    return true;
+  }
+  return false;
+}

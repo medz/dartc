@@ -188,7 +188,7 @@ MirFunction _pruneIntegerBranches(MirFunction body) {
           : BasicBlock(block.id, block.parameters, block.definitions, end),
     );
   }
-  return changed ? body.withBlocks(pruneUnusedTests(blocks)) : body;
+  return changed ? body.withBlocks(pruneScalars(blocks)) : body;
 }
 
 int? _integerValue(MirOp op, int? Function(ValueId) read) => switch (op) {
@@ -242,7 +242,10 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
     final at = inputs[block.id];
     if (at == null) continue;
     final definitions = <(ValueId, MirOp)>[];
+    var thrown = at;
     for (final (id, op) in block.definitions) {
+      // A call that throws can stop before it binds anything.
+      if (block.catches(id)) thrown = {...at};
       if (visit != null) definitions.add((id, visit(op, at)));
       switch (op) {
         case StaticCall(:final target):
@@ -262,7 +265,12 @@ bool _meet<K>(Map<K, Set<Declaration>> entries, K key, Set<Declaration> bound) {
       (returns ??= {...at}).retainAll(at);
     } else {
       for (final edge in block.end.edges) {
-        if (edge.block.index > block.id.index) _meet(inputs, edge.block, at);
+        if (edge.block.index <= block.id.index) continue;
+        final caught = switch (block.end) {
+          Catch(:final handler) => edge == handler,
+          _ => false,
+        };
+        _meet(inputs, edge.block, caught ? thrown : at);
       }
     }
     if (visit != null) {

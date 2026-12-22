@@ -1,4 +1,4 @@
-part of 'typed_data.dart';
+part of 'views.dart';
 
 /// Sorts [list] in increasing order in place.
 void _sortIntegers<L extends TypedDataList<int>>(_Elements<int, L> list) =>

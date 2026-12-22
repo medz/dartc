@@ -145,17 +145,20 @@ assembleProgram(
   final stack = used.contains(linuxMainStack)
       ? linuxMainStackQuery(target)
       : null;
+  final unwinding = _throws(fragments) ? UnwindTable(anchor) : null;
   final leaves = _appendServices(
     target,
     code,
     [
       ...?stack?.bodies,
+      if (unwinding != null) ...unwindServices(_preservedBank(target), anchor),
       if (heap != null) ...heap._services(target, used, anchor, grant: grant),
     ],
     hosted: prefix != null,
     hostLinked: hostLinked,
     isolated: isolated,
   );
+  if (unwinding != null) fragments.add(_throwEntry(target));
   final wrapper = _startup(target, entry, fragments);
   late final frames = FrameTable(
     target.architecture == .arm64 ? 4 : 1,
@@ -165,6 +168,7 @@ assembleProgram(
     fragments,
     prefix: prefix,
     frames: heap == null ? null : (anchor: anchor, add: frames.add),
+    unwinding: unwinding?.output,
     leaves: leaves,
     privateFunctions: privateFunctions,
   );
@@ -173,6 +177,7 @@ assembleProgram(
     ...?stack?.data,
     if (used.contains(linuxOnlineFile)) linuxOnlineFile: linuxOnlinePath(),
     if (heap != null) ...heap._constants(text, frames),
+    unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
   };
   final embedded = isolated.containsKey(heapState);
   final state = embedded || text.relocations.any((r) => r.symbol == heapState)
@@ -186,10 +191,26 @@ assembleProgram(
     zeroFill: {
       if (!embedded && state != 0) heapState: state,
       if (wrapper != null) threadPool: threadPoolBytes,
+      if (unwinding != null) caughtObject: 8,
       ...transferStorage(text.relocations),
     },
   );
 }
+
+bool _throws(List<Fragment> fragments) {
+  final entry = _serviceSymbol(throwObject);
+  return fragments.any((f) => f.relocations.any((r) => r.symbol == entry));
+}
+
+PreservedBank _preservedBank(Target target) => switch (target.architecture) {
+  .arm64 => arm64Bank,
+  .x64 => x64.x64Bank,
+};
+
+Fragment _throwEntry(Target target) => switch (target.architecture) {
+  .arm64 => arm64Throw,
+  .x64 => x64.x64Throw,
+}(_serviceSymbol(throwObject), search: _serviceSymbol(findHandler));
 
 /// Stack discovery and heap management also use the worker's syscall
 /// leaves. Only include a shared leaf once in the entire image.

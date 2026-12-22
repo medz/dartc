@@ -1,10 +1,10 @@
 part of 'collection.dart';
 
 abstract interface class Queue<E> implements Iterable<E> {
-  external factory();
-  external factory from(Iterable elements);
-  external factory of(Iterable<E> elements);
-  external static Queue<T> castFrom<S, T>(Queue<S> source);
+  factory() = ListQueue<E>;
+  factory from(Iterable elements) = ListQueue<E>.from;
+  factory of(Iterable<E> elements) = ListQueue<E>.of;
+  static Queue<T> castFrom<S, T>(Queue<S> source) => _CastQueue<S, T>(source);
   @override
   Queue<R> cast<R>();
   E removeFirst();
@@ -19,109 +19,362 @@ abstract interface class Queue<E> implements Iterable<E> {
   void clear();
 }
 
-final class DoubleLinkedQueue<E> extends Iterable<E> implements Queue<E> {
-  external new();
-  external factory from(Iterable<dynamic> elements);
-  external factory of(Iterable<E> elements);
+final class _CastQueue<S, T>(final Queue<S> _source)
+    extends Iterable<T>
+    implements Queue<T> {
   @override
-  external Queue<R> cast<R>();
+  Iterator<T> get iterator => CastIterator(_source.iterator);
   @override
-  external int get length;
+  int get length => _source.length;
   @override
-  external void addLast(E value);
+  bool get isEmpty => _source.isEmpty;
   @override
-  external void addFirst(E value);
+  bool contains(Object? element) => _source.contains(element);
   @override
-  external void add(E value);
+  T get last => _source.last as T;
   @override
-  external void addAll(Iterable<E> iterable);
+  void add(T value) => _source.add(value as S);
   @override
-  external E removeLast();
+  void addFirst(T value) => _source.addFirst(value as S);
   @override
-  external E removeFirst();
+  void addLast(T value) => _source.addLast(value as S);
   @override
-  external bool remove(Object? o);
+  void addAll(Iterable<T> iterable) => _source.addAll(CastIterable(iterable));
   @override
-  external void removeWhere(bool Function(E element) test);
+  T removeFirst() => _source.removeFirst() as T;
   @override
-  external void retainWhere(bool Function(E element) test);
+  T removeLast() => _source.removeLast() as T;
   @override
-  external E get first;
+  bool remove(Object? value) => _source.remove(value);
   @override
-  external E get last;
+  void removeWhere(bool Function(T element) test) =>
+      _source.removeWhere((element) => test(element as T));
   @override
-  external E get single;
-  external DoubleLinkedQueueEntry<E>? firstEntry();
-  external DoubleLinkedQueueEntry<E>? lastEntry();
+  void retainWhere(bool Function(T element) test) =>
+      _source.retainWhere((element) => test(element as T));
   @override
-  external bool get isEmpty;
+  void clear() => _source.clear();
   @override
-  external void clear();
-  external void forEachEntry(
-    void Function(DoubleLinkedQueueEntry<E> element) action,
-  );
-  @override
-  external Iterator<E> get iterator;
-  @override
-  external String toString();
+  Queue<R> cast<R>() => _CastQueue(_source);
 }
 
-final class ListQueue<E> extends Iterable<E> implements Queue<E> {
-  external new([int? initialCapacity]);
-  external factory from(Iterable<dynamic> elements);
-  external factory of(Iterable<E> elements);
+/// A ring of slots whose number is a power of two.
+final class ListQueue<E>([int? initialCapacity])
+    extends IndexedView<E>
+    implements Queue<E> {
+  Storage<E> _slots;
+  int _first = 0;
+  int _length = 0;
+
+  this
+    : _slots = Storage<E>(
+        initialCapacity == null || initialCapacity <= 8
+            ? 8
+            : 1 << (initialCapacity - 1).bitLength,
+      );
+  factory from(Iterable<dynamic> elements) {
+    final queue = ListQueue<E>(isSized(elements) ? elements.length : null);
+    for (final element in elements) {
+      queue.addLast(element as E);
+    }
+    return queue;
+  }
+  factory of(Iterable<E> elements) => ListQueue<E>()..addAll(elements);
+
+  int _slotOf(int index) => _first + index & _slots.length - 1;
+
   @override
-  external Queue<R> cast<R>();
+  int get length => _length;
   @override
-  external Iterator<E> get iterator;
+  E elementAt(int index) =>
+      _slots[_slotOf(IndexError.check(index, _length, indexable: this))];
+
+  /// Copies the elements in order to the start of [to].
+  void _copyTo(Storage<E> to) {
+    final toEnd = _slots.length - _first;
+    if (_length <= toEnd) {
+      to.copy(0, _slots, _first, _length);
+    } else {
+      to
+        ..copy(0, _slots, _first, toEnd)
+        ..copy(toEnd, _slots, 0, _length - toEnd);
+    }
+  }
+
+  void _grow() {
+    final slots = Storage<E>(2 * _slots.length);
+    _copyTo(slots);
+    _slots = slots;
+    _first = 0;
+  }
+
   @override
-  external void forEach(void Function(E element) action);
+  void add(E value) => addLast(value);
+
   @override
-  external bool get isEmpty;
+  void addLast(E value) {
+    if (_length == _slots.length) _grow();
+    _slots[_slotOf(_length)] = value;
+    _length++;
+  }
+
   @override
-  external int get length;
+  void addFirst(E value) {
+    if (_length == _slots.length) _grow();
+    _first = _slotOf(-1);
+    _slots[_first] = value;
+    _length++;
+  }
+
   @override
-  external E get first;
+  void addAll(Iterable<E> iterable) {
+    // A queue that is added to itself has a length that grows.
+    final elements = identical(iterable, this)
+        ? iterable.toList(growable: false)
+        : iterable;
+    for (final element in elements) {
+      addLast(element);
+    }
+  }
+
+  E _take(int slot) {
+    final element = _slots[slot];
+    _slots.clear(slot, slot + 1);
+    _length--;
+    return element;
+  }
+
   @override
-  external E get last;
+  E removeFirst() {
+    if (_length == 0) throw noElement();
+    final slot = _first;
+    _first = _slotOf(1);
+    return _take(slot);
+  }
+
   @override
-  external E get single;
+  E removeLast() {
+    if (_length == 0) throw noElement();
+    return _take(_slotOf(_length - 1));
+  }
+
   @override
-  external E elementAt(int index);
+  bool remove(Object? value) {
+    for (var i = 0; i < _length; i++) {
+      if (_slots[_slotOf(i)] != value) continue;
+      for (; i < _length - 1; i++) {
+        _slots[_slotOf(i)] = _slots[_slotOf(i + 1)];
+      }
+      _take(_slotOf(_length - 1));
+      return true;
+    }
+    return false;
+  }
+
   @override
-  external List<E> toList({bool growable = true});
+  void removeWhere(bool Function(E element) test) =>
+      retainWhere((element) => !test(element));
+
   @override
-  external void add(E value);
+  void retainWhere(bool Function(E element) test) {
+    final length = _length;
+    var kept = 0;
+    for (var i = 0; i < length; i++) {
+      final element = _slots[_slotOf(i)];
+      final isKept = test(element);
+      checkUnchanged(this, length);
+      if (isKept) _slots[_slotOf(kept++)] = element;
+    }
+    while (_length > kept) {
+      _take(_slotOf(_length - 1));
+    }
+  }
+
   @override
-  external void addAll(Iterable<E> elements);
+  void clear() {
+    _slots.clear(0, _slots.length);
+    _first = 0;
+    _length = 0;
+  }
+
   @override
-  external bool remove(Object? value);
+  Queue<R> cast<R>() => Queue.castFrom<E, R>(this);
   @override
-  external void removeWhere(bool Function(E element) test);
-  @override
-  external void retainWhere(bool Function(E element) test);
-  @override
-  external void clear();
-  @override
-  external String toString();
-  @override
-  external void addLast(E value);
-  @override
-  external void addFirst(E value);
-  @override
-  external E removeFirst();
-  @override
-  external E removeLast();
+  String toString() => Iterable.iterableToFullString(this, '{', '}');
 }
 
-/// One element of a [DoubleLinkedQueue], through which it can be changed.
-class DoubleLinkedQueueEntry<E> {
-  external new(E element);
-  external E get element;
-  external set element(E value);
-  external void append(E e);
-  external void prepend(E e);
-  external E remove();
-  external DoubleLinkedQueueEntry<E>? previousEntry();
-  external DoubleLinkedQueueEntry<E>? nextEntry();
+/// A chain of entries, each of which holds one element.
+final class DoubleLinkedQueue<E>() extends Iterable<E> implements Queue<E> {
+  DoubleLinkedQueueEntry<E>? _first;
+  DoubleLinkedQueueEntry<E>? _last;
+  int _length = 0;
+
+  /// Tells an iterator that the chain changed.
+  int _changes = 0;
+
+  factory from(Iterable<dynamic> elements) {
+    final queue = DoubleLinkedQueue<E>();
+    for (final element in elements) {
+      queue.addLast(element as E);
+    }
+    return queue;
+  }
+  factory of(Iterable<E> elements) => DoubleLinkedQueue<E>()..addAll(elements);
+
+  @override
+  int get length => _length;
+  @override
+  bool get isEmpty => _length == 0;
+  @override
+  Iterator<E> get iterator => _EntryIterator<E>(this);
+
+  @override
+  void add(E value) => addLast(value);
+  @override
+  void addLast(E value) => _insert(_last, value, null);
+  @override
+  void addFirst(E value) => _insert(null, value, _first);
+  @override
+  void addAll(Iterable<E> iterable) {
+    final elements = identical(iterable, this)
+        ? iterable.toList(growable: false)
+        : iterable;
+    for (final element in elements) {
+      addLast(element);
+    }
+  }
+
+  void _insert(
+    DoubleLinkedQueueEntry<E>? previous,
+    E element,
+    DoubleLinkedQueueEntry<E>? next,
+  ) {
+    final entry = DoubleLinkedQueueEntry<E>(element).._queue = this;
+    entry._link(previous, next);
+    if (previous == null) _first = entry;
+    if (next == null) _last = entry;
+    _length++;
+    _changes++;
+  }
+
+  void _remove(DoubleLinkedQueueEntry<E> entry) {
+    if (identical(entry, _first)) _first = entry._next;
+    if (identical(entry, _last)) _last = entry._previous;
+    _length--;
+    _changes++;
+  }
+
+  @override
+  E removeLast() => (_last ?? (throw noElement())).remove();
+  @override
+  E removeFirst() => (_first ?? (throw noElement())).remove();
+
+  @override
+  bool remove(Object? o) {
+    for (var entry = _first; entry != null; entry = entry._next) {
+      if (entry.element != o) continue;
+      entry.remove();
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  void removeWhere(bool Function(E element) test) => forEachEntry((entry) {
+    if (test(entry.element)) entry.remove();
+  });
+  @override
+  void retainWhere(bool Function(E element) test) =>
+      removeWhere((element) => !test(element));
+
+  @override
+  void clear() {
+    // An entry that a program holds is alone from now on.
+    forEachEntry((entry) => entry.remove());
+  }
+
+  @override
+  E get first => (_first ?? (throw noElement())).element;
+  @override
+  E get last => (_last ?? (throw noElement())).element;
+  @override
+  E get single => _length > 1 ? throw tooMany() : first;
+
+  DoubleLinkedQueueEntry<E>? firstEntry() => _first;
+  DoubleLinkedQueueEntry<E>? lastEntry() => _last;
+
+  void forEachEntry(void Function(DoubleLinkedQueueEntry<E> element) action) {
+    for (var entry = _first; entry != null;) {
+      final next = entry._next;
+      action(entry);
+      entry = identical(entry._queue, this) ? entry._next : next;
+    }
+  }
+
+  @override
+  Queue<R> cast<R>() => Queue.castFrom<E, R>(this);
+  @override
+  String toString() => Iterable.iterableToFullString(this, '{', '}');
+}
+
+/// One element of a [DoubleLinkedQueue], through which it can be changed. An
+/// entry that a program creates starts a chain without a queue.
+class DoubleLinkedQueueEntry<E>(var E element) {
+  DoubleLinkedQueue<E>? _queue;
+  DoubleLinkedQueueEntry<E>? _previous;
+  DoubleLinkedQueueEntry<E>? _next;
+
+  void _link(
+    DoubleLinkedQueueEntry<E>? previous,
+    DoubleLinkedQueueEntry<E>? next,
+  ) {
+    _previous = previous;
+    _next = next;
+    previous?._next = this;
+    next?._previous = this;
+  }
+
+  void append(E e) {
+    final queue = _queue;
+    if (queue != null) return queue._insert(this, e, _next);
+    DoubleLinkedQueueEntry<E>(e)._link(this, _next);
+  }
+
+  void prepend(E e) {
+    final queue = _queue;
+    if (queue != null) return queue._insert(_previous, e, this);
+    DoubleLinkedQueueEntry<E>(e)._link(_previous, this);
+  }
+
+  E remove() {
+    _queue?._remove(this);
+    _previous?._next = _next;
+    _next?._previous = _previous;
+    _queue = null;
+    _previous = null;
+    _next = null;
+    return element;
+  }
+
+  DoubleLinkedQueueEntry<E>? previousEntry() => _previous;
+  DoubleLinkedQueueEntry<E>? nextEntry() => _next;
+}
+
+final class _EntryIterator<E>(final DoubleLinkedQueue<E> _queue)
+    implements Iterator<E> {
+  final int _changes = _queue._changes;
+  DoubleLinkedQueueEntry<E>? _next = _queue._first;
+  E? _current;
+
+  @override
+  bool moveNext() {
+    if (_queue._changes != _changes) throw ConcurrentModificationError(_queue);
+    final entry = _next;
+    _next = entry?._next;
+    _current = entry?.element;
+    return entry != null;
+  }
+
+  @override
+  E get current => _current as E;
 }

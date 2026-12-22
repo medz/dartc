@@ -39,9 +39,12 @@ void main() {
         ..setUint32(4, word, .little);
       return NativeObject(
         TextSection.assemble([
-          Fragment('f', bytes.buffer.asUint8List(), const [], [
-            AddressSite(0, 'data'),
-          ]),
+          Fragment(
+            'f',
+            bytes.buffer.asUint8List(),
+            const [],
+            addresses: [AddressSite(0, 'data')],
+          ),
         ]),
       );
     }

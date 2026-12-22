@@ -1,6 +1,10 @@
 part of 'collection.dart';
 
+/// A [Map] over `keys`, `[]`, `[]=`, `remove` and `clear`.
 abstract mixin class const MapBase<K, V>() implements Map<K, V> {
+  /// Handles a map that holds itself.
+  static String mapToString(Map<Object?, Object?> m) => mapText(m);
+
   @override
   Iterable<K> get keys;
   @override
@@ -11,136 +15,150 @@ abstract mixin class const MapBase<K, V>() implements Map<K, V> {
   V? remove(Object? key);
   @override
   void clear();
+
   @override
-  external Map<RK, RV> cast<RK, RV>();
+  int get length => keys.length;
   @override
-  external void forEach(void Function(K key, V value) action);
+  bool get isEmpty => keys.isEmpty;
   @override
-  external void addAll(Map<K, V> other);
+  bool get isNotEmpty => !isEmpty;
   @override
-  external bool containsValue(Object? value);
+  Iterable<V> get values => MappedIterable<K, V>(keys, (key) => this[key] as V);
   @override
-  external V putIfAbsent(K key, V Function() ifAbsent);
-  @override
-  external V update(
-    K key,
-    V Function(V value) update, {
-    V Function()? ifAbsent,
-  });
-  @override
-  external void updateAll(V Function(K key, V value) update);
-  @override
-  external Iterable<MapEntry<K, V>> get entries;
-  @override
-  external Map<K2, V2> map<K2, V2>(
-    MapEntry<K2, V2> Function(K key, V value) transform,
+  Iterable<MapEntry<K, V>> get entries => MappedIterable<K, MapEntry<K, V>>(
+    keys,
+    (key) => MapEntry<K, V>(key, this[key] as V),
   );
   @override
-  external void addEntries(Iterable<MapEntry<K, V>> newEntries);
+  bool containsKey(Object? key) => keys.contains(key);
   @override
-  external void removeWhere(bool Function(K key, V value) test);
+  bool containsValue(Object? value) => values.contains(value);
+
   @override
-  external bool containsKey(Object? key);
+  void forEach(void Function(K key, V value) action) {
+    for (final key in keys) {
+      action(key, this[key] as V);
+    }
+  }
+
   @override
-  external int get length;
+  void addAll(Map<K, V> other) =>
+      other.forEach((key, value) => this[key] = value);
+
   @override
-  external bool get isEmpty;
+  void addEntries(Iterable<MapEntry<K, V>> newEntries) {
+    for (final entry in newEntries) {
+      this[entry.key] = entry.value;
+    }
+  }
+
   @override
-  external bool get isNotEmpty;
+  V putIfAbsent(K key, V Function() ifAbsent) =>
+      containsKey(key) ? this[key] as V : this[key] = ifAbsent();
+
   @override
-  external Iterable<V> get values;
+  V update(K key, V Function(V value) update, {V Function()? ifAbsent}) {
+    if (containsKey(key)) return this[key] = update(this[key] as V);
+    if (ifAbsent == null) throw absentKey(key);
+    return this[key] = ifAbsent();
+  }
+
   @override
-  external String toString();
-  external static String mapToString(Map<Object?, Object?> m);
+  void updateAll(V Function(K key, V value) update) {
+    for (final key in keys) {
+      this[key] = update(key, this[key] as V);
+    }
+  }
+
+  @override
+  void removeWhere(bool Function(K key, V value) test) {
+    final gone = <K>[];
+    forEach((key, value) {
+      if (test(key, value)) gone.add(key);
+    });
+    gone.forEach(remove);
+  }
+
+  @override
+  Map<K2, V2> map<K2, V2>(MapEntry<K2, V2> Function(K key, V value) transform) {
+    final result = <K2, V2>{};
+    forEach((key, value) {
+      final entry = transform(key, value);
+      result[entry.key] = entry.value;
+    });
+    return result;
+  }
+
+  @override
+  Map<RK, RV> cast<RK, RV>() => CastMap<K, V, RK, RV>(this);
+  @override
+  String toString() => mapToString(this);
 }
 
 typedef MapMixin<K, V> = MapBase<K, V>;
 
 abstract class UnmodifiableMapBase<K, V> = MapBase<K, V>
-    with _UnmodifiableMapMixin<K, V>;
+    with UnmodifiableEntries<K, V>;
 
-mixin _UnmodifiableMapMixin<K, V> implements Map<K, V> {
-  @override
-  external void operator []=(K key, V value);
-  @override
-  external void addAll(Map<K, V> other);
-  @override
-  external void addEntries(Iterable<MapEntry<K, V>> entries);
-  @override
-  external void clear();
-  @override
-  external V? remove(Object? key);
-  @override
-  external void removeWhere(bool Function(K key, V value) test);
-  @override
-  external V putIfAbsent(K key, V Function() ifAbsent);
-  @override
-  external V update(
-    K key,
-    V Function(V value) update, {
-    V Function()? ifAbsent,
-  });
-  @override
-  external void updateAll(V Function(K key, V value) update);
-}
+/// Hands every operation to another map.
+class const MapView<K, V>(Map<K, V> map) implements Map<K, V> {
+  final Map<K, V> _map = map;
 
-class MapView<K, V> implements Map<K, V> {
-  external const new(Map<K, V> map);
   @override
-  external Map<RK, RV> cast<RK, RV>();
+  Map<RK, RV> cast<RK, RV>() => _map.cast<RK, RV>();
   @override
-  external V? operator [](Object? key);
+  V? operator [](Object? key) => _map[key];
   @override
-  external void operator []=(K key, V value);
+  void operator []=(K key, V value) => _map[key] = value;
   @override
-  external void addAll(Map<K, V> other);
+  void addAll(Map<K, V> other) => _map.addAll(other);
   @override
-  external void clear();
+  void clear() => _map.clear();
   @override
-  external V putIfAbsent(K key, V Function() ifAbsent);
+  V putIfAbsent(K key, V Function() ifAbsent) =>
+      _map.putIfAbsent(key, ifAbsent);
   @override
-  external bool containsKey(Object? key);
+  bool containsKey(Object? key) => _map.containsKey(key);
   @override
-  external bool containsValue(Object? value);
+  bool containsValue(Object? value) => _map.containsValue(value);
   @override
-  external void forEach(void Function(K key, V value) action);
+  void forEach(void Function(K key, V value) action) => _map.forEach(action);
   @override
-  external bool get isEmpty;
+  bool get isEmpty => _map.isEmpty;
   @override
-  external bool get isNotEmpty;
+  bool get isNotEmpty => _map.isNotEmpty;
   @override
-  external int get length;
+  int get length => _map.length;
   @override
-  external Iterable<K> get keys;
+  Iterable<K> get keys => _map.keys;
   @override
-  external V? remove(Object? key);
+  V? remove(Object? key) => _map.remove(key);
   @override
-  external String toString();
+  String toString() => _map.toString();
   @override
-  external Iterable<V> get values;
+  Iterable<V> get values => _map.values;
   @override
-  external Iterable<MapEntry<K, V>> get entries;
+  Iterable<MapEntry<K, V>> get entries => _map.entries;
   @override
-  external void addEntries(Iterable<MapEntry<K, V>> entries);
+  void addEntries(Iterable<MapEntry<K, V>> entries) => _map.addEntries(entries);
   @override
-  external Map<K2, V2> map<K2, V2>(
+  Map<K2, V2> map<K2, V2>(
     MapEntry<K2, V2> Function(K key, V value) transform,
-  );
+  ) => _map.map<K2, V2>(transform);
   @override
-  external V update(
-    K key,
-    V Function(V value) update, {
-    V Function()? ifAbsent,
-  });
+  V update(K key, V Function(V value) update, {V Function()? ifAbsent}) =>
+      _map.update(key, update, ifAbsent: ifAbsent);
   @override
-  external void updateAll(V Function(K key, V value) update);
+  void updateAll(V Function(K key, V value) update) => _map.updateAll(update);
   @override
-  external void removeWhere(bool Function(K key, V value) test);
+  void removeWhere(bool Function(K key, V value) test) =>
+      _map.removeWhere(test);
 }
 
-class UnmodifiableMapView<K, V> extends MapView<K, V>
-    with _UnmodifiableMapMixin<K, V> {
-  external new(Map<K, V> map);
+class UnmodifiableMapView<K, V>(super.map)
+    extends MapView<K, V>
+    with UnmodifiableEntries<K, V> {
   @override
-  external Map<RK, RV> cast<RK, RV>();
+  Map<RK, RV> cast<RK, RV>() =>
+      UnmodifiableMapView<RK, RV>(_map.cast<RK, RV>());
 }

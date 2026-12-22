@@ -12,7 +12,8 @@ import 'compile.dart';
 /// A run-time test passes by exiting normally. A static error test passes when
 /// every problem reported is on a line that its `[analyzer]` markers name.
 /// Each test prints a `co19` line with its kind, and a run-time test that was
-/// built also its backend, for `tool/co19_report.dart`.
+/// built also its backend, for `tool/co19_report.dart`. One that `pub/` refused
+/// gives the reason.
 void co19({required bool onlySsa}) {
   final compiler = Co19Compiler();
   tearDownAll(compiler.close);
@@ -39,9 +40,15 @@ void co19({required bool onlySsa}) {
       _report({'kind': lines == null ? 'runtime' : 'static'});
       final build = compiler.build(path, onlySsa: onlySsa);
       if (lines != null) return _refused(build, lines);
-      final built = await unlessUnsupported(build);
+      final built = await unlessUnsupported(
+        build,
+        onRefused: (problem) => _report({'refused': _reason(problem)}),
+      );
       if (built == null) return;
       _report({'backend': built.backend.name});
+      if (built.fallback case final problem?) {
+        _report({'refused': _reason(problem)});
+      }
       if (_needsDartLauncher.contains(name)) {
         markTestSkipped(
           'needs the Dart CLI as Platform.resolvedExecutable because '
@@ -187,6 +194,12 @@ Future<void> _refused(
   }
   fail('Expected a compile-time error in ${marked.keys.join(', ')}.');
 }
+
+/// What [problem] says is not supported, without the program's own text.
+String _reason(SourceProblem problem) => problem.message
+    .substring(unsupported.length)
+    .split(RegExp(r': `|\.(?: \(|$)'))
+    .first;
 
 /// Prints what `tool/co19_report.dart` reads of the current test.
 void _report(Map<String, Object> facts) => print('co19 ${jsonEncode(facts)}');

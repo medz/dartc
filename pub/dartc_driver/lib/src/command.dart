@@ -127,12 +127,7 @@ extension on _Codegen {
     if (callbacks.single?.body case final body?) {
       final batch = deliverBatch(bodies[body]!);
       bodies[body] = simplifies && callbacks.count == 1
-          ? promoteListenerCaptures(
-              batch,
-              root,
-              bodies,
-              maxValues: _maxMirValues,
-            )
+          ? promoteListenerCaptures(batch, root, bodies, maxValues: _maxInlined)
           : batch;
     }
   }

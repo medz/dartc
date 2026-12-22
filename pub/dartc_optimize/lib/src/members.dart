@@ -49,7 +49,7 @@ extension MemberCalls on LeafInliner {
       var next = exposed.valueLimit;
       for (final b in exposed.blocks) {
         for (final (value, op) in b.definitions) {
-          if (op is! StaticCall) continue;
+          if (op is! StaticCall || b.catches(value)) continue;
           final f = ready[op.target]?.body ?? guards[op.target];
           if (f == null ||
               f.blocks.length == 1 ||

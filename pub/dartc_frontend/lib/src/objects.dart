@@ -66,12 +66,6 @@ extension on _Builder {
     );
   }
 
-  void _write(ValueId receiver, FieldElement field, ValueId value) {
-    final slot = objects.slot(field);
-    final reference = objects.traced(field);
-    _define(WriteField(receiver, slot, value, reference: reference));
-  }
-
   MirFunction constructor(
     Declaration id,
     List<_Kind> types,
@@ -400,14 +394,7 @@ extension on _Builder {
       final stored = objects.fieldKind(field);
       if (stored == null) throw const _OutsideSlice();
       if (value == null) {
-        final word = _define(
-          ReadField(
-            receiver,
-            objects.slot(field),
-            reference: objects.traced(field),
-          ),
-        );
-        return _adjustResult(accessor, word, resultKind);
+        return _adjustResult(accessor, _readField(receiver, field), resultKind);
       }
       final arg = _checked(field.type, (
         name: null,

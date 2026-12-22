@@ -1,0 +1,70 @@
+part of 'system.dart';
+
+/// The text of [bytes] from [start] to [end]. What is not UTF-8 becomes
+/// U+FFFD.
+String textOf(Bytes bytes, int start, int end) => utf8.decode([
+  for (var i = start; i < end; i++) bytes.getUint8(i),
+], allowMalformed: true);
+
+/// The text at [address] up to a zero.
+String textAt(int address) {
+  var length = 0;
+  while (loadUint8(address + length) != 0) {
+    length++;
+  }
+  return textOf(.at(address, length), 0, length);
+}
+
+/// The variables that the program started with.
+Map<String, String> readEnvironment() {
+  final variables = <String, String>{};
+  void add(String entry) {
+    final split = entry.indexOf('=');
+    if (split > 0) {
+      variables[entry.substring(0, split)] = entry.substring(split + 1);
+    }
+  }
+
+  if (isMacOS) {
+    var entries = loadInt64(_environmentLocation());
+    for (var entry = loadInt64(entries); entry != 0; entries += 8) {
+      add(textAt(entry));
+      entry = loadInt64(entries + 8);
+    }
+  } else if (readSystemFile('/proc/self/environ') case (
+    final bytes,
+    final length,
+  )) {
+    var start = 0;
+    for (var i = 0; i < length; i++) {
+      if (bytes.getUint8(i) != 0) continue;
+      add(textOf(bytes, start, i));
+      start = i + 1;
+    }
+  }
+  return variables;
+}
+
+final environment = readEnvironment();
+
+/// The current directory, or null if it is gone or out of reach.
+String? readCurrentDirectory() {
+  const outOfRange = 34;
+  for (var size = 256; ; size *= 2) {
+    final bytes = Bytes(size);
+    final int result;
+    if (isMacOS) {
+      final found = _getcwd(addressOf(bytes), size);
+      result = found == 0 ? _checked(-1) : 0;
+    } else {
+      result = systemCall(_Call.getCurrentDirectory, addressOf(bytes), size);
+    }
+    if (result == -outOfRange) continue;
+    if (result < 0) return null;
+    var length = 0;
+    while (bytes.getUint8(length) != 0) {
+      length++;
+    }
+    return textOf(bytes, 0, length);
+  }
+}

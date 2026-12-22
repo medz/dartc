@@ -6,11 +6,23 @@ final class bool {
     bool defaultValue = false,
   });
   external const factory bool.hasEnvironment(String name);
-  external static bool parse(String source, {bool caseSensitive = true});
-  external static bool? tryParse(String source, {bool caseSensitive = true});
-  external int get hashCode;
+
+  static bool parse(String source, {bool caseSensitive = true}) =>
+      tryParse(source, caseSensitive: caseSensitive) ??
+      (throw FormatException('Invalid boolean', source, 0));
+
+  static bool? tryParse(String source, {bool caseSensitive = true}) =>
+      switch (caseSensitive ? source : source.toLowerCase()) {
+        'true' => true,
+        'false' => false,
+        _ => null,
+      };
+
   external bool operator &(bool other);
   external bool operator |(bool other);
   external bool operator ^(bool other);
-  external String toString();
+
+  int get hashCode => this ? 1231 : 1237;
+
+  String toString() => this ? 'true' : 'false';
 }

@@ -16,6 +16,7 @@ import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 
 part 'src/libraries.dart';
 part 'src/entries.dart';
+part 'src/reasons.dart';
 part 'src/builder.dart';
 part 'src/loops.dart';
 part 'src/arguments.dart';
@@ -31,6 +32,7 @@ part 'src/objects.dart';
 part 'src/weak.dart';
 part 'src/native.dart';
 part 'src/callbacks.dart';
+part 'src/fields.dart';
 part 'src/foreign.dart';
 part 'src/signatures.dart';
 part 'src/invocations.dart';
@@ -162,9 +164,11 @@ final class LibraryMir(
   /// What [entry] reaches.
   Stream<MirFunction> command() {
     final main = entry!;
-    if (!_commandSignature(main)) return const Stream.empty();
-    final kinds = _declaredKinds(main);
-    if (kinds == null) return const Stream.empty();
+    final kinds = _commandSignature(main) ? _declaredKinds(main) : null;
+    if (kinds == null) {
+      refusals[declarationOf(main)] = _nodes[main]!;
+      return const Stream.empty();
+    }
     _request(main, kinds);
     return _buildPending();
   }
@@ -172,7 +176,12 @@ final class LibraryMir(
   /// What the C entries of a library, [exports], reach.
   Stream<MirFunction> library(Set<ExecutableElement> exports) {
     for (final e in exports) {
-      if (_declaredKinds(e) case final kinds?) _request(e, kinds);
+      final kinds = _declaredKinds(e);
+      if (kinds == null) {
+        refusals[declarationOf(e)] = _nodes[e]!;
+      } else {
+        _request(e, kinds);
+      }
     }
     return _buildPending(exports);
   }
@@ -219,6 +228,9 @@ final class LibraryMir(
 
   /// Where the building of each function that was left out stopped.
   final refusals = <Declaration, AstNode>{};
+
+  /// Where the program first asked for each declaration that it uses.
+  final uses = <Declaration, AstNode>{};
 
   final _typeTags = <(DartType, bool), int>{};
 
@@ -322,7 +334,7 @@ final class LibraryMir(
     List<_Kind> types,
     bool exported,
   ) {
-    final builder = _Builder(element, _request, this);
+    final builder = _Builder(element, this);
     builder._callback = _callbacks[id];
     MirFunction function;
     try {
@@ -490,7 +502,5 @@ final class LibraryMir(
     Iterable<CompilationUnit> units,
   ) => units.expand((u) => u.declarations.whereType<FunctionDeclaration>());
 }
-
-typedef _Request = Declaration Function(ExecutableElement, List<_Kind>);
 
 final class const _OutsideSlice() implements Exception;

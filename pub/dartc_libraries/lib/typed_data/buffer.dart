@@ -1,4 +1,4 @@
-part of 'typed_data.dart';
+part of 'views.dart';
 
 /// The bytes that typed data objects share.
 final class ByteBuffer._(final Bytes _bytes, final bool _readOnly) {
