@@ -85,9 +85,21 @@ extension on _Builder {
     return _boolean(_define(started));
   }
 
+  /// Only a thread that this program started ends here.
   Never _endIsolate() {
-    _stop(_define(StaticCall(endIsolate, const [])));
-    throw const _Abrupt();
+    _defer(
+      (library: 'dartc:isolates', name: 'end'),
+      const [],
+      _Value.nullValue,
+      (f, _) {
+        if (!sources._ask(() => [sources.startsIsolates]).single) {
+          f._unreachable();
+        }
+        f._stop(f._define(StaticCall(endIsolate, const [])));
+        throw const _Abrupt();
+      },
+    );
+    _unreachable();
   }
 
   /// A number for each class whose objects a message cannot copy as they are,

@@ -39,7 +39,6 @@ const libraryServices = {
 
   commandError: 1,
   consoleLine: 1,
-  errorNumber: 1,
   monotonicTime: 0,
   wallTime: 0,
   countCollections: 0,

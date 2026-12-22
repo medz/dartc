@@ -23,8 +23,6 @@ List<LirFunction> _helpers(
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
     writeDecimalLine(linux: target.system == .linux),
-  if (called.contains(_serviceSymbol(errorNumber)))
-    writeDecimalLine(linux: target.system == .linux, error: true),
   for (final (id, clock) in const [(monotonicTime, 4), (wallTime, 0)])
     if (called.contains(_serviceSymbol(id))) sampleClock(id, clock),
   if (called.contains(_serviceSymbol(commandError)))
@@ -40,7 +38,6 @@ List<LirFunction> _helpers(
         commandError,
         consoleLine,
         decimalLine,
-        errorNumber,
         writeDiagnostic,
       ].any((id) => called.contains(_serviceSymbol(id))))
     diagnosticWriter(),
@@ -397,7 +394,6 @@ LirFunction? _commandEntry(
       target.system == .linux &&
       (called.contains(_serviceSymbol(consoleLine)) ||
           called.contains(_serviceSymbol(decimalLine)) ||
-          called.contains(_serviceSymbol(errorNumber)) ||
           called.contains(_serviceSymbol(commandError)));
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
   if (mode == .unused &&

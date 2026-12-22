@@ -3,7 +3,6 @@ part of '../dartc_frontend.dart';
 /// Members of the program's own classes.
 extension on _Builder {
   _Typed _invocation(MethodInvocation node) {
-    if (_stderrLine(node) case final value?) return value;
     final target = _targetOf(node), resolved = node.methodName.element;
     if (node.isNullAware && _canBeAbsent(target)) {
       throw const _OutsideSlice();

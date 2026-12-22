@@ -254,17 +254,19 @@ void main(List<String> args) => print(odds(args));
     }
   }, tags: 'native');
 
-  test('an integer can be all that a program writes to stderr', () async {
+  test('stderr takes any object as a line', () async {
     final program = await build(
       source('''
 import 'dart:io';
-void main(List<String> args) => stderr.writeln(args.length);
+void main(List<String> args) => stderr
+  ..writeln(args.length)
+  ..writeln(args);
 '''),
     );
     expect(await runTestProgram(program, arguments: ['a', 'b']), (
       exitCode: 0,
       stdout: '',
-      stderr: '2\n',
+      stderr: '2\n[a, b]\n',
     ));
   }, tags: 'native');
 
@@ -288,7 +290,7 @@ void main(List<String> args) => stderr.writeln(args.length);
       final program = '${work.path}/missing/program';
       final built = await command([
         source(r'''
-import 'dart:isolate';
+int depth<T>(int n) => n == 0 ? 0 : 1 + depth<List<T>>(n - 1);
 
 final kept = List.generate(3, (i) => 'kept $i');
 
@@ -298,7 +300,7 @@ void main() {
     sum += List.filled(8, i).length;
   }
   print('$sum $kept');
-  Isolate.exit();
+  print(depth<int>(5));
 }
 '''),
         '--report-backend',
@@ -308,7 +310,7 @@ void main() {
       expect(built.code, 0, reason: built.errors);
       expect(built.output, startsWith('backend=legacy '));
       final ran = await Process.run(program, []);
-      expect(ran.stdout, '24000003 [kept 0, kept 1, kept 2]\n');
+      expect(ran.stdout, '24000003 [kept 0, kept 1, kept 2]\n5\n');
     },
   );
 
@@ -383,10 +385,10 @@ void main() => print(add(2, 3));
   for (final (name, text, told) in [
     ('an error', "void main() { int x = 'a'; }", 'main.dart:1:23: '),
     (
-      'a member of a library without a body',
-      "import 'dart:isolate';\nvoid main() { helper(); }\n"
-          'void helper() { Isolate.exit(); }',
-      'main.dart:3:17: Not supported yet: calling Isolate.exit: ',
+      'a function that needs ever larger types',
+      'void main() { helper<int>(1); }\n'
+          'void helper<T>(int n) { if (n > 0) helper<List<T>>(n - 1); }',
+      'main.dart:2:36: Not supported yet: ',
     ),
   ]) {
     test('$name is reported at its position, and nothing written', () async {

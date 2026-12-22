@@ -145,22 +145,15 @@ LirFunction _boundedLine(int maximum, {required bool linux}) {
   return _sendLine(f, append, buffer, length, linux);
 }
 
-LirFunction writeDecimalLine({required bool linux, bool error = false}) {
-  final f = WordBuilder(error ? errorNumber : decimalLine);
+LirFunction writeDecimalLine({required bool linux}) {
+  final f = WordBuilder(decimalLine);
   final start = f.block(1);
   final buffer = start.add(StackSpace(maxDecimalBytes + 1));
   final end = start.offset(buffer, maxDecimalBytes);
   start.add(StoreWord(end, start.number(10), .byte));
   final ready = decimalDigits(f, start, start.parameters.single, end);
   final first = ready.parameters.single;
-  return _sendLine(
-    f,
-    ready,
-    first,
-    ready.add(SubI64(end, first)),
-    linux,
-    descriptor: error ? 2 : 1,
-  );
+  return _sendLine(f, ready, first, ready.add(SubI64(end, first)), linux);
 }
 
 Map<Declaration, int> lineArities(bool linux) => {

@@ -381,7 +381,6 @@ final class WeakFields {
 
 /// Write one UTF-8 string followed by a line feed in the root zone.
 const consoleLine = (library: 'dartc:runtime', name: 'consoleLine');
-const errorNumber = (library: 'dartc:runtime', name: 'errorNumber');
 const monotonicTime = (library: 'dartc:runtime', name: 'monotonicTime');
 const wallTime = (library: 'dartc:runtime', name: 'wallTime');
 
