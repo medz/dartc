@@ -206,7 +206,9 @@ final class _Lowering(
     return LirFunction(
       function.declaration,
       _adjacentLoads(
-        _branchesOnComparisons(_openSpaces(_Sinking(blocks).build(), _fresh)),
+        _branchesOnComparisons(
+          _openSpaces(_Sinking(_withWaysIn(blocks, _label)).build(), _fresh),
+        ),
       ),
       signature: signature,
     );

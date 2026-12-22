@@ -1,5 +1,32 @@
 part of '../dartc_lowering.dart';
 
+/// Gives each edge from one loop straight into another a block of its own,
+/// where what only the second loop needs can go.
+List<BasicBlock<WordOp>> _withWaysIn(
+  List<BasicBlock<WordOp>> blocks,
+  BlockId Function() label,
+) {
+  final loops = Dominators(blocks).loops;
+  bool crosses(BlockId from, BlockId to) =>
+      loops[to]?.contains(from) == false &&
+      loops.values.any((loop) => loop.contains(from) && !loop.contains(to));
+  final out = <BasicBlock<WordOp>>[];
+  for (final b in blocks) {
+    final ways = <BasicBlock<WordOp>>[];
+    Edge split(Edge edge) {
+      if (b.end is! Branch || !crosses(b.id, edge.block)) return edge;
+      final id = label();
+      ways.add(BasicBlock(id, const [], const [], Jump(edge)));
+      return Edge(id);
+    }
+
+    out
+      ..add(b.changed(end: b.end.mapEdges(split)))
+      ..addAll(ways);
+  }
+  return out;
+}
+
 /// Computes each word where every path needs it, but in no loop that it was
 /// not in before. Other paths then do without the work, and no register holds
 /// the word on the way. What it is computed from may be needed for longer, so
