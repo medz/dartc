@@ -1,0 +1,12 @@
+2
+int 1 true refused true true
+String 2 refused true refused refused
+other 1 refused refused true refused
+other 1 refused refused refused refused
+no list refused refused refused refused
+null refused refused refused true
+int 1 true refused true true
+[1, 5, 6] 3 3 true
+refused [1, 5, 6]
+String 0 true 3
+[x, y]
