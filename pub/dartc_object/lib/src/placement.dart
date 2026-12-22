@@ -153,10 +153,11 @@ _Plan _arrange(
   }
   while (waiting.isNotEmpty) {
     var best = 0;
-    for (var i = 1; i < waiting.length; i++) {
-      if (_skip(waiting[i], at) < _skip(waiting[best], at)) best = i;
+    var skip = _skip(waiting[0], at);
+    for (var i = 1; i < waiting.length && skip != 0; i++) {
+      final next = _skip(waiting[i], at);
+      if (next < skip) (best, skip) = (i, next);
     }
-    final skip = _skip(waiting[best], at);
     if (skip != 0 && fillers.isNotEmpty) {
       // Only the line offset a filler ends at matters.
       var ends = 0;
