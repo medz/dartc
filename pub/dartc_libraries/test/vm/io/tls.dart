@@ -415,8 +415,8 @@ Future<void> otherSides(Files files) async {
   server.stdin.writeln('from openssl');
   await server.stdin.flush();
   assert(utf8.decode(await socket.first) == 'from openssl\n');
-  socket.destroy();
-  server.kill();
+  await socket.close();
+  // The server ends with its only connection.
   assert(await heard == 'from us\n');
 
   final listening = await SecureServerSocket.bind(
