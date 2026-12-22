@@ -56,18 +56,16 @@ MirFunction _nonNullPaths(
     blocks.add(BasicBlock(b.id, b.parameters, defs, end, cold: b.cold));
   }
   final live = pruneScalars(_reachable(blocks).toList());
-  final joined = body.withBlocks(_joinBlocks(live, aliases));
+  // The reads below compare values by name, so each has only one by then.
+  final joined = _renamed(body.withBlocks(_joinBlocks(live, aliases)), aliases);
   final reads = _KnownReads(joined);
-  aliases.addAll(reads.aliases);
-  return aliases.isEmpty
-      ? joined
-      : _substitute(
-          reads.body,
-          const {},
-          reads.body.valueLimit,
-          aliases: aliases,
-        );
+  return _renamed(reads.body, reads.aliases);
 }
+
+MirFunction _renamed(MirFunction body, Map<ValueId, ValueId> aliases) =>
+    aliases.isEmpty
+    ? body
+    : _substitute(body, const {}, body.valueLimit, aliases: aliases);
 
 /// Forward only private storage. Scalar cells can cross a join if every
 /// reaching write supplies the same word. Keep reference fields local.
