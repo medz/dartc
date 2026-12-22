@@ -66,12 +66,7 @@ extension MirOptimization on MirFunction {
     late final incoming = _LoopGraph(this).incoming;
     final movable = <BlockId, BasicBlock<MirOp>>{};
     final literals = <(int?, bool), BlockId>{};
-    // Only its call enters a destination of a caught call.
-    final caught = {
-      for (final block in blocks)
-        if (block.end case final Catch end)
-          for (final edge in end.edges) edge.block,
-    };
+    final caught = _caughtTargets(blocks);
     for (final block in blocks) {
       if (_literalReturn(block) case final literal?
           when !caught.contains(block.id)) {
@@ -138,6 +133,13 @@ extension MirOptimization on MirFunction {
     return withBlocks(_reachable(forwarded));
   }
 }
+
+/// The destinations of caught calls, which nothing but the call may enter.
+Set<BlockId> _caughtTargets(List<BasicBlock<MirOp>> blocks) => {
+  for (final block in blocks)
+    if (block.end case final Catch end)
+      for (final edge in end.edges) edge.block,
+};
 
 /// The word, or null for a null reference, that is all [block] returns.
 (int?, bool)? _literalReturn(BasicBlock<MirOp> block) =>

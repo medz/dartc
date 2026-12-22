@@ -156,9 +156,13 @@ extension on _Builder {
     final (:routine, :field, :handler) = member;
     final parameters = routine.element.typeParameters;
     if (parameters.isEmpty) return member;
+    final outer = routine.parameters.sublist(0, routine.types.length);
     final bounds = [
       for (final p in parameters)
-        routine.resolve(p.bound ?? library.typeProvider.dynamicType),
+        if (p.bound case final bound?)
+          substitute(bound, outer, routine.types)
+        else
+          library.typeProvider.dynamicType,
     ];
     if (bounds.any(_isOpen)) throw const _OutsideSlice();
     return (

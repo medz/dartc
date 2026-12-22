@@ -203,12 +203,12 @@ final class _ElementIterator<E>(final _Elements<E, TypedDataList<E>> _list)
   var _next = 0;
 
   @override
-  E get current => _list[_next - 1];
+  late E current;
 
   @override
   bool moveNext() {
     if (_next >= _list.length) return false;
-    _next++;
+    current = _list[_next++];
     return true;
   }
 }
