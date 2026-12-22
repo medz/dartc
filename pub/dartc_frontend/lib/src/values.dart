@@ -151,11 +151,15 @@ bool _neverCompletes(Expression expression) =>
     expression.staticType is NeverType &&
     expression.staticType!.nullabilitySuffix == .none;
 
-/// The kinds that have a general word.
 /// Whether only the libraries hold values of [kind]. They never let one out.
 bool _isHidden(_Kind kind) =>
     kind is _Memory || kind is _Storage || kind is _Suspended;
 
+/// Whether [kind] is an address outside the heap.
+bool _isAddress(_Kind kind) =>
+    kind == _Value.nativeAddress || kind == _Value.nativeCallback;
+
+/// Whether [kind] has a general word.
 bool _representable(_Kind kind) =>
     kind is _Instances ||
     kind is _Functions ||

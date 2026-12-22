@@ -79,7 +79,6 @@ extension on LibraryMir {
           : _Value.nativeAddress;
     }
     if (_ffi(type, 'DynamicLibrary')) return _Value.nativeLibrary;
-    if (_ffi(type, 'NativeFinalizer')) return _WeakHandle(type);
     return null;
   }
 
@@ -127,7 +126,6 @@ extension on LibraryMir {
   /// so that a body is built for each.
   bool _specializes(_Kind kind) =>
       kind is _Instances ||
-      kind is _WeakHandle ||
       kind is _Functions ||
       kind is _Box ||
       kind == _Value.managed;
@@ -165,7 +163,7 @@ extension on LibraryMir {
     if (kind == _Value.integer || kind is _Instances) return kind;
     return entry != null &&
             kind != null &&
-            (_isHidden(kind) || _representable(kind))
+            (_isHidden(kind) || _isAddress(kind) || _representable(kind))
         ? kind
         : null;
   }
@@ -201,8 +199,7 @@ extension on LibraryMir {
     bool result() => switch (_declared(type)) {
       null => false,
       _Record() => true,
-      final kind when command =>
-        _representable(kind) || _isHidden(kind) || kind is _WeakHandle,
+      final kind when command => _representable(kind) || _isHidden(kind),
       _Value.integer ||
       _Value.floating ||
       _Value.boolean ||

@@ -67,40 +67,4 @@ extension on _Builder {
     }
     return null;
   }
-
-  void _attachNative(ArgumentList list, ValueId owner, ValueId watched) {
-    final token = _expression(list.arguments[1].argumentExpression);
-    if (token.kind != _Value.nativeAddress) throw const _OutsideSlice();
-    ValueId? key, charge;
-    for (final arg in list.arguments.skip(2)) {
-      final value = arg.argumentExpression;
-      if (arg is! NamedArgument) throw const _OutsideSlice();
-      if (value is ast.NullLiteral) continue;
-      switch ((arg.name.lexeme, _expression(value))) {
-        case ('externalSize', _Typed(:final word))
-            when value is IntegerLiteral && value.value! >= 0:
-          charge = word;
-        case ('detach', _Typed(kind: _Instances(), :final word)):
-          key = word;
-        default:
-          throw const _OutsideSlice();
-      }
-    }
-    final callback = _define(ReadField(owner, 0));
-    final detach = key ?? _null.word;
-    final bytes = charge ?? _literal(0);
-    final entry = _define(NewInstance(sources._resource, 6, storage: .heap));
-    _putReference(entry, resourceEntry.target, watched);
-    _putReference(entry, resourceEntry.detach, detach);
-    _putReference(entry, resourceEntry.owner, owner);
-    _define(WriteField(entry, resourceEntry.callback, callback));
-    _define(WriteField(entry, resourceEntry.token, token.word));
-    _define(WriteField(entry, resourceEntry.charge, bytes));
-    _define(
-      StaticCall(registerResource, [
-        entry,
-      ], signature: const CallSignature(references: {0})),
-    );
-    if (charge != null) _define(StaticCall(accountExternal, [charge]));
-  }
 }

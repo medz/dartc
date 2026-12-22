@@ -377,7 +377,6 @@ extension on _Builder {
     bool fits(DartType own) => system.isSubtypeOf(own, type);
     final nullable = fits(library.typeProvider.nullType);
     return switch (actual) {
-      _WeakHandle(type: final own) => own == type,
       _Memory(type: final own, nullable: final none) =>
         (nullable || !none) &&
             _isPrimitive(type.element) &&

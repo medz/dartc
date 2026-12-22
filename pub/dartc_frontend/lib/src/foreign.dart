@@ -338,7 +338,8 @@ extension on _Builder {
     final type = receiver.staticType;
     if (type is! InterfaceType) return null;
     if (_ffi(type, 'Pointer') &&
-        access?.library?.uri.toString() == 'dart:ffi') {
+        access?.library?.uri.toString() == 'dart:ffi' &&
+        access?.name != 'address') {
       return _pointed(receiver, type, access!.displayName, index);
     }
     if (access is! PropertyAccessorElement ||

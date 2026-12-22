@@ -206,15 +206,42 @@ final class Ephemeron<K extends Object, V extends Object> {
   external set value(V? value);
 }
 
-/// A call of a function of C that is due when an object dies.
+/// A call of a function of C that is due when an object dies. The collector
+/// reads the fields by their order and clears them all once the call is made.
 final class Release {
+  // ignore_for_file: unused_field
+  Object? _target;
+  // Only the compiler in src/ sets these two.
+  Object? _key, _owner;
+  int _callback;
+  final int _token;
+  int _size;
+
+  Release._(this._target, this._callback, this._token, this._size);
+
   /// Calls the function at [callback] with [token] once: when [target] is not
   /// alive any more, or else when the program ends. [size] tells the collector
   /// how many bytes that frees.
-  external factory(Object target, int callback, int token, int size);
+  factory Release(Object target, int callback, int token, int size) {
+    final release = Release._(target, callback, token, size);
+    addRelease(release);
+    addExternalBytes(size);
+    return release;
+  }
 
-  external void cancel();
+  void cancel() {
+    addExternalBytes(-_size);
+    _target = null;
+    _callback = 0;
+    _size = 0;
+  }
 }
+
+/// Gives [release] to the collector, which keeps it until its call.
+external void addRelease(Release release);
+
+/// Tells the collector of [count] more bytes that die with objects.
+external void addExternalBytes(int count);
 
 /// How often the collector has run, so that a change tells to look for the
 /// references that it cleared.

@@ -361,8 +361,6 @@ final class LibraryMir(
   late final _byteList = _tag(heap: true);
   late final _references = _tag(heap: true);
   late final _words = _tag(heap: true);
-  late final _nativeFinalizer = _traced(const (strong: [], weak: null));
-  late final _resource = _traced((strong: const [], weak: resourceFields));
 
   late final _objects = _Objects(this);
   late final _closures = _Closures(this);

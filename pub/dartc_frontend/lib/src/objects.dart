@@ -89,8 +89,6 @@ extension on _Builder {
           types: node.typeArgumentTypes ?? const [],
           dynamicCall: type is! FunctionType,
         );
-      case _WeakHandle():
-        return _handleCall(receiver.word, name, list);
       case _Registration(:final action) when name == 'close':
         return _closeCallback(action);
       case _Value.nativeLibrary:

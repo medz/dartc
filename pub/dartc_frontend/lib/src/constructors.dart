@@ -29,8 +29,6 @@ extension on _Builder {
     if (constant) return _constant(node.computeConstantValue()?.value);
     if (executable) {
       switch (_declared(node.staticType)) {
-        case final _WeakHandle kind:
-          return _createHandle(kind, list);
         case _Value.nativeLibrary when node is InstanceCreationExpression:
           return _newLibrary(node);
         default:
@@ -46,7 +44,7 @@ extension on _Builder {
       final args = [for (final a in _arguments(list)) a.value];
       return _newMemory(type, c.name, args);
     }
-    if (_Observer.of(c.enclosingElement) != null) {
+    if (c.isExternal && _Observer.of(c.enclosingElement) != null) {
       final cls = objects.at(scope.resolve(node.staticType!) as InterfaceType);
       return _observe(cls, [for (final a in _arguments(list)) a.value]);
     }

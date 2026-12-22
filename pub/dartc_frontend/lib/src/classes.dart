@@ -13,9 +13,13 @@ const _ownKinds = {
   'Record',
 };
 
+/// The classes of dart:ffi that are Dart code.
+const _nativeObjects = {'Finalizable', 'NativeFinalizer', '_NativeFinalizer'};
+
 bool _hasOwnKind(InterfaceElement element) =>
     element.library.isDartCore && _ownKinds.contains(element.name) ||
-    '${element.library.uri}' == 'dart:ffi' ||
+    '${element.library.uri}' == 'dart:ffi' &&
+        !_nativeObjects.contains(element.name) ||
     _isPrimitive(element) && _Observer.of(element) == null;
 
 bool _isPrimitive(Element? element) =>
@@ -140,7 +144,8 @@ final class _Class(
   late final references = [
     for (final f in fields.values)
       for (final (i, lane) in f.kind.lanes.indexed)
-        if (lane.traced) f.slot + i,
+        if (lane.traced && _observer?.weak.slots.contains(f.slot + i) != true)
+          f.slot + i,
   ];
 
   Map<FieldElement, _Field> _layout() {

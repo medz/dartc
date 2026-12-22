@@ -338,35 +338,38 @@ extension on _Builder {
       'keepsTraces' => _keepsTraces(),
       'throwAgain' => _throwAgain(args),
       'runtimeType' => _runtimeType(args.single),
+      _ => _systemPrimitive(name, args),
+    };
+  }
+
+  _Typed _systemPrimitive(String name, List<_Typed> args) {
+    ValueId word([int i = 0]) => _as(args[i], _Value.integer).word;
+    _Typed service(Declaration id, List<ValueId> words) =>
+        _integer(_define(StaticCall(id, words)));
+    return switch (name) {
       'isMacOS' => _flag(sources.machine.isMacOS),
       'isArm64' => _flag(sources.machine.isArm64),
-      'monotonicNanoseconds' => _integer(
-        _define(StaticCall(monotonicTime, [])),
-      ),
+      'monotonicNanoseconds' => service(monotonicTime, []),
       'wallMicroseconds' => _integer(
         _define(IntQuotient(_define(StaticCall(wallTime, [])), _literal(1000))),
       ),
-      'collections' => _integer(_define(StaticCall(countCollections, []))),
+      'collections' => service(countCollections, []),
+      'addRelease' => _command(
+        StaticCall(registerResource, [
+          args.single.word,
+        ], signature: const CallSignature(references: {0})),
+      ),
+      'addExternalBytes' => _command(StaticCall(accountExternal, [word()])),
       'writeLine' => _writeLine(args.single.word),
-      'systemCall' when !sources.machine.isMacOS => _integer(
-        _define(
-          StaticCall(enterKernel, [
-            for (var i = 0; i < 7; i++) i < args.length ? word(i) : _literal(0),
-          ]),
-        ),
-      ),
-      'openLibrary' => _integer(
-        _define(
-          StaticCall(openLibrary, [
-            word(),
-            _literal(sources.foreign!.localBinding),
-          ]),
-        ),
-      ),
-      'findSymbol' => _integer(
-        _define(StaticCall(findSymbol, [word(), word(1)])),
-      ),
-      'closeLibrary' => _integer(_define(StaticCall(closeLibrary, [word()]))),
+      'systemCall' when !sources.machine.isMacOS => service(enterKernel, [
+        for (var i = 0; i < 7; i++) i < args.length ? word(i) : _literal(0),
+      ]),
+      'openLibrary' => service(openLibrary, [
+        word(),
+        _literal(sources.foreign!.localBinding),
+      ]),
+      'findSymbol' => service(findSymbol, [word(), word(1)]),
+      'closeLibrary' => service(closeLibrary, [word()]),
       _ => _doublePrimitive(name, args),
     };
   }
@@ -408,6 +411,11 @@ extension on _Builder {
       _Value.floating,
       _define(NumericCall(.remainder, operands.map(_asDouble))),
     );
+  }
+
+  _Typed _command(MirOp op) {
+    _define(op);
+    return _null;
   }
 
   _Typed _writeLine(ValueId line) {

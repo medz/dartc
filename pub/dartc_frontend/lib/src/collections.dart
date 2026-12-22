@@ -104,7 +104,7 @@ extension on _Builder {
           () => leaves(node.thenElement),
           () => leaves(node.elseElement),
         );
-      case ForElement(awaitKeyword: null):
+      case ForElement():
         _for(node, node.forLoopParts, () => leaves(node.body));
       default:
         throw const _OutsideSlice();
@@ -182,11 +182,56 @@ extension on _Builder {
         ], provider.voidType);
         return;
       }
-      throw const _OutsideSlice();
+      if (isMap) return _addPairs(to, type, node, given, own);
+      final [element] = type.typeArguments;
+      _eachOf(node, given, own, (value, from) {
+        _send(to, _message(.method, 'add'), [
+          (name: null, value: _checked(element, value, source: from)),
+        ], provider.voidType);
+        return false;
+      });
     }
 
     final absent = node.isNullAware ? _isNull(source) : null;
     _unless(absent, node, present);
+  }
+
+  /// Adds each entry of the map [from], which has the type [own].
+  void _addPairs(
+    _Typed to,
+    InterfaceType type,
+    AstNode node,
+    _Typed from,
+    DartType own,
+  ) {
+    final provider = library.typeProvider;
+    final map = own is InterfaceType
+        ? own.asInstanceOf(provider.mapElement)
+        : null;
+    final given =
+        map?.typeArguments ?? [provider.dynamicType, provider.dynamicType];
+    final entry = provider.mapElement.library
+        .getClass('MapEntry')!
+        .instantiate(typeArguments: given, nullabilitySuffix: .none);
+    final entries = provider.iterableType(entry);
+    final all = _send(from, _message(.getter, 'entries'), const [], entries);
+    _eachOf(node, all, entries, (value, _) {
+      _Typed part(int i) => _checked(
+        type.typeArguments[i],
+        _send(
+          value,
+          _message(.getter, const ['key', 'value'][i]),
+          const [],
+          given[i],
+        ),
+        source: given[i],
+      );
+      _send(to, _message(.method, '[]='), [
+        (name: null, value: part(0)),
+        (name: null, value: part(1)),
+      ], provider.voidType);
+      return false;
+    });
   }
 
   /// What the method addAll of a collection of the class [type] takes.
@@ -230,6 +275,17 @@ extension on _Builder {
       _expression(iterable),
       source: own,
     );
+    return _eachOf(node, source, own, body);
+  }
+
+  /// Runs [body] for each element of [source], which has the type [own].
+  bool _eachOf(
+    AstNode node,
+    _Typed source,
+    DartType own,
+    bool Function(_Typed value, DartType type) body,
+  ) {
+    final provider = library.typeProvider;
     final element = switch (own) {
       InterfaceType() =>
         own.asInstanceOf(provider.iterableElement)?.typeArguments.single,

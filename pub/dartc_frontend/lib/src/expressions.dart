@@ -185,6 +185,9 @@ extension on _Builder {
         receiver,
       );
     }
+    if (_isAddress(receiver.kind) && name == 'address') {
+      return _integer(receiver.word);
+    }
     if ((resolved?.library?.isInSdk ?? true) || _isPrimitive(resolved)) {
       final known = switch (receiver.kind) {
         _Registration(:final action) => _registered(action, name),
@@ -194,7 +197,6 @@ extension on _Builder {
         final _Storage kind => _integer(_slotCount(kind, receiver.word)),
         _Record() => _recordProperty(receiver, name),
         _Value.integer => _parity(receiver.word, name),
-        _WeakHandle() => _handleProperty(receiver, name),
         _ => null,
       };
       if (known != null) return known;

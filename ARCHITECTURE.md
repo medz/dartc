@@ -1226,9 +1226,10 @@ scalar work. The owner retains the managed references until the join.
 [Weak references and attachments](pub/dartc_runtime/lib/src/lifetime.dart)
 have explicit edge kinds. A reachable key can make its associated value
 reachable, so marking continues until no new keys are found. Unreachable
-weak targets can then be cleared. Detach cancels matching registrations.
-Dart callbacks are discretionary. Native resource ownership must account
-for both collection and shutdown.
+weak targets can then be cleared. The [libraries](pub/dartc_libraries/lib/core/weak.dart)
+build Expando, WeakReference and both finalizers from three such objects. Dart
+callbacks are discretionary. Native resource ownership must account for both
+collection and shutdown.
 
 An object, static or shared library can allocate in its exported Dart bodies.
 C passes scalars, native addresses and by-value aggregates. It holds no
