@@ -189,7 +189,13 @@ MirFunction _pruneIntegerBranches(MirFunction body) {
     blocks.add(
       identical(end, block.end)
           ? block
-          : BasicBlock(block.id, block.parameters, block.definitions, end),
+          : BasicBlock(
+              block.id,
+              block.parameters,
+              block.definitions,
+              end,
+              cold: block.cold,
+            ),
     );
   }
   return changed ? body.withBlocks(pruneScalars(blocks)) : body;

@@ -43,6 +43,7 @@ MirFunction accumulateSums(MirFunction body, {bool some = false}) {
           [...block.parameters, sum],
           definitions,
           end,
+          cold: block.cold,
         );
       }(),
   ]);

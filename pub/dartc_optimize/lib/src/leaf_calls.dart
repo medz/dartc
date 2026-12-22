@@ -169,13 +169,42 @@ final class LeafInliner(
   bool _movable(StaticCall call, _Leaf callee) =>
       _uses[call.target] == 1 &&
       !roots.contains(call.target) &&
-      !call.signature.returnsLanes &&
       !(callee.loops && (plansThreads || (_shapes[callee.shape] ?? 0) > 1));
 
   /// Inlines bodies that take no more room than the call, or that no other
-  /// call needs.
+  /// call needs, and then what the loops call.
   MirFunction inline(MirFunction function, {required int maxValues}) =>
-      _inline(function, maxValues, (call) => _leaf(call.target));
+      _inlineRepeated(
+        _inline(
+          _endFailures(function),
+          maxValues,
+          (call) => _leaf(call.target),
+        ),
+        maxValues,
+      );
+
+  /// Puts guarded bodies into the loops that call them. None calls anything
+  /// that a loop repeats, so one pass finds all.
+  MirFunction _inlineRepeated(MirFunction function, int maxValues) {
+    final calls = <ValueId, MirFunction>{};
+    late final repeated = _repeated(function);
+    var values = function.valueLimit;
+    for (final block in function.blocks) {
+      for (final (id, op) in block.definitions) {
+        if (op is! StaticCall || block.catches(id)) continue;
+        final callee = _leaf(op.target);
+        if (callee == null ||
+            !callee.guarded ||
+            values + callee.body.valueLimit > maxValues ||
+            !repeated.contains(block.id)) {
+          continue;
+        }
+        calls[id] = callee.body;
+        values += callee.body.valueLimit;
+      }
+    }
+    return calls.isEmpty ? function : _moveBodies(function, calls);
+  }
 
   MirFunction _inline(
     MirFunction function,
@@ -187,7 +216,9 @@ final class LeafInliner(
     final expansions = <ValueId, List<(ValueId, MirOp)>>{};
     final tails = <ValueId, MirFunction>{}, moved = <ValueId, MirFunction>{};
     var nextValue = function.valueLimit, tailValues = 0;
-    late final repeated = _repeated(function);
+    // What only a failure needs stays out of the copies that loops take.
+    late final copied =
+        (_uses[function.declaration] ?? 0) > 1 && _Leaf(function).guarded;
     for (final block in function.blocks) {
       final tail = switch (block.end) {
         Return(:final value) when block.definitions.lastOrNull?.$1 == value =>
@@ -203,7 +234,8 @@ final class LeafInliner(
         if (op is! StaticCall || block.catches(id)) continue;
         final callee = select(op);
         if (callee == null) continue;
-        final moves = !expose && _movable(op, callee);
+        final moves =
+            !expose && _movable(op, callee) && !(block.cold && copied);
         if (callee.parameter case final index?) {
           aliases[id] = op.arguments[index];
           saved += 2 + op.arguments.length;
@@ -228,12 +260,7 @@ final class LeafInliner(
             (moves || callee.cost <= saved + _tailCost(op, function))) {
           tails[id] = callee.body;
           tailValues += callee.body.valueLimit;
-        } else if (id != tail &&
-            (moves ||
-                !expose &&
-                    callee.guarded &&
-                    !op.signature.returnsLanes &&
-                    repeated.contains(block.id))) {
+        } else if (moves && id != tail) {
           moved[id] = callee.body;
           tailValues += callee.body.valueLimit;
         }

@@ -14,6 +14,7 @@ part 'src/boolean_returns.dart';
 part 'src/motion.dart';
 part 'src/reads.dart';
 part 'src/string_outputs.dart';
+part 'src/decided.dart';
 part 'src/failures.dart';
 part 'src/leaf_calls.dart';
 part 'src/loads.dart';
@@ -33,13 +34,15 @@ extension MirOptimization on MirFunction {
   /// made around them into loops, and bypasses empty arms of conditionals.
   /// [addShift] is the largest left shift a register add can absorb.
   MirFunction optimize({int addShift = 0}) {
-    final locals = _nonNullPaths(
+    final known = _nonNullPaths(
       _numberValues(
         _foldLocalValues(
           _mergeCounters(_shareReads(_numberValues(_endFailures(this)))),
         ),
       ),
     );
+    final led = _passDecided(known);
+    final locals = identical(led, known) ? known : _numberValues(led);
     final branches = _foldBooleanReturns(_decideRanges(locals));
     final loops = constructInLoops(chainLoops(accumulateSums(branches)));
     final folded = foldIntegerLoops(loops, addShift);
@@ -319,12 +322,18 @@ MirFunction _foldLocalValues(MirFunction body) {
 
   final projected = body.withBlocks([
     for (final block in body.blocks)
-      BasicBlock(block.id, block.parameters, [
-        for (final (id, op) in block.definitions)
-          if ((op is! ConstructRecord || retained.contains(id)) &&
-              !aliases.containsKey(id))
-            (id, (direct(op)).withInputs(use)),
-      ], mapTransfer(block.end, use, (id) => id)),
+      BasicBlock(
+        block.id,
+        block.parameters,
+        [
+          for (final (id, op) in block.definitions)
+            if ((op is! ConstructRecord || retained.contains(id)) &&
+                !aliases.containsKey(id))
+              (id, (direct(op)).withInputs(use)),
+        ],
+        mapTransfer(block.end, use, (id) => id),
+        cold: block.cold,
+      ),
   ]);
   return cells.isEmpty ? projected : _promoteCells(projected, cells);
 }

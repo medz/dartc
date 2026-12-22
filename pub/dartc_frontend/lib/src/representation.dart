@@ -148,8 +148,27 @@ extension on LibraryMir {
       if (e is MethodElement) return _Value.integer;
       throw const _OutsideSlice();
     }
+    if (kind is _Instances) {
+      if (_creationIn(routine) case final created?) return created.kind;
+    }
     return kind ?? (throw const _OutsideSlice());
   }
+
+  /// The class of the new object that is all the body of [routine] gives. Its
+  /// callers then know the class behind a declared interface.
+  _Class? _creationIn(_Routine routine) => switch (_bodyOf(routine.element)) {
+    ExpressionFunctionBody(
+      isAsynchronous: false,
+      expression: InstanceCreationExpression(
+        :final constructorName,
+        :final InterfaceType staticType,
+      ),
+    )
+        when constructorName.element?.isFactory == false &&
+            staticType.element is! ExtensionTypeElement =>
+      _objects.at(routine.resolve(staticType) as InterfaceType),
+    _ => null,
+  };
 
   /// The word or words a field holds. A library has no general words, text
   /// or lists, so its objects hold ints and other objects.
