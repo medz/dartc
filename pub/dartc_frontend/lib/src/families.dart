@@ -12,7 +12,7 @@ extension on _Builder {
     _Typed? Function(_Typed single) each, {
     bool Function(_Class type)? admits,
   }) {
-    final tags = _tags, scalars = sources._generalScalars;
+    final tags = _tags, scalars = sources._scalars;
     final types = library.typeProvider;
     final tag = _define(ValueTag(value, tags));
     void on(Iterable<int> own, _Class type, _Typed Function() single) {
@@ -40,10 +40,10 @@ extension on _Builder {
       final single = FromGeneral(value, scalar);
       on([own], objects.core(type), () => .of(kind, _define(single)));
     }
-    for (final c in _covered) {
+    for (final c in _covered(admits)) {
       on([c.tag], c, () => .of(c.kind, value));
     }
-    for (final r in sources._records.values) {
+    for (final r in sources._shapes) {
       on([r.tag], objects.core(types.recordType), () => _unbox(value, r.kind));
     }
     final functions = _targetsOf(

@@ -207,9 +207,8 @@ extension on _Builder {
       if (fits(provider.doubleType)) tags.floating,
       if (fits(provider.boolType)) tags.boolean,
       if (fits(provider.stringType)) ...[tags.narrow, tags.wide],
-      if (type.isDartCoreRecord) ...sources._records.values.map((r) => r.tag),
-      for (final t in sources._closures.opened)
-        if (fits(t.type)) t.tag,
+      if (type.isDartCoreRecord) ...sources._shapes.map((r) => r.tag),
+      for (final t in closures.within(type)) t.tag,
       for (final c in classes) c.tag,
     ];
     return accepted.isEmpty

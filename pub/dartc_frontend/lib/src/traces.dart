@@ -22,7 +22,7 @@ extension on _Builder {
       kinds,
       _Value.managed,
       (f, arguments) =>
-          f.sources.readsTraces ? f._toGeneral(emit(f, arguments)) : f._null,
+          f.sources._recordsThrows ? f._toGeneral(emit(f, arguments)) : f._null,
     );
     return _define(
       StaticCall(
@@ -50,10 +50,9 @@ extension on _Builder {
   /// throw.
   void _recordFirst(ValueId object, _Typed trace) {
     final record = _core.getClass('Error')!.getMethod('_record')!;
-    final own = [
-      for (final c in _covered)
-        if (c.layers.any((l) => l.type.element == record.enclosingElement)) c,
-    ];
+    final own = _covered(
+      (c) => c.layers.any((l) => l.type.element == record.enclosingElement),
+    );
     if (own.isEmpty) return;
     final tag = _define(ValueTag(object, _tags));
     late final _Block stored;
@@ -82,7 +81,7 @@ extension on _Builder {
     final id = _Failures.declaration(failure);
     _deferred(id, const [], _Value.managed, (f, _) {
       final cls = f.sources._failures.of(failure, f.library);
-      return f.sources.readsTraces
+      return f.sources._recordsThrows
           ? f
                 ._newObject(cls, {
                   for (final field in cls.fields.keys)

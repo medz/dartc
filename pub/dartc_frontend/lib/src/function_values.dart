@@ -354,13 +354,7 @@ extension on _Builder {
 
   /// The functions that a value of [kind] can be, once all are known.
   List<_Target> _targetsOf(_Functions kind) =>
-      !kind.isOpen
-            ? kind.targets
-            : [
-                for (final t in closures.opened)
-                  if (library.typeSystem.isSubtypeOf(t.type, kind.type!)) t,
-              ]
-        ..sort((a, b) => a.tag.compareTo(b.tag));
+      kind.isOpen ? closures.within(kind.type!) : kind.targets;
 
   /// Two function objects are equal if they are the same one or bind the same
   /// function to the same object.

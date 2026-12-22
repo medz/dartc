@@ -108,6 +108,15 @@ final class _Closures(final LibraryMir sources) {
   /// The targets of the functions whose type alone is known somewhere.
   final opened = <_Target>{};
 
+  late final _within = _Within(
+    opened,
+    (t, type) => t.element.library.typeSystem.isSubtypeOf(t.type, type),
+    (t) => t.tag,
+  );
+
+  /// The functions of [type] that a value can be, once all are known.
+  List<_Target> within(DartType type) => sources._ask(() => _within.of(type));
+
   _CapturePlan plan(Element e) {
     final root = _rootOf(e);
     return _plans[root] ??= _plan(root);

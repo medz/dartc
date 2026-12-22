@@ -51,6 +51,7 @@ part 'src/function_values.dart';
 part 'src/function_calls.dart';
 part 'src/function_apply.dart';
 part 'src/math.dart';
+part 'src/deferred.dart';
 part 'src/dispatch.dart';
 part 'src/families.dart';
 part 'src/runtime_types.dart';
@@ -278,14 +279,9 @@ final class LibraryMir(
 
   /// The shapes of the records that can be general words, each with its tag.
   final _records = <String, ({_Record kind, int tag})>{};
-  Object get _domain => (
-    _generalInstances,
-    _generalScalars.length,
-    _records.length,
-    _objects.created.length,
-    readsTraces,
-    _closures.opened.length,
-  );
+
+  /// What the deferred function being built has asked so far.
+  List<_Answer>? _asked;
 
   /// Deferred functions cover all classes once the queue is empty. Building
   /// one can request bodies that create more, which only happens finitely
@@ -307,21 +303,14 @@ final class LibraryMir(
         called.addAll(body.callees);
         yield body;
       }
-      final domain = _domain, count = called.length;
-      final built = [
-        for (final id in called.where(_deferred.containsKey).toList())
-          ?_complete(id),
-      ];
-      for (final body in built) {
-        called.addAll(body.callees);
+      if (_completeAll(called)) continue;
+      for (final id in called) {
+        if (_deferred[id]?.body case final body?) yield body;
       }
-      if (_pending.isEmpty && domain == _domain && count == called.length) {
-        yield* Stream.fromIterable(built);
-        for (final action in _callbacks.values) {
-          if (action.listener) yield action.sender();
-        }
-        return;
+      for (final action in _callbacks.values) {
+        if (action.listener) yield action.sender();
       }
+      return;
     }
   }
 

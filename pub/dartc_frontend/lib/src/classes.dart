@@ -397,10 +397,14 @@ final class _Objects(final LibraryMir sources) {
 
   /// The classes that an instance of [type] can have, once the whole program
   /// is built.
-  List<_Class> within(InterfaceType type) => [
-    for (final c in created)
-      if (_isSubtype(c.type, type)) c,
-  ]..sort((a, b) => a.tag.compareTo(b.tag));
+  List<_Class> within(InterfaceType type) =>
+      sources._ask(() => _within.of(type));
+
+  late final _within = _Within(
+    created,
+    (c, type) => _isSubtype(c.type, type),
+    (c) => c.tag,
+  );
 
   /// Where the objects of [kind], which share an implementation, have [f].
   _Field place(_Instances kind, _FieldOf f) =>

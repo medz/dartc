@@ -362,8 +362,7 @@ extension on LibraryMir {
   /// Whether creating an object with [c] only moves its arguments and
   /// literals into the fields, which takes no more code than a call.
   bool _isPlain(ConstructorElement c) =>
-      _declarations.complete(c.library) &&
-      (_objects.plain[c] ??= _movesArguments(c));
+      _isRead(c.library) && (_objects.plain[c] ??= _movesArguments(c));
 
   bool _movesArguments(ConstructorElement c) {
     final source = _declarations.constructors[c];

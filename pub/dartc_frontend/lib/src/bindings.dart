@@ -118,8 +118,7 @@ extension on _Builder {
 
   LibraryVariable? _startsBound(PropertyAccessorElement accessor) {
     _connect(accessor);
-    if (!_binding(accessor) ||
-        !sources._declarations.complete(accessor.library)) {
+    if (!_binding(accessor) || !sources._isRead(accessor.library)) {
       return null;
     }
     final variable = sources._variable(accessor.variable);

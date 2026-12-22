@@ -6,38 +6,6 @@ const _identicalGeneral = (library: 'dartc:general', name: 'identical');
 const _toStringGeneral = (library: 'dartc:general', name: 'toString');
 const _instanceGeneral = (library: 'dartc:general', name: 'instanceText');
 
-/// A function whose code depends on the classes that the program creates, so
-/// it is built when they are known. It reads names as [scope] does. Its
-/// [emit] gives the result, or null if it returned on each path.
-final class _Deferred(
-  final _Routine scope,
-  final List<_Kind> kinds,
-  final _Kind result,
-  final _Typed? Function(_Builder builder, List<_Typed> arguments) emit,
-);
-
-extension on LibraryMir {
-  /// Calls through an unknown receiver still bind defaults and check
-  /// covariance, like any other call.
-  MirFunction? _complete(Declaration id) {
-    final call = _deferred[id]!;
-    final f = _Builder(call.scope, this);
-    final arguments = f._begin(call.kinds, call.result);
-    try {
-      if (call.emit(f, arguments) case final result?) {
-        f._exit(f._as(result, call.result));
-      }
-    } on _Abrupt {
-      // The last path ended in a throw.
-    } on _OutsideSlice {
-      if (f.at case final at?) refusals[id] = at;
-      return null;
-    }
-    signatures?[id] = f._blocks.first.parameters.length;
-    return f._finish(id);
-  }
-}
-
 /// The fewest ranges that have all of [tags] and none that is not [free].
 List<(int, int)> _ranges(Iterable<int> tags, bool Function(int) free) {
   final result = <(int, int)>[];
@@ -136,7 +104,13 @@ extension on _Builder {
       })
       .reduce((a, b) => _define(IntOr(a, b)));
 
-  List<_Class> get _covered => objects.all(sources._generalInstances);
+  /// The classes of the general instances that [admits] takes.
+  List<_Class> _covered([bool Function(_Class)? admits]) => sources._ask(
+    () => [
+      for (final c in objects.all(sources._generalInstances))
+        if (admits?.call(c) ?? true) c,
+    ],
+  );
 
   /// The method [name] of [c], or null for the one of Object.
   _Routine? _sourceMember(_Class c, String name) {
@@ -160,9 +134,9 @@ extension on _Builder {
   }
 
   List<(int, Scalar)> get _generalNumbers => [
-    if (sources._generalScalars.contains(Scalar.integer))
+    if (sources._scalars.contains(Scalar.integer))
       (_tags.integer, Scalar.integer),
-    if (sources._generalScalars.contains(Scalar.floating))
+    if (sources._scalars.contains(Scalar.floating))
       (_tags.floating, Scalar.floating),
   ];
 
@@ -292,12 +266,12 @@ extension on _Builder {
       );
       _exit(_flag(false));
     });
-    for (final c in _covered) {
+    for (final c in _covered()) {
       if (_sourceMember(c, '==') case final m?) {
         _onTag(left, [c.tag], () => _exit(_invoke(m, .of(c.kind, a), b)));
       }
     }
-    for (final (:kind, :tag) in sources._records.values) {
+    for (final (:kind, :tag) in sources._shapes) {
       _onTag(left, [tag], () {
         _onTag(right, [tag], () {
           final x = _unbox(a, kind), y = _unbox(b, kind);
@@ -306,7 +280,13 @@ extension on _Builder {
         _exit(_flag(false));
       });
     }
-    for (final t in closures.opened.where((t) => t.comparesBound)) {
+    final bound = sources._ask(
+      () => [
+        for (final t in closures.opened)
+          if (t.comparesBound) t,
+      ],
+    );
+    for (final t in bound) {
       _onTag(left, [t.tag], () => _exit(_boundEquals(a, b, [t])));
     }
     // Booleans and the remaining classes keep Object's identity.
