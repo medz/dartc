@@ -40,6 +40,10 @@ sealed class MirOp() implements Operation {
     return read;
   }();
 
+  /// What it does with its operands. Two operations with equal forms do the
+  /// same with the same operands. One that does not tell equals only itself.
+  Object get form => this;
+
   /// The functions it names.
   List<Declaration> get callees => const [];
 }

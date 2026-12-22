@@ -17,8 +17,17 @@ final class LeafInliner(
 }) {
   final _leaves = <Declaration, _Leaf?>{};
 
-  /// How many optimized functions have each shape with a loop.
-  final _shapes = <String, int>{};
+  /// The first function of each form, and what others of that form became.
+  final _forms = <_Form, Declaration>{};
+  final _equals = <Declaration, Declaration>{};
+
+  /// Functions that the word of an activation names.
+  late final _activated = {
+    for (final body in _bodies.values)
+      for (final b in body.blocks)
+        for (final (_, op) in b.definitions)
+          if (op is Activate) op.target,
+  };
 
   late final _uses = _callCounts();
 
@@ -32,14 +41,66 @@ final class LeafInliner(
     return counts;
   }
 
-  static Iterable<Declaration> _calls(MirFunction body) => [
+  Iterable<Declaration> _calls(MirFunction body) => [
     for (final b in body.blocks)
       for (final (_, op) in b.definitions)
         if (op case StaticCall(:final target))
-          target
+          _equals[target] ?? target
         else if (op case FunctionOp(:final named))
-          ...named,
+          for (final target in named) _equals[target] ?? target,
   ];
+
+  /// What a call to each function can write.
+  final _writes = <Declaration, CallWrites>{};
+
+  /// Names in [body] the function that each one it names became, and tells
+  /// what each call can write.
+  MirFunction _named(MirFunction body) {
+    MirOp named(MirOp op) => switch (op) {
+      StaticCall(:final target, :final arguments, :final signature) =>
+        StaticCall(
+          _equals[target] ?? target,
+          arguments,
+          signature: signature,
+          writes: _writes[target],
+        ),
+      FunctionReference(:final target) => FunctionReference(
+        _equals[target] ?? target,
+      ),
+      SelectedFunction(:final index, :final targets) => SelectedFunction(
+        index,
+        targets.map((id) => _equals[id] ?? id),
+      ),
+      _ => op,
+    };
+    if (!body.callees.any(
+      (id) => _equals.containsKey(id) || _writes.containsKey(id),
+    )) {
+      return body;
+    }
+    return body.withBlocks([
+      for (final b in body.blocks)
+        _ending(b, [
+          for (final (id, op) in b.definitions) (id, named(op)),
+        ], b.end),
+    ]);
+  }
+
+  /// Tells the callers of [body] that come later what it can write, and lets
+  /// them call an equal function.
+  void _unite(MirFunction body) {
+    final id = body.declaration, uses = _uses;
+    if (_writesOf(body) case final writes?) _writes[id] = writes;
+    if (roots.contains(id) || _activated.contains(id)) return;
+    final form = _Form(body.blocks, signature: body.signature.form, self: id);
+    final first = _forms.putIfAbsent(form, () => id);
+    if (first == id) return;
+    uses[first] = (uses[first] ?? 0) + (uses[id] ?? 0);
+    _equals[id] = first;
+    for (final target in _calls(body)) {
+      uses[target] = uses[target]! - 1;
+    }
+  }
 
   /// Replaces the body of a function. One that nothing names any longer takes
   /// its own calls with it.
@@ -48,10 +109,7 @@ final class LeafInliner(
     final id = body.declaration, old = _bodies[id]!, uses = _uses;
     _bodies[id] = body;
     _leaves.remove(id);
-    if (_Leaf(body) case _Leaf(loops: true, :final shape)) {
-      _shapes[shape] = (_shapes[shape] ?? 0) + 1;
-    }
-    if (identical(old, body)) return;
+    if (identical(old, body)) return _unite(body);
     for (final target in _calls(body)) {
       uses[target] = (uses[target] ?? 0) + 1;
     }
@@ -63,6 +121,7 @@ final class LeafInliner(
         if (_bodies[target] case final unused?) released.addAll(_calls(unused));
       }
     }
+    _unite(body);
   }
 
   /// A function that calls itself has no last copy to inline. One that looks
@@ -164,18 +223,18 @@ final class LeafInliner(
 
   /// Whether the call to [callee] is the only way into it, so that inlining
   /// moves the body and saves the call. A loop can run on other threads as a
-  /// function, and the linker keeps one copy of functions that are equal.
+  /// function.
   bool _movable(StaticCall call, _Leaf callee) =>
       _uses[call.target] == 1 &&
       !roots.contains(call.target) &&
-      !(callee.loops && (plansThreads || (_shapes[callee.shape] ?? 0) > 1));
+      !(callee.loops && plansThreads);
 
   /// Inlines bodies that take no more room than the call, or that no other
   /// call needs, and then what the loops call.
   MirFunction inline(MirFunction function, {required int maxValues}) =>
       _inlineRepeated(
         _inline(
-          _endFailures(function),
+          _endFailures(_named(function)),
           maxValues,
           (call) => _leaf(call.target),
         ),
@@ -456,30 +515,6 @@ final class _Leaf(final MirFunction body) {
     for (final b in body.blocks)
       if (b.cold) b.id,
   };
-
-  /// The same for all bodies that could give equal code, whatever numbers
-  /// their values and blocks have.
-  late final shape = () {
-    final values = <ValueId, int>{}, blocks = <BlockId, int>{};
-    int number(ValueId v) => values.putIfAbsent(v, () => values.length);
-    int label(BlockId b) => blocks.putIfAbsent(b, () => blocks.length);
-    final text = StringBuffer();
-    for (final b in body.blocks) {
-      text.write('\n${label(b.id)}${b.parameters.map(number)}');
-      for (final (id, op) in b.definitions) {
-        final kind = switch (op) {
-          IntLiteral(:final value) => value,
-          BinaryWord(:final function) => function,
-          _ => op.runtimeType,
-        };
-        text.write('${number(id)}=$kind');
-        text.write('${op.inputs.map(number)}${op.callees}');
-      }
-      text.write('${b.end.inputs.map(number)}');
-      text.write('${b.end.edges.map((e) => label(e.block))}');
-    }
-    return '$text';
-  }();
 
   // Each definition and each control transfer contributes one unit of MIR.
   late final cost = body.blocks.fold(

@@ -202,7 +202,7 @@ final class _Numbers(final MirFunction _body) {
     };
     return switch (op) {
       BinaryWord(:final left, :final right) => (
-        op.function,
+        op.form,
         operand(left),
         operand(right),
       ),

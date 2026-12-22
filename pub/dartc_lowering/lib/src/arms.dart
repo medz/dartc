@@ -21,7 +21,7 @@ MirFunction _shareArms(MirFunction body) {
     final a = byId[end.yes.block]!, b = byId[end.no.block]!;
     final common = <(ValueId, MirOp)>[];
     for (final (i, (value, op)) in a.definitions.indexed) {
-      if (i == b.definitions.length) break;
+      if (i == b.definitions.length || a.catches(value)) break;
       final (other, same) = b.definitions[i];
       if (!_sameEffect(op, same, (v) => shared[v] ?? v)) break;
       final kept = ValueId(next++);
@@ -57,21 +57,7 @@ BasicBlock<MirOp> _withDefinitions(
 /// Whether [b] does what [a] does, where [use] gives the value of [a] that
 /// stands for one of [b].
 bool _sameEffect(MirOp a, MirOp b, ValueId Function(ValueId) use) {
-  final alike = switch ((a, b)) {
-    (IntLiteral x, IntLiteral y) => x.value == y.value,
-    (NullLiteral(), NullLiteral()) || (IsNull(), IsNull()) => true,
-    (BinaryWord x, BinaryWord y) => x.function == y.function,
-    (NewInstance x, NewInstance y) =>
-      x.classTag == y.classTag &&
-          x.fields == y.fields &&
-          x.storage == y.storage,
-    (ReadField x, ReadField y) =>
-      x.field == y.field && x.reference == y.reference,
-    (WriteField x, WriteField y) =>
-      x.field == y.field && x.reference == y.reference,
-    _ => false,
-  };
-  if (!alike) return false;
+  if (a.form != b.form) return false;
   final left = a.inputs, right = b.inputs;
   return [for (final (i, v) in left.indexed) use(v) == use(right[i])]
       .every((same) => same);

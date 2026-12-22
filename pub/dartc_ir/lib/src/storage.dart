@@ -9,6 +9,16 @@ sealed class ByteListOp() extends MirOp {
   };
 
   @override
+  Object get form => switch (this) {
+    NewByteList(:final classTag, :final storage) => (
+      NewByteList,
+      classTag,
+      storage,
+    ),
+    ReadByte() || WriteByte() => runtimeType,
+  };
+
+  @override
   Effects get effects => switch (this) {
     NewByteList(storage: .frame) => .local,
     NewByteList(:final classTag) => .allocation([
@@ -72,6 +82,21 @@ sealed class ArrayOp() extends MirOp {
       reference: o.reference,
     ),
     ClearElements o => ClearElements(use(o.array), use(o.start), use(o.count)),
+  };
+
+  @override
+  Object get form => switch (this) {
+    NewArray(:final classTag, :final reference) => (
+      NewArray,
+      classTag,
+      reference,
+    ),
+    ExtendArray o => (ExtendArray, o.classTag, o.bytes, o.reference),
+    ReadElement(:final reference) => (ReadElement, reference),
+    WriteElement(:final reference) => (WriteElement, reference),
+    ElementCount(:final bytes) => (ElementCount, bytes),
+    MoveElements(:final reference) => (MoveElements, reference),
+    ClearElements() => ClearElements,
   };
 
   @override

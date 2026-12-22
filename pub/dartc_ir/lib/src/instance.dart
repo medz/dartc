@@ -32,6 +32,21 @@ sealed class InstanceOp() extends MirOp {
   };
 
   @override
+  Object get form => switch (this) {
+    ConstantReference(:final symbol) => (ConstantReference, symbol),
+    NewInstance(:final classTag, :final fields, :final storage, traced: []) => (
+      NewInstance,
+      classTag,
+      fields,
+      storage,
+    ),
+    NewInstance() || NewChain() => this,
+    ClassTag() || IdentityHash() || KeepAlive() => runtimeType,
+    ReadField o => (ReadField, o.field, o.reference, o.size, o.weak),
+    WriteField o => (WriteField, o.field, o.reference, o.size),
+  };
+
+  @override
   Effects get effects => switch (this) {
     ConstantReference() || ClassTag() || IdentityHash() => .none,
     KeepAlive() => const Effects(result: .none),

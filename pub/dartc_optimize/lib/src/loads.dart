@@ -33,6 +33,9 @@ _Place? _readPlace(MirOp op) => switch (op) {
 /// another one. An element of an array is never a field of an instance.
 final class _Changes(final _Loops _loops) {
   final _written = <int, Set<ValueId>>{}, _read = <int>{};
+
+  /// Fields that change in objects that no value here names.
+  final _elsewhere = <int>{};
   bool _elements = false, _fields = false;
 
   void add(MirOp op) {
@@ -41,6 +44,15 @@ final class _Changes(final _Loops _loops) {
         (_written[field] ??= {}).add(receiver);
       case ReadField(:final field):
         _read.add(field);
+      case StaticCall(:final arguments, :final writes?):
+        for (final (argument, field) in writes.fields) {
+          if (argument == null) {
+            _elsewhere.add(field);
+          } else {
+            (_written[field] ??= {}).add(arguments[argument]);
+          }
+        }
+        _elements |= writes.elements;
       default:
         final Effects(:calls, :writes) = op.effects;
         _fields |= calls;
@@ -52,6 +64,7 @@ final class _Changes(final _Loops _loops) {
     if (place.index != null) return !_elements;
     final owners = _written[place.field];
     return !_fields &&
+        !_elsewhere.contains(place.field) &&
         (owners == null ||
             owners.every((other) => _loops.differ(other, place.owner)));
   }

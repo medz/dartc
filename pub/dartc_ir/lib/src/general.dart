@@ -10,6 +10,13 @@ sealed class GeneralOp() extends MirOp {
   };
 
   @override
+  Object get form => switch (this) {
+    ToGeneral(:final from, :final boxTag) => (ToGeneral, from, boxTag),
+    FromGeneral(:final to) => (FromGeneral, to),
+    ValueTag(:final tags, :final present) => (ValueTag, tags, present),
+  };
+
+  @override
   Effects get effects => switch (this) {
     ToGeneral(:final boxTag?) => .allocation([
       (tag: boxTag, fields: 1, stride: null),

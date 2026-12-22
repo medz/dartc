@@ -1,0 +1,113 @@
+import 'package:dartc_ir/mir.dart';
+import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_optimize/dartc_optimize.dart';
+import 'package:test/test.dart';
+
+const _first = (library: 'test', name: 'first');
+const _second = (library: 'test', name: 'second');
+const _caller = (library: 'test', name: 'caller');
+const _other = (library: 'test', name: 'other');
+const _v = ValueId.new, _b = BlockId.new;
+
+void main() {
+  test('paths that call equal functions are one', () {
+    MirFunction callee(Declaration id, int number) => MirFunction(id, [
+      BasicBlock(
+        _b(0),
+        [_v(0)],
+        [
+          (_v(1), IntLiteral(number)),
+          (_v(2), StaticCall(_other, [_v(0), _v(1)])),
+          (_v(3), StaticCall(_other, [_v(2), _v(1)])),
+        ],
+        Return(_v(2)),
+      ),
+    ]);
+    for (final (number, branches) in [(7, 0), (8, 1)]) {
+      final f = _optimized([
+        callee(_first, 7),
+        callee(_second, number),
+        MirFunction(_caller, [
+          BasicBlock(
+            _b(0),
+            [_v(0), _v(1)],
+            [],
+            Branch(_v(1), Edge(_b(1)), Edge(_b(2))),
+          ),
+          BasicBlock(_b(1), [], [
+            (_v(2), StaticCall(_first, [_v(0)])),
+          ], Jump(Edge(_b(3), [_v(2)]))),
+          BasicBlock(_b(2), [], [
+            (_v(3), StaticCall(_second, [_v(0)])),
+          ], Jump(Edge(_b(3), [_v(3)]))),
+          BasicBlock(
+            _b(3),
+            [_v(4)],
+            [
+              (_v(5), StaticCall(_first, [_v(4)])),
+              (_v(6), StaticCall(_second, [_v(5)])),
+            ],
+            Return(_v(6)),
+          ),
+        ]),
+      ]);
+      expect(f.blocks.where((b) => b.end is Branch), hasLength(branches));
+    }
+  });
+
+  test('a call leaves the fields that its function does not write', _writes);
+}
+
+void _writes() {
+  // The object is new, so the argument that came before it is another one.
+  for (final (argument, reads) in [(_v(0), 0), (_v(2), 1)]) {
+    final f = _optimized([
+      MirFunction(_first, [
+        BasicBlock(
+          _b(0),
+          [_v(0), _v(1)],
+          [
+            (_v(2), WriteField(_v(0), 0, _v(1))),
+            (_v(3), WriteField(_v(0), 1, _v(1))),
+            (_v(4), WriteField(_v(0), 2, _v(1))),
+            (_v(5), WriteField(_v(0), 3, _v(1))),
+            (_v(6), NullLiteral()),
+          ],
+          Return(_v(6)),
+        ),
+      ], signature: const CallSignature(references: {0})),
+      MirFunction(_caller, [
+        BasicBlock(
+          _b(0),
+          [_v(0), _v(1)],
+          [
+            (_v(2), NewInstance(1, 4, storage: .heap)),
+            (_v(3), WriteField(_v(2), 0, _v(1))),
+            (_v(4), StaticCall(_first, [argument, _v(1)])),
+            (_v(5), StaticCall(_first, [argument, _v(1)])),
+            (_v(6), ReadField(_v(2), 0)),
+            (_v(7), IntAdd(_v(6), _v(1))),
+            (_v(8), WriteField(_v(0), 0, _v(2), reference: true)),
+          ],
+          Return(_v(7)),
+        ),
+      ], signature: const CallSignature(references: {0})),
+    ]);
+    final all = f.blocks.expand((b) => b.definitions).map((d) => d.$2);
+    expect(all.whereType<ReadField>(), hasLength(reads));
+  }
+}
+
+/// The last of [bodies], each optimized after those it calls.
+MirFunction _optimized(List<MirFunction> bodies) {
+  final inliner = LeafInliner(
+    {for (final body in bodies) body.declaration: body},
+    roots: {bodies.last.declaration},
+  );
+  late MirFunction result;
+  for (final body in bodies) {
+    result = inliner.inline(body, maxValues: 1000).optimize();
+    inliner.update(result);
+  }
+  return result;
+}

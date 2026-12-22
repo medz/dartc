@@ -14,6 +14,17 @@ sealed class TextOp() extends MirOp {
   };
 
   @override
+  Object get form => switch (this) {
+    StringLiteral(:final text) => (StringLiteral, text),
+    IntToString() => IntToString,
+    IntegerText() => this,
+    StringLength(:final wideTag) => (StringLength, wideTag),
+    StringUnit(:final wideTag) => (StringUnit, wideTag),
+    JoinStrings(:final tags) => (JoinStrings, tags),
+    WriteString(:final error) => (WriteString, error),
+  };
+
+  @override
   Effects get effects => switch (this) {
     JoinStrings(:final tags) => .allocation([
       (tag: tags.narrow, fields: 0, stride: 1),

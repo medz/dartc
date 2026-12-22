@@ -164,9 +164,7 @@ void _null() {
     BasicBlock(b(4), [], [], Jump(Edge(b(5)))),
     BasicBlock(b(5), [], [(v(3), StaticCall(_call, const []))], Return(v(3))),
   ]).optimize();
-  expect(f.blocks.expand((b) => b.end.edges).map((e) => e.block).toSet(), {
-    b(5),
-  });
+  expect(f.blocks, hasLength(1));
 }
 
 void _tags() {

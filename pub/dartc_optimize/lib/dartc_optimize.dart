@@ -16,6 +16,7 @@ part 'src/motion.dart';
 part 'src/reads.dart';
 part 'src/string_outputs.dart';
 part 'src/decided.dart';
+part 'src/equals.dart';
 part 'src/failures.dart';
 part 'src/leaf_calls.dart';
 part 'src/loads.dart';
@@ -28,6 +29,7 @@ part 'src/reductions.dart';
 part 'src/scalars.dart';
 part 'src/throws.dart';
 part 'src/values.dart';
+part 'src/writes.dart';
 
 extension MirOptimization on MirFunction {
   /// Folds local projections, turns sums of returned self calls and objects
@@ -47,7 +49,7 @@ extension MirOptimization on MirFunction {
     final loops = constructInLoops(chainLoops(accumulateSums(branches)));
     final folded = foldIntegerLoops(loops, addShift);
     final live = folded.withBlocks(pruneScalars(folded.blocks));
-    final short = _joinPaths(live).shortcutTransfers();
+    final short = _joinPaths(_shareEqual(_joinPaths(live))).shortcutTransfers();
     // The thread planner measures a function of scalars alone by its calls.
     return _sinkSums(signature.references.isEmpty ? short : _walkTails(short));
   }
@@ -424,48 +426,7 @@ void forwardVoidExits(
         if (_exitsThrough(f, terminates)) f.declaration,
     },
   };
-  bodies.updateAll(
-    (_, f) => _shareFailures(_forwardVoid(f, known, exits), terminates),
-  );
-}
-
-/// Identical terminal checks can share one diagnostic and call. A live
-/// binding, a different signature or any extra effect keeps its own exit.
-MirFunction _shareFailures(MirFunction body, Declaration service) {
-  final seen = <(String, CallSignature), BlockId>{};
-  final shared = <BlockId, BlockId>{};
-  final caught = _caughtTargets(body.blocks);
-  for (final b in body.blocks.reversed) {
-    if (b.parameters.isNotEmpty ||
-        caught.contains(b.id) ||
-        b.definitions.length != 2 ||
-        !_voidExit(b, service)) {
-      continue;
-    }
-    final (message, text) = b.definitions.first;
-    final call = b.definitions.last.$2;
-    if (text is! StringLiteral ||
-        call is! StaticCall ||
-        call.arguments.length != 1 ||
-        call.arguments.single != message) {
-      continue;
-    }
-    final key = (text.text, call.signature);
-    final block = seen.putIfAbsent(key, () => b.id);
-    if (block != b.id) shared[b.id] = block;
-  }
-  if (shared.isEmpty) return body;
-  return body.withBlocks([
-    for (final b in body.blocks)
-      if (!shared.containsKey(b.id))
-        BasicBlock(
-          b.id,
-          b.parameters,
-          b.definitions,
-          mapTransfer(b.end, (v) => v, (id) => shared[id] ?? id),
-          cold: b.cold,
-        ),
-  ]);
+  bodies.updateAll((_, f) => _forwardVoid(f, known, exits));
 }
 
 bool _exitsThrough(MirFunction f, Declaration terminates) {

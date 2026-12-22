@@ -11,6 +11,15 @@ sealed class CellOp() extends MirOp {
   };
 
   @override
+  Object get form => switch (this) {
+    NewCells(:final count) => (NewCells, count),
+    ReadCell(:final slot) => (ReadCell, slot),
+    WriteCell(:final slot) => (WriteCell, slot),
+    ReadBinding(:final word) => (ReadBinding, word),
+    WriteBinding(:final word) => (WriteBinding, word),
+  };
+
+  @override
   Effects get effects => switch (this) {
     NewCells() => .local,
     ReadCell() => const Effects(reads: [.cells]),
@@ -43,6 +52,12 @@ sealed class RecordOp() extends MirOp {
   RecordOp withInputs(ValueId Function(ValueId) use) => switch (this) {
     ConstructRecord o => ConstructRecord(o.fields.map(use)),
     ProjectRecord o => ProjectRecord(use(o.record), o.index),
+  };
+
+  @override
+  Object get form => switch (this) {
+    ConstructRecord() => ConstructRecord,
+    ProjectRecord(:final index) => (ProjectRecord, index),
   };
 
   @override

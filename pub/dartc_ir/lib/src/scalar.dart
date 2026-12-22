@@ -43,6 +43,26 @@ sealed class ScalarOp() extends MirOp {
   };
 
   @override
+  Object get form => switch (this) {
+    IntLiteral(:final value) => (IntLiteral, value),
+    DoubleRound(:final direction) => (DoubleRound, direction),
+    BitCount(:final of) => (BitCount, of),
+    NumericCall(:final function) => (NumericCall, function),
+    DoubleArithmetic(:final operation) => (DoubleArithmetic, operation),
+    DoubleLess(:final orEqual) => (DoubleLess, orEqual),
+    IntShiftRight(:final signed) => (IntShiftRight, signed),
+    NullLiteral() ||
+    Uncaught() ||
+    IntToDouble() ||
+    DoubleToInt() ||
+    DoubleToSingle() ||
+    SingleToDouble() ||
+    DoubleSqrt() ||
+    IsNull() ||
+    BinaryWord() => runtimeType,
+  };
+
+  @override
   Effects get effects => .none;
 }
 
@@ -92,11 +112,7 @@ final class DoubleSqrt(final ValueId value) extends ScalarOp;
 final class IsNull(final ValueId value) extends ScalarOp;
 
 sealed class BinaryWord(final ValueId left, final ValueId right)
-    extends ScalarOp {
-  /// Which function of its operands this is. Two operations with equal ones
-  /// give the same word for the same operands.
-  Object get function => runtimeType;
-}
+    extends ScalarOp;
 
 /// The sum, wrapped to 64 bits.
 final class IntAdd(super.left, super.right) extends BinaryWord;
@@ -119,17 +135,11 @@ final class DoubleArithmetic(
   final FloatArithmetic operation,
   super.left,
   super.right,
-) extends BinaryWord {
-  @override
-  Object get function => operation;
-}
+) extends BinaryWord;
 
 /// False if an operand is a NaN.
 final class DoubleLess(super.left, super.right, {final bool orEqual = false})
-    extends BinaryWord {
-  @override
-  Object get function => (DoubleLess, orEqual);
-}
+    extends BinaryWord;
 
 final class DoubleEquals(super.left, super.right) extends BinaryWord;
 
@@ -148,10 +158,7 @@ final class IntShiftLeft(super.left, super.right) extends BinaryWord;
 /// A checked, nonnegative count. Shifting out all bits leaves copies of the
 /// sign if [signed], and otherwise zero.
 final class IntShiftRight(super.left, super.right, {final bool signed = true})
-    extends BinaryWord {
-  @override
-  Object get function => (IntShiftRight, signed);
-}
+    extends BinaryWord;
 
 final class IntLess(super.left, super.right) extends BinaryWord;
 

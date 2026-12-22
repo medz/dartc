@@ -36,6 +36,13 @@ sealed class SpanOp() extends MirOp {
   };
 
   @override
+  Object get form => switch (this) {
+    PayloadOf() || FinishText() || CopySpan() || FillSpan() => runtimeType,
+    ReadSpan o => (ReadSpan, o.bytes, o.scale, o.signed, o.constant),
+    WriteSpan o => (WriteSpan, o.bytes, o.scale),
+  };
+
+  @override
   Effects get effects => switch (this) {
     PayloadOf() || ReadSpan(constant: true) => .none,
     FinishText() => const Effects(reads: [.bytes]),

@@ -79,6 +79,18 @@ final class const CallSignature({
         resultLanes: results.length == 1 ? const [] : results,
       );
 
+  /// Equal for signatures that say the same.
+  Object get form => (
+    doubles.join(' '),
+    returnsDouble,
+    references.join(' '),
+    returnsReference,
+    indirectResult,
+    context,
+    resultLanes.map((lane) => lane.index).join(' '),
+    changes,
+  );
+
   /// Whether the call returns a record or a C aggregate, lane by lane.
   bool get returnsLanes => resultLanes.isNotEmpty;
 }

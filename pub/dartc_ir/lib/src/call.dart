@@ -20,7 +20,22 @@ sealed class FunctionOp() extends MirOp {
       o.target,
       o.arguments.map(use),
       signature: o.signature,
+      writes: o.writes,
     ),
+  };
+
+  @override
+  Object get form => switch (this) {
+    FunctionReference(:final target) => (FunctionReference, target),
+    SelectedFunction(:final targets) => (SelectedFunction, targets.join(' ')),
+    CaughtObject() || FrameRecord() || FunctionNames() => runtimeType,
+    Invoke(:final signature) => (Invoke, signature.form),
+    StaticCall(:final target, :final signature) => (
+      StaticCall,
+      target,
+      signature.form,
+    ),
+    Activate() || Suspend() => this,
   };
 
   @override
@@ -107,11 +122,17 @@ final class Activate(
 final class Suspend(final ValueId value, {final bool toOne = false})
     extends FunctionOp;
 
-/// Calls a top-level function with positional arguments.
+/// All that a call can write that was there before: each field with the index
+/// of the argument that has it, or null for any object, and [elements].
+typedef CallWrites = ({Set<(int?, int)> fields, bool elements});
+
+/// Calls a top-level function with positional arguments. It can write anything
+/// unless [writes] tells more.
 final class StaticCall(
   final Declaration target,
   Iterable<ValueId> arguments, {
   final CallSignature signature = const CallSignature(),
+  final CallWrites? writes,
 }) extends FunctionOp {
   final List<ValueId> arguments = .unmodifiable(arguments);
 }
