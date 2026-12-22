@@ -22,6 +22,7 @@ part 'src/bytes.dart';
 part 'src/cells.dart';
 part 'src/arrays.dart';
 part 'src/arguments.dart';
+part 'src/sinking.dart';
 part 'src/spaces.dart';
 part 'src/spans.dart';
 part 'src/suspension.dart';
@@ -202,7 +203,9 @@ final class _Lowering(
     ).build();
     return LirFunction(
       function.declaration,
-      _adjacentLoads(_branchesOnComparisons(_openSpaces(blocks, _fresh))),
+      _adjacentLoads(
+        _branchesOnComparisons(_openSpaces(_Sinking(blocks).build(), _fresh)),
+      ),
       signature: signature,
     );
   }

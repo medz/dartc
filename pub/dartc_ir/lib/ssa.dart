@@ -525,18 +525,7 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
       }
     }
     order = postorder.reversed.toList();
-    final rank = _rank = {for (final (i, id) in postorder.indexed) id: i};
-    BlockId commonParent(BlockId a, BlockId b) {
-      while (a != b) {
-        if (rank[a]! < rank[b]!) {
-          a = _parents[a]!;
-        } else {
-          b = _parents[b]!;
-        }
-      }
-      return a;
-    }
-
+    _rank = {for (final (i, id) in postorder.indexed) id: i};
     // Reverse postorder gives a known predecessor before every other block.
     _parents[entry] = entry;
     for (var changed = true; changed;) {
@@ -544,7 +533,7 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
       for (final block in order.skip(1)) {
         final parent = _predecessors[block]!
             .where(_parents.containsKey)
-            .reduce(commonParent);
+            .reduce(common);
         if (_parents[block] != parent) {
           _parents[block] = parent;
           changed = true;
@@ -552,6 +541,21 @@ final class Dominators<O>(Iterable<BasicBlock<O>> body) {
       }
     }
   }
+
+  /// The last block that every path to [a] and every path to [b] passes.
+  BlockId common(BlockId a, BlockId b) {
+    while (a != b) {
+      if (_rank[a]! < _rank[b]!) {
+        a = _parents[a]!;
+      } else {
+        b = _parents[b]!;
+      }
+    }
+    return a;
+  }
+
+  /// The block that every path to [block] passes last before it.
+  BlockId parent(BlockId block) => _parents[block]!;
 
   /// The blocks of each loop by its header, which every way in passes.
   late final Map<BlockId, Set<BlockId>> loops = {

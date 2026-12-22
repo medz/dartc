@@ -52,7 +52,7 @@ extension MirOptimization on MirFunction {
     final live = folded.withBlocks(pruneScalars(folded.blocks));
     final short = _joinPaths(_shareEqual(_joinPaths(live))).shortcutTransfers();
     // The thread planner measures a function of scalars alone by its calls.
-    return _sinkSums(signature.references.isEmpty ? short : _walkTails(short));
+    return signature.references.isEmpty ? short : _walkTails(short);
   }
 
   /// Turns the last of several calls to the function itself into a loop, and
