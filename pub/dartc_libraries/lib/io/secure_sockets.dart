@@ -7,8 +7,14 @@ typedef BadCertificateCallback = bool Function(
   int port,
 );
 
+/// A [Socket] whose bytes nobody else can read or change.
 abstract interface class SecureSocket._() implements Socket {
-  external static Future<SecureSocket> connect(
+  /// Connects to [host] and checks its certificate with [context].
+  ///
+  /// [onBadCertificate] decides about one that is not trusted. [keyLog] gets the
+  /// keys in the format of NSS, where the system tells them. The two sides
+  /// choose one of [supportedProtocols], of which the first is the best.
+  static Future<SecureSocket> connect(
     host,
     int port, {
     SecurityContext? context,
@@ -16,33 +22,92 @@ abstract interface class SecureSocket._() implements Socket {
     void keyLog(String line)?,
     List<String>? supportedProtocols,
     Duration? timeout,
-  });
-  external static Future<ConnectionTask<SecureSocket>> startConnect(
+  }) => RawSecureSocket.connect(
+    host,
+    port,
+    context: context,
+    onBadCertificate: onBadCertificate,
+    keyLog: keyLog,
+    supportedProtocols: supportedProtocols,
+    timeout: timeout,
+  ).then(_SecureSocket.new);
+
+  /// Like [connect], for those who may give up.
+  static Future<ConnectionTask<SecureSocket>> startConnect(
     host,
     int port, {
     SecurityContext? context,
     bool onBadCertificate(X509Certificate certificate)?,
     void keyLog(String line)?,
     List<String>? supportedProtocols,
-  });
-  external static Future<SecureSocket> secure(
+  }) async {
+    final task = await RawSecureSocket.startConnect(
+      host,
+      port,
+      context: context,
+      onBadCertificate: onBadCertificate,
+      keyLog: keyLog,
+      supportedProtocols: supportedProtocols,
+    );
+    return ConnectionTask._(task.socket.then(_SecureSocket.new), task.cancel);
+  }
+
+  /// Makes the connection of [socket] secure, as the side of the client. From
+  /// then on only the result can be used.
+  static Future<SecureSocket> secure(
     Socket socket, {
     host,
     SecurityContext? context,
     bool onBadCertificate(X509Certificate certificate)?,
     void keyLog(String line)?,
     List<String>? supportedProtocols,
-  });
-  external static Future<SecureSocket> secureServer(
+  }) async {
+    final (raw, subscription) = (socket as _Socket)._detach();
+    return _SecureSocket(
+      await RawSecureSocket.secure(
+        raw,
+        subscription: subscription,
+        host: host,
+        context: context,
+        onBadCertificate: onBadCertificate,
+        keyLog: keyLog,
+        supportedProtocols: supportedProtocols,
+      ),
+    );
+  }
+
+  /// Makes the connection of [socket] secure, as the side of the server. The
+  /// other side already sent [bufferedData].
+  static Future<SecureSocket> secureServer(
     Socket socket,
     SecurityContext? context, {
     List<int>? bufferedData,
     bool requestClientCertificate = false,
     bool requireClientCertificate = false,
     List<String>? supportedProtocols,
-  });
+  }) async {
+    final (raw, subscription) = (socket as _Socket)._detach();
+    return _SecureSocket(
+      await RawSecureSocket.secureServer(
+        raw,
+        context,
+        subscription: subscription,
+        bufferedData: bufferedData,
+        requestClientCertificate: requestClientCertificate,
+        requireClientCertificate: requireClientCertificate,
+        supportedProtocols: supportedProtocols,
+      ),
+    );
+  }
+
+  /// The certificate of the other side, or null if a client has none.
   X509Certificate? get peerCertificate;
+
+  /// The protocol that both sides chose, or null. Servers choose none on macOS,
+  /// whose library does not know how.
   String? get selectedProtocol;
+
+  /// Does nothing.
   @Deprecated('Not implemented')
   void renegotiate({
     bool useSessionCache = true,
@@ -51,8 +116,10 @@ abstract interface class SecureSocket._() implements Socket {
   });
 }
 
+/// A [RawSocket] whose bytes nobody else can read or change.
 abstract interface class RawSecureSocket() implements RawSocket {
-  external static Future<RawSecureSocket> connect(
+  /// Connects to [host] and checks its certificate with [context].
+  static Future<RawSecureSocket> connect(
     host,
     int port, {
     SecurityContext? context,
@@ -60,16 +127,56 @@ abstract interface class RawSecureSocket() implements RawSocket {
     void keyLog(String line)?,
     List<String>? supportedProtocols,
     Duration? timeout,
-  });
-  external static Future<ConnectionTask<RawSecureSocket>> startConnect(
+  }) async {
+    final task = await startConnect(
+      host,
+      port,
+      context: context,
+      onBadCertificate: onBadCertificate,
+      keyLog: keyLog,
+      supportedProtocols: supportedProtocols,
+    );
+    if (timeout == null) return task.socket;
+    final limit = Timer(timeout, task.cancel);
+    return task.socket.whenComplete(limit.cancel);
+  }
+
+  /// Like [connect], for those who may give up.
+  static Future<ConnectionTask<RawSecureSocket>> startConnect(
     host,
     int port, {
     SecurityContext? context,
     bool onBadCertificate(X509Certificate certificate)?,
     void keyLog(String line)?,
     List<String>? supportedProtocols,
-  });
-  external static Future<RawSecureSocket> secure(
+  }) async {
+    final connecting = _Connecting(host, port, null, 0, null);
+    _RawSecureSocket? secure;
+    final socket = connecting.result.then((raw) {
+      secure = _RawSecureSocket(
+        raw,
+        context,
+        _clientRequest(
+          raw,
+          host,
+          context,
+          onBadCertificate,
+          keyLog,
+          supportedProtocols,
+        ),
+        host is String ? host : null,
+      );
+      return secure!._handshake.future;
+    });
+    return ConnectionTask._(socket, () {
+      connecting.cancel();
+      secure?._giveUp();
+    });
+  }
+
+  /// Makes the connection of [socket] secure, as the side of the client. Takes
+  /// over its [subscription].
+  static Future<RawSecureSocket> secure(
     RawSocket socket, {
     StreamSubscription<RawSocketEvent>? subscription,
     host,
@@ -77,8 +184,24 @@ abstract interface class RawSecureSocket() implements RawSocket {
     bool onBadCertificate(X509Certificate certificate)?,
     void keyLog(String line)?,
     List<String>? supportedProtocols,
-  });
-  external static Future<RawSecureSocket> secureServer(
+  }) async => _RawSecureSocket(
+    socket,
+    context,
+    _clientRequest(
+      socket,
+      host ?? socket.remoteAddress,
+      context,
+      onBadCertificate,
+      keyLog,
+      supportedProtocols,
+    ),
+    host is String ? host : null,
+    subscription,
+  )._handshake.future;
+
+  /// Makes the connection of [socket] secure, as the side of the server. Takes
+  /// over its [subscription]. The other side already sent [bufferedData].
+  static Future<RawSecureSocket> secureServer(
     RawSocket socket,
     SecurityContext? context, {
     StreamSubscription<RawSocketEvent>? subscription,
@@ -86,128 +209,94 @@ abstract interface class RawSecureSocket() implements RawSocket {
     bool requestClientCertificate = false,
     bool requireClientCertificate = false,
     List<String>? supportedProtocols,
-  });
+  }) async => _RawSecureSocket(
+    socket,
+    context,
+    TlsRequest(
+      protocols: _protocolsOf(context, supportedProtocols, isServer: true),
+      requestsCertificate: requestClientCertificate,
+      requiresCertificate: requireClientCertificate,
+    ),
+    null,
+    subscription,
+    bufferedData,
+  )._handshake.future;
+
+  /// Does nothing.
   @Deprecated('Not implemented')
   void renegotiate({
     bool useSessionCache = true,
     bool requestClientCertificate = false,
     bool requireClientCertificate = false,
   });
+
+  /// The certificate of the other side, or null if a client has none.
   X509Certificate? get peerCertificate;
+
+  /// The protocol that both sides chose, or null. Servers choose none on macOS,
+  /// whose library does not know how.
   String? get selectedProtocol;
 }
 
-class SecureServerSocket._()
-    extends Stream<SecureSocket>
-    implements _ServerSocketBase<SecureSocket> {
-  external static Future<SecureServerSocket> bind(
-    address,
-    int port,
-    SecurityContext? context, {
-    int backlog = 0,
-    bool v6Only = false,
-    bool requestClientCertificate = false,
-    bool requireClientCertificate = false,
-    List<String>? supportedProtocols,
-    bool shared = false,
-  });
-  external StreamSubscription<SecureSocket> listen(
-    void onData(SecureSocket socket)?, {
-    Function? onError,
-    void onDone()?,
-    bool? cancelOnError,
-  });
-  external int get port;
-  external InternetAddress get address;
-  external Future<SecureServerSocket> close();
+TlsRequest _clientRequest(
+  RawSocket socket,
+  Object? host,
+  SecurityContext? context,
+  bool Function(X509Certificate certificate)? onBadCertificate,
+  void Function(String line)? keyLog,
+  List<String>? protocols,
+) => TlsRequest(
+  host: switch (host) {
+    final InternetAddress address => address.host,
+    final String name => name,
+    _ => throw ArgumentError.value(host, 'host'),
+  },
+  protocols: _protocolsOf(context, protocols, isServer: false),
+  acceptsAnyway: onBadCertificate == null
+      ? null
+      : (der) => onBadCertificate(_Certificate(Certificate(der))),
+  keyLog: keyLog,
+);
+
+List<String> _protocolsOf(
+  SecurityContext? context,
+  List<String>? protocols, {
+  required bool isServer,
+}) => protocols != null
+    ? _checkProtocols(protocols)
+    : (context as _SecurityContext?)?._protocols[isServer] ?? const [];
+
+/// [RFC 7301](https://www.rfc-editor.org/rfc/rfc7301#section-3.1)
+List<String> _checkProtocols(List<String> protocols) {
+  // More does not reach the other side.
+  const most = (1 << 13) - 1;
+  var size = 0;
+  for (final protocol in protocols) {
+    final length = utf8.encode(protocol).length;
+    if (length == 0 || length > 255) {
+      throw ArgumentError.value(protocol, 'protocols', 'Not 1 to 255 bytes');
+    }
+    size += 1 + length;
+  }
+  if (size > most)
+    throw ArgumentError.value(protocols, 'protocols', 'Too many');
+  return [...protocols];
 }
 
-class RawSecureServerSocket._(
-  final bool requestClientCertificate,
-  final bool requireClientCertificate,
-  final List<String>? supportedProtocols,
-) extends Stream<RawSecureSocket> {
-  external static Future<RawSecureServerSocket> bind(
-    address,
-    int port,
-    SecurityContext? context, {
-    int backlog = 0,
-    bool v6Only = false,
-    bool requestClientCertificate = false,
-    bool requireClientCertificate = false,
-    List<String>? supportedProtocols,
-    bool shared = false,
-  });
-  external StreamSubscription<RawSecureSocket> listen(
-    void onData(RawSecureSocket s)?, {
-    Function? onError,
-    void onDone()?,
-    bool? cancelOnError,
-  });
-  external int get port;
-  external InternetAddress get address;
-  external Future<RawSecureServerSocket> close();
-}
-
-abstract interface class X509Certificate._() {
-  Uint8List get der;
-  String get pem;
-  Uint8List get sha1;
-  String get subject;
-  String get issuer;
-  DateTime get startValidity;
-  DateTime get endValidity;
-}
-
-/// A secure connection failed.
-class const TlsException._(
-  final String type,
-  final String message,
-  final OSError? osError,
-) implements IOException {
-  const new([String message = '', OSError? osError])
-    : this._('TlsException', message, osError);
+final class _SecureSocket(RawSecureSocket super.raw)
+    extends _Socket
+    implements SecureSocket {
+  RawSecureSocket get _secure => _raw as RawSecureSocket;
 
   @override
-  String toString() =>
-      _describe(type, message, null) + (osError == null ? '' : ' ($osError)');
-}
-
-/// The two sides did not agree on a secure connection.
-class const HandshakeException([String message = '', OSError? osError])
-    extends TlsException {
-  this : super._('HandshakeException', message, osError);
-}
-
-/// The certificate of the other side is not trusted.
-class const CertificateException([String message = '', OSError? osError])
-    extends TlsException {
-  this : super._('CertificateException', message, osError);
-}
-
-/// A version of TLS.
-class const TlsProtocolVersion._(final String _name) {
-  static const tls1_2 = TlsProtocolVersion._('TLS 1.2');
-  static const tls1_3 = TlsProtocolVersion._('TLS 1.3');
+  X509Certificate? get peerCertificate => _secure.peerCertificate;
+  @override
+  String? get selectedProtocol => _secure.selectedProtocol;
 
   @override
-  String toString() => _name;
-}
-
-abstract final class SecurityContext {
-  external factory({bool withTrustedRoots = false});
-  external static SecurityContext get defaultContext;
-  void usePrivateKey(String file, {String? password});
-  void usePrivateKeyBytes(List<int> keyBytes, {String? password});
-  void setTrustedCertificates(String file, {String? password});
-  void setTrustedCertificatesBytes(List<int> certBytes, {String? password});
-  void useCertificateChain(String file, {String? password});
-  void useCertificateChainBytes(List<int> chainBytes, {String? password});
-  void setClientAuthorities(String file, {String? password});
-  void setClientAuthoritiesBytes(List<int> authCertBytes, {String? password});
-  @deprecated
-  external static bool get alpnSupported;
-  void setAlpnProtocols(List<String> protocols, bool isServer);
-  abstract bool allowLegacyUnsafeRenegotiation;
-  abstract TlsProtocolVersion minimumTlsProtocolVersion;
+  void renegotiate({
+    bool useSessionCache = true,
+    bool requestClientCertificate = false,
+    bool requireClientCertificate = false,
+  }) {}
 }

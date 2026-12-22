@@ -1,7 +1,7 @@
 part of 'io.dart';
 
 /// The bytes of a raw socket as a stream and a sink.
-final class _Socket._(final RawSocket _raw, final _SocketWriter _writer)
+base class _Socket._(final RawSocket _raw, final _SocketWriter _writer)
     extends _IOSink
     with Stream<Uint8List>
     implements Socket {
@@ -10,8 +10,8 @@ final class _Socket._(final RawSocket _raw, final _SocketWriter _writer)
   this : super(_writer, utf8) {
     _raw
       ..readEventsEnabled = false
-      ..writeEventsEnabled = false
-      ..listen(_handle, onError: _failed, onDone: _ended);
+      ..writeEventsEnabled = false;
+    _subscription = _raw.listen(_handle, onError: _failed, onDone: _ended);
   }
 
   late final _bytes = StreamController<Uint8List>(
@@ -23,6 +23,8 @@ final class _Socket._(final RawSocket _raw, final _SocketWriter _writer)
     },
     sync: true,
   );
+
+  late final StreamSubscription<RawSocketEvent> _subscription;
 
   /// Whether the socket was destroyed or belongs to somebody else.
   var _isOver = false;
@@ -53,6 +55,16 @@ final class _Socket._(final RawSocket _raw, final _SocketWriter _writer)
     _isOver = true;
     if (!_bytes.isClosed) _bytes.close();
     _writer._fail(const SocketException.closed(), StackTrace.current);
+  }
+
+  /// Gives the raw socket and its events to somebody else, for whom this one
+  /// is destroyed.
+  (RawSocket, StreamSubscription<RawSocketEvent>) _detach() {
+    _checkOpen();
+    _isOver = true;
+    _bytes.close();
+    if (!_done.isCompleted) _done.complete();
+    return (_raw, _subscription);
   }
 
   void _checkOpen() {

@@ -194,10 +194,7 @@ final class _RawDatagramSocket(super.file)
   Datagram? receive() {
     if (_isClosed) return null;
     final (length, from) = receiveDatagram(_file, _block);
-    if (_isTold) {
-      _isTold = false;
-      _update();
-    }
+    _wasRead();
     if (length < 0 || from == null) return null;
     return Datagram(_listOf(_block, length), _Address(from), from.port);
   }

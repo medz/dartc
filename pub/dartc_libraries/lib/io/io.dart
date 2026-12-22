@@ -8,9 +8,11 @@ import 'dart:typed_data';
 
 import 'package:dartc_libraries/bytes.dart';
 import 'package:dartc_libraries/compression/compression.dart';
+import 'package:dartc_libraries/digests.dart' as digests;
 import 'package:dartc_libraries/event_loop.dart';
 import 'package:dartc_libraries/primitives.dart' hide isMacOS;
 import 'package:dartc_libraries/system/c_string.dart';
+import 'package:dartc_libraries/tls/tls.dart';
 import 'package:dartc_libraries/system/poller.dart';
 import 'package:dartc_libraries/system/system.dart' hide sleep;
 import 'package:dartc_libraries/system/system.dart'
@@ -41,7 +43,10 @@ part 'pipe.dart';
 part 'platform.dart';
 part 'process.dart';
 part 'random_access.dart';
+part 'raw_secure_socket.dart';
+part 'secure_server_sockets.dart';
 part 'secure_sockets.dart';
+part 'security_context.dart';
 part 'signal.dart';
 part 'sink.dart';
 part 'server_sockets.dart';

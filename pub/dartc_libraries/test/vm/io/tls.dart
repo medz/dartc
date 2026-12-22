@@ -1,0 +1,534 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dartc_libraries/digests.dart';
+import 'package:dartc_libraries/tls/tls.dart';
+
+/// What the documentation comments of dart:io say about secure connections,
+/// against the program `openssl` too.
+Future<void> main() async {
+  digests();
+  final home = Directory.systemTemp.createTempSync();
+  try {
+    final files = Files(home.path);
+    await conversation(files);
+    await formats(files);
+    await rejection(files);
+    await protocols(files);
+    await upgrade(files);
+    await clientCertificates(files);
+    await otherSides(files);
+    await large(files);
+    otherLibrary(files);
+  } finally {
+    home.deleteSync(recursive: true);
+  }
+  exitCode = 0;
+}
+
+void digests() {
+  String hex(List<int> bytes) =>
+      [for (final byte in bytes) byte.toRadixString(16).padLeft(2, '0')].join();
+  // The examples of the two documents.
+  assert(hex(md5(const [])) == 'd41d8cd98f00b204e9800998ecf8427e');
+  assert(hex(md5(utf8.encode('abc'))) == '900150983cd24fb0d6963f7d28e17f72');
+  assert(
+    hex(sha1(utf8.encode('abc'))) == 'a9993e364706816aba3e25717850c26c9cd0d89d',
+  );
+  assert(
+    hex(
+          sha1(
+            utf8.encode(
+              'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq',
+            ),
+          ),
+        ) ==
+        '84983e441c3bd26ebaae4aa1f95129e5e54670f1',
+  );
+}
+
+/// Certificates of an authority for this system.
+final class Files(final String home) {
+  this {
+    File('$home/names').writeAsStringSync(
+      'subjectAltName=DNS:localhost,IP:127.0.0.1\n'
+      'extendedKeyUsage=serverAuth,clientAuth\n',
+    );
+    run(
+      'req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 9 '
+      '-subj /CN=Authority',
+    );
+    run(
+      'req -newkey rsa:2048 -nodes -keyout rsa.key -out rsa.csr '
+      '-subj /C=DE/O=Test/CN=localhost',
+    );
+    sign('rsa');
+    run('ecparam -name prime256v1 -genkey -noout -out ec.key');
+    run('req -new -key ec.key -out ec.csr -subj /CN=localhost');
+    sign('ec');
+    run(
+      'pkcs8 -topk8 -v2 aes-256-cbc -in rsa.key -out secret.key '
+      '-passout pass:secret',
+    );
+    run(
+      'pkcs12 -export -in rsa.pem -inkey rsa.key -certfile ca.pem '
+      '-out rsa.p12 -passout pass:secret',
+    );
+  }
+
+  void run(String arguments) {
+    final result = Process.runSync(
+      'openssl',
+      arguments.split(' '),
+      workingDirectory: home,
+    );
+    assert(result.exitCode == 0, '$arguments: ${result.stderr}');
+  }
+
+  void sign(String name) => run(
+    'x509 -req -in $name.csr -CA ca.pem -CAkey ca.key -CAcreateserial '
+    '-days 9 -extfile names -out $name.pem',
+  );
+
+  SecurityContext server([String name = 'rsa']) => SecurityContext()
+    ..useCertificateChain('$home/$name.pem')
+    ..usePrivateKey('$home/$name.key');
+
+  SecurityContext get client =>
+      SecurityContext()..setTrustedCertificates('$home/ca.pem');
+}
+
+Future<bool> fails<T>(FutureOr<Object?> Function() body) async {
+  try {
+    await body();
+  } on Object catch (error) {
+    return error is T;
+  }
+  return false;
+}
+
+/// Connects to a server that sends back what it gets, and checks that it does.
+Future<SecureSocket> echo(
+  SecurityContext server,
+  SecurityContext client, {
+  Object host = 'localhost',
+}) async {
+  final listening = await SecureServerSocket.bind('127.0.0.1', 0, server);
+  listening.listen(
+    (socket) => socket.addStream(socket).then((_) => socket.close()),
+    onError: (Object _) {},
+  );
+  try {
+    final socket = await SecureSocket.connect(
+      host,
+      listening.port,
+      context: client,
+    );
+    socket.write('hello');
+    await socket.flush();
+    socket.write(' there');
+    unawaited(socket.close());
+    assert(await utf8.decodeStream(socket) == 'hello there');
+    await socket.done;
+    return socket;
+  } finally {
+    await listening.close();
+  }
+}
+
+Future<void> conversation(Files files) async {
+  for (final name in ['rsa', 'ec']) {
+    final server = files.server(name);
+    await echo(server, files.client);
+    final socket = await echo(
+      server,
+      files.client,
+      host: InternetAddress.loopbackIPv4,
+    );
+    final certificate = socket.peerCertificate!;
+    if (name == 'rsa') {
+      assert(certificate.subject == '/C=DE/O=Test/CN=localhost');
+      assert(certificate.issuer == '/CN=Authority');
+    }
+    final now = DateTime.now();
+    assert(!certificate.startValidity.isAfter(now));
+    assert(certificate.endValidity.difference(now).inDays == 8);
+    final pem = File('${files.home}/$name.pem').readAsStringSync();
+    assert(certificate.pem == pem);
+    assert('${certificate.sha1}' == '${sha1(certificate.der)}');
+  }
+}
+
+Future<void> formats(Files files) async {
+  final secret = SecurityContext()
+    ..useCertificateChain('${files.home}/rsa.pem')
+    ..usePrivateKey('${files.home}/secret.key', password: 'secret');
+  await echo(secret, files.client);
+  final bundle = SecurityContext()
+    ..useCertificateChain('${files.home}/rsa.p12', password: 'secret')
+    ..usePrivateKey('${files.home}/rsa.p12', password: 'secret');
+  await echo(bundle, files.client);
+  for (final wrong in <void Function(SecurityContext)>[
+    (c) => c.usePrivateKey('${files.home}/secret.key', password: 'other'),
+    (c) => c.usePrivateKey('${files.home}/rsa.p12', password: 'other'),
+    (c) => c.usePrivateKey('${files.home}/rsa.pem'),
+    (c) => c.useCertificateChainBytes(const [1, 2, 3]),
+    (c) => c.setTrustedCertificates('${files.home}/rsa.key'),
+  ]) {
+    assert(await fails<TlsException>(() => wrong(SecurityContext())));
+  }
+  // The key of another certificate.
+  final mixed = SecurityContext()
+    ..useCertificateChain('${files.home}/rsa.pem')
+    ..usePrivateKey('${files.home}/ec.key');
+  assert(await fails<IOException>(() => echo(mixed, files.client)));
+}
+
+Future<void> rejection(Files files) async {
+  final server = files.server();
+  assert(
+    await fails<CertificateException>(() => echo(server, SecurityContext())),
+  );
+  assert(
+    await fails<CertificateException>(
+      () => echo(server, SecurityContext.defaultContext),
+    ),
+  );
+  final listening = await SecureServerSocket.bind('127.0.0.1', 0, server);
+  final failures = <Object>[];
+  final accepted = <SecureSocket>[];
+  listening.listen(accepted.add, onError: failures.add);
+
+  // The certificate is right, but for another name.
+  final raw = await Socket.connect('127.0.0.1', listening.port);
+  assert(
+    await fails<CertificateException>(
+      () =>
+          SecureSocket.secure(raw, host: 'example.com', context: files.client),
+    ),
+  );
+  // The program decides about what is not trusted.
+  for (final accepts in [true, false]) {
+    X509Certificate? asked;
+    final connecting = SecureSocket.connect(
+      '127.0.0.1',
+      listening.port,
+      context: SecurityContext(),
+      onBadCertificate: (certificate) {
+        asked = certificate;
+        return accepts;
+      },
+    );
+    if (accepts) {
+      (await connecting).destroy();
+    } else {
+      assert(await fails<CertificateException>(() => connecting));
+    }
+    assert(asked!.subject.endsWith('/CN=localhost'));
+  }
+  // Somebody who does not know the protocol.
+  final plain = await Socket.connect('127.0.0.1', listening.port);
+  plain.write('GET / HTTP/1.0\r\n\r\n');
+  await plain.drain<void>();
+  plain.destroy();
+  assert(failures.whereType<HandshakeException>().isNotEmpty);
+  await listening.close();
+
+  final silent = await ServerSocket.bind('127.0.0.1', 0);
+  silent.listen((socket) => socket.destroy());
+  assert(
+    await fails<IOException>(
+      () => SecureSocket.connect('127.0.0.1', silent.port),
+    ),
+  );
+  await silent.close();
+}
+
+Future<void> protocols(Files files) async {
+  for (final (offered, expected) in [
+    (['h2', 'http/1.1'], 'http/1.1'),
+    (['other'], null),
+    (null, null),
+  ]) {
+    final listening = await SecureServerSocket.bind(
+      '127.0.0.1',
+      0,
+      files.server(),
+      supportedProtocols: ['http/1.1', 'h3'],
+    );
+    final accepted = listening.first;
+    final socket = await SecureSocket.connect(
+      'localhost',
+      listening.port,
+      context: files.client,
+      supportedProtocols: offered,
+    );
+    final other = await accepted;
+    // Servers of macOS choose none.
+    final chosen = Platform.isMacOS ? null : expected;
+    assert(socket.selectedProtocol == chosen);
+    assert(other.selectedProtocol == chosen);
+    assert(other.peerCertificate == null);
+    socket.destroy();
+    other.destroy();
+  }
+}
+
+/// A connection becomes secure after some words.
+Future<void> upgrade(Files files) async {
+  final listening = await ServerSocket.bind('127.0.0.1', 0);
+  final server = listening.first.then((socket) async {
+    final first = Completer<Uint8List>();
+    late final StreamSubscription<Uint8List> words;
+    words = socket.listen((data) {
+      words.pause();
+      first.complete(data);
+    });
+    assert(utf8.decode(await first.future) == 'START');
+    socket.write('OK');
+    await socket.flush();
+    final secure = await SecureSocket.secureServer(socket, files.server());
+    assert(
+      await fails<SocketException>(() => socket.setOption(.tcpNoDelay, true)),
+    );
+    secure.write('secret');
+    await secure.close();
+    await secure.drain<void>();
+  });
+  final socket = await Socket.connect('localhost', listening.port);
+  socket.write('START');
+  final answer = Completer<Uint8List>();
+  late final StreamSubscription<Uint8List> words;
+  words = socket.listen((data) {
+    words.pause();
+    answer.complete(data);
+  });
+  assert(utf8.decode(await answer.future) == 'OK');
+  final secure = await SecureSocket.secure(socket, context: files.client);
+  assert(secure.remoteAddress.host == 'localhost');
+  assert(await utf8.decodeStream(secure) == 'secret');
+  await secure.close();
+  await server;
+}
+
+Future<void> clientCertificates(Files files) async {
+  final server = files.server()
+    ..setTrustedCertificates('${files.home}/ca.pem')
+    ..setClientAuthorities('${files.home}/ca.pem');
+  final withCertificate = files.server('ec')
+    ..setTrustedCertificates('${files.home}/ca.pem');
+  for (final (client, requires) in [
+    (withCertificate, true),
+    (files.client, false),
+    (files.client, true),
+  ]) {
+    final listening = await SecureServerSocket.bind(
+      '127.0.0.1',
+      0,
+      server,
+      requestClientCertificate: true,
+      requireClientCertificate: requires,
+    );
+    final accepted = listening.first;
+    final fits = !requires || identical(client, withCertificate);
+    if (!fits) accepted.ignore();
+    // Whether the client still notices depends on the version of TLS.
+    final socket = await SecureSocket.connect(
+      'localhost',
+      listening.port,
+      context: client,
+    ).then<SecureSocket?>((socket) => socket, onError: (Object _) => null);
+    if (fits) {
+      final other = await accepted;
+      final subject = other.peerCertificate?.subject;
+      assert(
+        subject ==
+            (identical(client, withCertificate) ? '/CN=localhost' : null),
+      );
+      other.destroy();
+    } else {
+      assert(await fails<TlsException>(() => accepted));
+    }
+    socket?.destroy();
+  }
+}
+
+/// The program `openssl` as the other side.
+Future<void> otherSides(Files files) async {
+  final free = await ServerSocket.bind('127.0.0.1', 0);
+  final port = free.port;
+  await free.close();
+  final server = await Process.start('openssl', [
+    's_server',
+    ...['-accept', '$port', '-cert', 'rsa.pem', '-key', 'rsa.key'],
+    ...['-alpn', 'http/1.1,h3', '-quiet'],
+  ], workingDirectory: files.home);
+  SecureSocket? socket;
+  while (socket == null) {
+    try {
+      socket = await SecureSocket.connect(
+        'localhost',
+        port,
+        context: files.client,
+        supportedProtocols: ['h2', 'http/1.1'],
+      );
+    } on SocketException {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+  assert(socket.selectedProtocol == 'http/1.1');
+  socket.writeln('from us');
+  await socket.flush();
+  final heard = server.stdout.transform(utf8.decoder).join();
+  server.stdin.writeln('from openssl');
+  await server.stdin.flush();
+  assert(utf8.decode(await socket.first) == 'from openssl\n');
+  socket.destroy();
+  server.kill();
+  assert(await heard == 'from us\n');
+
+  final listening = await SecureServerSocket.bind(
+    '127.0.0.1',
+    0,
+    files.server(),
+  );
+  final accepted = listening.first;
+  final client = await Process.start('openssl', [
+    's_client',
+    ...['-connect', '127.0.0.1:${listening.port}', '-CAfile', 'ca.pem'],
+    '-quiet',
+  ], workingDirectory: files.home);
+  final other = await accepted;
+  client.stdin.writeln('question');
+  await client.stdin.flush();
+  other.write('answer');
+  final question = await other.first;
+  assert(utf8.decode(question) == 'question\n');
+  await other.close();
+  assert((await utf8.decodeStream(client.stdout)).endsWith('answer'));
+  client.kill();
+  other.destroy();
+}
+
+/// More than a record and the system hold, both ways at once.
+Future<void> large(Files files) async {
+  final listening = await SecureServerSocket.bind(
+    '127.0.0.1',
+    0,
+    files.server(),
+  );
+  listening.listen(
+    (socket) => socket.addStream(socket).then((_) => socket.close()),
+  );
+  final socket = await SecureSocket.connect(
+    'localhost',
+    listening.port,
+    context: files.client,
+  );
+  final data = Uint8List(2000000);
+  for (var i = 0; i < data.length; i++) {
+    data[i] = i * 7 ^ i >> 9;
+  }
+  socket.add(data);
+  unawaited(socket.close());
+  var at = 0;
+  await for (final part in socket) {
+    for (final byte in part) {
+      assert(byte == data[at++]);
+    }
+  }
+  assert(at == data.length);
+  await listening.close();
+}
+
+/// The library of Linux talks to that of this system, without a network.
+void otherLibrary(Files files) {
+  const places = ['/opt/homebrew/lib', '/usr/local/lib'];
+  final place = places
+      .where((path) => File('$path/libssl.dylib').existsSync())
+      .firstOrNull;
+  if (place == null) return;
+  final other = OpenSsl(
+    ssl: '$place/libssl.dylib',
+    crypto: '$place/libcrypto.dylib',
+  );
+  Uint8List read(String name) =>
+      PemPart.parse(File('${files.home}/$name').readAsStringSync()).first.data;
+  final (chain, key) = other.readBundle(
+    File('${files.home}/rsa.p12').readAsBytesSync(),
+    'secret',
+  );
+  assert(chain.length == 2);
+  final secret = PemPart.parse(
+    File('${files.home}/secret.key').readAsStringSync(),
+  ).single;
+  assert('${other.decryptKey(secret, 'secret')}' == '$key');
+  final pairs = [
+    (other, other),
+    (other, TlsLibrary.instance),
+    (TlsLibrary.instance, other),
+  ];
+  for (final (client, server) in pairs) {
+    for (final host in ['localhost', '127.0.0.1', 'example.com']) {
+      // An identity belongs to one library.
+      TlsIdentity trusting() => TlsIdentity(trusted: [read('ca.pem')]);
+      final keys = <String>[];
+      final left = client.connect(
+        trusting(),
+        TlsRequest(
+          host: host,
+          protocols: ['a', 'b'],
+          keyLog: identical(client, other) ? keys.add : null,
+        ),
+      );
+      final right = server.connect(
+        TlsIdentity(chain: chain, key: key),
+        const TlsRequest(protocols: ['b', 'a']),
+      );
+      try {
+        talk(left, right);
+        assert(host != 'example.com');
+        final chosen = identical(server, other) ? 'b' : null;
+        assert(left.protocol == chosen && right.protocol == chosen);
+        assert('${left.certificate}' == '${chain.first}');
+        if (identical(client, other)) assert(keys.isNotEmpty);
+      } on TlsFailure catch (failure) {
+        assert(host == 'example.com' && failure.isDistrust);
+      }
+      left.close();
+      right.close();
+    }
+  }
+}
+
+void talk(TlsSession left, TlsSession right) {
+  void move(TlsSession from, TlsSession to) {
+    for (var data = from.takeOutput(); data != null; data = from.takeOutput()) {
+      // One byte alone at the start.
+      to
+        ..receive(Uint8List.sublistView(data, 0, 1))
+        ..receive(Uint8List.sublistView(data, 1));
+    }
+  }
+
+  var isDone = false;
+  while (!isDone) {
+    final isLeftDone = left.shakeHands();
+    move(left, right);
+    isDone = right.shakeHands() && isLeftDone;
+    move(right, left);
+  }
+  left.write(utf8.encode('question'));
+  move(left, right);
+  assert(utf8.decode(right.read(100)!) == 'question');
+  assert(right.read(100)!.isEmpty);
+  right
+    ..write(utf8.encode('answer'))
+    ..end();
+  move(right, left);
+  assert(utf8.decode(left.read(100)!) == 'answer');
+  left.receiveEnd();
+  assert(left.read(100) == null);
+}

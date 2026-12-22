@@ -1,15 +1,7 @@
 part of 'io.dart';
 
-/// A socket that tells about its events.
-abstract base class _EventSocket(int file) extends Stream<RawSocketEvent> {
-  this {
-    _watcher = _SocketWatcher(file, this);
-  }
-
-  late final _SocketWatcher _watcher;
-
-  int get _file => _watcher.file;
-
+/// The events of a socket for one listener.
+abstract base class _SocketEvents() extends Stream<RawSocketEvent> {
   late final _events = StreamController<RawSocketEvent>(
     onListen: _update,
     onPause: _update,
@@ -26,6 +18,7 @@ abstract base class _EventSocket(int file) extends Stream<RawSocketEvent> {
   var _isTold = false;
 
   var _isReadOver = false;
+  var _isWriteOver = false;
   var _isClosed = false;
 
   bool get readEventsEnabled => _wantsReads;
@@ -54,13 +47,14 @@ abstract base class _EventSocket(int file) extends Stream<RawSocketEvent> {
     cancelOnError: cancelOnError,
   );
 
-  void _update() {
-    final listens = !_isClosed && _events.hasListener && !_events.isPaused;
-    _watcher.watch(
-      forReading: listens && _wantsReads && !_isTold && !_isReadOver,
-      forWriting: listens && _wantsWrites,
-    );
-  }
+  bool get _listens => !_isClosed && _events.hasListener && !_events.isPaused;
+
+  /// Whether the listener is to be told about something to read.
+  bool get _awaitsRead => _listens && _wantsReads && !_isTold && !_isReadOver;
+  bool get _awaitsWrite => _listens && _wantsWrites;
+
+  /// Waits for what the listener wants from now on.
+  void _update();
 
   void _onReadable() {
     _isTold = true;
@@ -74,12 +68,24 @@ abstract base class _EventSocket(int file) extends Stream<RawSocketEvent> {
     _update();
   }
 
+  void _wasRead() {
+    if (!_isTold) return;
+    _isTold = false;
+    _update();
+  }
+
+  /// The other side sends no more.
+  void _endReads() {
+    _isReadOver = true;
+    _events.add(RawSocketEvent.readClosed);
+    _isWriteOver ? _end() : _update();
+  }
+
   /// Closes the socket. The stream then ends, after [error] if there is one.
-  void _end([SocketException? error]) {
+  void _end([Object? error]) {
     if (_isClosed) return;
     _isClosed = true;
-    _watcher.unwatch();
-    closeFile(_file);
+    _release();
     // Not from within the call that closes it.
     scheduleMicrotask(() {
       if (error != null) _events.addError(error);
@@ -87,6 +93,36 @@ abstract base class _EventSocket(int file) extends Stream<RawSocketEvent> {
         ..add(RawSocketEvent.closed)
         ..close();
     });
+  }
+
+  /// Gives back what belongs to the socket.
+  void _release();
+}
+
+/// The end of what a write takes of [buffer].
+int _checkPart(List<int> buffer, int offset, int? count) {
+  final end = offset + (count ?? buffer.length - offset);
+  return RangeError.checkValidRange(offset, end, buffer.length);
+}
+
+/// A socket of the system.
+abstract base class _EventSocket(int file) extends _SocketEvents {
+  this {
+    _watcher = _SocketWatcher(file, this);
+  }
+
+  late final _SocketWatcher _watcher;
+
+  int get _file => _watcher.file;
+
+  @override
+  void _update() =>
+      _watcher.watch(forReading: _awaitsRead, forWriting: _awaitsWrite);
+
+  @override
+  void _release() {
+    _watcher.unwatch();
+    closeFile(_file);
   }
 
   SocketException _socketFailure(int code, String message) => SocketException(
@@ -143,16 +179,12 @@ final class _RawSocket(
   /// The address that was connected to, with the name that was looked up.
   final InternetAddress? _remote,
 ]) extends _EventSocket implements RawSocket {
-  var _isWriteOver = false;
-
   @override
   void _onReadable() {
     final end = isAtEnd(_file);
     if (end == 0) return super._onReadable();
     if (end < 0) return _end(_socketFailure(-end, 'Cannot read socket'));
-    _isReadOver = true;
-    _events.add(RawSocketEvent.readClosed);
-    _isWriteOver ? _end() : _update();
+    _endReads();
   }
 
   @override
@@ -166,12 +198,6 @@ final class _RawSocket(
     final (bytes, result) = _readBlock(_file, len ?? _blockSize);
     _wasRead();
     return result <= 0 ? null : bytes;
-  }
-
-  void _wasRead() {
-    if (!_isTold) return;
-    _isTold = false;
-    _update();
   }
 
   @override
@@ -195,11 +221,6 @@ final class _RawSocket(
     if (_isClosed || _isWriteOver || end == offset) return 0;
     final (bytes, start) = _memoryOf(_bytesFrom(buffer, offset, end));
     return _written(writeSocket(_file, bytes, start, end - offset));
-  }
-
-  static int _checkPart(List<int> buffer, int offset, int? count) {
-    final end = offset + (count ?? buffer.length - offset);
-    return RangeError.checkValidRange(offset, end, buffer.length);
   }
 
   int _written(int result) {

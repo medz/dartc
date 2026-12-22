@@ -1,0 +1,299 @@
+part of 'io.dart';
+
+/// Moves the bytes between a raw socket and the library for TLS.
+final class _RawSecureSocket(
+  final RawSocket _raw,
+  SecurityContext? context,
+  TlsRequest request, [
+
+  /// The name that the other side was asked for by.
+  final String? _host,
+  StreamSubscription<RawSocketEvent>? subscription,
+  List<int>? early,
+]) extends _SocketEvents implements RawSecureSocket {
+  this {
+    if (subscription != null && subscription.isPaused) {
+      throw ArgumentError.value(subscription, 'subscription', 'Is paused');
+    }
+    final used =
+        (context ?? SecurityContext.defaultContext) as _SecurityContext;
+    try {
+      _session = TlsLibrary.instance.connect(used._identity, request);
+    } on TlsFailure catch (failure) {
+      _raw.close();
+      throw TlsException._of(failure);
+    }
+    if (early != null) _session.receive(_bytesFrom(early, 0, early.length));
+    final events = subscription ?? _raw.listen(null);
+    events
+      ..onData(_handle)
+      ..onError((Object error) => _fail(error))
+      ..onDone(() => _fail(const SocketException.closed()));
+    _raw
+      ..readEventsEnabled = true
+      ..writeEventsEnabled = false;
+    // Whoever asked still has to get the future.
+    scheduleMicrotask(_advance);
+  }
+
+  late final TlsSession _session;
+
+  /// Completes with this once both sides agree.
+  final _handshake = Completer<RawSecureSocket>();
+
+  bool get _isConnected => _handshake.isCompleted;
+
+  /// What was encrypted, of which the raw socket took the first [_sent] bytes.
+  Uint8List _output = Uint8List(0);
+  var _sent = 0;
+
+  /// What was decrypted and not read yet.
+  Uint8List _input = Uint8List(0);
+
+  /// Whether the raw socket gives nothing more.
+  var _isInputOver = false;
+
+  void _handle(RawSocketEvent event) {
+    if (_isClosed) return;
+    switch (event) {
+      case .read:
+        if (_raw.read() case final bytes?) _session.receive(bytes);
+        _advance();
+      case .readClosed:
+        _isInputOver = true;
+        _session.receiveEnd();
+        _advance();
+      case .write:
+        _flush();
+        _tell();
+      case .closed:
+        break;
+    }
+  }
+
+  void _fail(Object error) {
+    if (_isClosed) return;
+    if (_isConnected) return _end(error);
+    _isClosed = true;
+    _release();
+    _handshake.completeError(error);
+  }
+
+  void _giveUp() =>
+      _fail(const SocketException('Connection attempt cancelled'));
+
+  /// Goes on with what came.
+  void _advance() {
+    if (_isClosed) return;
+    try {
+      if (!_isConnected) {
+        final isDone = _session.shakeHands();
+        _flush();
+        if (!isDone) {
+          if (_isInputOver) {
+            throw const TlsFailure('Connection ended during the handshake');
+          }
+          return;
+        }
+        _handshake.complete(this);
+      }
+      _decrypt();
+    } on TlsFailure catch (failure) {
+      // The other side is told why.
+      _flush();
+      return _fail(
+        _isConnected
+            ? TlsException._of(failure)
+            : TlsException._handshake(failure),
+      );
+    }
+    _tell();
+  }
+
+  /// Gets the next part unless one is waiting.
+  void _decrypt() {
+    if (_input.isNotEmpty || _isAtEnd || _isClosed) return;
+    // Most records have no more.
+    const most = 16384;
+    final bytes = _session.read(most);
+    // An answer that the protocol itself asks for.
+    _flush();
+    if (bytes == null) {
+      _isAtEnd = true;
+    } else {
+      _input = bytes;
+    }
+  }
+
+  /// Whether the other side said that it sends no more.
+  var _isAtEnd = false;
+
+  /// Tells the listener what it waits for.
+  void _tell() {
+    if (_awaitsRead) {
+      if (_input.isNotEmpty) {
+        _onReadable();
+      } else if (_isAtEnd) {
+        _endReads();
+      }
+    }
+    if (_awaitsWrite && _sent == _output.length) _onWritable();
+  }
+
+  @override
+  void _update() {
+    if (!_isConnected || _isClosed) return;
+    _raw.readEventsEnabled = _wantsReads && _input.isEmpty && !_isAtEnd;
+    if (_awaitsRead && (_input.isNotEmpty || _isAtEnd) ||
+        _awaitsWrite && _sent == _output.length) {
+      _tellLater();
+    }
+  }
+
+  var _isTelling = false;
+
+  /// Not from within a call of the listener.
+  void _tellLater() {
+    if (_isTelling) return;
+    _isTelling = true;
+    scheduleMicrotask(() {
+      _isTelling = false;
+      if (!_isClosed) _tell();
+    });
+  }
+
+  /// Sends what the library wrote.
+  void _flush() {
+    while (true) {
+      if (_sent == _output.length) {
+        final next = _session.takeOutput();
+        if (next == null) break;
+        _output = next;
+        _sent = 0;
+      }
+      _sent += _raw.write(_output, _sent);
+      if (_sent < _output.length) {
+        _raw.writeEventsEnabled = true;
+        return;
+      }
+    }
+    if (!_isEnding || _isWriteOver) return;
+    _isWriteOver = true;
+    _raw.shutdown(.send);
+    if (_isReadOver) _end();
+  }
+
+  /// Whether nothing can be written any more, though the raw socket may not have
+  /// taken all yet.
+  var _isEnding = false;
+
+  @override
+  int available() => _input.length;
+
+  @override
+  Uint8List? read([int? len]) {
+    if (len != null && len < 0) throw ArgumentError.value(len, 'len');
+    if (_isClosed || _isReadOver || _input.isEmpty || len == 0) return null;
+    final input = _input;
+    final end = min(len ?? input.length, input.length);
+    _input = Uint8List.sublistView(input, end);
+    try {
+      _decrypt();
+    } on TlsFailure catch (failure) {
+      _fail(TlsException._of(failure));
+    }
+    _wasRead();
+    return Uint8List.sublistView(input, 0, end);
+  }
+
+  @override
+  int write(List<int> buffer, [int offset = 0, int? count]) {
+    final end = _checkPart(buffer, offset, count);
+    if (_isClosed || _isEnding || end == offset) return 0;
+    // Nothing more until the raw socket took what is encrypted.
+    if (_sent < _output.length) return 0;
+    const most = 65536;
+    final stop = min(end, offset + most);
+    try {
+      _session.write(_bytesFrom(buffer, offset, stop));
+    } on TlsFailure catch (failure) {
+      _fail(TlsException._of(failure));
+      return 0;
+    }
+    _flush();
+    return stop - offset;
+  }
+
+  @override
+  void shutdown(SocketDirection direction) {
+    if (_isClosed) return;
+    if (direction != .receive && !_isEnding) {
+      _isEnding = true;
+      _session.end();
+      _flush();
+    }
+    if (direction == .both) return _end();
+    if (direction == .receive) _isAtEnd = true;
+    _update();
+  }
+
+  @override
+  Future<RawSocket> close() async {
+    shutdown(.both);
+    return this;
+  }
+
+  @override
+  void _release() {
+    _session.close();
+    // What the system did not take yet still has to go out.
+    _raw.close();
+  }
+
+  @override
+  SocketMessage readMessage([int? count]) =>
+      throw UnsupportedError('A secure socket has no messages');
+
+  @override
+  int sendMessage(
+    List<SocketControlMessage> controlMessages,
+    List<int> data, [
+    int offset = 0,
+    int? count,
+  ]) => throw UnsupportedError('A secure socket has no messages');
+
+  @override
+  int get port => _raw.port;
+  @override
+  int get remotePort => _raw.remotePort;
+  @override
+  InternetAddress get address => _raw.address;
+
+  @override
+  InternetAddress get remoteAddress => switch (_host) {
+    null => _raw.remoteAddress,
+    final host => _Address((_raw.remoteAddress as _Address)._address, host),
+  };
+
+  @override
+  bool setOption(SocketOption option, bool enabled) =>
+      _raw.setOption(option, enabled);
+  @override
+  Uint8List getRawOption(RawSocketOption option) => _raw.getRawOption(option);
+  @override
+  void setRawOption(RawSocketOption option) => _raw.setRawOption(option);
+
+  @override
+  late final X509Certificate? peerCertificate = _Certificate._of(
+    _session.certificate,
+  );
+  @override
+  late final String? selectedProtocol = _session.protocol;
+
+  @override
+  void renegotiate({
+    bool useSessionCache = true,
+    bool requestClientCertificate = false,
+    bool requireClientCertificate = false,
+  }) {}
+}
