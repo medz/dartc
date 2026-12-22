@@ -77,7 +77,7 @@ extension ColdCalls on RegisterAllocation {
   /// How often each value is read, first in the innermost loops.
   Map<ValueId, int> _countReads() {
     final reads = <ValueId, int>{};
-    final loops = Dominators(function.blocks).loops.values;
+    final loops = _dominators.loops.values;
     for (final block in function.blocks) {
       if (block.cold) continue;
       final depth = loops.where((loop) => loop.contains(block.id)).length;
