@@ -117,6 +117,9 @@ final class _Ranges(final MirFunction _body) {
   final _upper = <ValueId, List<_Bound>>{};
   final _lower = <ValueId, List<_Bound>>{};
 
+  /// The values that each differs from, from a point on.
+  final _others = <ValueId, List<(_Point, ValueId)>>{};
+
   /// Low bits of values that are zero from a point on.
   final _zeros = <ValueId, List<(_Point, int)>>{};
 
@@ -183,6 +186,11 @@ final class _Ranges(final MirFunction _body) {
 
   void _learn(_Point point, ValueId condition, bool holds) {
     if (!holds) _between(condition, point, 0, 0);
+    if (_graph.ops[condition] case WordEquals(:final left, :final right)
+        when !holds) {
+      (_others[left] ??= []).add((point, right));
+      (_others[right] ??= []).add((point, left));
+    }
     switch (_graph.ops[condition]) {
       case IntAnd(:final left, :final right) when !holds:
         if (_literal(right) case final mask?) {
@@ -310,6 +318,8 @@ final class _Ranges(final MirFunction _body) {
     final holds =
         _follows(claim, distance) ||
         _defined(v, base, distance, at, above: above) ||
+        _measured(claim, distance) ||
+        _stopsShort(claim, distance) ||
         _arrives(claim, distance);
     _active.remove(claim);
     final alone = _rests >= depth;
@@ -356,6 +366,36 @@ final class _Ranges(final MirFunction _body) {
       if (_reaches(b.point, at) &&
           (b.natural == null || _natural(b.natural!, at)) &&
           _through(b.base, b.offset, claim, distance)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// A base that is itself a sum with a number moves the distance.
+  bool _measured(_Claim claim, int distance) {
+    final (v, base, :above, :at) = claim;
+    if (_graph.ops[base] case IntAdd(:final left, :final right)) {
+      final n = _literal(right);
+      final total = n == null ? null : _sum(distance, n);
+      return total != null &&
+          _moves(left, n!, at) &&
+          _holds((v, left, above: above, at: at), total);
+    }
+    return false;
+  }
+
+  /// A parameter that reaches a value at most, and differs from it here, is
+  /// still on its way.
+  bool _stopsShort(_Claim claim, int distance) {
+    final (v, _, :above, :at) = claim;
+    final start = (_homes[v]!, _Stage.start);
+    if (at == start || _graph.ops.containsKey(v)) return false;
+    for (final (point, other) in _others[v] ?? const <(_Point, ValueId)>[]) {
+      if (_reaches(point, at) &&
+          _known(other, start.$1) &&
+          _through(other, above ? 1 : -1, claim, distance) &&
+          _holds((v, other, above: above, at: start), 0)) {
         return true;
       }
     }

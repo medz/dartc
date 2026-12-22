@@ -6,11 +6,13 @@ import 'package:test/test.dart';
 const _name = (library: 'test', name: 'ranges');
 
 /// The index checks that stay in a loop over a list, which
-/// starts at `start`, runs while `more` holds and moves by `step`.
+/// starts at `start`, runs while `more` holds, or until it does, and moves by
+/// `step`.
 int _checks({
   required int start,
   required int step,
   required BinaryWord Function(ValueId index, ValueId length) more,
+  bool until = false,
 }) {
   const v = ValueId.new, b = BlockId.new;
   final f = MirFunction(_name, [
@@ -30,7 +32,7 @@ int _checks({
       b(1),
       [v(6)],
       [(v(7), more(v(6), step > 0 ? v(0) : v(5)))],
-      Branch(v(7), Edge(b(2)), Edge(b(4))),
+      Branch(v(7), Edge(b(until ? 4 : 2)), Edge(b(until ? 2 : 4))),
     ),
     BasicBlock(b(2), [], [
       (v(8), IntBelow(v(6), v(0))),
@@ -52,6 +54,13 @@ void main() {
   test('counting up to the length stays inside', () {
     expect(_checks(start: 0, step: 1, more: IntLess.new), 0);
     expect(_checks(start: 3, step: 2, more: IntLess.new), 0);
+  });
+  test('counting by one stops at the length it starts below', () {
+    int checks(int start, int step) =>
+        _checks(start: start, step: step, more: WordEquals.new, until: true);
+    expect(checks(0, 1), 0);
+    expect(checks(1, 1), 1);
+    expect(checks(0, 2), 1);
   });
   test('counting from a negative index does not', () {
     expect(_checks(start: -1, step: 1, more: IntLess.new), 1);
