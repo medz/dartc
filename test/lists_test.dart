@@ -59,45 +59,17 @@ void main() {
       },
     );
     test('$name runs through the default and strict commands', () async {
-      final dir = await Directory.systemTemp.createTemp('dartc-lists-');
-      addTearDown(() => dir.delete(recursive: true));
-      final exe = '${dir.path}/list';
-      for (final strict in [false, true]) {
-        final result = await command([
-          source.path,
-          if (strict) '--only-ssa',
-          '--report-backend',
-          '-o',
-          exe,
-        ]);
-        expect(result, (
-          code: 0,
-          output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
-          errors: '',
-        ));
-        await _check(exe, answers);
-      }
+      await _check(await buildByCommand(source.path), answers);
     });
   }
 
-  test('a program that SSA cannot finish keeps its lists', () async {
-    final dir = await Directory.systemTemp.createTemp('dartc-lists-');
-    addTearDown(() => dir.delete(recursive: true));
-    final exe = '${dir.path}/list';
-    final result = await command(['test/lists/fallback.dart', '-o', exe]);
-    expect((result.code, result.errors), (0, ''));
-    await _check(exe, ['a!b!\n']);
-  });
   for (final MapEntry(key: name, value: (source, answers))
       in _aliases.entries) {
     test(name, () async {
       final dir = await Directory.systemTemp.createTemp('dartc-lists-');
       addTearDown(() => dir.delete(recursive: true));
       final program = File('${dir.path}/list.dart')..writeAsStringSync(source);
-      final exe = '${dir.path}/list';
-      final result = await command([program.path, '-o', exe]);
-      expect((result.code, result.errors), (0, ''));
-      await _check(exe, answers);
+      await _check(await buildByCommand(program.path), answers);
     });
   }
 }

@@ -77,7 +77,44 @@ Future<void> waits(Object? Function() f) async {
   await given;
 }
 
+/// Awaiting a value that is no future stops the body too, so its caller goes on
+/// first.
+Future<int> kept(int x) async {
+  final twice = x * 2;
+  print('in $x');
+  await x;
+  print('out $twice');
+  return twice;
+}
+
+/// What a completer gives [later], after its cleanup.
+Future<String> cleaned(Completer<int> later, List<int> live) async {
+  try {
+    return 'got ${await later.future + live.first}';
+  } finally {
+    print('cleaned $live');
+  }
+}
+
+Future<void> inOrder() async {
+  final value = kept(7);
+  print('caller');
+  print(await value);
+  for (final fails in [false, true]) {
+    final later = Completer<int>();
+    final text = cleaned(later, [fails ? 2 : 1]);
+    print('pending');
+    fails ? later.completeError(StateError('late')) : later.complete(4);
+    try {
+      print(await text);
+    } on StateError catch (e) {
+      print(e.message);
+    }
+  }
+}
+
 void main() async {
+  await inOrder();
   print('${either() is Future<Object>} ${await either()}');
   print('start');
   final h = half(4);

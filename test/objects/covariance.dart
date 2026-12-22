@@ -27,7 +27,32 @@ void put(Box<Animal> b, Animal a) {
   b.value = a;
 }
 
+/// The call [checks its arguments](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13353-L13369) before the list looks at the
+/// index, so a refused write leaves the list as it was.
+void widened(List<num> values, num value) {
+  for (final write in [
+    () => values.add(value),
+    () => values[0] = value,
+    () => values[9] = value,
+    () => values.insert(0, value),
+  ]) {
+    try {
+      write();
+      print('$values');
+    } on TypeError {
+      print('refused $values');
+    } on RangeError {
+      print('range $values');
+    }
+  }
+}
+
 void main() {
+  final ints = [1];
+  widened(ints, 2);
+  widened(ints, 1.5);
+  widened(<num>[1], 1.5);
+  print(ints);
   final c = Box<Cat>(Cat(1));
   put(c, Cat(2));
   print(c.value.n);

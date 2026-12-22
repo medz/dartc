@@ -450,24 +450,7 @@ void main() {
       },
     );
     test('$name runs through the default and strict commands', () async {
-      final dir = await Directory.systemTemp.createTemp('dartc-values-');
-      addTearDown(() => dir.delete(recursive: true));
-      final exe = '${dir.path}/value';
-      for (final strict in [false, true]) {
-        final result = await command([
-          source.path,
-          if (strict) '--only-ssa',
-          '--report-backend',
-          '-o',
-          exe,
-        ]);
-        expect(result, (
-          code: 0,
-          output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
-          errors: '',
-        ));
-        await _check(exe, answers);
-      }
+      await _check(await buildByCommand(source.path), answers);
     });
   }
 }

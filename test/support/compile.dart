@@ -123,16 +123,34 @@ String _written(Uint8List bytes) {
   return executable;
 }
 
-/// Builds and runs the program at [path], which passes by exiting normally
-/// with [output], when given, or skips the test with the reason `pub/`
-/// cannot build it yet.
-Future<void> buildAndRun(
+/// Builds the program at [path] by the ordinary command and with `--only-ssa`.
+/// `pub/` must build it both times, and both give the program returned.
+Future<String> buildByCommand(
   String path, {
-  String? output,
-  CompileOptions? options,
+  List<String> flags = const [],
 }) async {
-  final executable = await unlessUnsupported(build(path, options: options));
-  if (executable != null) await expectRuns(executable, output: output);
+  final directory = Directory.systemTemp.createTempSync('dartc-test-');
+  addTearDown(() => directory.deleteSync(recursive: true));
+  final executable = '${directory.path}/program.exe';
+  final programs = <Uint8List>[];
+  for (final strict in [false, true]) {
+    final result = await command([
+      path,
+      ...flags,
+      if (strict) '--only-ssa',
+      '--report-backend',
+      '-o',
+      executable,
+    ]);
+    expect(result, (
+      code: 0,
+      output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
+      errors: '',
+    ));
+    programs.add(File(executable).readAsBytesSync());
+  }
+  expect(programs.last, programs.first);
+  return executable;
 }
 
 /// Runs [executable], which passes by exiting normally with [output], when

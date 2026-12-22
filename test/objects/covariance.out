@@ -1,3 +1,16 @@
+[1, 2]
+[2, 2]
+range [2, 2]
+[2, 2, 2]
+refused [2, 2, 2]
+refused [2, 2, 2]
+refused [2, 2, 2]
+refused [2, 2, 2]
+[1, 1.5]
+[1.5, 1.5]
+range [1.5, 1.5]
+[1.5, 1.5, 1.5]
+[2, 2, 2]
 2
 refused 2
 type error

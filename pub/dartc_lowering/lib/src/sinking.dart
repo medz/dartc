@@ -9,6 +9,10 @@ final class _Sinking(final List<BasicBlock<WordOp>> _blocks) {
   late final _definitions = {
     for (final b in _blocks) b.id: b.definitions.toList(),
   };
+  late final _calls = {
+    for (final b in _blocks)
+      if (b.end case Catch(:final call)) b.id: call,
+  };
   final _homes = <ValueId, BlockId>{};
   final _constants = <ValueId>{};
   final _users = <ValueId, List<BlockId>>{};
@@ -81,12 +85,15 @@ final class _Sinking(final List<BasicBlock<WordOp>> _blocks) {
       op is! ObjectAddress;
 
   /// Puts [definition] before what reads it first, where a target can still
-  /// make one instruction of both.
+  /// make one instruction of both. A call whose throw the block catches stays
+  /// last.
   void _move((ValueId, WordOp) definition, BlockId home, BlockId to) {
     final (id, op) = definition;
     _definitions[home]!.remove(definition);
     final others = _definitions[to]!;
-    final reader = others.indexWhere((d) => d.$2.inputs.contains(id));
+    final reader = others.indexWhere(
+      (d) => d.$1 == _calls[to] || d.$2.inputs.contains(id),
+    );
     others.insert(reader < 0 ? others.length : reader, definition);
     _homes[id] = to;
     for (final v in op.inputs) {

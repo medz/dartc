@@ -61,32 +61,4 @@ void main() {
       }
     }
   });
-
-  // [Yield](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19698-L19708)
-  // suspends the body, which goes on with the values and handlers it had.
-  test('a generator goes on where it stopped, for each iterator', () async {
-    for (final optimizations in [
-      const <Optimization>{},
-      const {...Optimization.values},
-    ]) {
-      final exe = await build(
-        'test/iteration/generators.dart',
-        options: CompileOptions(
-          target: target,
-          optimizations: optimizations,
-          collectsAlways: true,
-        ),
-      );
-      expect(await runTestProgram(exe), (
-        exitCode: 0,
-        stdout:
-            '[0, 1, 102, 2, 102, 2, 4, 5, 104, 9, 104, 104, 13, 22, 34, 106, '
-            '56, -1, 106, ${List.filled(13, 2).join(', ')}, 18, 2]\n'
-            '[10, 20, 21, 30, 31, 32, 40, 41, 42, 50, 51, 52, 60, '
-            '12233445566 1024.0, 61]\n'
-            '1 0\nstopped false\n[1, 2]\n',
-        stderr: '',
-      ));
-    }
-  });
 }

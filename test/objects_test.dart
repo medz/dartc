@@ -8,7 +8,7 @@ import 'package:test/test.dart';
 import 'support/compile.dart';
 
 /// Each program prints what its `.out` file holds, also when every allocation
-/// collects and when MIR stays as the front end made it.
+/// collects and when nothing is optimized.
 void main() {
   setUpAll(setUpFixtures);
   final programs = [
@@ -21,20 +21,21 @@ void main() {
     test(name, () async {
       final expected = File(path.replaceFirst(RegExp(r'\.dart$'), '.out'))
           .readAsStringSync();
-      for (final simplify in [true, false]) {
+      for (final optimizations in [
+        const {...Optimization.values},
+        const <Optimization>{},
+      ]) {
         final program = await build(
           path,
           options: CompileOptions(
             target: target,
-            optimizations: {
-              for (final o in Optimization.values)
-                if (simplify || o != .simplifyMir) o,
-            },
+            optimizations: optimizations,
             collectsAlways: true,
           ),
         );
         await expectRuns(program, output: expected);
       }
+      await expectRuns(await buildByCommand(path), output: expected);
     });
   }
 }

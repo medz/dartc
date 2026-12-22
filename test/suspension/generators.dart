@@ -1,4 +1,30 @@
+/// Shows when each part of a body runs.
+Iterable<int> _shown(String name) sync* {
+  print('$name 1');
+  yield 1;
+  print('$name 2');
+  yield 2;
+  print('$name ends');
+}
+
+/// [A call](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12779-L12799) runs none of the body, and neither does
+/// an iterator that is never advanced. Each yield [stops](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19698-L19708)
+/// it until the next move.
+void _lazily() {
+  final values = _shown('a');
+  final idle = values.iterator, one = values.iterator;
+  print('made');
+  one.moveNext();
+  print('at ${one.current}');
+  final two = values.iterator..moveNext();
+  one.moveNext();
+  print('${one.current} ${two.current}');
+  print('${one.moveNext()} ${one.moveNext()}');
+  print(identical(idle, one));
+}
+
 void main() {
+  _lazily();
   final log = <String>[];
   print(_tangled(60, log).toList());
   print(log);
