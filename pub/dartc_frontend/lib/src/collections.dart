@@ -19,26 +19,26 @@ extension on _Builder {
     if (node.isConst) return _constant(node.computeConstantValue()?.value);
     final type = scope.resolve(node.staticType!) as InterfaceType;
     final element = type.typeArguments.single;
-    final kind = _slotsOf(element), elements = node.elements;
+    final elements = node.elements;
     final fixed = elements.every((e) => e is Expression);
-    final values = [
+    final list = _filledList('_GrowableList', element, [
       if (fixed)
         for (final e in elements) _evaluated(e as Expression, element),
-    ];
-    final length = _number(values.length);
+    ]);
+    if (!fixed) _addElements(list, type, elements);
+    return list;
+  }
+
+  /// The list of the class that the libraries call [name].
+  _Typed _filledList(String name, DartType element, List<_Typed> values) {
+    final kind = _slotsOf(element), length = _number(values.length);
     final slots = values.isEmpty
         ? _createStorage(kind, 'empty', const [])
         : _createStorage(kind, null, [length]);
     for (final (i, value) in values.indexed) {
       _writeSlot(kind, slots.word, _literal(i), value);
     }
-    final list = _newList(
-      objects.own('_GrowableList', [element]),
-      slots,
-      length.word,
-    );
-    if (!fixed) _addElements(list, type, elements);
-    return list;
+    return _newList(objects.own(name, [element]), slots, length.word);
   }
 
   _Typed _createOwn(_Class cls, List<_Typed> arguments) => _instantiate(

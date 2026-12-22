@@ -369,10 +369,6 @@ extension on _Builder {
       _Functions(:final targets) => targets.every(
         (t) => fits(t.routine.resolve(t.element.type)),
       ),
-      _Invocation() =>
-        type is DynamicType ||
-            type.isDartCoreObject ||
-            _declared(type) == _Value.invocation,
       _Instances(:final bounds, nullable: final none) =>
         (nullable || !none) && bounds.every(fits),
       _Numbers(:final none, :final integer, :final floating) =>
@@ -402,7 +398,6 @@ extension on _Builder {
       _Value.boolean => provider.boolType,
       _Value.string => provider.stringType,
       _Value.floating => provider.doubleType,
-      _Value.symbol => provider.symbolType,
       _ => null,
     };
   }

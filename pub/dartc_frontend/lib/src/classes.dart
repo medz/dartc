@@ -11,8 +11,6 @@ const _ownKinds = {
   'String',
   'Function',
   'Record',
-  'Symbol',
-  'Invocation',
   'WeakReference',
   'Expando',
   'Finalizer',
@@ -314,12 +312,6 @@ final class _Objects(final LibraryMir sources) {
 
   /// The constructors known to be small, or not to be.
   final plain = <ConstructorElement, bool>{};
-
-  final _symbols = <(String, String), int>{};
-  int symbol(String name, LibraryElement library) => _symbols.putIfAbsent((
-    name.startsWith('_') ? '${library.uri}' : '',
-    name,
-  ), () => _symbols.length);
 
   /// The concrete classes under each type that they implement.
   late final _implementations = _index();

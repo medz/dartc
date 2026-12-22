@@ -7,11 +7,7 @@ final class _Place(
   final DartType type,
   final _Typed Function() read,
   final void Function(_Typed value) write,
-) {
-  /// A place that no assignment can reach.
-  new readOnly(DartType type, _Typed Function() read)
-    : this(type, read, (_) => throw const _OutsideSlice());
-}
+);
 
 extension on _Builder {
   /// Every assignment evaluates its place first, then the right operand.
@@ -117,10 +113,6 @@ extension on _Builder {
         _isExtension(assignment?.writeElement ?? node.element) ||
         target.staticType is DynamicType) {
       return _memberPlace(node, target, receiver, assignment);
-    }
-    if (kind is _ArgumentView) {
-      final value = _viewed(kind, receiver, index);
-      return .readOnly(index.staticType!, () => value);
     }
     if (kind is _WeakHandle) return _propertyPlace(kind, receiver.word, index);
     if (kind is! _Memory && kind is! _Storage) {

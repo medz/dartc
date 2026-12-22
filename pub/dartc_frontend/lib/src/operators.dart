@@ -345,9 +345,7 @@ extension on _Builder {
 
   /// Kinds whose equal values have the same word.
   bool _comparesWords(_Kind kind) =>
-      kind == _Value.boolean ||
-      kind == _Value.optionalBoolean ||
-      kind == _Value.symbol;
+      kind == _Value.boolean || kind == _Value.optionalBoolean;
 
   ValueId _nullTest(_Typed value) => _isNull(value) ?? _literal(0);
 

@@ -100,10 +100,7 @@ extension on _Builder {
     DoubleLiteral(:final value) => _double(value),
     BooleanLiteral(:final value) => _flag(value),
     ast.NullLiteral() => _null,
-    SymbolLiteral() => .of(
-      _Value.symbol,
-      _literal(objects.symbol(_symbolText(node), library)),
-    ),
+    SymbolLiteral() => _symbol(_symbolText(node), library),
     SimpleStringLiteral(:final value) => _text(value),
     AdjacentStrings() || StringInterpolation() => _composedString(node),
     _ => throw const _OutsideSlice(),
@@ -189,8 +186,6 @@ extension on _Builder {
         _Record() => _recordProperty(receiver, name),
         _Value.integer => _parity(receiver.word, name),
         _WeakHandle() => _handleProperty(receiver, name),
-        final _Invocation shape => _invocationProperty(shape, receiver, name),
-        final _ArgumentView view => _viewProperty(view, name),
         _ => null,
       };
       if (known != null) return known;

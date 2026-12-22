@@ -431,9 +431,8 @@ source order, then check the selected entry, including covariant parameters.
 An assignment evaluates its right operand once and returns that value even
 when storage requires a conversion. A missing selector or an argument shape
 mismatch can reach [noSuchMethod](pub/dartc_frontend/lib/src/invocations.dart).
-The call site fixes the selector and argument names. The invocation holds
-the evaluated arguments in order, with a traced layout if any can be a
-reference. A failed type check on a matched entry raises a type error.
+The `Invocation` is an object with the list of the evaluated arguments, and
+its selector and argument names are constants. A failed type check on a matched entry raises a type error.
 
 | Word in a closed SSA program | Interpretation |
 | --- | --- |

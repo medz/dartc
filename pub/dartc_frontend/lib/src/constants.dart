@@ -116,6 +116,7 @@ extension on LibraryMir {
     final type = value.type;
     if (type is! InterfaceType || !_isData(value)) throw const _OutsideSlice();
     if (value.toTypeValue() != null) return _typeClass;
+    if (value.toSymbolValue() != null) return _symbolClass;
     return value.toListValue() == null
         ? _objects.at(type)
         : _objects.own('_UnmodifiableList', type.typeArguments);
@@ -124,7 +125,9 @@ extension on LibraryMir {
   /// Whether [value] is made of words that are known now. The hash codes of
   /// the keys in a set or map are not.
   bool _isData(DartObject value) => _constants.isData.putIfAbsent(value, () {
-    if (value.toTypeValue() != null) return true;
+    if (value.toTypeValue() != null || value.toSymbolValue() != null) {
+      return true;
+    }
     if (value.toSetValue() != null || value.toMapValue() != null) return false;
     if (value.toListValue() case final elements?) {
       return elements.every(_isData);
@@ -136,11 +139,12 @@ extension on LibraryMir {
         _constantParts(value).values.every(_isData);
   });
 
+  List<_Word> _heldWords(_Storage kind, List<DartObject> values) => [
+    for (final value in values) ..._constantField(value, kind.held),
+  ];
+
   /// The storage of a constant list, set or map.
-  _Word _constantSlots(_Storage kind, List<DartObject> values) {
-    final words = [
-      for (final value in values) ..._constantField(value, kind.held),
-    ];
+  _Word _constantSlots(_Storage kind, List<_Word> words) {
     if (kind.elements != .bytes) {
       final count = kind.traced ? words.length : 8 * words.length;
       return _address(_constants.add(0, [_bits(0), _bits(count), ...words]));
@@ -163,19 +167,21 @@ extension on LibraryMir {
     if (value.toTypeValue() case final type?) {
       return _typeObject(type, value.type!.element!.library!);
     }
+    if (value.toSymbolValue() case final name?) {
+      // The evaluator does not tell the library of a private name.
+      if (name.startsWith('_')) throw const _OutsideSlice();
+      return _symbolObject(name);
+    }
     return _constants.objects.putIfAbsent(value, () => _instanceData(c, value));
   }
 
   _Word _instanceData(_Class c, DartObject value) {
     _objects.created.add(c);
     if (value.toListValue() case final elements?) {
-      return _address(
-        _constants.add(c.tag, [
-          for (final MapEntry(key: field, value: place) in c.fields.entries)
-            field.name == '_slots'
-                ? _constantSlots(place.kind as _Storage, elements)
-                : _bits(elements.length),
-        ]),
+      return _listData(
+        c,
+        elements.length,
+        (kind) => _heldWords(kind, elements),
       );
     }
     final given = _constantParts(value);
@@ -184,6 +190,43 @@ extension on LibraryMir {
         if (c.element is EnumElement) _bits(_enumIndex(value)),
         for (final MapEntry(key: field, value: place) in c.fields.entries)
           ..._constantField(given[field]!, place.kind),
+      ]),
+    );
+  }
+
+  _Word _listData(
+    _Class c,
+    int length,
+    List<_Word> Function(_Storage kind) words,
+  ) => _address(
+    _constants.add(c.tag, [
+      for (final MapEntry(key: field, value: place) in c.fields.entries)
+        if (place.kind case final _Storage kind when field.name == '_slots')
+          _constantSlots(kind, words(kind))
+        else
+          _bits(length),
+    ]),
+  );
+
+  /// The constant list of [objects], which have the type [element].
+  _Word _constantList(DartType element, List<_Word> objects) {
+    final c = _objects.own('_UnmodifiableList', [element]);
+    _objects.created.add(c);
+    return _listData(c, objects.length, (_) => objects);
+  }
+
+  _Class get _symbolClass => _objects.own('_Symbol', const []);
+
+  /// The constant for the symbol [name], which is private to [library].
+  /// [Symbols](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9780-L9890)
+  _Word _symbolObject(String name, [LibraryElement? library]) {
+    final c = _symbolClass;
+    _objects.created.add(c);
+    final from = name.startsWith('_') ? '${library!.uri}' : '';
+    return _address(
+      _constants.add(c.tag, [
+        _address(_string(name).symbol),
+        _address(_string(from).symbol),
       ]),
     );
   }
@@ -220,6 +263,10 @@ extension on LibraryMir {
 const _ofSuperclass = '(super)';
 
 extension on _Builder {
+  /// A constant object that [word] names.
+  _Typed _object(_Word word, _Class c) =>
+      .of(c.kind, _define(ConstantReference(word.reference!)));
+
   /// A constant has the kind of its value, whatever its variable declares.
   _Typed _constant(DartObject? value) {
     if (value == null) throw const _OutsideSlice();
@@ -242,8 +289,7 @@ extension on _Builder {
     if (value.toTypeValue() case final type?) return _typeValue(type);
     if (!sources._isData(value)) return _madeConstant(value);
     final c = sources._constantClass(value);
-    final word = sources._constantObject(c, value);
-    return .of(c.kind, _define(ConstantReference(word.reference!)));
+    return _object(sources._constantObject(c, value), c);
   }
 
   /// Every evaluation gives the same object, so a variable keeps it.
@@ -299,7 +345,10 @@ extension on _Builder {
 
   _Typed _madeSlots(_Storage kind, List<DartObject> values) {
     if (values.every(sources._isData)) {
-      final word = sources._constantSlots(kind, values);
+      final word = sources._constantSlots(
+        kind,
+        sources._heldWords(kind, values),
+      );
       return .of(kind, _define(ConstantReference(word.reference!)));
     }
     final slots = _createStorage(kind, null, [_number(values.length)]);

@@ -31,13 +31,9 @@ extension on LibraryMir {
 const _hashFactor = 0x9e3779b97f4a7c1;
 
 extension on _Builder {
-  _Typed _typeValue(DartType type) => .of(
-    sources._typeClass.kind,
-    _define(
-      ConstantReference(
-        sources._typeObject(scope.resolve(type), library).reference!,
-      ),
-    ),
+  _Typed _typeValue(DartType type) => _object(
+    sources._typeObject(scope.resolve(type), library),
+    sources._typeClass,
   );
 
   /// The class of [value] with its type arguments, as Object.runtimeType

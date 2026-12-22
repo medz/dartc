@@ -22,10 +22,6 @@ enum _Value(@override final List<Lane> lanes) implements _Kind {
 
   /// A type that a scalar and an object can both implement.
   managed([.general]),
-  symbol([.word]),
-
-  /// A declared Invocation. An actual one has the shape of its call site.
-  invocation([.pointer]),
 
   /// What a constructor returns, which nothing reads.
   nothing([.word]),

@@ -43,7 +43,7 @@ extension on _Builder {
         return _isRecord(value, kind, type);
       // A function is an instance of its function type and Function only.
       case _Functions() when type is! FunctionType:
-      case _Storage() || _Invocation():
+      case _Storage():
         return _literal(0);
       default:
         if (_coreType(kind) == null) throw const _OutsideSlice();

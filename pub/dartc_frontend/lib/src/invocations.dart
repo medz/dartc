@@ -6,27 +6,6 @@ enum _Access() {
   setter,
 }
 
-/// A missing member's selector and argument names are fixed at its call site.
-/// Its argument values belong to this particular evaluation.
-final class _Invocation(
-  final _Access access,
-  final int member,
-  final List<int?> names,
-  final List<_Kind> kinds,
-) implements _Kind {
-  @override
-  List<Lane> get lanes => const [.pointer];
-
-  late final positional = [
-    for (final (i, name) in names.indexed)
-      if (name == null) i,
-  ];
-  late final named = {for (final (i, name) in names.indexed) ?name: i};
-  @override
-  String get key =>
-      '$access$member:${names.join('.')}/${kinds.map((k) => k.key).join('.')}';
-}
-
 String _symbolText(SymbolLiteral node) {
   final parts = node.components;
   if (parts.length > 1 && parts.any((p) => p.lexeme.startsWith('_'))) {
@@ -35,17 +14,15 @@ String _symbolText(SymbolLiteral node) {
   return parts.map((p) => p.lexeme).join('.');
 }
 
-/// The arguments of an Invocation by position or by name.
-final class _ArgumentView(final _Invocation shape, final String property)
-    implements _Kind {
-  @override
-  List<Lane> get lanes => const [.pointer];
-
-  @override
-  String get key => '${shape.key}.$property';
-}
-
 extension on _Builder {
+  _Typed _symbol(String name, LibraryElement from) =>
+      _object(sources._symbolObject(name, from), sources._symbolClass);
+
+  _Typed _objectList(DartType element, List<_Word> words) => _object(
+    sources._constantList(element, words),
+    objects.own('_UnmodifiableList', [element]),
+  );
+
   /// [Ordinary method invocation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L14603-L14629)
   _Typed _missing(
     _Routine handler,
@@ -53,48 +30,34 @@ extension on _Builder {
     _Message message,
     List<_Argument> args,
   ) {
-    final parameters = handler.element.formalParameters;
-    if (handler.library.isInSdk ||
-        parameters.length != 1 ||
-        sources._declared(handler.typeOf(parameters.single)) !=
-            _Value.invocation ||
-        args.any(
-          (a) => executable
-              ? !_representable(a.value.kind)
-              : a.value.kind != _Value.integer,
-        )) {
-      throw const _OutsideSlice();
-    }
-    final (:access, :name, library: from, types: _) = message;
-    final shape = _Invocation(
-      access,
-      objects.symbol(access == .setter ? '$name=' : name, from),
-      [
-        for (final a in args)
-          a.name == null ? null : objects.symbol(a.name!, library),
-      ],
-      [for (final a in args) a.value.kind],
-    );
-    // A scalar-only invocation stays in the caller's frame. A handler
-    // may pass it on or collect before reading any of the arguments.
-    final lanes = [for (final kind in shape.kinds) ...kind.lanes];
-    final refs = [
-      for (final (i, lane) in lanes.indexed)
-        if (lane.traced) i,
+    final provider = library.typeProvider;
+    final (:access, :name, library: from, :types) = message;
+    final names = [
+      for (final a in args)
+        if (a.name case final name?) sources._symbolObject(name, library),
     ];
-    final tag = refs.isEmpty
-        ? null
-        : sources._traced((strong: refs, weak: null));
-    final invocation = _define(
-      NewInstance(tag, lanes.length, storage: tag == null ? .frame : .heap),
-    );
-    final words = [for (final a in args) ...a.value.lanes];
-    for (final (i, lane) in lanes.indexed) {
-      _define(WriteField(invocation, i, words[i], reference: lane.traced));
-    }
-    return _callMember(handler, receiver, [
-      (name: null, value: .of(shape, invocation)),
-    ]);
+    final values = [
+      for (final named in [false, true])
+        for (final a in args)
+          if ((a.name != null) == named) a.value,
+    ];
+    final cls = objects.own('_Call', const []);
+    final fields = {for (final f in cls.fields.keys) f.name: f};
+    final symbol = access == .setter ? '$name=' : name;
+    final invocation = _newObject(cls, {
+      fields['_access']!: _number(access.index),
+      fields['memberName']!: _symbol(symbol, from),
+      fields['typeArguments']!: _objectList(provider.typeType, [
+        for (final t in types) sources._typeObject(t, library),
+      ]),
+      fields['_arguments']!: _filledList(
+        '_UnmodifiableList',
+        provider.dynamicType,
+        values,
+      ),
+      fields['_names']!: _objectList(provider.symbolType, names),
+    });
+    return _callMember(handler, receiver, [(name: null, value: invocation)]);
   }
 
   /// Tells [handler] of a call of [target], which has no code. Every parameter
@@ -120,7 +83,15 @@ extension on _Builder {
     final result = _missing(
       handler,
       receiver,
-      (access: access, name: e.name!, library: e.library, types: const []),
+      (
+        access: access,
+        name: e.name!,
+        library: e.library,
+        types: [
+          for (final p in e.typeParameters)
+            target.resolve(p.instantiate(nullabilitySuffix: .none)),
+        ],
+      ),
       [
         for (final (i, p) in e.formalParameters.indexed)
           (
@@ -136,56 +107,6 @@ extension on _Builder {
     return access == .setter
         ? _null
         : _checked(target.resolve(e.returnType), result);
-  }
-
-  _Typed? _invocationProperty(_Invocation shape, _Typed value, String name) =>
-      switch (name) {
-        'memberName' => .of(_Value.symbol, _literal(shape.member)),
-        'isMethod' => _flag(shape.access == .method),
-        'isGetter' => _flag(shape.access == .getter),
-        'isSetter' => _flag(shape.access == .setter),
-        'isAccessor' => _flag(shape.access != .method),
-        'positionalArguments' ||
-        'namedArguments' ||
-        'typeArguments' => value.as(_ArgumentView(shape, name)),
-        _ => null,
-      };
-
-  _Typed? _viewProperty(_ArgumentView view, String name) {
-    final count = switch (view.property) {
-      'namedArguments' => view.shape.named.length,
-      'positionalArguments' => view.shape.positional.length,
-      _ => 0,
-    };
-    return switch (name) {
-      'length' => _number(count),
-      'isEmpty' => _flag(count == 0),
-      'isNotEmpty' => _flag(count != 0),
-      _ => null,
-    };
-  }
-
-  /// The argument that a literal [index] selects. A name that the call did
-  /// not give reads as null.
-  _Typed _viewed(_ArgumentView view, _Typed value, Expression index) {
-    final shape = view.shape;
-    int? slot;
-    if (view.property == 'namedArguments' && index is SymbolLiteral) {
-      slot = shape.named[objects.symbol(_symbolText(index), library)];
-      if (slot == null) return _null;
-    } else if (view.property == 'positionalArguments' &&
-        index is IntegerLiteral) {
-      slot = shape.positional.elementAtOrNull(index.value ?? -1);
-    }
-    if (slot == null) throw const _OutsideSlice();
-    final first = shape.kinds
-        .take(slot)
-        .fold(0, (n, kind) => n + kind.lanes.length);
-    final kind = shape.kinds[slot];
-    return _Typed(kind, [
-      for (final (i, lane) in kind.lanes.indexed)
-        _define(ReadField(value.word, first + i, reference: lane.traced)),
-    ]);
   }
 }
 

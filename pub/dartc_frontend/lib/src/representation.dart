@@ -83,8 +83,6 @@ extension on LibraryMir {
             ? null
             : _WeakHandle(type),
       'Function' => const _Functions([]),
-      'Symbol' => _Value.symbol,
-      'Invocation' => _Value.invocation,
       _ => null,
     };
   }
@@ -129,7 +127,6 @@ extension on LibraryMir {
       kind is _Instances ||
       kind is _WeakHandle ||
       kind is _Functions ||
-      kind == _Value.invocation ||
       kind == _Value.managed;
 
   /// What a call of [e] gives. A cast may observe the object returned even
@@ -196,7 +193,6 @@ extension on LibraryMir {
           _ when command => true,
           _Value.integer => true,
           _Value.floating ||
-          _Value.invocation ||
           _Value.managed ||
           _Functions() ||
           _Instances() => p.isRequired,
