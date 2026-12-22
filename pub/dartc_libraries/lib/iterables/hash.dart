@@ -70,7 +70,7 @@ final _noCells = Bytes(4);
 abstract base class HashTable<K>(final Keying<K> keying) {
   Bytes _cells = _noCells;
 
-  /// `32 - b`.
+  /// `32 - b`. A shift by `_shift & 63` needs no test of its count.
   int _shift = 32;
 
   Storage<K> _keys = Storage<K>.empty();
@@ -110,14 +110,14 @@ abstract base class HashTable<K>(final Keying<K> keying) {
     final hash = _spread(keying.hash(key));
     final cells = _cells;
     final last = cells.length - 4;
-    final mark = hash << 32 - _shift & 0xffffffff;
-    for (var at = hash >>> _shift << 2; ; at = at + 4 & last) {
+    final mark = hash << (32 - _shift & 63) & 0xffffffff;
+    for (var at = hash >>> (_shift & 63) << 2; ; at = at + 4 & last) {
       final cell = cells.getUint32(at);
       if (cell == 0) return -1;
-      final number = cell ^ mark;
-      if (number > 0 &&
-          number <= last >> 2 &&
-          keying.isSame(_keys[number - 1], key)) {
+      final index = (cell ^ mark) - 1;
+      if (index >= 0 &&
+          index < last >>> 2 &&
+          keying.isSame(_keys[index], key)) {
         return at;
       }
     }
@@ -128,12 +128,12 @@ abstract base class HashTable<K>(final Keying<K> keying) {
     if (keying is! EqualKeys<K>) return -1;
     final hash = _spread(key.hashCode);
     final last = _cells.length - 4;
-    final mark = hash << 32 - _shift & 0xffffffff;
-    for (var at = hash >>> _shift << 2; ; at = at + 4 & last) {
+    final mark = hash << (32 - _shift & 63) & 0xffffffff;
+    for (var at = hash >>> (_shift & 63) << 2; ; at = at + 4 & last) {
       final cell = _cells.getUint32(at);
       if (cell == 0) return -1;
-      final number = cell ^ mark;
-      if (number > 0 && number <= last >> 2 && _keys[number - 1] == key) {
+      final index = (cell ^ mark) - 1;
+      if (index >= 0 && index < last >>> 2 && _keys[index] == key) {
         return at;
       }
     }
@@ -179,11 +179,11 @@ abstract base class HashTable<K>(final Keying<K> keying) {
     final hash = _spread(keying.hash(key));
     final cells = _cells;
     final last = cells.length - 4;
-    var at = hash >>> _shift << 2;
+    var at = hash >>> (_shift & 63) << 2;
     while (cells.getUint32(at) != 0) {
       at = at + 4 & last;
     }
-    cells.set32(at, hash << 32 - _shift & 0xffffffff | number);
+    cells.set32(at, hash << (32 - _shift & 63) & 0xffffffff | number);
   }
 
   /// Makes room for [count] more keys.

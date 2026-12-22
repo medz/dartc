@@ -145,6 +145,11 @@ external int wideUnitAt(String text, int index);
 /// them are inside the text.
 external int textWordAt(String text, int offset);
 
+/// The hash that [text] keeps, or zero if it has none yet. A constant always
+/// has one.
+external int knownHash(String text);
+external void keepHash(String text, int hash);
+
 /// A call of a function with `sync*`, `async` or `async*` whose body has not
 /// begun or has stopped.
 final class Suspended<A, R> {

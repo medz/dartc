@@ -49,7 +49,14 @@ int _compareText(String a, String b) {
   return at == count ? m - n : _unitAt(a, at) - _unitAt(b, at);
 }
 
+/// A String keeps its hash once it is known. Constants have theirs from the
+/// compiler, which finds it in the same way.
 int _textHash(String text) {
+  final known = knownHash(text);
+  return known == 0 ? _findHash(text) : known;
+}
+
+int _findHash(String text) {
   final shift = isNarrow(text) ? 0 : 1, bytes = text.length << shift;
   var hash = bytes, at = 0;
   for (; at + 8 <= bytes; at += 8) {
@@ -60,7 +67,9 @@ int _textHash(String text) {
     rest = rest << (8 << shift) | _unitAt(text, at);
   }
   hash = _mixed(hash, rest);
-  return (hash ^ hash >>> 32) & 0x3fffffff;
+  hash = hash & 0x3fffffff | 0x40000000;
+  keepHash(text, hash);
+  return hash;
 }
 
 /// Multiplies by an odd word near 2^64 divided by the golden ratio, which

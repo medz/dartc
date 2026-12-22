@@ -169,6 +169,9 @@ int textWordAt(String text, int offset) {
   return word.getInt64(0);
 }
 
+int knownHash(String text) => 0;
+void keepHash(String text, int hash) {}
+
 final _number = Bytes(8);
 
 int doubleBits(double value) => (_number..setFloat64(0, value)).getInt64(0);

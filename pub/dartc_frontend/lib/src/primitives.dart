@@ -331,6 +331,8 @@ extension on _Builder {
       'textWordAt' => _integer(
         _readSpan(_spanOf(args.first), word(1), 8, constant: true),
       ),
+      'knownHash' => _integer(_define(ReadField(args.single.word, 0))),
+      'keepHash' => _command(WriteField(args.first.word, 0, word(1))),
       'identityHash' => _integer(
         _define(IdentityHash(_toGeneral(args.single).word)),
       ),
