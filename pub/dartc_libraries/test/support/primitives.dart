@@ -176,6 +176,25 @@ int oneBits(int value) {
 }
 
 double squareRoot(double value) => math.sqrt(value);
+double exponential(double value) => math.exp(value);
+double logarithm(double value) => math.log(value);
+double power(double base, double exponent) =>
+    math.pow(base, exponent).toDouble();
+double sine(double radians) => math.sin(radians);
+double cosine(double radians) => math.cos(radians);
+double tangent(double radians) => math.tan(radians);
+double arcSine(double value) => math.asin(value);
+double arcCosine(double value) => math.acos(value);
+double arcTangent(double value) => math.atan(value);
+double arcTangent2(double y, double x) => math.atan2(y, x);
+
+bool fillRandom(Bytes bytes) {
+  final random = math.Random.secure();
+  for (var i = 0; i < bytes.length; i++) {
+    bytes.set8(i, random.nextInt(256));
+  }
+  return true;
+}
 
 int identityHash(Object object) => identityHashCode(object);
 int classTag(Object object) => object.runtimeType.hashCode;

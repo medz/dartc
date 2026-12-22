@@ -140,6 +140,23 @@ external int oneBits(int value);
 
 external double squareRoot(double value);
 
+/// The elementary functions as dart:math describes them, with an error below
+/// one unit in the last place.
+external double exponential(double value);
+external double logarithm(double value);
+external double power(double base, double exponent);
+external double sine(double radians);
+external double cosine(double radians);
+external double tangent(double radians);
+external double arcSine(double value);
+external double arcCosine(double value);
+external double arcTangent(double value);
+external double arcTangent2(double y, double x);
+
+/// Fills [bytes] with random bits for cryptography. False if the system has
+/// no source of them.
+external bool fillRandom(Bytes bytes);
+
 /// A number that stays the same for as long as [object] lives. [object] is
 /// neither a number, a String, a bool nor a record.
 external int identityHash(Object object);
