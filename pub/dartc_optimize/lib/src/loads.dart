@@ -115,20 +115,38 @@ final class _Changes(final _Loops _loops) {
 /// header, so what the loop keeps has the same value on each iteration.
 final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
   final _changes = <BlockId, _Changes>{};
+  final _reads = <Set<BlockId>, Map<_Place, MirOp>>{};
 
   /// The block of each value and its place there, parameters before all.
-  late final _places = <ValueId, (BlockId, int)>{
-    for (final b in graph.body.blocks) ...{
-      for (final p in b.parameters) p: (b.id, -1),
-      for (final (i, (v, _)) in b.definitions.indexed) v: (b.id, i),
-    },
-  };
+  late final _places = _placesIn(graph.body);
+
+  static ValueTable<(BlockId, int)> _placesIn(MirFunction body) {
+    final places = ValueTable<(BlockId, int)>(body.valueLimit);
+    for (final b in body.blocks) {
+      final before = (b.id, -1);
+      for (final p in b.parameters) {
+        places[p] = before;
+      }
+      for (var i = 0; i < b.definitions.length; i++) {
+        places[b.definitions[i].$1] = (b.id, i);
+      }
+    }
+    return places;
+  }
 
   /// The fields that the function reads.
   late final _read = {
     for (final b in graph.body.blocks)
       for (final (_, op) in b.definitions)
         if (op case ReadField(:final field)) field,
+  };
+
+  /// The places outside of spans that the blocks of [loop] read, each with
+  /// the last read of it.
+  Map<_Place, MirOp> reads(Set<BlockId> loop) => _reads[loop] ??= {
+    for (final block in loop)
+      for (final (_, op) in graph.blocks[block]!.definitions)
+        if (_readPlace(op) case final place? when place.span == null) place: op,
   };
 
   /// Whether two values name different objects because one was there before
@@ -242,7 +260,9 @@ final class _KnownReads(final MirFunction _source) {
   _Known _entering(BlockId id, bool propose) {
     final sources = _loops.entering(id).toList();
     final known = _Known(_out[sources.firstOrNull?.id]);
-    final others = [for (final b in sources.skip(1)) _out[b.id]];
+    final others = [
+      for (var i = 1; i < sources.length; i++) _out[sources[i].id],
+    ];
     final changes = _loops.blocks(id).isEmpty ? null : _loops.changes(id);
     bool stays(_Place place, ValueId v) =>
         changes?.keeps(place) != false && others.every((o) => o?[place] == v);
@@ -318,11 +338,8 @@ final class _KnownReads(final MirFunction _source) {
     final loop = around.reduce((a, b) => a.length < b.length ? a : b);
     usual.add(_out[_loops.dominators.parent(id)]!);
     return {
-      for (final block in loop)
-        for (final (_, op) in _graph.blocks[block]!.definitions)
-          if (_readPlace(op) case final place?
-              when place.span == null && usual.every((o) => o[place] != null))
-            place: op,
+      for (final MapEntry(key: place, value: op) in _loops.reads(loop).entries)
+        if (usual.every((o) => o[place] != null)) place: op,
     };
   }
 
