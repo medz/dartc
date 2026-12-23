@@ -80,31 +80,35 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: release-${{ matrix.target }}
-          path: build/standalone
+          # Outside the workspace, whose packages these programs do not need.
+          path: ${{ runner.temp }}/release
       - uses: actions/download-artifact@v8
         with:
           name: pub-native-${{ matrix.target }}
           path: pub/dartc/native
       - name: Run the archived compiler
-        working-directory: build/standalone
+        working-directory: ${{ runner.temp }}/release
         run: |
           tar -xf "dartc-${{ matrix.target }}.tar.xz"
           echo "void main() => print('hello');" > hello.dart
           ./dartc hello.dart -o hello.exe
-          test "$(./hello.exe)" = hello
+          # Windows ends a line with two characters.
+          test "$(./hello.exe | tr -d '\r')" = hello
       - name: Check that the Linux compiler needs no loader and no library
         if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}/release
         run: |
-          readelf -Wld build/standalone/dartc \
-            "pub/dartc/native/${{ matrix.target }}/libdartc.so" > headers.txt
+          readelf -Wld dartc \
+            "$GITHUB_WORKSPACE/pub/dartc/native/${{ matrix.target }}/libdartc.so" > headers.txt
           test "$(grep -cE 'INTERP|NEEDED' headers.txt)" = 0
       # Check the default runtime for the macOS idle-socket regression.
       - name: Check runtime progress during I/O
         if: runner.os == 'macOS'
         timeout-minutes: 2
-        working-directory: build/standalone
+        working-directory: ${{ runner.temp }}/release
         run: |
-          ./dartc ../../tool/smoke/io_progress.dart -o io-progress
+          cp "$GITHUB_WORKSPACE/tool/smoke/io_progress.dart" .
+          ./dartc io_progress.dart -o io-progress
           output="$(./io-progress)"
           printf '%s\n' "$output"
           test "$output" = 'ready events ran during I/O'
