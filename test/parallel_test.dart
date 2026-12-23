@@ -11,6 +11,10 @@ import 'support/compile.dart';
 import 'support/observer.dart';
 import 'support/parallel_outputs.dart';
 
+/// What the tracer of Windows cannot do: give a program symbols, a load, or
+/// more processors than there are.
+const _notOnWindows = {'windows': Skip('The tracer cannot arrange this.')};
+
 void main() {
   setUpAll(setUpFixtures);
   late Directory work;
@@ -234,7 +238,7 @@ void main() {
         serial: true,
       );
     }
-  });
+  }, onPlatform: _notOnWindows);
 
   test(
     'independent calls in a native callback leave ownership on the caller',
@@ -260,6 +264,7 @@ void main() {
         );
       }
     },
+    onPlatform: _notOnWindows,
   );
 
   test('isolates share one pool of helpers', () async {
@@ -309,7 +314,7 @@ void main() {
         args: List.filled(12, 'x'),
       );
     }
-  });
+  }, onPlatform: _notOnWindows);
 
   test('work follows the available CPUs and survives a failed split', () async {
     const source = 'test/parallel/group.dart';
@@ -346,7 +351,7 @@ void main() {
       await observe(path, output, args: args, cpus: 8, joins: idle);
       await observe(path, output, args: args, cpus: 8, lag: true, joins: 2);
     }
-  });
+  }, onPlatform: _notOnWindows);
 
   test('smaller batches reuse helpers and pressure retires them', () async {
     const source = 'test/parallel/batches.dart';
@@ -356,7 +361,7 @@ void main() {
     await observe(program, output, cpus: 7, joins: 7);
     // Load 15 reduces the pool to three. The next large sum adds four.
     await observe(program, output, cpus: 7, load: '0,15,0', joins: 11);
-  });
+  }, onPlatform: _notOnWindows);
 
   test('each call owns its local fields and mutable frame storage', () async {
     const source = 'test/parallel/private.dart';
@@ -489,11 +494,11 @@ void main() {
           'alongside',
         ],
       );
-      final caller = '${work.path}/caller';
+      final caller = '${work.path}/caller.exe';
       await compileC([
         ...['-iquote', work.path, 'test/parallel/roots.c', linked],
         ...['-o', caller],
-        if (kind == .shared) '-Wl,-rpath,${work.path}',
+        if (kind == .shared && !Platform.isWindows) '-Wl,-rpath,${work.path}',
       ]);
       const output = '16 9 5850080104682465642\n';
       await observe(caller, output, joins: 2);

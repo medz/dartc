@@ -3,17 +3,23 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import 'c.dart';
 import 'compile.dart';
 
 /// Runs programs and sees the threads that they start.
 final class Observer._(
-  /// The library that tells of each thread that is joined.
-  final String _probe,
+  /// The library that tells of each thread that is joined, except on Windows.
+  final String? _probe,
 
-  /// On Linux, the program that traces another.
+  /// On Linux and Windows, the program that traces another.
   final String? _trace,
 ) {
   static Future<Observer> start(String directory) async {
+    if (Platform.isWindows) {
+      final trace = '$directory/trace.exe';
+      await compileC(['test/parallel/windows.c', '-o', trace]);
+      return ._(null, trace);
+    }
     final probe = '$directory/observe.${Platform.isMacOS ? 'dylib' : 'so'}';
     final cc = await Process.run('cc', [
       '-Wall',
@@ -49,10 +55,10 @@ final class Observer._(
       arguments: [if (_trace != null) program, ...args],
       environment: {
         if (Platform.isMacOS)
-          'DYLD_INSERT_LIBRARIES': _probe
+          'DYLD_INSERT_LIBRARIES': _probe!
         // Only the explicit process lookup needs the fixture's C symbols.
         else if (foreign)
-          'TEST_LIBRARY': _probe,
+          'TEST_LIBRARY': _probe!,
         'TEST_CPUS': '$cpus',
         'TEST_ONLINE': ?online,
         if (load != null) 'TEST_LOAD': '$load',

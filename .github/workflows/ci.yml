@@ -68,4 +68,5 @@ jobs:
           test/libraries_test.dart test/library_test.dart
           test/lists_test.dart test/native_abi_test.dart
           test/native_callbacks_test.dart test/objects_test.dart
-          test/programs_test.dart test/values_test.dart test/windows_test.dart
+          test/parallel_test.dart test/programs_test.dart
+          test/values_test.dart test/windows_test.dart
