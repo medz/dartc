@@ -19,42 +19,43 @@ Apple's limit of 825 days came to hold.
 
 ## Native measurements
 
-At [a8412feef](https://github.com/medz/dartc/commit/a8412feef) on an Apple M3 Max, with
+At [c555e1870](https://github.com/medz/dartc/commit/c555e1870) on an Apple M3 Max, with
 Linux in a virtual machine there. macOS counts the cycles of the processor, the
 median of 7 runs, and its C is that of Apple clang. Linux has the processor time,
-the median of 7 runs, OpenSSL 3.0.22 and the C of GCC 12 with `-O3`.
+the median of 9 runs, OpenSSL 3.0.22 and the C of GCC 12 with `-O3`.
 
 | Input | macOS: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: |
-| `connect 200` | 1461 M | 1241 M | 1.18 |
-| `message 20000` | 3997 M | 2456 M | 1.63 |
-| `stream 4000` | 1140 M | 774 M | 1.47 |
+| `connect 200` | 1397 M | 1240 M | 1.13 |
+| `message 20000` | 2795 M | 2458 M | 1.14 |
+| `stream 4000` | 786 M | 724 M | 1.09 |
 
 | Input | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: |
-| `connect 400` | 208 ms | 195 ms | 1.07 |
-| `message 20000` | 156 ms | 119 ms | 1.31 |
-| `stream 4000` | 181 ms | 134 ms | 1.35 |
+| `connect 400` | 206 ms | 191 ms | 1.08 |
+| `message 20000` | 127 ms | 118 ms | 1.07 |
+| `stream 4000` | 152 ms | 128 ms | 1.19 |
 
 The bytes are those of dartc and C. dartc brings its runtime and libraries. There
 are no headers of OpenSSL for x64 here, so that C is missing. The peak of memory
-on macOS is 5.0 / 4.0 MB for `message` and 6.8 / 4.3 MB for `stream`.
+on macOS is 5.1 / 4.2 MB for `message` and 6.3 / 4.2 MB for `stream`.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 292,664 / 3,300 | 257,752 / 2,556 | 266,437 / |
-| File | 525,849 / 41,552 | 476,240 / 139,616 | 490,864 / |
+| Code | 259,700 / 3,300 | 229,368 / 2,556 | 237,109 / |
+| File | 476,601 / 41,552 | 440,176 / 139,616 | 455,256 / |
 
 ### What is left
 
 On Linux dartc gives OpenSSL its bytes in memory and reads the socket itself, so
-that no call of OpenSSL blocks an isolate. Each record is copied twice more than
-in the C, which is most of the 46 ms of user time that a stream has more.
+that every raw socket can be below TLS. Each record is copied once more in both
+directions than in the C, which is about half of the 19 ms of user time that a
+stream has more. The lists that the program gets are the rest.
 
-On macOS the framer of Network.framework runs on a thread of the system. Each
-record goes from there to the isolate and back as a message, and a piece of 64 KiB
-gets memory of its own that is mapped and given back. The C runs both ends on one
-queue.
+On macOS the framers of Network.framework run on a thread of the system. Each
+record goes from there to the isolate and back as a message, and each of those
+wakes the other thread. The C runs both ends on one queue and leaves the socket of
+the client to the library.
 
 The cryptography of both is the same code of the system. An assembly control would
 make the same calls, so there is none.
