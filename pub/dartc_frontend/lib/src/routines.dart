@@ -216,7 +216,10 @@ bool _isOpen(DartType type, [Set<TypeParameterElement> bound = const {}]) =>
       ) =>
         () {
           final all = {...bound, ...typeParameters};
-          return _isOpen(returnType, all) ||
+          bool isOpenBound(TypeParameterElement p) =>
+              p.bound != null && _isOpen(p.bound!, all);
+          return typeParameters.any(isOpenBound) ||
+              _isOpen(returnType, all) ||
               formalParameters.any((p) => _isOpen(p.type, all));
         }(),
       _ => false,

@@ -39,6 +39,12 @@ bool refuses(void Function() act) {
   return false;
 }
 
+class Limited<T extends num> {
+  X same<X extends T>(X x) => x;
+
+  bool get isLimit => same is X Function<X extends int>(X);
+}
+
 void main() {
   final cats = Box(Cat()), animals = Box(Animal()), texts = Box('a');
   // An instance has the type arguments that made it, whatever code it shares.
@@ -69,6 +75,10 @@ void main() {
   final Object turned = Pair('a', 1).turned;
   print([turned is Pair<int, String>, turned is Pair<String, int>]);
   print([turned is Box<(num, {Object second})>, turned is Box<(int, String)>]);
+
+  // Only the bound of a function names the type argument of its class.
+  final Limited<num> limited = Limited<int>();
+  print([refuses(() => limited.same as num Function(num)), limited.isLimit]);
 
   print(nested<int>(3));
   print(depthOf(texts, 20));

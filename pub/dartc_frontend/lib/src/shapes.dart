@@ -35,7 +35,7 @@ TypeParameterElement _renamed(
 ) {
   final result = renamed[p] = freshVariable(p.name ?? '_');
   if (p.bound case final bound? when p.library != null) {
-    final all = variablesOf(bound, p.library!.typeSystem).toList();
+    final all = variablesOf(bound).toList();
     setBound(
       result,
       substitute(bound, all, [
@@ -138,9 +138,8 @@ extension on LibraryMir {
   }
 
   /// The least closed type that every instance of [type] has.
-  DartType _closureOf(DartType type) => _isOpen(type)
-      ? closureOf(type, variablesOf(type, _system), _system)
-      : type;
+  DartType _closureOf(DartType type) =>
+      _isOpen(type) ? closureOf(type, variablesOf(type), _system) : type;
 
   /// Whether some instance of the function type [a] can have the type [b]. No
   /// type that a variable stands for is below one with code of its own.
@@ -154,7 +153,7 @@ extension on LibraryMir {
       return false;
     }
     return _system.isSubtypeOf(
-      _isOpen(a) ? leastOf(a, variablesOf(a, _system), _system) : a,
+      _isOpen(a) ? leastOf(a, variablesOf(a), _system) : a,
       _closureOf(b),
     );
   }

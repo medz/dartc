@@ -74,7 +74,7 @@ extension on _Builder {
   _numbered(List<DartType> types) {
     final free = {
       for (final t in types)
-        if (_isOpen(t)) ...variablesOf(t, library.typeSystem),
+        if (_isOpen(t)) ...variablesOf(t),
     }.toList();
     final numbers = [for (final (i, _) in free.indexed) sources._number(i)];
     return (
