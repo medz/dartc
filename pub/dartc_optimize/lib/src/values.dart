@@ -304,6 +304,7 @@ final class _Numbers(final MirFunction _body) {
       SinglesOf(doubles: final value) => (op.form, value, null),
       ValueTag(:final value) ||
       ClassTag(receiver: final value) => (ClassTag, value, null),
+      PayloadOf(:final object) => (PayloadOf, object, null),
       StringLength(:final value) => (StringLength, value, null),
       ElementCount(:final array) => (ElementCount, array, null),
       FromGeneral(:final value, :final to) => (FromGeneral, value, to),
