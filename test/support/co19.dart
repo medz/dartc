@@ -143,6 +143,10 @@ const _contrary = {
   'LibTest/io/Directory/deleteSync_A02_t06.dart': _linkedDirectory,
   'LibTest/io/Directory/exists_A02_t02.dart': _linkedDirectory,
   'LibTest/io/Directory/existsSync_A02_t02.dart': _linkedDirectory,
+  // GZipCodec.windowBits: the logarithm of the size of the history, which for 8
+  // holds what the data repeats after 256 bytes.
+  'LibTest/io/GZipCodec/windowBits_A01_t01.dart':
+      'expects a history of 256 bytes not to reach 256 bytes back',
   // InternetAddress.address: the hexadecimal representation.
   'LibTest/io/InternetAddress/InternetAddress_A01_t02.dart': _leadingZeros,
   'LibTest/io/InternetAddress/address_A02_t01.dart': _leadingZeros,
