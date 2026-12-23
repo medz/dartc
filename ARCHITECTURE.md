@@ -583,6 +583,7 @@ iterator.
 
 The interfaces of the libraries leave these open.
 
+- Adjacent strings are one interpolation.
 - An interpolation makes the text of each value in order and then copies all of
   them once. A [StringBuffer](pub/dartc_libraries/lib/core/string_buffer.dart)
   copies at each write into a block that doubles, and once more for the result.
