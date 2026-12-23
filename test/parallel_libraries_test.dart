@@ -26,7 +26,7 @@ void main() {
   });
 
   Future<String> built(String source, String policy, List<String> flags) async {
-    final path = '${work.path}/$policy/program';
+    final path = '${work.path}/$policy/program.exe';
     final result = await command([
       'test/$source.dart',
       ...['--parallel=$policy', '--no-hooks', ...flags],

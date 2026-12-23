@@ -96,9 +96,9 @@ void main() {
   });
 
   test('a program goes on without a module until it arrives', () async {
-    const failed = 'editor: DeferredLoadException';
     const steps = 'editor early viewer +editor editor editor edit';
     final editor = _module('editor'), bytes = editor.readAsBytesSync();
+    Link(_program('link')).createSync(_program('serial'));
     for (final wrong in [
       null,
       _module('viewer').readAsBytesSync(),
@@ -108,19 +108,27 @@ void main() {
     ]) {
       wrong == null ? editor.deleteSync() : editor.writeAsBytesSync(wrong);
       _module('editor.new').writeAsBytesSync(bytes);
-      expect(await _run('serial', steps), [
-        'started',
-        failed,
-        'not loaded, 0 steps',
-        'viewer loaded',
-        'editor loaded',
-        'editor loaded',
-        '[1: step 0]',
-        'step 0',
-      ], reason: '${wrong?.length} bytes');
+      // The files are beside the program, not beside a link to it.
+      expect(
+        await _run(wrong == null ? 'link' : 'serial', steps),
+        _arrived,
+        reason: '${wrong?.length} bytes',
+      );
     }
   });
 }
+
+/// What the steps print that load a feature before and after it is there.
+const _arrived = [
+  'started',
+  'editor: DeferredLoadException',
+  'not loaded, 0 steps',
+  'viewer loaded',
+  'editor loaded',
+  'editor loaded',
+  '[1: step 0]',
+  'step 0',
+];
 
 /// What one part of the feature's sum gives.
 int _mix(int x) {
