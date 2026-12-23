@@ -113,21 +113,6 @@ The page is the changelog of `dart_style` as `markdown` renders it. The JSON is
 [a list of made-up people](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/archive/newsletter/20171103/big.json).
 The cycles are those of one round out of 200, and the memory is the peak of all.
 
-## The first lookup of a native asset
-
-A program calls `add` of a library in `lib/` beside it once and prints the
-result. The C does so with `dlopen` and `dlsym`. The cycles are those of the
-whole program at fc77b9deb, the medians of 151 runs on macOS ARM64.
-
-| Program | Cycles | Instructions |
-| --- | ---: | ---: |
-| dartc | 5.35 M | 11.88 M |
-| C | 5.23 M | 11.29 M |
-| C that also names the functions of the system that dartc does | 5.38 M | 12.03 M |
-
-dartc names them to refuse another library that `DYLD_*` variables put in its
-place and to tell why a library does not load. dyld binds each at the start.
-
 ## Building
 
 The time and the peak memory of dartc for the program of a note, and of clang with
@@ -162,18 +147,4 @@ disk, and dartc compiles the parts of its own that the program reaches.
 | [utf8](mechanisms/utf8.md) | 0.63 s, 110 MB | 0.10 s, 52 MB |
 | [json](mechanisms/json.md) | 1.05 s, 121 MB | 0.13 s, 55 MB |
 
-A build with a hook also compiles and runs the program of the hook. The hook of
-[c_add](../test/hooks) compiles one file of C. The times are the medians of five
-runs on macOS ARM64 and of three on Linux ARM64, where GCC stands in for clang,
-while other builds ran.
-
-| Build | macOS ARM64 | Linux ARM64 |
-| --- | ---: | ---: |
-| nothing kept | 8.41 s, 502 MB | 8.79 s |
-| the compiled hook run again, as a file of the C has changed | 0.36 s | 0.24 s |
-| the outputs of the hook reused | 0.22 s | 0.22 s |
-| `--no-hooks`, with the library given by `--asset` | 0.18 s | |
-
-Compiling the hook with `package:hooks` and `package:native_toolchain_c` takes
-8.1 s of the first, and `cc` 0.04 s. `dart compile exe` takes 1.7 s for the same
-hook, and `dart build cli` 1.4 s for the whole build.
+[Native assets and build hooks](assets.md) has the time of a build with hooks.

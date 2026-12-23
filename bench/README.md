@@ -13,6 +13,9 @@ they cost.
 compiler for each mechanism, what suspended calls keep, and the bytes of errors,
 traces and services.
 
+[Native assets and build hooks](assets.md) has the first lookup of an asset, the
+work of a hook and a build with hooks, with their controls.
+
 [Split builds](split.md) compares a program that loads its features from files
 with one that is a single file.
 
