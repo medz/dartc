@@ -380,6 +380,13 @@ Future<void> datagrams() async {
   final loopback = InternetAddress.loopbackIPv4;
   final one = await RawDatagramSocket.bind(loopback, 0);
   final two = await RawDatagramSocket.bind(loopback, 0);
+  // All that take messages at one address have to reuse it.
+  (await RawDatagramSocket.bind(loopback, two.port)).close();
+  assert(
+    await fails<SocketException>(
+      () => RawDatagramSocket.bind(loopback, two.port, reuseAddress: false),
+    ),
+  );
   final received = Completer<Datagram>();
   two.listen((event) {
     if (event != RawSocketEvent.read) return;

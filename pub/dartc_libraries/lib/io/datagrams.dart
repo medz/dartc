@@ -32,7 +32,7 @@ abstract interface class RawDatagramSocket() extends Stream<RawSocketEvent> {
   abstract bool broadcastEnabled;
 
   /// Takes messages at [host], a name or an [InternetAddress]. With [port] 0
-  /// the system chooses one.
+  /// the system chooses one. Only sockets that all [reuseAddress] share one.
   static Future<RawDatagramSocket> bind(
     host,
     int port, {
@@ -57,9 +57,10 @@ abstract interface class RawDatagramSocket() extends Stream<RawSocketEvent> {
       final level = SocketLevel.socket;
       if (reuseAddress) {
         checked(setSocketNumber(file, level, SocketOptionCode.reuseAddress, 1));
-      }
-      if (reusePort) {
-        checked(setSocketNumber(file, level, SocketOptionCode.reusePort, 1));
+        // Darwin shares no address without its port.
+        if (reusePort || system.isDarwin) {
+          checked(setSocketNumber(file, level, SocketOptionCode.reusePort, 1));
+        }
       }
       final socket = _RawDatagramSocket(file);
       if (target.family != .unix) {
