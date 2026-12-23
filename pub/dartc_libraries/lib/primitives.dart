@@ -47,6 +47,9 @@ final class Storage<E> {
 final class Bytes {
   external factory(int length);
 
+  /// Bytes that are anything until each is written. Nobody may see one before.
+  external factory unset(int length);
+
   /// The [length] bytes at [address], which nobody else moves or frees as long
   /// as [owner] is alive.
   external factory at(int address, int length, [Object? owner]);

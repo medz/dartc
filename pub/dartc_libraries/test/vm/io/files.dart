@@ -103,6 +103,10 @@ Future<void> streams(Directory home) async {
     assert(part.isNotEmpty);
     break;
   }
+
+  // Linux cannot wait for a device, which is always ready.
+  final zeros = await File('/dev/zero').openRead(0, 200000).toList();
+  assert(zeros.fold(0, (sum, part) => sum + part.length) == 200000);
 }
 
 Future<void> positions(Directory home) async {

@@ -40,6 +40,8 @@ external void _free(Pointer<Void> bytes);
 /// Lives outside the heap of the VM, so that system calls can have its
 /// address.
 final class Bytes._(final int _address, final Uint8List _bytes) {
+  factory unset(int length) = Bytes;
+
   factory(int length) {
     final address = _allocate(length + 1, 1);
     return Bytes._(

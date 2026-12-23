@@ -183,7 +183,8 @@ final class _RawSocket(
 ]) extends _EventSocket implements RawSocket {
   @override
   void _onReadable() {
-    final end = isAtEnd(_file);
+    // To ask takes a call of the system, which most messages do without.
+    final end = _watcher.isMaybeOver ? isAtEnd(_file) : 0;
     if (end == 0) return super._onReadable();
     if (end < 0) return _end(_socketFailure(-end, 'Cannot read socket'));
     _endReads();

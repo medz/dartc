@@ -123,7 +123,12 @@ extension on _Builder {
       return .of(_Memory(type), _define(text));
     }
     final owner = _define(
-      NewByteList(sources._byteList, length, storage: .unlessEscaping),
+      NewByteList(
+        sources._byteList,
+        length,
+        storage: .unlessEscaping,
+        cleared: constructor != 'unset',
+      ),
     );
     return _Typed(_Memory(type), [_define(PayloadOf(owner)), length, owner]);
   }

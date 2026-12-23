@@ -184,6 +184,8 @@ int main(int argc, char **argv) {
 static void check(bool holds) {
   if (!holds) outside();
 }
+/* The files with something to read after a wait, which gives their number. */
+static int ready[8];
 /* Tells once for each change that `file` can be read or written. */
 #ifdef __APPLE__
 #include <sys/event.h>
@@ -194,20 +196,29 @@ static void watch(int queue, int file) {
   EV_SET(&changes[1], file, EVFILT_WRITE, EV_ADD | EV_CLEAR, 0, 0, NULL);
   check(kevent(queue, changes, 2, NULL, 0, NULL) == 0);
 }
-static void wait_for(int queue) {
+static int wait_for(int queue) {
   struct kevent events[8];
-  check(kevent(queue, NULL, 0, events, 8, NULL) > 0 || errno == EINTR);
+  int readable = 0, count = kevent(queue, NULL, 0, events, 8, NULL);
+  check(count > 0 || errno == EINTR);
+  for (int i = 0; i < count; i++)
+    if (events[i].filter == EVFILT_READ) ready[readable++] = events[i].ident;
+  return readable;
 }
 #else
 #include <sys/epoll.h>
 static int new_queue(void) { return epoll_create1(EPOLL_CLOEXEC); }
 static void watch(int queue, int file) {
-  struct epoll_event event = {EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET, {0}};
+  struct epoll_event event = {EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET,
+                              {.fd = file}};
   check(epoll_ctl(queue, EPOLL_CTL_ADD, file, &event) == 0);
 }
-static void wait_for(int queue) {
+static int wait_for(int queue) {
   struct epoll_event events[8];
-  check(epoll_wait(queue, events, 8, -1) > 0 || errno == EINTR);
+  int readable = 0, count = epoll_wait(queue, events, 8, -1);
+  check(count > 0 || errno == EINTR);
+  for (int i = 0; i < count; i++)
+    if (events[i].events & EPOLLIN) ready[readable++] = events[i].data.fd;
+  return readable;
 }
 #endif
 static int queue, server;
@@ -278,24 +289,22 @@ static int64_t connections(int64_t n) {
 static int64_t messages(int client, int peer, int64_t n) {
   static const char bytes[16];
   int on = 1;
-  int64_t total = 0;
+  int64_t total = 0, back = 0;
   setsockopt(client, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
   setsockopt(peer, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
-  for (int64_t i = 0; i < n; i++) {
-    send_all(client, bytes, 16);
-    for (int64_t echoed = 0, back = 0; back < 16;) {
-      ssize_t count = echoed < 16 ? receive(peer) : -1;
-      if (count > 0) {
-        send_all(peer, buffer, count);
-        echoed += count;
-        total += count;
+  send_all(client, bytes, 16);
+  while (n > 0) {
+    int count = wait_for(queue);
+    for (int i = 0; i < count; i++) {
+      ssize_t length = receive(ready[i]);
+      if (length <= 0) continue;
+      total += length;
+      if (ready[i] == peer) {
+        send_all(peer, buffer, length);
+      } else if ((back += length) == 16) {
+        back = 0;
+        if (--n > 0) send_all(client, bytes, 16);
       }
-      ssize_t returned = receive(client);
-      if (returned > 0) {
-        back += returned;
-        total += returned;
-      }
-      if (count < 0 && returned < 0) wait_for(queue);
     }
   }
   return total;
@@ -305,20 +314,19 @@ static int64_t stream(int client, int peer, int64_t n) {
   int64_t total = 0, left = n * sizeof bytes;
   bool ended = false;
   for (;;) {
-    ssize_t sent = -1;
-    if (left > 0) {
-      int64_t part = (left - 1) % sizeof bytes + 1;
-      sent = write(client, bytes, part);
-      if (sent < 0) blocks();
-      else left -= sent;
-    } else if (!ended) {
+    while (left > 0) {
+      ssize_t sent = write(client, bytes, (left - 1) % sizeof bytes + 1);
+      if (sent < 0 && blocks()) break;
+      left -= sent;
+    }
+    if (left == 0 && !ended) {
       end(client);
       ended = true;
     }
-    ssize_t count = receive(peer);
+    wait_for(queue);
+    ssize_t count;
+    while ((count = receive(peer)) > 0) total += count;
     if (count == 0) return total;
-    if (count > 0) total += count;
-    else if (sent < 0) wait_for(queue);
   }
 }
 int64_t run(int64_t n, char kind) {

@@ -40,7 +40,7 @@ bool changePoller(
     return isWatched;
   }
   final event = _epollEvent(
-    (forReading ? _epollIn : 0) | (forWriting ? _epollOut : 0),
+    (forReading ? _epollIn | _epollEnd : 0) | (forWriting ? _epollOut : 0),
     token,
   );
   const add = 1;
@@ -65,6 +65,9 @@ const _readFilter = -1;
 const _writeFilter = -2;
 const _processFilter = -5;
 const _signalFilter = -6;
+
+/// A flag of an event whose file gives nothing more after what it has.
+const _endOfFile = 0x8000;
 
 /// Adds or removes one filter of a kqueue. A `struct kevent` has the number of
 /// what it is for, the filter, flags, flags of the filter, data and a token.
@@ -91,6 +94,7 @@ const _epollIn = 1;
 const _epollOut = 4;
 const _epollError = 8;
 const _epollHangUp = 16;
+const _epollEnd = 0x2000;
 
 /// On x64 the kernel leaves out the padding of a `struct epoll_event`.
 int get _epollEventSize => isArm64 ? 16 : 12;
@@ -139,9 +143,13 @@ final class PollerEvents(final int _most) {
     return count < 0 ? 0 : count;
   }
 
-  /// The token of an event, and whether its file can be read and written.
-  (int, bool, bool) at(int index) {
-    if (isWindows) return _ofPort.at(index);
+  /// The token of an event, whether its file can be read and written, and
+  /// whether the reads may come to an end or an error.
+  (int, bool, bool, bool) at(int index) {
+    if (isWindows) {
+      final (token, reads, writes) = _ofPort.at(index);
+      return (token, reads, writes, true);
+    }
     if (isDarwin) {
       final at = index * 32;
       final filter = _bytes.getInt16(at + 8);
@@ -149,6 +157,7 @@ final class PollerEvents(final int _most) {
         _bytes.getInt64(at + 24),
         filter != _writeFilter,
         filter == _writeFilter,
+        _bytes.getUint16(at + 10) & _endOfFile != 0,
       );
     }
     final at = index * _epollEventSize;
@@ -158,6 +167,7 @@ final class PollerEvents(final int _most) {
       _bytes.getInt64(at + _epollEventSize - 8),
       isOver || events & _epollIn != 0,
       isOver || events & _epollOut != 0,
+      isOver || events & _epollEnd != 0,
     );
   }
 }

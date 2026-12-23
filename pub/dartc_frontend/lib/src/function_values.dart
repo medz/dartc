@@ -371,9 +371,10 @@ extension on _Builder {
         : system.leastUpperBound(type, least);
   }
 
-  /// The type arguments that [receiver] has as an [owner], with Never for one
-  /// that its instances do not share.
+  /// The type arguments that [receiver] has as an [owner]: those of `this`, or
+  /// otherwise Never for one that its instances do not share.
   List<DartType> _leastOf(_Typed receiver, InterfaceElement owner) {
+    if (_argumentsOfThis(receiver, owner) case final own?) return own;
     final each = switch (receiver.kind) {
       _Instances(:final classes, types: []) => [
         for (final c in classes)

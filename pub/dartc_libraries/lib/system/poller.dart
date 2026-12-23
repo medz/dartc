@@ -12,6 +12,11 @@ abstract class Watcher(final int file) {
   var _slot = -1;
   var _reads = false;
   var _writes = false;
+  late final _ready = _Ready(this);
+
+  /// Whether what can be read may be the end or an error, and not bytes alone.
+  bool get isMaybeOver => _isMaybeOver;
+  var _isMaybeOver = true;
 
   /// Whether the program goes on as long as this waits.
   bool get keepsRunning => true;
@@ -68,6 +73,7 @@ final class _Poller._() extends EventSource {
   SharedWait? _shared;
 
   void _update(Watcher watcher, bool reads, bool writes) {
+    if (reads == watcher._reads && writes == watcher._writes) return;
     final isActive = reads || writes;
     if (watcher._slot < 0) {
       if (!isActive) return;
@@ -84,6 +90,7 @@ final class _Poller._() extends EventSource {
       _watchers[slot] = null;
       _released.add(slot);
       watcher._slot = -1;
+      watcher._ready.cancel();
       if (watcher.keepsRunning) end();
     }
     final isWatched = changePoller(
@@ -99,7 +106,7 @@ final class _Poller._() extends EventSource {
       .._reads = reads
       .._writes = writes;
     // What the system cannot wait for, such as /dev/null, is always ready.
-    if (!isWatched && isActive) schedule(_Ready(watcher));
+    if (!isWatched && isActive) watcher._ready.wait();
   }
 
   @override
@@ -108,10 +115,12 @@ final class _Poller._() extends EventSource {
     shared?.call(_queue, nanoseconds);
     final count = _events.wait(_queue, shared == null ? nanoseconds : 0);
     for (var i = 0; i < count; i++) {
-      final (slot, isReadable, isWritable) = _events.at(i);
+      final (slot, isReadable, isWritable, isOver) = _events.at(i);
       if (isReadable) {
         if (_watchers[slot] case final watcher? when watcher._reads) {
-          watcher.onReadable();
+          watcher
+            .._isMaybeOver = isOver
+            ..onReadable();
           runTasks();
         }
       }
@@ -127,11 +136,17 @@ final class _Poller._() extends EventSource {
   }
 }
 
-/// Tells a watcher that its descriptor is ready, once others had their turn.
-final class _Ready(final Watcher _watcher) extends Task {
+/// Tells a watcher that its descriptor is ready as long as it waits, but lets
+/// others have their turn each time.
+final class _Ready(final Watcher _watcher) extends Alarm {
+  void wait() {
+    if (!isSet) set(0);
+  }
+
   @override
-  void run() {
+  void ring() {
     if (_watcher._reads) _watcher.onReadable();
     if (_watcher._writes) _watcher.onWritable();
+    if (_watcher._reads || _watcher._writes) wait();
   }
 }
