@@ -77,6 +77,7 @@ part 'src/heap.dart';
 part 'src/interface.dart';
 part 'src/managed.dart';
 part 'src/library_object.dart';
+part 'src/library_entries.dart';
 part 'src/export_order.dart';
 part 'src/parallel.dart';
 part 'src/program.dart';
@@ -191,19 +192,16 @@ final class ObjectPlan(
           id,
   };
 
-  /// How C enters each of the [selected] bodies that it calls.
+  /// How C enters each of the [selected] bodies of a command that it calls.
   Map<Declaration, CEntry> _callbackEntries(
     Map<Declaration, MirFunction> selected, {
     required bool hasIsolates,
   }) => {
     for (final MapEntry(:key, :value) in _mir.entries.entries)
       if (selected.containsKey(key))
-        key: (
-          prototype: value.prototype,
-          mutex: null,
-          reentrantHeap: false,
-          rewinds: false,
-          isolate: hasIsolates
+        key: _unordered(
+          value.prototype,
+          hasIsolates
               ? value.isolate
               : value.isolate == .ofThread
               ? .ofOnlyThread
@@ -352,7 +350,10 @@ final class ObjectPlan(
       if (!_functions.containsKey(body)) {
         throw _unbuilt(body, export.element);
       }
-      final id = _settling(body);
+      final id = _settling(body, (
+        library: body.library,
+        name: '${body.name}.entry',
+      ));
       final abi = _foreign.classify(export.signature);
       if (abi == null || _functions[id]!.signature.returnsLanes) {
         throw _at(id, 'exporting this signature', export.element);
@@ -361,31 +362,6 @@ final class ObjectPlan(
       abis[id] = abi;
     }
     return (exports, abis);
-  }
-
-  /// What C enters for [body]. The work that it schedules runs before C
-  /// continues, but not when code of the library calls it.
-  Declaration _settling(Declaration body) {
-    final loop = _mir.eventLoop;
-    if (loop == null) return body;
-    final id = (library: body.library, name: '${body.name}.entry');
-    final signature = _functions[body]!.signature;
-    final parameters = [
-      for (var i = 0; i < _functions[body]!.parameters.length; i++) ValueId(i),
-    ];
-    final result = ValueId(parameters.length);
-    _functions[id] = MirFunction(id, [
-      BasicBlock(const BlockId(0), parameters, [
-        (result, StaticCall(body, parameters, signature: signature)),
-        (
-          ValueId(result.index + 1),
-          StaticCall(loop, const [], signature: _functions[loop]!.signature),
-        ),
-      ], Return(result)),
-    ], signature: signature);
-    _code.symbols[id] = _serviceSymbol(id);
-    _code._signatures?[id] = parameters.length;
-    return id;
   }
 
   void _checkLibrary(
@@ -423,7 +399,9 @@ final class ObjectPlan(
     if (entries.isEmpty) throw SsaRefusal('a library without C entries');
     final (exports, abis) = _entered(entries);
     final roots = exports.keys;
+    _settleCallbacks();
     final bodies = _select(roots);
+    final (:turns, :threads) = _callbacks(bodies);
     _checkLibrary(bodies, exports);
     _functions.clear();
     _code.general = _mir.generalTags;
@@ -434,7 +412,7 @@ final class ObjectPlan(
     final aliases = contract == null
         ? const <Declaration, String>{}
         : _aliases(bodies.keys);
-    final allReturn = roots.every(total.contains);
+    final allReturn = roots.followedBy(turns.keys).every(total.contains);
     final linux = _code.target.kernel == .linux;
     _code._prepare(
       roots,
@@ -448,6 +426,7 @@ final class ObjectPlan(
     final plan = _ExportPlan(
       bodies,
       abis,
+      turns,
       heap: heap.isNotEmpty,
       bindings: layout.length > 0,
       allReturn: allReturn,
@@ -462,11 +441,7 @@ final class ObjectPlan(
       usesHeap: heap.isNotEmpty,
       everyAllocation: collectsAlways,
       hostLinked: true,
-      entered: {
-        ...plan.entered,
-        // Those run on other threads, beside the exports.
-        ..._callbackEntries(bodies, hasIsolates: false),
-      },
+      entered: {...plan.entered, ...threads},
       exports: plan,
     );
     contract?._checkBodies(_code.symbols, code.fragments, aliases);

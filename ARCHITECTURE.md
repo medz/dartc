@@ -684,8 +684,8 @@ unproven termination makes concurrent entry observable. In a closed
 integer library whose exports are all known to return, an entry that
 depends only on its arguments can be ordered without that lock.
 Internal Dart calls do not enter it. C receives no exception: one that leaves
-an entry is reported and ends the process, as in a command. What an entry
-schedules runs before it returns. A library that the existing compiler
+an entry is reported and ends the process, as in a command. What the outermost
+entry schedules runs before it returns. A library that the existing compiler
 builds keeps its host admission and event handling. The platform supplies
 the recursive mutex initializer for those.
 
@@ -1221,8 +1221,15 @@ serves again. A caller that needs a final delivery can close from that delivery
 as in [the batch example](test/callbacks/batch.dart). A pointer in a message
 belongs to the sender until the callback [frees it](test/callbacks/listener.dart).
 A command with only listeners needs no suspended Dart frame across a C call.
-`NativeCallable.isolateGroupBound` is refused, as is every callback of a
-library, which C enters only by its exports.
+`NativeCallable.isolateGroupBound` is refused.
+
+A local callback of a [library](pub/dartc_driver/lib/src/library_entries.dart)
+belongs to no thread. It takes its turn among the exports, so whichever thread
+calls it is the one that runs the library, and another waits. C that waits in a
+call of the library for such a thread never continues. What a callback or an
+export schedules runs before C goes on, unless code of the library waits for C
+at that time. Then it runs once that code is done, as after any other call.
+[C caller](test/library/callbacks.c)
 
 `NativeApi.initializeApiDLData` leads C to all functions of `dart_api_dl.h`,
 [written in Dart](pub/dartc_libraries/lib/ffi/api.dart). A handle is a place in

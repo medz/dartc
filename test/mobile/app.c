@@ -27,6 +27,9 @@ int main(void) {
   puts((char *)text);
   printf("%lld\n", (long long)relay(host, 3));
   printf("%lld\n", (long long)store(1000));
+  bool known = false, fails = false;
+  reach(1, &known, &fails);
+  printf("%d %d\n", known, fails);
   int before = threads;
   double serial = dependent(20000000);
   int alone = threads - before;

@@ -82,7 +82,7 @@ extension on _Builder {
   /// Only this names what the new thread runs.
   _Typed _startIsolate(ValueId mailbox) {
     // The threads of C share what a library has.
-    if (sources.entry == null) throw const _OutsideSlice();
+    if (sources.isLibrary) throw const _OutsideSlice();
     sources.startsIsolates = true;
     ValueId function(String name) => _define(
       FunctionReference(

@@ -49,6 +49,12 @@ void main() {
         CompileOptions(target: target, collectsAlways: true),
       ])
         ('reentry', kind, options, 'reentry', ['outer', 'inner', 'sum']),
+    for (final kind in LibraryKind.values)
+      for (final options in [
+        plain,
+        CompileOptions(target: target, collectsAlways: true),
+      ])
+        ('callbacks', kind, options, 'callbacks', ['arrange', 'gather']),
     ('bindings', LibraryKind.object, plain, 'bindings', ['deposit']),
     for (final kind in LibraryKind.values)
       (

@@ -57,10 +57,12 @@ bool _direct(ForeignPrototype abi) {
   return same(abi.result) && abi.arguments.every(same);
 }
 
-/// How C enters each export of a closed library.
+/// How C enters each export of a closed library, and each of its [callbacks]
+/// that takes a turn as the exports do.
 final class _ExportPlan(
   Map<Declaration, MirFunction> bodies,
-  Map<Declaration, ForeignPrototype> abis, {
+  Map<Declaration, ForeignPrototype> abis,
+  Map<Declaration, ForeignPrototype> callbacks, {
   required bool heap,
   required bool bindings,
   required bool allReturn,
@@ -118,7 +120,10 @@ final class _ExportPlan(
         for (final MapEntry(key: id, value: stored) in storedParameters(
           bodies,
         ).entries)
-          if (stored.isEmpty && abis.containsKey(id) && shared.contains(id)) id,
+          if (stored.isEmpty &&
+              shared.contains(id) &&
+              (abis.containsKey(id) || callbacks.containsKey(id)))
+            id,
     };
     final independent = pure.difference(shared);
     // A nested call must recognize the current owner. Waiting for an
@@ -130,17 +135,25 @@ final class _ExportPlan(
             roots.any(independent.contains)
         ? _wordResults(bodies, abis, independent)
         : const {};
+    CEntry enter(Declaration id, ForeignPrototype? prototype) => (
+      prototype: prototype,
+      mutex:
+          serialized &&
+              !(allReturn && independent.contains(id)) &&
+              !ordered.contains(id)
+          ? exportMutex
+          : null,
+      reentrantHeap: heap && reentrant,
+      rewinds: rewinds.contains(id),
+      isolate: .current,
+    );
+    for (final MapEntry(key: id, value: abi) in callbacks.entries) {
+      entered[id] = enter(id, abi);
+    }
     final called = {for (final body in bodies.values) ...body.callees};
     for (final MapEntry(key: id, value: abi) in abis.entries) {
       final observe = ordered.contains(id);
-      final exclusive = serialized && !(allReturn && independent.contains(id));
-      final CEntry entry = (
-        prototype: _direct(abi) ? null : abi,
-        mutex: exclusive && !observe ? exportMutex : null,
-        reentrantHeap: heap && reentrant,
-        rewinds: rewinds.contains(id),
-        isolate: .current,
-      );
+      final entry = enter(id, _direct(abi) ? null : abi);
       if (entry.prototype == null &&
           entry.mutex == null &&
           !entry.rewinds &&
@@ -263,11 +276,7 @@ extension on _Codegen {
           ? _releaseSymbol
           : null,
       constants: plain,
-      zeroFill: {
-        ...image.zeroFill,
-        ...places,
-        if (heap != null && entries.plan.reentrant) suspendedFrames: 8,
-      },
+      zeroFill: {...image.zeroFill, ...places, ..._runtimeStorage(called)},
       objects: {
         bindingData: ?initial,
         ...pointers,

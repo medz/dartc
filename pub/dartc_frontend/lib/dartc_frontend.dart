@@ -154,7 +154,13 @@ final class LibraryMir(
 
   /// How C calls the functions that it gets the addresses of.
   final entries =
-      <Declaration, ({ForeignPrototype prototype, EntryIsolate isolate})>{};
+      <
+        Declaration,
+        ({ForeignPrototype prototype, EntryIsolate isolate, bool forThreads})
+      >{};
+
+  /// Whether C enters the program by its exports.
+  bool get isLibrary => entry == null;
 
   final _constants = _Constants();
 

@@ -146,4 +146,4 @@ void main() {
 /// The calls that depend on each other start no thread, and the others do. The
 /// app has [counted] whether it saw one.
 String _output(String system, {int counted = 1}) =>
-    '$system false false\n903\n1000\n3 0 13 $counted\n';
+    '$system false false\n903\n1000\n1 1\n3 0 13 $counted\n';
