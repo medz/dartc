@@ -214,20 +214,18 @@ extension on LibraryMir {
   DartType _closureOf(DartType type) =>
       _isOpen(type) ? closureOf(type, variablesOf(type), _system) : type;
 
-  /// Whether some instance of the function type [a] can have the type [b]. No
+  /// Tells of a function type whether some instance of it can have [type]. No
   /// type that a variable stands for is below one with code of its own.
-  bool _canBe(DartType a, DartType b) {
-    if ((a, b)
-        case (
-          FunctionType(returnType: TypeParameterType()),
-          FunctionType(:final returnType),
-        )
-        when _isExact(returnType)) {
-      return false;
-    }
-    return _system.isSubtypeOf(
-      _isOpen(a) ? leastOf(a, variablesOf(a), _system) : a,
-      _closureOf(b),
-    );
+  bool Function(DartType own) _instancesOf(DartType type) {
+    final wide = _closureOf(type);
+    final isExact = type is FunctionType && _isExact(type.returnType);
+    return (own) =>
+        !(isExact &&
+            own is FunctionType &&
+            own.returnType is TypeParameterType) &&
+        _system.isSubtypeOf(
+          _isOpen(own) ? leastOf(own, variablesOf(own), _system) : own,
+          wide,
+        );
   }
 }

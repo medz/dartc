@@ -122,7 +122,8 @@ final class _Objects(final LibraryMir sources) {
 
   late final _within = _Within(
     created,
-    (c, type) => _hasShape(c.shape, type as InterfaceType),
+    (type) =>
+        (_Class c) => _hasShape(c.shape, type as InterfaceType),
     (c) => c.tag,
   );
 

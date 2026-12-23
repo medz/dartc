@@ -137,19 +137,23 @@ extension on _Builder {
   bool _canHave(DartType own, DartType type) =>
       library.typeSystem.isSubtypeOf(own, sources._closureOf(type));
 
-  /// Whether an instance of [c] has [type]: no, yes, or as the types that it
-  /// holds tell, which are those of [c].
-  Object _instanceAnswer(_Class c, DartType type) {
-    if (_isSubtype(sources._boundOf(c), type)) return true;
+  /// Tells whether an instance of a class has [type]: no, yes, or as the types
+  /// that it holds tell, which are those of that class.
+  Object Function(_Class c) _instanceAnswers(DartType type) {
+    final Object Function(_Class) partly;
     if (type.isDartAsyncFutureOr) {
-      return _waysOf(type).any((t) => _instanceAnswer(c, t) != false)
+      final ways = _waysOf(type).map(_instanceAnswers).toList();
+      partly = (c) => ways.any((answer) => answer(c) != false) ? c : false;
+    } else if (type is InterfaceType) {
+      final shape = _staticShape(type), isOpen = _isOpen(type);
+      partly = (c) =>
+          _hasShape(c.shape, shape) && (isOpen || _isOpen(sources._typeOf(c)))
           ? c
           : false;
+    } else {
+      partly = (_) => false;
     }
-    if (type is! InterfaceType || !_hasShape(c.shape, _staticShape(type))) {
-      return false;
-    }
-    return _isOpen(type) || _isOpen(sources._typeOf(c)) ? c : false;
+    return (c) => _isSubtype(sources._boundOf(c), type) ? true : partly(c);
   }
 
   /// What a value can be to have the [type], which is a FutureOr.
@@ -163,7 +167,7 @@ extension on _Builder {
     if (type.isDartAsyncFutureOr) {
       return [
         for (final t in _waysOf(type))
-          switch (_instanceAnswer(c, t)) {
+          switch (_instanceAnswers(t)(c)) {
             final bool known => _literal(known ? 1 : 0),
             _ => _hasArguments(c, object, t as InterfaceType),
           },
@@ -198,11 +202,12 @@ extension on _Builder {
     if (type is! FunctionType && !type.isDartCoreFunction) return _literal(0);
     ValueId matches(_Builder f, ValueId object, DartType type) {
       final targets = f._targetsOf(kind), system = library.typeSystem;
+      final isOpen = _isOpen(type), canBe = sources._instancesOf(type);
       Object answer(_Target t) {
         final own = f._typeOfTarget(t);
         return system.isSubtypeOf(own, type)
             ? true
-            : sources._canBe(own, type) && (_isOpen(own) || _isOpen(type))
+            : (isOpen || _isOpen(own)) && canBe(own)
             ? t
             : false;
       }
@@ -263,11 +268,15 @@ extension on _Builder {
         ),
       ).word;
     }
-    ValueId matches() => _matching(
-      [for (final c in kind.classes) (c.tag, _instanceAnswer(c, type))],
-      () => _define(ClassTag(value.word)),
-      (c) => _hasArguments(c as _Class, value.word, type as InterfaceType),
-    );
+    ValueId matches() {
+      final answer = _instanceAnswers(type);
+      return _matching(
+        [for (final c in kind.classes) (c.tag, answer(c))],
+        () => _define(ClassTag(value.word)),
+        (c) => _hasArguments(c as _Class, value.word, type as InterfaceType),
+      );
+    }
+
     if (!kind.nullable) return matches();
     final none = library.typeSystem.isNullable(type);
     return _choose(
@@ -382,6 +391,8 @@ extension on _Builder {
     final functions = [
       for (final t in closures.within(type)) (t.tag, _typeOfTarget(t)),
     ];
+    final answer = _instanceAnswers(type);
+    final answers = [for (final c in classes) (c.tag, answer(c))];
     final accepted = [
       if (fits(provider.nullType)) tags.none,
       if (fits(provider.intType)) tags.integer,
@@ -391,8 +402,8 @@ extension on _Builder {
       if (type.isDartCoreRecord) ...sources._shapes.map((r) => r.tag),
       for (final (tag, own) in functions)
         if (fits(own)) tag,
-      for (final c in classes)
-        if (_instanceAnswer(c, type) == true) c.tag,
+      for (final (tag, answer) in answers)
+        if (answer == true) tag,
     ];
     final asked = [
       for (final (own, tag) in [
@@ -405,8 +416,8 @@ extension on _Builder {
         if (_isOpen(type) && !fits(own) && _canHave(own, type)) tag,
       for (final (tag, own) in functions)
         if (!fits(own) && (_isOpen(own) || _isOpen(type))) tag,
-      for (final c in classes)
-        if (_instanceAnswer(c, type) is _Class) c.tag,
+      for (final (tag, answer) in answers)
+        if (answer is _Class) tag,
     ];
     if (accepted.isEmpty && asked.isEmpty) return _literal(0);
     final tag = _define(ValueTag(value, tags));

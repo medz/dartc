@@ -36,7 +36,7 @@ final class _Answer(
 /// their tags.
 final class _Within<T>(
   final Set<T> _all,
-  final bool Function(T, DartType) _fits,
+  final bool Function(T) Function(DartType) _fits,
   final int Function(T) _tagOf,
 ) {
   final _found = <DartType, ({int count, List<T> fitting})>{};
@@ -44,10 +44,7 @@ final class _Within<T>(
   List<T> of(DartType type) {
     final last = _found[type] ?? (count: 0, fitting: const []);
     if (last.count == _all.length) return last.fitting;
-    final more = [
-      for (final e in _all.skip(last.count))
-        if (_fits(e, type)) e,
-    ];
+    final more = _all.skip(last.count).where(_fits(type)).toList();
     final fitting = more.isEmpty
         ? last.fitting
         : ([...last.fitting, ...more]

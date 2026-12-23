@@ -9,9 +9,16 @@ const _instanceGeneral = (library: 'dartc:general', name: 'instanceText');
 /// The fewest ranges that have all of [tags] and none that is not [free].
 List<(int, int)> _ranges(Iterable<int> tags, bool Function(int) free) {
   final result = <(int, int)>[];
+  bool isFree(int first, int end) {
+    for (var tag = first; tag < end; tag++) {
+      if (!free(tag)) return false;
+    }
+    return true;
+  }
+
   for (final tag in tags.toList()..sort()) {
     if (result.lastOrNull case (final first, final last)
-        when [for (var t = last + 1; t < tag; t++) t].every(free)) {
+        when isFree(last + 1, tag)) {
       result.last = (first, tag);
     } else {
       result.add((tag, tag));
