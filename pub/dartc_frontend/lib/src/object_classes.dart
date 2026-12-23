@@ -144,9 +144,15 @@ final class _Objects(final LibraryMir sources) {
   /// What a reference of [type] can denote, if the program declares it.
   _Instances? declared(DartType type) {
     if (type is! InterfaceType || !elements.contains(type.element)) return null;
-    final shape = _staticShape(type);
-    return _declared[shape] ??= _declare(shape);
+    return _shaped(_staticShape(type));
   }
+
+  /// What can run the code that a class or mixin has for [type].
+  _Instances? receivers(InterfaceType type) =>
+      elements.contains(type.element) ? _shaped(_objectShape(type)) : null;
+
+  _Instances _shaped(InterfaceType shape) =>
+      _declared[shape] ??= _declare(shape);
 
   final _declared = <InterfaceType, _Instances>{};
 

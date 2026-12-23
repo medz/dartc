@@ -65,14 +65,17 @@ bool _isExact(DartType type) => switch (type) {
   _ => false,
 };
 
+/// Whether every type that has the argument [type] of [parameter] tells so.
+bool _isKept(TypeParameterElement parameter, DartType type) =>
+    _isExact(type) || parameter._isLayout && !_isOpen(type);
+
 /// What the code for the argument [type] of [parameter] depends on. A class
 /// that applies a mixin has its members, each as if it were declared there. So
 /// their code keeps what the source says of the arguments.
 /// [Mixin application](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L6112-L6130)
 DartType _shape(TypeParameterElement parameter, DartType type) =>
-    _isExact(type) ||
-        (parameter._isLayout || parameter.enclosingElement is MixinElement) &&
-            !_isOpen(type)
+    _isKept(parameter, type) ||
+        parameter.enclosingElement is MixinElement && !_isOpen(type)
     ? type
     : someType;
 
@@ -124,7 +127,7 @@ InterfaceType _staticShape(InterfaceType type) {
   return type.element.instantiate(
     typeArguments: [
       for (final (i, t) in type.typeArguments.indexed)
-        if (_shape(parameters[i], t) != someType)
+        if (_isKept(parameters[i], t))
           t
         else if (t is RecordType)
           _staticFields(t, library)
@@ -173,23 +176,29 @@ bool _admitsScalars(DartType type, LibraryElement library) {
 bool _hasShape(InterfaceType own, InterfaceType wide) =>
     switch (own.asInstanceOf(wide.element)) {
       null => false,
-      final base => _isCovered(_objectShape(base), wide),
+      final base => _isCovered(base, [
+        for (final (i, t) in base.typeArguments.indexed)
+          _isKept(base.element.typeParameters[i], t) ? t : someType,
+      ], wide),
     };
 
 /// Whether [wide] has every shape that the static type [own] has.
 bool _hasShapes(InterfaceType own, InterfaceType wide) =>
     switch (own.asInstanceOf(wide.element)) {
       null => false,
-      final base => _isCovered(_staticShape(base), wide),
+      final base => _isCovered(base, _staticShape(base).typeArguments, wide),
     };
 
-bool _isCovered(InterfaceType own, InterfaceType wide) {
+/// Whether [wide] admits [own], whose arguments static types see as [seen]. The
+/// receiver of a mixin's code is [wide] too, and tells what they are.
+bool _isCovered(InterfaceType own, List<DartType> seen, InterfaceType wide) {
   final library = own.element.library, system = library.typeSystem;
-  return own.typeArguments.indexed.every((t) {
+  return seen.indexed.every((t) {
     final (at, argument) = t;
     final limit = wide.typeArguments[at];
     // A record with a reference in it is one of the values that share code.
-    return system.isSubtypeOf(argument, limit) ||
+    return system.isSubtypeOf(own.typeArguments[at], limit) ||
+        system.isSubtypeOf(argument, limit) ||
         limit is RecordType &&
             !_isExact(limit) &&
             system.isSubtypeOf(argument, _optionalAs(someType, limit, library));

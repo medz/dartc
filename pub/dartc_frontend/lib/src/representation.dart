@@ -129,8 +129,7 @@ extension on LibraryMir {
         code.resolve(extendedType),
       ),
       InstanceElement(:final thisType) => switch (code.resolve(thisType)) {
-        final InterfaceType type =>
-          _objects.declared(_objectShape(type)) ?? _declared(type),
+        final InterfaceType type => _objects.receivers(type) ?? _declared(type),
         final type => _declared(type),
       },
       _ => null,
