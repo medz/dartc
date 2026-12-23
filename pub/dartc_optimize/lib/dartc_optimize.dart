@@ -28,7 +28,6 @@ part 'src/leaf_calls.dart';
 part 'src/loads.dart';
 part 'src/local_objects.dart';
 part 'src/members.dart';
-part 'src/names.dart';
 part 'src/parallel.dart';
 part 'src/projections.dart';
 part 'src/ranges.dart';

@@ -44,9 +44,12 @@ final class _Dispatch(
   final _fates = <String, _Fate>{};
 
   late var _nextBlock = _body.blockLimit;
+  late var _next = _body.valueLimit;
 
-  /// The values whose blocks get copies.
-  late final _values = _Slots(_body);
+  /// The values whose blocks get copies, by their fields in [_object]. They
+  /// are fields until it is clear which copy is behind each reader.
+  final _slots = <ValueId, int>{};
+  late final _object = ValueId(_next++);
 
   MirFunction? led() {
     final entries = _entries();
@@ -246,10 +249,15 @@ final class _Dispatch(
     for (final block in tests.followedBy(
       _shared.map((id) => _graph.blocks[id]!),
     )) {
-      _Slots.definedBy(block).forEach(_values.add);
+      for (final v in _defined(block)) {
+        _slots[v] = _slots.length;
+      }
     }
     return saved > 0;
   }
+
+  static Iterable<ValueId> _defined(BasicBlock<MirOp> block) =>
+      block.parameters.followedBy(block.definitions.map((d) => d.$1));
 
   MirFunction? _rewritten() {
     final made = <BasicBlock<MirOp>>[];
@@ -291,13 +299,21 @@ final class _Dispatch(
       for (final b in _body.blocks) _reading(b, (edge) => ends[edge] ?? edge),
       ...made,
     ];
-    final settled = _values.settle(blocks);
+    blocks.first = blocks.first.changed(
+      definitions: [
+        (_object, NewInstance(null, _slots.length)),
+        ...blocks.first.definitions,
+      ],
+    );
+    final settled = _CaptureFlow(_body.withBlocks(_reachable(blocks)), {
+      _object,
+    }).promote();
     return settled.dominators.isReducible ? _inOrder(settled) : null;
   }
 
   /// [block] with reads of the values that now have several definitions.
   BasicBlock<MirOp> _reading(BasicBlock<MirOp> block, Edge Function(Edge) to) {
-    final names = _Names(_values)..keep(_Slots.definedBy(block));
+    final names = _Names(this)..keep(_defined(block));
     return names.block(
       block.id,
       block.parameters,
@@ -312,7 +328,7 @@ final class _Dispatch(
     BlockId id,
     Edge Function(Edge) to,
   ) {
-    final names = _Names(_values)..rename(_Slots.definedBy(block));
+    final names = _Names(this)..rename(_defined(block));
     return names.block(
       id,
       block.parameters.map(names.use),
@@ -324,7 +340,7 @@ final class _Dispatch(
 
   /// The block that [way] leads to instead, behind the tests of [answer].
   BasicBlock<MirOp> _answerBlock(BlockId id, Edge way, _Answer answer) {
-    final names = _Names(_values);
+    final names = _Names(this);
     var edge = way;
     for (final (i, test) in answer.tests.indexed) {
       names.bind(test.parameters, edge.arguments.map(names.use).toList());
@@ -355,5 +371,60 @@ final class _Dispatch(
           cold: blocks[id]!.cold,
         ),
     ]);
+  }
+}
+
+/// What the values of the function are called in one block.
+final class _Names(final _Dispatch _plan) {
+  final _names = <ValueId, ValueId>{};
+  final _read = <(ValueId, MirOp)>[];
+
+  void keep(Iterable<ValueId> values) => bind(values, values.toList());
+
+  void rename(Iterable<ValueId> values) =>
+      bind(values, [for (final _ in values) ValueId(_plan._next++)]);
+
+  void bind(Iterable<ValueId> values, List<ValueId> names) {
+    for (final (i, v) in values.indexed) {
+      _names[v] = names[i];
+    }
+  }
+
+  ValueId use(ValueId v) => _names[v] ??= switch (_plan._slots[v]) {
+    final slot? => () {
+      final read = ValueId(_plan._next++);
+      _read.add((read, ReadField(_plan._object, slot)));
+      return read;
+    }(),
+    null => v,
+  };
+
+  /// A block of the definitions of [parts] that tells what it defines.
+  BasicBlock<MirOp> block(
+    BlockId id,
+    Iterable<ValueId> parameters,
+    List<BasicBlock<MirOp>> parts,
+    Transfer Function(ValueId Function(ValueId)) end, {
+    required bool cold,
+  }) {
+    final definitions = [
+      for (final part in parts)
+        for (final (v, op) in part.definitions) (use(v), op.withInputs(use)),
+    ];
+    final transfer = end(use);
+    return BasicBlock(
+      id,
+      parameters,
+      [
+        ..._read,
+        ...definitions,
+        for (final part in parts)
+          for (final v in _Dispatch._defined(part))
+            if (_plan._slots[v] case final slot?)
+              (ValueId(_plan._next++), WriteField(_plan._object, slot, use(v))),
+      ],
+      transfer,
+      cold: cold,
+    );
   }
 }

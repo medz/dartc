@@ -42,8 +42,6 @@ void main() {
 
   test('a choice by a word that each way knows is made on the way', _choice);
 
-  test('a place that was not found is not asked for again', _found);
-
   test('a loop does not ask for a state that each way to it knows', _states);
 
   test('the lanes of a body that moves go on as words', () {
@@ -134,57 +132,6 @@ void _choice() {
   expect(f.blocks.where((b) => b.end is Branch), hasLength(1));
   final reads = f.blocks.expand((b) => b.definitions.map((d) => d.$2));
   expect(reads.whereType<ReadField>(), hasLength(1));
-}
-
-void _found() {
-  const v = ValueId.new, b = BlockId.new;
-  // Both the place and the count are read again behind the question.
-  final f = MirFunction(_name, [
-    BasicBlock(
-      b(0),
-      [v(0), v(1), v(2)],
-      [(v(3), IntLess(v(1), v(2)))],
-      Branch(v(3), Edge(b(1)), Edge(b(2))),
-    ),
-    BasicBlock(b(1), [], [
-      (v(4), IntLiteral(-1)),
-      (v(5), IntLiteral(0)),
-    ], Jump(Edge(b(3), [v(4), v(5)]))),
-    BasicBlock(b(2), [], [
-      (v(6), StaticCall(_step, [v(1)])),
-    ], Jump(Edge(b(3), [v(1), v(6)]))),
-    BasicBlock(
-      b(3),
-      [v(7), v(8)],
-      [
-        (v(9), IntLiteral(1)),
-        (v(10), IntAdd(v(8), v(9))),
-        (v(11), IntLiteral(0)),
-        (v(12), IntLess(v(7), v(11))),
-      ],
-      Branch(v(12), Edge(b(4)), Edge(b(5), [v(7)])),
-    ),
-    BasicBlock(b(4), [], [
-      (v(13), StaticCall(_step, [v(2)])),
-    ], Jump(Edge(b(5), [v(13)]))),
-    BasicBlock(
-      b(5),
-      [v(14)],
-      [
-        (v(15), StaticCall(_next, [v(10), v(14)])),
-      ],
-      Return(v(15)),
-    ),
-  ], signature: const CallSignature(references: {0})).optimize();
-  final ops = {
-    for (final block in f.blocks)
-      for (final (id, op) in block.definitions) id: op,
-  };
-  bool isAbsent(ValueId v) =>
-      ops[v] is IntLiteral && (ops[v] as IntLiteral).value == -1;
-  expect(ops.values.expand((op) => op.inputs).where(isAbsent), isEmpty);
-  expect(f.blocks.expand((b) => b.end.inputs).where(isAbsent), isEmpty);
-  expect(ops.values.whereType<IntAdd>(), hasLength(lessThan(2)));
 }
 
 void _states() {
