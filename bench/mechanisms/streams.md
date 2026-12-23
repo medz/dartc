@@ -16,17 +16,17 @@ The C has the state of a stream and its subscription in one structure from
 
 ## Native measurements
 
-At [69489d201](https://github.com/medz/dartc/commit/69489d201) on an Apple M3 Max,
+At [6d45b11a9](https://github.com/medz/dartc/commit/6d45b11a9) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
-the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+the median of 31 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 11 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
 there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `steady 5000000` | 410 M | 96.4 M | 4.25 | 105 ms | 34 ms | 3.09 |
-| `first 2000000` | 387 M | 191 M | 2.02 | 100 ms | 34 ms | 2.94 |
-| `pause 2000000` | 154 M | 63.6 M | 2.42 | 43 ms | 20 ms | 2.15 |
+| `steady 5000000` | 336 M | 96.2 M | 3.49 | 83 ms | 33 ms | 2.52 |
+| `first 2000000` | 334 M | 194 M | 1.72 | 92 ms | 31 ms | 2.94 |
+| `pause 2000000` | 153 M | 63.8 M | 2.39 | 41 ms | 20 ms | 2.06 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -34,13 +34,19 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 65,024 / 2,304 | 63,840 / 2,488 | 65,776 / 2,719 |
-| File | 115,369 / 34,128 | 114,080 / 71,240 | 114,528 / 16,568 |
+| Code | 62,344 / 2,304 | 61,328 / 2,488 | 63,616 / 2,719 |
+| File | 115,363 / 34,128 | 111,520 / 71,240 | 112,712 / 16,568 |
 
-A steady event allocates nothing. It takes about 360 instructions where the C
-takes 128, in some seventeen calls: the listener is a closure that runs in its
-zone, completes the future of the loop, and that resumes the body. The C resumes
-the consumer from the queue directly.
+A steady event allocates nothing. It takes about 295 instructions where the C
+takes 128, in eleven calls and five jumps from the end of one function to
+another: the task runs the generator, that gives the event to the loop, and that
+resumes the body, which then waits for the next event through a future. The C
+resumes the consumer from the queue directly.
+
+The cycles of `steady` on macOS vary with the same instructions: half of the
+runs took 297 M to 375 M. Within one run the processor completes from 3.3 to 5.35
+instructions in a cycle, whatever addresses the program has, while the C stays at
+6.9.
 
 ### Assembly
 
