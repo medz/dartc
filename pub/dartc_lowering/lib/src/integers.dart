@@ -206,6 +206,7 @@ extension on _Lowering {
       final n? when n >= 0 && n < 64 => count,
       _ => null,
     },
+    IntLess() || IntBelow() || WordEquals() || IsNull() => count,
     _ => null,
   };
 

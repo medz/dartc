@@ -55,13 +55,27 @@ final class _Leaf(final MirFunction body) {
       body.blocks.every(
         (b) => b.cold
             ? b.definitions.length <= 4
-            : b.end is! Catch &&
-                  {
-                        for (final e in b.end.edges)
-                          if (!_cold.contains(e.block)) _computing(e.block),
-                      }.length <=
-                      1,
+            : b.end is! Catch && _continuesOnce(b.end),
       );
+
+  /// Whether [end] leads to at most one block that does more than to choose a
+  /// value, or only chooses which one is read.
+  bool _continuesOnce(Transfer end) {
+    final next = {
+      for (final e in end.edges)
+        if (!_cold.contains(e.block)) _computing(e.block),
+    };
+    return next.length <= 1 || next.every((id) => id != null && _reads(id));
+  }
+
+  /// Whether the block [id] only computes an address and reads there.
+  bool _reads(BlockId id) {
+    final BasicBlock(:definitions, :end) = body.blockTable[id]!;
+    return end is! Branch &&
+        definitions.isNotEmpty &&
+        _readPlace(definitions.last.$2) != null &&
+        definitions.where((d) => d.$2 is! IntLiteral).length <= 2;
+  }
 
   /// The first block from [id] on that does more than to choose a value, or
   /// null if the body ends before.

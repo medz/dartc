@@ -272,7 +272,8 @@ external double productError(double x, double y, double product);
 /// neither a number, a String, a bool nor a record.
 external int identityHash(Object object);
 
-/// A number for the class of [object], equal for objects of one class.
+/// A number for the class of [object], equal for objects of one class. The
+/// texts of either width count as a class.
 external int classTag(Object object);
 
 /// The word that stands for [value] where a reference can be: the address of an

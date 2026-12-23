@@ -302,8 +302,8 @@ final class _Numbers(final MirFunction _body) {
       LanesRoot(lanes: final value) ||
       DoublesOf(singles: final value) ||
       SinglesOf(doubles: final value) => (op.form, value, null),
-      ValueTag(:final value) => (ValueTag, value, null),
-      ClassTag(:final receiver) => (ClassTag, receiver, null),
+      ValueTag(:final value) ||
+      ClassTag(receiver: final value) => (ClassTag, value, null),
       StringLength(:final value) => (StringLength, value, null),
       ElementCount(:final array) => (ElementCount, array, null),
       FromGeneral(:final value, :final to) => (FromGeneral, value, to),

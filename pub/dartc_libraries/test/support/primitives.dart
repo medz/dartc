@@ -323,7 +323,8 @@ bool startIsolate(int mailbox) => throw UnsupportedError('startIsolate');
 Never endIsolate() => throw UnsupportedError('endIsolate');
 
 int identityHash(Object object) => identityHashCode(object);
-int classTag(Object object) => object.runtimeType.hashCode;
+int classTag(Object object) =>
+    object is String ? (isNarrow(object) ? 0 : 1) : object.runtimeType.hashCode;
 String instanceText(Object object) => "Instance of '${object.runtimeType}'";
 
 /// The VM records its own traces.

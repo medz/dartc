@@ -28,7 +28,7 @@ extension on _Builder {
 
     switch (kind) {
       case _Value.managed:
-        return _isGeneral(value.word, type);
+        return _isGeneral(value, type);
       case _Instances():
         return _isInstance(value, kind, type);
       case _Numbers():
@@ -393,12 +393,13 @@ extension on _Builder {
 
   /// Whether a general word holds an instance of [type]. Only the closed
   /// program's classes can have instances, so the test lists every one.
-  ValueId _isGeneral(ValueId value, DartType type) {
-    if (type.isDartCoreObject) return _define(_isZero(_define(IsNull(value))));
-    if (type is RecordType) return _isBoxed(value, type);
+  ValueId _isGeneral(_Typed value, DartType type) {
+    final word = value.word;
+    if (type.isDartCoreObject) return _define(_isZero(_define(IsNull(word))));
+    if (type is RecordType) return _isBoxed(word, type);
     if (_isOpen(type) &&
         (type is TypeParameterType || type.isDartAsyncFutureOr)) {
-      final own = _runtimeType(.of(_Value.managed, value), isShown: false);
+      final own = _runtimeType(.of(_Value.managed, word), isShown: false);
       return _isSubtypeWord(own.word, type);
     }
     final function = type is FunctionType || type.isDartCoreFunction;
@@ -407,7 +408,7 @@ extension on _Builder {
     }
     // [FutureOr](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21931-L21957)
     if (type.isDartAsyncFutureOr) {
-      final self = _Typed.of(_Value.managed, value);
+      final self = _Typed.of(_Value.managed, word);
       return [
         // Its null can be its own.
         _isOneOf(value, type, const []),
@@ -422,11 +423,11 @@ extension on _Builder {
     return _deferFor(
       [type],
       (types) => (library: 'dartc:types', name: 'is ${_typeKey(types.single)}'),
-      [.of(_Value.managed, value)],
+      [.of(_Value.managed, word)],
       _Value.boolean,
       (f, words, types) => f._boolean(
         f._isOneOf(
-          words.single.word,
+          words.single,
           types.single,
           function
               ? const []
@@ -439,7 +440,23 @@ extension on _Builder {
   InterfaceType _plain(InterfaceType type) =>
       library.typeSystem.promoteToNonNull(_staticShape(type)) as InterfaceType;
 
-  ValueId _isOneOf(ValueId value, DartType type, List<_Class> classes) {
+  /// The class tag of a general word. Only null, an int and a bool are no
+  /// objects, which have theirs in memory.
+  ValueId _tagOf(_Typed value) {
+    final types = library.typeProvider, own = value.type?.extensionTypeErasure;
+    final isObject =
+        own != null &&
+        ![
+          types.nullType,
+          types.intType,
+          types.boolType,
+        ].any((t) => _canHave(t, own));
+    return _define(
+      isObject ? ClassTag(value.word) : ValueTag(value.word, _tags),
+    );
+  }
+
+  ValueId _isOneOf(_Typed value, DartType type, List<_Class> classes) {
     final provider = library.typeProvider, tags = _tags;
     bool fits(DartType source) => library.typeSystem.isSubtypeOf(source, type);
     final functions = [
@@ -474,14 +491,14 @@ extension on _Builder {
         if (answer is _Class) tag,
     ];
     if (accepted.isEmpty && asked.isEmpty) return _literal(0);
-    final tag = _define(ValueTag(value, tags));
+    final tag = _tagOf(value);
     ValueId known() => accepted.isEmpty ? _literal(0) : _isAmong(tag, accepted);
     if (asked.isEmpty) return known();
     return _choose(
       _isAmong(tag, asked),
       () => _boolean(
         _isSubtypeWord(
-          _runtimeType(.of(_Value.managed, value), isShown: false).word,
+          _runtimeType(.of(_Value.managed, value.word), isShown: false).word,
           type,
         ),
       ),

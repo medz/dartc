@@ -14,7 +14,14 @@ extension on _Builder {
   }) {
     final tags = _tags, scalars = sources._scalars;
     final types = library.typeProvider;
-    final tag = _define(ValueTag(value, tags));
+    final isObject =
+        admits != null &&
+        ![
+          types.nullType,
+          types.intType,
+          types.boolType,
+        ].any((t) => admits(objects.core(t)));
+    final tag = _define(isObject ? ClassTag(value) : ValueTag(value, tags));
     void on(Iterable<int> own, _Class type, _Typed Function() single) {
       if (!(admits?.call(type) ?? true)) return;
       _onTag(tag, own, () {
