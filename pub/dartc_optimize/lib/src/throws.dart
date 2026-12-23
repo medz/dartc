@@ -89,15 +89,12 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
     return found;
   }
 
-  /// The functions of this program that [op] runs. No exception crosses a
-  /// frame of C.
-  Iterable<Declaration> _entered(MirOp op) => switch (op) {
-    StaticCall(:final target) => [target],
-    Invoke() => _named[_tables[op]]!,
-    _ => const [],
+  /// Whether an exception can leave what [op] runs. None crosses a frame of C.
+  bool _throws(MirOp op) => switch (op) {
+    StaticCall(:final target) => leaving.contains(target),
+    Invoke() => _named[_tables[op]]!.any(leaving.contains),
+    _ => false,
   };
-
-  bool _throws(MirOp op) => _entered(op).any(leaving.contains);
 
   /// The bodies that a call with a handler leads to.
   late final Set<Declaration> _guarded = _reachedFromHandlers();
@@ -105,8 +102,16 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
   Set<Declaration> _reachedFromHandlers() {
     final found = <Declaration>{}, pending = <Declaration>[];
     final ran = <Declaration?>{};
+    void lead(Declaration id) {
+      if (leaving.contains(id) && found.add(id)) pending.add(id);
+    }
+
     void enter(MirOp op) {
-      if (op is! Invoke || ran.add(_tables[op])) pending.addAll(_entered(op));
+      if (op case StaticCall(:final target)) {
+        lead(target);
+      } else if (op is Invoke && ran.add(_tables[op])) {
+        _named[_tables[op]]!.forEach(lead);
+      }
     }
 
     for (final body in _bodies.values) {
@@ -115,9 +120,8 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
       }
     }
     while (pending.isNotEmpty) {
-      final id = pending.removeLast(), body = _bodies[id];
-      if (body == null || !leaving.contains(id) || !found.add(id)) continue;
-      for (final block in body.blocks) {
+      final body = _bodies[pending.removeLast()];
+      for (final block in body?.blocks ?? const <BasicBlock<MirOp>>[]) {
         for (final (_, op) in block.definitions) {
           enter(op);
         }
