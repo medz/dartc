@@ -19,7 +19,7 @@ final class _DecodingTable(
 
   static const _mostBits = 15;
 
-  final _entries = Bytes(size * 4);
+  final _entries = _numbers(size);
 
   static int _entry(int value, int kind, int extra) =>
       value << 10 | kind << 8 | extra << 4;
@@ -45,7 +45,7 @@ final class _DecodingTable(
   /// [meanings] has the entries without the lengths. False if there are more
   /// codes than bits, or fewer unless there is but one.
   bool fill(Bytes lengths, int start, int end, List<int> meanings) {
-    final counts = List.filled(_mostBits + 1, 0);
+    final counts = _numbers(_mostBits + 1);
     for (var i = start; i < end; i++) {
       counts[lengths.getUint8(i)]++;
     }
@@ -58,7 +58,7 @@ final class _DecodingTable(
     if (longest == 0) return true;
 
     var left = 1;
-    final nextCodes = List.filled(_mostBits + 2, 0);
+    final nextCodes = _numbers(_mostBits + 2);
     for (var bits = 1; bits <= _mostBits; bits++) {
       left = 2 * left - counts[bits];
       if (left < 0) return false;
@@ -67,11 +67,11 @@ final class _DecodingTable(
     if (left > 0 && longest != 1) return false;
 
     // Symbols in the order of their codes.
-    final places = List.filled(_mostBits + 2, 0);
+    final places = _numbers(_mostBits + 2);
     for (var bits = 1; bits <= _mostBits; bits++) {
       places[bits + 1] = places[bits] + counts[bits];
     }
-    final sorted = List.filled(places[_mostBits + 1], 0);
+    final sorted = _numbers(places[_mostBits + 1]);
     for (var i = start; i < end; i++) {
       final bits = lengths.getUint8(i);
       if (bits > 0) sorted[places[bits]++] = i - start;
@@ -81,11 +81,11 @@ final class _DecodingTable(
   }
 
   void _fillEntries(
-    List<int> sorted,
+    Bytes sorted,
     Bytes lengths,
     int start,
-    List<int> counts,
-    List<int> nextCodes,
+    Bytes counts,
+    Bytes nextCodes,
     List<int> meanings,
     int longest,
   ) {
@@ -93,14 +93,15 @@ final class _DecodingTable(
     var prefix = -1;
     var table = 0;
     var tableBits = 0;
-    for (final symbol in sorted) {
+    for (var place = 0; place < sorted.length >> 2; place++) {
+      final symbol = sorted[place];
       final bits = lengths.getUint8(start + symbol);
       final code = _reversed(nextCodes[bits]++, bits);
       // A symbol that the format reserves keeps 0, so that its use is an error.
       final entry = symbol < meanings.length ? meanings[symbol] | bits : 0;
       if (bits <= _root) {
         for (var i = code; i < 1 << _root; i += 1 << bits) {
-          _entries.set32(i * 4, entry);
+          _entries[i] = entry;
         }
         counts[bits]--;
         continue;
@@ -119,12 +120,12 @@ final class _DecodingTable(
           room <<= 1;
         }
         free += 1 << tableBits;
-        _entries.set32(low * 4, _entry(table, longer, tableBits) | _root);
+        _entries[low] = _entry(table, longer, tableBits) | _root;
       }
       counts[bits]--;
       final step = 1 << bits - _root;
       for (var i = code >> _root; i < 1 << tableBits; i += step) {
-        _entries.set32((table + i) * 4, entry);
+        _entries[table + i] = entry;
       }
     }
   }

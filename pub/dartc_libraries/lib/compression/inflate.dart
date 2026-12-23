@@ -24,11 +24,13 @@ final class _Inflater(final _BitReader _reader) {
 
   /// Room after [_full], so that neither a repetition nor its copy by words
   /// needs a check.
-  static const _spare = _mostMatch + 8;
+  static const _spare = _mostMatch + 32;
 
   /// The last [_mostWindow] bytes that were given, and those not given yet from
-  /// [_given] to [_at].
-  final _output = Bytes(_full + _spare);
+  /// [_given] to [_at]. It grows up to [_full].
+  var _output = Bytes(_leastRoom + _spare);
+  var _room = _leastRoom;
+  static const _leastRoom = 1024;
   var _given = 0;
   var _at = 0;
 
@@ -78,8 +80,17 @@ final class _Inflater(final _BitReader _reader) {
     _given = _at = 0;
     if (dictionary == null) return;
     final length = min(dictionary.length, _mostWindow);
+    _widen(length);
     _output.copy(0, dictionary, dictionary.length - length, length);
     _given = _at = length;
+  }
+
+  /// Makes room for more than [length] bytes.
+  void _widen(int length) {
+    while (_room <= length) {
+      _room = min(_full, 4 * _room);
+    }
+    _output = Bytes(_room + _spare)..copy(0, _output, 0, _at);
   }
 
   /// What was decompressed since the last call.
@@ -96,7 +107,10 @@ final class _Inflater(final _BitReader _reader) {
   /// Decompresses until the input or the room ends, or the last block.
   _Stop run() {
     while (true) {
-      if (_at >= _full) return .isFull;
+      if (_at >= _room) {
+        if (_at >= _full) return .isFull;
+        _widen(_at);
+      }
       final isReady = switch (_state) {
         .header => _readHeader(),
         .storedLength => _readStoredLength(),
@@ -106,7 +120,7 @@ final class _Inflater(final _BitReader _reader) {
         .codes => _decode(),
       };
       if (!isReady) {
-        if (_at >= _full) return .isFull;
+        if (_at >= _room) continue;
         return .needsInput;
       }
       if (_state == .header && _isLast) return .isDone;
@@ -144,11 +158,11 @@ final class _Inflater(final _BitReader _reader) {
 
   bool _copyStored() {
     final reader = _reader;
-    while (_left > 0 && _at < _full && reader._count > 0) {
+    while (_left > 0 && _at < _room && reader._count > 0) {
       _output.set8(_at++, reader.take(8));
       _left--;
     }
-    final count = min(_left, min(_full - _at, reader._end - reader._next));
+    final count = min(_left, min(_room - _at, reader._end - reader._next));
     _output.copy(_at, reader._input, reader._next, count);
     reader._next += count;
     _at += count;
@@ -248,6 +262,7 @@ final class _Inflater(final _BitReader _reader) {
     final input = reader._input;
     final end = reader._end;
     final output = _output;
+    final room = _room;
     final literals = _literals._entries;
     final distances = _distances._entries;
     var next = reader._next;
@@ -256,20 +271,18 @@ final class _Inflater(final _BitReader _reader) {
     var at = _at;
     var isEnd = false;
 
-    while (at < _full) {
+    while (at < room) {
       // A length and a distance have at most 48 bits together. Bits above the
       // count come again with the next word.
-      if (count < 48) {
-        if (next + 8 <= end) {
-          bits |= input.getInt64(next) << count;
-          next += (63 - count) >> 3;
-          count |= 56;
-        } else {
-          bits &= (1 << count) - 1;
-          while (count < 48 && next < end) {
-            bits |= input.getUint8(next++) << count;
-            count += 8;
-          }
+      if (next + 8 <= end) {
+        bits |= input.getInt64(next) << (count & 63);
+        next += (63 - count) >> 3;
+        count |= 56;
+      } else {
+        bits &= (1 << count) - 1;
+        while (count < 48 && next < end) {
+          bits |= input.getUint8(next++) << count;
+          count += 8;
         }
       }
       var entry = _find(literals, bits, _literalMask);
@@ -325,6 +338,12 @@ final class _Inflater(final _BitReader _reader) {
   static int _find(Bytes table, int bits, int mask) {
     final entry = table.getInt32((bits & mask) * 4);
     if (entry >> 8 & 3 != _DecodingTable.longer) return entry;
+    rare();
+    return _findLonger(table, bits, entry);
+  }
+
+  /// The entry in the table that [entry] leads to.
+  static int _findLonger(Bytes table, int bits, int entry) {
     final place = bits >>> (entry & 15) & (1 << (entry >> 4 & 15)) - 1;
     return table.getInt32(((entry >> 10) + place) * 4);
   }
@@ -336,10 +355,15 @@ final class _Inflater(final _BitReader _reader) {
     var to = at;
     final end = at + size;
     if (distance >= 8) {
+      // Most are short, and how short nobody can predict.
       do {
-        output.set64(to, output.getInt64(from));
-        to += 8;
-        from += 8;
+        output
+          ..set64(to, output.getInt64(from))
+          ..set64(to + 8, output.getInt64(from + 8))
+          ..set64(to + 16, output.getInt64(from + 16))
+          ..set64(to + 24, output.getInt64(from + 24));
+        to += 32;
+        from += 32;
       } while (to < end);
     } else if (distance == 1) {
       final word = output.getUint8(from) * 0x0101010101010101;

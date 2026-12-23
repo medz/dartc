@@ -185,6 +185,16 @@ void others() {
 void dictionaries() {
   final dictionary = utf8.encode('some words that are common in the data');
   final data = utf8.encode('the data and some words that are common');
+  // Data that is not compressed needs none, but the format can still name one.
+  final stored = ZLibCodec(level: 0, dictionary: dictionary);
+  assert(same(stored.decode(stored.encode(data)), data));
+  // The furthest that a repetition can go back.
+  final random = Random(5);
+  final far = [for (var i = 0; i < 32768; i++) random.nextInt(256)];
+  final repeated = zlib.encode([...far, ...far]);
+  assert(
+    repeated.length < 34000 && same(zlib.decode(repeated), [...far, ...far]),
+  );
   for (final raw in [false, true]) {
     final codec = ZLibCodec(dictionary: dictionary, raw: raw);
     final encoded = codec.encode(data);

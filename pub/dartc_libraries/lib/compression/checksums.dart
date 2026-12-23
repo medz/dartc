@@ -33,7 +33,7 @@ int adler32(int adler, Bytes bytes, int start, int end) {
 /// Eight tables: that at `i` is for a byte with `i` bytes after it.
 final Bytes _crcTables = () {
   const polynomial = 0xedb88320;
-  final tables = Bytes(8 * 256 * 4);
+  final tables = Bytes(_crcTablesSize);
   for (var i = 0; i < 256; i++) {
     var crc = i;
     for (var bit = 0; bit < 8; bit++) {
@@ -48,23 +48,58 @@ final Bytes _crcTables = () {
   return tables;
 }();
 
+/// As [_crcTables], with 24 more bytes after each.
+final Bytes _farCrcTables = () {
+  final near = _crcTables;
+  final tables = Bytes(_crcTablesSize);
+  for (var at = 0; at < tables.length; at += 4) {
+    var crc = near.getUint32(at);
+    for (var word = 0; word < 3; word++) {
+      crc = _crcOf(near, crc);
+    }
+    tables.set32(at, crc);
+  }
+  return tables;
+}();
+
+const _crcTablesSize = 8 * 256 * 4;
+
+/// What the eight bytes of [word] add to the sum behind them.
+int _crcOf(Bytes tables, int word) =>
+    tables.getUint32(0x1c00 + (word & 0xff) * 4) ^
+    tables.getUint32(0x1800 + (word >>> 8 & 0xff) * 4) ^
+    tables.getUint32(0x1400 + (word >>> 16 & 0xff) * 4) ^
+    tables.getUint32(0x1000 + (word >>> 24 & 0xff) * 4) ^
+    tables.getUint32(0xc00 + (word >>> 32 & 0xff) * 4) ^
+    tables.getUint32(0x800 + (word >>> 40 & 0xff) * 4) ^
+    tables.getUint32(0x400 + (word >>> 48 & 0xff) * 4) ^
+    tables.getUint32((word >>> 56) * 4);
+
 /// CRC-32 of [bytes] from [start] to [end] after data with the sum [crc]. The
 /// sum of nothing is 0.
 int crc32(int crc, Bytes bytes, int start, int end) {
   final tables = _crcTables;
   var sum = crc ^ 0xffffffff;
   var at = start;
+  if (at + 64 <= end) {
+    // Each of four words goes on 32 bytes further, so none waits for another.
+    final far = _farCrcTables;
+    var second = 0, third = 0, fourth = 0;
+    do {
+      sum = _crcOf(far, bytes.getInt64(at) ^ sum);
+      second = _crcOf(far, bytes.getInt64(at + 8) ^ second);
+      third = _crcOf(far, bytes.getInt64(at + 16) ^ third);
+      fourth = _crcOf(far, bytes.getInt64(at + 24) ^ fourth);
+      at += 32;
+    } while (at + 64 <= end);
+    sum = _crcOf(tables, bytes.getInt64(at) ^ sum) ^ second;
+    sum = _crcOf(tables, bytes.getInt64(at + 8) ^ sum) ^ third;
+    sum = _crcOf(tables, bytes.getInt64(at + 16) ^ sum) ^ fourth;
+    sum = _crcOf(tables, bytes.getInt64(at + 24) ^ sum);
+    at += 32;
+  }
   for (; at + 8 <= end; at += 8) {
-    final word = bytes.getInt64(at) ^ sum;
-    sum =
-        tables.getUint32(0x1c00 + (word & 0xff) * 4) ^
-        tables.getUint32(0x1800 + (word >>> 8 & 0xff) * 4) ^
-        tables.getUint32(0x1400 + (word >>> 16 & 0xff) * 4) ^
-        tables.getUint32(0x1000 + (word >>> 24 & 0xff) * 4) ^
-        tables.getUint32(0xc00 + (word >>> 32 & 0xff) * 4) ^
-        tables.getUint32(0x800 + (word >>> 40 & 0xff) * 4) ^
-        tables.getUint32(0x400 + (word >>> 48 & 0xff) * 4) ^
-        tables.getUint32((word >>> 56) * 4);
+    sum = _crcOf(tables, bytes.getInt64(at) ^ sum);
   }
   for (; at < end; at++) {
     sum = sum >> 8 ^ tables.getUint32((sum & 0xff ^ bytes.getUint8(at)) * 4);
