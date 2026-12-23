@@ -41,13 +41,12 @@ A step of dartc reads two vectors, multiplies, adds and writes one, and makes no
 object. clang also reads both lengths and both addresses again for each vector.
 A trip of dartc takes three branches and one of GCC two, since a write also asks
 how many elements the list lets a program write, as a view can be unmodifiable.
-Without that branch the same loop takes 1.53 cycles a trip and not 1.78.
 
 ### Assembly
 
 | Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `lanes 200000` | 442 M | 164 M | 0.37 | 72 ms | 45 ms | 0.62 |
+| `lanes 200000` | 442 M | 163 M | 0.37 | 72 ms | 45 ms | 0.62 |
 
 | C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
