@@ -1,21 +1,27 @@
 part of 'convert.dart';
 
+/// An object that is being written inside [outer].
+final class _Open(final Object? object, final _Open? outer);
+
 /// Writes an object as JSON to what a subclass collects.
 abstract base class _JsonWriter(
   final String? _indent,
   final Object? Function(dynamic object)? _toEncodable,
 ) {
   /// The objects around the one being written, to find one inside itself.
-  final _open = <Object?>[];
+  _Open? _open;
   int _level = 0;
+
+  /// Writes one unit, which is below 0x80.
+  void _writeUnit(int unit);
+  void _writeText(String text);
 
   /// Writes the text of [source] from [start] to [end].
   void _writeSlice(String source, int start, int end);
+  void _writeNumber(num number);
 
   /// What is written so far, if it is still there.
   String? get _partial;
-
-  void _writeText(String text) => _writeSlice(text, 0, text.length);
 
   void write(Object? object) {
     if (_writeEncodable(object)) return;
@@ -36,7 +42,7 @@ abstract base class _JsonWriter(
     if (!_writeEncodable(converted)) {
       throw JsonUnsupportedObjectError(object, partialResult: _partial);
     }
-    _open.removeLast();
+    _leave();
   }
 
   /// Whether [object] has a form of its own, which is then written.
@@ -45,21 +51,21 @@ abstract base class _JsonWriter(
       case String():
         _writeString(object);
       case num() when object.isFinite:
-        _writeText(object.toString());
-      case true:
-        _writeText('true');
-      case false:
-        _writeText('false');
+        _writeNumber(object);
+      case bool():
+        _writeText(object ? 'true' : 'false');
       case null:
         _writeText('null');
       case List():
         _enter(object);
         _writeList(object);
-        _open.removeLast();
-      case Map() when object.keys.every((key) => key is String):
+        _leave();
+      case Map()
+          when object is Map<String, Object?> ||
+              object.keys.every((key) => key is String):
         _enter(object);
         _writeMap(object);
-        _open.removeLast();
+        _leave();
       default:
         return false;
     }
@@ -67,71 +73,82 @@ abstract base class _JsonWriter(
   }
 
   void _enter(Object? object) {
-    for (final outer in _open) {
-      if (identical(outer, object)) throw JsonCyclicError(object);
+    for (var outer = _open; outer != null; outer = outer.outer) {
+      if (identical(outer.object, object)) throw JsonCyclicError(object);
     }
-    _open.add(object);
+    _open = _Open(object, _open);
   }
+
+  void _leave() => _open = _open!.outer;
 
   void _writeList(List<Object?> list) {
     if (list.isEmpty) return _writeText('[]');
-    _writeText('[');
+    _writeUnit(0x5b);
     _level++;
     for (var i = 0; i < list.length; i++) {
-      if (i > 0) _writeText(',');
-      _startLine();
+      if (i > 0) _writeUnit(0x2c);
+      if (_indent case final indent?) _startLine(indent);
       write(list[i]);
     }
     _level--;
-    _startLine();
-    _writeText(']');
+    if (_indent case final indent?) _startLine(indent);
+    _writeUnit(0x5d);
   }
 
   void _writeMap(Map<Object?, Object?> map) {
     if (map.isEmpty) return _writeText('{}');
-    _writeText('{');
+    _writeUnit(0x7b);
     _level++;
     var isFirst = true;
     map.forEach((key, value) {
-      if (!isFirst) _writeText(',');
+      if (!isFirst) _writeUnit(0x2c);
       isFirst = false;
-      _startLine();
+      if (_indent case final indent?) _startLine(indent);
       _writeString(key as String);
-      _writeText(_indent == null ? ':' : ': ');
+      _writeUnit(0x3a);
+      if (_indent != null) _writeUnit(0x20);
       write(value);
     });
     _level--;
-    _startLine();
-    _writeText('}');
+    if (_indent case final indent?) _startLine(indent);
+    _writeUnit(0x7d);
   }
 
-  void _startLine() {
-    final indent = _indent;
-    if (indent == null) return;
-    _writeText('\n');
+  void _startLine(String indent) {
+    _writeUnit(0x0a);
     for (var i = 0; i < _level; i++) {
       _writeText(indent);
     }
   }
 
   void _writeString(String text) {
-    _writeText('"');
-    final end = text.length;
+    _writeUnit(0x22);
+    final end = text.length, at = _unescapedEnd(text, 0, end);
+    if (at == end) {
+      _writeText(text);
+    } else {
+      rare();
+      _writeEscaped(text, at, end);
+    }
+    _writeUnit(0x22);
+  }
+
+  /// Writes [text], whose first unit that needs an escape is [at].
+  void _writeEscaped(String text, int at, int end) {
     var written = 0;
-    for (var at = _unescapedEnd(text, 0, end); at < end;) {
-      if (written < at) _writeSlice(text, written, at);
+    while (at < end) {
+      _writeSlice(text, written, at);
       _writeText(_escape(_unitAt(text, at)));
       written = at + 1;
       at = _unescapedEnd(text, written, end);
     }
-    if (written < end) _writeSlice(text, written, end);
-    _writeText('"');
+    _writeSlice(text, written, end);
   }
 
   /// The first unit from [at] on that is written as an escape, or [end]. A
   /// surrogate without its other half is, since it has no form in UTF-8.
   static int _unescapedEnd(String text, int at, int end) {
-    if (isNarrow(text)) return _plainEnd(text, at, end);
+    if (isNarrow(text)) return _narrowUnescapedEnd(text, at, end);
     for (; at < end; at++) {
       final unit = wideUnitAt(text, at);
       if (_isSpecial(unit) || _isLowSurrogate(unit)) break;
@@ -141,6 +158,18 @@ abstract base class _JsonWriter(
       }
     }
     return at;
+  }
+
+  /// The words begin at multiples of eight, since [end] is that of the text.
+  static int _narrowUnescapedEnd(String text, int at, int end) {
+    // All bits of a byte before [at] are set, so that it has no mark.
+    var before = ~(-1 << (8 * at & 56));
+    for (var from = at & -8; from < end; from += 8) {
+      final marks = _specialMarks(textWordAt(text, from) | before);
+      if (marks != 0) return math.min(from + (trailingZeros(marks) >>> 3), end);
+      before = 0;
+    }
+    return end;
   }
 
   static String _escape(int unit) => switch (unit) {
@@ -165,8 +194,17 @@ final class _JsonTextWriter(super._indent, super._toEncodable)
   String? get _partial => text;
 
   @override
+  void _writeUnit(int unit) => _text.writeCharCode(unit);
+
+  @override
+  void _writeText(String text) => _text.write(text);
+
+  @override
   void _writeSlice(String source, int start, int end) =>
       _text.write(source.substring(start, end));
+
+  @override
+  void _writeNumber(num number) => _text.write(number);
 }
 
 /// Gives pieces of [_size] bytes away and the rest when it is flushed.
@@ -182,6 +220,18 @@ final class _JsonUtf8Writer(
 
   @override
   String? get _partial => null;
+
+  @override
+  void _writeUnit(int unit) {
+    if (_used == _size) _startPiece();
+    _bytes.set8(_used++, unit);
+  }
+
+  @override
+  void _writeText(String text) => _writeSlice(text, 0, text.length);
+
+  @override
+  void _writeNumber(num number) => _writeText(number.toString());
 
   @override
   void _writeSlice(String source, int start, int end) {

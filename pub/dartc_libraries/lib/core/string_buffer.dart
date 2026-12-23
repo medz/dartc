@@ -85,15 +85,15 @@ class StringBuffer implements StringSink {
   }
 
   void writeCharCode(int charCode) {
-    if (charCode >>> 8 == 0 && _wide == null) {
-      if (_length == _capacity) {
-        rare();
-        _grow(_length, _length + 1);
-      }
-      _narrow[_length++] = charCode;
-    } else {
-      _length = _putText(_textOfCode(charCode), _length);
+    if (charCode >>> 8 != 0 || _wide != null || _length == _capacity) {
+      rare();
+      return _writeCode(charCode);
     }
+    _narrow[_length++] = charCode;
+  }
+
+  void _writeCode(int code) {
+    _length = _putText(_textOfCode(code), _length);
   }
 
   void writeAll(Iterable<dynamic> objects, [String separator = ""]) {
