@@ -166,6 +166,7 @@ void main() {
           '$output\n',
           args: [service, '24000000'],
           serial: serial,
+          environment: const {'DARTC_PACKAGE_CONFIG': 'packages.json'},
         );
       }
     }

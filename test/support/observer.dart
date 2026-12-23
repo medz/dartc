@@ -49,11 +49,13 @@ final class Observer._(
     Object? load,
     bool lag = false,
     bool foreign = false,
+    Map<String, String> environment = const {},
   }) async {
     final result = await runTestProgram(
       _trace ?? program,
       arguments: [if (_trace != null) program, ...args],
       environment: {
+        ...environment,
         if (Platform.isMacOS)
           'DYLD_INSERT_LIBRARIES': _probe!
         // Only the explicit process lookup needs the fixture's C symbols.

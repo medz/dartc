@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'loops.dart' show pair;
@@ -233,6 +234,20 @@ void tracing(int n) {
   }
 }
 
+/// The first lookup reads the configuration, which then stays as it was.
+Future<void> packages(int n) async {
+  final config = File('packages.json')
+    ..writeAsStringSync(
+      '{"packages": [{"name": "a", "rootUri": "a", "packageUri": "lib/"}]}',
+    );
+  final uri = Uri.parse('package:a/b.dart');
+  final found = Isolate.resolvePackageUriSync(uri);
+  final sum = both(n);
+  config.deleteSync();
+  final later = await Isolate.resolvePackageUri(uri);
+  print('$sum ${found == Uri.base.resolve('a/lib/b.dart')} ${later == found}');
+}
+
 /// The work before a throw is done, and that after it never starts. The error
 /// keeps the trace of its first throw.
 void throws(int n) {
@@ -270,6 +285,7 @@ const services = <String, FutureOr<void> Function(int)>{
   'changes': changes,
   'compression': compression,
   'tracing': tracing,
+  'packages': packages,
   'throws': throws,
 };
 

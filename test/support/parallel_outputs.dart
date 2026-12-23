@@ -42,5 +42,6 @@ final serviceOutputs = {
   'changes': '$sum watched${Platform.pathSeparator}new 0',
   'compression': '$sum onetwo\ndamaged',
   'tracing': '$sum [sum, error]',
+  'packages': '$sum true true',
   'throws': '[first, $sum, second] false true',
 };
