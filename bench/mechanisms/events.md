@@ -44,9 +44,9 @@ useful times, so none are here. The peak of memory on macOS is 2.8 / 1.3 MB.
 dartc keeps the timers in a [pairing heap](../../pub/dartc_libraries/lib/event_loop.dart),
 a tree that they form by themselves: one comparison sets a timer, and none
 cancels one with no other below it. The same tree in C needs 364 M cycles for
-`timer` and 701 M for `cancel`, 1.4 and 1.0 times those of dartc. What is left of
-`cancel` on Linux is largely the clock, which waits there for the memory of the
-timer before it. Neither side enters the kernel for a timer that is due.
+`timer` and 701 M for `cancel`, 1.4 and 1.0 times those of dartc. On
+Linux an object made beside each read of the clock adds 4.4 ns, on macOS 1.2,
+which is part of what `cancel` needs more there. Neither side enters the kernel for a timer that is due.
 
 ### Assembly
 
