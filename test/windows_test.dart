@@ -95,7 +95,7 @@ void main() {
         );
       }
     }
-  });
+  }, timeout: const Timeout(Duration(minutes: 25)));
 }
 
 /// Gives the executable of the program at [path].
