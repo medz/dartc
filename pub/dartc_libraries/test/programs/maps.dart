@@ -320,7 +320,8 @@ bool _isList(Iterable<Object?> actual, Iterable<Object?> expected) {
   for (final element in expected) {
     if (!rest.moveNext() || rest.current != element) return false;
   }
-  return !rest.moveNext() && actual.length == expected.length;
+  final ends = !rest.moveNext() && !rest.moveNext();
+  return ends && actual.length == expected.length;
 }
 
 bool _throws<T extends Object>(void Function() action) {

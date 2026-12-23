@@ -207,9 +207,9 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
       rare();
       return _addByGrowing(key);
     }
+    final used = _used = index + 1;
     _keys[index] = key;
-    _cells?.set32(free.cell << 2, free.index & _marks(_mask) | index + 1);
-    _used = index + 1;
+    _cells?.set32(free.cell << 2, free.index & _marks(_mask) | used);
     _changes++;
     return index;
   }
@@ -382,6 +382,10 @@ final class HashIterator<T>(
   final int _changes = _table.changes, _used = _table.used;
   final Bytes? _removed = _table._removed;
   int _next = 0;
+
+  /// The keys from [_next] to this index are all live. Only where keys were
+  /// removed is it not the end of all.
+  int _end = _table._removed == null ? _table.used : 0;
   T? _current;
 
   /// Where the current key is.
@@ -390,15 +394,14 @@ final class HashIterator<T>(
   @override
   bool moveNext() {
     _table.checkChanges(_changes);
-    final removed = _removed;
     var index = _next;
-    if (removed != null) {
+    if (index == _end) {
+      final removed = _removed;
+      if (removed == null) return false;
       rare();
       index = _firstLive(removed, index, _used);
-    }
-    if (index >= _used) {
-      _current = null;
-      return false;
+      if (index == _used) return false;
+      _end = index + 1;
     }
     _next = index + 1;
     _current = _slots[index];

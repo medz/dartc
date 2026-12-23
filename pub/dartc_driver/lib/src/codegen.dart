@@ -420,11 +420,20 @@ final class _Codegen(
     prune();
   }
 
+  MirFunction _dissolved(MirFunction body) =>
+      dissolveObjects(body, maxValues: _maxInlined);
+
   MirFunction _optimized(MirFunction body) {
-    final optimized = dissolveObjects(
-      readConstantFields(body, _constantField),
-      maxValues: _maxInlined,
-    ).optimize(addShift: target.architecture == .arm64 ? 63 : 3);
+    MirFunction optimized;
+    var next = _dissolved(readConstantFields(body, _constantField));
+    // That a variable always names one object can show only after that. Each
+    // further round takes an object away.
+    do {
+      optimized = next.optimize(
+        addShift: target.architecture == .arm64 ? 63 : 3,
+      );
+      next = _dissolved(optimized);
+    } while (!identical(next, optimized));
     if (!identical(body, optimized)) {
       _verifyMir(optimized, .functionOptimization, closed: true);
     }
