@@ -402,7 +402,9 @@ A function or class is built once for each
 [representation](pub/dartc_frontend/lib/src/shapes.dart) of its type arguments.
 A `Box<int>` holds a raw word, and all types whose values are references share
 one body and one class. So a function that calls itself at ever larger types is
-finite. Where reachable code asks what such a type is, the
+finite. The members of a mixin are built for each class that the source applies
+it to with other arguments, as if they were declared there, so a typed list
+reads its own elements without asking which list it is. Where reachable code asks what such a type is, the
 [objects](pub/dartc_frontend/lib/src/reified.dart) hold it and calls pass it as
 a word more. A program that never asks has none of these words. The word is the
 address of a type, and equal types have the same address where the compiler

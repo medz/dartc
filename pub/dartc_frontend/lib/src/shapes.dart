@@ -65,9 +65,16 @@ bool _isExact(DartType type) => switch (type) {
   _ => false,
 };
 
-/// What the code for the argument [type] of [parameter] depends on.
+/// What the code for the argument [type] of [parameter] depends on. A class
+/// that applies a mixin has its members, each as if it were declared there. So
+/// their code keeps what the source says of the arguments.
+/// [Mixin application](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L6112-L6130)
 DartType _shape(TypeParameterElement parameter, DartType type) =>
-    _isExact(type) || parameter._isLayout && !_isOpen(type) ? type : someType;
+    _isExact(type) ||
+        (parameter._isLayout || parameter.enclosingElement is MixinElement) &&
+            !_isOpen(type)
+    ? type
+    : someType;
 
 List<DartType> _shapes(
   List<TypeParameterElement> parameters,
