@@ -96,10 +96,9 @@ extension on _Builder {
         _define(ReadField(wanted.word, slot)),
     ];
     final at = _define(IntSubtract(_define(ClassTag(value.word)), first));
-    return _choose(
-      _define(IntBelow(at, count)),
-      () => _flag(true),
-      () => _defer(
+    return _choose(_define(IntBelow(at, count)), () => _flag(true), () {
+      _current.cold = true;
+      return _defer(
         (library: 'dartc:types', name: '${kind.key} is of a type'),
         [value, wanted],
         _Value.boolean,
@@ -109,8 +108,8 @@ extension on _Builder {
             words.last,
           ]),
         ),
-      ),
-    ).word;
+      );
+    }).word;
   }
 
   /// [type] with Object? for each argument that every instance of its class

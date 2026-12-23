@@ -23,6 +23,8 @@ void main() {
     expect(called.blocks.skip(1).expand(_fields), [2, 1]);
   });
 
+  test('a loop reads ahead unless a test tells what the object is', _ahead);
+
   test('only an object made later is known to be another one', _laterObject);
 
   test('a path reads what the others know where they join', _joinedRead);
@@ -80,6 +82,48 @@ void main() {
 }
 
 const v = ValueId.new, b = BlockId.new;
+
+void _ahead() {
+  // The object that v(4) names is a field of v(0). Each trip tests one thing
+  // of these before it reads a field of the object.
+  final tests = <(MirOp, MirOp Function(ValueId)), bool>{
+    (IntAdd(v(6), v(6)), (n) => IntBelow(n, v(3))): true,
+    (ReadField(v(4), 1), (n) => IntBelow(v(6), n)): true,
+    (ClassTag(v(1)), (n) => IntBelow(n, v(3))): true,
+    (ClassTag(v(4)), (n) => IntBelow(n, v(3))): false,
+    (ClassTag(v(0)), (n) => IntBelow(n, v(3))): false,
+    (ReadField(v(4), 1), (n) => WordEquals(n, v(3))): false,
+    (IntAdd(v(6), v(6)), (n) => IsNull(v(2))): false,
+  };
+  tests.forEach((test, isAhead) {
+    final (first, decides) = test;
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1), v(2), v(3)],
+        [(v(4), ReadField(v(0), 0, reference: true)), (v(5), IntLiteral(0))],
+        Jump(Edge(b(1), [v(5)])),
+      ),
+      BasicBlock(
+        b(1),
+        [v(6)],
+        [(v(7), IntLess(v(6), v(3)))],
+        Branch(v(7), Edge(b(2)), Edge(b(4))),
+      ),
+      BasicBlock(b(2), [], [
+        (v(8), first),
+        (v(9), decides(v(8))),
+      ], Branch(v(9), Edge(b(3)), Edge(b(4)))),
+      BasicBlock(b(3), [], [
+        (v(10), ReadField(v(4), 2)),
+        (v(11), IntAdd(v(6), v(10))),
+      ], Jump(Edge(b(1), [v(11)]))),
+      BasicBlock(b(4), [], [], Return(v(6))),
+    ], signature: const CallSignature(references: {0, 1})).optimize();
+    final inside = f.blocks.skip(1).expand(_fields);
+    expect(inside.contains(2), !isAhead, reason: '$first');
+  });
+}
 
 void _joinedRead() {
   // The path with [effect] has to read the field again, the other has not.

@@ -760,7 +760,9 @@ A field, class tag or array element that nothing has changed since it was
 last [read or stored](pub/dartc_optimize/lib/src/loads.dart) keeps its value.
 Two values can name one object, so a store changes that field of every
 owner. An array element is never a field. A call or an allocation can change
-everything. What a loop cannot change is read before it. A field that every
+everything. What a loop cannot change is read before it, if every trip reads it
+and [no test](pub/dartc_optimize/lib/src/reads.dart) in between can tell what the
+object is. A field that every
 way to the loop's header knows, although the loop stores it, travels in a
 block parameter. Of its stores, those of a word
 [wait](pub/dartc_optimize/lib/src/write_backs.dart) for the end of the loop and
