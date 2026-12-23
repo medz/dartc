@@ -21,7 +21,7 @@ which the C puts the copy of an object in a table by its address.
 
 ## Native measurements
 
-At [7d76906a7](https://github.com/medz/dartc/commit/7d76906a7) on an Apple M3 Max,
+At [299dbe55b](https://github.com/medz/dartc/commit/299dbe55b) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -29,30 +29,31 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `copy 5000` | 456 M | 421 M | 1.08 | 183 ms | 190 ms | 0.96 |
-| `transfer 5000` | 829 M | 654 M | 1.27 | 548 ms | 381 ms | 1.44 |
-| `run 2000` | 103 M | 106 M | 0.98 | 107 ms | 90 ms | 1.19 |
+| `copy 5000` | 455 M | 407 M | 1.12 | 190 ms | 185 ms | 1.03 |
+| `transfer 5000` | 828 M | 649 M | 1.28 | 390 ms | 365 ms | 1.07 |
+| `run 2000` | 98 M | 104 M | 0.94 | 83 ms | 80 ms | 1.04 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
 useful times, so none are here. The peak of memory on macOS is 17.2 / 5.8 MB.
-It does not grow with the isolates that ended: that of dartc is 2.3 MB for
+It does not grow with the isolates that ended: that of dartc is 2.7 MB for
 `run 2000` and for `run 48000`.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 105,640 / 1,684 | 104,080 / 2,112 | 109,872 / 2,277 |
-| File | 214,041 / 50,976 | 217,488 / 71,496 | 220,896 / 16,880 |
+| Code | 96,720 / 1,684 | 95,728 / 2,112 | 101,088 / 2,277 |
+| File | 197,625 / 50,976 | 205,648 / 71,496 | 208,192 / 16,880 |
 
 The receiver copies all objects of a message at once and then adds their address
 to each reference. In `transfer` the bytes of earlier rounds stay until a
 collection, so more of them are in use than in the C and the caches hold fewer: five
-blocks on average with the one just made, and two in the C. On Linux the user time is
-that of the C, 338 and 335 ms, but the system has 210 ms and not 46: a collection
-frees two blocks at once, and the allocator of dartc keeps one of them and maps the
-other anew. Where a trial collected more often, the system time was 17%
-more than that of the C. An isolate has the memory and the stack of the
-one before it. The system still makes a thread for each, and what it waits with.
+blocks on average with the one just made, and two in the C. On Linux the
+allocator of dartc keeps as many freed blocks as are in use and one more, so the
+two that a collection frees serve the next rounds: the system has 53 ms, and 49
+in the C. While it kept one block of each size, `transfer` took 505 ms and `run`
+87, since each round mapped one anew. An isolate has the memory and the stack of
+the one before it. The system still makes a thread for each, and what it waits
+with.
 
 ### Assembly
 
