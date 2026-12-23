@@ -40,8 +40,9 @@ useful times, so none are here. The peak of memory on macOS is 2.4 / 1.6 MB.
 
 Both compilers of C add up `iterate` with vectors, as its array has no gaps. The
 map of dartc asks at each step whether the map changed. `miss` calls a search
-that all lookups share, which reads the fields of the map each time. Where the
-code of that search lies in the file alone moves the time by a sixth.
+that all lookups share, which reads the fields of the map each time. An absent
+key also gets the mark that a new entry needs, so that `grow` hashes it once. The
+search before that took 623 M or 724 M cycles, by where its code lay in the file.
 
 ### Assembly
 
