@@ -82,4 +82,14 @@ void main() {
 
   print(nested<int>(3));
   print(depthOf(texts, 20));
+  // What one instance gives has not the type argument of another one.
+  final mixed = [cats, Box<Animal>(Cat()), Box<Animal>(Animal())];
+  print([
+    for (final to in mixed)
+      [
+        for (final from in mixed) refuses(() => to.put(from.value)),
+        for (final from in mixed)
+          refuses(() => to.wrapped.value[0] = from.wrapped.value[0]),
+      ],
+  ]);
 }

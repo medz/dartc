@@ -157,6 +157,12 @@ final class _Typed(
 
   _Typed typed(DartType type) => _Typed(kind, lanes, type, made);
 
+  /// Whether its static type says something by one of [variables].
+  bool names(Iterable<TypeParameterElement> variables) => switch (type) {
+    final own? => variablesOf(own).any(variables.contains),
+    null => false,
+  };
+
   /// The same words where they are the object [made], if that is known.
   _Typed created(InterfaceType? made) => made == null || kind is! _Instances
       ? this

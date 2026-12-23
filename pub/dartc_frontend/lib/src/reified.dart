@@ -347,6 +347,9 @@ extension on _Builder {
           (p, () => _argumentWord(object, owner, i)),
       ], run);
 
+  /// Runs [run] where [words] tell the types that parameters stand for. The
+  /// value that it gives is no longer known by those, which name the types of
+  /// another object after it.
   T _naming<T>(
     List<(TypeParameterElement, ValueId Function())> words,
     T Function() run,
@@ -356,7 +359,10 @@ extension on _Builder {
       _viewed[p.held] = read;
     }
     try {
-      return run();
+      final result = run();
+      return result is _Typed && result.names(before.keys)
+          ? _Typed(result.kind, result.lanes) as T
+          : result;
     } finally {
       for (final MapEntry(:key, :value) in before.entries) {
         value == null ? _viewed.remove(key) : _viewed[key] = value;
