@@ -261,6 +261,23 @@ _Future<void> _yieldAll<T>(_Generator<T> generator, Stream<T> stream) {
 /// sees the future of the next, so one future serves them all.
 final class _LoopEvents<T>(super._stream) extends _StreamIterator<T> {
   final _future = _Future<bool>();
+
+  /// Only the body waits for [_future].
+  @override
+  bool _accept(T value) {
+    _value = value;
+    final waiter = _future._listeners;
+    if (waiter == null) return false;
+    _next = null;
+    final ended = waiter._take(
+      _future
+        .._listeners = null
+        .._value = true
+        .._state = _hasValue,
+    );
+    if (ended != null) _tell(ended);
+    return _next != null || _isOver;
+  }
 }
 
 /// The future that `await for` waits for before each round.

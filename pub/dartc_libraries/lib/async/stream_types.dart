@@ -103,12 +103,12 @@ base class _StreamIterator<T>(Stream<T> stream) implements StreamIterator<T> {
   void _listen() {
     final stream = _stream!;
     _stream = null;
-    _subscription = stream.listen(
-      (value) {
-        _value = value;
-        _take()?._finish(true);
-        if (_next == null && !_isOver) _subscription!.pause();
-      },
+    void onData(T value) {
+      if (!_accept(value)) _subscription!.pause();
+    }
+
+    final subscription = _subscription = stream.listen(
+      onData,
       onError: (Object error, StackTrace stackTrace) {
         final next = _end();
         _afterCancel(
@@ -118,6 +118,15 @@ base class _StreamIterator<T>(Stream<T> stream) implements StreamIterator<T> {
       },
       onDone: () => _end()?._finish(false),
     );
+    if (subscription is _Subscription<T>) subscription._readBy(this, onData);
+  }
+
+  /// Gives [value] to who waits for an event. Returns whether somebody waits
+  /// for the next, now or because no more come.
+  bool _accept(T value) {
+    _value = value;
+    _take()?._finish(true);
+    return _next != null || _isOver;
   }
 
   _Future<bool>? _take() {

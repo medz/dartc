@@ -111,6 +111,21 @@ Future<void> main() async {
     if (e == 2) s2.cancel().then((_) => print('c'));
   });
   await Future.delayed(Duration(milliseconds: 5));
+  // The loop gets what the listener of its stream passes on.
+  await for (final i in Doubled(count(3))) print('doubled $i');
+  // The stream can have events of a subtype.
+  final Stream<Object?> objects = count(2);
+  await for (final o in objects) print('object $o');
+  // It pauses while the body waits for something else.
+  final waits = StreamController<int>(onPause: () => print('paused'));
+  waits
+    ..add(1)
+    ..add(2)
+    ..close();
+  await for (final i in waits.stream) {
+    print('waits $i');
+    if (i == 1) await Future.value();
+  }
   // A [paused](../../std/lib/async/stream.dart#L2211-L2218) subscription
   // fires nothing until it resumes, and loses nothing.
   late StreamSubscription<int> s3;
@@ -124,4 +139,20 @@ Future<void> main() async {
       });
     }
   }, onDone: () => print('d3'));
+}
+
+/// A stream of the program that hands out the subscription of another one.
+final class Doubled(final Stream<int> _stream) extends Stream<int> {
+  @override
+  StreamSubscription<int> listen(
+    void Function(int event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => _stream.listen(
+    (value) => onData!(2 * value),
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
 }

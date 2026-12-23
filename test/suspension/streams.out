@@ -32,6 +32,14 @@ s2 0
 s2 1
 s2 2
 c
+doubled 0
+doubled 2
+doubled 4
+object 0
+object 1
+waits 1
+paused
+waits 2
 s3 0
 s3 1
 s3 2

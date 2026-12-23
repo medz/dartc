@@ -66,6 +66,10 @@ base class _Subscription<T>(
   Function? _onError;
   void Function()? _onDone;
 
+  /// What [_onData] only passes each event on to, if there is such a reader.
+  /// It has no callback of the program, so zones have nothing to see.
+  _StreamIterator<T>? _reader;
+
   /// How many calls of [pause] have no [resume] yet.
   var _pauses = 0;
 
@@ -93,9 +97,21 @@ base class _Subscription<T>(
   bool get isPaused => _pauses > 0 && !_isOver;
 
   @override
-  void onData(void Function(T data)? handleData) => _onData = handleData == null
-      ? null
-      : _zone.registerUnaryCallback<void, T>(handleData);
+  void onData(void Function(T data)? handleData) {
+    _reader = null;
+    _onData = handleData == null
+        ? null
+        : _zone.registerUnaryCallback<void, T>(handleData);
+  }
+
+  /// Gives the data events to [reader] if they go to [onData], which only passes
+  /// them on. A stream of the program or a zone can put a callback in between,
+  /// and [reader] can be one of a supertype.
+  void _readBy(_StreamIterator<Object?> reader, Function onData) {
+    if (reader is _StreamIterator<T> && identical(_onData, onData)) {
+      _reader = reader;
+    }
+  }
 
   @override
   void onError(Function? handleError) => _onError = handleError == null
@@ -153,7 +169,12 @@ base class _Subscription<T>(
     final onData = _onData;
     if (_isOver || onData == null) return;
     _isBusy = true;
-    _zone.runUnaryGuarded(onData, value);
+    final reader = _reader;
+    if (reader == null) {
+      _zone.runUnaryGuarded(onData, value);
+    } else if (!reader._accept(value)) {
+      _pauses++;
+    }
     _isBusy = false;
     _tellSource();
   }
