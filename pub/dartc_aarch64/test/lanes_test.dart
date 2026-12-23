@@ -66,31 +66,39 @@ void main() {
     }
   });
 
-  test('the sum of all lanes goes into a word', _sums);
+  test('neighbours add up until there are two words', _sums);
 
   test('a choice of lanes writes over one of what it reads', _choices);
 }
 
 void _sums() {
-  // UADDLV from V0 into D31.
+  // UADDLP from bytes, from halves and from units.
+  const all = [0x6e202800, 0x6e602800, 0x6ea02800];
   for (final (width, add) in [
-    (AccessWidth.byte, 0x6e30381f),
-    (AccessWidth.half, 0x6e70381f),
-    (AccessWidth.word32, 0x6eb0381f),
+    (AccessWidth.byte, all),
+    (AccessWidth.half, all.skip(1)),
+    (AccessWidth.word32, all.skip(2)),
   ]) {
     const v = ValueId.new;
     final block = BasicBlock<WordOp>(
       const BlockId(0),
       [v(0)],
-      [(v(1), LoadLanes(v(0))), (v(2), SumLanes(v(1), width))],
-      Return(v(2)),
+      [
+        (v(1), LoadLanes(v(0))),
+        (v(2), SumHalves(v(1), width)),
+        (v(3), LaneWord(v(2), 0)),
+      ],
+      Return(v(3)),
     );
     final f = LirFunction((library: 'test', name: 'sum'), [block]);
     final code = compileFunction(f, 'sum', (d) => d.name).code;
     final words = ByteData.sublistView(code);
     expect(
-      [for (var i = 0; i < 12; i += 4) words.getUint32(i, .little)],
-      [0x3dc00000, add, 0x9e6603e0],
+      [
+        for (var i = 0; i < code.length - 4; i += 4)
+          words.getUint32(i, .little),
+      ],
+      [0x3dc00000, ...add, 0x4e083c00],
     );
   }
 }

@@ -96,11 +96,12 @@ final class _Widening(
 
   /// How many times sixteen bytes a trip takes, and which of these come next.
   /// A processor can start four additions before the first one is done, which
-  /// a single sum has to wait for. A sum of narrow elements stays one word, but
-  /// a count of them fits in the lanes of a trip.
+  /// a single sum has to wait for. A sum of narrow elements needs two lanes for
+  /// each of them or more, but a count fits in the lanes of a trip.
   late final _vectors = switch (_loop.sums.length) {
     1 when _loop.sums.every(_staysInLanes) => 4,
     2 when _loop.sums.every(_staysInLanes) => 2,
+    1 => 2,
     0 when _isShort => 2,
     _ => 1,
   };

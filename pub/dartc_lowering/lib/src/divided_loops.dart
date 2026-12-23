@@ -185,11 +185,8 @@ extension on _Widening {
       }
     }
     final none = _add(out, ConstI64(0));
-    final firsts = [
-      for (final MapEntry(key: sum, value: parts) in _sums.entries)
-        for (final part in parts) _added.containsKey(sum) ? none : part.first,
-    ];
-    firsts.where((v) => v != none).forEach(need);
+    final firsts = [for (final part in _parts) part.first];
+    firsts.forEach(need);
     final size = _add(out, ConstI64(16 * _vectors));
     ValueId bound(int at) =>
         _add(out, MulI64(_add(out, LoadWord(range, .word, at)), size));

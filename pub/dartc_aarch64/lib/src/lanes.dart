@@ -60,16 +60,6 @@ extension on FunctionEmitter {
     _keepLanes(place, d);
   }
 
-  /// UADDLV into the low part of a register, and FMOV from there.
-  void _sumLanes(ValueId id, SumLanes op) {
-    final n = _readLanes(op.value, _doubleScratch), d = _target(id);
-    final v = _doubleScratch - d0;
-    _words
-      ..add(0x6e303800 | op.width.index << 22 | n << 5 | v)
-      ..add(0x9e660000 | v << 5 | d);
-    _write(id, d);
-  }
-
   /// BIT, BIF and BSL write over one of what they read. Lanes without a
   /// register leave only two for all three, so their bits are exchanged.
   void _chooseLanes(SelectLanes op, int d) {
@@ -104,11 +94,6 @@ extension on FunctionEmitter {
     if (at.isRegister) return;
     _transferLanes(d, sp, 8 * _slot(at.slot!), load: false);
   }
-
-  void _wordOfLanes(ValueId id, WordOp op) => switch (op) {
-    LaneWord(:final value, :final index) => _takeLane(id, value, index),
-    _ => _sumLanes(id, op as SumLanes),
-  };
 
   void _takeLane(ValueId id, ValueId lanes, int index) {
     final d = _target(id), n = _readLanes(lanes, _doubleScratch);
@@ -147,6 +132,11 @@ extension on FunctionEmitter {
       case SwapLanes(:final value, :final width):
         final n = _readLanes(value, _doubleScratch);
         _words.add(_reverseLanes(width) | n << 5 | d);
+      case SumHalves(:final value, :final width):
+        var n = _readLanes(value, _doubleScratch);
+        for (var size = width.index; size < 3; size++, n = d) {
+          _words.add(0x6e202800 | size << 22 | n << 5 | d); // UADDLP
+        }
       default:
         throw StateError('No operation on lanes: $op');
     }

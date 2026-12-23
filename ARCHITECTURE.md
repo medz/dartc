@@ -789,9 +789,11 @@ waits for the trip before. The operation gives the same in any order, so a singl
 sum is taken in four parts at once and each of two in two parts. The parts come
 together before the original loop, which adds the rest. The least or the greatest
 of whole numbers is such a sum too, and took 486 instead of 2025 million cycles,
-C 500. Narrower elements are added up across the sixteen bytes, and their sum
-stays one word. What a loop counts fits in lanes, so four vectors of it are added
-up across once, in 249 instead of 1077 million cycles, C 437. A sum of doubles
+C 500. Narrower elements are added to their neighbours until there are two words,
+and those to one of two parts. For 1000 elements each eight took 0.39 instead of
+0.65 ns in a `Uint32List` and 0.50 instead of 1.12 ns in an `Int32List`, C 0.37. Two parts need 32 bytes, so ten elements of an `Int16List` keep their loop
+and took twice as long as with one. What a loop counts fits in lanes, so four
+vectors of it are added up at once, in 249 instead of 1077 million cycles, C 437. A sum of doubles
 depends on the order, and so does their greatest, as `0.0` and `-0.0` are equal.
 Both keep their loop.
 

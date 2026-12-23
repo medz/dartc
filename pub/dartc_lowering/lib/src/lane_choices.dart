@@ -214,10 +214,13 @@ extension on _Widening {
     final op => throw StateError('No choice: $op'),
   };
 
+  /// The lanes in which the parts of [sum] are.
+  AccessWidth _partsOf(_Sum sum) => _added.containsKey(sum) ? .word : _width;
+
   /// Two parts of [sum] in lanes as one.
   ValueId _fold(_Sum sum, List<(ValueId, WordOp)> out, ValueId a, ValueId b) {
     if (!sum.fold.picks) {
-      return _add(out, BinaryLanes(sum.fold.lanes, _width, a, b));
+      return _add(out, BinaryLanes(sum.fold.lanes, _partsOf(sum), a, b));
     }
     final unsigned = !_signs[sum]! && _orders.unsigned;
     final LaneArithmetic order = unsigned ? .greaterUnsigned : .greater;
@@ -228,9 +231,9 @@ extension on _Widening {
     );
   }
 
-  /// Adds up the elements of a trip, first in lanes those that fit there
-  /// together. Those with a sign first move up by half of the numbers that
-  /// their width has.
+  /// Adds up the elements of a trip in words, first in their own lanes those
+  /// that fit there together. Those with a sign first move up by half of the
+  /// numbers that their width has.
   void _addAcross(_Sum sum, List<_Lanes> added) {
     final groups = [added.first];
     for (final lanes in added.skip(1)) {
@@ -240,21 +243,30 @@ extension on _Widening {
         groups.add(lanes);
       }
     }
-    final part = _names.value();
-    var next = part, over = 0;
+    final words = <ValueId>[];
+    var over = 0;
     for (final group in groups) {
       var lanes = group.id;
       if (_agree(group, group)!) {
         lanes = _add(_trip, BinaryLanes(.xor, _width, lanes, _middle));
-        over += (16 ~/ _width.bytes) << 8 * _width.bytes - 1;
+        over += (8 ~/ _width.bytes) << 8 * _width.bytes - 1;
       }
-      next = _add(_trip, AddI64(next, _add(_trip, SumLanes(lanes, _width))));
+      words.add(_add(_trip, SumHalves(lanes, _width)));
     }
     if (over != 0) {
-      next = _add(_trip, SubI64(next, _add(_trip, ConstI64(over))));
+      // Not from what the trips carry, which would make the next one wait.
+      final by = _add(_ahead, RepeatLane(_add(_ahead, ConstI64(over)), .word));
+      words.last = _add(_trip, BinaryLanes(.subtract, .word, words.last, by));
     }
-    final first = _loop.entered[sum.parameter]!;
-    _sums[sum] = [(first: first, part: part, next: next)];
+    _sums[sum] = [
+      for (final added in words)
+        if (_names.value() case final part)
+          (
+            first: _number(0).id,
+            part: part,
+            next: _add(_trip, BinaryLanes(.add, .word, part, added)),
+          ),
+    ];
   }
 
   bool _fitsInOne(_Lanes a, _Lanes b) {
@@ -269,11 +281,10 @@ extension on _Widening {
 
   /// The sum after the wide loop, which adds up from [start].
   ValueId _total(_Sum sum, ValueId start, List<(ValueId, WordOp)> out) {
-    if (_added.containsKey(sum)) return _sums[sum]!.single.next;
     final lanes = _sums[sum]!
         .map((s) => s.next)
         .reduce((a, b) => _fold(sum, out, a, b));
-    if (_width != .word) {
+    if (_partsOf(sum) != .word) {
       final all = _lowest(sum, lanes, out);
       return sum.fold.picks ? all : _add(out, _inWords(sum, start, all, out));
     }

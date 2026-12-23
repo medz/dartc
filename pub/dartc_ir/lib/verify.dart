@@ -169,7 +169,7 @@ void _checkVectors(LirFunction body, _Verifier<WordOp> verifier) {
         LaneWord(:final value) ||
         HighLanes(:final value) ||
         SwapLanes(:final value) ||
-        SumLanes(:final value) => [value],
+        SumHalves(:final value) => [value],
         _ => const <ValueId>[],
       };
       for (final input in op.inputs) {

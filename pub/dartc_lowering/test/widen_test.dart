@@ -53,18 +53,18 @@ void main() {
     }
   });
 
-  test('a sum of words has four parts and one of less stays a word', () {
-    for (final (width, loads, words) in [
-      (AccessWidth.word, 4, 2),
-      (AccessWidth.word32, 1, 0),
+  test('a sum of words has four parts and one of less has two', () {
+    for (final (width, loads, halves) in [
+      (AccessWidth.word, 4, 0),
+      (AccessWidth.word32, 2, 2),
     ]) {
       final ops = widenLoops(
         _sum(width),
         orders: _all,
       ).blocks.expand((b) => b.definitions).map((d) => d.$2);
       expect(ops.whereType<LoadLanes>(), hasLength(loads));
-      expect(ops.whereType<LaneWord>(), hasLength(words));
-      expect(ops.whereType<SumLanes>(), hasLength(words == 0 ? 1 : 0));
+      expect(ops.whereType<LaneWord>(), hasLength(2));
+      expect(ops.whereType<SumHalves>(), hasLength(halves));
     }
   });
 

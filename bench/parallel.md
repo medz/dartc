@@ -226,7 +226,7 @@ int main(int argc, char **argv) {
 
 Loops over typed data of the shared heap, on the M3 Max with macOS 27.3. Each
 number is the best of seven runs in microseconds, for 60 million elements in all,
-96 million where there are 16 million. Other work kept the load average at 17 to
+96 million where there are 16 million. Other work kept the load average at 9 to
 24, so differences below a tenth tell nothing. `xor` is `to[i] = from[i] ^ mask`
 and `sum` adds up, both with a `Uint32List`. `axpy` is `y[i] += a * x[i]` with a
 `Float64List`. C is clang 21 with `-O2`, on four threads that each call starts.
@@ -237,10 +237,10 @@ and `sum` adds up, both with a `Uint32List`. `axpy` is `y[i] += a * x[i]` with a
 | xor, 1 million | 25652 | 4980 | 5287 | 10797 | 4532 | 3538 | 2864 |
 | xor, 2 million | 25638 | 5076 | 2788 | 9683 | 4815 | 4702 | 3311 |
 | xor, 16 million | 46468 | 11870 | 9628 | 23773 | 13757 | 12789 | 10408 |
-| sum, 1000 | 19363 | 5768 | 5840 | 18433 | 3102 | 875172 | 841834 |
-| sum, 1 million | 16800 | 4764 | 4709 | 16846 | 2462 | 6075 | 2438 |
-| sum, 2 million | 16821 | 4692 | 2286 | 16772 | 2598 | 5191 | 1369 |
-| sum, 16 million | 28052 | 7802 | 3694 | 26866 | 5373 | 7028 | 4521 |
+| sum, 1000 | 16850 | 3305 | 3268 | 16837 | 2980 | 693635 | 689672 |
+| sum, 1 million | 16612 | 3981 | 3971 | 16443 | 2284 | 5406 | 1880 |
+| sum, 2 million | 16160 | 3973 | 1984 | 16690 | 2418 | 4824 | 1281 |
+| sum, 16 million | 28536 | 7875 | 3418 | 27802 | 6074 | 7174 | 3398 |
 | axpy, 1000 | 29133 | 10425 | 10497 | 11877 | 6750 | 887005 | 930859 |
 | axpy, 1 million | 30051 | 17101 | 18485 | 16270 | 12953 | 19271 | 17457 |
 | axpy, 2 million | 31619 | 17883 | 9778 | 17407 | 13712 | 15485 | 17437 |

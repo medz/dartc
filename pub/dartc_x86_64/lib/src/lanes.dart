@@ -58,6 +58,8 @@ extension on _Emitter {
         a.sse(_laneOpcode(operation, width), d, r);
       case SelectLanes():
         _chooseLanes(d, op);
+      case SumHalves():
+        _sumHalves(d, op);
       case HighLanes(:final value, :final first):
         final from = _readLanes(value, _floatTemp);
         if (from != d) a.sse(.movapd, d, from);
@@ -112,11 +114,6 @@ extension on _Emitter {
     }
   }
 
-  void _wordOfLanes(int d, WordOp op) => switch (op) {
-    LaneWord(:final value, :final index) => _takeLane(d, value, index),
-    _ => _sumLanes(d, op as SumLanes),
-  };
-
   void _takeLane(int d, ValueId value, int index) {
     var lanes = _readLanes(value, _floatTemp);
     if (index == 1) {
@@ -128,33 +125,29 @@ extension on _Emitter {
     a.floatToBits(d, lanes);
   }
 
-  /// Adds neighbours until two words are left, and then those.
-  void _sumLanes(int d, SumLanes op) {
-    final all = _floatTemp - _xmm, other = _floatRight - _xmm;
+  /// Adds neighbours until two words are left.
+  void _sumHalves(int d, SumHalves op) {
+    final other = _floatRight - _xmm;
     final from = _readLanes(op.value, _floatTemp);
-    if (from != all) a.sse(.movapd, all, from);
-    void pairs(int bytes, Sse add) {
-      final bits = 4 * bytes;
-      a
-        ..sse(.movapd, other, all)
-        ..shiftVector(other, bits, bytes: bytes)
-        ..shiftVector(all, bits, bytes: bytes, left: true)
-        ..shiftVector(all, bits, bytes: bytes)
-        ..sse(add, all, other);
-    }
-
+    if (from != d) a.sse(.movapd, d, from);
     if (op.width == .byte) {
       a
         ..sse(.pxor, other, other)
-        ..sse(.psadbw, all, other);
+        ..sse(.psadbw, d, other);
+      return;
     }
-    if (op.width == .half) pairs(4, .paddd);
-    if (op.width != .byte) pairs(8, .paddq);
-    a
-      ..sse(.pshufd, other, all)
-      .._byte(0xee)
-      ..sse(.paddq, all, other)
-      ..floatToBits(d, all);
+    for (final (bytes, add) in [
+      if (op.width == .half) (4, Sse.paddd),
+      (8, Sse.paddq),
+    ]) {
+      final bits = 4 * bytes;
+      a
+        ..sse(.movapd, other, d)
+        ..shiftVector(other, bits, bytes: bytes)
+        ..shiftVector(d, bits, bytes: bytes, left: true)
+        ..shiftVector(d, bits, bytes: bytes)
+        ..sse(add, d, other);
+    }
   }
 
   void _repeat(int d, RepeatLane op) {

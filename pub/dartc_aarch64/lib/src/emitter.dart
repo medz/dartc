@@ -388,8 +388,8 @@ final class FunctionEmitter(
         _storeLanes(operation);
       case LaneOp():
         _makeLanes(id, operation);
-      case LaneWord() || SumLanes():
-        _wordOfLanes(id, operation);
+      case LaneWord(:final value, :final index):
+        _takeLane(id, value, index);
       case ConstI64():
         break;
       default:
