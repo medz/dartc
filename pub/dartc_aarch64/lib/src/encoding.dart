@@ -26,6 +26,10 @@ int rotateRight(int d, int n, int bits) =>
 
 int reverseBits(int d, int n) => 0xdac00000 | n << 5 | d;
 
+/// REV of the whole register, or of its low half with zeros above.
+int reverseBytes(int d, int n, {required bool whole}) =>
+    (whole ? 0xdac00c00 : 0x5ac00800) | n << 5 | d;
+
 int leadingZeros(int d, int n) => 0xdac01000 | n << 5 | d;
 
 /// Count the eight bytes in parallel and add them in the low lane.

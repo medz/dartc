@@ -144,12 +144,23 @@ extension on FunctionEmitter {
       case HighLanes(:final value, :final first):
         final n = _readLanes(value, _doubleScratch);
         _words.add(0x6e000000 | n << 16 | first << 11 | n << 5 | d); // EXT
+      case SwapLanes(:final value, :final width):
+        final n = _readLanes(value, _doubleScratch);
+        _words.add(_reverseLanes(width) | n << 5 | d);
       default:
         throw StateError('No operation on lanes: $op');
     }
     _keepLanes(at, d);
   }
 }
+
+/// REV16, REV32 or REV64 of single bytes.
+int _reverseLanes(AccessWidth width) => switch (width) {
+  .half => 0x4e201800,
+  .word32 => 0x6e200800,
+  .word => 0x4e200800,
+  .byte => throw StateError('A byte has no order'),
+};
 
 int _laneOpcode(LaneArithmetic operation, AccessWidth width) =>
     switch (operation) {

@@ -398,6 +398,8 @@ final class _Emitter(
       case CountZerosI64(:final value, :final trailing):
         final fallback = _nonzeroScans.contains(id) ? null : _other;
         a._countZeros(d, _read(value, _tmp), fallback, trailing: trailing);
+      case SwapBytesI64():
+        _swapBytes(d, op);
       case ZeroExtendI32(:final value) || SignExtendI32(:final value):
         a.extend32(d, _read(value, _tmp), signed: op is SignExtendI32);
       case AddI64(:final left, :final right):

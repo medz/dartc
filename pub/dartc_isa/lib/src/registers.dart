@@ -241,13 +241,15 @@ final class RegisterFile({
     SubI64(:final left) ||
     ShiftLeftI64(:final left) ||
     ShiftRightByI64(:final left) => [left],
-    ShiftRightI64(:final value) || RotateRightI64(:final value) => [value],
+    ShiftRightI64(:final value) ||
+    RotateRightI64(:final value) ||
+    SwapBytesI64(:final value) => [value],
     AndI64(:final left, :final right) ||
     OrI64(:final left, :final right) ||
     XorI64(:final left, :final right) ||
     MulI64(:final left, :final right) => [left, right],
     SelectLanes(:final ifTrue, :final ifFalse) => [ifTrue, ifFalse],
-    HighLanes(:final value) => [value],
+    HighLanes(:final value) || SwapLanes(:final value) => [value],
     _ => const [],
   };
 

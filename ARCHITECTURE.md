@@ -760,8 +760,9 @@ calls nothing, or only where it rarely goes.
 
 [Lowering](pub/dartc_lowering/lib/src/widen.dart) makes widths, addresses and tests
 explicit, so the vectorizer works on LIR and serves every target. It takes an
-innermost loop whose trips all go one way, count one up and only read, compute
-and write elements of one width, or add words to sums. Before it goes a loop
+innermost loop whose trips all go one way, count up by one, or in bytes by up to
+an element, and only read, compute and write elements of one width, or add words
+to sums. The bytes of an element can be in the other order. Before it goes a loop
 that takes sixteen or more bytes a trip. The loop that was there does what is
 left and tests the trip after the last. So a failure comes from the original
 loop, after all that the trips before it wrote. Where that loop tests a trip at

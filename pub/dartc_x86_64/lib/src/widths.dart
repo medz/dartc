@@ -57,6 +57,7 @@ int _resultWidth(
     LoadWord(width: .word32) || LoadAcquire32() => 32,
     Comparison() => 1,
     PopulationI64() || CountZerosI64() => 7,
+    SwapBytesI64(:final width) => 8 * width.bytes,
     CopyI64(:final value) => width(value),
     ZeroExtendI32(:final value) => min(width(value), 32),
     SignExtendI32(:final value) when width(value) < 32 => width(value),

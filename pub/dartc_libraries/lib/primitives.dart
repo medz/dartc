@@ -197,6 +197,11 @@ external T known<T extends Object>(Object object);
 /// The element of a constant list at [index], which is in range.
 external E entryOf<E>(List<E> table, int index);
 
+/// The low bytes of [value] in the other order, below zero bits.
+external int swapped16(int value);
+external int swapped32(int value);
+external int swapped64(int value);
+
 /// The number of zero bits before and after the ones of [value], or 64.
 external int leadingZeros(int value);
 external int trailingZeros(int value);

@@ -414,6 +414,7 @@ final class FunctionEmitter(
           ShiftRightByI64() ||
           MultiplyHighI64() ||
           CountZerosI64() ||
+          SwapBytesI64() ||
           SignExtendI32() ||
           ZeroExtendI32() ||
           PopulationI64():

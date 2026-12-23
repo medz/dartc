@@ -19,10 +19,11 @@ final class _Linear(
   );
 
   bool get isNumber => terms.isEmpty && steps == 0;
+  bool get isCounter => terms.isEmpty && steps == 1 && number == 0;
   bool get isZero => isNumber && number == 0;
 }
 
-/// A loop whose trips all do the same and count one up, and what every trip
+/// A loop whose trips all do the same and count up, and what every trip
 /// tests. A branch that only chooses between values is a choice of these.
 final class _Loop._(
   final BasicBlock<WordOp> before,
@@ -36,14 +37,18 @@ final class _Loop._(
   final _linear = <ValueId, _Linear?>{};
   late final ValueId counter;
 
+  /// What a trip adds to the counter: a power of two up to eight.
+  late final int step;
+
   /// What the counter has to be below, and other conditions with whether
   /// they have to hold.
   final limits = <ValueId>{};
   final conditions = <(ValueId, bool)>[];
 
-  /// Whether a trip tests if there is another one, so that only a trip below
-  /// all limits can begin. Otherwise one at a limit finds that out itself.
-  var testsAhead = false;
+  /// How much more than the counter a trip tests at most. From a step on, it
+  /// asks whether there is another trip, which then can begin. Otherwise that
+  /// finds out itself.
+  var ahead = 0;
   final sums = <_Sum>[];
 
   /// What each trip does.
@@ -64,10 +69,10 @@ final class _Loop._(
     final trip = _Trip(blocks, f.incoming, inside);
     if (!trip.follow(header)) return null;
     final loop = _Loop._(before, entry, header, trip, f.operations);
-    return loop._counts() && loop._tests() ? loop : null;
+    return loop._steps() && loop._tests() ? loop : null;
   }
 
-  bool _counts() {
+  bool _steps() {
     _homes
       ..addAll(header.parameters)
       ..addAll(_inside.keys);
@@ -82,11 +87,10 @@ final class _Loop._(
     if (counters.length != 1) return false;
     final (first, next) = counters.single;
     counter = first;
-    final step = linear(next);
-    return step != null &&
-        step.terms.isEmpty &&
-        step.steps == 1 &&
-        step.number == 1;
+    final sum = linear(next);
+    if (sum == null || sum.terms.isNotEmpty || sum.steps != 1) return false;
+    step = sum.number;
+    return const [1, 2, 4, 8].contains(step);
   }
 
   bool _tests() {
@@ -102,22 +106,40 @@ final class _Loop._(
         conditions.add((tested, holds));
         continue;
       }
-      final index = linear(left);
-      if (condition is EqualI64 ||
-          !holds ||
-          !_isFixed(right) ||
-          index == null ||
-          index.terms.isNotEmpty ||
-          index.steps != 1 ||
-          index.number < 0 ||
-          index.number > 1) {
+      if (condition is EqualI64) return false;
+      if (holds) {
+        if (!_stays(right) || !_reads(left)) return false;
+        limits.add(right);
+      } else if (condition is SignedLessI64 && _reads(right, past: 1)) {
+        // What is not above a limit is one less than what is below it.
+        if (!_stays(left)) return false;
+        limits.add(left);
+      } else if (!_isFromStart(condition)) {
         return false;
       }
-      limits.add(right);
-      if (index.number == 1) testsAhead = true;
     }
     return limits.isNotEmpty;
   }
+
+  /// Whether [v] is a sum of what no trip changes.
+  bool _stays(ValueId v) => linear(v)?.steps == 0;
+
+  /// Whether [v] is the counter or up to two steps and [past] more. A limit is
+  /// then above all but [past] of that.
+  bool _reads(ValueId v, {int past = 0}) {
+    final sum = linear(v);
+    if (sum == null || sum.steps != 1 || sum.terms.isNotEmpty) return false;
+    final more = sum.number - past;
+    if (sum.number < 0 || more > 2 * step) return false;
+    if (more > ahead) ahead = more;
+    return true;
+  }
+
+  /// Whether [test] never holds, since the counter begins at zero or above.
+  bool _isFromStart(CompareI64 test) =>
+      test is SignedLessI64 &&
+      _number(test.right) == 0 &&
+      linear(test.left)?.isCounter == true;
 
   /// Whether [v] is a number or from outside the loop.
   bool _isFixed(ValueId v) => !_homes.contains(v) || this[v] is ConstI64;

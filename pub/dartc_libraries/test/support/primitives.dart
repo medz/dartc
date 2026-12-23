@@ -206,6 +206,10 @@ int multiplyHigh(int a, int b) =>
         .toSigned(64)
         .toInt();
 
+int swapped16(int value) => (value & 0xff) << 8 | value >> 8 & 0xff;
+int swapped32(int value) => swapped16(value) << 16 | swapped16(value >> 16);
+int swapped64(int value) => swapped32(value) << 32 | swapped32(value >> 32);
+
 int leadingZeros(int value) => value < 0 ? 0 : 64 - value.bitLength;
 int trailingZeros(int value) => oneBits((value & -value) - 1);
 int oneBits(int value) {

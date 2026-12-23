@@ -35,6 +35,8 @@ sealed class WordOp() implements Operation {
     ShiftRightI64(:final value) ||
     PopulationI64(:final value) ||
     CountZerosI64(:final value) ||
+    SwapBytesI64(:final value) ||
+    SwapLanes(:final value) ||
     SwapIsolate(:final value) ||
     ZeroExtendI32(:final value) ||
     SignExtendI32(:final value) => [value],
@@ -158,6 +160,11 @@ final class ShiftRightI64(
 
 /// The number of set bits in the word.
 final class PopulationI64(final ValueId value) extends ComputeOp;
+
+/// The low bytes of [value], as many as [width] has, in the other order below
+/// zero bits.
+final class SwapBytesI64(final ValueId value, final AccessWidth width)
+    extends ComputeOp;
 
 /// Count consecutive zeros from either end of the word, 64 for zero.
 final class CountZerosI64(final ValueId value, {final bool trailing = false})
@@ -328,6 +335,11 @@ final class SelectLanes(
 /// The bytes of [value] from the one numbered [first] on. What follows the last
 /// of them is undefined.
 final class HighLanes(final ValueId value, final int first)
+    extends ComputeOp
+    implements LaneOp;
+
+/// The bytes of each number of [width] in [value] in the other order.
+final class SwapLanes(final ValueId value, final AccessWidth width)
     extends ComputeOp
     implements LaneOp;
 

@@ -164,6 +164,25 @@ int mixed(int word, List<int> m) {
   return word & 0xffffffff;
 }
 
+/// Numbers whose bytes come in the other order. The last trip of the first can
+/// fail.
+int joined(ByteData from) {
+  var total = 0;
+  for (var at = 0; at < from.lengthInBytes; at += 4) {
+    total += from.getUint32(at);
+  }
+  return total;
+}
+
+void turned(ByteData to, ByteData from) {
+  for (var at = 0; at + 2 <= to.lengthInBytes; at += 2) {
+    to.setUint16(at, from.getUint16(at));
+  }
+  for (var at = 0; at <= to.lengthInBytes - 8; at += 8) {
+    to.setUint64(at, from.getUint64(at) + 1);
+  }
+}
+
 String attempt(void Function() run) {
   try {
     run();
@@ -236,6 +255,16 @@ void main() {
       unitsOf(Int32List.sublistView(units), units),
     ]);
   }
+
+  // The bytes 1 to n, from an odd address on.
+  final row = Uint8List.fromList([for (var i = 0; i < 62; i++) i]);
+  for (final length in [0, 4, 16, 20, 36, 60]) {
+    print(joined(ByteData.sublistView(row, 1, 1 + length)));
+  }
+  print(attempt(() => joined(ByteData.sublistView(row, 1, 55))));
+  final turns = Uint8List(43);
+  turned(ByteData.sublistView(turns), ByteData.sublistView(row, 1));
+  print(turns);
 
   final masks = [
     for (var i = 0; i < 34; i++) 0x9e3779b9 * (i + 1) & 0xffffffff,

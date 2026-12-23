@@ -240,6 +240,8 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
 
   void extend32(int d, int m, {required bool signed}) =>
       signed ? _reg(0x63, d, m) : _reg(0x8b, d, m, wide: false);
+  void swapBytes(int d, {required bool narrow}) =>
+      _opcode(0x0fc8 | d & 7, 0, d, wide: !narrow);
   void moveIf(X64Condition condition, int d, int m, {bool narrow = false}) =>
       _reg(0x0f40 | condition.bits, d, m, wide: !narrow);
   void binary(Alu op, int d, int m, {bool narrow = false}) {
@@ -405,7 +407,7 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
 
   /// Shifts each lane of [bytes] logically.
   void shiftVector(int d, int bits, {required int bytes, bool left = false}) {
-    final opcode = bytes == 8 ? 0x660f73 : 0x660f72;
+    final opcode = 0x660f71 + bytes ~/ 4;
     _reg(opcode, left ? 6 : 2, d, wide: false);
     _byte(bits);
   }

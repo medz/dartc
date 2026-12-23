@@ -62,10 +62,31 @@ extension on _Emitter {
         final from = _readLanes(value, _floatTemp);
         if (from != d) a.sse(.movapd, d, from);
         a.dropBytes(d, first);
+      case SwapLanes(:final value, :final width):
+        final from = _readLanes(value, _floatTemp);
+        if (from != d) a.sse(.movapd, d, from);
+        _swapLanes(d, width);
       default:
         throw StateError('No operation on lanes: $op');
     }
     if (!at.isRegister) a.storeVector(d, _twoSlots(at));
+  }
+
+  /// Swaps the bytes of each half and then the halves of each number.
+  void _swapLanes(int d, AccessWidth width) {
+    final other = _floatRight - _xmm;
+    a
+      ..sse(.movapd, other, d)
+      ..shiftVector(other, 8, bytes: 2)
+      ..shiftVector(d, 8, bytes: 2, left: true)
+      ..sse(.por, d, other);
+    if (width == .half) return;
+    final order = width == .word ? 0x1b : 0xb1;
+    a
+      ..sse(.pshuflw, d, d)
+      .._byte(order)
+      ..sse(.pshufhw, d, d)
+      .._byte(order);
   }
 
   /// Exchanges the bits in which the two differ where [SelectLanes.condition]

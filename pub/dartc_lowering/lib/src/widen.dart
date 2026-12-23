@@ -74,7 +74,6 @@ final class _Widening(
 ) {
   /// What the loop reads that no trip changes, and what each trip does.
   final _ahead = <(ValueId, WordOp)>[], _trip = <(ValueId, WordOp)>[];
-  final _fixed = <ValueId, ValueId>{};
 
   /// Where each access begins before the loop.
   final _bases = <(_Linear, ValueId)>[];
@@ -126,6 +125,9 @@ final class _Widening(
   /// Whether the numbers of a fold have a sign in their lanes.
   final _signs = <_Sum, bool>{};
 
+  /// How many bytes an access moves on where the counter goes up by one.
+  late final _unit = _width.bytes ~/ _loop.step;
+
   /// The bytes that each access has moved on by.
   late final _counter = _names.value();
 
@@ -139,6 +141,7 @@ final class _Widening(
         ops.whereType<LoadWord>().firstOrNull?.width;
     if (width == null) return null;
     if (_loop.sums.isEmpty && !ops.any((op) => op is StoreWord)) return null;
+    if (width.bytes % _loop.step != 0) return null;
     _width = width;
     for (; _vector < _vectors; _vector++) {
       for (final known in [_lanes, _raised, _masks, _ways]) {
@@ -206,6 +209,12 @@ final class _Widening(
         if (lanes == null || by != bits || free < 0) return;
         final range = free == 0 ? _numbersOf(signed: signed) : null;
         _lanes[id] = _inTrip(lanes.id, range);
+      case SwapBytesI64(:final value, :final width) when width == _width:
+        if (_lanes[value] case final lanes?) {
+          final swapped = _add(_trip, SwapLanes(lanes.id, width));
+          final range = width == .word ? null : _numbersOf(signed: false);
+          _lanes[id] = _inTrip(swapped, range);
+        }
       case Comparison():
         if (_compare(op) case final mask?) _masks[id] = mask;
       case CopyI64(:final value) when _masks.containsKey(value):
@@ -246,7 +255,7 @@ final class _Widening(
     required bool writes,
   }) {
     final sum = _loop.linear(address);
-    if (sum == null || width != _width || sum.steps != width.bytes) {
+    if (sum == null || width != _width || sum.steps != _unit) {
       return null;
     }
     final place = sum.plus(_Linear(const {}, 0, offset));
@@ -331,7 +340,7 @@ final class _Widening(
     if (_lanes[v] case final lanes?) return lanes;
     if (_loop.linear(v)?.steps != 0) return null;
     return _repeated.putIfAbsent((v, floating), () {
-      final word = _copy(v, _fixed, _ahead);
+      final word = _sum(_loop.linear(v)!, _ahead);
       return (
         id: _add(_ahead, RepeatLane(word, _width, floating: floating)),
         range: switch (_loop[v]) {
@@ -358,30 +367,12 @@ final class _Widening(
     return id;
   }
 
-  /// What [v], which no trip changes, is before the loop.
-  ValueId _copy(
-    ValueId v,
-    Map<ValueId, ValueId> copies,
-    List<(ValueId, WordOp)> out,
-  ) {
-    if (!_loop.isInside(v)) return v;
-    if (copies[v] case final copy?) return copy;
-    ValueId use(ValueId v) => _copy(v, copies, out);
-    return copies[v] = _add(out, switch (_loop[v]!) {
+  /// What [condition], a comparison that no trip changes, is before the loop.
+  ValueId _test(ValueId condition, List<(ValueId, WordOp)> out) {
+    if (!_loop.isInside(condition)) return condition;
+    ValueId use(ValueId v) => _test(v, out);
+    return _add(out, switch (_loop[condition]!) {
       final ConstI64 number => number,
-      CopyI64(:final value) => CopyI64(use(value)),
-      AddI64(:final left, :final right) => AddI64(use(left), use(right)),
-      SubI64(:final left, :final right) => SubI64(use(left), use(right)),
-      MulI64(:final left, :final right) => MulI64(use(left), use(right)),
-      ShiftLeftI64(:final left, :final right) => ShiftLeftI64(
-        use(left),
-        use(right),
-      ),
-      SubProductI64(:final from, :final left, :final right) => SubProductI64(
-        use(from),
-        use(left),
-        use(right),
-      ),
       EqualI64(:final left, :final right) => EqualI64(use(left), use(right)),
       SignedLessI64(:final left, :final right) => SignedLessI64(
         use(left),
@@ -391,7 +382,7 @@ final class _Widening(
         use(left),
         use(right),
       ),
-      final op => throw StateError('Not a sum: $op'),
+      final op => throw StateError('No test of a trip: $op'),
     });
   }
 
@@ -415,44 +406,42 @@ final class _Widening(
       (id, parameters, out) = (next, const [], []);
     }
 
-    final count = 16 * _vectors ~/ _width.bytes;
+    // What the last trip that a step takes together tests beyond the first.
+    final reach = 16 * _vectors ~/ _unit - _loop.step + _loop.ahead;
     final start = _loop.entered[_loop.counter]!;
     final ValueId through;
     if (_loop[start] case ConstI64(:final bits)
         when bits >= 0 && bits < 1 << 62) {
-      through = _add(out, ConstI64(bits + count));
+      through = _add(out, ConstI64(bits + reach));
     } else {
       // Neither this nor the sum is then negative.
       final high = _add(out, ShiftRightI64(start, 62));
       require(_add(out, EqualI64(high, _add(out, ConstI64(0)))), true);
-      through = _add(out, AddI64(start, _add(out, ConstI64(count))));
+      through = _add(out, AddI64(start, _add(out, ConstI64(reach))));
     }
-    final bounds = [for (final v in _loop.limits) _copy(v, {}, out)];
+    final bounds = [for (final v in _loop.limits) _sum(_loop.linear(v)!, out)];
     final limit = bounds.reduce(
       (a, b) => _add(out, SelectI64(_add(out, SignedLessI64(b, a)), b, a)),
     );
-    _loop.testsAhead
-        ? require(_add(out, SignedLessI64(through, limit)), true)
-        : require(_add(out, SignedLessI64(limit, through)), false);
+    require(_add(out, SignedLessI64(through, limit)), true);
     for (final (condition, holds) in _loop.conditions) {
-      require(_copy(condition, {}, out), holds);
+      require(_test(condition, out), holds);
     }
     for (final (word, signed) in _within) {
       final (least, _) = _numbersOf(signed: signed);
       final from = _add(out, ConstI64(-least));
-      final number = _add(out, AddI64(_copy(word, {}, out), from));
+      final number = _add(out, AddI64(_sum(_loop.linear(word)!, out), from));
       final all = _add(out, ConstI64(1 << 8 * _width.bytes));
       require(_add(out, UnsignedLessI64(number, all)), true);
     }
     for (final distance in distances) {
       final near = _sum(distance.plus(_Linear(const {}, 0, -1)), out);
-      final reach = _add(out, ConstI64(15));
-      require(_add(out, UnsignedLessI64(near, reach)), false);
+      final most = _add(out, ConstI64(15));
+      require(_add(out, UnsignedLessI64(near, most)), false);
     }
-    final left = _add(out, ConstI64(_loop.testsAhead ? -count : 1 - count));
-    final last = _add(out, AddI64(limit, left));
+    final last = _add(out, AddI64(limit, _add(out, ConstI64(-reach))));
     out.addAll(_ahead);
-    final shift = _width.bytes.bitLength - 1, trips = _names.block();
+    final shift = _unit.bitLength - 1, trips = _names.block();
     final course = _course(trips, start, last, shift, out);
     final (way, shared) = switch (_division) {
       final division? when _divides => _divide(

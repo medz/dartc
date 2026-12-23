@@ -36,6 +36,12 @@ extension on _Emitter {
     if (d == _tmp) _copy(_ax, _floatTemp);
   }
 
+  void _swapBytes(int d, SwapBytesI64 op) {
+    _into(d, op.value);
+    a.swapBytes(d, narrow: op.width != .word);
+    if (op.width == .half) a.shiftImmediate(.shr, d, 16, narrow: true);
+  }
+
   /// Whether ZF tells whether the result is zero.
   bool _logic(
     int d,

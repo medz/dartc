@@ -67,7 +67,28 @@ void main() {
       expect(ops.whereType<SumLanes>(), hasLength(words == 0 ? 1 : 0));
     }
   });
+
+  test('a counter of bytes moves on by one number or a part of it', () {
+    for (final (step, wide) in [(4, true), (2, true), (3, false), (8, false)]) {
+      final ops = widenLoops(
+        _swapped(step),
+        orders: _all,
+      ).blocks.expand((b) => b.definitions).map((d) => d.$2);
+      expect(ops.any((op) => op is SwapLanes), wide, reason: '$step');
+    }
+  });
 }
+
+/// `for (i = 0; i <= n - step; i += step) sum += swapped(from[i])`, where an
+/// element lies four bytes after the last one.
+LirFunction _swapped(int step) => _folding(
+  .word32,
+  step: step,
+  (sum, read) => [
+    (const ValueId(12), SwapBytesI64(read, .word32)),
+    (const ValueId(9), AddI64(sum, const ValueId(12))),
+  ],
+);
 
 /// `for (i = 0; i < n; i++) if (most < from[i]) most = from[i]`.
 LirFunction _greatest(AccessWidth width) => _folding(
@@ -84,8 +105,9 @@ LirFunction _sum(AccessWidth width) =>
 
 LirFunction _folding(
   AccessWidth width,
-  List<(ValueId, WordOp)> Function(ValueId sum, ValueId read) step,
-) {
+  List<(ValueId, WordOp)> Function(ValueId sum, ValueId read) change, {
+  int step = 1,
+}) {
   const v = ValueId.new, b = BlockId.new;
   const from = ValueId(0), n = ValueId(1), sum = ValueId(3), i = ValueId(4);
   return LirFunction(
@@ -100,15 +122,19 @@ LirFunction _folding(
       BasicBlock(
         b(1),
         [sum, i],
-        [(v(5), SignedLessI64(i, n))],
+        [
+          (v(13), ConstI64(1 - step)),
+          (v(14), AddI64(n, v(13))),
+          (v(5), SignedLessI64(i, v(14))),
+        ],
         Branch(v(5), Edge(b(2)), Edge(b(3))),
       ),
       BasicBlock(b(2), [], [
-        (v(6), ConstI64(-width.bytes)),
+        (v(6), ConstI64(-width.bytes ~/ step)),
         (v(7), SubProductI64(from, i, v(6))),
         (v(8), LoadWord(v(7), width)),
-        ...step(sum, v(8)),
-        (v(10), ConstI64(1)),
+        ...change(sum, v(8)),
+        (v(10), ConstI64(step)),
         (v(11), AddI64(i, v(10))),
       ], Jump(Edge(b(1), [v(9), v(11)]))),
       BasicBlock(b(3), [], [], Return(sum)),

@@ -144,6 +144,10 @@ extension on FunctionEmitter {
         final src = _read(value, _left);
         if (trailing) _words.add(reverseBits(d, src));
         _words.add(leadingZeros(d, trailing ? d : src));
+      case SwapBytesI64(:final value, :final width):
+        final n = _read(value, _left);
+        _words.add(reverseBytes(d, n, whole: width == .word));
+        if (width == .half) _words.add(shiftRight(d, d, 16));
       case SignExtendI32(:final value):
         final n = _read(value, _left);
         _words.add(signExtendWord32(d, n));

@@ -143,6 +143,10 @@ extension on _Lowering {
       .trailingZeros => CountZerosI64(value, trailing: true),
       .ones => PopulationI64(value),
     },
+    SwapBytes(:final bytes, :final value) => SwapBytesI64(
+      value,
+      AccessWidth.values.firstWhere((w) => w.bytes == bytes),
+    ),
     DoubleSqrt(:final value) => SqrtF64(value),
     DoubleProduct(:final mode, :final left, :final right, :final term) =>
       ProductF64(mode, left, right, term),

@@ -11,6 +11,7 @@ sealed class ScalarOp() extends MirOp {
     DoubleToSingle o => DoubleToSingle(use(o.value)),
     SingleToDouble o => SingleToDouble(use(o.value)),
     BitCount o => BitCount(o.of, use(o.value)),
+    SwapBytes o => SwapBytes(o.bytes, use(o.value)),
     DoubleSqrt o => DoubleSqrt(use(o.value)),
     DoubleProduct o => DoubleProduct(
       o.mode,
@@ -52,6 +53,7 @@ sealed class ScalarOp() extends MirOp {
     IntLiteral(:final value) => (IntLiteral, value),
     DoubleRound(:final direction) => (DoubleRound, direction),
     BitCount(:final of) => (BitCount, of),
+    SwapBytes(:final bytes) => (SwapBytes, bytes),
     DoubleProduct(:final mode) => (DoubleProduct, mode),
     DoubleArithmetic(:final operation) => (DoubleArithmetic, operation),
     DoubleLess(:final orEqual) => (DoubleLess, orEqual),
@@ -104,6 +106,9 @@ enum CountedBits() {
 /// A count of bits in the word, where all 64 can be zeros.
 final class BitCount(final CountedBits of, final ValueId value)
     extends ScalarOp;
+
+/// The low [bytes] of the word in the other order, below zero bits.
+final class SwapBytes(final int bytes, final ValueId value) extends ScalarOp;
 
 /// The square root of a double under the dart:math contract.
 final class DoubleSqrt(final ValueId value) extends ScalarOp;
