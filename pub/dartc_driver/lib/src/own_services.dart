@@ -13,13 +13,12 @@ NativeObject _closedObject(NativeObject object, Target target) {
     workers: defines(threadMain),
     resources: defines(closeResourcesAtExit),
   );
+  final defined = transferStorage(object.text.relocations);
   return object.including(
     functions,
     imports: imports,
-    zeroFill: {
-      if (transferStorage(object.text.relocations).isEmpty)
-        for (final f in functions) ...transferStorage(f.relocations),
-    },
+    zeroFill: {for (final f in functions) ...transferStorage(f.relocations)}
+      ..removeWhere((name, _) => defined.containsKey(name)),
   );
 }
 

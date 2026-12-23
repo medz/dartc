@@ -988,7 +988,9 @@ The driver follows calls from the emitted code, including other services
 called by a service. On Linux it supplies only those
 [kernel calls and machine operations](pub/dartc_linux/lib/src/syscalls.dart).
 For example, a scalar C export needs no allocator. An export with a heap
-maps its pages directly and uses its own lock. An open program gives the
+maps its pages directly and uses its own lock. Memory of C is one mapping for
+each block, whose extent is a power of two. The block of each extent that was
+freed last serves the next request. An open program gives the
 compiler's private calls distinct names, so a surrounding caller can still
 use its own allocator, thread library and errno.
 

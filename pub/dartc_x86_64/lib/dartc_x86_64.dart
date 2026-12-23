@@ -519,8 +519,8 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     _memory(0x0fb1, replacement, address, wide: false);
   }
 
-  void exchange32(Memory address, int value) =>
-      _memory(0x87, value, address, wide: false);
+  void exchange(Memory address, int value, {required bool wide}) =>
+      _memory(0x87, value, address, wide: wide);
 
   void call(String symbol) {
     _byte(0xe8);

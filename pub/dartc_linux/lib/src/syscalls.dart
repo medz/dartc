@@ -6,6 +6,7 @@ Fragment? linuxLeaf(ElfMachine machine, String name, String label) {
   final body = switch (name) {
     'pthread_mutex_trylock' => _atomic(machine, tryLock: true),
     'linux.exchange' => _atomic(machine, tryLock: false),
+    'linux.exchangeWord' => _atomic(machine, tryLock: false, wide: true),
     'linux.clone' => _clone(machine),
     'linux.endThread' => _endThread(machine),
     'linux.enter' => _enter(machine),
@@ -155,17 +156,21 @@ TextSection _endThread(ElfMachine machine) {
 
 /// Return the old word. A try-lock can only replace zero with one. A
 /// contended acquisition leaves the state that obliges unlock to wake.
-TextSection _atomic(ElfMachine machine, {required bool tryLock}) {
+TextSection _atomic(
+  ElfMachine machine, {
+  required bool tryLock,
+  bool wide = false,
+}) {
   if (machine == .arm64) {
     final a = Arm64Assembler();
     final again = a.label(), busy = a.label();
     if (tryLock) a.constant(1, 1);
     a
       ..bind(again)
-      ..loadAcquireExclusive32(2, 0);
+      ..loadAcquireExclusive(2, 0, wide: wide);
     if (tryLock) a.jumpIfZero(2, busy, isZero: false);
     a
-      ..storeReleaseExclusive32(3, 1, 0)
+      ..storeReleaseExclusive(3, 1, 0, wide: wide)
       ..jumpIfZero(3, again, isZero: false)
       ..mov(0, 2)
       ..ret();
@@ -189,7 +194,7 @@ TextSection _atomic(ElfMachine machine, {required bool tryLock}) {
   } else {
     a
       ..mov(ax, si)
-      ..exchange32(address, ax);
+      ..exchange(address, ax, wide: wide);
   }
   a.ret();
   return a.finish().text;

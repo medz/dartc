@@ -6,6 +6,7 @@ const _sendSignal = (library: 'linux', name: 'tgkill');
 const _signalAction = (library: 'libc', name: 'rt_sigaction');
 const _tryLock = (library: 'libc', name: 'pthread_mutex_trylock');
 const _exchange = (library: 'linux', name: 'exchange');
+const _exchangeWord = (library: 'linux', name: 'exchangeWord');
 const _futex = (library: 'linux', name: 'futex');
 const _notify = (library: 'linux', name: 'notify');
 
@@ -70,38 +71,81 @@ ValueId _mapPrivate(WordBlock block, ValueId bytes) {
   ]);
 }
 
-// Every request owns a mapping. Keep the complete extent immediately before
-// the result. Even a zero request is releasable.
+const _freed = 'linux.freed', _maxKept = 1 << 25;
+
+/// Every block is a mapping with its extent right before the result, so that
+/// even a request for nothing can be freed. Up to [_maxKept] the extent is a
+/// power of two, and the block freed last serves the next request of its size.
+/// Taking it by an exchange lets any two threads allocate and free at once.
 LirFunction _reserveNative() {
   final f = WordBuilder(nativeAllocate), check = f.block(1);
   final size = check.parameters.single;
-  final map = f.block(), done = f.block(), fail = f.block();
+  final small = f.block(), map = f.block(1), done = f.block(2);
+  final kept = f.block(), valid = f.block(), fail = f.block();
   final bytes = check.offset(size, _header);
-  final zero = check.number(0);
   check.end = Branch(
     check.add(SignedLessI64(bytes, check.number(_header))),
     fail.edge(),
-    map.edge(),
+    valid.edge(),
   );
-  final base = _mapPrivate(map, bytes);
-  map.end = Branch(map.offset(base, 1), done.edge(), fail.edge());
-  done.write(base, 0, bytes);
-  done.end = Return(done.offset(base, _header));
-  fail.end = Return(zero);
+  valid.end = Branch(
+    valid.add(UnsignedLessI64(valid.number(_maxKept), bytes)),
+    map.edge([bytes]),
+    small.edge(),
+  );
+  final page = small.number(4095);
+  final last = small.add(OrI64(small.offset(bytes, -1), page));
+  final power = small.add(
+    SubI64(small.number(64), small.add(CountZerosI64(last))),
+  );
+  final extent = small.add(ShiftLeftI64(small.number(1), power));
+  final block = small.call(_exchangeWord, [
+    _slotOf(small, power),
+    small.number(0),
+  ]);
+  small.end = Branch(block, kept.edge(), map.edge([extent]));
+  kept.end = Return(kept.offset(block, _header));
+  final base = _mapPrivate(map, map.parameters.single);
+  map.end = Branch(
+    map.offset(base, 1),
+    done.edge([base, map.parameters.single]),
+    fail.edge(),
+  );
+  final [address, length] = done.parameters;
+  done.write(address, 0, length);
+  done.end = Return(done.offset(address, _header));
+  fail.end = Return(fail.number(0));
   return f.finish();
 }
 
 LirFunction _releaseNative() {
   final f = WordBuilder(nativeFree), start = f.block(1);
-  final live = f.block(), done = f.block();
+  final live = f.block(), keep = f.block(), done = f.block();
+  final unmap = f.block(1);
   final address = start.parameters.single;
   start.end = Branch(address, live.edge(), done.edge());
   final base = live.offset(address, -_header);
+  final extent = live.read(base, 0);
+  live.end = Branch(
+    live.add(UnsignedLessI64(live.number(_maxKept), extent)),
+    unmap.edge([base]),
+    keep.edge(),
+  );
+  final power = keep.add(CountZerosI64(extent, trailing: true));
+  final previous = keep.call(_exchangeWord, [_slotOf(keep, power), base]);
+  keep.end = Branch(previous, unmap.edge([previous]), done.edge());
   // The C release function returns void.
-  live.end = Return(live.call(_unmap, [base, live.read(base, 0)]));
+  unmap.end = Return(unmap.call(_unmap, [unmap.parameters.single, extent]));
   done.end = Return(done.number(0));
   return f.finish();
 }
+
+ValueId _slotOf(WordBlock block, ValueId power) => block.add(
+  AddI64(
+    block.add(DataAddress(_freed)),
+    block.add(MulI64(power, block.number(8))),
+  ),
+);
 
 const linuxServiceCalls = {
   _processId: 0,
@@ -116,6 +160,7 @@ const linuxServiceCalls = {
   _notify: 2,
   _tryLock: 1,
   _exchange: 2,
+  _exchangeWord: 2,
   _futex: 4,
   ..._stackCalls,
   _map: 6,

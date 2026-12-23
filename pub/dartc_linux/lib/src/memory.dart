@@ -4,9 +4,13 @@ part of '../dartc_linux.dart';
 /// then one or two. Threads that ask together store the same answer.
 const linuxVectors = 'linux.vectors';
 
+/// The last freed block of memory of C for each power of two up to 32 MiB.
+const linuxFreed = 'linux.freed';
+
 /// The zeroed storage that [code] needs besides what its image defines.
 Map<String, int> linuxStorage(Iterable<Relocation> code) => {
   if (code.any((r) => r.symbol == linuxVectors)) linuxVectors: 4,
+  if (code.any((r) => r.symbol == linuxFreed)) linuxFreed: 26 * 8,
 };
 
 /// Workers and the serial overlap path call the same private routine. An
