@@ -18,16 +18,16 @@ It calls its functions directly and has no isolate, no scopes and no errors.
 
 ## Native measurements
 
-At [d6f79ecdb](https://github.com/medz/dartc/commit/d6f79ecdb) on an Apple M3 Max,
+At [dfdc13e7d](https://github.com/medz/dartc/commit/dfdc13e7d) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `retain 1000000` | 131 M | 62.7 M | 2.09 | 36 ms | 9 ms | 4.0 |
-| `integers 1000000` | 181 M | 93.5 M | 1.94 | 52 ms | 20 ms | 2.6 |
-| `bytes 200000` | 84.6 M | 37.2 M | 2.27 | 26 ms | 47 ms | 0.6 |
+| `retain 1000000` | 125 M | 64.9 M | 1.92 | 35 ms | 9 ms | 3.9 |
+| `integers 1000000` | 186 M | 92.0 M | 2.03 | 53 ms | 19 ms | 2.8 |
+| `bytes 200000` | 83.2 M | 37.7 M | 2.20 | 25 ms | 47 ms | 0.5 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -35,8 +35,12 @@ useful times, so none are here. The peak of memory on macOS is 3.6 / 2.9 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 130,008 / 1,548 | 128,724 / 1,892 | 135,197 / 1,824 |
-| File | 246,953 / 51,344 | 236,096 / 71,856 | 250,712 / 17,064 |
+| Code | 128,176 / 1,548 | 126,564 / 1,892 | 133,213 / 1,824 |
+| File | 246,953 / 51,344 | 235,008 / 71,856 | 251,000 / 17,064 |
+
+Cycles leave out the time that a thread sleeps. Ten million integers take 0.51 s
+on macOS and 0.24 s in the C, and two million messages of bytes 0.21 s and
+0.09 s, each the median of 5 runs.
 
 Each function of the table asks the system which isolate the thread is in, and
 each call of C saves the registers that an error of C has to restore, so
