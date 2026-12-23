@@ -230,58 +230,64 @@ void _forEachParameter(
   }
 }
 
-/// Whether a segment of the path from [start] to [end] is `.` or `..`.
-bool _hasDotSegment(String text, int start, int end) {
-  var dot = _indexOfUnit(text, 0x2e, start, end);
-  while (dot >= 0) {
-    if (dot == start || _unitAt(text, dot - 1) == 0x2f) {
-      var next = dot + 1;
-      if (next < end && _unitAt(text, next) == 0x2e) next++;
-      if (next == end || _unitAt(text, next) == 0x2f) return true;
-    }
-    dot = _indexOfUnit(text, 0x2e, dot + 1, end);
-  }
-  return false;
+/// The dots of the segment that begins at [at] in a path until [end], or zero
+/// if it is neither `.` nor `..`. The path is normal but for those, so [text]
+/// is narrow.
+int _dotsAt(String text, int at, int end) {
+  if (at == end || narrowUnitAt(text, at) != 0x2e) return 0;
+  final next = at + 1 < end && narrowUnitAt(text, at + 1) == 0x2e
+      ? at + 2
+      : at + 1;
+  return next == end || narrowUnitAt(text, next) == 0x2f ? next - at : 0;
 }
+
+/// The first segment from [start] on that is `.` or `..`, or [end].
+int _firstDots(String text, int start, int end) {
+  var at = start;
+  while (at < end &&
+      (narrowUnitAt(text, at) != 0x2e || _dotsAt(text, at, end) == 0)) {
+    while (at < end && narrowUnitAt(text, at++) != 0x2f) {}
+  }
+  return at;
+}
+
+/// Whether [path], which is normal but for dots, begins with a slash.
+bool _hasRoot(String path) => path.isNotEmpty && narrowUnitAt(path, 0) == 0x2f;
 
 /// [path] without `.` segments and the `..` that follow another segment. Those
 /// at the start stay if [isRelative], when nothing is known before them.
 String _withoutDots(String path, bool isRelative) {
-  final length = path.length;
-  if (!_hasDotSegment(path, 0, length)) return path;
-  final isAbsolute = path.startsWith('/');
-  // The result follows two units, which it takes in if it needs a `./`, and a
-  // `..` at the end gets a slash.
-  final result = NarrowText(length + 3)
-    ..[0] = 0x2e
-    ..[1] = 0x2f
-    ..[2] = 0x2f;
-  // From where on a `..` removes the segment before it.
-  var first = isAbsolute ? 3 : 2;
-  var to = first;
-  for (var at = isAbsolute ? 1 : 0; at <= length;) {
-    final slash = _indexOfUnit(path, 0x2f, at, length);
-    final end = slash < 0 ? length : slash;
-    if (end == at + 1 && narrowUnitAt(path, at) == 0x2e) {
-      // Stays where it is.
-    } else if (end == at + 2 && _hasTextAt(path, at, '..')) {
-      if (to > first) {
-        do {
-          to--;
-        } while (to > first && result[to - 1] != 0x2f);
-      } else if (isRelative) {
-        result.copyText(to, '../', 0, 3);
-        first = to += 3;
-      }
-    } else {
-      final count = (slash < 0 ? end : end + 1) - at;
-      result.copyText(to, path, at, count);
-      to += count;
+  final length = path.length, root = _hasRoot(path) ? 1 : 0;
+  var at = _firstDots(path, root, length);
+  if (at == length) return path;
+  // Each segment is written with its slash, which `..` at the end has not yet.
+  final units = NarrowText(length + 1)..copyText(0, path, 0, at);
+  // No `..` takes away what is before [fixed].
+  var to = at, fixed = root;
+  while (at < length) {
+    final dots = _dotsAt(path, at, length);
+    if (dots == 0) {
+      int unit;
+      do {
+        unit = narrowUnitAt(path, at++);
+        units[to++] = unit;
+      } while (unit != 0x2f && at < length);
+      continue;
     }
-    at = end + 1;
+    at += dots + 1;
+    if (dots == 1) continue;
+    if (to > fixed) {
+      do {
+        to--;
+      } while (to > fixed && units[to - 1] != 0x2f);
+    } else if (isRelative) {
+      units[to] = units[to + 1] = 0x2e;
+      units[to + 2] = 0x2f;
+      fixed = to += 3;
+    }
   }
-  // An empty segment at the start would make the path absolute or empty.
-  final needsDot = !isAbsolute && (to == 2 ? isRelative : result[2] == 0x2f);
-  final from = needsDot ? 0 : 2;
-  return (NarrowText(to - from)..copy(0, result, from, to - from)).finish();
+  if (to == 0) return isRelative ? './' : '';
+  final result = (NarrowText(to)..copy(0, units, 0, to)).finish();
+  // An empty segment at the start would make the path absolute.
+  return root == 0 && units[0] == 0x2f ? './$result' : result;
 }

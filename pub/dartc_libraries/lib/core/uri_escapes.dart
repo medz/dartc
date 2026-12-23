@@ -48,32 +48,28 @@ final class const _UriSet(final int _low, final int _high) {
 
   /// Where [text] has the first unit from [start] to [end] that is not in this
   /// set, or [end].
-  int endIn(String text, int start, int end) {
-    var at = start;
-    if (!isNarrow(text)) {
-      while (at < end && has(wideUnitAt(text, at))) {
-        at++;
-      }
-      return at;
-    }
-    // As [has], but without a call for each unit.
-    final low = _low, high = _high;
-    for (; at < end; at++) {
-      final unit = narrowUnitAt(text, at);
-      if (unit > 0x7f) break;
-      if ((unit < 64 ? low : high) >>> (unit & 63) & 1 == 0) break;
-    }
-    return at;
-  }
+  int endIn(String text, int start, int end) => _find(text, start, end, 0);
 
   /// Where [text] has the first unit from [start] to [end] that is in this set,
   /// or [end].
-  int startIn(String text, int start, int end) {
-    var at = start;
-    while (at < end && !has(_unitAt(text, at))) {
-      at++;
+  int startIn(String text, int start, int end) => _find(text, start, end, 1);
+
+  /// Where [text] has the first unit from [start] to [end] whose bit is
+  /// [wanted], or [end]. As [has], but without a call for each unit.
+  int _find(String text, int start, int end, int wanted) {
+    final low = _low, high = _high;
+    for (var at = start; at < end; at++) {
+      final unit = isNarrow(text)
+          ? narrowUnitAt(text, at)
+          : wideUnitAt(text, at);
+      final bits = unit < 64
+          ? low
+          : unit < 0x80
+          ? high
+          : 0;
+      if (bits >>> (unit & 63) & 1 == wanted) return at;
     }
-    return at;
+    return end;
   }
 
   /// Where the text from [start] to [end] stops being a component of this set

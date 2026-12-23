@@ -32,34 +32,45 @@ final class _UriParser(final String _source, final int _end) {
       }
     } else {
       _hostEnd = pathStart;
-      if (_isScheme('file', start, schemeEnd)) _isNormal = false;
+      if (pathStart > start && _isScheme('file', start, schemeEnd))
+        _isNormal = false;
     }
     final queryStart = _skip(pathStart, _UriSet.path, _UriSet.pathEnd);
-    final fragmentStart = _isAt(0x3f, queryStart)
-        ? _skip(queryStart + 1, _UriSet.query, _UriSet.fragmentStart)
-        : queryStart;
+    final fragmentStart = queryStart == _end
+        ? _end
+        : _skip(queryStart, _UriSet.query, _UriSet.fragmentStart);
     if (fragmentStart < _end &&
         _UriSet.query.normalEnd(_source, fragmentStart + 1, _end) < _end) {
       _isNormal = false;
     }
-    if (_isNormal &&
-        (!_hasDotSegment(_source, pathStart, queryStart) ||
-            _isScheme('data', start, schemeEnd))) {
-      return _Uri(
-        _source.substring(start, _end),
-        schemeEnd - start,
-        hasAuthority ? _hostStart - start : 0,
-        _hostEnd - start,
-        pathStart - start,
-        queryStart - start,
-        fragmentStart - start,
-      );
+    if (_isNormal) {
+      final text = _textBetween(_source, start, _end);
+      final end = queryStart - start;
+      var from = pathStart - start;
+      // Each `..` at the start of a relative reference stays.
+      while (pathStart == start &&
+          from + 3 <= end &&
+          _dotsAt(text, from, end) == 2) {
+        from += 3;
+      }
+      if (_firstDots(text, from, end) == end ||
+          !hasAuthority && _isScheme('data', start, schemeEnd)) {
+        return _Uri(
+          text,
+          schemeEnd - start,
+          hasAuthority ? _hostStart - start : 0,
+          _hostEnd - start,
+          pathStart - start,
+          end,
+          fragmentStart - start,
+        );
+      }
     }
     return _Uri.of(
       scheme: _source.substring(start, schemeEnd).toLowerCase(),
       userInfo: _userInfo ?? '',
       host: hasAuthority ? _wholeHost : null,
-      port: _port,
+      port: _port?.toString(),
       path: _read(pathStart, queryStart, _UriSet.path)!,
       query: _read(queryStart + 1, fragmentStart, _UriSet.query),
       fragment: _read(fragmentStart + 1, _end, _UriSet.query),
@@ -77,7 +88,8 @@ final class _UriParser(final String _source, final int _end) {
   /// The place of the colon after the scheme, or [start] without one.
   int _findScheme(int start) {
     final last = _schemeEnd(_source, start, _end);
-    if (last == start || !_isAt(0x3a, last)) {
+    if (last == _end) return start;
+    if (last == start || _unitAt(_source, last) != 0x3a) {
       final next = _UriSet.schemeEnd.startIn(_source, last, _end);
       if (!_isAt(0x3a, next)) return start;
       throw FormatException('Not a scheme', _source, last);
@@ -91,10 +103,13 @@ final class _UriParser(final String _source, final int _end) {
   /// The end of the component at [start], which can have [allowed] and stops
   /// before one of [ends].
   int _skip(int start, _UriSet allowed, _UriSet ends) {
-    final at = allowed.normalEnd(_source, start, _end);
-    if (at == _end || ends.has(_unitAt(_source, at))) return at;
-    _isNormal = false;
-    return ends.startIn(_source, at, _end);
+    final at = allowed.endIn(_source, start, _end);
+    if (at == _end) return at;
+    final end = ends.startIn(_source, at, _end);
+    if (at < end && allowed.normalEnd(_source, at, end) < end) {
+      _isNormal = false;
+    }
+    return end;
   }
 
   /// The component in its normal form, or null if its delimiter is not there.

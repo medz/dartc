@@ -27,7 +27,7 @@ abstract interface class Uri {
     scheme: _scheme(scheme ?? ''),
     userInfo: _component(userInfo ?? '', _UriSet.userInfo),
     host: host == null ? null : _constructedHost(host),
-    port: port,
+    port: port?.toString(),
     path: _path(path, pathSegments) ?? '',
     query: query == '' && queryParameters == null
         ? null

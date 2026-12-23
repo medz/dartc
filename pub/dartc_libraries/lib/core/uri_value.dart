@@ -38,7 +38,7 @@ final class _Uri(
     required String scheme,
     String userInfo = '',
     String? host,
-    int? port,
+    String? port,
     required String path,
     String? query,
     String? fragment,
@@ -47,47 +47,36 @@ final class _Uri(
       final needsHost = userInfo.isNotEmpty || port != null || scheme == 'file';
       if (needsHost) host = '';
     }
-    final isRelative = scheme.isEmpty && host == null && !path.startsWith('/');
-    if (host != null && path.isNotEmpty && !path.startsWith('/')) {
+    final isRelative = scheme.isEmpty && host == null && !_hasRoot(path);
+    if (host != null && path.isNotEmpty && !_hasRoot(path)) {
       path = '/$path';
     }
     // The content of a data URI is no path.
-    if (scheme != 'data') path = _withoutDots(path, isRelative);
+    if (scheme != 'data' || host != null) path = _withoutDots(path, isRelative);
     if (isRelative) path = _withoutScheme(path);
     if (host == null && path.startsWith('//')) host = '';
 
-    final text = StringBuffer(scheme);
-    if (scheme.isNotEmpty) text.write(':');
-    var hostStart = 0, hostEnd = text.length;
+    final colon = scheme.isEmpty ? '' : ':';
+    var hostStart = 0, hostEnd = scheme.length + colon.length;
+    var pathStart = hostEnd, text = path;
     if (host != null) {
-      text.write('//');
-      if (userInfo.isNotEmpty)
-        text
-          ..write(userInfo)
-          ..write('@');
-      hostStart = text.length;
-      text.write(host);
-      hostEnd = text.length;
-      if (port != null && port != _defaultPort(scheme)) {
-        text
-          ..write(':')
-          ..write(port);
-      }
+      final user = userInfo.isEmpty ? '' : '$userInfo@';
+      final end = port == null || port == '${_defaultPort(scheme)}'
+          ? ''
+          : ':$port';
+      hostStart = hostEnd + 2 + user.length;
+      hostEnd = hostStart + host.length;
+      pathStart = hostEnd + end.length;
+      text = '$scheme$colon//$user$host$end$path';
+    } else if (scheme.isNotEmpty) {
+      text = '$scheme:$path';
     }
-    final pathStart = text.length;
-    text.write(path);
     final queryStart = text.length;
-    if (query != null)
-      text
-        ..write('?')
-        ..write(query);
+    if (query != null) text = '$text?$query';
     final fragmentStart = text.length;
-    if (fragment != null)
-      text
-        ..write('#')
-        ..write(fragment);
+    if (fragment != null) text = '$text#$fragment';
     return _Uri(
-      text.toString(),
+      text,
       scheme.length,
       hostStart,
       hostEnd,
@@ -100,7 +89,7 @@ final class _Uri(
   /// Escapes the colon that would make the start of [path] a scheme.
   static String _withoutScheme(String path) {
     final colon = _schemeEnd(path, 0, path.length);
-    return colon > 0 && path.startsWith(':', colon)
+    return colon > 0 && colon < path.length && narrowUnitAt(path, colon) == 0x3a
         ? path.replaceRange(colon, colon + 1, '%3A')
         : path;
   }
@@ -133,11 +122,14 @@ final class _Uri(
   String? get _wholeHost =>
       hasAuthority ? _text.substring(_hostStart, _hostEnd) : null;
 
-  int? get _explicitPort =>
-      hasPort ? int.parse(_text.substring(_hostEnd + 1, _pathStart)) : null;
+  String? get _explicitPort =>
+      hasPort ? _text.substring(_hostEnd + 1, _pathStart) : null;
 
   @override
-  int get port => _explicitPort ?? _defaultPort(scheme);
+  int get port => switch (_explicitPort) {
+    final port? => int.parse(port),
+    null => _defaultPort(scheme),
+  };
 
   @override
   String get path => _text.substring(_pathStart, _queryStart);
@@ -265,7 +257,7 @@ final class _Uri(
         ? this.userInfo
         : _component(userInfo, _UriSet.userInfo),
     host: host == null ? _wholeHost : _constructedHost(host),
-    port: port ?? _explicitPort,
+    port: port?.toString() ?? _explicitPort,
     path: _path(path, pathSegments) ?? this.path,
     query: _query(query, queryParameters) ?? (hasQuery ? this.query : null),
     fragment: fragment == null
@@ -319,7 +311,7 @@ final class _Uri(
   _Uri _withScheme(_Uri other) {
     final start = _schemeLength + 1;
     var text = other._text, moved = start;
-    if (other.hasPort && other._explicitPort == _defaultPort(scheme)) {
+    if (other.hasPort && other.port == _defaultPort(scheme)) {
       text = text.replaceRange(other._hostEnd, other._pathStart, '');
       moved -= other._pathStart - other._hostEnd;
     }
@@ -339,15 +331,10 @@ final class _Uri(
   _Uri _continuedPath(_Uri other) {
     final text = other._text, length = other._queryStart;
     var end = _directoryEnd(_queryStart), from = 0;
-    while (from < length && narrowUnitAt(text, from) == 0x2e) {
-      if (narrowUnitAt(text, from + 1) == 0x2f) {
-        from += 2;
-      } else if (_hasTextAt(text, from, '../')) {
-        from += 3;
-        if (end > _pathStart) end = _directoryEnd(end - 1);
-      } else {
-        break;
-      }
+    if (_dotsAt(text, 0, length) == 1) from = 2;
+    while (_dotsAt(text, from, length) == 2) {
+      from += 3;
+      if (end > _pathStart) end = _directoryEnd(end - 1);
     }
     return _continued(end, other, from);
   }

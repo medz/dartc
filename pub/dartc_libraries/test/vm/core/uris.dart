@@ -56,11 +56,33 @@ void _checkReferences() {
   });
   expect('${Uri.parse('../a/b').resolve('../../../c')}', '../../../c');
   expect('${Uri.parse('http://a').resolve('b')}', 'http://a/b');
-  expect('${Uri.parse('http://a').resolve('../b?c')}', 'http://a/b?c');
   expect('${base.resolve('//u@g:80/h?i#j')}', 'http://u@g/h?i#j');
   expect('${base.resolve('//g:81')}', 'http://g:81');
-  expect('${Uri.parse('s:/a/b').resolve('..//c#d')}', 's:////c#d');
   expect(base.isScheme('HTTP') && !base.isScheme('HTTQ'), isTrue);
+  for (final (base, reference, target) in [
+    ('http://a', 'b', 'http://a/b'),
+    ('http://a?q', '../b?c', 'http://a/b?c'),
+    ('http://a/b', './/c', 'http://a//c'),
+    ('http://a//b', '../c', 'http://a/c'),
+    ('http://a/b#f', '?', 'http://a/b?'),
+    ('http://a/b#f', '', 'http://a/b'),
+    ('http://a/b', '//c:80/d', 'http://c/d'),
+    ('http://a/b', '//u@c:81#d', 'http://u@c:81#d'),
+    ('//a/b', '//c', '//c'),
+    ('//a/b/c', '../d', '//a/d'),
+    ('x:a/b', '../../c', 'x:c'),
+    ('x:/a/b', '..//c', 'x:////c'),
+    ('data:a/./b', '#c', 'data:a/./b#c'),
+    ('data://a/b/./c', '../d', 'data://a/d'),
+  ]) {
+    final uri = Uri.parse(base).resolve(reference);
+    expect('$uri', target, reason: '$base $reference');
+    final again = Uri.parse(target);
+    expect(
+      (uri.authority, uri.path, uri.query, uri.fragment),
+      (again.authority, again.path, again.query, again.fragment),
+    );
+  }
 }
 
 void _checkNormalForm() {
@@ -76,8 +98,8 @@ void _checkNormalForm() {
     'a/..': './',
     'a/..//b': './/b',
     './a:b': 'a%3Ab',
-    'file:..//a': 'file:////a',
     'file:/a': 'file:///a',
+    'file:..//a': 'file:////a',
     'data:text/plain,a/../b': 'data:text/plain,a/../b',
     'http://[FE80::1%25En0]:8/': 'http://[fe80::1%25En0]:8/',
     'mailto:a@b?c#d': 'mailto:a@b?c#d',
@@ -103,6 +125,7 @@ void _checkNormalForm() {
   });
   for (final wrong in [
     ...['::', '1a:b', 'a b:c', 'http://a:b', 'http://a:1:2', 'http://[::1'],
+    ...['http://[1/]', 'http://[1?:]'],
     ...['http://[1::2::3]', 'http://[:1]', 'http://a[b/', 'http://h:-1/'],
   ]) {
     expect(() => Uri.parse(wrong), throwsFormatException, reason: wrong);
@@ -148,6 +171,8 @@ void _checkComponents() {
   );
   expect(Uri.parse('http://u@h:8/a?b').origin, 'http://h:8');
   expect(() => Uri.parse('ftp://h/').origin, throwsStateError);
+  expect(() => Uri.http('h/a'), throwsFormatException);
+  expect('${Uri(host: 'h', path: '.')}', '//h/');
   expect(() => Uri(path: 'a', pathSegments: ['a']), throwsArgumentError);
 }
 

@@ -15,7 +15,7 @@ _Uri _webUri(
     scheme: scheme,
     userInfo: parsed._userInfo ?? '',
     host: authority.isEmpty ? null : parsed._wholeHost,
-    port: parsed._port,
+    port: parsed._port?.toString(),
     path: _escaped(path, _UriSet.path),
     query: _query(null, parameters),
   );
