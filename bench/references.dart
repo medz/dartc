@@ -14,7 +14,7 @@ void _referenceCommand(List<String> own, int split, List<String> options) {
     final oracle,
     ...final args,
   ]) {
-    compareReferences(
+    _compareReferences(
       base,
       program,
       c,
@@ -38,7 +38,7 @@ List<String> _notes(String path) => FileSystemEntity.isDirectorySync(path)
     : [path];
 
 /// Extract the named sources of a trusted native comparison.
-String Function(String) referenceSources(String notes, Directory directory) {
+String Function(String) _sources(String notes, Directory directory) {
   final text = File(notes).readAsStringSync().replaceAll('\r\n', '\n');
   final blocks = RegExp(
     r'^```\w+ ([\w.]+)\n([\s\S]*?)^```$',
@@ -78,7 +78,7 @@ void _fromNotes(String base, String notes) {
   final directory = Directory.systemTemp.createTempSync('dartc-probe-');
   try {
     String path(String name) => '${directory.path}/$name';
-    final extract = referenceSources(notes, directory);
+    final extract = _sources(notes, directory);
     final caller = extract('caller.c');
     final kernel = extract('kernel.c');
     final text = File(notes).readAsStringSync();
@@ -120,7 +120,7 @@ void _fromNotes(String base, String notes) {
     if (asm != null) _buildControl([caller, asm], include, path('assembly'));
     for (final (arguments, expected) in cases) {
       if (cases.length > 1) print('\n#### ${arguments.join(' ')}\n');
-      compareReferences(
+      _compareReferences(
         base,
         program,
         path('c'),
@@ -134,80 +134,6 @@ void _fromNotes(String base, String notes) {
   } finally {
     directory.deleteSync(recursive: true);
   }
-}
-
-/// Compare public compiler commands and their products separately. The
-/// caller supplies an answer independent of both implementations.
-bool compareSdk(
-  ({String current, String previous}) compilers,
-  String source,
-  String timer,
-  Directory scratch,
-  ExpectedOutput answer, {
-  required String name,
-  required String sourceSha256,
-  required int rounds,
-  required List<String> options,
-  List<String> arguments = const [],
-}) {
-  String app(String label) => '${scratch.path}/app-$label';
-  final dartc = [compilers.current, source, ...options];
-  final previous = [compilers.previous, source, ...options];
-  final refusal = _probe(previous, app('before'), arguments, answer);
-  if (refusal != null) print('The baseline refuses: $refusal');
-  final commands = {
-    'dartc': dartc,
-    'SDK': [Platform.resolvedExecutable, 'compile', 'exe', source],
-    'control': dartc,
-    if (refusal == null) 'before': previous,
-  };
-  final compilersTimed = commands.keys.toList();
-  print('\n### Public compiler commands for $name\n');
-  final (order, times) = _buildTimes(timer, [
-    for (final label in compilersTimed) [...commands[label]!, '-o', app(label)],
-  ]);
-  recordMeasurement('compiler', name, {
-    'order': order,
-    'options': options,
-    'sourceSha256': sourceSha256,
-    'expectedSha256': answer.hash,
-    'refusal': ?refusal,
-    'arms': [
-      for (final (i, label) in compilersTimed.indexed)
-        times[i].report(label, app(label), 1),
-    ],
-  });
-  print('| Compiler | Build µs | Spread µs | Peak RSS B |');
-  print('| --- | ---: | ---: | ---: |');
-  for (final (i, t) in times.indexed) {
-    print('| ${compilersTimed[i]} | ${t.median} | ${t.spread} | ${t.rss} |');
-  }
-
-  // Executables are compared with the baseline separately.
-  final labels = compilersTimed.take(3).toList();
-  final apps = labels.map(app).toList();
-  final sdk = Process.runSync(apps[1], arguments);
-  if (sdk.exitCode != 0) {
-    print(
-      'SDK program exited ${sdk.exitCode}. '
-      'Text ${textBytes(apps[1])} B, file ${File(apps[1]).lengthSync()} B.',
-    );
-    recordMeasurement('sdk-exit', name, {'status': sdk.exitCode});
-    return false;
-  }
-  final samples = _time(
-    apps,
-    arguments,
-    answer,
-    referenceRuns,
-    timer,
-    name: name,
-    kind: 'sdk',
-    labels: labels,
-    work: rounds,
-  );
-  _applicationRows(apps, labels, samples, rounds);
-  return true;
 }
 
 // The warm-up doubles as the capability check. A refusal has no time.
@@ -237,44 +163,4 @@ String? _probe(
     throw StateError('Unexpected output for ${command[1]}');
   }
   return null;
-}
-
-(List<List<int>>, List<_Sample>) _buildTimes(
-  String timer,
-  List<List<String>> builds,
-) {
-  final times = [for (final _ in builds) <_Reading>[]];
-  final order = List.generate(12, (n) {
-    final row = benchOrder(n, 3);
-    // Preserve the three-way schedule. Each compiler occupies each position
-    // three times, and every ordered pair is adjacent three times.
-    if (builds.length == 4) row.insert(const [0, 3, 2, 1][n % 4], 3);
-    return row;
-  });
-  for (var n = -1; n < order.length; n++) {
-    for (final i in n < 0 ? [0, 1, 2] : order[n]) {
-      final result = _run(timer, builds[i], null);
-      if (n >= 0) times[i].add(_nativeSample(result.stderr as String));
-    }
-  }
-  return (order, times.map(_Sample.new).toList());
-}
-
-void _applicationRows(
-  List<String> apps,
-  List<String> labels,
-  List<_Sample> samples,
-  int rounds,
-) {
-  print(
-    '\n| Program | Time µs | Spread µs | Work/s | Peak RSS B | Text B | File B |',
-  );
-  print('| --- | ---: | ---: | ---: | ---: | ---: | ---: |');
-  for (final (i, t) in samples.indexed) {
-    final rate = (rounds * 1000000 / t.median).round();
-    print(
-      '| ${labels[i]} | ${t.median} | ${t.spread} | $rate | ${t.rss} | '
-      '${textBytes(apps[i])} | ${File(apps[i]).lengthSync()} |',
-    );
-  }
 }

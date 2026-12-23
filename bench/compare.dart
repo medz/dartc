@@ -39,7 +39,7 @@ Future<void> main(List<String> arguments) async {
   final own = split < 0 ? arguments : arguments.sublist(0, split);
   final options = split < 0 ? <String>[] : arguments.sublist(split + 1);
   if (own.firstOrNull == '--references') {
-    requireCommittedSources(_repository());
+    _requireCommittedSources(_repository());
     _referenceCommand(own, split, options);
     return;
   }
@@ -72,7 +72,7 @@ Future<void> main(List<String> arguments) async {
     exit(64);
   }
   final repository = _repository();
-  requireCommittedSources(repository);
+  _requireCommittedSources(repository);
   final scratch = Directory('$repository/.dart_tool')
       .createTempSync('compare-');
   try {
@@ -91,7 +91,7 @@ Future<void> main(List<String> arguments) async {
   }
 }
 
-void requireCommittedSources(String repository) {
+void _requireCommittedSources(String repository) {
   final changes =
       _run('git', [
             'status',
@@ -132,7 +132,7 @@ void _receipt(
 /// copy of C measures run-to-run noise in the same rotation. With a
 /// [refusal] there is no [program] to run beside the controls. Notes on whole
 /// libraries have no [assembly].
-Map<String, double> compareReferences(
+void _compareReferences(
   String base,
   String program,
   String c,
@@ -141,8 +141,6 @@ Map<String, double> compareReferences(
   List<String> arguments = const [],
   required List<String> options,
   String? refusal,
-  String? nativeTimer,
-  int work = 1,
 }) {
   String revision(String ref) =>
       (_run('git', [
@@ -176,27 +174,26 @@ Map<String, double> compareReferences(
       'control',
     ];
     final name = File(program).uri.pathSegments.last;
-    final samples = _references(
-      paths,
-      names,
-      arguments,
-      expected,
-      nativeTimer,
-      name,
-      work,
-    );
-    final times = {
-      for (final (i, name) in names.indexed) name: samples[i].median,
-    };
+    final samples = _time(paths, arguments, expected, _referenceRuns);
+    print('| Program | File | Text | Time | Spread | Peak RSS | vs C |');
+    print('| --- | ---: | ---: | ---: | ---: | ---: | --- |');
+    for (final (i, label) in names.indexed) {
+      _row(
+        label,
+        paths[i],
+        samples[i],
+        i == 0 || i == names.length - 1
+            ? ''
+            : _verdict(samples.first, samples[i], samples.last),
+      );
+    }
     _receipt(before, after, options, {
       'program': name,
       'refusal': ?refusal,
-      'microseconds': times,
+      'microseconds': {
+        for (final (i, label) in names.indexed) label: samples[i].median,
+      },
     });
-    print(
-      'Work/s: ${names.indexed.map((e) => "${e.$2} ${(work * 1000000 / samples[e.$1].median).round()}").join(", ")}',
-    );
-    return times;
   } finally {
     scratch.deleteSync(recursive: true);
   }
@@ -294,7 +291,7 @@ void _programs(
     }
     final a = built['before'], b = built['after'];
     if (a == null || b == null) continue;
-    compareExecutables(
+    _compareExecutables(
       program.name,
       a,
       b,
@@ -306,25 +303,22 @@ void _programs(
   }
 }
 
-/// Use the same rotating control, output check and spread for comparisons
-/// between revisions and between two modes of one compiler.
-void compareExecutables(
+/// Times two executables with a second copy of the first as a control.
+void _compareExecutables(
   String name,
   String before,
   String after,
   List<String> arguments,
   ExpectedOutput expected,
   Directory scratch, {
-  int runs = referenceRuns,
-  int work = 1,
-  String? nativeTimer,
+  required int runs,
 }) {
-  if (nativeTimer == null && _same(before, after)) {
+  if (_same(before, after)) {
     if (!expected.accepts(_run(before, arguments, null).stdout as String)) {
       throw StateError('$name printed something else.');
     }
     print(
-      '| $name | ${File(before).lengthSync()} | ${textBytes(before)} | '
+      '| $name | ${File(before).lengthSync()} | ${_textBytes(before)} | '
       '| | | same bytes |',
     );
     return;
@@ -335,25 +329,9 @@ void compareExecutables(
     arguments,
     expected,
     runs,
-    nativeTimer,
-    name: name,
-    labels: const ['before', 'after', 'control'],
-    kind: 'revisions',
-    work: work,
   );
   _report(name, before, after, samples);
 }
-
-/// Peak resident bytes from `/usr/bin/time`: bytes on macOS, KiB on Linux.
-int peakBytes(String report) => Platform.isMacOS
-    ? int.parse(
-        RegExp(r'(\d+)\s+maximum resident set size').firstMatch(report)![1]!,
-      )
-    : int.parse(
-            RegExp(r'Maximum resident set size \(kbytes\): (\d+)')
-                .firstMatch(report)![1]!,
-          ) *
-          1024;
 
 /// One row each for before and after. A gain counts only when it exceeds the
 /// control's apparent gain by twice the widest spread of the three, as the
@@ -378,7 +356,7 @@ String _verdict(_Sample b, _Sample a, _Sample c) {
 
 void _row(String name, String file, _Sample sample, String verdict) {
   print(
-    '| $name | ${File(file).lengthSync()} | ${textBytes(file)} | '
+    '| $name | ${File(file).lengthSync()} | ${_textBytes(file)} | '
     '${formatTime(sample.median)} | ${formatTime(sample.spread)} | '
     '${formatBytes(sample.rss)} | $verdict |',
   );
@@ -395,7 +373,7 @@ bool _same(String a, String b) {
 }
 
 /// The bytes of the executable's code section.
-int textBytes(String file) {
+int _textBytes(String file) {
   final report =
       _run('size', [if (Platform.isMacOS) '-m' else '-A', file], null).stdout
           as String;

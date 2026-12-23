@@ -2,23 +2,15 @@
 
 We compare executable size, peak memory use and elapsed time for the same programs compiled by dartc and the Dart SDK. With `build/dartc` built, run `dart run bench/run.dart` from the repository root. On Linux, measuring peak memory requires GNU `time` at `/usr/bin/time`.
 
-`dart run bench/compare.dart --with=/path/to/dartc <before> [after] [-- <dartc options>]` compares two commits instead. Use the same verified native seed for both revisions and commit any build-driver source changes first. The comparison builds one native driver from this checkout and uses it to build each compiler from its own worktree under `.dart_tool/compare`. Both revisions must use the current workspace and standalone entry layout. The Dart SDK prepares dependencies. [Independent answers](answers.dart) check program output. It reports what the build tool tells, then builds every program here with both. It times them alternately with the earlier commit against itself as a control. A gain counts only when it exceeds the control's by twice the spread. `--runs=<n>` sets the rounds, 11 by default, and `--conformance` adds co19 for both commits with every test whose result changed. Remove a commit's worktree with `git worktree remove` when it is no longer needed.
+`dart run bench/compare.dart --with=/path/to/dartc <before> [after] [-- <dartc options>]` compares two commits instead. The comparison builds one native driver from this checkout and uses it to build each compiler from its own worktree under `.dart_tool/compare`. The Dart SDK prepares dependencies. [Independent answers](answers.dart) check program output. It reports what the build tool tells, then builds every program here with both. It times them alternately with the earlier commit against itself as a control. A gain counts only when it exceeds the control's by twice the spread. `--runs=<n>` sets the rounds, 11 by default, and `--conformance` adds co19 for both commits with every test whose result changed. Remove a commit's worktree with `git worktree remove` when it is no longer needed.
 
 A program names its arguments on a first line `// Arguments: …`. `lists` and `kept` exercise the heap: lists given back when the calls that build them end, and old objects that come to name young ones.
 
-[Native parallelism](parallel.md) records earlier measurements of the
-generated serial and threaded programs.
+[Native parallelism](parallel.md) records when threads pay and what
+they cost.
 
 [Split builds](split.md) compares a program that loads its features from files
 with one that is a single file.
-
-[Native baseline at 1d1636be](native/baseline/README.md) records the
-four artifact kinds on each native host. It separates executed SSA
-bodies, mixed calls and refusals, and lists remaining performance gaps.
-
-[Native calls](native/calls.md) covers state, collection,
-the many-object loop, local arithmetic and independent calls. It includes
-the inputs, C and assembly controls, and commands for each comparison.
 
 ## Native references
 
@@ -65,48 +57,47 @@ dart run bench/compare.dart --references HEAD^ bench/mechanisms
 | [generator](mechanisms/generator.md) | a loop over a `sync*` function |
 | [covariant](mechanisms/covariant.md) | writes checked against the element type of a list |
 
-These notes measure what the libraries have to do, for the issues that wait for
-such a comparison. Their C does the same work with the same checks. Each has its
-native measurements, with what is known of the cause where dartc needs more than
+These notes measure what the libraries have to do. Their C does the same work
+with the same checks. Each has its native measurements, with what is known of the cause where dartc needs more than
 the C. They have no assembly. The loops of `random` and of the test in `erased`
 are in C what one would write by hand, and for the others that is not shown. A
 program with several lines of arguments has an answer and a table
 for each. The C of [compression](mechanisms/compression.md) needs zlib with its
 header.
 
-| Notes | Work | Issues |
-| --- | --- | --- |
-| [elementary](mechanisms/elementary.md) | the ten elementary functions of `dart:math` | [#416](https://github.com/medz/dartc/issues/416) |
-| [errors](mechanisms/errors.md) | an error read, rendered, thrown again and traced | [#235](https://github.com/medz/dartc/issues/235), [#257](https://github.com/medz/dartc/issues/257) |
-| [prefixes](mechanisms/prefixes.md) | `startsWith` with a text and with a class of the program | [#237](https://github.com/medz/dartc/issues/237) |
-| [numbers](mechanisms/numbers.md) | equality and keys of `int` and `double` | [#236](https://github.com/medz/dartc/issues/236) |
-| [iteration](mechanisms/iteration.md) | a loop over a list and over an iterator of the program | [#238](https://github.com/medz/dartc/issues/238) |
-| [lazy](mechanisms/lazy.md) | `sync*` functions that are dropped early | [#258](https://github.com/medz/dartc/issues/258) |
-| [futures](mechanisms/futures.md) | functions that await a value, a future and an error | [#240](https://github.com/medz/dartc/issues/240) |
-| [streams](mechanisms/streams.md) | an `async*` function read, left and paused | [#259](https://github.com/medz/dartc/issues/259) |
-| [events](mechanisms/events.md) | microtasks, timers and errors of a zone | [#260](https://github.com/medz/dartc/issues/260) |
-| [literals](mechanisms/literals.md) | list and map literals with a spread and a repeated key | [#251](https://github.com/medz/dartc/issues/251) |
-| [lookup](mechanisms/lookup.md) | misses, collisions, growth and iteration of a map | [#253](https://github.com/medz/dartc/issues/253) |
-| [interpolation](mechanisms/interpolation.md) | short texts of numbers and of objects | [#255](https://github.com/medz/dartc/issues/255) |
-| [random](mechanisms/random.md) | draws from seeded generators | [#256](https://github.com/medz/dartc/issues/256) |
-| [writes](mechanisms/writes.md) | writes to an exact, a widened and a varying list | [#226](https://github.com/medz/dartc/issues/226) |
-| [erased](mechanisms/erased.md) | lists behind `Object` | [#420](https://github.com/medz/dartc/issues/420) |
-| [ranges](mechanisms/ranges.md) | `setRange` from one byte to a mebibyte | [#397](https://github.com/medz/dartc/issues/397) |
-| [views](mechanisms/views.md) | typed views, words, external bytes and copies | [#241](https://github.com/medz/dartc/issues/241) |
-| [utf8](mechanisms/utf8.md) | UTF-8 whole, in parts and with wrong bytes | [#261](https://github.com/medz/dartc/issues/261) |
-| [json](mechanisms/json.md) | JSON decoded, revived and encoded | [#262](https://github.com/medz/dartc/issues/262) |
-| [resolution](mechanisms/resolution.md) | `Uri.base` and references to a URI | [#232](https://github.com/medz/dartc/issues/232) |
-| [weak](mechanisms/weak.md) | weak references, `Expando` and `Finalizer` | [#263](https://github.com/medz/dartc/issues/263) |
-| [files](mechanisms/files.md) | files read, links followed and paths missing | [#242](https://github.com/medz/dartc/issues/242) |
-| [processes](mechanisms/processes.md) | children and their two streams | [#264](https://github.com/medz/dartc/issues/264) |
-| [sockets](mechanisms/sockets.md) | connections, messages and a stream on loopback | [#265](https://github.com/medz/dartc/issues/265) |
-| [watching](mechanisms/watching.md) | events of a watched directory | [#267](https://github.com/medz/dartc/issues/267) |
-| [compression](mechanisms/compression.md) | gzip of small and of sustained input | [#268](https://github.com/medz/dartc/issues/268) |
-| [tracing](mechanisms/tracing.md) | `Timeline.timeSync` without a tool | [#272](https://github.com/medz/dartc/issues/272) |
-| [isolates](mechanisms/isolates.md) | messages copied and moved, and isolates that start | [#243](https://github.com/medz/dartc/issues/243) |
-| [handles](mechanisms/handles.md) | messages that C posts and handles that it keeps | [#271](https://github.com/medz/dartc/issues/271) |
-| [retained](mechanisms/retained.md) | a growing list, a queue and slots that are replaced | [#225](https://github.com/medz/dartc/issues/225) |
-| [packages](mechanisms/packages.md) | package URIs with and without a configuration | [#379](https://github.com/medz/dartc/issues/379) |
+| Notes | Work |
+| --- | --- |
+| [elementary](mechanisms/elementary.md) | the ten elementary functions of `dart:math` |
+| [errors](mechanisms/errors.md) | an error read, rendered, thrown again and traced |
+| [prefixes](mechanisms/prefixes.md) | `startsWith` with a text and with a class of the program |
+| [numbers](mechanisms/numbers.md) | equality and keys of `int` and `double` |
+| [iteration](mechanisms/iteration.md) | a loop over a list and over an iterator of the program |
+| [lazy](mechanisms/lazy.md) | `sync*` functions that are dropped early |
+| [futures](mechanisms/futures.md) | functions that await a value, a future and an error |
+| [streams](mechanisms/streams.md) | an `async*` function read, left and paused |
+| [events](mechanisms/events.md) | microtasks, timers and errors of a zone |
+| [literals](mechanisms/literals.md) | list and map literals with a spread and a repeated key |
+| [lookup](mechanisms/lookup.md) | misses, collisions, growth and iteration of a map |
+| [interpolation](mechanisms/interpolation.md) | short texts of numbers and of objects |
+| [random](mechanisms/random.md) | draws from seeded generators |
+| [writes](mechanisms/writes.md) | writes to an exact, a widened and a varying list |
+| [erased](mechanisms/erased.md) | lists behind `Object` |
+| [ranges](mechanisms/ranges.md) | `setRange` from one byte to a mebibyte |
+| [views](mechanisms/views.md) | typed views, words, external bytes and copies |
+| [utf8](mechanisms/utf8.md) | UTF-8 whole, in parts and with wrong bytes |
+| [json](mechanisms/json.md) | JSON decoded, revived and encoded |
+| [resolution](mechanisms/resolution.md) | `Uri.base` and references to a URI |
+| [weak](mechanisms/weak.md) | weak references, `Expando` and `Finalizer` |
+| [files](mechanisms/files.md) | files read, links followed and paths missing |
+| [processes](mechanisms/processes.md) | children and their two streams |
+| [sockets](mechanisms/sockets.md) | connections, messages and a stream on loopback |
+| [watching](mechanisms/watching.md) | events of a watched directory |
+| [compression](mechanisms/compression.md) | gzip of small and of sustained input |
+| [tracing](mechanisms/tracing.md) | `Timeline.timeSync` without a tool |
+| [isolates](mechanisms/isolates.md) | messages copied and moved, and isolates that start |
+| [handles](mechanisms/handles.md) | messages that C posts and handles that it keeps |
+| [retained](mechanisms/retained.md) | a growing list, a queue and slots that are replaced |
+| [packages](mechanisms/packages.md) | package URIs with and without a configuration |
 
 Each of the notes derives its output, and tells which checks and calls remain
 in the C. Those with assembly checked this for the three targets with clang 21
@@ -115,11 +106,6 @@ The controls take memory in order from [one reservation](mechanisms/control.h)
 and check its limit. They give it back when the objects of a round are dead.
 They have no collector, and an object names its class only where the program
 depends on it.
-
-[Native sources](native/) pair a common caller with a C or assembly kernel.
-Compile both with `clang -O2 -g0 -fwrapv` and select `arm64.S` or `x64.S` for the
-target. For [historical programs](native/history/), set `REPEATS` to 1 or 8,
-`ROUNDS` to 4 or 32 and `EXTRA` to 4 or 6.
 
 For custom callers, with the two controls and an independent expected stdout file
 in `$work`, run the following at the candidate commit. Set `base` to the
@@ -192,19 +178,19 @@ On macOS ARM64, `dart_style` formatted its 82 library files and `markdown` rende
 
 | Program | Compiler | Size | Peak RSS | Time |
 | --- | --- | ---: | ---: | ---: |
-| dart_style | dartc | 3.85 MiB | 26.77 MiB | 115.15 ms |
-| dart_style | Dart SDK | 9.57 MiB | 56.67 MiB | 101.72 ms |
-| markdown | dartc | 1.11 MiB | 14.25 MiB | 43.44 ms |
-| markdown | Dart SDK | 6.26 MiB | 19.34 MiB | 28.98 ms |
-| kept | dartc | 96.58 KiB | 14.44 MiB | 121.52 ms |
-| kept | Dart SDK | 5.45 MiB | 48.03 MiB | 95.11 ms |
-| lists | dartc | 96.58 KiB | 6.28 MiB | 26.14 ms |
-| lists | Dart SDK | 5.45 MiB | 16.27 MiB | 35.26 ms |
-| record_sum | dartc | 128.67 KiB | 6.27 MiB | 29.23 ms |
-| record_sum | Dart SDK | 5.45 MiB | 13.62 MiB | 29.43 ms |
-| sieve | dartc | 96.58 KiB | 36.25 MiB | 133.51 ms |
-| sieve | Dart SDK | 5.45 MiB | 80.34 MiB | 151.41 ms |
-| sum | dartc | 128.66 KiB | 1.77 MiB | 15.43 ms |
-| sum | Dart SDK | 5.45 MiB | 13.71 MiB | 30.4 ms |
-| trees | dartc | 96.58 KiB | 34.19 MiB | 47.39 ms |
-| trees | Dart SDK | 5.45 MiB | 53.82 MiB | 50.7 ms |
+| dart_style | dartc | 3.59 MiB | 23.81 MiB | 161.96 ms |
+| dart_style | Dart SDK | 9.57 MiB | 60.57 MiB | 122.53 ms |
+| markdown | dartc | 1.13 MiB | 10.63 MiB | 67.24 ms |
+| markdown | Dart SDK | 6.26 MiB | 16.53 MiB | 33.09 ms |
+| kept | dartc | 16.27 KiB | 11.77 MiB | 18.34 ms |
+| kept | Dart SDK | 5.45 MiB | 45.72 MiB | 109.63 ms |
+| lists | dartc | 16.24 KiB | 1.48 MiB | 3.45 ms |
+| lists | Dart SDK | 5.45 MiB | 13.89 MiB | 42.49 ms |
+| record_sum | dartc | 16.25 KiB | 1.44 MiB | 1.96 ms |
+| record_sum | Dart SDK | 5.45 MiB | 11.29 MiB | 32.89 ms |
+| sieve | dartc | 80.55 KiB | 32.53 MiB | 171.32 ms |
+| sieve | Dart SDK | 5.45 MiB | 78.21 MiB | 176.57 ms |
+| sum | dartc | 16.24 KiB | 1.44 MiB | 1.97 ms |
+| sum | Dart SDK | 5.45 MiB | 11.25 MiB | 34.04 ms |
+| trees | dartc | 16.29 KiB | 7.44 MiB | 6.95 ms |
+| trees | Dart SDK | 5.45 MiB | 51.39 MiB | 58.29 ms |

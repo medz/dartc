@@ -1,7 +1,6 @@
 # Short-lived lists
 
-This is a complete program control for [#285](https://github.com/medz/dartc/issues/285)
-and the existing [list workload](programs/lists.dart). Repeating the same
+This is a complete program beside the [list workload](programs/lists.dart). Repeating the same
 work 40,000 times makes process launch a smaller fraction of the run.
 Each round builds a list of 1,000 three-word nodes and follows the links
 from 1,000 back to 1. Print the accumulated sum once.
@@ -15,8 +14,7 @@ and check that both construction and traversal remain.
 
 Run `dart run bench/compare.dart --references HEAD^ bench/lists.md` with
 the current `build/dartc`. See [native references](README.md#native-references)
-for the measurement protocol and [#285](https://github.com/medz/dartc/issues/285)
-for results.
+for the measurement protocol.
 
 ## Native measurements
 
