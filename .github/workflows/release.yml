@@ -92,6 +92,12 @@ jobs:
           echo "void main() => print('hello');" > hello.dart
           ./dartc hello.dart -o hello.exe
           test "$(./hello.exe)" = hello
+      - name: Check that the Linux compiler needs no loader and no library
+        if: runner.os == 'Linux'
+        run: |
+          readelf -Wld build/standalone/dartc \
+            "pub/dartc/native/${{ matrix.target }}/libdartc.so" > headers.txt
+          test "$(grep -cE 'INTERP|NEEDED' headers.txt)" = 0
       # Check the default runtime for the macOS idle-socket regression.
       - name: Check runtime progress during I/O
         if: runner.os == 'macOS'
