@@ -436,11 +436,27 @@ void forwardVoidExits(
 }) {
   final known = {
     ...returnsNull,
+    terminates,
     for (final f in bodies.values)
-      if (_wordResult(f.signature) &&
-          f.blocks.every((b) => b.end is! Return || _voidExit(b, terminates)))
-        f.declaration,
+      if (_wordResult(f.signature)) f.declaration,
   };
+  // What stays returns null, or what another one that stays returns.
+  bool isRefuted(Declaration id) =>
+      bodies[id]?.blocks.any(
+        (b) => switch (b.end) {
+          Return(:final value) => switch (bodies[id]!.operations[value]) {
+            NullLiteral() => false,
+            StaticCall(:final target) => !known.contains(target),
+            _ => true,
+          },
+          _ => false,
+        },
+      ) ??
+      false;
+  for (var count = 0; count != known.length;) {
+    count = known.length;
+    known.removeWhere(isRefuted);
+  }
   // A batched command returns an error to its owner. Only the standalone
   // service exits the process, so only it can end a caller's continuation.
   final exits = <Declaration>{
@@ -468,13 +484,14 @@ bool _exitsThrough(MirFunction f, Declaration terminates) {
 // reference and a scalar. A void declaration alone says nothing about it.
 bool _wordResult(CallSignature s) => !s.returnsDouble && !s.returnsLanes;
 
-bool _voidExit(BasicBlock<MirOp> b, [Declaration? terminates]) =>
-    switch ((b.definitions.lastOrNull, b.end)) {
-      ((final id, NullLiteral()), Return(:final value)) => id == value,
-      ((final id, StaticCall(:final target)), Return(:final value)) =>
-        id == value && target == terminates,
-      _ => false,
-    };
+bool _voidExit(MirFunction f, BasicBlock<MirOp> b) => switch (b.end) {
+  Return(:final value) => f.operations[value] is NullLiteral,
+  _ => false,
+};
+
+/// The place of the last operation of [b] that does something.
+int _lastWork(BasicBlock<MirOp> b) =>
+    b.definitions.lastIndexWhere((d) => d.$2 is! NullLiteral);
 
 MirFunction _forwardVoid(
   MirFunction f,
@@ -484,15 +501,15 @@ MirFunction _forwardVoid(
   if (!_wordResult(f.signature)) return f;
   late final voidBlocks = {
     for (final b in f.blocks)
-      if (b.definitions.length == 1 && _voidExit(b)) b.id,
+      if (_lastWork(b) < 0 && _voidExit(f, b)) b.id,
   };
   final failures = <BlockId>{};
   List<BasicBlock<MirOp>>? changed;
   for (final (i, b) in f.blocks.indexed) {
     final defs = b.definitions;
     final last = switch (b.end) {
-      Return() when _voidExit(b) => defs.length - 2,
-      Jump() => defs.length - 1,
+      Return() when _voidExit(f, b) => _lastWork(b),
+      Jump() => _lastWork(b),
       _ => -1,
     };
     if (last < 0) continue;

@@ -43,6 +43,13 @@ final class _Leaf(final MirFunction body) {
     _ => null,
   };
 
+  /// Whether the body only chooses the function that runs in its place.
+  late final chooses = switch ((body.blocks, _usual)) {
+    ([BasicBlock(end: Return(:final value))], [(final id, Invoke())]) =>
+      id == value,
+    _ => false,
+  };
+
   late final _guards =
       !loops &&
       body.blocks.every(

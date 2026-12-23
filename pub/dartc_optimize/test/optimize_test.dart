@@ -6,6 +6,7 @@ import 'package:test/test.dart';
 const _sum = (library: 'test', name: 'sum');
 
 void main() {
+  test('equal paths become one that knows the smallest object', _sizes);
   test('a test used only on the back edge keeps its operands', _backEdge);
 
   test('a block that only returned what the recursive arms add is removed '
@@ -463,4 +464,32 @@ void _checked() {
   expect(guard.no.arguments, [v(3), v(1), v(2)]);
   expect(loop(call: true).blocks.first.end, isA<Jump>());
   expect(loop(differ: true).blocks.first.end, isA<Jump>());
+}
+
+void _sizes() {
+  BasicBlock<MirOp> arm(int id, int size) => BasicBlock(BlockId(id), const [], [
+    (ValueId(id + 2), ReadField(const ValueId(1), 1, size: size)),
+  ], Jump(Edge(const BlockId(3), [ValueId(id + 2)])));
+  final optimized = MirFunction(_sum, [
+    BasicBlock(
+      const BlockId(0),
+      const [ValueId(0), ValueId(1)],
+      const [],
+      Branch(const ValueId(0), Edge(const BlockId(1)), Edge(const BlockId(2))),
+    ),
+    arm(1, 3),
+    arm(2, 5),
+    BasicBlock(
+      const BlockId(3),
+      const [ValueId(5)],
+      const [],
+      Return(const ValueId(5)),
+    ),
+  ]).optimize();
+  final reads = [
+    for (final b in optimized.blocks)
+      for (final (_, op) in b.definitions)
+        if (op is ReadField) op.size,
+  ];
+  expect(reads, [3]);
 }

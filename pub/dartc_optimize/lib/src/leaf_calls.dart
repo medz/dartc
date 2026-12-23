@@ -149,13 +149,24 @@ final class LeafInliner(
       signature: (body.signature, _home?.call(id)),
       self: id,
     );
-    final first = _passedOn(body) ?? _forms.putIfAbsent(form, () => id);
+    final next = _passedOn(body);
+    final first = next ?? _forms.putIfAbsent(form, () => id);
     if (first == id) return;
+    if (next == null) _share(first, body);
     uses[first] = (uses[first] ?? 0) + (uses[id] ?? 0);
     _equals[id] = first;
     for (final target in _calls(body)) {
       uses[target] = uses[target]! - 1;
     }
+  }
+
+  /// Lets [first] run in place of its equal [body] too.
+  void _share(Declaration first, MirFunction body) {
+    final kept = _bodies[first]!;
+    _bodies[first] = kept.withBlocks([
+      for (final (i, b) in kept.blocks.indexed) _knownToBoth(b, body.blocks[i]),
+    ]).atRest;
+    _leaves.remove(first);
   }
 
   /// Makes [body] what the callers that come later see.
@@ -353,11 +364,13 @@ final class LeafInliner(
     return calls.isEmpty ? function : _moveBodies(function, calls);
   }
 
-  /// The body of [target] if it is guarded, with that of the only function
+  /// The body of [target] if it is guarded or only chooses a function, with that of the only function
   /// that it calls if both are.
   _Leaf? _guarded(Declaration target) {
     final leaf = _leaf(target);
     if (leaf == null || leaf.guarded) return leaf;
+    // Two copies take no more room than a function and two calls.
+    if (leaf.chooses && _uses[target] == 2) return leaf;
     if (leaf.onward case (final call, final next)?) {
       if (_leaf(next) case final inner? when inner.guarded) {
         return _Leaf(_moveBodies(leaf.body, {call: inner.body}));

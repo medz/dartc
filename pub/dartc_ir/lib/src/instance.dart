@@ -115,7 +115,26 @@ sealed class FieldAccess(
   final int field, {
   required final bool reference,
   required final int size,
-}) extends InstanceOp;
+}) extends InstanceOp {
+  /// The same access where [size] is all that is known.
+  FieldAccess sized(int size) => switch (this) {
+    ReadField o => ReadField(
+      receiver,
+      field,
+      reference: o.reference,
+      size: size,
+      weak: o.weak,
+    ),
+    WriteField o => WriteField(
+      receiver,
+      field,
+      o.value,
+      reference: o.reference,
+      size: size,
+      memo: o.memo,
+    ),
+  };
+}
 
 /// Reads a field, which holds a heap [reference] or a scalar. The collector
 /// can clear a [weak] one.
