@@ -93,11 +93,9 @@ extension on RegisterAllocation {
           if (fp || passed.contains(i)) floating[v] = (floating[v] ?? 0) + 1;
         }
       }
+      _noteLastCall(block);
       switch (block.end) {
-        case Return(:final inputs) && final end:
-          if (_tail(block.definitions, end) case final call?) {
-            tailCalls.add(call);
-          }
+        case Return(:final inputs):
           for (final (i, v) in inputs.indexed) {
             use(v);
             if (function.signature.returnsDouble ||
@@ -109,7 +107,7 @@ extension on RegisterAllocation {
         case Branch(:final condition):
           test(condition);
           use(condition);
-        case Jump() || Catch():
+        case Jump() || Catch() || Stop():
           break;
       }
       for (final edge in block.end.edges) {
@@ -238,30 +236,42 @@ extension on RegisterAllocation {
     }
   }
 
+  /// Notes the call that ends [block] if nothing needs to come back to it.
+  void _noteLastCall(BasicBlock<WordOp> block) {
+    switch (block.end) {
+      case final Return end:
+        if (_tail(block.definitions, end) case final call?) tailCalls.add(call);
+      case Stop(:final call)
+          when _passesInRegisters(block.definitions.last.$2 as CallDirect):
+        // The frame has the words that a callee for Windows may write.
+        (registers.homeWords == null ? stops : tailCalls).add(call);
+      default:
+    }
+  }
+
   /// The call that ends the block and returns just what [end] returns. Its
   /// arguments fit in registers, as the frame that would hold others is gone.
   ValueId? _tail(List<(ValueId, WordOp)> definitions, Return end) {
     final at = definitions.length - end.inputs.length;
     if (at < 0) return null;
-    if (definitions[at] case (
-      final id,
-      CallDirect(:final arguments, :final signature),
-    )) {
+    if (definitions[at] case (final id, final CallDirect call)) {
       for (final (i, value) in end.inputs.indexed) {
         if (laneOf(id, i) != value) return null;
       }
       final ours = registers.results(function.signature);
-      final theirs = registers.results(signature);
+      final theirs = registers.results(call.signature);
       if (ours.length == theirs.length &&
           ours.indexed.every((r) => r.$2 == theirs[r.$1]) &&
-          registers
-              .arguments(arguments.length, signature)
-              .every((a) => a.isRegister)) {
+          _passesInRegisters(call)) {
         return id;
       }
     }
     return null;
   }
+
+  bool _passesInRegisters(CallDirect call) => registers
+      .arguments(call.arguments.length, call.signature)
+      .every((a) => a.isRegister);
 }
 
 /// The inputs of [op] that a call takes in registers for doubles.

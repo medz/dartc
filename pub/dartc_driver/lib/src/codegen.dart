@@ -227,6 +227,7 @@ final class _Codegen(
         heapCalls: heapCalls,
         inputs: inputs,
         entry: entered[body.declaration],
+        returnsErrors: entry != null,
       );
       final wide = simplifies ? widenLoops(lir, orders: _laneOrders) : lir;
       return exports?.order(wide) ?? wide;

@@ -3,7 +3,8 @@ part of 'emitter.dart';
 extension on FunctionEmitter {
   void _directCall(ValueId id, CallDirect site) {
     final CallDirect(:target, :arguments, :signature) = site;
-    final tail = _allocation.tailCalls.contains(id);
+    final stops = _allocation.stops.contains(id);
+    final tail = _allocation.tailCalls.contains(id) || stops && !_framed;
     if (id == _allocation.framedCall) _enter();
     _moveAll(_allocation.shelve(id));
     _moveAll(_allocation.argumentMoves(arguments, signature));
@@ -15,8 +16,8 @@ extension on FunctionEmitter {
       _calls.add(CallSite(_words.length * 4, symbolOf(target)));
       _words.add(tail ? branch(0) : call(0));
     }
-    _return(id);
     if (tail) return;
+    _return(id);
     _moveAll(_allocation.resultMoves(id, signature));
     _moveAll(_allocation.unshelve(id));
     if (id == _allocation.framedCall) _restoreFrame();

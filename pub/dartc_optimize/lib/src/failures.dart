@@ -7,7 +7,7 @@ MirFunction _endFailures(MirFunction body) {
   var next = body.valueLimit;
   final blocks = [
     for (final b in body.blocks)
-      if (_failureIn(b) case final at?)
+      if (failureIn(b) case final at?)
         () {
           failures.add(b.id);
           final last = b.definitions[at].$1;
@@ -36,17 +36,6 @@ MirFunction _endFailures(MirFunction body) {
   if (failures.isEmpty) return body;
   _cool(blocks, failures);
   return body.withBlocks(_reachable(blocks));
-}
-
-int? _failureIn(BasicBlock<MirOp> b) {
-  final at = b.definitions.indexWhere(
-    (d) => switch (d.$2) {
-      StaticCall(:final target, :final fails) =>
-        (fails || endings.contains(target)) && !b.catches(d.$1),
-      _ => false,
-    },
-  );
-  return at < 0 ? null : at;
 }
 
 /// A block belongs to the diagnostic only if all its continuations do. One

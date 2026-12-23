@@ -61,6 +61,8 @@ const HeapCalls noHeapCalls = (collecting: {}, retainingNothing: {});
 extension MirLowering on MirFunction {
   /// This function in 64-bit machine words. A branch whose edges reach the
   /// same block selects each argument that differs, since both are computed.
+  /// With [returnsErrors] a command error comes back to its callers, and else
+  /// it ends the program.
   LirFunction lower({
     String Function(StringData)? literal,
     String Function(Declaration)? symbol,
@@ -71,6 +73,7 @@ extension MirLowering on MirFunction {
     HeapCalls heapCalls = noHeapCalls,
     LoweringPlan? inputs,
     CEntry? entry,
+    bool returnsErrors = false,
   }) => _Lowering(
     _rememberAhead(_walkBodies(_shareArms(_countDownLoops(this))), heapCalls),
     literal,
@@ -82,6 +85,7 @@ extension MirLowering on MirFunction {
     !everyAllocation && inputs?.frameOnly == true ? noHeapCalls : heapCalls,
     inputs,
     entry,
+    returnsErrors,
   ).build();
 }
 
@@ -99,6 +103,7 @@ final class _Lowering(
   final HeapCalls heapCalls,
   final LoweringPlan? inputs,
   final CEntry? entry,
+  final bool returnsErrors,
 ) {
   late final function = _ahead.body;
   late var _next = function.valueLimit;
@@ -324,6 +329,10 @@ final class _Lowering(
     if (regions.length > 1) _heapBase = _add(DataAddress(heapState));
     _Mark? mark;
     var until = -1;
+    // Without optimization a failure can still lead to other blocks.
+    final failure = returnsErrors || block.end is! Return
+        ? null
+        : failureIn(block);
     for (final (i, (id, op)) in block.definitions.indexed) {
       if (regions[i] case final last?) {
         mark ??= _mark();
@@ -349,6 +358,11 @@ final class _Lowering(
       if (_definitions.skip(before).any((d) => d.$2 is CallOp)) {
         _definitions.insertAll(before, _clearing());
         _elements.clear();
+      }
+      if (i == failure) {
+        _definitions.length =
+            1 + _definitions.lastIndexWhere((d) => d.$1 == id);
+        return _end(Stop(id));
       }
       // Only an instance is known to be young after its own allocation.
       if (collects) {

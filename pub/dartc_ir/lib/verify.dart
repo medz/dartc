@@ -277,7 +277,7 @@ final class _Verifier<O extends Operation>(
     _dominators = body.dominators;
     for (final block in body.blocks) {
       if (!_dominators.reaches(block.id)) fail('unreachable block', block.id);
-      if (block.end case final Catch end) _checkCatch(block, end, entered);
+      _checkLastCall(block, entered);
     }
     for (final block in body.blocks) {
       final id = block.id;
@@ -317,6 +317,16 @@ final class _Verifier<O extends Operation>(
       if (op is! ResultLane) return null;
     }
     return null;
+  }
+
+  void _checkLastCall(BasicBlock<O> block, BlockTable<int> entered) {
+    switch (block.end) {
+      case final Catch end:
+        _checkCatch(block, end, entered);
+      case Stop(:final call) when _results(block, call) == null:
+        fail('a call that never returns must end its block', block.id, call);
+      default:
+    }
   }
 
   void _checkCatch(BasicBlock<O> block, Catch end, BlockTable<int> entered) {

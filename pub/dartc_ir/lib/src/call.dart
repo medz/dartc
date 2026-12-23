@@ -189,6 +189,18 @@ final class StaticCall(
   final List<ValueId> arguments = .unmodifiable(arguments);
 }
 
+/// Where [b] calls what never returns, if it does.
+int? failureIn(BasicBlock<MirOp> b) {
+  final at = b.definitions.indexWhere(
+    (d) => switch (d.$2) {
+      StaticCall(:final target, :final fails) =>
+        (fails || endings.contains(target)) && !b.catches(d.$1),
+      _ => false,
+    },
+  );
+  return at < 0 ? null : at;
+}
+
 extension MirCalls on MirFunction {
   Iterable<BindingWord> get bindingWords sync* {
     for (final block in blocks) {

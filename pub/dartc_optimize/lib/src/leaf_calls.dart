@@ -140,7 +140,7 @@ final class LeafInliner(
     if (_writesOf(body) case final writes?) _writes[id] = writes;
     if (_classOf(body) case final tag?) _classes[id] = tag;
     if (_wordResult(body.signature) &&
-        body.blocks.every((b) => b.end is! Return || _failureIn(b) != null)) {
+        body.blocks.every((b) => b.end is! Return || failureIn(b) != null)) {
       _failing.add(id);
     }
     if (roots.contains(id) || _activated.contains(id)) return;

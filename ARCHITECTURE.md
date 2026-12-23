@@ -1519,6 +1519,10 @@ call itself, so a call costs the same with a handler.
 that cannot throw. A body that no call with a handler leads to reports what it
 throws at once. The error of a failed check is a constant object.
 
+A block that calls what never returns ends there, with
+[Stop](pub/dartc_ir/lib/ssa.dart) for its transfer: no result, no reload of
+what the function saved and no jump follows, and the call needs no frame.
+
 A throw records a stack trace only in a program with code that reads one: a
 clause with a second parameter or `Error.stackTrace`. There each failed check
 makes an error of its own. The trace holds the functions around the throw,

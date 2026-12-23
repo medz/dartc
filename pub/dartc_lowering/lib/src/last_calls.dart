@@ -1,7 +1,8 @@
 part of '../dartc_lowering.dart';
 
 /// Returns from each block that ends with a call straight away, where the
-/// callee can return instead, if no other call needs a frame.
+/// callee can return instead, if no other call needs a frame. One that never
+/// returns needs none.
 List<BasicBlock<WordOp>> _lastCalls(List<BasicBlock<WordOp>> blocks) {
   final empty = {
     for (final b in blocks)
@@ -16,6 +17,7 @@ List<BasicBlock<WordOp>> _lastCalls(List<BasicBlock<WordOp>> blocks) {
     if (calls == 0) continue;
     final last = b.definitions.lastWhere((d) => d.$2 is! ResultLane);
     if (calls > 1 || last.$2 is! CallDirect) return blocks;
+    if (b.end is Stop) continue;
     final end = _returnedBy(b.end, empty);
     final results = [
       last.$1,

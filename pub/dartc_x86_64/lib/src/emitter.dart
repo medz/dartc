@@ -337,7 +337,8 @@ final class _Emitter(
           return;
         }
         if (variadic) _nameFloats(signature);
-        if (alloc.tailCalls.contains(id)) {
+        final stops = alloc.stops.contains(id);
+        if (alloc.tailCalls.contains(id) || stops && !framed) {
           if (framed) _leave();
           a.tailCall(symbolOf(target));
           return;
@@ -544,6 +545,8 @@ final class _Emitter(
       case Catch(next: final edge, :final handler):
         _handlers.add((_returned, _landing(handler)));
         _transfer(Jump(edge), next, null);
+      case Stop():
+        break;
     }
   }
 }

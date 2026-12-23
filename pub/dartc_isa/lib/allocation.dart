@@ -82,6 +82,9 @@ base class RegisterAllocation(
   /// Calls that can return directly where the caller returns.
   final tailCalls = <ValueId>{};
 
+  /// Calls that never return. They need no frame, but leave one there is.
+  final stops = <ValueId>{};
+
   /// Where the parameters arrive.
   late final List<Location> incoming = [
     for (final at in registers.arguments(
@@ -338,7 +341,9 @@ base class RegisterAllocation(
         _origin[id.index] = number;
         if (operation is CallOp) returned = position + 1;
         if (operation is ResultLane && uses(id) != 0) _extend(id, returned);
-        if (operation is CallOp && !tailCalls.contains(id)) {
+        if (stops.contains(id)) {
+          if (operation.effects.collects) safepoints[id] = const [];
+        } else if (operation is CallOp && !tailCalls.contains(id)) {
           _calls.add(id);
           if (operation case CallDirect(collects: true, :final capture)) {
             final bank = registers.preserved;
@@ -373,7 +378,7 @@ base class RegisterAllocation(
     ...switch (end) {
       Return(:final inputs) => inputs.expand(_read),
       Branch(:final condition) => _read(condition),
-      Jump() || Catch() => const <ValueId>[],
+      Jump() || Catch() || Stop() => const <ValueId>[],
     },
     for (final edge in end.edges) ...edge.arguments.expand(_read),
   ];

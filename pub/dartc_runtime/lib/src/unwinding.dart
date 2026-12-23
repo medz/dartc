@@ -219,7 +219,7 @@ _UnwindImage _unwindImage(WordBlock b, ValueId table, ValueId text) => (
     if (lost == null) return (b, pc);
     final inside = f.block();
     b.end = Branch(
-      b.add(UnsignedLessI64(pc, own.length)),
+      b.add(UnsignedLessI64(b.offset(pc, -1), own.length)),
       inside.edge(),
       lost().edge(),
     );
@@ -241,7 +241,8 @@ _UnwindImage _unwindImage(WordBlock b, ValueId table, ValueId text) => (
   return (inside: known, pc: pc, image: _unwindImage(known, table, text));
 }
 
-/// The entry in [table] of the function that has [pc], and where it is known.
+/// The entry in [table] of the function whose call returns to [pc], and where
+/// it is known. A function can end in that call.
 (WordBlock, ValueId) _functionOf(
   WordBuilder f,
   WordBlock from,
@@ -251,15 +252,16 @@ _UnwindImage _unwindImage(WordBlock b, ValueId table, ValueId text) => (
   ValueId table,
 ) {
   final search = f.block(1), known = f.block();
-  final part = from.add(ShiftRightByI64(pc, shift, signed: false));
+  final call = from.offset(pc, -1);
+  final part = from.add(ShiftRightByI64(call, shift, signed: false));
   final before = from.add(LoadWord(from.advance(starts, part, 4), .word32));
   from.end = Jump(search.edge([from.add(AddI64(table, before))]));
   final own = search.offset(search.parameters.single, 8);
   final end = search.add(LoadWord(own, .word32, 4));
   search.end = Branch(
-    search.add(UnsignedLessI64(pc, end)),
-    known.edge(),
+    search.add(UnsignedLessI64(end, pc)),
     search.edge([own]),
+    known.edge(),
   );
   return (known, own);
 }

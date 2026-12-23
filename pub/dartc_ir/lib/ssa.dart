@@ -325,13 +325,14 @@ sealed class Transfer() {
       ...next.arguments,
       ...handler.arguments,
     ],
+    Stop() => const [],
   };
 
   /// The edges that leave the block.
   List<Edge> get edges => const [];
 
   Transfer mapEdges(Edge Function(Edge) map) => switch (this) {
-    Return() => this,
+    Return() || Stop() => this,
     Jump(:final edge) => Jump(map(edge)),
     Branch(:final condition, :final yes, :final no) => Branch(
       condition,
@@ -370,6 +371,9 @@ final class Catch(final ValueId call, final Edge next, final Edge handler)
   late final List<Edge> edges = [next, handler];
 }
 
+/// Ends a block at [call], its last definition, which never returns.
+final class Stop(final ValueId call) extends Transfer;
+
 /// Rewrites the values and block destinations of a control transfer. What
 /// stays the same is not copied.
 Transfer mapTransfer(
@@ -404,6 +408,9 @@ Transfer mapTransfer(
       return source == call && identical(a, next) && identical(b, handler)
           ? end
           : Catch(source, a, b);
+    case Stop(:final call):
+      final source = value(call);
+      return source == call ? end : Stop(source);
   }
 }
 

@@ -34,7 +34,7 @@ CallWrites? _writesOf(
   for (final b in body.blocks) {
     // A path that does not return gives nothing to repeat.
     repeats &=
-        _failureIn(b) != null ||
+        failureIn(b) != null ||
         b.end is! Catch && b.definitions.every((d) => _repeats(d.$2, known));
     for (final (_, op) in b.definitions) {
       final writes = op is StaticCall

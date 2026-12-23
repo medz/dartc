@@ -130,7 +130,7 @@ final class _Tested(
         _follow(condition);
       case Catch():
         _all = true;
-      case Jump() || Return():
+      case Jump() || Return() || Stop():
         break;
     }
   }

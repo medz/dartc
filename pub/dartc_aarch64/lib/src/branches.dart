@@ -225,6 +225,8 @@ extension on FunctionEmitter {
       case Catch(next: final edge, :final handler):
         _handlers.add((_returned, handler));
         _transfer(Jump(edge), next);
+      case Stop():
+        break;
     }
   }
 

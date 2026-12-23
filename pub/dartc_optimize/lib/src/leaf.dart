@@ -64,7 +64,7 @@ final class _Leaf(final MirFunction body) {
       _ when block.definitions.isNotEmpty => id,
       Return() => null,
       Jump(:final edge) => _computing(edge.block),
-      Branch() || Catch() => id,
+      Branch() || Catch() || Stop() => id,
     };
   }
 
