@@ -236,8 +236,14 @@ void _gives() {
 }
 
 void _writes() {
-  // The object is new, so the argument that came before it is another one.
-  for (final (argument, reads) in [(_v(0), 0), (_v(2), 1)]) {
+  // The object is new, so the argument that came before it is another one. A
+  // function that calls itself writes no more than one that does not.
+  for (final (argument, reads, again) in [
+    (_v(0), 0, false),
+    (_v(2), 1, false),
+    (_v(0), 0, true),
+    (_v(2), 1, true),
+  ]) {
     final f = _optimized([
       MirFunction(_first, [
         BasicBlock(
@@ -250,8 +256,15 @@ void _writes() {
             (_v(5), WriteField(_v(0), 3, _v(1))),
             (_v(6), NullLiteral()),
           ],
-          Return(_v(6)),
+          again ? Branch(_v(1), Edge(_b(1)), Edge(_b(2))) : Return(_v(6)),
         ),
+        if (again) ...[
+          BasicBlock(_b(1), [], [
+            (_v(7), StaticCall(_first, [_v(0), _v(1)])),
+            (_v(8), WriteField(_v(0), 1, _v(7))),
+          ], Return(_v(6))),
+          BasicBlock(_b(2), [], [], Return(_v(6))),
+        ],
       ], signature: const CallSignature(references: {0})),
       MirFunction(_caller, [
         BasicBlock(

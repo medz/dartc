@@ -56,6 +56,9 @@ final class LeafInliner(
   /// What a call to each function can write.
   final _writes = {..._runtimeWrites};
 
+  /// Functions that this was asked of before.
+  final _settled = <Declaration>{};
+
   /// The class of every object that each function returns.
   final _classes = <Declaration, int>{};
 
@@ -84,6 +87,7 @@ final class LeafInliner(
       ),
       _ => op,
     };
+    _called(body).forEach(_settle);
     if (!body.callees.any(
       (id) =>
           _equals.containsKey(id) ||

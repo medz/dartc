@@ -1,8 +1,12 @@
 part of '../dartc_optimize.dart';
 
 /// What a call to [body] can write that its caller knows, or null if that can
-/// be anything. What [body] makes itself was not there before.
-CallWrites? _writesOf(MirFunction body) {
+/// be anything. What [body] makes itself was not there before. A call that
+/// does not tell what it writes does what is [known] of its function.
+CallWrites? _writesOf(
+  MirFunction body, [
+  CallWrites? Function(Declaration)? known,
+]) {
   final parameters = {for (final (i, p) in body.parameters.indexed) p: i};
   final made = {
     for (final b in body.blocks)
@@ -31,8 +35,11 @@ CallWrites? _writesOf(MirFunction body) {
     // A path that does not return gives nothing to repeat.
     repeats &=
         _failureIn(b) != null ||
-        b.end is! Catch && b.definitions.every((d) => _repeats(d.$2));
+        b.end is! Catch && b.definitions.every((d) => _repeats(d.$2, known));
     for (final (_, op) in b.definitions) {
+      final writes = op is StaticCall
+          ? op.writes ?? known?.call(op.target)
+          : null;
       switch (op) {
         case WriteField(:final receiver, :final field):
           touch(fields, receiver, field);
@@ -42,7 +49,7 @@ CallWrites? _writesOf(MirFunction body) {
             MoveElements(to: final array) ||
             ClearElements(:final array):
           elements |= !made.contains(array);
-        case StaticCall(:final arguments, :final writes?):
+        case StaticCall(:final arguments) when writes != null:
           pass(writes.fields, fields, arguments);
           elements |= writes.elements;
           writes.reads == null
@@ -64,6 +71,55 @@ CallWrites? _writesOf(MirFunction body) {
   );
 }
 
+extension on LeafInliner {
+  /// Finds what a call to [first] can write, and to all that it leads to.
+  /// Functions that call each other start with nothing, and what one is found
+  /// to write only adds to what those that call it do.
+  void _settle(Declaration first) {
+    bool isOpen(Declaration id) =>
+        !_writes.containsKey(id) && _settled.add(id) && _bodies[id] != null;
+    if (!isOpen(first)) return;
+    final found = <Declaration, CallWrites?>{};
+    final callers = <Declaration, Set<Declaration>>{};
+    final open = [first];
+    while (open.isNotEmpty) {
+      final id = open.removeLast();
+      found[id] = const (fields: {}, elements: false, repeats: true, reads: {});
+      for (final target in _called(_bodies[id]!)) {
+        (callers[target] ??= {}).add(id);
+        if (isOpen(target)) open.add(target);
+      }
+    }
+    CallWrites? known(Declaration id) =>
+        found.containsKey(id) ? found[id] : _writes[id];
+    final pending = found.keys.toSet();
+    while (pending.isNotEmpty) {
+      final id = pending.last;
+      pending.remove(id);
+      final before = found[id], now = _writesOf(_bodies[id]!, known);
+      if (before == null || now != null && _isAsLarge(before, now)) continue;
+      found[id] = now;
+      pending.addAll([...?callers[id]?.where(found.containsKey)]);
+    }
+    for (final MapEntry(:key, :value) in found.entries) {
+      if (value != null) _writes[key] = value;
+    }
+  }
+
+  Iterable<Declaration> _called(MirFunction body) => {
+    for (final b in body.blocks)
+      for (final (_, op) in b.definitions)
+        if (op case StaticCall(:final target, writes: null)) target,
+  };
+
+  /// Whether [now] says no more than [before], which it includes.
+  bool _isAsLarge(CallWrites before, CallWrites now) =>
+      before.fields.length == now.fields.length &&
+      before.elements == now.elements &&
+      before.repeats == now.repeats &&
+      before.reads?.length == now.reads?.length;
+}
+
 /// What is known of the calls into the runtime. The storage it takes back has
 /// no elements any more.
 const _runtimeWrites = <Declaration, CallWrites>{
@@ -72,12 +128,14 @@ const _runtimeWrites = <Declaration, CallWrites>{
 
 /// Whether [op] gives the same again until something is written, and writes
 /// nothing itself. The collector clears weak fields and C has threads.
-bool _repeats(MirOp op) => switch (op) {
-  ReadField(weak: true) || ForeignRead() => false,
-  WriteField(:final memo) => memo,
-  StaticCall(:final writes) => writes != null && writes.repeats,
-  _ => op.effects.writes.isEmpty && op.effects.allocates.isEmpty,
-};
+bool _repeats(MirOp op, [CallWrites? Function(Declaration)? known]) =>
+    switch (op) {
+      ReadField(weak: true) || ForeignRead() => false,
+      WriteField(:final memo) => memo,
+      StaticCall(:final target, :final writes) =>
+        (writes ?? known?.call(target))?.repeats ?? false,
+      _ => op.effects.writes.isEmpty && op.effects.allocates.isEmpty,
+    };
 
 /// The class of the object that [body] gives on every path that returns.
 int? _classOf(MirFunction body) {
