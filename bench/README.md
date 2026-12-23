@@ -234,4 +234,14 @@ What the compilers themselves take, the medians of three builds, while other wor
 | Archive for macOS ARM64 | 4,547,396 | 5,037,864 |
 | Compiler that it built of itself | 18,074,614 | 16,762,710 |
 
-A large program is where dartc has lost: `dart_style` has 43% more bytes than from 0.7.0, and it and the compiler take 2.3 times as long to build. What takes the bytes and the time is not yet told apart.
+A large program is where dartc has lost: `dart_style` has 43% more bytes than from 0.7.0, and it and the compiler take 2.3 times as long to build.
+
+At [b197b7efe](https://github.com/medz/dartc/commit/b197b7efe) `dart_style` has 4,991,000 bytes, 24% more than from 0.7.0, and the compiler that dartc built of itself has 16,843,430, 0.5% more. A build of `dart_style` executes 8% fewer instructions than at c5fb2b6f5 and takes 30.7 s there against 34.6 s, the medians of three alternating builds, about twice the 15.1 s of 0.7.0 on the same day. The program formats in 2% fewer cycles. The sections of `dart_style` differ as follows, where the first column is of c5fb2b6f5:
+
+| Section | Before | After | 0.7.0 |
+| --- | ---: | ---: | ---: |
+| Code | 3,361,084 | 2,860,492 | 2,699,388 |
+| Constants without addresses | 1,686,200 | 1,473,452 | 771,060 |
+| Constants with addresses | 624,600 | 632,792 | 523,488 |
+
+The constants without addresses are texts, 0.54 MB of which 0.31 MB are their units, the tables of live references at calls with 0.3 MB, the names for stack traces with 0.15 MB, and those of handlers. A quarter of the time of the build is the collector's.
