@@ -216,6 +216,8 @@ int oneBits(int value) {
   return count;
 }
 
+T known<T extends Object>(Object object) => object as T;
+
 E entryOf<E>(List<E> table, int index) => table[index];
 
 double squareRoot(double value) => math.sqrt(value);
@@ -232,8 +234,12 @@ double productError(double x, double y, double product) {
   return a * c - product + a * d + b * c + b * d;
 }
 
+/// A number for each object in place of its address.
+final _words = Expando<int>();
+var _known = 0;
+int wordOf(Object? value) => value == null ? 0 : _words[value] ??= ++_known;
+
 // No test sends a message on the VM.
-int wordOf(Object? value) => throw UnsupportedError('wordOf');
 Object? valueOf(int word) => throw UnsupportedError('valueOf');
 bool isAllocated(int word) => throw UnsupportedError('isAllocated');
 int objectSize(int address) => throw UnsupportedError('objectSize');
