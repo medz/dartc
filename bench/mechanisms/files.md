@@ -10,12 +10,13 @@ directory](resolution.md) is measured alone.
 The file is written first and stays in the cache. Its bytes are 1, so a read
 adds 4,096. A link adds one if it leads to the file, and so does a missing path.
 
-The C makes the same system calls, one each to open, read and close. Both ask
+The C makes the same system calls to open, read and close, and one more to
+refuse a directory. Both ask
 `realpath`, or its work with `readlink` where a program has no C library.
 
 ## Native measurements
 
-At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+At [47e13aed9](https://github.com/medz/dartc/commit/47e13aed9) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -23,41 +24,41 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `read 100000` | 4117 M | 3919 M | 1.05 | 166 ms | 130 ms | 1.28 |
-| `link 50000` | 3231 M | 3234 M | 1.00 | 89.8 ms | 87.7 ms | 1.02 |
-| `missing 200000` | 856 M | 700 M | 1.22 | 77.1 ms | 56.0 ms | 1.38 |
+| `read 100000` | 3893 M | 3899 M | 1.00 | 156 ms | 150 ms | 1.04 |
+| `link 50000` | 3231 M | 3237 M | 1.00 | 87.6 ms | 87.7 ms | 1.00 |
+| `missing 200000` | 712 M | 699 M | 1.02 | 61.4 ms | 56.9 ms | 1.08 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 43,964 / 1,220 | 43,712 / 1,460 | 46,256 / 1,327 |
-| File | 98,921 / 34,880 | 70,816 / 71,728 | 71,608 / 17,096 |
+| Code | 43,356 / 1,304 | 42,864 / 1,548 | 45,664 / 1,423 |
+| File | 82,503 / 34,952 | 69,792 / 71,888 | 71,152 / 17,272 |
 
-The kernel takes most of the time. For each file dartc also asks whether it is a
-directory, which it refuses to open: four calls of the kernel for three of the C. A
-link takes three calls, where `realpath` of the C library takes six, and a missing
-path one in both. The rest is the text of the path and the object for the failure of
-`missing`.
+The kernel takes most of the time. An open for reading asks whether the file is a
+directory, which takes about 0.2 µs on Linux: the C without that needs 128 ms
+there. A link takes three calls of the kernel, where `realpath` of the C library
+takes six, and a missing path one in both. The bytes of a file go to new memory
+each time, and the C reads to the block that it has just freed.
 
 ### Assembly
 
 The processor time by who uses it, at
-[98a0e7034](https://github.com/medz/dartc/commit/98a0e7034), the median of seven
+[47e13aed9](https://github.com/medz/dartc/commit/47e13aed9), the median of seven
 runs:
 
 | Input, user / system in ms | macOS: dartc | C | Linux ARM64: dartc | C |
 | --- | ---: | ---: | ---: | ---: |
-| `read 100000` | 54.3 / 1133 | 38.0 / 1086 | 32.1 / 125 | 24.0 / 116 |
-| `link 50000` | 98.9 / 821 | 99.6 / 831 | 22.2 / 67.6 | 26.8 / 61.6 |
-| `missing 200000` | 65.1 / 188 | 20.5 / 181 | 35.7 / 47.4 | 12.0 / 44.8 |
+| `read 100000` | 37.8 / 1055 | 40.0 / 1050 | 34.2 / 122 | 28.0 / 125 |
+| `link 50000` | 98.2 / 811 | 98.6 / 813 | 15.1 / 72.3 | 25.9 / 61.8 |
+| `missing 200000` | 23.7 / 179 | 21.0 / 177 | 13.0 / 48.8 | 12.1 / 45.5 |
 
-In the C the kernel has 97% of the time of `read`, 89% of `link` and 90% of
+In the C the kernel has 96% of the time of `read`, 89% of `link` and 89% of
 `missing`. The rest is `malloc`, `realpath` and the wrappers of the system calls
 in the C library, which an assembly control would call too, so there is none.
-For the same rest dartc needs 1.4, 1.0 and 3.2 times the user time on macOS.
+For the same rest dartc needs 0.9, 1.0 and 1.1 times the user time on macOS.
 
 ## Program and expected output
 
@@ -161,8 +162,10 @@ static char *join(const char *directory, const char *name) {
 }
 static __attribute__((noinline)) int64_t read_all(const char *path) {
   int file = open(path, O_RDONLY | O_CLOEXEC);
+  struct stat status;
+  if (file < 0 || fstat(file, &status) || S_ISDIR(status.st_mode)) outside();
   uint8_t *bytes = malloc(4096);
-  if (file < 0 || !bytes) exhausted();
+  if (!bytes) exhausted();
   ssize_t count = read(file, bytes, 4096);
   if (count <= 0 || close(file)) outside();
   int64_t result = count * bytes[count - 1];

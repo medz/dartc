@@ -13,7 +13,7 @@ since ASCII is its own text, but checks that each byte is.
 
 ## Native measurements
 
-At [4bef3b88c](https://github.com/medz/dartc/commit/4bef3b88c) on an Apple M3 Max,
+At [47e13aed9](https://github.com/medz/dartc/commit/47e13aed9) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -21,34 +21,36 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `output 300` | 309 M | 253 M | 1.22 | 90.0 ms | 76.8 ms | 1.17 |
-| `both 200` | 237 M | 182 M | 1.30 | 64.5 ms | 55.0 ms | 1.17 |
+| `output 300` | 213 M | 205 M | 1.04 | 92.5 ms | 94.8 ms | 0.98 |
+| `both 200` | 169 M | 160 M | 1.06 | 58.5 ms | 61.4 ms | 0.95 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 2.6 / 2.1 MB.
+useful times, so none are here. The peak of memory on macOS is 2.1 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 114,660 / 1,340 | 113,568 / 1,496 | 118,160 / 1,660 |
-| File | 213,865 / 34,672 | 218,272 / 71,608 | 219,712 / 16,992 |
+| Code | 107,500 / 1,388 | 106,992 / 1,560 | 109,904 / 1,660 |
+| File | 197,451 / 34,768 | 211,104 / 71,816 | 211,968 / 16,992 |
 
-Starting the child takes the time. dartc also starts from an event loop.
+Starting the child takes the time. On both systems the new process gets its
+program without a copy of the memory of this one. On macOS the pipes and the end
+of the child are events of queues, where the C calls `poll` and `waitpid`.
 
 ### Assembly
 
 The processor time by who uses it, at
-[98a0e7034](https://github.com/medz/dartc/commit/98a0e7034), the median of seven
+[47e13aed9](https://github.com/medz/dartc/commit/47e13aed9), the median of seven
 runs:
 
 | Input, user / system in ms | macOS: dartc | C | Linux ARM64: dartc | C |
 | --- | ---: | ---: | ---: | ---: |
-| `output 300` | 151 / 245 | 131 / 228 | 61.3 / 37.2 | 56.8 / 29.4 |
-| `both 200` | 228 / 378 | 214 / 370 | 39.6 / 25.5 | 41.4 / 19.2 |
+| `output 300` | 106 / 166 | 110 / 169 | 57.4 / 35.0 | 61.1 / 34.7 |
+| `both 200` | 178 / 269 | 176 / 270 | 39.0 / 20.0 | 39.3 / 21.2 |
 
 The times include those of the children. All samples of the C itself are in
 system calls, and it looks at a few characters, so there is no assembly control.
-For each child dartc adds less than 0.2 ms.
+What dartc adds for each child is less than the times vary.
 
 ## Program and expected output
 
