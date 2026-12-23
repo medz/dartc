@@ -24,13 +24,15 @@ final class FunctionLabels(
 
   /// The functions of the program in the order of their addresses in
   /// [symbols]. A function without a label is not Dart's, and so is what
-  /// follows the text of [length] bytes.
+  /// follows the text of [length] bytes. Functions with the same code have the
+  /// first one's name.
   Uint8List _encode(Map<String, int> symbols, int length) {
-    final starts = [
-      for (final MapEntry(key: symbol, value: at) in symbols.entries)
-        (at, names[symbol]),
-      (length, null),
-    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    final labels = <int, String?>{};
+    for (final MapEntry(key: symbol, value: at) in symbols.entries) {
+      labels.putIfAbsent(at, () => names[symbol]);
+    }
+    labels[length] = null;
+    final starts = labels.keys.toList()..sort();
     final table = BytesBuilder(copy: false), text = BytesBuilder(copy: false);
     final origin = base == null ? 0 : symbols[base]!;
     final first = 4 + 8 * starts.length, places = <String, int>{};
@@ -38,12 +40,12 @@ final class FunctionLabels(
       Uint8List(4)..buffer.asByteData().setInt32(0, value, .little),
     );
     word(starts.length);
-    for (final (at, name) in starts) {
+    for (final at in starts) {
       word(at - origin);
-      word(switch (name) {
+      word(switch (labels[at]) {
         null => 0,
         '' => 1,
-        _ => places.putIfAbsent(name, () {
+        final name => places.putIfAbsent(name, () {
           final place = first + text.length, bytes = utf8.encode(name);
           text
             ..add([bytes.length & 0xff, bytes.length >> 8])

@@ -80,7 +80,8 @@ void main() => print($body);
     ]) {
       final report = await buildApp(main, program, target, flags);
       expect(report.first, 'build hook of c_add: $hook, backend=ssa');
-      expect(report[1], startsWith('package:c_add/c_add.dart: lib/libadd.'));
+      final name = Platform.isWindows ? 'add.dll' : 'libadd.';
+      expect(report[1], startsWith('package:c_add/c_add.dart: lib/$name'));
       expect(report.skip(2), [backend(target)]);
       await expectRuns(program, output: '5\n');
     }

@@ -11,9 +11,23 @@ extension on LibraryMir {
     NeverType() => _Value.nullValue,
     FunctionType() => _functionType(type),
     RecordType() => _recordKind(type),
-    InterfaceType() when !_isOpen(type) => _interfaceKind(type),
+    InterfaceType() => _interfaceKind(type),
+    TypeParameterType(:final element) => _variableKind(element, type),
     _ => null,
   };
+
+  /// A type parameter that code shares never stands for a scalar.
+  _Kind _variableKind(TypeParameterElement v, DartType type) {
+    final nullable = type.nullabilitySuffix != .none;
+    return switch (v.bound) {
+      final bound? => switch (_declared(bound)) {
+        final _Instances kind => nullable ? kind.orNull : kind,
+        final _Functions kind => nullable ? kind.orNull : kind,
+        _ => _Value.managed,
+      },
+      null => _Value.managed,
+    };
+  }
 
   _Kind? _interfaceKind(InterfaceType type) {
     final nullable = type.nullabilitySuffix != .none;
@@ -50,15 +64,28 @@ extension on LibraryMir {
       if (type.element.name == 'Storage') {
         return nullable
             ? null
-            : _Storage.of(type, _declared(type.typeArguments.single));
+            : _Storage.of(_declared(_objectShape(type).typeArguments.single));
       }
       if (type.element.name == 'Suspended') {
-        return nullable ? null : _Suspended(type);
+        final [passed, result] = type.typeArguments;
+        return nullable
+            ? null
+            : _Suspended(_passedKind(passed), _passedKind(result));
       }
       final memory = _MemoryType.named(type.element.name);
       return memory == null ? null : _Memory(memory, nullable: nullable);
     }
     return null;
+  }
+
+  /// The kind of a value of [type] that a suspended body takes or gives. Code
+  /// that knows more of the type arguments holds it in the same way.
+  _Kind _passedKind(DartType type) {
+    if (type is! InterfaceType || !_objects.elements.contains(type.element)) {
+      return _declared(type)!;
+    }
+    final kind = _objects.declared(_objectShape(type))!;
+    return type.nullabilitySuffix == .none ? kind : kind.orNull;
   }
 
   /// Whether a String is a value of the class type [type], as of Pattern.
@@ -90,7 +117,7 @@ extension on LibraryMir {
   );
 
   DartType _plainType(DartType type) =>
-      units.first.declaredFragment!.element.typeSystem.promoteToNonNull(type);
+      _system.promoteToNonNull(_closureOf(type));
 
   /// Whether a parameter or local of [kind] keeps the facts of its argument,
   /// so that a body is built for each.
@@ -114,32 +141,63 @@ extension on LibraryMir {
       return _objects.at(type as InterfaceType).kind;
     }
     final kind = _declared(type);
-    if (kind is _Instances) {
-      if (_creationIn(routine) case final created?) return created.kind;
-    }
-    return kind ?? (throw const _OutsideSlice());
+    return switch (_creationIn(routine)) {
+      final made? when kind is _Instances => _objects.at(made).kind,
+      _ => kind ?? (throw const _OutsideSlice()),
+    };
   }
 
-  /// The class of the new object that is all the body of [routine] gives. Its
-  /// callers then know the class behind a declared interface.
-  _Class? _creationIn(_Routine routine) => switch (_bodyOf(routine.element)) {
-    ExpressionFunctionBody(
-      isAsynchronous: false,
-      expression: InstanceCreationExpression(
-        :final constructorName,
-        :final InterfaceType staticType,
-      ),
-    )
-        when constructorName.element?.isFactory == false &&
-            staticType.element is! ExtensionTypeElement =>
-      _objects.at(routine.resolve(staticType) as InterfaceType),
-    _ => null,
+  /// What the new object is that is all [routine] gives. Its callers then know
+  /// the class behind a declared interface.
+  InterfaceType? _creationIn(_Routine routine) => switch (routine.element) {
+    GetterElement(isOriginVariable: true, :final variable) => _creationOf(
+      variable,
+      routine,
+    ),
+    final e => switch (_bodyOf(e)) {
+      ExpressionFunctionBody(isAsynchronous: false, :final expression) =>
+        _creationBy(expression, routine),
+      _ => null,
+    },
   };
 
-  /// What a field or a captured variable of [type] holds.
-  _Kind? _heldKind(DartType type, {required bool late}) {
-    final kind = _declared(type);
-    if (kind == null) return null;
+  /// What the new object is that [variable] always holds.
+  InterfaceType? _creationOf(PropertyInducingElement variable, _Scope scope) =>
+      variable.isFinal
+      ? _creationBy(_declarations.variables[variable]?.initializer, scope)
+      : null;
+
+  /// The class and the type arguments in [scope] of the new object that [e]
+  /// gives, if it tells them.
+  InterfaceType? _creationBy(Expression? e, _Scope scope) {
+    final type = switch (e) {
+      ListLiteral(isConst: false, :final InterfaceType staticType) =>
+        _objects.ownType('_GrowableList', staticType.typeArguments),
+      SetOrMapLiteral(isConst: false, :final InterfaceType staticType) =>
+        _objects.ownType(
+          e.isMap ? '_HashMap' : '_HashSet',
+          staticType.typeArguments,
+        ),
+      InstanceCreationExpression(
+        :final constructorName,
+        :final InterfaceType staticType,
+      )
+          when constructorName.element?.isFactory == false &&
+              staticType.element is! ExtensionTypeElement =>
+        staticType,
+      _ => null,
+    };
+    return type == null ? null : scope.resolve(type) as InterfaceType;
+  }
+
+  /// What a field or a captured variable of [type] holds, or a field that
+  /// always holds the object [made].
+  _Kind? _heldKind(DartType type, {required bool late, InterfaceType? made}) {
+    final declared = _declared(type);
+    if (declared == null) return null;
+    final kind = made != null && declared is _Instances
+        ? _objects.at(made).kind
+        : declared;
     return late ? _Late(kind) : kind;
   }
 

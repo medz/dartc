@@ -52,19 +52,38 @@ final class _Emitter(
   late final _nonzeroScans = _guardedScans(function);
 
   /// The words whose high half is zero.
-  late final _narrow = {
-    for (final b in function.blocks)
-      for (final (id, op) in b.definitions)
+  late final _narrow = () {
+    final narrow = <ValueId>{};
+    bool isNarrow(ValueId v) => switch (alloc.constants[v]) {
+      final n? => n.toUnsigned(32) == n,
+      null => narrow.contains(v),
+    };
+    for (final b in function.blocks) {
+      for (final (id, op) in b.definitions) {
         if (switch (op) {
           LoadWord(:final width) => width != .word,
-          ZeroExtendI32() || LoadAcquire32() || Comparison() => true,
-          AndI64(:final right) =>
-            alloc.constants[right]?.toUnsigned(32) ==
-                (alloc.constants[right] ?? -1),
+          ZeroExtendI32() ||
+          LoadAcquire32() ||
+          Comparison() ||
+          PopulationI64() ||
+          CountZerosI64() => true,
+          ShiftRightI64(:final value, :final bits, signed: false) =>
+            bits >= 32 || isNarrow(value),
+          AndI64(:final left, :final right) =>
+            isNarrow(left) || isNarrow(right),
+          OrI64(:final left, :final right) ||
+          XorI64(
+            :final left,
+            :final right,
+          ) => isNarrow(left) && isNarrow(right),
           _ => false,
-        })
-          id,
-  };
+        }) {
+          narrow.add(id);
+        }
+      }
+    }
+    return narrow;
+  }();
   late final relative = _relativeBases();
   late final blocks = alloc.layout(last: last);
   late final labels = {for (final block in blocks) block.id: CodeLabel()};
@@ -512,20 +531,20 @@ final class _Emitter(
       };
     }
     final flagged = op is EqualI64 && _zero == (l, a.offset);
-    final n = _read(l, _tmp);
-    if (_immediate(r) case final bits?) {
-      final narrow = op is EqualI64 && bits >= 0 && _narrow.contains(l);
-      if (bits != 0) {
-        a.binaryImmediate(.cmp, n, bits, narrow: narrow);
-      } else if (!flagged) {
-        a.test(n, n, narrow: narrow);
-      }
-    } else {
-      a.binary(.cmp, n, _read(r, _other));
+    final n = _read(l, _tmp), bits = _immediate(r);
+    final narrow =
+        _narrow.contains(l) && (bits == null ? _narrow.contains(r) : bits >= 0);
+    if (bits == null) {
+      a.binary(.cmp, n, _read(r, _other), narrow: narrow);
+    } else if (bits != 0) {
+      a.binaryImmediate(.cmp, n, bits, narrow: narrow);
+    } else if (!flagged) {
+      a.test(n, n, narrow: narrow);
     }
     return switch (op) {
       EqualI64() => .equal,
-      SignedLessI64() => .less,
+      // Neither is negative as a whole word.
+      SignedLessI64() => narrow ? .below : .less,
       UnsignedLessI64() => .below,
     };
   }

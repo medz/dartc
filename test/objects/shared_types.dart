@@ -1,0 +1,75 @@
+// Types that share code are told apart where a program asks.
+
+class Animal {}
+
+class Cat extends Animal {}
+
+class Box<T> {
+  T value;
+  Box(this.value);
+  bool accepts(Object? other) => other is T;
+  void put(T next) => value = next;
+  Type get type => T;
+  Box<List<T>> get wrapped => Box([value]);
+  Box<T> Function(T) get maker => Box<T>.new;
+  bool Function(Object?) get test =>
+      (other) => other is Map<String, T>;
+}
+
+class Pair<A, B> extends Box<(A, {B second})> {
+  Pair(A first, B second) : super((first, second: second));
+  Pair<B, A> get turned => Pair(value.second, value.$1);
+}
+
+// Each call has a larger type argument than the last one.
+String nested<T>(int depth) => depth == 0 ? '$T' : nested<List<T>>(depth - 1);
+
+int depthOf<T>(Box<T> box, int depth) => depth == 0
+    ? '${box.type}'.split('<').length
+    : depthOf(box.wrapped, depth - 1);
+
+T checked<T extends Animal>(Object? value) => value as T;
+
+bool refuses(void Function() act) {
+  try {
+    act();
+  } on TypeError {
+    return true;
+  }
+  return false;
+}
+
+void main() {
+  final cats = Box(Cat()), animals = Box(Animal()), texts = Box('a');
+  // An instance has the type arguments that made it, whatever code it shares.
+  print([
+    for (final b in [cats, animals, texts]) b.accepts(Cat()),
+  ]);
+  print([
+    for (final b in [cats, animals, texts]) b.type,
+  ]);
+  print([
+    for (final b in <Object>[cats, animals, texts]) b is Box<Animal>,
+  ]);
+
+  // A parameter that a type argument makes covariant is checked at the call.
+  Box<Animal> alias = cats;
+  print(refuses(() => alias.put(Animal())));
+  alias.put(Cat());
+  animals.put(Cat());
+
+  // Each instance of a generic function is a function object of its own type.
+  final maker = cats.maker;
+  print([maker is Box<Cat> Function(Cat), maker is Box<Never> Function(Cat)]);
+  print([cats.test(<String, Cat>{}), cats.test(<String, Animal>{})]);
+  final asCat = checked<Cat>, asAnimal = checked<Animal>;
+  print([asCat == checked<Cat>, asCat as Object == asAnimal]);
+  print([refuses(() => asCat(Animal())), refuses(() => asAnimal(Animal()))]);
+
+  final Object turned = Pair('a', 1).turned;
+  print([turned is Pair<int, String>, turned is Pair<String, int>]);
+  print([turned is Box<(num, {Object second})>, turned is Box<(int, String)>]);
+
+  print(nested<int>(3));
+  print(depthOf(texts, 20));
+}

@@ -5,6 +5,7 @@ part of 'tls.dart';
 
 @Native<Int32 Function(IntPtr, IntPtr, IntPtr, Uint32)>(
   symbol: 'BCryptOpenAlgorithmProvider',
+  isLeaf: true,
 )
 external int _openAlgorithm(
   int handle,
@@ -13,11 +14,15 @@ external int _openAlgorithm(
   int flags,
 );
 
-@Native<Int32 Function(IntPtr, Uint32)>(symbol: 'BCryptCloseAlgorithmProvider')
+@Native<Int32 Function(IntPtr, Uint32)>(
+  symbol: 'BCryptCloseAlgorithmProvider',
+  isLeaf: true,
+)
 external int _closeAlgorithm(int algorithm, int flags);
 
 @Native<Int32 Function(IntPtr, IntPtr, IntPtr, Uint32, Uint32)>(
   symbol: 'BCryptSetProperty',
+  isLeaf: true,
 )
 external int _setCipherProperty(
   int object,
@@ -29,6 +34,7 @@ external int _setCipherProperty(
 
 @Native<Int32 Function(IntPtr, IntPtr, IntPtr, Uint32, IntPtr, Uint32, Uint32)>(
   symbol: 'BCryptGenerateSymmetricKey',
+  isLeaf: true,
 )
 external int _makeCipherKey(
   int algorithm,
@@ -40,7 +46,7 @@ external int _makeCipherKey(
   int flags,
 );
 
-@Native<Int32 Function(IntPtr)>(symbol: 'BCryptDestroyKey')
+@Native<Int32 Function(IntPtr)>(symbol: 'BCryptDestroyKey', isLeaf: true)
 external int _destroyCipherKey(int key);
 
 @Native<
@@ -56,7 +62,7 @@ external int _destroyCipherKey(int key);
     IntPtr,
     Uint32,
   )
->(symbol: 'BCryptDecrypt')
+>(symbol: 'BCryptDecrypt', isLeaf: true)
 external int _decryptBlocks(
   int key,
   int data,
@@ -82,7 +88,7 @@ external int _decryptBlocks(
     Uint32,
     Uint32,
   )
->(symbol: 'BCryptDeriveKeyPBKDF2')
+>(symbol: 'BCryptDeriveKeyPBKDF2', isLeaf: true)
 external int _deriveFromPassword(
   int digest,
   int password,
@@ -97,12 +103,13 @@ external int _deriveFromPassword(
 
 @Native<Int32 Function(IntPtr, IntPtr, Uint32)>(
   symbol: 'NCryptOpenStorageProvider',
+  isLeaf: true,
 )
 external int _openKeyStorage(int handle, int name, int flags);
 
 @Native<
   Int32 Function(IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, Uint32, Uint32)
->(symbol: 'NCryptImportKey')
+>(symbol: 'NCryptImportKey', isLeaf: true)
 external int _importKey(
   int storage,
   int wrapping,
@@ -114,14 +121,15 @@ external int _importKey(
   int flags,
 );
 
-@Native<Int32 Function(IntPtr, Uint32)>(symbol: 'NCryptDeleteKey')
+@Native<Int32 Function(IntPtr, Uint32)>(symbol: 'NCryptDeleteKey', isLeaf: true)
 external int _deleteKey(int key, int flags);
 
-@Native<Int32 Function(IntPtr)>(symbol: 'NCryptFreeObject')
+@Native<Int32 Function(IntPtr)>(symbol: 'NCryptFreeObject', isLeaf: true)
 external int _freeKeyObject(int object);
 
 @Native<IntPtr Function(IntPtr, Uint32, IntPtr, Uint32, IntPtr)>(
   symbol: 'CertOpenStore',
+  isLeaf: true,
 )
 external int _openStore(
   int provider,
@@ -131,11 +139,12 @@ external int _openStore(
   int parameter,
 );
 
-@Native<Int32 Function(IntPtr, Uint32)>(symbol: 'CertCloseStore')
+@Native<Int32 Function(IntPtr, Uint32)>(symbol: 'CertCloseStore', isLeaf: true)
 external int _closeStore(int store, int flags);
 
 @Native<Int32 Function(IntPtr, Uint32, IntPtr, Uint32, Uint32, IntPtr)>(
   symbol: 'CertAddEncodedCertificateToStore',
+  isLeaf: true,
 )
 external int _addToStore(
   int store,
@@ -146,11 +155,15 @@ external int _addToStore(
   int context,
 );
 
-@Native<Int32 Function(IntPtr)>(symbol: 'CertFreeCertificateContext')
+@Native<Int32 Function(IntPtr)>(
+  symbol: 'CertFreeCertificateContext',
+  isLeaf: true,
+)
 external int _freeCertificate(int certificate);
 
 @Native<Int32 Function(IntPtr, Uint32, Uint32, IntPtr)>(
   symbol: 'CertSetCertificateContextProperty',
+  isLeaf: true,
 )
 external int _setCertificateProperty(
   int certificate,
@@ -161,6 +174,7 @@ external int _setCertificateProperty(
 
 @Native<Int32 Function(IntPtr, Uint32, IntPtr, IntPtr, IntPtr, IntPtr)>(
   symbol: 'CryptAcquireCertificatePrivateKey',
+  isLeaf: true,
 )
 external int _findPrivateKey(
   int certificate,
@@ -173,15 +187,19 @@ external int _findPrivateKey(
 
 @Native<Int32 Function(IntPtr, IntPtr)>(
   symbol: 'CertCreateCertificateChainEngine',
+  isLeaf: true,
 )
 external int _createEngine(int configuration, int engine);
 
-@Native<Void Function(IntPtr)>(symbol: 'CertFreeCertificateChainEngine')
+@Native<Void Function(IntPtr)>(
+  symbol: 'CertFreeCertificateChainEngine',
+  isLeaf: true,
+)
 external void _freeEngine(int engine);
 
 @Native<
   Int32 Function(IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, Uint32, IntPtr, IntPtr)
->(symbol: 'CertGetCertificateChain')
+>(symbol: 'CertGetCertificateChain', isLeaf: true)
 external int _buildChain(
   int engine,
   int certificate,
@@ -193,11 +211,12 @@ external int _buildChain(
   int chain,
 );
 
-@Native<Void Function(IntPtr)>(symbol: 'CertFreeCertificateChain')
+@Native<Void Function(IntPtr)>(symbol: 'CertFreeCertificateChain', isLeaf: true)
 external void _freeChain(int chain);
 
 @Native<Int32 Function(IntPtr, IntPtr, IntPtr, IntPtr)>(
   symbol: 'CertVerifyCertificateChainPolicy',
+  isLeaf: true,
 )
 external int _checkChain(int policy, int chain, int parameters, int status);
 
@@ -213,7 +232,7 @@ external int _checkChain(int policy, int chain, int parameters, int status);
     IntPtr,
     IntPtr,
   )
->(symbol: 'AcquireCredentialsHandleW')
+>(symbol: 'AcquireCredentialsHandleW', isLeaf: true)
 external int _acquireCredential(
   int principal,
   int package,
@@ -226,7 +245,7 @@ external int _acquireCredential(
   int expiry,
 );
 
-@Native<Int32 Function(IntPtr)>(symbol: 'FreeCredentialsHandle')
+@Native<Int32 Function(IntPtr)>(symbol: 'FreeCredentialsHandle', isLeaf: true)
 external int _freeCredential(int credential);
 
 @Native<
@@ -244,7 +263,7 @@ external int _freeCredential(int credential);
     IntPtr,
     IntPtr,
   )
->(symbol: 'InitializeSecurityContextW')
+>(symbol: 'InitializeSecurityContextW', isLeaf: true)
 external int _connectContext(
   int credential,
   int context,
@@ -272,7 +291,7 @@ external int _connectContext(
     IntPtr,
     IntPtr,
   )
->(symbol: 'AcceptSecurityContext')
+>(symbol: 'AcceptSecurityContext', isLeaf: true)
 external int _acceptContext(
   int credential,
   int context,
@@ -285,26 +304,32 @@ external int _acceptContext(
   int expiry,
 );
 
-@Native<Int32 Function(IntPtr)>(symbol: 'DeleteSecurityContext')
+@Native<Int32 Function(IntPtr)>(symbol: 'DeleteSecurityContext', isLeaf: true)
 external int _deleteContext(int context);
 
 @Native<Int32 Function(IntPtr, Uint32, IntPtr)>(
   symbol: 'QueryContextAttributesW',
+  isLeaf: true,
 )
 external int _askContext(int context, int attribute, int result);
 
-@Native<Int32 Function(IntPtr, IntPtr)>(symbol: 'ApplyControlToken')
+@Native<Int32 Function(IntPtr, IntPtr)>(
+  symbol: 'ApplyControlToken',
+  isLeaf: true,
+)
 external int _controlContext(int context, int input);
 
 @Native<Int32 Function(IntPtr, Uint32, IntPtr, Uint32)>(
   symbol: 'EncryptMessage',
+  isLeaf: true,
 )
 external int _encryptMessage(int context, int quality, int message, int number);
 
 @Native<Int32 Function(IntPtr, IntPtr, Uint32, IntPtr)>(
   symbol: 'DecryptMessage',
+  isLeaf: true,
 )
 external int _decryptMessage(int context, int message, int number, int quality);
 
-@Native<Int32 Function(IntPtr)>(symbol: 'FreeContextBuffer')
+@Native<Int32 Function(IntPtr)>(symbol: 'FreeContextBuffer', isLeaf: true)
 external int _freeBuffer(int buffer);

@@ -17,12 +17,17 @@ extension on _Builder {
         if (text != null) return _text(text);
     }
     final own = node.leftOperand;
-    final left = _receiver(own), right = _expression(node.rightOperand);
-    final after = _after(own);
+    final left = _receiver(own), after = _after(own);
     if (op == '==' || op == '!=') {
+      // Null is compared before any method takes it.
+      final right = _expression(node.rightOperand);
       final equal = _equality(left, right, after: after);
       return _boolean(op == '==' ? equal : _define(_isZero(equal)));
     }
+    final right = _operand(
+      node.rightOperand,
+      node.rightOperand.correspondingParameter,
+    );
     return after == null
         ? _operate(node.element, op, left, right, source: own)
         : _operatorCall(node.element, op, left, [right], after: after);

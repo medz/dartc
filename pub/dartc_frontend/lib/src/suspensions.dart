@@ -1,13 +1,15 @@
 part of '../dartc_frontend.dart';
 
 /// A `Suspended` of `primitives.dart`: the call of a body that has not begun
-/// or has stopped.
-final class _Suspended(final InterfaceType type) implements _Kind {
+/// or has stopped. It goes on with a value of the kind [passed] and gives one
+/// of the kind [result].
+final class _Suspended(final _Kind passed, final _Kind result)
+    implements _Kind {
   @override
   List<Lane> get lanes => const [.pointer];
 
   @override
-  late final String key = _typeKey(type);
+  late final String key = 'Suspended<${passed.key},${result.key}>';
 
   @override
   bool operator ==(Object other) => other is _Suspended && other.key == key;
@@ -31,13 +33,11 @@ const _eventLoop = 'runEventLoop';
 
 extension on _Builder {
   _Typed _resume(_Suspended kind, ValueId activation, _Typed passed) {
-    final [argument, answer] = kind.type.typeArguments;
-    final result = _declared(answer)!, given = _declared(argument)!;
     final call = Invoke(_define(ReadField(activation, 0)), [
       activation,
-      _as(passed, given).word,
-    ], signature: .lanes(const [.pointer, .pointer], result.lanes));
-    return .of(result, _called(call));
+      _as(passed, kind.passed).word,
+    ], signature: .lanes(const [.pointer, .pointer], kind.result.lanes));
+    return .of(kind.result, _called(call));
   }
 
   /// The call of the [part] of this function that [arguments] are for.
@@ -53,15 +53,15 @@ extension on _Builder {
     );
     final kinds = [for (final a in arguments) a.kind];
     sources._parts[target] = part;
-    final passed = _declared(kind.type.typeArguments.first)!;
     sources._enqueue(
       target,
       routine,
-      [...kinds, passed],
-      [...sources._limitsOf(routine), passed],
+      [...kinds, kind.passed],
+      [...sources._limitsOf(routine), kind.passed],
       origin,
     );
-    final lanes = [for (final a in arguments) ...a.lanes];
+    final words = _hiddenFor(sources._instances[target]!, routine.types);
+    final lanes = [for (final a in arguments.followedBy(words)) ...a.lanes];
     final tag = sources._activationTags[target] ??= sources._tag(heap: true);
     return .of(kind, _define(Activate(target, lanes, tag)));
   }
@@ -83,8 +83,9 @@ extension on _Builder {
 
   /// Builds [id], which is one of the functions for a body with `sync*`.
   MirFunction generator(FunctionBody body, Declaration id, List<_Kind> types) {
-    final part = sources._parts[id],
-        element = [_elementOf(library.typeProvider.iterableElement)];
+    final part = sources._parts[id];
+    if (part != null) _last = types.last.lanes.length;
+    final element = [_elementOf(library.typeProvider.iterableElement)];
     final iterable = objects.own('GeneratedIterable', element);
     final iterator = objects.own('GeneratedIterator', element);
     final calls = _fieldNamed(iterator, '_body').kind as _Suspended;
@@ -93,7 +94,7 @@ extension on _Builder {
       case null:
         final values = _begin(types);
         final start = _activate(.start, id, values, starts);
-        _exit(_as(_createOwn(iterable, [start]), _result));
+        _exit(_as(_createOwn('GeneratedIterable', element, [start]), _result));
       case .start:
         final values = _begin(types, calls);
         final arguments = values.sublist(0, values.length - 1);
@@ -148,7 +149,7 @@ extension on _Builder {
     final target = objects.ownFunction(name, types);
     return _staticCall(target, [
       for (final (i, p) in target.element.formalParameters.indexed)
-        _parameter(target.typeOf(p), arguments[i]),
+        _passedAs(target.typeOf(p), arguments[i]),
     ]);
   }
 
@@ -184,14 +185,12 @@ extension on _Builder {
       _isEntry ? _finishVoid() : _exit(_as(future, _result));
       return _finish(id);
     }
+    _last = types.last.lanes.length;
     final result = _declared(_futureType) ?? (throw const _OutsideSlice());
     final future = objects.own('_Future', [_futureType]);
     _future = _parameters(types, result).last.as(future.kind);
     _body(body);
-    return _finish(
-      id,
-      signature: .lanes([for (final t in types) ...t.lanes], const [.pointer]),
-    );
+    return _finish(id, results: const [.pointer]);
   }
 
   /// [Await](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16875-L16899)
@@ -201,10 +200,7 @@ extension on _Builder {
   /// Waits for [value], where the result has the type [type].
   _Typed _waitFor(_Typed value, DartType type) {
     type = scope.resolve(type);
-    final isFuture = _assignable(
-      library.typeProvider.futureType(type),
-      value.kind,
-    );
+    final isFuture = _proves(value, library.typeProvider.futureType(type));
     final source = _callOwn(
       isFuture ? '_awaitedFuture' : '_awaited',
       [type],

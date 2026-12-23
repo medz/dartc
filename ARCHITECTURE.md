@@ -403,10 +403,17 @@ value from `f()`. The optimizer substitutes that field value for the projection.
 With optimization disabled, lowering copies the selected field. Neither mode
 allocates the record. [Record evaluation and field getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.0/records/feature-specification.md#L657-L680)
 
-A function or class is built once for each choice of the
-[types](pub/dartc_frontend/lib/src/routines.dart) that its type parameters
-stand for, so a `Box<int>` holds a raw word. The tag of an object tells its
-class and those types, which take no room in it. A
+A function or class is built once for each
+[representation](pub/dartc_frontend/lib/src/shapes.dart) of its type arguments.
+A `Box<int>` holds a raw word, and all types whose values are references share
+one body and one class. So a function that calls itself at ever larger types is
+finite. Where reachable code asks what such a type is, the
+[objects](pub/dartc_frontend/lib/src/reified.dart) hold it and calls pass it as
+a word more. A program that never asks has none of these words. The word is the
+address of a type, and equal types have the same address where the compiler
+knows them. A test compares the addresses before it calls the
+[subtype relation](pub/dartc_libraries/lib/core/type.dart), and tests only what
+the static type leaves open. A
 [constructor](pub/dartc_frontend/lib/src/constructors.dart) evaluates every
 initializer, of its superclasses too, before it makes the object. A collection
 never sees part of one, and storing the fields needs no barrier. Then the
@@ -428,7 +435,8 @@ it was. A receiver of any kind takes such a
 kind what code that knows it does. What a class has no code for goes to its
 `noSuchMethod` with the selector, the argument names and the values. A
 [type as a value](pub/dartc_frontend/lib/src/runtime_types.dart) is a
-constant, one for each normal form.
+constant, one for each normal form, or is made from the words that stand for its
+type variables.
 [Native dispatch and C callers](https://github.com/medz/dartc/pull/331)
 
 A [function](pub/dartc_frontend/lib/src/function_values.dart) as a value is

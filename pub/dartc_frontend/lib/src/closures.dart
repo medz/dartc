@@ -36,9 +36,20 @@ Element _rootOf(Element e) =>
 final class _Target(
   final _Routine routine,
   final _Kind? bound,
-  final int tag, {
+  final int tag,
+  @override final int size,
+  final InstanceEdges edges,
+  final int borrowed, {
+
+  /// The type of its objects, whose type arguments can be open.
   required final DartType type,
-}) {
+}) extends _Reified {
+  @override
+  List<DartType> get arguments => routine.types;
+
+  @override
+  List<TypeParameterElement> get parameters => routine.parameters;
+
   ExecutableElement get element => routine.element;
 
   /// Two closurizations of a method are equal if the receivers are the same
@@ -124,7 +135,7 @@ final class _Closures(final LibraryMir sources) {
 
   late final _within = _Within(
     opened,
-    (t, type) => t.element.library.typeSystem.isSubtypeOf(t.type, type),
+    (t, type) => sources._canBe(t.type, type),
     (t) => t.tag,
   );
 
@@ -157,7 +168,8 @@ final class _Closures(final LibraryMir sources) {
 
   /// What the object of the local function [routine] holds, by its element.
   /// The receiver goes by the class around it.
-  List<_Capture> captures(_Routine routine) => _captures[routine] ??= () {
+  List<_Capture> captures(_Routine of) => _captures[of] ??= () {
+    final routine = of.canonical;
     final local = routine.element as LocalFunctionElement;
     final result = <_Capture>[];
     var slot = 0;
@@ -172,7 +184,7 @@ final class _Closures(final LibraryMir sources) {
   _Kind _heldKind(_Routine routine, Element e) {
     switch (e) {
       case final LocalFunctionElement f:
-        return _Functions([local(f, routine)]);
+        return _Functions([target(local(f, routine))]);
       case final VariableElement v:
         final type = routine.resolve(v.type);
         final kind = sources._heldKind(type, late: v.isLate);
@@ -187,34 +199,39 @@ final class _Closures(final LibraryMir sources) {
   }
 
   /// The local function [f] of [outer].
-  _Target local(LocalFunctionElement f, _Scope outer) {
+  _Routine local(LocalFunctionElement f, _Scope outer) {
     final count = _Routine._parametersOf(f).length - f.typeParameters.length;
     final nth = outer is _Routine ? outer.nth : 0;
-    return target(_Routine(f, outer.types.sublist(0, count), nth: nth));
+    return _Routine(f, outer.types.sublist(0, count), nth: nth);
   }
 
   _Target target(_Routine routine, [_Kind? bound]) =>
-      _targets[(routine, bound?.key)] ??= _Target(
-        routine,
-        bound,
-        sources._traced(
-          (
-            strong: bound != null
-                ? _tracedLanes(bound, 0)
-                : [
-                    if (routine.element is LocalFunctionElement)
-                      for (final c in captures(routine))
-                        ..._tracedLanes(c.kind, c.slot),
-                  ],
-            weak: null,
-          ),
-          borrowed: routine.element is LocalFunctionElement && bound == null
-              ? captures(routine)
-                    .fold(0, (bits, c) => bits | _borrowedLanes(c.kind, c.slot))
-              : 0,
-        ),
-        type: _typeOf(routine),
-      );
+      _targets[(routine, bound?.key)] ??= () {
+        final held = bound != null
+            ? [(kind: bound, slot: 0)]
+            : [
+                if (routine.element is LocalFunctionElement)
+                  for (final c in captures(routine))
+                    (kind: c.kind, slot: c.slot),
+              ];
+        final InstanceEdges edges = (
+          strong: [for (final c in held) ..._tracedLanes(c.kind, c.slot)],
+          weak: null,
+        );
+        final borrowed = held.fold(
+          0,
+          (bits, c) => bits | _borrowedLanes(c.kind, c.slot),
+        );
+        return _Target(
+          routine.canonical,
+          bound,
+          sources._traced(edges, borrowed: borrowed),
+          held.fold(0, (n, c) => n + c.kind.lanes.length),
+          edges,
+          borrowed,
+          type: _typeOf(routine.canonical),
+        );
+      }();
 
   /// The type of a function object made from [routine].
   DartType _typeOf(_Routine routine) {

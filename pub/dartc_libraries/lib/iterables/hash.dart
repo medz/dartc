@@ -1,31 +1,31 @@
 part of 'iterables.dart';
 
 /// How a hash table compares its keys.
-abstract interface class Keying<K>() {
-  int hash(K key);
-  bool isSame(K stored, K key);
+abstract interface class Keying() {
+  int hash(Object? key);
+  bool isSame(Object? stored, Object? key);
 
-  /// Whether a key that may not be a [K] can be in the table at all.
+  /// Whether a key of any type can be in the table at all.
   bool accepts(Object? key);
 }
 
 /// By `==` and `hashCode` of the keys.
-final class const EqualKeys<K>() implements Keying<K> {
+final class const EqualKeys() implements Keying {
   @override
-  int hash(K key) => key.hashCode;
+  int hash(Object? key) => key.hashCode;
   @override
-  bool isSame(K stored, K key) => stored == key;
+  bool isSame(Object? stored, Object? key) => stored == key;
   @override
   bool accepts(Object? key) => true;
 }
 
-final class const IdenticalKeys<K>() implements Keying<K> {
+final class const IdenticalKeys() implements Keying {
   @override
-  int hash(K key) => identityHashCode(key);
+  int hash(Object? key) => identityHashCode(key);
   @override
-  bool isSame(K stored, K key) => identical(stored, key);
+  bool isSame(Object? stored, Object? key) => identical(stored, key);
   @override
-  bool accepts(Object? key) => key is K;
+  bool accepts(Object? key) => true;
 }
 
 /// By the functions of a program, each of which has a default.
@@ -33,22 +33,23 @@ final class CustomKeys<K>(
   final bool Function(K a, K b)? _equals,
   final int Function(K key)? _hashCode,
   final bool Function(Object? key)? _isValidKey,
-) implements Keying<K> {
-  static Keying<K> choose<K>(
+) implements Keying {
+  static Keying choose<K>(
     bool Function(K a, K b)? equals,
     int Function(K key)? hashCode,
     bool Function(Object? key)? isValidKey,
   ) => switch ((equals, hashCode, isValidKey)) {
-    (null, null, null) => EqualKeys<K>(),
-    (identical, identityHashCode, null) => IdenticalKeys<K>(),
+    (null, null, null) => EqualKeys(),
+    (identical, identityHashCode, null) => IdenticalKeys(),
     _ => CustomKeys<K>(equals, hashCode, isValidKey),
   };
 
   @override
-  int hash(K key) => _hashCode == null ? key.hashCode : _hashCode(key);
+  int hash(Object? key) =>
+      _hashCode == null ? key.hashCode : _hashCode(key as K);
   @override
-  bool isSame(K stored, K key) =>
-      _equals == null ? stored == key : _equals(stored, key);
+  bool isSame(Object? stored, Object? key) =>
+      _equals == null ? stored == key : _equals(stored as K, key as K);
   @override
   bool accepts(Object? key) =>
       key is K && (_isValidKey == null || _isValidKey(key));
@@ -72,7 +73,7 @@ const _nowhere = (cell: -1, index: -1);
 /// first cell, and the next cells follow.
 ///
 /// The index of a removed key stays unused until the table is rebuilt.
-abstract base class HashTable<K>(final Keying<K> keying) {
+abstract base class HashTable<K>(final Keying keying) {
   Bytes _cells = _noCells;
 
   /// `64 - b`. A shift by `_shift & 63` needs no test of its count.
@@ -136,7 +137,7 @@ abstract base class HashTable<K>(final Keying<K> keying) {
 
   /// As [_find] for a key that is not a [K] but may equal one, as 1.0 does.
   _Place _findOther(Object? key) {
-    if (keying is! EqualKeys<K>) return _nowhere;
+    if (keying is! EqualKeys) return _nowhere;
     final hash = _spread(key.hashCode);
     final cells = _cells, keys = _keys, changes = _changes;
     final last = cells.length - 4, mask = last >>> 2;

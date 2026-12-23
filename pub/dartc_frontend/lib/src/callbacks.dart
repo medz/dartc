@@ -141,6 +141,7 @@ extension on _Builder {
     };
     if (target == null ||
         target.bound != null ||
+        target.isShared ||
         target.element is LocalFunctionElement &&
             closures.captures(target.routine).isNotEmpty) {
       return null;
@@ -152,7 +153,7 @@ extension on _Builder {
       emit: (f, type, words) => f._answer(
         type,
         words,
-        () => f._functionObject(target, const []),
+        () => f._functionObject(target, target.arguments, const []),
         () => f._literal(failure),
       ),
     );
@@ -251,9 +252,14 @@ extension on _Builder {
       isolate: isolate,
       forThreads: forThreads,
       emit: (f, type, words) {
-        final result = f._callFunction(f._functionObject(target, const []), [
-          for (final word in words) (name: null, value: f._integer(word.word)),
-        ], f.library.typeProvider.intType);
+        final result = f._callFunction(
+          f._functionObject(target, target.arguments, const []),
+          [
+            for (final word in words)
+              (name: null, value: f._integer(word.word)),
+          ],
+          f.library.typeProvider.intType,
+        );
         f._end(.of(f._result, result.word));
       },
     );

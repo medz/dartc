@@ -356,7 +356,9 @@ external int callFunction(
 
 /// The address of a function of C with the native type [T] that calls the
 /// static [function] with the words that it gets. That must not touch an object
-/// or a variable, since the thread can be one that no isolate knows.
+/// or a variable, since the thread can be one that no isolate knows. Of C it
+/// must call only leaf functions, since the others note where the isolate left
+/// the program.
 external int codeForThreads<T extends Function>(Function function);
 
 /// The address of the code that `Trampoline` copies.

@@ -87,8 +87,8 @@ extension on _Builder {
     return _selectByTag(
       [for (final t in targets) (t.tag, t)],
       () => _define(ClassTag(function)),
-      (t, _, _) {
-        final code = _dynamicTarget(t.routine, const []);
+      (t, _, _) => _viewing(t, function, () {
+        final code = _dynamicTarget(_routineOf(t), const []);
         final args = _collected(
           code.element.formalParameters,
           (positional, count),
@@ -96,10 +96,17 @@ extension on _Builder {
         );
         final self = _boundIn(function, t);
         return _as(
-          _enterFunction(code, self, args, dynamicCall: true, isOpen: true),
+          _enterFunction(
+            code,
+            self,
+            args,
+            dynamicCall: true,
+            checks: true,
+            isOpen: true,
+          ),
           _Value.managed,
         );
-      },
+      }),
     );
   }
 

@@ -51,7 +51,7 @@ extension on _Builder {
     final type = owner is ExtensionElement
         ? owner.extendedType
         : owner.thisType;
-    return sources._declared(method.resolve(type)) ??
+    return sources._declared(method.canonical.resolve(type)) ??
         (throw const _OutsideSlice());
   }
 

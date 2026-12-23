@@ -80,7 +80,21 @@ Iterable<int> nested(int n) sync* {
   }
 }
 
+/// A word that a trip leaves as it is stays what earlier trips made it.
+int lowered(List<int> units, int before) {
+  var changed = before;
+  for (var i = 0; i < units.length; i++) {
+    final unit = units[i], isLetter = unit >= 65 && unit < 91;
+    if (isLetter) changed = i;
+    units[i] = isLetter ? unit ^ 32 : unit;
+  }
+  return changed;
+}
+
 void main(List<String> arguments) {
+  final units = [65, 97, 90, 91, 64];
+  print((lowered(units, 8), lowered(units, 9), units));
+  print('ABCDEFGHijk'.toLowerCase());
   final spaces = 1 + arguments.length;
   final text = [...'a bc'.codeUnits, ...List.filled(spaces, 32), 100, 32, 101];
   print(words(text));

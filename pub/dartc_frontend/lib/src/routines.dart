@@ -7,14 +7,21 @@ sealed class _Scope(
   final List<DartType> types,
   final LibraryElement library,
 ) {
-  /// The run-time type that [type] stands for here. A narrowed type parameter gives the narrower type.
-  DartType resolve(DartType type) {
+  /// The run-time type that [type] stands for here. A narrowed type parameter
+  /// gives the narrower type.
+  DartType resolve(DartType type) => _resolved(type, types);
+
+  /// As [resolve] for all types that have the same code as these.
+  DartType resolveShared(DartType type) =>
+      _resolved(type, _ownTypes(parameters, types));
+
+  DartType _resolved(DartType type, List<DartType> types) {
     final own = types.isEmpty
         ? type
         : substitute(type, parameters.sublist(0, types.length), types);
     final result = normalize(own, library.typeSystem);
     if (narrowed(type) case final bound?) {
-      final other = resolve(bound);
+      final other = _resolved(bound, types);
       if (!library.typeSystem.isSubtypeOf(result, other)) return other;
     }
     return result;
@@ -42,6 +49,9 @@ final class _ClassScope(InterfaceType type) extends _Scope {
 ///
 /// A constructor without types is a generic function of them, or of the type
 /// parameters of the [alias] that named the class in another way.
+///
+/// Its code depends on the [shape] of the types alone, and so do its name and
+/// what is equal to it.
 /// [Tearing off constructors from type aliases](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.15/constructor-tearoffs/feature-specification.md#L98-L229)
 final class _Routine(
   final ExecutableElement element,
@@ -66,6 +76,17 @@ final class _Routine(
     FieldElement(:final isStatic) => isStatic,
     _ => true,
   };
+
+  late final List<DartType> shape = _shapes(parameters, types);
+
+  /// This as its shared code sees it.
+  late final _Routine canonical = shape.contains(someType)
+      ? of(_ownTypes(parameters, types))
+      : this;
+
+  /// The same code for other [types] of the same shape.
+  _Routine of(List<DartType> types) =>
+      _Routine(element, types, isBody: isBody, alias: alias, nth: nth);
 
   /// The type parameters that nothing stands for yet.
   List<TypeParameterElement> get ownParameters =>
@@ -110,7 +131,7 @@ final class _Routine(
 
   Declaration get declaration {
     final id = declarationOf(element);
-    final arguments = types.isEmpty ? '' : '[${types.map(_typeKey).join(',')}]';
+    final arguments = shape.isEmpty ? '' : '[${shape.map(_typeKey).join(',')}]';
     final time = nth == 0 ? '' : '.$nth';
     return arguments.isEmpty && time.isEmpty && !isBody
         ? id
@@ -127,11 +148,11 @@ final class _Routine(
       other.isBody == isBody &&
       other.alias == alias &&
       other.nth == nth &&
-      other.types.length == types.length &&
-      other.types.indexed.every((t) => t.$2 == types[t.$1]);
+      other.shape.length == shape.length &&
+      other.shape.indexed.every((t) => t.$2 == shape[t.$1]);
 
   @override
-  int get hashCode => Object.hash(element, isBody, Object.hashAll(types));
+  int get hashCode => Object.hash(element, isBody, Object.hashAll(shape));
 }
 
 /// A name that no other type has, whichever library declares its parts. The
@@ -179,7 +200,8 @@ String _functionKey(FunctionType type, List<TypeParameterElement> outer) {
 /// Whether [type] names a type parameter that no function type in it binds.
 bool _isOpen(DartType type, [Set<TypeParameterElement> bound = const {}]) =>
     switch (type) {
-      TypeParameterType(:final element) => !bound.contains(element),
+      TypeParameterType(:final element) =>
+        element != someType.element && !bound.contains(element),
       InterfaceType(:final typeArguments) => typeArguments.any(
         (t) => _isOpen(t, bound),
       ),
@@ -199,42 +221,3 @@ bool _isOpen(DartType type, [Set<TypeParameterElement> bound = const {}]) =>
         }(),
       _ => false,
     };
-
-/// How many parts [type] has.
-int _typeSize(DartType type) =>
-    1 + _typeParts(type).fold(0, (n, t) => n + _typeSize(t));
-
-List<DartType> _typeParts(DartType type) => switch (type) {
-  InterfaceType(:final typeArguments) => typeArguments,
-  RecordType(:final positionalFields, :final namedFields) => [
-    for (final f in [...positionalFields, ...namedFields]) f.type,
-  ],
-  FunctionType(:final formalParameters, :final returnType) => [
-    returnType,
-    for (final p in formalParameters) p.type,
-  ],
-  _ => const [],
-};
-
-/// Whether [small] is what is left of [large] without some of its parts. Of
-/// infinitely many types over finitely many classes, one always is what is
-/// left of a later one, by Kruskal's theorem.
-bool _embeds(DartType small, DartType large) {
-  final parts = _typeParts(large);
-  if (parts.any((p) => _embeds(small, p))) return true;
-  final head = switch ((small, large)) {
-    (InterfaceType(element: final a), InterfaceType(element: final b)) =>
-      a == b,
-    (RecordType(), RecordType()) || (FunctionType(), FunctionType()) => true,
-    _ => small == large,
-  };
-  if (!head) return false;
-  var at = 0;
-  for (final part in _typeParts(small)) {
-    while (at < parts.length && !_embeds(part, parts[at])) {
-      at++;
-    }
-    if (at++ >= parts.length) return false;
-  }
-  return true;
-}

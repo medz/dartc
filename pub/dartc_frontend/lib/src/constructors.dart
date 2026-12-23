@@ -45,8 +45,8 @@ extension on _Builder {
       return _newMemory(type, c.name, args);
     }
     if (c.isExternal && _Observer.of(c.enclosingElement) != null) {
-      final cls = objects.at(scope.resolve(node.staticType!) as InterfaceType);
-      return _observe(cls, [for (final a in _arguments(list)) a.value]);
+      final type = scope.resolve(node.staticType!) as InterfaceType;
+      return _observe(type, [for (final a in _arguments(list)) a.value]);
     }
     final target = _Routine(c, [
       for (final t in (node.staticType as InterfaceType).typeArguments)
@@ -111,7 +111,7 @@ extension on _Builder {
     _within(target, () => _initializeWith(target, args, parts));
     final object = cls == null
         ? parts.fields.values.single
-        : _newObject(cls, parts.fields);
+        : _newObject(cls, parts.fields, (type as InterfaceType).typeArguments);
     for (final body in parts.bodies) {
       body(object);
     }
@@ -124,12 +124,7 @@ extension on _Builder {
     final kind = _declared(target.returnType);
     if (kind == null) throw const _OutsideSlice();
     return {
-      (field: owner.representation, nth: 0): (
-        slot: 0,
-        kind: kind,
-        type: target.returnType,
-        size: 0,
-      ),
+      (field: owner.representation, nth: 0): (slot: 0, kind: kind, size: 0),
     };
   }
 
@@ -231,13 +226,15 @@ extension on _Builder {
     _Construction parts,
   ) {
     if (type.mixins.isNotEmpty) {
-      final layers = objects.at(type).layers;
+      final cls = objects.at(type), layers = cls.layers;
       for (final (type: mixin, :nth) in layers.sublist(
         1,
         type.mixins.length + 1,
       )) {
         _within(
-          _ClassScope(mixin),
+          _ClassScope(
+            _withArguments(mixin, cls._given(mixin, type.typeArguments)),
+          ),
           () => _initializeFields(mixin.element, nth, parts),
         );
       }
@@ -269,7 +266,7 @@ extension on _Builder {
   }
 
   void _assignField(_Construction parts, _FieldOf field, Expression value) =>
-      _setField(parts, field, _evaluated(value, parts.places[field]!.type));
+      _setField(parts, field, _evaluated(value, field.field.type));
 
   void _setField(_Construction parts, _FieldOf field, _Typed value) =>
       parts.fields[field] = _as(value, parts.places[field]!.kind);
@@ -277,24 +274,33 @@ extension on _Builder {
   /// A [field] that a constructor names, which no mixin has.
   _FieldOf _own(FieldElement field) => (field: field.baseElement, nth: 0);
 
-  ValueId _allocate(_Class cls) {
-    final edges = sources.layouts[cls.tag] = cls.edges;
-    sources._borrowed[cls.tag] = cls.borrowed;
+  /// A fresh object of [cls] with the type arguments [types], if it does not
+  /// have those of its class.
+  ValueId _allocate(_Class cls, [List<DartType>? types]) {
+    final words = _heldTypes(cls, types ?? cls.arguments);
     objects.created.add(cls);
-    return _define(
+    sources._layOut(cls);
+    final (:strong, :weak) = sources.layouts[cls.tag]!;
+    final object = _define(
       NewInstance(
         cls.tag,
-        cls.size,
-        storage: edges.strong.isEmpty && edges.weak == null
-            ? .unlessEscaping
-            : .heap,
+        cls.size + words.length,
+        storage: strong.isEmpty && weak == null ? .unlessEscaping : .heap,
       ),
     );
+    for (final (i, word) in words.indexed) {
+      _define(WriteField(object, cls.size + i, word, reference: true));
+    }
+    return object;
   }
 
-  /// A fresh object with [values], and null in its other fields.
-  _Typed _newObject(_Class cls, Map<_FieldOf, _Typed> values) {
-    final object = _allocate(cls);
+  /// An object of [_allocate] with [values], and null in its other fields.
+  _Typed _newObject(
+    _Class cls,
+    Map<_FieldOf, _Typed> values, [
+    List<DartType>? types,
+  ]) {
+    final object = _allocate(cls, types);
     for (final MapEntry(key: field, value: place) in cls.fields.entries) {
       if (values[field] case final value?) {
         _writeField(object, place, value);
@@ -302,7 +308,37 @@ extension on _Builder {
         _writeField(object, place, _zero(place.kind));
       }
     }
-    return .of(cls.kind, object);
+    final type = _withArguments(cls.type, types ?? cls.arguments);
+    return _Typed(cls.kind, [object], type, type);
+  }
+
+  // The size lets another field of the same object be read before a test
+  // selects it.
+  _Typed _readField(ValueId receiver, _Field field) => _Typed(field.kind, [
+    for (final (i, lane) in field.kind.lanes.indexed)
+      _define(
+        ReadField(
+          receiver,
+          field.slot + i,
+          reference: lane.traced,
+          size: field.size,
+        ),
+      ),
+  ]);
+
+  void _writeField(ValueId receiver, _Field field, _Typed value) {
+    final words = _as(value, field.kind).lanes;
+    for (final (i, lane) in field.kind.lanes.indexed) {
+      _define(
+        WriteField(
+          receiver,
+          field.slot + i,
+          words[i],
+          reference: lane.traced,
+          size: field.size,
+        ),
+      );
+    }
   }
 }
 

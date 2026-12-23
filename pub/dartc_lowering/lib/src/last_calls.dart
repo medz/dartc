@@ -22,8 +22,13 @@ List<BasicBlock<WordOp>> _lastCalls(List<BasicBlock<WordOp>> blocks) {
       for (final (v, op) in b.definitions)
         if (op is ResultLane) v,
     ];
-    if (end == null || !sameValues(end.inputs.toList(), results)) return blocks;
-    found |= !identical(ends[b.id] = end, b.end);
+    final returned = end?.inputs.toList();
+    if (returned == null ||
+        returned.length > results.length ||
+        !sameValues(returned, results)) {
+      return blocks;
+    }
+    found |= !identical(ends[b.id] = end!, b.end);
   }
   if (!found) return blocks;
   final next = [for (final b in blocks) b.changed(end: ends[b.id])];

@@ -70,8 +70,13 @@ extension on _Builder {
     message,
     args,
     _declared(result),
-    (f, single, args) =>
-        f._send(single, message, args, result, held: _declared(result)),
+    (f, single, args, message) => f._send(
+      single,
+      message,
+      args,
+      f.library.typeProvider.voidType,
+      held: _declared(result),
+    ),
     admits: (c) => c.member(message) != null,
   );
 
@@ -80,25 +85,32 @@ extension on _Builder {
     _Message message,
     List<_Argument> args,
     _Kind? result,
-    _Typed Function(_Builder f, _Typed single, List<_Argument> args) each, {
+    _Typed Function(
+      _Builder f,
+      _Typed single,
+      List<_Argument> args,
+      _Message message,
+    )
+    each, {
     bool Function(_Class type)? admits,
   }) {
     if (result == null) {
       throw const _OutsideSlice();
     }
     final way = admits == null ? 'dynamic' : result.key;
-    return _defer(
-      (
+    return _deferFor(
+      message.types,
+      (types) => (
         library: 'dartc:members',
-        name: 'any.$way ${_messageKey(message, args)}',
+        name: 'any.$way ${_messageKey(_with(message, types), args)}',
       ),
       [_toGeneral(receiver), for (final a in args) a.value],
       result,
-      (f, words) {
-        final given = _passed(args, words);
+      (f, words, types) {
+        final given = _passed(args, words), own = _with(message, types);
         f._perFamily(
           words.first.word,
-          (single) => f._as(each(f, single, given), result),
+          (single) => f._as(each(f, single, given, own), result),
           admits: admits,
         );
         return null;
@@ -123,14 +135,14 @@ extension on _Builder {
       return _dynamicObject(classes, receiver, message, args);
     }
     if (_coreType(kind) case final core?) {
-      return _dynamicMember(objects.core(core), receiver, message, args);
+      return _dynamicMember([objects.core(core)], receiver, message, args);
     }
     return _amongFamilies(
       receiver,
       message,
       args,
       _Value.managed,
-      (f, single, args) => f._dynamicSend(single, message, args),
+      (f, single, args, message) => f._dynamicSend(single, message, args),
     );
   }
 
@@ -138,7 +150,8 @@ extension on _Builder {
   /// never let a hidden value out, so a member that takes or gives one is not
   /// there.
   _Member? _openMember(_Class c, _Message message) {
-    final member = c.member(message), element = member?.routine.element;
+    final member = c.member(message, own: sources._argumentsOf(c)),
+        element = member?.routine.element;
     final types = [
       ?element?.returnType,
       for (final p in element?.formalParameters ?? const []) p.type,
@@ -154,7 +167,7 @@ extension on _Builder {
     _Message message,
     List<_Argument> args,
   ) {
-    final (:access, :name, library: _, types: _) = message;
+    final (:access, :name, library: _, types: _, isOwn: _) = message;
     (_Member?, _Member?, _Member?, _Routine?) answer(_Class c) => (
       _openMember(c, message),
       access == .setter ? null : _openMember(c, _message(.getter, name)),
@@ -167,36 +180,50 @@ extension on _Builder {
       (answer, from, to) {
         final own = classes.sublist(from, to);
         final self = receiver.as(_Instances(own));
-        return _dynamicMember(own.first, self, message, args);
+        return _dynamicMember(own, self, message, args);
       },
     );
   }
 
-  /// Calls what [c] has for [message]. Every class that [receiver] can have
-  /// answers in the same way.
+  /// Calls what [classes] have for [message]. Every class that [receiver] can
+  /// have answers in the same way.
   _Typed _dynamicMember(
-    _Class c,
+    List<_Class> classes,
     _Typed receiver,
     _Message message,
     List<_Argument> args,
   ) {
-    final (:access, :name, library: _, :types) = message;
-    final found = switch (_openMember(c, message)) {
+    final (:access, :name, library: _, :types, isOwn: _) = message;
+    final c = classes.first;
+    _Member? found(_Class c) => switch (_openMember(c, message)) {
       final generic? when types.isEmpty => _bounded(generic),
       final other => other,
     };
-    if (found != null) {
-      if (access == .getter) return _dynamicRead(found, receiver);
-      if (access == .setter) {
-        return _access(found, receiver, args, dynamicCall: true);
-      }
-      if (_applies(found.routine, args)) {
-        _bounding(found.routine);
-        return _dynamicCall(found, receiver, args);
+    if (found(c) case final member?) {
+      if (access != .method && access != .call ||
+          _applies(member.routine, args)) {
+        return _among(classes, (c) => found(c)!, receiver, (member) {
+          if (access == .getter) return _dynamicRead(member, receiver);
+          if (access == .setter) {
+            return _access(member, receiver, args, dynamicCall: true);
+          }
+          _bounding(member.routine);
+          return _dynamicCall(member, receiver, args);
+        });
       }
     } else if (access == .method) {
-      if (_openMember(c, _message(.getter, name)) case final getter?) {
-        return _callValue(_dynamicRead(getter, receiver), args, types);
+      final read = _message(.getter, name);
+      if (_openMember(c, read) != null) {
+        return _callValue(
+          _among(
+            classes,
+            (c) => _openMember(c, read)!,
+            receiver,
+            (getter) => _dynamicRead(getter, receiver),
+          ),
+          args,
+          types,
+        );
       }
     } else if (access == .getter &&
         _openMember(c, _message(.method, name)) != null) {

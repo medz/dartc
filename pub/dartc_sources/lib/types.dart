@@ -17,7 +17,13 @@ import 'package:analyzer/src/dart/element/element.dart'
 import 'package:analyzer/src/dart/element/extensions.dart'
     show FormalParameterElementMixinExtension;
 import 'package:analyzer/src/dart/element/type.dart'
-    show FunctionTypeImpl, TypeImpl, TypeParameterTypeImpl;
+    show
+        FunctionTypeImpl,
+        RecordTypeImpl,
+        RecordTypeNamedFieldImpl,
+        RecordTypePositionalFieldImpl,
+        TypeImpl,
+        TypeParameterTypeImpl;
 import 'package:analyzer/src/dart/element/type_algebra.dart' show Substitution;
 import 'package:analyzer/src/dart/element/type_system.dart' show TypeSystemImpl;
 import 'package:analyzer/src/dart/resolver/applicable_extensions.dart'
@@ -31,6 +37,46 @@ DartType substitute(
   List<TypeParameterElement> parameters,
   List<DartType> arguments,
 ) => Substitution.fromPairs2(parameters, arguments).substituteType(type);
+
+/// A type parameter that no source declares.
+TypeParameterElement freshVariable(String name) =>
+    TypeParameterElementImpl.synthetic(name: name);
+
+/// Lets [variable], which is fresh, extend [bound].
+void setBound(TypeParameterElement variable, DartType bound) =>
+    (variable as TypeParameterElementImpl).bound = bound as TypeImpl;
+
+/// A type that is a subtype of nothing but `Object?` and itself, which no
+/// program can name.
+final DartType someType = TypeParameterTypeImpl(
+  element: TypeParameterElementImpl.synthetic(name: '_'),
+  nullabilitySuffix: .none,
+);
+
+/// The type parameters that [type] names, in the order of their first use.
+Set<TypeParameterElement> variablesOf(DartType type, TypeSystem system) => {
+  ...?(system as TypeSystemImpl).getFreeParameters(type as TypeImpl),
+};
+
+/// The least type without [variables] that every instance of [type] has.
+DartType closureOf(
+  DartType type,
+  Iterable<TypeParameterElement> variables,
+  TypeSystem system,
+) => (system as TypeSystemImpl).greatestClosure(
+  type as TypeImpl,
+  variables.toList().cast(),
+);
+
+/// The greatest type without [variables] that has every instance of [type].
+DartType leastOf(
+  DartType type,
+  Iterable<TypeParameterElement> variables,
+  TypeSystem system,
+) => (system as TypeSystemImpl).leastClosure(
+  type as TypeImpl,
+  variables.toList().cast(),
+);
 
 /// What a test narrowed a variable of the type parameter [type] to.
 DartType? narrowed(DartType type) =>
@@ -50,6 +96,20 @@ List<DartType> boundsOf(
 ) => (system as TypeSystemImpl).instantiateTypeFormalsToBounds(
   parameters.cast(),
 );
+
+/// The record type with fields of the types [positional] and [named].
+RecordType recordType(List<DartType> positional, Map<String, DartType> named) =>
+    RecordTypeImpl(
+      positionalFields: [
+        for (final t in positional)
+          RecordTypePositionalFieldImpl(type: t as TypeImpl),
+      ],
+      namedFields: [
+        for (final MapEntry(:key, :value) in named.entries)
+          RecordTypeNamedFieldImpl(name: key, type: value as TypeImpl),
+      ],
+      nullabilitySuffix: .none,
+    );
 
 /// The type of a function that takes values of the types [parameters] and
 /// gives a [result].
@@ -74,7 +134,7 @@ FunctionType functionType(DartType result, List<DartType> parameters) =>
 FunctionType closurizedType(MethodElement method, DartType object) {
   final type = method.type as FunctionTypeImpl;
   final covariant = [
-    for (final (i, _) in type.formalParameters.indexed) _isCovariant(method, i),
+    for (final (i, _) in type.formalParameters.indexed) isCovariant(method, i),
   ];
   if (!covariant.contains(true)) return type;
   return FunctionTypeImpl(
@@ -131,11 +191,12 @@ LibraryElement? privacyOf(DartObject symbol) =>
 /// Whether the parameter at [index] is covariant by declaration or by class,
 /// here or in a class that [method] overrides one of.
 /// [Covariant parameters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2573-L2623)
-bool _isCovariant(MethodElement method, int index) {
+bool isCovariant(ExecutableElement method, int index) {
   final parameter = method.formalParameters[index];
   final owner = method.enclosingElement;
   if (parameter.isCovariant) return true;
-  if (owner is! InterfaceElement) return false;
+  if (method.isStatic || owner is! InterfaceElement) return false;
+  if (owner is ExtensionTypeElement) return false;
   bool byClass(InterfaceElement owner, DartType type) =>
       owner.typeParameters.any((x) {
         final v = (x as TypeParameterElementImpl).computeVarianceInType(type);
@@ -143,7 +204,9 @@ bool _isCovariant(MethodElement method, int index) {
       });
   if (byClass(owner, parameter.type)) return true;
   for (final t in owner.allSupertypes) {
-    final overridden = t.element.getMethod(method.name!);
+    final overridden = method is SetterElement
+        ? t.element.getSetter(method.name!)
+        : t.element.getMethod(method.name!);
     if (overridden == null) continue;
     final p = parameter.isNamed
         ? overridden.formalParameters

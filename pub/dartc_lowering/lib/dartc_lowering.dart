@@ -153,6 +153,7 @@ final class _Lowering(
   /// it dominates.
   final _stringViews = <ValueId, ({BlockId block, ValueId wide})>{};
   late final _addressed = _arraysToAddress(function);
+  late final _ownIndices = _findOwnIndices();
   late final _lastFields = _lastReads(function);
   late List<(ValueId, WordOp)> _definitions;
   ValueId? _bindingBase, _heapBase;

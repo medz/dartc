@@ -90,19 +90,18 @@ extension on _Builder {
       .value;
 
   _Typed _readForeign(_Typed object, String name) {
-    final type = (object.kind as _Instances).bounds.first;
+    final type = sources._boundsOf(object.kind as _Instances).first;
     return _readField(object.word, _foreignField(objects.at(type), name));
   }
 
   /// A new object of the library class of [type].
   _Typed _newForeign(DartType type, Map<String, _Typed> values) {
-    final cls = objects.at(
-      library.typeSystem.promoteToNonNull(type) as InterfaceType,
-    );
+    final own = library.typeSystem.promoteToNonNull(type) as InterfaceType;
+    final cls = objects.at(own);
     return _newObject(cls, {
       for (final f in cls.fields.keys)
         if (_isForeign(f.field)) f: ?values[f.field.name],
-    });
+    }, own.typeArguments);
   }
 
   _Typed _pointerTo(DartType type, ValueId address) =>
@@ -400,6 +399,7 @@ extension on _Builder {
       ]),
       '_function' => _functionObject(
         closures.target(_Routine(target, types), _Value.integer),
+        types,
         [_as(args.first, _Value.integer)],
       ),
       _ => throw const _OutsideSlice(),
@@ -426,7 +426,7 @@ extension on _Builder {
   /// Keeps the memory of [object], whose address the program takes, until the
   /// current call returns.
   void _lend(_Typed object) {
-    final bounds = (object.kind as _Instances).bounds;
+    final bounds = sources._boundsOf(object.kind as _Instances);
     final type = bounds.first.element;
     _lenders.add(
       _isCompound(type) || type.name == 'Array'

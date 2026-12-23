@@ -6,50 +6,311 @@ abstract interface class Type {
   String toString();
 }
 
-/// A type at run time. The compiler makes one object for each type but those
-/// of records, so equal types are identical.
-final class _RuntimeType implements Type {
+/// Lists of one class need no dispatch.
+typedef _Types = _UnmodifiableList<_RuntimeType>;
+
+/// What a type is besides its arguments. The compiler makes one form for each
+/// declaration and for each shape of functions and records.
+final class _TypeForm {
+  final _TypeSort _sort;
   final int _hash;
+
+  /// The name of a class, or those of the last fields or parameters.
+  final String _name;
+  final _UnmodifiableList<String> _names;
+
+  /// How many fields or parameters come before the ones with [_names], and how
+  /// many of these a call has to give. A name in [_required] has to be given.
+  final int _positional;
+  final int _needed;
+  final _UnmodifiableList<bool> _required;
+
+  /// How many type parameters a function has.
+  final int _parameters;
+
+  /// These name the type parameters of a class by their numbers.
+  final _Types _supertypes;
+
+  const _TypeForm(
+    this._sort,
+    this._hash,
+    this._name,
+    this._names,
+    this._positional,
+    this._needed,
+    this._required,
+    this._parameters,
+    this._supertypes,
+  );
+}
+
+enum _TypeSort {
+  top,
+  bottom,
+  nothing,
+  object,
+  futureOr,
+  function,
+  record,
+  declared,
+  functionShape,
+  recordShape,
+
+  /// A type parameter, whose number is the hash code of the form. Those of
+  /// functions have negative ones.
+  parameter,
+}
+
+/// A type at run time, in its normal form. The arguments of a function are its
+/// result, the types of its parameters and the bounds of its type parameters.
+sealed class _RuntimeType implements Type {
+  final _TypeForm _form;
+  final _Types _arguments;
+  final bool _isNullable;
+  final int hashCode;
+
+  const _RuntimeType(
+    this._form,
+    this._arguments,
+    this._isNullable,
+    this.hashCode,
+  );
+
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _RuntimeType && _isSameType(this, other);
+}
+
+/// A type that the compiler knows. There is one of each.
+final class _KnownType extends _RuntimeType {
   final String _text;
 
-  const _RuntimeType(this._hash, this._text);
+  const _KnownType(
+    super._form,
+    super._arguments,
+    super._isNullable,
+    super.hashCode,
+    this._text,
+  );
 
-  int get hashCode => _hash;
   String toString() => _text;
 }
 
-/// The type of a record, which has the types of its [_fields]. The last ones
-/// have [_names], each after a space.
-final class _RecordType implements Type {
-  final List<Type> _fields;
-  final String _names;
+final class _MadeType extends _RuntimeType {
+  _MadeType(super._form, super._arguments, super._isNullable, super.hashCode);
 
-  const _RecordType(this._fields, this._names);
+  String toString() => _describe(this);
+}
 
-  int get hashCode => Object.hash(_names, Object.hashAll(_fields));
-
-  bool operator ==(Object other) {
-    if (other is! _RecordType ||
-        other._names != _names ||
-        other._fields.length != _fields.length) {
-      return false;
-    }
-    for (var i = 0; i < _fields.length; i++) {
-      if (_fields[i] != other._fields[i]) return false;
-    }
-    return true;
+bool _isSameType(_RuntimeType a, _RuntimeType b) {
+  if (identical(a, b)) return true;
+  if (!identical(a._form, b._form) || a._isNullable != b._isNullable) {
+    return false;
   }
+  for (var i = 0; i < a._arguments.length; i++) {
+    if (!_isSameType(a._arguments[i], b._arguments[i])) return false;
+  }
+  return true;
+}
 
-  String toString() {
-    final names = _names.split(' '), count = _fields.length;
-    final positional = count - names.length + 1;
-    final fields = [
-      for (var i = 0; i < positional; i++) '${_fields[i]}',
-      if (positional < count)
-        '{${[for (var i = positional; i < count; i++) '${_fields[i]} ${names[i - positional + 1]}'].join(', ')}}',
-    ];
-    return count == 1 && positional == 1
-        ? '(${fields.single},)'
-        : '(${fields.join(', ')})';
+/// The type of [form] with [arguments] in their normal forms.
+/// [Normalization](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/normalization.md)
+_RuntimeType _madeType(_TypeForm form, _Types arguments, bool isNullable) {
+  if (form._sort == .futureOr) {
+    final own = arguments[0];
+    switch (own._form._sort) {
+      case .top:
+        return own;
+      case .object:
+        return isNullable ? _nullableType(own) : own;
+      case .bottom || .nothing:
+        final future = _boundType(form._supertypes[0], arguments);
+        return isNullable || own._form._sort == .nothing
+            ? _nullableType(future)
+            : future;
+      default:
+        if (own._isNullable) isNullable = false;
+    }
+  }
+  var hash = isNullable ? ~form._hash : form._hash;
+  for (var i = 0; i < arguments.length; i++) {
+    hash = (hash ^ arguments[i].hashCode) * 0x9e3779b97f4a7c1;
+    hash ^= hash >>> 29;
+  }
+  return _MadeType(form, arguments, isNullable, hash);
+}
+
+_RuntimeType _nullableType(_RuntimeType type) => _acceptsNull(type)
+    ? type
+    : type._form._sort == .bottom
+    ? type._form._supertypes[0]
+    : _madeType(type._form, type._arguments, true);
+
+/// [type] with [arguments] for the type parameters that it names.
+_RuntimeType _boundType(_RuntimeType type, _Types arguments) {
+  final form = type._form;
+  if (form._sort == .parameter) {
+    if (form._hash < 0) return type;
+    final own = arguments[form._hash];
+    return type._isNullable ? _nullableType(own) : own;
+  }
+  final own = type._arguments, slots = Storage<_RuntimeType>(own._length);
+  if (own._length == 0) return type;
+  for (var i = 0; i < own._length; i++) {
+    slots[i] = _boundType(own[i], arguments);
+  }
+  return _madeType(form, _Types(slots, own._length), type._isNullable);
+}
+
+bool _acceptsNull(_RuntimeType type) =>
+    type._isNullable ||
+    switch (type._form._sort) {
+      .top || .nothing => true,
+      .futureOr => _acceptsNull(type._arguments[0]),
+      _ => false,
+    };
+
+/// [Subtyping](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/subtyping.md#L130-L256)
+bool _isSubtype(_RuntimeType a, _RuntimeType b) {
+  if (identical(a, b)) return true;
+  final from = a._form._sort, to = b._form._sort;
+  if (to == .top || from == .bottom) return true;
+  if (from != .futureOr && _acceptsNull(a) && !_acceptsNull(b)) return false;
+  if (to == .object && b._isNullable) return true;
+  switch (from) {
+    case .top:
+      return to == .futureOr && _isSubtype(a, b._arguments[0]);
+    case .nothing:
+      return true;
+    case .futureOr:
+      final future = _boundType(a._form._supertypes[0], a._arguments);
+      return (!a._isNullable || _acceptsNull(b)) &&
+          _isSubtype(a._arguments[0], b) &&
+          _isSubtype(future, b);
+    default:
+      return _isPresentSubtype(a, b);
   }
 }
+
+/// Whether the values of [a] but null have the type [b].
+bool _isPresentSubtype(_RuntimeType a, _RuntimeType b) {
+  final form = a._form, wide = b._form;
+  switch (wide._sort) {
+    case .top || .object:
+      return true;
+    case .futureOr:
+      return _isPresentSubtype(a, b._arguments[0]) ||
+          _isPresentSubtype(a, _boundType(wide._supertypes[0], b._arguments));
+    case .function when form._sort == .functionShape:
+      return true;
+    case .record when form._sort == .recordShape:
+      return true;
+    case .functionShape:
+      return form._sort == .functionShape && _isFunctionSubtype(a, b);
+    default:
+      if (identical(form, wide)) {
+        for (var i = 0; i < a._arguments.length; i++) {
+          if (!_isSubtype(a._arguments[i], b._arguments[i])) return false;
+        }
+        return true;
+      }
+      for (var i = 0; i < form._supertypes.length; i++) {
+        final type = form._supertypes[i];
+        if (identical(type._form, wide)) {
+          final own = type._arguments;
+          for (var j = 0; j < own.length; j++) {
+            final argument = _boundType(own[j], a._arguments);
+            if (!_isSubtype(argument, b._arguments[j])) return false;
+          }
+          return true;
+        }
+      }
+      return false;
+  }
+}
+
+/// Both number the type parameters of a function in the same way, so equal
+/// numbers are the same type.
+bool _isFunctionSubtype(_RuntimeType a, _RuntimeType b) {
+  final own = a._form, other = b._form;
+  if (own._parameters != other._parameters ||
+      own._needed > other._needed ||
+      own._positional < other._positional) {
+    return false;
+  }
+  final last = a._arguments.length, end = b._arguments.length;
+  for (var i = 1; i <= own._parameters; i++) {
+    final one = a._arguments[last - i], another = b._arguments[end - i];
+    if (!_isSubtype(one, another) || !_isSubtype(another, one)) return false;
+  }
+  for (var i = 0; i <= other._positional; i++) {
+    final given = b._arguments[i], taken = a._arguments[i];
+    if (!(i == 0 ? _isSubtype(taken, given) : _isSubtype(given, taken))) {
+      return false;
+    }
+  }
+  var found = 0;
+  for (var i = 0; i < own._names.length; i++) {
+    final at = other._names.indexOf(own._names[i]);
+    if (at < 0) {
+      if (own._required[i]) return false;
+      continue;
+    }
+    found++;
+    if (own._required[i] && !other._required[at] ||
+        !_isSubtype(
+          b._arguments[1 + other._positional + at],
+          a._arguments[1 + own._positional + i],
+        )) {
+      return false;
+    }
+  }
+  return found == other._names.length;
+}
+
+String _describe(_RuntimeType type) {
+  final form = type._form, arguments = type._arguments;
+  final text = switch (form._sort) {
+    .functionShape => _describeFunction(form, arguments),
+    .recordShape => _describeRecord(form, arguments),
+    .parameter => 'T${~form._hash}',
+    _ =>
+      arguments.isEmpty
+          ? form._name
+          : '${form._name}<${_describeParts(arguments, 0, arguments.length)}>',
+  };
+  if (!type._isNullable) return text;
+  return form._sort == .functionShape ? '($text)?' : '$text?';
+}
+
+String _describeRecord(_TypeForm form, _Types arguments) {
+  final count = form._positional;
+  final parts = [
+    if (count > 0) _describeParts(arguments, 0, count),
+    if (form._names.isNotEmpty) '{${_describeNamed(form, arguments, count)}}',
+  ].join(', ');
+  return arguments.length == 1 && count == 1 ? '($parts,)' : '($parts)';
+}
+
+String _describeFunction(_TypeForm form, _Types arguments) {
+  final last = 1 + form._positional, needed = 1 + form._needed;
+  final parts = [
+    if (needed > 1) _describeParts(arguments, 1, needed),
+    if (last > needed) '[${_describeParts(arguments, needed, last)}]',
+    if (form._names.isNotEmpty) '{${_describeNamed(form, arguments, last)}}',
+  ].join(', ');
+  final bounds = [
+    for (var i = arguments.length - form._parameters; i < arguments.length; i++)
+      'T${i - arguments.length + form._parameters} extends ${arguments[i]}',
+  ].join(', ');
+  return '${bounds.isEmpty ? '' : '<$bounds>'}($parts) => ${arguments[0]}';
+}
+
+String _describeParts(_Types types, int from, int to) =>
+    [for (var i = from; i < to; i++) '${types[i]}'].join(', ');
+
+String _describeNamed(_TypeForm form, _Types types, int from) => [
+  for (var i = 0; i < form._names.length; i++)
+    '${form._required[i] ? 'required ' : ''}${types[from + i]} '
+        '${form._names[i]}',
+].join(', ');

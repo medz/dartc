@@ -21,6 +21,7 @@ void main() {
 
   _parallel(checkout, libraries);
   _libraries(checkout, libraries);
+  _assets(checkout, libraries);
 }
 
 /// Programs that share independent work with helpers print the same as others.
@@ -82,6 +83,7 @@ void _libraries(Uri checkout, StandardLibraries libraries) {
   final sources = Directory.fromUri(checkout.resolve('test/library/')).path;
   for (final (program, caller) in [
     ('steps', 'caller'),
+    ('bindings', 'bindings'),
     ('pairs', 'threads'),
     ('reentry', 'reentry'),
     ('numbers', 'numbers'),
@@ -97,17 +99,10 @@ void _libraries(Uri checkout, StandardLibraries libraries) {
         final work = Directory.systemTemp.createTempSync('dartc-library-');
         addTearDown(() => work.deleteSync(recursive: true));
         final output = '${work.path}\\$program.$extension';
-        final told = StringBuffer();
-        final built = await runCommand(
-          [
-            ...['$sources$program.dart', '-o', output, '--kind', kind],
-            ...['--header', '${work.path}\\$program.h'],
-          ],
-          libraries,
-          output: told,
-          errors: told,
-        );
-        expect(built, 0, reason: '$told');
+        await _dartc(libraries, [
+          ...['$sources$program.dart', '-o', output, '--kind', kind],
+          ...['--header', '${work.path}\\$program.h'],
+        ]);
         final linked = kind == 'object' ? output : '${work.path}\\$program.lib';
         final executable = '${work.path}\\caller.exe';
         await compileC([
@@ -125,6 +120,41 @@ void _libraries(Uri checkout, StandardLibraries libraries) {
   }
 }
 
+/// A bundled library is found from the place of the program.
+void _assets(Uri checkout, StandardLibraries libraries) {
+  test('a bundled library moves with its program', () async {
+    final work = Directory.systemTemp.createTempSync('dartc-assets-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    final library = '${work.path}\\add.dll';
+    final source = checkout.resolve('test/assets/add.dart').toFilePath();
+    await _dartc(libraries, [source, '-o', library, '--kind', 'shared']);
+    final main = File('${work.path}\\main.dart')
+      ..writeAsStringSync("""
+import 'dart:ffi';
+@Native<Int64 Function(Int64, Int64)>(assetId: 'image')
+external int add(int x, int y);
+void main() => print(add(2, 3));
+""");
+    final out = Directory('${work.path}\\out')..createSync();
+    await _dartc(libraries, [
+      ...[main.path, '--asset', 'image=$library', '--no-hooks'],
+      ...['-o', '${out.path}\\program.exe'],
+    ]);
+    File(library).deleteSync();
+    final moved = out.renameSync('${work.path}\\a place').path;
+    final program = '$moved\\program.exe';
+    expect(await runTestProgram(program), (
+      exitCode: 0,
+      stdout: '5\n',
+      stderr: '',
+    ));
+    File('$moved\\lib\\add.dll').deleteSync();
+    final missing = (await runTestProgram(program))!;
+    expect((missing.exitCode, missing.stdout), (isNot(0), ''));
+    expect(missing.stderr, contains("Couldn't load asset image, "));
+  });
+}
+
 /// Gives the executable of the program at [path].
 Future<String> _build(
   StandardLibraries libraries,
@@ -134,13 +164,17 @@ Future<String> _build(
   final work = Directory.systemTemp.createTempSync('dartc-windows-');
   addTearDown(() => work.deleteSync(recursive: true));
   final executable = '${work.path}\\program.exe';
+  await _dartc(libraries, [path, ...options, '-o', executable]);
+  return executable;
+}
+
+Future<void> _dartc(StandardLibraries libraries, List<String> arguments) async {
   final told = StringBuffer();
-  final built = await runCommand(
-    [path, ...options, '-o', executable],
+  final code = await runCommand(
+    arguments,
     libraries,
     output: told,
     errors: told,
   );
-  expect(built, 0, reason: '$told');
-  return executable;
+  expect(code, 0, reason: '$told');
 }

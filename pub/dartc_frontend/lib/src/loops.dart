@@ -242,7 +242,8 @@ extension on _Builder {
       outer,
       loop: loop,
     );
-    final returns = body();
+    // Nothing can be what an iterable of an excluded kind gives.
+    final returns = _normal(body) ?? true;
     _breakable = outer;
     return (left: left, returns: returns);
   }

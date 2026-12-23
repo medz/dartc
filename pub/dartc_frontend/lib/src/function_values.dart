@@ -115,7 +115,7 @@ extension on _Builder {
 
   /// A function without a context. Naming it twice gives the same object.
   _Typed _code(_Routine routine) =>
-      _functionObject(closures.target(routine), const []);
+      _functionObject(closures.target(routine), routine.types, const []);
 
   /// A non-generic function from a generic one, which it holds unless the
   /// types alone tell it from others.
@@ -133,18 +133,20 @@ extension on _Builder {
       );
     }
     types = [for (final t in types) scope.resolve(t)];
-    _Typed instance(_Target generic) {
-      final routine = _bounding(generic.routine.instantiate(types));
+    _Typed instance(_Target generic) => _viewing(generic, function.word, () {
+      final routine = _bounding(_routineOf(generic).instantiate(types));
       if (generic.bound case final bound?) {
-        return _functionObject(closures.target(routine, bound), [
+        return _functionObject(closures.target(routine, bound), routine.types, [
           _inFields(function.word, bound, 0),
         ]);
       }
       final own = _Functions([generic]);
       return generic.element is LocalFunctionElement
-          ? _functionObject(closures.target(routine, own), [function.as(own)])
+          ? _functionObject(closures.target(routine, own), routine.types, [
+              function.as(own),
+            ])
           : _code(routine);
-    }
+    });
 
     if (kind.isOpen) {
       // The bounds of a method can be narrower than its receiver tells.
@@ -152,14 +154,15 @@ extension on _Builder {
         final FunctionType known => known.instantiate(types),
         final function => function,
       };
-      return _defer(
-        (
+      return _deferFor(
+        types,
+        (types) => (
           library: 'dartc:functions',
           name: '${kind.key}<${types.map(_typeKey).join(',')}>',
         ),
         [function],
         _declared(type) ?? (throw const _OutsideSlice()),
-        (f, words) => f._instantiated(
+        (f, words, types) => f._instantiated(
           words.single.as(
             _Functions([
               for (final t in f._targetsOf(kind))
@@ -182,8 +185,8 @@ extension on _Builder {
   /// A closure copies what cannot change and shares the rest.
   _Typed _closure(LocalFunctionElement e) {
     closures.plan(e);
-    final target = closures.local(e, scope);
-    return _functionObject(target, [
+    final routine = closures.local(e, scope), target = closures.target(routine);
+    return _functionObject(target, routine.types, [
       for (final (:element, :kind, slot: _) in closures.captures(
         target.routine,
       ))
@@ -196,23 +199,31 @@ extension on _Builder {
     ]);
   }
 
-  /// A function object of [target] that holds [values]. One without any is a
-  /// constant. A library has no use for those, since it knows each target.
-  _Typed _functionObject(_Target target, List<_Typed> values) {
+  /// A function object of [target] with the type arguments [types] that holds
+  /// [values]. One without any is a constant if its types are known. A library
+  /// has no use for those, since it knows each target.
+  _Typed _functionObject(
+    _Target target,
+    List<DartType> types,
+    List<_Typed> values,
+  ) {
     final kind = _Functions([target]);
+    if (values.isEmpty && !types.any(_isOpen)) {
+      final symbol = sources._constantInstance(
+        target,
+        target.tag,
+        types,
+        const [],
+      );
+      return .of(kind, _define(ConstantReference(symbol)));
+    }
     final words = [
       for (final value in values)
         for (final (i, word) in value.lanes.indexed)
           (word, traced: value.kind.lanes[i].traced),
+      for (final word in _heldTypes(target, types)) (word, traced: true),
     ];
-    if (words.isEmpty) {
-      return .of(
-        kind,
-        _define(
-          ConstantReference(sources._constants.add(target.tag, const [])),
-        ),
-      );
-    }
+    if (target.isShared) sources._layOut(target);
     final object = _define(
       NewInstance(target.tag, words.length, storage: .unlessEscaping),
     );
@@ -236,7 +247,7 @@ extension on _Builder {
         message,
         const [],
         type,
-        (f, single, _) => f._methodOf(single, message, null),
+        (f, single, _, message) => f._methodOf(single, message, null),
         admits: (c) => c.member(message) != null,
       );
     }
@@ -262,7 +273,8 @@ extension on _Builder {
 
   _Typed _methodOf(_Typed receiver, _Message message, _SuperOf? after) {
     _Member member(_Class c) =>
-        c.member(message, after: after) ?? (throw const _OutsideSlice());
+        c.member(message, after: after, own: sources._argumentsOf(c)) ??
+        (throw const _OutsideSlice());
     final provider = library.typeProvider;
     final own = switch (receiver.kind) {
       _Record() => provider.recordType,
@@ -281,7 +293,7 @@ extension on _Builder {
   /// The same method has one target, whatever is known of its receiver.
   _Typed _boundMethod(_Routine routine, _Typed receiver) {
     final kind = _receiverKind(routine);
-    return _functionObject(closures.target(routine, kind), [
+    return _functionObject(closures.target(routine, kind), routine.types, [
       _as(receiver, kind),
     ]);
   }
@@ -306,7 +318,7 @@ extension on _Builder {
     final types = [
       ?a.type,
       ?b.type,
-      for (final t in [...a.targets, ...b.targets]) t.type,
+      for (final t in [...a.targets, ...b.targets]) sources._closureOf(t.type),
     ];
     final system = library.typeSystem;
     final type = types.reduce(system.leastUpperBound);
@@ -326,7 +338,7 @@ extension on _Builder {
     return type is FunctionType && kind.type is InterfaceType
         ? _Functions(
             const [],
-            type: system.promoteToNonNull(type),
+            type: sources._plainType(type),
             nullable: nullable,
           )
         : kind._or(nullable: nullable);
@@ -338,15 +350,22 @@ extension on _Builder {
   /// [Binding actuals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L13358-L13363)
   DartType _seen(DartType type, ExecutableElement? member, DartType declared) {
     final owner = member?.enclosingElement;
-    if (type is! FunctionType ||
+    if (type is VoidType ||
         owner is! InterfaceElement ||
-        owner.typeParameters.isEmpty) {
+        owner.typeParameters.isEmpty ||
+        !_isOpen(declared)) {
       return type;
     }
-    final least = substitute(declared, owner.typeParameters, [
-      for (final _ in owner.typeParameters) library.typeProvider.neverType,
-    ]);
-    return library.typeSystem.leastUpperBound(scope.resolve(type), least);
+    type = scope.resolve(type);
+    final least = scope.resolve(
+      substitute(declared, owner.typeParameters, [
+        for (final _ in owner.typeParameters) library.typeProvider.neverType,
+      ]),
+    );
+    final system = library.typeSystem;
+    return system.isSubtypeOf(least, type)
+        ? type
+        : system.leastUpperBound(type, least);
   }
 
   /// The functions that a value of [kind] can be, once all are known.

@@ -4,10 +4,15 @@ part of '../dartc_frontend.dart';
 /// [Collection literals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9893-L10640)
 extension on _Builder {
   /// The list of the class [cls] whose first [length] slots are [slots].
-  _Typed _newList(_Class cls, _Typed slots, ValueId length) => _newObject(cls, {
+  _Typed _newList(
+    _Class cls,
+    List<DartType> types,
+    _Typed slots,
+    _Typed length,
+  ) => _newObject(cls, {
     for (final field in cls.fields.keys)
-      field: field.field.name == '_slots' ? slots : _integer(length),
-  });
+      field: field.field.name == '_slots' ? slots : length,
+  }, types);
 
   _Storage _slotsOf(DartType element) {
     final fields = objects.own('_GrowableList', [element]).fields.entries;
@@ -38,11 +43,15 @@ extension on _Builder {
     for (final (i, value) in values.indexed) {
       _writeSlot(kind, slots.word, _literal(i), value);
     }
-    return _newList(objects.own(name, [element]), slots, length.word);
+    return _newList(objects.own(name, [element]), [element], slots, length);
   }
 
-  _Typed _createOwn(_Class cls, List<_Typed> arguments) => _instantiate(
-    _Routine(cls.element.unnamedConstructor!, cls.type.typeArguments),
+  _Typed _createOwn(
+    String name,
+    List<DartType> types,
+    List<_Typed> arguments,
+  ) => _instantiate(
+    _Routine(objects.ownClass(name).unnamedConstructor!, types),
     arguments,
   );
 
@@ -50,11 +59,10 @@ extension on _Builder {
     if (node.isConst) return _constant(node.computeConstantValue()?.value);
     final type = scope.resolve(node.staticType!) as InterfaceType;
     final types = type.typeArguments;
-    final keys = _createOwn(objects.own('EqualKeys', [types.first]), const []);
-    final result = _createOwn(
-      objects.own(node.isMap ? '_HashMap' : '_HashSet', types),
-      [keys],
-    );
+    final keys = _createOwn('EqualKeys', const [], const []);
+    final result = _createOwn(node.isMap ? '_HashMap' : '_HashSet', types, [
+      keys,
+    ]);
     _addElements(result, type, node.elements);
     return result;
   }

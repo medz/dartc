@@ -5,6 +5,7 @@ final class LibraryVariable._(
   final PropertyInducingElement _variable,
   final VariableDeclaration _node,
   final _Kind _kind,
+  final InterfaceType? _made,
 
   /// The words it holds before the program starts. Null if they are not known
   /// then. A read computes the value first, or finds that there is none.
@@ -49,13 +50,19 @@ extension on LibraryMir {
     final getter = declarationOf(variable.getter!);
     if (variables[getter] case final known?) return known;
     final node = _declarations.variables[variable];
-    final kind = _declared(variable.type.extensionTypeErasure);
+    final made = _creationOf(variable, _Routine(variable.getter!, const []));
+    final kind = _heldKind(
+      variable.type.extensionTypeErasure,
+      late: false,
+      made: made,
+    );
     if (node == null || kind == null) throw const _OutsideSlice();
     final initial = _initial(node, kind);
     return variables[getter] = ._(
       variable,
       node,
       initial == null ? _Late(kind) : kind,
+      made,
       initial,
     );
   }
@@ -114,10 +121,15 @@ extension on _Builder {
     return variable.initial == null ? null : variable;
   }
 
-  _Typed _load(LibraryVariable variable) => _Typed(variable._kind, [
-    for (final (i, _) in variable._kind.lanes.indexed)
-      _define(ReadBinding(variable._lane(i))),
-  ]);
+  _Typed _load(LibraryVariable variable) => _Typed(
+    variable._kind,
+    [
+      for (final (i, _) in variable._kind.lanes.indexed)
+        _define(ReadBinding(variable._lane(i))),
+    ],
+    variable._made,
+    variable._made,
+  );
 
   void _store(LibraryVariable variable, _Typed value) {
     if (variable._variable

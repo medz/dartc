@@ -109,13 +109,13 @@ final class ConstantMap<K, V>._(Storage<K> keys, int length)
     extends HashedMap<K, V>
     with LazyTable<K>, UnmodifiableEntries<K, V> {
   factory of(Map<K, V> other) {
-    final source = HashedMap<K, V>(EqualKeys<K>())..addAll(other);
+    final source = HashedMap<K, V>(EqualKeys())..addAll(other);
     return ConstantMap._(source.keySlots, source.length)
       .._values = source._values;
   }
 
   /// [keys] are all different.
-  this : super(EqualKeys<K>()) {
+  this : super(EqualKeys()) {
     adopt(keys, length);
   }
 }
@@ -229,12 +229,12 @@ final class ConstantSet<E>._(Storage<E> elements, int length)
     extends HashedSet<E>
     with LazyTable<E>, UnmodifiableElementsOfSet<E> {
   factory of(Iterable<E> elements) {
-    final source = HashedSet<E>(EqualKeys<E>())..addAll(elements);
+    final source = HashedSet<E>(EqualKeys())..addAll(elements);
     return ConstantSet._(source.keySlots, source.length);
   }
 
   /// [elements] are all different.
-  this : super(EqualKeys<E>()) {
+  this : super(EqualKeys()) {
     adopt(elements, length);
   }
 

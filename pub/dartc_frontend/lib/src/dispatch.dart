@@ -21,15 +21,72 @@ List<(int, int)> _ranges(Iterable<int> tags, bool Function(int) free) {
 }
 
 extension on _Builder {
-  /// Names the function [id], which [emit] writes at the end.
-  void _deferred(
+  /// Names the function [id], which [emit] writes at the end. It takes types
+  /// as [demand] tells.
+  _Deferred _deferred(
     Declaration id,
     List<_Kind> kinds,
     _Kind result,
-    _Typed? Function(_Builder builder, List<_Typed> arguments) emit,
-  ) {
-    sources._deferred[id] ??= _Deferred(routine, kinds, result, emit);
+    _Typed? Function(_Builder builder, List<_Typed> arguments) emit, [
+    _Demand? demand,
+  ]) {
     if (at case final at?) sources.uses.putIfAbsent(id, () => at);
+    return sources._deferred[id] ??= _Deferred(
+      routine,
+      demand ?? _Demand(const []),
+      kinds,
+      result,
+      emit,
+    );
+  }
+
+  /// As [_defer] for a function that depends on [types]. There the type
+  /// parameters that they name go by numbers.
+  _Typed _deferFor(
+    List<DartType> types,
+    Declaration Function(List<DartType> types) name,
+    List<_Typed> arguments,
+    _Kind result,
+    _Typed? Function(
+      _Builder builder,
+      List<_Typed> arguments,
+      List<DartType> types,
+    )
+    emit,
+  ) {
+    final (:given, :variables, :numbers) = _numbered(types);
+    final kinds = [for (final a in arguments) a.kind], id = name(given);
+    final call = _deferred(
+      id,
+      kinds,
+      result,
+      (f, words) => emit(f, words, given),
+      _Demand(numbers),
+    );
+    return _calling(id, [...arguments, ..._hiddenFor(call, variables)], result);
+  }
+
+  ({
+    List<DartType> given,
+    List<DartType> variables,
+    List<TypeParameterElement> numbers,
+  })
+  _numbered(List<DartType> types) {
+    final free = {
+      for (final t in types)
+        if (_isOpen(t)) ...variablesOf(t, library.typeSystem),
+    }.toList();
+    final numbers = [for (final (i, _) in free.indexed) sources._number(i)];
+    return (
+      given: free.isEmpty
+          ? types
+          : [
+              for (final t in types)
+                substitute(t, free, [for (final n in numbers) n.type]),
+            ],
+      variables: [for (final v in free) v.type],
+      numbers: numbers,
+    );
   }
 
   /// Calls the deferred function [id], which [emit] writes.
@@ -99,14 +156,30 @@ extension on _Builder {
   ValueId _isAmong(ValueId tag, Iterable<int> tags) =>
       _isWithin(tag, _ranges(tags, objects.unused.contains));
 
-  ValueId _isWithin(ValueId tag, List<(int, int)> ranges) => ranges
-      .map((range) {
-        final (first, last) = range;
-        if (first == last) return _define(WordEquals(tag, _literal(first)));
-        final from = _define(IntSubtract(tag, _literal(first)));
-        return _define(IntBelow(from, _literal(last - first + 1)));
-      })
-      .reduce((a, b) => _define(IntOr(a, b)));
+  /// Comparisons that each halve what is left find one of many [ranges].
+  ValueId _isWithin(ValueId tag, List<(int, int)> ranges) {
+    if (ranges.length > _few) {
+      return _selectByTag(
+        [
+          (0, false),
+          for (final (first, last) in ranges) ...[
+            (first, true),
+            (last + 1, false),
+          ],
+        ],
+        () => tag,
+        (isWithin, _, _) => _flag(isWithin),
+      ).word;
+    }
+    return ranges
+        .map((range) {
+          final (first, last) = range;
+          if (first == last) return _define(WordEquals(tag, _literal(first)));
+          final from = _define(IntSubtract(tag, _literal(first)));
+          return _define(IntBelow(from, _literal(last - first + 1)));
+        })
+        .reduce((a, b) => _define(IntOr(a, b)));
+  }
 
   /// The classes of the general instances that [admits] takes.
   List<_Class> _covered([bool Function(_Class)? admits]) => sources._ask(
@@ -165,8 +238,27 @@ extension on _Builder {
     if (c.element case final EnumElement e) {
       return _constantName(e, receiver, '${e.name}.');
     }
-    return _text("Instance of '${c.shown.getDisplayString()}'");
+    return _viewing(
+      c,
+      receiver.word,
+      () => _joined(["Instance of '", ..._typeText(_shownOf(c)), "'"]),
+    );
   }
+
+  /// The parts of the text for [type]. Only the arguments of a class that are
+  /// not known here need a type at run time.
+  List<Object> _typeText(DartType type) => switch (type) {
+    _ when !_isOpen(type) => [type.getDisplayString()],
+    InterfaceType(:final element, nullabilitySuffix: .none) => [
+      '${element.name}<',
+      for (final (i, argument) in type.typeArguments.indexed) ...[
+        if (i > 0) ', ',
+        ..._typeText(argument),
+      ],
+      '>',
+    ],
+    _ => [_typeOfWord(_typeWord(type))],
+  };
 
   _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) =>
       _selectByTag(
@@ -282,9 +374,9 @@ extension on _Builder {
           if (t.comparesBound) t,
       ],
     );
-    for (final t in bound) {
-      _onTag(left, [t.tag], () => _exit(_boundEquals(a, b, [t])));
-    }
+    _onTag(left, [
+      for (final t in bound) t.tag,
+    ], () => _exit(_boundEquals(a, b, bound)));
     // Booleans and the remaining classes keep Object's identity.
     _exit(_boolean(_define(WordEquals(a, b))));
   }
@@ -337,14 +429,20 @@ extension on _Builder {
     ValueId right,
     _Sameness same,
   ) {
-    for (final (:kind, :tag) in sources._shapes) {
-      _onTag(left, [tag], () {
-        _onTag(right, [tag], () {
-          final x = _unbox(a, kind), y = _unbox(b, kind);
-          _exit(_boolean(_sameFields(x, y, same)));
-        });
-        _exit(_flag(false));
-      });
-    }
+    final shapes = sources._shapes;
+    _onTag(left, [for (final s in shapes) s.tag], () {
+      final result = _selectByTag(
+        [for (final s in shapes) (s.tag, s)],
+        () => left,
+        (shape, _, _) => _choose(
+          _define(WordEquals(right, _literal(shape.tag))),
+          () => _boolean(
+            _sameFields(_unbox(a, shape.kind), _unbox(b, shape.kind), same),
+          ),
+          () => _flag(false),
+        ),
+      );
+      _exit(result);
+    });
   }
 }

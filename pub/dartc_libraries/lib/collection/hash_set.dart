@@ -7,11 +7,11 @@ abstract final class HashSet<E> implements Set<E> {
     int Function(E)? hashCode,
     bool Function(dynamic)? isValidKey,
   }) => _HashSet<E>(CustomKeys.choose<E>(equals, hashCode, isValidKey));
-  factory identity() => _HashSet<E>(IdenticalKeys<E>());
+  factory identity() => _HashSet<E>(IdenticalKeys());
   factory from(Iterable<dynamic> elements) =>
-      _HashSet<E>(EqualKeys<E>())..addEach(elements);
+      _HashSet<E>(EqualKeys())..addEach(elements);
   factory of(Iterable<E> elements) =>
-      _HashSet<E>(EqualKeys<E>())..addAll(elements);
+      _HashSet<E>(EqualKeys())..addAll(elements);
 
   @override
   Iterator<E> get iterator;
