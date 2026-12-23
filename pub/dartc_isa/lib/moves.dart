@@ -9,10 +9,6 @@ import 'allocation.dart';
 /// Registers that a sequence of moves may change besides its destinations.
 const left = 16, right = 17;
 
-/// A move into a place, of a value from a place or of a constant's bits. A
-/// wide value has sixteen bytes, in a register for them or in two slots.
-typedef Move = ({Location? from, int? bits, Location to, bool wide});
-
 /// Writes in order that perform [moves] as if at once, each to a register or
 /// slot from one of them or of a constant. A cycle goes through [left], and a
 /// move between slots through [right], which stand for registers that hold

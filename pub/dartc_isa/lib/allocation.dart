@@ -10,8 +10,6 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_object/dartc_object.dart'
     show Fragment, FrameExit, Safepoint;
 
-import 'moves.dart' show Move;
-
 part 'src/cold_calls.dart';
 part 'src/frame_bounds.dart';
 part 'src/frame_split.dart';

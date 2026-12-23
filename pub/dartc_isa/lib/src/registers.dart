@@ -121,6 +121,10 @@ extension type const Location._(int _code) {
   Location get received => outgoingWord == null ? this : .incoming(_word);
 }
 
+/// A move into a place, of a value from a place or of a constant's bits. A
+/// wide value has sixteen bytes, in a register for them or in two slots.
+typedef Move = ({Location? from, int? bits, Location to, bool wide});
+
 /// Order slots by their final distance from FP, whichever way the
 /// spill area grows. Register indices follow the preserved bank.
 final class ManagedFrame(

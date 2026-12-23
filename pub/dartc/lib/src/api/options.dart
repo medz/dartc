@@ -91,10 +91,3 @@ Target? get hostTarget => switch (Abi.current()) {
   .windowsX64 => .windowsX64,
   _ => null,
 };
-
-/// What can be made of a library.
-enum LibraryKind() {
-  object,
-  static,
-  shared,
-}
