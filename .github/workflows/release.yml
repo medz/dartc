@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/release.yml
       - pub/dartc/**
+      - pub/dartc_command/**
       - tool/build.dart
       - tool/release.dart
       - tool/smoke/**
