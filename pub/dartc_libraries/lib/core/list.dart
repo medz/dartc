@@ -324,7 +324,7 @@ void _makeRoom<E>(_GrowableList<E> list, Iterable<Object?> elements) =>
 
 /// The index after [index] in a loop over [list], which had [length] elements at
 /// its start, or zero at the end.
-int _indexAfter<E>(_List<E> list, int length, int index) {
+int _indexAfter(_List<Object?> list, int length, int index) {
   if (list._length != length) throwChanged(list);
   return index < length ? index + 1 : 0;
 }

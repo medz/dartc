@@ -18,7 +18,7 @@ come from `malloc`.
 
 ## Native measurements
 
-At [4bef3b88c](https://github.com/medz/dartc/commit/4bef3b88c) on an Apple M3 Max,
+At [7d76906a7](https://github.com/medz/dartc/commit/7d76906a7) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -26,9 +26,9 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `target 200000` | 1632 M | 297 M | 5.50 | 486 ms | 70.4 ms | 6.90 |
-| `expando 50000` | 1203 M | 217 M | 5.54 | 334 ms | 47.2 ms | 7.08 |
-| `detach 10000000` | 1386 M | 1299 M | 1.07 | 369 ms | 151 ms | 2.44 |
+| `target 200000` | 435 M | 297 M | 1.46 | 122 ms | 71 ms | 1.72 |
+| `expando 50000` | 851 M | 202 M | 4.21 | 241 ms | 48 ms | 5.02 |
+| `detach 10000000` | 1385 M | 1304 M | 1.06 | 388 ms | 162 ms | 2.40 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -36,12 +36,14 @@ useful times, so none are here. The peak of memory on macOS is 2.5 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 38,556 / 2,084 | 37,440 / 2,352 | 40,048 / 2,357 |
-| File | 82,537 / 34,288 | 60,064 / 71,240 | 61,504 / 16,592 |
+| Code | 37,824 / 2,084 | 36,816 / 2,352 | 39,200 / 2,357 |
+| File | 82,537 / 34,288 | 58,784 / 71,240 | 60,048 / 16,592 |
 
-A list of weak references goes through an iterator that stays a call. The C reads
-an array. Both find what an `Expando` has by a hash table, and dartc by one of
-weak keys.
+Both go through the references by an index. dartc also looks at the length of the
+list for each, and at an object between the reference and its slot. Both find
+what an `Expando` has by a hash table, and dartc by one of weak keys. Three calls
+of dartc stay in each access: one for the slot, which calls another twice to tell
+objects from numbers, and one for the type of the value.
 
 ### Assembly
 

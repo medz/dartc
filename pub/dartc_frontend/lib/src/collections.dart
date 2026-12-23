@@ -468,7 +468,7 @@ extension on _Builder {
       },
       () {
         at = _locals[index]!;
-        final next = _callOwn('_indexAfter', [element], [source, length, at]);
+        final next = _callOwn('_indexAfter', const [], [source, length, at]);
         return _decision((_locals[index] = next).word);
       },
       hidden: [index],
