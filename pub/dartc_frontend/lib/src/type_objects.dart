@@ -108,16 +108,35 @@ extension on LibraryMir {
         ([tags.narrow, tags.wide], _provider.stringType),
       ],
     ];
+    final below = <InterfaceElement, List<(List<int>, InterfaceType)>>{};
+    final known = <int>{};
+    for (final value in values) {
+      final (tags, own) = value;
+      known.addAll(tags);
+      for (final t in [own, ...own.allSupertypes]) {
+        (below[t.element] ??= []).add(value);
+      }
+    }
     for (final (:word, hash: _, :type) in _runtimeTypes.values) {
       if (_isOpen(type)) continue;
-      final others = <int>{}, within = <int>{};
-      for (final (tags, own) in values) {
-        (_system.isSubtypeOf(own, type) ? within : others).addAll(tags);
-      }
+      final candidates = switch (type) {
+        FunctionType() || RecordType() => const <(List<int>, InterfaceType)>[],
+        InterfaceType(:final element) when !type.isDartAsyncFutureOr =>
+          below[element] ?? const [],
+        _ => values,
+      };
+      final within = {
+        for (final (tags, own) in [
+          ...candidates,
+          if (type.nullabilitySuffix != .none)
+            ...?below[_provider.nullType.element],
+        ])
+          if (_system.isSubtypeOf(own, type)) ...tags,
+      };
       if (within.isEmpty) continue;
       final (first, last) = _ranges(
         within,
-        (tag) => !others.contains(tag),
+        (tag) => !known.contains(tag),
       ).reduce((a, b) => b.$2 - b.$1 > a.$2 - a.$1 ? b : a);
       final fields = _constants.data[word.reference]!.fields;
       fields[_coverage.first] = _bits(first);

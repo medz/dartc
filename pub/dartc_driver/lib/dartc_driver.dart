@@ -222,58 +222,41 @@ final class ObjectPlan(
     if (missing != null) {
       throw _unbuilt(missing);
     }
-    _functions.clear();
-    _code.general = _mir.generalTags;
-    _code.constants = .of(_mir.constants);
-    _code.labels = _mir.labels;
-    final hasIsolates = _mir.startsIsolates;
-    _code._prepare(
-      [root],
-      selected,
-      _mir.layouts,
-      named: _named(selected.keys, contract),
-      features: _mir.features,
-    );
-    final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
-    // A listener only posts a message, which runs outside the foreign call.
-    if (heap.isNotEmpty &&
-        (_mir.servesHandles || reached.contains(checkCallbackThread))) {
-      _nativeExits(selected);
-    }
-    final bindings = _bindingLayout(selected.values);
-    final thread = _callbackThread(selected.values);
+    _keepData();
+    final aliases = contract == null
+        ? const <Declaration, String>{}
+        : _aliases(selected.keys);
     return _code._command(
       root,
       selected,
-      heap,
-      isolates: hasIsolates
-          ? IsolateLayout(
-              bindings.length,
-              hasTemplate: bindings.template != null,
-              host: thread,
-            )
-          : null,
-      thread: thread,
-      entered: _callbackEntries(selected, hasIsolates: hasIsolates),
-      bindings: bindings,
+      hasIsolates: _mir.startsIsolates,
+      // A listener only posts a message, which runs outside the foreign call.
+      callsBack: _mir.servesHandles || reached.contains(checkCallbackThread),
+      entered: _callbackEntries(selected, hasIsolates: _mir.startsIsolates),
       demands: assets,
       identifier: identifier,
       namesFunctions: namesFunctions,
       collectsAlways: collectsAlways,
       contract: contract,
-      aliases: contract == null ? const {} : _aliases(selected.keys),
+      aliases: aliases,
+      named: _named(selected.keys, contract),
       features: _mir.features,
     );
   }
 
-  CallbackThread _callbackThread(Iterable<MirFunction> bodies) =>
-      _code.target.kernel == .darwin
-      ? .darwin
-      : _code.target.kernel == .windows
-      ? .windows
-      : bodies.any((f) => f.callees.contains(openLibrary))
-      ? .linuxHost
-      : .linuxKernel;
+  /// Leaves the emitter all that it needs besides the selected bodies.
+  void _keepData() {
+    _functions.clear();
+    _code.general = _mir.generalTags;
+    _code.constants = .of(_mir.constants);
+    _code.labels = _mir.labels;
+    _code.edges = _mir.layouts;
+    _code.servesHandles = _mir.servesHandles;
+    _code.initial = {
+      for (final MapEntry(:key, :value) in _mir.variables.entries)
+        key: ?value.initial,
+    };
+  }
 
   /// Where and why [declaration] has no body: where building it stopped, or
   /// else its first use.
@@ -386,11 +369,8 @@ final class ObjectPlan(
     final bodies = _select(roots);
     final (:turns, :threads) = _callbacks(bodies);
     _checkLibrary(bodies, exports);
-    _functions.clear();
-    _code.general = _mir.generalTags;
-    _code.constants = .of(_mir.constants);
-    _code.labels = _mir.labels;
-    final layout = _bindingLayout(bodies.values);
+    _keepData();
+    final layout = _code._bindingLayout(bodies.values);
     final (:total, :pure) = _integerReturns(bodies.values);
     final aliases = contract == null
         ? const <Declaration, String>{}
@@ -400,12 +380,11 @@ final class ObjectPlan(
     _code._prepare(
       roots,
       bodies,
-      _mir.layouts,
       named: _named(bodies.keys, contract),
       returningEntries: linux && !allReturn ? roots.toSet() : const {},
     );
-    final heap = _heapLayouts(bodies.values, _mir.layouts, _mir.generalTags);
-    if (heap.isNotEmpty) _nativeExits(bodies);
+    final heap = _code._heapLayouts(bodies.values);
+    if (heap.isNotEmpty) _code._nativeExits(bodies);
     final plan = _ExportPlan(
       bodies,
       abis,

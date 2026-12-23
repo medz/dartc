@@ -169,7 +169,7 @@ final class LeafInliner(
   void _replace(MirFunction body) {
     // The counts include the calls of the old body, so they come first.
     final id = body.declaration, old = _bodies[id]!, uses = _uses;
-    _bodies[id] = body;
+    _bodies[id] = body.atRest;
     _leaves.remove(id);
     for (final target in _calls(body)) {
       uses[target] = (uses[target] ?? 0) + 1;

@@ -280,9 +280,12 @@ final class LibraryMir(
       _coverTypes();
       // Those have objects of their own.
       if (_completeAll(reached)) continue;
-      for (final id in reached) {
-        if (_bodyAt(id) case final body?) yield body;
-      }
+      final bodies = [for (final id in reached) ?_bodyAt(id)];
+      // Whoever gets them decides how long they last.
+      _instances.clear();
+      _deferred.clear();
+      _tableBodies.clear();
+      yield* Stream.fromIterable(bodies);
       return;
     }
   }

@@ -50,6 +50,31 @@ extension on _Codegen {
       ? maxUtf8Argument(bodies, consoleLine, 0)
       : null;
 
+  CallbackThread _callbackThread(Iterable<MirFunction> bodies) =>
+      target.kernel == .darwin
+      ? .darwin
+      : target.kernel == .windows
+      ? .windows
+      : bodies.any((f) => f.callees.contains(openLibrary))
+      ? .linuxHost
+      : .linuxKernel;
+
+  IsolateLayout _isolateLayout(_Bindings bindings, CallbackThread thread) =>
+      IsolateLayout(
+        bindings.length,
+        hasTemplate: bindings.template != null,
+        host: thread,
+      );
+
+  _AssetImage _emitAssets(CompiledCode code, AssetDemands? demands) =>
+      _assets.emit(
+        code,
+        demands,
+        target,
+        _literal,
+        (fn) => _compileService(target, fn, code.imports, _symbol),
+      );
+
   InitialGrant _grant(Declaration root) => InitialGrant(root, symbols[root]!);
 
   _Pool get _pool =>
@@ -61,20 +86,26 @@ extension on _Codegen {
 
   EmitCommand _command(
     Declaration root,
-    Map<Declaration, MirFunction> bodies,
-    Map<int, HeapLayout> heap, {
-    required CallbackThread thread,
-    required IsolateLayout? isolates,
+    Map<Declaration, MirFunction> bodies, {
+    required bool hasIsolates,
+    required bool callsBack,
     required Map<Declaration, CEntry> entered,
-    required _Bindings bindings,
     required AssetDemands? demands,
     required String identifier,
     required bool namesFunctions,
     required bool collectsAlways,
     required SsaCodeContract? contract,
     required Map<Declaration, String> aliases,
+    required Set<Declaration> named,
     required Features? features,
   }) => () async {
+    _prepare([root], bodies, named: named, features: features);
+    entered.removeWhere((id, _) => !bodies.containsKey(id));
+    final heap = _heapLayouts(bodies.values);
+    if (heap.isNotEmpty && callsBack) _nativeExits(bodies);
+    final bindings = _bindingLayout(bodies.values);
+    final thread = _callbackThread(bodies.values);
+    final isolates = hasIsolates ? _isolateLayout(bindings, thread) : null;
     final lineBytes = _lineBytes(bodies.values);
     if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
     final grants = simplifies && !collectsAlways && isolates == null;
@@ -98,13 +129,7 @@ extension on _Codegen {
       entered: entered,
     );
     contract?._checkBodies(symbols, code.fragments, aliases);
-    final assets = _assets.emit(
-      code,
-      demands,
-      target,
-      _literal,
-      (fn) => _compileService(target, fn, code.imports, _symbol),
-    );
+    final assets = _emitAssets(code, demands);
     final split = _split(features);
     final (object, main) = _commandObject(
       target,

@@ -1,23 +1,6 @@
 part of '../dartc_driver.dart';
 
 extension _BindingPlan on ObjectPlan {
-  /// Freeze only the words. No source unit is retained by the emitter. The
-  /// traced ones come first, where the collector finds them.
-  _Bindings _bindingLayout(Iterable<MirFunction> bodies) {
-    final words = bodies.expand((body) => body.bindingWords).toSet();
-    final ordered = [
-      ...words.where((w) => w.traced),
-      ...words.where((w) => !w.traced),
-    ];
-    return _Bindings(
-      {for (final (i, word) in ordered.indexed) word: 8 * i},
-      [
-        for (final (:getter, :lane, traced: _) in ordered)
-          _mir.variables[getter]?.initial?[lane] ?? (bits: 0, reference: null),
-      ],
-    );
-  }
-
   Map<Declaration, MirFunction> _localBodies(
     Declaration root,
     Map<Declaration, MirFunction> reached,
@@ -50,7 +33,7 @@ extension _BindingPlan on ObjectPlan {
       if (!identical(f, bodies[id])) {
         _code._verifyMir(f, .libraryOptimization, structured: true);
       }
-      return f;
+      return f.atRest;
     });
     if (_mir.generalTags != null) {
       locals.updateAll((_, body) {

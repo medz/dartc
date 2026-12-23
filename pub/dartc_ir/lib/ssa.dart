@@ -149,6 +149,11 @@ final class FunctionBody<O extends Operation>(
     return this;
   }
 
+  /// This function without the answers below, which take more room than it
+  /// does. One that waits for the next phase needs none.
+  FunctionBody<O> get atRest =>
+      FunctionBody(declaration, blocks, signature: signature);
+
   /// The parameters of the function, which are those of its first block.
   List<ValueId> get parameters => blocks.first.parameters;
 

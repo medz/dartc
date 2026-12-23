@@ -1,26 +1,38 @@
 part of '../dartc_driver.dart';
 
-/// Only classes with surviving heap allocations need a trace description.
-Map<int, HeapLayout> _heapLayouts(
-  Iterable<MirFunction> functions,
-  Map<int, InstanceEdges> references, [
-  GeneralTags? general,
-]) => {
-  // A String stores its byte count.
-  if (general != null && functions.any((f) => f.callees.contains(stringUtf8)))
-    general.narrow: HeapLayout(0, [], stride: 1),
-  for (final body in functions)
-    for (final block in body.blocks)
-      for (final (_, op) in block.definitions)
-        for (final (:tag, :fields, :stride) in op.effects.allocates)
-          tag: stride == null
-              ? HeapLayout(
-                  fields,
-                  references[tag]!.strong,
-                  weak: references[tag]!.weak,
-                )
-              : HeapLayout(0, [], stride: stride),
-};
+extension on _Codegen {
+  /// Only classes with surviving heap allocations need a trace description.
+  Map<int, HeapLayout> _heapLayouts(Iterable<MirFunction> functions) => {
+    // A String stores its byte count.
+    if (general case final general?
+        when functions.any((f) => f.callees.contains(stringUtf8)))
+      general.narrow: HeapLayout(0, [], stride: 1),
+    for (final body in functions)
+      for (final block in body.blocks)
+        for (final (_, op) in block.definitions)
+          for (final (:tag, :fields, :stride) in op.effects.allocates)
+            tag: stride == null
+                ? HeapLayout(fields, edges[tag]!.strong, weak: edges[tag]!.weak)
+                : HeapLayout(0, [], stride: stride),
+  };
+
+  /// The words of the variables that [bodies] use. The traced ones come first,
+  /// where the collector finds them.
+  _Bindings _bindingLayout(Iterable<MirFunction> bodies) {
+    final words = bodies.expand((body) => body.bindingWords).toSet();
+    final ordered = [
+      ...words.where((w) => w.traced),
+      ...words.where((w) => !w.traced),
+    ];
+    return _Bindings(
+      {for (final (i, word) in ordered.indexed) word: 8 * i},
+      [
+        for (final (:getter, :lane, traced: _) in ordered)
+          initial[getter]?[lane] ?? (bits: 0, reference: null),
+      ],
+    );
+  }
+}
 
 /// What lowering needs to know of calls in a program with a heap.
 HeapCalls _heapCalls(Map<Declaration, MirFunction> bodies) => (

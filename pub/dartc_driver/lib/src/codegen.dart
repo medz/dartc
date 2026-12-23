@@ -20,6 +20,15 @@ final class _Codegen(
   Map<String, ConstantData> constants = const {};
   GeneralTags? general;
 
+  /// The references in the objects of each class, by tag.
+  Map<int, InstanceEdges> edges = const {};
+
+  /// The words that variables hold before the program starts.
+  Map<Declaration, List<({int bits, String? reference})>> initial = const {};
+
+  /// Whether C calls functions through handles.
+  bool servesHandles = false;
+
   /// The names that a stack trace shows, and the function that the addresses
   /// count from.
   ({Declaration? base, Map<Declaration, String> names})? labels;
@@ -284,13 +293,12 @@ final class _Codegen(
   /// [named] body stays a function of its own.
   void _prepare(
     Iterable<Declaration> roots,
-    Map<Declaration, MirFunction> bodies,
-    Map<int, InstanceEdges> layouts, {
+    Map<Declaration, MirFunction> bodies, {
     Set<Declaration> named = const {},
     Set<Declaration> returningEntries = const {},
     Features? features,
   }) {
-    final suspensions = Suspensions(bodies.values, layouts);
+    final suspensions = Suspensions(bodies.values, edges);
     MirFunction split(MirFunction body) {
       final next = suspensions.split(body);
       _signatures?[next.declaration] = next.parameters.length;
