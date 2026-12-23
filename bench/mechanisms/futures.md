@@ -15,17 +15,17 @@ and once for the result.
 
 ## Native measurements
 
-At [b70d05403](https://github.com/medz/dartc/commit/b70d05403) on an Apple M3 Max,
+At [121507f23](https://github.com/medz/dartc/commit/121507f23) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
-time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
-there leaves loops alone that clang widens.
+time, the middle of three medians of 11 runs, and its C is that of GCC 12 with
+`-O3`, since `-O2` there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `value 5000000` | 376 M | 490 M | 0.77 | 106 ms | 67 ms | 1.58 |
-| `pending 5000000` | 455 M | 970 M | 0.47 | 129 ms | 98 ms | 1.32 |
-| `error 2000000` | 467 M | 324 M | 1.44 | 129 ms | 39 ms | 3.31 |
+| `value 5000000` | 347 M | 485 M | 0.72 | 98 ms | 67 ms | 1.46 |
+| `pending 5000000` | 416 M | 945 M | 0.44 | 119 ms | 98 ms | 1.21 |
+| `error 2000000` | 408 M | 316 M | 1.29 | 111 ms | 39 ms | 2.85 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -33,11 +33,10 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 39,644 / 1,528 | 38,720 / 2,248 | 40,224 / 2,530 |
-| File | 82,537 / 34,144 | 59,296 / 71,128 | 60,000 / 16,504 |
+| Code | 37,944 / 1,528 | 36,976 / 2,248 | 38,816 / 2,530 |
+| File | 82,531 / 34,144 | 56,112 / 71,128 | 57,312 / 16,504 |
 
-A round of `value` takes 362 instructions on macOS, with 14 calls and 57
-branches that are taken. It makes three objects: the kept state of the call, its
+A round of `value` takes 346 instructions on macOS. It makes three objects: the kept state of the call, its
 future and what waits for that. The C has one block for all of it, and the
 `malloc` of glibc gives that block back at once, while that of macOS takes most
 of the time of the C there.
