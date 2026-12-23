@@ -493,6 +493,12 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     _byte(bits);
   }
 
+  /// Moves all bytes down by [count] and fills with zeroes.
+  void dropBytes(int d, int count) {
+    _reg(0x660f73, 3, d, wide: false); // PSRLDQ
+    _byte(count);
+  }
+
   void sseAt(Sse op, int d, Memory m) => _memory(op.opcode, d, m, wide: false);
 
   void intToFloat(int d, int m) => _reg(0xf20f2a, d, m);

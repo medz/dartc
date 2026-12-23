@@ -23,6 +23,12 @@ void main() {
       (LaneArithmetic.subtractDouble, AccessWidth.word, 0x5c),
       (LaneArithmetic.multiplyDouble, AccessWidth.word, 0x59),
       (LaneArithmetic.divideDouble, AccessWidth.word, 0x5e),
+      (LaneArithmetic.equal, AccessWidth.byte, 0x74),
+      (LaneArithmetic.equal, AccessWidth.half, 0x75),
+      (LaneArithmetic.equal, AccessWidth.word32, 0x76),
+      (LaneArithmetic.greater, AccessWidth.byte, 0x64),
+      (LaneArithmetic.greater, AccessWidth.half, 0x65),
+      (LaneArithmetic.greater, AccessWidth.word32, 0x66),
     ]) {
       final f = WordBuilder((library: 'test', name: 'lanes'));
       final b = f.block(3);

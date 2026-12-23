@@ -24,6 +24,22 @@ void main() {
       (LaneArithmetic.subtractDouble, AccessWidth.word, 0x4e080c40, 0x4ee0d421),
       (LaneArithmetic.multiplyDouble, AccessWidth.word, 0x4e080c40, 0x6e60dc21),
       (LaneArithmetic.divideDouble, AccessWidth.word, 0x4e080c40, 0x6e60fc21),
+      (LaneArithmetic.equal, AccessWidth.word32, 0x4e040c40, 0x6ea08c21),
+      (LaneArithmetic.greater, AccessWidth.word, 0x4e080c40, 0x4ee03421),
+      (
+        LaneArithmetic.greaterUnsigned,
+        AccessWidth.byte,
+        0x4e010c40,
+        0x6e203421,
+      ),
+      // FCMGT and FCMGE with the operands exchanged.
+      (LaneArithmetic.lessDouble, AccessWidth.word, 0x4e080c40, 0x6ee1e401),
+      (
+        LaneArithmetic.lessOrEqualDouble,
+        AccessWidth.word,
+        0x4e080c40,
+        0x6e61e401,
+      ),
     ]) {
       const v = ValueId.new, base = ValueId(0), by = ValueId(1);
       final block = BasicBlock<WordOp>(
@@ -50,27 +66,67 @@ void main() {
     }
   });
 
-  test('the sum of all lanes goes into a word', () {
-    // UADDLV from V0 into D31.
-    for (final (width, add) in [
-      (AccessWidth.byte, 0x6e30381f),
-      (AccessWidth.half, 0x6e70381f),
-      (AccessWidth.word32, 0x6eb0381f),
-    ]) {
-      const v = ValueId.new;
-      final block = BasicBlock<WordOp>(
-        const BlockId(0),
-        [v(0)],
-        [(v(1), LoadLanes(v(0))), (v(2), SumLanes(v(1), width))],
-        Return(v(2)),
-      );
-      final f = LirFunction((library: 'test', name: 'sum'), [block]);
-      final code = compileFunction(f, 'sum', (d) => d.name).code;
-      final words = ByteData.sublistView(code);
-      expect(
-        [for (var i = 0; i < 12; i += 4) words.getUint32(i, .little)],
-        [0x3dc00000, add, 0x9e6603e0],
-      );
-    }
-  });
+  test('the sum of all lanes goes into a word', _sums);
+
+  test('a choice of lanes writes over one of what it reads', _choices);
+}
+
+void _sums() {
+  // UADDLV from V0 into D31.
+  for (final (width, add) in [
+    (AccessWidth.byte, 0x6e30381f),
+    (AccessWidth.half, 0x6e70381f),
+    (AccessWidth.word32, 0x6eb0381f),
+  ]) {
+    const v = ValueId.new;
+    final block = BasicBlock<WordOp>(
+      const BlockId(0),
+      [v(0)],
+      [(v(1), LoadLanes(v(0))), (v(2), SumLanes(v(1), width))],
+      Return(v(2)),
+    );
+    final f = LirFunction((library: 'test', name: 'sum'), [block]);
+    final code = compileFunction(f, 'sum', (d) => d.name).code;
+    final words = ByteData.sublistView(code);
+    expect(
+      [for (var i = 0; i < 12; i += 4) words.getUint32(i, .little)],
+      [0x3dc00000, add, 0x9e6603e0],
+    );
+  }
+}
+
+void _choices() {
+  const v = ValueId.new;
+  // The lanes are in V0, V1 and V2. What nothing reads later gives its
+  // register to the result: the mask by BSL, the second arm by BIT and the
+  // first one by BIF.
+  for (final (again, choice) in [
+    ([1, 2], 0x6e621c20),
+    ([0, 1], 0x6ea01c22),
+    ([0, 2], 0x6ee01c41),
+  ]) {
+    final block = BasicBlock<WordOp>(
+      const BlockId(0),
+      [v(0)],
+      [
+        for (final i in [0, 1, 2]) (v(i + 1), LoadLanes(v(0), 16 * i)),
+        (v(4), SelectLanes(v(1), v(2), v(3))),
+        (v(5), StoreLanes(v(0), v(4))),
+        for (final (i, k) in again.indexed)
+          (v(6 + i), StoreLanes(v(0), v(k + 1), 16 * i + 16)),
+        (v(8), HighLanes(v(again.first + 1), 8)),
+        (v(9), LaneWord(v(8), 0)),
+      ],
+      Return(v(9)),
+    );
+    final f = LirFunction((library: 'test', name: 'choice'), [block]);
+    final code = compileFunction(f, 'choice', (d) => d.name).code;
+    final words = ByteData.sublistView(code);
+    final all = [
+      for (var i = 0; i < code.length; i += 4) words.getUint32(i, .little),
+    ];
+    expect(all, contains(choice));
+    // EXT of the same lanes twice, by eight bytes.
+    expect(all, contains(predicate<int>((w) => w & 0xffe0fc00 == 0x6e004000)));
+  }
 }

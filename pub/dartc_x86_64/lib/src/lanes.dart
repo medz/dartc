@@ -56,10 +56,41 @@ extension on _Emitter {
         }
         if (l != d) a.sse(.movapd, d, l);
         a.sse(_laneOpcode(operation, width), d, r);
+      case SelectLanes():
+        _chooseLanes(d, op);
+      case HighLanes(:final value, :final first):
+        final from = _readLanes(value, _floatTemp);
+        if (from != d) a.sse(.movapd, d, from);
+        a.dropBytes(d, first);
       default:
         throw StateError('No operation on lanes: $op');
     }
     if (!at.isRegister) a.storeVector(d, _twoSlots(at));
+  }
+
+  /// Exchanges the bits in which the two differ where [SelectLanes.condition]
+  /// has them.
+  void _chooseLanes(int d, SelectLanes op) {
+    int place(ValueId v, int spare) => switch (alloc.locations[v]!) {
+      final at when at.isRegister => at.register - _xmm,
+      _ => spare,
+    };
+    int read(ValueId v) => _readLanes(v, _floatRight);
+    final no = place(op.ifFalse, -1);
+    final made = d == no || d == place(op.condition, -1)
+        ? _floatTemp - _xmm
+        : d;
+    final yes = _readLanes(op.ifTrue, made + _xmm);
+    if (yes != made) a.sse(.movapd, made, yes);
+    a
+      ..sse(.pxor, made, read(op.ifFalse))
+      ..sse(.pand, made, read(op.condition));
+    if (d == no) {
+      a.sse(.pxor, d, made);
+    } else {
+      a.sse(.pxor, made, read(op.ifFalse));
+      if (d != made) a.sse(.movapd, d, made);
+    }
   }
 
   void _wordOfLanes(int d, WordOp op) => switch (op) {
@@ -143,4 +174,19 @@ Sse _laneOpcode(LaneArithmetic operation, AccessWidth width) =>
       .subtractDouble => .subpd,
       .multiplyDouble => .mulpd,
       .divideDouble => .divpd,
+      .equal => switch (width) {
+        .byte => .pcmpeqb,
+        .half => .pcmpeqw,
+        .word32 => .pcmpeqd,
+        .word => throw StateError('SSE2 compares no words'),
+      },
+      .greater => switch (width) {
+        .byte => .pcmpgtb,
+        .half => .pcmpgtw,
+        .word32 => .pcmpgtd,
+        .word => throw StateError('SSE2 compares no words'),
+      },
+      .greaterUnsigned => throw StateError('SSE2 knows only signed numbers'),
+      .lessDouble => .cmpltpd,
+      .lessOrEqualDouble => .cmplepd,
     };

@@ -21,6 +21,7 @@ sealed class WordOp() implements Operation {
     CopyI64(:final value) ||
     RepeatLane(:final value) ||
     LaneWord(:final value) ||
+    HighLanes(:final value) ||
     SumLanes(:final value) ||
     SignedI64ToF64(:final value) ||
     ConvertFloat(:final value) ||
@@ -63,11 +64,12 @@ sealed class WordOp() implements Operation {
     StoreLanes(:final address, :final value) ||
     StoreWord(:final address, :final value) => [address, value],
     CallAddress(:final address, :final arguments) => [address, ...arguments],
-    SelectI64(:final condition, :final ifTrue, :final ifFalse) => [
-      condition,
-      ifTrue,
-      ifFalse,
-    ],
+    SelectI64(:final condition, :final ifTrue, :final ifFalse) ||
+    SelectLanes(
+      :final condition,
+      :final ifTrue,
+      :final ifFalse,
+    ) => [condition, ifTrue, ifFalse],
     CallDirect(:final arguments) => arguments,
   };
 
@@ -297,6 +299,14 @@ enum LaneArithmetic() {
   subtractDouble,
   multiplyDouble,
   divideDouble,
+  equal,
+  greater,
+  greaterUnsigned,
+  lessDouble,
+  lessOrEqualDouble;
+
+  /// Whether each lane of the result has all of its bits or none.
+  bool get compares => index >= equal.index;
 }
 
 /// Computes each lane from the same lane of [left] and [right].
@@ -306,6 +316,20 @@ final class BinaryLanes(
   final ValueId left,
   final ValueId right,
 ) extends ComputeOp implements LaneOp;
+
+/// Each lane of [ifTrue] where that of [condition] has all of its bits, and of
+/// [ifFalse] where it has none.
+final class SelectLanes(
+  final ValueId condition,
+  final ValueId ifTrue,
+  final ValueId ifFalse,
+) extends ComputeOp implements LaneOp;
+
+/// The bytes of [value] from the one numbered [first] on. What follows the last
+/// of them is undefined.
+final class HighLanes(final ValueId value, final int first)
+    extends ComputeOp
+    implements LaneOp;
 
 /// The word at [index] of two, lowest first.
 final class LaneWord(final ValueId value, final int index) extends ComputeOp;

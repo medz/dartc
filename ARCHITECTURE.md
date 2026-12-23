@@ -805,21 +805,35 @@ The way in proves the rest once. The counter with a whole step ahead is below
 every limit that a trip tests, and every condition that no trip changes holds.
 Of two accesses in a trip, of which one writes, the later does not lie one to
 fifteen bytes above the earlier. Otherwise the original loop runs alone, as when
-each trip writes what the next one reads. A choice between elements keeps its
-loop.
+each trip writes what the next one reads.
+
+A branch in a trip that [only chooses](pub/dartc_lowering/lib/src/counted_loop.dart)
+between values computes both, and every lane takes [its own](pub/dartc_lowering/lib/src/lane_choices.dart).
+Lanes hold only the low parts of words, and a comparison is about whole words. So
+it needs numbers that the elements can be. What a load and a mask give is known.
+A word from outside the loop, such as a limit, is tested on the way in. ARM64
+orders numbers of all widths. SSE2 orders only those with a sign that are
+narrower than a word, so x64 exchanges the halves of the others and keeps its
+loop for words. To clamp 1000 bytes a million times took 99 instead of 1623
+million cycles on macOS ARM64, and C 627.
 
 Each sum of words, or the bits that all of them or any or an odd number have,
 waits for the trip before. The operation gives the same in any order, so a single
 sum is taken in four parts at once and each of two in two parts. The parts come
-together before the original loop, which adds the rest. Narrower elements are
-added up across the sixteen bytes, and their sum stays one word. A sum of doubles
-depends on the order, so it keeps its loop.
+together before the original loop, which adds the rest. The least or the greatest
+of whole numbers is such a sum too, and took 486 instead of 2025 million cycles,
+C 500. Narrower elements are added up across the sixteen bytes, and their sum
+stays one word. What a loop counts fits in lanes, so four vectors of it are added
+up across once, in 249 instead of 1077 million cycles, C 437. A sum of doubles
+depends on the order, and so does their greatest, as `0.0` and `-0.0` are equal.
+Both keep their loop.
 
 Stores wait for nothing, so a loop that has them and no sum takes sixteen bytes a
 trip. With 32 bytes, `to[i] = from[i] ^ mask` over 1000 elements of a `Uint32List`
 took 197 instead of 318 million cycles on macOS ARM64, but 8 and 16 elements took
 10 to 13% more, and nine of the ten programs that changed grew by 8 or 16 bytes.
-[Overlapping views and failures](test/objects/lanes.dart)
+[Overlapping views and failures](test/objects/lanes.dart) ·
+[Choices](test/objects/lane_choices.dart)
 
 To make such loops, [a loop that writes elements](pub/dartc_optimize/lib/src/rotation.dart)
 tests once before its first trip. What each trip would read from the same

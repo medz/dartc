@@ -242,6 +242,8 @@ final class RegisterFile({
     OrI64(:final left, :final right) ||
     XorI64(:final left, :final right) ||
     MulI64(:final left, :final right) => [left, right],
+    SelectLanes(:final ifTrue, :final ifFalse) => [ifTrue, ifFalse],
+    HighLanes(:final value) => [value],
     _ => const [],
   };
 

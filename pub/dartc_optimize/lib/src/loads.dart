@@ -2,8 +2,15 @@ part of '../dartc_optimize.dart';
 
 /// A field, an array element, or with neither the class of the owner. A guard
 /// can leave a read of one class in a path of another, whose field in the same
-/// slot is not a reference. Only a reference read is a root.
-typedef _Place = ({ValueId owner, int? field, ValueId? index, bool reference});
+/// slot is not a reference. Only a reference read is a root. In a span the
+/// owner is the address and an element has a width.
+typedef _Place = ({
+  ValueId owner,
+  int? field,
+  ValueId? index,
+  bool reference,
+  ({int bytes, int scale, bool signed})? span,
+});
 
 _Place? _readPlace(MirOp op) => switch (op) {
   ReadField(weak: true) => null,
@@ -12,19 +19,36 @@ _Place? _readPlace(MirOp op) => switch (op) {
     field: field,
     index: null,
     reference: reference,
+    span: null,
   ),
   ReadElement(:final array, :final index, :final reference) => (
     owner: array,
     field: null,
     index: index,
     reference: reference,
+    span: null,
   ),
   ClassTag(:final receiver) => (
     owner: receiver,
     field: null,
     index: null,
     reference: false,
+    span: null,
   ),
+  ReadSpan(
+    :final address,
+    :final index,
+    :final bytes,
+    :final scale,
+    :final signed,
+  ) =>
+    (
+      owner: address,
+      field: null,
+      index: index,
+      reference: false,
+      span: (bytes: bytes, scale: scale, signed: signed),
+    ),
   _ => null,
 };
 
@@ -36,7 +60,7 @@ final class _Changes(final _Loops _loops) {
 
   /// Fields that change in objects that no value here names.
   final _elsewhere = <int>{};
-  bool _elements = false, _fields = false;
+  bool _elements = false, _fields = false, _spans = false;
 
   void add(MirOp op) {
     switch (op) {
@@ -51,10 +75,13 @@ final class _Changes(final _Loops _loops) {
           }
         }
         _elements |= writes.elements;
+        _spans = true;
       default:
         final Effects(:calls, :writes) = op.effects;
         _fields |= calls;
         _elements |= calls || writes.contains(MemoryKind.elements);
+        _spans |=
+            calls || writes.any((kind) => kind == .bytes || kind == .native);
     }
   }
 
@@ -62,15 +89,19 @@ final class _Changes(final _Loops _loops) {
   Iterable<_PlaceKind> get kinds => [
     ..._written.keys.followedBy(_elsewhere).map(_PlaceKind.new),
     if (_elements) .elements,
+    if (_spans) .spans,
   ];
 
   bool reaches(_PlaceKind kind) => kind == .elements
       ? _elements
+      : kind == .spans
+      ? _spans
       : _fields ||
             _written.containsKey(kind.number) ||
             _elsewhere.contains(kind.number);
 
   bool keeps(_Place place) {
+    if (place.span != null) return !_spans;
     if (place.index != null) return !_elements;
     final owners = _written[place.field];
     return !_fields &&
@@ -190,6 +221,7 @@ final class _KnownReads(final MirFunction _source) {
       null => null,
     },
     reference: p.reference,
+    span: p.span,
   );
 
   void _follow({required bool propose}) {
@@ -252,7 +284,7 @@ final class _KnownReads(final MirFunction _source) {
     final before = _Changes(_loops);
     bool earlier(ValueId? v) => v == null || _loops._places[v]!.$1 != id;
     for (final (_, op) in definitions) {
-      if (_readPlace(op) case final read?) {
+      if (_readPlace(op) case final read? when read.span == null) {
         final place = _named(read);
         if (earlier(place.owner) &&
             earlier(place.index) &&
@@ -289,7 +321,7 @@ final class _KnownReads(final MirFunction _source) {
       for (final block in loop)
         for (final (_, op) in _graph.blocks[block]!.definitions)
           if (_readPlace(op) case final place?
-              when usual.every((o) => o[place] != null))
+              when place.span == null && usual.every((o) => o[place] != null))
             place: op,
     };
   }
@@ -339,7 +371,13 @@ final class _KnownReads(final MirFunction _source) {
         :final reference,
       ) =>
         (
-          (owner: receiver, field: field, index: null, reference: reference),
+          (
+            owner: receiver,
+            field: field,
+            index: null,
+            reference: reference,
+            span: null,
+          ),
           value,
         ),
       WriteElement(
@@ -349,7 +387,13 @@ final class _KnownReads(final MirFunction _source) {
         :final reference,
       ) =>
         (
-          (owner: array, field: null, index: index, reference: reference),
+          (
+            owner: array,
+            field: null,
+            index: index,
+            reference: reference,
+            span: null,
+          ),
           value,
         ),
       _ => (null, null),

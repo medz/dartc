@@ -158,6 +158,11 @@ final class _Codegen(
     return fragments;
   };
 
+  /// SSE2 has only the order of narrow numbers with a sign.
+  LaneOrders get _laneOrders => target.architecture == .arm64
+      ? (words: true, unsigned: true)
+      : (words: false, unsigned: false);
+
   Future<(CompiledCode, _Arguments, bool)> _compile(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> prepared, {
@@ -224,7 +229,7 @@ final class _Codegen(
         inputs: inputs,
         entry: entered[body.declaration],
       );
-      final wide = simplifies ? widenLoops(lir) : lir;
+      final wide = simplifies ? widenLoops(lir, orders: _laneOrders) : lir;
       return exports?.order(wide) ?? wide;
     }
 

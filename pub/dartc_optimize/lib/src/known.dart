@@ -1,11 +1,19 @@
 part of '../dartc_optimize.dart';
 
 /// The places that one operation can change together: those of a field by its
-/// number, all elements, or all classes.
+/// number, all elements, all spans, or all classes.
 extension type const _PlaceKind(int number) {
-  new of(_Place place) : this(place.field ?? (place.index == null ? -2 : -1));
+  new of(_Place place)
+    : this(
+        place.field ??
+            (place.span != null
+                ? spans.number
+                : place.index != null
+                ? elements.number
+                : -3),
+      );
 
-  static const elements = _PlaceKind(-1);
+  static const elements = _PlaceKind(-1), spans = _PlaceKind(-2);
 }
 
 /// What places hold at one point. Each fact has the value and a number that

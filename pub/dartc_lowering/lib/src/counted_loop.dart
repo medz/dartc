@@ -22,17 +22,13 @@ final class _Linear(
   bool get isZero => isNumber && number == 0;
 }
 
-/// What a trip adds to a value that the loop carries, by an operation that
-/// gives the same in any order.
-typedef _Sum = ({ValueId parameter, ValueId next, WordOp op, ValueId added});
-
-/// A loop whose trips all take the same way through its [body] and count one
-/// up, and what every trip tests.
+/// A loop whose trips all do the same and count one up, and what every trip
+/// tests. A branch that only chooses between values is a choice of these.
 final class _Loop._(
   final BasicBlock<WordOp> before,
   final Edge entry,
   final BasicBlock<WordOp> header,
-  final List<BasicBlock<WordOp>> body,
+  final _Trip _trip,
   final ValueTable<WordOp> _ops,
 ) {
   /// What the loop defines.
@@ -46,6 +42,11 @@ final class _Loop._(
   final conditions = <(ValueId, bool)>[];
   final sums = <_Sum>[];
 
+  /// What each trip does.
+  List<(ValueId, WordOp)> get definitions => _trip.definitions;
+  late final _inside = {for (final (id, op) in definitions) id: op};
+  List<ValueId> get _back => _trip.back!.arguments;
+
   /// What each parameter is before the first trip.
   late final entered = Map.fromIterables(header.parameters, entry.arguments);
 
@@ -54,35 +55,23 @@ final class _Loop._(
     final entries = f.incoming[id]!.where((b) => !inside.contains(b.id));
     final before = entries.singleOrNull;
     if (before == null || before.end is! Jump) return null;
-    final way = <BasicBlock<WordOp>>[];
-    Edge? next = Edge(id);
-    do {
-      final b = blocks[next!.block]!;
-      if (way.contains(b) || way.isNotEmpty && b.parameters.isNotEmpty) {
-        return null;
-      }
-      way.add(b);
-      next = b.end.edges.where((e) => inside.contains(e.block)).singleOrNull;
-      if (next == null) return null;
-    } while (next.block != id);
-    if (way.length != inside.length) return null;
-    final entry = before.end.edges.single;
-    final loop = _Loop._(before, entry, blocks[id]!, way, f.operations);
-    return loop._counts(next.arguments) && loop._tests() ? loop : null;
+    final entry = before.end.edges.single, header = blocks[id]!;
+    final trip = _Trip(blocks, f.incoming, inside);
+    if (!trip.follow(header)) return null;
+    final loop = _Loop._(before, entry, header, trip, f.operations);
+    return loop._counts() && loop._tests() ? loop : null;
   }
 
-  bool _counts(List<ValueId> back) {
-    for (final b in body) {
-      _homes
-        ..addAll(b.parameters)
-        ..addAll(b.definitions.map((d) => d.$1));
-    }
+  bool _counts() {
+    _homes
+      ..addAll(header.parameters)
+      ..addAll(_inside.keys);
     final counters = <(ValueId, ValueId)>[];
     for (final (i, p) in header.parameters.indexed) {
-      if (_sumOf(p, back[i]) case final sum?) {
+      if (_sumOf(p, _back[i]) case final sum?) {
         sums.add(sum);
       } else {
-        counters.add((p, back[i]));
+        counters.add((p, _back[i]));
       }
     }
     if (counters.length != 1) return false;
@@ -95,50 +84,17 @@ final class _Loop._(
         step.number == 1;
   }
 
-  /// How [next] adds to [parameter], if nothing else in the loop reads either.
-  /// What it adds is no number, as that is what a counter does.
-  _Sum? _sumOf(ValueId parameter, ValueId next) {
-    final op = _ops[next];
-    final (left, right) = switch (op) {
-      AddI64(:final left, :final right) ||
-      AndI64(:final left, :final right) ||
-      OrI64(:final left, :final right) ||
-      XorI64(:final left, :final right) => (left, right),
-      _ => (null, null),
-    };
-    if (left != parameter && right != parameter) return null;
-    final added = left == parameter ? right! : left!;
-    if (_isFixed(added) || _reads(parameter) != 1 || _reads(next) != 1) {
-      return null;
-    }
-    return (parameter: parameter, next: next, op: op!, added: added);
-  }
-
-  /// How often the trips read [v].
-  int _reads(ValueId v) => [
-    for (final b in body) ...[
-      for (final (_, op) in b.definitions) ...op.inputs,
-      if (b.end case Branch(:final condition)) condition,
-      for (final edge in b.end.edges)
-        if (!_leaves(edge)) ...edge.arguments,
-    ],
-  ].where((read) => read == v).length;
-
   bool _tests() {
-    for (final b in body) {
-      final end = b.end;
-      if (end is Jump) continue;
-      if (end is! Branch) return false;
-      final holds = !_leaves(end.yes);
-      final condition = _ops[end.condition];
-      if (_isFixed(end.condition)) {
-        conditions.add((end.condition, holds));
+    for (final (tested, holds) in _trip.tests) {
+      final condition = this[tested];
+      if (_isFixed(tested)) {
+        conditions.add((tested, holds));
         continue;
       }
       if (condition is! CompareI64) return false;
       final CompareI64(:left, :right) = condition;
       if (_isFixed(left) && _isFixed(right)) {
-        conditions.add((end.condition, holds));
+        conditions.add((tested, holds));
         continue;
       }
       final index = linear(left);
@@ -157,26 +113,34 @@ final class _Loop._(
     return limits.isNotEmpty;
   }
 
-  bool _leaves(Edge edge) => !body.any((b) => b.id == edge.block);
-
   /// Whether [v] is a number or from outside the loop.
-  bool _isFixed(ValueId v) => !_homes.contains(v) || _ops[v] is ConstI64;
+  bool _isFixed(ValueId v) => !_homes.contains(v) || this[v] is ConstI64;
 
-  WordOp? operator [](ValueId v) => _ops[v];
+  WordOp? operator [](ValueId v) => _inside[v] ?? _ops[v];
+
+  /// The comparison that [v] makes, and whether it holds where [v] is true.
+  (ValueId, {bool holds}) test(ValueId v) => switch (this[v]) {
+    EqualI64(:final left, :final right)
+        when this[left] is Comparison && _number(right) == 0 =>
+      (left, holds: false),
+    _ => (v, holds: true),
+  };
 
   bool isInside(ValueId v) => _homes.contains(v);
 
   /// How [v] follows from the counter, or null if it does not by sums alone.
   _Linear? linear(ValueId v) => _linear.putIfAbsent(v, () {
     if (v == counter) return _Linear(const {}, 1, 0);
-    if (!_isFixed(v) || _ops[v] is ConstI64) return _inLoop(v);
+    if (!_isFixed(v) || this[v] is ConstI64) return _inLoop(v);
     return _Linear({v: 1}, 0, 0);
   });
 
   _Linear? _inLoop(ValueId v) {
-    switch (_ops[v]) {
+    switch (this[v]) {
       case ConstI64(:final bits):
         return _Linear(const {}, 0, bits);
+      case CopyI64(:final value):
+        return linear(value);
       case AddI64(:final left, :final right):
         return _sum(left, right, 1);
       case SubI64(:final left, :final right):
@@ -193,7 +157,7 @@ final class _Loop._(
     }
   }
 
-  int? _number(ValueId v) => switch (_ops[v]) {
+  int? _number(ValueId v) => switch (this[v]) {
     ConstI64(:final bits) => bits,
     _ => null,
   };
@@ -202,5 +166,88 @@ final class _Loop._(
     final from = base == null ? _Linear(const {}, 0, 0) : linear(base);
     final by = linear(other);
     return from == null || by == null ? null : from.plus(by, factor);
+  }
+}
+
+/// One way through a loop of the blocks [_inside].
+final class _Trip(
+  final BlockTable<BasicBlock<WordOp>> _blocks,
+  final BlockTable<List<BasicBlock<WordOp>>> _incoming,
+  final Set<BlockId> _inside,
+) {
+  final definitions = <(ValueId, WordOp)>[];
+
+  /// What a trip tests to go on, and whether it does so if that is true.
+  final tests = <(ValueId, bool)>[];
+
+  /// The way to the next trip.
+  Edge? back;
+  var _passed = 0;
+
+  /// Whether each trip from [header] on takes one way.
+  bool follow(BasicBlock<WordOp> header) {
+    BasicBlock<WordOp>? block = header;
+    while (block != null) {
+      _pass(block);
+      final end = block.end;
+      final inside = end.edges.where((e) => _inside.contains(e.block)).toList();
+      if (end is Branch && inside.length == 2) {
+        block = _choice(end);
+        continue;
+      }
+      if (inside.length != 1) return false;
+      final next = inside.single;
+      if (end is Branch) tests.add((end.condition, next == end.yes));
+      if (next.block == header.id) back = next;
+      block = _incoming[next.block]!.length == 1 ? _enter(next) : null;
+    }
+    return back != null && _passed == _inside.length;
+  }
+
+  void _pass(BasicBlock<WordOp> block) {
+    _passed++;
+    definitions.addAll(block.definitions);
+  }
+
+  BasicBlock<WordOp> _enter(Edge edge) {
+    final next = _blocks[edge.block]!;
+    for (final (i, p) in next.parameters.indexed) {
+      definitions.add((p, CopyI64(edge.arguments[i])));
+    }
+    return next;
+  }
+
+  /// Computes both arms of [branch], and what the block after them takes as a
+  /// choice.
+  BasicBlock<WordOp>? _choice(Branch branch) {
+    final yes = _arm(branch.yes), no = _arm(branch.no);
+    if (yes == null || no == null || yes.block != no.block) return null;
+    if (_incoming[yes.block]!.length != 2) return null;
+    final next = _blocks[yes.block]!;
+    for (final (i, p) in next.parameters.indexed) {
+      final (a, b) = (yes.arguments[i], no.arguments[i]);
+      final choice = a == b ? CopyI64(a) : SelectI64(branch.condition, a, b);
+      definitions.add((p, choice));
+    }
+    return next;
+  }
+
+  /// Where [edge] leads after blocks that only compute, which every trip then
+  /// does.
+  Edge? _arm(Edge edge) {
+    if (_incoming[edge.block]!.length != 1) return edge;
+    BasicBlock<WordOp>? block = _enter(edge);
+    while (block != null && block.definitions.every((d) => d.$2 is ComputeOp)) {
+      _pass(block);
+      switch (block.end) {
+        case Jump(edge: final next):
+          return next;
+        case final Branch inner:
+          block = _choice(inner);
+        default:
+          return null;
+      }
+    }
+    return null;
   }
 }

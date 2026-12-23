@@ -38,6 +38,8 @@ int integerFrameBound(LirFunction body, RegisterFile registers) {
 bool _readsDoubles(WordOp op) =>
     op is BinaryF64 ||
     op is BinaryLanes ||
+    op is SelectLanes ||
+    op is HighLanes ||
     op is LaneWord ||
     op is SumLanes ||
     (op is RepeatLane && op.floating) ||

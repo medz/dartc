@@ -70,6 +70,35 @@ extension on FunctionEmitter {
     _write(id, d);
   }
 
+  /// BIT, BIF and BSL write over one of what they read. Lanes without a
+  /// register leave only two for all three, so their bits are exchanged.
+  void _chooseLanes(SelectLanes op, int d) {
+    final places = op.inputs.map((v) => _allocation.locations[v]!);
+    if (d == _doubleScratch - d0 || places.any((at) => !at.isRegister)) {
+      const other = 30, made = 31;
+      void exchange(int opcode, ValueId by) {
+        final m = _readLanes(by, d0 + other);
+        _words.add(opcode | m << 16 | made << 5 | made);
+      }
+
+      _moveLanes(_allocation.locations[op.ifTrue]!, .inRegister(d0 + made));
+      exchange(_laneOpcode(.xor, .word), op.ifFalse);
+      exchange(_laneOpcode(.and, .word), op.condition);
+      final b = _readLanes(op.ifFalse, d0 + other);
+      _words.add(_laneOpcode(.xor, .word) | b << 16 | made << 5 | d);
+      return;
+    }
+    final [mask, yes, no] = [for (final at in places) at.register - d0];
+    if (d == no) {
+      _words.add(0x6ea01c00 | mask << 16 | yes << 5 | d); // BIT
+    } else if (d == yes) {
+      _words.add(0x6ee01c00 | mask << 16 | no << 5 | d); // BIF
+    } else {
+      if (d != mask) _words.add(0x4ea01c00 | mask << 16 | mask << 5 | d);
+      _words.add(0x6e601c00 | no << 16 | yes << 5 | d); // BSL
+    }
+  }
+
   /// Stores lanes made in [d] if they have no register.
   void _keepLanes(Location at, int d) {
     if (at.isRegister) return;
@@ -102,9 +131,19 @@ extension on FunctionEmitter {
         final n = _read(value, _left);
         _words.add(0x4e000c00 | width.bytes << 16 | n << 5 | d); // DUP
       case BinaryLanes(:final operation, :final width, :final left):
-        final n = _readLanes(left, _doubleScratch);
-        final m = _readLanes(op.right, d0 + 30);
+        final l = _readLanes(left, _doubleScratch);
+        final r = _readLanes(op.right, d0 + 30);
+        // For doubles there is only what is greater.
+        final (n, m) = switch (operation) {
+          .lessDouble || .lessOrEqualDouble => (r, l),
+          _ => (l, r),
+        };
         _words.add(_laneOpcode(operation, width) | m << 16 | n << 5 | d);
+      case SelectLanes():
+        _chooseLanes(op, d);
+      case HighLanes(:final value, :final first):
+        final n = _readLanes(value, _doubleScratch);
+        _words.add(0x6e000000 | n << 16 | first << 11 | n << 5 | d); // EXT
       default:
         throw StateError('No operation on lanes: $op');
     }
@@ -123,4 +162,9 @@ int _laneOpcode(LaneArithmetic operation, AccessWidth width) =>
       .subtractDouble => 0x4ee0d400,
       .multiplyDouble => 0x6e60dc00,
       .divideDouble => 0x6e60fc00,
+      .equal => 0x6e208c00 | width.index << 22,
+      .greater => 0x4e203400 | width.index << 22,
+      .greaterUnsigned => 0x6e203400 | width.index << 22,
+      .lessDouble => 0x6ee0e400,
+      .lessOrEqualDouble => 0x6e60e400,
     };

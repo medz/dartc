@@ -3,9 +3,11 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:test/test.dart';
 
+const _all = (words: true, unsigned: true);
+
 void main() {
   test('a wide loop tests the distance of two addresses it cannot know', () {
-    final wide = widenLoops(_loop(apart: null));
+    final wide = widenLoops(_loop(apart: null), orders: _all);
     final ops = wide.blocks.expand((b) => b.definitions).map((d) => d.$2);
     expect(ops.whereType<LoadLanes>(), hasLength(1));
     expect(ops.whereType<StoreLanes>(), hasLength(1));
@@ -21,10 +23,32 @@ void main() {
       (16, true),
       (-4, true),
     ]) {
-      final ops = widenLoops(_loop(apart: apart)).blocks
-          .expand((b) => b.definitions)
-          .map((d) => d.$2);
+      final ops = widenLoops(
+        _loop(apart: apart),
+        orders: _all,
+      ).blocks.expand((b) => b.definitions).map((d) => d.$2);
       expect(ops.any((op) => op is LaneOp), wide, reason: '$apart bytes');
+    }
+  });
+
+  test('a loop that picks needs a processor that orders its numbers', () {
+    for (final (width, orders, wide) in [
+      (AccessWidth.word, _all, true),
+      (AccessWidth.word, (words: false, unsigned: true), false),
+      (AccessWidth.word32, _all, true),
+      (AccessWidth.word32, (words: false, unsigned: false), true),
+    ]) {
+      final ops = widenLoops(
+        _greatest(width),
+        orders: orders,
+      ).blocks.expand((b) => b.definitions).map((d) => d.$2);
+      expect(ops.any((op) => op is SelectLanes), wide, reason: '$width');
+      expect(
+        ops.whereType<BinaryLanes>().any(
+          (o) => o.operation == .greaterUnsigned,
+        ),
+        wide && width == .word32 && orders.unsigned,
+      );
     }
   });
 
@@ -33,9 +57,10 @@ void main() {
       (AccessWidth.word, 4, 2),
       (AccessWidth.word32, 1, 0),
     ]) {
-      final ops = widenLoops(_sum(width)).blocks
-          .expand((b) => b.definitions)
-          .map((d) => d.$2);
+      final ops = widenLoops(
+        _sum(width),
+        orders: _all,
+      ).blocks.expand((b) => b.definitions).map((d) => d.$2);
       expect(ops.whereType<LoadLanes>(), hasLength(loads));
       expect(ops.whereType<LaneWord>(), hasLength(words));
       expect(ops.whereType<SumLanes>(), hasLength(words == 0 ? 1 : 0));
@@ -43,12 +68,27 @@ void main() {
   });
 }
 
+/// `for (i = 0; i < n; i++) if (most < from[i]) most = from[i]`.
+LirFunction _greatest(AccessWidth width) => _folding(
+  width,
+  (most, read) => [
+    (const ValueId(12), SignedLessI64(most, read)),
+    (const ValueId(9), SelectI64(const ValueId(12), read, most)),
+  ],
+);
+
 /// `for (i = 0; i < n; i++) sum += from[i]`.
-LirFunction _sum(AccessWidth width) {
+LirFunction _sum(AccessWidth width) =>
+    _folding(width, (sum, read) => [(const ValueId(9), AddI64(sum, read))]);
+
+LirFunction _folding(
+  AccessWidth width,
+  List<(ValueId, WordOp)> Function(ValueId sum, ValueId read) step,
+) {
   const v = ValueId.new, b = BlockId.new;
   const from = ValueId(0), n = ValueId(1), sum = ValueId(3), i = ValueId(4);
   return LirFunction(
-    (library: 'test', name: 'sum'),
+    (library: 'test', name: 'fold'),
     [
       BasicBlock(
         b(0),
@@ -66,7 +106,7 @@ LirFunction _sum(AccessWidth width) {
         (v(6), ConstI64(-width.bytes)),
         (v(7), SubProductI64(from, i, v(6))),
         (v(8), LoadWord(v(7), width)),
-        (v(9), AddI64(sum, v(8))),
+        ...step(sum, v(8)),
         (v(10), ConstI64(1)),
         (v(11), AddI64(i, v(10))),
       ], Jump(Edge(b(1), [v(9), v(11)]))),

@@ -2,6 +2,12 @@ import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 
 part 'counted_loop.dart';
+part 'lane_folds.dart';
+part 'lane_choices.dart';
+
+/// Which numbers a processor can order in lanes besides those with a sign that
+/// are narrower than a word.
+typedef LaneOrders = ({bool words, bool unsigned});
 
 /// Runs the trips of loops over elements several at a time where nothing can
 /// tell. A loop with steps of sixteen bytes, or of several times that where
@@ -9,7 +15,7 @@ part 'counted_loop.dart';
 /// still does what is left. It runs only while every test of the trips it
 /// takes together holds and one more trip follows, so each failure comes from
 /// the loop that was there, with all that the trips before it wrote.
-LirFunction widenLoops(LirFunction function) {
+LirFunction widenLoops(LirFunction function, {required LaneOrders orders}) {
   if (function.signature.changes != null) return function;
   final loops = function.dominators.loops;
   if (loops.isEmpty) return function;
@@ -21,7 +27,8 @@ LirFunction widenLoops(LirFunction function) {
   if (wide.isEmpty) return function;
   final names = _Names(function.valueLimit, function.blockLimit);
   final ways = {
-    for (final loop in wide) loop.before.id: _Widening(loop, names).build(),
+    for (final loop in wide)
+      loop.before.id: _Widening(loop, names, orders).build(),
   };
   return LirFunction(function.declaration, [
     for (final b in function.blocks) ...ways[b.id] ?? [b],
@@ -40,8 +47,22 @@ typedef _Access = ({_Linear place, bool writes});
 /// what a trip makes of that.
 typedef _Part = ({ValueId first, ValueId part, ValueId next});
 
+/// Lanes with the low parts of words, between which numbers all of these are if
+/// that is known. They can be the same in each trip, so that the loop has them
+/// from before it, and then may repeat the word [fixed].
+typedef _Lanes = ({
+  ValueId id,
+  (int, int)? range,
+  bool isAhead,
+  ValueId? fixed,
+});
+
 /// The loop that takes several trips of [_loop] together.
-final class _Widening(final _Loop _loop, final _Names _names) {
+final class _Widening(
+  final _Loop _loop,
+  final _Names _names,
+  final LaneOrders _orders,
+) {
   /// What the loop reads that no trip changes, and what each trip does.
   final _ahead = <(ValueId, WordOp)>[], _trip = <(ValueId, WordOp)>[];
   final _fixed = <ValueId, ValueId>{};
@@ -49,28 +70,41 @@ final class _Widening(final _Loop _loop, final _Names _names) {
   /// Where each access begins before the loop.
   final _bases = <(_Linear, ValueId)>[];
   final _moved = <ValueId, ValueId>{};
-  final _repeated = <(ValueId, bool), ValueId>{};
-  final _lanes = <ValueId, ValueId>{};
+  final _repeated = <(ValueId, bool), _Lanes>{};
+  final _numbers = <int, _Lanes>{};
+  final _lanes = <ValueId, _Lanes>{};
 
   /// Lanes that are to be shifted left by a number of bits.
-  final _raised = <ValueId, (ValueId, int)>{};
+  final _raised = <ValueId, (_Lanes, int)>{};
 
-  /// Words that are nothing but one narrow element, and whether it has a sign.
-  final _elements = <ValueId, bool>{};
+  /// Comparisons that differ between lanes.
+  final _masks = <ValueId, _Mask>{};
+
+  /// Words that have to be numbers of an element, and whether it has a sign.
+  final _within = <(ValueId, bool)>{};
+  final _turned = <ValueId, ValueId>{};
   final _accesses = <_Access>[];
   late final AccessWidth _width;
 
   /// How many times sixteen bytes a trip takes, and which of these come next.
   /// A processor can start four additions before the first one is done, which
-  /// a single sum has to wait for. A sum of narrow elements stays one word.
+  /// a single sum has to wait for. A sum of narrow elements stays one word, but
+  /// a count of them fits in the lanes of a trip.
   late final _vectors = switch (_loop.sums.length) {
-    1 when _width == .word => 4,
-    2 when _width == .word => 2,
+    1 when _loop.sums.every(_staysInLanes) => 4,
+    2 when _loop.sums.every(_staysInLanes) => 2,
     _ => 1,
   };
   var _vector = 0;
 
   final _sums = <_Sum, List<_Part>>{};
+
+  /// What the vectors of a trip add to a word.
+  final _added = <_Sum, List<_Lanes>>{};
+  final _ways = <ValueId, _Lanes>{};
+
+  /// Whether the numbers of a fold have a sign in their lanes.
+  final _signs = <_Sum, bool>{};
 
   /// The bytes that each access has moved on by.
   late final _counter = _names.value();
@@ -78,7 +112,7 @@ final class _Widening(final _Loop _loop, final _Names _names) {
   /// What goes in the place of the block before the loop, or null if one trip
   /// has to follow the other.
   List<BasicBlock<WordOp>>? build() {
-    final definitions = _loop.body.expand((b) => b.definitions);
+    final definitions = _loop.definitions;
     final ops = definitions.map((d) => d.$2);
     final width =
         ops.whereType<StoreWord>().firstOrNull?.width ??
@@ -87,9 +121,12 @@ final class _Widening(final _Loop _loop, final _Names _names) {
     if (_loop.sums.isEmpty && !ops.any((op) => op is StoreWord)) return null;
     _width = width;
     for (; _vector < _vectors; _vector++) {
-      _lanes.clear();
+      for (final known in [_lanes, _raised, _masks, _ways]) {
+        known.clear();
+      }
       if (!definitions.every((d) => _step(d.$1, d.$2))) return null;
     }
+    _added.forEach(_addAcross);
     final distances = <_Linear>[];
     for (final (i, first) in _accesses.indexed) {
       for (final second in _accesses.skip(i + 1)) {
@@ -110,8 +147,8 @@ final class _Widening(final _Loop _loop, final _Names _names) {
   bool _overlaps(int distance) => distance > 0 && distance < 16 * _vectors;
 
   bool _step(ValueId id, WordOp op) {
-    if (_loop.sums.where((s) => s.next == id).firstOrNull case final sum?) {
-      return _accumulate(sum);
+    for (final sum in _loop.sums) {
+      if (sum.nodes.contains(id)) return id != sum.next || _accumulate(sum);
     }
     switch (op) {
       case RetainReference(:final value):
@@ -123,103 +160,60 @@ final class _Widening(final _Loop _loop, final _Names _names) {
         final lanes = _inLanes(value);
         final at = _access(address, offset, width, writes: true);
         if (lanes == null || at == null) return false;
-        _add(_trip, StoreLanes(at, lanes, 16 * _vector));
-        return true;
-      case ShiftLeftI64(:final left, :final right)
-          when _lanes.containsKey(left) && _loop[right] is ConstI64:
-        _raised[id] = (_lanes[left]!, (_loop[right]! as ConstI64).bits);
-        return true;
-      case ShiftRightI64(:final value, :final bits, :final signed)
-          when _raised.containsKey(value):
-        final (lanes, by) = _raised[value]!;
-        _lanes[id] = lanes;
-        if (64 - bits == 8 * _width.bytes) _elements[id] = signed;
-        // Both keep the low part of the word and only extend it.
-        return by == bits && 64 - bits >= 8 * _width.bytes;
-      case ComputeOp() when op.inputs.any(_lanes.containsKey):
-        final made = _compute(op);
-        if (made == null) return false;
-        _lanes[id] = made;
-        if (_width == .word32 && (op is ZeroExtendI32 || op is SignExtendI32)) {
-          _elements[id] = op is SignExtendI32;
-        }
+        _add(_trip, StoreLanes(at, lanes.id, 16 * _vector));
         return true;
       case ComputeOp():
+        // What reads a word that has no lanes finds none.
+        _follow(id, op);
         return true;
       default:
         return false;
     }
   }
 
+  void _follow(ValueId id, ComputeOp op) {
+    switch (op) {
+      case ShiftLeftI64(:final left, :final right)
+          when _loop[right] is ConstI64:
+        if (_lanes[left] case final lanes?) {
+          _raised[id] = (lanes, (_loop[right]! as ConstI64).bits);
+        }
+      case ShiftRightI64(:final value, :final bits, :final signed):
+        final (lanes, by) = _raised[value] ?? (null, 0);
+        // Both keep the low part of the word and only extend it.
+        final free = 64 - bits - 8 * _width.bytes;
+        if (lanes == null || by != bits || free < 0) return;
+        final range = free == 0 ? _numbersOf(signed: signed) : null;
+        _lanes[id] = _inTrip(lanes.id, range);
+      case Comparison():
+        if (_compare(op) case final mask?) _masks[id] = mask;
+      case CopyI64(:final value) when _masks.containsKey(value):
+        _masks[id] = _masks[value]!;
+      default:
+        if (op.inputs.any(
+          (v) => _lanes.containsKey(v) || _masks.containsKey(v),
+        )) {
+          if (_compute(op) case final lanes?) _lanes[id] = lanes;
+        }
+    }
+  }
+
+  /// All numbers that a lane can be.
+  (int, int) _numbersOf({required bool signed}) {
+    final bits = 8 * _width.bytes, half = 1 << bits - 1;
+    return signed ? (-half, half - 1) : (0, (1 << bits) - 1);
+  }
+
+  _Lanes _inTrip(ValueId id, [(int, int)? range]) =>
+      (id: id, range: range, isAhead: false, fixed: null);
+
   bool _load(ValueId id, ValueId address, int offset, AccessWidth width) {
     final at = _access(address, offset, width, writes: false);
     if (at == null) return false;
-    _lanes[id] = _add(_trip, LoadLanes(at, 16 * _vector));
-    _elements[id] = false;
+    final lanes = _add(_trip, LoadLanes(at, 16 * _vector));
+    final range = _width == .word ? null : _numbersOf(signed: false);
+    _lanes[id] = _inTrip(lanes, range);
     return true;
-  }
-
-  bool _accumulate(_Sum sum) {
-    if (_width != .word) return _addAcross(sum);
-    final lanes = _inLanes(sum.added);
-    if (lanes == null) return false;
-    final none = _add(_ahead, ConstI64(sum.op is AndI64 ? -1 : 0));
-    final part = _names.value();
-    (_sums[sum] ??= []).add((
-      first: _add(_ahead, RepeatLane(none, _width)),
-      part: part,
-      next: _add(_trip, BinaryLanes(_operationOf(sum), _width, part, lanes)),
-    ));
-    return true;
-  }
-
-  /// Adds up the elements of sixteen bytes. Those with a sign first move up by
-  /// half of the numbers that their width has.
-  bool _addAcross(_Sum sum) {
-    var lanes = _lanes[sum.added];
-    final signed = _elements[sum.added];
-    if (sum.op is! AddI64 || lanes == null || signed == null) return false;
-    final half = 1 << 8 * _width.bytes - 1;
-    if (signed) {
-      final up = _add(_ahead, RepeatLane(_add(_ahead, ConstI64(half)), _width));
-      lanes = _add(_trip, BinaryLanes(.xor, _width, lanes, up));
-    }
-    final part = _names.value();
-    var next = _add(_trip, AddI64(part, _add(_trip, SumLanes(lanes, _width))));
-    if (signed) {
-      final all = _add(_trip, ConstI64(half * (16 ~/ _width.bytes)));
-      next = _add(_trip, SubI64(next, all));
-    }
-    final first = _loop.entered[sum.parameter]!;
-    _sums[sum] = [(first: first, part: part, next: next)];
-    return true;
-  }
-
-  static LaneArithmetic _operationOf(_Sum sum) => switch (sum.op) {
-    AndI64() => .and,
-    OrI64() => .or,
-    XorI64() => .xor,
-    _ => .add,
-  };
-
-  /// The sum after the wide loop.
-  ValueId _total(_Sum sum, List<(ValueId, WordOp)> out) {
-    if (_width != .word) return _sums[sum]!.single.next;
-    final operation = _operationOf(sum);
-    final lanes = _sums[sum]!
-        .map((s) => s.next)
-        .reduce((a, b) => _add(out, BinaryLanes(operation, _width, a, b)));
-    return [
-      for (final i in [0, 1]) _add(out, LaneWord(lanes, i)),
-    ].fold(
-      _loop.entered[sum.parameter]!,
-      (total, word) => _add(out, switch (operation) {
-        .and => AndI64(total, word),
-        .or => OrI64(total, word),
-        .xor => XorI64(total, word),
-        _ => AddI64(total, word),
-      }),
-    );
   }
 
   /// The address of an access that moves on by its own width each trip. All
@@ -244,51 +238,98 @@ final class _Widening(final _Loop _loop, final _Names _names) {
   }
 
   /// The low part of each result needs only the low parts of its operands.
-  ValueId? _compute(ComputeOp op) {
-    ValueId? both(
-      LaneArithmetic operation,
-      ValueId left,
-      ValueId right, {
-      bool floating = false,
-    }) {
-      final l = _inLanes(left, floating: floating);
-      final r = _inLanes(right, floating: floating);
-      return l == null || r == null
-          ? null
-          : _add(_trip, BinaryLanes(operation, _width, l, r));
-    }
+  _Lanes? _compute(ComputeOp op) => switch (op) {
+    CopyI64(:final value) => _lanes[value],
+    ZeroExtendI32(:final value) || SignExtendI32(:final value)
+        when _width != .word =>
+      _extend(_lanes[value]!, signed: op is SignExtendI32),
+    SelectI64(:final condition, :final ifTrue, :final ifFalse) => _choose(
+      _masks[condition],
+      (floating) => _inLanes(ifTrue, floating: floating),
+      (floating) => _inLanes(ifFalse, floating: floating),
+    ),
+    AddI64(:final left, :final right) => _both(.add, left, right),
+    SubI64(:final left, :final right) => _both(.subtract, left, right),
+    AndI64(:final left, :final right) => _both(.and, left, right),
+    OrI64(:final left, :final right) => _both(.or, left, right),
+    XorI64(:final left, :final right) => _both(.xor, left, right),
+    BinaryF64(:final operation, :final left, :final right) => _both(
+      switch (operation) {
+        .add => .addDouble,
+        .subtract => .subtractDouble,
+        .multiply => .multiplyDouble,
+        .divide => .divideDouble,
+      },
+      left,
+      right,
+      floating: true,
+    ),
+    _ => null,
+  };
 
-    return switch (op) {
-      ZeroExtendI32(:final value) ||
-      SignExtendI32(:final value) when _width != .word => _lanes[value],
-      AddI64(:final left, :final right) => both(.add, left, right),
-      SubI64(:final left, :final right) => both(.subtract, left, right),
-      AndI64(:final left, :final right) => both(.and, left, right),
-      OrI64(:final left, :final right) => both(.or, left, right),
-      XorI64(:final left, :final right) => both(.xor, left, right),
-      BinaryF64(:final operation, :final left, :final right) => both(
-        switch (operation) {
-          .add => .addDouble,
-          .subtract => .subtractDouble,
-          .multiply => .multiplyDouble,
-          .divide => .divideDouble,
-        },
-        left,
-        right,
-        floating: true,
-      ),
-      _ => null,
-    };
+  _Lanes? _both(
+    LaneArithmetic operation,
+    ValueId left,
+    ValueId right, {
+    bool floating = false,
+  }) {
+    final l = _inLanes(left, floating: floating);
+    final r = _inLanes(right, floating: floating);
+    return l == null || r == null ? null : _combine(_trip, operation, l, r);
   }
 
-  ValueId? _inLanes(ValueId v, {bool floating = false}) {
+  _Lanes _combine(
+    List<(ValueId, WordOp)> out,
+    LaneArithmetic operation,
+    _Lanes left,
+    _Lanes right,
+  ) => _inTrip(
+    _add(out, BinaryLanes(operation, _width, left.id, right.id)),
+    switch ((operation, left.range, right.range)) {
+      (.add, (final a, final b), (final c, final d)) => (a + c, b + d),
+      (.subtract, (final a, final b), (final c, final d)) => (a - d, b - c),
+      (.and, _, (>= 0, final most)) ||
+      (.and, (>= 0, final most), _) => (0, most),
+      _ => null,
+    },
+  );
+
+  /// Words narrower than 32 bits stay what they are.
+  _Lanes _extend(_Lanes lanes, {required bool signed}) {
+    final half = 1 << 31;
+    final (least, most) = signed ? (-half, half - 1) : (0, 2 * half - 1);
+    final stays = switch (lanes.range) {
+      (final a, final b) => least <= a && b <= most,
+      null => false,
+    };
+    if (stays) return lanes;
+    return _inTrip(lanes.id, _width == .word32 ? (least, most) : null);
+  }
+
+  _Lanes? _inLanes(ValueId v, {bool floating = false}) {
     if (_lanes[v] case final lanes?) return lanes;
     if (_loop.linear(v)?.steps != 0) return null;
     return _repeated.putIfAbsent((v, floating), () {
       final word = _copy(v, _fixed, _ahead);
-      return _add(_ahead, RepeatLane(word, _width, floating: floating));
+      return (
+        id: _add(_ahead, RepeatLane(word, _width, floating: floating)),
+        range: switch (_loop[v]) {
+          ConstI64(:final bits) => (bits, bits),
+          _ => null,
+        },
+        isAhead: true,
+        fixed: v,
+      );
     });
   }
+
+  /// A number in all lanes.
+  _Lanes _number(int n) => _numbers[n] ??= (
+    id: _add(_ahead, RepeatLane(_add(_ahead, ConstI64(n)), _width)),
+    range: (n, n),
+    isAhead: true,
+    fixed: null,
+  );
 
   ValueId _add(List<(ValueId, WordOp)> out, WordOp op) {
     final id = _names.value();
@@ -307,6 +348,7 @@ final class _Widening(final _Loop _loop, final _Names _names) {
     ValueId use(ValueId v) => _copy(v, copies, out);
     return copies[v] = _add(out, switch (_loop[v]!) {
       final ConstI64 number => number,
+      CopyI64(:final value) => CopyI64(use(value)),
       AddI64(:final left, :final right) => AddI64(use(left), use(right)),
       SubI64(:final left, :final right) => SubI64(use(left), use(right)),
       MulI64(:final left, :final right) => MulI64(use(left), use(right)),
@@ -371,6 +413,13 @@ final class _Widening(final _Loop _loop, final _Names _names) {
     require(_add(out, SignedLessI64(through, limit)), true);
     for (final (condition, holds) in _loop.conditions) {
       require(_copy(condition, {}, out), holds);
+    }
+    for (final (word, signed) in _within) {
+      final (least, _) = _numbersOf(signed: signed);
+      final from = _add(out, ConstI64(-least));
+      final number = _add(out, AddI64(_copy(word, {}, out), from));
+      final all = _add(out, ConstI64(1 << 8 * _width.bytes));
+      require(_add(out, UnsignedLessI64(number, all)), true);
     }
     for (final distance in distances) {
       final near = _sum(distance.plus(_Linear(const {}, 0, -1)), out);

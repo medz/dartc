@@ -53,6 +53,8 @@ void main() {
     expect(f.blocks.expand(_fields), [1, 1]);
   });
 
+  test('bytes are read again only where another write can reach them', _spans);
+
   test('a field stored on every iteration travels in a parameter', () {
     for (final (calls, reads) in [(false, 0), (true, 1)]) {
       final f = MirFunction(_name, [
@@ -305,3 +307,28 @@ MirFunction _sum(List<(ValueId, MirOp)> effect) => MirFunction(_name, [
   BasicBlock(b(4), [], [], Return(v(4))),
   BasicBlock(b(5), [], [(v(14), IntLiteral(-1))], Return(v(14))),
 ], signature: const CallSignature(references: {0, 1})).optimize();
+
+void _spans() {
+  // Any address can be the same place, and each width gives other words.
+  for (final (between, width, reads) in [
+    (const <(ValueId, MirOp)>[], 4, 1),
+    (const <(ValueId, MirOp)>[], 2, 2),
+    ([(v(5), WriteSpan(v(0), v(2), v(3), v(3), bytes: 1))], 4, 2),
+    ([(v(5), StaticCall(_call, const []))], 4, 2),
+  ]) {
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1), v(2), v(3)],
+        [(v(4), ReadSpan(v(0), v(1), v(3), bytes: 4)), ...between],
+        Branch(v(4), Edge(b(1)), Edge(b(2))),
+      ),
+      BasicBlock(b(1), [], [
+        (v(6), ReadSpan(v(0), v(1), v(3), bytes: width)),
+      ], Return(v(6))),
+      BasicBlock(b(2), [], [], Return(v(3))),
+    ], signature: const CallSignature(references: {0})).optimize();
+    final spans = f.blocks.expand((b) => b.definitions).map((d) => d.$2);
+    expect(spans.whereType<ReadSpan>(), hasLength(reads));
+  }
+}

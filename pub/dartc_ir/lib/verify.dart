@@ -161,8 +161,10 @@ void _checkVectors(LirFunction body, _Verifier<WordOp> verifier) {
     for (final (id, op) in block.definitions) {
       final read = switch (op) {
         BinaryLanes(:final left, :final right) => [left, right],
+        SelectLanes() => op.inputs,
         StoreLanes(:final value) ||
         LaneWord(:final value) ||
+        HighLanes(:final value) ||
         SumLanes(:final value) => [value],
         _ => const <ValueId>[],
       };
