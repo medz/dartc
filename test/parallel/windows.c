@@ -26,10 +26,9 @@ static void read_child(ULONG_PTR address, void *to, size_t bytes) {
     fail("read");
 }
 
-// What the program and its own libraries occupy. The threads of the system
-// start in others.
+// The program and its own libraries. Those of the system start other threads.
 struct image {
-  ULONG_PTR base, end;
+  ULONG_PTR base;
   struct image *next;
 };
 static struct image *images;
@@ -52,7 +51,6 @@ static void loaded(void *base, HANDLE file) {
   if (!_strnicmp(path + 4, system, length)) return;
   struct image *i = malloc(sizeof *i);
   i->base = (ULONG_PTR)base;
-  i->end = i->base + headers(i->base).OptionalHeader.SizeOfImage;
   i->next = images;
   images = i;
 }
@@ -85,32 +83,10 @@ static void intercept(void) {
   }
 }
 
-// Let the creation go on, or return null to its caller if this is the one that
-// has to fail.
-static void creating(HANDLE thread) {
-  static int attempts;
-  CONTEXT c = {.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER};
-  if (!GetThreadContext(thread, &c)) fail("get registers");
-  const int refused = ++attempts == atoi(getenv("FAIL_CREATE"));
-  if (refused) fprintf(stderr, "create failed\n");
-#ifdef _M_ARM64
-  if (refused) c.X0 = 0;
-  c.Pc = refused ? c.Lr : (ULONG_PTR)create();
-#else
-  if (refused) {
-    c.Rax = 0;
-    read_child(c.Rsp, &c.Rip, sizeof c.Rip);
-    c.Rsp += 8;
-  } else {
-    c.Rip = (ULONG_PTR)create();
-  }
-#endif
-  if (!SetThreadContext(thread, &c)) fail("set registers");
-}
-
 struct worker {
   DWORD id;
   HANDLE thread;
+  ULONG_PTR entry;
   ULONG64 caller, start;
   struct worker *next;
 };
@@ -129,13 +105,47 @@ static ULONG64 now(void) {
   return result.QuadPart;
 }
 
+// Let the creation go on, or return null to its caller if this is the one that
+// has to fail. Only helpers have small stacks. No thread joins an isolate.
+static void creating(HANDLE thread) {
+  static int attempts;
+  CONTEXT c = {.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER};
+  if (!GetThreadContext(thread, &c)) fail("get registers");
+#ifdef _M_ARM64
+  const ULONG_PTR stack = c.X1, entry = c.X2;
+#else
+  const ULONG_PTR stack = c.Rdx, entry = c.R8;
+#endif
+  const char *failure = getenv("FAIL_CREATE");
+  const int refused = failure && ++attempts == atoi(failure);
+  if (refused) {
+    fprintf(stderr, "create failed\n");
+  } else if (stack == 256 * 1024) {
+    struct worker *w = malloc(sizeof *w);
+    *w = (struct worker){0, NULL, entry, cycles(owner), now(), workers};
+    workers = w;
+  }
+#ifdef _M_ARM64
+  if (refused) c.X0 = 0;
+  c.Pc = refused ? c.Lr : (ULONG_PTR)create();
+#else
+  if (refused) {
+    c.Rax = 0;
+    read_child(c.Rsp, &c.Rip, sizeof c.Rip);
+    c.Rsp += 8;
+  } else {
+    c.Rip = (ULONG_PTR)create();
+  }
+#endif
+  if (!SetThreadContext(thread, &c)) fail("set registers");
+}
+
 static void started(DWORD id, ULONG_PTR entry) {
-  struct image *i = images;
-  while (i && (entry < i->base || entry >= i->end)) i = i->next;
-  if (!i) return;
-  struct worker *w = malloc(sizeof *w);
-  *w = (struct worker){id, opened(id), cycles(owner), now(), workers};
-  workers = w;
+  struct worker *w = workers;
+  while (w && (w->id || w->entry != entry)) w = w->next;
+  if (!w) return;
+  w->id = id;
+  w->thread = opened(id);
 }
 
 static void ended(DWORD id) {
@@ -151,7 +161,7 @@ static void ended(DWORD id) {
   }
 }
 
-static void launch(void) {
+static HANDLE launch(void) {
   // All that follows the name of this program.
   char *line = GetCommandLineA();
   char *end = *line == '"' ? strchr(line + 1, '"') + 1 : strchr(line, ' ');
@@ -174,11 +184,12 @@ static void launch(void) {
   DWORD_PTR few = ((DWORD_PTR)1 << atoi(getenv("TEST_CPUS"))) - 1;
   if (!SetProcessAffinityMask(child.hProcess, all & few)) fail("affinity");
   ResumeThread(child.hThread);
+  return child.hProcess;
 }
 
 int main(void) {
   _setmode(_fileno(stderr), _O_BINARY);
-  launch();
+  HANDLE child = launch();
   int prepared = 0;
   for (;;) {
     DEBUG_EVENT event;
@@ -206,7 +217,7 @@ int main(void) {
       if (!prepared && e->ExceptionCode == EXCEPTION_BREAKPOINT) {
         // The loader stops here once it has bound the imports.
         prepared = 1;
-        if (getenv("FAIL_CREATE")) intercept();
+        intercept();
       } else if ((ULONG_PTR)e->ExceptionAddress == trap) {
         HANDLE thread = opened(event.dwThreadId);
         creating(thread);
@@ -218,6 +229,9 @@ int main(void) {
     }
     case EXIT_PROCESS_DEBUG_EVENT:
       if (workers) fail("missing join");
+      ContinueDebugEvent(event.dwProcessId, event.dwThreadId, answer);
+      // Its file can be deleted from then on.
+      WaitForSingleObject(child, INFINITE);
       return event.u.ExitProcess.dwExitCode;
     }
     ContinueDebugEvent(event.dwProcessId, event.dwThreadId, answer);
