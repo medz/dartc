@@ -87,11 +87,6 @@ final _connectionReceive = _network
       Void Function(IntPtr, Int32, Int32, IntPtr),
       void Function(int, int, int, int)
     >('nw_connection_receive');
-final _connectionSend = _network
-    .lookupFunction<
-      Void Function(IntPtr, IntPtr, IntPtr, Uint8, IntPtr),
-      void Function(int, int, int, int, int)
-    >('nw_connection_send');
 final _tlsSetLeastVersion = _security
     .lookupFunction<Void Function(IntPtr, Uint16), void Function(int, int)>(
       'sec_protocol_options_set_min_tls_protocol_version',
@@ -148,11 +143,6 @@ final _dataCreate = _process
       IntPtr Function(IntPtr, IntPtr, IntPtr, IntPtr),
       int Function(int, int, int, int)
     >('dispatch_data_create');
-final _dataMap = _process
-    .lookupFunction<
-      IntPtr Function(IntPtr, IntPtr, IntPtr),
-      int Function(int, int, int)
-    >('dispatch_data_create_map');
 final _blockRelease = _process
     .lookupFunction<Void Function(IntPtr), void Function(int)>(
       '_Block_release',

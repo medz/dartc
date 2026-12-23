@@ -5,6 +5,7 @@ library;
 
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dartc_libraries/bytes.dart';
@@ -23,6 +24,7 @@ part 'ciphers.dart';
 part 'common_crypto.dart';
 part 'der.dart';
 part 'keys.dart';
+part 'memory_transport.dart';
 part 'network_events.dart';
 part 'network_framework.dart';
 part 'network_functions.dart';
@@ -139,15 +141,6 @@ int _written(void Function(int place) create) {
 
 // An object could move when [create] looks a function up.
 final _result = keepMemory(8);
-
-/// The first [length] of [bytes], which are kept if those are all, as in the
-/// records of much data.
-Uint8List _firstOf(Bytes bytes, int length) {
-  final part = length == bytes.length
-      ? bytes
-      : (Bytes.unset(length)..copy(0, bytes, 0, length));
-  return listOf(part, length) as Uint8List;
-}
 
 /// One side of a connection.
 abstract base class TlsSession() {

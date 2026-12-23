@@ -1424,14 +1424,19 @@ library cannot write completely is an error, since a library with an older
 version would make the connection weaker.
 
 [Network.framework](pub/dartc_libraries/lib/tls/network_framework.dart) works on
-threads of its own. TLS stands there on a framer, the public interface for a
-protocol of the program. It sends the output to the mailbox of the thread that
-owns the session and delivers the input from there, so the connection below it
-sends nothing. The [functions that run on those
+threads of its own. TLS stands there between two framers, the public interface
+for a protocol of the program. The lower one sends the output to the mailbox of
+the thread that owns the session and delivers the input from there, so the
+connection below it sends nothing. The upper one does the same with what is not
+encrypted, so that a part passes both and TLS in one call. The [functions that run on those
 threads](pub/dartc_libraries/lib/tls/network_events.dart) only write messages.
 The owner judges certificates and calls the program. Resumption is off, because a
 resumed session would not ask whether to trust the other side. The program waits
 until the library has let go of a session that was closed.
+
+OpenSSL and Secure Transport ask for their bytes. A [transport in
+memory](pub/dartc_libraries/lib/tls/memory_transport.dart) gives them what came
+and takes their records, each with one copy.
 
 [Schannel](pub/dartc_libraries/lib/tls/schannel.dart) works on memory as well.
 Each connection has its certificate judged here, also one that resumes a session,

@@ -92,32 +92,13 @@ final class _TransportSession(super._identity, super._objects, super._request)
     return result;
   }
 
-  // The records that came, of which the library did not read all of the first,
-  // and the start of the next one.
-  final _input = <Uint8List>[];
-  var _at = 0;
-  final _record = BytesBuilder(copy: false);
-  var _isInputOver = false;
+  final _transport = _MemoryTransport();
 
-  final _output = BytesBuilder(copy: false);
+  /// How many bytes of the current record the library did not take yet.
+  var _left = 0;
 
   @override
-  void receive(Uint8List data) {
-    _record.add(data);
-    var left = _record.takeBytes();
-    while (left.length >= _header) {
-      // The library would wait for more of whatever this is.
-      if (left[0] < 20 || left[0] > 24) {
-        _isOther = true;
-        return;
-      }
-      final size = _header + (left[3] << 8 | left[4]);
-      if (left.length < size) break;
-      _input.add(Uint8List.sublistView(left, 0, size));
-      left = Uint8List.sublistView(left, size);
-    }
-    if (left.isNotEmpty) _record.add(left);
-  }
+  void receive(Uint8List data) => _transport.receive(data);
 
   /// The type, the version and the length of a record.
   static const _header = 5;
@@ -130,13 +111,13 @@ final class _TransportSession(super._identity, super._objects, super._request)
   /// must. The library would then write nothing more itself, though the other
   /// side may still read, so it never sees the alert.
   bool get _isEndNext =>
-      _at == 0 && _input.isNotEmpty && _input[0][0] == _alert;
+      _left == 0 && _transport.available > 0 && _transport[0] == _alert;
 
   @override
-  void receiveEnd() => _isInputOver = true;
+  void receiveEnd() => _transport.isOver = true;
 
   @override
-  Uint8List? takeOutput() => _output.isEmpty ? null : _output.takeBytes();
+  Uint8List? takeOutput() => _transport.takeOutput();
 
   /// The session that the library works for. It calls the functions below only
   /// while one of its own runs.
@@ -157,40 +138,50 @@ final class _TransportSession(super._identity, super._objects, super._request)
       _current!._fill(address, size);
 
   static int _take(int connection, int address, int size) {
-    _current!._output.add(bytesAt(address, loadInt64(size)));
+    _current!._transport.take(address, loadInt64(size));
     return 0;
   }
 
   /// Gives the library as many bytes as it wants, or all.
   int _fill(int address, int size) {
     final wanted = loadInt64(size);
-    final target = Bytes.at(address, wanted);
     var done = 0;
-    while (done < wanted && _input.isNotEmpty) {
-      if (_isConnected && _isEndNext) break;
-      final first = _input.first;
-      final rest = first.length - _at;
-      final count = rest < wanted - done ? rest : wanted - done;
-      target.copy(done, bytesOf(first), first.offsetInBytes + _at, count);
+    while (done < wanted && (_left > 0 || _beginRecord())) {
+      final most = _left < wanted - done ? _left : wanted - done;
+      final count = _transport.give(address + done, most);
+      if (count == 0) break;
       done += count;
-      _at += count;
-      if (_at < first.length) break;
-      _input.removeAt(0);
-      _at = 0;
+      _left -= count;
     }
     store64(size, done);
     return done == wanted
         ? 0
-        : _isInputOver
+        : _transport.isOver
         ? _closedWithoutEnd
         : _wouldBlock;
   }
 
+  /// Whether the library may have the next record, the head of which is there.
+  bool _beginRecord() {
+    if (_transport.available < _header || _isConnected && _isEndNext) {
+      return false;
+    }
+    final type = _transport[0];
+    // The library would wait for more of whatever this is.
+    if (type < 20 || type > 24) {
+      _isOther = true;
+      return false;
+    }
+    _left = _header + (_transport[3] << 8 | _transport[4]);
+    return true;
+  }
+
   int _run(int Function() operation) {
-    if (_isOther) throw const TlsFailure('The other side does not speak TLS');
     _current = this;
     try {
-      return operation();
+      final result = operation();
+      if (_isOther) throw const TlsFailure('The other side does not speak TLS');
+      return result;
     } finally {
       _current = null;
     }
@@ -226,20 +217,19 @@ final class _TransportSession(super._identity, super._objects, super._request)
   @override
   Uint8List? read(int most) {
     if (_isOver) return null;
-    final bytes = Bytes.unset(most), read = Bytes(8);
-    final status = _run(
-      () => _sslRead(_context, addressOf(bytes), most, addressOf(read)),
-    );
-    final length = read.getInt64(0);
-    if (length > 0) {
-      return _firstOf(bytes, length);
-    }
+    final read = Bytes(8);
+    var status = 0;
+    final result = _decrypted(most, (address, size) {
+      status = _run(() => _sslRead(_context, address, size, addressOf(read)));
+      return read.getInt64(0);
+    });
+    if (result != null) return result;
     switch (status) {
       case 0 || _wouldBlock:
         if (!_isEndNext) return Uint8List(0);
         _isOver = true;
         return null;
-      case _closedWithoutEnd || _aborted when _isInputOver:
+      case _closedWithoutEnd || _aborted when _transport.isOver:
         _isOver = true;
         return null;
       case _:
@@ -249,9 +239,11 @@ final class _TransportSession(super._identity, super._objects, super._request)
 
   @override
   void write(Uint8List data) {
-    final done = Bytes(8);
     final status = _run(
-      () => _sslWrite(_context, startOf(data), data.length, addressOf(done)),
+      () => _transport.write(
+        data,
+        (address, size) => _sslWrite(_context, address, size, _result),
+      ),
     );
     _checkSecurity(status, 'Cannot write secure data');
   }
