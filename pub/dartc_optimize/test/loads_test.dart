@@ -25,6 +25,8 @@ void main() {
 
   test('a loop reads ahead unless a test tells what the object is', _ahead);
 
+  test('a flag from the trip before tells what set it', _carriedFlag);
+
   test('only an object made later is known to be another one', _laterObject);
 
   test('a path reads what the others know where they join', _joinedRead);
@@ -94,7 +96,8 @@ void _ahead() {
     (ClassTag(v(1)), (n) => IntBelow(n, v(3))): true,
     (ClassTag(v(4)), (n) => IntBelow(n, v(3))): false,
     (ClassTag(v(0)), (n) => IntBelow(n, v(3))): false,
-    (ReadField(v(4), 1), (n) => WordEquals(n, v(3))): false,
+    (ReadField(v(4), 1), (n) => WordEquals(n, v(5))): true,
+    (ReadField(v(4), 0), (n) => WordEquals(n, v(5))): false,
     (IntAdd(v(6), v(6)), (n) => IsNull(v(2))): false,
   };
   tests.forEach((test, isAhead) {
@@ -125,6 +128,41 @@ void _ahead() {
     final inside = f.blocks.skip(1).expand(_fields);
     expect(inside.contains(2), !isAhead, reason: '$first');
   });
+}
+
+/// A flag that comes from the trip before tells what set it, but not what led
+/// there.
+void _carriedFlag() {
+  MirFunction f(MirOp tested, {bool joins = false}) => MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1), v(2)],
+      [(v(3), IntLess(v(1), v(2)))],
+      Jump(Edge(b(1), [v(3), v(1)])),
+    ),
+    BasicBlock(b(1), [v(4), v(5)], [], Branch(v(4), Edge(b(2)), Edge(b(6)))),
+    BasicBlock(
+      b(2),
+      [],
+      [
+        (v(6), ReadField(v(0), 2)),
+        (v(7), IntAdd(v(5), v(6))),
+        (v(8), tested),
+        (v(9), IntBelow(v(8), v(2))),
+        if (joins) ...[(v(10), IntLiteral(0)), (v(11), IntLiteral(1))],
+      ],
+      joins
+          ? Branch(v(9), Edge(b(3), [v(10)]), Edge(b(3), [v(11)]))
+          : Jump(Edge(b(3), [v(9)])),
+    ),
+    BasicBlock(b(3), [v(12)], [], Jump(Edge(b(1), [v(12), v(7)]))),
+    BasicBlock(b(6), [], [], Return(v(5))),
+  ], signature: const CallSignature(references: {0})).optimize();
+
+  bool isAhead(MirFunction f) => !f.blocks.skip(1).expand(_fields).contains(2);
+  expect(isAhead(f(IntAdd(v(5), v(5)))), isTrue);
+  expect(isAhead(f(ClassTag(v(0)))), isFalse);
+  expect(isAhead(f(ClassTag(v(0)), joins: true)), isFalse);
 }
 
 void _joinedRead() {

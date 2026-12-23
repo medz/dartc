@@ -6,6 +6,8 @@ import 'package:test/test.dart';
 const _sum = (library: 'test', name: 'sum');
 
 void main() {
+  test('a choice of two values stands in for its call', _chooses);
+
   test('an object that only calls take goes with them', _locals);
   test('a failure keeps the call of what describes it', _describes);
   test('only one internal edge removes both entry calls', _entries);
@@ -31,7 +33,7 @@ void _entries() {
       (v(2), IntLess(v(0), v(1))),
     ], Branch(v(2), Edge(b(1)), Edge(b(2)))),
     BasicBlock(b(1), [], [], Return(v(0))),
-    BasicBlock(b(2), [], [], Return(v(1))),
+    BasicBlock(b(2), [], [(v(3), IntAdd(v(1), v(0)))], Return(v(3))),
   ]);
   MirFunction forward(Declaration id, Declaration target) => MirFunction(id, [
     BasicBlock(b(0), args, [(v(2), StaticCall(target, args))], Return(v(2))),
@@ -230,6 +232,46 @@ void _locals() {
       kept ? anything : everyElement(isNot(isA<InstanceOp>())),
     );
   }
+}
+
+/// The lesser of two numbers takes less room than a call. A way that computes
+/// something is more than a choice.
+void _chooses() {
+  const v = ValueId.new, b = BlockId.new;
+  const least = (library: 'test', name: 'least');
+  Iterable<Declaration> callees({required bool computes}) {
+    final f = MirFunction(_sum, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [
+          (v(2), StaticCall(least, [v(0), v(1)])),
+          (v(3), StaticCall(least, [v(2), v(1)])),
+          (v(4), IntAdd(v(2), v(3))),
+        ],
+        Return(v(4)),
+      ),
+    ]);
+    final body = MirFunction(least, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [(v(2), IntLess(v(0), v(1)))],
+        Branch(v(2), Edge(b(1)), Edge(b(2))),
+      ),
+      BasicBlock(b(1), [], [], Return(v(0))),
+      BasicBlock(b(2), [], [
+        if (computes) (v(3), IntAdd(v(1), v(0))),
+      ], Return(v(computes ? 3 : 1))),
+    ]);
+    return LeafInliner(
+      {_sum: f, least: body},
+      roots: const {_sum, least},
+    ).inline(f, maxValues: 100).callees;
+  }
+
+  expect(callees(computes: false), isEmpty);
+  expect(callees(computes: true), {least});
 }
 
 /// Reads a field after a check. Two callers, one of them in a loop. The other

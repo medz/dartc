@@ -121,6 +121,9 @@ final class _Tested(
   final _objects = <ValueId>{}, _numbers = <ValueId>{};
   bool _all = false;
 
+  /// Whether a flag is followed that comes from the trip before.
+  bool _carries = false;
+
   void add(Transfer end) {
     switch (end) {
       case Branch(:final condition):
@@ -133,12 +136,17 @@ final class _Tested(
   }
 
   /// A flag can go with an object. One that ways through the loop pass on
-  /// tells what they do, and what led to them was tested before. A test of one
-  /// object tells nothing of what holds it.
+  /// tells what they do, and what led to them was tested before. What led to
+  /// one from the trip before was not, so that must not come from several ways.
+  /// A test of what an object holds tells nothing of the object.
   void _follow(ValueId v) {
     switch (_ops[v]) {
       case null when _isMadeInside(v):
         _loops.graph.arguments[v]!.where(_objects.add).forEach(_follow);
+      case null when !_carries && _loops._places[v]!.$1 == _header:
+        _carries = true;
+        _loops.graph.arguments[v]!.where(_objects.add).forEach(_follow);
+        _carries = false;
       case null:
         _all = true;
       case IntLess(:final left, :final right) ||
@@ -147,12 +155,23 @@ final class _Tested(
         _compare(right);
       case final op:
         for (final v in op.inputs) {
-          if (_objects.add(v) && !_references().contains(v)) _follow(v);
+          if (_objects.add(v) && !_references().contains(v) && !_isHeld(v)) {
+            _follow(v);
+          }
         }
     }
   }
 
+  /// Whether [v] is a number or an object that another one holds, other than
+  /// the code of a function, which tells what the function holds.
+  bool _isHeld(ValueId v) => switch (_ops[v]) {
+    ReadField(:final field, :final reference) => field > 0 || reference,
+    ReadElement() || ReadSpan() || StringLength() => true,
+    _ => false,
+  };
+
   bool _isMadeInside(ValueId v) {
+    if (_carries) return false;
     final home = _loops._places[v]!.$1;
     return home != _header && _loops.blocks(_header).contains(home);
   }
@@ -161,8 +180,9 @@ final class _Tested(
   /// nothing of any object.
   void _compare(ValueId v) {
     if (!_numbers.add(v)) return;
+    if (_isHeld(v)) return;
     switch (_ops[v]) {
-      case null || ReadField() || ReadElement() || StringLength():
+      case null:
         break;
       case IntAdd(:final left, :final right) ||
           IntSubtract(:final left, :final right):
@@ -174,7 +194,7 @@ final class _Tested(
   }
 
   /// Whether a test can be what lets the program take [object] for what it is,
-  /// itself or by what it comes from.
+  /// itself or by the objects that it comes from.
   bool tells(ValueId object) {
     if (_all) return true;
     final from = {object}, open = [object];
@@ -184,7 +204,10 @@ final class _Tested(
           op == null && !_loops.graph.body.parameters.contains(v)) {
         return true;
       }
-      open.addAll(op?.inputs.where(from.add) ?? const []);
+      open.addAll([
+        for (final v in op?.inputs ?? const <ValueId>[])
+          if (_references().contains(v) && from.add(v)) v,
+      ]);
     }
     return false;
   }

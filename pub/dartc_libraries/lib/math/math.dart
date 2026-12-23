@@ -23,6 +23,7 @@ const double sqrt2 = 1.4142135623730951;
 
 /// The lesser of [a] and [b], where -0.0 is less than 0.0. NaN if either is.
 T min<T extends num>(T a, T b) {
+  if (a is int && b is int) return b < a ? b : a;
   if (a < b) return a;
   if (b < a) return b;
   // Equal numbers can differ in the sign of zero. The others are not ordered.
@@ -31,6 +32,7 @@ T min<T extends num>(T a, T b) {
 
 /// The larger of [a] and [b], where 0.0 is more than -0.0. NaN if either is.
 T max<T extends num>(T a, T b) {
+  if (a is int && b is int) return b > a ? b : a;
   if (a > b) return a;
   if (b > a) return b;
   return (a == b ? !a.isNegative : a.isNaN) ? a : b;

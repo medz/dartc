@@ -49,9 +49,24 @@ final class _Leaf(final MirFunction body) {
         (b) => b.cold
             ? b.definitions.length <= 4
             : b.end is! Catch &&
-                  b.end.edges.where((e) => !_cold.contains(e.block)).length <=
+                  {
+                        for (final e in b.end.edges)
+                          if (!_cold.contains(e.block)) _computing(e.block),
+                      }.length <=
                       1,
       );
+
+  /// The first block from [id] on that does more than to choose a value, or
+  /// null if the body ends before.
+  BlockId? _computing(BlockId id) {
+    final block = body.blockTable[id]!;
+    return switch (block.end) {
+      _ when block.definitions.isNotEmpty => id,
+      Return() => null,
+      Jump(:final edge) => _computing(edge.block),
+      Branch() || Catch() => id,
+    };
+  }
 
   /// The calls that do not lead to a failure.
   late final _usual = [
