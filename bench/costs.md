@@ -113,6 +113,21 @@ The page is the changelog of `dart_style` as `markdown` renders it. The JSON is
 [a list of made-up people](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/archive/newsletter/20171103/big.json).
 The cycles are those of one round out of 200, and the memory is the peak of all.
 
+## The first lookup of a native asset
+
+A program calls `add` of a library in `lib/` beside it once and prints the
+result. The C does so with `dlopen` and `dlsym`. The cycles are those of the
+whole program at fc77b9deb, the medians of 151 runs on macOS ARM64.
+
+| Program | Cycles | Instructions |
+| --- | ---: | ---: |
+| dartc | 5.35 M | 11.88 M |
+| C | 5.23 M | 11.29 M |
+| C that also names the functions of the system that dartc does | 5.38 M | 12.03 M |
+
+dartc names them to refuse another library that `DYLD_*` variables put in its
+place and to tell why a library does not load. dyld binds each at the start.
+
 ## Building
 
 The time and the peak memory of dartc for the program of a note, and of clang with
