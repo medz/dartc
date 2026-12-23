@@ -10,7 +10,7 @@ import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
-export 'src/widen.dart' show LaneOrders, widenLoops;
+export 'src/widen.dart' show LaneOrders, LoopDivision, widenLoops;
 
 part 'src/arms.dart';
 part 'src/instance.dart';

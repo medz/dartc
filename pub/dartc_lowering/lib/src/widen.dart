@@ -1,7 +1,10 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_runtime/dartc_runtime.dart'
+    show divideTrips, jobRecord, rangeRecord;
 
 part 'counted_loop.dart';
+part 'divided_loops.dart';
 part 'lane_folds.dart';
 part 'lane_choices.dart';
 
@@ -10,12 +13,17 @@ part 'lane_choices.dart';
 typedef LaneOrders = ({bool words, bool unsigned});
 
 /// Runs the trips of loops over elements several at a time where nothing can
-/// tell. A loop with steps of sixteen bytes, or of several times that where
-/// each step of a sum waits for the last, goes before the one there is, which
-/// still does what is left. It runs only while every test of the trips it
-/// takes together holds and one more trip follows, so each failure comes from
-/// the loop that was there, with all that the trips before it wrote.
-LirFunction widenLoops(LirFunction function, {required LaneOrders orders}) {
+/// tell. A loop with steps of sixteen bytes, or of several times that where a
+/// step of a sum waits for the last or the counter takes as long as the lanes,
+/// goes before the one there is, which still does what is left. It runs only
+/// while every test of the trips it takes together holds, and the loop that was
+/// there tests the next one, so each failure comes from that, with all that the
+/// trips before it wrote.
+LirFunction widenLoops(
+  LirFunction function, {
+  required LaneOrders orders,
+  LoopDivision? division,
+}) {
   if (function.signature.changes != null) return function;
   final loops = function.dominators.loops;
   if (loops.isEmpty) return function;
@@ -28,7 +36,7 @@ LirFunction widenLoops(LirFunction function, {required LaneOrders orders}) {
   final names = _Names(function.valueLimit, function.blockLimit);
   final ways = {
     for (final loop in wide)
-      loop.before.id: _Widening(loop, names, orders).build(),
+      loop.before.id: _Widening(loop, names, orders, division).build(),
   };
   return LirFunction(function.declaration, [
     for (final b in function.blocks) ...ways[b.id] ?? [b],
@@ -62,6 +70,7 @@ final class _Widening(
   final _Loop _loop,
   final _Names _names,
   final LaneOrders _orders,
+  final LoopDivision? _division,
 ) {
   /// What the loop reads that no trip changes, and what each trip does.
   final _ahead = <(ValueId, WordOp)>[], _trip = <(ValueId, WordOp)>[];
@@ -93,9 +102,20 @@ final class _Widening(
   late final _vectors = switch (_loop.sums.length) {
     1 when _loop.sums.every(_staysInLanes) => 4,
     2 when _loop.sums.every(_staysInLanes) => 2,
+    0 when _isShort => 2,
     _ => 1,
   };
   var _vector = 0;
+
+  /// Whether the counter and the jump of a trip take as much as its lanes do.
+  /// A processor starts about eight operations in a cycle and one trip.
+  bool get _isShort {
+    final tested = {for (final (condition, _) in _loop.tests) condition};
+    final work = _loop.definitions.where(
+      (d) => !tested.contains(d.$1) && _loop.linear(d.$1) == null,
+    );
+    return work.length <= 5;
+  }
 
   final _sums = <_Sum, List<_Part>>{};
 
@@ -143,8 +163,9 @@ final class _Widening(
   }
 
   /// Whether a trip can reach what the first of two accesses that far apart
-  /// does in a later one of those taken together.
-  bool _overlaps(int distance) => distance > 0 && distance < 16 * _vectors;
+  /// does in a later one of the same lanes. Those of the next sixteen bytes
+  /// come after all of these.
+  bool _overlaps(int distance) => distance > 0 && distance < 16;
 
   bool _step(ValueId id, WordOp op) {
     for (final sum in _loop.sums) {
@@ -410,7 +431,9 @@ final class _Widening(
     final limit = bounds.reduce(
       (a, b) => _add(out, SelectI64(_add(out, SignedLessI64(b, a)), b, a)),
     );
-    require(_add(out, SignedLessI64(through, limit)), true);
+    _loop.testsAhead
+        ? require(_add(out, SignedLessI64(through, limit)), true)
+        : require(_add(out, SignedLessI64(limit, through)), false);
     for (final (condition, holds) in _loop.conditions) {
       require(_copy(condition, {}, out), holds);
     }
@@ -423,13 +446,42 @@ final class _Widening(
     }
     for (final distance in distances) {
       final near = _sum(distance.plus(_Linear(const {}, 0, -1)), out);
-      final reach = _add(out, ConstI64(16 * _vectors - 1));
+      final reach = _add(out, ConstI64(15));
       require(_add(out, UnsignedLessI64(near, reach)), false);
     }
-    final last = _add(out, AddI64(limit, _add(out, ConstI64(-count))));
+    final left = _add(out, ConstI64(_loop.testsAhead ? -count : 1 - count));
+    final last = _add(out, AddI64(limit, left));
     out.addAll(_ahead);
-    // Each trip below the limit has memory of its own, so this cannot wrap.
-    final shift = _width.bytes.bitLength - 1;
+    final shift = _width.bytes.bitLength - 1, trips = _names.block();
+    final course = _course(trips, start, last, shift, out);
+    final (way, shared) = switch (_division) {
+      final division? when _divides => _divide(
+        division,
+        out,
+        course,
+        distances,
+        shift,
+      ),
+      _ => (Jump(course.entry), const <BasicBlock<WordOp>>[]),
+    };
+    done
+      ..add(BasicBlock(id, parameters, out, way))
+      ..addAll(shared)
+      ..addAll(_trips(trips, course.end, shift))
+      ..add(BasicBlock(past.block, const [], const [], Jump(_loop.entry)));
+    return done;
+  }
+
+  /// The way into [trips] from the trip [start] to before [last], which count
+  /// bytes. Each trip below the limit has memory of its own, so this cannot
+  /// wrap.
+  _Course _course(
+    BlockId trips,
+    ValueId start,
+    ValueId last,
+    int shift,
+    List<(ValueId, WordOp)> out,
+  ) {
     ValueId inBytes(ValueId trips) => shift == 0
         ? trips
         : _add(out, ShiftLeftI64(trips, _add(out, ConstI64(shift))));
@@ -438,13 +490,8 @@ final class _Widening(
       ConstI64(:final bits) => _add(out, ConstI64(bits << shift)),
       _ => inBytes(start),
     };
-    final trips = _names.block();
     final entry = Edge(trips, [first, for (final p in _parts) p.first]);
-    done
-      ..add(BasicBlock(id, parameters, out, Jump(entry)))
-      ..addAll(_trips(trips, end, shift))
-      ..add(BasicBlock(past.block, const [], const [], Jump(_loop.entry)));
-    return done;
+    return (first: first, end: end, entry: entry);
   }
 
   List<_Part> get _parts => [for (final parts in _sums.values) ...parts];
@@ -452,26 +499,40 @@ final class _Widening(
   /// The wide loop, whose counter stops at [end], and the way from it into the
   /// one that was there.
   List<BasicBlock<WordOp>> _trips(BlockId trips, ValueId end, int shift) {
-    final step = _add(_trip, ConstI64(16 * _vectors));
-    final next = _add(_trip, AddI64(_counter, step));
-    final more = _add(_trip, SignedLessI64(next, end)), rest = _names.block();
+    final rest = _names.block(), round = _round(trips, _trip, end, Edge(rest));
+    final next = round.end.edges.first.arguments.first;
     final out = <(ValueId, WordOp)>[];
     final reached = {
       _loop.counter: shift == 0 ? next : _add(out, ShiftRightI64(next, shift)),
-      for (final sum in _loop.sums) sum.parameter: _total(sum, out),
+      for (final sum in _loop.sums)
+        sum.parameter: _total(sum, _loop.entered[sum.parameter]!, out),
     };
-    final again = Edge(trips, [next, for (final p in _parts) p.next]);
-    final on = [for (final p in _loop.header.parameters) reached[p]!];
-    return [
-      BasicBlock(
-        trips,
-        [_counter, for (final p in _parts) p.part],
-        _trip,
-        Branch(more, again, Edge(rest)),
-      ),
-      BasicBlock(rest, const [], out, Jump(Edge(_loop.header.id, on))),
-    ];
+    return [round, BasicBlock(rest, const [], out, Jump(_goOn(reached)))];
   }
+
+  /// The block [id] that does [trip] until the counter reaches [end].
+  BasicBlock<WordOp> _round(
+    BlockId id,
+    List<(ValueId, WordOp)> trip,
+    ValueId end,
+    Edge rest,
+  ) {
+    final step = _add(trip, ConstI64(16 * _vectors));
+    final next = _add(trip, AddI64(_counter, step));
+    final more = _add(trip, SignedLessI64(next, end));
+    final again = Edge(id, [next, for (final p in _parts) p.next]);
+    return BasicBlock(
+      id,
+      [_counter, for (final p in _parts) p.part],
+      trip,
+      Branch(more, again, rest),
+    );
+  }
+
+  /// The way into the loop that was there with what each parameter has reached.
+  Edge _goOn(Map<ValueId, ValueId> reached) => Edge(_loop.header.id, [
+    for (final p in _loop.header.parameters) reached[p]!,
+  ]);
 
   /// [place] apart from what the counter adds.
   ValueId _sum(_Linear place, List<(ValueId, WordOp)> out) {

@@ -762,15 +762,16 @@ calls nothing, or only where it rarely goes.
 explicit, so the vectorizer works on LIR and serves every target. It takes an
 innermost loop whose trips all go one way, count one up and only read, compute
 and write elements of one width, or add words to sums. Before it goes a loop
-that takes sixteen bytes a trip. The loop that was there does what is left,
-always at least one trip. So a failure comes from the original loop, after all that the trips
-before it wrote.
+that takes sixteen or more bytes a trip. The loop that was there does what is
+left and tests the trip after the last. So a failure comes from the original
+loop, after all that the trips before it wrote. Where that loop tests a trip at
+the end of the one before, the wide loop leaves it at least one.
 
-The way in proves the rest once. The counter with a whole step ahead is below
-every limit that a trip tests, and every condition that no trip changes holds.
-Of two accesses in a trip, of which one writes, the later does not lie one to
-fifteen bytes above the earlier. Otherwise the original loop runs alone, as when
-each trip writes what the next one reads.
+The way in proves the rest once. A whole step ends no higher than any limit that
+a trip tests, and every condition that no trip changes holds. Of two accesses in
+a trip, of which one writes, the later does not lie one to fifteen bytes above
+the earlier. Otherwise the original loop runs alone, as when each trip writes
+what the next one reads.
 
 A branch in a trip that [only chooses](pub/dartc_lowering/lib/src/counted_loop.dart)
 between values computes both, and every lane takes [its own](pub/dartc_lowering/lib/src/lane_choices.dart).
@@ -793,10 +794,19 @@ up across once, in 249 instead of 1077 million cycles, C 437. A sum of doubles
 depends on the order, and so does their greatest, as `0.0` and `-0.0` are equal.
 Both keep their loop.
 
-Stores wait for nothing, so a loop that has them and no sum takes sixteen bytes a
-trip. With 32 bytes, `to[i] = from[i] ^ mask` over 1000 elements of a `Uint32List`
-took 197 instead of 318 million cycles on macOS ARM64, but 8 and 16 elements took
-10 to 13% more, and nine of the ten programs that changed grew by 8 or 16 bytes.
+Stores wait for nothing, but a processor starts one trip in a cycle and about
+eight operations. A loop with stores, no sum and at most five operations besides
+its counter and tests therefore takes 32 bytes a trip, one half after the other.
+For `to[i] = from[i] ^ mask` with a `Uint32List` a call took these cycles on macOS
+ARM64, C with clang 21 in the last row:
+
+| Elements | 4 | 8 | 16 | 32 | 64 | 100 | 256 | 1000 |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: |
+| 16 bytes, one trip left over | 38 | 38 | 42 | 46 | 57 | 67 | 107 | 334 |
+| 16 bytes | 31 | 32 | 36 | 40 | 49 | 62 | 104 | 344 |
+| 32 bytes | 37 | 32 | 33 | 38 | 43 | 56 | 72 | 196 |
+| C | 45 | 49 | 40 | 40 | 45 | 48 | 64 | 186 |
+
 [Overlapping views and failures](test/objects/lanes.dart) ·
 [Choices](test/objects/lane_choices.dart)
 
@@ -1609,6 +1619,43 @@ that differ in alignment.
 External buffers stay on the calling thread. The
 owner keeps both arrays alive until all slices finish. This relies on
 stable storage throughout the synchronous transfer.
+
+### Loops over shared elements
+
+A [wide loop](#native-auto-vectorization) over long typed data also gives
+[parts of its trips](pub/dartc_lowering/lib/src/divided_loops.dart) to helpers.
+The one lowered loop makes both, so each part has the same lanes. A helper reads
+and writes the elements in place, on these conditions:
+
+- **No trip reaches what another writes.** The compiler proves it or the program
+  tests it for each two accesses of which one writes. They are at one place or
+  further apart than all trips together. Otherwise the wide loop runs on the
+  calling thread, where the order of the trips keeps what overlapping views show.
+- **Nothing can fail or be observed.** The way into the wide loop has done all
+  tests of all its trips. What fails or is left over follows on the calling
+  thread, after every part is done.
+- **The memory stays.** A part has the addresses of elements, never a reference
+  that the collector would have to find. The caller waits in the call, so it
+  neither allocates nor collects, and each isolate has a heap of its own. So no
+  other Dart code can run that reads these elements.
+- **It is the heap's.** The [service](pub/dartc_runtime/lib/src/transfers.dart)
+  looks for each address in the heap. C may use the memory that it lent at any
+  time, so a loop over that stays on the calling thread. So do constants and
+  the few elements on a frame.
+- **One word comes back.** That is at most one sum of whole numbers. Each part
+  starts at zero, and [wrapping addition](std/lib/core/int.dart#L7-L10) gives
+  the same in any order. Loops with other sums, or with two, are not divided.
+
+The record of the job lies in the caller's frame, with the function, the number
+of trips and what no trip changes. A part turns its range into addresses and
+needs a small frame at most. A function that a helper may run never divides its
+loops. If the pool is busy or no helper starts, the call says so before any trip
+ran, and the caller's loop does all.
+
+Each participant takes at least 2 MiB of one array, the grain of a byte transfer,
+so shorter loops only compare one number. [Four MiB pay](bench/parallel.md#wide-loops)
+even where the memory limits both. Without `--parallel` no program has any of it.
+[Overlap, failures and rests](test/parallel/trips.dart)
 
 ### Scheduling and lifetime
 

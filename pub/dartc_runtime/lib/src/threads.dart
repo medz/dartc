@@ -77,6 +77,15 @@ Map<Declaration, int> threadImports({
 const _action = 0, _result = 8, _upper = 16, _pieces = 24, _args = 32;
 const _context = 0, _first = 8, _past = 16, _recordSize = 24;
 
+/// Where those that write a record or read a range find each word.
+const jobRecord = (
+  action: _action,
+  result: _result,
+  count: _upper,
+  arguments: _args,
+);
+const rangeRecord = (job: _context, first: _first, past: _past);
+
 /// [resident] and [maximum] count extra threads. Fixed teams need neither
 /// pressure sampling nor clock queries. A caller whose exhausted stack ends only
 /// its isolate needs [reservedBytes] before it takes the pool from the others.

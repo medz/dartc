@@ -136,6 +136,35 @@ void main() {
     }
   });
 
+  test('threads share a loop only if no trip needs another one', () async {
+    for (final (options, serial) in policies) {
+      final program = await build('test/parallel/trips.dart', options: options);
+      // Each loop passes enough bytes for one helper.
+      for (final (name, n, output) in [
+        ('other', 1200064, '(0, 0)'),
+        ('same', 1200064, '0'),
+        ('half', 2400064, '0'),
+        ('next', 1200064, '0'),
+        ('short', 1200064, '0'),
+        ('total', 1200064, 'true'),
+        ('marked', 600064, 'true'),
+        ('doubles', 600064, '0'),
+      ]) {
+        await observe(
+          program,
+          '$output\n',
+          args: [name, '$n'],
+          serial: serial || name == 'next',
+        );
+      }
+      // No list is long enough to pay for a thread.
+      await observe(program, '0\n', args: ['same', '900000'], serial: true);
+      if (!serial) {
+        await observe(program, '0\n', args: ['half', '2400064'], fail: true);
+      }
+    }
+  });
+
   test('independent sums share the work wherever they stand', () async {
     for (final (options, serial) in policies) {
       final program = await build(
@@ -486,7 +515,7 @@ void main() {
         options: parallel,
         bodies: [
           ...['walk', 'root', 'dependent', 'independent', 'chain'],
-          'alongside',
+          ...['alongside', 'flipped'],
         ],
       );
       final caller = '${work.path}/caller.exe';
@@ -495,11 +524,12 @@ void main() {
         ...['-o', caller],
         if (kind == .shared && !Platform.isWindows) '-Wl,-rpath,${work.path}',
       ]);
-      const output = '16 9 5850080104682465642\n';
-      await observe(caller, output, joins: 2);
-      // Either export runs serially when its worker cannot start.
-      await observe(caller, output, failsAt: 1);
-      await observe(caller, output, failsAt: 2);
+      const output = '16 9 5850080104682465642 41199999\n';
+      await observe(caller, output, joins: 3);
+      // Each export runs serially when its worker cannot start.
+      for (final i in [1, 2, 3]) {
+        await observe(caller, output, joins: 2, failsAt: i);
+      }
     });
   }
 }

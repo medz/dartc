@@ -267,13 +267,12 @@ extension on _Widening {
     return false;
   }
 
-  /// The sum after the wide loop.
-  ValueId _total(_Sum sum, List<(ValueId, WordOp)> out) {
+  /// The sum after the wide loop, which adds up from [start].
+  ValueId _total(_Sum sum, ValueId start, List<(ValueId, WordOp)> out) {
     if (_added.containsKey(sum)) return _sums[sum]!.single.next;
     final lanes = _sums[sum]!
         .map((s) => s.next)
         .reduce((a, b) => _fold(sum, out, a, b));
-    final start = _loop.entered[sum.parameter]!;
     if (_width != .word) {
       final all = _lowest(sum, lanes, out);
       return sum.fold.picks ? all : _add(out, _inWords(sum, start, all, out));

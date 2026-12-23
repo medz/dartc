@@ -222,6 +222,41 @@ int main(int argc, char **argv) {
 
 </details>
 
+### Wide loops
+
+Loops over typed data of the shared heap, on the M3 Max with macOS 27.3. Each
+number is the best of seven runs in microseconds, for 60 million elements in all,
+96 million where there are 16 million. Other work kept the load average at 17 to
+24, so differences below a tenth tell nothing. `xor` is `to[i] = from[i] ^ mask`
+and `sum` adds up, both with a `Uint32List`. `axpy` is `y[i] += a * x[i]` with a
+`Float64List`. C is clang 21 with `-O2`, on four threads that each call starts.
+
+| Loop, elements | One by one | Lanes | Lanes and threads | C one by one | C | C one by one, 4 threads | C, 4 threads |
+| --- | --: | --: | --: | --: | --: | --: | --: |
+| xor, 1000 | 28674 | 5327 | 5376 | 9563 | 3794 | 957679 | 944119 |
+| xor, 1 million | 25652 | 4980 | 5287 | 10797 | 4532 | 3538 | 2864 |
+| xor, 2 million | 25638 | 5076 | 2788 | 9683 | 4815 | 4702 | 3311 |
+| xor, 16 million | 46468 | 11870 | 9628 | 23773 | 13757 | 12789 | 10408 |
+| sum, 1000 | 19363 | 5768 | 5840 | 18433 | 3102 | 875172 | 841834 |
+| sum, 1 million | 16800 | 4764 | 4709 | 16846 | 2462 | 6075 | 2438 |
+| sum, 2 million | 16821 | 4692 | 2286 | 16772 | 2598 | 5191 | 1369 |
+| sum, 16 million | 28052 | 7802 | 3694 | 26866 | 5373 | 7028 | 4521 |
+| axpy, 1000 | 29133 | 10425 | 10497 | 11877 | 6750 | 887005 | 930859 |
+| axpy, 1 million | 30051 | 17101 | 18485 | 16270 | 12953 | 19271 | 17457 |
+| axpy, 2 million | 31619 | 17883 | 9778 | 17407 | 13712 | 15485 | 17437 |
+| axpy, 16 million | 53695 | 32071 | 21151 | 33385 | 27975 | 24881 | 23022 |
+
+A loop is divided from 4 MiB of one array on, so one million elements of `xor` and
+`sum` stay on one thread. One million doubles would be 8 MB and are divided, but
+under that load no core was free, and the pool left the work to the caller. Lanes
+alone win most of the time for short lists and threads add to them only once a
+thread has more to do than its start takes. With both, `xor` over 2 million
+elements used 17.79 instead of 17.78 MB of resident memory at most.
+
+The program with these loops has about 2 KB more code with `--parallel=auto`, and
+none of it without. Emulated Linux x64 and Linux ARM64 give the same results as
+macOS ARM64, with and without threads. Their times need their own hardware.
+
 ### Helper count and CPU cost
 
 Each row on the same Mac runs the [14 hashes](../test/parallel/group.dart)

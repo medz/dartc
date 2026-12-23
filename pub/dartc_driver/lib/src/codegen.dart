@@ -58,6 +58,8 @@ final class _Codegen(
             decimalLine: 1,
             decimalText: 2,
             moveBytes: 3,
+            runRanges: 4,
+            divideTrips: 3,
             fillBytes: 3,
             ...isolateCalls,
           }
@@ -162,6 +164,49 @@ final class _Codegen(
       ? (words: true, unsigned: true)
       : (words: false, unsigned: false);
 
+  void _settleLoops(Map<Declaration, MirFunction> bodies) {
+    bodies.updateAll((_, body) => body.settleLoops());
+    _verifyPrepared(bodies.values);
+  }
+
+  /// How each body becomes words. [division] shares its loops unless one of
+  /// the threads can run it.
+  LirFunction Function(MirFunction) _lowering({
+    required String Function(Declaration) symbol,
+    required HeapCalls heapCalls,
+    required LoweringPlan? inputs,
+    required CallbackThread thread,
+    required Map<BindingWord, int> bindings,
+    required bool needsClassTags,
+    required bool everyAllocation,
+    required Map<Declaration, CEntry> entered,
+    required _ExportPlan? exports,
+    required LoopDivision? division,
+    required Set<Declaration> onThreads,
+    required bool returnsErrors,
+  }) => (body) {
+    final lir = body.lower(
+      literal: _literal,
+      symbol: symbol,
+      callbackThread: thread,
+      bindings: bindings,
+      needsClassTags: needsClassTags,
+      everyAllocation: everyAllocation,
+      heapCalls: heapCalls,
+      inputs: inputs,
+      entry: entered[body.declaration],
+      returnsErrors: returnsErrors,
+    );
+    final wide = simplifies
+        ? widenLoops(
+            lir,
+            orders: _laneOrders,
+            division: onThreads.contains(body.declaration) ? null : division,
+          )
+        : lir;
+    return exports?.order(wide) ?? wide;
+  };
+
   Future<(_CompiledCode, _Arguments, bool)> _compile(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> prepared, {
@@ -182,7 +227,7 @@ final class _Codegen(
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap ? _heapCalls(prepared) : noHeapCalls;
-    final (scheduled, helpers) = _parallelize(
+    final (scheduled, helpers, onThreads) = _parallelize(
       prepared,
       roots.followedBy(requiredBodies),
       transfers: transfers,
@@ -190,10 +235,7 @@ final class _Codegen(
       hasIsolates: isolates != null,
     );
     if (!identical(scheduled, prepared)) prepared.clear();
-    if (simplifies) {
-      scheduled.updateAll((_, body) => body.settleLoops());
-      _verifyPrepared(scheduled.values);
-    }
+    if (simplifies) _settleLoops(scheduled);
     final (functions, inputs, entry, arities) = _outputs(
       scheduled,
       roots,
@@ -214,27 +256,30 @@ final class _Codegen(
     // the same slot convention throughout a reentrant image.
     final suspends = heapCalls.collecting.contains(suspendNative);
     final emit = _emitter(legal, grant, symbol, hostLinked, suspends, isolates);
-
     _placeTables(functions, symbol);
-    LirFunction lower(MirFunction body) {
-      final lir = body.lower(
-        literal: _literal,
-        symbol: symbol,
-        callbackThread: thread,
-        bindings: bindings,
-        needsClassTags: needsClassTags,
-        everyAllocation: everyAllocation,
-        heapCalls: heapCalls,
-        inputs: inputs,
-        entry: entered[body.declaration],
-        returnsErrors: entry != null,
-      );
-      final wide = simplifies ? widenLoops(lir, orders: _laneOrders) : lir;
-      return exports?.order(wide) ?? wide;
-    }
-
+    final division = usesHeap && inputs?.frameOnly != true ? _division : null;
+    final lower = _lowering(
+      symbol: symbol,
+      heapCalls: heapCalls,
+      inputs: inputs,
+      thread: thread,
+      bindings: bindings,
+      needsClassTags: needsClassTags,
+      everyAllocation: everyAllocation,
+      entered: entered,
+      exports: exports,
+      division: division,
+      onThreads: onThreads,
+      returnsErrors: entry != null,
+    );
     final fragments = <Fragment>[if (entry != null) ...emit(entry)];
     await _drain(functions).map(lower).map(emit).forEach(fragments.addAll);
+    if (division?.parts case final parts? when parts.isNotEmpty) {
+      fragments.addAll([...parts, tripService()].expand(emit));
+      if (helpers.isEmpty) {
+        fragments.addAll(_loopThreads(libraries, persistent, isolates != null));
+      }
+    }
     if (suspends) fragments.addAll(emit(nativeExit()));
     return (
       (fragments: fragments..addAll(helpers), imports: libraries),

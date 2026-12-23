@@ -9,8 +9,9 @@ void main() {
   test('a wide loop tests the distance of two addresses it cannot know', () {
     final wide = widenLoops(_loop(apart: null), orders: _all);
     final ops = wide.blocks.expand((b) => b.definitions).map((d) => d.$2);
-    expect(ops.whereType<LoadLanes>(), hasLength(1));
-    expect(ops.whereType<StoreLanes>(), hasLength(1));
+    // So little work takes two vectors for each step of the counter.
+    expect(ops.whereType<LoadLanes>(), hasLength(2));
+    expect(ops.whereType<StoreLanes>(), hasLength(2));
     expect(ops.whereType<UnsignedLessI64>(), hasLength(1));
     // The loop that was there takes what is left.
     expect(ops.whereType<StoreWord>(), hasLength(1));

@@ -40,10 +40,15 @@ final class _Loop._(
   /// they have to hold.
   final limits = <ValueId>{};
   final conditions = <(ValueId, bool)>[];
+
+  /// Whether a trip tests if there is another one, so that only a trip below
+  /// all limits can begin. Otherwise one at a limit finds that out itself.
+  var testsAhead = false;
   final sums = <_Sum>[];
 
   /// What each trip does.
   List<(ValueId, WordOp)> get definitions => _trip.definitions;
+  List<(ValueId, bool)> get tests => _trip.tests;
   late final _inside = {for (final (id, op) in definitions) id: op};
   List<ValueId> get _back => _trip.back!.arguments;
 
@@ -85,7 +90,7 @@ final class _Loop._(
   }
 
   bool _tests() {
-    for (final (tested, holds) in _trip.tests) {
+    for (final (tested, holds) in tests) {
       final condition = this[tested];
       if (_isFixed(tested)) {
         conditions.add((tested, holds));
@@ -109,6 +114,7 @@ final class _Loop._(
         return false;
       }
       limits.add(right);
+      if (index.number == 1) testsAhead = true;
     }
     return limits.isNotEmpty;
   }
