@@ -2,6 +2,9 @@
 // gets one iterator and asks it for each element. Leaving the loop asks no
 // more.
 
+import 'dart:collection';
+import 'dart:typed_data';
+
 final class Steps(final List<int> values, final int? broken)
     extends Iterable<int> {
   final log = StringBuffer();
@@ -80,7 +83,38 @@ String changed(Iterable<int> values, void Function(int) change) {
   return '$seen';
 }
 
-void main() {
+final class Own(final List<int> values) extends ListBase<int> {
+  @override
+  int get length => values.length;
+
+  @override
+  set length(int length) => values.length = length;
+
+  @override
+  int operator [](int index) => values[index];
+
+  @override
+  void operator []=(int index, int value) => values[index] = value;
+}
+
+/// Goes through any class of list. [change] sees the values so far.
+Future<String> listed(List<int> values, void Function(List<int>) change) async {
+  final seen = <int>[];
+  try {
+    for (final value in values) {
+      if (value == 2) continue;
+      seen.add(value);
+      change(seen);
+      if (value == 7) await null;
+      if (value == 9) break;
+    }
+  } on ConcurrentModificationError {
+    return '$seen changed';
+  }
+  return '$seen';
+}
+
+Future<void> main() async {
   for (final last in [9, 2]) {
     final steps = Steps([1, 2, 3, 0], null);
     print('${known(last)} ${sum([1, 2, 3, 0], last)} ${sum(steps, last)}');
@@ -103,4 +137,17 @@ void main() {
   print(changed(map.keys, (key) => map[key] = 8));
   print(changed(map.keys, (_) => map[4] = 4));
   print(changed(map.values, (_) => map.clear()));
+
+  for (final List<int> any in [
+    [7, 2, 9, 4],
+    List.unmodifiable([7, 2, 9]),
+    Uint8List.fromList([7, 2, 5]),
+    Own([7, 2, 9, 3]),
+    const [],
+  ]) {
+    print(await listed(any, (_) {}));
+  }
+  final last = [7, 2, 5];
+  print(await listed(last, (seen) => seen.length == 2 ? last.add(1) : null));
+  print(await listed(last, (seen) => last[3] = 6));
 }

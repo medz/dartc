@@ -310,6 +310,10 @@ extension on _Builder {
     );
   }
 
+  /// An object that its reader knows to have the class type [type].
+  _Typed _knownAs(DartType type, _Typed object) =>
+      _Typed.of(_declared(type)!, object.word).typed(type);
+
   /// A function of `primitives.dart`, or a member of a number that the
   /// machine computes.
   _Typed _primitive(String name, List<_Typed> args) {

@@ -284,7 +284,8 @@ extension on _Builder {
   // §Loops. A back edge supplies fresh values to the next iteration.
   // Updates belong after both fallthrough and an unlabelled continue, as
   // does the test of a do loop. They see new variables in place of the
-  // [fresh] ones, which a closure may have captured.
+  // [fresh] ones, which a closure may have captured. The [hidden] ones are
+  // not in the source.
   // [For loops](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18478-L18510)
   bool _loop(
     AstNode node,
@@ -292,9 +293,10 @@ extension on _Builder {
     _Decision? Function() condition, {
     List<Expression> updates = const [],
     List<Element> fresh = const [],
+    List<Element> hidden = const [],
     bool testsFirst = true,
   }) {
-    final variables = [..._modified(node), ...fresh];
+    final variables = [..._modified(node), ...fresh, ...hidden];
     final initial = _values(variables);
     final header = _block(initial.length);
     _current.end = Jump(Edge(header.id, initial));

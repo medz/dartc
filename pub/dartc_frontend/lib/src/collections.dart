@@ -299,6 +299,9 @@ extension on _Builder {
         own.asInstanceOf(provider.iterableElement)?.typeArguments.single,
       _ => null,
     };
+    if (_mayBeList(own, source.kind)) {
+      return _walk(node, source, element ?? provider.dynamicType, body);
+    }
     final getter = provider.iterableElement.getGetter('iterator')!;
     final iterator = _send(
       source,
@@ -327,6 +330,48 @@ extension on _Builder {
         ).word,
       ),
     );
+  }
+
+  /// Whether a value of the type [own] can be one of the lists that share their
+  /// reads and only the run tells, as [kind] admits others.
+  bool _mayBeList(DartType own, _Kind kind) {
+    if (own is! InterfaceType ||
+        own.asInstanceOf(library.typeProvider.listElement) == null ||
+        kind is! _Instances) {
+      return false;
+    }
+    final list = objects.ownClass('_List');
+    final lists = kind.classes.where((c) => c.type.asInstanceOf(list) != null);
+    return kind.types.isNotEmpty ||
+        lists.isNotEmpty && lists.length < kind.classes.length;
+  }
+
+  /// Runs [body] for each [element] of [source], which has no iterator if it is
+  /// a list, but an index here.
+  bool _walk(
+    AstNode node,
+    _Typed source,
+    DartType element,
+    bool Function(_Typed value, DartType type) body,
+  ) {
+    final types = [element], walk = _callOwn('_startWalk', types, [source]);
+    final walked = _fieldOf(walk, 0), length = _fieldOf(walk, 1);
+    final index = freshVariable('index');
+    _locals[index] = _integer(_literal(0));
+    late _Typed value;
+    final returns = _loop(node, () => body(value, element), () {
+      final step = _callOwn('_nextOf', types, [
+        walked,
+        length,
+        _locals[index]!,
+      ]);
+      final next = _locals[index] = _fieldOf(step, 0);
+      final kind = _declared(element) ?? (throw const _OutsideSlice());
+      value = _as(_fieldOf(step, 1), kind).typed(element);
+      return _decision(next.word);
+    }, hidden: [index]);
+    _locals.remove(index);
+    return returns;
   }
 
   void _bindElement(ForEachParts parts, _Typed value, DartType type) {

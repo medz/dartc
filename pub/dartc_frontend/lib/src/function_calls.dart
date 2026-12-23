@@ -388,6 +388,7 @@ extension on _Builder {
     if (_isPrimitive(target)) {
       final args = [for (final a in _arguments(list)) a.value];
       return switch (target.name!) {
+        'known' => _knownAs(given.single, args.single),
         'entryOf' => _callOwn('_entryOf', given, args),
         'codeForThreads' => _wordFunction(
           given.single as FunctionType,

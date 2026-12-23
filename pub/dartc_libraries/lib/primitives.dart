@@ -191,6 +191,9 @@ external bool isIndex(int index, int length);
 /// The upper 64 bits of the product of two unsigned words.
 external int multiplyHigh(int a, int b);
 
+/// [object], which is a [T] that is not null, without a test.
+external T known<T extends Object>(Object object);
+
 /// The element of a constant list at [index], which is in range.
 external E entryOf<E>(List<E> table, int index);
 

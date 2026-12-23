@@ -134,6 +134,10 @@ abstract final class _List<E> extends ListBase<E> implements List<E> {
     return _slots[index];
   }
 
+  /// The element at an [index] that is in range, as only the list itself knows
+  /// how it holds one.
+  E _at(int index) => _slots[index];
+
   void operator []=(int index, E value) {
     if (!isIndex(index, _length)) throw _outOfRange(index);
     _slots[index] = value;
@@ -302,6 +306,21 @@ final class _FixedList<E> extends _List<E> with FixedLength<E> {
 final class _UnmodifiableList<E> extends _List<E>
     with FixedLength<E>, UnmodifiableElements<E> {
   _UnmodifiableList(super._slots, super._length);
+}
+
+/// What a loop over [elements] goes through: an iterator and -1, or a list in
+/// its place and the length.
+(Iterator<E>, int) _startWalk<E>(Iterable<E> elements) => elements is _List<E>
+    ? (known<Iterator<E>>(elements), elements._length)
+    : (elements.iterator, -1);
+
+/// The next element of a loop after the first [index] ones, and how many there
+/// are with it, or zero at the end. An iterator does not count them.
+(int, E?) _nextOf<E>(Iterator<E> walked, int length, int index) {
+  if (length < 0) return walked.moveNext() ? (1, walked.current) : (0, null);
+  final list = known<_List<E>>(walked);
+  if (list._length != length) throwChanged(list);
+  return index < length ? (index + 1, list._at(index)) : (0, null);
 }
 
 /// Goes through a list and fails if its length changes.
