@@ -97,7 +97,7 @@ own instructions and SSA value types.
 | `dartc_ffi` | Describes the C-facing types, signatures and symbol names of foreign calls and native exports. It writes C headers from those declarations. Native call lowering uses the same signatures with the selected target ABI. |
 | `dartc_runtime` | Supplies target-program code and data for operations that need a runtime helper. Each helper identifies its dependencies. |
 | `dartc_object` | Collects native fragments into aligned sections, symbols and relocations. It writes relocatable Mach-O, ELF or COFF objects and packages object members into static archives in the format selected by the platform. |
-| `dartc_linker` | Links native objects into executables and shared libraries. It resolves symbols, lays out sections and applies relocations using the selected ISA and platform rules. |
+| `dartc_linker` | Gives the sections of an image the addresses that its platform chooses, resolves the symbols in them and applies the relocations of each ISA. The platform packages write the images. |
 
 ### Target implementations
 
@@ -113,9 +113,9 @@ registers, stack alignment and final image layout.
 | --- | --- |
 | `dartc_aarch64` | Selects AArch64 instructions, describes register constraints and emits machine code with relocation requests. |
 | `dartc_x86_64` | Selects x86-64 instructions and addressing modes, describes register constraints and emits machine code with relocation requests. |
-| `dartc_macos` | Applies the Darwin ABI, selects Mach-O for objects and writes Mach-O executables and dynamic libraries from the linker's layout. |
+| `dartc_macos` | Applies the Darwin ABI, selects Mach-O for objects and writes Mach-O executables and dynamic libraries. |
 | `dartc_linux` | Applies the Linux ABI and selects ELF for objects and final images. |
-| `dartc_windows` | Applies the Windows ABI, selects COFF for objects and writes PE executables and DLLs from the linker's layout. [PE/COFF format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format) |
+| `dartc_windows` | Applies the Windows ABI, selects COFF for objects and writes PE executables and DLLs. [PE/COFF format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format) |
 
 The targets are macOS ARM64, macOS x64, Linux ARM64, Linux x64, Windows ARM64, Windows x64,
 iOS on ARM64 devices and simulators, and Android on ARM64 and x64. [Supported platforms](README.md#supported-platforms)
@@ -173,7 +173,7 @@ new target to the same checks when introducing it.
 | Claim | Evidence on each host |
 | --- | --- |
 | Executable | Build and run it. Check the target, output and exit status. |
-| Object, static archive or shared library | Name the exported functions as required bodies. Link or load an independent caller with the generated header and call every export. |
+| Object, static archive or shared library | Link or load an independent caller with the generated header and call every export. |
 
 Cross-generation checks bytes. Emulation checks behavior. A skipped
 fixture or an uncalled symbol cannot establish native execution.

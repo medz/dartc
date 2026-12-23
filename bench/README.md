@@ -2,7 +2,7 @@
 
 We compare executable size, peak memory use and elapsed time for the same programs compiled by dartc and the Dart SDK. With `build/dartc` built, run `dart run bench/run.dart` from the repository root. On Linux, measuring peak memory requires GNU `time` at `/usr/bin/time`.
 
-`dart run bench/compare.dart --with=/path/to/dartc <before> [after] [-- <dartc options>]` compares two commits instead. The comparison builds one native driver from this checkout and uses it to build each compiler from its own worktree under `.dart_tool/compare`. The Dart SDK prepares dependencies. [Independent answers](answers.dart) check program output. It reports what the build tool tells, then builds every program here with both. It times them alternately with the earlier commit against itself as a control. A gain counts only when it exceeds the control's by twice the spread. `--runs=<n>` sets the rounds, 11 by default, and `--conformance` adds co19 for both commits with every test whose result changed. Remove a commit's worktree with `git worktree remove` when it is no longer needed.
+`dart run bench/compare.dart --with=/path/to/dartc <before> [after] [-- <dartc options>]` compares two commits instead. It builds one native driver from this checkout, which builds each compiler from its own worktree under `.dart_tool/compare`. The Dart SDK prepares dependencies. [Independent answers](answers.dart) check program output. It reports what the build tool tells, then builds every program here with both. It times them alternately with the earlier commit against itself as a control. A gain counts only when it exceeds the control's by twice the spread. `--runs=<n>` sets the rounds, 11 by default, and `--conformance` adds co19 for both commits with every test whose result changed. Remove a commit's worktree with `git worktree remove` when it is no longer needed.
 
 A program names its arguments on a first line `// Arguments: …`. `lists` and `kept` exercise the heap: lists given back when the calls that build them end, and old objects that come to name young ones.
 
@@ -17,8 +17,7 @@ with one that is a single file.
 [Native acceptance](../ARCHITECTURE.md#native-acceptance) applies to each
 implementation that affects a generated program. Run on **macos-arm64**,
 **linux-arm64** and **linux-x64**. Use a native machine and the compiler
-built from the commit under review. For a C caller, record the SSA
-bodies that it exercises.
+built from the commit under review.
 
 Write the same work in C and the hot path in assembly, with one caller for
 both. Use AArch64 on ARM64 and x86-64 on x64. Match input, outputs, lifetime,

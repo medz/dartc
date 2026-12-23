@@ -1,5 +1,5 @@
 name: dartc_linker
-description: Lays out images and binds their symbols.
+description: Gives the sections of an image their addresses and applies relocations.
 publish_to: none
 resolution: workspace
 

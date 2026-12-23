@@ -20,10 +20,10 @@ reviews:
     - path: "test/**"
       instructions: >-
         A required native test must run. Flag skips, platform
-        filters and dependency exceptions that hide failures. An object
-        must name the functions that it holds. Check every removal. A program in test/programs
-        either records a decision against the official dart with an
-        `// official:` line or is a regression found by fuzzing.
+        filters and dependency exceptions that hide failures. Check every
+        removal. A program in test/programs either records a decision against
+        the official dart with an `// official:` line or is a regression found
+        by fuzzing.
 
 issue_enrichment:
   auto_enrich:
