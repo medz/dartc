@@ -26,24 +26,19 @@ Uint8List stringConstant(String text, int tag) {
 }
 
 /// The hash that `String.hashCode` finds in the core library. It takes the
-/// units eight bytes at a time, and the last ones one by one.
+/// units eight bytes at a time, with zeros after the last.
 int _hashOf(List<int> units, int width) {
-  int mixed(int hash, int word) {
-    final product = (hash ^ word) * -0x61c8864680b583eb;
-    return product ^ product >>> 32;
-  }
-
   final bits = 8 * width, perWord = 8 ~/ width;
-  var hash = units.length * width, at = 0;
-  for (; at + perWord <= units.length; at += perWord) {
+  var hash = units.length * width;
+  for (var at = 0; at < units.length; at += perWord) {
     var word = 0;
-    for (var i = perWord - 1; i >= 0; i--) {
-      word = word << bits | units[at + i];
+    for (final (i, unit) in units.skip(at).take(perWord).indexed) {
+      word |= unit << bits * i;
     }
-    hash = mixed(hash, word);
+    final product = (hash ^ word) * -0x61c8864680b583eb;
+    hash = product ^ product >>> 32;
   }
-  final rest = units.skip(at).fold(0, (rest, unit) => rest << bits | unit);
-  return mixed(hash, rest) & 0x3fffffff | 0x40000000;
+  return hash & 0x3fffffff | 0x40000000;
 }
 
 ValueId _string(WordBlock b, ValueId tag, ValueId size) => b.add(

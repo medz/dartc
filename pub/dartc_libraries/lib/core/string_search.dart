@@ -68,16 +68,11 @@ int _textHash(String text) {
 }
 
 int _findHash(String text) {
-  final shift = isNarrow(text) ? 0 : 1, bytes = textBytes(text);
-  var hash = bytes, at = 0;
-  for (; at + 8 <= bytes; at += 8) {
+  final bytes = textBytes(text);
+  var hash = bytes;
+  for (var at = 0; at < bytes; at += 8) {
     hash = _mixed(hash, textWordAt(text, at));
   }
-  var rest = 0;
-  for (at >>= shift; at < text.length; at++) {
-    rest = rest << (8 << shift) | _unitAt(text, at);
-  }
-  hash = _mixed(hash, rest);
   hash = hash & 0x3fffffff | 0x40000000;
   keepHash(text, hash);
   return hash;
