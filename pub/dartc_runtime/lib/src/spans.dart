@@ -11,6 +11,22 @@ extension on WordBlock {
     return distance(add(CountZerosI64(lowest)), number(63));
   }
 
+  /// The clear marks of [word] from which on as many are clear as the sum of
+  /// [shifts] and one more. The word after it has the marks [next].
+  ValueId room(ValueId word, ValueId next, List<ValueId> shifts) {
+    final all = number(-1);
+    var room = add(SubI64(all, word)), following = add(SubI64(all, next));
+    for (final shift in shifts) {
+      final carried = add(
+        ShiftRightByI64(following, distance(shift, number(0)), signed: false),
+      );
+      final shifted = add(ShiftLeftI64(room, shift));
+      room = add(AndI64(room, add(OrI64(shifted, carried))));
+      following = add(AndI64(following, add(ShiftLeftI64(following, shift))));
+    }
+    return room;
+  }
+
   /// Makes the span from [lo] to [hi] the grant.
   void renew(ValueId heap, ValueId lo, ValueId hi) {
     grant(heap, lo);
@@ -148,13 +164,14 @@ LirFunction _insert() {
 }
 
 /// Indexes the wide spans after a collection. Each covers a whole word of
-/// marks, so a look at the words finds them all. The one at the end of the
-/// arena becomes the grant, where growth can extend it in place.
+/// marks, so a look at the words finds them all. What follows the last mark
+/// becomes the grant, however little it is, where growth can extend it in
+/// place. No other span reaches into it.
 LirFunction _gather() {
   final f = WordBuilder(_gatherSpans);
   final entry = f.block(), next = f.block(1), read = f.block();
   final busy = f.block(), free = f.block(), more = f.block(1);
-  final test = f.block(), closed = f.block(), suffix = f.block();
+  final test = f.block(), closed = f.block(), full = f.block();
   final done = f.block(1);
   final heap = entry.add(DataAddress(heapState));
   final start = entry.add(LoadWord(heap, .word, _start));
@@ -169,7 +186,11 @@ LirFunction _gather() {
   next.end = Branch(
     next.add(SignedLessI64(stop, at)),
     read.edge(),
-    done.edge([end]),
+    full.edge(),
+  );
+  final last = full.zerosBelow(full.add(LoadWord(stop, .word, 8)));
+  full.end = Jump(
+    done.edge([full.add(SubProductI64(end, last, full.number(_granule)))]),
   );
   final word = read.add(LoadWord(at, .word));
   read.end = Branch(word, busy.edge(), free.edge());
@@ -201,7 +222,7 @@ LirFunction _gather() {
   more.end = Branch(
     more.add(SignedLessI64(stop, to)),
     test.edge(),
-    suffix.edge(),
+    done.edge([p]),
   );
   final following = test.add(LoadWord(to, .word));
   test.end = Branch(following, closed.edge(), more.edge([test.offset(to, -8)]));
@@ -214,13 +235,9 @@ LirFunction _gather() {
   closed.call(_keepSpan, [p, q]);
   closed.end = Jump(next.edge([to]));
 
-  // The search for narrow spans finds one that is not wide.
-  final narrow = suffix.add(
-    SignedLessI64(suffix.distance(p, end), suffix.number(_wide)),
-  );
-  suffix.end = Jump(done.edge([suffix.add(SelectI64(narrow, end, p))]));
-  final from = done.parameters.single;
-  done.renew(heap, from, end);
+  final tail = done.parameters.single;
+  done.renew(heap, tail, end);
+  done.add(StoreWord(heap, tail, .word, _tail));
   done.end = Return(done.number(0));
   return f.finish();
 }
@@ -233,7 +250,7 @@ LirFunction _gather() {
 /// is left of a narrow span stays unused until the next collection.
 final class _Refill() {
   final f = WordBuilder(_reuse);
-  late final ValueId heap, n, start, end, lines, stop;
+  late final ValueId heap, n, start, tail;
 
   LirFunction build() {
     final entry = f.block(1);
@@ -241,11 +258,7 @@ final class _Refill() {
     n = entry.parameters.single;
     heap = entry.add(DataAddress(heapState));
     start = entry.add(LoadWord(heap, .word, _start));
-    end = entry.add(LoadWord(heap, .word, _end));
-    lines = entry.offset(start, _work - 8);
-    stop = entry.add(
-      SubI64(lines, entry.shiftedRight(entry.distance(start, end), 6)),
-    );
+    tail = entry.add(LoadWord(heap, .word, _tail));
     final cursor = entry.add(LoadWord(heap, .word, _cursor));
     final limit = entry.add(LoadWord(heap, .word, _limit));
     final at = entry.add(LoadWord(heap, .word, _scan));
@@ -269,11 +282,11 @@ final class _Refill() {
     final fits = f.block(), other = f.block(), over = f.block();
     final at = narrow.parameters.single;
     narrow.end = Branch(
-      narrow.add(SignedLessI64(at, end)),
+      narrow.add(SignedLessI64(at, tail)),
       find.edge(),
       over.edge(),
     );
-    over.add(StoreWord(heap, end, .word, _scan));
+    over.add(StoreWord(heap, tail, .word, _scan));
     over.end = Jump(wide.edge());
     final (read, p, q) = _nextRun(find, at, over.edge());
     final size = read.distance(p, q);
@@ -307,11 +320,18 @@ final class _Refill() {
   }
 
   /// The first span from [at] on in which an object of [n] bytes, or of a line
-  /// if that is less, has room in the marks. Then come its two ends.
+  /// if that is less, has room in the marks. Then come its two ends. An array
+  /// can give back its marks, so the last of them can be gone, and only the
+  /// tail ends the span.
   (WordBlock, ValueId, ValueId) _nextRun(WordBlock b, ValueId at, Edge none) {
     final word = f.block(2), read = f.block(), hit = f.block();
     final next = f.block(), wide = f.block(), free = f.block();
-    final more = f.block(1), later = f.block(), done = f.block(1);
+    final more = f.block(1), begin = f.block(), done = f.block(1);
+    final later = f.block();
+    final lines = b.offset(start, _work - 8);
+    // The last mark can lie within a word.
+    final length = b.offset(b.distance(start, tail), 64 * _granule - 1);
+    final stop = b.add(SubI64(lines, b.scaled(b.shiftedRight(length, 9), 8)));
     final index = b.shiftedRight(b.distance(start, at), 3);
     // Room for eight granules begins where one, two and four shifts together
     // leave a mark of it. The object can do with fewer.
@@ -331,22 +351,11 @@ final class _Refill() {
     final [ptr, mask] = word.parameters;
     word.end = Branch(word.add(SignedLessI64(stop, ptr)), read.edge(), none);
     final marks = read.add(LoadWord(ptr, .word)), all = read.number(-1);
-    var room = read.add(SubI64(all, marks));
-    var following = read.add(SubI64(all, read.add(LoadWord(ptr, .word, -8))));
-    for (final shift in [read.number(1), second, third]) {
-      final carried = read.add(
-        ShiftRightByI64(
-          following,
-          read.distance(shift, read.number(0)),
-          signed: false,
-        ),
-      );
-      final shifted = read.add(ShiftLeftI64(room, shift));
-      room = read.add(AndI64(room, read.add(OrI64(shifted, carried))));
-      following = read.add(
-        AndI64(following, read.add(ShiftLeftI64(following, shift))),
-      );
-    }
+    final room = read.room(marks, read.add(LoadWord(ptr, .word, -8)), [
+      read.number(1),
+      second,
+      third,
+    ]);
     final starts = read.add(AndI64(room, mask));
     read.end = Branch(starts, hit.edge(), next.edge());
     next.end = Jump(word.edge([next.offset(ptr, -8), all]));
@@ -364,16 +373,17 @@ final class _Refill() {
     final p = free.granule(start, lines, ptr, first);
     final rest = free.add(ShiftLeftI64(marks, first));
     final last = free.add(AddI64(first, free.add(CountZerosI64(rest))));
-    free.end = Branch(
+    free.end = Branch(free.add(SignedLessI64(p, tail)), begin.edge(), none);
+    begin.end = Branch(
       rest,
-      done.edge([free.granule(start, lines, ptr, last)]),
-      more.edge([free.offset(ptr, -8)]),
+      done.edge([begin.granule(start, lines, ptr, last)]),
+      more.edge([begin.offset(ptr, -8)]),
     );
     final to = more.parameters.single;
     more.end = Branch(
       more.add(SignedLessI64(stop, to)),
       later.edge(),
-      done.edge([end]),
+      done.edge([tail]),
     );
     final occupied = later.add(LoadWord(to, .word));
     later.end = Branch(
@@ -389,7 +399,7 @@ final class _Refill() {
   void _wideSpan(WordBlock wide, ValueId cursor, ValueId limit) {
     final miss = f.block(), found = f.block(2);
     final keep = f.block(), replace = f.block();
-    final tail = f.block(), none = f.block();
+    final leave = f.block(), none = f.block();
     final index = wide.offset(start, _reserve);
     _takeSpan(f, wide, heap, index, n, miss.edge(), found);
 
@@ -403,7 +413,7 @@ final class _Refill() {
     final over = found.add(
       SignedLessI64(
         found.number(-1),
-        found.distance(end, found.add(LoadWord(heap, .word, _scan))),
+        found.distance(tail, found.add(LoadWord(heap, .word, _scan))),
       ),
     );
     final small = found.add(
@@ -422,11 +432,16 @@ final class _Refill() {
     _grantRest(replace, lo, hi);
 
     // Growth extends the grant, so that has to end where the arena does.
-    miss.end = Branch(miss.add(EqualI64(limit, end)), none.edge(), tail.edge());
-    tail.charge(heap, limit, cursor);
-    tail.call(_keepSpan, [cursor, limit]);
-    tail.renew(heap, end, end);
-    tail.end = Jump(none.edge());
+    final end = miss.add(LoadWord(heap, .word, _end));
+    miss.end = Branch(
+      miss.add(EqualI64(limit, end)),
+      none.edge(),
+      leave.edge(),
+    );
+    leave.charge(heap, limit, cursor);
+    leave.call(_keepSpan, [cursor, limit]);
+    leave.renew(heap, end, end);
+    leave.end = Jump(none.edge());
     none.end = Return(none.number(0));
   }
 

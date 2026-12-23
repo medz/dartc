@@ -1465,6 +1465,8 @@ of their addresses. It finds these in the marks, a word of them at a time, and
 does not touch a span before it is used. Spans of 1 KiB and more are indexed by
 size after each collection. Large objects need them, so small ones get one only
 if the next narrow span is too short or none is left.
+What follows the last mark is granted at once, and the search ends there: marks
+do not tell what is new in it.
 What the program may allocate between two collections pays for what each of
 them reads again: the stack, the older objects that changed and the marks. It
 grows with the root of what a full trace reads, where the cost in time and the

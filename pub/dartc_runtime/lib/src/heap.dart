@@ -65,8 +65,10 @@ const _untraced = 160;
 // Where the arena began to grow for the array being made. What it adds is
 // still zero.
 const _added = 168, _collections = 176;
+// Where the last mark of a collection ends. What follows was granted at once.
+const _tail = 184;
 
-const _heapStateBytes = _collections + 8;
+const _heapStateBytes = _tail + 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
 const _gatherSpans = (library: 'dartc:runtime', name: 'gatherSpans');
 const _keepSpan = (library: 'dartc:runtime', name: 'keepSpan');

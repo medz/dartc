@@ -119,7 +119,6 @@ final class _Collector(
     mapped.add(StoreWord(heap, last, .word, _end));
     mapped.add(StoreWord(heap, mapped.number(1), .word, _epoch));
     if (reuse) {
-      mapped.add(StoreWord(heap, last, .word, _scan));
       mapped.add(StoreWord(heap, mapped.number(_chunk), .word, _spent));
     }
     mapped.add(StoreWord(heap, mapped.offset(block, _work), .word, _workTop));
