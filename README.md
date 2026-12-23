@@ -232,7 +232,7 @@ dartc math.dart --kind shared \
   --target linux-arm64 -o build/libmath.so
 ```
 
-An app links the libraries for iOS and Android with its usual build, which also signs them. Secure connections with `dart:io` use the libraries of iOS. On Android they need OpenSSL as `libssl.so.3` and `libcrypto.so.3`, which the system does not have, and fail without it.
+Secure connections with `dart:io` use the libraries of iOS. On Android they need OpenSSL as `libssl.so.3` and `libcrypto.so.3`, which the system does not have, and fail without it.
 
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
 
@@ -253,6 +253,49 @@ The Linux compiler itself is such an executable. Arbitrary dynamic symbol
 lookups still use a hosted environment. To check a particular executable,
 run `readelf -Wld program`. An independent image has no `INTERP` program
 header or `NEEDED` library. [Linux startup and services](ARCHITECTURE.md#linux-programs-without-imports)
+
+### Libraries in mobile apps
+
+The usual build of an app takes the library and signs it. For Xcode, put one
+static library for devices and one for the simulator in a framework:
+
+```sh
+dartc math.dart --kind static --target ios-arm64 \
+  --header build/include/math_dart.h -o build/device/libmath.a
+dartc math.dart --kind static --target ios-simulator-arm64 \
+  -o build/simulator/libmath.a
+xcodebuild -create-xcframework \
+  -library build/device/libmath.a -headers build/include \
+  -library build/simulator/libmath.a -headers build/include \
+  -output build/Math.xcframework
+```
+
+Add `Math.xcframework` to the target of the app and include `math_dart.h` in its
+bridging header. Swift then calls the exported functions by their names.
+
+For Android, put a shared library for each processor where Gradle looks for
+them, and let CMake link the C that Java calls:
+
+```sh
+dartc math.dart --kind shared --target android-arm64 \
+  --header app/src/main/cpp/math_dart.h \
+  -o app/src/main/jniLibs/arm64-v8a/libmath.so
+dartc math.dart --kind shared --target android-x64 \
+  -o app/src/main/jniLibs/x86_64/libmath.so
+```
+
+```cmake
+add_library(math SHARED IMPORTED)
+set_target_properties(math PROPERTIES IMPORTED_LOCATION
+  ${CMAKE_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libmath.so)
+add_library(bridge SHARED bridge.c)
+target_link_libraries(bridge math)
+```
+
+`minSdk` has to be 30 or more. The libraries work with memory pages of 4 and of
+16 KiB. [A small app](test/mobile/android) has the C and the Java for calls in
+both directions, and [its test](test/mobile_test.dart) builds and signs it with
+the tools of the Android SDK alone.
 
 ## Know what to expect
 
