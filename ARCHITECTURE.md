@@ -1497,12 +1497,12 @@ call reuses the same memory. A body that no Dart code calls takes the lock
 and rewinds itself, and C enters it in one frame. Any other export keeps an
 adapter that does the same around a call to its body.
 
-Short lists stay in the heap too. In variants written
-by hand, up to 128 nodes in the frame of
-the call and no lock took 15.5 instead of 39.8 ms for 4,000,000 lists of 3 nodes on
-a Neoverse N2, and 21.3 instead of 42.4 ms on an EPYC 7763. Most of that is the
-lock. Longer lists still need the heap, so each such export would have both ways,
-an estimated 50 to 100 bytes more, and speed may not grow programs.
+Short lists stay in the heap too. With up to 128 nodes in the frame of the call
+and no lock, 4,000,000 lists of 3 nodes took 15 instead of 28 ms on an M3 Max, and
+written by hand 15.5 instead of 39.8 ms on a Neoverse N2 and 21.3 instead of 42.4
+on an EPYC 7763. Longer lists still need the heap, so each such export would have
+both ways, [92 bytes more on ARM64](bench/lists.md#short-lists-for-c), and speed
+may not grow programs.
 
 The first allocation maps the heap, so nothing runs when the image is
 loaded. Unloading the image, or ending the process, unmaps it. An ELF image
