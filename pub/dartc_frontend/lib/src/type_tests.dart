@@ -15,6 +15,7 @@ extension on _Builder {
     type = scope.resolve(type);
     final kind = value.kind;
     if (_proves(value, type)) return _literal(1);
+    type = _unproven(value.type, type);
     if (_isOpen(type)) return _hasOpenType(value, type);
     final provider = library.typeProvider;
     bool fits(DartType own) => library.typeSystem.isSubtypeOf(own, type);
@@ -67,10 +68,10 @@ extension on _Builder {
         () => _flag(true),
       ).word;
     }
-    if (type is InterfaceType && !type.isDartAsyncFutureOr) {
-      final rest = _unproven(value.type, type);
-      if (rest != type) return _hasType(value, rest);
-      if (kind is _Instances) return _isInstance(value, kind, type);
+    if (type is InterfaceType &&
+        !type.isDartAsyncFutureOr &&
+        kind is _Instances) {
+      return _isInstance(value, kind, type);
     }
     if (type is FunctionType && kind is _Functions) {
       return _isFunction(value, kind, type);
@@ -167,8 +168,8 @@ extension on _Builder {
 
   /// [type] with Object? for each argument that every instance of its class
   /// with the static type [own] has.
-  InterfaceType _unproven(DartType? own, InterfaceType type) {
-    if (own is! InterfaceType) return type;
+  DartType _unproven(DartType? own, DartType type) {
+    if (own is! InterfaceType || type is! InterfaceType) return type;
     final given = type.element.thisType.asInstanceOf(own.element);
     if (given == null) return type;
     final system = library.typeSystem;
