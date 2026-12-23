@@ -207,9 +207,9 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
       signed ? _reg(0x63, d, m) : _reg(0x8b, d, m, wide: false);
   void moveIf(X64Condition condition, int d, int m) =>
       _reg(0x0f40 | condition.bits, d, m);
-  void binary(Alu op, int d, int m) {
+  void binary(Alu op, int d, int m, {bool narrow = false}) {
     final before = offset;
-    _reg(op.bits << 3 | 1, m, d);
+    _reg(op.bits << 3 | 1, m, d, wide: !narrow);
     _keepScratch(before, d);
   }
 
@@ -365,6 +365,9 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
       _reg(0x0fb6, d, m, wide: false, byte: m >= 4);
 
   void lea(int d, Memory at) {
+    if (at case Memory(_disp32: false, :final base, index: null, offset: 0)) {
+      return mov(d, base);
+    }
     final before = offset;
     _memory(0x8d, d, at);
     _keepScratch(before, d);
