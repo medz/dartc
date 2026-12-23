@@ -1,9 +1,8 @@
 part of '../dartc_optimize.dart';
 
 /// Leads each edge that decides the branch of the block it enters straight to
-/// the arm that the branch takes. The arms get what they and the blocks behind
-/// them read of that block as parameters. The header of a loop stays the only
-/// way in.
+/// the arm that the branch takes. The arms get what other blocks read of that
+/// block as parameters. The header of a loop stays the only way in.
 MirFunction _passDecided(MirFunction body) {
   for (;;) {
     final next = _Decided(body).lead();
@@ -16,12 +15,14 @@ final class _Decided(final MirFunction _body) {
   late final _graph = _LoopGraph(_body);
   late final _dominators = _body.dominators;
   late final _readers = _findReaders();
-  late var _next = _body.valueLimit;
+  late final _values = _Slots(_body);
 
   /// Blocks of this round. What one test changes no other may.
   final _touched = <BlockId>{};
   final _edges = <Edge, Edge>{};
-  final _added = <BlockId, Map<ValueId, ValueId>>{};
+
+  /// The parameters of a test that its arms get as well.
+  final _added = <BlockId, List<ValueId>>{};
 
   /// What a test and the block behind both its arms define from now on.
   final _defined = <BlockId, List<(ValueId, MirOp)>>{};
@@ -63,113 +64,107 @@ final class _Decided(final MirFunction _body) {
     };
     if (decided.isEmpty) return;
     final arms = {yes.block, no.block};
-    final (:kept, :sunk, :join) = _sink(test, arms);
+    final (:kept, :sunk, :read) = _sink(test, arms);
     if (kept.any((d) => d.$2 is! ScalarOp)) return;
     final changed = {
       test.id,
       ...arms,
-      ?join,
+      ...sunk.keys,
       for (final b in before)
         if (b.end.edges.any(decided.containsKey)) b.id,
     };
     if (changed.any(_touched.contains)) return;
     final own = {for (final (v, _) in kept) v};
-    final needed = _needed(test, arms, own);
-    if (needed == null ||
-        [yes, no].any((e) => e.arguments.any(own.contains)) ||
-        sunk.any(
-          (d) => d.$2.inputs.any(
-            (v) => own.contains(v) || test.parameters.contains(v),
-          ),
-        )) {
+    if (own.any(read.contains) ||
+        [yes, no].any((e) => e.arguments.any(own.contains))) {
       return;
     }
     _touched.addAll(changed);
-    if (sunk.isNotEmpty) {
-      _defined[test.id] = kept;
-      _defined[join!] = [...sunk, ..._graph.blocks[join]!.definitions];
+    _defined[test.id] = kept;
+    for (final MapEntry(key: reader, value: moved) in sunk.entries) {
+      _defined[reader] = [...moved, ..._graph.blocks[reader]!.definitions];
     }
-    for (final MapEntry(key: arm, value: values) in needed.entries) {
-      _added[arm] = {for (final v in values) v: ValueId(_next++)};
+    final given = test.parameters.where(read.contains).toList()
+      ..forEach(_values.add);
+    for (final arm in arms) {
+      // What another way leads to reads nothing of the test.
+      final alone = _graph.incoming[arm]!.every((b) => b.id == test.id);
+      _added[arm] = alone ? given : const [];
     }
     Edge full(Edge arm) =>
-        Edge(arm.block, [...arm.arguments, ...needed[arm.block]!]);
+        Edge(arm.block, [...arm.arguments, ..._added[arm.block]!]);
     _edges[yes] = full(yes);
     _edges[no] = full(no);
     for (final MapEntry(key: way, value: arm) in decided.entries) {
-      final given = Map.fromIterables(test.parameters, way.arguments);
+      final words = Map.fromIterables(test.parameters, way.arguments);
       _edges[way] = Edge(arm.block, [
-        for (final v in full(arm).arguments) given[v] ?? v,
+        for (final v in full(arm).arguments) words[v] ?? v,
       ]);
     }
   }
 
-  /// The parameters of [test] that each of its [arms] has to get, or null if
-  /// something else reads one, or what is its [own].
-  Map<BlockId, List<ValueId>>? _needed(
-    BasicBlock<MirOp> test,
-    Set<BlockId> arms,
-    Set<ValueId> own,
-  ) {
-    final needed = {for (final arm in arms) arm: <ValueId>[]};
-    for (final v in [...test.parameters, ...own]) {
-      for (final reader in _readers[v] ?? const <BlockId>{}) {
-        if (reader == test.id) continue;
-        final arm = arms
-            .where((arm) => _dominators.dominates(arm, reader))
-            .firstOrNull;
-        if (arm == null || own.contains(v)) return null;
-        if (!needed[arm]!.contains(v)) needed[arm]!.add(v);
-      }
-    }
-    // Another way into an arm has nothing to give it.
-    final alone = arms.every(
-      (arm) =>
-          needed[arm]!.isEmpty ||
-          _graph.incoming[arm]!.every((b) => b.id == test.id),
-    );
-    return alone ? needed : null;
-  }
-
   /// Splits the definitions of [test] into those that it needs to test and
-  /// those that the block behind both [arms] can make as well.
-  ({List<(ValueId, MirOp)> kept, List<(ValueId, MirOp)> sunk, BlockId? join})
+  /// those that others can make: the block behind both [arms], or the only one
+  /// that reads a word. Tells what of the test others then read.
+  ({
+    List<(ValueId, MirOp)> kept,
+    Map<BlockId, List<(ValueId, MirOp)>> sunk,
+    Set<ValueId> read,
+  })
   _sink(BasicBlock<MirOp> test, Set<BlockId> arms) {
     final inner = [
       for (final arm in arms)
         if (_isPlain(test, arm)) _graph.blocks[arm]!,
     ];
-    final join = {
+    final behind = {
       for (final arm in arms) arm,
       for (final b in inner) (b.end as Jump).edge.block,
     }.difference({for (final b in inner) b.id}).singleOrNull;
     final from = {test.id, for (final b in inner) b.id};
-    if (join == null ||
-        _graph.incoming[join]!.any((b) => !from.contains(b.id))) {
-      return (kept: test.definitions, sunk: const [], join: null);
-    }
-    final read = {
-      ...test.end.inputs,
-      for (final b in inner) ...[
-        for (final (_, op) in b.definitions) ...op.inputs,
-        ...b.end.inputs,
-      ],
+    final join =
+        behind != null &&
+            _graph.incoming[behind]!.every((b) => from.contains(b.id))
+        ? behind
+        : null;
+    final tested = {...test.end.inputs};
+    final readers = {
+      for (final v in _Slots.definedBy(test))
+        v: {...?_readers[v]}..remove(test.id),
     };
-    final kept = <(ValueId, MirOp)>[], sunk = <(ValueId, MirOp)>[];
+    final kept = <(ValueId, MirOp)>[];
+    final sunk = <BlockId, List<(ValueId, MirOp)>>{};
     for (final d in test.definitions.reversed) {
-      if (read.contains(d.$1)) {
+      final (v, op) = d;
+      final reader = switch (readers[v]!) {
+        _ when tested.contains(v) => null,
+        final all when join != null && !all.any(from.contains) => join,
+        final all when op is ScalarOp && all.length == 1 =>
+          _isOnTheWay(test.id, all.single) ? all.single : null,
+        _ => null,
+      };
+      if (reader == null) {
         kept.add(d);
-        read.addAll(d.$2.inputs);
+        tested.addAll(op.inputs);
       } else {
-        sunk.add(d);
+        (sunk[reader] ??= []).add(d);
+        for (final input in op.inputs) {
+          readers[input]?.add(reader);
+        }
       }
     }
     return (
       kept: kept.reversed.toList(),
-      sunk: sunk.reversed.toList(),
-      join: join,
+      sunk: sunk.map((b, all) => MapEntry(b, all.reversed.toList())),
+      read: {
+        for (final MapEntry(key: v, value: all) in readers.entries)
+          if (all.isNotEmpty) v,
+      },
     );
   }
+
+  /// Whether [reader] is in no loop that [test] is not in.
+  bool _isOnTheWay(BlockId test, BlockId reader) =>
+      _dominators.around(reader).every(_dominators.around(test).contains);
 
   /// Whether [arm] only computes words between [test] and a jump.
   bool _isPlain(BasicBlock<MirOp> test, BlockId arm) {
@@ -189,30 +184,27 @@ final class _Decided(final MirFunction _body) {
     return word == null ? null : word != 0;
   }
 
-  MirFunction _rewritten() {
-    final arms = _added.keys.toList();
-    return _body.withBlocks(
-      _reachable([
-        for (final b in _body.blocks)
-          () {
-            final names = {
-              for (final arm in arms)
-                if (_added[arm]!.isNotEmpty &&
-                    _dominators.reaches(b.id) &&
-                    _dominators.dominates(arm, b.id))
-                  ..._added[arm]!,
-            };
-            ValueId use(ValueId v) => names[v] ?? v;
-            final led = b.changed(
-              parameters: [...b.parameters, ...?_added[b.id]?.values],
-              definitions: _defined[b.id],
-              end: b.end.mapEdges((e) => _edges[e] ?? e),
-            );
-            return names.isEmpty ? led : led.reading(use);
-          }(),
-      ]),
-    );
-  }
+  MirFunction _rewritten() => _values.settle([
+    for (final b in _body.blocks)
+      () {
+        final added = _added[b.id] ?? const [];
+        final led = b.changed(
+          parameters: [...b.parameters, ...added],
+          definitions: _defined[b.id],
+          end: b.end.mapEdges((e) => _edges[e] ?? e),
+        );
+        final names = _Names(_values)
+          ..keep(_Slots.definedBy(b))
+          ..rename(added);
+        return names.block(
+          b.id,
+          led.parameters.map(names.use),
+          [led],
+          (use) => mapTransfer(led.end, use),
+          cold: b.cold,
+        );
+      }(),
+  ]);
 }
 
 int? _literalOf(_LoopGraph graph, ValueId v) => switch (graph.ops[v]) {
