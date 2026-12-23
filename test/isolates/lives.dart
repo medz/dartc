@@ -299,6 +299,36 @@ Future<void> successors() async {
   await heard.cancel();
 }
 
+/// Isolates that live at the same time are woken each for itself, also with what
+/// exhausted stacks left at the same time.
+Future<void> neighbours() async {
+  final ends = ReceivePort(), ended = StreamIterator<Object?>(ends);
+  final none = (ReceivePort()..close()).sendPort;
+  for (var i = 0; i < 8; i++) {
+    await Isolate.spawn(burrowsLater, none, onExit: ends.sendPort);
+  }
+  for (var i = 0; i < 8; i++) {
+    await ended.moveNext();
+  }
+  await ended.cancel();
+  final port = ReceivePort(), heard = StreamIterator<Object?>(port);
+  final all = <SendPort>[];
+  for (var i = 0; i < 8; i++) {
+    await Isolate.spawn(answers, port.sendPort);
+    await heard.moveNext();
+    all.add(heard.current as SendPort);
+  }
+  for (final (i, own) in all.indexed) {
+    own.send(i);
+    await heard.moveNext();
+    check(heard.current == '$i', '${heard.current}, not $i');
+  }
+  for (final own in all) {
+    own.send(null);
+  }
+  await heard.cancel();
+}
+
 /// What an isolate had goes with it, also what it said last.
 Future<void> memory() async {
   const count = 2000;
@@ -361,6 +391,7 @@ Future<void> main() async {
   await exhaustion();
   await remains();
   await successors();
+  await neighbours();
   await memory();
   await many();
   await files();

@@ -97,8 +97,7 @@ void _leave(int address) {
   if (compareExchange(_sparePlace, 0, address) == 0) return;
   _freeChunk(loadInt64(address + _firstMessage));
   _freeChunk(loadInt64(address + _firstControl));
-  closeFile(loadInt64(address + _reader));
-  closeFile(loadInt64(address + _signal));
+  closeWait(loadInt64(address + _reader), loadInt64(address + _signal));
   _leaveWords(address);
 }
 
@@ -115,6 +114,7 @@ void abandonMailbox(int mailbox) {
   store64(mailbox + _firstMessage, known._messages._next);
   store64(mailbox + _firstControl, known._controlled._next);
   known._endWait();
+  leaveWait(known.file);
   closePoller();
   _push(_abandonedPlace, mailbox);
 }
