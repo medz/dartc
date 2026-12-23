@@ -113,6 +113,24 @@ typedef _Field = ({int slot, _Kind kind, int size});
 /// [handler] that gets an Invocation instead of a call.
 typedef _Member = ({_Routine routine, _Field? field, _Routine? handler});
 
+/// The field that each of [classes] has at the same place, if several do. No
+/// test has to tell them apart to read it.
+_Field? _sameField(List<_Class> classes, _Member Function(_Class) lookup) {
+  if (classes.length < 2) return null;
+  final fields = [for (final c in classes) lookup(c).field];
+  _Field? common = fields.first;
+  for (final field in fields) {
+    if (field == null ||
+        common == null ||
+        field.kind is _Late ||
+        (field.slot, field.kind) != (common.slot, common.kind)) {
+      return null;
+    }
+    if (field.size < common.size) common = field;
+  }
+  return common;
+}
+
 /// What an expression asks of an object. Private names belong to [library]. If
 /// the object [isOwn], it is `this`, whose type arguments no type hides, and
 /// what a call passes has the types that these tell.

@@ -186,6 +186,10 @@ extension on _Builder {
         c.member(message, after: after, own: sources._argumentsOf(c)) ??
         (throw const _OutsideSlice());
     if (self.kind case final _Instances kind) {
+      final field = args.isEmpty ? _sameField(kind.classes, lookup) : null;
+      if (field != null) {
+        return _as(_readField(self.word, field), held ?? field.kind);
+      }
       if (held ?? _declared(result) case final result?) {
         final targets = [for (final c in kind.classes) (c.tag, lookup(c))];
         if (_needsTable(targets)) {
