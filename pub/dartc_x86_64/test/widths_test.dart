@@ -32,7 +32,7 @@ void main() {
       twice(.half),
       _bytes((a) {
         a
-          ..loadWidth(.u16, _rax, at)
+          ..loadWidth(.half, _rax, at)
           ..binary(.add, _rax, _rax, narrow: true);
       }),
     );
@@ -41,7 +41,7 @@ void main() {
       twice(.word32),
       _bytes((a) {
         a
-          ..loadWidth(.u32, _rax, at)
+          ..loadWidth(.word32, _rax, at)
           ..binary(.add, _rax, _rax);
       }),
     );
@@ -57,7 +57,7 @@ void main() {
         shifted(bits),
         _bytes((a) {
           a
-            ..loadWidth(.u32, _rax, const Memory(_rdi))
+            ..loadWidth(.word32, _rax, const Memory(_rdi))
             ..shiftImmediate(.shr, _rax, bits, narrow: narrow);
         }),
       );

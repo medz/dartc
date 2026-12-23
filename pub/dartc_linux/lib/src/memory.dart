@@ -51,7 +51,7 @@ TextSection _armBytes(bool fill, bool overlap) {
     ..vector(0, 0, 0, load: false)
     ..vector(fill ? 0 : 1, 5, -16, load: false)
     ..ret();
-  if (fill) a.neon(.dup16b, 0, 1);
+  if (fill) a.repeatByte(0, 1);
   a
     ..cmpImmediate(2, 16)
     ..jumpIf(.lo, small)
@@ -147,21 +147,21 @@ void _armGroups(Arm64Assembler a, {required bool fill, required bool down}) {
 
 void _armSmall(Arm64Assembler a, bool fill) {
   final done = a.label();
-  void transfer(Access width, List<int> offsets) {
+  void transfer(AccessWidth width, List<int> offsets) {
     if (!fill) {
       a.loadWidth(width, 3, 1, 0);
       for (final (i, at) in offsets.indexed) {
-        a.loadWidthAt(width, 4 + i, 1, at, isScaled: false);
+        a.loadWidthAt(width, 4 + i, 1, at);
       }
     }
-    a.storeWidth(width, 3, 0, 0, scratch: 3);
+    a.storeWidth(width, 3, 0, 0);
     for (final (i, at) in offsets.indexed) {
       a.storeWidthAt(width, fill ? 3 : 4 + i, 0, at);
     }
     a.ret();
   }
 
-  for (final width in [Access.i64, Access.u32]) {
+  for (final width in [AccessWidth.word, AccessWidth.word32]) {
     final less = a.label();
     a
       ..cmpImmediate(2, width.bytes)
@@ -174,7 +174,7 @@ void _armSmall(Arm64Assembler a, bool fill) {
     ..jumpIfZero(2, done)
     ..addSigned(6, 2, -1)
     ..lsrImmediate(7, 2, 1);
-  transfer(.u8, [6, 7]);
+  transfer(.byte, [6, 7]);
   a
     ..bind(done)
     ..ret();
@@ -340,7 +340,7 @@ void _x64Wide(
   final known = a.label(), even = a.label(), group = a.label();
   final sign = down ? -1 : 1;
   a
-    ..loadWidth(.u32, state, const Memory.relative(linuxVectors))
+    ..loadWidth(.word32, state, const Memory.relative(linuxVectors))
     ..test(state, state)
     ..jumpIf(.notEqual, known)
     ..callLabel(detect)
@@ -384,7 +384,7 @@ void _x64Detect(X64Assembler a) {
     ..canUseWide(no: no)
     ..constant(state, 2)
     ..bind(no)
-    ..storeWidth(.u32, state, const Memory.relative(linuxVectors), scratch: 0);
+    ..storeWidth(.word32, state, const Memory.relative(linuxVectors));
   kept.reversed.forEach(a.pop);
   a.ret();
 }
@@ -394,20 +394,20 @@ void _x64Small(X64Assembler a, bool fill) {
   const di = X64Assembler.rdi, si = X64Assembler.rsi;
   const values = [X64Assembler.r8, X64Assembler.r9, X64Assembler.r10];
   final done = a.label();
-  void transfer(Access width, List<Memory Function(int)> places) {
+  void transfer(AccessWidth width, List<Memory Function(int)> places) {
     if (!fill) {
       for (final (i, at) in places.indexed) {
         a.loadWidth(width, values[i], at(si));
       }
     }
     for (final (i, at) in places.indexed) {
-      a.storeWidth(width, values[fill ? 0 : i], at(di), scratch: 0);
+      a.storeWidth(width, values[fill ? 0 : i], at(di));
     }
     a.ret();
   }
 
   Memory last(int base, int width) => Memory(base, index: dx, offset: -width);
-  for (final width in [Access.i64, Access.u32]) {
+  for (final width in [AccessWidth.word, AccessWidth.word32]) {
     final less = a.label();
     a
       ..binaryImmediate(.cmp, dx, width.bytes)
@@ -420,7 +420,7 @@ void _x64Small(X64Assembler a, bool fill) {
     ..jumpIf(.equal, done)
     ..mov(cx, dx)
     ..shiftImmediate(.shr, cx, 1);
-  transfer(.u8, [
+  transfer(.byte, [
     Memory.new,
     (base) => Memory(base, index: cx),
     (base) => last(base, 1),

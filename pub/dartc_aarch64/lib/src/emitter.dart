@@ -4,7 +4,6 @@ import 'package:dartc_isa/allocation.dart';
 import 'package:dartc_isa/moves.dart';
 import 'package:dartc_object/dartc_object.dart';
 
-import '../assembler.dart' show Arm64Assembler;
 import 'allocation.dart';
 import 'encoding.dart';
 
@@ -23,7 +22,7 @@ const _left = left, _right = right, _doubleScratch = d0 + 31;
 bool needsRegister(int bits, {required bool floating}) => floating
     ? immediateDouble(0, bits) == null
     : materialize(0, bits).length > 1 &&
-          Arm64Assembler.maskOf(bits) == null &&
+          maskOf(bits) == null &&
           addImmediateOf(bits) == null &&
           exponentOf(bits - 1) == null &&
           exponentOf(bits + 1) == null;
@@ -252,7 +251,7 @@ final class FunctionEmitter(
       }
     }
     final word = register < d0 ? register : _left;
-    final mask = bits.bitLength > 16 ? Arm64Assembler.maskOf(bits) : null;
+    final mask = bits.bitLength > 16 ? maskOf(bits) : null;
     final made = mask != null
         ? [moveMask(word, mask)]
         : materialize(word, bits);
@@ -408,7 +407,7 @@ final class FunctionEmitter(
     final swap = constants.containsKey(left);
     final n = _read(swap ? right : left, _left);
     final other = swap ? left : right, c = constants[other];
-    final mask = c == null ? null : Arm64Assembler.maskOf(c);
+    final mask = c == null ? null : maskOf(c);
     _words.add(
       mask == null
           ? logic.registers(d, n, _read(other, _right))

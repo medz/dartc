@@ -56,9 +56,9 @@ final class _Entry(
         ..address(1, relative)
         ..constant(2, count)
         ..bind(next)
-        ..pair(3, 4, 1, 0, load: true, float: false)
+        ..loadPair(3, 4, 1, 0)
         ..add(4, 0, 4)
-        ..storeIndexed(4, 0, 3)
+        ..storeWidthAt(.word, 4, 0, 3)
         ..addSigned(1, 1, 16)
         ..addSigned(2, 2, -1)
         ..jumpIfZero(2, next, isZero: false);

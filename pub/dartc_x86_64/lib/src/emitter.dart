@@ -151,7 +151,7 @@ final class _Emitter(
         final dst = at.isRegister ? at.register : (double ? _floatTemp : _tmp);
         double
             ? a.load(dst - _xmm, source, float: true)
-            : a.loadWidth(_width(op.width), dst, source);
+            : a.loadWidth(op.width, dst, source);
         if (!at.isRegister) _store(dst, at);
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id, comparison);
@@ -198,7 +198,7 @@ final class _Emitter(
 
   void _load(int r, Location at, {bool narrow = false}) => r >= _xmm
       ? a.load(r - _xmm, _slot(at), float: true)
-      : a.loadWidth(narrow ? .u32 : .i64, r, _slot(at));
+      : a.loadWidth(narrow ? .word32 : .word, r, _slot(at));
 
   void _constant(int d, int bits) {
     if (d < _xmm) {
@@ -288,7 +288,7 @@ final class _Emitter(
     } else if (alloc.doubles.contains(value) && width == .word) {
       a.store(_read(value, _floatTemp) - _xmm, at, float: true);
     } else {
-      a.storeWidth(_width(width), _read(value, _other), at, scratch: 0);
+      a.storeWidth(width, _read(value, _other), at);
     }
   }
 
@@ -304,7 +304,7 @@ final class _Emitter(
         // Aligned loads have acquire ordering under x86 TSO.
         final at = alloc.locations[id];
         final result = at != null && at.isRegister ? at.register : _tmp;
-        a.loadWidth(.u32, result, _access(address, 0));
+        a.loadWidth(.word32, result, _access(address, 0));
         _write(id, result);
         return;
       case SwapIsolate(:final value):
@@ -367,7 +367,7 @@ final class _Emitter(
     _zero = flags ? (id, a.offset) : null;
   }
 
-  late final _frame = a.managedFrame({
+  late final _frame = ManagedFrame(a.safepoints, abi.preserved, {
     for (final (i, reg) in _saved.indexed)
       reg: -_place(2 * _vectors.length + i).offset,
   }, (slot) => -_slot(.inSlot(slot)).offset);

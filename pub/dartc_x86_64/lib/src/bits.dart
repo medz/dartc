@@ -1,12 +1,5 @@
 part of '../dartc_x86_64.dart';
 
-Access _width(AccessWidth width) => switch (width) {
-  .byte => .u8,
-  .half => .u16,
-  .word32 => .u32,
-  .word => .i64,
-};
-
 extension on MaskOperation {
   Alu get opcode => switch (this) {
     .and => .and,

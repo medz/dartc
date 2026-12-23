@@ -118,7 +118,7 @@ Fragment fusedProbe() {
   void answer(int value) {
     a
       ..constant(state, value)
-      ..storeWidth(.u32, state, const .relative(fusedState), scratch: state);
+      ..storeWidth(.word32, state, const .relative(fusedState));
   }
 
   a.push(state);

@@ -153,6 +153,25 @@ int settingAddFlags(int add) => add | 1 << 29;
 /// AND and ANDS differ only in opc, for both immediate and register forms.
 int settingAndFlags(int and) => and | 3 << 29;
 
+/// The N, immr and imms fields of a logical immediate. Rotate the first
+/// circular run of ones to bit zero. The next run gives the period.
+int? maskOf(int value) {
+  if (value == 0 || value == -1) return null;
+  int first(int bits) => ((bits & -bits) - 1).bitLength;
+  int rotate(int n) => value >>> n | value << (64 - n);
+  final start = first(value & ~(value << 1 | value >>> 63));
+  final runs = rotate(start);
+  final ones = first(~runs);
+  final rest = runs & (runs + 1);
+  final size = rest == 0 ? 64 : first(rest);
+  if (size & (size - 1) != 0 || rotate(size) != value) return null;
+  final rotation = -start & (size - 1);
+  return (size == 64 ? 1 << 12 : 0) |
+      rotation << 6 |
+      (-2 * size & 63) |
+      (ones - 1);
+}
+
 /// `add` of an unsigned 12-bit [value], which may be shifted by 12.
 int addImmediate(int d, int n, int value, {bool shifted = false}) =>
     0x91000000 | (shifted ? 1 << 22 : 0) | value << 10 | n << 5 | d;

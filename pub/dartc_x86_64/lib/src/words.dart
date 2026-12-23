@@ -46,7 +46,7 @@ extension on _Emitter {
   }) {
     if (kind == .xor && _immediate(right) == -1) {
       _into(d, left);
-      a._reg(0xf7, 2, d); // NOT r64
+      a.complement(d);
       return false;
     } else if (_immediate(right) case final n? when kind == Alu.and) {
       if (n == 255) {
@@ -57,7 +57,7 @@ extension on _Emitter {
         // A register AND saves at least three bytes per imm32. Two
         // such uses pay for loading the six-byte scratch constant.
         if (n > 127 && alloc.uses(right) > 2) {
-          if (a.literalOf(_other) != n) a.constant(_other, n);
+          if (!a._holds(_other, n)) a.constant(_other, n);
           a.binary(kind, d, _other, narrow: narrow);
         } else {
           a.binaryImmediate(kind, d, n, narrow: narrow);
