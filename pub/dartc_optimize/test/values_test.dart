@@ -59,29 +59,41 @@ void main() {
     }
   });
 
-  test('a test holds on the path it chose and only there', () {
-    for (final (inside, branches) in [(true, 1), (false, 2)]) {
-      // The second block repeats the test, on the path of the first or
-      // after both paths have met.
-      final f = MirFunction(_name, [
-        BasicBlock(
-          b(0),
-          [v(0), v(1)],
-          [(v(2), IntLess(v(0), v(1)))],
-          Branch(v(2), Edge(b(1)), Edge(b(inside ? 3 : 2))),
-        ),
-        BasicBlock(b(1), [], [
-          (v(3), StaticCall(_call, const [])),
-        ], Jump(Edge(b(2)))),
-        BasicBlock(b(2), [], [
-          (v(4), IntLess(v(0), v(1))),
-        ], Branch(v(4), Edge(b(4)), Edge(b(3)))),
-        BasicBlock(b(3), [], [], Return(v(1))),
-        BasicBlock(b(4), [], [], Return(v(0))),
-      ]).optimize();
-      expect(f.blocks.where((b) => b.end is Branch), hasLength(branches));
-    }
-  });
+  test('a test holds on the paths it chose and only there', _held);
+}
+
+void _held() {
+  // The test is repeated on the path of the first, where both of its paths
+  // have met, or where one meets them that never made it, by the same edge. A
+  // test against the number of a value's name is another one.
+  for (final (inside, other, number, branches) in [
+    (true, false, false, 1),
+    (false, false, false, 1),
+    (false, true, false, 3),
+    (false, false, true, 2),
+  ]) {
+    final met = Edge(b(3));
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1), v(5)],
+        [],
+        other ? Branch(v(5), Edge(b(1)), met) : Jump(Edge(b(1))),
+      ),
+      BasicBlock(b(1), [], [
+        (v(2), IntLess(v(0), v(1))),
+      ], Branch(v(2), Edge(b(2)), Edge(b(inside ? 4 : 3)))),
+      BasicBlock(b(2), [], [(v(3), StaticCall(_call, const []))], Jump(met)),
+      BasicBlock(b(3), [], [
+        (v(6), IntLiteral(1)),
+        (v(4), IntLess(v(0), v(number ? 6 : 1))),
+      ], Branch(v(4), Edge(b(5)), Edge(b(4)))),
+      BasicBlock(b(4), [], [], Return(v(1))),
+      BasicBlock(b(5), [], [], Return(v(0))),
+    ]).optimize();
+    expect(f.blocks.where((b) => b.end is Branch), hasLength(branches));
+    if (other) expect(f.incoming[b(3)], hasLength(1));
+  }
 }
 
 void _small() {
