@@ -243,12 +243,14 @@ int _dotsAt(String text, int at, int end) {
 
 /// The first segment from [start] on that is `.` or `..`, or [end].
 int _firstDots(String text, int start, int end) {
-  var at = start;
-  while (at < end &&
-      (narrowUnitAt(text, at) != 0x2e || _dotsAt(text, at, end) == 0)) {
-    while (at < end && narrowUnitAt(text, at++) != 0x2f) {}
+  // Few paths have more than one dot, and each segment has a slash.
+  for (var from = start; ;) {
+    final dot = _indexOfUnit(text, 0x2e, from, end);
+    if (dot < 0) return end;
+    final isFirst = dot == start || narrowUnitAt(text, dot - 1) == 0x2f;
+    if (isFirst && _dotsAt(text, dot, end) > 0) return dot;
+    from = dot + 1;
   }
-  return at;
 }
 
 /// Whether [path], which is normal but for dots, begins with a slash.

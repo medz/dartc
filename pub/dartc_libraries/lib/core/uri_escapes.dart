@@ -55,21 +55,28 @@ final class const _UriSet(final int _low, final int _high) {
   int startIn(String text, int start, int end) => _find(text, start, end, 1);
 
   /// Where [text] has the first unit from [start] to [end] whose bit is
-  /// [wanted], or [end]. As [has], but without a call for each unit.
+  /// [wanted], or [end]. As [has], but without a call for each narrow unit.
   int _find(String text, int start, int end, int wanted) {
-    final low = _low, high = _high;
-    for (var at = start; at < end; at++) {
-      final unit = isNarrow(text)
-          ? narrowUnitAt(text, at)
-          : wideUnitAt(text, at);
+    var at = start;
+    if (!isNarrow(text)) {
+      while (at < end && has(wideUnitAt(text, at)) != (wanted == 1)) {
+        at++;
+      }
+      return at;
+    }
+    // The bits of the units to find, so that no trip has to compare them.
+    final other = wanted - 1, low = _low ^ other, high = _high ^ other;
+    while (at < end) {
+      final unit = narrowUnitAt(text, at);
       final bits = unit < 64
           ? low
           : unit < 0x80
           ? high
-          : 0;
-      if (bits >>> (unit & 63) & 1 == wanted) return at;
+          : other;
+      if (bits >>> (unit & 63) & 1 != 0) break;
+      at++;
     }
-    return end;
+    return at;
   }
 
   /// Where the text from [start] to [end] stops being a component of this set

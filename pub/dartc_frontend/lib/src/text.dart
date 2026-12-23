@@ -35,6 +35,11 @@ extension on _Builder {
       () => value.as(_Value.string),
     ),
     _Instances(classes: [_], nullable: false) => _instanceText(value),
+    _Instances(classes: [_], :final nonNull) => _choose(
+      _define(IsNull(value.word)),
+      () => _text('null'),
+      () => _instanceText(value.as(nonNull)),
+    ),
     _Value.managed || _Value.optionalBoolean || _Instances() => .of(
       _Value.string,
       _generalCall(_toStringGeneral, [_toGeneral(value).word]),
