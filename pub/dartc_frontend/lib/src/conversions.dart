@@ -283,7 +283,9 @@ extension on _Builder {
 
   _Typed _narrowedTo(_Typed value, DartType type) {
     final kind = value.kind, to = _declared(type);
-    if (!_sharesValues(kind, to)) {
+    // Each kind of argument has a body of its own, and that of a kind which
+    // has nothing in common with the type cannot get here.
+    if (!_sharesValues(kind, to) || !_isOpen(type) && !_canHave(kind, type)) {
       return library.typeSystem.isNullable(type) ? _null : _unreachable();
     }
     if (kind is _Instances) return value.as(_promoted(kind, type));
@@ -301,11 +303,6 @@ extension on _Builder {
     if (narrows) return _as(value, to);
     if ((kind, _numbers(to)) case (final _Numbers wide, final numbers?)) {
       return _as(value, wide.within(numbers) ?? _unreachable());
-    }
-    // Each kind of argument has a body of its own, and this one cannot get
-    // here.
-    if (_coreType(kind) != null && !_isOpen(type) && !_assignable(type, kind)) {
-      _unreachable();
     }
     return value;
   }
@@ -464,6 +461,23 @@ extension on _Builder {
       _ => switch (_coreType(actual)) {
         final core? => fits(core),
         null => _declared(type) == actual,
+      },
+    };
+  }
+
+  /// Whether a value of [kind] that is not null can have the type [type], as
+  /// far as the kind alone tells.
+  bool _canHave(_Kind kind, DartType type) {
+    final provider = library.typeProvider;
+    bool fits(DartType own) => library.typeSystem.isSubtypeOf(own, type);
+    return switch (kind) {
+      _Record() => type is RecordType || fits(provider.recordType),
+      _Numbers(:final integer, :final floating) =>
+        integer && fits(provider.intType) ||
+            floating && fits(provider.doubleType),
+      _ => switch (_coreType(kind)) {
+        final core? => fits(core),
+        null => true,
       },
     };
   }

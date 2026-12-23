@@ -383,6 +383,9 @@ final class Release(Object target, int callback, int token, int size)
   }
 }
 
+/// Only the collector of the compiler counts bytes outside its heap.
+void addExternalBytes(int count) {}
+
 var _collections = 0;
 int collections() => ++_collections;
 
