@@ -62,38 +62,38 @@ void main() {
     );
   });
 
-  test('numbers in tables behind each other share one scaled address', () {
-    const v = ValueId.new;
-    final body = MirFunction(
-      (library: 'test', name: 'tables'),
-      [
-        BasicBlock(
-          const BlockId(0),
-          [v(0), v(1), v(2)],
-          [
-            (v(3), IntLiteral(4)),
-            (v(4), IntMultiply(v(2), v(3))),
-            (v(5), IntLiteral(4096)),
-            (v(6), IntAdd(v(5), v(4))),
-            (v(7), IntLiteral(4096 * 4)),
-            (v(8), IntAdd(v(7), v(4))),
-            for (final (i, index) in [4, 6, 8].indexed)
-              (v(9 + i), ReadSpan(v(0), v(1), v(index), bytes: 4)),
-            (v(12), IntAdd(v(9), v(10))),
-            (v(13), IntAdd(v(11), v(12))),
-          ],
-          Return(v(13)),
-        ),
-      ],
-      signature: const CallSignature(references: {0}),
-    ).lower();
-    final ops = [
-      for (final b in body.blocks) ...b.definitions.map((d) => d.$2),
-    ];
-    // No target reaches the third in one instruction.
-    expect(ops.whereType<SubProductI64>().map((o) => (o.from, o.left)), [
-      (v(1), v(2)),
-    ]);
-    expect(ops.whereType<LoadWord>().map((o) => o.offset), [0, 4096, 0]);
-  });
+  test('numbers in tables behind each other share one scaled address', _tables);
+}
+
+void _tables() {
+  const v = ValueId.new;
+  final body = MirFunction(
+    (library: 'test', name: 'tables'),
+    [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1), v(2)],
+        [
+          (v(3), IntLiteral(4)),
+          (v(4), IntMultiply(v(2), v(3))),
+          (v(5), IntLiteral(4096)),
+          (v(6), IntAdd(v(5), v(4))),
+          (v(7), IntLiteral(4096 * 4)),
+          (v(8), IntAdd(v(7), v(4))),
+          for (final (i, index) in [4, 6, 8].indexed)
+            (v(9 + i), ReadSpan(v(0), v(1), v(index), bytes: 4)),
+          (v(12), IntAdd(v(9), v(10))),
+          (v(13), IntAdd(v(11), v(12))),
+        ],
+        Return(v(13)),
+      ),
+    ],
+    signature: const CallSignature(references: {0}),
+  ).lower();
+  final ops = [for (final b in body.blocks) ...b.definitions.map((d) => d.$2)];
+  // No target reaches the third in one instruction.
+  expect(ops.whereType<SubProductI64>().map((o) => (o.from, o.left)), [
+    (v(1), v(2)),
+  ]);
+  expect(ops.whereType<LoadWord>().map((o) => o.offset), [0, 4096, 0]);
 }

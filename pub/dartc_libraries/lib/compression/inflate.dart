@@ -295,11 +295,8 @@ final class _Inflater(final _BitReader _reader) {
       }
       if (entry & _DecodingTable.special != 0) {
         rare();
-        entry = _findLonger(literals, bits, entry);
-        if (entry & _DecodingTable.missing == _DecodingTable.missing) {
-          if (count < _DecodingTable._mostBits) break;
-          throw const FormatException('Unknown code in compressed data');
-        }
+        entry = _findLonger(literals, bits, entry, count);
+        if (entry & _DecodingTable.missing == _DecodingTable.missing) break;
       }
       final rest = bits >>> (entry & 63);
       var used = entry & 63;
@@ -316,11 +313,8 @@ final class _Inflater(final _BitReader _reader) {
       entry = distances[rest & _distanceMask];
       if (entry & _DecodingTable.special != 0) {
         rare();
-        entry = _findLonger(distances, rest, entry);
-        if (entry & _DecodingTable.special != 0) {
-          if (count < used + _DecodingTable._mostBits) break;
-          throw const FormatException('Unknown distance in compressed data');
-        }
+        entry = _findLonger(distances, rest, entry, count - used);
+        if (entry & _DecodingTable.special != 0) break;
       }
       used += entry & 63;
       if (used > count) break;
@@ -348,11 +342,18 @@ final class _Inflater(final _BitReader _reader) {
       (entry >> 16) + ((bits & (1 << (entry & 63)) - 1) >>> (entry >> 8 & 63));
 
   /// The entry that [entry] leads to if it does, for the code that [bits] start
-  /// with.
-  static int _findLonger(Bytes table, int bits, int entry) {
-    if (entry & _DecodingTable.longer != _DecodingTable.longer) return entry;
-    final place = bits >>> (entry & 63) & (1 << (entry >> 8 & 15)) - 1;
-    return table[(entry >> 16) + place];
+  /// with. A code is only missing if fewer of them came than one can have.
+  static int _findLonger(Bytes table, int bits, int entry, int count) {
+    var found = entry;
+    if (entry & _DecodingTable.longer == _DecodingTable.longer) {
+      final place = bits >>> (entry & 63) & (1 << (entry >> 8 & 15)) - 1;
+      found = table[(entry >> 16) + place];
+    }
+    if (found & _DecodingTable.missing == _DecodingTable.missing &&
+        count >= _DecodingTable._mostBits) {
+      throw const FormatException('Unknown code in compressed data');
+    }
+    return found;
   }
 
   /// Copies [size] bytes from [distance] back to [at]. They may overlap, and
