@@ -193,11 +193,14 @@ final class _Emitter(
     }
   }
 
-  void _store(int r, Location at) =>
-      a.store(r >= _xmm ? r - _xmm : r, _slot(at), float: r >= _xmm);
+  void _store(int r, Location at) => r < _xmm && at.slot != null
+      ? a.spill(r, _slot(at))
+      : a.store(r >= _xmm ? r - _xmm : r, _slot(at), float: r >= _xmm);
 
   void _load(int r, Location at, {bool narrow = false}) => r >= _xmm
       ? a.load(r - _xmm, _slot(at), float: true)
+      : at.slot != null
+      ? a.fill(r, _slot(at), narrow: narrow)
       : a.loadWidth(narrow ? .word32 : .word, r, _slot(at));
 
   void _constant(int d, int bits) {

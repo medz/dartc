@@ -35,6 +35,50 @@ abstract base class Assembler() {
   Assembly finish([Map<String, int> symbols = const {}]);
 }
 
+/// Which places hold the same word in straight code, so that nothing copies it
+/// again. A place is the number of a register or, below zero, a word of the
+/// frame that no address names. All is forgotten after an instruction that
+/// nothing here is told of, which positions in the code show.
+final class Copies() {
+  final _pairs = <(int, int)>[];
+  int _end = -1;
+
+  void forget() => _end = -1;
+
+  bool areSame(int now, int a, int b) =>
+      _end == now && (_pairs.contains((a, b)) || _pairs.contains((b, a)));
+
+  /// A register that has the word at [place].
+  int? registerWith(int now, int place) {
+    if (_end != now) return null;
+    for (final (a, b) in _pairs) {
+      if (a == place && b >= 0) return b;
+      if (b == place && a >= 0) return a;
+    }
+    return null;
+  }
+
+  /// The instruction from [before] to [now] copied the word at [from] to [to].
+  void copied(int before, int now, int to, int from) {
+    if (_end != before) _pairs.clear();
+    wrote(_end = before, now, to);
+    _pairs.addAll([
+      for (final (a, b) in _pairs)
+        if (a == from || b == from) (to, a == from ? b : a),
+      (to, from),
+    ]);
+  }
+
+  /// The instruction from [before] to [now] wrote only [place], if any.
+  void wrote(int before, int now, [int? place]) {
+    if (_end != before) return;
+    if (place != null) {
+      _pairs.removeWhere((p) => p.$1 == place || p.$2 == place);
+    }
+    _end = now;
+  }
+}
+
 /// Mutable text during emission and branch relaxation. Bytes and A64
 /// words occupy their actual width. Offsets stay valid as the code grows.
 final class CodePages() {

@@ -51,7 +51,7 @@ extension on FunctionEmitter {
             _allocation.uses(value) == 1 &&
             (halves || form != extending) &&
             (register != _left || _resident(other) != null)) {
-      _words.removeLast();
+      _dropLast();
       return (register, form);
     }
     return null;

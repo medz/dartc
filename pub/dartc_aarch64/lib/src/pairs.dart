@@ -222,7 +222,7 @@ extension on FunctionEmitter {
             _allocation.uses(value) == 1 &&
             (value == left && constants[right] == 0xffffffff ||
                 value == right && constants[left] == 0xffffffff)) {
-      _words[word] = narrowed(_words[word], d);
+      _words.add(narrowed(_dropLast(), d));
       return true;
     }
     return false;

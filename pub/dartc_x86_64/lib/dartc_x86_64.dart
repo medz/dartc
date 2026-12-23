@@ -204,29 +204,52 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   bool _holds(int d, int value) =>
       _literalEnd == offset && _literalIn == d && _literal == value;
 
-  /// The instruction since [before] wrote only register [d], if any.
-  void _keepLiteral(int before, [int? d]) {
+  final _copies = Copies();
+  static int _inFrame(Memory at) => at.offset - 1 << 32;
+
+  /// The instruction since [before] wrote only the place [d], if any.
+  void _keep(int before, [int? d]) {
     if (_literalEnd == before && _literalIn != d) _literalEnd = offset;
+    _copies.wrote(before, offset, d);
   }
 
-  /// Every way to a label needs the same literal, so none stays known there.
+  /// Other ways lead to a label, so nothing stays known there.
   @override
   void bind(CodeLabel label) {
     super.bind(label);
     _literalEnd = -1;
+    _copies.forget();
+  }
+
+  /// Writes register [s] to a word of the frame that no address names.
+  void spill(int s, Memory at) {
+    final to = _inFrame(at), before = offset;
+    if (_copies.areSame(before, to, s)) return;
+    _memory(0x89, s, at);
+    _copies.copied(before, offset, to, s);
+  }
+
+  void fill(int d, Memory at, {bool narrow = false}) {
+    final from = _inFrame(at), before = offset;
+    if (_copies.areSame(before, d, from)) return;
+    if (_copies.registerWith(before, from) case final r?) return mov(d, r);
+    _memory(0x8b, d, at, wide: !narrow);
+    _copies.copied(before, offset, d, from);
   }
 
   @override
   void constant(int d, int value) {
+    final before = offset;
     final zeroExtend = value >= 0 && value < 1 << 32;
     if (!zeroExtend && isImmediate(value)) {
       _reg(0xc7, 0, d);
       _int32(value);
-      return;
+      return _keep(before, d);
     }
     _opcode(0xb8 | d & 7, 0, d, wide: !zeroExtend);
     _int32(value);
     if (!zeroExtend) _int32(value >> 32);
+    _keep(before, d);
     _literal = value;
     _literalIn = d;
     _literalEnd = offset;
@@ -234,12 +257,18 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
 
   void mov(int d, int m, {bool narrow = false}) {
     final before = offset;
+    if (!narrow && _copies.areSame(before, d, m)) return;
     _reg(0x89, m, d, wide: !narrow);
-    _keepLiteral(before, d);
+    _keep(before, d);
+    if (!narrow && d != m) _copies.copied(offset, offset, d, m);
   }
 
-  void extend32(int d, int m, {required bool signed}) =>
-      signed ? _reg(0x63, d, m) : _reg(0x8b, d, m, wide: false);
+  void extend32(int d, int m, {required bool signed}) {
+    final before = offset;
+    signed ? _reg(0x63, d, m) : _reg(0x8b, d, m, wide: false);
+    _keep(before, d);
+  }
+
   void swapBytes(int d, {required bool narrow}) =>
       _opcode(0x0fc8 | d & 7, 0, d, wide: !narrow);
   void moveIf(X64Condition condition, int d, int m, {bool narrow = false}) =>
@@ -247,7 +276,7 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   void binary(Alu op, int d, int m, {bool narrow = false}) {
     final before = offset;
     _reg(op.bits << 3 | 1, m, d, wide: !narrow);
-    _keepLiteral(before, d);
+    _keep(before, d);
   }
 
   void binaryAt(Alu op, Memory at, int m, {bool narrow = false}) =>
@@ -267,13 +296,15 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
       _reg(short ? 0x83 : 0x81, op.bits, d, wide: wide);
     }
     short ? _byte(value) : _int32(value);
-    if (op == .cmp) _keepLiteral(at);
+    _keep(at, op == .cmp ? null : d);
   }
 
   void shiftByCl(Shift op, int d) => _reg(0xd3, op.bits, d);
   void shiftImmediate(Shift op, int d, int count, {bool narrow = false}) {
+    final before = offset;
     _reg(count == 1 ? 0xd1 : 0xc1, op.bits, d, wide: !narrow);
     if (count != 1) _byte(count);
+    _keep(before, d);
   }
 
   void setBit(int d, int index) => _reg(0x0fab, index, d);
@@ -299,7 +330,7 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     final short = value.bitLength < 8;
     _reg(short ? 0x6b : 0x69, d, m, wide: !narrow);
     short ? _byte(value) : _int32(value);
-    _keepLiteral(before, d);
+    _keep(before, d);
   }
 
   // Both scans set ZF on zero with an undefined destination. After BSR
@@ -315,8 +346,12 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   }
 
   void tzcnt(int d, int m) => _reg(0xf30fbc, d, m);
-  void test(int n, int m, {bool narrow = false}) =>
-      _reg(0x85, m, n, wide: !narrow);
+  void test(int n, int m, {bool narrow = false}) {
+    final before = offset;
+    _reg(0x85, m, n, wide: !narrow);
+    _keep(before);
+  }
+
   void testByteImmediate(int n, int mask) {
     _reg(0xf6, 0, n, wide: false, byte: n >= 4);
     _byte(mask);
@@ -333,20 +368,27 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     }
     final before = offset;
     _memory(0x8d, d, at, wide: !narrow);
-    _keepLiteral(before, d);
+    _keep(before, d);
   }
 
-  void compare(int n, Memory at) => _memory(0x3b, n, at);
+  void compare(int n, Memory at) {
+    final before = offset;
+    _memory(0x3b, n, at);
+    _keep(before);
+  }
 
   void _compareToZero(Memory at, {required bool byte}) {
+    final before = offset;
     _memory(byte ? 0x80 : 0x83, 7, at, wide: false, trailing: 1);
     _byte(0);
+    _keep(before);
   }
 
   void _compareToWord(Memory at, int value, {bool narrow = true}) {
-    final short = value.bitLength < 8;
+    final before = offset, short = value.bitLength < 8;
     _memory(short ? 0x83 : 0x81, 7, at, wide: !narrow, trailing: short ? 1 : 4);
     short ? _byte(value) : _int32(value);
+    _keep(before);
   }
 
   /// Loads what tells threads apart from FS:[0], or on Windows the address of
@@ -360,12 +402,20 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     _int32(abi == .windows ? 0x30 : 0);
   }
 
-  void load(int d, Memory at, {bool float = false}) =>
-      _memory(float ? 0xf20f10 : 0x8b, d, at, wide: !float);
-  void store(int s, Memory at, {bool float = false}) =>
-      _memory(float ? 0xf20f11 : 0x89, s, at, wide: !float);
+  void load(int d, Memory at, {bool float = false}) {
+    final before = offset;
+    _memory(float ? 0xf20f10 : 0x8b, d, at, wide: !float);
+    _keep(before, float ? null : d);
+  }
+
+  void store(int s, Memory at, {bool float = false}) {
+    final before = offset;
+    _memory(float ? 0xf20f11 : 0x89, s, at, wide: !float);
+    _keep(before, _inFrame(at));
+  }
 
   void loadWidth(AccessWidth width, int d, Memory at) {
+    final before = offset;
     switch (width) {
       case .byte:
         _memory(0x0fb6, d, at, wide: false);
@@ -376,10 +426,12 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
       case .word:
         load(d, at);
     }
+    _keep(before, d);
   }
 
   // A 64-bit store sign extends imm32.
   void _storeImmediate(AccessWidth width, int value, Memory at) {
+    final before = offset;
     if (width == .byte) {
       _memory(0xc6, 0, at, wide: false, trailing: 1);
       _byte(value);
@@ -391,9 +443,11 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
       _memory(0xc7, 0, at, wide: width == .word, trailing: 4);
       _int32(value);
     }
+    _keep(before, _inFrame(at));
   }
 
   void storeWidth(AccessWidth width, int s, Memory at) {
+    final before = offset;
     switch (width) {
       case .byte:
         _memory(0x88, s, at, wide: false, byte: true);
@@ -404,6 +458,7 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
       case .word:
         store(s, at);
     }
+    _keep(before, _inFrame(at));
   }
 
   void loadVector(int d, Memory at) => _memory(0x0f10, d, at, wide: false);
@@ -475,7 +530,7 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   void jumpIf(X64Condition condition, CodeLabel label, {bool holds = true}) {
     final at = offset;
     _branch(0x70 | condition.bits ^ (holds ? 0 : 1), label);
-    _keepLiteral(at);
+    _keep(at);
   }
 
   void _branch(int opcode, CodeLabel label) {

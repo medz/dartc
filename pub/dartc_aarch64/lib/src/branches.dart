@@ -106,6 +106,7 @@ extension on FunctionEmitter {
     if (no.block != next || trampoline != null) _jump(no.block.index);
     if (trampoline == null) return;
     _labels[trampoline] = _words.length;
+    _copies.forget();
     _moveAll(yesMoves);
     if (yes.block != next) _jump(yes.block.index);
   }
@@ -149,7 +150,7 @@ extension on FunctionEmitter {
   (int, int)? _takeBit(ValueId id) {
     if (_bitSource case (final value, final word, final register, final bit)
         when value == id && word == _words.length - 1) {
-      _words.removeLast();
+      _dropLast();
       return (register, bit);
     }
     return null;
@@ -213,6 +214,7 @@ extension on FunctionEmitter {
           _jump(shared);
         } else {
           _labels[_epilogue = Object()] = _words.length;
+          _copies.forget();
           _restoreFrame();
           _words.add(returnToLink);
         }

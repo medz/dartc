@@ -1,6 +1,7 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_isa/allocation.dart';
+import 'package:dartc_isa/dartc_isa.dart' show Copies;
 import 'package:dartc_isa/moves.dart';
 import 'package:dartc_object/dartc_object.dart';
 
@@ -13,6 +14,7 @@ part 'pairs.dart';
 part 'calls.dart';
 part 'lanes.dart';
 part 'words.dart';
+part 'copies.dart';
 
 /// Scratch registers, which hold a value only within one operation or move.
 const _left = left, _right = right, _doubleScratch = d0 + 31;
@@ -61,6 +63,10 @@ final class FunctionEmitter(
   late final _blocks = _allocation.layout(last: last);
   late final _entries = _branchEntries();
   final _words = <int>[];
+  final _copies = Copies();
+
+  /// How many words [_copies] knows of.
+  var _copied = 0;
   (ValueId value, int word, int Function(int) setFlags)? _flagSource;
 
   /// The value whose low half needs only the low halves of its operands, and
@@ -114,6 +120,7 @@ final class FunctionEmitter(
       _flagSource = null;
       _bitSource = null;
       _shiftSource = null;
+      _copies.forget();
       _flags = const {};
       _labels[block.id.index] = _words.length;
       _moveAll(_arrivals(block.id));
@@ -208,7 +215,14 @@ final class FunctionEmitter(
     final (base, index) = _wordOf(at);
     final access = load ? loadWord : store;
     if (index < 4096) {
-      _words.add(access(register, base, index));
+      final word = access(register, base, index);
+      if (at.slot == null || register >= d0) {
+        _words.add(word);
+      } else if (load) {
+        _copy(register, -1 - index, word);
+      } else {
+        _copy(-1 - index, register, word);
+      }
     } else {
       _words
         ..add(addImmediate(link, base, index >> 9, shifted: true))
@@ -269,7 +283,7 @@ final class FunctionEmitter(
       return;
     }
     _words.addAll(made);
-    if (word != register) _words.add(move(register, word));
+    if (word != register) _move(register, word);
   }
 
   /// The register that has [value], using [scratch] if it is not in one.
@@ -281,7 +295,7 @@ final class FunctionEmitter(
     final at = _allocation.locations[value]!;
     if (at.isRegister) {
       if ((at.register < d0) == (scratch < d0)) return at.register;
-      _words.add(move(scratch, at.register));
+      _move(scratch, at.register);
     } else {
       _transferWord(scratch, at, load: true);
     }
@@ -301,7 +315,7 @@ final class FunctionEmitter(
     if (!at.isRegister) {
       _transferWord(register, at, load: false);
     } else if (at.register != register) {
-      _words.add(move(at.register, register));
+      _move(at.register, register);
     }
   }
 
@@ -523,7 +537,7 @@ final class FunctionEmitter(
       } else if (from == null) {
         _constant(to.register, bits!);
       } else if (from.isRegister && to.isRegister) {
-        _words.add(move(to.register, from.register));
+        _move(to.register, from.register);
       } else {
         final run = writes
             .skip(i)

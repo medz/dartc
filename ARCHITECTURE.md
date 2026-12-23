@@ -840,6 +840,9 @@ such call can also have the frame to itself, which the other paths then need
 not build. The tables of Windows for x64 allow a frame only from the start.
 After the scan, values [exchange registers](pub/dartc_isa/lib/src/recolor.dart)
 where that saves moves, first of all in loops.
+While they emit straight code, both emitters know [which places hold the same
+word](pub/dartc_isa/lib/dartc_isa.dart). They write no word where it already is, and
+x64 takes one from a register rather than from the frame.
 
 AArch64 can write an add to a third register. On x64, LEA can compute a sum
 without overwriting either input. The two-operand IMUL needs one input in
