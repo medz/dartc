@@ -402,7 +402,8 @@ A function or class is built once for each
 [representation](pub/dartc_frontend/lib/src/shapes.dart) of its type arguments.
 A `Box<int>` holds a raw word, and all types whose values are references share
 one body and one class. So a function that calls itself at ever larger types is
-finite. The members of a mixin are built for each class that the source applies
+finite. Only objects of its own representation run the code of a class, so it
+reads their fields without asking for their class. The members of a mixin are built for each class that the source applies
 it to with other arguments, as if they were declared there, so a typed list
 reads its own elements without asking which list it is. Where reachable code asks what such a type is, the
 [objects](pub/dartc_frontend/lib/src/reified.dart) hold it and calls pass it as
@@ -425,7 +426,9 @@ known. Where [inlining](pub/dartc_optimize/lib/src/chosen.dart) shows the
 class of a receiver, the call goes to the implementation instead. The branch converts results to what the caller expects and checks a covariant
 argument against the types of the object. The check runs after the arguments and
 before the body, so a refused write changes nothing. It is left out only where
-the argument has the type for every type argument that the receiver can have.
+the argument has the type for every type argument that a receiver in the
+[whole program](pub/dartc_frontend/lib/src/covariance.dart) has. Code that
+relies on this is built again if an object turns up that denies it.
 Such a check never fails, and no other moves, so the first failure stays where
 it was. A receiver of any kind takes such a
 [function](pub/dartc_frontend/lib/src/families.dart) too, which does for each
@@ -446,7 +449,10 @@ declaration after evaluating them in source order.
 
 The front end knows the possible targets of most values and calls them
 directly. Where a value is known by its type alone, a function built last
-branches on the tags of all targets that got such a type.
+branches on the tags of all targets that got such a type and can take the
+arguments. Where [many](pub/dartc_frontend/lib/src/open_calls.dart) take a
+record as a general word, it makes that word once and leaves the choice among
+them to the function that serves general words.
 A member read through a wider type argument gives a function type that promises
 only what every type argument allows. So each target checks what it takes, at
 the call. [Decision](https://github.com/medz/dartc/issues/425)
