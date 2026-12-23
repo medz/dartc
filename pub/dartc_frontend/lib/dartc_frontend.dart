@@ -44,6 +44,7 @@ part 'src/bindings.dart';
 part 'src/routines.dart';
 part 'src/shapes.dart';
 part 'src/reified.dart';
+part 'src/covariance.dart';
 part 'src/classes.dart';
 part 'src/objects.dart';
 part 'src/constructors.dart';
@@ -356,6 +357,7 @@ final class LibraryMir(
   late final _objects = _Objects(this);
   late final _closures = _Closures(this);
   late final _declarations = _Declarations(units, standard);
+  late final _arguments = _Arguments(this);
   late final _failures = _Failures(this);
 
   /// The text of the error object that a failed check throws, and the symbol

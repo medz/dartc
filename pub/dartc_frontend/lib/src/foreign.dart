@@ -253,7 +253,7 @@ extension on _Builder {
   ) {
     final [length, ...inner] = field.dimensions;
     final rows = objects.own('_Rows', const []);
-    objects.created.add(rows);
+    objects.create(rows);
     String? symbol;
     for (final n in inner.reversed) {
       symbol = sources._constants.add(rows.tag, [

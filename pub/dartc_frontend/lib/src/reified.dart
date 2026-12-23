@@ -84,6 +84,7 @@ extension on LibraryMir {
   /// Takes note of an instance of [r] with the arguments [types].
   void _note(_Reified r, List<DartType> types) {
     if (!r.isShared) return;
+    _arguments.share(types);
     final given = _knownOf(types), known = r._known;
     if (known == null) {
       r._known = given;
@@ -272,6 +273,7 @@ extension on _Builder {
   /// The words that the function [callee] takes for [types].
   List<_Typed> _hiddenFor(_Unit callee, List<DartType> types) {
     callee.demand.users.add(_unit);
+    sources._arguments.share(types);
     final words = <_Typed>[];
     // To name a type can lead to a new demand.
     while (words.length < callee.demand.places.length) {

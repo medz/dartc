@@ -34,7 +34,7 @@ final class _Failures(final LibraryMir sources) {
 
   ConstantReference object(_Failure failure, LibraryElement library) {
     final cls = of(failure, library);
-    sources._objects.created.add(cls);
+    sources._objects.create(cls);
     sources._makeGeneral(cls.kind);
     final symbol = sources._constants.add(cls.tag, [
       for (final MapEntry(key: field, value: (:kind, slot: _, size: _))

@@ -151,7 +151,10 @@ extension on _Builder {
     _SuperOf? after,
     _Kind? held,
   }) {
-    final isOwn = message.isOwn || _isThis(receiver);
+    final isOwn =
+        message.isOwn ||
+        _isThis(receiver) ||
+        _isProven(receiver, message, args);
     message = _with(message, message.types, isOwn: isOwn);
     final value = _sent(receiver, message, args, result, after, held);
     return result is VoidType ? value : _refined(value, result);

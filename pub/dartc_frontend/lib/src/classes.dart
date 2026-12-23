@@ -473,6 +473,10 @@ final class _Objects(final LibraryMir sources) {
   /// The classes of the objects that the program makes so far.
   final created = <_Class>{};
 
+  void create(_Class c) {
+    if (created.add(c)) sources._arguments.declare(c.type);
+  }
+
   /// The classes that an instance of [type] can have, once the whole program
   /// is built.
   List<_Class> within(InterfaceType type) =>

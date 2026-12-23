@@ -74,7 +74,9 @@ extension on LibraryMir {
       hash ^= hash >>> 29;
     }
     final c = _knownType;
-    _objects.created.addAll([c, _sortClass]);
+    _objects
+      ..create(c)
+      ..create(_sortClass);
     final symbol = _constants.add(c.tag, [
       shaped.form,
       _constantList(_anyType, [for (final a in arguments) a.word]),
