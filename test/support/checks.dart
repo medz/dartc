@@ -67,7 +67,7 @@ final class _Throws(final Object? _expected) extends _Later {
   Future<void>? check(Object? actual) {
     final Object? result;
     try {
-      result = actual is Function() ? actual() : actual;
+      result = actual is Object? Function() ? actual() : actual;
     } on Object catch (error) {
       expect(error, _expected);
       return null;

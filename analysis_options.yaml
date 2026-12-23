@@ -8,4 +8,6 @@ analyzer:
     # The public interfaces, which are only valid as SDK libraries.
     - std/**
     # Programs that are only compiled.
-    - test/*/**
+    - test/{assets,callbacks,collection,hooks,isolates,iteration,language}/**
+    - test/{library,lists,mobile,objects,parallel,programs,suspension}/**
+    - test/{values,windows}/**

@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_command/dartc_command.dart';
+import 'package:dartc_driver/dartc_driver.dart' show Declaration;
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 

@@ -38,7 +38,6 @@ const _imports = <String, Set<String>>{
     'dartc_ir/verify.dart',
     'dartc_ir/word_builder.dart',
     'dartc_isa/allocation.dart',
-    'dartc_isa/dartc_isa.dart',
     'dartc_linux/dartc_linux.dart',
     'dartc_lowering/dartc_lowering.dart',
     'dartc_macos/dartc_macos.dart',
@@ -156,6 +155,7 @@ const _exports = <String, Map<String, Set<String>>>{
       'parseAssets',
     },
     'dartc_hooks/dartc_hooks.dart': {'runBuildHooks'},
+    'dartc_ir/ssa.dart': {'Declaration'},
   },
 };
 
