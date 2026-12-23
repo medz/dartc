@@ -346,6 +346,10 @@ int currentIsolate() => throw UnsupportedError('Code of the compiler');
 int sharedWord() => _shared.address;
 final _shared = _allocate(3, 8);
 int trampolines() => throw UnsupportedError('Code of the compiler');
+int featureSpace() => 0;
+int featureTable() => 0;
+int featureLock() => 0;
+int programId() => 0;
 
 int systemCall(
   int number, [
