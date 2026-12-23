@@ -66,7 +66,7 @@ List<bool> shapes<T>(Object f) => [f is T Function(), f is T Function([T?])];
 Cat optional([Cat? given]) => given ?? Cat();
 
 /// Lists that are known by their types alone, each of which admits lists that
-/// hold their elements in other ways.
+/// hold their elements in other ways. What takes a list as a block does too.
 class Lists(
   final List<String> texts,
   final List<(int, Object?)> pairs,
@@ -180,6 +180,7 @@ void main() {
         lists.wide(b),
       ],
       lists.sum(),
+      [...lists.pairs]..addAll(lists.pairs),
     ]);
   }
 }

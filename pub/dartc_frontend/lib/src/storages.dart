@@ -278,9 +278,13 @@ extension on _Builder {
       (owner: storage, address: _define(PayloadOf(storage)));
 
   /// The values of [value] as [to] keeps them. Storage for a subtype can keep
-  /// them in another way, and then this is a copy.
+  /// them in another way, and then this is a copy. A reference is the same word
+  /// for every type, but the fields of a record can be in one object.
   _Typed _asStorage(_Typed value, _Storage from, _Storage to) {
-    if (from.held == to.held || from.traced && to.traced) return value.as(to);
+    bool references(_Storage kind) => kind.traced && kind.held is! _Record;
+    if (from.held == to.held || references(from) && references(to)) {
+      return value.as(to);
+    }
     return _defer(
       (library: 'dartc:types', name: '${from.key} as ${to.key}'),
       [value],
