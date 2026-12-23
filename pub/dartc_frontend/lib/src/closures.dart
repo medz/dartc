@@ -237,7 +237,7 @@ final class _Closures(final LibraryMir sources) {
   DartType _typeOf(_Routine routine) {
     final e = routine.element;
     if (_isForeign(e) && e.isExternal) return routine.types.last;
-    if (routine.alias case final alias?) {
+    if (routine.alias case final alias? when routine.types.isEmpty) {
       return constructorType(e as ConstructorElement, alias);
     }
     final type = sources._functionTypeOf(e);

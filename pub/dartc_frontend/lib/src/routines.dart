@@ -48,7 +48,8 @@ final class _ClassScope(InterfaceType type) extends _Scope {
 /// the [nth] of them.
 ///
 /// A constructor without types is a generic function of them, or of the type
-/// parameters of the [alias] that named the class in another way.
+/// parameters of the [alias] that named the class in another way. That alias
+/// has a function of its own, so what comes from it equals no other.
 ///
 /// Its code depends on the [shape] of the types alone, and so do its name and
 /// what is equal to it.
@@ -89,22 +90,30 @@ final class _Routine(
       _Routine(element, types, isBody: isBody, alias: alias, nth: nth);
 
   /// The type parameters that nothing stands for yet.
-  List<TypeParameterElement> get ownParameters =>
-      alias?.typeParameters ?? parameters.sublist(types.length);
+  List<TypeParameterElement> get ownParameters => switch (alias) {
+    TypeAliasElement(:final typeParameters) when types.isEmpty =>
+      typeParameters,
+    _ => parameters.sublist(types.length),
+  };
 
   /// This where [arguments] stand for the [ownParameters].
   _Routine instantiate(List<DartType> arguments) => arguments.isEmpty
       ? this
-      : _Routine(element, switch (alias) {
-          TypeAliasElement(:final typeParameters, :final aliasedType) => [
-            for (final t in (aliasedType as InterfaceType).typeArguments)
-              normalize(
-                substitute(t, typeParameters, arguments),
-                library.typeSystem,
-              ),
-          ],
-          null => [...types, ...arguments],
-        }, nth: nth);
+      : _Routine(
+          element,
+          switch (alias) {
+            TypeAliasElement(:final typeParameters, :final aliasedType) => [
+              for (final t in (aliasedType as InterfaceType).typeArguments)
+                normalize(
+                  substitute(t, typeParameters, arguments),
+                  library.typeSystem,
+                ),
+            ],
+            null => [...types, ...arguments],
+          },
+          alias: alias,
+          nth: nth,
+        );
 
   bool get hasReceiver =>
       isBody || element is! ConstructorElement && _hasReceiver(element);
