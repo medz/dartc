@@ -1,7 +1,8 @@
 import 'dart:collection' show Queue;
-import 'dart:convert' show jsonEncode, utf8;
+import 'dart:convert' show JsonEncoder, jsonEncode, utf8;
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
     show
@@ -46,7 +47,7 @@ export 'package:dartc_assets/dartc_assets.dart'
 export 'package:dartc_hooks/dartc_hooks.dart' show runBuildHooks;
 
 export 'src/output.dart'
-    show CommandImage, writeLinkedNames, writeNativeLibrary;
+    show CommandImage, ProgramModules, writeLinkedNames, writeNativeLibrary;
 
 part 'src/binding_flow.dart';
 part 'src/asset_index.dart';
@@ -60,6 +61,7 @@ part 'src/managed.dart';
 part 'src/library_object.dart';
 part 'src/library_entries.dart';
 part 'src/export_order.dart';
+part 'src/features.dart';
 part 'src/parallel.dart';
 part 'src/program.dart';
 part 'src/foreign.dart';
@@ -97,6 +99,9 @@ final class ObjectPlan(
   required StandardSources standard,
   bool checksAssertions = false,
   final bool collectsAlways = false,
+
+  /// Whether a command loads what it imports deferred from files.
+  bool splits = false,
 }) {
   final _functions = <Declaration, MirFunction>{};
 
@@ -123,6 +128,7 @@ final class ObjectPlan(
       signatures: _code._signatures,
       scalarFunctions: _code._scalars,
       checksAssertions: checksAssertions,
+      splits: splits,
     );
   }
 
@@ -226,6 +232,7 @@ final class ObjectPlan(
       selected,
       _mir.layouts,
       named: _named(selected.keys, contract),
+      features: _mir.features,
     );
     final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
     // A listener only posts a message, which runs outside the foreign call.
@@ -255,6 +262,7 @@ final class ObjectPlan(
       collectsAlways: collectsAlways,
       contract: contract,
       aliases: contract == null ? const {} : _aliases(selected.keys),
+      features: _mir.features,
     );
   }
 

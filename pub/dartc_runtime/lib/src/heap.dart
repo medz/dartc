@@ -165,6 +165,7 @@ final class HeapPlan(
     required Set<Declaration> entries,
     InitialGrant? grant,
     bool ownsCursor = false,
+    FeatureSpace? modules,
   }) {
     final features = _Features(this, entries);
     final alone = ownsCursor && _rootless && entries.length == 1;
@@ -184,7 +185,7 @@ final class HeapPlan(
       if (entries.contains(rememberStore)) _remember(),
       if (entries.contains(releaseStorage)) _releaseArray(features),
       if (indexed) _Refill().build() else if (!_rootless) _hole(),
-      frameLookup(instructionBytes),
+      frameLookup(instructionBytes, anchor: anchor, features: modules),
       _Collector(pages, anchor, features).build(),
       if (pages.commit case final commit?) _extend(features, commit, pages),
       ..._lifetimeServices(features),

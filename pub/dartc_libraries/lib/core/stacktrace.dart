@@ -41,10 +41,19 @@ final class _CallTrace implements StackTrace {
     }
   }
 
-  /// Where [functionNames] has the name of the function whose call returns to
-  /// [address]. A function can end in a call.
+  /// The address of the name of the function whose call returns to [address].
+  /// A function can end in a call.
   static int _nameBefore(int address) {
-    final table = functionNames(), at = address - namesBase() - 1;
+    var table = functionNames(), at = address - namesBase() - 1;
+    if (featureSpace() != 0) {
+      final shift = loadInt32(featureTable());
+      final place = address - featureSpace() - 1;
+      if (place >= 0 && place < loadInt32(featureTable() + 4) << shift) {
+        at = place & (1 << shift) - 1;
+        final module = featureSpace() + place - at;
+        table = module + loadInt32(module + 8);
+      }
+    }
     var low = 0, high = loadInt32(table);
     while (low < high) {
       final middle = (low + high) >> 1;
@@ -54,13 +63,14 @@ final class _CallTrace implements StackTrace {
         high = middle;
       }
     }
-    return low == 0 ? 0 : loadInt32(table + 8 * low);
+    final name = low == 0 ? 0 : loadInt32(table + 8 * low);
+    return name <= 1 ? name : table + name;
   }
 
   String toString() {
     var text = '';
     for (var i = 0; i < _names.length; i++) {
-      text = '$text#$i ${_read(functionNames() + _names[i])}\n';
+      text = '$text#$i ${_read(_names[i])}\n';
     }
     return text;
   }

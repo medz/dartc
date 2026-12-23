@@ -251,12 +251,14 @@ Fragment _compileService(
   Set<String> called,
   Map<String, ConstantData> pool,
   Map<StringData, String> literals,
-  Map<String, Uint8List> services, [
+  Map<String, Uint8List> services, {
   Uint8List? index,
-]) {
+  bool Function(String)? has,
+}) {
   final plain = <String, Uint8List>{};
   final data = <String, DataFragment>{};
-  final pending = called.where(pool.containsKey).toList();
+  final here = has == null ? called : called.where(has).toSet();
+  final pending = here.where(pool.containsKey).toList();
   while (pending.isNotEmpty) {
     final name = pending.removeLast();
     if (data.containsKey(name) || plain.containsKey(name)) continue;
@@ -272,7 +274,9 @@ Fragment _compileService(
         final at = heapFormat.offsetOf(i);
         if (word.reference case final symbol?) {
           pointers[at] = symbol;
-          if (pool.containsKey(symbol)) pending.add(symbol);
+          if (pool.containsKey(symbol) && (has?.call(symbol) ?? true)) {
+            pending.add(symbol);
+          }
         } else {
           object.setInt64(at, word.bits, .little);
         }
@@ -289,7 +293,7 @@ Fragment _compileService(
     {
       for (final MapEntry(key: (:text, :cString), value: name)
           in literals.entries)
-        if (called.contains(name))
+        if (here.contains(name))
           name: cString ? utf8.encode('$text\x00') : textConstant(text),
       for (final name in called) name: ?x64.doubleConstant(name),
       ...services,
@@ -325,6 +329,7 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
   required _Bindings bindings,
   required bool watches,
   required IsolateLayout? isolates,
+  required _Split? split,
   SsaCodeContract? contract,
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
@@ -353,6 +358,13 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
   );
   called.addAll(backed?.references.values ?? const []);
   final start = entry?.symbol ?? symbolOf(main);
+  split?.divide(fragments, private, [
+    start,
+    symbolOf(main),
+    first.symbol,
+    symbolOf(uncaughtObject),
+    ...?backed?.references.values,
+  ]);
   final image = assembleProgram(
     target,
     code,
@@ -363,12 +375,52 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
     isolated: isolated,
     contract: contract,
     privateFunctions: private..remove(start),
+    split: split,
   );
-  final (plain, pointers) = _constantData(called, constants, literals, {
-    ...image.constants,
-    ...?labels?.data(called, image.text),
-  }, assets.index);
-  final object = NativeObject(
+  final object = _linkable(
+    image,
+    called,
+    imports,
+    literals,
+    constants,
+    labels: labels,
+    assets: assets,
+    bindings: bindings,
+    backed: backed,
+    isolates: isolates,
+    split: split,
+  );
+  return (object, image.entry!);
+}
+
+/// The object of a command with the [image] of its code. [backed] is what its
+/// variables start with, if they are in the file.
+NativeObject _linkable(
+  ProgramImage image,
+  Set<String> called,
+  Set<String> imports,
+  Map<StringData, String> literals,
+  Map<String, ConstantData> constants, {
+  required FunctionLabels? labels,
+  required _AssetImage assets,
+  required _Bindings bindings,
+  required DataFragment? backed,
+  required IsolateLayout? isolates,
+  required _Split? split,
+}) {
+  final (plain, pointers) = _constantData(
+    called,
+    constants,
+    literals,
+    {
+      ...image.constants,
+      ...?labels?.data(called, image.text),
+      ...?split?.tables,
+    },
+    index: assets.index,
+    has: split?.isThereFromTheStart,
+  );
+  return NativeObject(
     image.text,
     alignment: 8,
     externals: imports,
@@ -384,9 +436,11 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
       if (backed == null && isolates == null && bindings.length > 0)
         bindingData: bindings.length,
       ...assets.storage,
+      ...?split?.storage,
     },
+    buildIdSymbol: split == null ? null : _serviceSymbol(programId),
+    overlays: split?.overlays ?? const [],
   );
-  return (object, image.entry!);
 }
 
 /// The C entry receives int argc and char **argv. Exclude the executable

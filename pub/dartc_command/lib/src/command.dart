@@ -1,8 +1,9 @@
+import 'dart:convert' show utf8;
 import 'dart:io';
 
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_driver/dartc_driver.dart'
-    show AssetDemands, AssetFailure, runBuildHooks;
+    show AssetDemands, AssetFailure, ProgramModules, runBuildHooks;
 import 'package:dartc_sources/dartc_sources.dart';
 
 import 'build.dart';
@@ -57,14 +58,29 @@ Future<void> _writeExecutable(
     libraries,
     compile,
     assets: demands,
+    splits: options.splits,
   );
   final assets = demands.assemble(target);
   await assets.placeBeside(
     options.output,
     () => writeExecutable(image.stream, options.output),
   );
+  if (image.modules case final modules?) {
+    _writeModules(modules, '${options.output}.features');
+  }
   if (options.reportsAssets) {
     [...?hooks?.report, ...assets.report].forEach(output.writeln);
+  }
+}
+
+/// Writes the files that a split program looks for in [directory].
+void _writeModules(ProgramModules modules, String directory) {
+  final ProgramModules(:files, :manifest) = modules;
+  for (final MapEntry(key: name, value: bytes) in {
+    ...files,
+    'manifest.json': utf8.encode('$manifest\n'),
+  }.entries) {
+    writeOutput(bytes, '$directory/$name', isExecutable: false);
   }
 }
 

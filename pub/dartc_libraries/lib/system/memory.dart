@@ -64,12 +64,15 @@ void _unmapWindows(int address) {
 
 /// Nothing can go on without this memory.
 int _map(int address, int bytes, int protection, int flags, int file) {
-  final result = isDarwin
-      ? _mmap(address, bytes, protection, flags, file, 0)
-      : systemCall(_Call.map, address, bytes, protection, flags, file, 0);
+  final result = _tryMap(address, bytes, protection, flags, file);
   if (result < 0 && result >= -4095) _abort();
   return result;
 }
+
+int _tryMap(int address, int bytes, int protection, int flags, int file) =>
+    isDarwin
+    ? _mmap(address, bytes, protection, flags, file, 0)
+    : systemCall(_Call.map, address, bytes, protection, flags, file, 0);
 
 /// What one thread waits for at the first descriptor, until another calls
 /// [wake] with the second.

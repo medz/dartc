@@ -30,6 +30,8 @@ typedef _Exit = ({int saved, int distance, int frame});
 final class UnwindTable(final String anchor) {
   final _functions = <({int start, _Exit exit, List<int> sites})>[];
 
+  bool get isEmpty => _functions.isEmpty;
+
   /// The final layout gives each position as a distance from [anchor].
   ({
     String anchor,
@@ -97,37 +99,34 @@ LirFunction handlerSearch(
   PreservedBank registers,
   String anchor, {
   required bool reports,
+  FeatureSpace? features,
 }) {
   final f = WordBuilder(findHandler), entry = f.block(3);
-  final walk = f.block(1), inside = f.block(), leave = f.block();
+  final walk = f.block(1), leave = f.block();
   final search = f.block(1), above = f.block(), next = f.block();
   final restore = f.block(2), caught = f.block();
   final [object, bank, record] = entry.parameters;
   entry.write(entry.add(DataAddress(caughtObject)), 0, object);
-  final table = entry.add(DataAddress(unwindEntries));
-  final text = entry.add(DataAddress(anchor));
-  final shift = entry.add(LoadWord(table, .word32));
-  final length = entry.add(LoadWord(table, .word32, 4));
-  final starts = entry.offset(table, 8);
+  final own = _unwindImage(
+    entry,
+    entry.add(DataAddress(unwindEntries)),
+    entry.add(DataAddress(anchor)),
+  );
   entry.end = Jump(walk.edge([record]));
 
   final at = walk.parameters.single;
-  final pc = walk.add(SubI64(walk.read(at, 8), text));
-  final frame = walk.read(at, 0);
-  if (reports) {
-    final lost = f.block();
-    lost.end = Return(lost.add(CallDirect(uncaughtObject, [object])));
-    walk.end = Branch(
-      walk.add(UnsignedLessI64(pc, length)),
-      inside.edge(),
-      lost.edge(),
-    );
-  } else {
-    walk.end = Jump(inside.edge());
+  final address = walk.read(at, 8);
+  WordBlock lost() {
+    final block = f.block();
+    block.end = Return(block.add(CallDirect(uncaughtObject, [object])));
+    return block;
   }
 
-  final (known, own) = _functionOf(f, inside, pc, starts, shift, table);
-  final offset = known.add(LoadWord(own, .word32, 4));
+  final (:inside, :pc, image: (:table, :text, :shift, :length, :starts)) =
+      _imageOf(f, walk, address, own, reports ? lost : null, features);
+  final frame = walk.read(at, 0);
+  final (known, entered) = _functionOf(f, inside, pc, starts, shift, table);
+  final offset = known.add(LoadWord(entered, .word32, 4));
   final exit = known.add(AddI64(table, offset));
   known.end = Jump(search.edge([exit]));
   // The sites begin after the three words of the exit.
@@ -161,6 +160,61 @@ LirFunction handlerSearch(
   final handler = caught.add(LoadWord(site, .word32, 16));
   caught.end = Return(caught.add(AddI64(text, handler)));
   return f.finish();
+}
+
+/// An unwind [table] and what its offsets count from.
+typedef _UnwindImage = ({
+  ValueId table,
+  ValueId text,
+  ValueId shift,
+  ValueId length,
+  ValueId starts,
+});
+
+_UnwindImage _unwindImage(WordBlock b, ValueId table, ValueId text) => (
+  table: table,
+  text: text,
+  shift: b.add(LoadWord(table, .word32)),
+  length: b.add(LoadWord(table, .word32, 4)),
+  starts: b.offset(table, 8),
+);
+
+/// Goes on from [walk] where the code at [address] is known to be in the
+/// [own] image or in a module. Any other code leads to [lost], if there can
+/// be some.
+({WordBlock inside, ValueId pc, _UnwindImage image}) _imageOf(
+  WordBuilder f,
+  WordBlock walk,
+  ValueId address,
+  _UnwindImage own,
+  WordBlock Function()? lost,
+  FeatureSpace? features,
+) {
+  (WordBlock, ValueId) within(WordBlock b) {
+    final pc = b.add(SubI64(address, own.text));
+    if (lost == null) return (b, pc);
+    final inside = f.block();
+    b.end = Branch(
+      b.add(UnsignedLessI64(pc, own.length)),
+      inside.edge(),
+      lost().edge(),
+    );
+    return (inside, pc);
+  }
+
+  if (features == null) {
+    final (inside, pc) = within(walk);
+    return (inside: inside, pc: pc, image: own);
+  }
+  final other = f.block(), known = f.block(3);
+  final (found, module, at) = features.locate(f, walk, address, other.edge());
+  found.end = Jump(
+    known.edge([features.table(found, module, .handlers), module, at]),
+  );
+  final (inside, distance) = within(other);
+  inside.end = Jump(known.edge([own.table, own.text, distance]));
+  final [table, text, pc] = known.parameters;
+  return (inside: known, pc: pc, image: _unwindImage(known, table, text));
 }
 
 /// The entry in [table] of the function that has [pc], and where it is known.

@@ -370,6 +370,14 @@ external int currentIsolate();
 /// The address of three words that all isolates share. They start with zeros.
 external int sharedWord();
 
+/// In a split program, the places of its modules, what tells which of them each
+/// feature needs, a word for who loads one, and what all of one build start
+/// with. A program that is one whole has zero for each.
+external int featureSpace();
+external int featureTable();
+external int featureLock();
+external int programId();
+
 /// Enters the kernel on Linux with the number and arguments of a system call.
 /// The result is negative for an error, whose code it negates.
 external int systemCall(

@@ -34,7 +34,15 @@ ByteImage linkLinuxCommand(
   ElfMachine machine, {
   required String main,
   required bool namesFunctions,
-}) => _executable(code, machine, main, namesFunctions, raw: false);
+  OverlayOutput? overlays,
+}) => _executable(
+  code,
+  machine,
+  main,
+  namesFunctions,
+  raw: false,
+  overlays: overlays,
+);
 
 ByteImage _executable(
   NativeObject code,
@@ -42,6 +50,7 @@ ByteImage _executable(
   String target,
   bool namesFunctions, {
   required bool raw,
+  OverlayOutput? overlays,
 }) {
   final init = _Entry(code, target, raw);
   // An interpreter performs relocation before a caller's own entry. The
@@ -54,14 +63,16 @@ ByteImage _executable(
               Fragment.assembled(start, init.assemble(machine)),
             ], imports: init.hosted ? const [_libcStart] : const [])
             .forEntry(start);
-  return _ElfImage(
+  final result = _ElfImage(
     image,
     machine,
     .glibc,
     entry: start,
     initialization: init.direct || init.hosted ? null : init,
     namesFunctions: namesFunctions,
-  ).build();
+  );
+  overlays?.call(image, image.linkedOverlays(result.addresses));
+  return result.build();
 }
 
 const _libcStart = '__libc_start_main';

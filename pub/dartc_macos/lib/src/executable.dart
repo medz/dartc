@@ -5,6 +5,7 @@ import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/macho_symbols.dart';
 
+import 'format/code_signature.dart';
 import 'format/exports.dart';
 import 'format/fixups.dart';
 import 'format/image.dart';
@@ -114,12 +115,14 @@ ByteImage linkMacho(
   required String entry,
   required String identifier,
   bool namesFunctions = false,
+  OverlayOutput? overlays,
 }) => _link(
   code.forEntry(entry),
   machine,
   MachoExecutable(entry),
   identifier,
   namesFunctions,
+  overlays,
 );
 
 /// Builds a signed macOS library for [machine] that programs load as [name].
@@ -137,10 +140,12 @@ ByteImage _link(
   MachoMachine machine,
   MachoKind kind,
   String identifier,
-  bool namesFunctions,
-) {
+  bool namesFunctions, [
+  OverlayOutput? overlays,
+]) {
   final contents = _Contents(code, machine, kind);
   final layout = contents.layout, symbols = contents.symbols;
+  overlays?.call(code, code.linkedOverlays(symbols));
   final entry = switch (kind) {
     MachoExecutable(:final entry) =>
       symbols[entry] ?? (throw ImageError('No entry function $entry.')),
@@ -201,3 +206,21 @@ LinkTables _linkTables(
     localCount: local.length,
   );
 }
+
+/// Signs [file], which a program maps while it runs. Its first [textBytes]
+/// bytes are code.
+Uint8List signCode(
+  ByteImage file,
+  MachoMachine machine, {
+  required String identifier,
+  required int textBytes,
+}) => ByteImage(
+  signedSections(
+    file,
+    identifier: identifier,
+    machine: machine,
+    textBytes: textBytes,
+    isMain: false,
+  ),
+  file.length + codeSignatureSize(file.length, identifier, machine),
+).bytes;

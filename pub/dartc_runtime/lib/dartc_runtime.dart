@@ -12,6 +12,7 @@ part 'src/capacity.dart';
 part 'src/callbacks.dart';
 part 'src/collector.dart';
 part 'src/diagnostics.dart';
+part 'src/features.dart';
 part 'src/frames.dart';
 part 'src/growth.dart';
 part 'src/heap.dart';
@@ -77,6 +78,10 @@ const libraryServices = {
   trampolines: 0,
   currentIsolate: 0,
   sharedWord: 0,
+  featureSpace: 0,
+  featureTable: 0,
+  featureLock: 0,
+  programId: 0,
 };
 const decimalLine = (library: 'dartc:runtime', name: 'decimalLine');
 const decimalText = (library: 'dartc:runtime', name: 'decimalText');

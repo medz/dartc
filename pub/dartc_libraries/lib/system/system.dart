@@ -19,6 +19,7 @@ part 'android_names.dart';
 part 'directories.dart';
 part 'environment.dart';
 part 'errors.dart';
+part 'features.dart';
 part 'file_status.dart';
 part 'files.dart';
 part 'interfaces.dart';

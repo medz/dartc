@@ -136,7 +136,7 @@ final class DataSection._(
     }
     var end = zeroFill.isEmpty ? out.length : max(next, out.length);
     zeroFill.forEach((name, bytes) {
-      final boundary = alignments[name] ?? 1;
+      final boundary = max(8, alignments[name] ?? 1);
       alignment = max(alignment, boundary);
       end = aligned(end, boundary);
       offsets[name] = end;

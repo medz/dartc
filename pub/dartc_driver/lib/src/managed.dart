@@ -87,6 +87,7 @@ final class ManagedHeap(
     String anchor,
     FrameUses? frames, {
     InitialGrant? grant,
+    FeatureSpace? modules,
   }) {
     final calls = _entries(used);
     final pages = _pagesOf(target);
@@ -99,6 +100,7 @@ final class ManagedHeap(
       entries: calls,
       grant: grant,
       ownsCursor: !used.contains(heapState),
+      modules: modules,
     );
     assert(_verifiedHeap(functions, pages));
     final bodies = {for (final f in functions) f.declaration: f};
@@ -132,15 +134,17 @@ final _requests = {
   heapState,
 };
 
-/// Consume the selected functions, including any startup and library
-/// helpers. Place all code once, then encode return PCs in the final layout.
-({
+/// The code of a program with where it starts, and what else it needs.
+typedef ProgramImage = ({
   TextSection text,
   String? entry,
   Map<String, Uint8List> constants,
   Map<String, int> zeroFill,
-})
-assembleProgram(
+});
+
+/// Consume the selected functions, including any startup and library
+/// helpers. Place all code once, then encode return PCs in the final layout.
+ProgramImage assembleProgram(
   Target target,
   CompiledCode code, {
   required String anchor,
@@ -151,14 +155,25 @@ assembleProgram(
   Set<String> privateFunctions = const {},
   SsaCodeContract? contract,
   bool hostLinked = false,
+  _Split? split,
 }) {
   final fragments = code.fragments;
-  final uses = _frameUses(fragments), used = _requested(code);
-  final unwinding = _throws(fragments) ? UnwindTable(anchor) : null;
+  final all = split == null ? fragments : [...fragments, ...split.functions];
+  final private = split?.onlyCalled(privateFunctions) ?? privateFunctions;
+  final uses = _frameUses(all), used = _requested(all, code.imports);
+  final unwinding = _throws(all) ? UnwindTable(anchor) : null;
+  split?.assemble(private, heap == null ? null : uses, unwinding != null);
   for (final service in [
-    if (unwinding != null) _unwinding(target, anchor, fragments),
+    if (unwinding != null) _unwinding(target, anchor, fragments, split),
     if (heap != null)
-      ...heap._services(target, used, anchor, uses, grant: grant),
+      ...heap._services(
+        target,
+        used,
+        anchor,
+        uses,
+        grant: grant,
+        modules: split?.space,
+      ),
   ]) {
     fragments.add(
       _compileService(
@@ -182,7 +197,7 @@ assembleProgram(
     fragments,
     frames: heap == null ? null : (anchor: anchor, add: frames.add),
     unwinding: unwinding?.output,
-    privateFunctions: privateFunctions,
+    privateFunctions: private,
   );
   fragments.clear();
   final constants = {
@@ -190,22 +205,42 @@ assembleProgram(
     if (heap != null) ...heap._constants(text, frames),
     unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
   };
-  final embedded = isolated.containsKey(heapState);
-  bool names(String symbol) => text.relocations.any((r) => r.symbol == symbol);
-  final state = embedded || names(heapState) ? heap!.bytes : 0;
-  contract?._recordHeap(constants, state);
+  final storage = _programStorage(
+    [text, ...?split?.overlays.map((o) => o.code.text)],
+    heap,
+    isEmbedded: isolated.containsKey(heapState),
+    hasWorkers: wrapper != null,
+  );
+  contract?._recordHeap(constants, storage.heap);
   return (
     text: text,
     entry: wrapper ?? entry,
     constants: constants,
+    zeroFill: storage.zeroFill,
+  );
+}
+
+/// The bytes of the heap's state, and the storage that the [parts] of a program
+/// need. An isolate has that state [isEmbedded] in what is its own.
+({int heap, Map<String, int> zeroFill}) _programStorage(
+  List<TextSection> parts,
+  ManagedHeap? heap, {
+  required bool isEmbedded,
+  required bool hasWorkers,
+}) {
+  bool names(String symbol) =>
+      parts.any((part) => part.relocations.any((r) => r.symbol == symbol));
+  final state = isEmbedded || names(heapState) ? heap!.bytes : 0;
+  return (
+    heap: state,
     zeroFill: {
-      if (!embedded && state != 0) heapState: state,
-      if (wrapper != null) threadPool: threadPoolBytes,
+      if (!isEmbedded && state != 0) heapState: state,
+      if (hasWorkers) threadPool: threadPoolBytes,
       // A handler can outlive all that threw to it.
       if (names(caughtObject)) caughtObject: 8,
       if (names(_serviceSymbol(sharedWord))) _serviceSymbol(sharedWord): 24,
       if (names(x64.fusedState)) x64.fusedState: 4,
-      ...transferStorage(text.relocations),
+      ...transferStorage(parts.first.relocations),
     },
   );
 }
@@ -215,12 +250,18 @@ bool _throws(List<Fragment> fragments) {
   return fragments.any((f) => f.relocations.any((r) => r.symbol == entry));
 }
 
-LirFunction _unwinding(Target target, String anchor, List<Fragment> fragments) {
+LirFunction _unwinding(
+  Target target,
+  String anchor,
+  List<Fragment> fragments,
+  _Split? split,
+) {
   final report = _serviceSymbol(uncaughtObject);
   return handlerSearch(
     _preservedBank(target),
     anchor,
     reports: fragments.any((f) => f.symbol == report),
+    features: split?.space,
   );
 }
 
@@ -238,10 +279,10 @@ Fragment _throwEntry(Target target) {
   };
 }
 
-/// The runtime services that [code] names.
-Set<String> _requested(CompiledCode code) => {
-  ..._requests.intersection(code.imports),
-  for (final fragment in code.fragments)
+/// The runtime services that [fragments] and their [imports] name.
+Set<String> _requested(List<Fragment> fragments, Set<String> imports) => {
+  ..._requests.intersection(imports),
+  for (final fragment in fragments)
     for (final r in fragment.relocations)
       if (_requests.contains(r.symbol)) r.symbol,
 };

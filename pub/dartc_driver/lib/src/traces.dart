@@ -22,6 +22,10 @@ final class FunctionLabels(
       functionNames: _encode(text.symbols, text.bytes.length),
   };
 
+  /// The names in a module that starts with the symbol [start].
+  Uint8List of(TextSection text, String start) =>
+      FunctionLabels(start, names)._encode(text.symbols, text.bytes.length);
+
   /// The functions of the program in the order of their addresses in
   /// [symbols]. A function without a label is not Dart's, and so is what
   /// follows the text of [length] bytes. Functions with the same code have the

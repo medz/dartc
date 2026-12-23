@@ -44,6 +44,25 @@ void checkOutput(Target target, LibraryKind? kind) {
 extension on _Codegen {
   String _symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
 
+  /// The most bytes that a line of the program has, if that is known.
+  int? _lineBytes(Iterable<MirFunction> bodies) =>
+      simplifies && bodies.any((f) => f.callees.contains(consoleLine))
+      ? maxUtf8Argument(bodies, consoleLine, 0)
+      : null;
+
+  InitialGrant _grant(Declaration root) => InitialGrant(root, symbols[root]!);
+
+  _Split? _split(Features? features) => features == null
+      ? null
+      : _Split(
+          target,
+          features,
+          symbols,
+          constants,
+          _literals,
+          _functionLabels,
+        );
+
   EmitCommand _command(
     Declaration root,
     Map<Declaration, MirFunction> bodies,
@@ -58,16 +77,12 @@ extension on _Codegen {
     required bool collectsAlways,
     required SsaCodeContract? contract,
     required Map<Declaration, String> aliases,
+    required Features? features,
   }) => () async {
-    final lineBytes =
-        simplifies && bodies.values.any((f) => f.callees.contains(consoleLine))
-        ? maxUtf8Argument(bodies.values, consoleLine, 0)
-        : null;
+    final lineBytes = _lineBytes(bodies.values);
     if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
-    final grant =
-        simplifies && !collectsAlways && heap.isNotEmpty && isolates == null
-        ? InitialGrant(root, symbols[root]!)
-        : null;
+    final grants = simplifies && !collectsAlways && isolates == null;
+    final grant = grants && heap.isNotEmpty ? _grant(root) : null;
     final watches = _nestsWithoutLimit(bodies);
     final arguments = _argumentsOf(bodies[root]!);
     final (code, mode, frames) = await _compile(
@@ -94,6 +109,7 @@ extension on _Codegen {
       _literal,
       (fn) => _compileService(target, fn, code.imports, _symbol),
     );
+    final split = _split(features);
     final (object, main) = _commandObject(
       target,
       code,
@@ -111,6 +127,7 @@ extension on _Codegen {
       bindings: bindings,
       contract: contract,
       watches: watches,
+      split: split,
       layouts: heap.isEmpty || frames ? null : heap,
       collectsAlways: collectsAlways,
     );
@@ -122,6 +139,7 @@ extension on _Codegen {
       identifier: identifier,
       namesFunctions: namesFunctions,
       assets: demands,
+      modules: split?.files,
     );
   };
 }

@@ -291,6 +291,7 @@ final class _Codegen(
     Map<int, InstanceEdges> layouts, {
     Set<Declaration> named = const {},
     Set<Declaration> returningEntries = const {},
+    Features? features,
   }) {
     final suspensions = Suspensions(bodies.values, layouts);
     MirFunction split(MirFunction body) {
@@ -303,8 +304,19 @@ final class _Codegen(
       final inliner = LeafInliner(
         bodies,
         returningEntries: returningEntries,
-        roots: {...roots, ...named},
+        roots: {
+          ...roots,
+          ...named,
+          // Code that moved to another part would be loaded with that.
+          if (features != null)
+            for (final MapEntry(key: id, value: body) in bodies.entries)
+              for (final callee in body.callees)
+                if (features[callee] case final home?
+                    when !identical(home, features[id]))
+                  callee,
+        },
         plansThreads: parallel.maximum != 0,
+        home: features == null ? null : (id) => features[id],
       );
       for (final id in _calleesFirst(bodies, roots)) {
         final body = suspensions.expand(bodies[id]!);

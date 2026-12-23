@@ -24,6 +24,7 @@ const _imports = <String, Set<String>>{
   },
   'dartc_driver': {
     'analyzer/dart/',
+    'crypto/crypto.dart',
     'dartc/compiler_api.dart',
     'dartc_aarch64/assembler.dart',
     'dartc_aarch64/dartc_aarch64.dart',

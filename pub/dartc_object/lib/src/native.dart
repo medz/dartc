@@ -24,6 +24,46 @@ final class Relocation(
   final int addend = 0,
 ]);
 
+/// Code that is not in the image, which leaves room for it [at] bytes into the
+/// zero-filled [space]. The program puts it there while it runs. Both name
+/// each other's symbols. Its data starts on a page of [pageBytes] of its own.
+final class Overlay(
+  final String space,
+  final int at,
+  final NativeObject code, {
+  required final int pageBytes,
+}) {
+  late final int constantsAt = aligned(
+    code.text.bytes.length,
+    max(16, code.constants.alignment),
+  );
+  late final int dataAt = aligned(
+    constantsAt + code.constants.bytes.length,
+    pageBytes,
+  );
+  int get bytes => dataAt + code.readOnly.bytes.length;
+
+  /// Where its symbols are if [space] starts at [start].
+  Map<String, int> addresses(int start) => {
+    for (final (offsets, base) in [
+      (code.text.symbols, start + at),
+      (code.constants.offsets, start + at + constantsAt),
+      (code.readOnly.offsets, start + at + dataAt),
+    ])
+      for (final MapEntry(:key, :value) in offsets.entries) key: base + value,
+  };
+}
+
+/// The bytes of an overlay in a linked image. The words at [pointers] hold the
+/// distances of symbols from the start of its space.
+typedef LinkedOverlay = ({Uint8List bytes, List<int> pointers});
+
+/// Receives the overlays of a linked [image] in their order.
+typedef OverlayOutput = void Function(
+  NativeObject image,
+  List<LinkedOverlay> overlays,
+);
+
 /// An in-memory object shared by file writers and final linkers. Only the
 /// section assembler needs to know which fragments supplied its bytes.
 ///
@@ -42,6 +82,7 @@ final class NativeObject._(
   final String? _textSymbol,
   final int alignment, [
   final int? _entry,
+  final List<Overlay> overlays = const [],
 ]) {
   new(
     TextSection text, {
@@ -55,6 +96,7 @@ final class NativeObject._(
     String? buildIdSymbol,
     String? textSymbol,
     int alignment = 16,
+    List<Overlay> overlays = const [],
   }) : this._(
          text,
          DataSection._constants(
@@ -62,12 +104,16 @@ final class NativeObject._(
            tables,
            alignment,
            buildIdSymbol,
-           text._pages.alignments,
+           _alignments(text, overlays),
          ),
-         DataSection._pack(objects, text._pages.alignments, writable: false),
          DataSection._pack(
            objects,
-           text._pages.alignments,
+           _alignments(text, overlays),
+           writable: false,
+         ),
+         DataSection._pack(
+           objects,
+           _alignments(text, overlays),
            writable: true,
            zeroFill: zeroFill,
          ),
@@ -77,7 +123,22 @@ final class NativeObject._(
          buildIdSymbol,
          textSymbol,
          alignment,
+         null,
+         overlays,
        );
+
+  /// The alignment that all code of the image wants for each symbol.
+  static Map<String, int> _alignments(
+    TextSection text,
+    List<Overlay> overlays,
+  ) => overlays.fold(text._pages.alignments, (all, overlay) {
+    final Overlay(:space, :pageBytes) = overlay;
+    final result = {...all, space: max(all[space] ?? 1, pageBytes)};
+    overlay.code.text._pages.alignments.forEach((symbol, alignment) {
+      result[symbol] = max(result[symbol] ?? 1, alignment);
+    });
+    return result;
+  });
 
   /// Use local definitions for both calls and data pointers.
   final List<String> externals = .unmodifiable(
@@ -158,12 +219,12 @@ final class NativeObject._(
               const {},
               constantAlignment ?? alignment,
               null,
-              section._pages.alignments,
+              _alignments(section, overlays),
               prefix: _constants,
             ),
       storage: zeroFill.isEmpty
           ? null
-          : data._extend(zeroFill, section._pages.alignments),
+          : data._extend(zeroFill, _alignments(section, overlays)),
     );
   }
 
@@ -191,6 +252,7 @@ final class NativeObject._(
     _textSymbol,
     alignment,
     entry,
+    overlays,
   );
 
   /// The imports and the subset needing a local branch stub, in file order.
@@ -271,6 +333,10 @@ final class NativeObject._(
     });
     if (finalizer != null) name(finalizer!);
     if (_entry != null) number(_entry);
+    for (final Overlay(:at, :code) in overlays) {
+      number(at);
+      bytes(code.buildId);
+    }
     out.close();
     return Uint8List.fromList(id.bytes.sublist(0, 16));
   }

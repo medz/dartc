@@ -553,6 +553,13 @@ const currentIsolate = (library: 'dartc', name: 'isolate');
 /// The address of a word that all isolates share. It starts with zero.
 const sharedWord = (library: 'dartc', name: 'shared');
 
+/// Where the modules of a split program go, what tells them for each feature,
+/// a word that who loads one holds, and the bytes that all of one build have.
+const featureSpace = (library: 'dartc', name: 'featureSpace');
+const featureTable = (library: 'dartc', name: 'featureTable');
+const featureLock = (library: 'dartc', name: 'featureLock');
+const programId = (library: 'dartc', name: 'programId');
+
 /// The code of [trampolineCount] functions that C can call. Each has an
 /// address of its own for the arguments of C to go on with, whose place is
 /// [trampolineDistance] bytes after the first function. There are

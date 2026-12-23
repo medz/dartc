@@ -919,6 +919,41 @@ after binding the services of the reachable program. A hosted command
 passes the initial arguments and the loader's finalizer to
 `__libc_start_main`. A closed command enters from the kernel.
 
+### Features loaded while a program runs
+
+What a program imports deferred is part of its one file. With `--split`, an
+executable for macOS or Linux gets a directory `<output>.features` beside it.
+Each deferred import names a feature. Its libraries are those that its import reaches and the start
+of the program does not.
+
+After optimization, the [driver](pub/dartc_driver/lib/src/features.dart)
+follows the machine code from `main` and stops at functions of these
+libraries. What it finds is in the executable. Every other function and
+constant goes to a module: one for each feature, and one for each set of
+features that share code. That is safe because the start of a program reaches
+a function of a feature only behind the check that its prefix is loaded, or
+through an object that the code of the feature made. The heap, all variables,
+the class layouts and the runtime stay in the executable, so a feature works on
+the same state as the rest. A table for calls that several classes answer is
+in the executable too if that uses it.
+
+The executable reserves zero-filled address space for each module. The linker
+binds a module for its place there, and the executable for the module, so a
+call between them is a direct one and needs no table or loader. Each module has
+the frame, handler and name tables of its functions. The collector, a throw
+and a stack trace find them from the address of the code.
+
+`loadLibrary` maps the modules of its feature. A module starts with the
+identity of the build that made it. One that is absent, incomplete or from
+another build completes the future with a `DeferredLoadException`, and the
+program goes on. A later call looks again, so the host decides when files
+arrive. Isolates share a module, and one of them loads at a time. macOS maps
+only signed code, so a module for it ends with an ad-hoc signature.
+`manifest.json` tells which modules each feature needs, with their sizes and
+digests. [Loader](pub/dartc_libraries/lib/system/features.dart) ·
+[Tests](pub/dartc_command/test/split_test.dart) ·
+[Split and whole builds compared](bench/split.md)
+
 ### Linux programs without imports
 
 The driver follows calls from the emitted code, including other services

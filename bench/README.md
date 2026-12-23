@@ -9,6 +9,9 @@ A program names its arguments on a first line `// Arguments: …`. `lists` and `
 [Native parallelism](parallel.md) records earlier measurements of the
 generated serial and threaded programs.
 
+[Split builds](split.md) compares a program that loads its features from files
+with one that is a single file.
+
 [Native baseline at 1d1636be](native/baseline/README.md) records the
 four artifact kinds on each native host. It separates executed SSA
 bodies, mixed calls and refusals, and lists remaining performance gaps.

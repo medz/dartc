@@ -14,6 +14,10 @@ final class LeafInliner(
   /// Whether the terms of a recursive sum stay calls. The thread planner
   /// reads a term as one block.
   final bool plansThreads = false,
+
+  /// What a function is loaded with, if it is not there from the start. Only
+  /// functions with the same one stand for each other.
+  final Object? Function(Declaration)? _home,
 }) {
   final _leaves = <Declaration, _Leaf?>{};
 
@@ -136,7 +140,11 @@ final class LeafInliner(
       _failing.add(id);
     }
     if (roots.contains(id) || _activated.contains(id)) return;
-    final form = _Form(body.blocks, signature: body.signature, self: id);
+    final form = _Form(
+      body.blocks,
+      signature: (body.signature, _home?.call(id)),
+      self: id,
+    );
     final first = _passedOn(body) ?? _forms.putIfAbsent(form, () => id);
     if (first == id) return;
     uses[first] = (uses[first] ?? 0) + (uses[id] ?? 0);

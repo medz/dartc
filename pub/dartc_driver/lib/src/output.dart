@@ -164,8 +164,36 @@ Fragment? transferFor(Target target) => switch (elfMachineFor(target)) {
 Map<String, int> transferStorage(Iterable<Relocation> code) =>
     linuxStorage(code);
 
-/// A linked command can be streamed to a file or read as a single buffer.
-final class CommandImage._(final ByteImage _file) {
+/// The files with what a program loads while it runs, by name, and a list of
+/// them in JSON: which of them each feature needs, their sizes and digests, and
+/// what the program tells its own by.
+final class ProgramModules(
+  final Map<String, Uint8List> files,
+  final String manifest,
+);
+
+int moduleSignatureBytes(Target target, int length, String name) =>
+    codeSignatureSize(length, name, _machoMachineFor(target));
+
+/// Signs a module whose first [codeBytes] are code.
+Uint8List signModule(
+  Target target,
+  ByteImage module,
+  String name,
+  int codeBytes,
+) => signCode(
+  module,
+  _machoMachineFor(target),
+  identifier: name,
+  textBytes: codeBytes,
+);
+
+/// A linked command can be streamed to a file or read as a single buffer. A
+/// split one has [modules].
+final class CommandImage._(
+  final ByteImage _file,
+  final ProgramModules? modules,
+) {
   Stream<Uint8List> get stream => _file.stream;
   Uint8List get bytes => _file.bytes;
 }
@@ -181,7 +209,14 @@ CommandImage linkNativeExecutable(
   required String identifier,
   required bool namesFunctions,
   AssetDemands? assets,
+  ProgramModules Function(NativeObject, List<LinkedOverlay>)? modules,
 }) {
+  ProgramModules? files;
+  final output = modules == null
+      ? null
+      : (NativeObject image, List<LinkedOverlay> overlays) {
+          files = modules(image, overlays);
+        };
   if (target.kernel == .darwin) {
     final libraries = assets?.bundledFor(target.label) ?? const {};
     if (libraries.isNotEmpty) {
@@ -189,12 +224,13 @@ CommandImage linkNativeExecutable(
       entry = searchPathEntry;
     }
   }
-  return ._(switch (target.kernel) {
+  final image = switch (target.kernel) {
     .linux => linkLinuxCommand(
       code,
       elfMachineFor(target)!,
       main: entry,
       namesFunctions: namesFunctions,
+      overlays: output,
     ),
     .darwin => linkMacho(
       code,
@@ -202,6 +238,7 @@ CommandImage linkNativeExecutable(
       entry: entry,
       identifier: identifier,
       namesFunctions: namesFunctions,
+      overlays: output,
     ),
     .windows => linkPe(
       code,
@@ -209,7 +246,8 @@ CommandImage linkNativeExecutable(
       entry: entry,
       namesFunctions: namesFunctions,
     ),
-  });
+  };
+  return ._(image, files);
 }
 
 /// Every backend opens the libraries itself, so the check belongs to the

@@ -374,6 +374,11 @@ extension on _Builder {
     return _integer(bytes.lanes.first);
   }
 
+  /// The address of [part], or zero in a program that is one whole.
+  _Typed _ofFeatures(Declaration part) => _integer(
+    sources.features == null ? _literal(0) : _define(FunctionReference(part)),
+  );
+
   _Typed _systemPrimitive(String name, List<_Typed> args) {
     ValueId word([int i = 0]) => _as(args[i], _Value.integer).word;
     _Typed service(Declaration id, List<ValueId> words) =>
@@ -414,6 +419,10 @@ extension on _Builder {
       ]),
       'trampolines' => _integer(_define(FunctionReference(trampolines))),
       'sharedWord' => _integer(_define(FunctionReference(sharedWord))),
+      'featureSpace' => _ofFeatures(featureSpace),
+      'featureTable' => _ofFeatures(featureTable),
+      'featureLock' => _ofFeatures(featureLock),
+      'programId' => _ofFeatures(programId),
       'collections' => service(countCollections, []),
       'addRelease' => _command(
         StaticCall(registerResource, [

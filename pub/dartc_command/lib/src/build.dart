@@ -32,6 +32,7 @@ Future<CommandImage> buildExecutable(
   Set<String>? sources,
   Program? program,
   SsaCodeContract? contract,
+  bool splits = false,
 }) async {
   // Its frame ends before the code is emitted, and the analysis with it.
   Future<EmitCommand> select() async {
@@ -45,7 +46,7 @@ Future<CommandImage> buildExecutable(
           declared: options.environment,
         );
     sources?.addAll(source.paths);
-    return _plan(source, options, isExecutable: true).command(
+    return _plan(source, options, isExecutable: true, splits: splits).command(
       identifier: Uri.file(path).pathSegments.last,
       namesFunctions: options.namesFunctions,
       assets: assets,
@@ -103,6 +104,7 @@ ObjectPlan _plan(
   Program program,
   CompileOptions options, {
   bool isExecutable = false,
+  bool splits = false,
 }) => ObjectPlan(
   program.units,
   target: options.target,
@@ -115,6 +117,7 @@ ObjectPlan _plan(
   entry: isExecutable ? program.library.entryPoint : null,
   checksAssertions: options.checksAssertions,
   collectsAlways: options.collectsAlways,
+  splits: splits,
 );
 
 /// What [build] gives. A refusal without a place concerns all of [path].

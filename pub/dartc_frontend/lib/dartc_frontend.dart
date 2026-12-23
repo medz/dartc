@@ -61,6 +61,7 @@ part 'src/deferred.dart';
 part 'src/deferred_imports.dart';
 part 'src/dispatch.dart';
 part 'src/families.dart';
+part 'src/features.dart';
 part 'src/interfaces.dart';
 part 'src/runtime_types.dart';
 part 'src/type_objects.dart';
@@ -126,7 +127,12 @@ final class LibraryMir(
   final Map<Declaration, int>? signatures,
   final Set<Declaration>? scalarFunctions,
   final bool checksAssertions = false,
+
+  /// Whether what the program imports deferred is loaded while it runs.
+  bool splits = false,
 }) {
+  final Features? features = splits ? Features(entry!.library) : null;
+
   /// The functions asked for whose code is missing or out of date.
   final _waiting = <_Instance>[];
 
