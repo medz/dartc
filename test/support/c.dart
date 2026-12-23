@@ -79,11 +79,9 @@ Future<String> buildForC(
     libraries,
     options,
     name: path,
-    contract: SsaCodeContract(
-      requiredBodies: {
-        for (final body in bodies) (library: '${Uri.file(source)}', name: body),
-      },
-    ),
+    requiredBodies: {
+      for (final body in bodies) (library: '${Uri.file(source)}', name: body),
+    },
   );
   writeLibrary(bytes, linkedNames, path, kind);
   File('$directory/$name.h').writeAsStringSync(header);

@@ -190,7 +190,7 @@ new target to the same checks when introducing it.
 | Claim | Evidence on each host |
 | --- | --- |
 | Executable | Build and run it. Check the target, output and exit status. |
-| Object, static archive or shared library | Require the exported Dart bodies in `SsaCodeContract`. Link or load an independent caller with the generated header and call every export. |
+| Object, static archive or shared library | Require the exported Dart bodies in `CodeContract`. Link or load an independent caller with the generated header and call every export. |
 
 Cross-generation checks bytes. Emulation checks behavior. A skipped
 fixture or an uncalled symbol cannot establish native execution.

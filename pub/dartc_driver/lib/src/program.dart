@@ -337,7 +337,6 @@ typedef _Pool = ({
   required bool watches,
   required IsolateLayout? isolates,
   required _Split? split,
-  SsaCodeContract? contract,
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
 }) {
@@ -380,7 +379,6 @@ typedef _Pool = ({
     heap: _managedHeap(layouts, called, bindings, always: collectsAlways),
     grant: grant,
     isolated: isolated,
-    contract: contract,
     privateFunctions: private..remove(start),
     split: split,
   );

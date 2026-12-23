@@ -34,17 +34,15 @@ void main() {
       (name, <String>{}),
     ('resources', {'exercise'}),
   ]) {
-    test('native $name through SSA', () async {
+    test('C calls $name back', () async {
       final file = File('test/callbacks/$name.dart').absolute;
       final exe = await build(
         file.path,
         options: CompileOptions(target: target, collectsAlways: true),
-        contract: SsaCodeContract(
-          requiredBodies: {
-            for (final body in {'main', ...bodies})
-              (library: file.uri.toString(), name: body),
-          },
-        ),
+        requiredBodies: {
+          for (final body in {'main', ...bodies})
+            (library: file.uri.toString(), name: body),
+        },
       );
       expect(await runTestProgram(exe, workingDirectory: work), (
         exitCode: 0,

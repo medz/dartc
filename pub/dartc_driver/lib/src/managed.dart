@@ -110,7 +110,6 @@ ProgramImage _assembleProgram(
   InitialGrant? grant,
   Map<String, int> isolated = const {},
   Set<String> privateFunctions = const {},
-  SsaCodeContract? contract,
   bool hostLinked = false,
   _Split? split,
 }) {
@@ -165,24 +164,23 @@ ProgramImage _assembleProgram(
     if (heap != null) ...heap._constants(text, frames),
     unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
   };
-  final storage = _programStorage(
+  final zeroFill = _programStorage(
     [text, ...?split?.overlays.map((o) => o.code.text)],
     heap,
     isEmbedded: isolated.containsKey(heapState),
     hasWorkers: wrapper != null,
   );
-  contract?._recordHeap(constants, storage.heap);
   return (
     text: text,
     entry: wrapper ?? entry,
     constants: constants,
-    zeroFill: storage.zeroFill,
+    zeroFill: zeroFill,
   );
 }
 
-/// The bytes of the heap's state, and the storage that the [parts] of a program
-/// need. An isolate has that state [isEmbedded] in what is its own.
-({int heap, Map<String, int> zeroFill}) _programStorage(
+/// The storage that the [parts] of a program need. An isolate has the state of
+/// the heap [isEmbedded] in what is its own.
+Map<String, int> _programStorage(
   List<TextSection> parts,
   ManagedHeap? heap, {
   required bool isEmbedded,
@@ -190,19 +188,15 @@ ProgramImage _assembleProgram(
 }) {
   bool names(String symbol) =>
       parts.any((part) => part.relocations.any((r) => r.symbol == symbol));
-  final state = isEmbedded || names(heapState) ? heap!.bytes : 0;
-  return (
-    heap: state,
-    zeroFill: {
-      if (!isEmbedded && state != 0) heapState: state,
-      if (hasWorkers) threadPool: threadPoolBytes,
-      // A handler can outlive all that threw to it.
-      if (names(caughtObject)) caughtObject: 8,
-      if (names(_serviceSymbol(sharedWord))) _serviceSymbol(sharedWord): 24,
-      if (names(x64.fusedState)) x64.fusedState: 4,
-      ...transferStorage(parts.first.relocations),
-    },
-  );
+  return {
+    if (!isEmbedded && names(heapState)) heapState: heap!.bytes,
+    if (hasWorkers) threadPool: threadPoolBytes,
+    // A handler can outlive all that threw to it.
+    if (names(caughtObject)) caughtObject: 8,
+    if (names(_serviceSymbol(sharedWord))) _serviceSymbol(sharedWord): 24,
+    if (names(x64.fusedState)) x64.fusedState: 4,
+    ...transferStorage(parts.first.relocations),
+  };
 }
 
 bool _throws(List<Fragment> fragments) {

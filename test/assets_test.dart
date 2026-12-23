@@ -261,7 +261,7 @@ void main() { print(value(-1)); }
                       ..writeAsBytesSync(File(library).readAsBytesSync()))
                     .path,
         };
-        final program = '${work.path}/ssa/program';
+        final program = '${work.path}/moved/program';
         final built = await command([
           source('''
 import 'dart:ffi';

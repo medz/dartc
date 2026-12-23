@@ -97,12 +97,10 @@ void main() {
       final program = await build(
         source.path,
         options: CompileOptions(target: target, simplifies: false),
-        contract: SsaCodeContract(
-          requiredBodies: {
-            for (final fn in ['main', entry])
-              (library: source.uri.toString(), name: fn),
-          },
-        ),
+        requiredBodies: {
+          for (final fn in ['main', entry])
+            (library: source.uri.toString(), name: fn),
+        },
       );
       final result = (await runTestProgram(
         trace,

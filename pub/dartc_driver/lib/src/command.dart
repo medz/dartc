@@ -28,7 +28,7 @@ Map<String, int> _runtimeStorage(Set<String> called) => {
 /// Consumes the selected bodies once, without retaining source units.
 typedef EmitCommand = Future<CommandImage> Function();
 
-final class SsaRefusal(
+final class Refusal(
   final String reason, [
   final ({String path, int line, int column})? position,
 ]) implements Exception;
@@ -38,7 +38,7 @@ final class SsaRefusal(
 void checkOutput(Target target, LibraryKind? kind) {
   if (target.makes(kind)) return;
   final output = kind == null ? 'an executable' : 'a ${kind.name} library';
-  throw SsaRefusal('$output for ${target.label.replaceAll('_', '-')}');
+  throw Refusal('$output for ${target.label.replaceAll('_', '-')}');
 }
 
 extension on _Codegen {
@@ -94,7 +94,7 @@ extension on _Codegen {
     required String identifier,
     required bool namesFunctions,
     required bool collectsAlways,
-    required SsaCodeContract? contract,
+    required Set<Declaration> requiredBodies,
     required Map<Declaration, String> aliases,
     required Set<Declaration> named,
     required Features? features,
@@ -120,7 +120,7 @@ extension on _Codegen {
       transfers: parallel.maximum != 0 && bodies.values.any(_movesMuch),
       mode: arguments,
       everyAllocation: collectsAlways,
-      contract: contract,
+      requiredBodies: requiredBodies,
       bindings: bindings.offsets,
       usesHeap: heap.isNotEmpty,
       grant: grant,
@@ -128,7 +128,7 @@ extension on _Codegen {
       isolates: isolates,
       entered: entered,
     );
-    contract?._checkBodies(symbols, code.fragments, aliases);
+    _checkBodies(requiredBodies, symbols, code.fragments, aliases);
     final assets = _emitAssets(code, demands);
     final split = _split(features);
     final (object, main) = _commandObject(
@@ -145,7 +145,6 @@ extension on _Codegen {
       general: general,
       labels: _functionLabels,
       bindings: bindings,
-      contract: contract,
       watches: watches,
       split: split,
       layouts: heap.isEmpty || frames ? null : heap,
@@ -202,4 +201,20 @@ bool _movesMuch(MirFunction body) {
       _ => false,
     },
   );
+}
+
+/// Throws unless [fragments] have each of the [requiredBodies].
+void _checkBodies(
+  Set<Declaration> requiredBodies,
+  Map<Declaration, String> symbols,
+  Iterable<Fragment> fragments,
+  Map<Declaration, String> aliases,
+) {
+  final emitted = {for (final fragment in fragments) fragment.symbol};
+  for (final body in requiredBodies) {
+    if (emitted.contains(symbols[body] ?? aliases[body])) continue;
+    throw StateError(
+      'The code has no body for ${body.name} in ${body.library}.',
+    );
+  }
 }

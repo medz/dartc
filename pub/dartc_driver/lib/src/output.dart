@@ -149,7 +149,7 @@ Uint8List recursiveMutexFor(Target target) => switch (elfMachineFor(target)) {
   null => macosRecursiveMutex(),
 };
 
-/// The code of the service [name], if that is no body in SSA.
+/// The code of the service [name], if no function in LIR is it.
 Fragment? serviceLeafFor(Target target, String name, String label) =>
     switch (elfMachineFor(target)) {
       final machine? => linuxLeaf(machine, name, label),

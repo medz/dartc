@@ -7,13 +7,11 @@ import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_command/dartc_command.dart';
-import 'package:dartc_driver/dartc_driver.dart' show SsaCodeContract;
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
 export 'package:dartc/compiler_api.dart';
 export 'package:dartc_command/dartc_command.dart' show buildLibrary;
-export 'package:dartc_driver/dartc_driver.dart' show SsaCodeContract;
 
 /// What tests build for, so that they can run what they build.
 final target = hostTarget!;
@@ -42,14 +40,14 @@ Sources _sourcesAt(String root) => Sources(
 Future<String> build(
   String path, {
   CompileOptions? options,
-  SsaCodeContract? contract,
+  Set<Declaration> requiredBodies = const {},
 }) async {
   final built = await buildExecutable(
     path,
     libraries,
     options ?? CompileOptions(target: target),
     program: await _fixtures?.load(File(path).resolveSymbolicLinksSync()),
-    contract: contract,
+    requiredBodies: requiredBodies,
   );
   return _written(built.bytes);
 }

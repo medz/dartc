@@ -45,7 +45,7 @@ void main() {
 
   final source = File('$_suite/exports.dart').absolute;
   for (final kind in LibraryKind.values) {
-    test('C calls the named SSA bodies from ${kind.name} output', () async {
+    test('C calls each export of ${kind.name} output', () async {
       await buildForC(
         source.path,
         kind,

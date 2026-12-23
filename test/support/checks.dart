@@ -1,5 +1,5 @@
 /// The part of `package:test` that the tests of the libraries use, for
-/// programs that `pub/` builds. Its own runner brings the analyzer along.
+/// compiled programs. Its own runner brings the analyzer along.
 library;
 
 import 'dart:async';

@@ -5,10 +5,10 @@ import 'package:dartc_driver/dartc_driver.dart'
     show
         AssetDemands,
         CommandImage,
+        Declaration,
         EmitCommand,
         ObjectPlan,
-        SsaCodeContract,
-        SsaRefusal,
+        Refusal,
         checkOutput,
         readCInterface,
         writeLinkedNames,
@@ -20,8 +20,8 @@ import 'package:dartc_sources/dartc_sources.dart';
 ///
 /// Records the code assets that its code references in [assets], and its
 /// files outside the SDK in [sources]. A caller that builds many programs
-/// gives each as [program], loaded against the same libraries, and [contract]
-/// tells which bodies the code must have.
+/// gives each as [program], loaded against the same libraries, and
+/// the code must have the [requiredBodies].
 /// Throws [CompileFailure] if it has an error or is not supported yet.
 Future<CommandImage> buildExecutable(
   String path,
@@ -31,7 +31,7 @@ Future<CommandImage> buildExecutable(
   String? packages,
   Set<String>? sources,
   Program? program,
-  SsaCodeContract? contract,
+  Set<Declaration> requiredBodies = const {},
   bool splits = false,
 }) async {
   // Its frame ends before the code is emitted, and the analysis with it.
@@ -50,7 +50,7 @@ Future<CommandImage> buildExecutable(
       identifier: Uri.file(path).pathSegments.last,
       namesFunctions: options.namesFunctions,
       assets: assets,
-      contract: contract,
+      requiredBodies: requiredBodies,
     );
   }
 
@@ -64,7 +64,7 @@ Future<CommandImage> buildExecutable(
 /// [name] is what the file will be called. Programs load a macOS library
 /// from there, unless [installName] names another place. For a system whose
 /// linkers do not read shared libraries, `linkedNames` is what they need.
-/// [contract] tells which bodies the code must have.
+/// The code must have the [requiredBodies].
 /// Throws [CompileFailure] if it has an error or is not supported yet.
 Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   String path,
@@ -73,7 +73,7 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   CompileOptions options, {
   required String name,
   String? installName,
-  SsaCodeContract? contract,
+  Set<Declaration> requiredBodies = const {},
 }) => _reported(path, () async {
   checkOutput(options.target, kind);
   final program = await Program.load(
@@ -85,7 +85,7 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   final code = await _plan(
     program,
     options,
-  ).library(entries, contract: contract);
+  ).library(entries, requiredBodies: requiredBodies);
   return (
     bytes: writeNativeLibrary(
       code,
@@ -124,7 +124,7 @@ ObjectPlan _plan(
 Future<T> _reported<T>(String path, Future<T> Function() build) async {
   try {
     return await build();
-  } on SsaRefusal catch (refusal) {
+  } on Refusal catch (refusal) {
     final at = refusal.position ?? (path: path, line: 1, column: 1);
     throw CompileFailure([
       SourceProblem(

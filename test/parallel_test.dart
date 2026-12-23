@@ -217,11 +217,9 @@ void main() {
       final program = await build(
         source,
         options: options,
-        contract: SsaCodeContract(
-          requiredBodies: {
-            (library: File(source).absolute.uri.toString(), name: 'main'),
-          },
-        ),
+        requiredBodies: {
+          (library: File(source).absolute.uri.toString(), name: 'main'),
+        },
       );
       // The loops contribute 1954913424. The shared log returns 1 then 12.
       await observe(
@@ -249,12 +247,10 @@ void main() {
         final program = await build(
           source,
           options: options,
-          contract: SsaCodeContract(
-            requiredBodies: {
-              for (final name in ['main', 'respond'])
-                (library: File(source).absolute.uri.toString(), name: name),
-            },
-          ),
+          requiredBodies: {
+            for (final name in ['main', 'respond'])
+              (library: File(source).absolute.uri.toString(), name: name),
+          },
         );
         await observe(
           program,
@@ -371,11 +367,9 @@ void main() {
     final program = await build(
       source,
       options: parallel,
-      contract: SsaCodeContract(
-        requiredBodies: {
-          (library: File(source).absolute.uri.toString(), name: 'seeded'),
-        },
-      ),
+      requiredBodies: {
+        (library: File(source).absolute.uri.toString(), name: 'seeded'),
+      },
     );
     await observe(program, output);
     // One reduction can call a second, closed scalar function per term.

@@ -168,7 +168,7 @@ final class _Codegen(
     Map<BindingWord, int> bindings = const {},
     bool usesHeap = false,
     InitialGrant? grant,
-    SsaCodeContract? contract,
+    required Set<Declaration> requiredBodies,
     bool persistent = false,
     _Arguments mode = .unused,
     bool everyAllocation = false,
@@ -184,7 +184,7 @@ final class _Codegen(
     final heapCalls = usesHeap ? _heapCalls(prepared) : noHeapCalls;
     final (scheduled, helpers) = _parallelize(
       prepared,
-      roots.followedBy(contract?.requiredBodies ?? const []),
+      roots.followedBy(requiredBodies),
       transfers: transfers,
       persistent: persistent,
       hasIsolates: isolates != null,

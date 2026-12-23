@@ -45,6 +45,7 @@ import 'src/output.dart';
 export 'package:dartc_assets/dartc_assets.dart'
     show AssetDemands, AssetFailure, CodeSupply, parseAssets;
 export 'package:dartc_hooks/dartc_hooks.dart' show runBuildHooks;
+export 'package:dartc_ir/ssa.dart' show Declaration;
 
 export 'src/output.dart'
     show CommandImage, ProgramModules, writeLinkedNames, writeNativeLibrary;
@@ -156,14 +157,14 @@ final class ObjectPlan(
         declarationOf(e): _code.symbols[id]!,
   };
 
-  /// The bodies that [contract] wants to find in the code, and the one that a
+  /// The [requiredBodies] of the code, and the one that a
   /// reader of its text can do without.
   Set<Declaration> _named(
     Iterable<Declaration> ids,
-    SsaCodeContract? contract,
+    Set<Declaration> requiredBodies,
   ) => {
     integerString,
-    if (contract case SsaCodeContract(:final requiredBodies))
+    if (requiredBodies.isNotEmpty)
       for (final id in ids)
         if (requiredBodies.contains(id) ||
             switch (_mir.declarations[id]) {
@@ -190,15 +191,15 @@ final class ObjectPlan(
         ),
   };
 
-  /// Selects the reachable command or throws [SsaRefusal] at its first unsupported declaration.
+  /// Selects the reachable command or throws [Refusal] at its first unsupported declaration.
   Future<EmitCommand> command({
     required String identifier,
     required bool namesFunctions,
     AssetDemands? assets,
-    SsaCodeContract? contract,
+    Set<Declaration> requiredBodies = const {},
   }) async {
     final root = _mir.start;
-    if (root == null) throw SsaRefusal('no entry point');
+    if (root == null) throw Refusal('no entry point');
     await _accept(_mir.command());
     if (!_functions.containsKey(root)) {
       throw _unbuilt(root);
@@ -223,7 +224,7 @@ final class ObjectPlan(
       throw _unbuilt(missing);
     }
     _keepData();
-    final aliases = contract == null
+    final aliases = requiredBodies.isEmpty
         ? const <Declaration, String>{}
         : _aliases(selected.keys);
     return _code._command(
@@ -237,9 +238,9 @@ final class ObjectPlan(
       identifier: identifier,
       namesFunctions: namesFunctions,
       collectsAlways: collectsAlways,
-      contract: contract,
+      requiredBodies: requiredBodies,
       aliases: aliases,
-      named: _named(selected.keys, contract),
+      named: _named(selected.keys, requiredBodies),
       features: _mir.features,
     );
   }
@@ -260,12 +261,12 @@ final class ObjectPlan(
 
   /// Where and why [declaration] has no body: where building it stopped, or
   /// else its first use.
-  SsaRefusal _unbuilt(Declaration declaration, [ExecutableElement? element]) {
+  Refusal _unbuilt(Declaration declaration, [ExecutableElement? element]) {
     if (_excluded[declaration] case final reason?) {
       return _at(declaration, reason);
     }
     if (_mir.refusals[declaration] case final node?) {
-      return SsaRefusal(
+      return Refusal(
         '${unsupportedReason(node)}: ${_excerpt(node)}',
         _position(node),
       );
@@ -275,7 +276,7 @@ final class ObjectPlan(
         ? 'an operation on values of any type'
         : unsupportedUse(target);
     return switch (_mir.uses[declaration]) {
-      final use? => SsaRefusal('$reason: ${_excerpt(use)}', _position(use)),
+      final use? => Refusal('$reason: ${_excerpt(use)}', _position(use)),
       null => _at(declaration, reason, element),
     };
   }
@@ -287,7 +288,7 @@ final class ObjectPlan(
 
   /// Refuses [declaration] for [reason] at its name, or at that of the entry
   /// point if no source declares it.
-  SsaRefusal _at(
+  Refusal _at(
     Declaration declaration,
     String reason, [
     ExecutableElement? element,
@@ -298,7 +299,7 @@ final class ObjectPlan(
     final at = unit.lineInfo.getLocation(
       fragment.nameOffset ?? fragment.offset,
     );
-    return SsaRefusal(reason, (
+    return Refusal(reason, (
       path: unit.source.fullName,
       line: at.lineNumber,
       column: at.columnNumber,
@@ -351,7 +352,7 @@ final class ObjectPlan(
   }
 
   /// Builds a native object from all that its C [entries] reach, or throws
-  /// [SsaRefusal] at the first declaration it does not support.
+  /// [Refusal] at the first declaration it does not support.
   ///
   /// C passes native values and borrows no Dart objects across an
   /// export call. The collector stops at the C caller or resumes at the
@@ -359,10 +360,10 @@ final class ObjectPlan(
   /// The library owns one heap, and its export lock orders every entry.
   Future<NativeObject> library(
     List<CExport<Object?>> entries, {
-    SsaCodeContract? contract,
+    Set<Declaration> requiredBodies = const {},
   }) async {
     await _accept(_mir.library({for (final e in entries) e.element}));
-    if (entries.isEmpty) throw SsaRefusal('a library without C entries');
+    if (entries.isEmpty) throw Refusal('a library without C entries');
     final (exports, abis) = _entered(entries);
     final roots = exports.keys;
     _settleCallbacks();
@@ -372,7 +373,7 @@ final class ObjectPlan(
     _keepData();
     final layout = _code._bindingLayout(bodies.values);
     final (:total, :pure) = _integerReturns(bodies.values);
-    final aliases = contract == null
+    final aliases = requiredBodies.isEmpty
         ? const <Declaration, String>{}
         : _aliases(bodies.keys);
     final allReturn = roots.followedBy(turns.keys).every(total.contains);
@@ -380,7 +381,7 @@ final class ObjectPlan(
     _code._prepare(
       roots,
       bodies,
-      named: _named(bodies.keys, contract),
+      named: _named(bodies.keys, requiredBodies),
       returningEntries: linux && !allReturn ? roots.toSet() : const {},
     );
     final heap = _code._heapLayouts(bodies.values);
@@ -399,52 +400,20 @@ final class ObjectPlan(
       roots,
       bodies,
       bindings: layout.offsets,
-      contract: contract,
+      requiredBodies: requiredBodies,
       usesHeap: heap.isNotEmpty,
       everyAllocation: collectsAlways,
       hostLinked: true,
       entered: {...plan.entered, ...threads},
       exports: plan,
     );
-    contract?._checkBodies(_code.symbols, code.fragments, aliases);
+    _checkBodies(requiredBodies, _code.symbols, code.fragments, aliases);
     return _code._libraryObject(
       code,
       _CEntries(_code.target, exports, _code.symbols, abis, plan),
       bindings: layout,
       layouts: heap,
       collectsAlways: collectsAlways,
-      contract: contract,
     );
-  }
-}
-
-/// What a native code fixture requires this compiler to produce.
-final class SsaCodeContract({
-  required final Set<Declaration> requiredBodies,
-  final void Function(int state, int layouts, int stackMaps)? onHeap,
-}) {
-  /// Exact input bytes to the linker, without section padding.
-  void _recordHeap(Map<String, Uint8List> constants, int state) {
-    onHeap?.call(
-      state,
-      constants[heapLayouts]?.length ?? 0,
-      constants[heapSafepoints]?.length ?? 0,
-    );
-  }
-
-  /// Refuses [fragments] that leave out a required body.
-  void _checkBodies(
-    Map<Declaration, String> symbols,
-    Iterable<Fragment> fragments,
-    Map<Declaration, String> aliases,
-  ) {
-    final emitted = {for (final fragment in fragments) fragment.symbol};
-    for (final body in requiredBodies) {
-      final symbol = symbols[body] ?? aliases[body];
-      if (emitted.contains(symbol)) continue;
-      throw StateError(
-        'The code has no body for ${body.name} in ${body.library}.',
-      );
-    }
   }
 }

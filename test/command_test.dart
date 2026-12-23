@@ -20,12 +20,9 @@ void main() {
     expect(help.output, startsWith('Usage: dartc <source.dart> -o <output>'));
   });
 
-  test('removed switches and invalid worker policies are rejected', () async {
+  test('unknown switches and invalid worker policies are rejected', () async {
     for (final option in [
-      '--no-ssa',
-      '--require-ssa',
-      '--experimental-ssa',
-      '--workers=2',
+      '--none',
       '--parallel=',
       '--parallel=-1,auto',
       '--parallel=2,1',

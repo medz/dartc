@@ -46,12 +46,10 @@ void main() {
               simplifies: simplify,
               collectsAlways: true,
             ),
-            contract: SsaCodeContract(
-              requiredBodies: {
-                for (final body in bodies)
-                  (library: source.uri.toString(), name: body),
-              },
-            ),
+            requiredBodies: {
+              for (final body in bodies)
+                (library: source.uri.toString(), name: body),
+            },
           );
           await _check(exe, answers);
         }

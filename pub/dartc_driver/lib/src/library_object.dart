@@ -236,7 +236,6 @@ extension on _Codegen {
     required _Bindings bindings,
     required Map<int, HeapLayout> layouts,
     required bool collectsAlways,
-    SsaCodeContract? contract,
   }) {
     final heap = layouts.isEmpty
         ? null
@@ -260,7 +259,6 @@ extension on _Codegen {
       code,
       anchor: code.fragments.first.symbol,
       heap: heap,
-      contract: contract,
       hostLinked: true,
     );
     final initial = bindings.length > 0 ? bindings.storage() : null;
