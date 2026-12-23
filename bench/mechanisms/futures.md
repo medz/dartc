@@ -15,7 +15,7 @@ and once for the result.
 
 ## Native measurements
 
-At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+At [b70d05403](https://github.com/medz/dartc/commit/b70d05403) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -23,9 +23,9 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `value 5000000` | 516 M | 494 M | 1.05 | 146 ms | 65.9 ms | 2.21 |
-| `pending 5000000` | 583 M | 922 M | 0.63 | 161 ms | 96.0 ms | 1.68 |
-| `error 2000000` | 814 M | 324 M | 2.51 | 227 ms | 38.1 ms | 5.95 |
+| `value 5000000` | 376 M | 490 M | 0.77 | 106 ms | 67 ms | 1.58 |
+| `pending 5000000` | 455 M | 970 M | 0.47 | 129 ms | 98 ms | 1.32 |
+| `error 2000000` | 467 M | 324 M | 1.44 | 129 ms | 39 ms | 3.31 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -33,8 +33,14 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 39,988 / 1,528 | 39,008 / 2,248 | 40,048 / 2,530 |
-| File | 82,537 / 34,144 | 59,040 / 71,128 | 59,400 / 16,504 |
+| Code | 39,644 / 1,528 | 38,720 / 2,248 | 40,224 / 2,530 |
+| File | 82,537 / 34,144 | 59,296 / 71,128 | 60,000 / 16,504 |
+
+A round of `value` takes 362 instructions on macOS, with 14 calls and 57
+branches that are taken. It makes three objects: the kept state of the call, its
+future and what waits for that. The C has one block for all of it, and the
+`malloc` of glibc gives that block back at once, while that of macOS takes most
+of the time of the C there.
 
 An error travels through a throw, a handler and a completion for each function.
 The C passes a tag along the same queue.
