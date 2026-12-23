@@ -257,6 +257,22 @@ The program with these loops has about 2 KB more code with `--parallel=auto`, an
 none of it without. Emulated Linux x64 and Linux ARM64 give the same results as
 macOS ARM64, with and without threads. Their times need their own hardware.
 
+The rest of the distance to C in `axpy` is where the elements begin. C gets
+them from `calloc` at a multiple of 16 bytes. The heap of dartc aligns objects
+to 8, so half of all arrays begin in the middle of a vector, and some accesses
+cross a cache line. The same dartc program over views that begin at either
+place takes these times for 20 million elements (M3 Max, best of nine):
+
+| Elements | Both at 16, µs | Both 8 past, µs |
+| --- | ---: | ---: |
+| 96 | 2290 | 3212 |
+| 1000 | 2265 | 3215 |
+| 1 million | 3731 | 4417 |
+
+The loop of C, given elements 8 past, loses as much: 2165 becomes 2999 at 1000
+elements. A second vector in each trip changed none of these times, so `axpy`
+keeps one.
+
 ### Helper count and CPU cost
 
 Each row on the same Mac runs the [14 hashes](../test/parallel/group.dart)
