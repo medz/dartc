@@ -102,6 +102,8 @@ static bool number_same(int64_t a, int64_t b) {
 static const Keys numbers = {number_hash, number_same};
 static __attribute__((noinline)) int64_t equal(
     const Number *a, const Number *b, int64_t n) {
+  /* Without this, the rounds after the first are the result of the first. */
+  __asm__ volatile("" ::: "memory");
   int64_t count = 0;
   for (int64_t i = 0; i < n; i++) count += same(&a[i], &b[i]);
   return count;
