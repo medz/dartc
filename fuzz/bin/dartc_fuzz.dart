@@ -9,9 +9,10 @@ Usage: dart run dartc_fuzz [--seconds <n>] [--seed <first>]
 
 Compares generated programs built by dartc with the official dart until the
 time is up. Each disagreement is reduced and saved to test/programs, with
-what the official dart printed.''';
+what the official dart printed. The compiler always checks its asserts.''';
 
 Future<void> main(List<String> arguments) async {
+  if (!_asserts) return _withAsserts(arguments);
   var seconds = 60;
   var seed = Random().nextInt(1 << 32);
   for (var i = 0; i < arguments.length; i += 2) {
@@ -61,6 +62,25 @@ Future<void> main(List<String> arguments) async {
     stderr.writeln('dartc built no generated program.');
   }
   if (failed > 0 || agreed == 0) exitCode = 1;
+}
+
+/// Whether this process checks asserts. Without them a wrong intermediate form
+/// of a program goes unseen where its output happens to be right.
+bool get _asserts {
+  var checked = false;
+  assert(checked = true);
+  return checked;
+}
+
+/// Runs this again in a process that checks asserts, which `dart run` does not
+/// ask for.
+Future<void> _withAsserts(List<String> arguments) async {
+  final process = await Process.start(Platform.resolvedExecutable, [
+    '--enable-asserts',
+    Platform.script.toFilePath(),
+    ...arguments,
+  ], mode: .inheritStdio);
+  exitCode = await process.exitCode;
 }
 
 /// Saves the reduced program of [seed] as a regression.

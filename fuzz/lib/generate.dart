@@ -1,6 +1,7 @@
 import 'dart:math';
 
 part 'branches.dart';
+part 'growth.dart';
 
 /// A Dart program that [seed] chooses. It prints what it computes and always
 /// ends: loops have small bounds, functions call only earlier ones, and
@@ -9,9 +10,11 @@ part 'branches.dart';
 ///
 /// Each statement and declaration has its own line, which the reducer
 /// removes.
-String generate(int seed) =>
-    (seed.isEven ? _Generator(Random(seed)) : _Branches(Random(seed)))
-        .program();
+String generate(int seed) => switch (seed % 4) {
+  1 => _Branches(Random(seed)),
+  3 => _Growth(Random(seed)),
+  _ => _Generator(Random(seed)),
+}.program();
 
 enum _Type(final String name, final List<String> literals) {
   integer('int', [
@@ -33,6 +36,7 @@ enum _Type(final String name, final List<String> literals) {
   op('Op', ['Add(3)', 'Scale(5)', 'Count(2)']),
   list('List<int>', ['<int>[1]', '<int>[4, 5, 6]']),
   texts('List<String>', ["<String>['p', 'qq']"]),
+  ops('List<Op>', ['<Op>[Add(3)]', '<Op>[Scale(5), Count(2)]']),
 }
 
 /// Something that expressions can read, and statements can write if it is
@@ -176,14 +180,7 @@ base class _Generator(final Random _random) {
       case 4:
         _line('note(${_expression(.integer, 2)});');
       case 5:
-        final list = _variable(.list);
-        if (list == null) return _assignment();
-        // Lists in loops stay small, and never lose their last element.
-        _line(
-          _random.nextBool()
-              ? '$list[${_index(list)}] = ${_expression(.integer, 2)};'
-              : 'if ($list.length < 50) $list.add(${_expression(.integer, 1)});',
-        );
+        _change(_random.nextBool() ? (.list, .integer) : (.ops, .op));
       case 6:
         _line('if (${_expression(.boolean, 1)}) throw ${_leaf(.integer)};');
       case 7:
@@ -202,6 +199,29 @@ base class _Generator(final Random _random) {
         _assignment();
     }
   }
+
+  /// Writes or adds an element. Lists in loops stay small, and never lose
+  /// their last element.
+  void _change((_Type, _Type) types) {
+    final (type, element) = types;
+    final list = _variable(type);
+    if (list == null) return _assignment();
+    _line(switch (_random.nextInt(4)) {
+      0 || 1 => '$list[${_index(list)}] = ${_expression(element, 2)};',
+      // Only the list names what it holds while its storage grows.
+      2 when type == .ops => _fill(list),
+      _ => 'if ($list.length < 50) $list.add(${_expression(element, 1)});',
+    });
+    if (type == .ops && _random.nextBool()) _line(_visit(list));
+  }
+
+  String _fill(String list) =>
+      'while ($list.length < ${_pick([9, 20, 50])}) '
+      '$list.add(${_pick(['Add', 'Scale', 'Count'])}($list.length));';
+
+  /// Asks every element, with an operand that cannot change the list.
+  String _visit(String list) =>
+      'for (final op in $list) note(op.apply(${_leaf(.integer)}));';
 
   void _declaration(_Type type, {int depth = 2}) {
     final value = _expression(type, depth);
@@ -321,9 +341,13 @@ base class _Generator(final Random _random) {
       },
       .maybe => next(.integer),
       .object => next(_pick([.integer, .boolean, .text, .maybe, .op])),
-      .op => '${_pick(['Add', 'Scale', 'Count'])}(${next(.integer)})',
+      .op => switch (_random.nextInt(4)) {
+        0 => _element(.ops) ?? _leaf(.op),
+        _ => '${_pick(['Add', 'Scale', 'Count'])}(${next(.integer)})',
+      },
       .list => '<int>[${next(.integer)}, ${next(.integer)}]',
       .texts => '<String>[${next(.text)}, ${next(.text)}]',
+      .ops => '<Op>[${next(.op)}, ${next(.op)}]',
     };
   }
 
@@ -356,7 +380,7 @@ base class _Generator(final Random _random) {
       case 10:
         return '(${next(.integer)}, ${next(.integer)}).\$${_random.nextInt(2) + 1}';
       case 11:
-        return '${next(_pick([.text, .list, .texts]))}.length';
+        return '${next(_pick([.text, .list, .texts, .ops]))}.length';
       case 12:
         return 'note(${next(.integer)})';
       case _:
