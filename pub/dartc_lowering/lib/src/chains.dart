@@ -72,12 +72,12 @@ extension on _Lowering {
       if (op is! LoadReference) continue;
       final i = edge.arguments.indexOf(value);
       if (i < 0) continue;
-      final test = function.blocks.firstWhere((b) => b.id == edge.block);
+      final test = function.blockTable[edge.block]!;
       final last = _lastFields[op.address] ?? op.offset;
       final past = _pastNullTest(test, i, last + 8);
       final current = past == null
           ? test.parameters[i]
-          : function.blocks.firstWhere((b) => b.id == past).parameters[i];
+          : function.blockTable[past]!.parameters[i];
       if (test.end is! Branch || current != op.address) continue;
       return (miss) {
         final earlier = _offset(op.address, -last - 8);
@@ -101,24 +101,10 @@ extension on _Lowering {
     if (_nullTest(test) case (final value, _, final no)
         when value == test.parameters[i] &&
             _sameEdge(no, Edge(no.block, test.parameters)) &&
-            !_readOutside(test)) {
+            !function.readsPast(test, no.block)) {
       return no.block;
     }
     return null;
-  }
-
-  /// Whether a block other than [test] reads what [test] receives or
-  /// defines, which a trip past [test] would leave behind.
-  bool _readOutside(BasicBlock<MirOp> test) {
-    final own = {...test.parameters, for (final (v, _) in test.definitions) v};
-    return function.blocks.any(
-      (b) =>
-          b.id != test.id &&
-          [
-            for (final (_, op) in b.definitions) ...op.inputs,
-            ...b.end.inputs,
-          ].any(own.contains),
-    );
   }
 
   /// A batch contains only complete objects. Its fields cannot be observed

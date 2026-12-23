@@ -1,36 +1,29 @@
 part of '../dartc_driver.dart';
 
-typedef _Callbacks = ({
-  CallbackThread thread,
-  int count,
-  int words,
-  ({Declaration sender, Declaration body})? single,
-});
+ManagedHeap? _managedHeap(
+  Map<int, HeapLayout>? layouts,
+  Set<String> called,
+  _Bindings bindings, {
+  required bool always,
+}) => layouts == null
+    ? null
+    : ManagedHeap(
+        layouts,
+        everyAllocation: always,
+        roots: HeapRoots(
+          suspended: called.contains(_serviceSymbol(suspendNative))
+              ? suspendedFrames
+              : null,
+          globals: bindings.roots,
+        ),
+      );
 
-extension on _Callbacks {
-  LirFunction? sender(Declaration id) => single?.sender == id
-      ? postMessage(linux: thread.linux, sender: id)
-      : null;
-
-  HeapRoots roots(Set<String> called) => HeapRoots(
-    suspended: called.contains(suspendedFrames) ? suspendedFrames : null,
-    globals: called.contains(callbackRoots) ? callbackRoots : null,
-    count: called.contains(callbackRoots) ? count : 0,
-  );
-
-  Map<String, int> storage(Set<String> called) => {
-    if (called.contains(suspendedFrames)) suspendedFrames: 8,
-    if (called.contains(callbackRoots)) callbackRoots: count * 8,
-    if (called.contains(callbackScalars)) callbackScalars: words * 8,
-    if (called.contains(_serviceSymbol(openCallback)))
-      callbackState: callbackBytes(count)
-    else if (called.contains(callbackState))
-      callbackState: 8,
-    if (called.contains(callbackInbox)) callbackInbox: callbackInboxBytes,
-    if (called.contains(_hwcap)) _hwcap: 8,
-    if (called.contains(signalStack)) signalStack: signalStackBytes,
-  };
-}
+Map<String, int> _runtimeStorage(Set<String> called) => {
+  if (called.contains(suspendedFrames)) suspendedFrames: 8,
+  if (called.contains(callbackOwner)) callbackOwner: 8,
+  if (called.contains(isolateKey)) isolateKey: 8,
+  if (called.contains(signalStack)) signalStack: signalStackBytes,
+};
 
 /// Consumes the selected bodies once, without retaining source units.
 typedef EmitCommand = Future<CommandImage> Function();
@@ -40,15 +33,26 @@ final class SsaRefusal(
   final ({String path, int line, int column})? position,
 ]) implements Exception;
 
+/// Refuses to make a library of [kind], or an executable without one, for a
+/// [target] that has none.
+void checkOutput(Target target, LibraryKind? kind) {
+  if (target.makes(kind)) return;
+  final output = kind == null ? 'an executable' : 'a ${kind.name} library';
+  throw SsaRefusal('$output for ${target.label.replaceAll('_', '-')}');
+}
+
 extension on _Codegen {
+  String _symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
+
   EmitCommand _command(
     Declaration root,
     Map<Declaration, MirFunction> bodies,
     Map<int, HeapLayout> heap, {
-    required _Callbacks callbacks,
+    required CallbackThread thread,
+    required IsolateLayout? isolates,
+    required Map<Declaration, CEntry> entered,
     required _Bindings bindings,
     required AssetDemands? demands,
-    required bool needsCount,
     required String identifier,
     required bool namesFunctions,
     required bool collectsAlways,
@@ -60,102 +64,102 @@ extension on _Codegen {
         ? maxUtf8Argument(bodies.values, consoleLine, 0)
         : null;
     if (simplifies) bodies.addAll(decimalOutputs(bodies.values));
-    _batchCallback(root, bodies, callbacks);
-    final grant = simplifies && !collectsAlways && heap.isNotEmpty
+    final grant =
+        simplifies && !collectsAlways && heap.isNotEmpty && isolates == null
         ? InitialGrant(root, symbols[root]!)
         : null;
     final watches = _nestsWithoutLimit(bodies);
+    final arguments = _argumentsOf(bodies[root]!);
     final (code, mode, frames) = await _compile(
       [root],
       bodies,
       persistent: true,
       watches: watches,
-      transfers: parallel.maximum != 0 && bodies.values.any(_canSplitSlice),
-      mode: _argumentsOf(bodies.values, needsCount),
+      transfers: parallel.maximum != 0 && bodies.values.any(_movesMuch),
+      mode: arguments,
       everyAllocation: collectsAlways,
       contract: contract,
       bindings: bindings.offsets,
       usesHeap: heap.isNotEmpty,
       grant: grant,
-      callbacks: callbacks,
+      thread: thread,
+      isolates: isolates,
+      entered: entered,
     );
     contract?._checkBodies(symbols, code.fragments, aliases);
-    String symbol(Declaration id) => symbols[id] ?? _serviceSymbol(id);
     final assets = _assets.emit(
       code,
       demands,
       target,
       _literal,
-      (fn) => _compileService(target, fn, code.imports, symbol),
+      (fn) => _compileService(target, fn, code.imports, _symbol),
     );
-    final (object, entry, capabilities) = _commandObject(
+    final (object, main) = _commandObject(
       target,
       code,
       root,
-      symbol,
+      _symbol,
       assets: assets,
       mode: mode,
+      isolates: isolates,
       grant: grant,
       lineBytes: lineBytes,
       literals: _literals,
       constants: constants,
-      callbacks: callbacks,
       general: general,
+      labels: _functionLabels,
       bindings: bindings,
       contract: contract,
       watches: watches,
       layouts: heap.isEmpty || frames ? null : heap,
       collectsAlways: collectsAlways,
     );
+    final (closed, entry) = _started(object, target, main, arguments);
     return linkNativeExecutable(
-      _closedObject(object, target, command: true),
+      closed,
       target,
       entry: entry,
-      capabilities: capabilities,
       identifier: identifier,
       namesFunctions: namesFunctions,
       assets: demands,
     );
   };
-
-  /// A listener's body takes a whole batch of messages at a time.
-  void _batchCallback(
-    Declaration root,
-    Map<Declaration, MirFunction> bodies,
-    _Callbacks callbacks,
-  ) {
-    if (callbacks.single?.body case final body?) {
-      final batch = deliverBatch(bodies[body]!);
-      bodies[body] = simplifies && callbacks.count == 1
-          ? promoteListenerCaptures(batch, root, bodies, maxValues: _maxInlined)
-          : batch;
-    }
-  }
 }
 
-/// A unit takes at most two bytes. Two full transfer grains are necessary
-/// even for a wide source. This excludes indexing and bounded short copies
-/// before linking any thread support. Larger copies still decide at runtime.
-bool _canSplitSlice(MirFunction body) {
-  if (!body.callees.contains(sliceString)) return false;
-  final ops = body.indexDefinitions();
-  for (final op in ops.values) {
-    if (op is! StaticCall || op.target != sliceString) continue;
-    final [text, start, end] = op.arguments;
-    if (ops[text] case ConstantReference(text: final s?)
-        when s.length < _transferBytes) {
-      continue;
-    }
-    final bound = switch (ops[end]) {
-      IntLiteral(:final value) => value,
-      IntAdd(:final left, :final right) when left == start =>
-        switch (ops[right]) {
-          IntLiteral(:final value) => value,
-          _ => null,
-        },
-      _ => null,
-    };
-    if (bound == null || bound >= _transferBytes) return true;
-  }
-  return false;
+/// The program with all its services, and where the system starts it. Windows
+/// gives no arguments and expects a program to end the process.
+(NativeObject, String) _started(
+  NativeObject object,
+  Target target,
+  String main,
+  _Arguments arguments,
+) {
+  if (target.kernel != .windows) return (_closedObject(object, target), main);
+  final readsArguments = arguments == .vector;
+  const called = (library: 'dartc', name: 'command');
+  final body = startWindows(called, readsArguments: readsArguments);
+  final entry = _serviceSymbol(windowsStart);
+  final imports = <String>{};
+  final code = emitNativeFunction(target, body, entry, (id) {
+    if (id == called) return main;
+    imports.add(_serviceSymbol(id));
+    return _serviceSymbol(id);
+  });
+  final started = object.including([code], imports: imports);
+  return (_closedObject(started, target), entry);
+}
+
+/// Whether [body] moves a range that a worker could share. A bounded copy
+/// needs no thread support. Others still decide when they run.
+bool _movesMuch(MirFunction body) {
+  final ops = body.operations;
+  return ops.values.any(
+    (op) => switch (op) {
+      CopySpan(:final count) => switch (ops[count]) {
+        IntLiteral(:final value) => value >= 2 * _transferBytes,
+        _ => true,
+      },
+      _ => false,
+    },
+  );
 }

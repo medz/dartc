@@ -68,7 +68,24 @@ void show(Parts p) {
   print(p.n);
 }
 
+/// A loop in an initializer changes its variable as one in a body does.
+final class Rows() {
+  final squares = [for (var i = 0; i < 4; i++) i * i];
+}
+
+final odd = [for (var i = 1; i < 6; i += 2) i];
+
+/// A null-aware element adds what it has and what follows it comes after.
+/// [Constants](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/3.8/null-aware-elements/feature-specification.md#L489-L492)
+const int? none = null, two = 2, seven = 7;
+const some = [?two, ?none, 3];
+const pairs = {?two: 5, ?none: 6, 4: ?none, 5: ?seven};
+
 void main(List<String> args) {
+  print(some.last + some.length);
+  print(pairs[5]! + pairs.length);
+  print(Rows().squares.last);
+  print(odd.last);
   final n = args.length;
   show(Parts.written(Cell(n)));
   show(Parts.chosen(7, n > 0));

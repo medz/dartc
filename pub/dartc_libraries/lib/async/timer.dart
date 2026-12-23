@@ -47,7 +47,7 @@ final class _OneShotTimer(
   @override
   void ring() {
     tick = 1;
-    _zone._enter(_callback);
+    _zone._start(_callback);
   }
 }
 
@@ -64,19 +64,12 @@ final class _PeriodicTimer(
 
   final int _period;
   final int _start;
-  var _isCanceled = false;
 
   @override
   var tick = 0;
 
   @override
-  bool get isActive => !_isCanceled;
-
-  @override
-  void cancel() {
-    _isCanceled = true;
-    super.cancel();
-  }
+  bool get isActive => isSet;
 
   @override
   void ring() {
@@ -84,7 +77,7 @@ final class _PeriodicTimer(
         ? tick + 1
         : (monotonicNanoseconds() - _start) ~/ _period;
     set(_start + (tick + 1) * _period);
-    _zone._enter(() => _callback(this));
+    _zone._start(() => _callback(this));
   }
 }
 

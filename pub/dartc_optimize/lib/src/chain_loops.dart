@@ -61,23 +61,15 @@ MirFunction _joined(MirFunction f, BasicBlock<MirOp> header, _ChainStep step) {
   final blocks = <BasicBlock<MirOp>>[];
   for (final b in f.blocks) {
     if (b.id == step.entry) {
-      blocks.add(
-        BasicBlock(
-          b.id,
-          b.parameters,
-          b.definitions,
-          Jump(Edge(header.id, const [])),
-          cold: b.cold,
-        ),
-      );
+      blocks.add(b.changed(end: Jump(Edge(header.id, const []))));
     } else if (b.id == header.id) {
       blocks.add(
-        BasicBlock(
-          b.id,
-          const [],
-          [for (final (id, op) in b.definitions) (id, op.withInputs(start))],
-          Branch(condition, yes, Edge(join, [if (counted) first, none])),
-          cold: b.cold,
+        b.changed(
+          parameters: const [],
+          definitions: [
+            for (final (id, op) in b.definitions) (id, op.withInputs(start)),
+          ],
+          end: Branch(condition, yes, Edge(join, [if (counted) first, none])),
         ),
       );
     } else if (b.id == step.body.id) {
@@ -94,15 +86,7 @@ MirFunction _joined(MirFunction f, BasicBlock<MirOp> header, _ChainStep step) {
         )
         ..add(BasicBlock(join, [if (counted) i2, head2], const [], leave));
     } else {
-      blocks.add(
-        BasicBlock(
-          b.id,
-          b.parameters,
-          [for (final (id, op) in b.definitions) (id, op.withInputs(use))],
-          mapTransfer(b.end, use, (id) => id),
-          cold: b.cold,
-        ),
-      );
+      blocks.add(b.reading(use));
     }
   }
   return f.withBlocks(blocks);
@@ -189,7 +173,11 @@ NewChain? _linkedChain(
         constants[id] = 0;
       case IntAdd() when constants[one] == 1:
         break;
-      case NewInstance(:final classTag?, :final fields, storage: .heap)
+      case NewInstance(
+            :final classTag?,
+            :final fields,
+            storage: != InstanceStorage.frame,
+          )
           when id == made && tag == null:
         tag = classTag;
         words = List.filled(fields, 0);

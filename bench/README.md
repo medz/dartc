@@ -63,8 +63,48 @@ dart run bench/compare.dart --references HEAD^ bench/mechanisms
 | [generator](mechanisms/generator.md) | a loop over a `sync*` function |
 | [covariant](mechanisms/covariant.md) | writes checked against the element type of a list |
 
+These notes measure what the libraries have to do, for the issues that wait for
+such a comparison. Their C does the same work with the same checks, and they have
+no assembly. A program with several lines of arguments has an answer and a table
+for each. The C of [compression](mechanisms/compression.md) needs zlib with its
+header.
+
+| Notes | Work | Issues |
+| --- | --- | --- |
+| [elementary](mechanisms/elementary.md) | the ten elementary functions of `dart:math` | [#416](https://github.com/medz/dartc/issues/416) |
+| [errors](mechanisms/errors.md) | an error read, rendered, thrown again and traced | [#235](https://github.com/medz/dartc/issues/235), [#257](https://github.com/medz/dartc/issues/257) |
+| [prefixes](mechanisms/prefixes.md) | `startsWith` with a text and with a class of the program | [#237](https://github.com/medz/dartc/issues/237) |
+| [numbers](mechanisms/numbers.md) | equality and keys of `int` and `double` | [#236](https://github.com/medz/dartc/issues/236) |
+| [iteration](mechanisms/iteration.md) | a loop over a list and over an iterator of the program | [#238](https://github.com/medz/dartc/issues/238) |
+| [lazy](mechanisms/lazy.md) | `sync*` functions that are dropped early | [#258](https://github.com/medz/dartc/issues/258) |
+| [futures](mechanisms/futures.md) | functions that await a value, a future and an error | [#240](https://github.com/medz/dartc/issues/240) |
+| [streams](mechanisms/streams.md) | an `async*` function read, left and paused | [#259](https://github.com/medz/dartc/issues/259) |
+| [events](mechanisms/events.md) | microtasks, timers and errors of a zone | [#260](https://github.com/medz/dartc/issues/260) |
+| [literals](mechanisms/literals.md) | list and map literals with a spread and a repeated key | [#251](https://github.com/medz/dartc/issues/251) |
+| [lookup](mechanisms/lookup.md) | misses, collisions, growth and iteration of a map | [#253](https://github.com/medz/dartc/issues/253) |
+| [interpolation](mechanisms/interpolation.md) | short texts of numbers and of objects | [#255](https://github.com/medz/dartc/issues/255) |
+| [random](mechanisms/random.md) | draws from seeded generators | [#256](https://github.com/medz/dartc/issues/256) |
+| [writes](mechanisms/writes.md) | writes to an exact, a widened and a varying list | [#226](https://github.com/medz/dartc/issues/226) |
+| [erased](mechanisms/erased.md) | lists behind `Object` | [#420](https://github.com/medz/dartc/issues/420) |
+| [ranges](mechanisms/ranges.md) | `setRange` from one byte to a mebibyte | [#397](https://github.com/medz/dartc/issues/397) |
+| [views](mechanisms/views.md) | typed views, words, external bytes and copies | [#241](https://github.com/medz/dartc/issues/241) |
+| [utf8](mechanisms/utf8.md) | UTF-8 whole, in parts and with wrong bytes | [#261](https://github.com/medz/dartc/issues/261) |
+| [json](mechanisms/json.md) | JSON decoded, revived and encoded | [#262](https://github.com/medz/dartc/issues/262) |
+| [resolution](mechanisms/resolution.md) | `Uri.base` and references to a URI | [#232](https://github.com/medz/dartc/issues/232) |
+| [weak](mechanisms/weak.md) | weak references, `Expando` and `Finalizer` | [#263](https://github.com/medz/dartc/issues/263) |
+| [files](mechanisms/files.md) | files read, links followed and paths missing | [#242](https://github.com/medz/dartc/issues/242) |
+| [processes](mechanisms/processes.md) | children and their two streams | [#264](https://github.com/medz/dartc/issues/264) |
+| [sockets](mechanisms/sockets.md) | connections, messages and a stream on loopback | [#265](https://github.com/medz/dartc/issues/265) |
+| [watching](mechanisms/watching.md) | events of a watched directory | [#267](https://github.com/medz/dartc/issues/267) |
+| [compression](mechanisms/compression.md) | gzip of small and of sustained input | [#268](https://github.com/medz/dartc/issues/268) |
+| [tracing](mechanisms/tracing.md) | `Timeline.timeSync` without a tool | [#272](https://github.com/medz/dartc/issues/272) |
+| [isolates](mechanisms/isolates.md) | messages copied and moved, and isolates that start | [#243](https://github.com/medz/dartc/issues/243) |
+| [retained](mechanisms/retained.md) | a growing list, a queue and slots that are replaced | [#225](https://github.com/medz/dartc/issues/225) |
+| [packages](mechanisms/packages.md) | package URIs with and without a configuration | [#379](https://github.com/medz/dartc/issues/379) |
+
 Each of the notes derives its output, and tells which checks and calls remain
-in the C for the three targets with clang 21 and where the assembly differs.
+in the C. Those with assembly checked this for the three targets with clang 21
+and say where the assembly differs.
 The controls take memory in order from [one reservation](mechanisms/control.h)
 and check its limit. They give it back when the objects of a round are dead.
 They have no collector, and an object names its class only where the program

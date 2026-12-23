@@ -41,30 +41,21 @@ LirFunction separateProducts(LirFunction function) {
     WordOp product(ProductF64 op) {
       final x = op.left, y = op.right;
       if (op.mode == .accumulate) return BinaryF64(.add, op.term, mul(x, y));
-      final rounded = op.mode == .correction ? mul(x, y) : op.term;
-      final head = op.mode == .correction ? sub(op.term, rounded) : null;
       final (a, u) = split(x);
       final (b, v) = x == y ? (a, u) : split(y);
-      final d = sub(mul(a, b), rounded);
+      final d = sub(mul(a, b), op.term);
       // Consume the high halves first. All partial products are
       // finite, so swapping factors here also preserves signed zeros.
       final cross = mul(b, u);
       final e = sum(sum(d, cross), x == y ? cross : mul(a, v));
-      final error = BinaryF64(.add, mul(u, v), e);
-      return head == null ? error : BinaryF64(.subtract, head, emit(error));
+      return BinaryF64(.add, mul(u, v), e);
     }
 
     for (final (id, op) in block.definitions) {
       final value = op is ProductF64 ? product(op) : op;
       ops.add((id, value));
     }
-    return BasicBlock(
-      block.id,
-      block.parameters,
-      ops,
-      block.end,
-      cold: block.cold,
-    );
+    return block.changed(definitions: ops);
   }
 
   return function.withBlocks(function.blocks.map(expand));

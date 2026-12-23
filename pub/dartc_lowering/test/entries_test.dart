@@ -28,6 +28,7 @@ void _lowResult() {
         mutex: null,
         wordLock: false,
         rewinds: false,
+        isolate: .current,
         reentrantHeap: false,
       ),
     );
@@ -61,6 +62,7 @@ void main() {
       mutex: 'mutex',
       wordLock: wordLock,
       rewinds: rewinds,
+      isolate: .current,
       reentrantHeap: false,
     );
     final f = lowered(entry(true));

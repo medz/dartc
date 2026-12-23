@@ -1,0 +1,179 @@
+import 'package:dartc_ir/mir.dart';
+import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_optimize/dartc_optimize.dart';
+import 'package:test/test.dart';
+
+const _name = (library: 'test', name: 'walk');
+const _step = (library: 'test', name: 'step');
+const _next = (library: 'test', name: 'next');
+const _pair = CallSignature(resultLanes: [.word, .word]);
+
+/// What an iteration tells of its next element, whether there is one and the
+/// element, is known on each way to the test of it.
+void main() {
+  const v = ValueId.new, b = BlockId.new;
+
+  test('a way that decides a test goes straight to its arm', () {
+    final f = MirFunction(_name, [
+      BasicBlock(b(0), [v(0)], [], Jump(Edge(b(1), [v(0)]))),
+      BasicBlock(
+        b(1),
+        [v(1)],
+        [(v(2), IntLiteral(9)), (v(3), WordEquals(v(1), v(2)))],
+        Branch(v(3), Edge(b(2)), Edge(b(3))),
+      ),
+      BasicBlock(b(2), [], [
+        (v(4), IntLiteral(0)),
+      ], Jump(Edge(b(4), [v(4), v(4)]))),
+      BasicBlock(b(3), [], [
+        (v(5), StaticCall(_step, [v(1)])),
+        (v(6), IntLiteral(1)),
+      ], Jump(Edge(b(4), [v(6), v(5)]))),
+      BasicBlock(b(4), [v(7), v(8)], [], Branch(v(7), Edge(b(5)), Edge(b(6)))),
+      BasicBlock(b(5), [], [
+        (v(9), StaticCall(_step, [v(8)])),
+      ], Jump(Edge(b(1), [v(9)]))),
+      BasicBlock(b(6), [], [], Return(v(1))),
+    ]).optimize();
+    expect(f.blocks.where((b) => b.end is Branch), hasLength(1));
+  });
+
+  test('ways that decide a test can share an arm with others', _sharedArm);
+
+  test('a choice by a word that each way knows is made on the way', _choice);
+
+  test('a loop does not ask for a state that each way to it knows', _states);
+
+  test('the lanes of a body that moves go on as words', () {
+    final callee = MirFunction(_next, [
+      BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
+      BasicBlock(b(1), [], [
+        (v(1), ConstructRecord([v(0), v(0)])),
+      ], Return(v(1))),
+      BasicBlock(b(2), [], [
+        (v(2), IntLiteral(7)),
+        (v(3), ConstructRecord([v(0), v(2)])),
+      ], Return(v(3))),
+    ], signature: _pair);
+    final caller = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [
+          (v(1), StaticCall(_next, [v(0)], signature: _pair)),
+          (v(2), ProjectRecord(v(1), 1)),
+          (v(3), StaticCall(_step, [v(2)])),
+        ],
+        Return(v(3)),
+      ),
+    ]);
+    final f = LeafInliner(
+      {_name: caller, _next: callee},
+      roots: const {_name},
+    ).inline(caller, maxValues: 100).optimize();
+    expect(f.callees, [_step]);
+  });
+}
+
+void _sharedArm() {
+  const v = ValueId.new, b = BlockId.new;
+  // Only the last way still has to test. All leave through one block.
+  final f = MirFunction(_name, [
+    BasicBlock(b(0), [v(0), v(1)], [], Branch(v(0), Edge(b(1)), Edge(b(5)))),
+    BasicBlock(b(1), [], [
+      (v(2), StaticCall(_step, [v(1)])),
+      (v(3), IntLiteral(0)),
+    ], Branch(v(2), Edge(b(3), [v(3)]), Edge(b(2)))),
+    BasicBlock(b(2), [], [
+      (v(4), StaticCall(_step, [v(2)])),
+    ], Jump(Edge(b(3), [v(4)]))),
+    BasicBlock(b(3), [v(5)], [], Branch(v(5), Edge(b(4)), Edge(b(5)))),
+    BasicBlock(b(4), [], [
+      (v(6), StaticCall(_step, [v(1)])),
+    ], Return(v(6))),
+    BasicBlock(b(5), [], [], Return(v(1))),
+  ]).optimize();
+  final decided = f.blocks.singleWhere(
+    (b) => b.end.edges.any((e) => e.block == BlockId(2)),
+  );
+  expect(decided.end.edges.map((e) => e.block), contains(b(5)));
+}
+
+void _choice() {
+  const v = ValueId.new, b = BlockId.new;
+  // The read between the join and the choice serves both arms.
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1), v(2)],
+      [(v(3), IntLess(v(1), v(2)))],
+      Branch(v(3), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [
+      (v(4), StaticCall(_step, [v(1)])),
+      (v(5), IntLiteral(1)),
+    ], Jump(Edge(b(3), [v(5)]))),
+    BasicBlock(b(2), [], [(v(6), IntLiteral(0))], Jump(Edge(b(3), [v(6)]))),
+    BasicBlock(
+      b(3),
+      [v(7)],
+      [(v(8), ReadField(v(0), 0))],
+      Branch(v(7), Edge(b(4), [v(1)]), Edge(b(4), [v(2)])),
+    ),
+    BasicBlock(
+      b(4),
+      [v(9)],
+      [
+        (v(10), StaticCall(_next, [v(8), v(9)])),
+      ],
+      Return(v(10)),
+    ),
+  ], signature: const CallSignature(references: {0})).optimize();
+  expect(f.blocks.where((b) => b.end is Branch), hasLength(1));
+  final reads = f.blocks.expand((b) => b.definitions.map((d) => d.$2));
+  expect(reads.whereType<ReadField>(), hasLength(1));
+}
+
+void _states() {
+  const v = ValueId.new, b = BlockId.new;
+  // The states 0 and 1 take turns until a step tells to stop. Both count the
+  // trip in the same block.
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), IntLiteral(0))],
+      Jump(Edge(b(1), [v(1), v(1)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(2), v(3)],
+      [(v(4), IntLiteral(0)), (v(5), WordEquals(v(2), v(4)))],
+      Branch(v(5), Edge(b(3)), Edge(b(2))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(6), IntLiteral(1)),
+      (v(7), WordEquals(v(2), v(6))),
+    ], Branch(v(7), Edge(b(4)), Edge(b(6)))),
+    BasicBlock(b(3), [], [
+      (v(8), StaticCall(_step, [v(3)])),
+      (v(9), IntLiteral(1)),
+    ], Jump(Edge(b(5), [v(9)]))),
+    BasicBlock(b(4), [], [
+      (v(10), StaticCall(_next, [v(3)])),
+      (v(11), IntLiteral(0)),
+      (v(12), IntLiteral(2)),
+    ], Branch(v(10), Edge(b(5), [v(11)]), Edge(b(5), [v(12)]))),
+    BasicBlock(
+      b(5),
+      [v(13)],
+      [(v(14), IntLiteral(1)), (v(15), IntAdd(v(3), v(14)))],
+      Jump(Edge(b(1), [v(13), v(15)])),
+    ),
+    BasicBlock(b(6), [], [], Return(v(3))),
+  ]).optimize().settleLoops();
+  // What is left to ask is the result of the call.
+  final ends = [for (final block in f.blocks) block.end];
+  expect(ends.whereType<Branch>(), hasLength(1));
+  expect(f.dominators.isReducible, isTrue);
+}

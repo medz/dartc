@@ -3,6 +3,7 @@ part of 'core.dart';
 /// Builds text from its parts. The parts are written to one block, which holds
 /// one byte for each unit until a unit needs two.
 class StringBuffer implements StringSink {
+  /// The block of narrow units, with [_slack] more than it can hold.
   NarrowText _narrow;
 
   /// The block once a unit is above 0xff.
@@ -12,51 +13,75 @@ class StringBuffer implements StringSink {
   int _capacity;
   int _length = 0;
 
+  /// Lets a write of eight units begin at any that the block can hold.
+  static const _slack = 7;
+  static const _initial = 32 - _slack;
+
   StringBuffer([Object content = ""])
-    : _capacity = 32,
-      _narrow = NarrowText(32) {
+    : _capacity = _initial,
+      _narrow = NarrowText(_initial + _slack) {
     write(content);
   }
 
   /// A buffer for text that is likely to have [capacity] units.
   StringBuffer._(int capacity)
     : _capacity = capacity,
-      _narrow = NarrowText(capacity);
+      _narrow = NarrowText(capacity + _slack);
 
   int get length => _length;
   bool get isEmpty => _length == 0;
   bool get isNotEmpty => _length != 0;
 
   void write(Object? object) {
-    if (object is int && _wide == null) {
+    if (object is int) {
       _writeInt(object);
     } else {
-      final text = object is String ? object : object.toString();
-      _writeBetween(text, 0, text.length);
+      _writeText(object is String ? object : object.toString());
     }
   }
 
   void _writeInt(int value) {
-    final count = _intTextLength(value), end = _length + count;
-    if (end > _capacity) _grow(end);
-    _writeIntText(_narrow, end, count, value);
+    final at = _length;
+    if (_wide != null || !isIndex(value, _eightDigits) || at + 8 > _capacity) {
+      return _writeText(_intText(value));
+    }
+    // The first digit is the lowest byte, and a zero has one too.
+    final digits = _digitsOf(value),
+        zeros = trailingZeros(digits | 1 << 56) & 56;
+    _narrow.setWord(at, (digits | 0x3030303030303030) >>> zeros);
+    _length = at + 8 - (zeros >> 3);
+  }
+
+  void _writeText(String text) {
+    final at = _length, count = textBytes(text), end = at + count;
+    // More than the words of a cache line are worth a call that moves them.
+    if (_wide != null || !isNarrow(text) || count > 64 || end > _capacity) {
+      rare();
+      return _writeBetween(text, 0, text.length);
+    }
+    final narrow = _narrow;
+    for (var i = 0; at + i < end; i += 8) {
+      narrow.setWord(at + i, textWordAt(text, i));
+    }
     _length = end;
   }
 
   void writeCharCode(int charCode) {
     if (charCode >>> 8 == 0 && _wide == null) {
-      if (_length == _capacity) _grow(_length + 1);
+      if (_length == _capacity) {
+        rare();
+        _grow(_length + 1);
+      }
       _narrow[_length++] = charCode;
     } else {
-      final text = _textOfCode(charCode);
-      _writeBetween(text, 0, text.length);
+      _writeText(_textOfCode(charCode));
     }
   }
 
   void writeAll(Iterable<dynamic> objects, [String separator = ""]) {
     var isFirst = true;
     for (final Object? object in objects) {
-      if (!isFirst) _writeBetween(separator, 0, separator.length);
+      if (!isFirst) _writeText(separator);
       isFirst = false;
       write(object);
     }
@@ -71,15 +96,18 @@ class StringBuffer implements StringSink {
     _length = 0;
     if (_wide != null) {
       _wide = null;
-      _capacity = 32;
-      _narrow = NarrowText(32);
+      _capacity = _initial;
+      _narrow = NarrowText(_initial + _slack);
     }
   }
 
   /// Writes the units of [text] from [start] to [end].
   void _writeBetween(String text, int start, int end) {
     final count = end - start, at = _length;
-    if (at + count > _capacity) _grow(at + count);
+    if (at + count > _capacity) {
+      rare();
+      _grow(at + count);
+    }
     _length = at + count;
     if (_wide == null) {
       if (isNarrow(text)) {
@@ -103,7 +131,7 @@ class StringBuffer implements StringSink {
     if (_wide case final wide?) {
       _wide = WideText(capacity)..copy(0, wide, 0, _length);
     } else {
-      _narrow = NarrowText(capacity)..copy(0, _narrow, 0, _length);
+      _narrow = NarrowText(capacity + _slack)..copy(0, _narrow, 0, _length);
     }
   }
 

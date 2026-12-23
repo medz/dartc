@@ -6,15 +6,20 @@ typedef _Paths = List<(_Block, List<ValueId>)>;
 /// values of the [variables] it writes and drops what it bound after
 /// [retained]. Its body [repeats] if it or anything around it is a loop.
 final class _Breakable(
-  final Statement node,
+  final AstNode node,
   final List<Element> variables,
   final int retained,
   final _Breakable? outer, {
   required bool loop,
+  final List<_Body> bodies = const [],
 }) {
   final bool repeats = loop || (outer?.repeats ?? false);
+  final int depth = (outer?.depth ?? 0) + 1;
   final _Paths steps = [];
   final _Paths exits = [];
+
+  /// The bodies of a switch that a continue can enter again.
+  ({_Block header, List<_Body> bodies})? repeated;
 }
 
 /// [Flow analysis](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md)
@@ -42,20 +47,17 @@ bool? _literalCondition(Expression node) => switch (node) {
 };
 
 extension on _Builder {
-  ValueId _booleanValue(Expression node) => _arms(
-    _condition(node),
-    () => _define(IntLiteral(1)),
-    () => _define(IntLiteral(0)),
-  );
+  _Typed _booleanValue(Expression node) =>
+      _arms(_condition(node), () => _flag(true), () => _flag(false));
 
   /// [Logical boolean expressions](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16372-L16391)
   /// evaluate the right operand along exactly one edge of the left test.
   _Decision _condition(Expression node) {
-    if (_valueType(node.staticType) != .boolean) {
-      if (_neverCompletes(node)) _expression(node);
-      throw const _OutsideSlice();
-    }
     if (node is ParenthesizedExpression) return _condition(node.expression);
+    if (node case PrefixExpression(:final operand, :final operator)
+        when operator.lexeme == '!') {
+      return _condition(operand).not;
+    }
     if (node
         case BinaryExpression(
           :final leftOperand,
@@ -65,53 +67,59 @@ extension on _Builder {
         when operator.lexeme == '||' || operator.lexeme == '&&') {
       final left = _condition(leftOperand);
       final or = operator.lexeme == '||';
-      ValueId skip() => _define(IntLiteral(or ? 1 : 0));
+      if (left.answer case final known?) {
+        return known == or ? left : _condition(rightOperand);
+      }
+      _Typed skip() => _flag(or);
       final writes = _modified(rightOperand);
       if (writes.isNotEmpty) {
         // Materialize the test only when the evaluated and skipped paths
         // carry different local bindings into the continuation.
-        ValueId run() => _booleanValue(rightOperand);
-        return _decision(_arms(left, or ? skip : run, or ? run : skip, writes));
+        _Typed run() => _booleanValue(rightOperand);
+        final value = _arms(left, or ? skip : run, or ? run : skip, writes);
+        return _decision(value.word);
       }
       final next = _current = _block();
       final right = _normal(() => _condition(rightOperand));
       if (right == null) {
         // Only the short-circuit edge reaches the rest of the expression.
         final skipped = _current = _block();
-        left(or ? skipped : next, or ? next : skipped);
-        return _decision(skip());
+        left.call(or ? skipped : next, or ? next : skipped);
+        return _decision(skip().word);
       }
-      return (yes, no) {
-        left(or ? yes : next, or ? next : no);
-        right(yes, no);
-      };
+      return _Decision((yes, no) {
+        left.call(or ? yes : next, or ? next : no);
+        right.call(yes, no);
+      });
     }
-    return _decision(_expression(node));
+    final test = _evaluated(node, library.typeProvider.boolType);
+    return _decision(_as(test, _Value.boolean).word);
   }
 
   _Decision _decision(ValueId value) {
     final test = _current;
-    return (yes, no) => test.end = Branch(value, Edge(yes.id), Edge(no.id));
+    return _Decision(
+      (yes, no) => test.end = Branch(value, Edge(yes.id), Edge(no.id)),
+      _answerOf(value),
+    );
   }
 
-  // Only locals already in scope can reach a join. Captured writes use
-  // the enclosing activation's cells and never become block parameters.
+  // Only locals already in scope can reach a join. A shared variable stays
+  // where it is and never becomes a block parameter.
   List<Element> _modified(AstNode node) => [
-    for (final MapEntry(:key, :value) in closures.plan(element).writes.entries)
-      if (_locals.containsKey(key) &&
-          !_cells.containsKey(key) &&
-          value.any((i) => node.offset <= i && i < node.end))
-        key,
+    for (final v in closures.plan(declaring).writtenIn(node))
+      if (_locals[v] case _Typed(:final kind) when kind is! _Box) v,
   ];
 
   List<ValueId> _values(List<Element> variables) => [
-    for (final v in variables) _locals[v]!,
+    for (final v in variables) ..._locals[v]!.lanes,
   ];
 
   void _enter(_Block block, List<Element> variables, List<ValueId> values) {
     _current = block;
-    for (final (i, v) in variables.indexed) {
-      _locals[v] = values[i];
+    final kinds = [for (final v in variables) _locals[v]!.kind];
+    for (final (i, value) in _typed(kinds, values).indexed) {
+      _locals[variables[i]] = value;
     }
   }
 
@@ -129,39 +137,72 @@ extension on _Builder {
     return join.parameters;
   }
 
-  bool _if(IfStatement statement) {
-    final test = _condition(statement.expression);
-    final yes = _block(), no = _block();
-    test(yes, no);
-    final variables = _modified(statement);
-    final before = _values(variables);
-    _current = yes;
-    final yesReturns = _statement(statement.thenStatement), yesExit = _current;
-    final after = _values(variables);
-    _enter(no, variables, before);
-    final otherwise = statement.elseStatement;
-    final noReturns = otherwise != null && _statement(otherwise);
-    if (yesReturns) return noReturns;
-    _joinPaths(variables, [
-      (yesExit, after),
-      if (!noReturns) (_current, _values(variables)),
-    ]);
+  /// Runs one of two parts of [node]. Each gives whether it returned.
+  bool _branch(
+    AstNode node,
+    Expression condition,
+    CaseClause? clause,
+    bool Function() then,
+    bool Function() other,
+  ) {
+    final variables = _modified(node);
+    final (:enters, :otherwise) = _selects(condition, clause, variables);
+    final exits = <(_Block, List<ValueId>)>[
+      if (enters && !then()) (_current, _values(variables)),
+    ];
+    if (otherwise() && !other()) exits.add((_current, _values(variables)));
+    if (exits.isEmpty) return true;
+    _joinPaths(variables, exits);
     return false;
   }
 
   /// A break or continue goes to the statement its label names, or else
   /// to the innermost one it can leave.
   bool _leave(AstNode? target, {required bool breaking}) {
+    if (target is SwitchMember) {
+      _continueCase(target);
+      return true;
+    }
     final node = target is LabeledStatement ? target.unlabeled : target;
     var left = _breakable;
     while (left != null && left.node != node) {
       left = left.outer;
     }
     if (left == null) throw const _OutsideSlice();
+    _jump(left, breaking: breaking);
+    return true;
+  }
+
+  void _jump(_Breakable left, {required bool breaking}) {
+    if (_finally case final scope? when left.depth <= scope.depth) {
+      return _leaveTry(scope, (left, breaking), (_) {
+        _jump(left, breaking: breaking);
+      });
+    }
     _lastUses(left.retained);
     final paths = breaking ? left.exits : left.steps;
     paths.add((_current, _values(left.variables)));
-    return true;
+  }
+
+  /// A continue can name a case of a switch around it.
+  void _continueCase(SwitchMember target) {
+    var left = _breakable!;
+    while (left.node != target.parent) {
+      left = left.outer!;
+    }
+    if (_finally case final scope? when left.depth <= scope.depth) {
+      return _leaveTry(scope, target, (_) => _continueCase(target));
+    }
+    _lastUses(left.retained);
+    final values = _values(left.variables);
+    bool named(_Body body) => body.members.contains(target);
+    if (left.repeated case (:final header, :final bodies)) {
+      final index = _literal(bodies.indexWhere(named));
+      _current.end = Jump(Edge(header.id, [...values, index]));
+    } else {
+      final body = left.bodies.firstWhere(named);
+      body.entries.add((_current, values, const {}));
+    }
   }
 
   /// A labelled loop is itself the target of its label. A break can also
@@ -174,7 +215,12 @@ extension on _Builder {
       return _statement(inner);
     }
     final variables = _modified(inner);
-    final (:left, :returns) = _inside(inner, variables, inner, loop: false);
+    final (:left, :returns) = _inside(
+      inner,
+      variables,
+      () => _statement(inner),
+      loop: false,
+    );
     if (!returns) left.exits.add((_current, _values(variables)));
     if (left.exits.isEmpty) return true;
     _joinPaths(variables, left.exits);
@@ -183,87 +229,91 @@ extension on _Builder {
 
   /// Builds [body] where jumps can leave [node].
   ({_Breakable left, bool returns}) _inside(
-    Statement node,
+    AstNode node,
     List<Element> variables,
-    Statement body, {
+    bool Function() body, {
     required bool loop,
   }) {
     final outer = _breakable;
     final left = _breakable = _Breakable(
       node,
       variables,
-      _retained?.length ?? 0,
+      _bindings,
       outer,
       loop: loop,
     );
-    final returns = _statement(body);
+    final returns = body();
     _breakable = outer;
     return (left: left, returns: returns);
   }
 
-  bool _for(ForStatement statement, ForParts parts) {
-    final retained = _retained?.length ?? 0;
-    switch (parts) {
+  bool _for(AstNode node, ForLoopParts parts, bool Function() body) {
+    if (parts is ForEachParts) return _forEach(node, parts, body);
+    final retained = _bindings, outside = _locals.length;
+    switch (parts as ForParts) {
       case ForPartsWithDeclarations(:final variables):
-        // Each iteration binds a captured variable to a fresh cell.
-        if (variables.isLate ||
-            variables.variables.any(
-              (v) => _cells.containsKey(v.declaredFragment!.element),
-            )) {
-          throw const _OutsideSlice();
-        }
+        if (variables.isLate) throw const _OutsideSlice();
         _declare(variables);
+      case ForPartsWithPattern(:final variables):
+        _destructure(variables.pattern, variables.expression);
       case ForPartsWithExpression(:final initialization):
         if (initialization != null) _expression(initialization);
-      default:
-        throw const _OutsideSlice();
     }
     final returns = _loop(
-      statement,
-      statement.body,
-      parts.condition,
+      node,
+      body,
+      () => _untilFalse(parts.condition),
       updates: parts.updaters,
+      fresh: [
+        for (final MapEntry(:key, :value) in _locals.entries.skip(outside))
+          if (value.kind is _Box) key,
+      ],
     );
     if (!returns) _lastUses(retained);
     _retained?.length = retained;
     return returns;
   }
 
+  /// Without a test only a break leaves the loop.
+  _Decision? _untilFalse(Expression? condition) =>
+      condition == null || _literalCondition(condition) == true
+      ? null
+      : _condition(condition);
+
   // §Loops. A back edge supplies fresh values to the next iteration.
   // Updates belong after both fallthrough and an unlabelled continue, as
-  // does the test of a do loop.
+  // does the test of a do loop. They see new variables in place of the
+  // [fresh] ones, which a closure may have captured.
+  // [For loops](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18478-L18510)
   bool _loop(
-    Statement statement,
-    Statement body,
-    Expression? condition, {
+    AstNode node,
+    bool Function() body,
+    _Decision? Function() condition, {
     List<Expression> updates = const [],
+    List<Element> fresh = const [],
     bool testsFirst = true,
   }) {
-    final variables = _modified(statement);
-    final header = _block(variables.length);
-    _current.end = Jump(Edge(header.id, _values(variables)));
+    final variables = [..._modified(node), ...fresh];
+    final initial = _values(variables);
+    final header = _block(initial.length);
+    _current.end = Jump(Edge(header.id, initial));
     _enter(header, variables, header.parameters);
-    // Without a test only a break leaves the loop.
     (_Decision, _Block, List<ValueId>)? test() {
-      if (condition == null || _literalCondition(condition) == true) {
-        return null;
-      }
-      final decision = _condition(condition);
+      final decision = condition();
+      if (decision == null) return null;
       final values = _values(variables);
       return (decision, _current = _block(), values);
     }
 
     var tested = testsFirst ? test() : null;
-    final (left: loop, :returns) = _inside(
-      statement,
-      variables,
-      body,
-      loop: true,
-    );
+    final (left: loop, :returns) = _inside(node, variables, body, loop: true);
     if (!returns) loop.steps.add((_current, _values(variables)));
     if (loop.steps.isNotEmpty) {
       _joinPaths(variables, loop.steps);
       _normal(() {
+        for (final v in fresh) {
+          _locals[v] = _boxed(_loadLocal(v));
+        }
         for (final update in updates) {
           _expression(update);
         }
@@ -273,7 +323,7 @@ extension on _Builder {
     }
     if (tested case (final decision, final next, final values)) {
       final exit = _block();
-      decision(next, exit);
+      decision.call(next, exit);
       loop.exits.add((exit, values));
     }
     if (loop.exits.isEmpty) return true;

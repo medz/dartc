@@ -2,10 +2,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:test/test.dart' show addTearDown;
+
 /// A copy of this package that runs on the Dart VM: its libraries with
 /// test/support/primitives.dart in place of the operations that only the
 /// compiler has. Returns the package configuration that names the copy.
-Future<File> openOnVm() async {
+///
+/// With [withEvents], the VM runs the events, so that a library can use
+/// dart:async of the VM. Without, dart:async itself is ours.
+Future<File> openOnVm({bool withEvents = false}) async {
   final copy = Directory.systemTemp.createTempSync('dartc_libraries_vm_');
   final lib = Directory('${copy.path}/lib')..createSync();
   final replaced = {
@@ -13,6 +18,7 @@ Future<File> openOnVm() async {
     'bytes.dart': 'bytes.dart',
     'async/future_or.dart': 'future_or.dart',
     'core/core.dart': 'core.dart',
+    if (withEvents) 'event_loop.dart': 'event_loop.dart',
   };
   for (final file in Directory('lib').listSync(recursive: true)) {
     final name = file.path.substring('lib/'.length);
@@ -58,4 +64,32 @@ File copyTest(File config, String path) {
           ? source
           : source.replaceFirst("'dart:$name'", ours),
     );
+}
+
+/// Runs the Dart program at [path] with asserts and the packages of [config].
+/// It ends with the test, and at once if somebody interrupts that.
+Future<ProcessResult> runOnVm(File config, String path) async {
+  final process = await Process.start(Platform.resolvedExecutable, [
+    '--packages=${config.path}',
+    '--enable-asserts',
+    path,
+  ]);
+  void stop([ProcessSignal? _]) => process.kill(ProcessSignal.sigkill);
+  final interrupts = [
+    for (final signal in [ProcessSignal.sigint, ProcessSignal.sigterm])
+      signal.watch().listen(stop),
+  ];
+  addTearDown(() async {
+    stop();
+    for (final signals in interrupts) {
+      await signals.cancel();
+    }
+    await process.exitCode;
+  });
+  final (code, output, errors) = await (
+    process.exitCode,
+    process.stdout.transform(systemEncoding.decoder).join(),
+    process.stderr.transform(systemEncoding.decoder).join(),
+  ).wait;
+  return ProcessResult(process.pid, code, output, errors);
 }

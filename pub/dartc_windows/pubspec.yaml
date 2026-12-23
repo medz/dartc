@@ -1,0 +1,23 @@
+name: dartc_windows
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  dartc_aarch64:
+    path: ../dartc_aarch64
+  dartc_isa:
+    path: ../dartc_isa
+  dartc_linker:
+    path: ../dartc_linker
+  dartc_object:
+    path: ../dartc_object
+  dartc_x86_64:
+    path: ../dartc_x86_64
+
+dev_dependencies:
+  dartc_ir:
+    path: ../dartc_ir
+  test: 1.33.0

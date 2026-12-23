@@ -53,8 +53,11 @@ E lastWhereOf<E>(
 
 /// Throws if the length of [source] is no longer [length].
 void checkUnchanged(Iterable<Object?> source, int length) {
-  if (source.length != length) throw ConcurrentModificationError(source);
+  if (source.length != length) throwChanged(source);
 }
+
+/// Fails because [source] changed while something went through it.
+Never throwChanged(Object source) => throw ConcurrentModificationError(source);
 
 /// Goes through a list or an [IndexedView] and fails if its length changes.
 final class IndexedIterator<E>(final Iterable<E> _source)
@@ -185,7 +188,8 @@ final class GeneratedView<E>(
 
 /// The positions of a list as the keys of a map.
 final class ListAsMap<E>(final List<E> _list)
-    extends UnmodifiableMapBase<int, E> {
+    extends UnmodifiableMapBase<int, E>
+    implements Map<int, E> {
   @override
   int get length => _list.length;
   @override

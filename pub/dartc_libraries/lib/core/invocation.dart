@@ -65,3 +65,38 @@ final class _Invocation extends Invocation {
   bool get isGetter => _access == _Access.getter;
   bool get isSetter => _access == _Access.setter;
 }
+
+/// A call that found no member. The compiler makes it with the [_names] of the
+/// last [_arguments].
+final class _MissedCall extends Invocation {
+  final int _access;
+  final Symbol memberName;
+  final List<Type> typeArguments;
+  final List<dynamic> _arguments;
+  final List<Symbol> _names;
+
+  _MissedCall(
+    this._access,
+    this.memberName,
+    this.typeArguments,
+    this._arguments,
+    this._names,
+  );
+
+  int get _positional => _arguments.length - _names.length;
+
+  List<dynamic> get positionalArguments => _names.isEmpty
+      ? _arguments
+      : List.unmodifiable(_arguments.getRange(0, _positional));
+
+  Map<Symbol, dynamic> get namedArguments {
+    final first = _positional;
+    return Map.unmodifiable({
+      for (var i = 0; i < _names.length; i++) _names[i]: _arguments[first + i],
+    });
+  }
+
+  bool get isMethod => _access == 0;
+  bool get isGetter => _access == 1;
+  bool get isSetter => _access == 2;
+}

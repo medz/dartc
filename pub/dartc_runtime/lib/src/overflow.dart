@@ -27,6 +27,11 @@ typedef SignalHost = ({
   List<int> signals,
   int address,
   int stackPointer,
+  int counter,
+  int isolate,
+
+  /// How much of the stack a call takes for the place where it returns.
+  int returnBytes,
 });
 
 SignalHost signalHost({required bool linux, required bool arm64}) => linux
@@ -36,6 +41,9 @@ SignalHost signalHost({required bool linux, required bool arm64}) => linux
         signals: const [11],
         address: 16,
         stackPointer: arm64 ? 432 : 160,
+        counter: arm64 ? 440 : 168,
+        isolate: arm64 ? 408 : 96,
+        returnBytes: arm64 ? 0 : 8,
       )
     : (
         linux: false,
@@ -43,7 +51,11 @@ SignalHost signalHost({required bool linux, required bool arm64}) => linux
         // A page without access is a bus error on Darwin.
         signals: const [10, 11],
         address: 24,
-        stackPointer: 264,
+        // After __darwin_*_exception_state64.
+        stackPointer: arm64 ? 264 : 72,
+        counter: arm64 ? 272 : 144,
+        isolate: arm64 ? 240 : 136,
+        returnBytes: arm64 ? 0 : 8,
       );
 
 /// Arities of the calls of [stackServices].
@@ -59,7 +71,8 @@ Map<Declaration, int> stackCalls(SignalHost host) => {
 List<LirFunction> stackServices(
   SignalHost host, {
   required String Function(Declaration) symbol,
-}) => [_watchStack(host, symbol), _onFault(host)];
+  IsolateLayout? isolates,
+}) => [_watchStack(host, symbol), _onFault(host, isolates, symbol)];
 
 /// Answers signal [number] with [handler], which is zero for the default.
 void _setAction(
@@ -104,7 +117,14 @@ LirFunction _watchStack(SignalHost host, String Function(Declaration) symbol) {
 /// Frames touch their pages in order, so an exhausted stack faults close to
 /// the stack pointer. Any other fault returns to its instruction, which then
 /// meets the default action.
-LirFunction _onFault(SignalHost host) {
+///
+/// In a program with [isolates] only the first one takes the process with it.
+/// Any other goes on at the start of its stack with the code that ends it.
+LirFunction _onFault(
+  SignalHost host,
+  IsolateLayout? isolates,
+  String Function(Declaration) symbol,
+) {
   final f = WordBuilder(stackExhausted), b = f.block(3);
   final report = f.block(), other = f.block();
   final [number, info, context] = b.parameters;
@@ -128,12 +148,35 @@ LirFunction _onFault(SignalHost host) {
       [report.number(_errors), data, length],
     );
   }
-  final status = report.number(1);
-  report.call(
-    host.linux ? _exitGroup : const (library: 'libc', name: '_exit'),
-    [status],
-  );
-  report.end = Return(status);
+  var exit = report;
+  if (isolates != null) {
+    final block = report.add(
+      AndI64(report.add(FrameAddress()), report.number(-isolates.bytes)),
+    );
+    final leave = f.block();
+    exit = f.block();
+    report.end = Branch(
+      report.read(block, _mailbox),
+      leave.edge(),
+      exit.edge(),
+    );
+    // As after a call, for a stack that is aligned before each.
+    final top = leave.offset(leave.read(block, _base), host.returnBytes - 80);
+    leave
+      ..write(registers, host.stackPointer, top)
+      ..write(registers, host.isolate, block)
+      ..write(
+        registers,
+        host.counter,
+        leave.add(DataAddress(symbol(_isolateExhausted))),
+      )
+      ..end = Return(block);
+  }
+  final status = exit.number(1);
+  exit.call(host.linux ? _exitGroup : const (library: 'libc', name: '_exit'), [
+    status,
+  ]);
+  exit.end = Return(status);
   final signal = other.add(ZeroExtendI32(number));
   _setAction(other, host, signal, other.number(0));
   other.end = Return(signal);

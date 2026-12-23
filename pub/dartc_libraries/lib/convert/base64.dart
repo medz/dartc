@@ -187,6 +187,7 @@ final class _Base64EncoderSink(
   @override
   void close() {
     if (_kept.isNotEmpty) _sink.add(_encoder.convert(_kept));
+    _kept = const [];
     _sink.close();
   }
 }

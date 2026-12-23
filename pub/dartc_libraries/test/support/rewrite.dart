@@ -156,9 +156,16 @@ final class _Rewriter(
     _replace(node.uri.offset, node.uri.end, "'${_uriOf(uri)}'");
   }
 
+  /// The function of the VM stands for one that the compiler builds: it has no
+  /// body, or one that is only a call of itself.
   @override
   void visitFunctionDeclaration(FunctionDeclaration node) {
-    if (node.externalKeyword == null) {
+    final isBuilt = switch (node.functionExpression.body) {
+      ExpressionFunctionBody(expression: MethodInvocation(:final methodName)) =>
+        methodName.element == node.declaredFragment!.element,
+      _ => false,
+    };
+    if (node.externalKeyword == null && !isBuilt) {
       super.visitFunctionDeclaration(node);
     } else {
       _replace(node.offset, node.end, '');
@@ -258,7 +265,8 @@ final class _Rewriter(
     final mode = _modeOf(node.element);
     final parent = node.parent;
     final names = switch (parent) {
-      ExtendsClause() || ImplementsClause() || WithClause() => true,
+      ExtendsClause() => mode != _Mode.extension,
+      ImplementsClause() || WithClause() => true,
       MixinOnClause() || ClassTypeAlias() => true,
       ConstructorName(:final element?) =>
         mode != _Mode.extension || _isWritten(element),

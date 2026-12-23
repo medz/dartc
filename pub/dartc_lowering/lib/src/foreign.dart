@@ -13,50 +13,13 @@ AccessWidth _width(int bytes) => switch (bytes) {
 };
 
 extension on _Lowering {
-  /// At most n earlier areas can be in use. With one live address, either
-  /// the first slot or its neighbour is free. For more, give each slot a
-  /// private mark after its data. This keeps both code and space linear.
-  WordOp _cells(int count, List<ValueId> live) {
-    final bytes = count == 0 ? 8 : 8 * count;
-    if (live.isEmpty) return StackSpace(bytes);
-    if (live.length == 1) {
-      final first = _add(StackSpace(2 * bytes));
-      final held = _add(EqualI64(live.single, first));
-      return SelectI64(held, _offset(first, bytes), first);
-    }
-    final stride = bytes + 8;
-    final base = _add(StackSpace(stride * (live.length + 1)));
-    final last = _number(stride * live.length);
-    final spare = _add(AddI64(base, last));
-    final zero = _number(0), one = _number(1);
-    for (var i = 0; i < live.length; ++i) {
-      _add(StoreWord(base, zero, .word, i * stride + bytes));
-    }
-    // A phi may carry a pointer from a different site. Only addresses of
-    // our own slots lie inside this range. Direct other marks to the spare
-    // slot, whose mark is never read.
-    for (final old in live) {
-      final inside = _add(UnsignedLessI64(_add(SubI64(old, base)), last));
-      final slot = _add(SelectI64(inside, old, spare));
-      _add(StoreWord(slot, one, .word, bytes));
-    }
-    // If all the first n slots are marked, none can also hold the spare.
-    var free = spare;
-    for (var i = live.length - 1; i > 0; --i) {
-      final used = _add(LoadWord(base, .word, i * stride + bytes));
-      free = _add(SelectI64(used, free, _offset(base, i * stride)));
-    }
-    return SelectI64(_add(LoadWord(base, .word, bytes)), free, base);
-  }
-
-  /// Compare the still-live owner before any
-  /// context read. Darwin leaves comparison of unequal handles to POSIX.
+  /// Darwin leaves the comparison of unequal handles to POSIX.
   Null _checkOwner() {
     final stop = _label(), enter = _label();
     final thread = _add(callbackThread.identity);
-    final owner = _add(LoadWord(_add(DataAddress(callbackState)), .word));
+    final owner = _add(LoadWord(_add(DataAddress(callbackOwner)), .word));
     var same = _add(EqualI64(thread, owner));
-    if (!callbackThread.linux) {
+    if (!callbackThread.isWord) {
       final compare = _label();
       _split(Branch(same, Edge(enter), Edge(compare)), compare, const []);
       final check = _add(CallDirect(sameThread, [thread, owner]));
@@ -66,14 +29,10 @@ extension on _Lowering {
       Branch(same, Edge(enter), Edge(stop)),
       stop,
       const [],
-      cold: !callbackThread.linux,
+      cold: !callbackThread.isWord,
     );
-    _split(
-      Return(_add(CallDirect(abortProcess, []))),
-      enter,
-      const [],
-      cold: true,
-    );
+    _add(CallDirect(abortProcess, []));
+    _split(Jump(Edge(stop)), enter, const [], cold: true);
     return null;
   }
 
@@ -138,8 +97,6 @@ extension on _Lowering {
         } else {
           _definitions.add((id, _fromC(lane(), type)));
         }
-      } else if (p.stride == 8 && _independent(id)) {
-        _lanes[id] = [for (final _ in p.banks) lane()];
       } else {
         _definitions.add((id, StackSpace(type.bytes)));
         for (var n = 0; n < p.banks.length; n++) {
@@ -148,32 +105,8 @@ extension on _Lowering {
       }
     }
     if (abi.result.indirect) _resultArea = lane();
+    if (abi.context) params.add(function.parameters.last);
     _segmentParameters = params;
-  }
-
-  /// A private parameter needs no address when every access reads or
-  /// replaces a complete register. Overlapping views and joins use memory.
-  bool _independent(ValueId id) {
-    final block = function.blocks.singleOrNull;
-    if (block == null || block.end is! Return) return false;
-    if (block.end.inputs.contains(id) && entry!.prototype!.result.indirect) {
-      return false;
-    }
-    for (final (_, op) in block.definitions) {
-      if (!op.inputs.contains(id)) continue;
-      switch (op) {
-        case ForeignRead(:final base, :final offset, :final storage) ||
-                ForeignWrite(:final base, :final offset, :final storage)
-            when base == id &&
-                offset % 8 == 0 &&
-                storage.bytes == 8 &&
-                storage.format != .aggregate:
-          break;
-        default:
-          return false;
-      }
-    }
-    return true;
   }
 
   Return _send(ForeignValue result, Return end) {
@@ -184,7 +117,7 @@ extension on _Lowering {
       _copyNative(_resultArea!, 0, end.value, type.bytes);
       return Return(_resultArea!);
     }
-    final values = _lanes[end.value] ?? _parts(end.value, result);
+    final values = _parts(end.value, result);
     return Return(values.first, values.sublist(1));
   }
 
@@ -212,13 +145,12 @@ extension on _Lowering {
   }
 
   void _copyNative(ValueId dest, int at, ValueId source, int bytes) {
-    var n = 0;
-    for (final width in AccessWidth.values.reversed) {
-      while (n + width.bytes <= bytes) {
-        final word = _add(LoadWord(source, width, n));
-        _add(StoreWord(dest, word, width, at + n));
-        n += width.bytes;
-      }
+    final parts = [
+      for (final (width, n) in _pieces(bytes))
+        (width, n, _add(LoadWord(source, width, n))),
+    ];
+    for (final (width, n, word) in parts) {
+      _add(StoreWord(dest, word, width, at + n));
     }
   }
 
@@ -244,36 +176,19 @@ extension on _Lowering {
     return type.bytes < 4 ? _add(_fromC(word, type)) : word;
   }
 
-  DataAddress _stringAddress(String text, {bool cString = false}) =>
-      DataAddress(literal!((text: text, cString: cString)));
+  DataAddress _stringAddress(String text) =>
+      DataAddress(literal!((text: text, cString: false)));
 
   WordOp? _foreign(ValueId id, ForeignOp op) {
     switch (op) {
       case ForeignSlot(:final symbol):
         return DataAddress(symbol);
-      case ForeignName(:final text):
-        return _stringAddress(text, cString: true);
       case ForeignRead(:final base, :final offset, :final storage):
-        if (_lanes[base] case final words?) return CopyI64(words[offset ~/ 8]);
         if (storage.format == .aggregate) return _view(base, offset);
         final load = LoadWord(base, _width(storage.bytes), offset);
         return storage.bytes == 8 || storage.format == .unsigned
             ? load
             : _fromC(_add(load), storage);
-      case ForeignWrite(
-        :final base,
-        :final offset,
-        :final storage,
-        :final source,
-      ):
-        if (_lanes[base] case final words?) {
-          words[offset ~/ 8] = source;
-          return null;
-        }
-        final value = storage.format == .floating
-            ? _toC(source, storage)
-            : source;
-        return StoreWord(base, value, _width(storage.bytes), offset);
       case ForeignCall():
         return _callForeign(id, op);
     }
@@ -315,7 +230,12 @@ extension on _Lowering {
       _definitions.add((id, StackSpace(result.storage.bytes)));
       if (result.indirect) args.add(id);
     }
-    final op = CallAddress(call.address, args, abi: abi.registers);
+    final op = CallAddress(
+      call.address,
+      args,
+      abi: abi.registers,
+      variadic: abi.variadic,
+    );
     if (aggregate) {
       final first = _add(op);
       final lanes = [

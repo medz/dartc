@@ -10,7 +10,7 @@ MirFunction _shareArms(MirFunction body) {
   for (final edge in body.blocks.expand((b) => b.end.edges)) {
     entries[edge.block] = (entries[edge.block] ?? 0) + 1;
   }
-  final byId = body.indexBlocks();
+  final byId = body.blockTable;
   final shared = <ValueId, ValueId>{};
   var next = body.valueLimit;
   bool private(Edge edge) => edge.arguments.isEmpty && entries[edge.block] == 1;
@@ -23,6 +23,7 @@ MirFunction _shareArms(MirFunction body) {
     for (final (i, (value, op)) in a.definitions.indexed) {
       if (i == b.definitions.length) break;
       final (other, same) = b.definitions[i];
+      if (a.catches(value) || b.catches(other)) break;
       if (!_sameEffect(op, same, (v) => shared[v] ?? v)) break;
       final kept = ValueId(next++);
       shared[value] = shared[other] = kept;
@@ -37,41 +38,19 @@ MirFunction _shareArms(MirFunction body) {
   if (shared.isEmpty) return body;
   ValueId use(ValueId v) => shared[v] ?? v;
   return body.withBlocks([
-    for (final BasicBlock(:id) in body.blocks)
-      if (byId[id] case final b?)
-        BasicBlock(
-          id,
-          b.parameters,
-          [for (final (v, op) in b.definitions) (v, op.withInputs(use))],
-          mapTransfer(b.end, use, (id) => id),
-          cold: b.cold,
-        ),
+    for (final BasicBlock(:id) in body.blocks) ?byId[id]?.reading(use),
   ]);
 }
 
 BasicBlock<MirOp> _withDefinitions(
   BasicBlock<MirOp> b,
   Iterable<(ValueId, MirOp)> definitions,
-) => BasicBlock(b.id, b.parameters, definitions, b.end, cold: b.cold);
+) => b.changed(definitions: definitions);
 
 /// Whether [b] does what [a] does, where [use] gives the value of [a] that
 /// stands for one of [b].
 bool _sameEffect(MirOp a, MirOp b, ValueId Function(ValueId) use) {
-  final alike = switch ((a, b)) {
-    (IntLiteral x, IntLiteral y) => x.value == y.value,
-    (NullLiteral(), NullLiteral()) || (IsNull(), IsNull()) => true,
-    (BinaryWord(), BinaryWord()) => a.runtimeType == b.runtimeType,
-    (NewInstance x, NewInstance y) =>
-      x.classTag == y.classTag &&
-          x.fields == y.fields &&
-          x.storage == y.storage,
-    (ReadField x, ReadField y) =>
-      x.field == y.field && x.reference == y.reference,
-    (WriteField x, WriteField y) =>
-      x.field == y.field && x.reference == y.reference,
-    _ => false,
-  };
-  if (!alike) return false;
+  if (a.form != b.form) return false;
   final left = a.inputs, right = b.inputs;
   return [for (final (i, v) in left.indexed) use(v) == use(right[i])]
       .every((same) => same);

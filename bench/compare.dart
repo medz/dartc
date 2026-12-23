@@ -131,12 +131,13 @@ void _receipt(
 
 /// All the programs share the same arguments and output oracle. A second
 /// copy of C measures run-to-run noise in the same rotation. With a
-/// [refusal] there is no [program] to run beside the controls.
+/// [refusal] there is no [program] to run beside the controls. Notes on whole
+/// libraries have no [assembly].
 Map<String, double> compareReferences(
   String base,
   String program,
   String c,
-  String assembly,
+  String? assembly,
   String oracle, {
   List<String> arguments = const [],
   required List<String> options,
@@ -166,10 +167,15 @@ Map<String, double> compareReferences(
     final paths = [
       original.path,
       if (refusal == null) File(program).absolute.path,
-      File(assembly).absolute.path,
+      if (assembly != null) File(assembly).absolute.path,
       original.copySync('${scratch.path}/control').path,
     ];
-    final names = ['c', if (refusal == null) 'dartc', 'assembly', 'control'];
+    final names = [
+      'c',
+      if (refusal == null) 'dartc',
+      if (assembly != null) 'assembly',
+      'control',
+    ];
     final name = File(program).uri.pathSegments.last;
     final samples = _references(
       paths,
@@ -237,7 +243,7 @@ _Side _side(String name, String revision, _Bootstrap bootstrap) {
   final dartc = '$root/build/dartc-${bootstrap.key}';
   if (!File(dartc).existsSync()) {
     _run('dart', ['pub', 'get'], root);
-    _run('dart', ['run', 'patchwork', 'apply', 'analyzer'], root);
+    _run('dart', ['run', 'patchwork', 'apply'], root);
     final driver = bootstrap.executable;
     final watch = Stopwatch()..start();
     final built = _run(driver, [

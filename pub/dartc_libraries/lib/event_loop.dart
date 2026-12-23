@@ -119,9 +119,16 @@ void _sink(Alarm alarm) {
 }
 
 /// Waits for descriptors, processes, signals or other isolates.
+@pragma('vm:isolate-unsendable')
 abstract class EventSource() {
+  var _awaited = 0;
+
   /// Whether something can still happen, so that the program must wait.
-  bool get isActive;
+  bool get isActive => _awaited > 0;
+
+  /// Counts one more thing that the program waits for.
+  void begin() => _awaited++;
+  void end() => _awaited--;
 
   /// Handles what is ready. Waits until something is, but no longer than
   /// [nanoseconds] if it is not negative.
@@ -146,17 +153,30 @@ void _noticeCollections() {
   handle();
 }
 
-/// Runs until nothing is left to do.
-void runEventLoop() {
+/// Gets each error that nothing handled, and decides whether the isolate goes on
+/// after it. Null if the program ends with the first.
+bool Function(Object error, StackTrace trace)? onUncaughtError;
+
+/// What the program ends with once nothing is left to do. The last isolate to
+/// set it decides.
+int get exitStatus => loadInt64(sharedWord());
+set exitStatus(int status) => store64(sharedWord(), status);
+
+/// Runs until nothing is left to do, and gives [exitStatus].
+int runEventLoop() {
   runTasks();
-  while (_alarms.isNotEmpty || (eventSource?.isActive ?? false)) {
+  while (true) {
     _ring();
     _noticeCollections();
+    final source = eventSource;
     final wait = switch (_alarms.firstOrNull) {
       final alarm? => max(0, alarm._due - monotonicNanoseconds()),
-      null => -1,
+      null when source != null && source.isActive => -1,
+      null => null,
     };
-    if (eventSource case final source? when source.isActive) {
+    if (wait == null) return exitStatus;
+    if (source != null) {
+      // One that nothing here waits for can still bring commands.
       source.poll(wait);
       runTasks();
     } else if (wait > 0) {

@@ -29,7 +29,7 @@ void co19({required bool onlySsa}) {
     final name = tests[i];
     final path = '$co19Root/$name';
     final suite = name.substring(0, name.indexOf('/'));
-    final skip = _outOfScope(File(path).readAsStringSync());
+    final skip = _contrary[name] ?? _outOfScope(File(path).readAsStringSync());
     test(name, () async {
       // Release the analyzer's file graph at each top-level suite boundary.
       if (suite != area) {
@@ -49,14 +49,15 @@ void co19({required bool onlySsa}) {
       if (built.fallback case final problem?) {
         _report({'refused': _reason(problem)});
       }
-      if (_needsDartLauncher.contains(name)) {
+      if (_needsDartLauncher.contains(name) || _readsChildArgument(path)) {
         markTestSkipped(
           'needs the Dart CLI as Platform.resolvedExecutable because '
           'a standalone executable would start itself recursively',
         );
         return;
       }
-      await expectRuns(built.executable);
+      _placeResources(path, built.executable);
+      await expectRuns(built.executable, environment: _environment);
     }, skip: skip);
   }
 }
@@ -65,6 +66,8 @@ void co19({required bool onlySsa}) {
 /// or remove the script URI before passing the arguments to main. Otherwise
 /// the child follows the parent's branch and starts the same program again.
 const _needsDartLauncher = {
+  'Language/Libraries_and_Scripts/Scripts/top_level_main_t01.dart',
+  'Language/Libraries_and_Scripts/Scripts/top_level_main_t06.dart',
   'LibTest/io/Process/run_A01_t03.dart',
   'LibTest/io/Process/exitCode_A01_t01.dart',
   'LibTest/io/Process/kill_A01_t02.dart',
@@ -82,6 +85,63 @@ const _needsDartLauncher = {
   'LibTest/io/Stdout/nonBlocking_A01_t01.dart',
   'LibTest/io/stderr/stderr_A01_t01.dart',
 };
+
+/// Whether the test at [path] starts a child that reads its arguments, which
+/// begin with the script where a standalone executable starts itself.
+bool _readsChildArgument(String path) {
+  final source = File(path).readAsStringSync();
+  return RegExp(r'Platform\.script|\brun_main\b').hasMatch(source) &&
+      RegExp(r'lock_check_\d_lib|\barg(?:ument)?s\[0\]|\bin args\b')
+          .hasMatch(source);
+}
+
+/// Tests resolve the links of what they make in the temporary directory, whose
+/// own path has a link on macOS, and expect the path that they made.
+final _environment = {
+  'TMPDIR': Directory.systemTemp.resolveSymbolicLinksSync(),
+};
+
+/// Copies the files that the test at [path] looks for beside its script.
+void _placeResources(String path, String executable) {
+  for (final line in RegExp(
+    r'^// OtherResources=(.*)$',
+    multiLine: true,
+  ).allMatches(File(path).readAsStringSync())) {
+    for (final name in line[1]!.trim().split(RegExp(r'\s+'))) {
+      final target = File('${File(executable).parent.path}/$name');
+      target.parent.createSync(recursive: true);
+      File('${File(path).parent.path}/$name').copySync(target.path);
+    }
+  }
+}
+
+/// Tests that expect what a clause of the pinned specification or the comment
+/// on a declaration denies or leaves open.
+const _contrary = {
+  // conservativeJoin: a variable that a loop assigns is not definitely
+  // unassigned before its condition or body, nor so after the loop.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md
+  'TypeSystem/flow-analysis/reachability_for_A02_t03.dart': _loopAssigns,
+  'TypeSystem/flow-analysis/reachability_for_A03_t03.dart': _loopAssigns,
+  'TypeSystem/flow-analysis/reachability_for_in_A03_t01.dart': _loopAssigns,
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L2447-L2459
+  'Language/Functions/Formal_Parameters/Optional_Formals/syntax_t08.dart':
+      'refuses the colon before a default value, which means the same as =',
+  // promote: only a subtype of the current type promotes a variable.
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/resources/type-system/flow-analysis.md
+  'LanguageFeatures/Extension-types/exhaustiveness_cast_A03_t01.dart':
+      'expects a cast to an extension type to promote its representation type',
+  // https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/accepted/2.12/nnbd/feature-specification.md#L776-L778
+  'TypeSystem/upper-lower-bounds/up_A10_t01.dart':
+      'expects a variable without a type, set to a value of type Null, not to '
+      'be dynamic',
+  // Type.toString in src/sdk/std/lib/core/type.dart.
+  'LanguageFeatures/Patterns/type_inference_A05_t01.dart':
+      'expects a format of Type.toString, which has no guaranteed one',
+};
+
+const _loopAssigns =
+    'expects a variable that a loop assigns to be definitely unassigned';
 
 /// The libraries a test may import. The others are for the web or mirrors.
 const _libraries = {
@@ -106,12 +166,31 @@ String? _outOfScope(String source) {
     return 'needs an experiment that Dart 3.14 does not have';
   }
   if (RegExp(r'//#').hasMatch(source)) return 'is a multitest';
+  if (RegExp(r'triggerGc|TEST_\w+_LIB|Dart_Invoke').hasMatch(source)) {
+    return 'calls C functions that only the Dart SDK builds';
+  }
+  if (source.contains('spawnUri(') && !source.contains('Expect.fail(')) {
+    return 'runs a script that a compiled program does not hold';
+  }
+  if (source.contains('Isolate.immediate') &&
+      source.contains(RegExp(r'while\s*\(true\)'))) {
+    return 'interrupts an isolate, which a system may or may not have a way to';
+  }
   for (final library in RegExp(
     r'''import\s+['"]dart:(\w+)''',
   ).allMatches(source)) {
     if (!_libraries.contains(library[1])) {
       return 'imports dart:${library[1]}, which dartc leaves out';
     }
+  }
+  if (source.contains('// [web]') &&
+      source.contains('// [analyzer]') &&
+      !source.contains('// [cfe]')) {
+    return 'expects an error in JavaScript interop, which dartc leaves out';
+  }
+  if (source.contains(r'Unexpected event $event')) {
+    return 'takes the closed event for an error, which RawSocketEvent declares '
+        'for a RawSecureSocket too';
   }
   if (source.contains('// [cfe]') && !source.contains('// [analyzer]')) {
     return 'expects an error from the common front end only';
@@ -147,14 +226,15 @@ final _reference = RegExp(
 
 /// The 1-based lines that [source] marks as errors, or null if it marks none.
 /// An empty set accepts an error on any line. A static warning is not an
-/// error, so a program with one still runs.
+/// error, so a program with one still runs. What the common front end does not
+/// report anywhere in the file is a warning too.
 /// [Errors and warnings](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1319-L1324)
 Set<int>? _errorLines(String source) {
   if (source.contains('@compile-error')) return {};
   final marked = <int>{};
   var marks = 0;
   for (final (i, line) in source.split('\n').indexed) {
-    final text = line.trimLeft();
+    final text = line.replaceFirst(_indentation, '');
     if (!text.startsWith('//')) {
       marks = i + 1;
     } else if (_errorLine.firstMatch(text) case final match?) {
@@ -164,8 +244,11 @@ Set<int>? _errorLines(String source) {
       marked.add(marks);
     }
   }
-  return marked.isEmpty ? null : marked;
+  return marked.isEmpty || !source.contains('// [cfe]') ? null : marked;
 }
+
+/// Not what else Unicode takes as white space: a test may name it as an error.
+final _indentation = RegExp(r'^[ \t]+');
 
 /// Markers after this comment are for the line it names, where no comment can
 /// follow the line itself.

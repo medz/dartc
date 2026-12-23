@@ -1,0 +1,86 @@
+part of '../dartc_x86_64.dart';
+
+/// Sixteen bytes at a time, with the SSE2 that every processor has.
+extension on _Emitter {
+  /// The register that has the lanes [value].
+  int _readLanes(ValueId value, int scratch) {
+    final at = alloc.locations[value]!;
+    if (at.isRegister) return at.register - _xmm;
+    a.loadVector(scratch - _xmm, _twoSlots(at));
+    return scratch - _xmm;
+  }
+
+  /// Slots grow down, so the second one has the lower address.
+  Memory _twoSlots(Location at) => _place(_savedWords + at.slot! + 1);
+
+  /// Loads or stores lanes at [place].
+  void _lanesAt(ValueId id, WordOp op, Memory place) {
+    if (op is StoreLanes) {
+      a.storeVector(_readLanes(op.value, _floatTemp), place);
+      return;
+    }
+    final at = alloc.locations[id]!;
+    final d = (at.isRegister ? at.register : _floatTemp) - _xmm;
+    a.loadVector(d, place);
+    if (!at.isRegister) a.storeVector(d, _twoSlots(at));
+  }
+
+  void _makeLanes(ValueId id, WordOp op) {
+    final at = alloc.locations[id]!;
+    final d = (at.isRegister ? at.register : _floatTemp) - _xmm;
+    switch (op) {
+      case RepeatLane():
+        _repeat(d, op);
+      case BinaryLanes(:final operation, :final width, :final left):
+        // SSE2 overwrites its first operand.
+        var r = _readLanes(op.right, _floatRight);
+        final l = _readLanes(left, _floatTemp);
+        if (r == d && l != d) {
+          a.sse(.movapd, _floatRight - _xmm, r);
+          r = _floatRight - _xmm;
+        }
+        if (l != d) a.sse(.movapd, d, l);
+        a.sse(_laneOpcode(operation, width), d, r);
+      default:
+        throw StateError('No operation on lanes: $op');
+    }
+    if (!at.isRegister) a.storeVector(d, _twoSlots(at));
+  }
+
+  void _repeat(int d, RepeatLane op) {
+    if (alloc.constants[op.value] == 0) return a.sse(.pxor, d, d);
+    _into(d + _xmm, op.value);
+    if (op.width == .byte) a.sse(.punpcklbw, d, d);
+    if (op.width.bytes <= 2) a.sse(.punpcklwd, d, d);
+    if (op.width == .word) {
+      a.sse(.punpcklqdq, d, d);
+    } else {
+      a
+        ..sse(.pshufd, d, d)
+        .._byte(0);
+    }
+  }
+}
+
+Sse _laneOpcode(LaneArithmetic operation, AccessWidth width) =>
+    switch (operation) {
+      .add => switch (width) {
+        .byte => .paddb,
+        .half => .paddw,
+        .word32 => .paddd,
+        .word => .paddq,
+      },
+      .subtract => switch (width) {
+        .byte => .psubb,
+        .half => .psubw,
+        .word32 => .psubd,
+        .word => .psubq,
+      },
+      .and => .pand,
+      .or => .por,
+      .xor => .pxor,
+      .addDouble => .addpd,
+      .subtractDouble => .subpd,
+      .multiplyDouble => .mulpd,
+      .divideDouble => .divpd,
+    };

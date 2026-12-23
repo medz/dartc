@@ -6,6 +6,9 @@ abstract interface class Operation() {
   /// The values it reads, in order.
   List<ValueId> get inputs;
   Effects get effects;
+
+  /// The functions of the program that it names.
+  List<Declaration> get callees;
 }
 
 enum Result() {
@@ -71,4 +74,11 @@ final class const Effects({
 
   static const none = Effects();
   static const local = Effects(result: .frame);
+}
+
+/// Where a number that is not whole goes to become whole.
+enum Rounding() {
+  down,
+  up,
+  towardZero,
 }

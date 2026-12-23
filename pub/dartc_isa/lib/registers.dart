@@ -20,41 +20,48 @@ extension on RegisterAllocation {
     }
   }
 
-  // The linear interval includes other arms of a branch. Before spilling
-  // a word carried through a call, check the actual set of occupied blocks.
-  // _lastRead includes live-through blocks, even on a back edge.
-  Map<ValueId, List<BlockId>> _blocksAcrossCalls() {
-    final blocks = <ValueId, List<BlockId>>{
-      for (final value in _preserve) value: [_origin[value]!],
-    };
-    for (final MapEntry(key: block, value: reads) in _lastRead.entries) {
-      for (final value in reads.keys) {
-        if (_origin[value] != block) blocks[value]?.add(block);
-      }
+  /// Whether [a] and [b] are needed at one point. The definition of one is
+  /// then on every path to that of the other, which finds the first live.
+  bool _meet(ValueId a, ValueId b) => _finds(a, b) || _finds(b, a);
+
+  /// Whether [other] is needed in the block of [value] while [value] is.
+  bool _finds(ValueId value, ValueId other) {
+    final block = _origin[value.index];
+    final reads = _lastRead[BlockId(block)]!;
+    final end = reads[other];
+    if (_origin[other.index] != block) {
+      return end != null && _first[value.index] <= end;
     }
-    return blocks;
+    final start = max(_start[block], _first[value.index]);
+    final from = max(_start[block], _first[other.index]);
+    return start <= (end ?? from) && from <= (reads[value] ?? start);
   }
 
-  int? _shareRegister(
-    ValueId value,
-    List<int> pool,
-    List<int> fixed,
-    List<ValueId> active,
-  ) {
-    final blocks = _acrossBlocks[value]!;
-    final busy = {...fixed};
-    for (final other in active) {
-      final at = locations[other]!;
-      if (!at.isRegister || !pool.contains(at.register)) continue;
-      // A definition can clobber a register even without a subsequent read.
-      if (blocks.any(
-        (b) => _origin[other] == b || _lastRead[b]!.containsKey(other),
-      )) {
-        busy.add(at.register);
-      }
-    }
-    return _registerFor(value, pool, busy);
+  /// The registers that [value] can have.
+  List<int> _poolOf(ValueId value) => switch ((
+    crosses: _preserve.contains(value),
+    floating: doubles.contains(value),
+  )) {
+    (crosses: true, floating: true) => registers.preservedDoubles,
+    (crosses: true, floating: false) => registers.preserved,
+    (crosses: false, floating: true) => registers.doubles,
+    (crosses: false, floating: false) => registers.words,
+  };
+
+  /// The registers of a division that [value] outlives.
+  List<int> _divided(ValueId value) {
+    final start = _first[value.index], end = _last[value.index];
+    return _divides.any((at) => start <= at && at <= end)
+        ? [registers.division!.quotient, registers.division!.remainder]
+        : const [];
   }
+
+  /// The registers that [value] cannot have while [others] are kept.
+  Set<int> _busy(ValueId value, List<ValueId> others) => {
+    ..._divided(value),
+    for (final other in others)
+      if (locations[other]! case final at when at.isRegister) at.register,
+  };
 
   /// Prefer an ABI argument or result, then an assigned neighbour on an
   /// edge. Either choice saves a move only if the register is available.
@@ -126,8 +133,15 @@ final class ManagedFrame(
     for (final (i, reg) in _bank.indexed) i: ?saved[reg],
   };
 
-  void safepoint(int pc, [List<Location> live = const []]) {
-    List<int>? slots, registers;
+  /// Records where the frame has roots at the return address [pc]: in the
+  /// places of [live] values and [storage] below the frame record.
+  void safepoint(
+    int pc, [
+    List<Location> live = const [],
+    Iterable<int> storage = const [],
+  ]) {
+    var slots = storage.isEmpty ? null : storage.toList();
+    List<int>? registers;
     for (final at in live) {
       if (at.isRegister) {
         final index = _bank.indexOf(at.register);
@@ -157,54 +171,130 @@ final class RegisterFile({
   required final List<int> doubles,
   required final List<int> preserved,
   required final List<int> preservedDoubles,
+
+  /// The registers that a frame can save, in the order of their words from
+  /// the frame record down or up. One of two words is there twice.
+  required final List<int> bank,
   required final List<int> wordArguments,
   required final List<int> floatingArguments,
 
   /// Receives the address of an indirect result.
   required final int resultArea,
+
+  /// Receives what a trampoline adds to the arguments of C.
+  required final int context,
   required final List<int> wordResults,
   required final List<int> floatingResults,
 
-  /// Input and clobber registers of an integer division.
+  /// What a call takes of the outgoing area for the callee's own use, if each
+  /// argument has a place by its position, whichever bank it is in.
+  final int? homeWords,
+
+  /// Input and clobber registers of an integer division. A product of two
+  /// words has its lower and upper word there.
   final ({int quotient, int remainder})? division,
 
   /// Addition and multiplication can read one source directly from memory.
   final bool memoryArithmetic = false,
 
-  /// A scalar floating-point operation overwrites its left operand.
-  final bool destructiveFloat = false,
+  /// Most operations write their result over an operand.
+  final bool overwrites = false,
 }) {
+  /// The registers left to a function that may change [count] of them.
+  RegisterFile first(int count) => RegisterFile(
+    words: words.sublist(0, count),
+    doubles: const [],
+    preserved: const [],
+    preservedDoubles: const [],
+    bank: const [],
+    wordArguments: wordArguments,
+    floatingArguments: const [],
+    resultArea: resultArea,
+    context: context,
+    wordResults: wordResults,
+    floatingResults: const [],
+    memoryArithmetic: memoryArithmetic,
+    homeWords: homeWords,
+  );
+
+  bool preserves(int register) =>
+      preserved.contains(register) || preservedDoubles.contains(register);
+
+  /// Whether a call with [signature] leaves [register] as it was.
+  bool keeps(int register, CallSignature signature) =>
+      preserves(register) ||
+      switch (signature.changes) {
+        final count? => !words.take(count).contains(register),
+        null => false,
+      };
+
+  /// The operands of [op] in whose register its result takes no move.
+  List<ValueId> overwritten(WordOp op) => switch (op) {
+    CopyI64(:final value) => [value],
+    _ when !overwrites => const [],
+    BinaryF64(:final left) ||
+    SubI64(:final left) ||
+    ShiftLeftI64(:final left) ||
+    ShiftRightByI64(:final left) => [left],
+    ShiftRightI64(:final value) || RotateRightI64(:final value) => [value],
+    AndI64(:final left, :final right) ||
+    OrI64(:final left, :final right) ||
+    XorI64(:final left, :final right) ||
+    MulI64(:final left, :final right) => [left, right],
+    _ => const [],
+  };
+
   ValueId? _partner(WordOp op) => switch (op) {
     CopyI64(:final value) => value,
-    BinaryF64(:final left) when destructiveFloat => left,
+    BinaryF64(:final left) when overwrites => left,
     _ => null,
   };
 
-  /// Where a caller puts [count] arguments. The last one is the address of an
-  /// indirect result.
+  /// Where a caller puts [count] arguments. The last ones are the address of
+  /// an indirect result and the context.
   List<Location> arguments(int count, CallSignature signature) => [
-    ..._places(
-      [
-        for (var i = 0; i < count - (signature.indirectResult ? 1 : 0); i++)
-          signature.doubles.contains(i),
-      ],
-      signature.indirectResult
-          ? wordArguments.where((r) => r != resultArea)
-          : wordArguments,
-      floatingArguments,
-    ),
+    if (homeWords != null)
+      for (var i = 0; i < count - _hidden(signature); i++)
+        _positioned(
+          signature.indirectResult ? i + 1 : i,
+          floating: signature.doubles.contains(i),
+        )
+    else
+      ..._places(
+        [
+          for (var i = 0; i < count - _hidden(signature); i++)
+            signature.doubles.contains(i),
+        ],
+        signature.indirectResult
+            ? wordArguments.where((r) => r != resultArea)
+            : wordArguments,
+        floatingArguments,
+      ),
     if (signature.indirectResult) .inRegister(resultArea),
+    if (signature.context) .inRegister(context),
   ];
+
+  Location _positioned(int slot, {required bool floating}) {
+    final bank = floating ? floatingArguments : wordArguments;
+    return slot < bank.length ? .inRegister(bank[slot]) : .outgoing(slot);
+  }
+
+  static int _hidden(CallSignature signature) =>
+      (signature.indirectResult ? 1 : 0) + (signature.context ? 1 : 0);
 
   /// Where a caller finds the results.
   List<Location> results(CallSignature signature) =>
-      signature.resultBanks.isEmpty
+      signature.resultLanes.isEmpty
       ? [
           .inRegister(
             (signature.returnsDouble ? floatingResults : wordResults).first,
           ),
         ]
-      : _places(signature.resultBanks, wordResults, floatingResults);
+      : _places(
+          [for (final lane in signature.resultLanes) lane == .floating],
+          wordResults,
+          floatingResults,
+        );
 
   /// Consumes each bank in order, then words of the outgoing area.
   static List<Location> _places(

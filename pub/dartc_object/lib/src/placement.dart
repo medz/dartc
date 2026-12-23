@@ -177,3 +177,52 @@ _Plan _arrange(
   fillers.forEach(put);
   return (steps: steps, padding: padding);
 }
+
+/// The boundary that x64 compilers align functions to.
+const x64Block = 16;
+
+/// Orders whole, independently callable x64 functions before they get PCs. A
+/// neighbor of a different size can fill a partial block exactly. The end of
+/// the pair stays at the same address in either order.
+void packX64Functions(List<Fragment> functions) {
+  var offset = 0;
+  for (var i = 0; i + 1 < functions.length; i++) {
+    final first = functions[i], second = functions[i + 1];
+    final size = first.code.length;
+    final remaining = -offset % x64Block;
+    if (remaining != 0 &&
+        second.code.length == remaining &&
+        size != remaining &&
+        size > 0 &&
+        size <= x64Block) {
+      functions[i] = second;
+      functions[i + 1] = first;
+    }
+    offset += functions[i].code.length;
+  }
+}
+
+/// Favors short ARM64 entries within a 32-byte fetch block. A longer body can
+/// trade places if both lengths have the same remainder. Intervening functions
+/// move by whole blocks for any section address. The split is an estimate
+/// relative to the start of text. Requiring the C linker to align that start
+/// can add padding to the final program.
+void packArm64Functions(List<Fragment> functions) {
+  const block = 32;
+  final split = <int, int>{};
+  var offset = 0;
+  for (final (i, f) in functions.indexed) {
+    final bytes = f.code.length;
+    final part = bytes % block;
+    if (offset % block + part > block) {
+      if (bytes < block) split.putIfAbsent(bytes, () => i);
+    } else if (bytes > block) {
+      final earlier = split.remove(part);
+      if (earlier != null) {
+        functions[i] = functions[earlier];
+        functions[earlier] = f;
+      }
+    }
+    offset += bytes;
+  }
+}

@@ -12,7 +12,7 @@ void main() {
         TextSection(Uint8List(4), const {'f': 0}, const []),
         alignment: 4,
       );
-      final library = linkElfLibrary(code, machine, name: 'libf.so');
+      final library = linkElfLibrary(code, machine, .glibc, name: 'libf.so');
       expect(_dynamic(library).libraries, isEmpty);
     });
 
@@ -36,7 +36,12 @@ void main() {
         main: 'main',
         namesFunctions: false,
       );
-      final library = linkElfLibrary(code, machine, name: 'libasset.so');
+      final library = linkElfLibrary(
+        code,
+        machine,
+        .glibc,
+        name: 'libasset.so',
+      );
       final program = _dynamic(command.bytes), image = _dynamic(library);
       expect(program.libraries, ['libc.so.6']);
       expect(image.libraries, ['libc.so.6']);

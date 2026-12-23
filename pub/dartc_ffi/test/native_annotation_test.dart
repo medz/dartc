@@ -19,9 +19,8 @@ void main() {
   setUp(() => work = Directory.systemTemp.createTempSync('dartc-ffi-'));
   tearDown(() => work.deleteSync(recursive: true));
 
-  Future<Map<String, ({String symbol, String asset})?>> annotations(
-    String text,
-  ) async {
+  Future<Map<String, ({String symbol, String asset, bool isLeaf})?>>
+  annotations(String text) async {
     final path = '${work.path}/natives.dart';
     File(path).writeAsStringSync(text);
     final library = await _resolve(path);
@@ -58,7 +57,7 @@ import 'dart:ffi';
 @Native<Void Function()>()
 external void plain();
 
-@Native<Void Function()>(assetId: 'own', symbol: 'c_named')
+@Native<Void Function()>(assetId: 'own', symbol: 'c_named', isLeaf: true)
 external void named();
 
 void notNative() {}
@@ -67,8 +66,8 @@ void notNative() {}
   test('the asset ID is the library URI by default', () async {
     final uri = Uri.file('${work.path}/natives.dart').toString();
     expect(await annotations(natives), {
-      'plain': (symbol: 'plain', asset: uri),
-      'named': (symbol: 'c_named', asset: 'own'),
+      'plain': (symbol: 'plain', asset: uri, isLeaf: false),
+      'named': (symbol: 'c_named', asset: 'own', isLeaf: true),
       'notNative': null,
     });
   });
@@ -77,8 +76,8 @@ void notNative() {}
     expect(
       await annotations("@DefaultAsset('package:a/a')\nlibrary;\n$natives"),
       {
-        'plain': (symbol: 'plain', asset: 'package:a/a'),
-        'named': (symbol: 'c_named', asset: 'own'),
+        'plain': (symbol: 'plain', asset: 'package:a/a', isLeaf: false),
+        'named': (symbol: 'c_named', asset: 'own', isLeaf: true),
         'notNative': null,
       },
     );

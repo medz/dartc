@@ -1,16 +1,64 @@
 /// SSA control flow shared by Dart MIR and native LIR.
 library;
 
+import 'dart:typed_data';
+
+part 'src/c_values.dart';
+part 'src/dominators.dart';
+part 'src/heap_services.dart';
 part 'src/operation.dart';
+part 'src/tables.dart';
+part 'src/throws.dart';
 
 /// A top-level function, by its library and name.
 typedef Declaration = ({String library, String name});
 
 /// Identifies a definition or parameter within a function.
-extension type const ValueId(int index) {}
+extension type const ValueId(int index) implements Object {}
 
 /// Identifies a control-flow destination within a function.
-extension type const BlockId(int index) {}
+extension type const BlockId(int index) implements Object {}
+
+/// How a product that the libraries add to a term is rounded. The operators of
+/// double round each step.
+enum ProductMode() {
+  /// term + left * right. An approximation polynomial may permit
+  /// either a fused operation or the two separately rounded operations.
+  accumulate,
+
+  /// left * right - term, where term is the rounded product. The
+  /// factors are reduced so that their split products stay in range.
+  residual,
+}
+
+/// Scalar binary64 arithmetic. Each operation rounds separately, including
+/// a product whose result is added to another value.
+enum FloatArithmetic() {
+  add,
+  subtract,
+  multiply,
+  divide,
+}
+
+/// What a word is to the register allocator and the collector.
+enum Lane() {
+  /// Bits that only the operations on them interpret.
+  word,
+
+  /// The bits of a double.
+  floating,
+
+  /// An object, or zero.
+  pointer,
+
+  /// Any value in one word, which can be an object.
+  general,
+
+  /// An address that keeps nothing alive.
+  address;
+
+  bool get traced => this == pointer || this == general;
+}
 
 /// Logical register classes for a call. Dart signatures also describe
 /// records and managed roots. A C prototype supplies the result lanes
@@ -19,44 +67,152 @@ extension type const BlockId(int index) {}
 final class const CallSignature({
   final Set<int> doubles = const {},
   final bool returnsDouble = false,
-  final Map<int, int> recordParameters = const {},
-  final int recordResult = 0,
   final Set<int> references = const {},
   final bool returnsReference = false,
   final bool indirectResult = false,
-  final List<bool> resultBanks = const [],
+
+  /// Whether the last argument is one that C does not know of. It comes in a
+  /// register that takes no other.
+  final bool context = false,
+  final List<Lane> resultLanes = const [],
+
+  /// How many registers the callee may change, in the order in which the ISA
+  /// hands them out, or null for those of the C convention.
+  final int? changes,
 }) {
-  bool get carriesRecords => recordResult != 0 || recordParameters.isNotEmpty;
+  /// The call that passes [parameters] and returns [results]. What it returns
+  /// in [returnsDouble] and [returnsReference] is the first of several.
+  new lanes(List<Lane> parameters, List<Lane> results)
+    : this(
+        doubles: {
+          for (final (i, lane) in parameters.indexed)
+            if (lane == .floating) i,
+        },
+        references: {
+          for (final (i, lane) in parameters.indexed)
+            if (lane.traced) i,
+        },
+        returnsDouble: results.firstOrNull == .floating,
+        returnsReference: results.firstOrNull?.traced ?? false,
+        resultLanes: results.length == 1 ? const [] : results,
+      );
+
+  @override
+  int get hashCode => Object.hash(
+    doubles.length,
+    returnsDouble,
+    references.length,
+    returnsReference,
+    indirectResult,
+    context,
+    resultLanes.length,
+    changes,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CallSignature &&
+          returnsDouble == other.returnsDouble &&
+          returnsReference == other.returnsReference &&
+          indirectResult == other.indirectResult &&
+          context == other.context &&
+          changes == other.changes &&
+          doubles.length == other.doubles.length &&
+          doubles.containsAll(other.doubles) &&
+          references.length == other.references.length &&
+          references.containsAll(other.references) &&
+          resultLanes.length == other.resultLanes.length &&
+          resultLanes.indexed.every((l) => l.$2 == other.resultLanes[l.$1]);
+
+  /// Whether the call returns a record or a C aggregate, lane by lane.
+  bool get returnsLanes => resultLanes.isNotEmpty;
 }
 
 /// Value numbers are local to one function. Each parameter and definition
 /// defines one number. Edges supply the parameters of their destination.
-final class FunctionBody<O>(
+final class FunctionBody<O extends Operation>(
   final Declaration declaration,
   Iterable<BasicBlock<O>> blocks, {
   final CallSignature signature = const CallSignature(),
 }) {
   final List<BasicBlock<O>> blocks = .unmodifiable(blocks);
 
-  FunctionBody<O> withBlocks(Iterable<BasicBlock<O>> blocks) =>
-      FunctionBody(declaration, blocks, signature: signature);
+  /// This function with [blocks], or this one itself if they are its own.
+  FunctionBody<O> withBlocks(Iterable<BasicBlock<O>> blocks) {
+    if (identical(blocks, this.blocks)) return this;
+    final next = FunctionBody(declaration, blocks, signature: signature);
+    if (next.blocks.length != this.blocks.length) return next;
+    for (var i = 0; i < next.blocks.length; i++) {
+      if (!identical(next.blocks[i], this.blocks[i])) return next;
+    }
+    return this;
+  }
 
   /// The parameters of the function, which are those of its first block.
   List<ValueId> get parameters => blocks.first.parameters;
 
-  /// Fresh indices in definition order. A rewrite can replace entries
-  /// without affecting the body or a concurrent analysis.
-  Map<BlockId, BasicBlock<O>> indexBlocks() => {
-    for (final b in blocks) b.id: b,
+  /// The declarations this function calls or references.
+  late final Set<Declaration> callees = {
+    for (final block in blocks)
+      for (final (_, operation) in block.definitions) ...operation.callees,
   };
 
-  Map<ValueId, O> indexDefinitions() => {
-    for (final b in blocks)
-      for (final (id, op) in b.definitions) id: op,
-  };
+  late final Dominators<O> dominators = Dominators(blocks);
+
+  /// The blocks, what defines each value and the blocks with an edge to each
+  /// one, once for each edge.
+  late final BlockTable<BasicBlock<O>> blockTable = tableOf(blocks);
+  late final ValueTable<O> operations = _operations();
+  late final BlockTable<List<BasicBlock<O>>> incoming = _incoming();
+
+  /// The blocks that read each value.
+  late final Map<ValueId, Set<BlockId>> readers = _readers();
+
+  Map<ValueId, Set<BlockId>> _readers() {
+    final readers = <ValueId, Set<BlockId>>{};
+    for (final b in blocks) {
+      void read(ValueId v) => (readers[v] ??= {}).add(b.id);
+      for (final (_, op) in b.definitions) {
+        op.inputs.forEach(read);
+      }
+      b.end.inputs.forEach(read);
+    }
+    return readers;
+  }
+
+  ValueTable<O> _operations() {
+    final table = ValueTable<O>(valueLimit);
+    for (final b in blocks) {
+      for (final (id, op) in b.definitions) {
+        table[id] = op;
+      }
+    }
+    return table;
+  }
+
+  BlockTable<List<BasicBlock<O>>> _incoming() {
+    final counts = Int32List(blockLimit);
+    for (final b in blocks) {
+      for (final edge in b.end.edges) {
+        counts[edge.block.index]++;
+      }
+    }
+    final table = BlockTable<List<BasicBlock<O>>>(blockLimit);
+    for (final b in blocks) {
+      for (final edge in b.end.edges) {
+        final left = --counts[edge.block.index];
+        final known = table[edge.block] ??= List.filled(left + 1, b);
+        known[known.length - 1 - left] = b;
+      }
+    }
+    return table;
+  }
 
   /// First block number available to a transformation.
-  int get blockLimit {
+  late final int blockLimit = _blockLimit();
+
+  int _blockLimit() {
     var limit = 0;
     for (final b in blocks) {
       if (b.id.index >= limit) limit = b.id.index + 1;
@@ -83,15 +239,57 @@ final class FunctionBody<O>(
 
 /// A [cold] block is rarely run: it keeps its place for analyses, and code
 /// for it comes after the rest of the function.
-final class BasicBlock<O>(
+final class BasicBlock<O>._(
   final BlockId id,
-  Iterable<ValueId> parameters,
-  Iterable<(ValueId, O)> definitions,
-  final Transfer end, {
-  final bool cold = false,
-}) {
-  final List<ValueId> parameters = .unmodifiable(parameters);
-  final List<(ValueId, O)> definitions = .unmodifiable(definitions);
+  final List<ValueId> parameters,
+  final List<(ValueId, O)> definitions,
+  final Transfer end,
+  final bool cold,
+) {
+  new(
+    BlockId id,
+    Iterable<ValueId> parameters,
+    Iterable<(ValueId, O)> definitions,
+    Transfer end, {
+    bool cold = false,
+  }) : this._(
+         id,
+         .unmodifiable(parameters),
+         .unmodifiable(definitions),
+         end,
+         cold,
+       );
+
+  /// This block with what is given in place of its own.
+  BasicBlock<O> changed({
+    Iterable<ValueId>? parameters,
+    Iterable<(ValueId, O)>? definitions,
+    Transfer? end,
+    bool? cold,
+  }) => ._(
+    id,
+    parameters == null ? this.parameters : .unmodifiable(parameters),
+    definitions == null ? this.definitions : .unmodifiable(definitions),
+    end ?? this.end,
+    cold ?? this.cold,
+  );
+
+  /// This block with what [map] gives for each operation, or this one itself
+  /// if they all stay.
+  BasicBlock<O> replacing(O Function(ValueId, O) map) {
+    List<(ValueId, O)>? replaced;
+    for (var i = 0; i < definitions.length; i++) {
+      final definition = definitions[i];
+      final (id, op) = definition;
+      final next = map(id, op);
+      if (!identical(next, op)) {
+        (replaced ??= definitions.sublist(0, i)).add((id, next));
+      } else {
+        replaced?.add(definition);
+      }
+    }
+    return replaced == null ? this : changed(definitions: replaced);
+  }
 
   /// Whether [id] is a call here whose exceptions go to a handler. Only the
   /// call itself can end the block, so no body can take its place.
@@ -149,13 +347,13 @@ final class Return(final ValueId value, [final List<ValueId> rest = const []])
 
 final class Jump(final Edge edge) extends Transfer {
   @override
-  List<Edge> get edges => [edge];
+  late final List<Edge> edges = [edge];
 }
 
 final class Branch(final ValueId condition, final Edge yes, final Edge no)
     extends Transfer {
   @override
-  List<Edge> get edges => [yes, no];
+  late final List<Edge> edges = [yes, no];
 }
 
 /// Ends a block after [call], its last definition. When that throws, control
@@ -164,33 +362,52 @@ final class Branch(final ValueId condition, final Edge yes, final Edge no)
 final class Catch(final ValueId call, final Edge next, final Edge handler)
     extends Transfer {
   @override
-  List<Edge> get edges => [next, handler];
+  late final List<Edge> edges = [next, handler];
 }
 
-/// Rewrites the values and block destinations of a control transfer.
+/// Rewrites the values and block destinations of a control transfer. What
+/// stays the same is not copied.
 Transfer mapTransfer(
   Transfer end,
-  ValueId Function(ValueId) value,
-  BlockId Function(BlockId) block,
-) {
-  Edge edge(Edge e) => Edge(block(e.block), e.arguments.map(value));
-  return switch (end) {
-    Return(value: final id, :final rest) => Return(
-      value(id),
-      rest.map(value).toList(),
-    ),
-    Jump(edge: final e) => Jump(edge(e)),
-    Branch(:final condition, :final yes, :final no) => Branch(
-      value(condition),
-      edge(yes),
-      edge(no),
-    ),
-    Catch(:final call, :final next, :final handler) => Catch(
-      value(call),
-      edge(next),
-      edge(handler),
-    ),
-  };
+  ValueId Function(ValueId) value, [
+  BlockId Function(BlockId)? block,
+]) {
+  Edge edge(Edge e) {
+    final arguments = e.arguments.map(value).toList();
+    final to = block?.call(e.block) ?? e.block;
+    return to == e.block && sameValues(arguments, e.arguments)
+        ? e
+        : Edge(to, arguments);
+  }
+
+  switch (end) {
+    case Return(value: final id, :final rest):
+      final result = value(id), more = rest.map(value).toList();
+      return result == id && sameValues(more, rest)
+          ? end
+          : Return(result, more);
+    case Jump(edge: final e):
+      final next = edge(e);
+      return identical(next, e) ? end : Jump(next);
+    case Branch(:final condition, :final yes, :final no):
+      final test = value(condition), a = edge(yes), b = edge(no);
+      return test == condition && identical(a, yes) && identical(b, no)
+          ? end
+          : Branch(test, a, b);
+    case Catch(:final call, :final next, :final handler):
+      final source = value(call), a = edge(next), b = edge(handler);
+      return source == call && identical(a, next) && identical(b, handler)
+          ? end
+          : Catch(source, a, b);
+  }
+}
+
+/// Whether two lists of one length hold the same values.
+bool sameValues(List<ValueId> a, List<ValueId> b) {
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
 
 /// A general value is one word that can hold any value a program passes
@@ -211,7 +428,8 @@ enum Scalar() {
 }
 
 /// The tags that classify a general value. `none` and `boolean` are never
-/// allocated. A String has one tag for each code unit width.
+/// allocated, and `boolean` follows `integer`. A String has one tag for each
+/// code unit width.
 typedef GeneralTags = ({
   int none,
   int integer,
@@ -221,58 +439,23 @@ typedef GeneralTags = ({
   int wide,
 });
 
-/// Pure numeric operations. The integer power takes a nonnegative exponent.
-/// All other inputs have already been converted to binary64 in source order.
-enum NumericFunction(final int arity) {
-  remainder(2),
-  modulo(2),
-  integerPower(2),
-  power(2),
-  sine(1),
-  cosine(1),
-  tangent(1),
-  arcTangent(1),
-  arcTangent2(2),
-  arcSine(1),
-  arcCosine(1),
-  exponential(1),
-  logarithm(1);
-
-  Declaration get declaration => (library: 'dartc:math', name: name);
-
-  CallSignature get signature => this == integerPower
-      ? const CallSignature()
-      : arity == 1
-      ? const CallSignature(doubles: {0}, returnsDouble: true)
-      : const CallSignature(doubles: {0, 1}, returnsDouble: true);
-}
-
 /// Each String service is a runtime function. Allocating ones can collect.
-const stringEquals = (library: 'dartc:runtime', name: 'stringEquals');
-const floatingString = (library: 'dartc:runtime', name: 'floatingString');
-const integerString = (library: 'dartc:runtime', name: 'integerString');
 const copyString = (library: 'dartc:runtime', name: 'copyString');
-const sliceString = (library: 'dartc:runtime', name: 'sliceString');
+const joinStrings = (library: 'dartc:runtime', name: 'joinStrings');
 const stringUtf8 = (library: 'dartc:runtime', name: 'stringUtf8');
 
 /// [stringUtf8] returns its argument when it is narrow ASCII, and otherwise a new UTF-8 copy with
 /// the same layout, so either has a UTF-8 view after its count word.
 const stringSignatures = {
-  stringEquals: CallSignature(references: {0, 1}),
-  integerString: CallSignature(returnsReference: true),
-  floatingString: CallSignature(returnsReference: true),
   copyString: CallSignature(references: {0, 2}),
-  sliceString: CallSignature(references: {0}, returnsReference: true),
+  joinStrings: CallSignature(returnsReference: true),
   stringUtf8: CallSignature(references: {0}, returnsReference: true),
 };
 
-/// The services that allocate a String.
-const allocatingStringServices = {
-  integerString,
-  floatingString,
-  stringUtf8,
-  sliceString,
-};
+/// The functions of `dart:core` that make the text of numbers. Every unit of
+/// it is narrow, and what only looks at it can have it in another form.
+const integerString = (library: 'dart:core', name: '_intText');
+const floatingString = (library: 'dart:core', name: '_doubleText');
 
 /// The candidates whose dependencies are all available, callees first.
 /// Each ready declaration removes its edges once. Unknown callees and
@@ -319,12 +502,12 @@ final class WeakFields {
       native = null;
   new attachment({
     required int target,
-    required int detach,
-    required int owner,
     required int callback,
     required int token,
     required int charge,
-  }) : slots = [target, detach, owner],
+    int? detach,
+    int? owner,
+  }) : slots = [target, ?detach, ?owner],
        native = (callback: callback, token: token, charge: charge);
 
   final List<int> slots;
@@ -333,216 +516,57 @@ final class WeakFields {
   bool get dartEvent => slots.length == 3 && native == null;
 }
 
-/// An Expando and its successors each hold one conditional property.
-const propertyEntry = (key: 0, value: 1, next: 2);
-const readProperty = (library: 'dartc:runtime', name: 'readProperty');
-const updateProperty = (library: 'dartc:runtime', name: 'updateProperty');
-const propertyRead = CallSignature(references: {0, 1}, returnsReference: true);
-const propertyUpdate = CallSignature(references: {0, 1, 2});
-
-/// Throws a general value to the nearest handler among the callers.
-const throwObject = (library: 'dartc:runtime', name: 'throwObject');
-
-/// Reports a general value that nothing catches and ends the program. The
-/// front end supplies its body.
-const uncaughtObject = (library: 'dartc:runtime', name: 'uncaughtObject');
-
 /// Write one UTF-8 string followed by a line feed in the root zone.
 const consoleLine = (library: 'dartc:runtime', name: 'consoleLine');
-const errorNumber = (library: 'dartc:runtime', name: 'errorNumber');
 const monotonicTime = (library: 'dartc:runtime', name: 'monotonicTime');
+const wallTime = (library: 'dartc:runtime', name: 'wallTime');
+
+/// Enters the kernel of Linux with a number and six arguments.
+const enterKernel = (library: 'linux', name: 'enter');
 const ticksPerSecond = 1000000000;
 
-/// A command borrows its zero-terminated argument bytes until it exits.
-const parseArgument = (library: 'dartc:runtime', name: 'parseArgument');
 const commandError = (library: 'dartc:runtime', name: 'commandError');
 
-/// The first field of either the owner or a registration is its successor.
-const eventOwner = (next: 0, callback: 1);
-const eventEntry = (next: 0, token: 1, target: 2, detach: 3, owner: 4);
-const detachEvents = (library: 'dartc:runtime', name: 'detachEvents');
-
-/// A native registration owns an untraced address and a charge. Neither
-/// the owner nor the key keeps the watched object alive.
-const resourceEntry = (
-  target: 0,
-  detach: 1,
-  owner: 2,
-  callback: 3,
-  token: 4,
-  charge: 5,
-);
-final resourceFields = WeakFields.attachment(
-  target: resourceEntry.target,
-  detach: resourceEntry.detach,
-  owner: resourceEntry.owner,
-  callback: resourceEntry.callback,
-  token: resourceEntry.token,
-  charge: resourceEntry.charge,
-);
-const registerResource = (library: 'dartc:runtime', name: 'retainRegistration');
-const settleResources = (library: 'dartc:runtime', name: 'settleResources');
-const accountExternal = (library: 'dartc:runtime', name: 'externalBytes');
 const nativeAllocate = (library: 'libc', name: 'malloc');
 const nativeFree = (library: 'libc', name: 'free');
+const makeThreadKey = (library: 'libc', name: 'pthread_key_create');
+const setThreadValue = (library: 'libc', name: 'pthread_setspecific');
+const threadValue = (library: 'libc', name: 'pthread_getspecific');
 
 const openLibrary = (library: 'libc', name: 'dlopen');
 const findSymbol = (library: 'libc', name: 'dlsym');
 const closeLibrary = (library: 'libc', name: 'dlclose');
 
-/// The C entry has no hidden Dart arguments. Its registration owns the
-/// environment until the last call can return.
-const openCallback = (library: 'dartc:runtime', name: 'openCallback');
-const closeListener = (library: 'dartc:runtime', name: 'closeListener');
-const closeCallback = (library: 'dartc:runtime', name: 'closeCallback');
-const callbackKeepsAlive = (
-  library: 'dartc:runtime',
-  name: 'callbackKeepsAlive',
-);
-const keepCallbackAlive = (library: 'dartc:runtime', name: 'keepCallbackAlive');
-const callbackStorage = (library: 'dartc:runtime', name: 'callbackStorage');
-const callbackContext = (library: 'dartc:runtime', name: 'callbackContext');
+/// Lets C call back on the current thread from now on, and on no other.
+const claimCallbacks = (library: 'dartc:runtime', name: 'claimCallbacks');
+
+/// Ends the process on any other thread.
 const checkCallbackThread = (
   library: 'dartc:runtime',
   name: 'checkCallbackThread',
 );
-const postCallback = (library: 'dartc:runtime', name: 'postCallback');
 
-/// Atomically increment a naturally aligned word and return the old value.
-const nextTicket = (library: 'dartc:atomic', name: 'nextTicket');
+/// The address of what the isolate has for itself, in a program that starts any.
+/// The register that holds it is only right while the program runs.
+const currentIsolate = (library: 'dartc', name: 'isolate');
 
-/// A C object at a byte offset. Its address is never a managed root.
-enum ForeignFormat() {
-  signed,
-  unsigned,
-  floating,
-  aggregate,
-  pointer,
-  none,
-}
+/// The address of a word that all isolates share. It starts with zero.
+const sharedWord = (library: 'dartc', name: 'shared');
 
-final class const ForeignStorage(final ForeignFormat format, final int bytes);
+/// The code of [trampolineCount] functions that C can call. Each has an
+/// address of its own for the arguments of C to go on with, whose place is
+/// [trampolineDistance] bytes after the first function. There are
+/// [trampolineDataBytes] for each, which start with the address to go to.
+const trampolines = (library: 'dartc:runtime', name: 'trampolines');
+const trampolineCount = 64;
+const trampolineBytes = 12;
+const trampolineDataBytes = 32;
 
-/// The caller and callee see the same projection of a resolved C prototype.
-/// Each bank is floating (true) or integer (false), in memory order.
-final class const ForeignValue(
-  final ForeignStorage storage,
-  final List<bool> banks, {
-  required final int stride,
-  required final int? stack,
-  required final bool indirect,
-});
+/// Where among them [currentIsolate] of who made the function is.
+const trampolineIsolate = 24;
+const trampolineDistance = 1 << 16;
 
-final class const ForeignPrototype(
-  final List<ForeignValue> arguments,
-  final ForeignValue result,
-  final int stackBytes,
-) {
-  int get arity =>
-      arguments.fold(0, (n, p) => n + p.banks.length) +
-      (result.indirect ? 1 : 0);
-
-  CallSignature get registers {
-    final inputs = arguments.expand((p) => p.banks);
-    final composite = result.storage.format == .aggregate;
-    return CallSignature(
-      doubles: {
-        for (final (i, fp) in inputs.indexed)
-          if (fp) i,
-      },
-      returnsDouble: result.banks.firstOrNull ?? false,
-      indirectResult: result.indirect,
-      resultBanks: composite ? result.banks : const [],
-    );
-  }
-}
-
-/// The dominator tree of the blocks reachable from the first one.
-final class Dominators<O>(Iterable<BasicBlock<O>> body) {
-  final _parents = <BlockId, BlockId>{};
-  final _predecessors = <BlockId, List<BlockId>>{};
-  late final Map<BlockId, int> _rank;
-
-  /// The reached blocks. Only a loop's back edge leads to an earlier one.
-  late final List<BlockId> order;
-
-  this {
-    final blocks = {for (final b in body) b.id: b};
-    for (final b in body) {
-      for (final edge in b.end.edges) {
-        (_predecessors[edge.block] ??= []).add(b.id);
-      }
-    }
-    final entry = body.first.id;
-    final visited = <BlockId>{entry}, postorder = <BlockId>[];
-    final pending = [(entry, body.first.end.edges.iterator)];
-    while (pending.isNotEmpty) {
-      final (id, successors) = pending.last;
-      if (!successors.moveNext()) {
-        postorder.add(id);
-        pending.removeLast();
-      } else {
-        final next = successors.current.block;
-        if (visited.add(next)) {
-          pending.add((next, blocks[next]!.end.edges.iterator));
-        }
-      }
-    }
-    order = postorder.reversed.toList();
-    final rank = _rank = {for (final (i, id) in postorder.indexed) id: i};
-    BlockId commonParent(BlockId a, BlockId b) {
-      while (a != b) {
-        if (rank[a]! < rank[b]!) {
-          a = _parents[a]!;
-        } else {
-          b = _parents[b]!;
-        }
-      }
-      return a;
-    }
-
-    // Reverse postorder gives a known predecessor before every other block.
-    _parents[entry] = entry;
-    for (var changed = true; changed;) {
-      changed = false;
-      for (final block in order.skip(1)) {
-        final parent = _predecessors[block]!
-            .where(_parents.containsKey)
-            .reduce(commonParent);
-        if (_parents[block] != parent) {
-          _parents[block] = parent;
-          changed = true;
-        }
-      }
-    }
-  }
-
-  /// The blocks of each loop by its header, which every way in passes.
-  late final Map<BlockId, Set<BlockId>> loops = {
-    for (final header in order)
-      if (_returns(header).toList() case final pending when pending.isNotEmpty)
-        header: _loop(header, pending),
-  };
-
-  Iterable<BlockId> _returns(BlockId header) => (_predecessors[header] ?? [])
-      .where((b) => reaches(b) && dominates(header, b));
-
-  Set<BlockId> _loop(BlockId header, List<BlockId> pending) {
-    final blocks = {header};
-    while (pending.isNotEmpty) {
-      final id = pending.removeLast();
-      if (blocks.add(id)) pending.addAll(_predecessors[id]!.where(reaches));
-    }
-    return blocks;
-  }
-
-  bool reaches(BlockId block) => _parents.containsKey(block);
-
-  bool dominates(BlockId ancestor, BlockId block) {
-    // A dominator finishes after everything it dominates.
-    while (_rank[block]! < _rank[ancestor]!) {
-      block = _parents[block]!;
-    }
-    return block == ancestor;
-  }
-}
+/// Replaces a naturally aligned word, whose address is the first argument, by
+/// the third if it is the second, and returns the old value. The one step
+/// both acquires and releases.
+const compareExchange = (library: 'dartc:atomic', name: 'compareExchange');

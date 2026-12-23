@@ -233,29 +233,39 @@ class DateTime implements Comparable<DateTime> {
   /// 1970-01-01 was a Thursday.
   int get weekday => (floorDivide(_local, _perDay) + 3) % 7 + 1;
 
-  String toString() => _text(' ');
-  String toIso8601String() => _text('T');
+  String toString() {
+    final (year, rest) = _parts();
+    return '${_signed(year, 4)}-${rest.join(' ')}';
+  }
 
-  String _text(String separator) {
+  String toIso8601String() {
+    final (year, rest) = _parts();
+    final isLong = year.abs() > 9999;
+    final sign = isLong && year > 0 ? '+' : '';
+    return '$sign${_signed(year, isLong ? 6 : 4)}-${rest.join('T')}';
+  }
+
+  /// The year, and the text of the other parts of the date and of the time.
+  (int, List<String>) _parts() {
     final local = _local;
     final (year, month, day) = dateOf(floorDivide(local, _perDay));
     final clock = local % _perDay;
     final seconds = clock ~/ _perSecond;
     final fraction = clock % _perSecond;
-    final isLong = year.abs() > 9999;
-    final sign = year < 0
-        ? '-'
-        : isLong
-        ? '+'
-        : '';
     final micro = fraction % 1000;
-    return '$sign${_padded(year.abs(), isLong ? 6 : 4)}'
-        '-${_padded(month, 2)}-${_padded(day, 2)}$separator'
+    return (
+      year,
+      [
+        '${_padded(month, 2)}-${_padded(day, 2)}',
         '${_padded(seconds ~/ 3600, 2)}:${_padded(seconds ~/ 60 % 60, 2)}'
-        ':${_padded(seconds % 60, 2)}.${_padded(fraction ~/ 1000, 3)}'
-        '${micro == 0 ? '' : _padded(micro, 3)}${isUtc ? 'Z' : ''}';
+            ':${_padded(seconds % 60, 2)}.${_padded(fraction ~/ 1000, 3)}'
+            '${micro == 0 ? '' : _padded(micro, 3)}${isUtc ? 'Z' : ''}',
+      ],
+    );
   }
 
+  static String _signed(int number, int width) =>
+      '${number < 0 ? '-' : ''}${_padded(number.abs(), width)}';
   static String _padded(int number, int width) =>
       number.toString().padLeft(width, '0');
 }

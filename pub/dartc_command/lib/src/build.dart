@@ -8,7 +8,9 @@ import 'package:dartc_driver/dartc_driver.dart'
         EmitCommand,
         ObjectPlan,
         SsaRefusal,
+        checkOutput,
         readCInterface,
+        writeLinkedNames,
         writeNativeLibrary;
 import 'package:dartc_sources/dartc_sources.dart';
 
@@ -28,6 +30,7 @@ Future<CommandImage> buildExecutable(
 }) async {
   // Its frame ends before the code is emitted, and the analysis with it.
   Future<EmitCommand> select() async {
+    checkOutput(options.target, null);
     final program = await Program.load(
       path,
       libraries,
@@ -50,9 +53,10 @@ Future<CommandImage> buildExecutable(
 /// them for C.
 ///
 /// [name] is what the file will be called. Programs load a macOS library
-/// from there, unless [installName] names another place.
+/// from there, unless [installName] names another place. For a system whose
+/// linkers do not read shared libraries, `linkedNames` is what they need.
 /// Throws [CompileFailure] if it has an error or is not supported yet.
-Future<({Uint8List bytes, String header})> buildLibrary(
+Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   String path,
   LibraryKind kind,
   StandardLibraries libraries,
@@ -60,6 +64,7 @@ Future<({Uint8List bytes, String header})> buildLibrary(
   required String name,
   String? installName,
 }) => _reported(path, () async {
+  checkOutput(options.target, kind);
   final program = await Program.load(
     path,
     libraries,
@@ -77,6 +82,9 @@ Future<({Uint8List bytes, String header})> buildLibrary(
       namesFunctions: options.namesFunctions,
     ),
     header: header,
+    linkedNames: kind == .shared
+        ? writeLinkedNames(code, options.target, name)
+        : null,
   );
 });
 
@@ -92,7 +100,9 @@ ObjectPlan _plan(
     resident: options.parallel.resident,
     maximum: options.parallel.maximum,
   ),
+  standard: program.standard,
   entry: isExecutable ? program.library.entryPoint : null,
+  checksAssertions: options.checksAssertions,
   collectsAlways: options.collectsAlways,
 );
 

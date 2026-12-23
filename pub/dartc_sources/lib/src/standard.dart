@@ -57,11 +57,17 @@ final class StandardLibraries(
   static const _version = 'version';
 
   /// Where the analyzer finds the libraries, which no real file is below.
-  static const place = '/dartc';
+  static final place = pathOf('');
 
   /// Where it finds those that `pub/` compiles, which are also what
   /// `package:dartc_libraries/` means inside them.
-  static const own = '$place/lib/own';
+  static final own = pathOf('lib/own');
+
+  /// The absolute path of this system for [path] below [place]. An absolute
+  /// one of Windows has a drive.
+  static String pathOf(String path) => Uri.file(
+    '${Platform.isWindows ? 'C:/' : '/'}dartc${path.isEmpty ? '' : '/$path'}',
+  ).toFilePath();
 
   /// What `fromEnvironment` and configurable imports know, with [declared].
   /// [Configurable URIs](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L21047-L21062)
@@ -72,21 +78,27 @@ final class StandardLibraries(
   };
 
   /// Gives each file with its path below [place] to [add], and what the
-  /// analyzer reads about the libraries.
+  /// analyzer reads about the libraries. `dart:dartc.` begins the names of
+  /// those that are no part of the language.
   void install(void Function(String path, String text) add) {
     final mains = <String, String>{};
     files.forEach((path, text) {
-      if (path == _version) return add('$place/$path', text);
-      add('$place/lib/$path', text);
+      if (path == _version) return add(pathOf(path), text);
+      add(pathOf('lib/$path'), text);
       if (path.split('/') case [_, final directory, final file]
           when file == '${_mainOf(directory)}.dart') {
-        final name = directory == 'internal' ? '_internal' : directory;
+        final name = switch (directory) {
+          'internal' => '_internal',
+          _ when path.startsWith('own/') && !public.contains(directory) =>
+            'dartc.$directory',
+          _ => directory,
+        };
         mains[name] = path;
       }
     });
-    add('$place/lib/_internal/allowed_experiments.json', _experiments);
+    add(pathOf('lib/_internal/allowed_experiments.json'), _experiments);
     add(
-      '$place/lib/_internal/sdk_library_metadata/lib/libraries.dart',
+      pathOf('lib/_internal/sdk_library_metadata/lib/libraries.dart'),
       [
         'const Map<String, LibraryInfo> libraries = const {',
         for (final MapEntry(key: name, value: main) in mains.entries)

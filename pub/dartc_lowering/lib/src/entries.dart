@@ -11,6 +11,8 @@ typedef CEntry = ({
   bool wordLock,
   bool reentrantHeap,
   bool rewinds,
+
+  EntryIsolate isolate,
   ForeignPrototype? prototype,
 });
 
@@ -22,45 +24,49 @@ typedef _Entered = ({
   bool wordLock,
   ValueId? cursor,
   ValueId? grant,
+  ValueId? isolate,
 });
 
 extension on _Lowering {
   WordOp? _function(ValueId id, FunctionOp op) => switch (op) {
     FunctionReference(:final target) => DataAddress(symbol!(target)),
+    SelectedFunction() => _selected(op),
     CaughtObject() => LoadReference(_add(DataAddress(caughtObject))),
+    FrameRecord() => FrameAddress(),
+    FunctionNames() => DataAddress(functionNames),
     StaticCall() => _call(id, op),
-    Invoke(:final function, :final arguments) => CallAddress(
-      function,
-      arguments,
-      collects: heapCalls.collecting.isNotEmpty,
-    ),
+    Invoke() => _invoke(id, op),
+    Activate() || Suspend() => throw StateError('An unsplit activation: $op'),
   };
 
-  WordOp? _call(ValueId id, StaticCall call) {
-    switch (call.target) {
-      case checkCallbackThread:
-        return _checkOwner();
-      case callbackStorage:
-        return DataAddress(callbackScalars);
-      case resumeNative:
-        return StoreWord(
-          _add(DataAddress(suspendedFrames)),
-          call.arguments.single,
-          .word,
-        );
-    }
-    if (_area case final area? when area.target == call.target) {
-      return _constructIn(id, call, area);
-    }
-    final bytes = _frames?[call.target] ?? 0;
-    final arguments = _spread(call.arguments, call.signature);
-    final op = CallDirect(
-      call.target,
-      bytes == 0 ? arguments : [...arguments, _add(_space(bytes))],
-      signature: _laneSignature(call.signature),
-      collects: heapCalls.collecting.contains(call.target),
-    );
-    if (call.signature.recordResult < 2) return op;
+  /// Loads the address. The header of the table takes the place of a function
+  /// before the first one, so the index counts from one.
+  WordOp _selected(SelectedFunction op) {
+    final (from, less) = switch (_sources[op.index]) {
+      IntSubtract(:final left, :final right)
+          when _bounds.literal(right) != null =>
+        (left, _bounds.literal(right)!),
+      _ => (op.index, 0),
+    };
+    final index = less == 1 ? from : _add(SubI64(from, _number(less - 1)));
+    final table = _add(DataAddress(functions!(op.targets)));
+    return LoadWord(_add(SubProductI64(table, index, _number(-8))), .word);
+  }
+
+  WordOp? _invoke(ValueId id, Invoke call) => _returned(
+    id,
+    call.signature,
+    CallAddress(
+      call.function,
+      call.arguments,
+      abi: call.signature,
+      collects: heapCalls.collecting.isNotEmpty,
+    ),
+  );
+
+  /// Defines each lane that the call [op] returns.
+  WordOp? _returned(ValueId id, CallSignature signature, WordOp op) {
+    if (signature.resultLanes.length < 2) return op;
     _definitions.add((id, op));
     for (final (i, lane) in _fields(id).indexed.skip(1)) {
       _definitions.add((lane, ResultLane(id, i)));
@@ -68,9 +74,68 @@ extension on _Lowering {
     return null;
   }
 
+  WordOp? _call(ValueId id, StaticCall call) {
+    switch (call.target) {
+      case claimCallbacks:
+        return StoreWord(
+          _add(DataAddress(callbackOwner)),
+          _add(callbackThread.identity),
+          .word,
+        );
+      case checkCallbackThread:
+        return _checkOwner();
+      case resumeNative:
+        return StoreWord(
+          _add(DataAddress(suspendedFrames)),
+          call.arguments.single,
+          .word,
+        );
+      case integerString when _digits.containsKey(id):
+        return _framedDigits(call.arguments.single, _digits[id]!);
+    }
+    final bytes = _frames?[call.target] ?? 0;
+    return _returned(
+      id,
+      call.signature,
+      CallDirect(
+        call.target,
+        bytes == 0 ? call.arguments : [...call.arguments, _add(_space(bytes))],
+        signature: call.signature,
+        collects: heapCalls.collecting.contains(call.target),
+      ),
+    );
+  }
+
+  Null _none(ValueId _) => null;
+
+  /// The word for the isolate that the thread is in. Returns if there is none.
+  ValueId _enteredByThread() {
+    final place = _add(DataAddress(symbol!(sharedWord)));
+    // The word after the shared one is one more than the key.
+    final key = _add(SubI64(_add(LoadWord(place, .word, 8)), _number(1)));
+    final isolate = _add(CallDirect(threadValue, [key]));
+    final stop = _label(), live = _label();
+    _split(Branch(isolate, Edge(live), Edge(stop)), stop, const []);
+    _split(Return(_number(0)), live, const [], cold: true);
+    return isolate;
+  }
+
   /// Takes the lock before anything reads heap state, then notes where
   /// young memory stands.
   void _enter(CEntry entry) {
+    // C can have used the register for something else.
+    final isolate = switch (entry.isolate) {
+      .current => null,
+      .ofThread => CopyI64(_enteredByThread()),
+      .ofOnlyThread => _none(_enteredByThread()),
+      .ofContext => LoadWord(
+        function.blocks.first.parameters.last,
+        .word,
+        trampolineIsolate,
+      ),
+      .fresh => CallDirect(openIsolate, [_number(0)]),
+    };
+    final outer = isolate == null ? null : _add(SwapIsolate(_add(isolate)));
     if (entry.mutex case final mutex?) {
       final lock = _add(DataAddress(mutex));
       if (entry.wordLock) {
@@ -86,12 +151,8 @@ extension on _Lowering {
         final closed = _add(EqualI64(frames, _number(releasedFrames)));
         final stop = _label(), live = _label();
         _split(Branch(closed, Edge(stop), Edge(live)), stop, const []);
-        _split(
-          Return(_add(CallDirect(abortProcess, []))),
-          live,
-          const [],
-          cold: true,
-        );
+        _add(CallDirect(abortProcess, []));
+        _split(Jump(Edge(stop)), live, const [], cold: true);
       }
     }
     final heap = entry.rewinds ? _add(DataAddress(heapState)) : null;
@@ -100,6 +161,7 @@ extension on _Lowering {
       wordLock: entry.wordLock,
       cursor: heap == null ? null : _add(LoadWord(heap, .word, youngCursor)),
       grant: heap == null ? null : _add(LoadWord(heap, .word, youngGrant)),
+      isolate: outer,
     );
   }
 
@@ -124,6 +186,10 @@ extension on _Lowering {
       } else {
         _add(CallDirect(exportUnlock, [lock]));
       }
+    }
+    if (entered.isolate case final outer?) {
+      if (entry!.isolate == .fresh) _add(CallDirect(closeIsolate, []));
+      _add(SwapIsolate(outer));
     }
     return end;
   }

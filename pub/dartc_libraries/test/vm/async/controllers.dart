@@ -9,6 +9,8 @@ void main() {
   group('controllers', _controllers);
   group('added', _added);
   group('broadcasts', _broadcasts);
+  group('abandoned', _abandoned);
+  group('derived', _derived);
   group('subscriptions', _subscriptions);
 }
 
@@ -177,6 +179,54 @@ void _broadcasts() {
           ..add(3);
       }),
       ['listen', 'first 1', 1, 2, 'idle'],
+    );
+  });
+}
+
+void _derived() {
+  test('asyncMap converts an event of a broadcast stream once', () {
+    expect(
+      run((log) {
+        final source = StreamController<int>.broadcast(
+          onCancel: () => log('idle'),
+        );
+        final mapped = source.stream.asyncMap((x) {
+          log('convert');
+          return -x;
+        });
+        mapped.first.then(log);
+        mapped.first.then(log);
+        source.add(1);
+      }),
+      ['convert', -1, -1, 'idle'],
+    );
+  });
+
+  test('a stream of no events ends after listen returns', () {
+    expect(
+      run((log) {
+        Stream.value(1).take(0).listen(log, onDone: () => log('done'));
+        log('listening');
+      }),
+      ['listening', 'done'],
+    );
+  });
+}
+
+void _abandoned() {
+  test('hears once that nobody listens, even if it closes then', () {
+    expect(
+      run((log) {
+        late final StreamController<int> controller;
+        controller = StreamController.broadcast(
+          onCancel: () {
+            log('cancel');
+            controller.close();
+          },
+        );
+        controller.stream.listen(null).cancel();
+      }),
+      ['cancel'],
     );
   });
 }

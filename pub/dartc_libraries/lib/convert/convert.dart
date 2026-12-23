@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:dartc_libraries/bytes.dart';
 import 'package:dartc_libraries/primitives.dart';
+import 'package:dartc_libraries/utf8.dart';
 
 part 'ascii.dart';
 part 'base64.dart';

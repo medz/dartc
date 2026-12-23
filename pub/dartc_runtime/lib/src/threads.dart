@@ -3,13 +3,23 @@ part of '../dartc_runtime.dart';
 const runRanges = (library: 'dartc:runtime', name: 'runRanges');
 const _serial = (library: 'dartc:runtime', name: 'serialBatch');
 const _submit = (library: 'dartc:runtime', name: 'submit');
+const _stackClaim = (library: 'dartc:runtime', name: 'claimStack');
 const _drain = (library: 'dartc:runtime', name: 'drain');
 
-/// The worker receives scalar arguments or a checked byte range. Neither
-/// needs host thread-local state, even if the caller belongs to a C host.
-enum WorkerHost() {
+/// Whose services a program uses.
+enum Host() {
+  /// Those of libSystem.
   darwin,
+
+  /// System calls and services of this package.
   linux,
+
+  /// The Windows API and services of this package.
+  windows;
+
+  /// Whether this package implements what C programs find in a C library. A
+  /// call that fails then gives the negated error, so there is no `errno`.
+  bool get hasOwnServices => this != darwin;
 }
 
 const _synchronization = {
@@ -27,16 +37,11 @@ const _teamImports = {
   _join: 2,
   nativeAllocate: 1,
   nativeFree: 1,
-  _mutexInit: 2,
-  _mutexDestroy: 1,
-  _condInit: 2,
-  _condDestroy: 1,
 };
-const _adaptiveImports = {..._teamImports, _sysconf: 1, _clock: 2};
 
 /// The same declarations name the imports and check calls in a team.
 Map<Declaration, int> threadImports({
-  required WorkerHost host,
+  required Host host,
   required bool adaptive,
 }) {
   if (host == .linux) {
@@ -54,8 +59,17 @@ Map<Declaration, int> threadImports({
       },
     };
   }
-  if (!adaptive) return _teamImports;
-  return const {..._adaptiveImports, _sysctl: 6};
+  return {
+    ..._teamImports,
+    if (host == .darwin) ...{
+      _mutexInit: 2,
+      _mutexDestroy: 1,
+      _condInit: 2,
+      _condDestroy: 1,
+      if (adaptive) _sysctl: 6,
+    },
+    if (adaptive) ...{_sysconf: 1, _clock: 2},
+  };
 }
 
 /// A record holds an entry, result, upper limit, remaining slice count and
@@ -64,12 +78,14 @@ const _action = 0, _result = 8, _upper = 16, _pieces = 24, _args = 32;
 const _context = 0, _first = 8, _past = 16, _recordSize = 24;
 
 /// [resident] and [maximum] count extra threads. Fixed teams need neither
-/// pressure sampling nor clock queries.
+/// pressure sampling nor clock queries. A caller whose exhausted stack ends only
+/// its isolate needs [reservedBytes] before it takes the pool from the others.
 List<LirFunction> threadServices({
-  required WorkerHost host,
+  required Host host,
   required String Function(Declaration) symbol,
   required int launchNanos,
   required bool persistent,
+  required int reservedBytes,
   required int resident,
   required int? maximum,
 }) => [
@@ -85,15 +101,16 @@ List<LirFunction> threadServices({
   _workerLoop(),
   if (maximum != resident) _capacityOf(host),
   if (maximum != resident && host == .linux) _onlineCpus(),
-  _dispatch(persistent),
+  if (reservedBytes > 0) _claimStack(reservedBytes),
+  _dispatch(persistent, reserves: reservedBytes > 0),
   _serialBatch(),
-  _submitBatch(resident, maximum, persistent, host != .darwin),
-  _drainBatch(linux: host == .linux),
+  _submitBatch(resident, maximum, persistent, host),
+  _drainBatch(host),
 ];
 
 /// Size each job by complete grains of work. An ordinary call is one
 /// indivisible item. The initial demand discounts calls below the cutoff.
-LirFunction _dispatch(bool persistent) {
+LirFunction _dispatch(bool persistent, {required bool reserves}) {
   final f = WordBuilder(runRanges);
   final start = f.block(4), prepare = f.block(3), check = f.block();
   final query = f.block(),
@@ -125,6 +142,7 @@ LirFunction _dispatch(bool persistent) {
     serial.edge(),
     query.edge(),
   );
+  if (reserves) query.call(_stackClaim, []);
   final pool = persistent
       ? query.add(DataAddress(threadPool))
       : query.add(StackSpace(threadPoolBytes));
@@ -137,6 +155,14 @@ LirFunction _dispatch(bool persistent) {
   launch.end = Branch(ran, done.edge(), serial.edge());
   serial.end = Return(serial.call(_serial, [table, count]));
   done.end = Return(zero);
+  return f.finish();
+}
+
+/// An exhausted stack is found here, where nothing is shared yet.
+LirFunction _claimStack(int bytes) {
+  final f = WordBuilder(_stackClaim), b = f.block(), zero = b.number(0);
+  b.write(b.add(StackSpace(bytes)), 0, zero);
+  b.end = Return(zero);
   return f.finish();
 }
 
@@ -173,7 +199,7 @@ LirFunction _submitBatch(
   int resident,
   int? maximum,
   bool persistent,
-  bool linux,
+  Host host,
 ) {
   final f = WordBuilder(_submit), start = f.block(4);
   final own = f.block(), serial = f.block();
@@ -194,7 +220,7 @@ LirFunction _submitBatch(
   final (size, available) = maximum == resident
       ? (own, floor)
       : persistent
-      ? _sampleCapacity(f, own, pool, linux)
+      ? _sampleCapacity(f, own, pool, host)
       : (own, own.call(_capacity, []));
   final budget = maximum == resident ? floor : _max(size, floor, available);
   final target = _min(size, budget, limit);
@@ -216,7 +242,7 @@ LirFunction _submitBatch(
   publish.write(pool, _batch, table);
   publish.write(pool, _unclaimed, count);
   publish.write(pool, _outstanding, zero);
-  final caller = _publish(f, publish, pool, helpers, live, linux);
+  final caller = _publish(f, publish, pool, helpers, live, host);
   // The caller reserves the first slice before releasing the mutex.
   caller.call(_drain, [pool]);
   caller.end = Jump(check.edge());
@@ -239,9 +265,9 @@ WordBlock _publish(
   ValueId pool,
   ValueId helpers,
   ValueId live,
-  bool linux,
+  Host host,
 ) {
-  if (linux) {
+  if (host == .linux) {
     publish.wake(pool, _ready, limit: helpers);
     return publish;
   }
@@ -262,7 +288,7 @@ WordBlock _publish(
 /// Claim a suffix under the mutex. The quotient leaves at least one item
 /// per remaining slice. A final claim consumes even an indivisible job.
 /// Only the worker's private slice and immutable arguments leave the lock.
-LirFunction _drainBatch({required bool linux}) {
+LirFunction _drainBatch(Host host) {
   final f = WordBuilder(_drain), start = f.block(1);
   final claim = f.block(), advance = f.block(), run = f.block();
   final check = f.block(), signal = f.block(), exit = f.block();
@@ -303,7 +329,7 @@ LirFunction _drainBatch({required bool linux}) {
   run.write(pool, _outstanding, left);
   run.end = Branch(run.read(pool, _unclaimed), claim.edge(), check.edge());
   check.end = Branch(left, exit.edge(), signal.edge());
-  if (linux) {
+  if (host == .linux) {
     signal.wake(pool, _done, limit: signal.number(1));
   } else {
     signal.call(_signal, [signal.offset(pool, _done)]);

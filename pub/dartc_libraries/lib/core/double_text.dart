@@ -109,9 +109,7 @@ String _positionalText(bool negative, int digits, int length, int exponent) {
     // Write the digits one place too far, then move the whole part back.
     text = NarrowText(sign + length + 1);
     _writeDecimal(text, sign + length + 1, -digits);
-    for (var i = sign; i < sign + whole; i++) {
-      text[i] = text[i + 1];
-    }
+    text.copy(sign, text, sign + 1, whole);
     text[sign + whole] = 0x2e;
   } else {
     // `0.`, zeros and digits.

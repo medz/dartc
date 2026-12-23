@@ -1,59 +1,54 @@
 part of '../dartc_driver.dart';
 
 String _serviceSymbol(Declaration d) =>
-    d.library == 'libc' ? d.name : '${d.library}.${d.name}';
+    d.library == 'libc' || d.library == windowsLibrary
+    ? d.name
+    : '${d.library}.${d.name}';
 
 const _start = (library: 'dartc', name: 'start');
-
-const _hwcap = 'dartc.hwcap';
 
 List<LirFunction> _helpers(
   Target target,
   Set<String> called,
   int? lineBytes, {
   required bool direct,
-  required bool local,
-  required int sites,
   GeneralTags? general,
+  IsolateLayout? isolates,
 }) => [
   if (called.contains(_serviceSymbol(watchStack)))
-    ...stackServices(_signalHost(target), symbol: _serviceSymbol),
-  if (called.contains(_serviceSymbol(openCallback)))
-    ...callbackServices(
-      sites,
-      (id) => called.contains(_serviceSymbol(id)),
-      linux: target.system == .linux,
-    ),
+    ...target.kernel == .windows
+        ? windowsStackServices(
+            _serviceSymbol,
+            isolates: isolates != null,
+            arm64: target.architecture == .arm64,
+          )
+        : stackServices(
+            _signalHost(target),
+            symbol: _serviceSymbol,
+            isolates: isolates,
+          ),
   if (general != null) ..._stringServices(called, general),
   if (called.contains(_serviceSymbol(decimalText))) formatDecimal(),
   if (called.contains(_serviceSymbol(decimalLine)))
-    writeDecimalLine(linux: target.system == .linux),
-  if (called.contains(_serviceSymbol(errorNumber)))
-    writeDecimalLine(linux: target.system == .linux, error: true),
-  if (called.contains(_serviceSymbol(monotonicTime))) sampleClock(),
-  if (called.contains(_serviceSymbol(parseArgument))) parseCommandInteger(),
+    writeDecimalLine(host: hostOf(target)),
+  for (final (id, clock) in const [(monotonicTime, 4), (wallTime, 0)])
+    if (called.contains(_serviceSymbol(id))) sampleClock(id, clock),
   if (called.contains(_serviceSymbol(commandError)))
     failCommand(
       returnToOwner: direct,
       resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
-      linux: target.system == .linux,
+      host: hostOf(target),
     ),
-  if (called.contains(_serviceSymbol(readProperty)))
-    propertyAccess(write: false),
-  if (called.contains(_serviceSymbol(updateProperty)))
-    propertyAccess(write: true, local: local),
-  if (called.contains(_serviceSymbol(detachEvents))) eventRemoval(local: local),
   if (called.contains(_serviceSymbol(consoleLine)))
-    writeConsoleLine(lineBytes, linux: target.system == .linux),
-  if (target.system == .linux &&
+    writeConsoleLine(lineBytes, host: hostOf(target)),
+  if (hostOf(target).hasOwnServices &&
       [
         commandError,
         consoleLine,
         decimalLine,
-        errorNumber,
         writeDiagnostic,
       ].any((id) => called.contains(_serviceSymbol(id))))
-    diagnosticWriter(),
+    diagnosticWriter(hostOf(target)),
 ];
 
 Iterable<LirFunction> _stringServices(
@@ -61,40 +56,30 @@ Iterable<LirFunction> _stringServices(
   GeneralTags tags,
 ) sync* {
   bool uses(Declaration id) => called.contains(_serviceSymbol(id));
-  final slices = uses(sliceString);
-  if (uses(stringEquals)) {
-    yield stringEqualsService(wideTag: slices ? tags.wide : null);
-  }
-  if (slices) yield sliceStringService(tags, parallel: uses(moveMemory));
-  if (uses(integerString)) yield integerStringService(tags);
-  if (uses(floatingString)) {
-    yield floatingStringService(tags);
-    yield floatingDigitsService();
-  }
-  if (uses(copyString)) yield copyStringService(tags);
+  final joins = uses(joinStrings);
+  if (joins) yield joinStringsService(tags);
+  if (joins || uses(copyString)) yield copyStringService(tags);
   if (uses(stringUtf8)) yield stringUtf8Service(tags);
 }
 
 SignalHost _signalHost(Target target) => signalHost(
-  linux: target.system == .linux,
+  linux: target.kernel == .linux,
   arm64: target.architecture == .arm64,
 );
 
 enum _Arguments() {
   direct,
   unused,
-  count,
   vector,
 }
 
-_Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
-  if (!needsCount) return .unused;
-  for (final f in bodies) {
-    for (final b in f.blocks) {
-      if (b.definitions.any((d) => d.$2 is ArgumentAt)) return .vector;
-    }
-  }
-  return .count;
+/// Whether [main] reads what the process gives it.
+_Arguments _argumentsOf(MirFunction main) {
+  final [...given] = main.parameters;
+  final reads = main.blocks.any(
+    (b) => b.definitions.any((d) => d.$2.inputs.any(given.contains)),
+  );
+  return reads ? .vector : .unused;
 }
 
 (Fragment?, Set<String>) _commandServices(
@@ -104,24 +89,13 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
   Target target,
   _Arguments mode,
   int? lineBytes,
-  ByteData? initial,
+  _Bindings? initial,
   Fragment Function(LirFunction) compile,
-  GeneralTags? general,
-  _Callbacks callbacks, {
+  GeneralTags? general, {
   required bool watches,
+  required IsolateLayout? isolates,
 }) {
-  final events = layouts?.values.any((c) => c.weak?.dartEvent == true) ?? false;
-  final called = {
-    if (events) _serviceSymbol(nextAttachment),
-    // The slice helper below can call the selected transfer directly.
-    for (final f in code.fragments)
-      if (f.symbol == _serviceSymbol(moveMemory)) f.symbol,
-    for (final f in code.fragments)
-      for (final r in f.relocations) r.symbol,
-  };
-  for (final symbol in [nativeAllocate.name, nativeFree.name]) {
-    if (called.contains(symbol)) code.imports.add(symbol);
-  }
+  final called = _calledIn(code);
   if (called.contains(_serviceSymbol(registerResource))) {
     called.add(_serviceSymbol(closeResourcesAtExit));
   }
@@ -130,10 +104,9 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     target,
     called,
     mode: mode,
-    events: events,
-    callbacks: callbacks,
     initial: initial,
     watches: watches,
+    hasIsolates: isolates != null,
   );
   // The command is public and the first private body has no predecessor
   // with which it could share an address.
@@ -144,43 +117,113 @@ _Arguments _argumentsOf(Iterable<MirFunction> bodies, bool needsCount) {
     code.fragments.insert(0, entry);
     called.addAll(entry.relocations.map((r) => r.symbol));
   }
-  // Runtime helpers can also allocate. Include their calls and maps
-  // before selecting the collector and its frame reader.
-  final helpers = _helpers(
-    target,
+  if (isolates != null) {
+    final services = isolateServices(
+      isolates,
+      _pages(hostOf(target)),
+      signals: _signalHost(target),
+      watches: watches,
+      resources: called.contains(_serviceSymbol(closeResourcesAtExit)),
+      symbol: _serviceSymbol,
+    ).map(compile).toList();
+    for (final service in services) {
+      called.addAll(service.relocations.map((r) => r.symbol));
+    }
+    code.fragments.addAll(services);
+  }
+  _addHelpers(
+    code,
     called,
-    lineBytes,
+    target,
+    compile,
+    lineBytes: lineBytes,
     direct: mode == .direct,
-    local: layouts == null,
-    sites: callbacks.count,
     general: general,
+    isolates: isolates,
   );
+  return (entry, called);
+}
+
+/// The symbols that [code] refers to.
+Set<String> _calledIn(CompiledCode code) {
+  final called = {
+    for (final f in code.fragments)
+      for (final r in f.relocations) r.symbol,
+  };
+  for (final symbol in [
+    nativeAllocate.name,
+    nativeFree.name,
+    _serviceSymbol(enterKernel),
+  ]) {
+    if (called.contains(symbol)) code.imports.add(symbol);
+  }
+  return called;
+}
+
+/// Adds to [code] the runtime functions among [called], and to that what they
+/// call. They can also allocate. Include their calls and maps before selecting
+/// the collector and its frame reader.
+void _addHelpers(
+  CompiledCode code,
+  Set<String> called,
+  Target target,
+  Fragment Function(LirFunction) compile, {
+  required int? lineBytes,
+  required bool direct,
+  required GeneralTags? general,
+  required IsolateLayout? isolates,
+}) {
   void addService(Fragment f) {
     called.addAll(f.relocations.map((r) => r.symbol));
     code.fragments.add(f);
   }
 
+  final helpers = _helpers(
+    target,
+    called,
+    lineBytes,
+    direct: direct,
+    general: general,
+    isolates: isolates,
+  );
   for (final helper in helpers) {
     addService(compile(helper));
   }
-  if (target.system == .linux) {
+  final adapters = _serviceSymbol(trampolines);
+  if (called.contains(adapters)) {
+    addService(
+      target.architecture == .arm64
+          ? arm64Trampolines(adapters)
+          : x64.x64Trampolines(adapters),
+    );
+  }
+  final suspended = isolates?.offsets[suspendedFrames];
+  final abi = x64AbiOf(target);
+  for (final (id, arm, x) in [
+    (enterC, arm64EnterC, x64.x64EnterC),
+    (returnFromC, arm64ReturnFromC, x64.x64ReturnFromC),
+  ]) {
+    final symbol = _serviceSymbol(id);
+    if (!called.contains(symbol)) continue;
+    addService(
+      target.architecture == .arm64
+          ? arm(symbol, suspended: suspended)
+          : x(symbol, suspended: suspended, abi: abi),
+    );
+  }
+  if (target.kernel == .linux) {
     // The kernel's frame returns through an address, not through a call.
-    if (called.contains(signalStack)) {
+    if (called.contains(_serviceSymbol(watchStack))) {
       code.imports.add(_serviceSymbol(signalReturn));
     }
-    final ticket = _serviceSymbol(nextTicket);
-    if (target.architecture == .arm64 && called.contains(ticket)) {
-      addService(_ticket(ticket));
-    }
   }
-  return (entry, called);
+  final exchange = _serviceSymbol(compareExchange);
+  if (target.architecture == .arm64 &&
+      !hasLse(target) &&
+      called.contains(exchange)) {
+    addService(arm64CompareExchange(exchange));
+  }
 }
-
-Fragment _ticket(String symbol) => arm64Ticket(
-  symbol,
-  capabilities: _hwcap,
-  lseMask: 1 << 8, // HWCAP_ATOMICS
-);
 
 Fragment _compileService(
   Target target,
@@ -208,13 +251,13 @@ Fragment _compileService(
 /// Follow references from the actual code, omitting constants removed
 /// by optimization. Shared children have one read-only symbol. The asset
 /// index, if any, already contains only reachable placements.
-(Map<String, Uint8List>, Map<String, DataFragment>) _commandConstants(
+(Map<String, Uint8List>, Map<String, DataFragment>) _constantData(
   Set<String> called,
   Map<String, ConstantData> pool,
   Map<StringData, String> literals,
-  Map<String, Uint8List> services,
+  Map<String, Uint8List> services, [
   Uint8List? index,
-) {
+]) {
   final plain = <String, Uint8List>{};
   final data = <String, DataFragment>{};
   final pending = called.where(pool.containsKey).toList();
@@ -233,7 +276,7 @@ Fragment _compileService(
         final at = heapFormat.offsetOf(i);
         if (word.reference case final symbol?) {
           pointers[at] = symbol;
-          pending.add(symbol);
+          if (pool.containsKey(symbol)) pending.add(symbol);
         } else {
           object.setInt64(at, word.bits, .little);
         }
@@ -253,7 +296,7 @@ Fragment _compileService(
         if (called.contains(name))
           name: cString ? utf8.encode('$text\x00') : textConstant(text),
       ...services,
-      if (called.contains(signalStack)) ...stackMessage,
+      if (called.contains(_serviceSymbol(watchStack))) ...stackMessage,
       ...plain,
       _assetIndex: ?index,
     },
@@ -261,8 +304,15 @@ Fragment _compileService(
   );
 }
 
+/// The [entry] if a table describes it. The tables count from the first
+/// function that they describe.
+Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
+    entry != null && (entry.safepoints.isNotEmpty || _throws(fragments))
+    ? entry
+    : null;
+
 /// Assemble a closed command with borrowed arguments and its entry symbol.
-(NativeObject, String, String?) _commandObject(
+(NativeObject, String) _commandObject(
   Target target,
   CompiledCode code,
   Declaration main,
@@ -273,10 +323,11 @@ Fragment _compileService(
   required InitialGrant? grant,
   required Map<StringData, String> literals,
   required Map<String, ConstantData> constants,
-  required _Callbacks callbacks,
   required GeneralTags? general,
+  required FunctionLabels? labels,
   required _Bindings bindings,
   required bool watches,
+  required IsolateLayout? isolates,
   SsaCodeContract? contract,
   Map<int, HeapLayout>? layouts,
   bool collectsAlways = false,
@@ -284,7 +335,12 @@ Fragment _compileService(
   final (:fragments, :imports) = code;
   final first = fragments.first;
   final private = {for (final f in fragments) f.symbol};
-  final (backed, initial) = bindings.commandData(target, mode);
+  final (backed, initial) = bindings.commandData(
+    target,
+    mode,
+    isCopied: isolates != null,
+  );
+  final isolated = isolates?.offsets ?? const <String, int>{};
   final (entry, called) = _commandServices(
     code,
     layouts,
@@ -293,126 +349,98 @@ Fragment _compileService(
     mode,
     lineBytes,
     initial,
-    (fn) => _compileService(target, fn, imports, symbolOf),
+    (fn) => _compileService(target, fn, imports, symbolOf, isolated: isolated),
     general,
-    callbacks,
     watches: watches,
+    isolates: isolates,
   );
-  final mapsEntry = entry != null && entry.safepoints.isNotEmpty;
+  called.addAll(backed?.references.values ?? const []);
   final start = entry?.symbol ?? symbolOf(main);
   final image = assembleProgram(
     target,
     code,
-    anchor: (mapsEntry ? entry : first).symbol,
+    anchor: (_mapped(entry, fragments) ?? first).symbol,
     entry: start,
-    heap: layouts == null
-        ? null
-        : ManagedHeap(
-            layouts,
-            everyAllocation: collectsAlways,
-            frames: _frameUses(fragments),
-            roots: callbacks.roots(called),
-          ),
+    heap: _managedHeap(layouts, called, bindings, always: collectsAlways),
     grant: grant,
+    isolated: isolated,
     contract: contract,
     privateFunctions: private..remove(start),
   );
-  final (plain, pointers) = _commandConstants(
-    called,
-    constants,
-    literals,
-    image.constants,
-    assets.index,
-  );
+  final (plain, pointers) = _constantData(called, constants, literals, {
+    ...image.constants,
+    ...?labels?.data(called, image.text),
+  }, assets.index);
   final object = NativeObject(
     image.text,
     alignment: 8,
     externals: imports,
     constants: plain,
-    objects: {bindingData: ?backed, ...pointers},
+    objects: {
+      isolates == null ? bindingData : bindingTemplate: ?backed,
+      ...pointers,
+    },
     // Keep the Mach-O heap first for the single ADRP in emitNativeFunction.
     zeroFill: {
       ...image.zeroFill,
-      ...callbacks.storage(called),
-      if (backed == null && bindings.bytes.isNotEmpty)
-        bindingData: bindings.bytes.length,
+      ..._runtimeStorage(called),
+      if (backed == null && isolates == null && bindings.length > 0)
+        bindingData: bindings.length,
       ...assets.storage,
     },
   );
-  return (object, image.entry!, called.contains(_hwcap) ? _hwcap : null);
+  return (object, image.entry!);
 }
 
 /// The C entry receives int argc and char **argv. Exclude the executable
-/// name when passing the count or the borrowed vector to the Dart entry.
+/// name when passing the count and the borrowed vector to the Dart entry.
 LirFunction? _commandEntry(
   Declaration main,
   Target target,
   Set<String> called, {
   required _Arguments mode,
-  required bool events,
-  required _Callbacks callbacks,
-  required ByteData? initial,
+  required _Bindings? initial,
   required bool watches,
+  required bool hasIsolates,
 }) {
   if (mode == .direct) return null;
   final ignoreBrokenPipes =
-      target.system == .linux &&
+      target.kernel == .linux &&
       (called.contains(_serviceSymbol(consoleLine)) ||
           called.contains(_serviceSymbol(decimalLine)) ||
-          called.contains(_serviceSymbol(errorNumber)) ||
           called.contains(_serviceSymbol(commandError)));
   final resources = called.contains(_serviceSymbol(closeResourcesAtExit));
-  final registered = called.contains(_serviceSymbol(openCallback));
-  final single = callbacks.single?.body;
-  final local = called.contains(callbackState);
-  final listeners =
-      single != null || called.contains(_serviceSymbol(postCallback));
   if (mode == .unused &&
       !ignoreBrokenPipes &&
-      !events &&
-      !registered &&
-      !local &&
       !resources &&
       !watches &&
+      !hasIsolates &&
       initial == null) {
     return null;
   }
   final builder = WordBuilder(_start);
   final block = builder.block(2);
+  final outer = hasIsolates
+      ? block.add(
+          SwapIsolate(block.add(CallDirect(openIsolate, [block.number(0)]))),
+        )
+      : null;
   if (initial != null) {
     final data = block.add(DataAddress(bindingData));
-    for (var at = 0; at < initial.lengthInBytes; at += 8) {
-      final value = initial.getInt64(at, .little);
-      if (value != 0) {
-        block.add(StoreWord(data, block.number(value), .word, at));
-      }
-    }
+    initial.forEachWord((at, word) {
+      final value = switch (word.reference) {
+        final symbol? => block.add(DataAddress(symbol)),
+        null => block.number(word.bits),
+      };
+      block.add(StoreWord(data, value, .word, at));
+    });
   }
   if (watches) block.add(CallDirect(watchStack, []));
   final arguments = _commandArguments(block, mode, ignoreBrokenPipes);
-  final invoke = registered || local
-      ? startCallbacks(
-          builder,
-          block,
-          thread: callbacks.thread,
-          local: local,
-          listeners: listeners,
-        )
-      : block;
-  final result = invoke.add(CallDirect(main, arguments));
-  final owner = registered
-      ? receiveCallbacks(
-          builder,
-          invoke,
-          sites: callbacks.count,
-          linux: callbacks.thread.linux,
-          listeners: listeners,
-          single: single,
-        )
-      : invoke;
-  final end = events ? deliverEvents(builder, owner) : owner;
-  if (resources) end.add(CallDirect(closeResourcesAtExit, []));
-  end.end = Return(result);
+  final result = block.add(CallDirect(main, arguments));
+  if (resources) block.add(CallDirect(closeResourcesAtExit, []));
+  if (outer != null) block.add(SwapIsolate(outer));
+  block.end = Return(result);
   return builder.finish();
 }
 
@@ -431,16 +459,12 @@ List<ValueId> _commandArguments(
     final count = block.add(AddI64(argc, block.number(-1)));
     final negative = block.add(SignedLessI64(count, zero));
     final length = block.add(SelectI64(negative, zero, count));
-    if (mode == .vector) {
-      final list = block.add(StackSpace(16));
-      block.add(StoreWord(list, length, .word));
-      block.add(
-        StoreWord(list, block.offset(block.parameters.last, 8), .word, 8),
-      );
-      arguments.add(list);
-    } else {
-      arguments.add(length);
-    }
+    final list = block.add(StackSpace(16));
+    block.add(StoreWord(list, length, .word));
+    block.add(
+      StoreWord(list, block.offset(block.parameters.last, 8), .word, 8),
+    );
+    arguments.add(list);
   }
   return arguments;
 }
@@ -456,8 +480,8 @@ List<ValueId> _commandArguments(
 })?
 lineCommand(
   CallInputs inputs, {
-  required bool linux,
-  required bool vector,
+  required Host host,
+  required _Arguments mode,
   required bool watches,
 }) {
   final root = inputs.roots.singleOrNull;
@@ -467,15 +491,10 @@ lineCommand(
   if (loop == null) return null;
   final producers = decimalProducers(inputs, owner, loop.call.target);
   if (producers == null) return null;
-  final mode = owner.parameters.isEmpty
-      ? _Arguments.unused
-      : vector
-      ? _Arguments.vector
-      : _Arguments.count;
   final f = WordBuilder(owner.declaration);
   final first = f.block(2);
   if (watches) first.add(CallDirect(watchStack, []));
-  final args = _commandArguments(first, mode, linux);
+  final args = _commandArguments(first, mode, host == .linux);
   final actual = [
     for (final v in loop.call.arguments)
       if (loop.literals[v] case final value?)
@@ -483,18 +502,19 @@ lineCommand(
       else
         args[owner.parameters.indexOf(v)],
   ];
-  emitLineRun(f, first, loop.count, loop.call.target, actual, linux: linux);
+  emitLineRun(f, first, loop.count, loop.call.target, actual, host: host);
   return (
     entry: f.finish(),
     producers: producers,
-    arities: {root: 2, watchStack: 0, ...lineArities(linux)},
+    arities: {root: 2, watchStack: 0, ...lineArities(host)},
   );
 }
 
-PageServices _pages({required bool linux, String? release}) => (
+PageServices _pages(Host host, {String? release}) => (
   map: (library: 'libc', name: 'mmap'),
   abort: (library: 'libc', name: 'abort'),
-  anonymous: linux ? 0x20 : 0x1000, // MAP_ANONYMOUS
+  anonymous: host == .linux ? 0x20 : 0x1000, // MAP_ANONYMOUS
+  commit: host == .windows ? protectPages : null,
   release: release,
 );
 

@@ -140,9 +140,9 @@ void _checkBuffer() {
     final buffer = StringBuffer(), parts = <Object?>[];
     for (var j = _random.nextInt(20); j > 0; j--) {
       final part = switch (_random.nextInt(4)) {
-        0 => _random.nextInt(1 << 32) - (1 << 31),
+        0 => _random.nextInt(1 << 32) - (1 << 31) >> _random.nextInt(32),
         1 => null,
-        _ => _text(5),
+        _ => _text(j.isEven ? 5 : 40),
       };
       parts.add(part);
       buffer.write(part);
@@ -180,6 +180,7 @@ void _checkRunes() {
   final runes = RuneIterator('a\u{1d11e}')..rawIndex = 1;
   expect((runes.current, runes.currentSize), (0x1d11e, 2));
   expect(runes.currentAsString, '\u{1d11e}');
+  expect(() => runes.rawIndex = 3, throwsRangeError);
   expect(() => codeUnits('ab')[0] = 1, throwsUnsupportedError);
   expect(codeUnits('ab'), [0x61, 0x62]);
 }

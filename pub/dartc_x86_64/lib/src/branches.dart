@@ -145,11 +145,14 @@ extension on _Emitter {
               when span.end - span.start <= codeLine)
             span,
       ],
-      exit: framed ? alloc.frameExit(distance: 8, frame: bytes) : null,
+      exit: alloc.needsFrame
+          ? alloc.frameExit(distance: 8, frame: bytes)
+          : null,
       handlers: [
         for (final (returned, label) in _handlers)
           (returned: moved(returned), handler: moved(label.offset)),
       ],
+      frames: abi._framesOf(text, _steps),
     );
   }
 }

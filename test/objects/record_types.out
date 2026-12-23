@@ -1,0 +1,12 @@
+(int, String, {double x})
+(int, String, {double x})
+true
+true
+false
+(int, String)
+(G<int>, Null)
+7
+true
+true
+true
+false

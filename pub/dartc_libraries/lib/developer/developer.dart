@@ -5,8 +5,8 @@
 library dart.developer;
 
 import 'dart:async';
-import 'dart:isolate' show Isolate;
 
+import 'package:dartc_libraries/isolate/isolate.dart' show Isolate;
 import 'package:dartc_libraries/primitives.dart';
 
 part 'creation_tracking.dart';

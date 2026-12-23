@@ -24,7 +24,7 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
 
   @override
   E operator [](int index) {
-    if (index < 0 || index >= length) _badIndex(index, length, this);
+    if (!isIndex(index, length)) _badIndex(index, length, this);
     return _get(index);
   }
 
@@ -119,18 +119,6 @@ base mixin _Elements<E, L extends TypedDataList<E>> on _View, ListBase<E>
     }
   }
 
-  @override
-  void setAll(int index, Iterable<E> iterable) {
-    if (iterable is List<E>) {
-      setRange(index, index + iterable.length, iterable);
-      return;
-    }
-    RangeError.checkValueInInterval(index, 0, length, 'index');
-    for (final value in iterable) {
-      this[index++] = value;
-    }
-  }
-
   /// Writes the value into at most one page and copies that page from then on.
   @override
   void fillRange(int start, int end, [E? fillValue]) {
@@ -203,12 +191,12 @@ final class _ElementIterator<E>(final _Elements<E, TypedDataList<E>> _list)
   var _next = 0;
 
   @override
-  E get current => _list[_next - 1];
+  late E current;
 
   @override
   bool moveNext() {
     if (_next >= _list.length) return false;
-    _next++;
+    current = _list[_next++];
     return true;
   }
 }

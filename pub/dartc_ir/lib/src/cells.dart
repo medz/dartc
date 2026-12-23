@@ -3,13 +3,20 @@ part of '../mir.dart';
 /// Words outside every object: cells of a frame and library variables.
 sealed class CellOp() extends MirOp {
   @override
-  CellOp withInputs(ValueId Function(ValueId) use) => switch (this) {
-    NewCells(:final count, :final live) =>
-      live.isEmpty ? this : NewCells(count, live.map(use)),
+  CellOp _reading(ValueId Function(ValueId) use) => switch (this) {
     ReadCell o => ReadCell(use(o.area), o.slot),
     WriteCell o => WriteCell(use(o.area), o.slot, use(o.value)),
-    ReadBinding() => this,
+    NewCells() || ReadBinding() => this,
     WriteBinding o => WriteBinding(o.word, use(o.value)),
+  };
+
+  @override
+  Object get form => switch (this) {
+    NewCells(:final count) => (NewCells, count),
+    ReadCell(:final slot) => (ReadCell, slot),
+    WriteCell(:final slot) => (WriteCell, slot),
+    ReadBinding(:final word) => (ReadBinding, word),
+    WriteBinding(:final word) => (WriteBinding, word),
   };
 
   @override
@@ -22,20 +29,17 @@ sealed class CellOp() extends MirOp {
   };
 }
 
-/// Frame cells disjoint from [live] areas borrowed across this allocation.
-final class NewCells(final int count, [Iterable<ValueId> live = const []])
-    extends CellOp {
-  final List<ValueId> live = live.isEmpty ? const [] : .unmodifiable(live);
-}
+/// Cells of the frame.
+final class NewCells(final int count) extends CellOp;
 
 final class ReadCell(final ValueId area, final int slot) extends CellOp;
 
 final class WriteCell(final ValueId area, final int slot, final ValueId value)
     extends CellOp;
 
-/// A word of a library variable in the current isolate. A lazy variable
-/// also has a word recording whether it has been bound.
-typedef BindingWord = ({Declaration getter, bool bound});
+/// A word of a library or static variable in the current isolate. The
+/// collector starts from the [traced] ones.
+typedef BindingWord = ({Declaration getter, int lane, bool traced});
 
 final class ReadBinding(final BindingWord word) extends CellOp;
 
@@ -45,9 +49,15 @@ final class WriteBinding(final BindingWord word, final ValueId value)
 /// Records, whose words never change.
 sealed class RecordOp() extends MirOp {
   @override
-  RecordOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+  RecordOp _reading(ValueId Function(ValueId) use) => switch (this) {
     ConstructRecord o => ConstructRecord(o.fields.map(use)),
     ProjectRecord o => ProjectRecord(use(o.record), o.index),
+  };
+
+  @override
+  Object get form => switch (this) {
+    ConstructRecord() => ConstructRecord,
+    ProjectRecord(:final index) => (ProjectRecord, index),
   };
 
   @override

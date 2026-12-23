@@ -56,7 +56,7 @@ const guardedEntry = (library: 'dartc.search', name: 'program');
 String searchPathSymbol(Declaration id) =>
     id.library == 'libc' ? id.name : '${id.library}.${id.name}';
 
-final searchPathImports = [for (final id in _imports.keys) id.name];
+final Iterable<Declaration> searchPathImports = _imports.keys;
 
 const _start = (library: 'dartc.search', name: 'entry');
 const _check = (library: 'dartc.search', name: 'check');
@@ -77,7 +77,9 @@ const _strncmp = (library: 'libc', name: 'strncmp');
 const _strdup = (library: 'libc', name: 'strdup');
 const _strsep = (library: 'libc', name: 'strsep');
 const _free = (library: 'libc', name: 'free');
-const _stat = (library: 'libc', name: 'stat');
+
+/// `stat` with 64-bit inode numbers, which not every target calls so.
+const fileStatus = (library: 'libc', name: 'stat');
 const _write = (library: 'libc', name: 'write');
 const _exit = (library: 'libc', name: 'exit');
 const _imports = {
@@ -91,7 +93,7 @@ const _imports = {
   _strdup: 1,
   _strsep: 2,
   _free: 1,
-  _stat: 2,
+  fileStatus: 2,
   _write: 3,
   _exit: 1,
 };
@@ -245,11 +247,11 @@ LirFunction _file() {
   }
 
   final (path, found) = open(b, directory, suffix);
-  final absent = b.add(ZeroExtendI32(b.call(_stat, [path, found])));
+  final absent = b.add(ZeroExtendI32(b.call(fileStatus, [path, found])));
   b.end = Branch(absent, done.edge([b.number(0)]), exists.edge());
   final (placed, wanted) = open(exists, own, exists.text(''));
   final missing = exists.add(
-    ZeroExtendI32(exists.call(_stat, [placed, wanted])),
+    ZeroExtendI32(exists.call(fileStatus, [placed, wanted])),
   );
   exists.end = Branch(missing, refuse.edge(), same.edge());
   // struct stat has a 32-bit st_dev first and a 64-bit st_ino at 8.

@@ -6,13 +6,9 @@ Map<int, HeapLayout> _heapLayouts(
   Map<int, InstanceEdges> references, [
   GeneralTags? general,
 ]) => {
-  // Both String widths store their byte count. A slice keeps the width
-  // of its source even when all the units in the slice would fit a byte.
-  if (general != null &&
-      functions.any((f) => f.callees.any(allocatingStringServices.contains)))
+  // A String stores its byte count.
+  if (general != null && functions.any((f) => f.callees.contains(stringUtf8)))
     general.narrow: HeapLayout(0, [], stride: 1),
-  if (general != null && functions.any((f) => f.callees.contains(sliceString)))
-    general.wide: HeapLayout(0, [], stride: 1),
   for (final body in functions)
     for (final block in body.blocks)
       for (final (_, op) in block.definitions)
@@ -48,9 +44,8 @@ Set<Declaration> _collecting(Map<Declaration, MirFunction> bodies) {
     }
   }
   final pending = [
-    if (callers.containsKey(suspendNative)) suspendNative,
-    if (callers.containsKey(updateProperty)) updateProperty,
-    ...allocatingStringServices.where(callers.containsKey),
+    for (final service in const [suspendNative, stringUtf8, copyPayload])
+      if (callers.containsKey(service)) service,
     for (final MapEntry(key: id, value: body) in bodies.entries)
       if (body.blocks.any(
         (b) => b.definitions.any(

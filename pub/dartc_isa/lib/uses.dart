@@ -1,27 +1,74 @@
 part of 'allocation.dart';
 
 extension on RegisterAllocation {
+  /// Makes what a block reads from others live on every path to it.
+  void _spread() {
+    final liveIn = _liveIn;
+    for (final block in function.blocks) {
+      final id = block.id;
+      liveIn[id]!.addAll(
+        _lastRead[id]!.keys.where((v) => _origin[v.index] != id.index),
+      );
+    }
+    // Each pair (block, value) can enter a live set only once. A block takes
+    // from each edge only what came there since it last looked.
+    final needed = {
+      for (final MapEntry(:key, :value) in liveIn.entries) key: [...value],
+    };
+    final edges = function.blocks.expand((b) => b.end.edges).length;
+    final seen = Int32List(edges);
+    for (var changed = true; changed;) {
+      changed = false;
+      var number = 0;
+      for (final block in function.blocks.reversed) {
+        final id = block.id, end = _end[id.index];
+        for (final edge in block.end.edges) {
+          final values = needed[edge.block]!;
+          final first = seen[number];
+          seen[number++] = values.length;
+          for (final value in values.sublist(first)) {
+            if (_lastRead[id]![value] == end) continue;
+            _lastRead[id]![value] = end;
+            _extend(value, end);
+            if (_origin[value.index] != id.index && liveIn[id]!.add(value)) {
+              needed[id]!.add(value);
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+    for (final block in function.blocks) {
+      for (final value in liveIn[block.id]!) {
+        _extend(value, _start[block.id.index]);
+      }
+    }
+  }
+
   void _count(bool immediateCopies) {
     void use(ValueId value) => _uses[value] = uses(value) + 1;
     final tests = <ValueId, int>{};
     late final floating = <ValueId, int>{};
+    final passes = <ValueId, List<ValueId>>{};
     bool floatingOnly(ValueId id) =>
         floating[id] == uses(id) && !references.contains(id);
     void test(ValueId v) => tests[v] = (tests[v] ?? 0) + 1;
     for (final block in function.blocks) {
-      var banks = const <bool>[];
+      var lanes = const <Lane>[];
       for (final (id, operation) in block.definitions) {
         if (operation case ResultLane(:final call, :final index)) {
           (_lanes[call] ??= {})[index] = id;
-          if (banks[index]) doubles.add(id);
+          if (lanes[index] == .floating) doubles.add(id);
           continue;
         }
         if (operation
             case CallDirect(:final signature) ||
                 CallAddress(abi: final signature?)) {
-          banks = signature.resultBanks;
+          lanes = signature.resultLanes;
         }
-        if (operation case CallDirect(:final arguments, :final signature)) {
+        if (operation
+            case CallDirect(:final arguments, :final signature) ||
+                CallAddress(:final arguments, abi: final signature?)) {
           _passes(registers.arguments(arguments.length, signature));
           _passes(registers.results(signature));
         }
@@ -32,9 +79,10 @@ extension on RegisterAllocation {
         }
         if (operation is SelectI64) test(operation.condition);
         final fp = _readsDoubles(operation);
-        for (final v in operation.inputs) {
+        final passed = _doublesOf(operation);
+        for (final (i, v) in operation.inputs.indexed) {
           use(v);
-          if (fp) floating[v] = (floating[v] ?? 0) + 1;
+          if (fp || passed.contains(i)) floating[v] = (floating[v] ?? 0) + 1;
         }
       }
       switch (block.end) {
@@ -42,7 +90,14 @@ extension on RegisterAllocation {
           if (_tail(block.definitions, end) case final call?) {
             tailCalls.add(call);
           }
-          inputs.forEach(use);
+          for (final (i, v) in inputs.indexed) {
+            use(v);
+            if (function.signature.returnsDouble ||
+                function.signature.resultLanes.elementAtOrNull(i) ==
+                    .floating) {
+              floating[v] = (floating[v] ?? 0) + 1;
+            }
+          }
         case Branch(:final condition):
           test(condition);
           use(condition);
@@ -50,10 +105,60 @@ extension on RegisterAllocation {
           break;
       }
       for (final edge in block.end.edges) {
-        edge.arguments.forEach(use);
+        final parameters = blockParameters[edge.block]!;
+        for (final (i, v) in edge.arguments.indexed) {
+          use(v);
+          (passes[parameters[i]] ??= []).add(v);
+        }
       }
     }
+    _lendWords();
+    _passFloating(floating, passes);
     _fold(tests, floatingOnly, immediateCopies);
+  }
+
+  /// Settles what calls need of this frame. A callee can read storage that it
+  /// borrows until it returns.
+  void _lendWords() {
+    final definitions = function.blocks.expand((b) => b.definitions);
+    if (definitions.any((d) => d.$2 is StackSpace && uses(d.$1) != 0)) {
+      tailCalls.clear();
+    }
+    final home = registers.homeWords;
+    if (home != null &&
+        definitions.any((d) => d.$2 is CallOp && !tailCalls.contains(d.$1))) {
+      outgoingBytes = max(outgoingBytes, 8 * home);
+    }
+  }
+
+  /// Counts the passing of a value to a parameter in [floating] unless
+  /// something other than floating-point arithmetic reads that, itself or
+  /// through the parameters that it is passed to in turn. [passes] has the
+  /// values for each parameter.
+  void _passFloating(
+    Map<ValueId, int> floating,
+    Map<ValueId, List<ValueId>> passes,
+  ) {
+    final edges = <ValueId, int>{};
+    for (final v in passes.values.expand((values) => values)) {
+      edges[v] = (edges[v] ?? 0) + 1;
+    }
+    bool isWord(ValueId p) =>
+        references.contains(p) ||
+        uses(p) > (floating[p] ?? 0) + (edges[p] ?? 0);
+    final words = {...function.parameters, ...passes.keys.where(isWord)};
+    final pending = words.toList();
+    while (pending.isNotEmpty) {
+      for (final v in passes[pending.removeLast()] ?? const <ValueId>[]) {
+        if (words.add(v)) pending.add(v);
+      }
+    }
+    for (final MapEntry(key: parameter, value: values) in passes.entries) {
+      if (words.contains(parameter)) continue;
+      for (final v in values) {
+        floating[v] = (floating[v] ?? 0) + 1;
+      }
+    }
   }
 
   /// Finds the constants, the comparisons made where they are tested and the
@@ -80,8 +185,11 @@ extension on RegisterAllocation {
       };
       for (final (id, operation) in block.definitions) {
         if (operation case ConstI64(:final bits)) constants[id] = bits;
+        if (operation case CopyI64() || LoadWord(width: .word)
+            when floatingOnly(id)) {
+          doubles.add(id);
+        }
         if (operation is CopyI64) {
-          if (floatingOnly(id)) doubles.add(id);
           // Some targets can store a literal directly or synthesize a
           // single-bit mask with the index alone.
           if (constants[operation.value] case final bits?
@@ -89,7 +197,7 @@ extension on RegisterAllocation {
             constants[id] = bits;
           }
         }
-        if (operation is CompareI64 &&
+        if (operation is Comparison &&
             (uses(id) == 1 && tested.contains(id) ||
                 operation is SignedLessI64 &&
                     constants[operation.right] == 0 &&
@@ -133,3 +241,10 @@ extension on RegisterAllocation {
     return null;
   }
 }
+
+/// The inputs of [op] that a call takes in registers for doubles.
+Set<int> _doublesOf(WordOp op) => switch (op) {
+  CallDirect(:final signature) => signature.doubles,
+  CallAddress(:final abi?) => {for (final i in abi.doubles) i + 1},
+  _ => const {},
+};

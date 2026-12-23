@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/mir.dart' show IntLiteral;
 import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -25,13 +25,21 @@ int read(bool write, dynamic next) {
 }
 void main() { print(read(false, 'x')); }
 ''');
-    final contexts = AnalysisContextCollection(includedPaths: [file.path]);
-    addTearDown(contexts.dispose);
-    final session = contexts.contextFor(file.path).currentSession;
-    final library = (await LibraryResolver(session).resolve(file.path))!.first;
-    final mir = LibraryMir([
-      library.units.single.unit,
-    ], entry: library.element.entryPoint!);
+    final program = await Program.load(
+      file.path,
+      StandardLibraries.read(Directory.current.uri.resolve('../../')),
+    );
+    final mir = LibraryMir(
+      machine: (
+        isDarwin: true,
+        isMobile: false,
+        isWindows: false,
+        isArm64: true,
+      ),
+      program.units,
+      entry: program.library.entryPoint!,
+      standard: program.standard,
+    );
     final read = await mir.command().singleWhere(
       (f) => mir.declarations[f.declaration]?.name == 'read',
     );
@@ -59,7 +67,7 @@ void main() { print(read(false, 'x')); }
     expect(values, hasLength(2));
     expect(values.last, values.first);
     // The short circuit keeps 11. Only a completed write supplies 23.
-    final definitions = read.indexDefinitions();
+    final definitions = read.operations;
     expect([
       for (final id in incoming(values.first))
         (definitions[id] as IntLiteral).value,

@@ -1,9 +1,19 @@
+#include <string.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+#ifdef _WIN32
+#include <malloc.h>
+#define aligned_alloc(alignment, size) _aligned_malloc(size, alignment)
+#endif
+
+void *aligned(size_t alignment, size_t size) {
+  return aligned_alloc(alignment, size);
+}
 
 typedef int64_t (*Local)(int64_t);
 typedef void (*Listener)(int64_t *);
@@ -37,6 +47,9 @@ void post(Listener listener) {
   notice = listener;
   offer(1);
 }
+
+/// Any number of threads can be here at once.
+void tell(Listener listener) { listener(NULL); }
 
 typedef void (*Notice)(int64_t);
 struct series { Notice send; int step; };
@@ -83,11 +96,13 @@ static _Thread_local _Atomic int rejected;
 static void aborted(int signal) { _Exit(rejected ? 73 : 76); }
 
 static void *wrong(void *data) {
+#ifndef _WIN32
   if (getenv("BLOCK_SIGABRT")) {
     sigset_t mask;
     if (sigemptyset(&mask) || sigaddset(&mask, SIGABRT) ||
         pthread_sigmask(SIG_BLOCK, &mask, NULL)) _Exit(75);
   }
+#endif
   rejected = 1;
   (*(Local *)data)(42);
   return NULL;
@@ -119,3 +134,134 @@ void release(void *token) {
 }
 
 int64_t outstanding(void) { return acquired - released; }
+
+struct reading { double value; float weight; int8_t kind; };
+struct wide { int64_t parts[5]; };
+
+double fold(double (*step)(double, float), int n) {
+  double total = 0;
+  for (int i = 0; i < n; ++i) total = step(total, i);
+  return total;
+}
+
+int count(_Bool (*test)(uint8_t), int from, int to) {
+  int n = 0;
+  for (int i = from; i < to; ++i) n += test((uint8_t)i);
+  return n;
+}
+
+struct reading adjust(struct reading (*change)(struct reading, int16_t)) {
+  return change((struct reading){1.5, 0.25f, -3}, -2);
+}
+
+int64_t total(struct wide (*make)(struct wide)) {
+  struct wide w = make((struct wide){{1, 2, 3, 4, 5}});
+  int64_t n = 0;
+  for (int i = 0; i < 5; ++i) n += w.parts[i];
+  return n;
+}
+
+typedef void (*Report)(struct reading, _Bool, struct wide, float);
+
+static void *report(void *data) {
+  for (int i = 0; i < 3000; ++i) {
+    ((Report)data)((struct reading){i, 0.5f, (int8_t)i}, i % 3 == 0,
+                   (struct wide){{i, 2 * i, 3 * i, 4 * i, 5 * i}}, 1.25f);
+  }
+  return NULL;
+}
+
+void reports(Report send) {
+  pthread_t t;
+  if (pthread_create(&t, NULL, report, (void *)send) || pthread_join(t, NULL)) abort();
+}
+
+/// The objects of dart_native_api.h that the tests send.
+struct object {
+  int32_t type;
+  union {
+    _Bool boolean;
+    int32_t small;
+    int64_t large;
+    double number;
+    const char *text;
+    struct { int64_t id, origin; } port;
+    struct { intptr_t length; struct object **values; } array;
+    struct { int32_t type; intptr_t length; const uint8_t *values; } data;
+    struct {
+      int32_t type;
+      intptr_t length;
+      uint8_t *values;
+      void *peer;
+      void (*callback)(void *, void *);
+    } lent;
+  } value;
+};
+
+typedef int8_t (*Post)(int64_t, struct object *);
+struct delivery { Post post; int64_t port; };
+static int64_t returned;
+
+static void take_back(void *isolate, void *peer) {
+  returned += *(int64_t *)peer;
+  free(peer);
+}
+
+static void *deliver(void *data) {
+  struct delivery *to = data;
+  int64_t *peer = malloc(sizeof *peer);
+  uint16_t numbers[] = {1, 65535};
+  static uint8_t bytes[] = {7, 8, 9}; // The receiver still reads them later.
+  *peer = 5;
+  struct object none = {0}, yes = {1, {.boolean = 1}};
+  struct object small = {2, {.small = -3}}, large = {3, {.large = INT64_MIN}};
+  struct object number = {4, {.number = 0.5}};
+  struct object text = {5, {.text = "h\xc3\xa9"}};
+  struct object data16 = {7, {.data = {5, 2, (uint8_t *)numbers}}};
+  struct object lent = {8, {.lent = {2, 3, bytes, peer, take_back}}};
+  struct object port = {9, {.port = {to->port, to->port}}};
+  struct object *all[] = {&none, &yes,    &small, &large, &number,
+                          &text, &data16, &lent,  &port};
+  struct object root = {6, {.array = {9, all}}}, unknown = {12};
+  if (to->post(to->port, &unknown) || to->post(0, &none)) abort();
+  if (!to->post(to->port, &root)) abort();
+  return NULL;
+}
+
+/// Posts from a thread that the program does not know.
+void post_all(Post post, int64_t port) {
+  struct delivery to = {post, port};
+  pthread_t thread;
+  pthread_create(&thread, NULL, deliver, &to);
+  pthread_join(thread, NULL);
+}
+
+int64_t given_back(void) { return returned; }
+
+static Post reply;
+
+/// The handler of a native port. Sends back to the port that is first in the
+/// list how much the rest is.
+void add_up(int64_t port, struct object *message) {
+  if (message->type != 6) abort();
+  struct object **values = message->value.array.values, sum = {4};
+  for (int i = 1; i < message->value.array.length; i++) {
+    struct object *v = values[i];
+    switch (v->type) {
+      case 1: sum.value.number += v->value.boolean; break;
+      case 2: sum.value.number += v->value.small; break;
+      case 3: sum.value.number += (double)v->value.large; break;
+      case 4: sum.value.number += v->value.number; break;
+      case 5: sum.value.number += (double)strlen(v->value.text); break;
+      case 7: sum.value.number += (double)v->value.data.length; break;
+    }
+  }
+  reply(values[0]->value.port.id, &sum);
+}
+
+void reply_with(Post post) { reply = post; }
+
+void introduce(Post post, int64_t to, int64_t port) {
+  struct object object = {9, {.port = {port, port}}};
+  post(to, &object);
+}

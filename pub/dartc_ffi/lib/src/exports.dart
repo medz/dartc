@@ -61,7 +61,7 @@ List<CExport<T>> readCExports<T>(
           annotation.getField('symbol')?.toStringValue() ??
           function.displayName;
       final signature = _fixed(types, native);
-      if (signature == null) {
+      if (signature == null || signature.hasHandles) {
         reject('exporting a function of type $native');
       }
       final isPlain =
@@ -108,15 +108,18 @@ final _names = RegExp(r'^[A-Za-z_][A-Za-z_0-9]*$');
 bool _isName(String name) => _names.hasMatch(name);
 
 NativeSignature? _fixed(NativeTypes types, FunctionType native) {
+  final signature = _plain(types, native);
+  return signature?.fixedCount == null ? signature : null;
+}
+
+NativeSignature? _plain(NativeTypes types, FunctionType native) {
   if (native.nullabilitySuffix != .none ||
       native.typeParameters.isNotEmpty ||
       !native.formalParameters.every((p) => p.isRequiredPositional)) {
     return null;
   }
   final signature = types.signature(native);
-  if (signature == null ||
-      signature.fixedCount != null ||
-      signature.parameters.any((p) => p is NativeVoid)) {
+  if (signature == null || signature.parameters.any((p) => p is NativeVoid)) {
     return null;
   }
   return signature;
@@ -129,7 +132,18 @@ NativeSignature? lookupSignature(
   FunctionType dart, {
   bool callback = false,
 }) {
-  final signature = _fixed(types, native);
+  final signature = callback ? _fixed(types, native) : _plain(types, native);
+  final declared = [
+    for (final p in native.formalParameters)
+      ...switch (p.type) {
+        InterfaceType(
+          element: InterfaceElement(name: 'VarArgs'),
+          typeArguments: [RecordType(:final positionalFields)],
+        ) =>
+          positionalFields.map((f) => f.type),
+        final type => [type],
+      },
+  ];
   if (signature == null ||
       dart.nullabilitySuffix != .none ||
       dart.typeParameters.isNotEmpty ||
@@ -138,11 +152,7 @@ NativeSignature? lookupSignature(
   }
   for (final (i, p) in dart.formalParameters.indexed) {
     if (!p.isRequiredPositional ||
-        !_fits(
-          signature.parameters[i],
-          native.formalParameters[i].type,
-          p.type,
-        )) {
+        !_fits(signature.parameters[i], declared[i], p.type)) {
       return null;
     }
   }
@@ -160,9 +170,9 @@ NativeSignature? lookupSignature(
 /// Whether a value of [native] is one of [type] in Dart.
 bool _fits(NativeType native, DartType declaration, DartType type) =>
     declaration.nullabilitySuffix == .none &&
-    type.nullabilitySuffix == .none &&
+    (type.nullabilitySuffix == .none || native is NativeHandle) &&
     switch (native) {
-      NativeHandle() => false,
+      NativeHandle() => type.isDartCoreObject,
       NativeVoid() => type is VoidType,
       NativeInteger() => type.isDartCoreInt,
       NativeBoolean() => type.isDartCoreBool,

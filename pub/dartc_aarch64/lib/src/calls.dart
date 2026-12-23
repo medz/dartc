@@ -4,17 +4,22 @@ extension on FunctionEmitter {
   void _directCall(ValueId id, CallDirect site) {
     final CallDirect(:target, :arguments, :signature) = site;
     final tail = _allocation.tailCalls.contains(id);
+    if (id == _allocation.framedCall) _enter();
+    _moveAll(_allocation.shelve(id));
     _moveAll(_allocation.argumentMoves(arguments, signature));
-    if (tail) _restoreFrame();
-    if (lse && target == nextTicket) {
-      _words.addAll(takeTicket(lse: true));
+    if (tail && _framed) _restoreFrame();
+    if (lse && target == compareExchange) {
+      _words.addAll(exchangeWord(lse: true));
       if (tail) _words.add(returnToLink);
     } else {
       _calls.add(CallSite(_words.length * 4, symbolOf(target)));
       _words.add(tail ? branch(0) : call(0));
     }
     _return(id);
-    if (!tail) _moveAll(_allocation.resultMoves(id, signature));
+    if (tail) return;
+    _moveAll(_allocation.resultMoves(id, signature));
+    _moveAll(_allocation.unshelve(id));
+    if (id == _allocation.framedCall) _restoreFrame();
   }
 
   void _indirectCall(ValueId id, CallAddress site) {
@@ -25,9 +30,13 @@ extension on FunctionEmitter {
       site,
       signature.indirectResult ? _right : 8,
     );
+    if (id == _allocation.framedCall) _enter();
+    _moveAll(_allocation.shelve(id));
     _moveAll(moves);
     _words.add(callRegister(target));
     _return(id);
     _moveAll(_allocation.resultMoves(id, signature));
+    _moveAll(_allocation.unshelve(id));
+    if (id == _allocation.framedCall) _restoreFrame();
   }
 }

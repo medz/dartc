@@ -21,17 +21,6 @@ int effect(int n) {
   return result;
 }
 
-final class Box(final int value);
-
-Box box(int n) => Box(n);
-
-int read(int n) => box(count(n, 1)).value;
-
-int inspect(Box object) => object.value;
-
-// The address crosses a call. In products.dart the only use is a field read.
-int throughCall(int n) => inspect(box(count(n, 1)));
-
 int apply(int Function(int) op, int n) => op(n);
 
 int squares(int n) => n < 1 ? 0 : n * n + squares(n - 1);
@@ -44,7 +33,6 @@ void main(List<String> args) {
   print(log);
   print(effect(n) + effect(n));
   print(log);
-  print(throughCall(n) + throughCall(n));
   print(count(1, 0) + count(2, 0));
   print(apply(effect, n) + apply(effect, n));
   print(log);

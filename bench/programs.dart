@@ -21,10 +21,17 @@ List<({String name, Uri uri, List<String> arguments})> benchPrograms(
   ];
 }
 
-/// What the `// Arguments:` line of [program] names.
-List<String> programArguments(File program) => [
-  ...?RegExp(
+/// What the first `// Arguments:` line of [program] names.
+List<String> programArguments(File program) => argumentLines(program).first;
+
+/// What each `// Arguments:` line of [program] names, or nothing once.
+List<List<String>> argumentLines(File program) {
+  final lines = RegExp(
     r'^// Arguments: (.*)$',
     multiLine: true,
-  ).firstMatch(program.readAsStringSync())?[1]?.split(' '),
-];
+  ).allMatches(program.readAsStringSync());
+  return [
+    for (final line in lines) line[1]!.split(' '),
+    if (lines.isEmpty) const [],
+  ];
+}

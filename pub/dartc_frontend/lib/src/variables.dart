@@ -1,241 +1,114 @@
 part of '../dartc_frontend.dart';
 
-/// A scalar capture needs neither a tag nor an edge in a traced layout.
-_Value? _rawCell(VariableElement v) => switch (_valueType(v.type)) {
-  _Value.integer => _Value.integer,
-  _Value.boolean => _Value.boolean,
-  _Value.floating => _Value.floating,
-  _ => null,
-};
-
 extension on _Builder {
-  /// References and unions share a traced environment.
-  bool _heapCell(VariableElement v) =>
-      executable &&
-      (objects.declared(v.type) != null ||
-          _listOf(v.type) != null ||
-          const {
-            _Value.managed,
-            _Value.object,
-            _Value.dynamicValue,
-            _Value.string,
-          }.contains(_valueType(v.type)));
-
-  /// A variable written after its declaration must admit every value of
-  /// its declared type, even if the initializer has a narrower domain.
+  /// A variable written after its declaration must admit every value of its
+  /// declared type, even if the initializer has a narrower domain. So must a
+  /// shared one, since a closure knows only the declared type.
   _Kind _storage(VariableElement v, _Kind initial) {
-    if (!executable) return initial;
-    // Every read of a captured or reassigned list uses its declared type.
-    if (initial is _ListOf) {
-      if (initial != _listOf(v.type) &&
-          (_cells.containsKey(v) ||
-              closures.plan(element).writes.containsKey(v))) {
-        throw const _OutsideSlice();
-      }
+    if (v.isLate) return initial;
+    if (!closures.boxed.contains(v) &&
+        !closures.plan(declaring).writes.containsKey(v)) {
       return initial;
     }
-    // The process arguments have the type of a list but not its layout.
-    if (initial == _Value.stringList && _cells.containsKey(v)) {
-      at = closures.plan(element).uses[v];
-      throw const _OutsideSlice();
-    }
-    if (!_representable(initial)) return initial;
-    if (_cells.containsKey(v)) return _rawCell(v) ?? _Value.managed;
-    if (!closures.plan(element).writes.containsKey(v)) return initial;
-    return objects.declared(v.type) ?? _precise(v.type);
+    return _declared(v.type) ?? (throw const _OutsideSlice());
   }
 
   void _declare(VariableDeclarationList variables) {
-    // A self-closing listener is bound by its single assignment below.
-    if (variables.isLate &&
-        variables.isFinal &&
-        executable &&
-        variables.variables.every(
-          (v) =>
-              v.initializer == null &&
-              _ffi(v.declaredFragment?.element.type, 'NativeCallable'),
-        )) {
-      return;
-    }
     for (final variable in variables.variables) {
-      final element = variable.declaredFragment!.element;
+      final v = variable.declaredFragment!.element;
       final init = variable.initializer;
-      if (init == null) {
-        _declareNull(element);
+      if (init == null || v.isLate) {
+        _declareEmpty(v);
         continue;
       }
-      if (executable && _localWatch(element, init)) continue;
-      if (element.isLate) throw const _OutsideSlice();
-      if (executable &&
-          init is InstanceCreationExpression &&
-          _localBytes(element, init)) {
-        continue;
-      }
-      if (sources.foreign != null &&
-          (_bindPointer(element, init) ||
-              executable && _linkLocal(element, init))) {
-        continue;
-      }
-      if (executable && _localUnits(element, init)) continue;
-      final original = _kind(init);
-      // A command argument is a borrowed word. Naming it does not turn it
-      // into a heap String. Keep the same restricted consumers as args[i].
-      if (original == _Value.argument &&
-          element.isFinal &&
-          element.type.isDartCoreString &&
-          !_cells.containsKey(element)) {
-        _bind(element, _Value.argument, _expression(init));
-        continue;
-      }
-      if (executable && _representable(original)) {
-        final arg = _evaluated(init, element.type);
-        _initialize(element, arg.kind, arg.value);
-        continue;
-      }
-      final kind = original == _Value.record && element.type.isDartCoreObject
-          ? _shapes(init, original)
-          : original;
-      if (kind == null || !_assignable(element.type, kind)) {
-        throw const _OutsideSlice();
-      }
-      final value = _represented(init, _expression(init), kind);
-      _initialize(element, kind, value);
+      _initialize(v, _evaluated(init, v.type));
     }
   }
 
-  void _declareNull(VariableElement element) {
-    if (element.isLate ||
-        !this.element.library.typeSystem.isSubtypeOf(
-          this.element.library.typeProvider.nullType,
-          element.type,
-        )) {
-      throw const _OutsideSlice();
-    }
-    final kind =
-        objects.declared(element.type) ??
-        (executable && _valueType(element.type) != null
-            ? _Value.managed
-            : null);
+  /// Without an initializer a variable is null, or the program assigns it
+  /// before each read.
+  void _declareEmpty(VariableElement v) {
+    final kind = _declared(v.type);
     if (kind == null) throw const _OutsideSlice();
-    _initialize(element, kind, _define(NullLiteral()));
+    if (v.isLate) return _initialize(v, _zero(_Late(kind)));
+    _initialize(v, library.typeSystem.isNullable(v.type) ? _null : _zero(kind));
   }
 
-  /// Binds [v] to its first [value], in the word it keeps.
-  void _initialize(VariableElement v, _Kind kind, ValueId value) {
-    final stored = _storage(v, kind);
-    final word = _convert(value, kind, stored);
-    if (_cells.containsKey(v)) {
-      // A nested function knows only the declared type of what it captures.
-      if ((_breakable?.repeats ?? false) ||
-          kind == _Value.aggregate ||
-          stored is _Shapes) {
-        throw const _OutsideSlice();
-      }
-      _writeCaptured(v, word);
+  /// Binds [v] to its first [value], in the words it keeps. A shared variable
+  /// is a new one each time.
+  void _initialize(VariableElement v, _Typed value) {
+    final stored = _as(value, _storage(v, value.kind));
+    _bind(v, closures.boxed.contains(v) ? _boxed(stored) : stored);
+  }
+
+  _Typed _boxed(_Typed value) {
+    final kind = value.kind;
+    final box = _define(
+      NewInstance(
+        closures.box(kind),
+        kind.lanes.length,
+        storage: .unlessEscaping,
+      ),
+    );
+    final result = _Typed.of(_Box(kind), box);
+    _writeBox(result, value);
+    return result;
+  }
+
+  void _bind(VariableElement v, _Typed value) {
+    _locals[v] = value;
+    _retain(v, value.kind);
+  }
+
+  void _retain(VariableElement v, _Kind kind) {
+    if (kind case _Box(:final held)) return _retain(v, held);
+    if ((kind is _Instances || kind == _Value.managed) &&
+        objects.includesFinalizable(v.type)) {
+      (_retained ??= []).add(v);
     }
-    _bind(v, stored, word);
   }
 
-  ValueId _readCaptured(Element v) {
-    final (:area, :slot, :heap) = _cells[v]!;
-    return _define(
-      heap
-          ? ReadField(area, slot, reference: _heapCell(v as VariableElement))
-          : ReadCell(area, slot),
+  _Typed _readVariable(Element v) {
+    if (v is! LocalVariableElement || !v.isLate) return _loadLocal(v);
+    final slot = _localSlot(v), init = slot.initializer;
+    return _readLate(
+      slot,
+      init == null
+          ? const []
+          : [
+              ...{..._modified(init), if (_locals[v]!.kind is! _Box) v},
+            ],
     );
   }
 
-  void _writeCaptured(VariableElement v, ValueId word) {
-    final (:area, :slot, :heap) = _cells[v]!;
-    _define(
-      heap
-          ? WriteField(area, slot, word, reference: _heapCell(v))
-          : WriteCell(area, slot, word),
+  _Typed _loadLocal(Element v) => switch (_locals[v]!) {
+    _Typed(kind: _Box(:final held), :final word) => _inFields(word, held, 0),
+    final value => value,
+  };
+
+  void _writeBox(_Typed box, _Typed value) {
+    for (final (i, lane) in value.kind.lanes.indexed) {
+      _define(WriteField(box.word, i, value.lanes[i], reference: lane.traced));
+    }
+  }
+
+  _Place _variablePlace(VariableElement variable) {
+    final v = _shared(variable);
+    return _Place(
+      variable.type,
+      () => _readVariable(v),
+      v is LocalVariableElement && v.isLate
+          ? (value) => _writeLate(_localSlot(v), value)
+          : (value) => _storeLocal(v, value),
     );
   }
 
-  /// An assignment expression yields the right operand. Only the binding
-  /// itself uses the representation common to all the variable's writes.
-  ValueId _assignLocal(VariableElement v, Expression rhs) {
-    final stored = _kinds[v]!;
-    if (stored == _Value.aggregate ||
-        stored == _Value.nativeAddress ||
-        stored == _Value.nativeLibrary) {
-      if (_cells.containsKey(v) ||
-          _kind(rhs) != stored ||
-          !element.library.typeSystem.isSubtypeOf(rhs.staticType!, v.type)) {
-        throw const _OutsideSlice();
-      }
-      return _locals[v] = _expression(rhs);
+  void _storeLocal(Element v, _Typed value) {
+    final old = _locals[v]!;
+    if (old.kind case _Box(:final held)) {
+      return _writeBox(old, _as(value, held));
     }
-    if (stored is! _ListOf && !_representable(stored)) {
-      throw const _OutsideSlice();
-    }
-    final (result: value, checked: arg) = _incoming(rhs, v.type);
-    // Without general words a variable keeps its initial representation.
-    if (!executable &&
-        (_joinKinds(stored, arg.kind) != stored ||
-            !element.library.typeSystem.isSubtypeOf(rhs.staticType!, v.type))) {
-      throw const _OutsideSlice();
-    }
-    final word = _convert(arg.value, arg.kind, stored);
-    if (_cells.containsKey(v)) {
-      _writeCaptured(v, word);
-    } else {
-      if (_retained?.contains(v) ?? false) _define(KeepAlive(_locals[v]!));
-      _locals[v] = word;
-    }
-    return value;
-  }
-
-  ValueId _localUpdate(
-    CompoundAssignmentExpression node,
-    String op, [
-    Expression? rhs,
-  ]) {
-    final v = node.writeElement as VariableElement;
-    if (op == '=') return _assignLocal(v, rhs!);
-    if (!_int(v.type) ||
-        _kinds[v] != _Value.integer ||
-        rhs != null && _kind(rhs) != _Value.integer) {
-      throw const _OutsideSlice();
-    }
-    final captured = _cells.containsKey(v);
-    final old = captured ? _readCaptured(v) : _locals[v]!;
-    if (op == '??=') return old;
-    final right = rhs == null ? _define(IntLiteral(1)) : _expression(rhs);
-    final value = _integerOp(
-      switch (op) {
-        '++' => '+',
-        '--' => '-',
-        _ => op.substring(0, op.length - 1),
-      },
-      old,
-      right,
-    );
-    if (captured) {
-      _writeCaptured(v, value);
-    } else {
-      _locals[v] = value;
-    }
-    return node is PostfixExpression ? old : value;
-  }
-
-  ValueId _local(Expression node, Element v) {
-    final word = _cells.containsKey(v) ? _readCaptured(v) : _locals[v]!;
-    return _kinds[v] == _Value.managed
-        ? _convert(word, _Value.managed, _kind(node)!)
-        : word;
-  }
-
-  _Value? _returned(ExecutableElement e) =>
-      _resultKind(e, executable: executable);
-
-  ValueId _assign(SetterElement setter, Expression expression) {
-    final type = setter.formalParameters.single.type;
-    final (result: value, checked: arg) = _incoming(expression, type);
-    final word = _parameter(type, arg);
-    _staticCall(setter, [word.kind], [word.value]);
-    return value;
+    if (_retained?.contains(v) ?? false) _define(KeepAlive(old.word));
+    _locals[v] = _as(value, old.kind);
   }
 }

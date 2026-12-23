@@ -39,9 +39,16 @@ bool _hasTextAt(String text, int at, String part) {
       _commonLength(text, at, part, 0, count) == count;
 }
 
-bool _textEquals(String a, String b) =>
-    identical(a, b) ||
-    a.length == b.length && isNarrow(a) == isNarrow(b) && _hasTextAt(a, 0, b);
+bool _textEquals(String a, String b) {
+  if (identical(a, b)) return true;
+  final bytes = textBytes(a);
+  if (bytes != textBytes(b) || classTag(a) != classTag(b)) return false;
+  // What a last word has after the text is zero.
+  for (var at = 0; at < bytes; at += 8) {
+    if (textWordAt(a, at) != textWordAt(b, at)) return false;
+  }
+  return true;
+}
 
 int _compareText(String a, String b) {
   final m = a.length, n = b.length, count = m < n ? m : n;
@@ -49,8 +56,19 @@ int _compareText(String a, String b) {
   return at == count ? m - n : _unitAt(a, at) - _unitAt(b, at);
 }
 
+/// A String keeps its hash once it is known. Constants have theirs from the
+/// compiler, which finds it in the same way.
 int _textHash(String text) {
-  final shift = isNarrow(text) ? 0 : 1, bytes = text.length << shift;
+  final known = knownHash(text);
+  if (known == 0) {
+    rare();
+    return _findHash(text);
+  }
+  return known;
+}
+
+int _findHash(String text) {
+  final shift = isNarrow(text) ? 0 : 1, bytes = textBytes(text);
   var hash = bytes, at = 0;
   for (; at + 8 <= bytes; at += 8) {
     hash = _mixed(hash, textWordAt(text, at));
@@ -60,7 +78,9 @@ int _textHash(String text) {
     rest = rest << (8 << shift) | _unitAt(text, at);
   }
   hash = _mixed(hash, rest);
-  return (hash ^ hash >>> 32) & 0x3fffffff;
+  hash = hash & 0x3fffffff | 0x40000000;
+  keepHash(text, hash);
+  return hash;
 }
 
 /// Multiplies by an odd word near 2^64 divided by the golden ratio, which

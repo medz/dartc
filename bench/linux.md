@@ -9,7 +9,7 @@ translation and cannot predict native x64 speed.
 
 ## Reproduce the comparison
 
-Run `dart pub get` and `dart run patchwork apply analyzer` in each revision.
+Run `dart pub get` and `dart run patchwork apply` in each revision.
 Set `seed` to the extracted macOS ARM64 compiler in both checkouts.
 The SHA-256 of the v0.6.2 release archive was
 `bf41fc639220bcfe68962527370f217e227e0add03bea62391cd743e3674172c`.

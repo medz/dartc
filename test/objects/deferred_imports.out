@@ -1,0 +1,30 @@
+call failed
+getter failed
+setter failed
+compound failed
+constant failed
+function failed
+tear-off failed
+type failed
+constructor failed
+static method failed
+static field failed
+true
+too early failed
+argument 1
+call: 2
+getter: 1
+argument 2
+setter: 2
+argument 3
+compound: 5
+constant: 7
+argument 4
+function: 8
+tear-off: true
+type: true
+argument 5
+constructor: 5
+static method: 1
+static field: 1
+5 2

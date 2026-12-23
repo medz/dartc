@@ -3,16 +3,23 @@ part of '../mir.dart';
 /// Strings, and the command's arguments. Neither ever changes.
 sealed class TextOp() extends MirOp {
   @override
-  TextOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+  TextOp _reading(ValueId Function(ValueId) use) => switch (this) {
     StringLiteral() => this,
     IntToString o => IntToString(use(o.value)),
     IntegerText o => IntegerText(o.literals, o.values.map(use)),
     StringLength o => StringLength(use(o.value), o.wideTag),
-    StringUnit o => StringUnit(use(o.value), use(o.index), o.wideTag),
     JoinStrings o => JoinStrings(o.values.map(use), o.tags),
     WriteString o => WriteString(use(o.value), error: o.error),
-    ListLength o => ListLength(use(o.list)),
-    ArgumentAt o => ArgumentAt(use(o.list), use(o.index)),
+  };
+
+  @override
+  Object get form => switch (this) {
+    StringLiteral(:final text) => (StringLiteral, text),
+    IntToString() => IntToString,
+    IntegerText() => this,
+    StringLength(:final wideTag) => (StringLength, wideTag),
+    JoinStrings(:final tags) => (JoinStrings, tags),
+    WriteString(:final error) => (WriteString, error),
   };
 
   @override
@@ -23,11 +30,7 @@ sealed class TextOp() extends MirOp {
     ]),
     WriteString() => const Effects(writes: [.output], collects: true),
     IntToString() || IntegerText() => .local,
-    StringLiteral() ||
-    StringLength() ||
-    StringUnit() ||
-    ListLength() ||
-    ArgumentAt() => .none,
+    StringLiteral() || StringLength() => .none,
   };
 
   @override
@@ -50,14 +53,8 @@ final class IntegerText(Iterable<String> literals, Iterable<ValueId> values)
   final List<ValueId> values = .unmodifiable(values);
 }
 
-/// Length and checked reads count UTF-16 units, including lone surrogates.
+/// Counts the UTF-16 units, including lone surrogates.
 final class StringLength(final ValueId value, final int wideTag) extends TextOp;
-
-final class StringUnit(
-  final ValueId value,
-  final ValueId index,
-  final int wideTag,
-) extends TextOp;
 
 /// A new immutable String containing the UTF-16 units of each input.
 /// Keep the parts separate until their last observer is known.
@@ -71,8 +68,3 @@ final class WriteString(final ValueId value, {final bool error = false})
     extends TextOp {
   Declaration get target => error ? commandError : consoleLine;
 }
-
-final class ListLength(final ValueId list) extends TextOp;
-
-/// Borrowed string after the caller's count and index checks.
-final class ArgumentAt(final ValueId list, final ValueId index) extends TextOp;

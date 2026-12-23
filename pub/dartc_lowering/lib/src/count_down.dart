@@ -27,8 +27,8 @@ MirFunction _countDownLoops(MirFunction body) {
 }
 
 final class _CountIndex(final MirFunction f) {
-  late final blocks = f.indexBlocks();
-  late final ops = f.indexDefinitions();
+  late final blocks = f.blockTable;
+  late final ops = f.operations;
   late final hasForeignCalls = ops.values.any((op) => op is ForeignCall);
   late final uses = _useCounts(f);
   late final incoming = () {
@@ -78,7 +78,7 @@ MirFunction? _countDown(MirFunction f, _CountIndex index, BlockId id) {
 /// The block and value of the one `i + 1`.
 ({BlockId block, ValueId id})? _stepOf(
   MirFunction f,
-  Map<ValueId, MirOp> ops,
+  ValueTable<MirOp> ops,
   ValueId i,
 ) {
   for (final b in f.blocks) {
@@ -108,7 +108,7 @@ Map<ValueId, int> _useCounts(MirFunction f) {
 
 /// The blocks [from] reaches without passing [header].
 Set<BlockId> _reachedBefore(
-  Map<BlockId, BasicBlock<MirOp>> blocks,
+  BlockTable<BasicBlock<MirOp>> blocks,
   BlockId from,
   BlockId header,
 ) {
@@ -132,7 +132,7 @@ MirFunction _countingDown(
 ) {
   var next = f.valueLimit;
   ValueId fresh() => ValueId(next++);
-  final ops = f.indexDefinitions();
+  final ops = f.operations;
   final remaining = fresh(), left = fresh();
   // The count left before each entry from outside the loop.
   Edge enter(Edge edge, List<(ValueId, MirOp)> definitions) {
@@ -179,7 +179,9 @@ MirFunction _countingDown(
     final parameters = b == header
         ? ([...b.parameters]..[at] = remaining)
         : b.parameters;
-    blocks.add(BasicBlock(b.id, parameters, definitions, end, cold: b.cold));
+    blocks.add(
+      b.changed(parameters: parameters, definitions: definitions, end: end),
+    );
   }
   return f.withBlocks(blocks);
 }
@@ -331,7 +333,7 @@ MirFunction _rotateCall(
             ],
             part == body
                 ? Jump(Edge(check, after))
-                : mapTransfer(part.end, local, (id) => id),
+                : mapTransfer(part.end, local),
           ),
         BasicBlock(
           check,

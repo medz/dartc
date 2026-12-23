@@ -20,6 +20,12 @@ final class Storage<E>._(final List<Object?> _slots) {
       _slots.setRange(at, at + count, source._slots, start);
 
   void clear(int start, int end) => _slots.fillRange(start, end, null);
+  void release() => _slots.fillRange(0, length, null);
+}
+
+/// Only the compiler makes one.
+abstract final class Suspended<A, R> {
+  R resume(A passed);
 }
 
 @Native<Pointer<Uint8> Function(Size, Size)>(symbol: 'calloc')
@@ -39,10 +45,15 @@ final class Bytes._(final int _address, final Uint8List _bytes) {
     );
   }
 
-  factory at(int address, int length) =>
+  factory at(int address, int length, [Object? owner]) =>
       Bytes._(address, Pointer<Uint8>.fromAddress(address).asTypedList(length));
 
   factory over(ByteBuffer buffer) => Bytes._(0, buffer.asUint8List());
+
+  Uint8List list(int length) => Uint8List.sublistView(_bytes, 0, length);
+
+  /// What the system can read of a list that the VM may move.
+  late final Bytes _copy = Bytes(length)..copy(0, this, 0, length);
 
   late final _data = ByteData.sublistView(_bytes);
 
@@ -147,17 +158,26 @@ final class WideText._(final Uint16List _units) {
 
 bool isNarrow(String text) => text.codeUnits.every((unit) => unit < 0x100);
 
+int textBytes(String text) => isNarrow(text) ? text.length : 2 * text.length;
+
 int narrowUnitAt(String text, int index) => text.codeUnitAt(index);
 int wideUnitAt(String text, int index) => text.codeUnitAt(index);
 
 int textWordAt(String text, int offset) {
   final width = isNarrow(text) ? 1 : 2, word = Bytes(8);
   for (var i = 0; i < 8; i += width) {
-    final unit = text.codeUnitAt((offset + i) ~/ width);
+    final at = (offset + i) ~/ width;
+    if (at == text.length) break;
+    final unit = text.codeUnitAt(at);
     width == 1 ? word.set8(i, unit) : word.set16(i, unit);
   }
   return word.getInt64(0);
 }
+
+void rare() {}
+
+int knownHash(String text) => 0;
+void keepHash(String text, int hash) {}
 
 final _number = Bytes(8);
 
@@ -169,6 +189,8 @@ double singleFromBits(int bits) => (_number..set32(0, bits)).getFloat32(0);
 int truncated(double value) => value.isNaN
     ? 0
     : value.clamp(-double.maxFinite, double.maxFinite).truncate();
+
+bool isIndex(int index, int length) => index >= 0 && index < length;
 
 int multiplyHigh(int a, int b) =>
     ((BigInt.from(a).toUnsigned(64) * BigInt.from(b).toUnsigned(64)) >> 64)
@@ -185,22 +207,49 @@ int oneBits(int value) {
   return count;
 }
 
+E entryOf<E>(List<E> table, int index) => table[index];
+
 double squareRoot(double value) => math.sqrt(value);
-double exponential(double value) => math.exp(value);
-double logarithm(double value) => math.log(value);
-double power(double base, double exponent) =>
-    math.pow(base, exponent).toDouble();
-double sine(double radians) => math.sin(radians);
-double cosine(double radians) => math.cos(radians);
-double tangent(double radians) => math.tan(radians);
-double arcSine(double value) => math.asin(value);
-double arcCosine(double value) => math.acos(value);
-double arcTangent(double value) => math.atan(value);
-double arcTangent2(double y, double x) => math.atan2(y, x);
+double productSum(double term, double x, double y) => term + x * y;
+
+double productError(double x, double y, double product) {
+  (double, double) split(double value) {
+    final shifted = 134217729.0 * value, high = shifted - (shifted - value);
+    return (high, value - high);
+  }
+
+  final (a, b) = split(x);
+  final (c, d) = split(y);
+  return a * c - product + a * d + b * c + b * d;
+}
+
+// No test sends a message on the VM.
+int wordOf(Object? value) => throw UnsupportedError('wordOf');
+Object? valueOf(int word) => throw UnsupportedError('valueOf');
+bool isAllocated(int word) => throw UnsupportedError('isAllocated');
+int objectSize(int address) => throw UnsupportedError('objectSize');
+int edgeCount(int address) => throw UnsupportedError('edgeCount');
+int edgeOffset(int address, int index) => throw UnsupportedError('edgeOffset');
+Object copyObject(int address, int size) =>
+    throw UnsupportedError('copyObject');
+void rememberEdges(Object object) => throw UnsupportedError('rememberEdges');
+int messageShape(int tag) => throw UnsupportedError('messageShape');
+int constantNumber(Object object) => throw UnsupportedError('constantNumber');
+Object constantAt(int number) => throw UnsupportedError('constantAt');
+bool startIsolate(int mailbox) => throw UnsupportedError('startIsolate');
+Never endIsolate() => throw UnsupportedError('endIsolate');
 
 int identityHash(Object object) => identityHashCode(object);
 int classTag(Object object) => object.runtimeType.hashCode;
 String instanceText(Object object) => "Instance of '${object.runtimeType}'";
+
+/// The VM records its own traces.
+int frameRecord() => 0;
+int functionNames() => 0;
+int namesBase() => 0;
+bool keepsTraces() => true;
+Never throwAgain(Object error, Object trace) =>
+    Error.throwWithStackTrace(error, trace as StackTrace);
 
 final class WeakSlot<T extends Object>._(final WeakReference<T> _reference) {
   factory(T target) => WeakSlot._(WeakReference(target));
@@ -225,6 +274,23 @@ final class Ephemeron<K extends Object, V extends Object>._(
 }
 
 /// The VM does not tell, so every question may follow a collection.
+/// The target keeps its release, so the bytes can go with that.
+final class Release implements Finalizable {
+  final NativeFinalizer _finalizer;
+  bool isDue = true;
+
+  Release(Object target, int callback, int token, int size)
+    : _finalizer = NativeFinalizer(Pointer.fromAddress(callback)) {
+    final bytes = Pointer<Void>.fromAddress(token);
+    _finalizer.attach(this, bytes, detach: this, externalSize: size);
+  }
+
+  void cancel() {
+    _finalizer.detach(this);
+    isDue = false;
+  }
+}
+
 var _collections = 0;
 int collections() => ++_collections;
 
@@ -233,7 +299,9 @@ int monotonicNanoseconds() =>
     _clock.elapsedTicks * 1000000000 ~/ _clock.frequency;
 int wallMicroseconds() => DateTime.now().microsecondsSinceEpoch;
 
-bool get isMacOS => Platform.isMacOS;
+bool get isDarwin => Platform.isMacOS;
+bool get isMobile => false;
+bool get isWindows => Platform.isWindows;
 bool get isArm64 =>
     const {Abi.macosArm64, Abi.linuxArm64}.contains(Abi.current());
 
@@ -246,6 +314,38 @@ external int _syscall(int number, int a, int b, int c, int d, int e, int f);
 
 @Native<Pointer<Int> Function()>(symbol: '__errno_location')
 external Pointer<Int> _errno();
+
+// Only one thread runs a test.
+int compareExchange(int address, int expected, int value) {
+  final old = loadInt64(address);
+  if (old == expected) store64(address, value);
+  return old;
+}
+
+bool receivesFromC() => false;
+bool servesHandles() => false;
+int allocateMemory(int bytes) => _allocate(1, bytes).address;
+void freeMemory(int address) => throw UnsupportedError('Memory of C');
+int freeFunction() => throw UnsupportedError('Memory of C');
+void makeThreadKey(int address) => throw UnsupportedError('Threads');
+void setThreadValue(int key, int value) => throw UnsupportedError('Threads');
+void claimThread() => throw UnsupportedError('Threads');
+bool isReleasing() => false;
+Never returnFromC() => throw UnsupportedError('Code of C');
+int callFunction(
+  int address,
+  int first, [
+  int second = 0,
+  int third = 0,
+  int fourth = 0,
+  int fifth = 0,
+]) => throw UnsupportedError('Code of C');
+int codeForThreads<T extends Function>(Function function) =>
+    throw UnsupportedError('Code of the compiler');
+int currentIsolate() => throw UnsupportedError('Code of the compiler');
+int sharedWord() => _shared.address;
+final _shared = _allocate(3, 8);
+int trampolines() => throw UnsupportedError('Code of the compiler');
 
 int systemCall(
   int number, [
@@ -260,7 +360,8 @@ int systemCall(
   return result < 0 ? -_errno().value : result;
 }
 
-int addressOf(Bytes bytes) => bytes._address;
+int addressOf(Bytes bytes) =>
+    bytes._address == 0 ? bytes._copy._address : bytes._address;
 
 int loadInt8(int address) => Pointer<Int8>.fromAddress(address).value;
 int loadUint8(int address) => Pointer<Uint8>.fromAddress(address).value;
@@ -284,3 +385,6 @@ void storeFloat32(int address, double value) =>
     Pointer<Float>.fromAddress(address).value = value;
 void storeFloat64(int address, double value) =>
     Pointer<Double>.fromAddress(address).value = value;
+
+/// The operations have no object that stands for memory of C.
+abstract interface class ForeignObject() {}

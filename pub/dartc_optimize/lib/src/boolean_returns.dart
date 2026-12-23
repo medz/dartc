@@ -4,7 +4,7 @@ part of '../dartc_optimize.dart';
 /// returned integer. Revisiting a block ends the proof, including on loops.
 int? _constantReturn(
   Edge edge,
-  Map<BlockId, BasicBlock<MirOp>> blocks,
+  BlockTable<BasicBlock<MirOp>> blocks,
   Map<ValueId, int> literals,
 ) {
   final values = <ValueId, int>{};
@@ -55,7 +55,7 @@ MirFunction _foldBooleanReturns(MirFunction body) {
       if (op is IntLiteral) literals[id] = op.value;
     }
   }
-  final blocks = {for (final b in body.blocks) b.id: b};
+  final blocks = body.blockTable;
   final changes = <BlockId, BasicBlock<MirOp>>{};
   for (final block in body.blocks) {
     if (block.end case Branch(:final condition, :final yes, :final no)

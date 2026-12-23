@@ -1,83 +1,6 @@
 part of 'emitter.dart';
 
 extension on FunctionEmitter {
-  /// A block that only returns a constant, directly or through a block that
-  /// returns its parameter, and that only the entry's branch on parameters
-  /// reaches, returns before the frame is built. The guard tests the
-  /// arguments where they arrive, and the entry's other successor follows
-  /// the frame's setup. The block, the constant and that successor.
-  ({BlockId exit, ValueId value, BlockId rest})? _earlyReturn() {
-    if (function.signature.resultBanks.length > 1 ||
-        _allocation.incoming.any((at) => !at.isRegister)) {
-      return null;
-    }
-    if (!_framed && !_smallFrame) return null;
-    final blocks = function.blocks, entry = blocks.first;
-    final constants = _allocation.constants;
-    final comparisons = _allocation.comparisons;
-    if (entry.end case Branch(:final condition, :final yes, :final no)
-        when yes.arguments.isEmpty &&
-            no.arguments.isEmpty &&
-            yes.block != no.block) {
-      final parameters = function.parameters.toSet();
-      final tested = switch (comparisons[condition]) {
-        final comparison? => comparison.inputs,
-        null => [condition],
-      };
-      final quiet = entry.definitions.every(
-        (d) => constants.containsKey(d.$1) || comparisons.containsKey(d.$1),
-      );
-      if (!quiet ||
-          !tested.every(
-            (v) => parameters.contains(v) || constants.containsKey(v),
-          )) {
-        return null;
-      }
-      for (final (exit, rest) in [
-        (yes.block, no.block),
-        (no.block, yes.block),
-      ]) {
-        final block = blocks.firstWhere((b) => b.id == exit);
-        final reached = blocks.where(
-          (b) => b.end.edges.any((edge) => edge.block == exit),
-        );
-        final value = switch (block.end) {
-          Return(:final value) => value,
-          Jump(:final edge) => _passedOn(edge, blocks),
-          Branch() || Catch() => null,
-        };
-        if (exit != entry.id &&
-            reached.length == 1 &&
-            block.parameters.isEmpty &&
-            block.definitions.every((d) => constants.containsKey(d.$1)) &&
-            constants.containsKey(value)) {
-          return (exit: exit, value: value!, rest: rest);
-        }
-      }
-    }
-    return null;
-  }
-
-  /// The argument [edge] passes to a block that only returns it.
-  ValueId? _passedOn(Edge edge, List<BasicBlock<WordOp>> blocks) {
-    final target = blocks.firstWhere((b) => b.id == edge.block);
-    if ((target.definitions, target.end) case ([], Return(:final value))) {
-      final i = target.parameters.indexOf(value);
-      if (i >= 0) return edge.arguments[i];
-    }
-    return null;
-  }
-
-  /// Branches to the early return on the arguments as they arrive.
-  void _guard(Branch end, BlockId rest) {
-    _incoming = {
-      for (final (i, at) in _allocation.incoming.indexed)
-        function.parameters[i]: at,
-    };
-    _branch(end.condition, end.yes, end.no, rest);
-    _incoming = null;
-  }
-
   /// What an equality with zero fused into a branch tests.
   ValueId? _zeroTested(ValueId condition) {
     final constants = _allocation.constants;
@@ -88,29 +11,11 @@ extension on FunctionEmitter {
     };
   }
 
-  /// A comparison with zero branches on the register, as does a condition
-  /// that is not a comparison; any other comparison sets the flags.
-  /// The block a branch to each empty block reaches instead, when that block
-  /// only jumps on without moving a value.
-  Map<Object, Object> get _passed => _passedCache ??= {
-    for (final block in function.blocks.skip(1))
-      if (_onward(block) != block.id) block.id.index: _onward(block).index,
-  };
-
-  BlockId _onward(BasicBlock<WordOp> block, [int depth = 0]) => switch (block) {
-    BasicBlock(definitions: [], end: Jump(:final edge))
-        when depth < function.blocks.length &&
-            _arrivals(block.id).isEmpty &&
-            _allocation.edgeMoves(edge).isEmpty =>
-      _onward(_blocks[edge.block]!, depth + 1),
-    _ => block.id,
-  };
-
   /// The branch edges into blocks that nothing else enters, including the
   /// call, which enters the first block.
   Map<BlockId, Edge> _branchEntries() {
-    final entries = <BlockId, Edge?>{function.blocks.first.id: null};
-    for (final block in function.blocks) {
+    final entries = <BlockId, Edge?>{_blocks.first.id: null};
+    for (final block in _blocks) {
       final end = block.end;
       for (final edge in end.edges) {
         entries[edge.block] =
@@ -131,6 +36,8 @@ extension on FunctionEmitter {
     null => const [],
   };
 
+  /// A comparison with zero branches on the register, as does a condition
+  /// that is not a comparison; any other comparison sets the flags.
   void _branch(ValueId condition, Edge yes, Edge no, BlockId? next) {
     final yesMoves = _entries.containsKey(yes.block)
             ? const <Move>[]
@@ -206,20 +113,23 @@ extension on FunctionEmitter {
   /// Compares the operands of [comparison], unless the flags already hold
   /// the same comparison, and gives the condition that holds where it is
   /// true.
-  Condition _compare(CompareI64 comparison) {
-    final CompareI64(:left, :right) = comparison;
+  Condition _compare(Comparison comparison) {
+    final Comparison(:left, :right) = comparison;
     final kind = switch (comparison) {
       SignedLessI64() => Condition.lt,
       UnsignedLessI64() => Condition.lo,
       EqualI64() => Condition.eq,
+      LessF64(:final orEqual) => orEqual ? Condition.ls : Condition.mi,
     };
     final compared = (kind, left, right);
     if (_flags case (final held, final holds) when held == compared) {
       return holds;
     }
-    final holds = kind == .eq
-        ? _compareEqual(left, right)
-        : _compareLess(left, right, kind);
+    final holds = switch (comparison) {
+      EqualI64() => _compareEqual(left, right),
+      CompareI64() => _compareLess(left, right, kind),
+      LessF64() => _compareDoubles(left, right, kind),
+    };
     _flags = (compared, holds);
     return holds;
   }
@@ -263,6 +173,12 @@ extension on FunctionEmitter {
     return .eq;
   }
 
+  Condition _compareDoubles(ValueId left, ValueId right, Condition kind) {
+    final n = _read(left, _doubleScratch), m = _read(right, d0 + 30);
+    _words.add(compareDoubles(n, m));
+    return kind;
+  }
+
   Condition _compareLess(ValueId left, ValueId right, Condition kind) {
     if (_small(right) case final bits?) {
       if (kind == .lt && bits == 0 && _resultFlags(left)) return .mi;
@@ -293,7 +209,7 @@ extension on FunctionEmitter {
       case Return(:final value):
         if (_allocation.tailCalls.contains(value)) return;
         _moveAll(_allocation.returnMoves(end));
-        if (_frameless) {
+        if (!_framed) {
           _words.add(returnToLink);
         } else if (_epilogue case final shared?) {
           _jump(shared);
@@ -316,7 +232,7 @@ extension on FunctionEmitter {
   /// The word at which the handler of [edge] starts, after its moves.
   int _landing(Edge edge) {
     final moves = _allocation.edgeMoves(edge), block = edge.block.index;
-    if (moves.isEmpty) return _labels[_passed[block] ?? block]!;
+    if (moves.isEmpty) return _labels[block]!;
     final at = _words.length;
     _moveAll(moves);
     _jump(block);
@@ -327,7 +243,7 @@ extension on FunctionEmitter {
 
   /// Leaves a word for a branch to [label], whose distance is signed [bits].
   void _fixup(Object label, int bits, int Function(int) encode) {
-    _fixups.add((_words.length, _passed[label] ?? label, bits, encode));
+    _fixups.add((_words.length, label, bits, encode));
     _words.add(0);
   }
 }

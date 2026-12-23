@@ -1,6 +1,9 @@
 part of '../dartc_driver.dart';
 
 const exportMutex = 'dartc.export.mutex';
+
+// A slim lock of Windows is a word, of which a futex takes half.
+const _lockBytes = 8;
 const _release = (library: 'dartc', name: 'release');
 const _tryLock = (library: 'libc', name: 'pthread_mutex_trylock');
 final _releaseSymbol = _serviceSymbol(_release);
@@ -61,7 +64,7 @@ final class _ExportPlan(
   required bool heap,
   required bool bindings,
   required bool allReturn,
-  required final bool linux,
+  required final Host host,
   required final bool inlineLocks,
   required Set<Declaration> pure,
 }) {
@@ -72,7 +75,7 @@ final class _ExportPlan(
   late final Set<Declaration> ordered;
 
   /// On x64 each entry takes and releases the plain Linux word lock itself.
-  bool get wordLocks => linux && inlineLocks && !reentrant;
+  bool get wordLocks => host == .linux && inlineLocks && !reentrant;
 
   /// C can enter a body no Dart code calls directly in one frame.
   final entered = <Declaration, CEntry>{};
@@ -84,15 +87,22 @@ final class _ExportPlan(
   /// Only export boundaries own a recursive mutex. Helpers such as a
   /// parallel worker pool keep their ordinary locks and wait queues.
   String service(Declaration id) => _serviceSymbol(
-    linux && reentrant
+    host.hasOwnServices && reentrant
         ? switch (id) {
-            exportLock => linuxRecursiveLock,
-            exportUnlock => linuxRecursiveUnlock,
-            _tryLock => linuxRecursiveTry,
+            exportLock => systemRecursiveLock,
+            exportUnlock => systemRecursiveUnlock,
+            _tryLock => systemRecursiveTry,
             _ => id,
           }
         : id,
   );
+
+  /// The lock of [service] before its first use.
+  Uint8List lock(Target target) => host.hasOwnServices
+      ? Uint8List(reentrant ? systemRecursiveBytes : _lockBytes)
+      : reentrant
+      ? recursiveMutexFor(target)
+      : mutexFor(target);
 
   LirFunction order(LirFunction f, {Declaration? adapter}) {
     final id = adapter ?? f.declaration;
@@ -118,7 +128,10 @@ final class _ExportPlan(
     // A nested call must recognize the current owner. Waiting for an
     // outer call on this very thread to finish would deadlock.
     ordered =
-        linux && !reentrant && !allReturn && roots.any(independent.contains)
+        host == .linux &&
+            !reentrant &&
+            !allReturn &&
+            roots.any(independent.contains)
         ? _wordResults(bodies, abis, independent)
         : const {};
     final called = {for (final body in bodies.values) ...body.callees};
@@ -131,6 +144,7 @@ final class _ExportPlan(
         wordLock: wordLocks,
         reentrantHeap: heap && reentrant,
         rewinds: rewinds.contains(id),
+        isolate: .current,
       );
       if (entry.prototype == null &&
           entry.mutex == null &&
@@ -211,82 +225,111 @@ final class _CEntries(
   }
 }
 
-NativeObject _libraryObject(
-  CompiledCode code,
-  _CEntries entries, {
-  required _Bindings bindings,
-  required Map<int, HeapLayout> layouts,
-  required bool collectsAlways,
-  SsaObjectContract? contract,
-}) {
-  final heap = layouts.isEmpty
-      ? null
-      : ManagedHeap(
-          layouts,
-          everyAllocation: collectsAlways,
-          frames: _frameUses(code.fragments),
-          roots: HeapRoots(
-            suspended: entries.plan.reentrant ? suspendedFrames : null,
+extension on _Codegen {
+  NativeObject _libraryObject(
+    CompiledCode code,
+    _CEntries entries, {
+    required _Bindings bindings,
+    required Map<int, HeapLayout> layouts,
+    required bool collectsAlways,
+    SsaObjectContract? contract,
+  }) {
+    final heap = layouts.isEmpty
+        ? null
+        : ManagedHeap(
+            layouts,
+            everyAllocation: collectsAlways,
+            roots: HeapRoots(
+              suspended: entries.plan.reentrant ? suspendedFrames : null,
+              globals: bindings.roots,
+            ),
+            release: _releaseSymbol,
+          );
+    entries.standalone();
+    final names = entries.names.keys.toList()..sort();
+    code.fragments.addAll(entries.wrappers);
+    if (heap != null) code.fragments.add(_releaseHeap(target, entries.plan));
+    final (called, places) = _serveLibrary(code);
+    packFunctions(target, code.fragments);
+    final image = assembleProgram(
+      target,
+      code,
+      anchor: code.fragments.first.symbol,
+      heap: heap,
+      contract: contract,
+      hostLinked: true,
+    );
+    final initial = bindings.length > 0 ? bindings.storage() : null;
+    called.addAll(initial?.references.values ?? const []);
+    final (plain, pointers) = _constantData(called, constants, _literals, {
+      ...image.constants,
+      ...?_functionLabels?.data(called, image.text),
+    });
+    final object = NativeObject(
+      image.text,
+      exports: {for (final name in names) name: entries.names[name]!},
+      finalizer: heap != null && hostOf(target).hasOwnServices
+          ? _releaseSymbol
+          : null,
+      constants: plain,
+      zeroFill: {
+        ...image.zeroFill,
+        ...places,
+        if (heap != null && entries.plan.reentrant) suspendedFrames: 8,
+      },
+      objects: {
+        bindingData: ?initial,
+        ...pointers,
+        if (entries.plan.serialized)
+          exportMutex: DataFragment(
+            entries.plan.lock(target),
+            const {},
+            alignment: 8,
+            writable: true,
           ),
-          release: _releaseSymbol,
-        );
-  entries.standalone();
-  final names = entries.names.keys.toList()..sort();
-  final imports = code.imports;
-  code.fragments.addAll(entries.wrappers);
-  if (heap != null) {
-    code.fragments.add(_releaseHeap(entries.platform, entries.plan));
-  }
-  elfMachineFor(entries.platform)?.packFunctions(code.fragments);
-  final image = assembleProgram(
-    entries.platform,
-    code,
-    anchor: code.fragments.first.symbol,
-    heap: heap,
-    contract: contract,
-    hostLinked: true,
-  );
-  final object = NativeObject(
-    image.text,
-    exports: {for (final name in names) name: entries.names[name]!},
-    finalizer: heap != null && entries.platform.system == .linux
-        ? _releaseSymbol
-        : null,
-    constants: image.constants,
-    zeroFill: {
-      ...image.zeroFill,
-      if (heap != null && entries.plan.reentrant) suspendedFrames: 8,
-    },
-    objects: {
-      if (bindings.bytes.isNotEmpty) bindingData: bindings.storage(),
-      if (entries.plan.serialized)
-        exportMutex: DataFragment(
-          entries.platform.system == .linux
-              ? Uint8List(entries.plan.reentrant ? linuxRecursiveBytes : 4)
-              : entries.plan.reentrant
-              ? recursiveMutexFor(entries.platform)
-              : mutexFor(entries.platform),
-          const {},
-          alignment: 8,
-          writable: true,
-        ),
-    },
-    // An entered body calls the lock functions itself.
-    externals: {
-      ...imports,
-      if (entries.plan.serialized) ...[
-        if (entries.plan.wordLocks) ...[
-          entries.plan.service(linuxContend),
-          entries.plan.service(linuxWakeContender),
-        ] else ...[
-          entries.plan.service(exportLock),
-          entries.plan.service(exportUnlock),
+      },
+      // An entered body calls the lock functions itself.
+      externals: {
+        ...code.imports,
+        if (entries.plan.serialized) ...[
+          if (entries.plan.wordLocks) ...[
+            entries.plan.service(linuxContend),
+            entries.plan.service(linuxWakeContender),
+          ] else ...[
+            entries.plan.service(exportLock),
+            entries.plan.service(exportUnlock),
+          ],
         ],
-      ],
-      if (heap != null) entries.plan.service(_tryLock),
-      if (heap != null && entries.plan.reentrant) abortProcess.name,
-    }.toList(),
-    alignment: heap == null ? 4 : 8,
-  );
-  return _closedObject(object, entries.platform);
+        if (heap != null) entries.plan.service(_tryLock),
+        if (heap != null && entries.plan.reentrant) abortProcess.name,
+      }.toList(),
+      alignment: heap == null ? 4 : 8,
+    );
+    return _closedObject(object, target);
+  }
+
+  /// Adds what the code of a library calls in the runtime and in others. Gives
+  /// the symbols that it refers to and the storage that this needs.
+  (Set<String>, Map<String, int>) _serveLibrary(CompiledCode code) {
+    Fragment compile(LirFunction f) => _compileService(
+      target,
+      f,
+      code.imports,
+      (id) => symbols[id] ?? _serviceSymbol(id),
+      hostLinked: true,
+    );
+    final places = _assets.emit(code, null, target, _literal, compile).storage;
+    final called = _calledIn(code);
+    _addHelpers(
+      code,
+      called,
+      target,
+      compile,
+      lineBytes: null,
+      direct: false,
+      general: general,
+      isolates: null,
+    );
+    return (called, places);
+  }
 }

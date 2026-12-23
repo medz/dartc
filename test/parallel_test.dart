@@ -7,81 +7,19 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
+import 'support/observer.dart';
+import 'support/parallel_outputs.dart';
 
 void main() {
   setUpAll(setUpFixtures);
   late Directory work;
-  late String probe;
-  late String trace;
+  late Observer observe;
 
   setUpAll(() async {
     work = Directory.systemTemp.createTempSync('dartc-parallel-');
     addTearDown(() => work.deleteSync(recursive: true));
-    probe = '${work.path}/observe.${Platform.isMacOS ? 'dylib' : 'so'}';
-    final cc = await Process.run('cc', [
-      '-Wall',
-      '-Werror',
-      if (Platform.isMacOS) '-dynamiclib' else ...['-shared', '-fPIC'],
-      'test/parallel/observe.c',
-      if (Platform.isLinux) ...['-ldl', '-pthread'],
-      '-o',
-      probe,
-    ]);
-    expect(cc.exitCode, 0, reason: '${cc.stderr}');
-    if (Platform.isLinux) trace = await buildTrace(work.path);
+    observe = await Observer.start(work.path);
   });
-
-  Future<void> observe(
-    String program,
-    String output, {
-    List<String> args = const [],
-    bool fail = false,
-    bool serial = false,
-    int cpus = 2,
-    String? online,
-    int? joins,
-    int? failsAt,
-    Object? load,
-    bool lag = false,
-    bool foreign = false,
-  }) async {
-    final kernel = Platform.isLinux;
-    final result = await runTestProgram(
-      kernel ? trace : program,
-      arguments: [if (kernel) program, ...args],
-      environment: {
-        if (Platform.isMacOS)
-          'DYLD_INSERT_LIBRARIES': probe
-        // Only the explicit process lookup needs the fixture's C symbols.
-        else if (foreign)
-          'TEST_LIBRARY': probe,
-        'TEST_CPUS': '$cpus',
-        'TEST_ONLINE': ?online,
-        if (load != null) 'TEST_LOAD': '$load',
-        if (lag) 'TEST_LAG': '1',
-        if (fail) 'FAIL_CREATE': '1',
-        if (failsAt != null) 'FAIL_CREATE': '$failsAt',
-      },
-    );
-    if (result == null) return;
-    expect(
-      (result.exitCode, result.stdout),
-      (0, output),
-      reason: result.stderr,
-    );
-    if (serial || fail) {
-      expect(result.stderr, fail ? 'create failed\n' : '');
-    } else {
-      // Distinct OS threads each did work. Timing the overlap belongs in bench.
-      final lines = LineSplitter.split(result.stderr).toList();
-      if (failsAt != null) expect(lines.remove('create failed'), isTrue);
-      expect(lines, hasLength(joins ?? 1));
-      expect(
-        lines,
-        everyElement(matches(r'^joined [1-9]\d* [1-9]\d* [1-9]\d*$')),
-      );
-    }
-  }
 
   Future<String> compileWithFlag(String source, String flag) async {
     final path = '${work.path}/$flag';
@@ -110,14 +48,14 @@ void main() {
         await observe(program, '$value\n' * 403, args: [seed], serial: true);
       }
       for (final (args, error) in [
-        (['x'], 'FormatException'),
-        (<String>[], 'StateError'),
+        (['x'], 'FormatException: '),
+        (<String>[], 'Bad state: '),
       ]) {
         // dartc reports the first uncaught failure on stderr. Its punctuation
         // and the rendering of a stack trace are not language requirements.
         final run = (await runTestProgram(program, arguments: args))!;
         expect((run.exitCode, run.stdout), (1, ''));
-        expect(run.stderr, matches(RegExp('\\b$error\\b')));
+        expect(run.stderr, contains(error));
       }
     }
   });
@@ -172,6 +110,13 @@ void main() {
         serial: true,
       );
       await observe(program, '90\n', args: ['-1', '0'], serial: true);
+      // Each pair of turns after the first adds fold(0, 37) + fold(1, 53).
+      await observe(
+        program,
+        '3634911744\n',
+        args: ['24000000', 'tails', '1000000'],
+        serial: serial,
+      );
     }
   });
 
@@ -185,6 +130,42 @@ void main() {
       await observe(program, output, args: [n, 'then'], serial: true);
     }
   });
+
+  test('independent sums share the work wherever they stand', () async {
+    for (final (options, serial) in policies) {
+      final program = await build(
+        'test/parallel/contexts.dart',
+        options: options,
+      );
+      for (final MapEntry(key: name, value: lines) in contextOutputs.entries) {
+        await observe(
+          program,
+          '${lines.join('\n')}\n',
+          args: [name, '24000000'],
+          serial: serial || name == 'ordered',
+        );
+      }
+    }
+  });
+
+  test('independent loops overlap between the effects of a library', () async {
+    for (final (options, serial) in policies) {
+      final program = await build(
+        'test/parallel/services.dart',
+        options: options,
+      );
+      for (final MapEntry(key: service, value: output)
+          in serviceOutputs.entries) {
+        await observe(
+          program,
+          '$output\n',
+          args: [service, '24000000'],
+          serial: serial,
+        );
+      }
+    }
+    // The program holds most of the libraries, and is built three times.
+  }, timeout: const Timeout(Duration(minutes: 5)));
 
   test('every kind of counted loop runs on a worker', () async {
     for (final (options, serial) in policies) {
@@ -209,6 +190,19 @@ void main() {
         serial: true,
       );
     }
+  });
+
+  test('a secure session stays in order beside work on a worker', () async {
+    final (chain, key) = ('${work.path}/chain', '${work.path}/key');
+    const request = 'req -x509 -newkey rsa:2048 -nodes -subj /CN=localhost';
+    final files = [...request.split(' '), '-keyout', key, '-out', chain];
+    final made = await Process.run('openssl', files);
+    expect(made.exitCode, 0, reason: '${made.stderr}');
+    await observe(
+      await build('test/parallel/secure.dart', options: parallel),
+      'judged accepted 24000000 3 end [1954913424, 50049939]\n',
+      args: [chain, key, '24000000'],
+    );
   });
 
   test('scalar C calls stay ordered on the owner across a join', () async {
@@ -251,7 +245,7 @@ void main() {
           options: options,
           contract: SsaExecutableContract(
             requiredBodies: {
-              for (final name in ['main', 'respond.native0'])
+              for (final name in ['main', 'respond'])
                 (library: File(source).absolute.uri.toString(), name: name),
             },
           ),
@@ -266,6 +260,23 @@ void main() {
       }
     },
   );
+
+  test('isolates share one pool of helpers', () async {
+    for (final (options, serial) in policies) {
+      final program = await build(
+        'test/parallel/isolates.dart',
+        options: options,
+      );
+      const n = '24000000', sum = '1954913424';
+      await observe(program, '$sum\n', args: [n], serial: serial);
+      // One of them has the helpers, and the others work alone.
+      final many = (await runTestProgram(program, arguments: [n, 'many']))!;
+      expect((many.exitCode, many.stdout), (0, '{$sum}\n'));
+      // An isolate that has no stack left does not keep them.
+      final after = await runTestProgram(program, arguments: [n, 'exhausted']);
+      expect((after!.exitCode, after.stdout), (0, '$sum\n'));
+    }
+  });
 
   test('a scalar pair joins or runs serially when starting fails', () async {
     const source = 'test/parallel/pair.dart';
@@ -395,7 +406,7 @@ void main() {
   for (final (name, output) in [
     (
       'serial',
-      '1000003\n2000000\n12\n2000000\n2000012\n2000002\n3\n2000000\n4000012\n5208364583375000\n500000500000\n',
+      '1000003\n2000000\n12\n2000000\n2000012\n3\n2000000\n4000012\n5208364583375000\n500000500000\n',
     ),
     ('throws', '17\n'),
   ]) {
@@ -467,7 +478,7 @@ void main() {
   for (final (kind, extension) in [
     (LibraryKind.object, 'o'),
     (LibraryKind.static, 'a'),
-    (LibraryKind.shared, target == .macosArm64 ? 'dylib' : 'so'),
+    (LibraryKind.shared, target.system == .macos ? 'dylib' : 'so'),
   ]) {
     test('only independent scalar calls start a worker in a C export '
         'from ${kind.name} output', () async {

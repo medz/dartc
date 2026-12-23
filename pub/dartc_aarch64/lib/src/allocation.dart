@@ -29,7 +29,7 @@ final _floatingArguments = [for (var i = 0; i < 8; i++) d0 + i];
 
 // Reserve a third scratch lane only for bodies that may need three
 // floating operands at once, all of which could have been spilled.
-final _registers = _bank(_doubleRegisters);
+final ordinaryRegisters = _bank(_doubleRegisters);
 final _products = _bank([
   for (final r in _doubleRegisters)
     if (r != d0 + 29) r,
@@ -40,9 +40,11 @@ RegisterFile _bank(List<int> doubles) => RegisterFile(
   doubles: doubles,
   preserved: preservedWords,
   preservedDoubles: _preservedDoubles,
+  bank: [...preservedWords, ..._preservedDoubles],
   wordArguments: _wordArguments,
   floatingArguments: _floatingArguments,
   resultArea: 8,
+  context: 15,
   wordResults: _wordArguments,
   floatingResults: _floatingArguments,
 );
@@ -56,7 +58,7 @@ final class Allocation(
   this
     : super(
         function,
-        usesProducts(function) ? _products : _registers,
+        usesProducts(function) ? _products : ordinaryRegisters,
         isolate: 28,
         direct: fitsOffset,
       ) {
@@ -80,8 +82,8 @@ final class Allocation(
       for (var i = 0; i + 1 < defs.length; i++) {
         if ((defs[i].$2, defs[i + 1].$2)
             case (
-              LoadF64(:final address, :final offset),
-              LoadF64(address: final other, offset: final after),
+              LoadWord(:final address, width: .word, :final offset),
+              LoadWord(address: final other, width: .word, offset: final after),
             )
             when address == other && after == offset + 8 && after <= 504) {
           pairs.update(address, (n) => n + 1, ifAbsent: () => 1);

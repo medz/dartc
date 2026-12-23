@@ -3,7 +3,7 @@ part of '../mir.dart';
 /// Objects with fields.
 sealed class InstanceOp() extends MirOp {
   @override
-  InstanceOp withInputs(ValueId Function(ValueId) use) => switch (this) {
+  InstanceOp _reading(ValueId Function(ValueId) use) => switch (this) {
     ConstantReference() || NewInstance() => this,
     NewChain o => NewChain(
       use(o.length),
@@ -19,6 +19,7 @@ sealed class InstanceOp() extends MirOp {
       o.field,
       reference: o.reference,
       size: o.size,
+      weak: o.weak,
     ),
     WriteField o => WriteField(
       use(o.receiver),
@@ -26,8 +27,24 @@ sealed class InstanceOp() extends MirOp {
       use(o.value),
       reference: o.reference,
       size: o.size,
+      memo: o.memo,
     ),
     KeepAlive o => KeepAlive(use(o.value)),
+  };
+
+  @override
+  Object get form => switch (this) {
+    ConstantReference(:final symbol) => (ConstantReference, symbol),
+    NewInstance(:final classTag, :final fields, :final storage, traced: []) => (
+      NewInstance,
+      classTag,
+      fields,
+      storage,
+    ),
+    NewInstance() || NewChain() => this,
+    ClassTag() || IdentityHash() || KeepAlive() => runtimeType,
+    ReadField o => (ReadField, o.field, o.reference, o.size, o.weak),
+    WriteField o => (WriteField, o.field, o.reference, o.size, o.memo),
   };
 
   @override
@@ -35,10 +52,6 @@ sealed class InstanceOp() extends MirOp {
     ConstantReference() || ClassTag() || IdentityHash() => .none,
     KeepAlive() => const Effects(result: .none),
     NewInstance(storage: .frame) => .local,
-    NewInstance(storage: .unlessEscaping) => const Effects(
-      collects: true,
-      result: .frame,
-    ),
     NewInstance(:final classTag, :final fields) => .allocation([
       (tag: classTag!, fields: fields, stride: null),
     ]),
@@ -71,6 +84,9 @@ final class NewInstance(
   final int? classTag,
   final int fields, {
   final InstanceStorage storage = .frame,
+
+  /// The fields of one in the frame that hold objects.
+  final List<int> traced = const [],
 }) extends InstanceOp;
 
 /// A null-terminated sequence of fresh instances. The first instance built
@@ -101,22 +117,26 @@ sealed class FieldAccess(
   required final int size,
 }) extends InstanceOp;
 
-/// Reads a field, which holds a heap [reference] or a scalar.
+/// Reads a field, which holds a heap [reference] or a scalar. The collector
+/// can clear a [weak] one.
 final class ReadField(
   super.receiver,
   super.field, {
   super.reference = false,
   super.size = 0,
+  final bool weak = false,
 }) extends FieldAccess;
 
 /// A store of a reference must tell the collector when an old object comes
-/// to name a young one.
+/// to name a young one. A [memo] keeps what its reader would find again from
+/// what never changes.
 final class WriteField(
   super.receiver,
   super.field,
   final ValueId value, {
   super.reference = false,
   super.size = 0,
+  final bool memo = false,
 }) extends FieldAccess;
 
 /// A lexical use after the last expression in a Finalizable scope.

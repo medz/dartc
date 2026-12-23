@@ -8,6 +8,8 @@ import 'package:test/test.dart';
 void _floatingTests() {
   test('a dying left operand stays in the SSE2 destination', _difference);
 
+  test('a branch on a mask tests the word in place', _maskedBranch);
+
   test('a polynomial step uses baseline SSE2', () {
     const id = (library: 'test', name: 'polynomial');
     final f = WordBuilder(id);
@@ -23,7 +25,7 @@ void _floatingTests() {
     expect(code.skip(code.length - 6), [0xf2, 0x41, 0xf, 0x58, 0xc6, 0xc3]);
   });
 
-  test('a double stored as a word can feed a square root', () {
+  test('a double goes to memory and back in its own registers', () {
     const fn = (library: 'test', name: 'root');
     final builder = WordBuilder(fn), block = builder.block(2);
     final [pointer, value] = block.parameters;
@@ -40,11 +42,9 @@ void _floatingTests() {
 
     const at = Memory(X64Assembler.rdi);
     final expected = X64Assembler()
-      ..floatToBits(X64Assembler.r11, 0)
-      ..store(X64Assembler.r11, at)
-      ..load(X64Assembler.rax, at)
-      ..bitsToFloat(15, X64Assembler.rax)
-      ..sse(.sqrtsd, 0, 15)
+      ..store(0, at, float: true)
+      ..load(0, at, float: true)
+      ..sse(.sqrtsd, 0, 0)
       ..ret();
     expect(code.code, expected.finish().text.bytes);
   });
@@ -59,24 +59,24 @@ void _threadTests() {
     expect(code, [0x64, 0x48, 0x8b, 4, 0x25, 0, 0, 0, 0, 0xc3]);
   });
 
-  test('take a ticket with LOCK XADD and hand off with aligned words', () {
-    final f = WordBuilder((library: 'test', name: 'claim'));
-    final b = f.block(1);
-    b.end = Return(b.add(CallDirect(nextTicket, b.parameters)));
-    final code = compileFunction(f.finish(), 'claim', (d) => d.name).code;
-    expect(code, [0xb8, 1, 0, 0, 0, 0xf0, 0x48, 0x0f, 0xc1, 7, 0xc3]);
+  test('exchange with LOCK CMPXCHG and hand off with aligned words', () {
+    final f = WordBuilder((library: 'test', name: 'exchange'));
+    final b = f.block(3);
+    b.end = Return(b.add(CallDirect(compareExchange, b.parameters)));
+    final code = compileFunction(f.finish(), 'exchange', (d) => d.name).code;
+    // MOV rax, rsi, LOCK CMPXCHG [rdi], rdx, RET
+    expect(code, [0x48, 0x89, 0xf0, 0xf0, 0x48, 0x0f, 0xb1, 0x17, 0xc3]);
 
     final release = WordBuilder((library: 'test', name: 'release'));
     final p = release.block(1);
     final turn = p.add(AcquireWord(p.parameters.single));
     p
-      ..add(SpinHint())
       ..add(ReleaseWord(p.parameters.single, turn))
       ..end = Return(p.parameters.single);
     final body = compileFunction(release.finish(), 'release', (d) => d.name);
-    // MOV rax, rdi, MOV rdi, [rax], PAUSE, MOV [rax], rdi, RET
+    // MOV rax, rdi, MOV rdi, [rax], MOV [rax], rdi, RET
     const load = [0x48, 0x8b, 0x38], store = [0x48, 0x89, 0x38];
-    expect(body.code, [0x48, 0x89, 0xf8, ...load, 0xf3, 0x90, ...store, 0xc3]);
+    expect(body.code, [0x48, 0x89, 0xf8, ...load, ...store, 0xc3]);
   });
 
   test('a word lock branches on the flags of its own atomic access', () {
@@ -404,8 +404,8 @@ void _scaled() {
   final product = b.add(MulI64(x, b.number(3)));
   b.end = Return(b.add(AddI64(product, y)));
   final code = compileFunction(f.finish(), id.name, (d) => d.name).code;
-  // LEA RAX, [RDI + 2*RDI]
-  expect(code.take(4), [0x48, 0x8d, 0x04, 0x7f]);
+  // LEA RDI, [RDI + 2*RDI]
+  expect(code.take(4), [0x48, 0x8d, 0x3c, 0x7f]);
 }
 
 void _signChoice() {
@@ -555,6 +555,33 @@ void _countedChoice() {
         ...zero == counts ? adc : sbb,
         0xc3,
       ]);
+    }
+  }
+}
+
+/// The argument stays as it is, and only the last mask needs all 64 bits.
+void _maskedBranch() {
+  const fn = (library: 'test', name: 'flagged');
+  for (final (mask, bytes) in [
+    (8, [0x40, 0xf6, 0xc7, 0x08, 0x74]), // TEST DIL, 8; JE
+    (0x100, [0xf7, 0xc7, 0x00, 0x01, 0x00, 0x00, 0x74]), // TEST EDI, 256; JE
+    (1 << 40, [0x48, 0x0f, 0xba, 0xe7, 40, 0x73]), // BT RDI, 40; JAE
+  ]) {
+    for (final inverted in [false, true]) {
+      final f = WordBuilder(fn), b = f.block(1), set = f.block();
+      final clear = f.block(), n = b.parameters.single;
+      final masked = b.add(AndI64(n, b.number(mask)));
+      b.end = inverted
+          ? Branch(
+              b.add(EqualI64(masked, b.number(0))),
+              clear.edge(),
+              set.edge(),
+            )
+          : Branch(masked, set.edge(), clear.edge());
+      set.end = Return(set.number(7));
+      clear.end = Return(clear.number(9));
+      final code = compileFunction(f.finish(), fn.name, (d) => d.name).code;
+      expect(code.take(bytes.length), bytes);
     }
   }
 }

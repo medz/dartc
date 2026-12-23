@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:dartc_aarch64/assembler.dart' show arm64Ticket;
+import 'package:dartc_aarch64/assembler.dart' show arm64CompareExchange;
 import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
@@ -37,10 +37,13 @@ void main() {
     _acquire,
   );
   test('the System V thread pointer comes from TPIDR_EL0', _thread);
-  test('a halfword index scales by two and zero extends', _indexHalfword);
+  test('an access of any width takes its index in a register', _indexed);
   _floatingTests();
 
-  test('atomic increments return the ticket on both ARM64 baselines', _ticket);
+  test(
+    'atomic increments return the ticket on both ARM64 baselines',
+    _exchange,
+  );
 
   test('an indirect call protects the address from argument moves', _indirect);
 
@@ -121,37 +124,29 @@ void _toggle() {
   expect(words.take(3), [0xf8616810, 0xca020210, 0xf8216810]);
 }
 
-void _ticket() {
+void _exchange() {
   const v = ValueId.new;
-  final args = [v(0)];
+  final args = [v(0), v(1), v(2)];
   final fn = LirFunction(
-    (library: 'test', name: 'claim'),
+    (library: 'test', name: 'exchange'),
     [
       BasicBlock(const BlockId(0), args, [
-        (v(1), CallDirect(nextTicket, args)),
-      ], Return(v(1))),
+        (v(3), CallDirect(compareExchange, args)),
+      ], Return(v(3))),
     ],
   );
-  const lse = [0xd2800021, 0xf8e10000, 0xd65f03c0];
-  expect(_words(fn, lse: true), lse);
+  // CASAL x1, x2, [x0], MOV x0, x1, RET
+  expect(_words(fn, lse: true), [0xc8e1fc02, 0xaa0103e0, 0xd65f03c0]);
   final call = compileFunction(fn, 'caller', (d) => d.name);
-  expect(call.relocations.single.symbol, nextTicket.name);
-  final service = arm64Ticket(
-    nextTicket.name,
-    capabilities: 'features',
-    lseMask: 1 << 8,
-  );
-  // LDR x3, [x3], AND x3, x3, #256, CBZ x3 past the LSE return.
-  expect(_decode(service.code).skip(2), [
-    0xf9400063,
-    0x92780063,
-    0xb4000083,
-    ...lse,
-    0xc85ffc02,
-    0x91000441,
-    0xc803fc01,
-    0xb5ffffa3,
-    0xaa0203e0,
+  expect(call.relocations.single.symbol, compareExchange.name);
+  // The loop ends once the word differs or STLXR has stored.
+  expect(_decode(arm64CompareExchange(compareExchange.name).code), [
+    0xc85ffc03,
+    0xeb01007f,
+    0x54000061,
+    0xc804fc02,
+    0xb5ffff84,
+    0xaa0303e0,
     0xd65f03c0,
   ]);
 
@@ -161,17 +156,13 @@ void _ticket() {
       BasicBlock(
         const BlockId(0),
         [v(0)],
-        [
-          (v(1), AcquireWord(v(0))),
-          (v(2), SpinHint()),
-          (v(3), ReleaseWord(v(0), v(1))),
-        ],
+        [(v(1), AcquireWord(v(0))), (v(2), ReleaseWord(v(0), v(1)))],
         Return(v(0)),
       ),
     ],
   );
-  // LDAR x1, [x0], YIELD, STLR x1, [x0], RET
-  expect(_words(release), [0xc8dffc01, 0xd503203f, 0xc89ffc01, 0xd65f03c0]);
+  // LDAR x1, [x0], STLR x1, [x0], RET
+  expect(_words(release), [0xc8dffc01, 0xc89ffc01, 0xd65f03c0]);
 }
 
 void _shifts() {
@@ -415,30 +406,37 @@ void _acquire() {
   expect(words.where((w) => w & 0xfffffc00 == 0x88dffc00), hasLength(2));
 }
 
-void _indexHalfword() {
+void _indexed() {
   const v = ValueId.new;
-  for (final scale in [-2, -1]) {
-    final f = LirFunction(
-      (library: 'test', name: 'unit'),
-      [
-        BasicBlock(
-          const BlockId(0),
-          [v(0), v(1)],
-          [
-            (v(2), ConstI64(scale)),
-            (v(3), SubProductI64(v(0), v(1), v(2))),
-            (v(4), LoadWord(v(3), .half)),
-          ],
-          Return(v(4)),
+  final all = [v(0), v(1), v(2)];
+  // LDR and STR of X0 plus X1, which counts accesses where bit 12 is set.
+  for (final (width, scale, load, store) in [
+    (AccessWidth.half, 2, 0x78617800, 0x78217802),
+    (AccessWidth.word32, 1, 0xb8616800, 0xb8216802),
+    (AccessWidth.word32, 4, 0xb8617800, 0xb8217802),
+    (AccessWidth.word, 1, 0xf8616800, 0xf8216802),
+  ]) {
+    for (final (access, word) in [
+      (LoadWord(v(4), width), load),
+      (StoreWord(v(4), v(2), width), store),
+    ]) {
+      final definitions = [
+        (v(3), ConstI64(-scale)),
+        (
+          v(4),
+          scale == 1 ? AddI64(v(0), v(1)) : SubProductI64(v(0), v(1), v(3)),
         ),
-      ],
-    );
-    // LDRH W0, [X0, X1, LSL #1] is invalid for a byte offset.
-    final words = _words(f);
-    if (scale == -2) {
-      expect(words, [0x78617800, 0xd65f03c0]);
-    } else {
-      expect(words, isNot(contains(0x78617800)));
+        (v(5), access),
+      ];
+      final result = access is LoadWord ? v(5) : v(2);
+      final block = BasicBlock(
+        const BlockId(0),
+        all,
+        definitions,
+        Return(result),
+      );
+      final f = LirFunction((library: 'test', name: 'at'), [block]);
+      expect(_words(f).first, word);
     }
   }
 }
@@ -452,8 +450,8 @@ void _floatingPair() {
         const BlockId(0),
         [v(0)],
         [
-          (v(1), LoadF64(v(0), 16)),
-          (v(2), LoadF64(v(0), 24)),
+          (v(1), LoadWord(v(0), .word, 16)),
+          (v(2), LoadWord(v(0), .word, 24)),
           (v(3), BinaryF64(.subtract, v(1), v(2))),
         ],
         Return(v(3)),
@@ -501,12 +499,11 @@ void _products() {
       ],
       signature: const CallSignature(doubles: {0, 1, 2}, returnsDouble: true),
     );
-    // FMADD, FNMSUB and FMSUB D0,D0,D1,D2.
+    // FMADD and FNMSUB D0,D0,D1,D2.
     expect(_words(f), [
       switch (mode) {
         .accumulate => 0x1f410800,
         .residual => 0x1f618800,
-        .correction => 0x1f418800,
       },
       0xd65f03c0,
     ]);

@@ -1,0 +1,41 @@
+diff --git a/lib/src/flow_analysis/flow_analysis.dart b/lib/src/flow_analysis/flow_analysis.dart
+index 38cd327b7f31c5eb6b6b60b2ab87eefc922ae09e..6cb43f4218d7a387cc3875195c85c728c006723a 100644
+--- a/lib/src/flow_analysis/flow_analysis.dart
++++ b/lib/src/flow_analysis/flow_analysis.dart
+@@ -7200,6 +7200,12 @@ class _FlowAnalysisImpl<
+           subExpressionReference,
+           checkedType,
+         );
++        // The type is of interest from here on, whether or not the result
++        // decides a branch. No promotion changes, so there is none to log.
++        _currentInternal = _join(
++          expressionInfo.ifTrue,
++          expressionInfo.ifFalse,
++        );
+         return isNot ? expressionInfo._invert() : expressionInfo;
+       } else if (_isTypeCheckGuaranteedToSucceedWithSoundNullSafety(
+         staticType: subExpressionType,
+@@ -9367,8 +9373,21 @@ class _FlowAnalysisImpl<
+           correspondingScrutineeReference,
+           matchedValueReference,
+         )) {
+-      ifTrue = promote(ifTrue, correspondingScrutineeReference).ifTrue;
+-      ifFalse = promote(ifFalse, correspondingScrutineeReference).ifFalse;
++      // An earlier pattern may have promoted both since the scrutinee was
++      // read, so its type is now that of the matched value.
++      _Reference scrutinee = new _Reference.trivial(
++        type: matchedValueReference._type,
++        model: _current,
++        promotionKey: correspondingScrutineeReference.promotionKey,
++        isThisOrSuper: correspondingScrutineeReference.isThisOrSuper,
++        version: correspondingScrutineeReference.version,
++      );
++      ifFalse = promote(ifFalse, scrutinee).ifFalse;
++      // The type is of interest even where the scrutinee already had it.
++      ifTrue = promote(
++        ifTrue,
++        scrutinee,
++      ).ifTrue.inheritTested(this, ifFalse);
+     }
+     return (ifTrue: ifTrue, ifFalse: ifFalse);
+   }

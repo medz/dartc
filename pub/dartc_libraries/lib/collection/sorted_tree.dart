@@ -23,9 +23,11 @@ abstract base class _SortedTree<K, N extends _Node<K, N>>(
 
   bool _accepts(Object? key) => _isValidKey == null || _isValidKey(key);
 
-  /// The node of [key] or null.
+  /// The node of [key] or null. An empty tree compares the key too, so that one
+  /// without an order is refused.
   N? _find(K key) {
     var node = _root;
+    if (node == null) _compare(key, key);
     while (node != null) {
       final order = _compare(key, node.key);
       if (order == 0) return node;
@@ -34,14 +36,13 @@ abstract base class _SortedTree<K, N extends _Node<K, N>>(
     return null;
   }
 
-  N? _findAny(Object? key) => key is K && _accepts(key) ? _find(key) : null;
+  N? _findAny(Object? key) => _accepts(key) && key is K ? _find(key) : null;
 
   /// As [_find], and leaves the way in [_path]. [_after] tells on which side of
   /// the last node a new one belongs.
   N? _seek(K key) {
     _path.clear();
     var node = _root;
-    // The first key is compared too, so that one without an order is refused.
     if (node == null) _compare(key, key);
     while (node != null) {
       final order = _compare(key, node.key);
@@ -107,7 +108,7 @@ abstract base class _SortedTree<K, N extends _Node<K, N>>(
   }
 
   N? _remove(Object? key) {
-    final node = key is K && _accepts(key) ? _seek(key) : null;
+    final node = _accepts(key) && key is K ? _seek(key) : null;
     if (node == null) return null;
     final depth = _path.length;
     if (node.left == null) {

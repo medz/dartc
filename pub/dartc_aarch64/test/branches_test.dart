@@ -32,4 +32,42 @@ void main() {
       expect(word >> 31 << 5 | word >> 19 & 31, bit);
     }
   });
+
+  test('a path without a call returns before the frame is built', () {
+    const v = ValueId.new, b = BlockId.new;
+    const other = (library: 'test', name: 'other');
+    final fragment = compileFunction(
+      LirFunction(
+        (library: 'test', name: 'known'),
+        [
+          BasicBlock(
+            b(0),
+            [v(0)],
+            [(v(1), LoadWord(v(0), .word))],
+            Branch(v(1), Edge(b(2), [v(1)]), Edge(b(1))),
+          ),
+          BasicBlock(b(1), [], [
+            (v(2), CallDirect(other, [v(0)], collects: true)),
+            (v(3), StoreWord(v(0), v(2), .word)),
+          ], Jump(Edge(b(2), [v(2)]))),
+          BasicBlock(b(2), [v(4)], [], Return(v(4))),
+        ],
+        signature: const CallSignature(references: {0}),
+      ),
+      'known',
+      (d) => d.name,
+    );
+    final data = ByteData.sublistView(fragment.code);
+    final words = [
+      for (var at = 0; at < fragment.code.length; at += 4)
+        data.getUint32(at, .little),
+    ];
+    final call = fragment.relocations.single.offset;
+    expect(words.indexOf(0xd65f03c0) * 4, lessThan(call));
+    // ADD X29, SP, #n.
+    final frame = words.indexWhere((w) => w & 0xffc003ff == 0x910003fd);
+    expect(words.indexOf(0xd65f03c0), lessThan(frame));
+    expect(fragment.safepoints.single.offset, call + 4);
+    expect(fragment.exit, isNotNull);
+  });
 }

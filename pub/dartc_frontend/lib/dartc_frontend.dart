@@ -1,56 +1,84 @@
 import 'dart:collection';
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/analysis/features.dart' show Feature;
 import 'package:analyzer/dart/analysis/results.dart' show ResolvedLibraryResult;
 import 'package:analyzer/dart/analysis/session.dart' show AnalysisSession;
 import 'package:analyzer/dart/ast/ast.dart'
     hide Declaration, NullLiteral, StringLiteral, FunctionReference;
-import 'package:analyzer/dart/ast/ast.dart' as ast show NullLiteral;
+import 'package:analyzer/dart/ast/ast.dart'
+    as ast
+    show FunctionReference, NullLiteral;
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/constant/value.dart' show DartObject;
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
+import 'package:dartc_sources/types.dart';
 
+part 'src/instances.dart';
 part 'src/libraries.dart';
-part 'src/entries.dart';
+part 'src/primitives.dart';
 part 'src/reasons.dart';
+part 'src/values.dart';
+part 'src/representation.dart';
+part 'src/conversions.dart';
 part 'src/builder.dart';
+part 'src/statements.dart';
+part 'src/expressions.dart';
+part 'src/operators.dart';
 part 'src/loops.dart';
 part 'src/arguments.dart';
-part 'src/stopwatch.dart';
-part 'src/bytes.dart';
-part 'src/lists.dart';
+part 'src/collection_patterns.dart';
+part 'src/collections.dart';
+part 'src/storages.dart';
+part 'src/tables.dart';
 part 'src/text.dart';
-part 'src/strings.dart';
+part 'src/places.dart';
+part 'src/variables.dart';
+part 'src/late.dart';
+part 'src/extensions.dart';
 part 'src/bindings.dart';
+part 'src/routines.dart';
 part 'src/classes.dart';
-part 'src/kinds.dart';
 part 'src/objects.dart';
+part 'src/constructors.dart';
 part 'src/weak.dart';
-part 'src/native.dart';
 part 'src/callbacks.dart';
-part 'src/fields.dart';
+part 'src/callees.dart';
 part 'src/foreign.dart';
-part 'src/signatures.dart';
 part 'src/invocations.dart';
 part 'src/closures.dart';
+part 'src/function_values.dart';
 part 'src/function_calls.dart';
-part 'src/general.dart';
-part 'src/selectors.dart';
-part 'src/variables.dart';
+part 'src/function_apply.dart';
+part 'src/messages.dart';
+part 'src/deferred.dart';
+part 'src/deferred_imports.dart';
 part 'src/dispatch.dart';
+part 'src/families.dart';
+part 'src/runtime_types.dart';
 part 'src/constants.dart';
 part 'src/catches.dart';
+part 'src/traces.dart';
 part 'src/type_tests.dart';
+part 'src/records.dart';
+part 'src/patterns.dart';
+part 'src/streams.dart';
+part 'src/suspensions.dart';
+part 'src/switches.dart';
+part 'src/cascades.dart';
+part 'src/asserts.dart';
 
 /// The declaration that MIR calls [element] by.
 Declaration declarationOf(ExecutableElement element) {
   if (element is LocalFunctionElement) {
     final owner = _localOwner(element);
-    final parent = declarationOf(owner);
+    final parent = declarationOf(
+      owner is PropertyInducingElement
+          ? owner.getter!
+          : owner as ExecutableElement,
+    );
     return (
       library: parent.library,
       name: '${parent.name}.closure@${element.firstFragment.offset}',
@@ -63,166 +91,165 @@ Declaration declarationOf(ExecutableElement element) {
     SetterElement() => 'set:${element.displayName}',
     _ => element.displayName,
   };
-  final owner = element.enclosingElement;
   return (
     library: '${element.library.uri}',
-    name: owner is InterfaceElement && element is! ConstructorElement
-        ? '${owner.displayName}.$member'
-        : member,
+    name: switch (element.enclosingElement) {
+      final InterfaceElement owner when element is! ConstructorElement =>
+        '${owner.displayName}.$member',
+      ExtensionElement(:final library) && final owner =>
+        'extension${library.extensions.indexOf(owner)}.$member',
+      _ => member,
+    },
   );
 }
 
-/// An ABI word can also be an address or a closure context.
-void _representations(
-  Declaration id,
-  List<_Kind> types,
-  ExecutableElement element,
-  Map<Declaration, Set<int>> lists,
-  Set<Declaration>? scalars,
-) {
-  for (final (i, type) in types.indexed) {
-    if (type == _Value.stringList) (lists[id] ??= {}).add(i);
-  }
-  bool scalar(_Kind? type) =>
-      type == _Value.integer ||
-      type == _Value.boolean ||
-      type == _Value.floating;
-  if (scalars != null &&
-      types.every(scalar) &&
-      scalar(_valueType(element.returnType))) {
-    scalars.add(id);
-  }
-}
-
-bool _specialized(_Value? type) => switch (type) {
-  _Value.object ||
-  _Value.instance ||
-  _Value.weakHandle ||
-  _Value.invocation ||
-  _Value.function ||
-  _Value.list ||
-  _Value.stringList ||
-  _Value.dynamicValue => true,
-  _ => false,
-};
-
 bool _hasReceiver(ExecutableElement e) =>
-    e.enclosingElement is InterfaceElement && !e.isStatic ||
-    e is ConstructorElement;
-
-Declaration _instance(ExecutableElement e, List<_Kind> types) {
-  final id = declarationOf(e);
-  final offset = _hasReceiver(e) || e is LocalFunctionElement ? 1 : 0;
-  // A general word in any position names every word, which cannot agree
-  // with a name of the specialized positions alone.
-  if (types.contains(_Value.managed)) {
-    final keys = types.map((t) => t.key).join(',');
-    return (library: id.library, name: '${id.name}<$keys>');
-  }
-  final representations = [
-    if (offset != 0) types.first.key,
-    for (final (i, p) in e.formalParameters.indexed)
-      if (_specialized(_valueType(p.type)) &&
-          types[i + offset] != _Value.stringList)
-        types[i + offset].key,
-    if (types.lastOrNull case final _CatchMode mode) mode.key,
-  ];
-  return representations.isEmpty
-      ? id
-      : (library: id.library, name: '${id.name}<${representations.join(',')}>');
-}
+    e.enclosingElement is InstanceElement && !e.isStatic;
 
 /// The bodies that a command or a C library reaches, and no others. Each
 /// specialization enters the queue once, including refused bodies.
 final class LibraryMir(
   final Iterable<CompilationUnit> units, {
+
+  /// What the program is compiled for.
+  required final ({bool isDarwin, bool isMobile, bool isWindows, bool isArm64})
+  machine,
+  final StandardSources? standard,
   final TopLevelFunctionElement? entry,
   final ForeignTypes? foreign,
   final Map<Declaration, int>? signatures,
   final Set<Declaration>? scalarFunctions,
+  final bool checksAssertions = false,
 }) {
-  final _pending = Queue<(Declaration, List<_Kind>)>();
-  final _callbacks = <Declaration, _Callback>{};
-  int get callbackCount => _callbacks.length;
-  int get callbackWords => _closures.plan(entry!).slots.length;
-  ({Declaration sender, Declaration body})? get singleListener {
-    final action = _callbacks.values.where((c) => c.listener).singleOrNull;
-    return action == null ? null : (sender: action.pointer, body: action.body);
+  final _pending = Queue<_Instance>();
+
+  /// The functions that are asked for.
+  final _instances = <Declaration, _Instance>{};
+
+  /// The functions that print to standard output without asking the library,
+  /// which holds until the program changes where `print` sends its lines.
+  final _printing = <_Instance>{};
+  bool _redirectsPrint = false;
+
+  void _redirectPrint() {
+    if (_redirectsPrint) return;
+    _redirectsPrint = true;
+    _printing.forEach(_wait);
   }
 
+  /// The parts of the functions that can suspend.
+  final _parts = <Declaration, _Part>{};
+
+  /// The class tags of their calls.
+  final _activationTags = <Declaration, int>{};
+
+  /// The C entries whose result C takes as an address.
+  final _lending = <Declaration>{};
+
+  /// How C calls the functions that it gets the addresses of.
+  final entries =
+      <Declaration, ({ForeignPrototype prototype, EntryIsolate isolate})>{};
+
   final _constants = _Constants();
+
+  /// The variable of each deferred import, by its prefix.
+  final _imports = <PrefixElement, Declaration>{};
   Map<String, ConstantData> get constants => _constants.data;
   final declarations = <Declaration, ExecutableElement>{};
-  final listParameters = <Declaration, Set<int>>{};
-
-  /// Traced closure environments. Their slots have no user-visible accessors.
-  Iterable<int> get captureTags => _closures._environments.values;
-  Iterable<int> get classTags => _objects.classes.values.map((c) => c.tag);
-
-  final _requested = <Declaration>{};
 
   /// What [entry] reaches.
   Stream<MirFunction> command() {
-    final main = entry!;
-    final kinds = _commandSignature(main) ? _declaredKinds(main) : null;
-    if (kinds == null) {
-      refusals[declarationOf(main)] = _nodes[main]!;
-      return const Stream.empty();
+    final main = _Routine(entry!, const []);
+    if (_commandSignature(entry!)) {
+      _request(main, _entryKinds(entry!)!);
+      return _buildPending();
     }
-    _request(main, kinds);
-    return _buildPending();
+    final takesAny = entry!.formalParameters.any((p) => p.isPositional);
+    _deferred[start!] = _Deferred(
+      main,
+      [if (takesAny) _Value.arguments],
+      _Value.nullValue,
+      (f, given) => f._callMain(given),
+    );
+    return _buildPending(const {}, {start!});
   }
 
   /// What the C entries of a library, [exports], reach.
   Stream<MirFunction> library(Set<ExecutableElement> exports) {
     for (final e in exports) {
-      final kinds = _declaredKinds(e);
+      final kinds = _entryKinds(e);
       if (kinds == null) {
-        refusals[declarationOf(e)] = _nodes[e]!;
+        refusals[declarationOf(e)] = _signatureFault(e);
       } else {
-        _request(e, kinds);
+        final routine = _Routine(e, const []);
+        if (_isForeignObject(e.returnType)) _lending.add(routine.declaration);
+        _request(routine, kinds);
       }
     }
     return _buildPending(exports);
   }
 
-  /// The classes whose instances can be general words.
-  final _generalClasses = <_Class>{};
-  final _generalScalars = <Scalar>{};
-  final _generalCalls = <Declaration, (Declaration, int)>{};
-  int get _domainSize => _generalClasses.length + _generalScalars.length;
+  /// The instances that can be general words.
+  _Instances _generalInstances = _Instances(const []);
+  final _generalKinds = <_Instances>{};
 
-  /// Dispatchers cover the general classes once the queue is empty. A
-  /// dispatcher can request bodies that make more classes general, which
-  /// only happens finitely often, so building them again ends.
+  /// Adds the instances of [kind] to those that can be general words.
+  void _makeGeneral(_Instances kind) {
+    if (_generalKinds.add(kind)) {
+      _generalInstances = _generalInstances.union(kind.nonNull);
+    }
+  }
+
+  final _generalScalars = <Scalar>{};
+  final _deferred = <Declaration, _Deferred>{};
+
+  /// The shapes of the records that can be general words, each with its tag.
+  final _records = <String, ({_Record kind, int tag})>{};
+
+  /// The answers of [_limitsOf].
+  final _limits = <_Routine, List<_Kind?>>{};
+
+  /// The answers of [_isCalled].
+  final _called = <FormalParameterElement, bool>{};
+
+  /// What the deferred function being built has asked so far.
+  List<_Answer>? _asked;
+
+  /// What runs the work that a library schedules, if it does so at all.
+  Declaration? eventLoop;
+
+  /// Deferred functions cover all classes once the queue is empty. Building
+  /// one can request bodies that create more, which only happens finitely
+  /// often, so building them again ends.
   Stream<MirFunction> _buildPending([
     Set<ExecutableElement> exports = const {},
+    Set<Declaration> roots = const {},
   ]) async* {
-    final dispatchers = <Declaration>{};
+    final called = {...roots};
     while (true) {
       while (_pending.isNotEmpty) {
-        final (id, types) = _pending.removeFirst();
-        final element = declarations[id]!;
-        final body = _build(element, id, types, exports.contains(element));
-        if (body == null) continue;
-        dispatchers.addAll(body.callees.where(_generalCalls.containsKey));
-        yield body;
-      }
-      final domain = _domainSize, needed = dispatchers.length;
-      final built = [for (final id in dispatchers) ?_dispatcher(id)];
-      for (final body in built) {
-        dispatchers.addAll(body.callees.where(_generalCalls.containsKey));
-      }
-      if (_pending.isEmpty &&
-          domain == _domainSize &&
-          needed == dispatchers.length) {
-        yield* Stream.fromIterable(built);
-        yield* Stream.fromIterable(_listGrowth.map(_growth));
-        for (final action in _callbacks.values) {
-          if (action.listener) yield action.sender();
+        final instance = _pending.removeFirst()..waits = false;
+        final routine = instance.routine;
+        for (final library in routine.sources) {
+          await _declarations.read(library);
         }
-        return;
+        final exported = exports.contains(routine.element);
+        refusals.remove(instance.id);
+        final body = instance.body = _build(instance, exported);
+        called.addAll(body?.callees ?? const {});
       }
+      if (_completeAll(called)) continue;
+      if (exports.isNotEmpty && eventLoop == null && _schedules) {
+        eventLoop = _request(_objects.ownFunction(_eventLoop, const []), []);
+        continue;
+      }
+      for (final instance in _instances.values) {
+        if (instance.body case final body?) yield body;
+      }
+      for (final id in called) {
+        if (_deferred[id]?.body case final body?) yield body;
+      }
+      return;
     }
   }
 
@@ -232,15 +259,17 @@ final class LibraryMir(
   /// Where the program first asked for each declaration that it uses.
   final uses = <Declaration, AstNode>{};
 
-  final _typeTags = <(DartType, bool), int>{};
-
   /// The reference fields of each constructed class, by class tag.
   final layouts = <int, InstanceEdges>{};
+
+  /// The fields of each class that borrow an address, as [_borrowedLanes].
+  final _borrowed = <int, int>{};
+  final _unsendable = <InterfaceElement, bool>{};
 
   // Heap tags follow the classes. Frame closures count from zero and
   // never share a tag with a closure carrying a heap receiver.
   final _tags = <int>{};
-  late final _next = [0, _objects.classes.length];
+  late final _next = [0, _objects.elements.length];
 
   int _tag({required bool heap}) {
     final i = heap ? 1 : 0;
@@ -250,9 +279,10 @@ final class LibraryMir(
     return _next[i]++;
   }
 
-  int _traced(InstanceEdges edges) {
+  int _traced(InstanceEdges edges, {int borrowed = 0}) {
     final id = _tag(heap: true);
     layouts[id] = edges;
+    _borrowed[id] = borrowed;
     return id;
   }
 
@@ -269,106 +299,86 @@ final class LibraryMir(
   );
 
   late final _byteList = _tag(heap: true);
-  late final _ListTags _listTags = (
-    fixed: _tag(heap: true),
-    growable: _tag(heap: true),
-    unmodifiable: _tag(heap: true),
-    references: _tag(heap: true),
-    words: _tag(heap: true),
-  );
+  late final _references = _tag(heap: true);
+  late final _words = _tag(heap: true);
 
-  /// The storage that some growable list has to grow.
-  final _listGrowth = <_Elements>{};
-  late final _weakReference = _traced((
-    strong: const [],
-    weak: WeakFields.reference(0),
-  ));
-  late final _property = _traced((
-    strong: [propertyEntry.next],
-    weak: WeakFields.property(propertyEntry.key, propertyEntry.value),
-  ));
-  late final _finalizer = _traced((strong: [eventOwner.next], weak: null));
-  late final _nativeFinalizer = _traced(const (strong: [], weak: null));
-  late final _resource = _traced((strong: const [], weak: resourceFields));
-  late final _event = _traced((
-    strong: [eventEntry.next, eventEntry.token],
-    weak: WeakFields.event(
-      eventEntry.target,
-      eventEntry.detach,
-      eventEntry.owner,
-    ),
-  ));
-
-  late final _objects = _Objects(
-    units,
-    newTag: entry == null ? null : () => _tag(heap: true),
-  );
+  late final _objects = _Objects(this);
   late final _closures = _Closures(this);
-  late final _userFunctions = _functions(units).toList();
-  final guarded = <Declaration>{};
+  late final _declarations = _Declarations(units, standard);
+  late final _failures = _Failures(this);
 
-  /// The getters of variables that some try statement reads.
-  final caughtGetters = <Declaration>{};
-  late final initializers = {
-    for (final MapEntry(key: variable, value: node) in _variables.entries)
-      if (variable is TopLevelVariableElement &&
-          !variable.isConst &&
-          _int(variable.type))
-        if (node.initializer case final init?)
-          declarationOf(variable.getter!): BindingInitializer(variable, init),
-  };
-  late final _variables = {
-    for (final unit in units)
-      for (final group
-          in unit.declarations.whereType<TopLevelVariableDeclaration>())
-        for (final v in group.variables.variables)
-          v.declaredFragment!.element: v,
-  };
-  late final _nodes = {
-    for (final n in _userFunctions) n.declaredFragment!.element: n,
-  };
+  /// The text of the error object that a failed check throws, and the symbol
+  /// of the constant for it, by the function that makes the object.
+  Map<Declaration, ({String text, String symbol})> get failures =>
+      _failures.made;
 
-  MirFunction? _build(
-    ExecutableElement element,
-    Declaration id,
-    List<_Kind> types,
-    bool exported,
-  ) {
-    final builder = _Builder(element, this);
-    builder._callback = _callbacks[id];
+  /// Whether some code can read the trace of a throw.
+  bool readsTraces = false;
+
+  /// Whether C has functions for handles, which can also throw.
+  bool servesHandles = false;
+
+  /// Whether C can send objects to a port.
+  bool receivesFromC = false;
+
+  /// Whether each isolate has what others keep at one place for the process.
+  bool startsIsolates = false;
+
+  /// The names of the program's functions, if some code asks for them, and
+  /// the one that their addresses count from, if some code looks one up.
+  ({Declaration? base, Map<Declaration, String> names})? get labels =>
+      _readsNames
+      ? (
+          base: _namesBase,
+          names: {
+            for (final MapEntry(:key, :value) in declarations.entries)
+              key: _label(value),
+          },
+        )
+      : null;
+  bool _readsNames = false;
+  Declaration? _namesBase;
+
+  /// The object for each type that a program has as a value, by its key.
+  final _runtimeTypes = <String, _Word>{};
+
+  /// The library and static variables that bodies use, by getter.
+  final variables = <Declaration, LibraryVariable>{};
+
+  MirFunction? _build(_Instance instance, bool exported) {
+    final _Instance(:id, :routine, kinds: types) = instance;
+    final element = routine.element;
+    final builder = _Builder(routine, this, origin: id);
     MirFunction function;
     try {
       if (element
-          case PropertyAccessorElement(
-            isOriginVariable: true,
-            variable: final TopLevelVariableElement variable,
-          )
-          when _int(variable.type)) {
-        final init = _variables[variable]?.initializer;
-        if (init == null) return null;
-        final getter = declarationOf(variable.getter!);
-        final binding = initializers[getter];
-        if (binding == null) return null;
-        _request(variable.getter!, []);
-        if (variable.setter case final setter?) {
-          _request(setter, [_Value.integer]);
-        }
-        return builder.accessor(id, getter, init, binding);
+          case PropertyAccessorElement(isOriginVariable: true, :final variable)
+          when _nonlocal(variable) || variable.isLate) {
+        return builder.accessor(id, types, variable);
       }
-      if (element is ConstructorElement) {
-        function = builder.constructor(id, types, element);
+      if (element is ConstructorElement &&
+          (!element.isFactory || element.redirectedConstructor != null)) {
+        function = routine.isBody
+            ? builder.constructorBody(id, types)
+            : builder.constructor(id, types);
       } else {
         final body = _bodyOf(element);
         if (body == null) return null;
-        if (!exported &&
-                !types.contains(_Value.managed) &&
-                !_canBuild(element) ||
-            body.isAsynchronous ||
-            body.isGenerator) {
+        if (!exported && !_canBuild(routine, id)) {
           refusals[id] = body.parent!;
           return null;
         }
-        function = builder.build(body, id, types);
+        function = switch (body) {
+          FunctionBody(isAsynchronous: true, isGenerator: true) =>
+            builder.asynchronousGenerator(body, id, types),
+          FunctionBody(isAsynchronous: true) => builder.asynchronous(
+            body,
+            id,
+            types,
+          ),
+          FunctionBody(isGenerator: true) => builder.generator(body, id, types),
+          _ => builder.build(body, id, types),
+        };
       }
     } on _Abrupt {
       function = builder._finish(id);
@@ -376,131 +386,33 @@ final class LibraryMir(
       if (builder.at case final at?) refusals[id] = at;
       return null;
     }
-    if (builder._nativeResults case final results?) {
-      final areas = <ValueId, NewCells>{};
-      if (_overwrittenView(function, results.keys, areas) case final at?) {
-        refusals[id] = results[at]!;
-        return null;
-      }
-      if (areas.isNotEmpty) function = _reserveAreas(function, areas);
-    }
-    if (builder.guarded) guarded.add(id);
+    if (builder._prints) _printing.add(instance);
     return function;
   }
 
   /// Whether [element] has parameters and a result this front end builds.
-  bool _canBuild(ExecutableElement element) => _signature(
-    element,
-    entry != null,
-    resultUnused: _discardsResult(element),
-  );
+  bool _canBuild(_Routine routine, Declaration id) =>
+      _supports(routine, resultUnused: id == start);
 
-  /// Whether [element] is an entry point whose `dynamic` result is built as
-  /// none, since nothing uses it. Calls in the program still refuse it.
+  /// The function that the process enters. Nothing uses its result, and what
+  /// it scheduled runs before it returns.
   /// [Scripts](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L20957-L20963)
-  bool _discardsResult(ExecutableElement element) =>
-      element == entry && element.returnType is DynamicType;
-
-  /// All the code of a function or method. A constructor has none here, since
-  /// it also runs initializers and a superconstructor.
-  FunctionBody? _bodyOf(ExecutableElement e) => switch (e) {
-    LocalFunctionElement() => _closures.literals[e]?.body,
-    _ when e.enclosingElement is InterfaceElement => _objects.methods[e]?.body,
-    _ => _nodes[e]?.functionExpression.body,
+  late final start = switch (entry) {
+    null => null,
+    final main when _commandSignature(main) => declarationOf(main),
+    _ => (library: 'dartc:runtime', name: 'main'),
   };
 
-  final _nonthrowingLeaves = <ExecutableElement, bool>{};
-
-  bool _localInt(Element? variable, ExecutableElement owner) =>
-      variable is VariableElement &&
-      variable is LocalElement &&
-      variable.enclosingElement == owner &&
-      !variable.isLate &&
-      _int(variable.type);
-
-  // These nodes lower to scalar MIR with no calls, reads of nonlocal state,
-  // or operations that report an exception.
-  bool _nonthrowingLeaf(ExecutableElement e) => _nonthrowingLeaves.putIfAbsent(
-    e,
-    () {
-      final body = _bodyOf(e);
-      if (body == null || body.isAsynchronous || body.isGenerator) return false;
-      bool local(Element? v) => _localInt(v, e);
-      // A loop of local word operations needs no exception output area.
-      // This establishes no bound on its work. Scalar scheduling separately
-      // proves termination and independence on the emitted MIR.
-      final pending = <AstNode>[body];
-      while (pending.isNotEmpty) {
-        final node = pending.removeLast();
-        switch (node) {
-          case ExpressionFunctionBody(:final expression) ||
-              ReturnStatement(expression: final expression?) ||
-              ExpressionStatement(:final expression) ||
-              ParenthesizedExpression(:final expression):
-            pending.add(expression);
-          case BlockFunctionBody(:final block):
-            pending.add(block);
-          case Block(:final statements):
-            pending.addAll(statements);
-          case VariableDeclarationStatement(:final variables):
-            pending.add(variables);
-          case VariableDeclarationList(:final variables, isLate: false):
-            for (final variable in variables) {
-              if (!local(variable.declaredFragment?.element) ||
-                  variable.initializer == null) {
-                return false;
-              }
-              pending.add(variable.initializer!);
-            }
-          case ForStatement(
-            forLoopParts: ForPartsWithDeclarations(
-              :final variables,
-              condition: final test?,
-              :final updaters,
-            ),
-            :final body,
-          ):
-            pending.addAll([variables, test, ...updaters, body]);
-          case AssignmentExpression(
-                leftHandSide: SimpleIdentifier(),
-                :final rightHandSide,
-              )
-              when node.operator.lexeme == '=' && local(node.writeElement):
-            pending.add(rightHandSide);
-          case PostfixExpression(operand: SimpleIdentifier())
-              when local(node.writeElement) &&
-                  const {'++', '--'}.contains(node.operator.lexeme):
-          case IntegerLiteral() when _int(node.staticType):
-          case SimpleIdentifier(:final element) when local(element):
-            break;
-          case PrefixExpression(operand: IntegerLiteral(), :final operator)
-              when operator.lexeme == '-' && _int(node.staticType):
-            break;
-          case BinaryExpression(:final leftOperand, :final rightOperand)
-              when node.element?.library.isDartCore == true &&
-                  _int(leftOperand.staticType) &&
-                  _int(rightOperand.staticType) &&
-                  const {
-                    '+',
-                    '-',
-                    '*',
-                    '&',
-                    '==',
-                    '<',
-                  }.contains(node.operator.lexeme):
-            pending.add(leftOperand);
-            pending.add(rightOperand);
-          default:
-            return false;
-        }
-      }
-      return true;
-    },
-  );
-
-  static Iterable<FunctionDeclaration> _functions(
-    Iterable<CompilationUnit> units,
-  ) => units.expand((u) => u.declarations.whereType<FunctionDeclaration>());
+  /// All the code of a function, method or factory. A generative constructor
+  /// has none here, since it also runs initializers and a superconstructor.
+  FunctionBody? _bodyOf(ExecutableElement e) => switch (e) {
+    LocalFunctionElement() => _closures.literals[e]?.body,
+    ConstructorElement() =>
+      e.isFactory ? _declarations.constructors[e]?.body : null,
+    _ when e.enclosingElement is InstanceElement =>
+      _declarations.methods[e]?.body,
+    _ => _declarations.functions[e]?.functionExpression.body,
+  };
 }
 
 final class const _OutsideSlice() implements Exception;

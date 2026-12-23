@@ -9,41 +9,24 @@ const _transferBytes = 2 * 1024 * 1024;
 
 // A helper thread has a small stack. Only a task whose calls fit in this
 // part of it moves there. Every other call stays with its caller.
-const _taskStackBytes = 4096;
-
-final _numericFrames = <Declaration, int>{};
-
-/// The frames of [code] and of the numeric services it calls.
-int _taskFrames(LirFunction code) {
-  var peak = 0;
-  for (final block in code.blocks) {
-    for (final (_, op) in block.definitions) {
-      if (op case CallDirect(:final target)
-          when numericServices.containsKey(target)) {
-        peak = max(
-          peak,
-          _numericFrames[target] ??= _taskFrames(
-            numericServices[target]!.build(),
-          ),
-        );
-      }
-    }
-  }
-  return integerFrameBound(code) + peak;
-}
+const _taskStackBytes = 16 * 1024;
 
 extension _NativeThreads on _Codegen {
-  WorkerHost get _host => target.system == .linux ? .linux : .darwin;
+  Host get _host => hostOf(target);
 
   Map<Declaration, int> get _threadImports => threadImports(
     host: _host,
     adaptive: parallel.maximum != parallel.resident,
   );
 
-  List<LirFunction> _threadRuntime(bool persistent) => threadServices(
+  List<LirFunction> _threadRuntime({
+    required bool persistent,
+    required bool hasIsolates,
+  }) => threadServices(
     host: _host,
     symbol: _serviceSymbol,
     persistent: persistent,
+    reservedBytes: hasIsolates ? 2 * _taskStackBytes : 0,
     resident: parallel.resident,
     maximum: parallel.maximum,
     // A slow start stops further expansion for this batch.
@@ -56,12 +39,14 @@ extension _NativeThreads on _Codegen {
     Iterable<Declaration> roots, {
     required bool transfers,
     required bool persistent,
+    required bool hasIsolates,
   }) {
     if (parallel.maximum == 0) return (bodies, const []);
     final work = scalarWork(
       bodies.values,
       scalars: _scalars,
-      frameBytes: (body) => _taskFrames(body.lower()),
+      frameBytes: (body) =>
+          integerFrameBound(body.settleLoops().lower(), registersFor(target)),
     );
     final ranges = <Declaration, SumRange>{
       for (final MapEntry(key: id, value: bounds) in work.entries)
@@ -84,13 +69,21 @@ extension _NativeThreads on _Codegen {
       run: runRanges,
       reductions: ranges,
       worker: worker,
+      batch: (caller, index) =>
+          (library: 'dartc:batch', name: '${symbols[caller]}.$index'),
       minimumIterations: _threadCost,
       stackBytes: _taskStackBytes,
       maxValues: _maxInlined,
     ).schedule(bodies, work);
 
     if (entries.isEmpty && !transfers) return (bodies, const []);
-    final runtime = _threadRuntime(persistent);
+    for (final MapEntry(key: id, value: body) in scheduled.entries) {
+      _signatures?[id] = body.parameters.length;
+    }
+    final runtime = _threadRuntime(
+      persistent: persistent,
+      hasIsolates: hasIsolates,
+    );
     // An adapter for a range bypasses the original function. Keep that
     // function only if another caller or an external entry still needs it.
     if (entries.keys.any(ranges.containsKey)) {
@@ -113,7 +106,7 @@ extension _NativeThreads on _Codegen {
 
   Set<String> _workerImports(bool transfers, bool persistent) => {
     for (final id in _threadImports.keys) _serviceSymbol(id),
-    if (transfers && _host == .darwin) moveBytes.name,
+    if (transfers && _host != .linux) moveBytes.name,
     if (persistent && _host == .darwin) onProcessExit.name,
   };
 
@@ -131,7 +124,7 @@ extension _NativeThreads on _Codegen {
     }
     final services = [
       if (transfers) ...transferServices(_serviceSymbol, _transferBytes),
-      for (final fn in reductions) fn.lower(),
+      for (final fn in reductions) fn.settleLoops().lower(),
       ...entries.values,
       ...runtime,
     ];
@@ -162,7 +155,7 @@ extension _NativeThreads on _Codegen {
 String? _startup(Target target, String? entry, List<Fragment> functions) {
   final dispatch = _serviceSymbol(runRanges);
   if (entry == null || !functions.any((f) => f.symbol == dispatch)) return null;
-  final body = threadEntry(_serviceSymbol, linux: target.system == .linux);
+  final body = threadEntry(_serviceSymbol, host: hostOf(target));
   final name = _serviceSymbol(body.declaration);
   functions.add(
     emitNativeFunction(

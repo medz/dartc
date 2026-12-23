@@ -1,0 +1,56 @@
+(5, 0 String num 2) 0 String String x 10
+45.0 10.5
+(7, 1 int num 2) 1 int String x 13
+63.5 14.5
+(9, 2 String num 2) 2 String String x 20
+82.0 18.5
+(11, 3 int num 2) 3 int String x 20
+3
+(13, 4 String num 2) 4 String String x 29
+119.0 26.5
+(15, 5 int num 2) 5 int String x 55
+137.5 30.5
+(17, 6 String num 2) 6 String String x 60
+156.0 34.5
+set 26
+set 17
+(16, 7 int num 2) 7 int String x 26
+7
+(21, 8 String num 2) 8 String String x 28
+193.0 42.5
+(23, 9 int num 2) 9 int String x 40
+211.5 46.5
+(25, 10 String num 2) 10 String String x 37
+230.0 50.5
+(27, 11 int num 2) 11 int String x 38
+248.5 54.5
+(47, 3 bool num 2) 3 bool String x 68
+3
+5
+no int
+7
+no int
+9
+no int
+11
+no int
+13
+no int
+15
+no int
+17
+no int
+16
+no int
+21
+no int
+23
+no int
+25
+no int
+27
+no int
+47
+no int
+no size
+no size

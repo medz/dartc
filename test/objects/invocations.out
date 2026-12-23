@@ -1,0 +1,31 @@
+Symbol("foo")
+true false false false
+[1, x]
+[]
+true
+Symbol("bar=")
+false false true true
+[3]
+[]
+Symbol("baz")
+false true false true
+[]
+[]
+Symbol("id")
+true false false false
+[4]
+[int]
+4
+true
+true
+false
+true
+Symbol("+")
+[true, false, false]
+false
+[1, null, 2]
+true
+Symbol("a.b")
+Symbol("qq")
+false
+nsm

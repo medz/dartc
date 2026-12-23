@@ -1,0 +1,26 @@
+[1, 1, 2, 4, 6, 7, 5]
+  [true, 1, false, move, move, move, 4, 6, 7, null, 5]
+failed
+  [1, move, move]
+{a: 3, b: 5, c: 4}
+  [a, 1, b, 2, a, 3]
+failed
+  [a, 1, b]
+{5: 5}
+  [null, 2, null, 5, 5]
+{2, 1, 3}
+  [2, 1, 2.0, move, move, move, move]
+refused
+  [1]
+refused
+  []
+false true
+false
+constant
+constant
+constant
+constant
+changed
+changed
+changed
+[1, 2] {1, 2} {a: 1}

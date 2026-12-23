@@ -16,16 +16,17 @@ enum HeapEntry(
 ]) {
   reserve(allocateInitialized, 2, .reference),
   storage(allocateObject, 2, .reference),
-  reserveString(allocateString, 2, .reference),
+  reserveUnset(allocateUnset, 2, .reference),
   reserveBytes(allocateBytes, 2, .reference),
   reserveReferences(allocateReferences, 2, .reference),
-  growBytes(extendBytes, 4, .reference),
-  growReferences(extendReferences, 4, .reference),
   clonePayload(copyPayload, 2, .reference),
   rememberOwner(rememberStore, 1, .none),
+  releaseArray(releaseStorage, 1, .none),
   frameInfo(lookupFrame, 1),
   objectHash(hashAddress, 1),
   containsObject(inArena, 1),
+  revealReference(wordOfReference, 1),
+  restoreReference(referenceOfWord, 1, .reference),
   instanceBytes(sizeOfInstance, 1),
   edgeCount(numberOfPointers, 2),
   edgeOffset(pointerOffset, 2),
@@ -36,7 +37,7 @@ enum HeapEntry(
   chargeExternal(accountExternal, 1, .none),
   takeCollected(nextAttachment, 0, .reference),
   inFinalizer(runningFinalizer, 0),
-  settle(settleResources, 3, .none),
+  collectionCount(countCollections, 0),
   closeResources(closeResourcesAtExit, 0, .none),
   disposeArena(disposeHeap, 0, .none);
 
@@ -51,34 +52,50 @@ final class ManagedHeap(
   final Map<int, HeapLayout> classes, {
   final bool everyAllocation = false,
   final String? release,
-  HeapRoots roots = const HeapRoots(),
-  FrameUses? frames,
+  final HeapRoots roots = const HeapRoots(),
 }) {
   static const format = heapFormat;
   static const storage = heapState;
   static const bindings = bindingData;
-  final HeapPlan _plan = HeapPlan(
+  late HeapPlan _plan = _planFor(null, const {}, overcommits: true);
+
+  HeapPlan _planFor(
+    FrameUses? frames,
+    Set<Declaration> calls, {
+    required bool overcommits,
+  }) => HeapPlan(
     classes.values,
     everyAllocation: everyAllocation,
     roots: roots,
     frames: frames,
+    counted: calls.contains(countCollections),
+    overcommits: overcommits,
   );
 
   int get bytes => _plan.bytes;
 
+  PageServices _pagesOf(Target target) {
+    final host = hostOf(target);
+    // An image of the other systems has an entry for its end.
+    return _pages(host, release: host == .darwin ? release : null);
+  }
+
+  static Set<Declaration> _entries(Set<String> used) => {
+    for (final e in HeapEntry.values)
+      if (used.contains(e.symbol)) e.declaration,
+  };
+
   Iterable<LirFunction> _services(
     Target target,
     Set<String> used,
-    String anchor, {
+    String anchor,
+    FrameUses? frames, {
     InitialGrant? grant,
   }) {
-    final calls = {
-      for (final e in HeapEntry.values)
-        if (used.contains(e.symbol)) e.declaration,
-    };
+    final calls = _entries(used);
+    final pages = _pagesOf(target);
+    _plan = _planFor(frames, calls, overcommits: pages.commit == null);
     if (calls.isEmpty) return const [];
-    final linux = target.system == .linux;
-    final pages = _pages(linux: linux, release: linux ? null : release);
     final functions = _plan.services(
       pages,
       anchor: anchor,
@@ -89,7 +106,7 @@ final class ManagedHeap(
     );
     assert(_verifiedHeap(functions, pages));
     final bodies = {for (final f in functions) f.declaration: f};
-    final work = calls.toList();
+    final work = calls.where(bodies.containsKey).toList();
     while (work.isNotEmpty) {
       final f = bodies[work.removeLast()]!;
       for (final b in f.blocks) {
@@ -141,28 +158,29 @@ assembleProgram(
   bool hostLinked = false,
 }) {
   final fragments = code.fragments;
+  final place = (
+    hosted: prefix != null,
+    hostLinked: hostLinked,
+    isolated: isolated,
+  );
+  // The frames of a prefix are not known here.
+  final uses = prefix == null ? _frameUses(fragments) : null;
   final used = _requested(code, prefix);
   final stack = used.contains(linuxMainStack)
       ? linuxMainStackQuery(target)
       : null;
   final unwinding = _throws(fragments) ? UnwindTable(anchor) : null;
-  final leaves = _appendServices(
-    target,
-    code,
-    [
-      ...?stack?.bodies,
-      if (unwinding != null) ...unwindServices(_preservedBank(target), anchor),
-      if (heap != null) ...heap._services(target, used, anchor, grant: grant),
-    ],
-    hosted: prefix != null,
-    hostLinked: hostLinked,
-    isolated: isolated,
-  );
+  final leaves = _appendServices(target, code, [
+    ...?stack?.bodies,
+    if (unwinding != null) _unwinding(target, anchor, fragments),
+    if (heap != null)
+      ...heap._services(target, used, anchor, uses, grant: grant),
+  ], place);
   if (unwinding != null) fragments.add(_throwEntry(target));
   final wrapper = _startup(target, entry, fragments);
   late final frames = FrameTable(
     target.architecture == .arm64 ? 4 : 1,
-    uses: heap!._plan.frames,
+    uses: uses,
   );
   final text = TextSection.assemble(
     fragments,
@@ -180,9 +198,8 @@ assembleProgram(
     unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
   };
   final embedded = isolated.containsKey(heapState);
-  final state = embedded || text.relocations.any((r) => r.symbol == heapState)
-      ? heap!.bytes
-      : 0;
+  bool names(String symbol) => text.relocations.any((r) => r.symbol == symbol);
+  final state = embedded || names(heapState) ? heap!.bytes : 0;
   contract?._recordHeap(constants, state);
   return (
     text: text,
@@ -191,7 +208,9 @@ assembleProgram(
     zeroFill: {
       if (!embedded && state != 0) heapState: state,
       if (wrapper != null) threadPool: threadPoolBytes,
-      if (unwinding != null) caughtObject: 8,
+      // A handler can outlive all that threw to it.
+      if (names(caughtObject)) caughtObject: 8,
+      if (names(_serviceSymbol(sharedWord))) _serviceSymbol(sharedWord): 24,
       ...transferStorage(text.relocations),
     },
   );
@@ -202,27 +221,39 @@ bool _throws(List<Fragment> fragments) {
   return fragments.any((f) => f.relocations.any((r) => r.symbol == entry));
 }
 
+LirFunction _unwinding(Target target, String anchor, List<Fragment> fragments) {
+  final report = _serviceSymbol(uncaughtObject);
+  return handlerSearch(
+    _preservedBank(target),
+    anchor,
+    reports: fragments.any((f) => f.symbol == report),
+  );
+}
+
 PreservedBank _preservedBank(Target target) => switch (target.architecture) {
   .arm64 => arm64Bank,
-  .x64 => x64.x64Bank,
+  .x64 => x64AbiOf(target).bank,
 };
 
-Fragment _throwEntry(Target target) => switch (target.architecture) {
-  .arm64 => arm64Throw,
-  .x64 => x64.x64Throw,
-}(_serviceSymbol(throwObject), search: _serviceSymbol(findHandler));
+Fragment _throwEntry(Target target) {
+  final symbol = _serviceSymbol(throwObject);
+  final search = _serviceSymbol(findHandler);
+  return switch (target.architecture) {
+    .arm64 => arm64Throw(symbol, search: search),
+    .x64 => x64.x64Throw(symbol, search: search, abi: x64AbiOf(target)),
+  };
+}
 
 /// Stack discovery and heap management also use the worker's syscall
 /// leaves. Only include a shared leaf once in the entire image.
 Set<String> _appendServices(
   Target target,
   CompiledCode code,
-  List<LirFunction> functions, {
-  required bool hosted,
-  required bool hostLinked,
-  required Map<String, int> isolated,
-}) {
-  final local = hosted && target.system == .linux ? <String>{} : null;
+  List<LirFunction> functions,
+  ({bool hosted, bool hostLinked, Map<String, int> isolated}) place,
+) {
+  final (:hosted, :hostLinked, :isolated) = place;
+  final local = hosted && target.kernel == .linux ? <String>{} : null;
   final leaves = <String>{};
   for (final fn in functions) {
     if (hosted && _leaf(fn)) leaves.add(_serviceSymbol(fn.declaration));
@@ -240,8 +271,8 @@ Set<String> _appendServices(
   }
   if (local != null && local.isNotEmpty) {
     final labels = {for (final fn in code.fragments) fn.symbol};
-    local.removeWhere((name) => labels.contains(_localLinux(name)));
-    code.fragments.addAll(_linuxFunctions(target, local, isolated: true));
+    local.removeWhere((name) => labels.contains(_localService(name)));
+    code.fragments.addAll(_ownFunctions(target, local, isolated: true));
   }
   return leaves;
 }
@@ -265,6 +296,7 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
   final signatures = {
     for (final fn in functions) fn.declaration: fn.parameters.length,
     pages.map: 6,
+    ?pages.commit: 3,
     pages.abort: 0,
     (library: 'libc', name: 'memcpy'): 3,
     (library: 'libc', name: 'memset'): 3,

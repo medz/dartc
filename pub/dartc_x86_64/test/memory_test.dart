@@ -11,8 +11,8 @@ void main() {
   test('binary64 reads go directly into SSE registers', () {
     const id = (library: 'test', name: 'difference');
     final f = WordBuilder(id), b = f.block(1);
-    final x = b.add(LoadF64(b.parameters.single, 16));
-    final y = b.add(LoadF64(b.parameters.single, 24));
+    final x = b.add(LoadWord(b.parameters.single, .word, 16));
+    final y = b.add(LoadWord(b.parameters.single, .word, 24));
     b.end = Return(b.add(BinaryF64(.subtract, x, y)));
     final body = f.finish(signature: const CallSignature(returnsDouble: true));
     final code = compileFunction(body, id.name, (d) => d.name).code;
@@ -59,9 +59,10 @@ void _updates() {
       return compileFunction(f.finish(), id.name, (d) => d.name).code;
     }
 
-    // NOT RDI and XOR [RAX], RDI. A live old value needs its own load.
-    expect(code(false).skip(6), [0x48, 0xf7, 0xd7, 0x48, 0x31, 0x38, 0xc3]);
-    expect(code(true).sublist(6, 9), [0x48, 0x8b, 0x37]);
+    // After MOV RAX, RDI come NOT RSI and XOR [RAX], RSI. A live old value
+    // needs its own load.
+    expect(code(false).skip(3), [0x48, 0xf7, 0xd6, 0x48, 0x31, 0x30, 0xc3]);
+    expect(code(true).sublist(3, 6), [0x48, 0x8b, 0x07]);
   });
 
   test('an in-place update can consume the source word in the add', () {

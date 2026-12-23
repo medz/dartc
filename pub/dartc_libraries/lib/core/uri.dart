@@ -48,16 +48,16 @@ abstract interface class Uri {
   ]) = _Uri.https;
 
   factory Uri.file(String path, {bool? windows}) =>
-      windows ?? false ? _windowsFileUri(path) : _fileUri(path);
+      windows ?? isWindows ? _windowsFileUri(path) : _fileUri(path);
 
   /// As [Uri.file] with a slash at the end.
   factory Uri.directory(String path, {bool? windows}) {
-    final isWindows = windows ?? false;
+    final forWindows = windows ?? isWindows;
     final ends = path.isEmpty || path.endsWith('/');
     return Uri.file(
-      ends || isWindows && path.endsWith(r'\')
+      ends || forWindows && path.endsWith(r'\')
           ? path
-          : path + (isWindows ? r'\' : '/'),
+          : path + (forWindows ? r'\' : '/'),
       windows: windows,
     );
   }

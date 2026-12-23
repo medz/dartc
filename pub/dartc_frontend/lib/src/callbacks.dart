@@ -1,260 +1,355 @@
 part of '../dartc_frontend.dart';
 
-/// The native address names a source entry, never dynamically generated
-/// executable memory. A listener needs a second entry that only posts.
-final class _Callback(
-  final VariableElement variable,
-  final Declaration body,
-  final int slot, {
-  required final bool listener,
-  required final int? exceptional,
-}) {
-  Declaration get pointer =>
-      listener ? (library: 'dartc:post', name: 'send$slot') : body;
+// What `dart:ffi` keeps in a message, in words: how much it takes, which
+// callback it is for, and then the arguments.
+const _messageHeader = 2;
 
-  MirFunction sender() {
-    const arg = ValueId(0), target = ValueId(1), result = ValueId(2);
-    return MirFunction(pointer, [
-      BasicBlock(
-        const BlockId(0),
-        [arg],
-        [
-          (target, FunctionReference(body)),
-          (result, StaticCall(postCallback, [arg, target])),
-        ],
-        Return(result),
-      ),
+/// Functions of the program that C calls. What C enters for one is a function
+/// that follows from its native type: it makes values of what C passes.
+extension on _Builder {
+  /// What a function of the type [native] is in Dart.
+  FunctionType _calledFromC(FunctionType native) {
+    final provider = library.typeProvider, foreign = sources.foreign!;
+    DartType held(DartType type) {
+      if (_isForeignObject(type)) return type;
+      if (_ffi(type, 'Handle')) {
+        return provider.objectQuestionType;
+      }
+      if (_ffi(type, 'Void')) return provider.voidType;
+      if (_ffi(type, 'Bool')) return provider.boolType;
+      return switch (foreign.storage(type)?.format) {
+        .signed || .unsigned => provider.intType,
+        .floating => provider.doubleType,
+        _ => throw const _OutsideSlice(),
+      };
+    }
+
+    return functionType(held(native.returnType), [
+      for (final p in native.formalParameters) held(p.type),
     ]);
   }
-}
 
-extension on _Builder {
-  /// A registration in a loop must close before the next iteration. Only a
-  /// straight-line tail up to the close establishes that property here.
-  bool _closedInIteration(VariableElement v, InstanceCreationExpression init) {
-    final statement = init.thisOrAncestorOfType<Statement>();
-    final block = statement?.parent;
-    if (block is! Block || statement == null || _tries != 0) return false;
-    for (final next in block.statements.skip(
-      block.statements.indexOf(statement) + 1,
-    )) {
-      if (next is VariableDeclarationStatement) continue;
-      if (next is! ExpressionStatement) return false;
-      if (next.expression
-          case MethodInvocation(
-            target: SimpleIdentifier(:final element),
-            methodName: SimpleIdentifier(name: 'close'),
-            isCascaded: false,
-            isNullAware: false,
-          )
-          when element == v) {
-        return true;
-      }
+  /// How C passes a value of [type].
+  _Kind _fromCKind(DartType type) => _isForeignObject(type)
+      ? _Value.address
+      : _isObject(type)
+      ? _Value.integer
+      : _declared(type)!;
+
+  /// Defines what C enters for a function of the type [native]. With
+  /// [hasContext] the last value that [emit] gets is the address of the words
+  /// that belong to the callback. Only a function [forThreads] uses nothing
+  /// that belongs to an isolate.
+  Declaration _entry(
+    String name,
+    FunctionType native, {
+    required bool hasContext,
+    EntryIsolate isolate = .current,
+    bool forThreads = false,
+    required void Function(_Builder, FunctionType, List<_Typed>) emit,
+  }) {
+    final type = _calledFromC(native);
+    final prototype = sources.foreign!.lookup(native, type, callback: true);
+    // C enters the state of a library only by its exports, which take turns.
+    if (prototype == null || sources.entry == null && !forThreads) {
+      throw const _OutsideSlice();
     }
-    return false;
+    final Declaration id = (
+      library: 'dartc:callbacks',
+      name: '$name ${_typeKey(native)}',
+    );
+    sources.entries[id] = (
+      prototype: hasContext ? prototype.withContext() : prototype,
+      isolate: isolate,
+    );
+    final kinds = [
+      for (final p in type.formalParameters) _fromCKind(p.type),
+      if (hasContext) _Value.integer,
+    ];
+    _deferred(id, kinds, _fromCKind(type.returnType), (f, words) {
+      emit(f, type, words);
+      return null;
+    });
+    return id;
   }
 
-  (ExecutableElement, _Value, int?) _callbackSignature(
-    InstanceCreationExpression init,
-    DartType native,
-    bool listener,
-  ) {
-    final args = init.argumentList.arguments;
-    final callback = args.first.argumentExpression.unParenthesized;
-    final target = switch (callback) {
-      SimpleIdentifier(element: final TopLevelFunctionElement e) => e,
-      SimpleIdentifier(element: final LocalFunctionElement e)
-          when _localOwner(e) == element && closures.literals.containsKey(e) =>
-        e,
-      FunctionExpression(declaredFragment: final fragment?)
-          when fragment.element is LocalFunctionElement =>
-        fragment.element,
-      _ => throw const _OutsideSlice(),
+  /// The word that C gets if the function throws, which the program gave as
+  /// the constant [value].
+  int _failure(Argument? value) {
+    final constant = value?.argumentExpression.computeConstantValue()?.value;
+    return switch (constant) {
+      null => 0,
+      _ when constant.toDoubleValue() != null => _doubleBits(
+        constant.toDoubleValue()!,
+      ),
+      _ when constant.toBoolValue() != null => constant.toBoolValue()! ? 1 : 0,
+      _ => constant.toIntValue() ?? (throw const _OutsideSlice()),
     };
-    if (native is! FunctionType ||
-        target.isExternal ||
-        !_signature(target, true) ||
-        target.formalParameters.length != 1) {
-      throw const _OutsideSlice();
-    }
-    final argument = _valueType(target.formalParameters.single.type);
-    if (argument != _Value.integer && argument != _Value.nativeAddress) {
-      throw const _OutsideSlice();
-    }
-    final abi = sources.foreign!.lookup(native, target.type, callback: true);
-    if (abi == null ||
-        abi.arguments.single.storage.bytes != 8 ||
-        abi.result.storage.format != .none &&
-            (listener ||
-                !_int(target.returnType) ||
-                abi.result.storage.bytes != 8)) {
-      throw const _OutsideSlice();
-    }
-    int? exceptional;
-    if (abi.result.storage.format != .none) {
-      if (args.length != 2 || args.last is! NamedArgument) {
-        throw const _OutsideSlice();
-      }
-      final value = args.last.argumentExpression;
-      exceptional = value.computeConstantValue()?.value?.toIntValue();
-      if (exceptional == null) throw const _OutsideSlice();
-    } else if (args.length != 1) {
-      throw const _OutsideSlice();
-    } else if (!listener) {
-      exceptional = 0;
-    }
-    return (target, argument!, exceptional);
   }
 
-  ValueId _register(VariableElement variable, InstanceCreationExpression init) {
-    final creation = init.constructorName;
-    final type = init.staticType;
-    if (element != sources.entry ||
-        type is! InterfaceType ||
-        !_ffi(type, 'NativeCallable') ||
-        type != variable.type ||
-        !_directConstructor(creation) ||
-        !variable.isFinal ||
-        _handles.containsKey(variable)) {
-      throw const _OutsideSlice();
-    }
-    final listener = switch (creation.element?.name) {
-      'isolateLocal' => false,
-      'listener' => true,
-      _ => throw const _OutsideSlice(),
-    };
-    if ((_breakable?.repeats ?? false) &&
-        (listener || !_closedInIteration(variable, init))) {
-      throw const _OutsideSlice();
-    }
-    final (target, argument, exceptional) = _callbackSignature(
-      init,
-      type.typeArguments.single,
-      listener,
-    );
-    final slot = sources.callbackCount;
-    final name = target is LocalFunctionElement
-        ? (
-            library: element.library.uri.toString(),
-            name: '${element.name}.${variable.name}',
-          )
-        : declarationOf(target);
-    final id = (library: name.library, name: '${name.name}.native$slot');
-    final action = _Callback(
-      variable,
-      id,
-      slot,
-      listener: listener,
-      exceptional: exceptional,
-    );
-    _handles[variable] = action;
-    sources._callbacks[id] = action;
-    sources.declarations[id] = target;
-    sources.signatures?[id] = 1;
-    sources.signatures?[action.pointer] = 1;
-    sources._pending.add((id, [argument]));
-    final context =
-        target is LocalFunctionElement && closures.plan(element).traced
-        ? _context
-        : null;
-    return _define(
-      StaticCall(openCallback, [
-        _define(IntLiteral(slot)),
-        context ?? _define(NullLiteral()),
-      ], signature: const CallSignature(references: {1})),
-    );
-  }
+  static int _doubleBits(double value) =>
+      (ByteData(8)..setFloat64(0, value)).getInt64(0);
 
-  ValueId? _assignCallback(Expression node) {
-    if (node
-        case AssignmentExpression(
-          leftHandSide: SimpleIdentifier(),
-          writeElement: final LocalVariableElement v,
-          rightHandSide: final InstanceCreationExpression init,
-        )
-        when v.isLate &&
-            v.isFinal &&
-            _ffi(v.type, 'NativeCallable') &&
-            node.operator.lexeme == '=' &&
-            node.parent is ExpressionStatement &&
-            closures.plan(element).writes[v]?.length == 1) {
-      // Every subsequent use must be dominated by the unique assignment.
-      // In particular the declaration cannot outlive an iteration.
-      final block = node.parent?.parent;
-      if (block is! Block ||
-          !block.statements.whereType<VariableDeclarationStatement>().any(
-            (s) => s.variables.variables.any(
-              (d) => d.declaredFragment?.element == v,
-            ),
-          )) {
-        throw const _OutsideSlice();
-      }
-      return _register(v, init);
-    }
-    return null;
-  }
-
-  ValueId? _callbackAccess(Expression node) {
-    if (node is AssignmentExpression) {
-      if (_assignCallback(node) case final value?) return value;
-    }
-    if (node
-        case PrefixedIdentifier(
-              prefix: final receiver,
-              identifier: SimpleIdentifier(:final name),
-            ) ||
-            PropertyAccess(
-              target: final SimpleIdentifier receiver,
-              propertyName: SimpleIdentifier(:final name),
-              isNullAware: false,
-            )) {
-      final action = _handles[receiver.element];
-      if (action != null) {
-        if (name == 'nativeFunction') {
-          return _define(FunctionReference(action.pointer));
-        }
-        if (name == 'keepIsolateAlive') {
-          return _define(
-            StaticCall(callbackKeepsAlive, [_define(IntLiteral(action.slot))]),
-          );
-        }
-      }
-    }
-    if (node
-        case AssignmentExpression(
-          leftHandSide: PrefixedIdentifier(
-            prefix: SimpleIdentifier(:final element),
-            identifier: SimpleIdentifier(name: 'keepIsolateAlive'),
-          ),
-          :final rightHandSide,
-        )
-        when node.operator.lexeme == '=' &&
-            _handles.containsKey(element) &&
-            _kind(rightHandSide) == _Value.boolean) {
-      final keep = _expression(rightHandSide);
-      _define(
-        StaticCall(keepCallbackAlive, [
-          _define(IntLiteral(_handles[element]!.slot)),
-          keep,
-        ]),
+  /// A callback for the current thread, which C calls like any function. One
+  /// that needs nothing but its code has an entry of its own, unless C has to
+  /// lead to one of several isolates.
+  _Typed _localCallback(
+    FunctionType native,
+    _Typed function,
+    int failure, {
+    required bool isCallable,
+  }) {
+    _define(StaticCall(claimCallbacks, const []));
+    final entry = _knownEntry(native, function, failure);
+    if (entry == null) {
+      if (!isCallable) throw const _OutsideSlice();
+      return _callOwn(
+        '_openLocal',
+        [native],
+        [function, _number(failure), _codeOf(_localEntry(native))],
       );
-      return keep;
     }
-    if (node case MethodInvocation(
-      target: SimpleIdentifier(:final element),
-      methodName: SimpleIdentifier(name: 'close'),
-      isNullAware: false,
-      isCascaded: false,
-    )) {
-      final action = _handles[element];
-      if (action != null) {
-        return _define(
-          StaticCall(action.listener ? closeListener : closeCallback, [
-            _define(IntLiteral(action.slot)),
+    final (shared, own) = isCallable
+        ? ('_openDirect', '_openLocal')
+        : ('_functionAt', '_functionFor');
+    final target = objects.ownFunction(shared, [native]);
+    return _defer(
+      (library: 'dartc:callbacks', name: '$shared ${entry.name}'),
+      [function],
+      _declared(target.returnType)!,
+      (f, given) => f.sources._startsIsolates
+          ? f._callOwn(
+              own,
+              [native],
+              [
+                given.single,
+                f._number(failure),
+                f._codeOf(f._localEntry(native)),
+              ],
+            )
+          : f._callOwn(shared, [native], [f._codeOf(entry)]),
+    );
+  }
+
+  _Typed _codeOf(Declaration function) =>
+      _integer(_define(FunctionReference(function)));
+
+  Declaration? _knownEntry(FunctionType native, _Typed function, int failure) {
+    final target = switch (function.kind) {
+      _Functions(targets: [final target]) => target,
+      _ => null,
+    };
+    if (target == null ||
+        target.bound != null ||
+        target.element is LocalFunctionElement &&
+            closures.captures(target.routine).isNotEmpty) {
+      return null;
+    }
+    return _entry(
+      '${target.routine.declaration.name}.${target.tag} or $failure',
+      native,
+      hasContext: false,
+      emit: (f, type, words) => f._answer(
+        type,
+        words,
+        () => f._functionObject(target, const []),
+        () => f._literal(failure),
+      ),
+    );
+  }
+
+  Declaration _localEntry(FunctionType native) => _entry(
+    'call',
+    native,
+    hasContext: true,
+    isolate: .ofContext,
+    emit: (f, type, words) {
+      final index = f._integer(f._define(ReadCell(words.last.word, 1)));
+      _Typed callback(String field) =>
+          f._readForeign(f._callOwn('_callbackAt', const [], [index]), field);
+      f._answer(
+        type,
+        words,
+        () => callback('_function').as(f._declared(type)!),
+        () => callback('_failure').word,
+      );
+    },
+  );
+
+  /// Gives C what the function gives for the arguments [words], or the word
+  /// [failure] if it throws.
+  void _answer(
+    FunctionType type,
+    List<_Typed> words,
+    _Typed Function() function,
+    ValueId Function() failure,
+  ) {
+    _define(StaticCall(checkCallbackThread, const []));
+    final (handler, _) = _guarded(const [], () {
+      _normal(() {
+        final result = _callFunction(function(), [
+          for (final (i, p) in type.formalParameters.indexed)
+            (name: null, value: _fromC(words[i].word, p.type)),
+        ], type.returnType);
+        _end(switch (type.returnType) {
+          VoidType() => _zero(_result),
+          final given when _isObject(given) => _callOwn('_newLocal', const [], [
+            result,
           ]),
+          _ => _as(result, _result),
+        });
+      });
+      return true;
+    });
+    if (handler.throws.isEmpty) return;
+    final caught = _handle(handler);
+    _current.cold = true;
+    _end(switch (type.returnType) {
+      VoidType() => _zero(_result),
+      final given when _isObject(given) => _callOwn('_thrownHandle', const [], [
+        .of(_Value.managed, caught.object),
+        .of(_Value.managed, caught.trace),
+      ]),
+      final given when !_ffi(given, 'Pointer') && _isForeignObject(given) =>
+        .of(_result, _emptyCompound(given)),
+      _ => .of(_result, failure()),
+    });
+  }
+
+  /// The address of a struct or union without any bit.
+  ValueId _emptyCompound(DartType type) =>
+      _spanOf(_newMemory(.bytes, null, [_number(_sizeOf(type))])).address;
+
+  /// A callback that any thread calls to send its arguments here.
+  _Typed _listener(FunctionType native, _Typed function) => _callOwn(
+    '_openListener',
+    [native],
+    [function, _codeOf(_reader(native)), _codeOf(_sender(native))],
+  );
+
+  /// As [_wordFunction] for what sends objects of C to a port.
+  _Typed _senderFor(FunctionType native, _Typed function) {
+    sources.receivesFromC = true;
+    return _wordFunction(native, function, .current);
+  }
+
+  /// Code that C calls with words, which the static [function] gets.
+  _Typed _wordFunction(
+    FunctionType native,
+    _Typed function,
+    EntryIsolate isolate, {
+    bool forThreads = false,
+  }) {
+    final target = (function.kind as _Functions).targets.single;
+    if (isolate == .fresh) sources.startsIsolates = true;
+    if (isolate == .ofThread) sources.servesHandles = true;
+    final (:library, :name) = target.routine.declaration;
+    final entry = _entry(
+      '$library $name',
+      native,
+      hasContext: false,
+      isolate: isolate,
+      forThreads: forThreads,
+      emit: (f, type, words) {
+        final result = f._callFunction(f._functionObject(target, const []), [
+          for (final word in words) (name: null, value: f._integer(word.word)),
+        ], f.library.typeProvider.intType);
+        f._end(.of(f._result, result.word));
+      },
+    );
+    return _codeOf(entry);
+  }
+
+  /// Where each argument starts in a message, in words, and how many words
+  /// all take.
+  (List<int>, int) _places(FunctionType type) {
+    var words = _messageHeader;
+    final places = <int>[];
+    for (final p in type.formalParameters) {
+      places.add(words);
+      words += _isAggregate(p.type) ? (_sizeOf(p.type) + 7) >> 3 : 1;
+    }
+    return (places, words);
+  }
+
+  bool _isAggregate(DartType type) =>
+      _isForeignObject(type) && !_ffi(type, 'Pointer');
+
+  /// Runs on the thread of C, which no isolate knows of. It may use nothing of
+  /// the program but memory that does not belong to the collector.
+  Declaration _sender(FunctionType native) => _entry(
+    'send',
+    native,
+    hasContext: true,
+    emit: (f, type, words) {
+      // A handle belongs to the thread that made it.
+      if (type.returnType is! VoidType ||
+          type.formalParameters.any((p) => _isObject(p.type))) {
+        throw const _OutsideSlice();
+      }
+      final (places, count) = _places(type);
+      final context = words.last.word;
+      final mailbox = f._integer(f._define(ReadCell(context, 2)));
+      final size = f._number(8 * count);
+      final message = f._callOwn('reserveMessage', const [], [mailbox, size]);
+      f._define(WriteCell(message.word, 1, f._define(ReadCell(context, 1))));
+      for (final (i, p) in type.formalParameters.indexed) {
+        final word = words[i].word;
+        if (!_isAggregate(p.type)) {
+          f._define(WriteCell(message.word, places[i], word));
+          continue;
+        }
+        final zero = f._literal(0), none = f._null.word;
+        f._move(
+          (owner: none, address: message.word),
+          f._literal(8 * places[i]),
+          (owner: none, address: word),
+          zero,
+          f._literal(_sizeOf(p.type)),
         );
       }
-    }
-    return null;
+      f._callOwn('postMessage', const [], [mailbox, message, size]);
+      f._end(f._zero(f._result));
+    },
+  );
+
+  /// Calls a function with the arguments in a message.
+  Declaration _reader(FunctionType native) {
+    final type = _calledFromC(native);
+    final Declaration id = (
+      library: 'dartc:callbacks',
+      name: 'read ${_typeKey(native)}',
+    );
+    final kinds = [_declared(type)!, _Value.integer];
+    _deferred(id, kinds, _Value.managed, (f, given) {
+      final [function, message] = given;
+      final (places, _) = _places(type);
+      f._callFunction(function, [
+        for (final (i, p) in type.formalParameters.indexed)
+          (
+            name: null,
+            value: f._fromC(
+              _isAggregate(p.type)
+                  ? f._define(IntAdd(message.word, f._literal(8 * places[i])))
+                  : f._define(ReadCell(message.word, places[i])),
+              p.type,
+            ),
+          ),
+      ], type.returnType);
+      return f._null;
+    });
+    return id;
+  }
+
+  /// Lets a [_reader] read a message.
+  _Typed _deliver(List<_Typed> args) {
+    final [reader, function, message] = args;
+    _called(
+      Invoke(_as(reader, _Value.integer).word, [
+        _as(function, _declared(library.typeProvider.functionType)!).word,
+        message.word,
+      ], signature: .lanes(const [.pointer, .word], const [.general])),
+    );
+    return _null;
   }
 }

@@ -1,19 +1,27 @@
+import 'dart:collection' show Queue;
 import 'dart:convert' show jsonEncode, utf8;
-import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:analyzer/dart/ast/ast.dart' show AstNode, CompilationUnit;
 import 'package:analyzer/dart/element/element.dart'
     show
+        Element,
         ExecutableElement,
         FieldElement,
         InterfaceElement,
+        PropertyInducingElement,
         TopLevelFunctionElement;
 import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc/compiler_api.dart'
-    show CompileFailure, SourceProblem, Target;
+    show CompileFailure, LibraryKind, SourceProblem, Target;
 import 'package:dartc_aarch64/assembler.dart'
-    show arm64Bank, arm64Throw, arm64Ticket;
+    show
+        arm64Bank,
+        arm64CompareExchange,
+        arm64EnterC,
+        arm64ReturnFromC,
+        arm64Throw,
+        arm64Trampolines;
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ffi/dartc_ffi.dart';
 import 'package:dartc_frontend/dartc_frontend.dart';
@@ -24,7 +32,6 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/verify.dart';
 import 'package:dartc_isa/allocation.dart' show integerFrameBound;
 import 'package:dartc_lowering/dartc_lowering.dart';
-import 'package:dartc_macos/dartc_macos.dart' as macho show pageBytes;
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
@@ -54,6 +61,7 @@ export 'src/output.dart'
         CommandImage,
         linkNativeExecutable,
         recursiveMutexFor,
+        writeLinkedNames,
         writeNativeLibrary;
 
 export 'src/runtime_sources.dart' show readRuntimePatches;
@@ -61,7 +69,7 @@ export 'src/runtime_sources.dart' show readRuntimePatches;
 part 'src/binding_flow.dart';
 part 'src/asset_index.dart';
 part 'src/asset_loader.dart';
-part 'src/linux_functions.dart';
+part 'src/own_services.dart';
 part 'src/linux_stack.dart';
 part 'src/bindings.dart';
 part 'src/command.dart';
@@ -75,6 +83,7 @@ part 'src/program.dart';
 part 'src/foreign.dart';
 part 'src/returns.dart';
 part 'src/codegen.dart';
+part 'src/traces.dart';
 
 /// Passes that copy a body into another stop at this size. What the program
 /// itself writes has no limit.
@@ -103,7 +112,9 @@ final class ObjectPlan(
   bool simplifies = true,
   ({int resident, int? maximum}) parallel = (resident: 0, maximum: 0),
   TopLevelFunctionElement? entry,
+  StandardSources? standard,
   bool? verifiesSsa,
+  bool checksAssertions = false,
   final bool collectsAlways = false,
 }) {
   final _functions = <Declaration, MirFunction>{};
@@ -124,31 +135,27 @@ final class ObjectPlan(
     _foreign = _ForeignTypes(target, _code._assets);
     _mir = LibraryMir(
       units,
+      machine: (
+        isDarwin: target.kernel == .darwin,
+        isMobile: target.system.isMobile,
+        isWindows: target.kernel == .windows,
+        isArm64: target.architecture == .arm64,
+      ),
+      standard: standard,
       foreign: _foreign,
       entry: entry,
       signatures: _code._signatures,
       scalarFunctions: _code._scalars,
+      checksAssertions: checksAssertions,
     );
   }
 
-  Future<bool> _accept(
-    Stream<MirFunction> functions, {
-    Declaration? root,
-  }) async {
-    var needsCount = false;
+  Future<void> _accept(Stream<MirFunction> functions) async {
     await for (final candidate in functions) {
       _code._verifyMir(candidate, .frontend, structured: true);
       final body = _pruneIntegerBranches(candidate);
       if (!identical(body, candidate)) {
         _code._verifyMir(body, .bindingPruning, structured: true);
-      }
-      if (_mir.entry != null) {
-        final use = listUse(body, _mir.listParameters);
-        if (use == .other) {
-          _excluded[body.declaration] = 'this use of a list of strings';
-          continue;
-        }
-        if (body.declaration == root) needsCount = use == .length;
       }
       final id = body.declaration;
       _functions[id] = body;
@@ -157,7 +164,6 @@ final class ObjectPlan(
         () => 'ssa.${_code.symbols.length}.${id.name}',
       );
     }
-    return needsCount;
   }
 
   /// Bodies with a source declaration. A dispatcher of general words has
@@ -168,11 +174,13 @@ final class ObjectPlan(
         declarationOf(e): _code.symbols[id]!,
   };
 
-  /// The bodies that [contract] wants to find in the code.
+  /// The bodies that [contract] wants to find in the code, and the one that a
+  /// reader of its text can do without.
   Set<Declaration> _named(
     Iterable<Declaration> ids,
     SsaCodeContract? contract,
   ) => {
+    integerString,
     if (contract case SsaCodeContract(:final requiredBodies))
       for (final id in ids)
         if (requiredBodies.contains(id) ||
@@ -183,6 +191,27 @@ final class ObjectPlan(
           id,
   };
 
+  /// How C enters each of the [selected] bodies that it calls.
+  Map<Declaration, CEntry> _callbackEntries(
+    Map<Declaration, MirFunction> selected, {
+    required bool hasIsolates,
+  }) => {
+    for (final MapEntry(:key, :value) in _mir.entries.entries)
+      if (selected.containsKey(key))
+        key: (
+          prototype: value.prototype,
+          mutex: null,
+          wordLock: false,
+          reentrantHeap: false,
+          rewinds: false,
+          isolate: hasIsolates
+              ? value.isolate
+              : value.isolate == .ofThread
+              ? .ofOnlyThread
+              : .current,
+        ),
+  };
+
   /// Selects the reachable command or throws [SsaRefusal] at its first unsupported declaration.
   Future<EmitCommand> command({
     required String identifier,
@@ -190,31 +219,25 @@ final class ObjectPlan(
     AssetDemands? assets,
     SsaCodeContract? contract,
   }) async {
-    final entry = _mir.entry;
-    if (entry == null) throw SsaRefusal('no entry point');
-    final root = declarationOf(entry);
-    final needsCount = await _accept(_mir.command(), root: root);
+    final root = _mir.start;
+    if (root == null) throw SsaRefusal('no entry point');
+    await _accept(_mir.command());
     if (!_functions.containsKey(root)) {
       throw _unbuilt(root);
-    }
-    if (_mir.callbackCount != 0 &&
-        _functions.values.any((body) => body.callees.contains(root))) {
-      throw _at(root, 'recursive registration of a native callback');
     }
     final selected = _select(
       [root],
       scope: _code.simplifies && !collectsAlways,
       assets: assets,
     );
-    // A pruned branch may have sent a declaration to the frontend.
-    // Only retained callers can put this command in the host namespace.
-    if (_code.target.system == .linux) _code._bindProcess(selected);
     final reached = _references(selected, [root]);
     final missing = reached
         .where(
           (id) =>
               !selected.containsKey(id) &&
+              id != throwObject &&
               !libraryServices.containsKey(id) &&
+              id.library != windowsLibrary &&
               !_code._assets.owns(id),
         )
         .firstOrNull;
@@ -222,36 +245,39 @@ final class ObjectPlan(
       throw _unbuilt(missing);
     }
     _functions.clear();
-    _code._prepare([root], selected, named: _named(selected.keys, contract));
     _code.general = _mir.generalTags;
-    _code.constants = _mir.constants;
+    _code.constants = .of(_mir.constants);
+    _code.labels = _mir.labels;
+    final hasIsolates = _mir.startsIsolates;
+    _code._prepare(
+      [root],
+      selected,
+      _mir.layouts,
+      named: _named(selected.keys, contract),
+    );
     final heap = _heapLayouts(selected.values, _mir.layouts, _mir.generalTags);
-    // Only a synchronous callback can enter Dart while C holds this stack.
-    // A listener only posts. Its owner drains outside the foreign call.
-    if (heap.isNotEmpty && reached.contains(checkCallbackThread)) {
+    // A listener only posts a message, which runs outside the foreign call.
+    if (heap.isNotEmpty &&
+        (_mir.servesHandles || reached.contains(checkCallbackThread))) {
       _nativeExits(selected);
     }
-    // The consumer owns the environment. A unique destination therefore
-    // needs only the payloads in its queue, including for traced captures.
-    final listener = _mir.singleListener;
-    final single = listener != null && selected.containsKey(listener.sender);
+    final bindings = _bindingLayout(selected.values);
+    final thread = _callbackThread(selected.values);
     return _code._command(
       root,
       selected,
       heap,
-      callbacks: (
-        thread: _code.target.system != .linux
-            ? .darwin
-            : selected.values.any((f) => f.callees.contains(openLibrary))
-            ? .linuxHost
-            : .linuxKernel,
-        count: _mir.callbackCount,
-        words: _mir.callbackWords,
-        single: single ? listener : null,
-      ),
-      bindings: _bindingLayout(selected.values),
+      isolates: hasIsolates
+          ? IsolateLayout(
+              bindings.length,
+              hasTemplate: bindings.template != null,
+              host: thread,
+            )
+          : null,
+      thread: thread,
+      entered: _callbackEntries(selected, hasIsolates: hasIsolates),
+      bindings: bindings,
       demands: assets,
-      needsCount: needsCount,
       identifier: identifier,
       namesFunctions: namesFunctions,
       collectsAlways: collectsAlways,
@@ -259,6 +285,15 @@ final class ObjectPlan(
       aliases: contract == null ? const {} : _aliases(selected.keys),
     );
   }
+
+  CallbackThread _callbackThread(Iterable<MirFunction> bodies) =>
+      _code.target.kernel == .darwin
+      ? .darwin
+      : _code.target.kernel == .windows
+      ? .windows
+      : bodies.any((f) => f.callees.contains(openLibrary))
+      ? .linuxHost
+      : .linuxKernel;
 
   /// Where and why [declaration] has no body: where building it stopped, or
   /// else its first use.
@@ -307,14 +342,68 @@ final class ObjectPlan(
     ));
   }
 
+  /// The name and the C signature of each function that C enters.
+  (Map<Declaration, String>, Map<Declaration, ForeignPrototype>) _entered(
+    List<CExport<Object?>> entries,
+  ) {
+    final exports = <Declaration, String>{};
+    final abis = <Declaration, ForeignPrototype>{};
+    for (final export in entries) {
+      final body = declarationOf(export.element);
+      if (!_functions.containsKey(body)) {
+        throw _unbuilt(body, export.element);
+      }
+      final id = _settling(body);
+      final abi = _foreign.classify(export.signature);
+      if (abi == null || _functions[id]!.signature.returnsLanes) {
+        throw _at(id, 'exporting this signature', export.element);
+      }
+      exports[id] = export.name;
+      abis[id] = abi;
+    }
+    return (exports, abis);
+  }
+
+  /// What C enters for [body]. The work that it schedules runs before C
+  /// continues, but not when code of the library calls it.
+  Declaration _settling(Declaration body) {
+    final loop = _mir.eventLoop;
+    if (loop == null) return body;
+    final id = (library: body.library, name: '${body.name}.entry');
+    final signature = _functions[body]!.signature;
+    final parameters = [
+      for (var i = 0; i < _functions[body]!.parameters.length; i++) ValueId(i),
+    ];
+    final result = ValueId(parameters.length);
+    _functions[id] = MirFunction(id, [
+      BasicBlock(const BlockId(0), parameters, [
+        (result, StaticCall(body, parameters, signature: signature)),
+        (
+          ValueId(result.index + 1),
+          StaticCall(loop, const [], signature: _functions[loop]!.signature),
+        ),
+      ], Return(result)),
+    ], signature: signature);
+    _code.symbols[id] = _serviceSymbol(id);
+    _code._signatures?[id] = parameters.length;
+    return id;
+  }
+
   void _checkLibrary(
     Map<Declaration, MirFunction> bodies,
     Map<Declaration, String> exports,
   ) {
-    final missing = _references(
-      bodies,
-      exports.keys,
-    ).where((id) => !bodies.containsKey(id)).firstOrNull;
+    final missing = _references(bodies, exports.keys)
+        .where(
+          (id) =>
+              !bodies.containsKey(id) &&
+              id != throwObject &&
+              id != uncaughtObject &&
+              !_code._assets.owns(id) &&
+              !libraryServices.containsKey(id) &&
+              id.library != windowsLibrary,
+        )
+        .firstOrNull;
     if (missing != null) {
       throw _unbuilt(missing);
     }
@@ -333,46 +422,37 @@ final class ObjectPlan(
   }) async {
     await _accept(_mir.library({for (final e in entries) e.element}));
     if (entries.isEmpty) throw SsaRefusal('a library without C entries');
-    final exports = <Declaration, String>{};
-    final abis = <Declaration, ForeignPrototype>{};
-    for (final export in entries) {
-      final id = declarationOf(export.element);
-      if (!_functions.containsKey(id)) {
-        throw _unbuilt(id, export.element);
-      }
-      final abi = _foreign.classify(export.signature);
-      if (abi == null || _functions[id]!.signature.carriesRecords) {
-        throw _at(id, 'exporting this signature', export.element);
-      }
-      exports[id] = export.name;
-      abis[id] = abi;
-    }
+    final (exports, abis) = _entered(entries);
     final roots = exports.keys;
     final bodies = _select(roots);
     _checkLibrary(bodies, exports);
     _functions.clear();
+    _code.general = _mir.generalTags;
+    _code.constants = .of(_mir.constants);
+    _code.labels = _mir.labels;
     final layout = _bindingLayout(bodies.values);
     final (:total, :pure) = _integerReturns(bodies.values);
     final aliases = contract == null
         ? const <Declaration, String>{}
         : _aliases(bodies.keys);
     final allReturn = roots.every(total.contains);
-    final linux = _code.target.system == .linux;
+    final linux = _code.target.kernel == .linux;
     _code._prepare(
       roots,
       bodies,
+      _mir.layouts,
       named: _named(bodies.keys, contract),
       returningEntries: linux && !allReturn ? roots.toSet() : const {},
     );
-    final heap = _heapLayouts(bodies.values, _mir.layouts);
+    final heap = _heapLayouts(bodies.values, _mir.layouts, _mir.generalTags);
     if (heap.isNotEmpty) _nativeExits(bodies);
     final plan = _ExportPlan(
       bodies,
       abis,
       heap: heap.isNotEmpty,
-      bindings: layout.bytes.isNotEmpty,
+      bindings: layout.length > 0,
       allReturn: allReturn,
-      linux: linux,
+      host: hostOf(_code.target),
       inlineLocks: _code.target == .linuxX64,
       pure: pure,
     );
@@ -384,10 +464,15 @@ final class ObjectPlan(
       usesHeap: heap.isNotEmpty,
       everyAllocation: collectsAlways,
       hostLinked: true,
+      entered: {
+        ...plan.entered,
+        // Those run on other threads, beside the exports.
+        ..._callbackEntries(bodies, hasIsolates: false),
+      },
       exports: plan,
     );
     contract?._checkBodies(_code.symbols, code.fragments, aliases);
-    return _libraryObject(
+    return _code._libraryObject(
       code,
       _CEntries(_code.target, exports, _code.symbols, abis, plan),
       bindings: layout,

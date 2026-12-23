@@ -297,8 +297,12 @@ abstract mixin class const ListBase<E>() implements List<E> {
   }
 
   @override
-  void setAll(int index, Iterable<E> iterable) =>
-      List.writeIterable<E>(this, index, iterable);
+  void setAll(int index, Iterable<E> iterable) {
+    final source = iterable is List<E>
+        ? iterable
+        : iterable.toList(growable: false);
+    setRange(index, index + source.length, source);
+  }
 
   @override
   void setRange(int start, int end, Iterable<E> iterable, [int skipCount = 0]) {

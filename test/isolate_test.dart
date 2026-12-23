@@ -1,0 +1,91 @@
+@Tags(['native'])
+@Timeout(Duration(minutes: 2))
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+import 'support/compile.dart';
+
+void main() {
+  test('a port receives copies of all that can be sent', () async {
+    await expectRuns(await buildByCommand('test/isolates/messages.dart'));
+  });
+
+  test('isolates start, are controlled and end', () async {
+    await expectRuns(await buildByCommand('test/isolates/lives.dart'));
+  });
+
+  test('packages are where the configuration says', () async {
+    final program = await buildByCommand('test/isolates/packages.dart');
+    final work = Directory(
+      Directory.systemTemp
+          .createTempSync('dartc-packages-')
+          .resolveSymbolicLinksSync(),
+    );
+    addTearDown(() => work.deleteSync(recursive: true));
+    final elsewhere = Directory('${work.path}/elsewhere')..createSync();
+    final config = File('${work.path}/config.json')
+      ..writeAsStringSync('''
+{
+  "configVersion": 2,
+  "packages": [
+    {"name": "near", "rootUri": "near", "packageUri": "lib/"},
+    {"name": "far", "rootUri": "file:///far/"}
+  ]
+}''');
+    final library = File('${work.path}/near/lib/a b/c.dart')
+      ..createSync(recursive: true);
+    const uris = [
+      'package:near/a b/c.dart',
+      'package:far/d.dart',
+      'package:other/e.dart',
+      'package:near',
+      'package:/near/e.dart',
+      'package://host/near/e.dart',
+      'file:///f.dart',
+      'g.dart',
+    ];
+    Future<List<String>> lines(String? path) async {
+      final result = await Process.run(
+        program,
+        uris,
+        environment: {'DARTC_PACKAGE_CONFIG': ?path},
+        workingDirectory: elsewhere.path,
+      );
+      expect(result.stderr, isEmpty);
+      return const LineSplitter().convert(result.stdout as String);
+    }
+
+    final found = [
+      '${config.uri}',
+      '${library.uri}',
+      'file:///far/d.dart',
+      for (var i = 0; i < 4; i++) 'null',
+      ...['file:///f.dart', 'g.dart'],
+    ];
+    expect(await lines(config.path), found);
+    // The path is relative to the current directory, the roots to the file.
+    expect(await lines('../config.json'), found);
+    expect(await lines(null), [
+      for (var i = 0; i < 7; i++) 'null',
+      ...found.skip(7),
+    ]);
+    // A configuration that is not there leads nowhere.
+    expect(await lines('none.json'), [
+      '${elsewhere.uri}none.json',
+      for (var i = 0; i < 6; i++) 'null',
+      ...found.skip(7),
+    ]);
+
+    String text(String path) => latin1.decode(File(path).readAsBytesSync());
+    final bytes = text(program);
+    expect(bytes, contains('DARTC_PACKAGE_CONFIG'));
+    expect(bytes, isNot(contains(Directory.current.path)));
+    // Only a program that asks reads a configuration.
+    final other = await buildByCommand('test/isolates/messages.dart');
+    expect(text(other), isNot(contains('DARTC_PACKAGE_CONFIG')));
+  });
+}

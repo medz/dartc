@@ -12,7 +12,7 @@ export 'generate.dart';
 /// What dartc made of a program, compared with the official `dart`.
 sealed class Verdict();
 
-/// Both printed the same.
+/// Both printed the same, also when dartc's collected at every allocation.
 final class Agreed() extends Verdict;
 
 /// dartc does not support the program yet, which is allowed.
@@ -40,11 +40,23 @@ final class Judge(final Directory work) {
       path,
     ]);
     if (official.exitCode != 0) return Invalid('${official.stderr}');
+    final expected = official.stdout as String;
+    final verdict = await _compare(path, expected, collectsAlways: false);
+    return verdict is Agreed
+        ? _compare(path, expected, collectsAlways: true)
+        : verdict;
+  }
+
+  Future<Verdict> _compare(
+    String path,
+    String expected, {
+    required bool collectsAlways,
+  }) async {
     try {
       final built = await buildExecutable(
         path,
         await _sdk,
-        CompileOptions(target: _target),
+        CompileOptions(target: _target, collectsAlways: collectsAlways),
         onlySsa: true,
       );
       writeProgram(built.bytes, '$path.exe');
@@ -60,11 +72,11 @@ final class Judge(final Directory work) {
       return Disagreed('dartc crashed: $error\n$stack');
     }
     final run = await _run('$path.exe');
-    return (run.exitCode, run.stdout) == (0, official.stdout)
+    return (run.exitCode, run.stdout) == (0, expected)
         ? Agreed()
         : Disagreed(
-            'official dart printed:\n${official.stdout}'
-            'dartc exited ${run.exitCode} after printing:\n${run.stdout}'
+            'official dart printed:\n$expected'
+            'dartc${collectsAlways ? ', always collecting,' : ''} exited ${run.exitCode} after printing:\n${run.stdout}'
             '${run.stderr}',
           );
   }

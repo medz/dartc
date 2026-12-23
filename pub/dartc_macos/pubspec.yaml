@@ -13,6 +13,8 @@ dependencies:
     path: ../dartc_linker
   dartc_object:
     path: ../dartc_object
+  dartc_x86_64:
+    path: ../dartc_x86_64
 
 dev_dependencies:
   test: 1.33.0

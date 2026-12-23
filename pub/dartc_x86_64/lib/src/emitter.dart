@@ -5,43 +5,86 @@ int? _shift(int? bits) => bits != null && bits > 0 && bits & (bits - 1) == 0
     ? bits.bitLength - 1
     : null;
 
-/// Compiles one LIR function using the System V AMD64 calling convention.
+/// Compiles one LIR function that calls others by the convention [abi].
 Fragment compileFunction(
   LirFunction function,
   String symbol,
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool frameRoots = false,
-}) => _Emitter(
+  X64Abi abi = .systemV,
+}) => emitSplit(
   separateProducts(function),
+  _files[(abi, false)]!,
+  symbol,
   symbolOf,
-  isolated,
-  frameRoots: frameRoots,
-).emit(symbol);
+  (function, symbol, symbolOf, last) => _Emitter(
+    holdConstants(function, _needsRegister),
+    symbolOf,
+    isolated,
+    abi,
+    last: last,
+    frameRoots: frameRoots,
+  ).emit(symbol),
+);
+
+/// A constant beyond 32 bits is no immediate, and a double never is one.
+bool _needsRegister(int bits, {required bool floating}) =>
+    floating ? bits != 0 : bits != bits.toSigned(32) && bits & (bits - 1) != 0;
 
 final class _Emitter(
   final LirFunction function,
   final String Function(Declaration) symbolOf,
-  final Map<String, int> isolated, {
+  final Map<String, int> isolated,
+  final X64Abi abi, {
+  final BlockId? last,
   final bool frameRoots = false,
 }) {
-  final a = X64Assembler();
+  late final a = X64Assembler(abi: abi);
   late final alloc = RegisterAllocation(
     function,
-    isolated.isNotEmpty ? _local : _ordinary,
+    _files[(abi, isolated.isNotEmpty)]!,
     isolated: isolated,
-    isolate: 15,
+    isolate: _isolate,
     immediateCopies: true,
     frameRoots: frameRoots,
   );
   late final _nonzeroScans = _guardedScans(function);
+
+  /// The words whose high half is zero.
+  late final _narrow = {
+    for (final b in function.blocks)
+      for (final (id, op) in b.definitions)
+        if (switch (op) {
+          LoadWord(:final width) => width != .word,
+          ZeroExtendI32() || LoadAcquire32() || Comparison() => true,
+          AndI64(:final right) =>
+            alloc.constants[right]?.toUnsigned(32) ==
+                (alloc.constants[right] ?? -1),
+          _ => false,
+        })
+          id,
+  };
   late final relative = _relativeBases();
-  late final blocks = alloc.layout();
+  late final blocks = alloc.layout(last: last);
   late final labels = {for (final block in blocks) block.id: CodeLabel()};
+  late final _floatRight = abi._floatRight, _floatTemp = abi._floatTemp;
+
+  /// The preserved registers that the frame saves, vectors first.
+  late final _vectors = alloc.saved.where((r) => r >= _xmm).toList();
+  late final _saved = alloc.saved.where((r) => r < _xmm).toList();
+  late final _savedWords = 2 * _vectors.length + _saved.length;
   late final bytes =
-      (8 * (alloc.saved.length + alloc.slots) + alloc.bufferBytes + 15) & -16;
-  late final localBytes = bytes - 8 * alloc.saved.length;
-  late final framed = alloc.needsFrame;
+      (8 * (_savedWords + alloc.slots) + alloc.bufferBytes + 15) & -16;
+  late final localBytes = bytes - 8 * _savedWords;
+
+  /// Whether the function has its frame from the start to the end, as the
+  /// tables of Windows describe it.
+  late final framed =
+      alloc.needsFrame && (abi == .windows || alloc.framedCall == null);
+
+  /// The instructions that build the frame.
+  final _steps = <FrameStep>[];
 
   /// The return address of each caught call with its handler, the handlers
   /// that start with moves, and the last return address.
@@ -50,7 +93,8 @@ final class _Emitter(
   var _returned = 0;
 
   Fragment emit(String symbol) {
-    _enter();
+    if (framed) _enter();
+    _moveAll(alloc.entryMoves);
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
       _zero = null;
@@ -70,16 +114,15 @@ final class _Emitter(
             _storeAt(op.value, op.width, indexed);
             continue;
           }
+          if (op is LoadLanes || op is StoreLanes) {
+            _lanesAt(id, op, indexed);
+            continue;
+          }
           if (op is LoadReference) op = LoadWord(op.address, .word, op.offset);
         }
         if (!alloc.needed(id, op)) continue;
-        if (block.end case Branch(:final condition)
-            when j + 1 == ops.length &&
-                alloc.uses(id) == 1 &&
-                condition == id) {
-          comparison = _branchOnArithmetic(op);
-          if (comparison != null) break;
-        }
+        comparison = _branchOn(block.end, ops, j);
+        if (comparison != null) break;
         if (op is! LoadWord) {
           _operation(id, op);
           // SUB and CMPXCHG set ZF from the same word the branch would
@@ -115,9 +158,12 @@ final class _Emitter(
           }
         }
         final at = alloc.locations[id]!;
-        final dst = at.isRegister ? at.register : _tmp;
-        a.loadWidth(_width(op.width), dst, source);
-        if (!at.isRegister) _store(_tmp, at);
+        final double = alloc.doubles.contains(id);
+        final dst = at.isRegister ? at.register : (double ? _floatTemp : _tmp);
+        double
+            ? a.load(dst - _xmm, source, float: true)
+            : a.loadWidth(_width(op.width), dst, source);
+        if (!at.isRegister) _store(dst, at);
       }
       _transfer(block.end, blocks.elementAtOrNull(i + 1)?.id, comparison);
     }
@@ -133,50 +179,7 @@ final class _Emitter(
     if (at.incomingWord case final word?) {
       return Memory(_incoming.base, offset: _incoming.offset + 8 * word);
     }
-    return _place(alloc.saved.length + at.slot!);
-  }
-
-  void _enter() {
-    if (framed) {
-      a
-        ..push(_fp)
-        ..mov(_fp, _sp);
-      for (final r in alloc.saved) {
-        a.push(r);
-      }
-      // PUSH reserves and touches a single word in one byte.
-      if (localBytes == 8) {
-        a.push(_ax);
-      } else {
-        for (var left = localBytes; left > 0; left -= 4096) {
-          a.binaryImmediate(.sub, _sp, left > 4096 ? 4096 : left);
-          if (bytes > 4096) a.store(_ax, const Memory(_sp));
-        }
-      }
-    }
-    _moveAll(alloc.entryMoves);
-  }
-
-  void _leave() {
-    if (!framed) return;
-    final saved = alloc.saved;
-    // A single load and leave are shorter than resetting SP to pop
-    // one word. Two or more pops recover the cost of the adjustment.
-    if (saved.isEmpty || saved.length == 1 && localBytes != 8) {
-      if (saved.isNotEmpty) a.load(saved.single, _place(0));
-      a.leave();
-      return;
-    }
-    // R11 is scratch, including on a tail transfer. Preserve RAX.
-    if (localBytes == 8) {
-      a.pop(_other);
-    } else if (localBytes != 0) {
-      a.lea(_sp, _place(saved.length - 1));
-    }
-    for (final r in saved.reversed) {
-      a.pop(r);
-    }
-    a.pop(_fp);
+    return _place(_savedWords + at.slot!);
   }
 
   // The two temporary locations of the parallel assignment use R10 and R11.
@@ -273,6 +276,8 @@ final class _Emitter(
   void _storeAt(ValueId value, AccessWidth width, Memory at) {
     if (_immediate(value) case final bits?) {
       a._storeImmediate(width, bits, at);
+    } else if (alloc.doubles.contains(value) && width == .word) {
+      a.store(_read(value, _floatTemp) - _xmm, at, float: true);
     } else {
       a.storeWidth(_width(width), _read(value, _other), at, scratch: 0);
     }
@@ -280,9 +285,6 @@ final class _Emitter(
 
   void _operation(ValueId id, WordOp op) {
     switch (op) {
-      case SpinHint():
-        a._pause();
-        return;
       case ReleaseWord(:final address, :final value):
         // An aligned store is a release on x86-64.
         _storeAt(value, .word, Memory(_read(address, _tmp)));
@@ -295,6 +297,13 @@ final class _Emitter(
         final result = at != null && at.isRegister ? at.register : _tmp;
         a.loadWidth(.u32, result, _access(address, 0));
         _write(id, result);
+        return;
+      case SwapIsolate(:final value):
+        final next = _read(value, _tmp);
+        a
+          ..mov(_other, _isolate)
+          ..mov(_isolate, next);
+        _write(id, _other);
         return;
       case StoreWord(:final address, :final value, :final width, :final offset):
         _storeAt(value, width, _access(address, offset));
@@ -314,20 +323,22 @@ final class _Emitter(
         :final signature,
         :final variadic,
       ):
-        if (target == nextTicket) {
-          a._takeTicket(_read(arguments.single, _tmp));
+        if (!framed && id == alloc.framedCall) _enter();
+        _moveAll(alloc.shelve(id));
+        _moveAll(alloc.argumentMoves(arguments, signature));
+        if (target == compareExchange) {
+          a._exchangeWord();
           if (alloc.tailCalls.contains(id)) {
-            _leave();
+            if (framed) _leave();
             a.ret();
           } else {
-            _write(id, _ax);
+            _called(id, signature);
           }
           return;
         }
-        _moveAll(alloc.argumentMoves(arguments, signature));
-        if (variadic) a.constant(_ax, signature.doubles.length);
+        if (variadic) _nameFloats(signature);
         if (alloc.tailCalls.contains(id)) {
-          _leave();
+          if (framed) _leave();
           a.tailCall(symbolOf(target));
           return;
         }
@@ -337,6 +348,10 @@ final class _Emitter(
       case CallAddress():
         _indirectCall(id, op);
         return;
+      case StoreLanes(:final address) || LoadLanes(:final address):
+        return _lanesAt(id, op, _access(address, 0));
+      case LaneOp():
+        return _makeLanes(id, op);
       default:
         break;
     }
@@ -352,7 +367,8 @@ final class _Emitter(
   }
 
   late final _frame = a.managedFrame({
-    for (final (i, reg) in alloc.saved.indexed) reg: -_place(i).offset,
+    for (final (i, reg) in _saved.indexed)
+      reg: -_place(2 * _vectors.length + i).offset,
   }, (slot) => -_slot(.inSlot(slot)).offset);
 
   /// Whether ZF now tells whether the result is zero.
@@ -360,21 +376,20 @@ final class _Emitter(
     switch (op) {
       case CopyI64(:final value):
         _into(d, value);
-      case SignedI64ToF64(:final value):
-        a.intToFloat(d - _xmm, _read(value, _tmp));
-      case ConvertFloat(:final value, :final narrow):
-        final from = _read(value, _floatTemp) - _xmm;
-        a.sse(narrow ? .cvtsd2ss : .cvtss2sd, d - _xmm, from);
-      case SqrtF64(:final value):
-        a.sse(.sqrtsd, d - _xmm, _read(value, _floatTemp) - _xmm);
-      case BinaryF64():
-        _floating(d, op);
+      case SignedI64ToF64() ||
+          ConvertFloat() ||
+          SqrtF64() ||
+          RoundF64() ||
+          F64ToSignedI64() ||
+          BinaryF64():
+        _onDoubles(d, op);
       case RotateRightI64(:final value, :final bits):
         _into(d, value);
         a.shiftImmediate(.ror, d, bits);
       case ShiftRightI64(:final value, :final bits, :final signed):
         _into(d, value);
         a.shiftImmediate(signed ? .sar : .shr, d, bits);
+        return bits != 0;
       case PopulationI64(:final value):
         _population(d, value);
       case CountZerosI64(:final value, :final trailing):
@@ -385,22 +400,26 @@ final class _Emitter(
       case AddI64(:final left, :final right):
         return _add(d, left, right);
       case XorI64(:final left, :final right):
-        _logic(d, left, right, .xor);
+        return _logic(d, left, right, .xor);
       case OrI64(:final left, :final right):
-        _logic(d, left, right, .or);
+        return _logic(d, left, right, .or);
       case AndI64(:final left, :final right):
-        _logic(d, left, right, .and);
+        return _logic(d, left, right, .and);
       case ShiftLeftI64(:final left, :final right):
         _shiftLeft(d, left, right);
+      case ShiftRightByI64(:final left, :final right, :final signed):
+        _shiftByRegister(signed ? .sar : .shr, d, left, right);
       case SubI64(:final left, :final right):
         return _subtract(d, left, right);
       case MulI64(:final left, :final right):
         _multiply(d, left, right);
+      case MultiplyHighI64(:final left, :final right):
+        _multiplyHigh(d, left, right);
       case UnsignedDivideI64(:final left, :final right):
         _divide(d, left, right);
       case SubProductI64():
         _subProduct(d, id, op);
-      case CompareI64():
+      case Comparison():
         _boolean(d, _compare(op));
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
         _choose(d, condition, ifTrue, ifFalse);
@@ -412,8 +431,6 @@ final class _Emitter(
         _dataAddress(d, id, symbol);
       case FrameAddress():
         a.mov(d, _fp);
-      case LoadF64(:final address, :final offset):
-        a.load(d - _xmm, _access(address, offset), float: true);
       case ThreadPointer():
         a.threadPointer(d);
       case AcquireWord(:final address):
@@ -438,17 +455,7 @@ final class _Emitter(
           ..lea32(d, const Memory(_other, offset: -1));
       case LoadReference(:final address, :final offset):
         a.load(d, _access(address, offset));
-      case SpinHint() ||
-          ReleaseWord() ||
-          LoadWord() ||
-          LoadAcquire32() ||
-          ProductF64() ||
-          CallAddress() ||
-          ResultLane() ||
-          CallDirect() ||
-          StoreWord() ||
-          ConstI64() ||
-          RetainReference():
+      default:
         throw StateError('Not a computed value: $op');
     }
     return false;
@@ -478,11 +485,23 @@ final class _Emitter(
       ..extendByte(d, d);
   }
 
-  X64Condition _compare(CompareI64 op) {
+  X64Condition _compare(Comparison op) => switch (op) {
+    CompareI64() => _compareWords(op),
+    LessF64() => _compareDoubles(op),
+  };
+
+  X64Condition _compareDoubles(LessF64 op) {
+    final n = _read(op.left, _floatTemp), m = _read(op.right, _floatRight);
+    // An unordered comparison sets the carry.
+    a.sse(.ucomisd, m - _xmm, n - _xmm);
+    return op.orEqual ? .aboveOrEqual : .above;
+  }
+
+  X64Condition _compareWords(CompareI64 op) {
     final l = op.left, r = op.right;
     // An immediate is compared as the right operand, in reversed order.
     if (_immediate(l) != null && _immediate(r) == null) {
-      return switch (_compare(switch (op) {
+      return switch (_compareWords(switch (op) {
         EqualI64() => EqualI64(r, l),
         SignedLessI64() => SignedLessI64(r, l),
         UnsignedLessI64() => UnsignedLessI64(r, l),
@@ -495,10 +514,11 @@ final class _Emitter(
     final flagged = op is EqualI64 && _zero == (l, a.offset);
     final n = _read(l, _tmp);
     if (_immediate(r) case final bits?) {
-      if (bits == 0) {
-        if (!flagged) a.test(n, n);
-      } else {
-        a.binaryImmediate(.cmp, n, bits);
+      final narrow = op is EqualI64 && bits >= 0 && _narrow.contains(l);
+      if (bits != 0) {
+        a.binaryImmediate(.cmp, n, bits, narrow: narrow);
+      } else if (!flagged) {
+        a.test(n, n, narrow: narrow);
       }
     } else {
       a.binary(.cmp, n, _read(r, _other));
@@ -526,7 +546,7 @@ final class _Emitter(
           // Restoring the saved bank and returning take at least five
           // bytes, even when two pops need no stack adjustment.
           if (alloc.saved.isNotEmpty) a.bind(_epilogue = CodeLabel());
-          _leave();
+          if (framed) _leave();
           a.ret();
         }
       case Jump(:final edge):

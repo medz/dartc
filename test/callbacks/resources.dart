@@ -1,6 +1,14 @@
 import 'dart:ffi';
+import 'dart:typed_data';
 
 final class Lease() implements Finalizable;
+
+/// A view of bytes that C lends until nothing can reach them.
+Uint8List lent(Pointer<Void> bytes, NativeFinalizer cleanup) =>
+    Uint8List.sublistView(
+      bytes.cast<Uint8>().asTypedList(32, finalizer: cleanup.callback),
+      8,
+    );
 
 int exercise(NativeFinalizer cleanup) {
   final lib = DynamicLibrary.open('./host');
@@ -18,7 +26,14 @@ int exercise(NativeFinalizer cleanup) {
   cleanup.attach(lease, acquire(), externalSize: 32);
   cleanup.detach(lease);
   release(p);
-  final result = outstanding();
+  // Each list here may collect what nothing reaches. The view is not that.
+  final view = lent(acquire(), cleanup)..setAll(0, List.generate(24, (i) => i));
+  var result = outstanding();
+  // To 0, 0, 1, ..., 22 and from there to 0, 1, ..., 22, 22.
+  view
+    ..setRange(1, 24, view)
+    ..setRange(0, 23, view, 1);
+  if (view.reduce((a, b) => a + b) != 275) result = -1;
   lib.close();
   return result;
 }

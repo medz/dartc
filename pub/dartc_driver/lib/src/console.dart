@@ -3,6 +3,8 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
+part 'console_windows.dart';
+
 const _terminal = (library: 'libc', name: 'isatty');
 const _write = (library: 'libc', name: 'write');
 const _writev = (library: 'libc', name: 'writev');
@@ -16,10 +18,11 @@ const _sigaction = (library: 'libc', name: 'rt_sigaction');
 
 /// A short line fits in one contiguous write, even when it contains zeroes.
 /// Longer lines borrow the string bytes for a vectored write without copying.
-LirFunction writeConsoleLine(int? maximum, {required bool linux}) {
+LirFunction writeConsoleLine(int? maximum, {required Host host}) {
+  if (host == .windows) return _writeWindowsLine();
   // The bound comes from every reaching argument, in bytes after encoding.
   if (maximum != null && maximum < _pipeBuffer) {
-    return _boundedLine(maximum, linux: linux);
+    return _boundedLine(maximum, host: host);
   }
   final f = WordBuilder(consoleLine), start = f.block(1);
   final small = f.block(), prepare = f.block(1), done = f.block();
@@ -59,7 +62,7 @@ LirFunction writeConsoleLine(int? maximum, {required bool linux}) {
     progress.edge([vectors, two, skipped]),
     retry.edge([vectors, two]),
   );
-  _drain(f, retry, progress, done, one, linux: linux);
+  _drain(f, retry, progress, done, one, host: host);
   done.end = Return(zero);
   return f.finish();
 }
@@ -71,7 +74,7 @@ void _drain(
   WordBlock progress,
   WordBlock done,
   ValueId one, {
-  required bool linux,
+  required Host host,
 }) {
   final stalled = f.block(), advance = f.block(3);
   final consume = f.block(), next = f.block(), partial = f.block();
@@ -84,14 +87,7 @@ void _drain(
     stalled.edge(),
     advance.edge([head, n, completed]),
   );
-  _resumeWrite(
-    f,
-    stalled,
-    completed,
-    retry.edge([head, n]),
-    done,
-    linux: linux,
-  );
+  _resumeWrite(f, stalled, completed, retry.edge([head, n]), done, host: host);
 
   final [current, remaining, written] = advance.parameters;
   final length = advance.add(LoadWord(advance.offset(current, 8), .word));
@@ -123,8 +119,20 @@ void _drain(
 
 const _pipeBuffer = 512;
 
+/// How many bytes end a line.
+int _feedBytes(Host host) => host == .windows ? 2 : 1;
+
+void _endLine(WordBlock b, ValueId at, Host host) {
+  const windowsFeed = 0x0a0d;
+  b.add(
+    host == .windows
+        ? StoreWord(at, b.number(windowsFeed), .half)
+        : StoreWord(at, b.number(10), .byte),
+  );
+}
+
 /// A proved bound allows caller-owned bytes plus LF to fit in one small frame.
-LirFunction _boundedLine(int maximum, {required bool linux}) {
+LirFunction _boundedLine(int maximum, {required Host host}) {
   final f = WordBuilder(consoleLine);
   final start = f.block(1), copy = f.block(2), append = f.block();
   final text = start.parameters.single,
@@ -142,30 +150,23 @@ LirFunction _boundedLine(int maximum, {required bool linux}) {
     append.edge(),
   );
   append.add(StoreWord(end, append.number(10), .byte));
-  return _sendLine(f, append, buffer, length, linux);
+  return _sendLine(f, append, buffer, length, host);
 }
 
-LirFunction writeDecimalLine({required bool linux, bool error = false}) {
-  final f = WordBuilder(error ? errorNumber : decimalLine);
+LirFunction writeDecimalLine({required Host host}) {
+  final f = WordBuilder(decimalLine);
   final start = f.block(1);
-  final buffer = start.add(StackSpace(maxDecimalBytes + 1));
+  final buffer = start.add(StackSpace(maxDecimalBytes + _feedBytes(host)));
   final end = start.offset(buffer, maxDecimalBytes);
-  start.add(StoreWord(end, start.number(10), .byte));
+  _endLine(start, end, host);
   final ready = decimalDigits(f, start, start.parameters.single, end);
   final first = ready.parameters.single;
-  return _sendLine(
-    f,
-    ready,
-    first,
-    ready.add(SubI64(end, first)),
-    linux,
-    descriptor: error ? 2 : 1,
-  );
+  return _sendLine(f, ready, first, ready.add(SubI64(end, first)), host);
 }
 
-Map<Declaration, int> lineArities(bool linux) => {
+Map<Declaration, int> lineArities(Host host) => {
   _write: 3,
-  if (linux) ...{
+  if (host == .linux) ...{
     _ioctl: 3,
     _sigaction: 4,
     _waitForFd: 5,
@@ -198,20 +199,22 @@ void emitLineRun(
   int count,
   Declaration producer,
   List<ValueId> arguments, {
-  required bool linux,
+  required Host host,
 }) {
   final line = f.block(3), append = f.block();
   final ready = f.block(1), more = f.block();
   final fresh = f.block(), flush = f.block(), exit = f.block();
   // Leave space in a 4 KiB frame for saved registers, arguments and pollfd.
   const limit = 4096 - 128;
-  const size = 11;
+  final size = 10 + _feedBytes(host);
   final capacity = count <= limit ~/ size ? count * size : limit;
   // TCGETS can use the start of the as yet empty line buffer for termios.
-  final buffer = first.add(StackSpace(linux && capacity < 64 ? 64 : capacity));
+  final buffer = first.add(
+    StackSpace(host == .linux && capacity < 64 ? 64 : capacity),
+  );
   final end = first.offset(buffer, capacity);
   final fd = first.number(1);
-  final terminal = linux
+  final terminal = host == .linux
       ? first.add(
           EqualI64(
             first.add(CallDirect(_ioctl, [fd, first.number(0x5401), buffer])),
@@ -236,8 +239,8 @@ void emitLineRun(
     ready.edge([append.add(SubI64(at, width))]),
     fresh.edge(),
   );
-  final next = fresh.offset(at, -1);
-  fresh.add(StoreWord(next, fresh.number(10), .byte));
+  final next = fresh.offset(at, -_feedBytes(host));
+  _endLine(fresh, next, host);
   final rendered = decimalDigits(f, fresh, value, next, narrow: true);
   rendered.end = Jump(ready.edge(rendered.parameters));
   final begin = ready.parameters.single;
@@ -254,7 +257,7 @@ void emitLineRun(
     flush,
     begin,
     flush.add(SubI64(end, begin)),
-    linux,
+    host,
     owner: true,
   );
   done.end = Branch(left, line.edge([left, end, pitch]), exit.edge());
@@ -266,15 +269,15 @@ LirFunction _sendLine(
   WordBlock ready,
   ValueId buffer,
   ValueId length,
-  bool linux, {
+  Host host, {
   int descriptor = 1,
 }) {
   final done = _sendBytes(
     f,
     ready,
     buffer,
-    ready.offset(length, 1),
-    linux,
+    ready.offset(length, _feedBytes(host)),
+    host,
     descriptor: descriptor,
   );
   done.end = Return(done.number(0));
@@ -286,7 +289,7 @@ WordBlock _sendBytes(
   WordBlock ready,
   ValueId buffer,
   ValueId length,
-  bool linux, {
+  Host host, {
   bool owner = false,
   bool diagnostic = false,
   int descriptor = 1,
@@ -311,7 +314,7 @@ WordBlock _sendBytes(
     wrote,
     send.edge([at, left]),
     done,
-    linux: linux,
+    host: host,
     owner: owner,
     diagnostic: diagnostic,
     descriptor: descriptor,
@@ -319,7 +322,7 @@ WordBlock _sendBytes(
   return done;
 }
 
-LirFunction diagnosticWriter() {
+LirFunction diagnosticWriter(Host host) {
   final f = WordBuilder(writeDiagnostic);
   final begin = f.block(2);
   final [buffer, length] = begin.parameters;
@@ -328,7 +331,7 @@ LirFunction diagnosticWriter() {
     begin,
     buffer,
     length,
-    true,
+    host,
     descriptor: 2,
     diagnostic: true,
   );
@@ -337,23 +340,64 @@ LirFunction diagnosticWriter() {
 }
 
 /// Resumes the same remaining bytes after an interruption or when stdout
-/// becomes writable. Linux lets the program outlive its stdout reader.
+/// becomes writable. Only a program of macOS dies with its stdout reader.
 void _resumeWrite(
   WordBuilder f,
   WordBlock stalled,
   ValueId written,
   Edge retry,
   WordBlock done, {
-  required bool linux,
+  required Host host,
   bool owner = false,
   bool diagnostic = false,
   int descriptor = 1,
 }) {
+  final fail = f.block(1);
+  if (host == .windows) {
+    // Its writes wait, and succeed or fail as a whole.
+    const writeFault = 29;
+    final error = stalled.add(SubI64(stalled.number(0), written));
+    final code = SelectI64(written, error, stalled.number(writeFault));
+    stalled.end = Jump(fail.edge([stalled.add(code)]));
+  } else {
+    _awaitOutput(f, stalled, written, retry, fail, descriptor, host == .linux);
+  }
+  if (diagnostic) {
+    fail.end = Jump(done.edge());
+    return;
+  }
+  if (host.hasOwnServices) {
+    const epipe = 32;
+    final closed = host == .windows ? windowsBrokenPipe : epipe;
+    final report = f.block(), code = fail.parameters.single;
+    fail.end = Branch(fail.offset(code, -closed), report.edge(), done.edge());
+    _reportError(f, report, code, owner, host);
+    return;
+  }
+  fail.end = Return(
+    fail.add(
+      CallDirect(_errc, [
+        fail.number(1),
+        fail.parameters.single,
+        fail.number(0),
+      ]),
+    ),
+  );
+}
+
+void _awaitOutput(
+  WordBuilder f,
+  WordBlock stalled,
+  ValueId written,
+  Edge retry,
+  WordBlock fail,
+  int descriptor,
+  bool linux,
+) {
   const eintr = 4, eio = 5, pollout = 4;
   final eagain = linux ? 11 : 35;
   final readError = f.block(linux ? 1 : 0), check = f.block(), wait = f.block();
   Edge errorOf(ValueId value) => readError.edge([if (linux) value]);
-  final fail = f.block(1);
   stalled.end = Branch(
     written,
     errorOf(written),
@@ -391,38 +435,24 @@ void _resumeWrite(
     errorOf(ready),
     retry,
   );
-  if (diagnostic) {
-    fail.end = Jump(done.edge());
-    return;
-  }
-  if (linux) {
-    const epipe = 32;
-    final report = f.block(), code = fail.parameters.single;
-    fail.end = Branch(fail.offset(code, -epipe), report.edge(), done.edge());
-    _reportError(f, report, code, owner);
-    return;
-  }
-  fail.end = Return(
-    fail.add(
-      CallDirect(_errc, [
-        fail.number(1),
-        fail.parameters.single,
-        fail.number(0),
-      ]),
-    ),
-  );
 }
 
 /// Preserve the precise kernel error, even in a process without a locale.
-void _reportError(WordBuilder f, WordBlock report, ValueId code, bool owner) {
+void _reportError(
+  WordBuilder f,
+  WordBlock report,
+  ValueId code,
+  bool owner,
+  Host host,
+) {
   // Linux errors are in 1..4095. Allow eight prefix bytes, digits and LF.
   final end = report.offset(report.add(StackSpace(16)), 15);
   report.add(StoreWord(end, report.number(10), .byte));
   final ready = decimalDigits(f, report, code, end, narrow: true);
   final start = ready.offset(ready.parameters.single, -8);
-  ready.add(
-    StoreWord(start, ready.number(0x203d206f6e727265), .word),
-  ); // "errno = "
+  // "error = " or "errno = "
+  final name = host == .windows ? 0x203d20726f727265 : 0x203d206f6e727265;
+  ready.add(StoreWord(start, ready.number(name), .word));
   final length = ready.offset(ready.add(SubI64(end, start)), 1);
   ready.add(CallDirect(writeDiagnostic, [start, length]));
   final status = ready.number(1);

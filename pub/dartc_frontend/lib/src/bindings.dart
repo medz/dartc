@@ -1,99 +1,163 @@
 part of '../dartc_frontend.dart';
 
-/// Where to report a library initializer that cannot complete on the new path.
-final class BindingInitializer(
-  final TopLevelVariableElement variable,
-  Expression e,
+/// A library or static variable, in the words of its [kind].
+final class LibraryVariable._(
+  final PropertyInducingElement _variable,
+  final VariableDeclaration _node,
+  final _Kind _kind,
+
+  /// The words it holds before the program starts. Null if they are not known
+  /// then. A read computes the value first, or finds that there is none.
+  final List<({int bits, String? reference})>? initial,
 ) {
-  final String name = variable.displayName;
-  final int? constant = e.computeConstantValue()?.value?.toIntValue();
-  final bool isFinal = variable.isFinal;
-  final String path = variable.firstFragment.libraryFragment.source.fullName;
-  final _location = (e.root as CompilationUnit).lineInfo.getLocation(e.offset);
+  late final Declaration getter = declarationOf(_variable.getter!);
+  String get name => _variable.displayName;
+  bool get isFinal => _variable.isFinal;
+  String get path => _variable.firstFragment.libraryFragment.source.fullName;
+  late final _location = (_node.root as CompilationUnit).lineInfo.getLocation(
+    (_node.initializer ?? _node).offset,
+  );
   int get line => _location.lineNumber;
   int get column => _location.columnNumber;
+
+  BindingWord _lane(int i) =>
+      (getter: getter, lane: i, traced: _kind.lanes[i].traced);
+
+  /// If the value is not known in advance, the word that is zero until the
+  /// variable has one.
+  BindingWord get given => _lane(0);
+
+  /// The only word of a value not known in advance, or null if it has more.
+  BindingWord? get single => switch (_kind) {
+    _Late(value: _Kind(lanes: [_])) => _lane(_kind.lanes.length - 1),
+    _ => null,
+  };
 }
+
+bool _nonlocal(VariableElement variable) =>
+    variable is TopLevelVariableElement ||
+    variable is FieldElement && variable.isStatic;
 
 bool _binding(Element? accessor) =>
     accessor is PropertyAccessorElement &&
     accessor.isOriginVariable &&
-    accessor.variable is TopLevelVariableElement &&
-    _int(accessor.variable.type);
+    _nonlocal(accessor.variable);
 
+extension on LibraryMir {
+  /// Needs the declarations of the library that declares [variable].
+  LibraryVariable _variable(PropertyInducingElement variable) {
+    final getter = declarationOf(variable.getter!);
+    if (variables[getter] case final known?) return known;
+    final node = _declarations.variables[variable];
+    final kind = _declared(variable.type.extensionTypeErasure);
+    if (node == null || kind == null) throw const _OutsideSlice();
+    final initial = _initial(node, kind);
+    return variables[getter] = ._(
+      variable,
+      node,
+      initial == null ? _Late(kind) : kind,
+      initial,
+    );
+  }
+
+  List<_Word>? _initial(VariableDeclaration node, _Kind kind) {
+    final init = node.initializer;
+    if (init == null) {
+      if (node.declaredFragment!.element.isLate) return null;
+      return [for (final _ in kind.lanes) _bits(0)];
+    }
+    final constant = init.computeConstantValue()?.value;
+    if (constant == null) return null;
+    try {
+      return _constantField(constant, kind);
+    } on _OutsideSlice {
+      return null;
+    }
+  }
+}
+
+/// [Implicit getters](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L1776-L1814)
 extension on _Builder {
-  bool _directBinding(Expression target) => switch (target) {
-    SimpleIdentifier() => true,
-    PrefixedIdentifier(:final prefix) => _directReceiver(prefix),
-    _ => false,
-  };
-
-  ValueId _read(GetterElement get) {
-    if (_binding(get) && get.variable.isConst) {
-      final value = get.variable.computeConstantValue()?.toIntValue();
-      if (value == null) throw const _OutsideSlice();
-      return _define(IntLiteral(value));
+  /// A variable whose value is known before the program starts needs no call.
+  _Typed _global(GetterElement get) {
+    if (get.variable case final constant when constant.isConst) {
+      return _constant(constant.computeConstantValue());
     }
-    return _staticCall(get, [], []);
-  }
-
-  ValueId _update(
-    CompoundAssignmentExpression node,
-    String op, {
-    Expression? rhs,
-    bool postfix = false,
-  }) {
-    final setter = node.writeElement as SetterElement;
-    if (op == '=') return _assign(setter, rhs!);
-    final old = _read(node.readElement as GetterElement);
-    if (op == '??=') return old;
-    if (rhs != null && !_int(rhs.staticType)) throw const _OutsideSlice();
-    final right = rhs == null ? _define(IntLiteral(1)) : _expression(rhs);
-    final binary = switch (op) {
-      '++' => '+',
-      '--' => '-',
-      _ => op.substring(0, op.length - 1),
+    if (_isPrimitive(get)) return _primitive(get.name!, const []);
+    if (_isNative(get)) return _externalVariable(get);
+    return switch (_startsBound(get)) {
+      final variable? => _load(variable),
+      null => _staticCall(_Routine(get, const []), []),
     };
-    final value = _integerOp(binary, old, right);
-    _staticCall(setter, [_Value.integer], [value]);
-    return postfix ? old : value;
   }
 
-  MirFunction? accessor(
+  _Place _globalPlace(SetterElement setter, Element? getter) {
+    final type = setter.formalParameters.single.type;
+    return _Place(type, () => _global(getter as GetterElement), (value) {
+      final taken = _parameter(type, value);
+      if (_isNative(setter)) {
+        _externalVariable(setter, taken);
+      } else if (_startsBound(setter) case final variable?) {
+        _store(variable, taken);
+      } else {
+        _staticCall(_Routine(setter, const []), [taken]);
+      }
+    });
+  }
+
+  LibraryVariable? _startsBound(PropertyAccessorElement accessor) {
+    _connect(accessor);
+    if (!_binding(accessor) || !sources._isRead(accessor.library)) {
+      return null;
+    }
+    final variable = sources._variable(accessor.variable);
+    return variable.initial == null ? null : variable;
+  }
+
+  _Typed _load(LibraryVariable variable) => _Typed(variable._kind, [
+    for (final (i, _) in variable._kind.lanes.indexed)
+      _define(ReadBinding(variable._lane(i))),
+  ]);
+
+  void _store(LibraryVariable variable, _Typed value) {
+    if (variable._variable
+        case VariableElement(name: 'printLine', :final library?)
+        when library.uri.path == 'dartc_libraries/printing.dart') {
+      sources._redirectPrint();
+    }
+    for (final (i, word) in _as(value, variable._kind).lanes.indexed) {
+      _define(WriteBinding(variable._lane(i), word));
+    }
+  }
+
+  _LateSlot _bindingSlot(LibraryVariable variable) => (
+    variable: variable._variable,
+    initializer: variable._node.initializer,
+    load: () => _load(variable),
+    store: (value) => _store(variable, value),
+  );
+
+  /// The getter or setter of a [variable] outside every function.
+  MirFunction accessor(
     Declaration id,
-    Declaration getter,
-    Expression init,
-    BindingInitializer binding,
+    List<_Kind> types,
+    PropertyInducingElement variable,
   ) {
-    final lazy = binding.constant == null;
-    final writes = element is SetterElement;
-    if (!writes && !_int(init.staticType)) return null;
-    final value = (getter: getter, bound: false);
-    final bound = (getter: getter, bound: true);
-    // Side-effect-free integer constants are already in the isolate image.
-    _current = _block(writes ? 1 : 0);
-    if (!writes && lazy) {
-      final test = _define(ReadBinding(bound));
-      final ready = _block(), initialize = _block();
-      _current.end = Branch(test, Edge(ready.id), Edge(initialize.id));
-      _current = ready;
-      ready.end = Return(_define(ReadBinding(value)));
-      _current = initialize;
-    } else if (!writes) {
-      _current.end = Return(_define(ReadBinding(value)));
-      return _finish(id);
+    _parameters(types);
+    final global = _nonlocal(variable) ? sources._variable(variable) : null;
+    final slot = global == null
+        ? _fieldSlot(_this!, variable as FieldElement)
+        : _bindingSlot(global);
+    final known = global?.initial != null;
+    declaring = variable;
+    if (!known) closures.plan(variable);
+    if (element is GetterElement) {
+      _exit(known ? slot.load() : _readLate(slot));
+    } else {
+      final value = _readVariable(element.formalParameters.single);
+      known ? slot.store(value) : _writeLate(slot, value);
+      _finishVoid();
     }
-    final result = writes ? _current.parameters.single : _expression(init);
-    if (!writes && binding.isFinal && executable) {
-      _require(
-        _define(_not(ReadBinding(bound))),
-        .other,
-        'LateInitializationError',
-        cold: true,
-      );
-    }
-    _define(WriteBinding(value, result));
-    if (lazy) _define(WriteBinding(bound, _define(IntLiteral(1))));
-    _current.end = Return(result);
     return _finish(id);
   }
 }

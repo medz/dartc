@@ -1,29 +1,36 @@
 import 'dart:convert';
 import 'dart:math' show max, min;
+import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
 
-part 'src/areas.dart';
+export 'src/widen.dart' show widenLoops;
+
 part 'src/arms.dart';
 part 'src/instance.dart';
+part 'src/last_calls.dart';
 part 'src/integers.dart';
-part 'src/layers.dart';
 part 'src/negations.dart';
 part 'src/loads.dart';
+part 'src/frame_words.dart';
 part 'src/fields.dart';
 part 'src/count_down.dart';
-part 'src/layer_sums.dart';
 part 'src/chains.dart';
+part 'src/walks.dart';
+part 'src/placement.dart';
 part 'src/regions.dart';
 part 'src/young.dart';
 part 'src/bytes.dart';
 part 'src/cells.dart';
 part 'src/arrays.dart';
-part 'src/bits.dart';
 part 'src/arguments.dart';
+part 'src/sinking.dart';
+part 'src/spaces.dart';
+part 'src/spans.dart';
+part 'src/suspension.dart';
 part 'src/text.dart';
 part 'src/general.dart';
 part 'src/choices.dart';
@@ -53,22 +60,22 @@ extension MirLowering on MirFunction {
   LirFunction lower({
     String Function(StringData)? literal,
     String Function(Declaration)? symbol,
+    String Function(List<Declaration>)? functions,
     Map<BindingWord, int> bindings = const {},
     CallbackThread callbackThread = .darwin,
     bool needsClassTags = true,
-    bool argumentVector = false,
     bool everyAllocation = false,
     HeapCalls heapCalls = noHeapCalls,
     LoweringPlan? inputs,
     CEntry? entry,
   }) => _Lowering(
-    _shareArms(_countDownLoops(this)),
+    _walkBodies(_shareArms(_countDownLoops(this))),
     literal,
     symbol,
+    functions,
     bindings,
     callbackThread,
     needsClassTags,
-    argumentVector,
     everyAllocation,
     !everyAllocation && inputs?.frameOnly == true ? noHeapCalls : heapCalls,
     inputs,
@@ -82,27 +89,26 @@ final class _Lowering(
   final MirFunction function,
   final String Function(StringData)? literal,
   final String Function(Declaration)? symbol,
+
+  /// Names a constant object whose fields are the addresses of functions.
+  final String Function(List<Declaration>)? functions,
   final Map<BindingWord, int> bindings,
   final CallbackThread callbackThread,
   final bool needsClassTags,
-  final bool argumentVector,
   final bool everyAllocation,
   final HeapCalls heapCalls,
   final LoweringPlan? inputs,
   final CEntry? entry,
 ) {
-  late final _area = _grants?.owners[function.declaration];
-  late final _grants = everyAllocation ? null : inputs?._grants;
-  late final ValueId _temporary;
   late var _next = function.valueLimit;
   late final _frames = everyAllocation ? null : inputs?._destinations;
   late final _result = _frames?[function.declaration] == null ? null : _fresh();
   var _consumed = 0;
   final _records = <ValueId, List<ValueId>>{};
   final _payloads = <ValueId, ValueId>{};
-  late final _sources = function.indexDefinitions();
+  late final _sources = function.operations;
 
-  late final _sourceBlocks = function.indexBlocks();
+  late final _sourceBlocks = function.blockTable;
   late final _entries = () {
     final counts = <BlockId, int>{};
     for (final b in function.blocks) {
@@ -113,7 +119,20 @@ final class _Lowering(
     return counts;
   }();
 
-  late final _dominators = Dominators(function.blocks);
+  late final _dominators = function.dominators;
+
+  /// Where each object is known to have so many fields.
+  late final _accesses = () {
+    final accesses = <ValueId, List<({BlockId block, int size})>>{};
+    for (final b in function.blocks) {
+      for (final (_, op) in b.definitions) {
+        if (op case FieldAccess(:final receiver, :final size)) {
+          (accesses[receiver] ??= []).add((block: b.id, size: size));
+        }
+      }
+    }
+    return accesses;
+  }();
 
   /// Arms whose work their branch already does.
   final _absorbed = <BlockId>{};
@@ -128,21 +147,21 @@ final class _Lowering(
       for (final exit in loop.exits) exit: loop,
   };
   late final _strings = _stringParts(function);
+  late final _digits = _joinedDigits(function);
 
-  /// The first read of a String's header serves every block it dominates.
-  final _stringViews =
-      <ValueId, ({BlockId block, ValueId wide, ValueId? payload})>{};
-  late final _indexedStrings = {
-    for (final op in _sources.values.whereType<StringUnit>()) op.value,
-  };
+  /// Whether a String is wide. The first read of its header serves every block
+  /// it dominates.
+  final _stringViews = <ValueId, ({BlockId block, ValueId wide})>{};
   late final _addressed = _arraysToAddress(function);
-  late final _packed = _bitArrays(function);
   late final _lastFields = _lastReads(function);
   late List<(ValueId, WordOp)> _definitions;
   ValueId? _bindingBase, _heapBase;
   _Entered? _entered;
   ValueId? _resultArea;
-  late final _lanes = <ValueId, List<ValueId>>{};
+
+  /// The addresses in arrays that this block has computed since the last call,
+  /// by array and index.
+  final _elements = <(ValueId, ValueId), ValueId>{};
 
   /// A young receiver or one already recorded needs no further barrier
   /// until the next operation that can collect.
@@ -158,6 +177,9 @@ final class _Lowering(
   /// cleared, so each is written zero before anything can read the object
   /// or the collector can trace it.
   final _unwritten = <ValueId, Set<int>>{};
+
+  /// New objects in the frame, whose references are roots already.
+  final _inFrame = <ValueId>{};
   late Map<ValueId, _Share> _shares;
 
   /// A MIR block lowers to blocks in order, which an allocation splits; the
@@ -184,24 +206,27 @@ final class _Lowering(
   late var _nextBlock = function.blockLimit;
 
   LirFunction build() {
-    if (_grants?.builders[function.declaration] case final plan?) {
-      _layers(plan);
-    } else if (_grants?.sums[function.declaration] case final sum?) {
-      _layerSum(sum);
-    } else {
-      function.blocks.forEach(_block);
-    }
+    final signature = entry?.prototype?.registers ?? function.signature;
+    function.blocks.forEach(_block);
     for (final (at, id, parameters, definitions, end) in _cold.reversed) {
       _blocks.insert(
         at,
         BasicBlock(id, parameters, definitions, end, cold: true),
       );
     }
+    final blocks = _withoutUnused(
+      _FrameWords(_carriedChoices().toList(), signature, _fresh).build(),
+    );
     return LirFunction(
       function.declaration,
-      _adjacentLoads(_branchesOnComparisons(_carriedChoices())),
-      signature:
-          entry?.prototype?.registers ?? _laneSignature(function.signature),
+      _lastCalls(
+        _adjacentLoads(
+          _branchesOnComparisons(
+            _openSpaces(_Sinking(_withWaysIn(blocks, _label)).build(), _fresh),
+          ),
+        ),
+      ),
+      signature: signature,
     );
   }
 
@@ -212,20 +237,49 @@ final class _Lowering(
   ValueId _number(int n) => _add(ConstI64(n));
   ValueId _offset(ValueId base, int n) => _add(AddI64(base, _number(n)));
 
+  /// The numbers that lowering itself has made, and its sums of a value and a
+  /// number.
+  final _numbers = <ValueId, int>{};
+  final _sums = <ValueId, (ValueId, int)>{};
+
+  int? _knownNumber(ValueId v) => switch (_sources[v]) {
+    IntLiteral(:final value) => value,
+    _ => _numbers[v],
+  };
+
   ValueId _add(WordOp op) {
+    if (op is AddI64) {
+      if (_added(op) case final known?) return known;
+    }
     final id = _fresh();
+    switch (op) {
+      case ConstI64(:final bits):
+        _numbers[id] = bits;
+      case AddI64(:final left, :final right):
+        if (_knownNumber(right) case final n?) _sums[id] = (left, n);
+      default:
+        break;
+    }
     _definitions.add((id, op));
     return id;
   }
 
-  ValueId _bindingAddress() => _bindingBase ??= _add(DataAddress(bindingData));
-
-  // A complete replacement keeps no MIR labels or values.
-  List<ValueId> _entry(int count) {
-    _next = _nextBlock = 0;
-    _begin(_label(), [for (var i = 0; i < count; i++) _fresh()]);
-    return _segmentParameters;
+  /// A sum that needs no addition, or adds to a value that comes before.
+  ValueId? _added(AddI64 op) {
+    final AddI64(:left, :right) = op;
+    return switch ((_knownNumber(left), _knownNumber(right))) {
+      (final a?, final b?) => _number(a + b),
+      (_, 0) => left,
+      (0, _) => right,
+      (_, final b?) => switch (_sums[left]) {
+        (final base, final a) => _offset(base, a + b),
+        null => null,
+      },
+      _ => null,
+    };
   }
+
+  ValueId _bindingAddress() => _bindingBase ??= _add(DataAddress(bindingData));
 
   void _begin(BlockId id, List<ValueId> parameters) {
     _segment = id;
@@ -240,11 +294,12 @@ final class _Lowering(
     _begin(
       block.id,
       block.id == function.blocks.first.id
-          ? [..._spread(block.parameters, function.signature), ?_result]
+          ? [...block.parameters, ?_result]
           : block.parameters,
     );
     _bindingBase = null;
     _heapBase = null;
+    _elements.clear();
     if (entry case final entry? when block.id == function.blocks.first.id) {
       if (entry.prototype case final abi?) _receive(abi);
       _enter(entry);
@@ -253,7 +308,7 @@ final class _Lowering(
     block.parameters.forEach(_keepPayload);
     _covered = _frames == null ? {..._youngIn[block.id]!} : {};
     _allocation = null;
-    final regions = everyAllocation || _area != null
+    final regions = everyAllocation
         ? const <int, int>{}
         : _regions[block.id] ?? const <int, int>{};
     _shares = everyAllocation || _frames != null || regions.isNotEmpty
@@ -286,6 +341,7 @@ final class _Lowering(
       if (writing) _unwritten[op.receiver]?.remove(op.field);
       if (_definitions.skip(before).any((d) => d.$2 is CallOp)) {
         _definitions.insertAll(before, _clearing());
+        _elements.clear();
       }
       // Only an instance is known to be young after its own allocation.
       if (collects) {
@@ -309,7 +365,7 @@ final class _Lowering(
         end = _send(abi.result, end as Return);
       }
     }
-    if (end is Return && function.signature.recordResult != 0) {
+    if (end is Return && function.signature.returnsLanes) {
       final fields = _fields(end.value);
       end = Return(fields.first, fields.sublist(1));
     }
@@ -346,6 +402,7 @@ final class _Lowering(
     RecordOp() => _record(op),
     ByteListOp() => _byteOperation(id, op),
     ArrayOp() => _arrayOperation(id, op),
+    SpanOp() => _span(id, op),
     GeneralOp() => _general(id, op),
     TextOp() => _text(id, op),
     ForeignOp() => _foreign(id, op),
@@ -375,93 +432,4 @@ Transfer _lowerTransfer(Transfer end, ValueId Function(WordOp) add) {
     return Jump(Edge(yes.block, arguments));
   }
   return end;
-}
-
-/// A returned, stored or externally passed value may outlive its frame.
-/// Follow its sources across calls and branches. Each value enters the
-/// queue at most once, even when several functions call one another.
-Map<Declaration, MirFunction> placeInstances(
-  Map<Declaration, MirFunction> bodies,
-) {
-  final candidates = {
-    for (final f in bodies.values)
-      if (_needsPlacement(f)) f.declaration,
-  };
-  if (candidates.isEmpty) return bodies;
-
-  final escaping = <_Input>{}, pending = <_Input>[];
-  void add(_Input value) {
-    if (escaping.add(value)) pending.add(value);
-  }
-
-  final incoming = _argumentSources(bodies, (from, _, op) {
-    switch (op) {
-      case WriteField(:final value) ||
-          WriteElement(:final value) ||
-          WriteCell(:final value) ||
-          WriteBinding(:final value):
-        add((from, value));
-      case StaticCall(:final arguments) ||
-          Invoke(:final arguments) ||
-          ConstructRecord(fields: final arguments):
-        for (final v in arguments) {
-          add((from, v));
-        }
-      default:
-        break;
-    }
-  });
-  for (final f in bodies.values) {
-    for (final block in f.blocks) {
-      if (block.end case Return(:final value)) add((f.declaration, value));
-      // A value live into the next iteration may alias a fresh allocation
-      // made by the very same instruction. A single frame slot cannot hold both.
-      for (final edge in block.end.edges) {
-        if (edge.block.index <= block.id.index) {
-          for (final v in edge.arguments) {
-            add((f.declaration, v));
-          }
-        }
-      }
-    }
-  }
-  while (pending.isNotEmpty) {
-    incoming[pending.removeLast()]?.forEach(add);
-  }
-  return {
-    ...bodies,
-    for (final id in candidates) id: _placed(bodies[id]!, escaping),
-  };
-}
-
-bool _needsPlacement(MirFunction body) {
-  for (final b in body.blocks) {
-    for (final (_, op) in b.definitions) {
-      if (op case NewInstance(storage: .unlessEscaping)) return true;
-    }
-  }
-  return false;
-}
-
-MirFunction _placed(MirFunction body, Set<_Input> escaping) {
-  MirOp place(ValueId id, MirOp op) {
-    if (op case NewInstance(
-      :final classTag,
-      :final fields,
-      storage: .unlessEscaping,
-    )) {
-      final storage = escaping.contains((body.declaration, id))
-          ? InstanceStorage.heap
-          : InstanceStorage.frame;
-      return NewInstance(classTag, fields, storage: storage);
-    }
-    return op;
-  }
-
-  return body.withBlocks([
-    for (final block in body.blocks)
-      BasicBlock(block.id, block.parameters, [
-        for (final (id, op) in block.definitions) (id, place(id, op)),
-      ], block.end),
-  ]);
 }

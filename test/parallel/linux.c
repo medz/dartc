@@ -11,7 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ptrace.h>
-#include <linux/futex.h>
 #include <linux/ptrace.h>
 #include <sys/syscall.h>
 #include <sys/sysinfo.h>
@@ -50,6 +49,7 @@ static uint64_t cpu(pid_t tid) {
 struct worker {
   pid_t tid;
   uint64_t address, caller, start, used;
+  int joining;
   struct worker *next;
 };
 static struct worker *workers;
@@ -92,10 +92,28 @@ static void release(int completed) {
     if (!completed) {
       if (!w->used || (uint32_t)ptrace(PTRACE_PEEKDATA, owner, w->address, 0))
         fail("stack released before child exit");
+      w->joining = 1;
       return;
     }
     fprintf(stderr, "joined %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
             cpu(owner) - w->caller, w->used, nanos() - w->start);
+    *at = w->next;
+    free(w);
+    return;
+  }
+}
+
+// The thread of an isolate has no owner to join it and unmaps its own stack.
+static void left(pid_t tid) {
+  for (struct worker **at = &workers; *at; at = &(*at)->next) {
+    struct worker *w = *at;
+    if (w->tid != tid) continue;
+    uint32_t word;
+    struct iovec here = {&word, sizeof word};
+    struct iovec there = {(void *)w->address, sizeof word};
+    if (w->joining || process_vm_readv(owner, &here, 1, &there, 1, 0) >= 0)
+      return;
+    if (errno != EFAULT) fail("read stack");
     *at = w->next;
     free(w);
     return;
@@ -199,13 +217,8 @@ static void sample(int64_t result) {
 // still running after a delay could just be spinning or not yet scheduled.
 static void held(void) {
   const __u64 *args = call.entry.args;
-  if (call.entry.nr == SYS_ppoll && !args[1] && !args[2])
-    fputs("waiting for a signal\n", stderr);
-  else if (call.entry.nr == SYS_futex && args[1] == FUTEX_WAIT_PRIVATE &&
-           !args[3])
-    fputs("waiting for a message\n", stderr);
-  else
-    return;
+  if (call.entry.nr != SYS_epoll_pwait || (int)args[3] != -1) return;
+  fputs("waiting for an event\n", stderr);
   if (kill(owner, SIGTERM)) fail("stop waiting owner");
 }
 
@@ -256,7 +269,10 @@ int main(int argc, char **argv) {
     if (tid < 0) fail("wait");
     if (WIFSIGNALED(state)) return 128 + WTERMSIG(state);
     if (WIFEXITED(state)) {
-      if (tid != owner) continue;
+      if (tid != owner) {
+        left(tid);
+        continue;
+      }
       if (workers || refused) fail("missing join");
       return WEXITSTATUS(state);
     }

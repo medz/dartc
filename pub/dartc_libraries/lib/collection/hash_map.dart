@@ -26,4 +26,4 @@ abstract final class HashMap<K, V> implements Map<K, V> {
 /// Both public hash maps, and what a map literal creates.
 final class _HashMap<K, V>(super.keying)
     extends HashedMap<K, V>
-    implements HashMap<K, V>, LinkedHashMap<K, V>;
+    implements LinkedHashMap<K, V>, HashMap<K, V>;

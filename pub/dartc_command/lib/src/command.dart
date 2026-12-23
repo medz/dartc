@@ -70,7 +70,7 @@ Future<void> _writeExecutable(
 
 /// Builds a build hook for this machine, where it runs, and gives the files
 /// it read.
-Future<Iterable<String>> _compileHook(
+Future<({Iterable<String> files, String backend})> _compileHook(
   String source,
   String packages,
   String executable,
@@ -91,7 +91,7 @@ Future<Iterable<String>> _compileHook(
     sources: sources,
   );
   await writeExecutable(image.stream, executable);
-  return sources;
+  return (files: sources, backend: 'ssa');
 }
 
 Future<void> _writeLibrary(
@@ -99,7 +99,7 @@ Future<void> _writeLibrary(
   LibraryKind kind,
   StandardLibraries libraries,
 ) async {
-  final (:bytes, :header) = await buildLibrary(
+  final (:bytes, :header, :linkedNames) = await buildLibrary(
     options.source,
     kind,
     libraries,
@@ -109,4 +109,11 @@ Future<void> _writeLibrary(
   );
   if (options.header case final path?) File(path).writeAsStringSync(header);
   writeOutput(bytes, options.output, isExecutable: kind == .shared);
+  if (linkedNames != null) {
+    final name = options.output.replaceFirst(
+      RegExp(r'(\.dll)?$', caseSensitive: false),
+      '.lib',
+    );
+    writeOutput(linkedNames, name, isExecutable: false);
+  }
 }

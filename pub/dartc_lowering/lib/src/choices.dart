@@ -73,7 +73,7 @@ extension on _Lowering {
     }
 
     choose(mask.bits, 0);
-    return BasicBlock(b.id, b.parameters, defs, b.end, cold: b.cold);
+    return b.changed(definitions: defs);
   }
 
   // When a hot call requires a frame, a second return also needs a
@@ -122,17 +122,30 @@ extension on _Lowering {
     return null;
   }
 
-  // A decision whose result is carried to the next iteration can run in
-  // parallel with the arithmetic of this one.
-  Set<BlockId> get _carriedJoins => {
-    for (final b in _blocks)
-      if (b.parameters case [final p])
-        if (b.end case Jump(:final edge)
-            when edge.block.index < b.id.index &&
-                edge.arguments.contains(p) &&
-                !b.definitions.any((d) => d.$2.inputs.contains(p)))
-          b.id,
-  };
+  /// The joins whose only parameter goes on to the next iteration as it is. The
+  /// decision there can run in parallel with the arithmetic of this one.
+  Set<BlockId> get _carriedJoins {
+    final sources = <ValueId, List<ValueId>>{};
+    final pending = <ValueId>[];
+    final parameters = {for (final b in _blocks) b.id: b.parameters};
+    for (final b in _blocks) {
+      for (final edge in b.end.edges) {
+        if (edge.block.index <= b.id.index) pending.addAll(edge.arguments);
+        for (final (i, p) in parameters[edge.block]!.indexed) {
+          (sources[p] ??= []).add(edge.arguments[i]);
+        }
+      }
+    }
+    final carried = <ValueId>{};
+    while (pending.isNotEmpty) {
+      final v = pending.removeLast();
+      if (carried.add(v)) pending.addAll(sources[v] ?? const []);
+    }
+    return {
+      for (final b in _blocks)
+        if (b.parameters case [final p] when carried.contains(p)) b.id,
+    };
+  }
 
   /// Whether both this arm and its alternative can run on every path. Two
   /// steps of arithmetic take less time than a mispredicted branch. A shift
@@ -143,7 +156,13 @@ extension on _Lowering {
       switch (op) {
         case ConstI64() || CompareI64() || SelectI64():
           break;
-        case AddI64() || SubI64() || AndI64() || OrI64() || XorI64():
+        case AddI64() ||
+            SubI64() ||
+            AndI64() ||
+            OrI64() ||
+            XorI64() ||
+            ShiftLeftI64() ||
+            ShiftRightI64():
           steps++;
         case MulI64(:final right) when constants.containsKey(right):
           steps++;
@@ -262,12 +281,6 @@ extension on _Lowering {
         }
       }
     }
-    return BasicBlock(
-      root.id,
-      root.parameters,
-      defs,
-      fold.end,
-      cold: root.cold,
-    );
+    return root.changed(definitions: defs, end: fold.end);
   }
 }

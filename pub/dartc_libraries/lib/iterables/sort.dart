@@ -3,9 +3,25 @@ part of 'iterables.dart';
 /// The length of the runs that insertion sorts before they are merged.
 const _run = 12;
 
+/// How many sorts have not ended. What compares two elements may add to the
+/// list that owns the slots, and then the sort goes on in the old ones. A sort
+/// that fails counts for good.
+int unfinishedSorts = 0;
+
 /// Sorts the first [length] slots by [compare]. The sort is stable, and takes
 /// no more comparisons for elements in order than there are elements.
 void sortSlots<E>(
+  Storage<E> slots,
+  int length,
+  int Function(E a, E b) compare,
+) {
+  unfinishedSorts++;
+  _sortRuns(slots, length, compare);
+  if (length > _run) _mergeRuns(slots, length, compare);
+  unfinishedSorts--;
+}
+
+void _sortRuns<E>(
   Storage<E> slots,
   int length,
   int Function(E a, E b) compare,
@@ -21,7 +37,13 @@ void sortSlots<E>(
       slots[at] = element;
     }
   }
-  if (length <= _run) return;
+}
+
+void _mergeRuns<E>(
+  Storage<E> slots,
+  int length,
+  int Function(E a, E b) compare,
+) {
   // Holds the first of two runs while they are merged.
   final first = Storage<E>(length);
   for (var width = _run; width < length; width *= 2) {

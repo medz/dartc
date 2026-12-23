@@ -1,0 +1,15 @@
+1 <a> 𝄞 <水>.: make a, show a, make b, show 水
+no bad: make a, show a, make bad, show bad
+21: make a, show a, make b, show 𝄞, show c
+21: 
+水<a><𝄞>
+<c>-1-null𝄞
+no d: show d
+no e: show e
+6 false again
+
+(7, 0, 2, true): 
+(7, 1, 3): 
+true
+true: 
+true: show message

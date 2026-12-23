@@ -20,7 +20,7 @@ bool _observesStorage(MirFunction body) => body.blocks.any(
   final dependencies = <Declaration, Set<Declaration>>{};
   final stateful = <Declaration>{};
   for (final body in functions) {
-    final calls = body.callees, id = body.declaration;
+    final calls = {...body.callees}, id = body.declaration;
     if (body.blocks.any(
       (b) =>
           b.end.edges.any((e) => e.block.index <= b.id.index) ||
@@ -46,7 +46,7 @@ bool _nestsWithoutLimit(Map<Declaration, MirFunction> bodies) {
   for (final body in bodies.values) {
     for (final block in body.blocks) {
       for (final (_, op) in block.definitions) {
-        if (op is FunctionReference) entered.add(op.target);
+        if (op case FunctionOp(:final named)) entered.addAll(named);
         if (op.effects.calls && op.callees.isEmpty) {
           indirect.add(body.declaration);
         }
@@ -90,7 +90,7 @@ bool _orderedCalls(
 ) {
   final firstIndex = body.parameters.indexOf(first);
   final secondIndex = body.parameters.indexOf(second);
-  final blocks = body.indexBlocks();
+  final blocks = body.blockTable;
   var rises = true, falls = true;
   for (final order in const [-1, 0, 1]) {
     int? compare(ValueId left, ValueId right) {

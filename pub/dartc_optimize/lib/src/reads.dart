@@ -10,7 +10,7 @@ MirFunction _shareReads(MirFunction body) {
   )) {
     return body;
   }
-  final dominators = Dominators(body.blocks);
+  final dominators = body.dominators;
   final known = _KnownReads(_enterHeaders(body, dominators));
   final entered = known.body;
   final reads = <(ValueId, int), List<(BlockId, ValueId)>>{};
@@ -33,17 +33,17 @@ MirFunction _shareReads(MirFunction body) {
       }
     }
   }
-  final shared = identical(entered, body) && aliases.isEmpty
+  return identical(entered, body) && aliases.isEmpty
       ? body
       : _substitute(entered, const {}, entered.valueLimit, aliases: aliases);
-  return _simplifyIndexChecks(shared);
 }
 
 /// A loop's header runs whenever the loop is entered. What it reads from
 /// outside can move before the loop if the loop never changes it. An object
-/// with one field also has all the fields before it, so another block's read
+/// has all the fields that its class is known to have, so another block's read
 /// can follow. Inner headers come first and a read can leave every loop.
 MirFunction _enterHeaders(MirFunction body, Dominators<MirOp> dominators) {
+  if (dominators.loops.isEmpty) return body;
   final loops = _Loops(_LoopGraph(body), dominators);
   final homes = <ValueId, BlockId>{
     for (final b in body.blocks) ...{
@@ -60,8 +60,8 @@ MirFunction _enterHeaders(MirFunction body, Dominators<MirOp> dominators) {
     if (before == null || before.end is! Jump) continue;
     final last = <ValueId, int>{};
     for (final (_, op) in definitions[header]!) {
-      if (op case ReadField(:final receiver, :final field)) {
-        last[receiver] = max(field, last[receiver] ?? 0);
+      if (op case ReadField(:final receiver, :final field, :final size)) {
+        last[receiver] = max(max(field, size - 1), last[receiver] ?? 0);
       }
     }
     bool leaves(BlockId block, MirOp op) {
@@ -77,7 +77,7 @@ MirFunction _enterHeaders(MirFunction body, Dominators<MirOp> dominators) {
           loops.changes(header).keeps(place);
     }
 
-    for (final block in dominators.order.where(inside.contains)) {
+    for (final block in dominators.inOrder(header)) {
       final own = definitions[block]!;
       final moving = own.where((d) => leaves(block, d.$2)).toList();
       if (moving.isEmpty) continue;
@@ -91,7 +91,6 @@ MirFunction _enterHeaders(MirFunction body, Dominators<MirOp> dominators) {
   }
   if (!changed) return body;
   return body.withBlocks([
-    for (final b in body.blocks)
-      BasicBlock(b.id, b.parameters, definitions[b.id]!, b.end, cold: b.cold),
+    for (final b in body.blocks) b.changed(definitions: definitions[b.id]!),
   ]);
 }

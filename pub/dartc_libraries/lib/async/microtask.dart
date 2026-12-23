@@ -13,7 +13,7 @@ void scheduleMicrotask(void Function() callback) {
 final class _Microtask(final Zone _zone, final void Function() _callback)
     extends Task {
   @override
-  void run() => _zone._enter(_callback);
+  void run() => _zone._start(_callback);
 }
 
 /// Runs [task] later, as a microtask of [zone].
@@ -21,9 +21,14 @@ void _enqueue(Zone zone, Task task) => zone._interceptsMicrotasks
     ? zone.scheduleMicrotask(task.run)
     : schedule(task);
 
-/// Ends the program with an error that nobody handled, once no code of the
-/// program is left on the stack that could catch it.
+/// Reports an error that nobody handled, once no code of the program is left on
+/// the stack that could catch it. The program ends unless [onUncaughtError]
+/// says otherwise.
 final class _Failure(final AsyncError _error) extends Task {
   @override
-  void run() => Error.throwWithStackTrace(_error.error, _error.stackTrace);
+  void run() {
+    final AsyncError(:error, :stackTrace) = _error;
+    if (onUncaughtError?.call(error, stackTrace) ?? false) return;
+    Error.throwWithStackTrace(error, stackTrace);
+  }
 }

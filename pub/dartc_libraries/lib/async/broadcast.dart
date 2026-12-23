@@ -9,6 +9,11 @@ base class _BroadcastController<T>(
   /// reaches those who listened when it came.
   var _subscriptions = <_HubSubscription<T>>[];
 
+  /// Whether [onListen] ran and [onCancel] did not since.
+  var _isListenedTo = false;
+
+  var _isSending = false;
+
   @override
   bool get isBroadcast => true;
 
@@ -38,10 +43,12 @@ base class _BroadcastController<T>(
 
   @override
   void _send(_Event<T> event) {
+    _isSending = true;
     for (final subscription in _subscriptions) {
       _dispatch(subscription, _Event(event.kind, event.value, event.error));
     }
-    if (isClosed && _subscriptions.isEmpty) _finishDone();
+    _isSending = false;
+    if (_subscriptions.isEmpty) _leave();
   }
 
   void _dispatch(_HubSubscription<T> subscription, _Event<T> event) =>
@@ -63,9 +70,9 @@ base class _BroadcastController<T>(
     );
     if (isClosed) return subscription.._put(_Event(.done, null, null));
     _subscriptions = [..._subscriptions, subscription];
-    final callback = onListen;
-    if (_subscriptions.length == 1 && callback != null) {
-      subscription._call(callback);
+    if (!_isListenedTo) {
+      _isListenedTo = true;
+      if (onListen case final callback?) subscription._call(callback);
     }
     return subscription;
   }
@@ -77,8 +84,15 @@ base class _BroadcastController<T>(
       for (final other in _subscriptions)
         if (!identical(other, subscription)) other,
     ];
-    if (_subscriptions.isNotEmpty) return null;
-    final canceled = _runOnCancel();
+    return _subscriptions.isEmpty && !_isSending ? _leave() : null;
+  }
+
+  /// Tells that nobody listens any more, once an event has reached everyone.
+  Future<void>? _leave() {
+    final wasListenedTo = _isListenedTo;
+    // The callback itself can close this or listen again.
+    _isListenedTo = false;
+    final canceled = wasListenedTo ? _runOnCancel() : null;
     if (isClosed) _finishDone();
     return canceled;
   }
@@ -87,8 +101,6 @@ base class _BroadcastController<T>(
 final class _SyncBroadcastController<T>(super.onListen, super.onCancel)
     extends _BroadcastController<T>
     implements SynchronousStreamController<T> {
-  var _isSending = false;
-
   @override
   void _checkOpen() {
     if (_isSending) {
@@ -104,15 +116,29 @@ final class _SyncBroadcastController<T>(super.onListen, super.onCancel)
   }
 
   @override
-  void _send(_Event<T> event) {
-    _isSending = true;
-    super._send(event);
-    _isSending = false;
-  }
-
-  @override
   void _dispatch(_HubSubscription<T> subscription, _Event<T> event) =>
       subscription._give(event);
+
+  /// Sends the events of [source].
+  StreamSubscription<T> _forward(Stream<T> source) => source.listen(
+    (value) => _send(_Event(.data, value, null)),
+    onError: (Object error, StackTrace stackTrace) =>
+        _send(_Event(.error, null, AsyncError(error, stackTrace))),
+    onDone: close,
+  );
+}
+
+/// The stream [derived] from [source], which works on an event of a broadcast
+/// stream once for all who listen.
+Stream<T> _derivedOnce<T>(Stream<Object?> source, Stream<T> derived) {
+  if (!source.isBroadcast) return derived;
+  late StreamSubscription<T> subscription;
+  late final _SyncBroadcastController<T> controller;
+  controller = _SyncBroadcastController(
+    () => subscription = controller._forward(derived),
+    () => subscription.cancel(),
+  );
+  return controller.stream;
 }
 
 /// Shares one subscription to a stream between any number of listeners.
@@ -141,13 +167,7 @@ final class _SharedStream<T>(
 
   void _start() {
     final subscription = _subscription ??= _SharedSubscription(
-      _source.listen(
-        (value) => _controller._send(_Event(.data, value, null)),
-        onError: (Object error, StackTrace stackTrace) => _controller._send(
-          _Event(.error, null, AsyncError(error, stackTrace)),
-        ),
-        onDone: _controller.close,
-      ),
+      _controller._forward(_source),
     );
     final callback = _onListen;
     if (callback != null) _zone.runUnary(callback, subscription);

@@ -174,6 +174,11 @@ void _concurrent() {
       assert(_throws<ConcurrentModificationError>(walk));
     }
   }
+  // A comparison that removes what it compares leaves nothing to find.
+  final keys = <_Clearing, int>{};
+  keys[_Clearing(keys)] = 1;
+  assert(_throws<ConcurrentModificationError>(() => keys[_Clearing(keys)]));
+  assert(keys.isEmpty);
   // A new value for a key that is there changes no order.
   final map = {1: 1, 2: 2};
   for (final key in map.keys) {
@@ -261,6 +266,17 @@ class _Pairs() extends MapBase<int, int> {
   void clear() {
     _keys.clear();
     _values.clear();
+  }
+}
+
+final class _Clearing(final Map<_Clearing, int> _map) {
+  @override
+  int get hashCode => 1;
+
+  @override
+  bool operator ==(Object other) {
+    _map.clear();
+    return true;
   }
 }
 

@@ -316,6 +316,40 @@ void _checkLines() {
   }
 }
 
+final class _Added<T>(final List<T> _values) implements Sink<T> {
+  @override
+  void add(T data) => _values.add(data);
+
+  @override
+  void close() {}
+}
+
+/// Calling [Sink.close] more than once does nothing.
+void _checkClosedTwice() {
+  void check<S, T>(Sink<S> Function(Sink<T>) start, S piece, T rest) {
+    final added = <T>[];
+    start(_Added(added))
+      ..add(piece)
+      ..close()
+      ..close();
+    expect(added, [rest]);
+  }
+
+  check(utf8.encoder.startChunkedConversion, '\ud800', [0xef, 0xbf, 0xbd]);
+  check(const Utf8Decoder(allowMalformed: true).startChunkedConversion, [
+    0xc2,
+  ], '\ufffd');
+  check(base64.encoder.startChunkedConversion, [0], 'AA==');
+  check(const LineSplitter().startChunkedConversion, 'a', 'a');
+  check(json.decoder.startChunkedConversion, '1', 1);
+  final counts = <int>[];
+  ByteConversionSink.withCallback((all) => counts.add(all.length))
+    ..add([1, 2])
+    ..close()
+    ..close();
+  expect(counts, [2]);
+}
+
 Future<void> _checkStreams() async {
   final bytes = utf8.encode('{"a":"é€"}\n[1]');
   final lines = await Stream.fromIterable([
@@ -346,5 +380,6 @@ void main() {
   test('JSON numbers', _checkJsonNumbers);
   test('the order of the JSON callbacks', _checkJsonCallbacks);
   test('lines', _checkLines);
+  test('sinks close once', _checkClosedTwice);
   test('conversions of streams', _checkStreams);
 }

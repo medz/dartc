@@ -1,4 +1,4 @@
-import 'package:dartc_ir/mir.dart' show resourceFields;
+import 'package:dartc_ir/mir.dart' show WeakFields;
 import 'package:dartc_runtime/dartc_runtime.dart';
 import 'package:test/test.dart';
 
@@ -11,7 +11,17 @@ void main() {
     }) => HeapPlan(
       [
         HeapLayout(0, [], stride: 1),
-        if (resources) HeapLayout(6, [], weak: resourceFields),
+        if (resources)
+          HeapLayout(
+            4,
+            [],
+            weak: WeakFields.attachment(
+              target: 0,
+              callback: 1,
+              token: 2,
+              charge: 3,
+            ),
+          ),
       ],
       everyAllocation: false,
       frames: frames,
@@ -23,7 +33,12 @@ void main() {
     expect(indexed(FrameUses()..include([24], [], {})), isTrue);
     expect(indexed(FrameUses()..include([], [0], {})), isTrue);
     expect(
-      indexed(FrameUses(), roots: const HeapRoots(globals: 'roots', count: 1)),
+      indexed(
+        FrameUses(),
+        roots: const HeapRoots(
+          globals: [(symbol: 'roots', first: 0, count: 1)],
+        ),
+      ),
       isTrue,
     );
     expect(

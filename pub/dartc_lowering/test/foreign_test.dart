@@ -5,45 +5,6 @@ import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('a native name and the same Dart text have distinct bases', () {
-    String symbol(MirOp source) {
-      const v = ValueId.new;
-      final body = MirFunction(
-        (library: 'test', name: 'address'),
-        [
-          BasicBlock(BlockId(0), [], [(v(0), source)], Return(v(0))),
-        ],
-      ).lower(literal: (s) => s.cString ? 'bytes-${s.text}' : 'text-${s.text}');
-      final (_, op) = body.blocks.single.definitions.single;
-      return (op as DataAddress).symbol;
-    }
-
-    expect(symbol(ForeignName('é')), 'bytes-é');
-    expect(symbol(StringLiteral('é')), 'text-é');
-    expect(symbol(StringLiteral('é\x00')), 'text-é\x00');
-  });
-
-  test('a carried library keeps its address when the next one opens', () {
-    const v = ValueId.new;
-    final cells = (NewCells(2, [v(3)])).withInputs((_) => v(0));
-    expect(cells.inputs, [v(0)]);
-    final f = MirFunction(
-      (library: 'test', name: 'borrow'),
-      [
-        BasicBlock(BlockId(0), [v(0)], [(v(1), cells)], Return(v(1))),
-      ],
-    ).lower();
-    final ops = f.indexDefinitions();
-    final choice = ops[v(1)]! as SelectI64;
-    final held = ops[choice.condition]! as EqualI64;
-    expect(held.left, v(0));
-    expect(held.right, choice.ifFalse);
-    final next = ops[choice.ifTrue]! as AddI64;
-    expect(next.left, choice.ifFalse);
-    expect((ops[next.right]! as ConstI64).bits, 16);
-    expect((ops[choice.ifFalse]! as StackSpace).bytes, 32);
-  });
-
   test('only a stable binding may leave the repeated call', () {
     bool revisitsSlot({bool effect = false, bool handler = false}) {
       final f = _program(effect, handler).lower();
@@ -53,7 +14,7 @@ void main() {
       final lookup = f.blocks.singleWhere(
         (b) => b.definitions.any((d) => d.$2 is DataAddress),
       );
-      final blocks = f.indexBlocks();
+      final blocks = f.blockTable;
       final seen = <BlockId>{}, pending = [call.id];
       while (pending.isNotEmpty) {
         final id = pending.removeLast();

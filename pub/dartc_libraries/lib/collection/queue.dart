@@ -104,6 +104,7 @@ final class ListQueue<E>([int? initialCapacity])
   void _grow() {
     final slots = Storage<E>(2 * _slots.length);
     _copyTo(slots);
+    _slots.release();
     _slots = slots;
     _first = 0;
   }
@@ -161,12 +162,10 @@ final class ListQueue<E>([int? initialCapacity])
   @override
   bool remove(Object? value) {
     for (var i = 0; i < _length; i++) {
-      if (_slots[_slotOf(i)] != value) continue;
-      for (; i < _length - 1; i++) {
-        _slots[_slotOf(i)] = _slots[_slotOf(i + 1)];
+      if (_slots[_slotOf(i)] == value) {
+        _close(i, i + 1);
+        return true;
       }
-      _take(_slotOf(_length - 1));
-      return true;
     }
     return false;
   }
@@ -179,13 +178,28 @@ final class ListQueue<E>([int? initialCapacity])
   void retainWhere(bool Function(E element) test) {
     final length = _length;
     var kept = 0;
-    for (var i = 0; i < length; i++) {
-      final element = _slots[_slotOf(i)];
-      final isKept = test(element);
-      checkUnchanged(this, length);
-      if (isKept) _slots[_slotOf(kept++)] = element;
+    var next = 0;
+    try {
+      while (next < length) {
+        final element = _slots[_slotOf(next)];
+        final isKept = test(element);
+        checkUnchanged(this, length);
+        if (isKept) _slots[_slotOf(kept++)] = element;
+        next++;
+      }
+    } finally {
+      // A test that throws leaves what it did not decide.
+      if (_length == length) _close(kept, next);
     }
-    while (_length > kept) {
+  }
+
+  /// Moves the elements from [end] on to [start].
+  void _close(int start, int end) {
+    final length = _length - (end - start);
+    for (var i = start; i < length; i++) {
+      _slots[_slotOf(i)] = _slots[_slotOf(i + end - start)];
+    }
+    while (_length > length) {
       _take(_slotOf(_length - 1));
     }
   }
@@ -280,9 +294,17 @@ final class DoubleLinkedQueue<E>() extends Iterable<E> implements Queue<E> {
   }
 
   @override
-  void removeWhere(bool Function(E element) test) => forEachEntry((entry) {
-    if (test(entry.element)) entry.remove();
-  });
+  void removeWhere(bool Function(E element) test) {
+    for (var entry = _first; entry != null;) {
+      final isDoomed = test(entry.element);
+      // An entry that the test removed no longer tells the next one.
+      if (entry._queue == null) throw ConcurrentModificationError(this);
+      final next = entry._next;
+      if (isDoomed) entry.remove();
+      entry = next;
+    }
+  }
+
   @override
   void retainWhere(bool Function(E element) test) =>
       removeWhere((element) => !test(element));

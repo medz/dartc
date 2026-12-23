@@ -55,7 +55,7 @@ abstract final class const _SubsetDecoder(
     if (bytes is Uint8List) {
       final block = bytesOf(bytes), from = bytes.offsetInBytes;
       if (_last == 0xff ||
-          _asciiEnd(block, from + start, from + last) == from + last) {
+          asciiEnd(block, from + start, from + last) == from + last) {
         final text = NarrowText(last - start);
         return (text..copyBytes(0, block, from + start, last - start)).finish();
       }

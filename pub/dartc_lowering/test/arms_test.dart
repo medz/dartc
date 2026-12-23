@@ -59,7 +59,8 @@ void main() {
       other: [_v(3)],
       before: [(_v(4), ReadField(_v(0), 0, reference: true, size: 2))],
     );
-    expect(_ops(f).whereType<LoadReference>(), hasLength(3));
+    // Nothing uses the word that the read before loads.
+    expect(_ops(f).whereType<LoadReference>(), hasLength(2));
     expect(_ops(f).whereType<AddI64>(), isEmpty);
   });
 
@@ -87,5 +88,24 @@ void main() {
       _ops(g).whereType<ConstI64>().where((c) => c.bits == 7),
       hasLength(1),
     );
+  });
+
+  test('a call that one arm catches stays there', () {
+    const called = (library: 'test', name: 'called');
+    BasicBlock<MirOp> arm(int block, int call, Transfer end) =>
+        BasicBlock(_b(block), [], [
+          (_v(call), StaticCall(called, [_v(0)])),
+        ], end);
+    final f = MirFunction(
+      (library: 'test', name: 'guard'),
+      [
+        BasicBlock(_b(0), [_v(0)], [], Branch(_v(0), Edge(_b(1)), Edge(_b(2)))),
+        arm(1, 1, Return(_v(1))),
+        arm(2, 2, Catch(_v(2), Edge(_b(3)), Edge(_b(4)))),
+        BasicBlock(_b(3), [], [], Return(_v(0))),
+        BasicBlock(_b(4), [], [(_v(3), IntLiteral(7))], Return(_v(3))),
+      ],
+    ).lower();
+    expect(_ops(f).whereType<CallDirect>(), hasLength(2));
   });
 }

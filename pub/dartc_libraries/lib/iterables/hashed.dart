@@ -3,7 +3,8 @@ part of 'iterables.dart';
 /// The one hash map, which keeps the order in which its keys were added.
 base class HashedMap<K, V>(super.keying)
     extends HashTable<K>
-    with MapBase<K, V> {
+    with MapBase<K, V>
+    implements Map<K, V> {
   Storage<V> _values = Storage<V>.empty();
 
   @override
@@ -168,7 +169,10 @@ final class _HashEntryIterator<K, V>(
 }
 
 /// The one hash set, which keeps the order in which its elements were added.
-base class HashedSet<E>(super.keying) extends HashTable<E> with SetBase<E> {
+base class HashedSet<E>(super.keying)
+    extends HashTable<E>
+    with SetBase<E>
+    implements Set<E> {
   @override
   void packEntries(int capacity) {}
 
@@ -188,7 +192,7 @@ base class HashedSet<E>(super.keying) extends HashTable<E> with SetBase<E> {
 
   @override
   bool add(E value) {
-    if (cellOf(value) >= 0) return false;
+    if (indexOf(value) >= 0) return false;
     addNew(value);
     return true;
   }

@@ -211,7 +211,7 @@ final class NativeTable(final ProgramScope _scope, final SourceUnit _unit)
   HirValue? addressOf(FunctionBuilder builder, Element element) {
     final annotation = nativeAnnotation(element);
     if (annotation == null) return null;
-    final (:symbol, :asset) = annotation;
+    final (:symbol, :asset, isLeaf: _) = annotation;
     // Functions that the SDK declares are there from the start. Variables are
     // looked up, since only functions are linked so.
     if (element.library!.isInSdk && element is! PropertyInducingElement) {

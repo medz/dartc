@@ -88,7 +88,7 @@ git submodule update --init third_party/language
 mkdir -p build/control build/results
 git archive "$controller":.github/issue-246 | tar -xf - -C build/control
 dart pub get
-dart run patchwork apply analyzer
+dart run patchwork apply
 clang -O2 -g0 bench/native/heap_calls/clock.c -o build/clock
 build/clock build/seed/dartc tool/build.dart -o build/dartc-build
 build/clock build/dartc-build --checkout="$PWD" --with="$PWD/build/seed/dartc" | tee build/results/build.txt

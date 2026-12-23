@@ -1,11 +1,5 @@
 part of '../dartc_lowering.dart';
 
-enum ListUse() {
-  unused,
-  length,
-  other,
-}
-
 /// The largest UTF-8 view that can reach this parameter from the closed MIR
 /// graph. An unknown producer or an address-taken callee keeps the general ABI.
 int? maxUtf8Argument(
@@ -26,8 +20,8 @@ int? maxUtf8Argument(
             sizes[id] = maxDecimalBytes;
           case StringLiteral(:final text):
             sizes[id] = utf8.encode(text).length;
-          case FunctionReference(:final target) || WriteString(:final target)
-              when target == callee:
+          case FunctionOp(:final named) when named.contains(callee):
+          case WriteString(:final target) when target == callee:
             return null;
           case StaticCall(:final target, :final arguments)
               when target == callee:
@@ -43,83 +37,56 @@ int? maxUtf8Argument(
   return maximum;
 }
 
-/// Command arguments admit only observation and forwarding. A closed graph
-/// that observes a string also carries the vector alongside the count.
-ListUse listUse(MirFunction body, Map<Declaration, Set<int>> signatures) {
-  final indices = signatures[body.declaration];
-  if (indices == null) return .unused;
-  final lists = {for (final i in indices) body.parameters[i]};
-  var uses = ListUse.unused;
-  for (final block in body.blocks) {
-    for (final (_, op) in block.definitions) {
-      final allowed = switch (op) {
-        ListLength(:final list) => lists.contains(list),
-        ArgumentAt(:final list, :final index) =>
-          lists.contains(list) && !lists.contains(index),
-        StaticCall(:final target, :final arguments) => arguments.indexed.every(
-          (arg) =>
-              lists.contains(arg.$2) ==
-              (signatures[target]?.contains(arg.$1) ?? false),
-        ),
-        _ => !op.inputs.any(lists.contains),
-      };
-      if (!allowed) return .other;
-      if (op is ListLength ||
-          op is ArgumentAt ||
-          op is StaticCall && op.arguments.any(lists.contains)) {
-        uses = .length;
-      }
+/// A number for each value of every function in a program.
+final class _Values(final Map<Declaration, MirFunction> bodies) {
+  final _first = <Declaration, int>{};
+  late final int count;
+
+  this {
+    var next = 0;
+    for (final MapEntry(:key, :value) in bodies.entries) {
+      _first[key] = next;
+      next += value.valueLimit;
     }
-    if (block.end case Return(:final value) when lists.contains(value)) {
-      return .other;
-    }
-    if (block.end case Branch(:final condition)
-        when lists.contains(condition)) {
-      return .other;
-    }
-    if (block.end.edges.any((e) => e.arguments.any(lists.contains))) {
-      return .other;
-    }
+    count = next;
   }
-  return uses;
-}
 
-typedef _Input = (Declaration, ValueId);
+  int operator [](Declaration owner) => _first[owner]!;
 
-// Both escape analysis and length inference follow arguments back
-// through parameters. Index resolved calls here and let the analysis
-// handle calls outside the program along with other local definitions.
-Map<_Input, List<_Input>> _argumentSources(
-  Map<Declaration, MirFunction> bodies,
-  void Function(Declaration, ValueId, MirOp) visitLocal,
-) {
-  final incoming = <_Input, List<_Input>>{};
-  for (final body in bodies.values) {
-    final from = body.declaration;
-    void connect(Declaration target, List<ValueId> ps, List<ValueId> vs) {
-      for (final (i, v) in vs.indexed) {
-        (incoming[(target, ps[i])] ??= []).add((from, v));
-      }
-    }
+  int of(Declaration owner, ValueId id) => _first[owner]! + id.index;
 
-    final blocks = body.indexBlocks();
-    for (final b in body.blocks) {
-      for (final (id, op) in b.definitions) {
-        if (op case StaticCall(:final target, :final arguments)) {
-          final f = bodies[target];
-          if (f != null) {
-            connect(target, f.parameters, arguments);
-            continue;
-          }
+  /// What each parameter of a block or function gets, from edges and calls in
+  /// the program. Both escape analysis and length inference follow arguments
+  /// back this way. [visit] gets every other operation of each block, with the
+  /// number of the first value of its function.
+  List<List<int>?> sources(void Function(int, BlockId, ValueId, MirOp) visit) {
+    final sources = List<List<int>?>.filled(count, null);
+    for (final body in bodies.values) {
+      final from = _first[body.declaration]!;
+      void connect(int target, List<ValueId> ps, List<ValueId> vs) {
+        for (var i = 0; i < vs.length; i++) {
+          (sources[target + ps[i].index] ??= []).add(from + vs[i].index);
         }
-        visitLocal(from, id, op);
       }
-      for (final e in b.end.edges) {
-        connect(from, blocks[e.block]!.parameters, e.arguments);
+
+      final blocks = body.blockTable;
+      for (final b in body.blocks) {
+        for (final (id, op) in b.definitions) {
+          if (op case StaticCall(:final target, :final arguments)) {
+            if (bodies[target] case final callee?) {
+              connect(_first[target]!, callee.parameters, arguments);
+              continue;
+            }
+          }
+          visit(from, b.id, id, op);
+        }
+        for (final e in b.end.edges) {
+          connect(from, blocks[e.block]!.parameters, e.arguments);
+        }
       }
     }
+    return sources;
   }
-  return incoming;
 }
 
 /// Trace an input through the incoming edges of block and function
@@ -132,20 +99,18 @@ final class CallInputs(
 }) {
   /// Keep only the facts lowering needs after the call graph is released.
   LoweringPlan finish() {
-    final destinations = frameBytes == 0 || closed.collecting.isEmpty
-        ? null
-        : _frameDestinations(this, frameBytes);
     return LoweringPlan._(
-      destinations,
-      destinations != null || closed.collecting.isEmpty
+      frameBytes == 0 || closed.collecting.isEmpty
           ? null
-          : _ConstructionGrants(this, closed),
+          : _frameDestinations(this, frameBytes),
       {
         for (final body in bodies)
           for (final block in body.blocks)
             for (final (_, op) in block.definitions)
               if (op case NewChain(:final length))
-                (body.declaration, length): ?_length(body.declaration, length),
+                (body.declaration, length): ?_length(
+                  _values.of(body.declaration, length),
+                ),
       },
     );
   }
@@ -153,18 +118,19 @@ final class CallInputs(
   Iterable<MirFunction> get bodies => _functions.values;
   MirFunction? operator [](Declaration id) => _functions[id];
 
+  late final _values = _Values(_functions);
   late final _incoming = _index();
-  final _literals = <_Input, int>{};
+  final _literals = <int, int>{};
 
-  Map<_Input, List<_Input>> _index() {
+  List<List<int>?> _index() {
     final unknown = roots.toSet();
-    final incoming = _argumentSources(_functions, (from, id, op) {
-      if (op is FunctionReference) unknown.add(op.target);
-      if (op is IntLiteral) _literals[(from, id)] = op.value;
+    final incoming = _values.sources((from, _, id, op) {
+      if (op case FunctionOp(:final named)) unknown.addAll(named);
+      if (op is IntLiteral) _literals[from + id.index] = op.value;
     });
     for (final f in unknown) {
       for (final p in this[f]?.parameters ?? const <ValueId>[]) {
-        incoming.remove((f, p));
+        incoming[_values.of(f, p)] = null;
       }
     }
     return incoming;
@@ -172,9 +138,9 @@ final class CallInputs(
 
   /// The largest of the nonnegative lengths reaching this value, and
   /// whether all agree. Visit each source list at most once.
-  ({int maximum, bool fixed})? _length(Declaration owner, ValueId id) {
+  ({int maximum, bool fixed})? _length(int value) {
     final sources = _incoming;
-    final pending = [(owner, id)], seen = <_Input>{};
+    final pending = [value], seen = <int>{};
     int? maximum;
     var fixed = true;
     while (pending.isNotEmpty) {
@@ -195,8 +161,7 @@ final class CallInputs(
 
 final class LoweringPlan._(
   final Map<Declaration, int>? _destinations,
-  final _ConstructionGrants? _grants,
-  final Map<_Input, ({int maximum, bool fixed})> _lengths,
+  final Map<(Declaration, ValueId), ({int maximum, bool fixed})> _lengths,
 ) {
   /// All storage for this closed command dies with its owning calls.
   bool get frameOnly => _destinations != null;
@@ -204,7 +169,7 @@ final class LoweringPlan._(
   /// The LIR of a private constructor may receive a destination.
   Map<Declaration, int>? arities(Map<Declaration, int>? source) {
     if (source == null) return null;
-    final extra = _destinations?.keys ?? _grants?.builders.keys;
+    final extra = _destinations?.keys;
     if (extra == null || extra.isEmpty) return source;
     return {...source, for (final id in extra) id: source[id]! + 1};
   }
@@ -214,16 +179,9 @@ final class LoweringPlan._(
 /// the scalar worker table, must be local to the activation using it.
 bool _privateCalls(CallInputs inputs) {
   final collecting = inputs.closed.collecting;
-  const services = {
-    consoleLine,
-    decimalLine,
-    readProperty,
-    updateProperty,
-    detachEvents,
-    runRanges,
-  };
+  const services = {consoleLine, decimalLine, runRanges};
   for (final f in inputs.bodies) {
-    if (f.signature.carriesRecords) return false;
+    if (f.signature.returnsLanes) return false;
     final tracked = collecting.contains(f.declaration);
     final cells = <ValueId>{};
     for (final b in f.blocks) {
@@ -234,8 +192,7 @@ bool _privateCalls(CallInputs inputs) {
           case ToGeneral(boxTag: _?) || JoinStrings() || WriteString():
           case NewInstance(storage: .heap) when !tracked:
           case StaticCall(:final target)
-              when (!tracked && collecting.contains(target)) ||
-                  (target == updateProperty && !collecting.contains(target)):
+              when !tracked && collecting.contains(target):
             return false;
           case NewCells():
             cells.add(id);
@@ -246,10 +203,10 @@ bool _privateCalls(CallInputs inputs) {
               NewChain() ||
               ByteListOp() ||
               ArrayOp() ||
+              SpanOp() ||
               ReadBinding() ||
               WriteBinding():
-          case FunctionReference(:final target)
-              when collecting.contains(target):
+          case FunctionOp(:final named) when named.any(collecting.contains):
           case StaticCall(:final target)
               when inputs[target] == null && !services.contains(target):
             return false;
@@ -275,10 +232,7 @@ Map<Declaration, int>? _frameDestinations(CallInputs inputs, int available) {
     (id) => inputs[id]!.callees.where(local.contains),
   );
   if (order.length != local.length) return null;
-  final borrowed = {
-    if (collecting.contains(updateProperty))
-      updateProperty: heapFormat.allocationSize(3),
-  };
+  final borrowed = <Declaration, int>{};
   for (final id in order) {
     final f = inputs[id]!;
     var bytes = 0;
@@ -299,7 +253,9 @@ Map<Declaration, int>? _frameDestinations(CallInputs inputs, int available) {
     }
     if (bytes == 0) continue;
     if (loop) return null;
-    if (f.signature.references.isEmpty && !f.signature.returnsReference) {
+    if (f.signature.references.isEmpty &&
+        !f.signature.returnsReference &&
+        !f.signature.returnsLanes) {
       available -= bytes;
     } else {
       // The common register ABI has six word arguments.

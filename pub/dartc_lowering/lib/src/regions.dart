@@ -58,7 +58,7 @@ Map<int, int> _blockRegions(
     final call = switch (op) {
       StaticCall(:final target, :final signature)
           when calls.retainingNothing.contains(target) &&
-              !signature.carriesRecords =>
+              !signature.returnsLanes =>
         op,
       _ => null,
     };
@@ -82,7 +82,8 @@ Map<int, int> _blockRegions(
       if (use > end) end = use;
     }
     if (i == end) {
-      regions[start] = i;
+      // Nothing can follow a caught call in its block.
+      if (!block.catches(id)) regions[start] = i;
       start = null;
     }
   }
@@ -126,7 +127,7 @@ Map<Declaration, Set<int>> storedParameters(
   // and functions only leave, so the iteration ends.
   final writes = {
     for (final MapEntry(key: id, value: body) in bodies.entries)
-      if (!body.signature.carriesRecords) id: <int>{},
+      if (!body.signature.returnsLanes) id: <int>{},
   };
   for (var changed = true; changed;) {
     changed = false;
@@ -167,7 +168,8 @@ Set<int>? _storedParameters(
       final kept = switch (op) {
         Invoke() || WriteBinding() => false,
         WriteField(:final receiver, reference: true) ||
-        WriteElement(array: final receiver, reference: true) => into(receiver),
+        WriteElement(array: final receiver, reference: true) ||
+        MoveElements(to: final receiver, reference: true) => into(receiver),
         StaticCall(:final target, :final arguments) =>
           writes[target]?.every((j) => into(arguments[j])) ?? false,
         _ => true,

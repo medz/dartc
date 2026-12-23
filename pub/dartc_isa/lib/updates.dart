@@ -44,11 +44,11 @@ Map<ValueId, int> directBases(
           offset,
           width,
         ),
-        LoadReference(:final address, :final offset) ||
-        LoadF64(
-          :final address,
-          :final offset,
-        ) => (address, offset, AccessWidth.word),
+        LoadReference(:final address, :final offset) => (
+          address,
+          offset,
+          AccessWidth.word,
+        ),
         StoreWord(:final address, :final value, :final offset, :final width)
             when value != address =>
           (address, offset, width),
@@ -81,7 +81,7 @@ extension WordUpdates on RegisterAllocation {
     final at = locations[input]!;
     return at.isRegister &&
         registers.words.contains(at.register) &&
-        _intervals[input]!.$2 < _intervals[result]!.$1;
+        _last[input.index] < _first[result.index];
   }
 
   /// Comparing a canonical boolean with zero negates it. With a single
@@ -110,15 +110,29 @@ extension WordUpdates on RegisterAllocation {
   /// A single use immediately consumes an address. Use the two input
   /// registers directly. Neither scratch register is then needed for
   /// the address, even if the stored value comes from a spill slot.
-  (int, int)? byteAddress((ValueId, WordOp) def, (ValueId, WordOp) next) {
+  ({int base, int index, int bytes, int offset})? indexedAccess(
+    (ValueId, WordOp) def,
+    (ValueId, WordOp) next,
+  ) {
     final (id, op) = def;
     if (op is! AddI64 || uses(id) != 1) return null;
-    final address = switch (next.$2) {
-      LoadWord(width: .byte, offset: 0, :final address)
+    final (address, bytes, offset) = switch (next.$2) {
+      LoadWord(:final address, :final width, :final offset)
           when uses(next.$1) != 0 =>
+        (address, width.bytes, offset),
+      LoadReference(:final address, :final offset) when uses(next.$1) != 0 => (
         address,
-      StoreWord(width: .byte, offset: 0, :final address) => address,
-      _ => null,
+        8,
+        offset,
+      ),
+      LoadLanes(:final address) ||
+      StoreLanes(:final address) => (address, 16, 0),
+      StoreWord(:final address, :final width, :final offset) => (
+        address,
+        width.bytes,
+        offset,
+      ),
+      _ => (null, 0, 0),
     };
     if (address != id) return null;
     final base = locations[op.left], index = locations[op.right];
@@ -130,7 +144,12 @@ extension WordUpdates on RegisterAllocation {
         doubles.contains(op.right)) {
       return null;
     }
-    return (base.register, index.register);
+    return (
+      base: base.register,
+      index: index.register,
+      bytes: bytes,
+      offset: offset,
+    );
   }
 
   /// No other operation sees the old word or the new value. The load

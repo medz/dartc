@@ -38,7 +38,7 @@ _Affine _repeatUpdate(_Affine update, int trips) {
 /// every operation in the step to be pure, including unused definitions.
 _Affine? _formula(
   BasicBlock<MirOp> step,
-  Map<ValueId, MirOp> ops,
+  ValueTable<MirOp> ops,
   ValueId x,
   ValueId i,
   ValueId result,
@@ -77,7 +77,7 @@ _Affine? _formula(
   return get(result);
 }
 
-IntAnd? _lowMask(Map<ValueId, MirOp> ops, ValueId value) {
+IntAnd? _lowMask(ValueTable<MirOp> ops, ValueId value) {
   final op = ops[value];
   if (op is! IntAnd) return null;
   final bits = ops[op.right];
@@ -107,7 +107,7 @@ final class _MaskedUpdates(final MirFunction body) {
 
   // Walk backwards from the masked operand. Single-use definitions
   // form a tree, since every cycle passes through a block parameter.
-  ValueId? _first(ValueId input, ValueId raw, Map<ValueId, MirOp> ops) {
+  ValueId? _first(ValueId input, ValueId raw, ValueTable<MirOp> ops) {
     final pending = [raw];
     while (pending.isNotEmpty) {
       final id = pending.removeLast();
@@ -176,12 +176,10 @@ final class _MaskedUpdates(final MirFunction body) {
         defs.add((id, move == null ? op : op.withInputs((v) => move[v] ?? v)));
       }
     }
-    return BasicBlock(
-      b.id,
-      parameters[b.id] ?? b.parameters,
-      defs,
-      args == null ? b.end : Jump(Edge((b.end as Jump).edge.block, args)),
-      cold: b.cold,
+    return b.changed(
+      parameters: parameters[b.id] ?? b.parameters,
+      definitions: defs,
+      end: args == null ? b.end : Jump(Edge((b.end as Jump).edge.block, args)),
     );
   }
 }
@@ -251,27 +249,23 @@ MirFunction foldIntegerLoops(MirFunction f, int addShift) {
     );
     if (replacement == null) continue;
     changes[entry.id] = replacement;
-    changes[header.id] = BasicBlock(
-      header.id,
-      header.parameters,
-      header.definitions,
-      Jump(test.no),
-      cold: header.cold,
-    );
+    changes[header.id] = header.changed(end: Jump(test.no));
   }
   if (changes.isEmpty) {
     return updates == null || updates.jumps.isEmpty
         ? f
         : f.withBlocks(f.blocks.map(updates.apply));
   }
-  return f.withBlocks(_reachable(f.blocks.map((b) => changes[b.id] ?? b)));
+  return f.withBlocks(
+    _reachable([for (final b in f.blocks) changes[b.id] ?? b]),
+  );
 }
 
 BasicBlock<MirOp>? _foldTrips(
   BasicBlock<MirOp> entry,
   BasicBlock<MirOp> header,
   BasicBlock<MirOp> step,
-  Map<ValueId, MirOp> ops,
+  ValueTable<MirOp> ops,
   int index,
   int start,
   int stop,
@@ -339,12 +333,9 @@ BasicBlock<MirOp>? _enterLast(
     if (mask != -1) value = append(IntAnd(value, append(IntLiteral(mask))));
   }
   args[1 - index] = value;
-  return BasicBlock(
-    entry.id,
-    entry.parameters,
-    [...entry.definitions, ...extra],
-    Jump(Edge(edge.block, args)),
-    cold: entry.cold,
+  return entry.changed(
+    definitions: [...entry.definitions, ...extra],
+    end: Jump(Edge(edge.block, args)),
   );
 }
 
@@ -353,7 +344,7 @@ BasicBlock<MirOp>? _enterLast(
 /// each observed prefix independently from the group input.
 MirFunction? _groupUpdates(
   MirFunction body,
-  Map<ValueId, MirOp> ops,
+  ValueTable<MirOp> ops,
   int counter,
   ValueId stop,
   int state,
@@ -490,7 +481,7 @@ final class _GroupUpdates(
   MirFunction build(
     ValueId stop,
     _Affine formula,
-    Map<ValueId, MirOp> ops, {
+    ValueTable<MirOp> ops, {
     int? twin,
     ValueId? until,
   }) {

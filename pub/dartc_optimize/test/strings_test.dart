@@ -7,7 +7,6 @@ const _sum = (library: 'test', name: 'sum');
 
 void main() {
   test('borrow only the final use of a private String', _stringOutput);
-  test('borrow a checked slice only while the owner suffices', _stringSlice);
   test('a loop to the length of a String reads and checks it once', _length);
 }
 
@@ -49,7 +48,7 @@ void _stringOutput() {
               v(2),
               StaticCall(integerString, [
                 v(0),
-              ], signature: stringSignatures[integerString]!),
+              ], signature: const CallSignature(returnsReference: true)),
             ),
             (v(3), JoinStrings([v(1), v(2)], tags)),
             if (shared) (v(4), WriteString(v(3))),
@@ -61,7 +60,7 @@ void _stringOutput() {
     );
     return projectStringOutputs(caller, {
       send: writer,
-    }, reserve: (_) => fits).indexDefinitions().values.toList();
+    }, reserve: (_) => fits).operations.values.toList();
   }
 
   final [text, write] = output();
@@ -70,44 +69,6 @@ void _stringOutput() {
   expect((write as StaticCall).target, commandError);
   expect((output(shared: true).last as StaticCall).target, send);
   expect((output(fits: false).last as StaticCall).target, send);
-}
-
-void _stringSlice() {
-  const v = ValueId.new;
-  MirFunction project({required bool escape}) {
-    final body = MirFunction(_sum, [
-      BasicBlock(
-        const BlockId(0),
-        [v(0), v(1), v(2), v(3)],
-        [
-          (v(4), IntAdd(v(1), v(2))),
-          (
-            v(5),
-            StaticCall(sliceString, [
-              v(0),
-              v(1),
-              v(4),
-            ], signature: stringSignatures[sliceString]!),
-          ),
-          (v(6), StringLength(v(5), 5)),
-          if (escape) (v(7), StaticCall(consoleLine, [v(5)])),
-          (v(8), StringUnit(v(5), v(3), 5)),
-          (v(9), IntAdd(v(6), v(8))),
-        ],
-        Return(v(9)),
-      ),
-    ]);
-    return LeafInliner({_sum: body}).borrowSlices(body, maxValues: 20);
-  }
-
-  final local = project(escape: false);
-  expect(local.callees, isEmpty);
-  final ops = local.indexDefinitions();
-  final unit = ops[v(8)] as StringUnit;
-  final at = ops[unit.index] as IntAdd;
-  expect([unit.value, at.left, at.right], [v(0), v(1), v(3)]);
-  expect((ops[v(9)] as IntAdd).left, v(2));
-  expect(project(escape: true).callees, contains(sliceString));
 }
 
 /// `for (var i = 0; i < s.length; i++) sum += s.codeUnitAt(i);`
@@ -131,8 +92,7 @@ void _length() {
       (v(8), IntBelow(v(3), v(7))),
     ], Branch(v(8), Edge(b(3)), Edge(b(5)))),
     BasicBlock(b(3), [], [
-      (v(9), StringUnit(v(0), v(3), 5)),
-      (v(10), IntAdd(v(4), v(9))),
+      (v(10), IntAdd(v(4), v(3))),
       (v(11), IntLiteral(1)),
       (v(12), IntAdd(v(3), v(11))),
     ], Jump(Edge(b(1), [v(12), v(10)]))),

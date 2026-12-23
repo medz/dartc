@@ -4,31 +4,20 @@ export 'ssa.dart'
     show
         InstanceEdges,
         WeakFields,
-        propertyEntry,
-        readProperty,
-        updateProperty,
-        propertyRead,
-        propertyUpdate,
         consoleLine,
-        parseArgument,
         commandError,
-        eventOwner,
-        eventEntry,
-        detachEvents,
-        resourceEntry,
-        resourceFields,
-        registerResource,
-        settleResources,
         accountExternal,
-        nativeAllocate,
-        nativeFree;
+        registerResource;
 
 part 'src/call.dart';
 part 'src/cells.dart';
 part 'src/foreign.dart';
 part 'src/general.dart';
+part 'src/headers.dart';
 part 'src/instance.dart';
 part 'src/scalar.dart';
+part 'src/spans.dart';
+part 'src/references.dart';
 part 'src/storage.dart';
 part 'src/text.dart';
 
@@ -38,20 +27,52 @@ typedef MirFunction = FunctionBody<MirOp>;
 
 /// Each family answers for its operations in its own file.
 sealed class MirOp() implements Operation {
+  /// The same operation on other values, or itself where they are its own.
+  MirOp withInputs(ValueId Function(ValueId) use) {
+    final own = inputs, read = [for (final value in own) use(value)];
+    if (!_isItsForm && sameValues(read, own)) return this;
+    var next = 0;
+    return _reading((_) => read[next++]).._inputs = read;
+  }
+
   /// The same operation on other values. It asks for each value it reads
   /// once, in order.
-  MirOp withInputs(ValueId Function(ValueId) use);
+  MirOp _reading(ValueId Function(ValueId) use);
 
   @override
-  late final List<ValueId> inputs = () {
+  List<ValueId> get inputs => _inputs ??= () {
     final read = <ValueId>[];
-    withInputs((value) {
+    _reading((value) {
       read.add(value);
       return value;
     });
     return read;
   }();
+  List<ValueId>? _inputs;
 
-  /// The functions it names.
+  /// What it does with its operands. Two operations with equal forms do the
+  /// same with the same operands. One that does not tell equals only itself.
+  Object get form => this;
+
+  /// Whether nothing but itself equals it, so that a copy is another one.
+  bool get _isItsForm => switch (this) {
+    Activate() ||
+    Suspend() ||
+    NewChain() ||
+    IntegerText() ||
+    ForeignOp() => true,
+    _ => false,
+  };
+
+  @override
   List<Declaration> get callees => const [];
+}
+
+extension MirReading on BasicBlock<MirOp> {
+  /// This block with what [use] gives for each value that it reads.
+  BasicBlock<MirOp> reading(ValueId Function(ValueId) use) {
+    final read = replacing((_, op) => op.withInputs(use));
+    final next = mapTransfer(end, use);
+    return identical(next, end) ? read : read.changed(end: next);
+  }
 }

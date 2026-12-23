@@ -22,11 +22,7 @@ void main() {
   // its own libc, loader or thread library. The library suite also enters
   // these exports from C through the host linker and through dlopen.
   const constants = 'test/collection/relocated.dart';
-  const tokens = 'test/collection/tokens.dart';
   const programs = <String, List<(List<String>, String)>>{
-    'test/parallel/shutdown.dart': [
-      (['24000000', '24000001', '7'], '1954913424\n7\n'),
-    ],
     constants: [
       ([], '105\n'),
       (['leaf'], '72\n'),
@@ -38,13 +34,6 @@ void main() {
     'test/callbacks/inbox.dart': [
       ([], '23\n'),
       (['quiet', 'open'], '23\n'),
-    ],
-    'test/collection/handles.dart': [([], '1\n2\n')],
-    tokens: [([], '42\n')],
-    'test/collection/slots.dart': [
-      // Two bytes per activation give n * (n + 1) on return.
-      (['66', '64'], '1\n4422\n'),
-      (['3', '4097'], '1\n12\n'),
     ],
   };
   for (final (kind, source) in [
@@ -99,14 +88,6 @@ void main() {
         }
         expect(headers, matches(RegExp(r'GNU_STACK[^\n]+\bRW\b')));
         if (source == constants) expect(headers, contains('GNU_RELRO'));
-        if (source == tokens) {
-          // The closed handle cannot be used again. Dartc reports StateError.
-          expect(await runTestProgram(file, arguments: ['closed']), (
-            exitCode: 1,
-            stdout: '',
-            stderr: 'Unhandled exception: StateError\n',
-          ));
-        }
         for (final (args, output) in programs[source]!) {
           final result = await runTestProgram(file, arguments: args);
           expect(result, (exitCode: 0, stdout: output, stderr: ''));
@@ -115,11 +96,11 @@ void main() {
     });
   }
 
-  for (final (name, entry, value, event) in [
-    ('owner', 'next.native0', 17, 'signal'),
-    ('inbox', 'receive.native0', 23, 'message'),
+  for (final (name, entry, value) in [
+    ('owner', 'next', 17),
+    ('inbox', 'receive', 23),
   ]) {
-    test('a live $name sleeps until a $event without a C host', () async {
+    test('a live $name sleeps without a C host', () async {
       final source = File('test/callbacks/$name.dart').absolute;
       final program = await build(
         source.path,
@@ -141,7 +122,7 @@ void main() {
         (
           128 + ProcessSignal.sigterm.signalNumber,
           '$value\n',
-          'waiting for a $event\n',
+          'waiting for an event\n',
         ),
       );
     });

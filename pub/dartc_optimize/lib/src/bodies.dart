@@ -3,7 +3,8 @@ part of '../dartc_optimize.dart';
 /// Puts the blocks of [bodies] in place of the calls with those results. The
 /// block of a call ends there, and what follows it receives the result. The
 /// blocks are numbered again in order, so that still only a back edge leads
-/// to an earlier or equal number.
+/// to an earlier or equal number. No edge takes a record, so each of its
+/// lanes goes on by itself.
 MirFunction _moveBodies(
   MirFunction function,
   Map<ValueId, MirFunction> bodies,
@@ -33,8 +34,16 @@ MirFunction _moveBodies(
       ValueId value(ValueId v) => inputs[v] ?? ValueId(offset + v.index);
       BlockId label(BlockId b) => BlockId(first + b.index);
       final rest = BlockId(nextBlock - 1);
+      final lanes = body.signature.returnsLanes
+          ? body.signature.resultLanes.length
+          : 0;
       end(Jump(Edge(label(body.blocks.first.id))));
       for (final b in body.blocks) {
+        final given = [
+          if (b.end case Return(value: final v))
+            for (var i = 0; i < lanes; i++)
+              (ValueId(nextValue++), ProjectRecord(value(v), i)),
+        ];
         blocks.add(
           BasicBlock(
             label(b.id),
@@ -42,9 +51,15 @@ MirFunction _moveBodies(
             [
               for (final (v, op) in b.definitions)
                 (value(v), op.withInputs(value)),
+              ...given,
             ],
             switch (b.end) {
-              Return(value: final v) => Jump(Edge(rest, [value(v)])),
+              Return(value: final v) => Jump(
+                Edge(
+                  rest,
+                  lanes == 0 ? [value(v)] : [for (final (v, _) in given) v],
+                ),
+              ),
               final transfer => mapTransfer(transfer, value, label),
             },
             cold: b.cold || block.cold,
@@ -52,13 +67,21 @@ MirFunction _moveBodies(
         );
       }
       id = rest;
-      parameters = [result];
-      definitions = [];
+      parameters = lanes == 0
+          ? [result]
+          : [for (var i = 0; i < lanes; i++) ValueId(nextValue++)];
+      definitions = [if (lanes != 0) (result, ConstructRecord(parameters))];
     }
     end(block.end);
   }
+  // Nothing follows a call to a body that never returns.
+  return function.withBlocks(_numbered(_reachable(blocks)));
+}
+
+/// [blocks] by the numbers of their places.
+List<BasicBlock<MirOp>> _numbered(List<BasicBlock<MirOp>> blocks) {
   final order = {for (final (i, b) in blocks.indexed) b.id: BlockId(i)};
-  return function.withBlocks([
+  return [
     for (final b in blocks)
       BasicBlock(
         order[b.id]!,
@@ -67,5 +90,5 @@ MirFunction _moveBodies(
         mapTransfer(b.end, (v) => v, (id) => order[id]!),
         cold: b.cold,
       ),
-  ]);
+  ];
 }

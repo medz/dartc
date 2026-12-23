@@ -1,6 +1,7 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_isa/allocation.dart';
+import 'package:dartc_isa/moves.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -61,6 +62,91 @@ void main() {
     'a value read again sooner takes the register of one read once',
     _preferNextRead,
   );
+  test('only a cold call stores and loads what it changes', _coldCall);
+  test('a value leaves its register to a later one', _exchange);
+}
+
+/// The parameter arrives where the call takes the product.
+void _exchange() {
+  const v = ValueId.new;
+  const next = (library: 'example', name: 'next');
+  final plan = RegisterAllocation(
+    LirFunction(
+      (library: 'example', name: 'run'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0)],
+          [
+            (v(1), MulI64(v(0), v(0))),
+            (v(2), CallDirect(next, [v(1), v(0)])),
+          ],
+          Return(v(2)),
+        ),
+      ],
+    ),
+    _bank,
+  );
+  final moves = [
+    ...plan.entryMoves,
+    ...plan.argumentMoves([v(1), v(0)], const CallSignature()),
+  ];
+  expect(moves.where((m) => m.from != m.to), hasLength(1));
+}
+
+/// A loop that calls in a cold block. Its parameters are the count and a
+/// word that the loop adds.
+void _coldCall() {
+  const v = ValueId.new, b = BlockId.new;
+  const refill = (library: 'example', name: 'refill');
+  RegisterAllocation plan({
+    bool cold = true,
+    int? changes,
+  }) => RegisterAllocation(
+    LirFunction(
+      (library: 'example', name: 'run'),
+      [
+        BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0)]))),
+        BasicBlock(
+          b(1),
+          [v(2)],
+          [(v(3), AddI64(v(2), v(1)))],
+          Branch(v(3), Edge(b(2)), Edge(b(3))),
+        ),
+        BasicBlock(
+          b(2),
+          [],
+          [(v(4), CallDirect(refill, [], signature: .new(changes: changes)))],
+          Jump(Edge(b(1), [v(3)])),
+          cold: cold,
+        ),
+        BasicBlock(b(3), [], [], Return(v(3))),
+      ],
+    ),
+    _bank,
+  );
+
+  final aside = plan();
+  expect(aside.saved, isEmpty);
+  expect(aside.shelve(v(4)).map((m) => m.from), {
+    aside.locations[v(1)],
+    aside.locations[v(3)],
+  });
+  expect(aside.unshelve(v(4)).map((m) => (m.from, m.to)), [
+    for (final (:from, bits: _, :to) in aside.shelve(v(4))) (to, from),
+  ]);
+
+  // The frame stands only around the call.
+  expect(aside.framedCall, v(4));
+
+  final hot = plan(cold: false);
+  expect(hot.framedCall, isNull);
+  expect(hot.saved, hasLength(2));
+  expect(hot.shelve(v(4)), isEmpty);
+
+  // The callee leaves all but its first register alone.
+  final quiet = plan(changes: 1);
+  expect(quiet.saved.length + quiet.shelve(v(4)).length, 1);
 }
 
 void _suspended() {
@@ -250,9 +336,11 @@ final _bank = RegisterFile(
   doubles: [],
   preserved: [2, 3, 4],
   preservedDoubles: [],
+  bank: const [],
   wordArguments: [0, 1, 2, 3, 4],
   floatingArguments: [],
   resultArea: 4,
+  context: 1,
   wordResults: [0],
   floatingResults: [],
 );
@@ -294,6 +382,7 @@ void _floatingTests() {
   test('only scalar arithmetic may move a copy to the floating bank', _copies);
   test('portable product temporaries count toward the frame', _products);
   test('only exclusively floating joins use the floating bank', _joins);
+  test('a sum of nested loops stays in the floating bank', _nestedSum);
 }
 
 void _joins() {
@@ -312,6 +401,44 @@ void _joins() {
   );
   final plan = RegisterAllocation(f, _bank);
   expect(plan.doubles, {v(2), v(4)});
+}
+
+void _nestedSum() {
+  const v = ValueId.new, b = BlockId.new;
+  // An inner loop takes the sum from the outer one and gives it back.
+  RegisterAllocation sum(WordOp use) => RegisterAllocation(
+    LirFunction(
+      (library: 'test', name: 'sum'),
+      [
+        BasicBlock(
+          b(0),
+          [v(0), v(1)],
+          [(v(2), BinaryF64(.multiply, v(1), v(1)))],
+          Jump(Edge(b(1), [v(2)])),
+        ),
+        BasicBlock(b(1), [v(3)], [], Jump(Edge(b(2), [v(3)]))),
+        BasicBlock(
+          b(2),
+          [v(4)],
+          [(v(5), BinaryF64(.add, v(4), v(4)))],
+          Branch(v(0), Edge(b(2), [v(5)]), Edge(b(3), [v(5)])),
+        ),
+        BasicBlock(
+          b(3),
+          [v(6)],
+          [(v(7), use)],
+          Branch(v(0), Edge(b(1), [v(6)]), Edge(b(4))),
+        ),
+        BasicBlock(b(4), [], [], Return(v(7))),
+      ],
+    ),
+    _bank,
+  );
+  expect(
+    sum(BinaryF64(.add, v(6), v(6))).doubles,
+    containsAll([v(3), v(4), v(6)]),
+  );
+  expect(sum(AndI64(v(6), v(6))).doubles, isNot(contains(v(6))));
 }
 
 void _products() {

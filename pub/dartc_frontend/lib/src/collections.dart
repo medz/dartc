@@ -1,0 +1,348 @@
+part of '../dartc_frontend.dart';
+
+/// Collection literals, and loops over the elements of an object.
+/// [Collection literals](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9893-L10640)
+extension on _Builder {
+  /// The list of the class [cls] whose first [length] slots are [slots].
+  _Typed _newList(_Class cls, _Typed slots, ValueId length) => _newObject(cls, {
+    for (final field in cls.fields.keys)
+      field: field.field.name == '_slots' ? slots : _integer(length),
+  });
+
+  _Storage _slotsOf(DartType element) {
+    final fields = objects.own('_GrowableList', [element]).fields.entries;
+    final slots = fields.firstWhere((f) => f.key.field.name == '_slots');
+    return slots.value.kind as _Storage;
+  }
+
+  _Typed _listLiteral(ListLiteral node) {
+    if (node.isConst) return _constant(node.computeConstantValue()?.value);
+    final type = scope.resolve(node.staticType!) as InterfaceType;
+    final element = type.typeArguments.single;
+    final elements = node.elements;
+    final fixed = elements.every((e) => e is Expression);
+    final list = _filledList('_GrowableList', element, [
+      if (fixed)
+        for (final e in elements) _evaluated(e as Expression, element),
+    ]);
+    if (!fixed) _addElements(list, type, elements);
+    return list;
+  }
+
+  /// The list of the class that the libraries call [name].
+  _Typed _filledList(String name, DartType element, List<_Typed> values) {
+    final kind = _slotsOf(element), length = _number(values.length);
+    final slots = values.isEmpty
+        ? _createStorage(kind, 'empty', const [])
+        : _createStorage(kind, null, [length]);
+    for (final (i, value) in values.indexed) {
+      _writeSlot(kind, slots.word, _literal(i), value);
+    }
+    return _newList(objects.own(name, [element]), slots, length.word);
+  }
+
+  _Typed _createOwn(_Class cls, List<_Typed> arguments) => _instantiate(
+    _Routine(cls.element.unnamedConstructor!, cls.type.typeArguments),
+    arguments,
+  );
+
+  _Typed _setOrMapLiteral(SetOrMapLiteral node) {
+    if (node.isConst) return _constant(node.computeConstantValue()?.value);
+    final type = scope.resolve(node.staticType!) as InterfaceType;
+    final types = type.typeArguments;
+    final keys = _createOwn(objects.own('EqualKeys', [types.first]), const []);
+    final result = _createOwn(
+      objects.own(node.isMap ? '_HashMap' : '_HashSet', types),
+      [keys],
+    );
+    _addElements(result, type, node.elements);
+    return result;
+  }
+
+  void _addElements(
+    _Typed to,
+    InterfaceType type,
+    List<CollectionElement> elements,
+  ) {
+    for (final element in elements) {
+      _addElement(to, type, element);
+    }
+  }
+
+  /// Adds what [node] gives to the collection [to] of the class [type].
+  void _addElement(_Typed to, InterfaceType type, CollectionElement node) {
+    bool leaves(CollectionElement? inner) =>
+        inner != null &&
+        _normal(() {
+              _addElement(to, type, inner);
+              return true;
+            }) ==
+            null;
+
+    switch (node) {
+      case final Expression value:
+        final [element] = type.typeArguments;
+        _send(to, _message(.method, 'add'), [
+          (name: null, value: _evaluated(value, element)),
+        ], library.typeProvider.voidType);
+      case NullAwareElement(:final value):
+        final given = _expression(value), absent = _isNull(given);
+        final own = library.typeSystem.promoteToNonNull(value.staticType!);
+        void present() => _send(to, _message(.method, 'add'), [
+          (name: null, value: _present(given, own)),
+        ], library.typeProvider.voidType);
+        _unless(absent, node, present);
+      case MapLiteralEntry():
+        _addEntry(to, type, node);
+      case SpreadElement():
+        _addAll(to, type, node);
+      case IfElement():
+        _branch(
+          node,
+          node.expression,
+          node.caseClause,
+          () => leaves(node.thenElement),
+          () => leaves(node.elseElement),
+        );
+      case ForElement():
+        _for(node, node.forLoopParts, () => leaves(node.body));
+      default:
+        throw const _OutsideSlice();
+    }
+  }
+
+  /// Runs [then], a part of [node], if [test] is zero or missing.
+  void _unless(ValueId? test, AstNode node, void Function() then) {
+    if (test == null) return then();
+    final variables = _modified(node), before = _values(variables);
+    final skip = _block(), run = _block();
+    _current.end = Branch(test, Edge(skip.id), Edge(run.id));
+    _current = run;
+    final arrives = _normal(() {
+      then();
+      return true;
+    });
+    _joinPaths(variables, [
+      (skip, before),
+      if (arrives != null) (_current, _values(variables)),
+    ]);
+  }
+
+  void _addEntry(_Typed to, InterfaceType type, MapLiteralEntry node) {
+    final [keyType, valueType] = type.typeArguments;
+    // A null-aware part leaves out the whole entry, and what follows it is
+    // not evaluated.
+    void part(
+      Expression source,
+      DartType type,
+      bool isNullAware,
+      void Function(_Typed) next,
+    ) {
+      if (!isNullAware) return next(_evaluated(source, type));
+      final given = _expression(source), absent = _isNull(given);
+      final own = library.typeSystem.promoteToNonNull(source.staticType!);
+      void present() => next(_present(given, own));
+      _unless(absent, node, present);
+    }
+
+    part(node.key, keyType, node.keyQuestion != null, (key) {
+      part(node.value, valueType, node.valueQuestion != null, (value) {
+        _put(to, key, value);
+      });
+    });
+  }
+
+  void _put(_Typed map, _Typed key, _Typed value) => _send(
+    map,
+    _message(.method, '[]='),
+    [(name: null, value: key), (name: null, value: value)],
+    library.typeProvider.voidType,
+  );
+
+  /// [Spreads](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L10203-L10330)
+  void _addAll(_Typed to, InterfaceType type, SpreadElement node) {
+    final source = _expression(node.expression);
+    if (source.kind == _Value.nullValue) return;
+    final own = library.typeSystem.promoteToNonNull(
+      scope.resolve(node.expression.staticType!),
+    );
+    final isMap = type.isDartCoreMap;
+    void present() {
+      final provider = library.typeProvider;
+      final given = _checked(
+        isMap
+            ? provider.mapType(provider.dynamicType, provider.dynamicType)
+            : provider.iterableDynamicType,
+        _present(source, own),
+        source: own,
+      );
+      if (own is InterfaceType && _isSubtype(own, _spreadType(type))) {
+        _send(to, _message(.method, 'addAll'), [
+          (name: null, value: given),
+        ], provider.voidType);
+        return;
+      }
+      if (isMap) return _addPairs(to, type, node, given, own);
+      final [element] = type.typeArguments;
+      _eachOf(node, given, own, (value, from) {
+        _send(to, _message(.method, 'add'), [
+          (name: null, value: _checked(element, value, source: from)),
+        ], provider.voidType);
+        return false;
+      });
+    }
+
+    final absent = node.isNullAware ? _isNull(source) : null;
+    _unless(absent, node, present);
+  }
+
+  /// Adds each entry of the map [from], which has the type [own].
+  void _addPairs(
+    _Typed to,
+    InterfaceType type,
+    AstNode node,
+    _Typed from,
+    DartType own,
+  ) {
+    final provider = library.typeProvider;
+    final map = own is InterfaceType
+        ? own.asInstanceOf(provider.mapElement)
+        : null;
+    final given =
+        map?.typeArguments ?? [provider.dynamicType, provider.dynamicType];
+    final entry = provider.mapElement.library
+        .getClass('MapEntry')!
+        .instantiate(typeArguments: given, nullabilitySuffix: .none);
+    final entries = provider.iterableType(entry);
+    final all = _send(from, _message(.getter, 'entries'), const [], entries);
+    _eachOf(node, all, entries, (value, _) {
+      _Typed part(int i) => _checked(
+        type.typeArguments[i],
+        _send(
+          value,
+          _message(.getter, const ['key', 'value'][i]),
+          const [],
+          given[i],
+        ),
+        source: given[i],
+      );
+      _send(to, _message(.method, '[]='), [
+        (name: null, value: part(0)),
+        (name: null, value: part(1)),
+      ], provider.voidType);
+      return false;
+    });
+  }
+
+  /// What the method addAll of a collection of the class [type] takes.
+  DartType _spreadType(InterfaceType type) => type.isDartCoreMap
+      ? type
+      : library.typeProvider.iterableType(type.typeArguments.single);
+}
+
+/// [For-in](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18470-L18560)
+extension on _Builder {
+  /// Each element is bound to a fresh variable, or goes to a variable that
+  /// was there.
+  bool _forEach(AstNode node, ForEachParts parts, bool Function() body) {
+    final retained = _bindings;
+    bool each(_Typed value, DartType type) {
+      _bindElement(parts, value, type);
+      return body();
+    }
+
+    final returns = switch (node) {
+      ForStatement(awaitKeyword: _?) ||
+      ForElement(awaitKeyword: _?) => _eachEvent(node, parts.iterable, each),
+      _ => _each(node, parts.iterable, each),
+    };
+    if (!returns) _lastUses(retained);
+    _retained?.length = retained;
+    return returns;
+  }
+
+  /// Runs [body] for each element of [iterable], which has the type [as].
+  bool _each(
+    AstNode node,
+    Expression iterable,
+    bool Function(_Typed value, DartType type) body, {
+    DartType? as,
+  }) {
+    final provider = library.typeProvider;
+    final own = scope.resolve(iterable.staticType!);
+    final source = _checked(
+      as ?? provider.iterableDynamicType,
+      _expression(iterable),
+      source: own,
+    );
+    return _eachOf(node, source, own, body);
+  }
+
+  /// Runs [body] for each element of [source], which has the type [own].
+  bool _eachOf(
+    AstNode node,
+    _Typed source,
+    DartType own,
+    bool Function(_Typed value, DartType type) body,
+  ) {
+    final provider = library.typeProvider;
+    final element = switch (own) {
+      InterfaceType() =>
+        own.asInstanceOf(provider.iterableElement)?.typeArguments.single,
+      _ => null,
+    };
+    final getter = provider.iterableElement.getGetter('iterator')!;
+    final iterator = _send(
+      source,
+      _message(.getter, 'iterator'),
+      const [],
+      (getter.returnType as InterfaceType).element.instantiate(
+        typeArguments: [element ?? provider.dynamicType],
+        nullabilitySuffix: .none,
+      ),
+    );
+    return _loop(
+      node,
+      () {
+        final type = element ?? provider.dynamicType;
+        return body(
+          _send(iterator, _message(.getter, 'current'), const [], type),
+          type,
+        );
+      },
+      () => _decision(
+        _send(
+          iterator,
+          _message(.method, 'moveNext'),
+          const [],
+          provider.boolType,
+        ).word,
+      ),
+    );
+  }
+
+  void _bindElement(ForEachParts parts, _Typed value, DartType type) {
+    switch (parts) {
+      case ForEachPartsWithDeclaration(:final loopVariable):
+        final v = loopVariable.declaredFragment!.element;
+        _initialize(v, _checked(v.type, value, source: type));
+      case ForEachPartsWithPattern(:final pattern):
+        _destructured(pattern, value);
+      case ForEachPartsWithIdentifier(:final identifier):
+        final place = switch (identifier.element) {
+          final VariableElement v => _variablePlace(v),
+          final SetterElement setter when _ownerless(setter) => _globalPlace(
+            setter,
+            null,
+          ),
+          final SetterElement setter => _Place(
+            setter.formalParameters.single.type,
+            () => throw const _OutsideSlice(),
+            (value) => _field(_this!, null, setter, value),
+          ),
+          _ => throw const _OutsideSlice(),
+        };
+        place.write(_checked(place.type, value, source: type));
+    }
+  }
+}

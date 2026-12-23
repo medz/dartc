@@ -66,6 +66,17 @@ void _order() {
     expect(ticks, [...ticks]..sort());
   });
 
+  test('a periodic timer is active until it is canceled', () {
+    final active = run((log) {
+      Timer.periodic(const Duration(milliseconds: 1), (timer) {
+        log(timer.isActive);
+        timer.cancel();
+        log(timer.isActive);
+      });
+    });
+    expect(active, [true, false]);
+  });
+
   test('a listener that comes late still waits for a microtask', () {
     expect(
       run((log) {

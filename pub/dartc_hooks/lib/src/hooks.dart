@@ -12,14 +12,17 @@ import 'packages.dart';
 
 /// Compiles the program at [source], with the packages that [packageConfig]
 /// resolves, to an executable for this machine at [executable], and gives
-/// the files it read, which are all that the executable depends on.
+/// the files it read, which are all that the executable depends on, and the
+/// name of the backend that built it.
 ///
 /// Throws an [Exception] that tells why if it cannot.
-typedef HookCompiler = Future<Iterable<String>> Function(
+typedef HookCompiler = Future<HookBuild> Function(
   String source,
   String packageConfig,
   String executable,
 );
+
+typedef HookBuild = ({Iterable<String> files, String backend});
 
 /// The code assets of a program, from its packages' build hooks and from
 /// `--asset` options.
@@ -27,8 +30,8 @@ final class HookAssets(
   /// The supplies, by asset ID.
   final Map<String, CodeSupply> supplies,
 
-  /// A line for each build hook, and for each ID whose option replaces what
-  /// a hook supplies.
+  /// A line for each build hook, with the backend that built it, and for each
+  /// ID whose option replaces what a hook supplies.
   final List<String> report,
 );
 
@@ -80,7 +83,8 @@ Future<HookAssets> runBuildHooks(
     });
     final (output, ran) = await hook.run(input, code);
     report.add(
-      'build hook of $package: ${ran ? 'ran' : 'reused its last output'}',
+      'build hook of $package: ${ran ? 'ran' : 'reused its last output'}, '
+      'backend=${hook.backend}',
     );
     forBuild[package] = output.assets.encodedAssetsForBuild;
     for (final asset in output.assets.encodedAssets) {
@@ -108,8 +112,11 @@ Future<HookAssets> runBuildHooks(
 CodeAssetExtension _codeFor(String target) {
   final (os, architecture) = switch (target) {
     'macos_arm64' => (OS.macOS, Architecture.arm64),
+    'macos_x64' => (OS.macOS, Architecture.x64),
     'linux_arm64' => (OS.linux, Architecture.arm64),
     'linux_x64' => (OS.linux, Architecture.x64),
+    'windows_arm64' => (OS.windows, Architecture.arm64),
+    'windows_x64' => (OS.windows, Architecture.x64),
     _ => throw ArgumentError.value(target, 'target'),
   };
   return CodeAssetExtension(
@@ -189,6 +196,9 @@ final class _Hook(
   /// What the executable was compiled from: a digest of [_record].
   late String _sources;
 
+  /// What built the executable.
+  late String backend;
+
   late final _record = File.fromUri(_kept.resolve('hook.json'));
 
   /// Compiles the hook with [compile], unless the kept executable was
@@ -196,21 +206,17 @@ final class _Hook(
   Future<_Hook> compiled(HookCompiler compile) async {
     if (_executable.existsSync() && _record.existsSync()) {
       final kept = _record.readAsStringSync();
-      final files =
-          ((jsonDecode(kept) as Map<String, Object?>)['files']
-                  as Map<String, Object?>)
-              .cast<String, String>();
-      if (jsonEncode(_compiledFrom(files.keys)) == kept) {
-        _sources = _digest({'': kept});
-        return this;
-      }
+      final record = jsonDecode(kept) as Map<String, Object?>;
+      final files = record['files'] as Map<String, Object?>;
+      final built = (files: files.keys, backend: '${record['backend']}');
+      if (jsonEncode(_compiledFrom(built)) == kept) return _keep(kept, built);
     }
     final staged = '${_executable.path}.tmp-$pid';
     _executable.parent.createSync(recursive: true);
     final source = _hookOf(_packages, _package).toFilePath();
-    final Iterable<String> read;
+    final HookBuild built;
     try {
-      read = await compile(source, _packages.config.path, staged);
+      built = await compile(source, _packages.config.path, staged);
     } on Exception catch (error) {
       throw AssetFailure(
         'The build hook of $_package: $error\n'
@@ -218,22 +224,34 @@ final class _Hook(
       );
     }
     File(staged).renameSync(_executable.path);
-    final record = jsonEncode(_compiledFrom([...read, _packages.config.path]));
+    final read = (
+      files: [...built.files, _packages.config.path],
+      backend: built.backend,
+    );
+    final record = jsonEncode(_compiledFrom(read));
     _record.writeAsStringSync(record);
+    return _keep(record, read);
+  }
+
+  _Hook _keep(String record, HookBuild build) {
     _sources = _digest({'': record});
+    backend = build.backend;
     return this;
   }
 
-  /// The compiler, and the fingerprint of each of [files].
-  Map<String, Object> _compiledFrom(Iterable<String> files) {
-    final compiler = File(Platform.resolvedExecutable).statSync();
-    return {
-      'compiler':
-          '${Platform.resolvedExecutable} ${compiler.size} ${compiler.modified}',
-      if (_parallel != '0') 'parallel': _parallel,
-      'files': {for (final file in files) file: _fingerprint(Uri.file(file))},
-    };
-  }
+  /// The compiler, and the fingerprint of each file of [build]. A compiler that
+  /// `dart` runs is its script, and one that dartc built is the executable.
+  Map<String, Object> _compiledFrom(HookBuild build) => {
+    'compiler': [
+      for (final path in [Platform.resolvedExecutable, Platform.script.path])
+        '$path ${_versionOf(path)}',
+    ],
+    'backend': build.backend,
+    if (_parallel != '0') 'parallel': _parallel,
+    'files': {
+      for (final file in build.files) file: _fingerprint(Uri.file(file)),
+    },
+  };
 
   /// Gives the hook's output for [input], and whether the hook ran for it.
   Future<(BuildOutput, bool)> run(
@@ -277,7 +295,8 @@ final class _Hook(
     );
     if (result.exitCode != 0) {
       throw AssetFailure(
-        'The build hook of $_package failed:\n${result.stderr}${result.stdout}',
+        'The build hook of $_package failed with exit code '
+        '${result.exitCode}:\n${result.stderr}${result.stdout}',
       );
     }
     final output = _outputOf(outputFile);
@@ -326,6 +345,11 @@ String _fingerprint(Uri uri) =>
       }),
       _ => '',
     };
+
+String _versionOf(String path) {
+  final FileStat(:size, :modified) = FileStat.statSync(path);
+  return '$size $modified';
+}
 
 String _digest(Map<String, String> entries) => sha256
     .convert(

@@ -1,0 +1,102 @@
+part of '../dartc_optimize.dart';
+
+/// The places that one operation can change together: those of a field by its
+/// number, all elements, or all classes.
+extension type const _PlaceKind(int number) {
+  new of(_Place place) : this(place.field ?? (place.index == null ? -2 : -1));
+
+  static const elements = _PlaceKind(-1);
+}
+
+/// What places hold at one point. Each fact has the value and a number that
+/// grows with the time it was found. Points share the facts of a kind until
+/// one of them changes these.
+final class _Known._(
+  final Map<_PlaceKind, Map<_Place, (ValueId, int)>> _facts,
+) {
+  /// The kinds whose facts no other point has.
+  final _owned = <_PlaceKind>{};
+
+  factory([_Known? before]) {
+    before?._owned.clear();
+    return ._({...?before?._facts});
+  }
+
+  ValueId? operator [](_Place place) =>
+      _facts[_PlaceKind.of(place)]?[place]?.$1;
+
+  /// The facts of [kind], for this point alone.
+  Map<_Place, (ValueId, int)> _own(_PlaceKind kind) {
+    if (_owned.add(kind)) _facts[kind] = {...?_facts[kind]};
+    return _facts[kind]!;
+  }
+
+  void set(_Place place, ValueId value, int time) {
+    final facts = _own(_PlaceKind.of(place));
+    facts[place] = (value, facts[place]?.$2 ?? time);
+  }
+
+  void _filter(_PlaceKind kind, bool Function(_Place, ValueId) stays) {
+    final facts = _facts[kind];
+    if (facts == null || facts.entries.every((e) => stays(e.key, e.value.$1))) {
+      return;
+    }
+    if (_owned.add(kind)) {
+      _facts[kind] = {
+        for (final MapEntry(key: place, value: fact) in facts.entries)
+          if (stays(place, fact.$1)) place: fact,
+      };
+    } else {
+      facts.removeWhere((place, fact) => !stays(place, fact.$1));
+    }
+  }
+
+  /// Drops what [op] can change.
+  void pass(MirOp op, _Loops loops) {
+    final Effects(:calls, :writes) = op.effects;
+    if (_facts.isEmpty || !calls && writes.isEmpty) return;
+    final changes = _Changes(loops)..add(op);
+    if (changes._fields) {
+      _facts.clear();
+      _owned.clear();
+    } else {
+      for (final kind in changes.kinds) {
+        _filter(kind, (place, _) => changes.keeps(place));
+      }
+    }
+  }
+
+  /// Drops what [changes] can change and what [others] do not all agree on.
+  void join(List<_Known?> others, _Changes? changes) {
+    for (final kind in _facts.keys) {
+      final facts = _facts[kind];
+      final changed = changes?.reaches(kind) ?? false;
+      if (!changed && others.every((o) => identical(o?._facts[kind], facts))) {
+        continue;
+      }
+      _filter(
+        kind,
+        (place, v) =>
+            (!changed || changes!.keeps(place)) &&
+            others.every((o) => o?[place] == v),
+      );
+    }
+  }
+
+  /// The places of the fields in [read] that a loop with [changes] changes
+  /// while all the ways to it know them, in the order in which they were found.
+  Iterable<_Place> carried(
+    List<_Known?> others,
+    _Changes changes,
+    Set<int> read,
+  ) {
+    final found = [
+      for (final MapEntry(key: kind, value: facts) in _facts.entries)
+        if (read.contains(kind.number) && changes.reaches(kind))
+          for (final MapEntry(key: place, value: (_, time)) in facts.entries)
+            if (!changes.keeps(place) && others.every((o) => o?[place] != null))
+              (place, time),
+    ];
+    return (found..sort((a, b) => a.$2 - b.$2)).map((fact) => fact.$1);
+  }
+}

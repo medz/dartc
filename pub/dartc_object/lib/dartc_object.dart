@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -9,6 +9,7 @@ import 'macho_symbols.dart';
 
 export 'bytes.dart' show ByteImage;
 
+part 'src/frames.dart';
 part 'src/macho.dart';
 part 'src/native.dart';
 part 'src/pack.dart';
@@ -46,6 +47,7 @@ final class Fragment._(
   final List<CodeSpan> loops = const [],
   final FrameExit? exit,
   final List<HandlerSite> handlers = const [],
+  final List<CodeFrame> frames = const [],
   final bool _continues = false,
 }) {
   new(
@@ -56,6 +58,7 @@ final class Fragment._(
     Iterable<Safepoint> safepoints = const [],
     FrameExit? exit,
     List<HandlerSite> handlers = const [],
+    List<CodeFrame> frames = const [],
   }) : this._(
          symbol,
          code.asUnmodifiableView(),
@@ -63,6 +66,7 @@ final class Fragment._(
          safepoints,
          exit: exit,
          handlers: handlers,
+         frames: frames,
        );
 
   /// A single function with its references already expressed as relocations.
@@ -73,6 +77,7 @@ final class Fragment._(
     List<CodeSpan> loops = const [],
     FrameExit? exit,
     List<HandlerSite> handlers = const [],
+    List<CodeFrame> frames = const [],
   }) : this._(
          symbol,
          text.bytes,
@@ -81,6 +86,7 @@ final class Fragment._(
          loops: loops,
          exit: exit,
          handlers: handlers,
+         frames: frames,
        );
 
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
@@ -106,10 +112,46 @@ final class Fragment._(
         loops: loops,
         exit: exit,
         handlers: handlers,
+        frames: [
+          for (final f in frames) CodeFrame(f.start, min(f.end, size), f.steps),
+        ],
         continues: true,
       );
     }
     return this;
+  }
+
+  /// This function with [rest] behind it, to which its end leads.
+  Fragment followedBy(Fragment rest) {
+    final first = before(rest.symbol), at = first.code.length;
+    return Fragment._(
+      symbol,
+      (BytesBuilder(copy: false)
+            ..add(first.code)
+            ..add(rest.code))
+          .takeBytes()
+          .asUnmodifiableView(),
+      .unmodifiable([
+        ...first.relocations,
+        for (final r in rest.relocations)
+          Relocation(at + r.offset, r.kind, r.symbol, r.addend),
+      ]),
+      [
+        ...first.safepoints,
+        for (final p in rest.safepoints) p.at(at + p.offset),
+      ],
+      loops: [
+        ...first.loops,
+        for (final (:start, :end) in rest.loops)
+          (start: at + start, end: at + end),
+      ],
+      exit: rest.exit,
+      handlers: [
+        for (final (:returned, :handler) in rest.handlers)
+          (returned: at + returned, handler: at + handler),
+      ],
+      frames: [...first.frames, for (final f in rest.frames) f.at(at)],
+    );
   }
 
   static Iterable<Relocation> _arm64(
@@ -185,6 +227,7 @@ final class TextSection.take(
   Iterable<Relocation> relocations, [
   Iterable<Safepoint> safepoints = const [],
   final int alignment = 1,
+  Iterable<CodeFrame> frames = const [],
 ]) {
   new(
     Uint8List bytes,
@@ -197,6 +240,9 @@ final class TextSection.take(
   final Map<String, int> symbols = .unmodifiable(symbols);
   final List<Relocation> relocations = .unmodifiable(relocations);
   final List<Safepoint> safepoints = .unmodifiable(safepoints);
+
+  /// In the order of their addresses.
+  final List<CodeFrame> frames = .unmodifiable(frames);
 
   /// The ADRP feeding a low relocation can have its own addend. Fragments
   /// always name the symbol's page, even for loads beyond that page.
@@ -253,7 +299,7 @@ final class TextSection.take(
     final definitions = {...?prefix?.symbols};
     final refs = [...?prefix?.relocations];
     final skip = leaves.isEmpty ? const <int>{} : _leafReturns(refs, leaves);
-    final maps = <Safepoint>[];
+    final maps = <Safepoint>[], entries = [...?prefix?.frames];
     late final origin = definitions[frames!.anchor]!;
     void record(int pc, Safepoint p) {
       if (frames == null) {
@@ -269,19 +315,21 @@ final class TextSection.take(
     final bodies = privateFunctions.isEmpty || fragments is List<Fragment>
         ? fragments
         : fragments.toList();
-    late final distinct = _distinct(prefix, bodies);
-    late final offsets = <_PrivateBody, int>{};
+    final shared = privateFunctions.isEmpty
+        ? const <String, int>{}
+        : _shared(
+            privateFunctions.difference(_distinct(prefix, bodies)),
+            bodies,
+          );
+    final offsets = <int, int>{};
     void place(Fragment fragment) {
       if (definitions.containsKey(fragment.symbol)) {
         throw StateError('Duplicate text symbol ${fragment.symbol}.');
       }
-      final share =
-          privateFunctions.contains(fragment.symbol) &&
-          fragment.code.isNotEmpty &&
-          !distinct.contains(fragment.symbol);
-      final at = share
-          ? offsets.putIfAbsent(_PrivateBody(fragment), () => text.length)
-          : text.length;
+      final at = switch (shared[fragment.symbol]) {
+        final body? => offsets.putIfAbsent(body, () => text.length),
+        null => text.length,
+      };
       definitions[fragment.symbol] = at;
       if (at < text.length) return;
       text.add(fragment.code);
@@ -291,6 +339,7 @@ final class TextSection.take(
       for (final point in fragment.safepoints) {
         record(at + point.offset, point);
       }
+      entries.addAll(fragment.frames.map((f) => f.at(at)));
       if ((unwinding, fragment.exit) case (final output?, final exit?)) {
         final start = at - definitions[output.anchor]!;
         output.enter(start, exit);
@@ -302,19 +351,14 @@ final class TextSection.take(
 
     final aligned = bodies.any((f) => f.loops.isNotEmpty);
     if (aligned) {
-      final anchor = frames?.anchor;
+      final anchor = frames?.anchor ?? unwinding?.anchor;
       final placed = definitions.containsKey(anchor);
       _placeLoops(
         bodies,
         text,
         place,
         anchor: placed ? null : anchor,
-        shares: (f) =>
-            privateFunctions.contains(f.symbol) &&
-                f.code.isNotEmpty &&
-                !distinct.contains(f.symbol)
-            ? _PrivateBody(f)
-            : null,
+        shares: (f) => shared[f.symbol],
       );
     } else {
       bodies.forEach(place);
@@ -322,7 +366,7 @@ final class TextSection.take(
     final bytes = text.toBytes();
     _clearLows(ByteData.sublistView(bytes), refs);
     final alignment = max(prefix?.alignment ?? 1, aligned ? codeLine : 1);
-    return .take(bytes, definitions, refs, maps, alignment);
+    return .take(bytes, definitions, refs, maps, alignment, entries);
   }
 }
 
@@ -345,6 +389,48 @@ Set<String> _distinct(TextSection? prefix, Iterable<Fragment> bodies) => {
     if (chain.length > 1)
       for (final f in chain) f.symbol,
 };
+
+/// Numbers the bodies of the [private] functions, with one number for equal
+/// ones. All that differ only in the private functions they call start as
+/// equal, and then those that call functions of different numbers part.
+/// Recursion so keeps no two apart.
+Map<String, int> _shared(Set<String> private, Iterable<Fragment> bodies) {
+  final candidates = {
+    for (final f in bodies)
+      if (private.contains(f.symbol) && f.code.isNotEmpty) f.symbol: f,
+  };
+  final alike = <_PrivateBody, List<Fragment>>{};
+  for (final f in candidates.values) {
+    (alike[_PrivateBody(f, candidates)] ??= []).add(f);
+  }
+  final groups = alike.values.toList();
+  final numbers = {
+    for (final (i, group) in groups.indexed)
+      for (final f in group) f.symbol: i,
+  };
+  for (var parted = true; parted;) {
+    parted = false;
+    for (var i = 0; i < groups.length; i++) {
+      for (var r = 0; r < groups[i].first.relocations.length; r++) {
+        if (groups[i].length == 1) break;
+        final parts = <int?, List<Fragment>>{};
+        for (final f in groups[i]) {
+          (parts[numbers[f.relocations[r].symbol]] ??= []).add(f);
+        }
+        if (parts.length == 1) continue;
+        parted = true;
+        groups[i] = parts.values.first;
+        for (final part in parts.values.skip(1)) {
+          for (final f in part) {
+            numbers[f.symbol] = groups.length;
+          }
+          groups.add(part);
+        }
+      }
+    }
+  }
+  return numbers;
+}
 
 /// Functions used other than by a direct call need their own address.
 Set<String> _addressed(List<Relocation> refs) => {
@@ -402,11 +488,21 @@ final class ImageError(final String message) implements Exception {
   String toString() => 'ImageError: $message';
 }
 
-/// Ignore the name of a private function, never its outgoing references
-/// or the roots at any call. The hash only selects candidates.
-final class _PrivateBody(final Fragment f) {
+/// Ignore the name of a private function and which other candidates it calls, never
+/// the target of another reference or the roots at any call. The hash only
+/// selects candidates.
+final class _PrivateBody(
+  final Fragment f,
+  final Map<String, Fragment> _candidates,
+) {
   @override
-  int get hashCode => Object.hashAll(f.code);
+  late final int hashCode = Object.hash(
+    Object.hashAll(f.code),
+    Object.hashAll(f.relocations.map(_target)),
+  );
+
+  String? _target(Relocation r) =>
+      _candidates.containsKey(r.symbol) ? null : r.symbol;
 
   static bool _words(List<int> a, List<int> b) {
     if (a.length != b.length) return false;
@@ -430,7 +526,7 @@ final class _PrivateBody(final Fragment f) {
     for (var i = 0; i < f.relocations.length; i++) {
       final a = f.relocations[i], b = g.relocations[i];
       if (a.kind != b.kind ||
-          a.symbol != b.symbol ||
+          _target(a) != _target(b) ||
           a.offset != b.offset ||
           a.addend != b.addend) {
         return false;

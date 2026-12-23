@@ -43,9 +43,11 @@ final _bank = RegisterFile(
   doubles: [],
   preserved: [2, 3, 4],
   preservedDoubles: [],
+  bank: const [],
   wordArguments: [0, 1, 2, 3, 4],
   floatingArguments: [],
   resultArea: 4,
+  context: 1,
   wordResults: [0],
   floatingResults: [],
 );

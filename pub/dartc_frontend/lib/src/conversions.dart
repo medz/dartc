@@ -1,0 +1,426 @@
+part of '../dartc_frontend.dart';
+
+/// Changes of representation. Whoever has a value asks here for the kind that
+/// a variable, a parameter or a join needs.
+extension on _Builder {
+  _Typed _integer(ValueId word) => .of(_Value.integer, word);
+  _Typed _boolean(ValueId word) => .of(_Value.boolean, word);
+  _Typed _number(int n) => _integer(_literal(n));
+  _Typed _flag(bool value) => _boolean(_literal(value ? 1 : 0));
+  _Typed get _null => .of(_Value.nullValue, _define(NullLiteral()));
+
+  ValueId _literal(int n) => _define(IntLiteral(n));
+
+  /// Any value of [kind], for a path that never uses it.
+  _Typed _zero(_Kind kind) => _Typed(kind, [
+    for (final lane in kind.lanes) lane.traced ? _null.word : _literal(0),
+  ]);
+
+  GeneralTags get _tags => sources._generalTags;
+
+  /// [value] as [to], where the source type ensures that the conversion
+  /// holds. Null converts to a type without null only on a path that the
+  /// static types exclude, where any word will do.
+  _Typed _as(_Typed value, _Kind to) {
+    final from = value.kind;
+    if (from == to) return value;
+    if (to is _Late) return _given(to, value);
+    if (from is _Instances && to is _Instances) return value.as(to);
+    if (from == _Value.string && to == _Value.optionalString ||
+        from == _Value.optionalString && to == _Value.string) {
+      return value.as(to);
+    }
+    if (to == _Value.address) {
+      final type = (from as _Instances).bounds.first;
+      return .of(to, _toC(value, type, []));
+    }
+    if (from is _Memory && to is _Memory && from.type == to.type) {
+      return value.as(to);
+    }
+    if (from is _Storage && to is _Storage) return _asStorage(value, from, to);
+    if (from is _Functions && to is _Functions) {
+      return _asFunction(value, from, to);
+    }
+    if (from == _Value.nullValue && to is! _Numbers) {
+      return to.lanes.length == 1 && to.lanes.single.traced ||
+              to == _Value.optionalBoolean
+          ? value.as(to)
+          : _zero(to);
+    }
+    if (from is _Record && to is _Record) return _asRecord(value, from, to);
+    if (to == _Value.managed) return _toGeneral(value);
+    if (from == _Value.managed) return _fromGeneral(value.word, to);
+    if (from == _Value.boolean && to == _Value.optionalBoolean) {
+      sources._generalScalars.add(.boolean);
+      return .of(to, _define(ToGeneral(value.word, .boolean)));
+    }
+    if (from == _Value.optionalBoolean && to == _Value.boolean) {
+      return _boolean(_define(FromGeneral(value.word, .boolean)));
+    }
+    return _asNumber(value, to);
+  }
+
+  _Typed _asNumber(_Typed value, _Kind to) {
+    final from = _numbers(value.kind);
+    if (from == null || _numbers(to) == null) throw const _OutsideSlice();
+    if (to is! _Numbers) return .of(to, value.lanes.last);
+    return _Typed(to, switch (value.kind) {
+      _Numbers() => value.lanes,
+      _Value.integer => [_literal(_Numbers.integerLane), value.word],
+      _Value.floating => [_literal(_Numbers.floatingLane), value.word],
+      _ => [_literal(_Numbers.nullLane), _literal(0)],
+    });
+  }
+
+  /// [value] as one general word. Every class whose instances become general
+  /// joins the classes that the dispatchers cover.
+  _Typed _toGeneral(_Typed value) {
+    ValueId box(Scalar scalar, int? tag, [ValueId? word]) {
+      sources._generalScalars.add(scalar);
+      return _define(ToGeneral(word ?? value.word, scalar, boxTag: tag));
+    }
+
+    switch (value.kind) {
+      case _Value.managed ||
+          _Value.string ||
+          _Value.optionalString ||
+          _Value.optionalBoolean ||
+          _Value.nullValue:
+        return value.as(_Value.managed);
+      case final _Functions kind:
+        _opened(kind);
+        return value.as(_Value.managed);
+      case final _Instances kind:
+        sources._makeGeneral(kind);
+        return value.as(_Value.managed);
+      case _Value.floating:
+        return .of(_Value.managed, box(.floating, _tags.floating));
+      case _Value.integer:
+        return .of(_Value.managed, box(.integer, _tags.integer));
+      case _Value.boolean:
+        return .of(_Value.managed, box(.boolean, null));
+      case final _Numbers numbers:
+        return _perNumber(
+          value,
+          numbers,
+          (single) => _as(single, _Value.managed),
+        );
+      case final _Record kind when kind.nullable:
+        return _choose(
+          _define(IsNull(value.lanes.first)),
+          () => _null.as(_Value.managed),
+          () => _box(_as(value, kind.present)),
+        );
+      case _Record():
+        return _box(value);
+      default:
+        throw const _OutsideSlice();
+    }
+  }
+
+  /// Runs [each] with the one scalar or null that [value] is.
+  _Typed _perNumber(
+    _Typed value,
+    _Numbers numbers,
+    _Typed Function(_Typed single) each,
+  ) {
+    final [kind, word] = value.lanes;
+    _Typed integer() => each(_integer(word));
+    _Typed floating() => each(.of(_Value.floating, word));
+    _Typed present() => !numbers.integer
+        ? floating()
+        : !numbers.floating
+        ? integer()
+        : _choose(
+            _define(WordEquals(kind, _literal(_Numbers.integerLane))),
+            integer,
+            floating,
+          );
+    if (!numbers.none) return present();
+    return _choose(_define(IsNull(kind)), () => each(_null), present);
+  }
+
+  /// The word of a general value already known to have the kind [to].
+  _Typed _fromGeneral(ValueId value, _Kind to) {
+    switch (to) {
+      case _Value.integer:
+        return _integer(_define(FromGeneral(value, .integer)));
+      case _Value.floating:
+        return .of(to, _define(FromGeneral(value, .floating)));
+      case _Value.boolean:
+        return _boolean(_define(FromGeneral(value, .boolean)));
+      case _Value.string ||
+          _Value.optionalString ||
+          _Value.optionalBoolean ||
+          _Value.nullValue ||
+          _Functions(isOpen: true) ||
+          _Instances():
+        return .of(to, value);
+      case final _Numbers numbers:
+        _Typed number(_Kind kind) => _as(_fromGeneral(value, kind), numbers);
+        _Typed present() => switch (numbers.present) {
+          final _Value single => number(single),
+          _ => _choose(
+            _define(
+              WordEquals(
+                _define(ValueTag(value, _tags)),
+                _literal(_tags.integer),
+              ),
+            ),
+            () => number(_Value.integer),
+            () => number(_Value.floating),
+          ),
+        };
+        if (!numbers.none) return present();
+        return _choose(
+          _define(IsNull(value)),
+          () => _as(_null, numbers),
+          present,
+        );
+      case final _Record kind when kind.nullable:
+        return _choose(
+          _define(IsNull(value)),
+          () => _as(_null, kind),
+          () => _as(_unbox(value, kind.present), kind),
+        );
+      case final _Record kind:
+        return _unbox(value, kind);
+      default:
+        throw const _OutsideSlice();
+    }
+  }
+
+  /// A kind that holds every value of [a] and [b], or null if none does.
+  _Kind? _joinKinds(_Kind a, _Kind b) {
+    if (a == b) return a;
+    if (a is _Functions && b is _Functions) {
+      return _joinFunctions(a, b);
+    }
+    if ((_numbers(a), _numbers(b)) case (final x?, final y?)) return x.union(y);
+    if (a is _Record && b is _Record && a.shape == b.shape) {
+      if (_joinRecords(a, b) case final record?) return record;
+    }
+    for (final (one, other) in [(a, b), (b, a)]) {
+      final optional = one == _Value.nullValue;
+      switch (other) {
+        case _Memory(:final type)
+            when optional || one is _Memory && one.type == type:
+          return _Memory(type, nullable: true);
+        case _Instances() when optional:
+          return other.orNull;
+        case _Record() when optional:
+          return other.orNull;
+        case _Functions() when optional:
+          return other.orNull;
+        case _Value.boolean || _Value.optionalBoolean
+            when optional || one == _Value.boolean:
+          return _Value.optionalBoolean;
+        case _Value.string || _Value.optionalString
+            when optional || one == _Value.string:
+          return _Value.optionalString;
+        default:
+          break;
+      }
+    }
+    if (a is _Instances && b is _Instances) return a.union(b);
+    return _representable(a) && _representable(b) ? _Value.managed : null;
+  }
+
+  /// Whether [value] is null, or null if its kind excludes that.
+  ValueId? _isNull(_Typed value) => switch (value.kind) {
+    _Value.nullValue => _literal(1),
+    _Instances(nullable: false) || _Numbers(none: false) => null,
+    _Memory(nullable: false) ||
+    _Record(nullable: false) ||
+    _Functions(nullable: false) => null,
+    _Value.managed ||
+    _Value.optionalString ||
+    _Value.optionalBoolean ||
+    _Memory() ||
+    _Instances() ||
+    _Record() ||
+    _Functions() ||
+    _Numbers() => _define(IsNull(value.lanes.first)),
+    _ => null,
+  };
+
+  /// [value] on a path where it is not null, of the static type [type].
+  _Typed _present(_Typed value, DartType type) => switch (value.kind) {
+    final _Instances kind => value.as(kind.nonNull),
+    _Numbers(none: true, :final present) => _as(value, present),
+    _Memory(:final type) => value.as(_Memory(type)),
+    _Record(:final present) => _as(value, present),
+    final _Functions kind => value.as(kind.nonNull),
+    _Value.optionalString => _as(value, _Value.string),
+    _Value.optionalBoolean => _as(value, _Value.boolean),
+    _Value.managed || _Value.nullValue => _refined(value, type),
+    _ => value,
+  };
+
+  /// A read of a variable or field whose static type is [type] here, which a
+  /// promotion can narrow. This particular body never reaches an arm where
+  /// it has nothing in common with that type.
+  _Typed _refined(_Typed value, DartType type) {
+    type = scope.resolve(type);
+    final kind = value.kind, to = _declared(type);
+    if (!_sharesValues(kind, to)) {
+      return library.typeSystem.isNullable(type) ? _null : _unreachable();
+    }
+    if (kind is _Instances) return value.as(_promoted(kind, type));
+    if (kind is _Functions) return value.as(_promotedFunction(kind, type));
+    if (to == null || to == _Value.managed) return value;
+    final narrows = switch (kind) {
+      _Value.managed => true,
+      _Value.nullValue => library.typeSystem.isNonNullable(type),
+      _Value.optionalBoolean => to == _Value.boolean,
+      _Value.optionalString => to == _Value.string,
+      _Memory(nullable: true) => to is _Memory && !to.nullable,
+      _Record(nullable: true) => to is _Record && !to.nullable,
+      _ => false,
+    };
+    if (narrows) return _as(value, to);
+    if ((kind, _numbers(to)) case (final _Numbers wide, final numbers?)) {
+      return _as(value, wide.within(numbers) ?? _unreachable());
+    }
+    // Each kind of argument has a body of its own, and this one cannot get
+    // here.
+    if (_coreType(kind) != null && !_assignable(type, kind)) _unreachable();
+    return value;
+  }
+
+  /// A source promotion can narrow dispatch, never change a word.
+  _Instances _promoted(_Instances original, DartType type) {
+    final system = library.typeSystem;
+    final nullable = original.nullable && !system.isNonNullable(type);
+    if (type is! InterfaceType || objects.declared(type) == null) {
+      return nullable ? original : original.nonNull;
+    }
+    final within = [
+      for (final t in original.types)
+        if (_isSubtype(t, type)) t,
+    ];
+    final exact = _Instances(
+      [
+        for (final c in original.classes)
+          if (_isSubtype(c.type, type)) c,
+      ],
+      types: within,
+      nullable: nullable,
+    );
+    return within.length == original.types.length
+        ? exact
+        : exact.union(objects.declared(type)!.nonNull);
+  }
+
+  /// If the source did not establish assignability, check it before the
+  /// first unboxing, including dynamic arguments and covariant overrides.
+  /// An extension type is its representation at run time.
+  _Typed _checked(DartType type, _Typed value, {DartType? source}) {
+    type = scope.resolve(type);
+    final kind = value.kind;
+    // A function can take less than the static type says.
+    if (kind is! _Functions &&
+            source != null &&
+            library.typeSystem.isSubtypeOf(source, type) ||
+        _assignable(type, kind)) {
+      return value;
+    }
+    final test = _hasType(value, type);
+    if (_answerOf(test) == false) _fail(.typeError);
+    _require(test, .typeError);
+    final to = _declared(type);
+    if (kind is _Functions && to is _Functions) return _as(value, to);
+    return _sharesValues(kind, to) ? _refined(value, type) : _null;
+  }
+
+  /// What [test], which was just made, always gives, or null if that depends.
+  bool? _answerOf(ValueId test) => switch (_current.definitions.lastOrNull) {
+    (final id, IntLiteral(:final value)) when id == test => value != 0,
+    _ => null,
+  };
+
+  /// Whether [from] and [to] have more in common than null.
+  bool _sharesValues(_Kind from, _Kind? to) {
+    if (from == _Value.managed || to == null || to == _Value.managed) {
+      return true;
+    }
+    if (from is _Record && to is _Record) return from.shape == to.shape;
+    int family(_Kind kind) => switch (kind) {
+      _Instances() => 0,
+      _Value.string || _Value.optionalString => 1,
+      _Value.boolean || _Value.optionalBoolean => 2,
+      _ => _numbers(kind) == null ? 4 : 3,
+    };
+    return family(from) == family(to);
+  }
+
+  /// [Assignment](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L15920-L15965)
+  /// The expression keeps the right operand's representation, even when
+  /// a dynamic check unboxes the value for a setter or variable.
+  ({_Typed result, _Typed checked}) _incoming(Expression rhs, DartType type) {
+    final value = _expression(rhs);
+    return (
+      result: value,
+      checked: _checked(
+        type,
+        value,
+        source: switch (rhs.staticType) {
+          final own? => scope.resolve(own),
+          null => null,
+        },
+      ),
+    );
+  }
+
+  _Typed _evaluated(Expression expression, DartType type) =>
+      _incoming(expression, type).checked;
+
+  /// Whether every value of [actual] has the type [type].
+  bool _assignable(DartType type, _Kind actual) {
+    type = scope.resolve(type);
+    final system = library.typeSystem;
+    bool fits(DartType own) => system.isSubtypeOf(own, type);
+    final nullable = fits(library.typeProvider.nullType);
+    return switch (actual) {
+      _Memory(type: final own, nullable: final none) =>
+        (nullable || !none) &&
+            _isPrimitive(type.element) &&
+            type.element!.name == own.name,
+      _Storage(type: final own) || _Suspended(type: final own) => fits(own),
+      final _Record record => _recordFits(record, type),
+      _Functions(:final targets, type: final own, nullable: final none) =>
+        (nullable || !none) &&
+            (own == null ? targets.every((t) => fits(t.type)) : fits(own)),
+      _Instances(:final bounds, nullable: final none) =>
+        (nullable || !none) && bounds.every(fits),
+      _Numbers(:final none, :final integer, :final floating) =>
+        (nullable || !none) &&
+            (!integer || fits(library.typeProvider.intType)) &&
+            (!floating || fits(library.typeProvider.doubleType)),
+      _Value.optionalString =>
+        nullable && fits(library.typeProvider.stringType),
+      _Value.optionalBoolean => nullable && fits(library.typeProvider.boolType),
+      _Value.managed =>
+        type is DynamicType ||
+            type is VoidType ||
+            type.isDartCoreObject && nullable,
+      _ => switch (_coreType(actual)) {
+        final core? => fits(core),
+        null => _declared(type) == actual,
+      },
+    };
+  }
+
+  /// The type of a value whose kind alone says it.
+  InterfaceType? _coreType(_Kind kind) {
+    final provider = library.typeProvider;
+    return switch (kind) {
+      _Value.nullValue => provider.nullType,
+      _Value.integer => provider.intType,
+      _Value.boolean => provider.boolType,
+      _Value.string => provider.stringType,
+      _Value.floating => provider.doubleType,
+      _ => null,
+    };
+  }
+}

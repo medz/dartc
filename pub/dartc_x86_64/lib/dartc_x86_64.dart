@@ -13,9 +13,25 @@ part 'src/words.dart';
 part 'src/calls.dart';
 part 'src/branches.dart';
 part 'src/emitter.dart';
+part 'src/frames.dart';
+part 'src/lanes.dart';
 part 'src/opcodes.dart';
 part 'src/registers.dart';
 part 'src/vectors.dart';
+
+/// Jumps to [count] imports through consecutive slots, from [address] on.
+const x64StubBytes = 8;
+Uint8List x64Stubs(int count, int address, int slots) {
+  final code = ByteData(count * x64StubBytes);
+  for (var i = 0; i < count; i++) {
+    final at = i * x64StubBytes;
+    code
+      ..setUint16(at, 0x25ff, .little) // jmp [rip + ..]
+      ..setInt32(at + 2, slots + i * 8 - (address + at + 6), .little)
+      ..setUint16(at + 6, 0x9090); // nop
+  }
+  return code.buffer.asUint8List();
+}
 
 /// A base plus a scaled index and signed byte displacement, or a symbol
 /// relative to the end of the instruction.
@@ -40,7 +56,7 @@ final class const Memory._(
 
 /// x86-64 instructions with register numbers 0 to 15 in each bank.
 /// Local branch widths are chosen when all labels are bound.
-final class X64Assembler() extends Assembler {
+final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   static const rax = 0, rcx = 1, rdx = 2, rbx = 3, rsp = 4, rbp = 5;
   static const rsi = 6, rdi = 7, r8 = 8, r9 = 9, r10 = 10, r11 = 11;
 
@@ -49,7 +65,7 @@ final class X64Assembler() extends Assembler {
   final _branches = <_Branch>[];
 
   @override
-  List<int> get preserved => preservedWords;
+  List<int> get preserved => abi.preserved;
 
   @override
   int get offset => _bytes.length;
@@ -204,13 +220,14 @@ final class X64Assembler() extends Assembler {
   }
 
   void binaryAt(Alu op, Memory at, int m) => _memory(op.bits << 3 | 1, m, at);
-  void binaryImmediate(Alu op, int d, int value) {
+  void binaryImmediate(Alu op, int d, int value, {bool narrow = false}) {
     if (!isImmediate(value)) throw RangeError.value(value);
     final at = offset;
     final short = value.bitLength < 8;
     // A nonnegative sign-extended mask already clears the high word.
-    // A 32-bit AND has the same result and sign and zero flags.
-    final wide = op != .and || value < 0;
+    // A 32-bit AND has the same result and sign and zero flags. The caller
+    // knows a [narrow] word to have a high half of zeros.
+    final wide = !narrow && (op != .and || value < 0);
     if (d == rax && !short) {
       // The accumulator has its own imm32 opcode, without a ModR/M.
       _opcode(op.bits << 3 | 5, 0, 0, wide: wide);
@@ -231,6 +248,8 @@ final class X64Assembler() extends Assembler {
 
   void setBit(int d, int index) => _reg(0x0fab, index, d);
   void neg(int d) => _reg(0xf7, 3, d);
+  void complement(int d) => _reg(0xf7, 2, d);
+  void multiplyUnsigned(int m) => _reg(0xf7, 4, m);
   void divideUnsigned(int m) => _reg(0xf7, 6, m);
   int _dividend = -1, _extended = -1, _overflowTest = -1;
 
@@ -333,7 +352,8 @@ final class X64Assembler() extends Assembler {
   }
 
   void tzcnt(int d, int m) => _reg(0xf30fbc, d, m);
-  void test(int n, int m) => _reg(0x85, m, n);
+  void test(int n, int m, {bool narrow = false}) =>
+      _reg(0x85, m, n, wide: !narrow);
   void testByteImmediate(int n, int mask) {
     _reg(0xf6, 0, n, wide: false, byte: n >= 4);
     _byte(mask);
@@ -363,14 +383,15 @@ final class X64Assembler() extends Assembler {
     short ? _byte(value) : _int32(value);
   }
 
-  /// MOV d, FS:[0]. A SIB with neither base nor index addresses the
-  /// thread pointer by absolute displacement within the segment.
+  /// Loads what tells threads apart from FS:[0], or on Windows the address of
+  /// the TEB from GS:[0x30]. A SIB with neither base nor index addresses it
+  /// by its displacement within the segment.
   void threadPointer(int d) {
-    _byte(0x64);
+    _byte(abi == .windows ? 0x65 : 0x64);
     _opcode(0x8b, d, 0);
     _byte((d & 7) << 3 | 4);
     _byte(0x25);
-    _int32(0);
+    _int32(abi == .windows ? 0x30 : 0);
   }
 
   void load(int d, Memory at, {bool float = false}) =>

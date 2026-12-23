@@ -1,0 +1,233 @@
+/// How isolates start, are controlled and end.
+library;
+
+import 'dart:async';
+import 'dart:isolate';
+
+void check(bool holds, String claim) {
+  if (!holds) throw StateError(claim);
+}
+
+/// The messages of a port until [isLast] of one.
+Future<List<Object?>> until(
+  ReceivePort port,
+  bool Function(Object? message) isLast,
+) async {
+  final all = <Object?>[];
+  await for (final message in port) {
+    all.add(message);
+    if (isLast(message)) break;
+  }
+  return all;
+}
+
+var variable = 1;
+final later = [variable];
+
+void changes(SendPort port) {
+  variable++;
+  later.add(3);
+  port.send((variable, later));
+}
+
+/// Each isolate has its own variables.
+Future<void> memory() async {
+  variable = 5;
+  final port = ReceivePort();
+  await Isolate.spawn(changes, port.sendPort);
+  final (int number, List<int> list) = await port.first as (int, List<int>);
+  check(number == 2 && '$list' == '[2, 3]', 'variables start again: $list');
+  check(variable == 5 && later.length == 1, 'variables are not shared');
+}
+
+void answers(SendPort port) {
+  final own = ReceivePort();
+  port.send(own.sendPort);
+  own.listen((message) {
+    port.send('$message');
+    if (message == null) own.close();
+  });
+}
+
+/// An isolate lives until it has no open port, then answers who asked.
+Future<void> ends() async {
+  final port = ReceivePort();
+  final isolate = await Isolate.spawn(answers, port.sendPort, debugName: 'it');
+  check(isolate.debugName == 'it', 'the name');
+  isolate.addOnExitListener(port.sendPort, response: 'gone');
+  isolate.addOnExitListener(port.sendPort, response: 'over');
+  SendPort? other;
+  final heard = <Object?>[];
+  await for (final message in port) {
+    if (message is SendPort) {
+      (other = message)
+        ..send(1)
+        ..send(null);
+    } else {
+      heard.add(message);
+      if (message == 'over') break;
+    }
+  }
+  check('$heard' == '[1, null, over]', 'the last response: $heard');
+  other!.send('nobody is there');
+}
+
+void counts(SendPort port) {
+  var count = 0;
+  Timer.periodic(const Duration(milliseconds: 1), (_) => port.send(++count));
+}
+
+Future<void> controls() async {
+  final port = ReceivePort(), pings = ReceivePort(), exit = ReceivePort();
+  final isolate = await Isolate.spawn(
+    counts,
+    port.sendPort,
+    paused: true,
+    onExit: exit.sendPort,
+  );
+  final answers = StreamIterator<Object?>(pings);
+  Future<Object?> ping(Object? response) async {
+    isolate.ping(pings.sendPort, response: response);
+    await answers.moveNext();
+    return answers.current;
+  }
+
+  var count = 0;
+  final first = Completer<void>();
+  port.listen((_) {
+    if (count++ == 0) first.complete();
+  });
+  check(await ping('alive') == 'alive', 'a paused isolate answers');
+  check(count == 0, 'a paused isolate does not start');
+  isolate.resume(isolate.pauseCapability!);
+  await first.future;
+  final pause = isolate.pause(), again = Capability();
+  isolate
+    ..pause(again)
+    ..pause(again);
+  await ping(1);
+  final before = count;
+  isolate.resume(pause);
+  await Future<void>.delayed(const Duration(milliseconds: 20));
+  check(count == before, 'each pause has to end');
+  Isolate(isolate.controlPort)
+    ..kill()
+    ..pause();
+  check(await ping(2) == 2, 'only who has the capability can end it');
+  isolate
+    ..resume(again)
+    ..kill();
+  check(await exit.first == null, 'killed');
+  port.close();
+  await answers.cancel();
+}
+
+void fails(SendPort port) {
+  scheduleMicrotask(() => throw StateError('first'));
+  Timer.run(() => throw StateError('second'));
+  Timer(const Duration(milliseconds: 5), () => port.send('went on'));
+}
+
+Future<void> errors() async {
+  for (final isFatal in [true, false]) {
+    final port = ReceivePort();
+    final isolate = await Isolate.spawn(
+      fails,
+      port.sendPort,
+      paused: true,
+      errorsAreFatal: isFatal,
+      onExit: port.sendPort,
+    );
+    final heard = <String>[];
+    final errors = isolate.errors.listen(
+      null,
+      onError: (Object e) => heard.add('$e'),
+    );
+    isolate.resume(isolate.pauseCapability!);
+    final said = await until(port, (message) => message == null);
+    await errors.cancel();
+    check(
+      '$heard $said' ==
+          (isFatal
+              ? '[Bad state: first] [null]'
+              : '[Bad state: first, Bad state: second] [went on, null]'),
+      'errors: $heard $said',
+    );
+  }
+}
+
+void leaves(SendPort port) {
+  try {
+    Isolate.exit(port, 'result');
+  } finally {
+    port.send('finally');
+  }
+}
+
+// Emulated x64 loses the signal if a frame saves two registers where the stack
+// ends.
+int deep(int n) => deep(n + 1) * 3 ^ 5;
+
+Future<void> results() async {
+  final port = ReceivePort();
+  await Isolate.spawn(leaves, port.sendPort, onExit: port.sendPort);
+  final said = await until(port, (message) => message == null);
+  check('$said' == '[result, null]', 'no code runs after exit: $said');
+
+  final base = 20;
+  check(await Isolate.run(() => base + 1) == 21, 'a captured variable');
+  check((await Isolate.run(() async => [base])).single == 20, 'a future');
+  Future<Object> failure(FutureOr<void> Function() action) async {
+    try {
+      await Isolate.run(action);
+    } catch (error) {
+      return error;
+    }
+    throw StateError('Nothing was thrown.');
+  }
+
+  check(await failure(() => throw FormatException('x')) is FormatException, '');
+  check(await failure(() => Isolate.exit()) is RemoteError, 'without a result');
+  final lost = await failure(() {
+    Future<void>.error('lost');
+    return Completer<void>().future;
+  });
+  check('$lost' == 'lost' && lost is RemoteError, 'an error nobody handles');
+  check(await failure(() => port.close()) is ArgumentError, 'a port captured');
+  // An exhausted stack ends only its isolate.
+  check(await failure(() => deep(1)) is RemoteError, 'an exhausted stack');
+}
+
+int work(int seed) {
+  var texts = <String>[];
+  for (var i = 0; i < 20000; i++) {
+    if (i % 100 == 0) texts = [];
+    texts.add('$seed $i');
+  }
+  return texts.length + seed;
+}
+
+/// Heaps are collected at the same time.
+Future<void> many() async {
+  for (var round = 0; round < 5; round++) {
+    final results = await Future.wait([
+      for (var i = 0; i < 20; i++) Isolate.run(() => work(i)),
+    ]);
+    check(
+      '$results' == '${[for (var i = 0; i < 20; i++) 100 + i]}',
+      'results: $results',
+    );
+  }
+}
+
+Future<void> main() async {
+  await memory();
+  await ends();
+  await controls();
+  await errors();
+  await results();
+  await many();
+  check(await Isolate.run(() => Isolate.current.debugName) == null, 'no name');
+  // The program ends with this isolate, whatever others do.
+  await Isolate.spawn(counts, (ReceivePort()..close()).sendPort);
+}

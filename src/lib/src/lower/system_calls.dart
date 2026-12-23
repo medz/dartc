@@ -12,9 +12,10 @@ const _formatSymbol = '.format', _format = '%.*g\x00';
 
 /// What systems do in different ways.
 sealed class SystemCalls(final Target target, final LirModule output) {
-  factory of(Target target, LirModule output) => switch (target.system) {
-    .macos => MacosCalls(target, output),
+  factory of(Target target, LirModule output) => switch (target.kernel) {
+    .darwin => MacosCalls(target, output),
     .linux => LinuxCalls(target, output),
+    .windows => throw UnsupportedError(target.label),
   };
 
   bool _usesFormat = false;

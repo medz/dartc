@@ -64,11 +64,7 @@ final class VmPrograms._(final File _config, final AnalysisSession _session) {
     final text = rewriteUnit(unit, uriOf: _uriOf, program: true);
     final copy = File('${_directory.path}/${file.split('/').last}')
       ..writeAsStringSync("import '$_package/core/core.dart';\n$text");
-    return Process.run(Platform.resolvedExecutable, [
-      '--enable-asserts',
-      '--packages=${_config.path}',
-      copy.path,
-    ]);
+    return runOnVm(_config, copy.path);
   }
 
   void dispose() => _directory.deleteSync(recursive: true);

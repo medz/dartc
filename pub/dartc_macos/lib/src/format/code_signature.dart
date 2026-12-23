@@ -4,22 +4,22 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import 'package:dartc_object/bytes.dart';
-
-import 'layout.dart';
+import 'package:dartc_object/dartc_object.dart' show MachoMachine;
 
 const _hashBytes = 32;
 const _superBlobBytes = 20, _directoryBytes = 88;
 
-int _pages(int length) => pageAlign(length) >> pageBits;
+int _pages(int length, MachoMachine machine) =>
+    machine.pageAlign(length) >> machine.pageBits;
 
 int _identifierBytes(String identifier) => utf8.encode(identifier).length + 1;
 
 /// The size of the signature of [length] file bytes.
-int codeSignatureSize(int length, String identifier) =>
+int codeSignatureSize(int length, String identifier, MachoMachine machine) =>
     _superBlobBytes +
     _directoryBytes +
     _identifierBytes(identifier) +
-    _pages(length) * _hashBytes;
+    _pages(length, machine) * _hashBytes;
 
 /// Hash pages as they pass through, then emit the ad-hoc signature.
 ///
@@ -28,10 +28,12 @@ int codeSignatureSize(int length, String identifier) =>
 Iterable<Uint8List> signedSections(
   ByteImage file, {
   required String identifier,
+  required MachoMachine machine,
   required int textBytes,
   required bool isMain,
 }) sync* {
-  final size = codeSignatureSize(file.length, identifier);
+  final MachoMachine(:pageBits, :pageBytes) = machine;
+  final size = codeSignatureSize(file.length, identifier, machine);
   final hashes = _directoryBytes + _identifierBytes(identifier);
   final out = ByteWriter(.big)
     // A container with one entry, the code directory.
@@ -48,7 +50,7 @@ Iterable<Uint8List> signedSections(
     ..u32(hashes)
     ..u32(_directoryBytes) // Identifier offset.
     ..u32(0) // Special slots.
-    ..u32(_pages(file.length))
+    ..u32(_pages(file.length, machine))
     ..u32(file.length)
     ..u8(_hashBytes)
     ..u8(2) // SHA-256.

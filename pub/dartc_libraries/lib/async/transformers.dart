@@ -45,7 +45,8 @@ abstract class const StreamTransformerBase<S, T>()
 }
 
 final class _BindTransformer<S, T>(final Stream<T> Function(Stream<S>) _bind)
-    extends StreamTransformerBase<S, T> {
+    extends StreamTransformerBase<S, T>
+    implements StreamTransformer<S, T> {
   @override
   Stream<T> bind(Stream<S> stream) => _bind(stream);
 }
@@ -53,7 +54,7 @@ final class _BindTransformer<S, T>(final Stream<T> Function(Stream<S>) _bind)
 final class const _ListenTransformer<S, T>(
   final StreamSubscription<T> Function(Stream<S> stream, bool cancelOnError)
   _onListen,
-) extends StreamTransformerBase<S, T> {
+) extends StreamTransformerBase<S, T> implements StreamTransformer<S, T> {
   @override
   Stream<T> bind(Stream<S> stream) => _ListenStream(stream, _onListen);
 }

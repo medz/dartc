@@ -3,6 +3,7 @@
 /// `src/`, which only this file names.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -113,31 +114,54 @@ final class Co19Compiler() {
   }
 }
 
-/// The path of a temporary executable holding [bytes].
+/// The path of a temporary executable holding [bytes]. co19 looks for a dot in
+/// the name of its script.
 String _written(Uint8List bytes) {
   final directory = Directory.systemTemp.createTempSync('dartc-test-');
   addTearDown(() => directory.deleteSync(recursive: true));
-  final executable = '${directory.path}/program';
+  final executable = '${directory.path}/program.exe';
   writeProgram(bytes, executable);
   return executable;
 }
 
-/// Builds and runs the program at [path], which passes by exiting normally
-/// with [output], when given, or skips the test with the reason `pub/`
-/// cannot build it yet.
-Future<void> buildAndRun(
+/// Builds the program at [path] by the ordinary command and with `--only-ssa`.
+/// `pub/` must build it both times, and both give the program returned.
+Future<String> buildByCommand(
   String path, {
-  String? output,
-  CompileOptions? options,
+  List<String> flags = const [],
 }) async {
-  final executable = await unlessUnsupported(build(path, options: options));
-  if (executable != null) await expectRuns(executable, output: output);
+  final directory = Directory.systemTemp.createTempSync('dartc-test-');
+  addTearDown(() => directory.deleteSync(recursive: true));
+  final executable = '${directory.path}/program.exe';
+  final programs = <Uint8List>[];
+  for (final strict in [false, true]) {
+    final result = await command([
+      path,
+      ...flags,
+      if (strict) '--only-ssa',
+      '--report-backend',
+      '-o',
+      executable,
+    ]);
+    expect(result, (
+      code: 0,
+      output: 'backend=ssa target=${target.label.replaceAll('_', '-')}\n',
+      errors: '',
+    ));
+    programs.add(File(executable).readAsBytesSync());
+  }
+  expect(programs.last, programs.first);
+  return executable;
 }
 
 /// Runs [executable], which passes by exiting normally with [output], when
 /// given.
-Future<void> expectRuns(String executable, {String? output}) async {
-  final result = await runTestProgram(executable);
+Future<void> expectRuns(
+  String executable, {
+  String? output,
+  Map<String, String>? environment,
+}) async {
+  final result = await runTestProgram(executable, environment: environment);
   if (result == null) return;
   expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
   if (output != null) expect(result.stdout, output);
@@ -194,10 +218,12 @@ Future<({int exitCode, String stdout, String stderr})?> runTestProgram(
   await process.stdin.close();
   final (code, out, err) = await (
     process.exitCode,
-    process.stdout.transform(systemEncoding.decoder).join(),
-    process.stderr.transform(systemEncoding.decoder).join(),
+    process.stdout.transform(utf8.decoder).join(),
+    process.stderr.transform(utf8.decoder).join(),
   ).wait;
-  return stopped ? null : (exitCode: code, stdout: out, stderr: err);
+  // `print` ends a line as the system does.
+  final printed = Platform.isWindows ? out.replaceAll('\r\n', '\n') : out;
+  return stopped ? null : (exitCode: code, stdout: printed, stderr: err);
 }
 
 /// What [build] gives, or null after skipping the test with the reason

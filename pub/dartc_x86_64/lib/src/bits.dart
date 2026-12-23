@@ -82,14 +82,29 @@ extension on _Emitter {
   void _dataAddress(int d, ValueId id, String symbol) {
     final at = isolated[symbol];
     if (at == 0 || relative.containsKey(id)) return;
-    a.lea(d, at == null ? Memory.relative(symbol) : Memory(15, offset: at));
+    a.lea(
+      d,
+      at == null ? Memory.relative(symbol) : Memory(_isolate, offset: at),
+    );
   }
 
   X64Condition _condition(ValueId id) {
     if (alloc.comparisons[id] case final op?) return _compare(op);
-    final r = _read(id, _tmp);
-    a.test(r, r);
+    if (_zero != (id, a.offset)) {
+      final r = _read(id, _tmp);
+      a.test(r, r, narrow: _narrow.contains(id));
+    }
     return .notEqual;
+  }
+
+  void _testMask(int input, int mask) {
+    if (mask >= 0 && mask <= 255) {
+      a.testByteImmediate(input, mask);
+    } else {
+      // The 64-bit form sign extends its 32-bit immediate.
+      a._reg(0xf7, 0, input, wide: mask < 0);
+      a._int32(mask);
+    }
   }
 
   /// Folds the field read at [j] into its only use, an addition or a
@@ -155,37 +170,32 @@ extension on _Emitter {
     final (id, op) = ops[i];
     final next = ops[i + 1];
     if (op is SubProductI64) return _indexed(id, op, next);
-    if (alloc.byteAddress(ops[i], next) case (final base, final index)) {
-      return Memory(base, index: index);
-    }
-    return null;
+    return switch (alloc.indexedAccess(ops[i], next)) {
+      (:final base, :final index, bytes: _, :final offset) => Memory(
+        base,
+        index: index,
+        offset: offset,
+      ),
+      null => null,
+    };
   }
 
   Memory? _indexed(ValueId id, SubProductI64 op, (ValueId, WordOp) next) {
     final (out, access) = next;
-    final (address, width, offset) = switch (access) {
-      LoadWord(:final address, :final width, :final offset) => (
-        address,
-        width,
-        offset,
-      ),
-      LoadReference(:final address, :final offset) => (
-        address,
-        AccessWidth.word,
-        offset,
-      ),
+    final (address, offset) = switch (access) {
+      LoadWord(:final address, :final offset) ||
+      LoadReference(:final address, :final offset) => (address, offset),
       // A spilled index and the stored value would share one scratch register.
-      StoreWord(:final address, width: .word, :final offset)
+      StoreWord(:final address, :final offset)
           when alloc.locations[op.left]?.isRegister ?? false =>
-        (address, AccessWidth.word, offset),
-      _ => (null, null, 0),
+        (address, offset),
+      _ => (null, 0),
     };
     if (address == id && alloc.uses(id) == 1) {
       final store = access is StoreWord;
       if (!store && alloc.uses(out) == 0) return null;
       final factor = alloc.constants[op.right];
       if (store && factor != null && factor > 0) return null;
-      if (width != .word && (width != .half || factor != -2)) return null;
       final shift = _shift(factor?.abs());
       if (shift == null || shift > 3) return null;
       final place = store ? null : alloc.locations[out]!;
@@ -225,7 +235,7 @@ extension on _Emitter {
       return null;
     }
     final op = alloc.comparisons[condition];
-    if (op == null || op.left != id && op.right != id) return null;
+    if (op is! CompareI64 || op.left != id && op.right != id) return null;
     final reverse = op.left == id;
     final other = reverse ? op.right : op.left;
     if (alloc.constants.containsKey(other)) return null;
@@ -310,7 +320,7 @@ extension on _Emitter {
                 op is AndI64 ||
                 op is AddI64 ||
                 op is StackSpace ||
-                op is CompareI64 && alloc.needed(id, op)) &&
+                op is Comparison && alloc.needed(id, op)) &&
             alloc.uses(id) == 1) {
       var j = i + 1;
       while (j < ops.length && !alloc.needed(ops[j].$1, ops[j].$2)) {
@@ -370,7 +380,7 @@ extension on _Emitter {
     final place = alloc.locations[result];
     if (place == null) return false;
     final d = place.isRegister ? place.register : _tmp;
-    if (op is CompareI64 && alloc.negates(id, use)) {
+    if (op is Comparison && alloc.negates(id, use)) {
       _boolean(d, _compare(op).inverse);
     } else if (op is MulI64 && use is AddI64 && use.left == id) {
       final factor = _immediate(op.right);
@@ -406,26 +416,16 @@ extension on _Emitter {
         return false;
       }
       final input = _read(op.left, _tmp);
-      void testMask() {
-        if (mask >= 0 && mask <= 255) {
-          a.testByteImmediate(input, mask);
-        } else {
-          // The 64-bit form sign extends its 32-bit immediate.
-          a._reg(0xf7, 0, input, wide: mask < 0);
-          a._int32(mask);
-        }
-      }
-
       // Zeroing the result before TEST preserves its flags for CMOV.
       // Both the tested word and the alternative must still be readable.
       if (_immediate(use.ifTrue) == 0 &&
           d != input &&
           alloc.locations[use.ifFalse] != Location.inRegister(d)) {
         a._reg(0x31, d, d, wide: false);
-        testMask();
+        _testMask(input, mask);
         a.moveIf(.notEqual, d, _read(use.ifFalse, _other));
       } else {
-        testMask();
+        _testMask(input, mask);
         _select(d, use.ifTrue, use.ifFalse, .equal);
       }
     } else {
@@ -468,6 +468,24 @@ extension on _Emitter {
     return true;
   }
 
+  /// How the branch at [end] tests what [ops] has at [i], if nothing else
+  /// reads that and only constants and comparisons come between.
+  X64Condition? _branchOn(Transfer end, List<(ValueId, WordOp)> ops, int i) {
+    final (id, op) = ops[i];
+    if (end is! Branch ||
+        alloc.uses(id) != 1 ||
+        ops.skip(i + 1).any((d) => alloc.needed(d.$1, d.$2))) {
+      return null;
+    }
+    if (end.condition == id) return _branchOnArithmetic(op);
+    return switch (alloc.comparisons[end.condition]) {
+      EqualI64(:final left, :final right)
+          when left == id && _immediate(right) == 0 =>
+        _branchOnArithmetic(op)?.inverse,
+      _ => null,
+    };
+  }
+
   // The zero test of a difference can branch directly on CMP.
   X64Condition? _branchOnArithmetic(WordOp op) {
     if (op is ReleaseLock32) {
@@ -479,6 +497,21 @@ extension on _Emitter {
       return .notEqual;
     }
     if (op is SubI64) return _compare(EqualI64(op.left, op.right)).inverse;
+    if (op case AndI64(:final left, :final right)) {
+      final input = _read(left, _tmp);
+      if (_immediate(right) case final mask?) {
+        _testMask(input, mask);
+      } else if (_shift(alloc.constants[right]) case final bit?) {
+        // BT puts the bit in the carry.
+        a
+          .._reg(0x0fba, 4, input)
+          .._byte(bit);
+        return .below;
+      } else {
+        a.test(input, _read(right, _other));
+      }
+      return .notEqual;
+    }
     if (op is AddI64) {
       final offset = _immediate(op.right);
       if (offset != null && X64Assembler.isImmediate(-offset)) {
@@ -535,7 +568,7 @@ extension on _Emitter {
       j++;
     }
     if (j - i < 2) return i;
-    const zero = _floatTemp - _xmm;
+    final zero = _floatTemp - _xmm;
     final base = _read(first.address, _tmp);
     final offset = alloc.offsetOf(first.address, first.offset);
     Memory at(int k) => Memory(base, offset: offset + 8 * (k - i));

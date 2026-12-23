@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import 'support/c.dart';
 import 'support/compile.dart';
 
 void main() {
@@ -13,28 +14,25 @@ void main() {
     final dir = Directory.systemTemp.createTempSync('dartc-callbacks-');
     work = dir.path;
     addTearDown(() => dir.deleteSync(recursive: true));
-    final cc = await Process.run('cc', [
-      '-Wall',
-      '-Werror',
-      '-pthread',
-      '-fPIC',
-      if (Platform.isMacOS) '-dynamiclib' else '-shared',
-      'test/callbacks/host.c',
-      '-o',
-      '$work/host',
-    ]);
-    expect(cc.exitCode, 0, reason: cc.stderr);
+    for (final name in ['host', 'api']) {
+      // The loader of Windows completes a name without an extension.
+      final library = Platform.isWindows ? '$name.dll' : name;
+      await compileSharedC('test/callbacks/$name.c', '$work/$library');
+    }
   });
-  for (final (name, expected, bodies) in [
-    ('local', '4193\n-1\n256\n', {'respond.native0', 'main.captured.native1'}),
-    ('listener', '0\n1\n13\n42\n', {'onOwner', 'main.listener.native0'}),
-    ('batch', '0\n8192\n8193\n', {'main.listener.native0'}),
-    (
+  for (final (name, bodies) in [
+    ('local', {'respond'}),
+    ('listener', {'onOwner'}),
+    for (final name in [
+      'batch',
+      'isolates',
       'sequence',
-      '1\n63\n',
-      {'main.start.native0', 'main.first.native1', 'main.second.native2'},
-    ),
-    ('resources', '1\nreleased 2048\n', {'exercise'}),
+      'ports',
+      'handles',
+      'values',
+    ])
+      (name, <String>{}),
+    ('resources', {'exercise'}),
   ]) {
     test('native $name through SSA', () async {
       final file = File('test/callbacks/$name.dart').absolute;
@@ -50,7 +48,7 @@ void main() {
       );
       expect(await runTestProgram(exe, workingDirectory: work), (
         exitCode: 0,
-        stdout: expected,
+        stdout: File('test/callbacks/$name.out').readAsStringSync(),
         stderr: '',
       ));
       if (name == 'local') {
@@ -61,9 +59,37 @@ void main() {
             workingDirectory: work,
             environment: {if (block) 'BLOCK_SIGABRT': '1'},
           );
-          expect(wrong?.exitCode, 73, reason: wrong?.stderr);
+          // Windows has no signal for an abort, but a code.
+          final code = Platform.isWindows ? 3 : 73;
+          expect(wrong?.exitCode, code, reason: wrong?.stderr);
         }
       }
     });
   }
+
+  // Its function may run while the program runs, and then sees only fields
+  // that every isolate shares. The program has none.
+  test('a callback for any thread is refused', () async {
+    final file = File('$work/group.dart')
+      ..writeAsStringSync('''
+import 'dart:ffi';
+int twice(int n) => 2 * n;
+void main() {
+  NativeCallable<Int64 Function(Int64)>.isolateGroupBound(
+    twice,
+    exceptionalReturn: 0,
+  ).close();
+}
+''');
+    await expectLater(
+      build(file.path),
+      throwsA(
+        isA<CompileFailure>().having(
+          (e) => '$e',
+          'where',
+          contains('group.dart:4:3: Not supported yet'),
+        ),
+      ),
+    );
+  });
 }

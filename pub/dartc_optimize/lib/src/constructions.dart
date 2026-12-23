@@ -77,7 +77,7 @@ MirFunction constructInLoops(MirFunction body) {
 })?
 _constructedCalls(MirFunction body) {
   final signature = body.signature;
-  if (signature.carriesRecords ||
+  if (signature.returnsLanes ||
       !signature.returnsReference ||
       _makesFrameStorage(body)) {
     return null;
@@ -110,7 +110,7 @@ _constructedCalls(MirFunction body) {
     final rest = definitions.sublist(at + 1);
     if (rest.isEmpty || uses[call] != 1) return null;
     final (made, makeOp) = rest.first;
-    if (makeOp case NewInstance(storage: .heap)) {
+    if (makeOp case NewInstance(storage: != InstanceStorage.frame)) {
     } else {
       return null;
     }
@@ -158,7 +158,7 @@ MirFunction? _countedConstruction(MirFunction body) {
   final entry = body.blocks.first;
   final signature = body.signature;
   if (entry.parameters.length != 1 ||
-      signature.carriesRecords ||
+      signature.returnsLanes ||
       !signature.returnsReference ||
       signature.references.isNotEmpty ||
       signature.doubles.isNotEmpty) {
@@ -229,7 +229,11 @@ NewChain? _chainStep(
               target == body.declaration &&
               argument == smaller:
         tail = id;
-      case NewInstance(:final classTag?, :final fields, storage: .heap)
+      case NewInstance(
+            :final classTag?,
+            :final fields,
+            storage: != InstanceStorage.frame,
+          )
           when id == made:
         tag = classTag;
         words = List.filled(fields, 0);
@@ -318,7 +322,7 @@ MirFunction _terminalCalls(
 bool _initializer(MirOp op) => switch (op) {
   NullLiteral() ||
   IntLiteral() ||
-  NewInstance(storage: .heap) ||
+  NewInstance(storage: != InstanceStorage.frame) ||
   WriteField() => true,
   _ => false,
 };

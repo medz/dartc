@@ -1,76 +1,5 @@
 part of '../dartc_driver.dart';
 
-extension _ProcessImports on _Codegen {
-  /// A process handle has an identity and an open bit even when every
-  /// requested address belongs to this command. Keep the cells, reads,
-  /// writes and closed-handle errors. Only the loader calls disappear.
-  ///
-  /// A single named open or arbitrary symbol keeps the entire command in
-  /// the host's namespace, including both sides of any allocation pair.
-  void _bindProcess(Map<Declaration, MirFunction> bodies) {
-    final edits = <Declaration, Map<ValueId, MirOp>>{};
-    for (final body in bodies.values) {
-      late final definitions = body.indexDefinitions();
-      for (final block in body.blocks) {
-        for (final (id, op) in block.definitions) {
-          if (op is! StaticCall) continue;
-          final MirOp replacement;
-          switch (op.target) {
-            case openLibrary:
-              final path = definitions[op.arguments.first];
-              if (path is! IntLiteral || path.value != 0) return;
-              replacement = IntLiteral(1);
-            case findSymbol:
-              final name = definitions[op.arguments.last];
-              if (name case ForeignName(service: final service?)) {
-                replacement = FunctionReference(service);
-              } else {
-                return;
-              }
-            case closeLibrary:
-              replacement = IntLiteral(0);
-            default:
-              continue;
-          }
-          (edits[body.declaration] ??= {})[id] = replacement;
-        }
-      }
-    }
-    edits.forEach((id, values) {
-      final original = bodies[id]!;
-      // The native declaration was checked at lookup. Both signatures
-      // take one integer register and return a pointer or void. Keep the
-      // handle checks where they were, even for an unused function.
-      MirOp bind(ValueId v, MirOp op) {
-        if (op is ForeignCall) {
-          final callee = values[op.address];
-          if (callee is FunctionReference) {
-            return StaticCall(callee.target, op.arguments);
-          }
-        }
-        return values[v] ?? op;
-      }
-
-      final body = original.withBlocks([
-        for (final b in original.blocks)
-          BasicBlock(
-            b.id,
-            b.parameters,
-            [
-              // Only the eliminated loader calls consumed the C strings.
-              for (final (v, op) in b.definitions)
-                if (op is! ForeignName) (v, bind(v, op)),
-            ],
-            b.end,
-            cold: b.cold,
-          ),
-      ]);
-      _verifyMir(body, .bindingAnalysis, structured: true);
-      bodies[id] = body;
-    });
-  }
-}
-
 extension on ObjectPlan {
   /// A native call can re-enter through a pointer C already holds. Publish a
   /// stack map before each such call and restore the link on return. The
@@ -78,28 +7,43 @@ extension on ObjectPlan {
   void _nativeExits(Map<Declaration, MirFunction> bodies) {
     bodies.updateAll((id, body) {
       bool calls(BasicBlock<MirOp> b) =>
-          b.definitions.any((d) => d.$2 is ForeignCall);
+          b.definitions.any((d) => _callsBack(d.$2));
       if (!body.blocks.any(calls)) return body;
       var next = body.valueLimit;
       // Successive exits from one activation never overlap. A nested entry
       // gets its own frame and record.
       final record = ValueId(next++);
+      final leaves = _mir.servesHandles;
+      final words = leaves ? noted + _preservedBank(_code.target).words + 3 : 3;
       BasicBlock<MirOp> wrap(BasicBlock<MirOp> b) {
         final first = b == body.blocks.first;
         if (!first && !calls(b)) return b;
-        final defs = <(ValueId, MirOp)>[if (first) (record, NewCells(3))];
+        final defs = <(ValueId, MirOp)>[if (first) (record, NewCells(words))];
         for (final d in b.definitions) {
-          if (d.$2 is ForeignCall) {
+          if (_callsBack(d.$2)) {
             final previous = ValueId(next++);
-            defs
-              ..add((previous, StaticCall(suspendNative, [record])))
-              ..add(d)
-              ..add((ValueId(next++), StaticCall(resumeNative, [previous])));
+            defs.add((previous, StaticCall(suspendNative, [record])));
+            if (leaves) {
+              final call = d.$2 as ForeignCall, through = ValueId(next++);
+              defs
+                ..add((
+                  ValueId(next++),
+                  WriteCell(record, noted - 1, call.address),
+                ))
+                ..add((through, FunctionReference(enterC)))
+                ..add((
+                  d.$1,
+                  ForeignCall(through, call.prototype, call.arguments),
+                ));
+            } else {
+              defs.add(d);
+            }
+            defs..add((ValueId(next++), StaticCall(resumeNative, [previous])));
           } else {
             defs.add(d);
           }
         }
-        return BasicBlock(b.id, b.parameters, defs, b.end, cold: b.cold);
+        return b.changed(definitions: defs);
       }
 
       final wrapped = body.withBlocks(body.blocks.map(wrap));
@@ -108,6 +52,9 @@ extension on ObjectPlan {
     });
   }
 }
+
+/// Whether [op] can run a function of the program before it returns.
+bool _callsBack(MirOp op) => op is ForeignCall && !op.prototype.leaf;
 
 /// Resolve target-dependent facts while the analyzer session is alive.
 /// MIR keeps only offsets, widths and the value convention at each call.
@@ -118,9 +65,11 @@ final class _ForeignTypes(Target target, final _Assets assets)
 
   @override
   // RTLD_NOW | RTLD_LOCAL is a loader setting of the destination OS.
-  int get localBinding => switch (types.target.system) {
-    .macos => 0x02 | 0x04,
+  int get localBinding => switch (types.target.kernel) {
+    .darwin => 0x02 | 0x04,
     .linux => 0x02,
+    // LoadLibrary has no such setting.
+    .windows => 0,
   };
 
   @override
@@ -138,58 +87,81 @@ final class _ForeignTypes(Target target, final _Assets assets)
   Declaration codeAsset(String? id) => assets.request(id);
 
   @override
-  ({Declaration resolver, String slot, ForeignPrototype prototype})? binding(
-    ExecutableElement target,
-    AstNode at,
-  ) {
+  ({Declaration resolver, String slot})? symbol(Element target, AstNode at) {
     final note = nativeAnnotation(target);
     if (note == null) return null;
     checkName(note.symbol, at);
     checkName(note.asset, at);
-    final type = nativeTypeOf(target);
-    if (type is! FunctionType) return null;
-    final prototype = lookup(type, target.type);
-    if (prototype == null) return null;
     final resolver = assets.request(note.asset, symbol: note.symbol);
-    return (resolver: resolver, slot: _slot(resolver), prototype: prototype);
+    return (resolver: resolver, slot: _slot(resolver));
   }
+
+  @override
+  Declaration? imported(Element target) {
+    if (types.target.kernel != .windows) return null;
+    final note = nativeAnnotation(target);
+    if (note == null || !note.asset.startsWith('dart:')) return null;
+    final function = (library: windowsLibrary, name: note.symbol);
+    assets.signatures?[function] =
+        (target as ExecutableElement).formalParameters.length;
+    return function;
+  }
+
+  @override
+  ForeignPrototype? prototype(ExecutableElement target) =>
+      switch (nativeTypeOf(target)) {
+        final FunctionType type => _lookup(
+          type,
+          target.type,
+          isLeaf: nativeAnnotation(target)!.isLeaf,
+        ),
+        _ => null,
+      };
 
   @override
   ForeignStorage? storage(DartType type) {
     final native = types.of(type);
-    return native == null ||
-            native is NativeVoid ||
-            native is NativeArray ||
-            native is NativeHandle ||
-            native.size == 0
-        ? null
-        : _storage(native);
+    return native == null || native.size == 0 ? null : _storage(native);
   }
 
   @override
-  (int, ForeignStorage)? field(FieldElement field) {
-    final owner = field.enclosingElement;
-    if (owner is! InterfaceElement || !NativeTypes.isCompound(owner)) {
-      return null;
-    }
-    final f = types.field(owner, field);
-    if (f == null || f.type is NativeArray || f.type is NativeHandle) {
-      return null;
-    }
-    return (f.offset, _storage(f.type));
+  ForeignField? field(FieldElement field) {
+    final owner = field.enclosingElement as InterfaceElement;
+    return _field(types.field(owner, field));
   }
+
+  @override
+  ForeignField? variable(PropertyInducingElement variable) =>
+      _field(types.variable(variable));
+
+  ForeignField? _field(NativeField? field) => switch (field) {
+    null => null,
+    (:final offset, :final type, :final dimensions, element: _) => (
+      offset: offset,
+      bytes: type.size,
+      storage: _storage(type),
+      dimensions: dimensions,
+    ),
+  };
 
   @override
   ForeignPrototype? lookup(
     FunctionType native,
     FunctionType dart, {
     bool callback = false,
+  }) => _lookup(native, dart, callback: callback);
+
+  ForeignPrototype? _lookup(
+    FunctionType native,
+    FunctionType dart, {
+    bool callback = false,
+    bool isLeaf = false,
   }) {
     final signature = lookupSignature(types, native, dart, callback: callback);
-    return signature == null ? null : classify(signature);
+    return signature == null ? null : classify(signature, isLeaf: isLeaf);
   }
 
-  ForeignPrototype? classify(NativeSignature signature) {
+  ForeignPrototype? classify(NativeSignature signature, {bool isLeaf = false}) {
     final call = abi.classify(signature);
     if (call == null) return null;
     ForeignValue value(Placement p) => ForeignValue(
@@ -203,6 +175,8 @@ final class _ForeignTypes(Target target, final _Assets assets)
       call.arguments.map(value).toList(),
       value(call.result),
       call.stackBytes,
+      variadic: signature.fixedCount != null,
+      leaf: isLeaf,
     );
   }
 
@@ -211,6 +185,7 @@ final class _ForeignTypes(Target target, final _Assets assets)
     NativeInteger() || NativeBoolean() => .unsigned,
     NativeFloating() => .floating,
     NativeCompound() => .aggregate,
+    NativeHandle() => .handle,
     NativePointer() => .pointer,
     NativeArray() || NativeVoid() => .none,
   }, t.size);

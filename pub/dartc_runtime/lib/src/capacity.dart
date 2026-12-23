@@ -14,10 +14,10 @@ const _capacity = (library: 'dartc:runtime', name: 'capacity');
   WordBuilder f,
   WordBlock own,
   ValueId pool,
-  bool linux,
+  Host host,
 ) {
   final sample = f.block(), choose = f.block(1);
-  final now = _now(own, linux);
+  final now = _now(own, host);
   own.end = Branch(
     own.add(SignedLessI64(now, own.read(pool, _nextSample))),
     choose.edge([own.read(pool, _available)]),
@@ -32,25 +32,30 @@ const _capacity = (library: 'dartc:runtime', name: 'capacity');
 
 /// Estimate extra workers separately from the running caller. Scale the
 /// CPU set by the host's share of runnable work under contention.
-LirFunction _capacityOf(WorkerHost host) {
+LirFunction _capacityOf(Host host) {
   final f = WordBuilder(_capacity);
-  final begin = f.block(), serial = f.block();
-  final zero = begin.number(0);
+  final begin = f.block();
+  ValueId online() => begin.call(_sysconf, [begin.number(58)]);
+  if (host == .windows) {
+    begin.end = Return(online());
+    return f.finish();
+  }
+  final serial = f.block(), zero = begin.number(0);
   serial.end = Return(zero);
   if (host == .linux) {
     final load = _permittedCpus(f, begin, serial);
     return _scaleCapacity(f, load, null, zero, true);
   }
+  final all = online();
   final query = f.block();
-  final online = begin.call(_sysconf, [begin.number(58)]);
   begin.end = Branch(
-    begin.add(SignedLessI64(zero, online)),
+    begin.add(SignedLessI64(zero, all)),
     query.edge(),
     serial.edge(),
   );
   final load = f.block(1);
-  query.end = Jump(load.edge([online]));
-  return _scaleCapacity(f, load, online, zero, false);
+  query.end = Jump(load.edge([all]));
+  return _scaleCapacity(f, load, all, zero, false);
 }
 
 /// The kernel returns the number of bytes it actually initialized. Count
@@ -269,19 +274,20 @@ void _cpuList(
   );
 }
 
-/// Stopwatch measures elapsed time in nanoseconds. CLOCK_MONOTONIC_RAW
+/// Reads a clock in nanoseconds. Elapsed time needs CLOCK_MONOTONIC_RAW, which
 /// is clock 4 on both Darwin and Linux. On Darwin the ordinary monotonic
 /// clock rounds to microseconds, losing short intervals entirely.
-LirFunction sampleClock() {
-  final f = WordBuilder(monotonicTime);
+LirFunction sampleClock(Declaration id, int clock) {
+  final f = WordBuilder(id);
   final entry = f.block();
-  entry.end = Return(_nanoseconds(entry, 4));
+  entry.end = Return(_nanoseconds(entry, clock));
   return f.finish();
 }
 
 /// The time the OS took to schedule a new branch matters sooner than the
 /// load average. Recheck at each split, with no global mutable history.
-ValueId _now(WordBlock block, bool linux) => _nanoseconds(block, linux ? 1 : 6);
+ValueId _now(WordBlock block, Host host) =>
+    _nanoseconds(block, host == .darwin ? 6 : 1);
 
 ValueId _nanoseconds(WordBlock block, int clock) {
   final sample = block.add(StackSpace(16)), zero = block.number(0);

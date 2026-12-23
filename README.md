@@ -212,8 +212,15 @@ Functions exported by name are top-level, synchronous and not generic, and have 
 | Operating system | CPU architecture | Target |
 | --- | --- | --- |
 | macOS | Apple Silicon / ARM64 | `macos-arm64` |
+| macOS | Intel / x86-64 | `macos-x64` |
+| iOS 13 or later, objects and static libraries | ARM64 device | `ios-arm64` |
+| iOS Simulator 14 or later, objects and static libraries | ARM64 | `ios-simulator-arm64` |
+| Android 11 (API 30) or later, libraries | ARM64 (`arm64-v8a`) | `android-arm64` |
+| Android 11 (API 30) or later, libraries | x86-64 (`x86_64`) | `android-x64` |
 | Linux, glibc 2.34 or later | ARM64 | `linux-arm64` |
 | Linux, glibc 2.34 or later | x86-64 | `linux-x64` |
+| Windows 11 or later | ARM64 | `windows-arm64` |
+| Windows 11, Windows Server 2022 or later | x86-64 | `windows-x64` |
 
 The CLI targets the host unless you pass `--target`. For example, to
 compile a shared library for Linux ARM64, run
@@ -223,6 +230,10 @@ dartc math.dart --kind shared \
   --target linux-arm64 -o build/libmath.so
 ```
 
+For `macos-x64`, Windows, iOS and Android, dartc refuses a program that [SSA](ARCHITECTURE.md#native-acceptance) cannot build completely. There is no release of dartc itself for Intel Macs or Windows yet.
+
+An app links the libraries for iOS and Android with its usual build, which also signs them. A library cannot yet give C a callback of its own, so dartc refuses one for iOS that looks up the name of a host, and one for either system that opens a secure connection with `dart:io`. Calls of the app through function pointers work, and may call exports back.
+
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
 
 In the Dart API, pass `CompileOptions(target: hostTarget!)` to
@@ -230,9 +241,9 @@ In the Dart API, pass `CompileOptions(target: hostTarget!)` to
 or the `target` argument currently selects `Target.macosArm64`, including
 on Linux. [Target options](pub/dartc/lib/src/api/options.dart)
 
-On all three targets, dartc uses SSA by default for each executable, object,
-static library or shared library that it supports completely. The existing
-compiler builds every other one, also completely. Use `--report-backend` to
+dartc uses SSA by default for each executable, object, static library or
+shared library that it supports completely. The existing compiler builds
+every other one, also completely, on the targets that it supports. Use `--report-backend` to
 see which compiler built the output. To refuse a program that SSA cannot
 build, combine it with `--only-ssa`. [Backend checks](ARCHITECTURE.md#native-acceptance)
 
@@ -280,8 +291,23 @@ dartc <source.dart> -o <output> [options]
 | `--report-backend` | Report the output's target, backend (`ssa` or `legacy`) and the reason for a fallback. |
 | `--asset <id>=<supply>` | Supply a dynamic library file, `system:<name>` for a library the system loads by name, or `process` for symbols in the running process. Repeat once per ID. A duplicate ID is an error. |
 | `--no-hooks` | Run no build hooks. By default dartc compiles and runs the `hook/build.dart` of every package the program depends on, as `dart run` does, with no Dart SDK, and places the code assets they supply; `--asset` wins for the same ID. |
-| `--report-assets` | Report the build hooks that ran or were reused, and each code asset ID the executable references and where it is found. |
+| `--report-assets` | Report the build hooks that ran or were reused with the backend that built each, and each code asset ID the executable references and where it is found. |
 | `--target <target>` | Select an output platform. Defaults to the host. |
+
+### Packages at run time
+
+A program does not know where it was compiled, so it finds no package by
+itself. A tool that needs the files of packages gets their configuration at run
+time:
+
+```sh
+DARTC_PACKAGE_CONFIG=.dart_tool/package_config.json ./tool
+```
+
+`Isolate.packageConfig` is then this file, and `Isolate.resolvePackageUri` finds
+files of the packages that it names. A relative path starts at the current
+directory. The roots of the packages in the file start at the file. Without the
+variable both give `null` for all packages.
 
 ### Code assets
 
@@ -349,7 +375,7 @@ older one. A placement without matching supplies raises
 ### Native parallelism
 
 `--parallel` and `--parallel=auto` let the runtime choose a team on
-macOS ARM64, Linux ARM64 and Linux x64. It starts helpers only when the
+every target. It starts helpers only when the
 compiler proved independence and the program has enough work. Counts
 exclude the caller, which also works. These options configure the generated
 program and its build hooks.
@@ -379,7 +405,30 @@ Explicit Dart isolates and the event loop retain their own semantics.
 [Eligible work and scheduling](ARCHITECTURE.md#native-parallelism) ·
 [Native measurements](bench/parallel.md)
 
-Programs that use TLS load system OpenSSL 3 on Linux and system LibreSSL on macOS. Both support ALPN, honor system trust, application-provided roots and client authorities, and verify the peer hostname. On macOS, LibreSSL 48 supports TLS 1.3 and LibreSSL 46 supports TLS 1.2. System LibreSSL can log TLS 1.2 keys and reports a TLS exception if the connection requests TLS 1.3 key logging.
+Programs that use TLS load the libraries of the system: OpenSSL 3 on Linux,
+Network.framework and Secure Transport on macOS, Schannel on Windows. Before a connection begins, it
+gets the library with the newest version of TLS that has all it asks for. It
+keeps that library and never tries again with less. All honor the roots of the
+system or of the program, check the name of the server and use certificates of
+clients. If no library has what a connection asks for, it fails with a
+`TlsException` that names what is missing.
+
+| | Newest version | Chooses a protocol (ALPN) | Tells the keys |
+| --- | --- | --- | --- |
+| Linux, both sides | TLS 1.3 | yes | yes |
+| Windows, both sides | TLS 1.3 | yes | no |
+| macOS, client | TLS 1.3 | yes | no |
+| macOS, server | TLS 1.2 | no | no |
+
+On Linux an administrator can turn TLS 1.3 off, and programs then have 1.2. On
+macOS no public function serves TLS 1.3 on a connection that a socket accepted,
+chooses a protocol for such a server or tells the keys. A side that ends its
+output while the other still sends tells that on macOS only by closing its half
+of the TCP connection.
+
+On Windows a server or client sends the certificates between its own and the
+root only if the system finds them. So dartc puts these into the store of the
+user for intermediate authorities, where they stay. Nobody trusts them for that.
 
 The exit code is 0 if the output was written, 1 if the program cannot be compiled, and 64 if the command is wrong.
 
@@ -404,7 +453,7 @@ patch after cloning or changing dependencies.
 
 ```sh
 dart pub get
-dart run patchwork apply analyzer
+dart run patchwork apply
 ```
 
 ```sh

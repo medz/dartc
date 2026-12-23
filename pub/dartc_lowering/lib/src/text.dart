@@ -19,12 +19,8 @@ extension on _Lowering {
       _add(StackSpace(decimalBufferBytes)),
     ]),
     StringLength(:final value, :final wideTag) => _stringLength(value, wideTag),
-    StringUnit() => _stringUnit(id, op),
     JoinStrings() => _join(id, op),
     WriteString() => _writeString(id, op),
-    ListLength(:final list) =>
-      argumentVector ? LoadWord(list, .word) : CopyI64(list),
-    ArgumentAt(:final list, :final index) => _argument(list, index),
   };
 
   Null _writeString(ValueId id, WriteString op) {
@@ -70,6 +66,7 @@ extension on _Lowering {
     for (final width in [
       AccessWidth.word,
       AccessWidth.word32,
+      AccessWidth.half,
       AccessWidth.byte,
     ]) {
       while (i + width.bytes <= bytes.length) {
@@ -129,7 +126,7 @@ Map<Declaration, MirFunction> decimalOutputs(Iterable<MirFunction> bodies) {
         if (edge.arguments.any(digits.containsKey)) return const {};
         repeats |= edge.block.index <= b.id.index;
       }
-      blocks.add(BasicBlock(b.id, b.parameters, defs, b.end, cold: b.cold));
+      blocks.add(b.changed(definitions: defs));
     }
     // A loop might execute a writer more often than its conversion.
     if (remaining.isNotEmpty || apart && repeats) return const {};
@@ -153,9 +150,7 @@ Map<Declaration, MirFunction>? decimalProducers(
     final body = inputs[target];
     if (body == null || !seen.add(target)) return null;
     chain.add(body);
-    final next = body.callees
-        .where((d) => d != commandError && d != parseArgument)
-        .singleOrNull;
+    final next = body.callees.where((d) => d != commandError).singleOrNull;
     if (next == null) return null;
     target = next;
   }
@@ -195,22 +190,25 @@ Map<Declaration, MirFunction>? decimalProducers(
 /// Every producer path is forward and the call chain ends at the writer.
 bool _unsignedLines(CallInputs inputs) {
   final sources = inputs._incoming;
-  final pending = <_Input>[], masks = <_Input, IntAnd>{};
+  final pending = <int>[], masks = <int, (int, int)>{};
   for (final body in inputs.bodies) {
+    final own = inputs._values[body.declaration];
     for (final block in body.blocks) {
       for (final (id, op) in block.definitions) {
-        if (op is IntAnd) masks[(body.declaration, id)] = op;
+        if (op case IntAnd(:final left, :final right)) {
+          masks[own + id.index] = (own + left.index, own + right.index);
+        }
         if (op case StaticCall(target: decimalLine, :final arguments)) {
-          pending.add((body.declaration, arguments.single));
+          pending.add(own + arguments.single.index);
         }
       }
     }
   }
-  bool fits(_Input key) => switch (inputs._literals[key]) {
+  bool fits(int key) => switch (inputs._literals[key]) {
     final n? => n >= 0 && n <= 0xffffffff,
     _ => false,
   };
-  final seen = <_Input>{};
+  final seen = <int>{};
   var bounded = false;
   while (pending.isNotEmpty) {
     final key = pending.removeLast();
@@ -220,9 +218,7 @@ bool _unsignedLines(CallInputs inputs) {
       continue;
     }
     final mask = masks[key];
-    if (mask == null
-        ? !fits(key)
-        : !fits((key.$1, mask.left)) && !fits((key.$1, mask.right))) {
+    if (mask == null ? !fits(key) : !fits(mask.$1) && !fits(mask.$2)) {
       return false;
     }
     bounded = true;
@@ -235,7 +231,7 @@ bool _unsignedLines(CallInputs inputs) {
 /// either happens on the first invocation or can never happen.
 MirFunction? _producer(MirFunction f, Map<Declaration, int> projections) {
   final sig = f.signature;
-  if (sig.carriesRecords ||
+  if (sig.returnsLanes ||
       sig.returnsReference ||
       sig.returnsDouble ||
       sig.doubles.isNotEmpty) {
@@ -263,7 +259,7 @@ MirFunction? _producer(MirFunction f, Map<Declaration, int> projections) {
         continue;
       }
       switch (op) {
-        case StaticCall(:final target) when target != parseArgument:
+        case StaticCall(:final target):
           result = id;
           if (target != commandError) {
             if (produced) return null;
@@ -277,11 +273,8 @@ MirFunction? _producer(MirFunction f, Map<Declaration, int> projections) {
             IntLiteral() ||
             NullLiteral() ||
             StringLiteral() ||
-            ListLength() ||
-            ArgumentAt() ||
             NewCells() ||
-            ReadCell() ||
-            StaticCall(target: parseArgument):
+            ReadCell():
           break;
         default:
           return null;
@@ -296,12 +289,9 @@ MirFunction? _producer(MirFunction f, Map<Declaration, int> projections) {
       return null;
     }
     blocks.add(
-      BasicBlock(
-        b.id,
-        b.parameters,
-        defs,
-        result == null ? b.end : Return(result),
-        cold: b.cold,
+      b.changed(
+        definitions: defs,
+        end: result == null ? b.end : Return(result),
       ),
     );
   }

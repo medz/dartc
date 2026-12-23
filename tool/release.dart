@@ -75,10 +75,11 @@ String _sha256(File file) => '${sha256.convert(file.readAsBytesSync())}';
     for (final byte in image.sublist(at, at + 16))
       byte.toRadixString(16).padLeft(2, '0'),
   ].join();
-  if (u32(0) == 0xfeedfacf && u32(4) == 0x100000c) {
+  if (u32(0) == 0xfeedfacf) {
     for (var at = 32, i = 0; i < u32(16); i++, at += u32(at + 4)) {
       if (u32(at) == 0x1b && u32(at + 4) == 24) {
-        return ('macos_arm64', hex(at + 8));
+        final cpu = u32(4) == 0x01000007 ? 'x64' : 'arm64';
+        return ('macos_$cpu', hex(at + 8));
       }
     }
   } else if (u32(0) == 0x464c457f && image[4] == 2 && image[5] == 1) {

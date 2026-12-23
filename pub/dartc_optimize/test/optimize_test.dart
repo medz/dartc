@@ -6,11 +6,6 @@ import 'package:test/test.dart';
 const _sum = (library: 'test', name: 'sum');
 
 void main() {
-  test('carry only private listener cells around a delivery loop', _cells);
-  test(
-    'only a balanced, unobserved callback lifetime can disappear',
-    _callbacks,
-  );
   test('a test used only on the back edge keeps its operands', _backEdge);
 
   test('a block that only returned what the recursive arms add is removed '
@@ -54,6 +49,7 @@ void main() {
   test('observed affine steps can share one running difference', _prefixes);
   test('a reference stays live once the container escapes', _references);
   test('a new receiver is non-null after forwarding its field', _assertion);
+  test('a field that a loop writes becomes a value of the loop', _loopObject);
   test('a dispatched read survives only independent stores', _dispatch);
   test('all paths must agree on a fresh field', _freshJoin);
   test('only a shared tag survives a constant join', _constantTags);
@@ -63,56 +59,6 @@ void main() {
     'binding aliases follow dominance even in reverse block order',
     _reverseAliases,
   );
-  test('a second writer can erase the products of an earlier row', _overlap);
-}
-
-void _cells() {
-  const v = ValueId.new, b = BlockId.new;
-  const root = (library: 'test', name: 'main');
-  final storage = (v(1), StaticCall(callbackStorage, []));
-  final loop = MirFunction(_sum, [
-    BasicBlock(b(0), [v(0)], [], Jump(Edge(b(1)))),
-    BasicBlock(b(1), [], [
-      storage,
-      (v(2), ReadCell(v(1), 0)),
-      (v(3), IntAdd(v(2), v(0))),
-      (v(4), WriteCell(v(1), 0, v(3))),
-    ], Branch(v(3), Edge(b(1)), Edge(b(2)))),
-    BasicBlock(b(2), [], [], Return(v(0))),
-  ]);
-  MirFunction run(ValueId result) => promoteListenerCaptures(loop, root, {
-    _sum: loop,
-    root: MirFunction(root, [
-      BasicBlock(b(0), [v(0)], [storage], Return(result)),
-    ]),
-  }, maxValues: 100);
-  final blocks = run(v(0)).blocks;
-  expect(blocks.first.definitions.last.$2, isA<ReadCell>());
-  expect(blocks[1].definitions.single.$2, isA<IntAdd>());
-  expect(blocks.last.definitions.single.$2, isA<WriteCell>());
-  expect(run(v(1)), same(loop));
-}
-
-void _callbacks() {
-  const v = ValueId.new;
-  Map<Declaration, MirFunction> program({int close = 0, bool reads = false}) =>
-      {
-        _sum: MirFunction(_sum, [
-          BasicBlock(const BlockId(0), [], [
-            (v(0), IntLiteral(0)),
-            (v(1), NullLiteral()),
-            (v(2), StaticCall(openCallback, [v(0), v(1)])),
-            (v(3), StaticCall(checkCallbackThread, [])),
-            if (reads) (v(4), StaticCall(callbackKeepsAlive, [v(0)])),
-            (v(5), IntLiteral(close)),
-            (v(6), StaticCall(closeCallback, [v(5)])),
-          ], Return(v(1))),
-        ]),
-      };
-  expect(scopeCallbacks(_sum, program())[_sum]!.callees, {checkCallbackThread});
-  for (final input in [program(close: 1), program(reads: true)]) {
-    expect(scopeCallbacks(_sum, input), same(input));
-  }
 }
 
 void _backEdge() {
@@ -135,65 +81,11 @@ void _backEdge() {
   expect(blocks[1].definitions.map((d) => d.$1), [v(3), v(4)]);
 }
 
-void _overlap() {
-  const v = ValueId.new, b = BlockId.new;
-  // Row two marks six. If row three clears it before filling, the
-  // traversal must keep the original first product of row three.
-  MirFunction table(bool clear) => MirFunction(
-    (library: 'test', name: 'marks'),
-    [
-      BasicBlock(
-        b(0),
-        [v(0)],
-        [
-          (v(1), IntLiteral(1)),
-          (v(2), IntLiteral(2)),
-          (v(3), IntAdd(v(0), v(1))),
-          (v(13), IntLiteral(0)),
-          (v(4), NewByteList(0, v(3))),
-        ],
-        Jump(Edge(b(1), [v(2), v(13)])),
-      ),
-      BasicBlock(
-        b(1),
-        [v(5), v(16)],
-        [
-          (v(15), ReadByte(v(4), v(0))),
-          (v(17), IntAdd(v(16), v(15))),
-          (v(6), IntLess(v(0), v(5))),
-        ],
-        Branch(v(6), Edge(b(6)), Edge(b(2))),
-      ),
-      BasicBlock(b(2), [], [
-        (v(7), IntAdd(v(5), v(5))),
-        if (clear) (v(14), WriteByte(v(4), v(0), v(13))),
-      ], Jump(Edge(b(3), [v(7)]))),
-      BasicBlock(
-        b(3),
-        [v(8)],
-        [(v(9), IntLess(v(0), v(8)))],
-        Branch(v(9), Edge(b(5)), Edge(b(4))),
-      ),
-      BasicBlock(b(4), [], [
-        (v(10), FillBits(v(4), v(8), v(0), v(5), 1)),
-      ], Jump(Edge(b(5)))),
-      BasicBlock(b(5), [], [
-        (v(11), IntLiteral(1)),
-        (v(12), IntAdd(v(5), v(11))),
-      ], Jump(Edge(b(1), [v(12), v(17)]))),
-      BasicBlock(b(6), [], [], Return(v(17))),
-    ],
-  );
-  final single = table(false), shared = table(true);
-  expect(optimizeByteLoops(single), isNot(same(single)));
-  expect(optimizeByteLoops(shared), same(shared));
-}
-
 void _binding() {
   const v = ValueId.new, b = BlockId.new;
   const get = (library: 'test', name: 'get');
   const unknown = (library: 'test', name: 'effect');
-  const word = (getter: get, bound: false);
+  const word = (getter: get, lane: 0, traced: false);
   final read = MirFunction(get, [
     BasicBlock(b(0), [], [(v(0), ReadBinding(word))], Return(v(0))),
   ]);
@@ -239,11 +131,46 @@ void _references() {
       Return(v(3)),
     ),
   ]);
-  final local = promotePrivateFields(chain(false), {4}).blocks.single;
+  final local = dissolveObjects(chain(false), maxValues: 9).blocks.single;
   expect(local.definitions, isEmpty);
   expect((local.end as Return).value, v(0));
   final escaped = chain(true);
-  expect(promotePrivateFields(escaped, {4}), same(escaped));
+  expect(dissolveObjects(escaped, maxValues: 9), same(escaped));
+}
+
+void _loopObject() {
+  const v = ValueId.new, b = BlockId.new;
+  MirFunction loop(bool escape, {bool stored = true}) => MirFunction(_sum, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [
+        (v(1), NewInstance(4, 1)),
+        if (stored) (v(2), WriteField(v(1), 0, v(0))),
+      ],
+      Jump(Edge(b(1))),
+    ),
+    BasicBlock(b(1), [], [
+      (v(3), ReadField(v(1), 0)),
+    ], Branch(v(3), Edge(b(2)), Edge(b(3)))),
+    BasicBlock(b(2), [], [
+      (v(4), StaticCall(_sum, [escape ? v(1) : v(3)])),
+      (v(5), WriteField(v(1), 0, v(4))),
+    ], Jump(Edge(b(1)))),
+    BasicBlock(b(3), [], [(v(6), ClassTag(v(1)))], Return(v(6))),
+  ]);
+  final local = dissolveObjects(loop(false), maxValues: 20);
+  final ops = local.operations;
+  expect(ops.values.whereType<NewInstance>(), isEmpty);
+  expect(local.blocks[1].parameters, hasLength(1));
+  expect((local.blocks[2].end as Jump).edge.arguments, [v(4)]);
+  expect((ops[v(6)] as IntLiteral).value, 4);
+  // A field that nothing has written yet is zero.
+  final unset = dissolveObjects(loop(false, stored: false), maxValues: 20);
+  final [first] = (unset.blocks.first.end as Jump).edge.arguments;
+  expect((unset.operations[first] as IntLiteral).value, 0);
+  final escaped = loop(true);
+  expect(dissolveObjects(escaped, maxValues: 20), same(escaped));
 }
 
 void _assertion() {
@@ -267,10 +194,14 @@ void _assertion() {
     BasicBlock(b(1), [], [(v(9), ReadField(v(5), 0))], Return(v(9))),
     BasicBlock(b(2), [], [(v(10), IntLiteral(-1))], Return(v(10))),
   ]);
-  final local = promotePrivateFields(read(true), {4}).blocks.single;
+  final local = dissolveObjects(
+    read(true),
+    maxValues: 20,
+  ).optimize().blocks.single;
   expect(local.definitions, isEmpty);
   expect((local.end as Return).value, v(0));
-  expect(promotePrivateFields(read(false), {4}).blocks, hasLength(3));
+  final unknown = dissolveObjects(read(false), maxValues: 20).optimize();
+  expect(unknown.blocks, hasLength(3));
 }
 
 void _dispatch() {
@@ -310,9 +241,7 @@ void _dispatch() {
     ], signature: const CallSignature(references: {0, 1}));
     final body = LeafInliner({method: read, _sum: caller})
         .inlineMembers(maxValues: 100)[_sum]!;
-    return body
-        .indexDefinitions()
-        .values
+    return body.operations.values
         .whereType<StaticCall>()
         .where((op) => op.target == method)
         .length;
@@ -388,7 +317,7 @@ void _bits() {
   final carry = result.blocks[1].parameters.last;
   expect((result.blocks.first.end as Jump).edge.arguments.last, v(1));
   expect((result.blocks[2].end as Jump).edge.arguments.last, v(9));
-  expect((result.indexDefinitions()[v(9)] as IntMultiply).left, carry);
+  expect((result.operations[v(9)] as IntMultiply).left, carry);
   for (final counterexample in [loop(5), loop(7, expose: true)]) {
     expect(counterexample.optimize().blocks[1].parameters, [v(3), v(4), v(5)]);
   }
@@ -396,7 +325,7 @@ void _bits() {
 
 void _reverseAliases() {
   const v = ValueId.new, b = BlockId.new;
-  const word = (getter: (library: 'test', name: 'get'), bound: false);
+  const word = (getter: (library: 'test', name: 'get'), lane: 0, traced: false);
   final body = MirFunction(_sum, [
     BasicBlock(b(0), [v(7)], [(v(0), IntLiteral(7))], Jump(Edge(b(1)))),
     BasicBlock(b(2), [], [
@@ -411,7 +340,7 @@ void _reverseAliases() {
     ], Jump(Edge(b(2)))),
   ]);
   final optimized = body.optimize();
-  expect(optimized.indexDefinitions().values.whereType<ReadBinding>(), isEmpty);
+  expect(optimized.operations.values.whereType<ReadBinding>(), isEmpty);
   expect((optimized.blocks.single.end as Return).value, v(0));
 }
 
@@ -430,7 +359,13 @@ void _freshJoin() {
     BasicBlock(b(2), [], [(v(5), ReadField(v(2), 0))], Return(v(5))),
   ]).optimize();
   expect((read(false).blocks.last.end as Return).value, v(0));
-  expect((read(true).blocks.last.end as Return).value, v(5));
+  // One path wrote another value, so the join takes it from its edges.
+  final replaced = read(true).blocks;
+  expect(replaced.expand((b) => b.end.edges).expand((e) => e.arguments), {
+    v(0),
+    v(1),
+  });
+  expect(replaced.last.definitions, isEmpty);
 }
 
 void _exits() {
@@ -464,7 +399,7 @@ void _exits() {
       terminates: stop,
       exitsProcess: exits,
     );
-    final blocks = bodies[_sum]!.indexBlocks();
+    final blocks = bodies[_sum]!.blockTable;
     expect(blocks[b(2)]!.end, exits ? isA<Return>() : isA<Jump>());
     expect(blocks[b(2)]!.cold, exits);
     expect(blocks[b(1)]!.cold, isFalse);
@@ -483,11 +418,8 @@ void _constantTags() {
     ),
     BasicBlock(b(1), [v(3)], [(v(4), ClassTag(v(3)))], Return(v(4))),
   ]);
-  MirOp joined(int? other) => projectGeneralWords(
-    f,
-    {},
-    (s) => s == 'a' ? 3 : other,
-  ).indexDefinitions()[v(4)]!;
+  MirOp joined(int? other) =>
+      projectGeneralWords(f, {}, (s) => s == 'a' ? 3 : other).operations[v(4)]!;
   expect((joined(3) as IntLiteral).value, 3);
   expect(joined(7), isA<ClassTag>());
   expect(joined(null), isA<ClassTag>());

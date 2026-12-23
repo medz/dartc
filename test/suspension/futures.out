@@ -1,0 +1,48 @@
+in 7
+caller
+out 14
+14
+pending
+cleaned [1]
+got 5
+pending
+cleaned [2]
+late
+true 5
+null
+start
+one
+before
+0.25
+one
+one
+one
+one
+one
+one
+one
+0,.1,.(two).(three).4, 5
+one
+one
+one
+one
+one
+0,.1,.(two).(three).
+x
+1.5
+null
+50
+one
+1
+one
+1
+s
+(2, r!)
+Bad state: caught
+one
+one
+1
+1
+true
+unseen
+seen

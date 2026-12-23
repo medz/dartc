@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:analyzer/dart/element/element.dart'
     show TopLevelFunctionElement;
 import 'package:dartc/compiler_api.dart'
-    show CompileOptions, LibraryKind, Optimization;
+    show CompileOptions, LibraryKind, Optimization, Target;
 import 'package:dartc_compiler/emit.dart';
 import 'package:dartc_compiler/hir.dart';
 import 'package:dartc_compiler/lower.dart';
@@ -20,6 +20,7 @@ import 'package:dartc_driver/dartc_driver.dart'
         SsaCodeContract,
         SsaObjectContract,
         SsaRefusal,
+        checkOutput,
         linkNativeExecutable,
         readCInterface,
         writeNativeLibrary;
@@ -43,6 +44,9 @@ enum Backend() {
   /// `pub/` builds everything unless it refused [fallback].
   factory of(SourceProblem? fallback) => fallback == null ? .ssa : .legacy;
 }
+
+/// The targets that `src/` builds for. Later ones have `pub/` alone.
+const legacyTargets = {Target.macosArm64, Target.linuxArm64, Target.linuxX64};
 
 typedef SsaExecutableContract = SsaCodeContract;
 
@@ -105,10 +109,12 @@ Future<ExecutableBuild> buildExecutable(
 
   final SourceProblem problem;
   try {
+    checkOutput(options.target, null);
     final emit = await select();
     return await Future.microtask(emit).then(ExecutableBuild.new);
   } on SsaRefusal catch (refusal) {
-    final strict = onlySsa || contract != null;
+    final strict =
+        onlySsa || contract != null || !legacyTargets.contains(options.target);
     problem = _refused(refusal, path, 'executable', strict: strict);
   }
   final module = translateProgram(
@@ -184,7 +190,9 @@ ObjectPlan _plan(
     maximum: options.parallel.maximum,
   ),
   entry: entry,
+  standard: program.standard,
   verifiesSsa: verifiesSsa,
+  checksAssertions: options.checksAssertions,
   collectsAlways: options.collectsAlways,
 );
 
@@ -233,6 +241,7 @@ Future<LibraryBuild> buildLibrary(
 
   final SourceProblem problem;
   try {
+    checkOutput(options.target, kind);
     final source = await _load(path, sdk);
     final api = readCInterface(source, options.target);
     return write(
@@ -240,7 +249,10 @@ Future<LibraryBuild> buildLibrary(
       api.header,
     );
   } on SsaRefusal catch (refusal) {
-    final strict = onlySsa || ssaContract != null;
+    final strict =
+        onlySsa ||
+        ssaContract != null ||
+        !legacyTargets.contains(options.target);
     problem = _refused(refusal, path, 'library', strict: strict);
   }
   final program = await loadProgram(path, sdk: sdk);

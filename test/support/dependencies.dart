@@ -41,12 +41,14 @@ const _imports = <String, Set<String>>{
     'dartc_linux/dartc_linux.dart',
     'dartc_lowering/dartc_lowering.dart',
     'dartc_macos/dartc_macos.dart',
+    'dartc_object/coff.dart',
     'dartc_object/dartc_object.dart',
     'dartc_object/elf.dart',
     'dartc_object/macho_archive.dart',
     'dartc_optimize/dartc_optimize.dart',
     'dartc_runtime/dartc_runtime.dart',
     'dartc_sources/dartc_sources.dart',
+    'dartc_windows/dartc_windows.dart',
     'dartc_x86_64/dartc_x86_64.dart',
   },
   'dartc_ffi': {'analyzer/dart/', 'dartc/compiler_api.dart'},
@@ -54,6 +56,7 @@ const _imports = <String, Set<String>>{
     'analyzer/dart/',
     'dartc_ir/mir.dart',
     'dartc_ir/ssa.dart',
+    'dartc_sources/types.dart',
   },
   'dartc_hooks': {
     'code_assets/code_assets.dart',
@@ -94,6 +97,7 @@ const _imports = <String, Set<String>>{
     'dartc_object/bytes.dart',
     'dartc_object/dartc_object.dart',
     'dartc_object/macho_symbols.dart',
+    'dartc_x86_64/dartc_x86_64.dart',
   },
   'dartc_object': {'crypto/crypto.dart'},
   'dartc_optimize': {'dartc_ir/mir.dart', 'dartc_ir/ssa.dart'},
@@ -104,6 +108,19 @@ const _imports = <String, Set<String>>{
     'dartc_ir/word_builder.dart',
   },
   'dartc_sources': {'analyzer/', 'dartc/compiler_api.dart'},
+  'dartc_windows': {
+    'dartc_aarch64/assembler.dart',
+    'dartc_aarch64/dartc_aarch64.dart',
+    'dartc_ir/lir.dart',
+    'dartc_ir/ssa.dart',
+    'dartc_ir/word_builder.dart',
+    'dartc_isa/dartc_isa.dart',
+    'dartc_linker/dartc_linker.dart',
+    'dartc_object/bytes.dart',
+    'dartc_object/coff.dart',
+    'dartc_object/dartc_object.dart',
+    'dartc_x86_64/dartc_x86_64.dart',
+  },
   'dartc_x86_64': {
     'dartc_ir/lir.dart',
     'dartc_ir/ssa.dart',
@@ -114,6 +131,10 @@ const _imports = <String, Set<String>>{
     'dartc_object/dartc_object.dart',
   },
 };
+
+/// What the tests of every package can use. The error of a failed check is an
+/// object of a `dart:` library, so even one body needs the libraries.
+const _testImports = {'test/test.dart', 'dartc_sources/dartc_sources.dart'};
 
 const _irImports = <String, Set<String>>{
   'ssa.dart': {},
@@ -184,6 +205,7 @@ const _compilerApi = <String, Set<String>>{
   'pub/dartc_driver/lib/dartc_driver.dart': {
     'CompileFailure',
     'SourceProblem',
+    'LibraryKind',
     'Target',
   },
   'pub/dartc_driver/lib/src/output.dart': {'LibraryKind', 'Target'},
@@ -345,7 +367,7 @@ String? _boundary(
   }
   if (path.startsWith('pub/$owner/test/') &&
       directive is ImportDirective &&
-      reference == 'test/test.dart') {
+      _testImports.contains(reference)) {
     return null;
   }
   if (reference == 'dartc/compiler_api.dart' &&

@@ -1,0 +1,118 @@
+part of 'allocation.dart';
+
+/// A value that only calls in cold blocks interrupt can stay in a register
+/// that they change. Each of these calls then stores it before and loads it
+/// after, and the paths without them neither move it nor save a register.
+extension ColdCalls on RegisterAllocation {
+  /// The word of the frame that keeps [value] across cold calls, if it needs
+  /// one.
+  Location? _shelfOf(ValueId value) => switch (_shelves[value]) {
+    final slot? => .inSlot(slot),
+    null => null,
+  };
+
+  /// Stores what [call] would lose.
+  List<Move> shelve(ValueId call) => [
+    if (_interrupted[call] case (:final signature, :final live)?)
+      for (final value in live)
+        if (_shelfOf(value) case final shelf?
+            when !registers.keeps(locations[value]!.register, signature))
+          (from: locations[value], bits: null, to: shelf),
+  ];
+
+  /// Loads what [call] lost, once its results are in place.
+  List<Move> unshelve(ValueId call) => [
+    for (final (:from, bits: _, :to) in shelve(call))
+      (from: to, bits: null, to: from!),
+  ];
+
+  /// The call that alone needs a frame, if it rarely runs. The frame is then
+  /// built before it and gone after it, and the other paths have none.
+  ValueId? _callWithFrame() {
+    if (_calls.length != 1 ||
+        saved.isNotEmpty ||
+        bufferBytes != 0 ||
+        _addressesFrame ||
+        [...incoming, ...locations.values].any((at) => !at.isRegister)) {
+      return null;
+    }
+    final call = _calls.single;
+    final block = function.blocks.firstWhere(
+      (b) => b.definitions.any((d) => d.$1 == call),
+    );
+    return block.cold && !block.catches(call) ? call : null;
+  }
+
+  /// Notes that [live] are needed after [call]. The handler of a caught call
+  /// finds only what the frame or a preserved register holds.
+  void _interrupt(
+    BasicBlock<WordOp> block,
+    ValueId call,
+    WordOp op,
+    Set<ValueId> live,
+  ) {
+    final signature = op is CallDirect ? op.signature : const CallSignature();
+    if (block.catches(call) || !block.cold && signature.changes == null) {
+      _preserve.addAll(live);
+      return;
+    }
+    _interrupted[call] = (signature: signature, live: [...live]);
+    for (final value in live) {
+      (_interruptions[value] ??= []).add(signature);
+    }
+  }
+
+  /// How many of the calls that interrupt [value] change [register].
+  int _losses(ValueId value, int register) =>
+      (_interruptions[value] ?? const <CallSignature>[])
+          .where((signature) => !registers.keeps(register, signature))
+          .length;
+
+  /// How many stores and loads it takes to save a register. The returns share
+  /// their loads, but each tail call has its own.
+  int _countSaving() {
+    final returns = function.blocks.any(
+      (b) => switch (b.end) {
+        Return(:final value) => !tailCalls.contains(value),
+        _ => false,
+      },
+    );
+    return 1 + tailCalls.length + (returns ? 1 : 0);
+  }
+
+  /// A register for a value that only cold calls interrupt: one that they
+  /// leave alone and that needs no saving in this function, or else one that
+  /// some of them change if these take no more stores and loads than to save
+  /// another. Only the calls pay for them.
+  int? _interruptedRegister(ValueId value, List<int> pool, Set<int> busy) {
+    int? where(bool Function(int) suits) =>
+        _registerFor(value, pool.where(suits).toList(), busy);
+    return where(
+          (r) => registers.preserves(r)
+              ? saved.contains(r)
+              : _losses(value, r) == 0,
+        ) ??
+        where(
+          (r) => !registers.preserves(r) && 2 * _losses(value, r) <= _saving,
+        ) ??
+        where(registers.preserves) ??
+        _registerFor(value, pool, busy);
+  }
+
+  /// How often each value is read, first in the innermost loops.
+  Map<ValueId, int> _countReads() {
+    final reads = <ValueId, int>{};
+    for (final block in function.blocks) {
+      if (block.cold) continue;
+      final depth = _dominators.around(block.id).length;
+      final trips = 1 << 4 * min(depth, 8);
+      for (final value in [
+        for (final (_, op) in block.definitions) ...op.inputs,
+        ...block.end.inputs,
+      ].expand(_read)) {
+        reads[value] = (reads[value] ?? 0) + trips;
+      }
+    }
+    return reads;
+  }
+}

@@ -57,15 +57,16 @@ extension _PoolCode on WordBlock {
       call(limit == null ? _wake : _notify, [offset(pool, condition), ?limit]);
 }
 
-/// A Linux command owns its entire lifetime. On Darwin the host can end the
-/// process without returning from main, so cleanup is an exit handler.
+/// A command that ends through a service of its own closes the pool there or
+/// here. On Darwin the C library can end the process without returning from
+/// main, so cleanup is an exit handler.
 LirFunction threadEntry(
   String Function(Declaration) symbol, {
-  required bool linux,
+  required Host host,
 }) {
   final f = WordBuilder(threadMain), start = f.block(2);
   final pool = start.add(DataAddress(threadPool));
-  if (linux) {
+  if (host.hasOwnServices) {
     start.call(_open, [pool]);
     final status = start.call(threadBody, start.parameters);
     start.call(_close, [pool]);
@@ -82,11 +83,11 @@ LirFunction threadEntry(
   return f.finish();
 }
 
-LirFunction _openPool(WorkerHost host) {
+LirFunction _openPool(Host host) {
   final f = WordBuilder(_open), start = f.block(1);
   final pool = start.parameters.single, zero = start.number(0);
-  if (host == .linux) {
-    // An unlocked futex and two empty waiter lists own no kernel resources.
+  if (host.hasOwnServices) {
+    // An unlocked lock and two empty waiter lists own no resources.
     for (final field in [
       0,
       _ready,
@@ -139,7 +140,7 @@ LirFunction _openPool(WorkerHost host) {
 
 /// Join idle workers. Process termination must not wait for a computation
 /// still running in another isolate. A returning C call always owns its pool.
-LirFunction _closePool(bool persistent, WorkerHost host) {
+LirFunction _closePool(bool persistent, Host host) {
   final f = WordBuilder(_close), start = f.block(1);
   final stop = f.block(),
       shutdown = f.block(),
@@ -166,12 +167,7 @@ LirFunction _closePool(bool persistent, WorkerHost host) {
 
 /// Grow only while there is useful work. On a failed start the owner
 /// still has every item, and can run them all without publishing the batch.
-LirFunction _growPool(
-  String entry,
-  WorkerHost host,
-  int resident,
-  int? launchNanos,
-) {
+LirFunction _growPool(String entry, Host host, int resident, int? launchNanos) {
   final f = WordBuilder(_grow), start = f.block(2);
   final check = f.block(1), allocate = f.block(), spawn = f.block();
   final add = f.block(), release = f.block(), done = f.block();
@@ -193,7 +189,7 @@ LirFunction _growPool(
   spawn.write(node, _owner, pool);
   spawn.write(node, _link, spawn.read(pool, _head));
   spawn.write(node, _retire, zero);
-  final before = launchNanos == null ? null : _now(spawn, host != .darwin);
+  final before = launchNanos == null ? null : _now(spawn, host);
   final status = spawn.status(kernel ? _startWorker : _create, [
     if (!kernel) ...[spawn.offset(node, _handle), zero],
     spawn.add(DataAddress(entry)),
@@ -207,10 +203,7 @@ LirFunction _growPool(
   add.write(pool, _live, count);
   if (before != null) {
     final slow = add.add(
-      SignedLessI64(
-        add.offset(before, launchNanos!),
-        _now(add, host != .darwin),
-      ),
+      SignedLessI64(add.offset(before, launchNanos!), _now(add, host)),
     );
     // A slow start lowers the limit for the rest of this expansion.
     final floor = resident == 0 ? zero : _min(add, limit, add.number(resident));
@@ -224,7 +217,7 @@ LirFunction _growPool(
 
 /// Mark all departing workers under the mutex, then join without holding
 /// it. Only the batch owner can resize, and no slice is outstanding here.
-LirFunction _trimPool(WorkerHost host) {
+LirFunction _trimPool(Host host) {
   final f = WordBuilder(_trim), start = f.block(2);
   final mark = f.block(2), stop = f.block(), signal = f.block();
   final join = f.block(1), release = f.block(), failed = f.block();

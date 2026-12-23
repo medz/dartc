@@ -8,7 +8,8 @@ dart test pub/dartc_hooks/test
 
 These tests write small workspaces as pub resolves them and run their
 packages' build hooks: in dependency order, with metadata passed on, kept
-while their sources, inputs and dependencies stay the same, and with
-`--asset` supplies winning. The official `dart` compiles the hooks here so that
+while their compiler, sources, inputs and dependencies stay the same, once for
+each target, and with `--asset` supplies winning. The official `dart` compiles the hooks here so that
 the runner is tested apart from what dartc can compile;
-`test/command_test.dart` has dartc compile a `native_toolchain_c` hook.
+`test/hooks_test.dart` has dartc compile a `native_toolchain_c` hook and one that
+picks a library for the target.

@@ -7,7 +7,10 @@ const _frameStorage = 4096;
 /// this state never holds an analyzer element or a source unit.
 final class _Codegen(
   final Target target,
-  final ({int resident, int? maximum}) parallel, {
+
+  /// The threads that share the work of a loop. The code of one isolate has
+  /// them to itself.
+  var ({int resident, int? maximum}) parallel, {
   required final bool simplifies,
   required bool? verifiesSsa,
 }) {
@@ -17,7 +20,14 @@ final class _Codegen(
   final _literals = <StringData, String>{};
   Map<String, ConstantData> constants = const {};
   GeneralTags? general;
+
+  /// The names that a stack trace shows, and the function that the addresses
+  /// count from.
+  ({Declaration? base, Map<Declaration, String> names})? labels;
   final _scalars = <Declaration>{};
+
+  /// The number of each function that a table names.
+  final _targets = <String, int>{};
   late final Map<Declaration, int>? _signatures;
   late final _Assets _assets = _Assets(_signatures);
 
@@ -29,22 +39,24 @@ final class _Codegen(
     _signatures = verifies
         ? {
             ...libraryServices,
-            ...numericArities,
             _waitToPublish: 1,
             ...threadImports(host: _host, adaptive: false),
-            nextTicket: 1,
             throwObject: 1,
             suspendNative: 1,
+            threadValue: 1,
             resumeNative: 1,
             currentThread: 0,
-            if (target.system == .linux) ...{
-              ...linuxCallbackCalls,
+            if (target.kernel == .linux) ...{
+              systemThreadId: 0,
               ...linuxEntryCalls,
             },
             sameThread: 2,
             decimalLine: 1,
             decimalText: 2,
+            moveBytes: 3,
+            fillBytes: 3,
             for (final e in HeapEntry.values) e.declaration: e.words,
+            ...isolateCalls,
           }
         : null;
   }
@@ -75,21 +87,40 @@ final class _Codegen(
   String _literal(StringData data) =>
       _literals.putIfAbsent(data, () => 'dartc.string.${_literals.length}');
 
+  /// The object whose fields are the addresses of [targets].
+  String Function(List<Declaration>) _tables(
+    String Function(Declaration) symbol,
+  ) => (targets) {
+    final names = [for (final t in targets) symbol(t)];
+    final key = names
+        .map((n) => _targets.putIfAbsent(n, () => _targets.length))
+        .join(' ');
+    final name = 'dartc.functions.$key';
+    constants[name] ??= (
+      tag: 0,
+      text: null,
+      fields: [for (final n in names) (bits: 0, reference: n)],
+    );
+    return name;
+  };
+
   Map<Declaration, int>? _entryArities(
     Map<Declaration, int>? base,
-    _ExportPlan? exports,
-  ) => base == null || exports == null || exports.entered.isEmpty
+    Map<Declaration, CEntry> entered,
+  ) => base == null || entered.isEmpty
       ? base
       : {
           ...base,
-          for (final MapEntry(:key, :value) in exports.entered.entries)
+          for (final MapEntry(:key, :value) in entered.entries)
             if (value.prototype case final p?) key: p.arity,
         };
 
   String Function(Declaration) _resolver(
     Set<String> libraries,
-    _ExportPlan? exports,
-  ) => (id) {
+    _ExportPlan? exports, {
+    required bool transfers,
+  }) => (id) {
+    if (transfers && id == moveBytes) return _serviceSymbol(moveMemory);
     if (_isService(id)) {
       final name = exports?.service(id) ?? _serviceSymbol(id);
       libraries.add(name);
@@ -104,6 +135,7 @@ final class _Codegen(
     String Function(Declaration) symbol,
     bool hostLinked,
     bool frameRoots,
+    IsolateLayout? isolates,
   ) => (lir) {
     if (legal != null) verifyLir(lir, legal);
     grant?.inspect(lir);
@@ -112,6 +144,7 @@ final class _Codegen(
       lir,
       symbol(lir.declaration),
       symbol,
+      isolated: isolates?.offsets ?? const {},
       hostLinked: hostLinked,
       frameRoots: frameRoots,
     );
@@ -134,8 +167,10 @@ final class _Codegen(
     bool transfers = false,
     bool watches = false,
     bool hostLinked = false,
+    Map<Declaration, CEntry> entered = const {},
     _ExportPlan? exports,
-    _Callbacks? callbacks,
+    CallbackThread thread = .darwin,
+    IsolateLayout? isolates,
   }) async {
     final needsClassTags = !simplifies || prepared.values.any(_readsTags);
     final heapCalls = usesHeap ? _heapCalls(prepared) : noHeapCalls;
@@ -144,8 +179,13 @@ final class _Codegen(
       roots.followedBy(contract?.requiredBodies ?? const []),
       transfers: transfers,
       persistent: persistent,
+      hasIsolates: isolates != null,
     );
     if (!identical(scheduled, prepared)) prepared.clear();
+    if (simplifies) {
+      scheduled.updateAll((_, body) => body.settleLoops());
+      _verifyPrepared(scheduled.values);
+    }
     final (functions, inputs, entry, arities) = _outputs(
       scheduled,
       roots,
@@ -156,33 +196,32 @@ final class _Codegen(
       mode: mode,
       watches: watches,
     );
-    final legal = _entryArities(arities, exports);
+    final legal = _entryArities(arities, entered);
     final libraries = helpers.isEmpty
         ? <String>{}
         : _workerImports(transfers, persistent);
-    final symbol = _resolver(libraries, exports);
+    final symbol = _resolver(libraries, exports, transfers: transfers);
 
     // A native caller can interrupt the register chain at any depth. Use
     // the same slot convention throughout a reentrant image.
     final suspends = heapCalls.collecting.contains(suspendNative);
-    final emit = _emitter(legal, grant, symbol, hostLinked, suspends);
+    final emit = _emitter(legal, grant, symbol, hostLinked, suspends, isolates);
 
     LirFunction lower(MirFunction body) {
-      final lir =
-          callbacks?.sender(body.declaration) ??
-          body.lower(
-            literal: _literal,
-            symbol: symbol,
-            callbackThread: callbacks?.thread ?? .darwin,
-            bindings: bindings,
-            needsClassTags: needsClassTags,
-            argumentVector: mode == .vector,
-            everyAllocation: everyAllocation,
-            heapCalls: heapCalls,
-            inputs: inputs,
-            entry: exports?.entered[body.declaration],
-          );
-      return exports?.order(lir) ?? lir;
+      final lir = body.lower(
+        literal: _literal,
+        symbol: symbol,
+        functions: _tables(symbol),
+        callbackThread: thread,
+        bindings: bindings,
+        needsClassTags: needsClassTags,
+        everyAllocation: everyAllocation,
+        heapCalls: heapCalls,
+        inputs: inputs,
+        entry: entered[body.declaration],
+      );
+      final wide = simplifies ? widenLoops(lir) : lir;
+      return exports?.order(wide) ?? wide;
     }
 
     final fragments = <Fragment>[if (entry != null) emit(entry)];
@@ -232,12 +271,7 @@ final class _Codegen(
           )
         : null;
     final run = command && inputs != null && batch
-        ? lineCommand(
-            inputs,
-            linux: target.system == .linux,
-            vector: mode == .vector,
-            watches: watches,
-          )
+        ? lineCommand(inputs, host: _host, mode: mode, watches: watches)
         : null;
     final plan = inputs?.finish();
     final base = plan?.arities(_signatures) ?? _signatures;
@@ -249,14 +283,24 @@ final class _Codegen(
   }
 
   /// Optimizes each function after those it calls, so that an inlined body
-  /// is the one that would run. Keep declaration order when inlining removes
-  /// unreachable callees. A [named] body stays a function of its own.
+  /// is the one that would run. A body that suspends is split as soon as
+  /// nothing changes it any more, so its callers see what a call of it keeps.
+  /// Keep declaration order when inlining removes unreachable callees. A
+  /// [named] body stays a function of its own.
   void _prepare(
     Iterable<Declaration> roots,
-    Map<Declaration, MirFunction> bodies, {
+    Map<Declaration, MirFunction> bodies,
+    Map<int, InstanceEdges> layouts, {
     Set<Declaration> named = const {},
     Set<Declaration> returningEntries = const {},
   }) {
+    final suspensions = Suspensions(bodies.values, layouts);
+    MirFunction split(MirFunction body) {
+      final next = suspensions.split(body);
+      _signatures?[next.declaration] = next.parameters.length;
+      return next;
+    }
+
     if (simplifies) {
       final inliner = LeafInliner(
         bodies,
@@ -265,20 +309,29 @@ final class _Codegen(
         plansThreads: parallel.maximum != 0,
       );
       for (final id in _calleesFirst(bodies, roots)) {
-        final body = bodies[id]!;
-        final next = inliner.inline(body, maxValues: _maxInlined);
-        if (!identical(next, body)) {
-          _verifyMir(next, .libraryOptimization, closed: true);
-        }
-        final optimized = next.optimize(
-          addShift: target.architecture == .arm64 ? 63 : 3,
+        final body = suspensions.expand(bodies[id]!);
+        var next = inliner.inline(body, maxValues: _maxInlined);
+        final inlined = <Declaration>{};
+        MirFunction whole;
+        do {
+          if (!identical(next, body)) {
+            _verifyMir(next, .libraryOptimization, closed: true);
+          }
+          whole = _optimized(next);
+          next = inliner.inlineAgain(whole, inlined, maxValues: _maxInlined);
+        } while (!identical(next, whole));
+        final rest = suspensions.expand(split(whole));
+        // A way into the middle of a loop leaves it nothing to be found by.
+        final changed = !identical(rest, whole);
+        inliner.update(
+          changed && rest.dominators.isReducible ? _optimized(rest) : rest,
         );
-        if (!identical(next, optimized)) {
-          _verifyMir(optimized, .functionOptimization, closed: true);
-        }
-        inliner.update(optimized);
       }
+    } else {
+      bodies.updateAll((_, body) => split(body));
     }
+    // A cycle can lead from a body to what makes a call of it.
+    bodies.updateAll((_, body) => suspensions.expand(body));
     void prune() {
       final live = _references(bodies, roots);
       bodies.removeWhere((id, _) => !live.contains(id));
@@ -292,6 +345,31 @@ final class _Codegen(
     _verifyPrepared(folded.values);
     bodies.addAll(folded);
     prune();
+  }
+
+  MirFunction _optimized(MirFunction body) {
+    final optimized = dissolveObjects(
+      readConstantFields(body, _constantField),
+      maxValues: _maxInlined,
+    ).optimize(addShift: target.architecture == .arm64 ? 63 : 3);
+    if (!identical(body, optimized)) {
+      _verifyMir(optimized, .functionOptimization, closed: true);
+    }
+    return optimized;
+  }
+
+  ConstantField? _constantField(String symbol, int field) {
+    final data = constants[symbol];
+    // Code for objects of other classes reads fields that this one has not.
+    if (data == null || data.text != null || field >= data.fields.length) {
+      return null;
+    }
+    final (:bits, :reference) = data.fields[field];
+    return (
+      bits: bits,
+      reference: reference,
+      text: reference == null ? null : constants[reference]?.text,
+    );
   }
 }
 

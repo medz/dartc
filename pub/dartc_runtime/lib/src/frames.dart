@@ -3,12 +3,14 @@ part of '../dartc_runtime.dart';
 /// Given a byte offset into the image, return its frame description or zero.
 const lookupFrame = (library: 'dartc:runtime', name: 'lookupFrame');
 
+/// The [count] words of writable data from the word [first] on, which the
+/// collector starts from.
+typedef RootWords = ({String symbol, int first, int count});
+
 /// Roots additional to live Dart frames. A suspended call publishes its
 /// frame record, with the previous record in the preceding word.
 final class const HeapRoots({
-  final String? globals,
-  final int first = 0,
-  final int count = 0,
+  final List<RootWords> globals = const [],
   final String? suspended,
 });
 
@@ -69,6 +71,7 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
 
   void add(int pc, List<int> slots, List<int> registers, Map<int, int> saved) {
     assert(pc >= _previous && pc % unit == 0);
+    assert(_uses._registers?.containsAll(registers) ?? true);
     while (_starts.length <= pc ~/ _slice) {
       _previous = _starts.length * _slice;
       _plan = 0;
@@ -264,9 +267,10 @@ extension _Frames on _Collector {
     final op = f.block(1), action = f.block();
     final visit = f.block(2), resumeFrame = f.block();
     final bank = frames._saves ? entry.add(StackSpace(16 * 8)) : null;
+    final innermost = entry.add(FrameAddress());
     entry.end = Jump(
       walk.edge([
-        entry.add(FrameAddress()),
+        innermost,
         if (link != null)
           entry.add(LoadWord(entry.add(DataAddress(link)), .word)),
       ]),
@@ -306,9 +310,13 @@ extension _Frames on _Collector {
     _visit(visit, addressOfRoot, resumeFrame.edge());
     resumeFrame.end = Jump(op.edge([following]));
     final done = finish();
-    final outer = link == null ? done : f.block();
+    final outer = f.block();
     walk.end = Branch(descriptor, op.edge([descriptor]), outer.edge());
-    if (link != null) {
+    final stack = outer.distance(innermost, record);
+    outer.add(StoreWord(heap, stack, .word, _scanned));
+    if (link == null) {
+      outer.end = Jump(done.edge());
+    } else {
       final suspended = walk.parameters.last;
       final previous = f.block();
       outer.end = Branch(suspended, previous.edge(), done.edge());
@@ -474,14 +482,13 @@ extension _Frames on _Collector {
     save.end = Jump(op.edge([after]));
   }
 
-  WordBlock _globals(WordBlock done) {
-    if (roots.count == 0) return done;
+  WordBlock _globals(WordBlock done) => roots.globals.fold(done, _words);
+
+  WordBlock _words(WordBlock done, RootWords words) {
     final entry = f.block(), loop = f.block(1), root = f.block();
-    final first = entry.offset(
-      entry.add(DataAddress(roots.globals!)),
-      roots.first,
-    );
-    final limit = entry.offset(first, 8 * roots.count);
+    final start = entry.add(DataAddress(words.symbol));
+    final first = entry.offset(start, 8 * words.first);
+    final limit = entry.offset(first, 8 * words.count);
     entry.end = Jump(loop.edge([first]));
     final slot = loop.parameters.single;
     loop.end = Branch(

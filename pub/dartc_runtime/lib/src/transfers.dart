@@ -6,6 +6,9 @@ const moveMemory = (library: 'dartc:runtime', name: 'moveMemory');
 const _copyRange = (library: 'dartc:runtime', name: 'copyRange');
 const moveBytes = (library: 'libc', name: 'memmove');
 
+/// Sets a count of bytes to one value.
+const fillBytes = (library: 'libc', name: 'memset');
+
 /// A transfer can split only if no destination byte is a source byte.
 /// An overlapping transfer has the as-if-temporary semantics of memmove.
 List<LirFunction> transferServices(

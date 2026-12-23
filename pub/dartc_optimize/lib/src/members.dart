@@ -20,10 +20,11 @@ extension MemberCalls on LeafInliner {
     ];
     final guards = {
       for (final f in _bodies.values)
-        if (!f.signature.carriesRecords &&
+        if (!f.signature.returnsLanes &&
             f.signature.references.isNotEmpty &&
             _uses[f.declaration] == 1 &&
             !f.callees.contains(f.declaration) &&
+            !LeafInliner._readsFrame(f) &&
             _guardedReturn(f))
           f.declaration: f,
     };
@@ -95,7 +96,7 @@ bool _smallRead(MirFunction f) {
 }
 
 bool _member(MirFunction f, Set<Declaration> initialized, bool bindings) {
-  if (f.signature.carriesRecords) return false;
+  if (f.signature.returnsLanes) return false;
   final wraps =
       f.signature.returnsReference &&
       f.blocks.any((b) => b.definitions.any((d) => d.$2 is ToGeneral));
@@ -139,22 +140,16 @@ bool _accesses(BasicBlock<MirOp> b, Set<Declaration> initialized) =>
         StaticCall() ||
         ToGeneral() ||
         ConstantReference() => true,
-        ReadBinding(:final word) || WriteBinding(:final word) =>
-          !word.bound && initialized.contains(word.getter),
+        ReadBinding(:final word) ||
+        WriteBinding(:final word) => initialized.contains(word.getter),
         final op => op is ScalarOp,
       },
     );
 
 /// Each call splits its block at the original sequence point. Evaluated
 /// arguments name the callee inputs and every return supplies the single
-/// parameter of the continuation. With a proven sole normal result, bind
-/// it directly and keep the other, terminating exits on their own paths.
-/// Preserve source block order for loop proofs.
-MirFunction _splice(
-  MirFunction body,
-  Map<ValueId, MirFunction> calls, {
-  Map<ValueId, ValueId> normal = const {},
-}) {
+/// parameter of the continuation. Preserve source block order for loop proofs.
+MirFunction _splice(MirFunction body, Map<ValueId, MirFunction> calls) {
   var block = 0, offset = body.valueLimit;
   final starts = <BlockId, BlockId>{};
   for (final b in body.blocks) {
@@ -187,10 +182,8 @@ MirFunction _splice(
         continue;
       }
       final args = (op as StaticCall).arguments;
-      final result = normal[id];
       final input = {
         for (final (i, p) in callee.parameters.indexed) p: args[i],
-        ?result: id,
       };
       final names = {
         for (final (i, inner) in callee.blocks.indexed)
@@ -206,13 +199,11 @@ MirFunction _splice(
           defs.add((use(v), instruction.withInputs(use)));
         }
         emit(switch (inner.end) {
-          Return(:final value) when result != null =>
-            value == result ? Jump(Edge(join)) : Return(use(value)),
           Return(:final value) => Jump(Edge(join, [use(value)])),
           final end => mapTransfer(end, use, (target) => names[target]!),
         }, cold: inner.cold);
       }
-      parameters = result == null ? [id] : [];
+      parameters = [id];
       offset += callee.valueLimit;
     }
     emit(mapTransfer(b.end, (v) => v, (target) => starts[target]!));
@@ -262,31 +253,23 @@ MirFunction _carryBindings(MirFunction body, int maxValues) {
         for (final word in loads.keys) (ValueId(next++), ReadBinding(word)),
       ];
       final moved = loads.values.toSet();
-      changed[before.id] = BasicBlock(
-        before.id,
-        before.parameters,
-        [...before.definitions, ...start],
-        Jump(Edge(head.id, [...entry.arguments, for (final d in start) d.$1])),
-        cold: before.cold,
+      changed[before.id] = before.changed(
+        definitions: [...before.definitions, ...start],
+        end: Jump(
+          Edge(head.id, [...entry.arguments, for (final d in start) d.$1]),
+        ),
       );
-      changed[head.id] = BasicBlock(
-        head.id,
-        [...head.parameters, ...moved],
-        head.definitions,
-        head.end,
-        cold: head.cold,
+      changed[head.id] = head.changed(
+        parameters: [...head.parameters, ...moved],
       );
-      changed[step.id] = BasicBlock(
-        step.id,
-        step.parameters,
-        step.definitions.where((d) => !moved.contains(d.$1)),
-        Jump(
+      changed[step.id] = step.changed(
+        definitions: step.definitions.where((d) => !moved.contains(d.$1)),
+        end: Jump(
           Edge(head.id, [
             ...back.arguments,
             for (final w in loads.keys) stores[w]!,
           ]),
         ),
-        cold: step.cold,
       );
     }
   }
@@ -317,7 +300,7 @@ typedef _ReadKey = (Declaration, ValueId);
 /// Forget everything at a back edge and on unknown effects. Stores into
 /// a fresh object created since the last read cannot alias its receiver.
 MirFunction _reuseReads(MirFunction body, Set<Declaration> reads) {
-  final incoming = _LoopGraph(body).incoming;
+  final incoming = body.incoming;
   final out = <BlockId, Map<_ReadKey, ValueId>>{};
   final aliases = <ValueId, ValueId>{};
   ValueId use(ValueId id) => aliases[id] ?? id;
@@ -353,15 +336,12 @@ MirFunction _reuseReads(MirFunction body, Set<Declaration> reads) {
   if (aliases.isEmpty) return body;
   return body.withBlocks([
     for (final b in body.blocks)
-      BasicBlock(
-        b.id,
-        b.parameters,
-        [
+      b.changed(
+        definitions: [
           for (final (id, op) in b.definitions)
             if (!aliases.containsKey(id)) (id, op.withInputs(use)),
         ],
-        mapTransfer(b.end, use, (id) => id),
-        cold: b.cold,
+        end: mapTransfer(b.end, use),
       ),
   ]);
 }

@@ -37,4 +37,18 @@ void main() {
     expect(scale(false).take(4), shift);
     expect(scale(true), isNot(containsAllInOrder(shift)));
   });
+
+  test('an access takes its index and its offset in one operand', () {
+    final f = WordBuilder((library: 'test', name: 'at')), e = f.block(2);
+    final [base, index] = e.parameters;
+    final place = e.add(AddI64(base, index));
+    e.end = Return(e.add(LoadWord(place, .word32, 24)));
+    // MOV EAX, [RDI + RSI + 24]
+    expect(compileFunction(f.finish(), 'at', (d) => d.name).code.take(4), [
+      0x8b,
+      0x44,
+      0x37,
+      24,
+    ]);
+  });
 }

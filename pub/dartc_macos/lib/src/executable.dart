@@ -1,7 +1,6 @@
 import 'dart:math' show max;
 import 'dart:typed_data';
 
-import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_linker/dartc_linker.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/macho_symbols.dart';
@@ -15,17 +14,22 @@ import 'format/link_tables.dart';
 const _base = 0x100000000;
 
 /// The contents of an image, before addresses are filled in.
-final class _Contents(final NativeObject code, final MachoKind kind) {
+final class _Contents(
+  final NativeObject code,
+  final MachoMachine machine,
+  final MachoKind kind,
+) {
   late final constants = code.constants;
   late final constObjects = code.readOnly;
   late final data = code.data;
   late final backedBytes = () {
-    final rounded = pageAlign(code.initializedBytes(inPlace: true));
+    final rounded = machine.pageAlign(code.initializedBytes(inPlace: true));
     return rounded < data.bytes.length ? rounded : data.bytes.length;
   }();
   late final layout = MachoLayout(
+    machine: machine,
     kind: kind,
-    textAlignment: max(16, code.alignment),
+    textAlignment: max(16, max(code.alignment, code.text.alignment)),
     constantAlignment: max(16, constants.alignment),
     objectAlignment: constObjects.alignment,
     dataAlignment: max(16, data.alignment),
@@ -42,7 +46,7 @@ final class _Contents(final NativeObject code, final MachoKind kind) {
   late final symbols = code.addresses(
     textAt: layout.textOffset,
     stubsAt: layout.stubsOffset,
-    stubBytes: arm64StubBytes,
+    stubBytes: machine.stubBytes,
     constantsAt: layout.constantsOffset,
     objectsAt: layout.constObjectsOffset,
     dataAt: layout.dataOffset,
@@ -91,13 +95,13 @@ final class _Contents(final NativeObject code, final MachoKind kind) {
           if (segment.fixups.isNotEmpty) segment,
       ],
       segments: layout.segments,
-      pageBytes: pageBytes,
+      pageBytes: machine.pageBytes,
     ),
     .none => Uint8List(0),
   };
 }
 
-/// Builds a signed macOS ARM64 executable.
+/// Builds a signed macOS executable for [machine].
 ///
 /// [entry] takes the number of arguments and their address, if anything; the
 /// low 8 bits of its result become the process exit code. [identifier] names
@@ -105,39 +109,44 @@ final class _Contents(final NativeObject code, final MachoKind kind) {
 /// library when it starts. With [namesFunctions], tools like profilers find the
 /// name of every function.
 ByteImage linkMacho(
-  NativeObject code, {
+  NativeObject code,
+  MachoMachine machine, {
   required String entry,
   required String identifier,
   bool namesFunctions = false,
 }) => _link(
   code.forEntry(entry),
+  machine,
   MachoExecutable(entry),
   identifier,
   namesFunctions,
 );
 
-/// Builds a signed macOS ARM64 library that programs load as [name].
+/// Builds a signed macOS library for [machine] that programs load as [name].
 Uint8List linkMachoLibrary(
-  NativeObject code, {
+  NativeObject code,
+  MachoMachine machine, {
   required String name,
   required String identifier,
   bool namesFunctions = false,
-}) => _link(code, MachoLibrary(name), identifier, namesFunctions).bytes;
+}) =>
+    _link(code, machine, MachoLibrary(name), identifier, namesFunctions).bytes;
 
 ByteImage _link(
   NativeObject code,
+  MachoMachine machine,
   MachoKind kind,
   String identifier,
   bool namesFunctions,
 ) {
-  final contents = _Contents(code, kind);
+  final contents = _Contents(code, machine, kind);
   final layout = contents.layout, symbols = contents.symbols;
   final entry = switch (kind) {
     MachoExecutable(:final entry) =>
       symbols[entry] ?? (throw ImageError('No entry function $entry.')),
     MachoLibrary() => 0,
   };
-  final stubs = arm64Stubs(
+  final stubs = machine.stubs(
     code.externals,
     layout.stubsOffset,
     layout.dataConstOffset,

@@ -1,0 +1,259 @@
+/// What `SendPort.send` does with each kind of object: it copies all that can
+/// change and keeps the shape of the graph.
+library;
+
+import 'dart:async';
+import 'dart:collection';
+import 'dart:developer' show UserTag;
+import 'dart:ffi' show DynamicLibrary, Finalizable;
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+final class const Tagged(final Object value);
+
+final class Node(final String name) {
+  Node? next;
+}
+
+enum Color() {
+  red,
+  green,
+}
+
+@pragma('vm:isolate-unsendable')
+class Marked();
+final class Below() extends Marked;
+final class Owner() implements Finalizable;
+
+/// The copy of [value] that a port receives.
+Future<T> sent<T>(T value) async {
+  final port = ReceivePort();
+  port.sendPort.send(value);
+  return await port.first as T;
+}
+
+void refuses(Object? value) {
+  final port = RawReceivePort((_) => throw StateError('It was sent.'));
+  try {
+    port.sendPort.send([1, value]);
+  } on ArgumentError {
+    return port.close();
+  }
+  throw StateError('$value was sent.');
+}
+
+void check(bool holds, String claim) {
+  if (!holds) throw StateError(claim);
+}
+
+Future<void> scalars() async {
+  for (final value in [
+    null,
+    true,
+    0,
+    -1,
+    1 << 62,
+    1.5,
+    '',
+    'text',
+    '\u{1f600}',
+  ]) {
+    check(await sent<Object?>(value) == value, '$value is equal');
+  }
+  check((await sent(double.nan)).isNaN, 'NaN');
+  check(identical(await sent(Color.green), Color.green), 'a value of an enum');
+  check(identical(await sent(const [1]), const [1]), 'a constant');
+  const made = [
+    Tagged({1, 2}),
+    Tagged({
+      'a': [1.5],
+    }),
+  ];
+  final [first, second] = await sent([made.last, made]) as List;
+  check(identical(first, made.last), 'a constant map');
+  check(identical(second, made), 'a list of constants');
+  check(!identical(await sent(Tagged({1})), const Tagged({1})), 'no constant');
+  final Object sentThere = const Tagged({3});
+  check(
+    await Isolate.run(() => identical(sentThere, const Tagged({3}))),
+    'a constant that the receiver makes',
+  );
+  check(identical(await sent(print), print), 'a function without a state');
+}
+
+Future<void> graphs() async {
+  final first = Node('first'), second = Node('second')..next = first;
+  first.next = second;
+  final [a, b, c] = await sent([first, second, first]);
+  check(identical(a, c) && identical(a.next, b), 'shared objects are shared');
+  check(identical(b.next, a) && !identical(a, first), 'a cycle is copied');
+  check(a.name == 'first', 'fields');
+  Node? chain;
+  for (var i = 0; i < 100000; i++) {
+    chain = Node('$i')..next = chain;
+  }
+  var count = 0;
+  for (var at = await sent(chain); at != null; at = at.next) {
+    count++;
+  }
+  check(count == 100000, 'a long chain');
+}
+
+Future<void> collections() async {
+  final key = Node('key');
+  final (map, set, own) = await sent((
+    {key: 1, 'text': 2, 3: key},
+    {key, 4.0}..remove(4.0),
+    HashSet<Node>.identity()..add(key),
+  ));
+  final copy = map[3] as Node;
+  check(map[copy] == 1 && map['text'] == 2, 'keys without equality');
+  check(set.contains(copy) && set.length == 1, 'a set');
+  check(own.contains(copy) && !own.contains(key), 'a set by identity');
+  check(map.keys.first == copy, 'the order');
+}
+
+Future<void> bytes() async {
+  final list = Uint8List.fromList([1, 2, 3, 4]);
+  final (whole, part, data) = await sent((
+    list,
+    Uint8List.sublistView(list, 1, 3),
+    ByteData.sublistView(list, 2),
+  ));
+  whole[2] = 9;
+  check('$part ${data.getUint8(0)}' == '[2, 9] 9', 'views share their bytes');
+  check(list[2] == 3, 'the bytes are copied');
+  final large = await sent(Float64List(100000)..[99999] = 0.5);
+  check(large.length == 100000 && large.last == 0.5, 'large lists');
+}
+
+Future<void> closures() async {
+  var count = 0;
+  int next() => ++count;
+  final other = await sent(next);
+  check(other() == 1 && other() == 2 && next() == 1, 'captured variables');
+}
+
+Future<void> ports() async {
+  final port = ReceivePort(), capability = Capability();
+  check(await sent(port.sendPort) == port.sendPort, 'ports are equal');
+  check((await sent(port.sendPort)).hashCode == port.sendPort.hashCode, 'hash');
+  check(await sent(capability) == capability, 'capabilities are equal');
+  check(Capability() != capability, 'each capability is another');
+  final list = [1];
+  port.sendPort.send(list);
+  list.add(2);
+  port.sendPort.send('last');
+  final received = <Object?>[];
+  await for (final message in port) {
+    received.add(message);
+    if (message == 'last') port.close();
+  }
+  check('$received' == '[[1], last]', 'copies in the order of sending');
+  port.sendPort.send('lost');
+  port.sendPort.send(Uint8List(100000));
+}
+
+/// Keeps the graph that it gets, tells what that is, changes it and ends.
+void keep(SendPort answers) {
+  final port = RawReceivePort();
+  late final List<List<int>> kept;
+  port.handler = (Object? message) {
+    if (message is List<List<int>>) {
+      kept = message;
+      return;
+    }
+    final before = '$kept';
+    kept.first.add(9);
+    answers.send((before, '$kept'));
+    port.close();
+  };
+  answers.send(port.sendPort);
+}
+
+/// Neither isolate sees what the other does to the lists after the sending.
+Future<void> isolation() async {
+  final answers = ReceivePort();
+  await Isolate.spawn(keep, answers.sendPort);
+  final messages = StreamIterator<Object?>(answers);
+  await messages.moveNext();
+  final other = messages.current! as SendPort;
+  final shared = [1], graph = [shared, shared];
+  other.send(graph);
+  shared.add(2);
+  other.send('answer');
+  await messages.moveNext();
+  // The one list of the graph is one list there too.
+  check(messages.current == ('[[1], [1]]', '[[1, 9], [1, 9]]'), 'the receiver');
+  check('$graph' == '[[1, 2], [1, 2]]', 'the sender');
+  // Its port is closed, which nobody is told.
+  other.send(graph);
+  answers.close();
+}
+
+Future<void> transfers() async {
+  final bytes = TransferableTypedData.fromList([
+    Uint8List.fromList([1, 2]),
+    Uint16List.fromList([3]),
+  ]);
+  final moved = await sent(bytes);
+  void isSpent(TransferableTypedData data) {
+    try {
+      data.materialize();
+    } on ArgumentError {
+      return;
+    }
+    throw StateError('The bytes were there twice.');
+  }
+
+  isSpent(bytes);
+  check('${moved.materialize().asUint8List()}' == '[1, 2, 3, 0]', 'bytes');
+  isSpent(moved);
+
+  // The bytes die with the object that has them, and with a message that
+  // nobody receives.
+  final megabytes = Uint8List(16 << 20)..fillRange(0, 16 << 20, 1);
+  final closed = ReceivePort()..close();
+  for (var i = 0; i < 64; i++) {
+    TransferableTypedData.fromList([megabytes]);
+    closed.sendPort.send(TransferableTypedData.fromList([megabytes]));
+    await sent(TransferableTypedData.fromList([megabytes]));
+  }
+  check(ProcessInfo.maxRss < 1 << 30, 'transferred bytes that nobody has');
+}
+
+Future<void> rawPorts() async {
+  final zone = Completer<Zone>();
+  runZoned(() {
+    late final RawReceivePort port;
+    port = RawReceivePort((Object? _) {
+      port.close();
+      zone.complete(Zone.current);
+    });
+    port.sendPort.send(null);
+  });
+  check(identical(await zone.future, Zone.root), 'the root zone');
+  // An open port does not keep the program if it says so.
+  RawReceivePort().keepIsolateAlive = false;
+}
+
+Future<void> main() async {
+  await scalars();
+  await graphs();
+  await collections();
+  await bytes();
+  await closures();
+  await ports();
+  await isolation();
+  await transfers();
+  await rawPorts();
+  refuses(ReceivePort()..close());
+  refuses(RawReceivePort()..close());
+  refuses(Finalizer<int>((_) {}));
+  refuses(DynamicLibrary.process());
+  refuses(UserTag('tag'));
+  refuses(Marked());
+  refuses(Below());
+  refuses(Owner());
+}

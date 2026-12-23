@@ -23,6 +23,16 @@ void main() {
     expect(called.blocks.skip(1).expand(_fields), [2, 1]);
   });
 
+  test('only an object made later is known to be another one', _laterObject);
+
+  test('a path reads what the others know where they join', _joinedRead);
+
+  test('only a rare call in a loop reads its field again', _coldRead);
+
+  test('a loop leaves the stores to its end and to a rare call', _writtenBack);
+
+  test('the collector can clear a weak field between two reads', _weakField);
+
   test('a root is not replaced by an untraced read of its slot', () {
     // Paths for two classes, one with an integer where the other has a
     // reference.
@@ -70,6 +80,151 @@ void main() {
 }
 
 const v = ValueId.new, b = BlockId.new;
+
+void _joinedRead() {
+  // The path with [effect] has to read the field again, the other has not.
+  List<List<int>> reads(MirOp effect) => [
+    for (final block in MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [(v(2), ReadField(v(0), 0))],
+        Branch(v(2), Edge(b(1)), Edge(b(2))),
+      ),
+      BasicBlock(b(1), [], [(v(3), effect)], Jump(Edge(b(3)))),
+      BasicBlock(b(2), [], [
+        (
+          v(4),
+          StaticCall(
+            _call,
+            const [],
+            writes: const (
+              fields: {},
+              elements: false,
+              repeats: false,
+              reads: {},
+            ),
+          ),
+        ),
+      ], Jump(Edge(b(3)))),
+      BasicBlock(b(3), [], [(v(5), ReadField(v(0), 0))], Return(v(5))),
+    ], signature: const CallSignature(references: {0})).optimize().blocks)
+      [..._fields(block)],
+  ];
+  expect(reads(StaticCall(_call, const [])), [
+    [0],
+    [0],
+    <int>[],
+    <int>[],
+  ]);
+  expect(reads(WriteField(v(0), 0, v(1))).expand((r) => r), [0]);
+}
+
+void _coldRead() {
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1), v(2)],
+      [(v(3), IntLiteral(0)), (v(4), WriteField(v(0), 0, v(3)))],
+      Jump(Edge(b(1))),
+    ),
+    BasicBlock(b(1), [], [
+      (v(5), ReadField(v(0), 0)),
+      (v(6), IntLess(v(5), v(1))),
+    ], Branch(v(6), Edge(b(2)), Edge(b(5)))),
+    BasicBlock(b(2), [], [
+      (v(7), IntAdd(v(5), v(2))),
+      (v(8), WriteField(v(0), 0, v(7))),
+      (v(9), WordEquals(v(7), v(2))),
+    ], Branch(v(9), Edge(b(3)), Edge(b(4)))),
+    BasicBlock(
+      b(3),
+      [],
+      [(v(10), StaticCall(_call, const []))],
+      Jump(Edge(b(4))),
+      cold: true,
+    ),
+    BasicBlock(b(4), [], [], Jump(Edge(b(1)))),
+    BasicBlock(b(5), [], [], Return(v(5))),
+  ], signature: const CallSignature(references: {0})).optimize();
+  final reading = f.blocks.where((block) => _fields(block).isNotEmpty);
+  expect(reading.single.cold, isTrue);
+}
+
+void _writtenBack() {
+  for (final rare in [true, false]) {
+    final f = MirFunction(_name, [
+      BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1)))),
+      BasicBlock(b(1), [], [
+        (v(2), ReadField(v(0), 0)),
+        (v(3), IntLess(v(2), v(1))),
+      ], Branch(v(3), Edge(b(2)), Edge(b(5)))),
+      BasicBlock(b(2), [], [
+        (v(4), IntAdd(v(2), v(1))),
+        (v(5), WriteField(v(0), 0, v(4))),
+        (v(6), WordEquals(v(4), v(1))),
+      ], Branch(v(6), Edge(b(3)), Edge(b(4)))),
+      BasicBlock(
+        b(3),
+        [],
+        [(v(7), StaticCall(_call, const []))],
+        Jump(Edge(b(4))),
+        cold: rare,
+      ),
+      BasicBlock(b(4), [], [], Jump(Edge(b(1)))),
+      BasicBlock(b(5), [], [], Return(v(2))),
+    ], signature: const CallSignature(references: {0})).optimize();
+    final settled = f.settleLoops();
+    final loop = settled.dominators.loops.values.single;
+    final storing = {
+      for (final block in settled.blocks)
+        if (block.definitions.any((d) => d.$2 is WriteField)) block,
+    };
+    expect(storing.any((b) => loop.contains(b.id) && !b.cold), !rare);
+    expect(storing, hasLength(rare ? 2 : 1));
+  }
+}
+
+void _laterObject() {
+  for (final (fresh, reads) in [(true, 0), (false, 1)]) {
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [
+          (v(2), IntLiteral(0)),
+          (v(3), WriteField(v(0), 0, v(2))),
+          (v(4), NewInstance(7, 1, storage: .heap)),
+          (v(5), WriteField(fresh ? v(4) : v(1), 0, v(1))),
+          (v(6), ReadField(v(0), 0)),
+          (v(7), StaticCall(_call, [v(4)])),
+        ],
+        Return(v(6)),
+      ),
+    ], signature: const CallSignature(references: {0, 1})).optimize();
+    expect(f.blocks.expand(_fields), hasLength(reads));
+  }
+}
+
+void _weakField() {
+  for (final (weak, reads) in [(true, 2), (false, 1)]) {
+    ReadField read() => ReadField(v(0), 0, reference: true, weak: weak);
+    final f = MirFunction(_name, [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [
+          (v(1), read()),
+          (v(2), NewInstance(7, 1, storage: .heap)),
+          (v(3), read()),
+          (v(4), StaticCall(_call, [v(1), v(2), v(3)])),
+        ],
+        Return(v(4)),
+      ),
+    ], signature: const CallSignature(references: {0})).optimize();
+    expect(f.blocks.expand(_fields), hasLength(reads));
+  }
+}
 
 Iterable<int> _fields(BasicBlock<MirOp> block) => [
   for (final (_, op) in block.definitions)

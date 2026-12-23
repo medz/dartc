@@ -1,15 +1,24 @@
-import 'dart:math' show max;
+import 'dart:math' show max, min;
+import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
-import 'package:dartc_object/dartc_object.dart' show FrameExit, Safepoint;
+import 'package:dartc_object/dartc_object.dart'
+    show Fragment, FrameExit, Safepoint;
 
+import 'moves.dart' show Move;
+
+part 'cold_calls.dart';
 part 'frame_bounds.dart';
+part 'frame_split.dart';
+part 'held.dart';
 part 'loop_order.dart';
 part 'products.dart';
+part 'recolor.dart';
 part 'updates.dart';
 part 'uses.dart';
 part 'registers.dart';
+part 'storage.dart';
 
 /// Where each value of [function] is kept. Constants are made where they are
 /// used, and a comparison used only by the next selection or branch is made
@@ -17,18 +26,30 @@ part 'registers.dart';
 /// collecting call stays in its own frame, even across a native stack.
 base class RegisterAllocation(
   final LirFunction function,
-  final RegisterFile registers, {
+  final RegisterFile _file, {
   Map<String, int> isolated = const {},
   int? isolate,
   bool Function(int, AccessWidth)? direct,
   bool immediateCopies = false,
   bool frameRoots = false,
 }) {
+  late final registers = switch (function.signature.changes) {
+    final count? => _file.first(count),
+    null => _file,
+  };
   late final blockParameters = {
     for (final block in function.blocks) block.id: block.parameters,
   };
+  late final _dominators = function.dominators;
+
+  /// The calls in each block that can collect.
+  late final _collections = {
+    for (final b in function.blocks)
+      if (b.definitions.any(_collects))
+        b.id: [for (final (id, _) in b.definitions.where(_collects)) id],
+  };
   final constants = <ValueId, int>{};
-  final comparisons = <ValueId, CompareI64>{};
+  final comparisons = <ValueId, Comparison>{};
   late final Map<ValueId, int> displacements;
   final locations = <ValueId, Location>{};
   late final _coldBlocks = {
@@ -39,16 +60,22 @@ base class RegisterAllocation(
     for (final i in function.signature.doubles) function.parameters[i],
   };
 
+  /// The values of sixteen bytes, whose place without a register is two slots.
+  late final wide = {
+    for (final block in function.blocks)
+      for (final (id, op) in block.definitions)
+        if (op is LaneOp) id,
+  };
+
   /// What a throw through this frame restores: the saved registers, which
   /// lie [distance] bytes below the frame record, and [frame], the distance
   /// from there to the stack pointer.
   FrameExit frameExit({required int distance, required int frame}) {
-    final bank = [...registers.preserved, ...registers.preservedDoubles];
-    return (
-      saved: saved.fold(0, (mask, r) => mask | 1 << bank.indexOf(r)),
-      distance: distance,
-      frame: frame,
-    );
+    var bits = 0;
+    for (final (i, r) in registers.bank.indexed) {
+      if (saved.contains(r)) bits |= 1 << i;
+    }
+    return (saved: bits, distance: distance, frame: frame);
   }
 
   /// Calls that can return directly where the caller returns.
@@ -76,6 +103,9 @@ base class RegisterAllocation(
   /// References live across a collecting call, in slots and preserved words.
   final safepoints = <ValueId, List<Location>>{};
 
+  /// Where the storage of the frame holds references at each of those calls.
+  final traced = <ValueId, Set<int>>{};
+
   /// The preserved registers that the function uses.
   final saved = <int>[];
   var slots = 0;
@@ -83,6 +113,7 @@ base class RegisterAllocation(
   var bufferBytes = 0, outgoingBytes = 0;
   bool get calls => _calls.isNotEmpty;
   bool _addressesFrame = false;
+  late final ValueId? framedCall = _callWithFrame();
   bool get needsFrame =>
       calls ||
       _addressesFrame ||
@@ -94,13 +125,25 @@ base class RegisterAllocation(
 
   final _uses = <ValueId, int>{};
   late var _nextBlock = function.blockLimit;
-  final _start = <BlockId, int>{}, _end = <BlockId, int>{};
-  final _origin = <ValueId, BlockId>{};
-  final _intervals = <ValueId, (int, int)>{};
+
+  /// By number, the first and last point of each block, the block of each
+  /// value, and the first and last point where the value is needed, or -1.
+  late final _start = Int32List(function.blockLimit);
+  late final _end = Int32List(function.blockLimit);
+  late final _origin = Int32List(function.valueLimit);
+  late final _first = _points(), _last = _points();
   final _calls = <ValueId>{};
   final _preserve = <ValueId>{};
+
+  /// The values that each call in a cold block interrupts, the calls that
+  /// interrupt each value and the slot for a value that they change.
+  final _interrupted =
+      <ValueId, ({CallSignature signature, List<ValueId> live})>{};
+  final _interruptions = <ValueId, List<CallSignature>>{};
+  final _shelves = <ValueId, int>{};
+  late final _reads = _countReads();
+  late final _saving = _countSaving();
   final _lastRead = <BlockId, Map<ValueId, int>>{};
-  late final _acrossBlocks = _blocksAcrossCalls();
   late final _liveIn = <BlockId, Set<ValueId>>{
     for (final block in function.blocks) block.id: {},
   };
@@ -129,21 +172,29 @@ base class RegisterAllocation(
         }
         if (op is StackSpace && uses(id) != 0) {
           buffers[id] = bufferBytes;
+          if (op.traced.isNotEmpty) {
+            _traceFrom(block, id, [
+              for (final at in op.traced) bufferBytes + at,
+            ]);
+          }
           bufferBytes += (op.bytes + 7) & -8;
         }
       }
     }
-    // A callee can read storage borrowed from this frame until it returns.
-    if (buffers.isNotEmpty) tailCalls.clear();
     _live();
     final inFrame = frameRoots && calls && references.isNotEmpty
         ? <ValueId>{}
         : null;
     final roots = _liveAtCalls(inFrame);
     _hint();
+    final captured = {...saved};
     _scan(inFrame);
+    final used = _Exchange(this).run();
+    saved.retainWhere((r) => captured.contains(r) || used.contains(r));
     for (final MapEntry(key: id, value: values) in roots.entries) {
-      safepoints[id] = [for (final value in values) locations[value]!];
+      safepoints[id] = [
+        for (final value in values) _shelfOf(value) ?? locations[value]!,
+      ];
     }
   }
 
@@ -155,10 +206,18 @@ base class RegisterAllocation(
     for (var changed = true; changed;) {
       final before = references.length;
       for (final block in function.blocks) {
+        var lanes = const <Lane>[];
         for (final (id, operation) in block.definitions) {
+          if (operation
+              case CallDirect(:final signature) ||
+                  CallAddress(abi: final signature?)) {
+            lanes = signature.resultLanes;
+          }
           if (switch (operation) {
             LoadReference() || ObjectAddress() => true,
-            CallDirect(:final signature) => signature.returnsReference,
+            CallDirect(:final signature) ||
+            CallAddress(abi: final signature?) => signature.returnsReference,
+            ResultLane(:final index) => lanes[index].traced,
             CopyI64(:final value) => references.contains(value),
             SelectI64(:final ifTrue, :final ifFalse) =>
               references.contains(ifTrue) || references.contains(ifFalse),
@@ -193,7 +252,7 @@ base class RegisterAllocation(
       for (final (id, operation) in block.definitions.reversed) {
         live.remove(id);
         if (_calls.contains(id)) {
-          _preserve.addAll(live);
+          _interrupt(block, id, operation, live);
           if (operation.effects.collects) {
             final at = live.where(references.contains).toList();
             roots[id] = at;
@@ -227,24 +286,32 @@ base class RegisterAllocation(
   /// The values that using [value] reads from places.
   Iterable<ValueId> _read(ValueId value) {
     if (constants.containsKey(value)) return const [];
-    if (comparisons[value] case CompareI64(:final left, :final right)) {
+    if (comparisons[value] case Comparison(:final left, :final right)) {
       return [..._read(left), ..._read(right)];
     }
     return [value];
   }
 
+  Int32List _points() {
+    final limit = function.valueLimit;
+    return Int32List(limit)..fillRange(0, limit, -1);
+  }
+
   void _extend(ValueId value, int position) {
-    final (start, end) = _intervals[value] ?? (position, position);
-    _intervals[value] = (
-      position < start ? position : start,
-      position > end ? position : end,
-    );
+    final i = value.index, start = _first[i];
+    if (start < 0 || position < start) _first[i] = position;
+    if (position > _last[i]) _last[i] = position;
   }
 
   void _divide(List<(ValueId, WordOp)> defs, int i, int position) {
     final bank = registers.division;
     if (bank == null) return;
     final (id, op) = defs[i];
+    if (op is MultiplyHighI64) {
+      _divides.add(position);
+      _hints[id] = bank.remainder;
+      return;
+    }
     final divisor = constants[(op as UnsignedDivideI64).right];
     if (divisor != null && divisor > 0 && divisor & (divisor - 1) == 0) return;
     _divides.add(position);
@@ -268,14 +335,15 @@ base class RegisterAllocation(
     var position = 0;
     for (final block in function.blocks) {
       final reads = _lastRead[block.id] = {};
-      _start[block.id] = position++;
+      final number = block.id.index;
+      _start[number] = position++;
       var returned = 0;
       for (final parameter in block.parameters) {
-        _origin[parameter] = block.id;
-        if (uses(parameter) > 0) _extend(parameter, _start[block.id]!);
+        _origin[parameter.index] = number;
+        if (uses(parameter) > 0) _extend(parameter, _start[number]);
       }
       for (final (i, (id, operation)) in block.definitions.indexed) {
-        _origin[id] = block.id;
+        _origin[id.index] = number;
         if (operation is CallOp) returned = position + 1;
         if (operation is ResultLane && uses(id) != 0) _extend(id, returned);
         if (operation is CallOp && !tailCalls.contains(id)) {
@@ -289,7 +357,7 @@ base class RegisterAllocation(
           }
         }
         if (needed(id, operation)) {
-          if (operation is UnsignedDivideI64) {
+          if (operation is UnsignedDivideI64 || operation is MultiplyHighI64) {
             _divide(block.definitions, i, position);
           } else if (operation is TryLock32) {
             _exchangeThroughResult(id, position);
@@ -306,35 +374,9 @@ base class RegisterAllocation(
         reads[value] = position;
         _extend(value, position);
       }
-      _end[block.id] = position++;
+      _end[number] = position++;
     }
-    final liveIn = _liveIn;
-    for (final block in function.blocks) {
-      final id = block.id;
-      liveIn[id]!.addAll(_lastRead[id]!.keys.where((v) => _origin[v] != id));
-    }
-    // Each pair (block, value) can enter a live set only once.
-    for (var changed = true; changed;) {
-      changed = false;
-      for (final block in function.blocks.reversed) {
-        final id = block.id, end = _end[block.id]!;
-        for (final edge in block.end.edges) {
-          for (final value in liveIn[edge.block]!) {
-            if (_lastRead[id]![value] == end) continue;
-            _lastRead[id]![value] = end;
-            _extend(value, end);
-            if (_origin[value] != id && liveIn[id]!.add(value)) {
-              changed = true;
-            }
-          }
-        }
-      }
-    }
-    for (final block in function.blocks) {
-      for (final value in liveIn[block.id]!) {
-        _extend(value, _start[block.id]!);
-      }
-    }
+    _spread();
   }
 
   Iterable<ValueId> _transferReads(Transfer end) => [
@@ -389,7 +431,8 @@ base class RegisterAllocation(
           final parameter = blockParameters[edge.block]![i];
           final partners = _partners[argument] ??= [];
           partners.add(parameter);
-          if (_start[edge.block]! <= _start[block.id]!) {
+          final returns = _start[edge.block.index] <= _start[block.id.index];
+          if (returns) {
             _nextTrips[argument] = parameter;
           }
           if (back[parameter] case final header?) partners.add(header);
@@ -397,7 +440,7 @@ base class RegisterAllocation(
           if (_hints[parameter] case final hint?
               when !_preserve.contains(parameter)) {
             _hints.putIfAbsent(argument, () => hint);
-          } else if (_start[edge.block]! <= _start[block.id]!) {
+          } else if (returns) {
             if (_preserve.contains(parameter)) back[argument] = parameter;
             if (_hints[argument] case final hint?) _hints[parameter] = hint;
             if (_preserve.contains(argument)) _loopUpdates.add(parameter);
@@ -407,139 +450,126 @@ base class RegisterAllocation(
     }
   }
 
-  /// Where [value] is without a register. A word that came on the stack can
-  /// stay there. A stack map names references only below the frame record.
-  Location _memoryFor(ValueId value, List<ValueId> active) {
-    final i = references.contains(value)
-        ? -1
-        : function.parameters.indexOf(value);
-    return i >= 0 && !incoming[i].isRegister
-        ? incoming[i]
-        : .inSlot(_slotFor(value, active));
-  }
-
-  /// A slot no value in [active] holds: preferably one a value passed to or
-  /// from [value] along an edge holds, which leaves the edge nothing to move.
-  int _slotFor(ValueId value, List<ValueId> active) {
-    final busy = {for (final other in active) ?_slotOf(other)};
-    final partners = [
-      for (final partner in _partners[value] ?? const <ValueId>[])
-        ?_slotOf(partner),
-    ];
-    for (final slot in [...partners, for (var s = 0; s < slots; s++) s]) {
-      if (!busy.contains(slot)) return slot;
-    }
-    return slots++;
-  }
-
-  /// Takes a register in [pool] from the value among [holders] that ends
-  /// last, after [value], and is used less often, and moves it to a slot.
-  /// The value read again sooner keeps a register, unless that costs more
-  /// accesses to memory than it saves.
+  /// Takes a register in [pool] from the value among [holders] that is read
+  /// least often, if that is less often than [value], and moves it to a slot.
+  /// Of several, the one that ends last gives way.
   int? _evict(ValueId value, Iterable<int> pool, Iterable<ValueId> holders) {
-    int? register(ValueId v) => switch (locations[v]!) {
-      final at when at.isRegister && pool.contains(at.register) => at.register,
-      _ => null,
-    };
-    ValueId? last;
-    var latest = _intervals[value]!.$2;
+    final held = <int, List<ValueId>>{};
     for (final other in holders) {
-      if (register(other) != null && _intervals[other]!.$2 > latest) {
-        (last, latest) = (other, _intervals[other]!.$2);
+      if (locations[other]! case final at
+          when at.isRegister && pool.contains(at.register)) {
+        (held[at.register] ??= []).add(other);
       }
     }
-    if (last == null || uses(last) >= uses(value)) return null;
-    final taken = register(last);
-    if (holders.any((o) => o != last && register(o) == taken)) return null;
-    final (start, end) = _intervals[last]!;
-    locations[last] = _memoryFor(last, [
-      for (final MapEntry(key: other, value: (s, e)) in _intervals.entries)
-        if (other != last && s <= end && start <= e) other,
-    ]);
+    int reads(ValueId v) => _reads[v] ?? 0;
+    int? taken;
+    ValueId? last;
+    for (final MapEntry(key: register, value: values) in held.entries) {
+      if (values case [final other]
+          when reads(other) < reads(last ?? value) ||
+              last != null &&
+                  reads(other) == reads(last) &&
+                  _last[other.index] > _last[last.index]) {
+        (taken, last) = (register, other);
+      }
+    }
+    if (last == null) return null;
+    _move(last, taken!);
     return taken;
   }
 
-  /// The slot [value] lives in, if any.
-  int? _slotOf(ValueId value) => locations[value]?.slot;
+  /// Moves [value] out of [register]. One that no call takes it from can use
+  /// any other that is free.
+  void _move(ValueId value, int register) {
+    final others = [
+      for (final other in locations.keys)
+        if (other != value && _first[other.index] >= 0 && _meet(other, value))
+          other,
+    ];
+    final slot = _shelves.remove(value);
+    final free = _registerFor(value, _poolOf(value), {
+      register,
+      ..._busy(value, others),
+    });
+    if (free != null) {
+      _take(value, free, others);
+    } else {
+      locations[value] = slot == null
+          ? _memoryFor(value, others)
+          : .inSlot(slot);
+    }
+  }
+
+  List<ValueId> _scanOrder() {
+    // A value takes the same place whatever its number, if it is passed.
+    final passed = {for (final (i, p) in function.parameters.indexed) p: i};
+    int rank(ValueId v) => passed[v] ?? passed.length + v.index;
+    return [
+      for (var i = 0; i < _first.length; i++)
+        if (_first[i] >= 0) ValueId(i),
+    ]..sort((a, b) {
+      final byStart = _first[a.index] - _first[b.index];
+      if (byStart != 0) return byStart;
+      // Give a block parameter with an incoming register the first
+      // chance to keep it. A literal can be written anywhere.
+      bool incoming(ValueId v) =>
+          _partners[v]?.any(_hints.containsKey) ?? false;
+      final x = incoming(a), y = incoming(b);
+      if (x != y) return x ? -1 : 1;
+      return rank(a).compareTo(rank(b));
+    });
+  }
 
   /// Gives each live value a register for its whole interval, or a slot.
   /// Values live across a call can use preserved registers unless their
   /// frame must describe them after control has passed to a native caller.
   void _scan(Set<ValueId>? slotRoots) {
-    final order = _intervals.keys.toList()
-      ..sort((a, b) {
-        final byStart = _intervals[a]!.$1.compareTo(_intervals[b]!.$1);
-        if (byStart != 0) return byStart;
-        // Give a block parameter with an incoming register the first
-        // chance to keep it. A literal can be written anywhere.
-        bool incoming(ValueId v) =>
-            _partners[v]?.any(_hints.containsKey) ?? false;
-        final x = incoming(a), y = incoming(b);
-        if (x != y) return x ? -1 : 1;
-        return a.index.compareTo(b.index);
-      });
-    final active = <ValueId>[];
-    var division = 0;
-    for (final value in order) {
+    final active = <ValueId>[], inMemory = <ValueId>[];
+    for (final value in _scanOrder()) {
       if (locations.containsKey(value)) continue;
-      final (start, end) = _intervals[value]!;
-      active.removeWhere((other) => _intervals[other]!.$2 < start);
+      final start = _first[value.index];
+      bool ended(ValueId other) => _last[other.index] < start;
+      active.removeWhere(ended);
+      inMemory.removeWhere(ended);
+      final others = active.where((other) => _meet(value, other)).toList();
+      // Only a value that needs a slot has to know these.
+      final all = others.followedBy(inMemory.where((v) => _meet(value, v)));
       if (slotRoots?.contains(value) == true) {
-        locations[value] = .inSlot(_slotFor(value, active));
-        active.add(value);
+        locations[value] = .inSlot(_slotFor(value, all));
+        inMemory.add(value);
         continue;
       }
-      // Other arms can keep an incoming value live past this block.
-      // A local definition may reuse it after the last read on this path.
-      // Values flowing to a successor are live through the transfer.
-      final block = _origin[value]!;
-      final local = _start[block]! <= start && end <= _end[block]!;
-      // Starts are sorted. A value can use the ABI return register
-      // after a division even when earlier values needed other places.
-      while (division < _divides.length && _divides[division] < start) {
-        division++;
-      }
-      bool holds(ValueId other) =>
-          !local ||
-          _origin[other] == block ||
-          (_lastRead[block]![other] ?? -1) >= start;
-      final fixed = division < _divides.length && _divides[division] <= end
-          ? [registers.division!.quotient, registers.division!.remainder]
-          : const <int>[];
-      final busy = {
-        ...fixed,
-        for (final other in active)
-          if (holds(other))
-            if (locations[other]! case final at when at.isRegister) at.register,
-      };
-      final crosses = _preserve.contains(value);
-      final floating = doubles.contains(value);
-      final preserved = floating
-          ? registers.preservedDoubles
-          : registers.preserved;
-      final pool = crosses
-          ? preserved
-          : (floating ? registers.doubles : registers.words);
-      final register =
-          _registerFor(value, pool, busy) ??
-          (crosses && !local
-              ? _shareRegister(value, pool, fixed, active)
-              : null) ??
-          _evict(
-            value,
-            pool.where((r) => !fixed.contains(r)),
-            active.where(holds),
-          );
+      final pool = _poolOf(value), busy = _busy(value, others);
+      final fixed = _divided(value);
+      var register =
+          _interruptions.containsKey(value) && !_preserve.contains(value)
+          ? _interruptedRegister(value, pool, busy)
+          : _registerFor(value, pool, busy);
       if (register == null) {
-        locations[value] = _memoryFor(value, active);
-      } else {
-        locations[value] = .inRegister(register);
-        if (preserved.contains(register) && !saved.contains(register)) {
-          saved.add(register);
-        }
+        register = _evict(value, pool.where((r) => !fixed.contains(r)), others);
+        bool isOut(ValueId other) => !locations[other]!.isRegister;
+        inMemory.addAll(active.where(isOut));
+        active.removeWhere(isOut);
       }
-      active.add(value);
+      if (register == null) {
+        locations[value] = _memoryFor(value, all);
+        inMemory.add(value);
+      } else {
+        _take(value, register, all);
+        active.add(value);
+      }
     }
     saved.sort();
+  }
+
+  /// Keeps [value] in [register], which the function saves if its caller
+  /// needs it, and gives it a slot if a cold call changes the register.
+  void _take(ValueId value, int register, Iterable<ValueId> others) {
+    locations[value] = .inRegister(register);
+    if (registers.preserves(register)) {
+      if (!saved.contains(register)) saved.add(register);
+    } else if (_losses(value, register) != 0) {
+      _shelves[value] = _slotFor(value, others);
+    }
   }
 }

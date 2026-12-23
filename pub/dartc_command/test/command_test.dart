@@ -133,7 +133,12 @@ int main(void) { printf("%lld\\n", (long long)add(2, 3)); }
     final program = File('${_work.path}/program')..writeAsStringSync('old');
     for (final (text, told) in [
       ("int x = 'a'; void main() {}", 'main.dart:1:9: '),
-      ('void main() async {}', 'Not supported yet: an async function'),
+      (
+        "import 'dart:ffi'; void main() => f(1); "
+            '@Native<Void Function(VarArgs<(Handle,)>)>() '
+            'external void f(Object o);',
+        'main.dart:1:35: Not supported yet: calling an external function',
+      ),
     ]) {
       final result = await _command([_source(text), '-o', program.path]);
       expect((result.code, result.output), (1, ''));
@@ -199,16 +204,26 @@ void _requests() {
     expect(file, File(program).readAsBytesSync());
   });
 
-  test('a library is answered with its header', () async {
+  test('a library is answered with its header and what linkers need', () async {
     final path = _checkout.resolve('test/assets/add.dart').toFilePath();
+    final library = '${_work.path}/add.dll';
     final (facts, file) = await _ask({
       ...request('library', path),
-      'kind': 'object',
-      'name': '${_work.path}/add.o',
+      'target': 'windowsX64',
+      'kind': 'shared',
+      'name': library,
     });
     expect(facts['ok'], isTrue);
     expect(facts['header'], contains('int64_t add('));
-    expect(file, isNotEmpty);
+    final built = await _command([
+      ...[path, '-o', library, '--kind', 'shared', '--target', 'windows-x64'],
+    ]);
+    expect(built.code, 0);
+    expect(file, File(library).readAsBytesSync());
+    expect(
+      base64Decode(facts['linkedNames'] as String),
+      File('${_work.path}/add.lib').readAsBytesSync(),
+    );
   });
 
   test('a command and its problems are answered as data', () async {

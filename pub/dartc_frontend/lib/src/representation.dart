@@ -1,0 +1,203 @@
+part of '../dartc_frontend.dart';
+
+/// The one place that decides how a static type is held. A function, method
+/// or field that needs a kind asks here, and adds only facts.
+extension on LibraryMir {
+  /// The kind of every value of [type], or null for a family this front end
+  /// does not build. A function names no targets yet.
+  _Kind? _declared(DartType? type) => switch (type) {
+    null => null,
+    DynamicType() || VoidType() => _Value.managed,
+    NeverType() => _Value.nullValue,
+    FunctionType() => _functionType(type),
+    RecordType() => _recordKind(type),
+    InterfaceType() when !_isOpen(type) => _interfaceKind(type),
+    _ => null,
+  };
+
+  _Kind? _interfaceKind(InterfaceType type) {
+    final nullable = type.nullabilitySuffix != .none;
+    if (type.isDartCoreNull) return _Value.nullValue;
+    if (type.isDartCoreObject || type.isDartCoreRecord) return _Value.managed;
+    if (type.isDartAsyncFutureOr) return _Value.managed;
+    if (type.isDartCoreInt) {
+      return nullable
+          ? const _Numbers(none: true, integer: true)
+          : _Value.integer;
+    }
+    if (type.isDartCoreDouble) {
+      return nullable
+          ? const _Numbers(none: true, floating: true)
+          : _Value.floating;
+    }
+    if (type.isDartCoreNum) {
+      return _Numbers(none: nullable, integer: true, floating: true);
+    }
+    if (type.isDartCoreBool) {
+      return nullable ? _Value.optionalBoolean : _Value.boolean;
+    }
+    if (type.isDartCoreString) {
+      return nullable ? _Value.optionalString : _Value.string;
+    }
+    if (type.isDartCoreFunction) {
+      return _Functions(const [], type: _plainType(type), nullable: nullable);
+    }
+    if (_objects.elements.contains(type.element)) {
+      if (_admitsText(type)) return _Value.managed;
+      return _objects.declared(type);
+    }
+    if (_isPrimitive(type.element)) {
+      if (type.element.name == 'Storage') {
+        return nullable
+            ? null
+            : _Storage.of(type, _declared(type.typeArguments.single));
+      }
+      if (type.element.name == 'Suspended') {
+        return nullable ? null : _Suspended(type);
+      }
+      final memory = _MemoryType.named(type.element.name);
+      return memory == null ? null : _Memory(memory, nullable: nullable);
+    }
+    return null;
+  }
+
+  /// Whether a String is a value of the class type [type], as of Pattern.
+  bool _admitsText(InterfaceType type) =>
+      type.element.library.isDartCore &&
+      type.element.library.typeProvider.stringType.element.allSupertypes.any(
+        (t) => t.element == type.element,
+      );
+
+  _Kind? _recordKind(RecordType type) {
+    final fields = <_Kind>[];
+    for (final t in _fieldTypes(type)) {
+      final kind = _declared(t);
+      if (kind == null) return null;
+      fields.add(kind);
+    }
+    return _Record(
+      type.positionalFields.length,
+      [for (final f in type.namedFields) f.name],
+      fields,
+      nullable: type.nullabilitySuffix != .none,
+    );
+  }
+
+  _Kind _functionType(FunctionType type) => _Functions(
+    const [],
+    type: _plainType(type),
+    nullable: type.nullabilitySuffix != .none,
+  );
+
+  DartType _plainType(DartType type) =>
+      units.first.declaredFragment!.element.typeSystem.promoteToNonNull(type);
+
+  /// Whether a parameter or local of [kind] keeps the facts of its argument,
+  /// so that a body is built for each.
+  bool _specializes(_Kind kind) =>
+      kind is _Instances ||
+      kind is _Functions ||
+      kind is _Box ||
+      kind is _Numbers ||
+      kind == _Value.managed;
+
+  /// What a call of [e] gives. A cast may observe the object returned even
+  /// through a void result.
+  /// [Function execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12713-L12714)
+  /// [Void](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22873-L22880)
+  _Kind _resultOf(_Routine routine) {
+    final e = routine.element, type = routine.returnType;
+    if (routine.isBody) return _Value.nothing;
+    if (e is ConstructorElement &&
+        !e.isFactory &&
+        e.enclosingElement is! ExtensionTypeElement) {
+      return _objects.at(type as InterfaceType).kind;
+    }
+    final kind = _declared(type);
+    if (kind is _Instances) {
+      if (_creationIn(routine) case final created?) return created.kind;
+    }
+    return kind ?? (throw const _OutsideSlice());
+  }
+
+  /// The class of the new object that is all the body of [routine] gives. Its
+  /// callers then know the class behind a declared interface.
+  _Class? _creationIn(_Routine routine) => switch (_bodyOf(routine.element)) {
+    ExpressionFunctionBody(
+      isAsynchronous: false,
+      expression: InstanceCreationExpression(
+        :final constructorName,
+        :final InterfaceType staticType,
+      ),
+    )
+        when constructorName.element?.isFactory == false &&
+            staticType.element is! ExtensionTypeElement =>
+      _objects.at(routine.resolve(staticType) as InterfaceType),
+    _ => null,
+  };
+
+  /// What a field or a captured variable of [type] holds.
+  _Kind? _heldKind(DartType type, {required bool late}) {
+    final kind = _declared(type);
+    if (kind == null) return null;
+    return late ? _Late(kind) : kind;
+  }
+
+  /// Whether [routine] has parameters and a result this front end builds.
+  bool _supports(_Routine routine, {bool resultUnused = false}) {
+    final e = routine.element;
+    if (e is ConstructorElement && !e.isFactory) return true;
+    return (resultUnused || _declared(routine.returnType) != null) &&
+        e.formalParameters.every((p) => _declared(routine.typeOf(p)) != null);
+  }
+
+  /// The kinds that [e] is built for with no caller here: those of its
+  /// declaration. Other parameters acquire theirs at ordinary call sites.
+  List<_Kind>? _entryKinds(ExecutableElement e) {
+    final kinds = <_Kind>[];
+    for (final p in e.formalParameters) {
+      final kind = _isArguments(p.type)
+          ? _Value.arguments
+          : _isForeignObject(p.type)
+          ? _Value.address
+          : _declared(p.type);
+      if (kind == null || _specializes(kind)) return null;
+      kinds.add(kind);
+    }
+    return _declared(e.returnType) is _Functions ? null : kinds;
+  }
+
+  /// The first parameter without a representation, or the whole function [e].
+  AstNode _signatureFault(ExecutableElement e) {
+    final node = _declarations.functions[e]!;
+    return node.functionExpression.parameters!.parameters
+            .where((p) => _declared(p.declaredFragment!.element.type) == null)
+            .firstOrNull ??
+        node;
+  }
+}
+
+/// The type of the argument that the process gives a command.
+bool _isArguments(DartType type) =>
+    type is InterfaceType &&
+    type.isDartCoreList &&
+    type.nullabilitySuffix == .none &&
+    type.typeArguments.single.isDartCoreString &&
+    type.typeArguments.single.nullabilitySuffix == .none;
+
+/// The native entry supplies either no argument or the process argument list.
+bool _commandSignature(TopLevelFunctionElement element) {
+  if (element.typeParameters.isNotEmpty) return false;
+  return switch (element.formalParameters) {
+    [] => true,
+    [FormalParameterElement(isRequiredPositional: true, :final type)] =>
+      _isArguments(type),
+    _ => false,
+  };
+}
+
+/// The lanes that hold objects follow from the kinds a body was specialized
+/// for. A function value counts even where its context is a frame address,
+/// which the collector passes over.
+CallSignature _callSignature(List<_Kind> parameters, _Kind result) =>
+    .lanes([for (final kind in parameters) ...kind.lanes], result.lanes);

@@ -7,35 +7,23 @@ const _digitPairs =
     '50515253545556575859606162636465666768697071727374'
     '75767778798081828384858687888990919293949596979899';
 
-/// The negative powers of ten from -10 on. The negative ints reach further
-/// than the positive ones, so decimal text works on them.
-const _negativePowers = <int>[
-  -10,
-  -100,
-  -1000,
-  -10000,
-  -100000,
-  -1000000,
-  -10000000,
-  -100000000,
-  -1000000000,
-  -10000000000,
-  -100000000000,
-  -1000000000000,
-  -10000000000000,
-  -100000000000000,
-  -1000000000000000,
-  -10000000000000000,
-  -100000000000000000,
-  -1000000000000000000,
-];
-
-/// The number of decimal digits of [value], which is not positive.
+/// The number of decimal digits of [value], which is not positive. The negative
+/// ints reach further than the positive ones, so decimal text works on them.
 int _decimalLength(int value) {
-  // 1233 / 4096 is just above log 2, so the guess is the length or one less.
-  final guess = value.bitLength * 1233 >> 12;
-  if (guess == 0) return 1;
-  return value > _negativePowers[guess - 1] ? guess : guess + 1;
+  var length = 1;
+  while (value <= -100000000) {
+    value ~/= 100000000;
+    length += 8;
+  }
+  if (value <= -10000) {
+    value ~/= 10000;
+    length += 4;
+  }
+  if (value <= -100) {
+    value ~/= 100;
+    length += 2;
+  }
+  return value <= -10 ? length + 1 : length;
 }
 
 /// Writes the digits of [value], which is not positive, before [end].
@@ -55,26 +43,28 @@ void _writeDecimal(NarrowText text, int end, int value) {
   }
 }
 
-/// The number of characters of the decimal text of [value].
-int _intTextLength(int value) =>
-    value < 0 ? _decimalLength(value) + 1 : _decimalLength(-value);
-
-/// Writes the decimal text of [value] before [end], where it has [length]
-/// characters.
-void _writeIntText(NarrowText text, int end, int length, int value) {
-  if (value < 0) {
-    text[end - length] = 0x2d;
-    _writeDecimal(text, end, value);
-  } else {
-    _writeDecimal(text, end, -value);
-  }
+String _intText(int value) {
+  final negative = value < 0 ? value : -value;
+  final length = _decimalLength(negative) + (value < 0 ? 1 : 0);
+  final text = NarrowText(length);
+  if (value < 0) text[0] = 0x2d;
+  _writeDecimal(text, length, negative);
+  return text.finish();
 }
 
-String _intText(int value) {
-  final length = _intTextLength(value);
-  final text = NarrowText(length);
-  _writeIntText(text, length, length, value);
-  return text.finish();
+/// The first number that has more than eight digits.
+const _eightDigits = 100000000;
+
+/// The eight decimal digits of [value], which is below [_eightDigits], one in
+/// each byte from the first in the lowest one. Each step splits the numbers in
+/// all lanes of the word at once. A product and a shift divide what is as small
+/// as they are.
+int _digitsOf(int value) {
+  final high = value ~/ 10000, fours = high | (value - high * 10000) << 32;
+  final hundreds = fours * 5243 >>> 19 & 0x0000007f0000007f;
+  final twos = hundreds | (fours - hundreds * 100) << 16;
+  final tens = twos * 103 >>> 10 & 0x000f000f000f000f;
+  return tens | (twos - tens * 10) << 8;
 }
 
 String _intRadixText(int value, int radix) {

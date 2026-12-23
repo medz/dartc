@@ -6,10 +6,10 @@ final class Array<T extends NativeType>._(
   super._offset,
   final int _length,
   final int _stride,
-  final List<int> _inner,
+  final _Rows? _inner,
 ) extends _Compound {
-  /// [_length] elements from an offset on. If they are arrays, [_inner] has the
-  /// lengths of their dimensions, and they take [_stride] bytes each.
+  /// [_length] elements from an offset on. If they are arrays, [_inner] tells of
+  /// their elements, and they take [_stride] bytes each.
   this;
 
   const factory(
@@ -48,6 +48,9 @@ final class Array<T extends NativeType>._(
     return _offset + index * size;
   }
 }
+
+/// How many elements the arrays in an array have. The compiler creates these.
+final class const _Rows(final int length, final _Rows? inner);
 
 /// The annotation that gives an array its dimensions.
 final class _ArraySize<T extends NativeType> implements Array<T> {
@@ -114,7 +117,7 @@ final class _ArrayElements<E>(
   @override final int length,
   final E Function(int index) _read,
   final void Function(int index, E value) _write,
-) extends ListBase<E> {
+) extends ListBase<E> implements List<E> {
   @override
   set length(int length) =>
       throw UnsupportedError('Cannot change the length of a fixed-length list');
@@ -137,13 +140,13 @@ extension PointerArray<T extends NativeType> on Array<Pointer<T>> {
 
 extension ArrayArray<T extends NativeType> on Array<Array<T>> {
   Array<T> operator [](int index) {
-    final length = _inner.first;
+    final rows = _inner!;
     return ._(
       _bytes,
       _at(index, _stride),
-      length,
-      _stride ~/ length,
-      _inner.sublist(1),
+      rows.length,
+      _stride ~/ rows.length,
+      rows.inner,
     );
   }
 

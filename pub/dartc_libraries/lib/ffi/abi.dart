@@ -2,11 +2,16 @@ part of 'ffi.dart';
 
 /// A system and the processor it runs on, which decide how C passes values.
 class const Abi._(final String _system, final String _processor) {
-  factory current() => isMacOS
-      ? macosArm64
-      : isArm64
-      ? linuxArm64
-      : linuxX64;
+  factory current() => switch ((isDarwin, isMobile, isArm64)) {
+    _ when isWindows => isArm64 ? windowsArm64 : windowsX64,
+    (true, false, true) => macosArm64,
+    (true, false, false) => macosX64,
+    (true, true, _) => iosArm64,
+    (false, false, true) => linuxArm64,
+    (false, false, false) => linuxX64,
+    (false, true, true) => androidArm64,
+    (false, true, false) => androidX64,
+  };
 
   static const androidArm = Abi._('android', 'arm');
   static const androidArm64 = Abi._('android', 'arm64');

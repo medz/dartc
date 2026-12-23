@@ -19,10 +19,12 @@ typedef NativeField = ({
 
 /// What the types of `dart:ffi` are in C.
 final class NativeTypes(final Target target) {
-  CAbi get abi => switch (target) {
-    .macosArm64 => .darwinArm64,
-    .linuxArm64 => .aapcs64,
-    .linuxX64 => .sysvX64,
+  CAbi get abi => switch ((target.kernel, target.architecture)) {
+    (.darwin, .arm64) => .darwinArm64,
+    (.linux, .arm64) => .aapcs64,
+    (.darwin || .linux, .x64) => .sysvX64,
+    (.windows, .arm64) => .windowsArm64,
+    (.windows, .x64) => .windowsX64,
   };
 
   final _compounds = <InterfaceElement, NativeCompound?>{};
@@ -75,7 +77,9 @@ final class NativeTypes(final Target target) {
       if (value?.type case InterfaceType(:final element)
           when isFfi(element) && element.name == 'AbiSpecificIntegerMapping') {
         final abi = element.library.getClass('Abi')!;
-        final key = abi.getField(target.name)!.computeConstantValue();
+        // A simulator has the ABI of its system.
+        final name = target == .iosSimulatorArm64 ? 'iosArm64' : target.name;
+        final key = abi.getField(name)!.computeConstantValue();
         final type = value!.getField('mapping')?.toMapValue()?[key]?.type;
         return type == null ? null : of(type);
       }
@@ -256,7 +260,9 @@ final class NativeTypes(final Target target) {
 ///
 /// The ID is the annotation's `assetId`, else the `@DefaultAsset` of the
 /// library, else the library's URI, as `Native.assetId` documents.
-({String symbol, String asset})? nativeAnnotation(Element element) {
+({String symbol, String asset, bool isLeaf})? nativeAnnotation(
+  Element element,
+) {
   for (final annotation in element.metadata.annotations) {
     final value = annotation.computeConstantValue();
     if (!NativeTypes._isNative(value?.type?.element)) continue;
@@ -264,6 +270,7 @@ final class NativeTypes(final Target target) {
     final library = element.library!;
     return (
       symbol: symbol ?? element.displayName,
+      isLeaf: value.getField('isLeaf')!.toBoolValue()!,
       asset:
           value.getField('assetId')?.toStringValue() ??
           _defaultAsset(library) ??

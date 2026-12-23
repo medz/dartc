@@ -1,24 +1,5 @@
 part of '../dartc_optimize.dart';
 
-/// Removing private stores before placement can keep their sources off
-/// the heap too. Weak fields, registrations and finalizer roots retain
-/// their own lifetimes and are never treated as ordinary fields.
-MirFunction promotePrivateFields(MirFunction body, Set<int> classes) {
-  MirFunction promote(MirFunction f) {
-    final fields = {
-      for (final b in f.blocks)
-        for (final (id, op) in b.definitions)
-          if (op is NewInstance && classes.contains(op.classTag)) id: b.id,
-    };
-    return fields.isEmpty ? f : _promoteCells(f, fields, references: true);
-  }
-
-  if (classes.isEmpty) return body;
-  final locals = promote(body);
-  final joined = _nonNullPaths(locals);
-  return identical(joined, locals) ? locals : promote(joined);
-}
-
 /// Projection can expose a fresh object behind a nullable field. Remove
 /// its impossible failure edge. The sole straight-line continuation can
 /// now see the allocation and its stores, even through the old assertion.
@@ -45,9 +26,8 @@ MirFunction _nonNullPaths(
   final aliases = <ValueId, ValueId>{};
   final blocks = <BasicBlock<MirOp>>[];
   for (final b in body.blocks) {
-    final defs = <(ValueId, MirOp)>[];
     final checked = _nonNullReceiver(graph, b.id);
-    for (final (id, op) in b.definitions) {
+    final decided = b.replacing((id, op) {
       final value = switch (op) {
         IntLiteral(:final value) => value,
         ClassTag(:final receiver) => tag(receiver),
@@ -65,36 +45,30 @@ MirFunction _nonNullPaths(
       };
       if (value != null) values[id] = value;
       if (op is IntAdd && values[op.right] == 0) aliases[id] = op.left;
-      defs.add((id, value == null ? op : IntLiteral(value)));
-    }
-    var end = b.end;
-    if (end case Branch(:final condition, :final yes, :final no)
-        when values.containsKey(condition)) {
-      end = Jump(values[condition] == 0 ? no : yes);
-    }
-    blocks.add(BasicBlock(b.id, b.parameters, defs, end, cold: b.cold));
+      return value == null || op is IntLiteral ? op : IntLiteral(value);
+    });
+    blocks.add(switch (b.end) {
+      Branch(:final condition, :final yes, :final no)
+          when values.containsKey(condition) =>
+        decided.changed(end: Jump(values[condition] == 0 ? no : yes)),
+      _ => decided,
+    });
   }
-  final live = pruneScalars(_reachable(blocks).toList());
-  final joined = body.withBlocks(_joinBlocks(live, aliases));
+  final live = pruneScalars(_reachable(blocks));
+  // The reads below compare values by name, so each has only one by then.
+  final joined = _renamed(body.withBlocks(_joinBlocks(live, aliases)), aliases);
   final reads = _KnownReads(joined);
-  aliases.addAll(reads.aliases);
-  return aliases.isEmpty
-      ? joined
-      : _substitute(
-          reads.body,
-          const {},
-          reads.body.valueLimit,
-          aliases: aliases,
-        );
+  return _renamed(reads.body, reads.aliases);
 }
+
+MirFunction _renamed(MirFunction body, Map<ValueId, ValueId> aliases) =>
+    aliases.isEmpty
+    ? body
+    : _substitute(body, const {}, body.valueLimit, aliases: aliases);
 
 /// Forward only private storage. Scalar cells can cross a join if every
 /// reaching write supplies the same word. Keep reference fields local.
-MirFunction _promoteCells(
-  MirFunction body,
-  Map<ValueId, BlockId> cells, {
-  bool references = false,
-}) {
+MirFunction _promoteCells(MirFunction body, Map<ValueId, BlockId> cells) {
   final graph = _LoopGraph(body);
   final flow = _CellWrites(graph);
   final reads = <(ValueId, BlockId, _Slot, ValueId?)>[];
@@ -120,8 +94,8 @@ MirFunction _promoteCells(
           } else if (cells.containsKey(area)) {
             flow.writes[(block.id, (area, slot))] = value;
           }
-        case KeepAlive(:final value):
-          if (references) cells.remove(value);
+        case KeepAlive():
+          break;
         default:
           op.inputs.forEach(cells.remove);
       }
@@ -228,16 +202,14 @@ MirFunction _forwardCells(
       }
       if (known != null) transfer = Jump(known ? yes : no);
     }
-    return mapTransfer(transfer, use, (id) => id);
+    return mapTransfer(transfer, use);
   }
 
   return graph.body.withBlocks(
     _reachable([
       for (final b in graph.body.blocks)
-        BasicBlock(
-          b.id,
-          b.parameters,
-          [
+        b.changed(
+          definitions: [
             for (final (id, op) in b.definitions)
               if (!cells.containsKey(id) &&
                   !aliases.containsKey(id) &&
@@ -249,124 +221,93 @@ MirFunction _forwardCells(
                   }))
                 (id, op.withInputs(use)),
           ],
-          end(b),
-          cold: b.cold,
+          end: end(b),
         ),
     ]),
   );
 }
 
-/// A captured variable whose environment address never escapes can stay
-/// in SSA. Each read needs the last local store or the incoming value. Each
-/// (block, slot) enters the backwards worklist at most once, including loops.
-MirFunction promoteCaptures(
-  MirFunction body,
-  Set<int> environments, {
-  required int maxValues,
-}) {
-  if (environments.isEmpty) return body;
-  final entry = body.blocks.first;
-  final locals = {
-    for (final (id, op) in entry.definitions)
-      if (op is NewInstance &&
-          op.storage == .heap &&
-          environments.contains(op.classTag))
-        id,
+/// An object whose address never leaves the function is only its fields,
+/// which stay in SSA. A read needs the last store on every path to it, back
+/// to the object itself, whose fields are null or zero at first. Each (block, slot) enters the backward
+/// worklist at most once, including loops.
+MirFunction dissolveObjects(MirFunction body, {required int maxValues}) {
+  for (var f = body; ;) {
+    final locals = _dissolvable(f);
+    if (locals.isEmpty) return f;
+    final next = _CaptureFlow(
+      f,
+      locals.keys.toSet(),
+      tags: locals,
+    ).promote(maxValues);
+    if (identical(next, f)) return f;
+    // An object that only another one named can follow it.
+    f = next;
+  }
+}
+
+/// The new objects, with their class tags, that only field accesses, null
+/// checks and tests of the class name.
+Map<ValueId, int?> _dissolvable(MirFunction body) {
+  final locals = <ValueId, int?>{
+    for (final b in body.blocks)
+      for (final (id, op) in b.definitions)
+        if (op is NewInstance) id: op.classTag,
   };
-  if (locals.isEmpty) return body;
-  // Passing the address, keeping it alive or even storing it in another
-  // field disqualifies the whole environment.
+  if (locals.isEmpty) return locals;
   for (final b in body.blocks) {
     for (final (_, op) in b.definitions) {
       switch (op) {
-        case ReadField():
-          break;
         case WriteField(:final value):
           locals.remove(value);
+        case ClassTag(:final receiver) when locals[receiver] != null:
+        case IsNull() || ReadField():
+          break;
         default:
           op.inputs.forEach(locals.remove);
       }
     }
     b.end.inputs.forEach(locals.remove);
   }
-  if (locals.isEmpty) return body;
-
-  return _CaptureFlow(body, locals).promote(maxValues);
+  return locals;
 }
 
 typedef _Slot = (ValueId, int);
 
-/// Only the owner runs the sole listener, after [root] has returned. The
-/// sender can append more messages but cannot enter this batch. If neither
-/// activation exposes the scalar area, only the next batch needs its stores.
-/// [batch] wraps the original listener in [bodies] with a separate entry
-/// and a single return after the loop.
-MirFunction promoteListenerCaptures(
-  MirFunction batch,
-  Declaration root,
-  Map<Declaration, MirFunction> bodies, {
-  required int maxValues,
+final class _CaptureFlow(
+  final MirFunction body,
+  final Set<ValueId> locals, {
+  final Map<ValueId, int?> tags = const {},
 }) {
-  ValueId? area;
-  final slots = <int>{}, written = <int>{};
-  for (final f in bodies.values) {
-    if (!f.callees.contains(callbackStorage)) continue;
-    final listener = f.declaration == batch.declaration;
-    if (!listener && f.declaration != root) return batch;
-    final address = [
-      for (final b in f.blocks)
-        for (final (id, op) in b.definitions)
-          if (op is StaticCall && op.target == callbackStorage) id,
-    ].singleOrNull;
-    if (address == null) return batch;
-    if (listener) area = address;
-    for (final b in f.blocks) {
-      for (final (_, op) in b.definitions) {
-        switch (op) {
-          case ReadCell(:final slot, :final area) when area == address:
-            if (listener) slots.add(slot);
-          case WriteCell(:final slot, :final area, :final value)
-              when area == address && value != address:
-            if (listener) {
-              slots.add(slot);
-              written.add(slot);
-            }
-          default:
-            if (op.inputs.contains(address)) return batch;
-        }
-      }
-      if (b.end.inputs.contains(address)) return batch;
-    }
-  }
-  final exit = batch.blocks.where((b) => b.end is Return).singleOrNull;
-  if (area == null || exit == null || written.isEmpty) return batch;
-  final flow = _CaptureFlow(batch, {area});
-  final entry = batch.blocks.first.id;
-  final initial = flow.stores[entry] = {};
-  final load = flow.extra[entry] = [(area, StaticCall(callbackStorage, []))];
-  final save = flow.extra[exit.id] = [];
-  for (final slot in slots) {
-    final key = (area, slot);
-    final value = initial[key] = ValueId(flow.next++);
-    load.add((value, ReadCell(area, slot)));
-    if (written.contains(slot)) {
-      final last = flow.input(exit.id, key);
-      save.add((ValueId(flow.next++), WriteCell(area, slot, last)));
-    }
-  }
-  return flow.promote(maxValues);
-}
-
-final class _CaptureFlow(final MirFunction body, final Set<ValueId> locals) {
   final stores = <BlockId, Map<_Slot, ValueId>>{};
   final extra = <BlockId, List<(ValueId, MirOp)>>{};
   final incoming = <BlockId, Map<_Slot, ValueId>>{};
   final pending = <(BlockId, _Slot)>[];
-  final aliases = <ValueId, ValueId>{};
+  final aliases = <ValueId, ValueId>{}, known = <ValueId, int>{};
   late final erase = <ValueId>{...locals};
   late var next = body.valueLimit;
 
-  late final predecessors = _LoopGraph(body).incoming;
+  late final predecessors = body.incoming;
+
+  /// What takes the place of each object: its fields that something reads, as
+  /// they are before the first store.
+  late final fields = () {
+    final read = <_Slot, bool>{
+      for (final b in body.blocks)
+        for (final (_, op) in b.definitions)
+          if (op case ReadField(:final receiver, :final field)
+              when locals.contains(receiver))
+            (receiver, field): op.reference,
+    };
+    final fields = <ValueId, Map<_Slot, (ValueId, MirOp)>>{};
+    for (final MapEntry(key: slot, value: reference) in read.entries) {
+      (fields[slot.$1] ??= {})[slot] = (
+        ValueId(next++),
+        reference ? NullLiteral() : IntLiteral(0),
+      );
+    }
+    return fields;
+  }();
 
   ValueId input(BlockId b, _Slot field) =>
       (incoming[b] ??= {}).putIfAbsent(field, () {
@@ -374,11 +315,16 @@ final class _CaptureFlow(final MirFunction body, final Set<ValueId> locals) {
         return ValueId(next++);
       });
 
-  MirFunction promote(int maxValues) {
+  MirFunction promote([int? maxValues]) {
     for (final b in body.blocks) {
       final latest = stores[b.id] ??= {};
       for (final (id, op) in b.definitions) {
         switch (op) {
+          case NewInstance() when locals.contains(id):
+            for (final MapEntry(:key, :value)
+                in (fields[id] ?? const <_Slot, (ValueId, MirOp)>{}).entries) {
+              latest[key] = value.$1;
+            }
           case WriteField(
                     receiver: final area,
                     field: final slot,
@@ -393,6 +339,10 @@ final class _CaptureFlow(final MirFunction body, final Set<ValueId> locals) {
               when locals.contains(area):
             final field = (area, slot);
             aliases[id] = latest[field] ?? input(b.id, field);
+          case ClassTag(:final receiver) when tags[receiver] != null:
+            known[id] = tags[receiver]!;
+          case IsNull(:final value) when tags.containsKey(value):
+            known[id] = 0;
           default:
             break;
         }
@@ -400,37 +350,46 @@ final class _CaptureFlow(final MirFunction body, final Set<ValueId> locals) {
     }
     while (pending.isNotEmpty) {
       final (b, field) = pending.removeLast();
-      if (b == body.blocks.first.id || next > maxValues) return body;
+      if (b == body.blocks.first.id || maxValues != null && next > maxValues) {
+        return body;
+      }
       for (final p in predecessors[b]!) {
         if (!stores[p.id]!.containsKey(field)) input(p.id, field);
       }
     }
     merge();
-    return _substitute(
+    final promoted = _substitute(
       body.withBlocks(body.blocks.map(forward)),
       const {},
       next,
       aliases: aliases,
     );
+    return promoted.withBlocks(pruneScalars(promoted.blocks));
   }
 
+  /// Keeps a parameter only where paths merge different values. One less can
+  /// leave another a single value, so this goes on until none goes.
   void merge() {
-    // A branch with no store forwards the same name along both arms.
-    // Keep a parameter only where paths merge different values.
-    for (final b in body.blocks) {
-      final inputs = incoming[b.id];
-      if (inputs == null) continue;
-      final parents = predecessors[b.id]!;
-      if (parents.length > 1 && parents.any((p) => p.id.index >= b.id.index)) {
-        continue;
+    ValueId use(ValueId value) {
+      for (var v = aliases[value]; v != null; v = aliases[value]) {
+        value = v;
       }
-      for (final MapEntry(key: field, :value) in inputs.entries) {
-        final names = <ValueId>{};
-        for (final p in parents) {
-          final name = stores[p.id]![field] ?? incoming[p.id]![field]!;
-          names.add(aliases[name] ?? name);
+      return value;
+    }
+
+    for (var changed = true; changed;) {
+      changed = false;
+      for (final MapEntry(key: block, value: inputs) in incoming.entries) {
+        for (final MapEntry(key: field, :value) in inputs.entries) {
+          if (aliases.containsKey(value)) continue;
+          final others = {
+            for (final p in predecessors[block]!)
+              use(stores[p.id]![field] ?? incoming[p.id]![field]!),
+          }..remove(value);
+          if (others.length != 1) continue;
+          aliases[value] = others.single;
+          changed = true;
         }
-        if (names.length == 1) aliases[value] = names.single;
       }
     }
   }
@@ -443,21 +402,24 @@ final class _CaptureFlow(final MirFunction body, final Set<ValueId> locals) {
           if (!aliases.containsKey(value))
             stores[b.id]![slot] ?? incoming[b.id]![slot]!,
     ]);
-    return BasicBlock(
-      b.id,
-      [
+    return b.changed(
+      parameters: [
         ...b.parameters,
         if (incoming[b.id] case final slots?)
           for (final value in slots.values)
             if (!aliases.containsKey(value)) value,
       ],
-      [
+      definitions: [
         for (final d in b.definitions)
-          if (!erase.contains(d.$1)) d,
+          if (known[d.$1] case final n?)
+            (d.$1, IntLiteral(n))
+          else if (fields[d.$1] case final made?)
+            ...made.values
+          else if (!erase.contains(d.$1))
+            d,
         ...?extra[b.id],
       ],
-      b.end.mapEdges(pass),
-      cold: b.cold,
+      end: b.end.mapEdges(pass),
     );
   }
 }

@@ -1,14 +1,9 @@
 part of '../dartc_runtime.dart';
 
 const hashAddress = (library: 'dartc:runtime', name: 'hashAddress');
-const inArena = (library: 'dartc:runtime', name: 'inArena');
-const sizeOfInstance = (library: 'dartc:runtime', name: 'size');
-const numberOfPointers = (library: 'dartc:runtime', name: 'pointers');
-const pointerOffset = (library: 'dartc:runtime', name: 'offset');
 const deferredOffset = (library: 'dartc:runtime', name: 'deferred');
 const selfContained = (library: 'dartc:runtime', name: 'selfContained');
 const hasAttachment = (library: 'dartc:runtime', name: 'hasAttachment');
-const copyPayload = (library: 'dartc:runtime', name: 'copyPayload');
 const disposeHeap = (library: 'dartc:runtime', name: 'dispose');
 const _unmap = (library: 'libc', name: 'munmap');
 
@@ -26,9 +21,27 @@ LirFunction _identity() {
   return f.finish();
 }
 
+/// The code only separates what a reference is from what a number is.
+LirFunction _reinterpret(Declaration id, CallSignature signature) {
+  final f = WordBuilder(id);
+  final b = f.block(1);
+  b.end = Return(b.parameters.single);
+  return f.finish(signature: signature);
+}
+
+LirFunction _countCollections() {
+  final f = WordBuilder(countCollections);
+  final b = f.block();
+  final heap = b.add(DataAddress(heapState));
+  b.end = Return(b.add(LoadWord(heap, .word, _collections)));
+  return f.finish();
+}
+
 extension _Memory on WordBlock {
   ValueId scaled(ValueId offset, int width) =>
       add(MulI64(offset, number(width)));
+  ValueId shiftedRight(ValueId value, int bits) =>
+      add(ShiftRightI64(value, bits));
   ValueId distance(ValueId base, ValueId address) => add(SubI64(address, base));
   ValueId advance(ValueId base, ValueId index, int stride) =>
       add(SubProductI64(base, index, number(-stride)));
@@ -46,9 +59,6 @@ extension _Memory on WordBlock {
 
   ValueId alignedBytes(ValueId size, {int header = 0}) =>
       add(AndI64(offset(size, header + 7), number(-8)));
-
-  ValueId lineIndex(ValueId start, ValueId address) =>
-      add(UnsignedDivideI64(distance(start, address), number(_granule)));
 
   /// Heap bounds are word aligned. Rotating a candidate by three leaves
   /// any low tag bits above every valid word offset.

@@ -29,15 +29,21 @@ final class _WithNumber(
 ) extends _Simpler;
 
 final class _Numbers(final MirFunction _body) {
-  late final _dominators = Dominators(_body.blocks);
+  late final _dominators = _body.dominators;
   late final _graph = _LoopGraph(_body);
-  final _names = <ValueId, ValueId>{};
-  final _ops = <ValueId, MirOp>{};
+  late final _names = ValueTable<ValueId>(_body.valueLimit);
+  late final _ops = ValueTable<MirOp>(_body.valueLimit);
+
+  /// The parameters that are literals.
+  final _literals = <ValueId, MirOp>{};
   final _first = <_Expression, List<(BlockId, ValueId)>>{};
 
   /// A comparison that an earlier block has made. It is made again, since a
   /// branch keeps the flags and not the result.
   final _tests = <ValueId, ValueId>{};
+
+  /// The number that a value is in the blocks that each block dominates.
+  final _equal = <ValueId, List<(BlockId, int)>>{};
 
   /// Whether a value is other than zero in the blocks that each block dominates.
   final _truth = <ValueId, List<(BlockId, bool)>>{};
@@ -48,28 +54,91 @@ final class _Numbers(final MirFunction _body) {
   var changed = false;
 
   this {
+    _unite();
     _dropParameters();
     for (final id in _dominators.order) {
       _enter(id);
     }
   }
 
-  /// A parameter that every edge gives the same value is that value.
+  /// Makes one of the parameters of a block that are always equal, such as the
+  /// counter of a loop and the length of a list that it fills. All of them
+  /// count as equal until an edge gives two of them values that are not.
+  void _unite() {
+    final groups = {
+      for (final b in _body.blocks.skip(1))
+        for (final p in b.parameters)
+          if (_graph.arguments.containsKey(p)) p: b.id.index,
+    };
+    Object operand(ValueId v) =>
+        groups[v] ??
+        switch (_graph.ops[v]) {
+          IntLiteral(:final form) || NullLiteral(:final form) => form,
+          _ => v,
+        };
+    Object given(ValueId v) => switch (_graph.ops[v]) {
+      BinaryWord(:final form, :final left, :final right) => (
+        form,
+        operand(left),
+        operand(right),
+      ),
+      _ => operand(v),
+    };
+    for (var count = 0; ;) {
+      final next = <(int, Object?), int>{};
+      int numbered(int group, Object? value) =>
+          next.putIfAbsent((group, value), () => next.length);
+      final split = {
+        for (final MapEntry(key: p, value: group) in groups.entries)
+          p: _graph.arguments[p]!
+              .map(given)
+              .fold(numbered(group, null), numbered),
+      };
+      groups.addAll(split);
+      final now = split.values.toSet().length;
+      if (now == count) break;
+      count = now;
+    }
+    final first = <int, ValueId>{};
+    groups.forEach((p, group) {
+      final same = first.putIfAbsent(group, () => p);
+      if (same == p) return;
+      _names[p] = same;
+      changed = true;
+    });
+  }
+
+  /// A parameter that every edge gives the same value is that value. If each
+  /// makes the same literal, the parameter's block makes it instead.
   void _dropParameters() {
     for (var again = true; again;) {
       again = false;
       for (final b in _body.blocks.skip(1)) {
         for (final p in b.parameters) {
-          if (_names.containsKey(p)) continue;
+          if (_names.containsKey(p) || _literals.containsKey(p)) continue;
           final sources = {
             for (final v in _graph.arguments[p] ?? const <ValueId>[]) _use(v),
           }..remove(p);
-          if (sources.length != 1) continue;
-          _names[p] = sources.single;
+          if (sources.length == 1) {
+            _names[p] = sources.single;
+          } else if (_sameLiteral(sources) case final literal?) {
+            _literals[p] = literal;
+          } else {
+            continue;
+          }
           changed = again = true;
         }
       }
     }
+  }
+
+  MirOp? _sameLiteral(Set<ValueId> values) {
+    final ops = [for (final v in values) _literals[v] ?? _graph.ops[v]];
+    final first = ops.firstOrNull;
+    return (first is IntLiteral || first is NullLiteral) &&
+            ops.every((op) => op?.form == first!.form)
+        ? first
+        : null;
   }
 
   ValueId _use(ValueId v) {
@@ -91,6 +160,9 @@ final class _Numbers(final MirFunction _body) {
       }
     }
     final definitions = _definitions[id] = [];
+    for (final p in block.parameters) {
+      if (_literals[p] case final literal?) _define(definitions, p, literal);
+    }
     for (final (v, op) in block.definitions) {
       _define(definitions, v, op.withInputs(_use));
     }
@@ -106,9 +178,15 @@ final class _Numbers(final MirFunction _body) {
   void _assume(ValueId v, bool holds) {
     v = _tests[v] ?? v;
     (_truth[v] ??= []).add((_block, holds));
-    if (_ops[v] case WordEquals(:final left, :final right)
-        when _literal(right) == 0) {
-      _assume(left, !holds);
+    switch (_ops[v]) {
+      case WordEquals(:final left, :final right):
+        final n = _literal(right);
+        if (n == 0) _assume(left, !holds);
+        if (n != null && holds) (_equal[left] ??= []).add((_block, n));
+      case IsNull(:final value):
+        _assume(value, !holds);
+      default:
+        break;
     }
   }
 
@@ -127,8 +205,41 @@ final class _Numbers(final MirFunction _body) {
     _ => null,
   };
 
+  /// The number that [v] is here, on every path.
+  int? _known(ValueId v) {
+    if (_literal(v) case final n?) return n;
+    for (final (above, n) in _equal[v] ?? const <(BlockId, int)>[]) {
+      if (_dominators.dominates(above, _block)) return n;
+    }
+    return null;
+  }
+
   void _define(List<(ValueId, MirOp)> definitions, ValueId v, MirOp op) {
-    final simpler = op is BinaryWord ? _simplified(op) : null;
+    if (op case ValueTag(:final value, :final tags, present: false)
+        when _decided(value) ?? false) {
+      op = ValueTag(value, tags, present: changed = true);
+    }
+    final simpler = switch (op) {
+      BinaryWord() => _simplified(op),
+      IntToDouble(:final value) => switch (_known(value)) {
+        final n? => _Number(_bitsOf(n.toDouble())),
+        null => null,
+      },
+      IsNull(:final value) => switch (_ops[value]) {
+        NullLiteral() => _Number(1),
+        StringLiteral() || ConstantReference() || NewInstance() => _Number(0),
+        _ => switch (_decided(value)) {
+          final present? => _Number(present ? 0 : 1),
+          null => null,
+        },
+      },
+      ClassTag(:final receiver) => switch (_ops[receiver]) {
+        NewInstance(:final classTag?) ||
+        StaticCall(:final classTag?) => _Number(classTag),
+        _ => null,
+      },
+      _ => null,
+    };
     changed |= simpler != null;
     switch (simpler) {
       case _Same(:final value):
@@ -169,15 +280,17 @@ final class _Numbers(final MirFunction _body) {
     };
     return switch (op) {
       BinaryWord(:final left, :final right) => (
-        op.runtimeType,
+        op.form,
         operand(left),
         operand(right),
       ),
       IsNull(:final value) ||
       IntToDouble(:final value) ||
       DoubleSqrt(:final value) => (op.runtimeType, value, null),
+      ValueTag(:final value) => (ValueTag, value, null),
+      ClassTag(:final receiver) => (ClassTag, receiver, null),
       StringLength(:final value) => (StringLength, value, null),
-      ListLength(:final list) => (ListLength, list, null),
+      ElementCount(:final array) => (ElementCount, array, null),
       FromGeneral(:final value, :final to) => (FromGeneral, value, to),
       ProjectRecord(:final record, :final index) => (
         ProjectRecord,
@@ -191,28 +304,47 @@ final class _Numbers(final MirFunction _body) {
 
   _Simpler? _simplified(BinaryWord op) {
     final BinaryWord(:left, :right) = op;
-    final a = _literal(left), b = _literal(right);
-    if (a != null && b != null) {
+    if ((_known(left), _known(right)) case (final a?, final b?)) {
       final n = _computed(op, a, b);
       return n == null ? null : _Number(n);
     }
+    final a = _literal(left), b = _literal(right);
     return switch (op) {
-      IntAdd() || IntSubtract() || IntShiftLeft() when b == 0 => _Same(left),
-      IntAdd() when a == 0 => _Same(right),
-      IntAdd() when b != null => switch (_ops[left]) {
-        IntAdd(left: final x, right: final y) => switch (_literal(y)) {
-          final c? => _WithNumber(x, b + c, IntAdd.new),
-          null => null,
-        },
+      IntAdd() ||
+      IntSubtract() ||
+      IntOr() ||
+      IntXor() ||
+      IntShiftLeft() ||
+      IntShiftRight() when b == 0 => _Same(left),
+      IntAdd() || IntOr() || IntXor() when a == 0 => _Same(right),
+      IntOr() when left == right => _Same(left),
+      IntAdd() when b != null => switch (_distance(left)) {
+        (final x, final n) when x != left => _moved(x, n + b),
         _ => null,
       },
-      IntSubtract() || IntLess() || IntBelow() when left == right => _Number(0),
+      IntSubtract() when left != right => switch ((
+        _distance(left),
+        _distance(right),
+      )) {
+        ((final x, final m), (final y, final n)) when x == y => _Number(m - n),
+        _ => null,
+      },
+      IntSubtract() ||
+      IntXor() ||
+      IntLess() ||
+      IntBelow() when left == right => _Number(0),
       IntMultiply() || IntQuotient() when b == 1 => _Same(left),
       IntMultiply() when a == 1 => _Same(right),
       IntMultiply() || IntAnd() when a == 0 || b == 0 => _Number(0),
       IntAnd() when b == -1 || left == right => _Same(left),
       IntAnd() when a == -1 => _Same(right),
       IntModulo() when b == 1 => _Number(0),
+      // Every int of this size is a double.
+      IntDoubleEquals() when a != null && a.abs() <= 1 << 53 => _WithNumber(
+        right,
+        _bitsOf(a.toDouble()),
+        DoubleEquals.new,
+      ),
       WordEquals() when left == right => _Number(1),
       WordEquals() when b == 0 => switch (_ops[left]) {
         WordEquals(left: final x, right: final y)
@@ -224,6 +356,22 @@ final class _Numbers(final MirFunction _body) {
     };
   }
 
+  _Simpler _moved(ValueId value, int distance) =>
+      distance == 0 ? _Same(value) : _WithNumber(value, distance, IntAdd.new);
+
+  /// Another value and how far [v] is from it, or itself.
+  (ValueId, int) _distance(ValueId v) => switch (_ops[v]) {
+    IntAdd(:final left, :final right) => switch (_literal(right)) {
+      final n? => (left, n),
+      null => (v, 0),
+    },
+    IntSubtract(:final left, :final right) => switch (_literal(right)) {
+      final n? => (left, -n),
+      null => (v, 0),
+    },
+    _ => (v, 0),
+  };
+
   static bool _isBit(MirOp? op) =>
       op is WordEquals || op is IntLess || op is IntBelow || op is IsNull;
 
@@ -232,6 +380,9 @@ final class _Numbers(final MirFunction _body) {
     IntSubtract() => a - b,
     IntMultiply() => a * b,
     IntAnd() => a & b,
+    IntOr() => a | b,
+    IntXor() => a ^ b,
+    IntShiftRight(:final signed) when b >= 0 => signed ? a >> b : a >>> b,
     // A count or divisor that its check refuses is never used.
     IntModulo() when b > 0 => a % b,
     IntQuotient() when b > 0 => a ~/ b,
@@ -240,30 +391,57 @@ final class _Numbers(final MirFunction _body) {
     IntBelow() =>
       a.isNegative == b.isNegative ? (a < b ? 1 : 0) : (b < 0 ? 1 : 0),
     WordEquals() => a == b ? 1 : 0,
+    DoubleArithmetic(:final operation) => _floating(
+      operation,
+      _doubleOf(a),
+      _doubleOf(b),
+    ),
+    DoubleLess(:final orEqual) =>
+      _doubleOf(a) < _doubleOf(b) || orEqual && _doubleOf(a) == _doubleOf(b)
+          ? 1
+          : 0,
+    DoubleEquals() => _doubleOf(a) == _doubleOf(b) ? 1 : 0,
     _ => null,
   };
+
+  /// Which NaN an operation gives is up to the machine.
+  static int? _floating(FloatArithmetic operation, double a, double b) {
+    final result = switch (operation) {
+      .add => a + b,
+      .subtract => a - b,
+      .multiply => a * b,
+      .divide => a / b,
+    };
+    return result.isNaN ? null : _bitsOf(result);
+  }
+
+  static final _word = ByteData(8);
+  static double _doubleOf(int bits) => (_word..setInt64(0, bits)).getFloat64(0);
+  static int _bitsOf(double value) => (_word..setFloat64(0, value)).getInt64(0);
+
+  bool _isKept(ValueId parameter) =>
+      !_names.containsKey(parameter) && !_literals.containsKey(parameter);
 
   MirFunction result() {
     final kept = {
       for (final b in _body.blocks)
-        b.id: [for (final p in b.parameters) !_names.containsKey(p)],
+        b.id: [for (final p in b.parameters) _isKept(p)],
     };
-    Transfer renamed(Transfer end) =>
-        mapTransfer(end, _use, (id) => id).mapEdges(
-          (e) => Edge(e.block, [
-            for (final (i, v) in e.arguments.indexed)
-              if (kept[e.block]![i]) v,
-          ]),
-        );
+    Transfer renamed(Transfer end) => mapTransfer(end, _use).mapEdges(
+      (e) => Edge(e.block, [
+        for (final (i, v) in e.arguments.indexed)
+          if (kept[e.block]![i]) v,
+      ]),
+    );
     final blocks = _reachable([
       for (final b in _body.blocks)
         if (_definitions[b.id] case final definitions?)
-          BasicBlock(
-            b.id,
-            b.parameters.where((p) => !_names.containsKey(p)),
-            [for (final (v, op) in definitions) (v, op.withInputs(_use))],
-            renamed(_ends[b.id] ?? b.end),
-            cold: b.cold,
+          b.changed(
+            parameters: b.parameters.where(_isKept),
+            definitions: [
+              for (final (v, op) in definitions) (v, op.withInputs(_use)),
+            ],
+            end: renamed(_ends[b.id] ?? b.end),
           ),
     ]);
     return _body.withBlocks(pruneScalars(blocks.toList()));

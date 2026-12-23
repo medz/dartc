@@ -1,17 +1,20 @@
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/dart/ast/ast.dart' show AstNode;
 import 'package:analyzer/dart/element/element.dart'
-    show ExecutableElement, FieldElement;
+    show Element, ExecutableElement, FieldElement, PropertyInducingElement;
 import 'package:analyzer/dart/element/type.dart' show DartType, FunctionType;
 import 'package:dartc_frontend/dartc_frontend.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart';
+import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
 const _open = (library: 'test:loader', name: 'open');
 const _bind = (library: 'test:loader', name: 'bind');
+final _standard = StandardLibraries.read(
+  Directory.current.uri.resolve('../../'),
+);
 
 /// Give the frontend a single native prototype and two load operations.
 final class _Loader() implements ForeignTypes {
@@ -35,16 +38,15 @@ final class _Loader() implements ForeignTypes {
   }
 
   @override
-  ({Declaration resolver, String slot, ForeignPrototype prototype})? binding(
-    ExecutableElement target,
-    AstNode at,
-  ) => target.name == 'advance'
-      ? (
-          resolver: _bind,
-          slot: 'advance',
-          prototype: const ForeignPrototype([word], word, 0),
-        )
-      : null;
+  ({Declaration resolver, String slot})? symbol(Element target, AstNode at) =>
+      (resolver: _bind, slot: 'advance');
+
+  @override
+  Declaration? imported(Element target) => null;
+
+  @override
+  ForeignPrototype? prototype(ExecutableElement target) =>
+      const ForeignPrototype([word], word, 0);
 
   @override
   ForeignPrototype? lookup(
@@ -60,20 +62,22 @@ final class _Loader() implements ForeignTypes {
   ForeignStorage? storage(DartType type) => null;
 
   @override
-  (int, ForeignStorage)? field(FieldElement field) => null;
+  ForeignField? field(FieldElement field) => null;
+
+  @override
+  ForeignField? variable(PropertyInducingElement variable) => null;
 }
 
 Future<MirFunction> _command(String source, _Loader loader) async {
   final dir = Directory.systemTemp.createTempSync('dartc-native-');
   addTearDown(() => dir.deleteSync(recursive: true));
   final file = File('${dir.path}/main.dart')..writeAsStringSync(source);
-  final contexts = AnalysisContextCollection(includedPaths: [file.path]);
-  addTearDown(contexts.dispose);
-  final session = contexts.contextFor(file.path).currentSession;
-  final library = (await LibraryResolver(session).resolve(file.path))!.first;
+  final program = await Program.load(file.path, _standard);
   final mir = LibraryMir(
-    [library.units.single.unit],
-    entry: library.element.entryPoint!,
+    machine: (isDarwin: true, isMobile: false, isWindows: false, isArm64: true),
+    program.units,
+    entry: program.library.entryPoint!,
+    standard: program.standard,
     foreign: loader,
   );
   return mir.command().singleWhere(
@@ -92,42 +96,33 @@ void main() { advance(advance(argument())); }
 ''', _Loader());
     expect(_calls(body), [
       'argument()',
-      'bind(1)',
-      'bind(1)(argument())',
-      'bind(1)(bind(1)(argument()))',
+      'bind(uncaught)',
+      'bind(uncaught)(argument())',
+      'bind(uncaught)(bind(uncaught)(argument()))',
+      'runEvents()',
     ]);
   });
 
-  test('aliases share a close state, separate opens do not', () async {
+  test('a constant asset ID opens its library without a comparison', () async {
     final loader = _Loader();
     final body = await _command('''
 import 'dart:ffi';
 void main() {
-  final first = DynamicLibrary.codeAsset('image');
-  final alias = first;
-  final second = DynamicLibrary.codeAsset('image');
-  first.close();
-  second.close();
-  alias.close();
+  DynamicLibrary.codeAsset('image');
+  DynamicLibrary.codeAsset('image');
 }
 ''', loader);
     expect(loader.ids, ['image', 'image']);
     expect(loader.names, loader.ids);
-    expect(_calls(body), [
-      'open(1)',
-      'open(1)',
-      'dlclose(open(1))',
-      'dlclose(open(1))',
-      allOf(startsWith('commandError('), contains('StateError')),
-    ]);
+    expect(_calls(body), ['open(uncaught)', 'open(uncaught)', 'runEvents()']);
   });
 }
 
 /// Follow the acyclic caller, naming a successful result by the call that
-/// produced it. In particular both opens return the *same* native handle.
+/// produced it.
 List<String> _calls(MirFunction body) {
   final calls = <String>[];
-  final blocks = body.indexBlocks();
+  final blocks = body.blockTable;
   final values = <ValueId, Object>{};
   final cells = <(Object, int), Object>{};
   final seen = <BlockId>{};
@@ -144,12 +139,16 @@ List<String> _calls(MirFunction body) {
       values[id] = switch (op) {
         IntLiteral(:final value) => value,
         NullLiteral() => 0,
-        StringLiteral(:final text) => text,
-        NewCells() => Object(),
+        Uncaught() => 'uncaught',
+        ConstantReference(:final symbol) => symbol,
+        NewInstance() => Object(),
+        WriteField() => 0,
         ForeignSlot(:final symbol) => symbol,
         ReadCell(:final area, :final slot) => cells[(read(area), slot)] ?? 0,
         WriteCell(:final area, :final slot, :final value) =>
           cells[(read(area), slot)] = read(value),
+        // They do nothing in a program without handles.
+        StaticCall(target: (library: 'dartc:callbacks', name: _)) => 0,
         StaticCall(:final target, :final arguments) => call(
           target.name,
           arguments,

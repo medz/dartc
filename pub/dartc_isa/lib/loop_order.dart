@@ -10,9 +10,9 @@ extension LeafLayout on RegisterAllocation {
 
   /// Let a reference walk fall through to its test. A jump back to the
   /// test followed by a taken branch otherwise costs two transfers per link.
-  /// Keep the entry and any exit served before its prologue in place.
-  List<BasicBlock<WordOp>> layout({BlockId? earlyExit}) {
-    final blocks = function.blocks;
+  /// Keep the entry in place, and [last] behind all others.
+  List<BasicBlock<WordOp>> layout({BlockId? last}) {
+    final blocks = _withoutWaypoints();
     final walks = <BlockId, BasicBlock<WordOp>>{};
     final defaults = <BlockId>{};
     if (references.isNotEmpty) {
@@ -42,7 +42,7 @@ extension LeafLayout on RegisterAllocation {
         if (b.end case Jump(:final edge) || Branch(yes: final edge)
             when edge.block != b.id &&
                 !b.cold &&
-                b.id != earlyExit &&
+                b.id != last &&
                 b.definitions.any((d) => d.$2 is LoadReference)) {
           walks[edge.block] = b;
         }
@@ -56,7 +56,7 @@ extension LeafLayout on RegisterAllocation {
           !before.containsKey(step.id) &&
           !moved.contains(header) &&
           !header.cold &&
-          header.id != earlyExit &&
+          header.id != last &&
           header.end is Branch &&
           header.end.edges.any((e) => e.block == step.id)) {
         before[header.id] = step;
@@ -65,18 +65,64 @@ extension LeafLayout on RegisterAllocation {
     }
     bool after(BasicBlock<WordOp> b) =>
         b.id != blocks.first.id && (b.cold || defaults.contains(b.id));
-    return _loopOrder(
+    final ordered = _loopOrder(
       _stepsFirst([
         for (final b in blocks)
-          if (!after(b) && b.id != earlyExit && !moved.contains(b)) ...[
+          if (!after(b) && b.id != last && !moved.contains(b)) ...[
             ?before[b.id],
             b,
           ],
         for (final b in blocks)
-          if (after(b) && b.id != earlyExit) b,
-        if (earlyExit != null) blocks.firstWhere((b) => b.id == earlyExit),
+          if (after(b) && b.id != last) b,
+        if (last != null) blocks.firstWhere((b) => b.id == last),
       ]),
     );
+    return _fallThrough(ordered, fixed: last);
+  }
+
+  /// The blocks that do more than jump on. What leads to another goes straight
+  /// to where that leads. A rare one keeps its moves out of the way if the
+  /// branch before it otherwise goes to the same block, and one whose
+  /// parameters are read further on stays to receive them.
+  List<BasicBlock<WordOp>> _withoutWaypoints() {
+    final onward = <BlockId, Edge>{};
+    Edge follow(Edge edge) {
+      final next = onward[edge.block];
+      if (next == null) return edge;
+      final parameters = blockParameters[edge.block]!;
+      final values = Map.fromIterables(parameters, edge.arguments);
+      return follow(
+        Edge(next.block, next.arguments.map((v) => values[v] ?? v)),
+      );
+    }
+
+    final handlers = <BlockId>{};
+    final arms = <BlockId, Set<BlockId>>{};
+    for (final BasicBlock(:end) in function.blocks) {
+      if (end is Catch) handlers.addAll(end.edges.map((e) => e.block));
+      if (end case Branch(:final yes, :final no)) {
+        (arms[yes.block] ??= {}).add(no.block);
+        (arms[no.block] ??= {}).add(yes.block);
+      }
+    }
+    for (final b in function.blocks.skip(1)) {
+      if (b.end case Jump(:final edge)
+          when !handlers.contains(b.id) &&
+              !(b.cold && (arms[b.id]?.contains(edge.block) ?? false)) &&
+              follow(edge).block != b.id &&
+              !b.definitions.any((d) => needed(d.$1, d.$2)) &&
+              !_moves(edge) &&
+              b.parameters.every(
+                (p) => uses(p) == edge.arguments.where((v) => v == p).length,
+              )) {
+        onward[b.id] = edge;
+      }
+    }
+    if (onward.isEmpty) return function.blocks;
+    return [
+      for (final b in function.blocks)
+        if (!onward.containsKey(b.id)) b.changed(end: b.end.mapEdges(follow)),
+    ];
   }
 
   /// The moves of conditional back edges as blocks of their own. Each stands
@@ -87,7 +133,7 @@ extension LeafLayout on RegisterAllocation {
     BasicBlock<WordOp> returning(BasicBlock<WordOp> block) {
       final end = block.end;
       if (end is! Branch || block.cold) return block;
-      bool returns(Edge e) => _start[e.block]! <= _start[block.id]!;
+      bool returns(Edge e) => _start[e.block.index] <= _start[block.id.index];
       final Branch(:yes, :no) = end;
       final back = returns(yes) ? yes : no;
       if (returns(yes) == returns(no) ||
@@ -192,6 +238,76 @@ List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
     for (final b in blocks)
       if (placed.contains(b.id)) ...?groups[b.id] else b,
   ];
+}
+
+/// Brings what a block leads to right behind it where nothing else falls into
+/// it, together with all that falls through from there. Every move saves one
+/// jump. A loop takes in no block from outside, and a path that runs none
+/// that rarely does.
+List<BasicBlock<WordOp>> _fallThrough(
+  List<BasicBlock<WordOp>> blocks, {
+  BlockId? fixed,
+}) {
+  final tree = Dominators(blocks);
+  int depth(BasicBlock<WordOp> b) => tree.around(b.id).length;
+  bool leads(BasicBlock<WordOp> from, BasicBlock<WordOp> to) =>
+      from.end.edges.any((e) => e.block == to.id);
+  final byId = {for (final b in blocks) b.id: b};
+  final before = <BasicBlock<WordOp>, BasicBlock<WordOp>>{};
+  final after = <BasicBlock<WordOp>, BasicBlock<WordOp>>{};
+  void link(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) {
+    if (next == null) {
+      after.remove(b);
+    } else {
+      after[b] = next;
+      before[next] = b;
+    }
+  }
+
+  for (final (i, b) in blocks.skip(1).indexed) {
+    link(blocks[i], b);
+  }
+  final order = <BasicBlock<WordOp>>{};
+  for (BasicBlock<WordOp>? b = blocks.first, next; b != null; b = next) {
+    order.add(b);
+    next = after[b];
+    if (next == null || leads(b, next)) continue;
+    final last = b;
+    final runs = {
+      for (final edge in b.end.edges)
+        if (byId[edge.block]! case final to
+            when !order.contains(to) &&
+                to.id != fixed &&
+                to.cold == last.cold &&
+                (last.end is Jump || depth(to) >= depth(last)) &&
+                !leads(before[to]!, to))
+          to,
+    };
+    if (runs.isEmpty) continue;
+    final deepest = runs.map(depth).reduce(max);
+    runs.removeWhere((to) => depth(to) < deepest);
+    var first = next;
+    if (runs.length == 1) {
+      first = runs.single;
+    } else {
+      while (!runs.contains(first)) {
+        first = after[first]!;
+      }
+    }
+    var end = first;
+    for (
+      var to = after[end];
+      to != null && to.id != fixed && leads(end, to);
+      to = after[end]
+    ) {
+      end = to;
+    }
+    link(before[first]!, after[end]);
+    link(end, next);
+    link(b, first);
+    next = first;
+  }
+  return order.toList();
 }
 
 /// The first and last position in [blocks] of each loop around no other.

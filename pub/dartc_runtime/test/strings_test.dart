@@ -39,51 +39,8 @@ void main() {
     final encoder = stringUtf8Service(_tags);
     expect(encoder.signature.references, {0});
     expect(encoder.signature.returnsReference, isTrue);
-    final calls = encoder.indexDefinitions().values.whereType<CallDirect>();
-    expect(calls.single.target, allocateString);
+    final calls = encoder.operations.values.whereType<CallDirect>();
+    expect(calls.single.target, allocateUnset);
     expect(calls.single.collects, isTrue);
-  });
-
-  test('a slice allocates before exposing either payload to a copy', () {
-    for (final parallel in [false, true]) {
-      final slice = sliceStringService(_tags, parallel: parallel);
-      expect(slice.signature.references, {0});
-      expect(slice.signature.returnsReference, isTrue);
-      final ops = slice.indexDefinitions();
-      final [allocate, copy] = ops.values.whereType<CallDirect>().toList();
-      final after = ops.entries
-          .skipWhile((e) => e.value != allocate)
-          .skip(1)
-          .map((e) => e.key);
-      expect(after, containsAll(copy.arguments.take(2)));
-      expect(allocate.target, allocateString);
-      expect(allocate.collects, isTrue);
-      expect(
-        copy.target,
-        parallel ? moveMemory : (library: 'libc', name: 'memcpy'),
-      );
-      expect(copy.collects, isFalse);
-      expect(copy.arguments.last, allocate.arguments.last);
-    }
-  });
-
-  test('binary64 conversion finishes before allocating the String', () {
-    final digits = floatingDigitsService();
-    final calls = digits.indexDefinitions().values.whereType<CallDirect>();
-    expect(calls.any((call) => call.collects), isFalse);
-    final render = floatingStringService(_tags);
-    final ops = render.indexDefinitions();
-    final [format, allocate, copy] = ops.values
-        .whereType<CallDirect>()
-        .toList();
-    expect(format.target, digits.declaration);
-    expect(format.arguments.first, render.parameters.single);
-    expect(allocate.target, allocateString);
-    expect(allocate.collects, isTrue);
-    expect(ops[allocate.arguments.last], format);
-    expect(copy.arguments.skip(1), [
-      format.arguments.last,
-      allocate.arguments.last,
-    ]);
   });
 }

@@ -13,7 +13,7 @@ _Writer? _writer(MirFunction f) {
   final literals = <ValueId, String>{};
   final checks = <ValueId>{};
   final visited = <BlockId>{};
-  final blocks = f.indexBlocks();
+  final blocks = f.blockTable;
   var b = f.blocks.first;
   while (visited.add(b.id)) {
     final defs = b.definitions;
@@ -79,7 +79,7 @@ MirFunction projectStringOutputs(
   if (!f.blocks.any((b) => b.definitions.any((d) => d.$2 is JoinStrings))) {
     return f;
   }
-  final ops = f.indexDefinitions(), uses = _useCounts(f);
+  final ops = f.operations, uses = _useCounts(f);
   final writers = <Declaration, _Writer?>{};
   final edits = <ValueId, List<(ValueId, MirOp)>>{};
   for (final b in f.blocks) {
@@ -119,8 +119,8 @@ MirFunction projectStringOutputs(
 MirOp? _privateText(
   ValueId root,
   _Writer writer,
-  Map<ValueId, MirOp> ops,
-  Map<ValueId, int> uses,
+  ValueTable<MirOp> ops,
+  ValueTable<int> uses,
   List<ValueId> remove,
 ) {
   final pending = [root];

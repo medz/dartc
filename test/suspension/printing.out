@@ -1,0 +1,15 @@
+n 1
+1
+plain
+> n 2
+> 2
+> plain
+> 1
+> 2
+n 4
+4
+plain
+caught lost
+> n 3
+> 3
+> plain

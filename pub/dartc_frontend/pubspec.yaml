@@ -9,6 +9,8 @@ dependencies:
   analyzer: 14.7.0
   dartc_ir:
     path: ../dartc_ir
+  dartc_sources:
+    path: ../dartc_sources
 
 dev_dependencies:
   test: ^1.33.0

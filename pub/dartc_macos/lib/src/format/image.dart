@@ -23,7 +23,11 @@ ByteImage writeMachoImage({
   required Iterable<FixedSegment> segments,
 }) {
   final signatureOffset = layout.linkOffset + align16(links.length);
-  final signatureBytes = codeSignatureSize(signatureOffset, identifier);
+  final signatureBytes = codeSignatureSize(
+    signatureOffset,
+    identifier,
+    layout.machine,
+  );
   final header = ByteWriter(.little);
   writeCommands(
     header,
@@ -41,7 +45,7 @@ ByteImage writeMachoImage({
     yield (layout.stubsOffset, [stubs]);
     yield (layout.constantsOffset, code.constantChunks(symbols));
     for (final segment in segments) {
-      yield (segment.offset, segment.pages(pageBytes));
+      yield (segment.offset, segment.pages(layout.machine.pageBytes));
     }
     yield (layout.linkOffset, links.parts);
   }
@@ -50,6 +54,7 @@ ByteImage writeMachoImage({
     signedSections(
       ByteImage.layout(signatureOffset, sections()),
       identifier: identifier,
+      machine: layout.machine,
       textBytes: layout.dataConstOffset,
       isMain: layout.hasZeroPage,
     ),

@@ -1,28 +1,28 @@
 part of '../dartc_driver.dart';
 
 extension _BindingPlan on ObjectPlan {
-  int _initial(BindingWord word) =>
-      word.bound ? 0 : _mir.initializers[word.getter]!.constant ?? 0;
-
-  /// Freeze only scalar data. No source unit is retained by the emitter.
+  /// Freeze only the words. No source unit is retained by the emitter. The
+  /// traced ones come first, where the collector finds them.
   _Bindings _bindingLayout(Iterable<MirFunction> bodies) {
-    final offsets = <BindingWord, int>{};
-    for (final word in bodies.expand((body) => body.bindingWords)) {
-      offsets.putIfAbsent(word, () => 8 * offsets.length);
-    }
-    final data = ByteData(8 * offsets.length);
-    offsets.forEach((word, at) => data.setInt64(at, _initial(word), .little));
-    return _Bindings(offsets, data.buffer.asUint8List());
+    final words = bodies.expand((body) => body.bindingWords).toSet();
+    final ordered = [
+      ...words.where((w) => w.traced),
+      ...words.where((w) => !w.traced),
+    ];
+    return _Bindings(
+      {for (final (i, word) in ordered.indexed) word: 8 * i},
+      [
+        for (final (:getter, :lane, traced: _) in ordered)
+          _mir.variables[getter]?.initial?[lane] ?? (bits: 0, reference: null),
+      ],
+    );
   }
 
   Map<Declaration, MirFunction> _localBodies(
     Declaration root,
     Map<Declaration, MirFunction> reached,
   ) {
-    final scopes = scopeRegistrations(
-      _mir.callbackCount == 0 ? reached : scopeCallbacks(root, reached),
-    );
-    final products = LeafInliner(scopes)
+    final products = LeafInliner(reached)
         .inlineProducts(root, maxValues: _maxInlined);
     for (final MapEntry(:key, :value) in products.entries) {
       if (!identical(value, reached[key])) {
@@ -38,29 +38,25 @@ extension _BindingPlan on ObjectPlan {
     final locals = LeafInliner(bodies).inlineMembers(
       maxValues: _maxInlined,
       initialized: {
-        for (final e in _mir.initializers.entries)
-          if (e.value.constant != null) e.key,
+        for (final e in _mir.variables.entries)
+          if (e.value.initial != null) e.key,
       },
     );
-    final private = _mir.classTags.toSet();
-    final captures = _mir.captureTags.toSet();
     locals.updateAll((id, body) {
-      final local = promoteCaptures(body, captures, maxValues: _maxInlined);
-      final projected = _mir.generalTags == null
+      final local = dissolveObjects(body, maxValues: _maxInlined);
+      final f = _mir.generalTags == null
           ? local
           : projectGeneralWords(local, locals, (s) => _mir.constants[s]?.tag);
-      final f = promotePrivateFields(projected, private);
       if (!identical(f, bodies[id])) {
         _code._verifyMir(f, .libraryOptimization, structured: true);
       }
       return f;
     });
     if (_mir.generalTags != null) {
-      final strings = LeafInliner(locals);
       locals.updateAll((_, body) {
         var available = _frameStorage;
         final output = projectStringOutputs(
-          strings.borrowSlices(body, maxValues: _maxInlined),
+          body,
           locals,
           reserve: (text) {
             final size = textFrameBytes(text);
@@ -83,31 +79,25 @@ extension _BindingPlan on ObjectPlan {
     bool scope = false,
     AssetDemands? assets,
   }) {
+    final throws = Throws(_reachable(_functions, roots));
     var candidates = _reachable(
-      settleThrows(_reachable(_functions, roots)),
+      throws.settle(_mir.failures, readsTraces: _mir.readsTraces),
       roots,
     );
-    // A handler omitted from MIR needs a proof on its original callee
-    // graph. Inlining can erase the only call naming that obligation.
-    if (_mir.guarded.any(candidates.containsKey)) {
-      final total = _integerReturns(candidates.values).total;
-      candidates.removeWhere(
-        (id, _) => _mir.guarded.contains(id) && !total.contains(id),
-      );
-    }
     if (scope) candidates = _localBodies(roots.single, candidates);
-    final selected = placeInstances(candidates);
-    if (_mir.initializers.isEmpty) return selected;
-    final lazy = _mir.initializers.keys
-        .where((d) => _mir.initializers[d]!.constant == null)
-        .toSet();
+    final selected = placeInstances(candidates, _mir.layouts);
+    if (_mir.variables.isEmpty) return selected;
+    final lazy = {
+      for (final MapEntry(:key, :value) in _mir.variables.entries)
+        if (value.initial == null) key: value.single,
+    };
     final bodies = _bindReads(selected, roots, lazy);
     // The caller refuses a getter that has no body.
-    final built = lazy.where(bodies.containsKey).toSet();
-    for (final id in _references(bodies, roots).where(built.contains)) {
-      final init = _mir.initializers[id]!;
-      if (init.isFinal) _bindOnce(id, init, bodies);
-      if (_mir.caughtGetters.contains(id)) _checkNonthrowing(id, init, bodies);
+    final built = lazy.keys.where(bodies.containsKey).toSet();
+    final recursive = _recursive(bodies);
+    for (final id in built.difference(recursive)) {
+      final init = _mir.variables[id]!;
+      if (init.isFinal) bodies[id] = _bindOnce(bodies[id]!, init);
     }
     for (final body in bodies.values) {
       if (!identical(body, selected[body.declaration])) {
@@ -119,59 +109,24 @@ extension _BindingPlan on ObjectPlan {
 
   /// An initializer that cannot read its own variable binds it only once.
   /// Otherwise the getter tests for that after the initializer.
-  void _bindOnce(
-    Declaration getter,
-    BindingInitializer init,
-    Map<Declaration, MirFunction> bodies,
-  ) {
-    final body = bodies[getter]!;
-    if (_references(bodies, body.callees).contains(getter)) {
-      if (_mir.entry != null) return;
-      _refuse(init, 'a final variable that its initializer assigns');
-    }
-    final bound = (getter: getter, bound: true);
-    bodies[getter] = _pruneIntegerBranches(
-      body.withBlocks([
-        body.blocks.first,
-        for (final b in body.blocks.skip(1))
-          BasicBlock(
-            b.id,
-            b.parameters,
-            [
-              for (final (id, op) in b.definitions)
-                (
-                  id,
-                  op is ReadBinding && op.word == bound ? IntLiteral(0) : op,
-                ),
-            ],
-            b.end,
-            cold: b.cold,
-          ),
-      ]),
-    );
-  }
-
-  /// A handler around a read of [getter] does not see its exceptions yet.
-  void _checkNonthrowing(
-    Declaration getter,
-    BindingInitializer init,
-    Map<Declaration, MirFunction> bodies,
-  ) {
-    bool silent(MirFunction? body) =>
-        body != null &&
-        body.blocks.every(
-          (b) => b.definitions.every(
-            (d) => d.$2 is StaticCall || !d.$2.effects.calls,
-          ),
-        );
-    if (_references(bodies, [getter]).every((id) => silent(bodies[id]))) return;
-    _refuse(init, 'an initializer that can throw, read in a try statement');
-  }
-
-  Never _refuse(BindingInitializer init, String reason) => throw SsaRefusal(
-    reason,
-    (path: init.path, line: init.line, column: init.column),
-  );
+  MirFunction _bindOnce(MirFunction body, LibraryVariable init) =>
+      _pruneIntegerBranches(
+        body.withBlocks([
+          body.blocks.first,
+          for (final b in body.blocks.skip(1))
+            b.changed(
+              definitions: [
+                for (final (id, op) in b.definitions)
+                  (
+                    id,
+                    op is ReadBinding && op.word == init.given
+                        ? IntLiteral(0)
+                        : op,
+                  ),
+              ],
+            ),
+        ]),
+      );
 }
 
 Set<Declaration> _references(
@@ -202,30 +157,67 @@ Map<Declaration, MirFunction> _reachable(
 
 final class _Bindings(
   final Map<BindingWord, int> offsets,
-  final Uint8List bytes,
+  final List<({int bits, String? reference})> _words,
 ) {
+  int get length => 8 * _words.length;
+
+  List<RootWords> get roots => [
+    if (offsets.keys.where((w) => w.traced).length case > 0 && final count)
+      (symbol: bindingData, first: 0, count: count),
+  ];
+
+  /// Calls [each] with the offset of every word that is not zero.
+  void forEachWord(
+    void Function(int at, ({int bits, String? reference}) word) each,
+  ) {
+    for (final (i, word) in _words.indexed) {
+      if (word.bits != 0 || word.reference != null) each(8 * i, word);
+    }
+  }
+
+  bool get _areZero => _words.every((w) => w.bits == 0 && w.reference == null);
+
   // A single initialized word would back a whole writable Mach-O page.
   // A closed command can instead write its constants once, before Dart
   // runs. Allow two instructions for the address and at most four moves
   // and one store per word. All offsets then fit an unsigned STR offset.
-  (DataFragment?, ByteData?) commandData(Target target, _Arguments mode) {
-    if (bytes.every((b) => b == 0)) return (null, null);
+  // Each isolate copies what it starts with.
+  (DataFragment?, _Bindings?) commandData(
+    Target target,
+    _Arguments mode, {
+    required bool isCopied,
+  }) {
+    if (isCopied) return (template, null);
+    if (_areZero) return (null, null);
     if (mode != .direct &&
-        target.system == .macos &&
-        4 * (2 + 5 * offsets.length) < macho.pageBytes) {
-      return (null, ByteData.sublistView(bytes));
+        target.kernel == .darwin &&
+        4 * (2 + 5 * offsets.length) < dataPageBytes(target)) {
+      return (null, this);
     }
     // Backed words precede zero-fill. The next symbol may be the heap,
     // addressed by a single ADRP on Mach-O. Its page unit is 4 KiB.
-    final spacing = target == .macosArm64 ? aligned(bytes.length, 4096) : 0;
+    final spacing = target.kernel == .darwin && target.architecture == .arm64
+        ? aligned(length, 4096)
+        : 0;
     return (storage(spacing: spacing), null);
   }
 
-  DataFragment storage({int spacing = 0}) => DataFragment(
-    bytes,
-    const {},
-    alignment: 8,
-    spacing: spacing,
-    writable: true,
-  );
+  /// What each isolate starts with, unless that is only zeros.
+  DataFragment? get template => _areZero ? null : storage(writable: false);
+
+  DataFragment storage({int spacing = 0, bool writable = true}) {
+    final data = ByteData(length);
+    final references = <int, String>{};
+    forEachWord((at, word) {
+      data.setInt64(at, word.bits, .little);
+      if (word.reference case final symbol?) references[at] = symbol;
+    });
+    return DataFragment(
+      data.buffer.asUint8List(),
+      references,
+      alignment: 8,
+      spacing: spacing,
+      writable: writable,
+    );
+  }
 }

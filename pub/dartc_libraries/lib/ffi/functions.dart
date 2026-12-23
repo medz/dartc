@@ -12,23 +12,6 @@ external F _function<T extends Function, F extends Function>(
   bool isLeaf,
 );
 
-/// A function of C that calls one of the program.
-abstract final class NativeCallable<T extends Function> {
-  external factory isolateLocal(Function callback, {Object? exceptionalReturn});
-
-  external factory isolateGroupBound(
-    Function callback, {
-    Object? exceptionalReturn,
-  });
-
-  external factory listener(Function callback);
-
-  Pointer<NativeFunction<T>> get nativeFunction;
-  void close();
-  external bool get keepIsolateAlive;
-  external set keepIsolateAlive(bool value);
-}
-
 /// Binds an external declaration to a symbol of C.
 final class const Native<T>({
   final String? assetId,

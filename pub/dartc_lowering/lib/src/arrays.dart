@@ -7,34 +7,75 @@ extension on _Lowering {
       _number(classTag),
       length,
     ),
-    NewArray(:final classTag, :final length) => _bytes(
-      classTag,
+    NewArray(:final classTag, :final length, :final cleared) => _storage(
+      cleared ? allocateBytes : allocateUnset,
+      _number(classTag),
       _wordBytes(length),
     ),
-    ExtendArray() => _extend(id, op),
     ReadElement() => _readElement(op),
     WriteElement() => _writeElement(id, op),
+    ElementCount(:final array, :final bytes) => _count(array, bytes),
+    MoveElements() => _move(id, op),
+    ClearElements() => _clear(op),
   };
 
-  // The copy may be old while the elements it takes over are young.
-  Null _extend(ValueId id, ExtendArray op) {
-    final ExtendArray(:count, :length) = op;
-    final scaled = !op.reference && op.bytes == 8;
+  WordOp _count(ValueId array, int bytes) {
+    final count = LoadWord(array, .word, heapFormat.count);
+    return bytes == 1 ? count : ShiftRightI64(_add(count), bytes.bitLength - 1);
+  }
+
+  ValueId _size(ValueId count) {
+    final (of, bytes) = _scaled(count);
+    return _add(MulI64(of, _number(bytes)));
+  }
+
+  ValueId _place(ValueId array, ValueId index) {
+    if (_bounds.literal(index) == 0) return _payload(array);
+    final (of, bytes) = _scaled(index);
+    return _add(SubProductI64(_payload(array), of, _number(-bytes)));
+  }
+
+  /// What the bytes of [words] words are a multiple of. A shift by two powers
+  /// of two is one shift.
+  (ValueId, int) _scaled(ValueId words) => switch (_sources[words]) {
+    IntMultiply(:final left, :final right) => switch (_bounds.literal(right)) {
+      final n? when n > 0 && n < 1 << 24 && n & (n - 1) == 0 => (left, 8 * n),
+      _ => (words, 8),
+    },
+    _ => (words, 8),
+  };
+
+  /// As many stores as a call takes instructions need no more room than it.
+  WordOp _clear(ClearElements op) {
+    final ClearElements(:array, :start, :count) = op;
+    final words = _bounds.literal(count);
+    if (words == null || words == 0 || words > 4) {
+      return _onSpans(
+        [array],
+        CallDirect(fillBytes, [_place(array, start), _number(0), _size(count)]),
+      );
+    }
+    final (address, offset) = _word(array, start);
+    final zero = _number(0);
+    for (var i = 1; i < words; i++) {
+      _add(StoreWord(address, zero, .word, offset + 8 * i));
+    }
+    return StoreWord(address, zero, .word, offset);
+  }
+
+  // The elements may be younger than the array that they come to.
+  Null _move(ValueId id, MoveElements op) {
+    final MoveElements(:to, :from) = op;
+    final arguments = [
+      _place(to, op.at),
+      _place(from, op.start),
+      _size(op.count),
+    ];
     _definitions.add((
       id,
-      CallDirect(
-        op.reference ? extendReferences : extendBytes,
-        [
-          _number(op.classTag),
-          op.source,
-          scaled ? _add(MulI64(count, _number(8))) : count,
-          scaled ? _wordBytes(length) : length,
-        ],
-        signature: const CallSignature(references: {1}, returnsReference: true),
-        collects: true,
-      ),
+      _onSpans([to, from], CallDirect(moveBytes, arguments)),
     ));
-    if (op.reference) _add(CallDirect(rememberStore, [id]));
+    if (op.reference) _add(CallDirect(rememberStore, [to]));
   }
 
   // Scaling a length past the arena could wrap to a small request. The
@@ -47,15 +88,41 @@ extension on _Lowering {
     ),
   );
 
-  /// The address of an element and the offset the access has to add. The
-  /// collector finds the array through its own address, never this one.
+  /// The address of an element and the offset the access has to add. What
+  /// lies a number of elements apart shares one address until the next call.
+  /// The collector finds the array through its own address, never this one.
   (ValueId, int) _word(ValueId array, ValueId index) {
     _add(RetainReference(array));
     final payload = _payloads[array];
-    return (
-      _add(SubProductI64(payload ?? array, index, _number(-8))),
-      payload == null ? heapFormat.payload : 0,
-    );
+    final first = payload == null ? heapFormat.payload : 0;
+    final (from, words) = _distance(index);
+    if (from == null) return (payload ?? array, first + 8 * words);
+    final address = _elements[(array, from)] ??= () {
+      final (of, bytes) = _scaled(from);
+      return _add(SubProductI64(payload ?? array, of, _number(-bytes)));
+    }();
+    return (address, first + 8 * words);
+  }
+
+  /// A value and how far [index] lies beyond it, or from zero without one.
+  (ValueId?, int) _distance(ValueId index) {
+    int? near(ValueId v) => switch (_bounds.literal(v)) {
+      final n? when n < 1 << 24 => n,
+      _ => null,
+    };
+    if (near(index) case final n?) return (null, n);
+    // An AArch64 access subtracts at most 256 bytes.
+    return switch (_sources[index]) {
+      IntAdd(:final left, :final right) when near(right) != null => (
+        left,
+        near(right)!,
+      ),
+      IntSubtract(:final left, :final right) when (near(right) ?? 33) <= 32 => (
+        left,
+        -near(right)!,
+      ),
+      _ => (index, 0),
+    };
   }
 
   void _keepPayload(ValueId array) {
@@ -67,14 +134,6 @@ extension on _Lowering {
     return op.reference
         ? LoadReference(address, offset)
         : LoadWord(address, .word, offset);
-  }
-
-  WordOp _argument(ValueId list, ValueId index) {
-    final data = _add(LoadWord(list, .word, 8));
-    if (_bounds.literal(index) case final i? when i < 4096) {
-      return LoadWord(data, .word, i * 8);
-    }
-    return LoadWord(_add(SubProductI64(data, index, _number(-8))), .word);
   }
 
   Null _writeElement(ValueId id, WriteElement op) {
@@ -96,8 +155,8 @@ Set<ValueId> _arraysToAddress(MirFunction body) {
     }
   }
   if (!words) return arrays;
-  final blocks = body.indexBlocks();
-  for (final loop in Dominators(body.blocks).loops.values) {
+  final blocks = body.blockTable;
+  for (final loop in body.dominators.loops.values) {
     final own = {
       for (final id in loop) ...[
         ...blocks[id]!.parameters,

@@ -31,7 +31,7 @@ _Sum? _sum(MirFunction body, Map<Declaration, ScalarWork> work) {
   if (body.signature.returnsDouble || body.signature.doubles.isNotEmpty) {
     return null;
   }
-  final counter = _countedWork(body, allowIncreasing: false)?.counter;
+  final counter = _countedWork(body, const {}, allowIncreasing: false)?.counter;
   if (counter == null) return null;
   final entry = body.blocks.first;
   final tail = entry.end is Branch;
@@ -48,7 +48,7 @@ _Sum? _sum(MirFunction body, Map<Declaration, ScalarWork> work) {
   final ascending = compare is IntLess && compare.right == index;
   final stepEdge = ascending ? test.yes : test.no;
   final exitEdge = ascending ? test.no : test.yes;
-  final blocks = body.indexBlocks();
+  final blocks = body.blockTable;
   final step = blocks[stepEdge.block]!;
   final terms = header.definitions.take(header.definitions.length - 1).toList();
   final next = _sumStep(step, terms, tail ? body.declaration : null, header.id);
@@ -229,7 +229,7 @@ ValueId? _independentTerm(
 
 /// Follow the nonrecursive arm, including the join of a conditional.
 /// Only zero and the unmodified accumulator can reach the return.
-bool _returnsSum(Map<BlockId, BasicBlock<MirOp>> blocks, Edge edge) {
+bool _returnsSum(BlockTable<BasicBlock<MirOp>> blocks, Edge edge) {
   final values = {edge.arguments.single: 1};
   while (true) {
     final block = blocks[edge.block]!;
@@ -266,14 +266,14 @@ bool _returnsSum(Map<BlockId, BasicBlock<MirOp>> blocks, Edge edge) {
 (int, _Leaf)? _difference(MirFunction f, Map<Declaration, MirFunction> bodies) {
   final block = f.blocks.single;
   final ds = block.definitions;
-  late final ops = f.indexDefinitions();
+  late final ops = f.operations;
   for (final (id, op) in ds) {
     if (op is! IntSubtract) continue;
     final a = ops[op.left], b = ops[op.right];
     if (a is! StaticCall || b is! StaticCall || a.target != b.target) continue;
     final target = bodies[a.target];
     if (target == null ||
-        target.signature.carriesRecords ||
+        target.signature.returnsLanes ||
         target.signature.returnsReference ||
         target.signature.references.isNotEmpty) {
       continue;

@@ -157,7 +157,10 @@ final class _Take<T>(
   @override
   void _start(Stream<T> source) {
     super._start(source);
-    if (_left <= 0) _end();
+    if (_left > 0) return;
+    // The listener gets its subscription before the end.
+    _ended = _source.cancel();
+    _put(_Event(.done, null, null));
   }
 
   @override

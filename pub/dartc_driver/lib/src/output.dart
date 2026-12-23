@@ -6,62 +6,18 @@ import 'package:dartc_aarch64/dartc_aarch64.dart';
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
-import 'package:dartc_ir/verify.dart' show verifyLir;
+import 'package:dartc_isa/allocation.dart' show RegisterFile;
 import 'package:dartc_linux/dartc_linux.dart';
 import 'package:dartc_macos/dartc_macos.dart';
+import 'package:dartc_object/coff.dart';
 import 'package:dartc_object/dartc_object.dart';
 import 'package:dartc_object/elf.dart';
 import 'package:dartc_object/macho_archive.dart';
 import 'package:dartc_runtime/dartc_runtime.dart';
+import 'package:dartc_windows/dartc_windows.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
 
 import 'search_path.dart';
-
-final numericArities = {
-  for (final e in numericServices.entries) e.key: e.value.arity,
-};
-
-String _numericSymbol(Declaration id) => '${id.library}.${id.name}';
-
-final _math = {for (final id in numericServices.keys) _numericSymbol(id): id};
-
-/// Both native entry paths use the same private arithmetic symbols. Follow
-/// their ordinary relocations before choosing a final file format, so an
-/// object or archive is as self-contained as a command or a shared library.
-NativeObject _withNumbers(NativeObject code, Target target) {
-  final needed = <Declaration>{};
-  final queue = <Declaration>[];
-  final constants = <String, Uint8List>{};
-  void visit(String symbol) {
-    final id = _math[symbol];
-    if (id != null && needed.add(id)) queue.add(id);
-  }
-
-  for (final r in code.text.relocations) {
-    visit(r.symbol);
-  }
-  final functions = <Fragment>[];
-  while (queue.isNotEmpty) {
-    final id = queue.removeLast();
-    final body = numericServices[id]!.build();
-    verifyLir(body, numericArities);
-    final f = emitNativeFunction(
-      target,
-      body,
-      _numericSymbol(id),
-      _numericSymbol,
-    );
-    functions.add(f);
-    for (final r in f.relocations) {
-      visit(r.symbol);
-      if (numericTables[r.symbol] case final table?) {
-        constants.putIfAbsent(r.symbol, table);
-      }
-    }
-  }
-  // A load of two doubles must not cross a page, which costs tens of cycles.
-  return code.including(functions, constants: constants, constantAlignment: 16);
-}
 
 Fragment emitNativeFunction(
   Target target,
@@ -78,6 +34,7 @@ Fragment emitNativeFunction(
     symbolOf,
     isolated: isolated,
     frameRoots: frameRoots,
+    abi: x64AbiOf(target),
   ),
   .arm64 => compileFunction(
     function,
@@ -85,20 +42,68 @@ Fragment emitNativeFunction(
     symbolOf,
     isolated: isolated,
     frameRoots: frameRoots,
-    lse: target == .macosArm64,
+    lse: hasLse(target),
+    isWindows: target.kernel == .windows,
     // Only dartc's Mach-O layout starts the heap state on a page. A host
     // linker places it anywhere, so each access names its low bits.
-    pageStarts: target == .macosArm64 && !hostLinked
+    pageStarts: target.kernel == .darwin && !hostLinked
         ? const {heapState}
         : const {},
   ),
 };
 
-ElfMachine? elfMachineFor(Target target) => switch (target) {
-  .macosArm64 => null,
-  .linuxArm64 => .arm64,
-  .linuxX64 => .x64,
+Host hostOf(Target target) => switch (target.kernel) {
+  .darwin => .darwin,
+  .linux => .linux,
+  .windows => .windows,
 };
+
+x64.X64Abi x64AbiOf(Target target) =>
+    target.kernel == .windows ? .windows : .systemV;
+
+/// Whether every processor that runs [target] has the atomic instructions of
+/// ARMv8.1.
+bool hasLse(Target target) => target.kernel == .darwin;
+
+CoffMachine _coffMachineFor(Target target) => switch (target.architecture) {
+  .arm64 => .arm64,
+  .x64 => .x64,
+};
+
+RegisterFile registersFor(Target target) => switch (target.architecture) {
+  .arm64 => ordinaryRegisters,
+  .x64 => x64AbiOf(target).registers,
+};
+
+ElfMachine? elfMachineFor(Target target) =>
+    switch ((target.kernel, target.architecture)) {
+      (.darwin || .windows, _) => null,
+      (.linux, .arm64) => .arm64,
+      (.linux, .x64) => .x64,
+    };
+
+MachoMachine _machoMachineFor(Target target) => switch (target.architecture) {
+  .arm64 => .arm64,
+  .x64 => .x64,
+};
+
+MachoPlatform _platformOf(Target target) => switch (target.system) {
+  .macos => .macos,
+  .ios => .ios,
+  .iosSimulator => .iosSimulator,
+  .linux || .android || .windows => throw ArgumentError.value(target),
+};
+
+/// The unit of protection of writable data in an image for macOS.
+int dataPageBytes(Target target) => _machoMachineFor(target).pageBytes;
+
+/// Orders the functions of a library, which a host linker places.
+void packFunctions(Target target, List<Fragment> functions) =>
+    switch ((target.kernel, target.architecture)) {
+      (_, .x64) => packX64Functions(functions),
+      (.linux, .arm64) => packArm64Functions(functions),
+      (.darwin || .windows, .arm64) => null,
+    };
 
 Uint8List mutexFor(Target target) => switch (elfMachineFor(target)) {
   final machine? => linuxMutex(machine),
@@ -110,8 +115,12 @@ Uint8List recursiveMutexFor(Target target) => switch (elfMachineFor(target)) {
   null => macosRecursiveMutex(),
 };
 
-Fragment? linuxLeafFor(Target target, String name, String label) =>
-    linuxLeaf(elfMachineFor(target)!, name, label);
+/// The code of the service [name], if that is no body in SSA.
+Fragment? serviceLeafFor(Target target, String name, String label) =>
+    switch (elfMachineFor(target)) {
+      final machine? => linuxLeaf(machine, name, label),
+      null => null,
+    };
 
 Fragment? transferFor(Target target) => switch (elfMachineFor(target)) {
   final machine? => linuxByteTransfer(machine, 'linux.move'),
@@ -129,43 +138,41 @@ final class CommandImage._(final ByteImage _file) {
 
 /// Links the executable for [target] from the program's native object.
 ///
-/// A call relocation to `dartc:math.<name>` requests a local definition
-/// from [NumericFunction]. The caller uses the target ABI for that
-/// function's arguments and result. The driver includes its transitive
-/// callees and tables. An ordinary external name such as `sin` remains
-/// a separate symbol.
-///
 /// [assets] names the libraries that the program opens. On macOS the
 /// executable refuses to start if dyld would load others in their place.
 CommandImage linkNativeExecutable(
   NativeObject code,
   Target target, {
   required String entry,
-  String? capabilities,
   required String identifier,
   required bool namesFunctions,
   AssetDemands? assets,
 }) {
-  code = _withNumbers(code, target);
-  if (target.system == .macos) {
+  if (target.kernel == .darwin) {
     final libraries = assets?.bundledFor(target.label) ?? const {};
     if (libraries.isNotEmpty) {
       code = _withSearchCheck(code, target, entry, libraries);
       entry = searchPathEntry;
     }
   }
-  return ._(switch (elfMachineFor(target)) {
-    final machine? => linkLinuxCommand(
+  return ._(switch (target.kernel) {
+    .linux => linkLinuxCommand(
       code,
-      machine,
+      elfMachineFor(target)!,
       main: entry,
-      capabilities: capabilities,
       namesFunctions: namesFunctions,
     ),
-    null => linkMacho(
+    .darwin => linkMacho(
       code,
+      _machoMachineFor(target),
       entry: entry,
       identifier: identifier,
+      namesFunctions: namesFunctions,
+    ),
+    .windows => linkPe(
+      code,
+      _coffMachineFor(target),
+      entry: entry,
       namesFunctions: namesFunctions,
     ),
   });
@@ -180,24 +187,26 @@ NativeObject _withSearchCheck(
   Map<String, String> libraries,
 ) {
   final (:functions, :constants) = guardSearchPath(libraries);
+  // The x64 name without a suffix has 32-bit inode numbers.
+  final status = target.architecture == .x64 ? r'stat$INODE64' : 'stat';
+  String symbol(Declaration id) => switch (id) {
+    guardedEntry => entry,
+    fileStatus => status,
+    _ => searchPathSymbol(id),
+  };
   return code.including(
     [
       for (final f in functions)
-        emitNativeFunction(
-          target,
-          f,
-          searchPathSymbol(f.declaration),
-          (id) => id == guardedEntry ? entry : searchPathSymbol(id),
-        ),
+        emitNativeFunction(target, f, symbol(f.declaration), symbol),
     ],
-    imports: searchPathImports,
+    imports: searchPathImports.map(symbol),
     constants: constants,
   );
 }
 
 /// Relocatable objects keep references for the host linker. A shared
 /// library resolves them here, using the same layout as an executable.
-/// All three library formats include the local arithmetic definitions
+/// All of them include the local arithmetic definitions
 /// requested by call relocations as in [linkNativeExecutable].
 Uint8List writeNativeLibrary(
   NativeObject code,
@@ -207,29 +216,61 @@ Uint8List writeNativeLibrary(
   required bool namesFunctions,
   String? installName,
 }) {
-  code = _withNumbers(code, target);
   final file = Uri.file(name).pathSegments.last;
-  final machine = elfMachineFor(target);
-  if (kind == .shared) {
-    return machine == null
-        ? linkMachoLibrary(
-            code,
-            name: installName ?? File(name).absolute.path,
-            identifier: file,
-            namesFunctions: namesFunctions,
-          )
-        : linkElfLibrary(
-            code,
-            machine,
-            name: file,
-            namesFunctions: namesFunctions,
-          );
+  final names = code.exports.keys;
+  switch (target.kernel) {
+    case .darwin:
+      final machine = _machoMachineFor(target);
+      if (kind == .shared) {
+        return linkMachoLibrary(
+          code,
+          machine,
+          name: installName ?? File(name).absolute.path,
+          identifier: file,
+          namesFunctions: namesFunctions,
+        );
+      }
+      final object = writeMachoObject(code, machine, _platformOf(target));
+      return kind == .object ? object : writeArchive(object, '$file.o', names);
+    case .linux:
+      final machine = elfMachineFor(target)!;
+      if (kind == .shared) {
+        return linkElfLibrary(
+          code,
+          machine,
+          target.system == .android ? .bionic : .glibc,
+          name: file,
+          namesFunctions: namesFunctions,
+        );
+      }
+      final object = writeElfObject(code, machine);
+      return kind == .object
+          ? object
+          : writeElfArchive(object, '$file.o', names);
+    case .windows:
+      final machine = _coffMachineFor(target);
+      if (kind == .shared) {
+        return linkPeLibrary(
+          code,
+          machine,
+          name: file,
+          namesFunctions: namesFunctions,
+        );
+      }
+      final object = writeCoffObject(code, machine);
+      return kind == .object
+          ? object
+          : writeCoffArchive(object, '$file.obj', names);
   }
-  final object = machine == null
-      ? writeMachoObject(code)
-      : writeElfObject(code, machine);
-  if (kind == .object) return object;
-  return machine == null
-      ? writeArchive(object, '$file.o', code.exports.keys)
-      : writeElfArchive(object, '$file.o', code.exports.keys);
 }
+
+/// What linkers need to bind a program to the shared library called [name],
+/// if they do not read that itself.
+Uint8List? writeLinkedNames(NativeObject code, Target target, String name) =>
+    target.kernel == .windows
+    ? writeImportLibrary(
+        _coffMachineFor(target),
+        Uri.file(name).pathSegments.last,
+        code.exports.keys,
+      )
+    : null;

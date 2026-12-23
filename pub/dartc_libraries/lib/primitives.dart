@@ -32,6 +32,9 @@ final class Storage<E> {
   /// Returns the slots from [start] to [end] to their first state, so they
   /// keep no object alive.
   external void clear(int start, int end);
+
+  /// Gives the memory back. Nobody reads or writes this storage after that.
+  external void release();
 }
 
 /// A block of [length] zero bytes. Offsets count bytes and need no alignment.
@@ -39,8 +42,9 @@ final class Storage<E> {
 final class Bytes {
   external factory(int length);
 
-  /// The [length] bytes at [address], which nobody else moves or frees.
-  external factory at(int address, int length);
+  /// The [length] bytes at [address], which nobody else moves or frees as long
+  /// as [owner] is alive.
+  external factory at(int address, int length, [Object? owner]);
 
   external int get length;
 
@@ -137,12 +141,28 @@ final class WideText {
 /// above 0xff, so texts of different widths are not equal.
 external bool isNarrow(String text);
 
+/// The bytes that the units of [text] take.
+external int textBytes(String text);
+
 external int narrowUnitAt(String text, int index);
 external int wideUnitAt(String text, int index);
 
-/// Eight bytes of the units of [text] from the byte at [offset] on. All of
-/// them are inside the text.
+/// Eight bytes of the units of [text] from the byte at [offset] on, which is a
+/// multiple of eight if some of them are after the text. Those are zero.
 external int textWordAt(String text, int offset);
+
+/// The hash that [text] keeps, or zero if it has none yet. A constant always
+/// has one.
+external int knownHash(String text);
+external void keepHash(String text, int hash);
+
+/// A call of a function with `sync*`, `async` or `async*` whose body has not
+/// begun or has stopped.
+final class Suspended<A, R> {
+  /// Goes on until the body stops again or ends. The body gets [passed] where
+  /// it stopped, and this gives what the body has for it.
+  external R resume(A passed);
+}
 
 /// The IEEE 754 encoding of a number.
 external int doubleBits(double value);
@@ -154,8 +174,14 @@ external double singleFromBits(int bits);
 /// some int.
 external int truncated(double value);
 
+/// Whether [index] is at least zero and below [length], which is not negative.
+external bool isIndex(int index, int length);
+
 /// The upper 64 bits of the product of two unsigned words.
 external int multiplyHigh(int a, int b);
+
+/// The element of a constant list at [index], which is in range.
+external E entryOf<E>(List<E> table, int index);
 
 /// The number of zero bits before and after the ones of [value], or 64.
 external int leadingZeros(int value);
@@ -164,18 +190,12 @@ external int oneBits(int value);
 
 external double squareRoot(double value);
 
-/// The elementary functions as dart:math describes them, with an error below
-/// one unit in the last place.
-external double exponential(double value);
-external double logarithm(double value);
-external double power(double base, double exponent);
-external double sine(double radians);
-external double cosine(double radians);
-external double tangent(double radians);
-external double arcSine(double value);
-external double arcCosine(double value);
-external double arcTangent(double value);
-external double arcTangent2(double y, double x);
+/// [term] + [x] * [y], where the product may be rounded or not, as is faster.
+external double productSum(double term, double x, double y);
+
+/// The exact [x] * [y] - [product], where [product] is the rounded one. The
+/// numbers are far enough from the ends of the range to split them.
+external double productError(double x, double y, double product);
 
 /// A number that stays the same for as long as [object] lives. [object] is
 /// neither a number, a String, a bool nor a record.
@@ -183,6 +203,45 @@ external int identityHash(Object object);
 
 /// A number for the class of [object], equal for objects of one class.
 external int classTag(Object object);
+
+/// The word that stands for [value] where a reference can be: the address of an
+/// object, or another number for null, a bool or a small int.
+external int wordOf(Object? value);
+external Object? valueOf(int word);
+
+/// Whether [word] is the address of an object that the collector owns, and so
+/// neither a constant nor another number.
+external bool isAllocated(int word);
+
+/// The bytes of the object at [address], and how many references it has. Each
+/// is at an offset from the address. A copy of the object elsewhere also does.
+external int objectSize(int address);
+external int edgeCount(int address);
+external int edgeOffset(int address, int index);
+
+/// A new object with the [size] bytes at [address], but null for each
+/// reference. After the last is written, [rememberEdges] tells the collector.
+external Object copyObject(int address, int size);
+external void rememberEdges(Object object);
+
+/// What a message needs to know of the objects of the class [tag]: -1 if they
+/// cannot be sent, or a bit for each word of them that is the first of the three
+/// of a [Bytes]. The lowest bit tells that a constant of the class was made.
+external int messageShape(int tag);
+
+/// The number of [object] among the constants that an isolate makes when it
+/// first needs them, or -1.
+external int constantNumber(Object object);
+
+/// The constant of this isolate with [number].
+external Object constantAt(int number);
+
+/// Starts a thread with a heap and variables of its own, which runs the function
+/// `_runIsolate` with [mailbox]. False if there is no thread.
+external bool startIsolate(int mailbox);
+
+/// Ends the thread that [startIsolate] started, with all that it has.
+external Never endIsolate();
 
 /// `Instance of 'C'` for an object of class C.
 external String instanceText(Object object);
@@ -204,15 +263,44 @@ final class Ephemeron<K extends Object, V extends Object> {
   external set value(V? value);
 }
 
-/// A call of a function of C that is due when an object dies.
+/// A call of a function of C that is due when an object dies. The collector
+/// reads the fields by their order and clears them all once the call is made.
+@pragma('vm:isolate-unsendable')
 final class Release {
+  // ignore_for_file: unused_field
+  Object? _target;
+  int _callback;
+  final int token;
+  int _size;
+
+  Release._(this._target, this._callback, this.token, this._size);
+
   /// Calls the function at [callback] with [token] once: when [target] is not
   /// alive any more, or else when the program ends. [size] tells the collector
   /// how many bytes that frees.
-  external factory(Object target, int callback, int token, int size);
+  factory Release(Object target, int callback, int token, int size) {
+    final release = Release._(target, callback, token, size);
+    addRelease(release);
+    addExternalBytes(size);
+    return release;
+  }
 
-  external void cancel();
+  /// Whether the call is still to come.
+  bool get isDue => _callback != 0;
+
+  void cancel() {
+    addExternalBytes(-_size);
+    _target = null;
+    _callback = 0;
+    _size = 0;
+  }
 }
+
+/// Gives [release] to the collector, which keeps it until its call.
+external void addRelease(Release release);
+
+/// Tells the collector of [count] more bytes that die with objects.
+external void addExternalBytes(int count);
 
 /// How often the collector has run, so that a change tells to look for the
 /// references that it cleared.
@@ -222,6 +310,63 @@ external int collections();
 /// start of 1970 in UTC.
 external int monotonicNanoseconds();
 external int wallMicroseconds();
+
+/// Stores [value] at the [address] of a word that eight divides if [expected]
+/// is there. Gives what was there. Another thread that finds the value with
+/// this also finds everything written before it.
+external int compareExchange(int address, int expected, int value);
+
+/// Whether some code of the program lets C send objects.
+external bool receivesFromC();
+
+/// Whether some code of the program lets C have handles.
+external bool servesHandles();
+
+/// Memory of C, which stays until [freeMemory].
+external int allocateMemory(int bytes);
+external void freeMemory(int address);
+
+/// The address of [freeMemory] for C.
+external int freeFunction();
+
+/// Stores the key of a new word for each thread at [address].
+external void makeThreadKey(int address);
+external void setThreadValue(int key, int value);
+
+/// Lets C call this isolate back on the current thread, and on no other.
+external void claimThread();
+
+/// Whether the collector calls C right now.
+external bool isReleasing();
+
+/// Leaves this function and those of C that it is called from, up to where the
+/// program has called C.
+external Never returnFromC();
+
+/// Calls the function of C at [address], which takes words and may give one. It
+/// must not call the program back in this isolate.
+external int callFunction(
+  int address,
+  int first, [
+  int second = 0,
+  int third = 0,
+  int fourth = 0,
+  int fifth = 0,
+]);
+
+/// The address of a function of C with the native type [T] that calls the
+/// static [function] with the words that it gets. That must not touch an object
+/// or a variable, since the thread can be one that no isolate knows.
+external int codeForThreads<T extends Function>(Function function);
+
+/// The address of the code that `Trampoline` copies.
+external int trampolines();
+
+/// The address of what the isolate has for itself, in a program that starts any.
+external int currentIsolate();
+
+/// The address of three words that all isolates share. They start with zeros.
+external int sharedWord();
 
 /// Enters the kernel on Linux with the number and arguments of a system call.
 /// The result is negative for an error, whose code it negates.
@@ -235,12 +380,36 @@ external int systemCall(
   int f = 0,
 ]);
 
+/// The record of the function that calls this: the address of its caller's
+/// record, then the address where it returns to that caller.
+external int frameRecord();
+
+/// The addresses of the program's functions: how many there are, and for each
+/// where it starts and where its name is. The first counts from [namesBase]
+/// and the second from here. The name is its length and then the bytes. One
+/// at 1 is not for the reader, and at 0 is no function of Dart.
+external int functionNames();
+external int namesBase();
+
+/// Tells the compiler that the code from here to where another path joins it
+/// runs rarely. It then takes no register and no place from the rest.
+external void rare();
+
+/// Tells the compiler that throws have to record traces. Always true.
+external bool keepsTraces();
+
+/// Throws [error] with [trace] as its trace.
+external Never throwAgain(Object error, Object trace);
+
 /// The address of the first byte of [bytes]. It is good until the next
 /// operation that may allocate, while [bytes] is alive.
 external int addressOf(Bytes bytes);
 
-/// What the program is compiled for: macOS or Linux, on ARM64 or x64.
-external bool get isMacOS;
+/// What the program is compiled for. Darwin is the system below macOS and iOS,
+/// as Linux is below Android.
+external bool get isDarwin;
+external bool get isMobile;
+external bool get isWindows;
 external bool get isArm64;
 
 /// Writes [line] and a line feed to standard output in UTF-8.
@@ -256,3 +425,6 @@ external int openAsset(String id);
 /// The address of the symbol that the bytes at [name] name up to a zero, or 0.
 external int findSymbol(int handle, int name);
 external void closeLibrary(int handle);
+
+/// What only stands for memory of C, as others can.
+abstract interface class ForeignObject() {}

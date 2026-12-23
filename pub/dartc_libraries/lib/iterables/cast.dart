@@ -35,7 +35,9 @@ final class CastIterator<S, T>(final Iterator<S> _source)
 }
 
 /// As [CastIterable] for a list. A value that is stored must also be an [S].
-final class CastList<S, T>(final List<S> _source) extends ListBase<T> {
+final class CastList<S, T>(final List<S> _source)
+    extends ListBase<T>
+    implements List<T> {
   @override
   int get length => _source.length;
   @override
@@ -96,7 +98,7 @@ final class CastList<S, T>(final List<S> _source) extends ListBase<T> {
 final class CastSet<S, T>(
   final Set<S> _source,
   final Set<R> Function<R>()? _create,
-) extends SetBase<T> {
+) extends SetBase<T> implements Set<T> {
   @override
   Iterator<T> get iterator => CastIterator(_source.iterator);
   @override
@@ -120,7 +122,8 @@ final class CastSet<S, T>(
 }
 
 final class CastMap<K, V, K2, V2>(final Map<K, V> _source)
-    extends MapBase<K2, V2> {
+    extends MapBase<K2, V2>
+    implements Map<K2, V2> {
   @override
   int get length => _source.length;
   @override

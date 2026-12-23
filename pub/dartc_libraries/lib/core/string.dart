@@ -22,7 +22,10 @@ abstract final class String implements Comparable<String>, Pattern {
 
   String operator [](int index) => _textOfUnit(codeUnitAt(index));
 
-  int codeUnitAt(int index) => _unitAt(this, IndexError.check(index, length));
+  int codeUnitAt(int index) {
+    if (!isIndex(index, length)) throw IndexError.withLength(index, length);
+    return _unitAt(this, index);
+  }
 
   int get hashCode => _textHash(this);
 

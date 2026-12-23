@@ -123,12 +123,19 @@ Future<_Answer> _build(
     final image = await buildExecutable(path, libraries, options);
     return ({'ok': true}, image.bytes);
   }
-  final (:bytes, :header) = await buildLibrary(
+  final (:bytes, :header, :linkedNames) = await buildLibrary(
     path,
     LibraryKind.values.byName(request['kind'] as String),
     libraries,
     options,
     name: request['name'] as String,
   );
-  return ({'ok': true, 'header': header}, bytes);
+  return (
+    {
+      'ok': true,
+      'header': header,
+      if (linkedNames != null) 'linkedNames': base64Encode(linkedNames),
+    },
+    bytes,
+  );
 }

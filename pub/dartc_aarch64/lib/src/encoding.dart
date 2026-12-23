@@ -4,7 +4,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:dartc_ir/lir.dart' show FloatArithmetic, ProductMode;
+import 'package:dartc_ir/ssa.dart' show FloatArithmetic, ProductMode, Rounding;
 
 /// Both emitters write instruction words in little-endian order.
 Uint8List instructionBytes(List<int> words) {
@@ -43,13 +43,22 @@ int convertFloat(int d, int n, {required bool narrow}) =>
     (narrow ? 0x1e624000 : 0x1e22c000) | (n - d0) << 5 | (d - d0);
 
 int sqrtDouble(int d, int n) => 0x1e61c000 | (n - d0) << 5 | (d - d0);
+int roundDouble(Rounding direction, int d, int n) =>
+    switch (direction) {
+      .down => 0x1e654000,
+      .up => 0x1e64c000,
+      .towardZero => 0x1e65c000,
+    } |
+    (n - d0) << 5 |
+    (d - d0);
+int doubleToSigned(int d, int n) => 0x9e780000 | (n - d0) << 5 | d;
+int compareDoubles(int n, int m) => 0x1e602000 | (m - d0) << 16 | (n - d0) << 5;
 int signedToDouble(int d, int n) => 0x9e620000 | n << 5 | (d - d0);
 
 int productDouble(ProductMode mode, int d, int n, int m, int a) {
   final opcode = switch (mode) {
     .accumulate => 0x1f400000, // FMADD: a + n*m
     .residual => 0x1f608000, // FNMSUB: n*m - a
-    .correction => 0x1f408000, // FMSUB: a - n*m
   };
   return opcode | (m - d0) << 16 | (a - d0) << 10 | (n - d0) << 5 | (d - d0);
 }
@@ -104,6 +113,8 @@ int moveMask(int d, int mask) => Logic.orr.immediate(d, 31, mask);
 int shiftLeftRegister(int d, int n, int m) => 0x9ac02000 | m << 16 | n << 5 | d;
 int shiftRightRegister(int d, int n, int m) =>
     0x9ac02400 | m << 16 | n << 5 | d;
+int shiftRightSignedRegister(int d, int n, int m) =>
+    0x9ac02800 | m << 16 | n << 5 | d;
 int complement(int d, int n) => 0xaa2003e0 | n << 16 | d;
 
 /// An ADD or SUB shifted register with LSR instead of LSL.
@@ -115,6 +126,7 @@ int multiply(int d, int n, int m) => addProduct(d, n, m, zero);
 int addProduct(int d, int n, int m, int a) =>
     0x9b000000 | m << 16 | a << 10 | n << 5 | d;
 int divideUnsigned(int d, int n, int m) => 0x9ac00800 | m << 16 | n << 5 | d;
+int multiplyHigh(int d, int n, int m) => 0x9bc07c00 | m << 16 | n << 5 | d;
 int subtractProduct(int d, int n, int m, int a) =>
     0x9b008000 | m << 16 | a << 10 | n << 5 | d;
 int callRegister(int n) => 0xd63f0000 | n << 5;
@@ -276,20 +288,24 @@ int pair(
     n << 5 |
     (t1 & 31);
 
-/// `ldr Xt, [Xn, Xm, lsl #3]` for a word index, or no shift for bytes.
-int wordAtIndex(int t, int n, int m, {required bool words, bool load = true}) =>
-    0xf8206800 |
+/// Loads or stores the low [bytes] bytes of [t] at [n] plus [m], which counts
+/// accesses where [scaled] and otherwise bytes. A load clears the rest.
+int atIndex(
+  int t,
+  int n,
+  int m,
+  int bytes, {
+  required bool load,
+  bool scaled = false,
+}) =>
+    0x38206800 |
+    (bytes.bitLength - 1) << 30 |
+    (t >= d0 ? 1 << 26 : 0) |
     (load ? 1 << 22 : 0) |
     m << 16 |
-    (words ? 1 << 12 : 0) |
+    (scaled ? 1 << 12 : 0) |
     n << 5 |
-    t;
-
-int byteAtIndex(int t, int n, int m, {required bool load}) =>
-    0x38206800 | (load ? 1 << 22 : 0) | m << 16 | n << 5 | t;
-
-/// `ldrh Wt, [Xn, Xm, lsl #1]` zero extends one halfword.
-int halfAtIndex(int t, int n, int m) => 0x78607800 | m << 16 | n << 5 | t;
+    (t & 31);
 
 /// `str` or `ldr` of one register that moves [n] by [bytes] before or after.
 int indexed(
@@ -314,15 +330,23 @@ const popFrame = 0xa8c17bfd;
 
 const returnToLink = 0xd65f03c0;
 
-/// Increment the word at x0 and return its old value in x0.
-List<int> takeTicket({required bool lse}) => lse
-    ? [moveWide(1, 1, 0), 0xf8e10000] // LDADDAL x1, x0, [x0]
+/// `adr`: the address [distance] bytes ahead.
+int nearAddress(int d, int distance) =>
+    0x10000000 | (distance & 3) << 29 | (distance >> 2 & 0x7ffff) << 5 | d;
+
+/// Writes x2 to the word at x0 if that is x1. Gives the old word in x0.
+List<int> exchangeWord({required bool lse}) => lse
+    ? [
+        0xc8e1fc02, // CASAL x1, x2, [x0]
+        move(0, 1),
+      ]
     : [
-        0xc85ffc02, // LDAXR x2, [x0]
-        addImmediate(1, 2, 1),
-        0xc803fc01, // STLXR w3, x1, [x0]
-        branchIfZero(3, -3, ifNonzero: true),
-        move(0, 2),
+        0xc85ffc03, // LDAXR x3, [x0]
+        compareRegisters(3, 1),
+        branchIf(.ne, 3),
+        0xc804fc02, // STLXR w4, x2, [x0]
+        branchIfZero(4, -4, ifNonzero: true),
+        move(0, 3),
       ];
 
 /// A branch, a call or a conditional branch to [distance] words ahead.

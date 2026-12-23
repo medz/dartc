@@ -1,0 +1,10 @@
+turn false
+outside null
+first inner
+Bad state: from a microtask, true inner
+second
+third
+timer inner false
+Bad state: from a timer, true inner
+last
+Bad state: from a future, true inner

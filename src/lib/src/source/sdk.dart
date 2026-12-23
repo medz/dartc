@@ -220,7 +220,7 @@ final class SdkLayers(
     ).unit;
     return [
       for (final part in unit.directives.whereType<PartDirective>())
-        Uri.file(path).resolve(part.uri.stringValue!).toFilePath(),
+        Uri(path: path).resolve(part.uri.stringValue!).path,
     ];
   }
 
