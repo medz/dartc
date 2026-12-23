@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:convert' show jsonDecode, utf8;
 
 import 'package:dartc_libraries/event_loop.dart';
-import 'package:dartc_libraries/iterables/iterables.dart' show HashTable;
+import 'package:dartc_libraries/iterables/iterables.dart' show Rehashed;
 import 'package:dartc_libraries/mailbox.dart';
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/system/poller.dart';

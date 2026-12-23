@@ -60,10 +60,14 @@ final class _Transferable._(final int _address, final int _length)
 
   /// Frees what the [length] bytes of copies at [address] took.
   static void refuse(int address, int length) {
-    for (var at = address; at < address + length;) {
-      final object = valueOf(at);
-      if (object is _Transferable) freeMemory(object._address);
-      at += _aligned(objectSize(at));
+    if (length == 0) return;
+    final objects = address + _objectsStart;
+    var note = objects + loadInt64(address);
+    for (; note < address + length; note += _wordBytes) {
+      final word = loadInt64(note);
+      if (word & _kindMask != _isTransferable) continue;
+      final object = valueOf(objects + word - _isTransferable);
+      freeMemory((object! as _Transferable)._address);
     }
   }
 }

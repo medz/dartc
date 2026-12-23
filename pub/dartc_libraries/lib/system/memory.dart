@@ -24,6 +24,13 @@ int mapMemory(int bytes, {int alignment = 1}) {
   return address;
 }
 
+/// Memory of C until [freeMemory], without which nothing can go on.
+int needMemory(int bytes) {
+  final address = allocateMemory(bytes);
+  if (address == 0) _abort();
+  return address;
+}
+
 /// Memory of [bytes], a multiple of eight, that the process keeps.
 int keepMemory(int bytes) {
   if (_kept & (_keptBytes - 1) == 0 ||

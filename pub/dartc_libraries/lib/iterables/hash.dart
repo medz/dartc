@@ -65,6 +65,12 @@ typedef _Place = ({int cell, int index});
 
 const _nowhere = (cell: -1, index: -1);
 
+/// A table whose copy in another isolate has keys with other hash codes.
+abstract interface class Rehashed() {
+  /// Finds a new place for each key.
+  void enterAgain();
+}
+
 /// Keys in the order in which they were added, and a table of cells that finds
 /// them. A subclass keeps what belongs to a key at the same index.
 ///
@@ -75,7 +81,7 @@ const _nowhere = (cell: -1, index: -1);
 /// first cell, and the next cells follow.
 ///
 /// The index of a removed key stays unused until the table is rebuilt.
-abstract base class HashTable<K>(final Keying keying) {
+abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   Bytes _cells = _noCells;
 
   /// `64 - b`. A shift by `_shift & 63` needs no test of its count.
@@ -201,7 +207,7 @@ abstract base class HashTable<K>(final Keying keying) {
     _makeCells(capacity);
   }
 
-  /// Finds a new cell for each key, for keys that have other hash codes now.
+  @override
   void enterAgain() {
     if (_shift < 63) _rebuild(_length);
   }

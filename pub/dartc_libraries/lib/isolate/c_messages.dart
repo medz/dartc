@@ -15,44 +15,28 @@ const _isFromC = -2;
 int postCObject(int port, int object) {
   if (port == 0) return 0;
   final length = _cSize(object);
-  final message = length < 0 ? 0 : _reserve(port, length);
+  final message = length < 0 ? 0 : _reserveFor(port, length);
   if (message == 0) return 0;
   _flatten(object, loadInt64(message + _addressStart));
-  return _send(port, message, length);
+  _send(loadInt64(port), message, length);
+  return 1;
 }
 
 /// `Dart_PostInteger`.
 int postInteger(int port, int value) {
-  final message = port == 0 ? 0 : _reserve(port, 16);
+  final message = port == 0 ? 0 : _reserveFor(port, 16);
   if (message == 0) return 0;
   final address = loadInt64(message + _addressStart);
   store64(address, _CKind.int64);
   store64(address + 8, value);
-  return _send(port, message, 16);
-}
-
-/// Reserves a message to [port] with [length] bytes for objects, or gives 0 if
-/// nobody would get it.
-int _reserve(int port, int length) {
-  if (loadInt64(port + 8) == noReceiver) return 0;
-  final isInside = length <= _mostInside;
-  final size = _copiesStart + (isInside ? length : 0);
-  final message = reserveMessage(loadInt64(port), size);
-  if (message == 0) return 0;
-  store64(message + 8, loadInt64(port + 8));
-  store64(message + _rootStart, _isFromC);
-  store64(
-    message + _addressStart,
-    isInside ? message + _copiesStart : mapMemory(length),
-  );
-  store64(message + _lengthStart, length);
-  return message;
-}
-
-int _send(int port, int message, int length) {
-  final size = _copiesStart + (length <= _mostInside ? length : 0);
-  postMessage(loadInt64(port), message, size);
+  _send(loadInt64(port), message, 16);
   return 1;
+}
+
+/// A message to [port] with room for [length] bytes, or 0 if nobody would get it.
+int _reserveFor(int port, int length) {
+  final id = loadInt64(port + 8);
+  return id == noReceiver ? 0 : _reserve(loadInt64(port), id, _isFromC, length);
 }
 
 /// How many bytes [_flatten] writes, or less than zero if it cannot.

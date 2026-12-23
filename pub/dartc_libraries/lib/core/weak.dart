@@ -14,18 +14,27 @@ Object _requireIdentity(Object object, String name) => switch (object) {
   _ => object,
 };
 
-/// A hash table with the identity of the objects. An entry whose object is
-/// dead or whose value was removed goes when the table is rebuilt.
 final class Expando<T extends Object> {
   final String? name;
-
-  /// A power of two of slots, at most half of which are taken.
-  Storage<Ephemeron<Object, T>?> _entries = Storage(8);
-  int _taken = 0;
+  final _Properties<T> _properties = _Properties();
 
   Expando([this.name]);
 
   String toString() => name == null ? 'Expando' : 'Expando($name)';
+
+  T? operator [](Object object) =>
+      _properties[_requireIdentity(object, 'object')];
+
+  void operator []=(Object object, T? value) =>
+      _properties[_requireIdentity(object, 'object')] = value;
+}
+
+/// A hash table with the identity of the objects. An entry whose object is
+/// dead or whose value was removed goes when the table is rebuilt.
+final class _Properties<T extends Object>() implements Rehashed {
+  /// A power of two of slots, at most half of which are taken.
+  Storage<Ephemeron<Object, T>?> _entries = Storage(8);
+  int _taken = 0;
 
   /// The slot that has [object] or, if none has, the one where it belongs.
   static int _slotOf<T extends Object>(
@@ -42,13 +51,9 @@ final class Expando<T extends Object> {
     }
   }
 
-  T? operator [](Object object) {
-    _requireIdentity(object, 'object');
-    return _entries[_slotOf(_entries, object)]?.value;
-  }
+  T? operator [](Object object) => _entries[_slotOf(_entries, object)]?.value;
 
   void operator []=(Object object, T? value) {
-    _requireIdentity(object, 'object');
     final at = _slotOf(_entries, object);
     final entry = _entries[at];
     if (entry != null) {
@@ -58,6 +63,8 @@ final class Expando<T extends Object> {
       if (2 * ++_taken > _entries.length) _rebuild();
     }
   }
+
+  void enterAgain() => _rebuild();
 
   void _rebuild() {
     var live = 0;

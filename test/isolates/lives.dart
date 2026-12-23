@@ -55,8 +55,10 @@ Future<void> ends() async {
   final port = ReceivePort();
   final isolate = await Isolate.spawn(answers, port.sendPort, debugName: 'it');
   check(isolate.debugName == 'it', 'the name');
-  isolate.addOnExitListener(port.sendPort, response: 'gone');
-  isolate.addOnExitListener(port.sendPort, response: 'over');
+  for (final last in ['gone', 'over']) {
+    final response = List.filled(3000, last);
+    isolate.addOnExitListener(port.sendPort, response: response);
+  }
   SendPort? other;
   final heard = <Object?>[];
   await for (final message in port) {
@@ -65,8 +67,12 @@ Future<void> ends() async {
         ..send(1)
         ..send(null);
     } else {
+      if (message is List<String>) {
+        check(message.length == 3000, 'all of the response');
+        heard.add(message.last);
+        break;
+      }
       heard.add(message);
-      if (message == 'over') break;
     }
   }
   check('$heard' == '[1, null, over]', 'the last response: $heard');

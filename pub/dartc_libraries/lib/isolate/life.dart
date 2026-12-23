@@ -126,12 +126,7 @@ final class _Life._(
     _LastWord.sendAll(_lastWords);
     if (_isMain) exitProgram(exitStatus);
     _LastWord.free(_lastWords);
-    while (_errorWords != 0) {
-      _errorWords = _LastWord.without(
-        _errorWords,
-        _LastWord.portOf(_errorWords),
-      );
-    }
+    _LastWord.free(_errorWords);
     closeMailbox();
     endIsolate();
   }

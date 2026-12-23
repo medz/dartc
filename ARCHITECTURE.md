@@ -1330,7 +1330,11 @@ A [port](pub/dartc_libraries/lib/isolate/ports.dart) receives through a
 message without waiting for another. A message with objects is a
 [copy](pub/dartc_libraries/lib/isolate/copying.dart) of all that the root leads
 to, one object after the other, in memory outside every heap. The layouts of the
-collector tell where the references are, so no class needs code of its own.
+collector tell where the references are, so no class needs code of its own. A
+reference in the message leads to the one before it, and all to the place of the
+object in the message. The receiver copies the objects at once into memory for
+one array and adds its address to each, before anything can collect. Notes after
+the objects tell of what needs more than that, such as tables by hash codes.
 Constants of known words keep their address. A constant that leads to a set or a
 map needs hash codes, so each isolate makes it when it first asks for it. Its
 number stands for it in a message, and the receiver has its own. [Transferable bytes](pub/dartc_libraries/lib/isolate/transferable.dart)

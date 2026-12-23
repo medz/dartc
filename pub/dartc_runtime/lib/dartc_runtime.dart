@@ -45,12 +45,10 @@ const bindingData = 'dartc.bindings';
 
 /// Word counts of the calls that the collector and the allocator answer.
 const heapServices = {
-  _allocateInitialized: 2,
   allocateObject: 2,
   allocateUnset: 2,
   allocateBytes: 2,
   allocateReferences: 2,
-  copyPayload: 2,
   rememberStore: 1,
   growStorage: 6,
   releaseStorage: 1,
@@ -59,8 +57,7 @@ const heapServices = {
   wordOfReference: 1,
   referenceOfWord: 1,
   sizeOfInstance: 1,
-  numberOfPointers: 2,
-  pointerOffset: 2,
+  layoutTable: 0,
   registerResource: 1,
   accountExternal: 1,
   _nextAttachment: 0,

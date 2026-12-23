@@ -24,14 +24,11 @@ const releaseStorage = (library: 'dartc:runtime', name: 'releaseStorage');
 /// Whether a word is the address of an object that the collector owns.
 const inArena = (library: 'dartc:runtime', name: 'inArena');
 
-/// The bytes of an object, how many references it has and where each is. These
-/// also take a copy of an object that lies elsewhere.
+/// The bytes of an object.
 const sizeOfInstance = (library: 'dartc:runtime', name: 'size');
-const numberOfPointers = (library: 'dartc:runtime', name: 'pointers');
-const pointerOffset = (library: 'dartc:runtime', name: 'offset');
 
-/// A new object with the numbers of such a copy, and no references yet.
-const copyPayload = (library: 'dartc:runtime', name: 'copyPayload');
+/// The address of the layouts of all classes.
+const layoutTable = (library: 'dartc:runtime', name: 'layoutTable');
 
 /// The address of a reference as a number, and the reference for such a number.
 const wordOfReference = (library: 'dartc:runtime', name: 'wordOf');

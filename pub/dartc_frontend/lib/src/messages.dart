@@ -31,10 +31,7 @@ extension on _Builder {
       'valueOf' => object(referenceOfWord, [word(0)]),
       'isAllocated' => _boolean(_define(StaticCall(inArena, [word(0)]))),
       'objectSize' => number(sizeOfInstance, [word(0)]),
-      'edgeCount' => number(numberOfPointers, [word(0), _literal(1)]),
-      'edgeOffset' => number(pointerOffset, [word(0), word(1)]),
-      'copyObject' => object(copyPayload, [word(0), word(1)]),
-      'rememberEdges' => _command(given(rememberStore)),
+      'objectLayouts' => number(layoutTable, const []),
       'startIsolate' => _startIsolate(word(0)),
       'receivesFromC' => _defer(
         _receivesFromC,

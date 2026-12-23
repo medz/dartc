@@ -112,6 +112,16 @@ Future<void> collections() async {
   check(set.contains(copy) && set.length == 1, 'a set');
   check(own.contains(copy) && !own.contains(key), 'a set by identity');
   check(map.keys.first == copy, 'the order');
+  final (names, weak) = await sent((
+    Expando<String>()..[key] = 'name',
+    [WeakReference(key), key],
+  ));
+  final other = weak.last as Node;
+  check(names[other] == 'name', 'what is attached to an object');
+  check(
+    identical((weak.first as WeakReference<Node>).target, other),
+    'a weak reference',
+  );
 }
 
 Future<void> bytes() async {

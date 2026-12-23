@@ -315,11 +315,7 @@ int wordOf(Object? value) => value == null ? 0 : _words[value] ??= ++_known;
 Object? valueOf(int word) => throw UnsupportedError('valueOf');
 bool isAllocated(int word) => throw UnsupportedError('isAllocated');
 int objectSize(int address) => throw UnsupportedError('objectSize');
-int edgeCount(int address) => throw UnsupportedError('edgeCount');
-int edgeOffset(int address, int index) => throw UnsupportedError('edgeOffset');
-Object copyObject(int address, int size) =>
-    throw UnsupportedError('copyObject');
-void rememberEdges(Object object) => throw UnsupportedError('rememberEdges');
+int objectLayouts() => throw UnsupportedError('objectLayouts');
 int messageShape(int tag) => throw UnsupportedError('messageShape');
 int constantNumber(Object object) => throw UnsupportedError('constantNumber');
 Object constantAt(int number) => throw UnsupportedError('constantAt');

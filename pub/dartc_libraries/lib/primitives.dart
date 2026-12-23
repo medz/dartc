@@ -284,16 +284,12 @@ external Object? valueOf(int word);
 /// neither a constant nor another number.
 external bool isAllocated(int word);
 
-/// The bytes of the object at [address], and how many references it has. Each
-/// is at an offset from the address. A copy of the object elsewhere also does.
+/// The bytes of the object at [address].
 external int objectSize(int address);
-external int edgeCount(int address);
-external int edgeOffset(int address, int index);
 
-/// A new object with the [size] bytes at [address], but null for each
-/// reference. After the last is written, [rememberEdges] tells the collector.
-external Object copyObject(int address, int size);
-external void rememberEdges(Object object);
+/// Where the collector knows from what objects look like. At four times the tag
+/// of a class is the offset of its layout.
+external int objectLayouts();
 
 /// What a message needs to know of the objects of the class [tag]: -1 if they
 /// cannot be sent, or a bit for each word of them that is the first of the three

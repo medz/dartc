@@ -4,9 +4,6 @@ part of '../dartc_runtime.dart';
 /// any read, publication or subsequent collection.
 const allocateObject = (library: 'dartc:runtime', name: 'allocate');
 
-/// A tag and a byte count. Return an aligned object with zeroed fields.
-const _allocateInitialized = (library: 'dartc:runtime', name: 'initialize');
-
 /// As [allocateBytes], but every byte of the new object must be written before
 /// it is read. A String needs no more than that.
 const allocateUnset = (library: 'dartc:runtime', name: 'allocateUnset');
@@ -187,7 +184,6 @@ final class HeapPlan(
     final features = _Features(this, entries);
     final alone = ownsCursor && _rootless && entries.length == 1;
     return [
-      _reserveInstance(),
       if (entries.contains(allocateUnset))
         _array(pages, allocateUnset, 1, alone: alone, plan: this),
       if (entries.contains(allocateBytes))
@@ -220,9 +216,8 @@ final class HeapPlan(
       if (entries.contains(inArena)) _contains(this),
       for (final id in [disposeHeap, dropHeap])
         if (entries.contains(id)) _dispose(id, features.mapped),
-      if (entries.contains(copyPayload)) _clonePayload(features),
-      for (final service in [sizeOfInstance, numberOfPointers, pointerOffset])
-        if (entries.contains(service)) _query(service, features),
+      if (entries.contains(sizeOfInstance)) _sizeOf(features),
+      if (entries.contains(layoutTable)) _tableOfLayouts(),
     ];
   }
 }
@@ -397,25 +392,6 @@ LirFunction _array(
   );
   fits.add(StoreWord(heap, after, .word, _cursor));
   return (cursor, after, limit);
-}
-
-/// A caller may publish the object before initializing every field.
-LirFunction _reserveInstance() {
-  final f = WordBuilder(_allocateInitialized);
-  final entry = f.block(2);
-  final [tag, request] = entry.parameters;
-  final bytes = entry.alignedBytes(request);
-  final result = entry.add(
-    CallDirect(
-      allocateObject,
-      [tag, bytes],
-      collects: true,
-      signature: _returnsReference,
-    ),
-  );
-  _clearPayload(entry, result, bytes);
-  entry.end = Return(result);
-  return f.finish(signature: _returnsReference);
 }
 
 /// Include the type, elements and final padding even on a recycled grant.
