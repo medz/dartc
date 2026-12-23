@@ -835,8 +835,9 @@ the allocatable and preserved registers and the argument and result locations.
 The x64 emitter reserves RDX and RAX for a hardware divide and spills values
 live across a call when their register class has no preserved registers.
 A value that only [cold calls](pub/dartc_isa/lib/src/cold_calls.dart) interrupt may
-stay in a register that they change. Each of them stores and loads it. A single
-such call can also have the frame to itself, which the other paths then need
+stay in a register that they change. Each of them stores and loads it. On ARM64
+the entry can store a parameter instead: that takes the space of a frame which
+saves no register, so it costs no instruction. A single such call can also have the frame to itself, which the other paths then need
 not build. The tables of Windows for x64 allow a frame only from the start.
 After the scan, values [exchange registers](pub/dartc_isa/lib/src/recolor.dart)
 where that saves moves, first of all in loops.
