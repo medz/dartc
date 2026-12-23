@@ -3,10 +3,10 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:test/test.dart';
 
-const _first = (library: 'test', name: 'first');
-const _second = (library: 'test', name: 'second');
-const _caller = (library: 'test', name: 'caller');
-const _other = (library: 'test', name: 'other');
+const _first = Declaration(library: 'test', name: 'first');
+const _second = Declaration(library: 'test', name: 'second');
+const _caller = Declaration(library: 'test', name: 'caller');
+const _other = Declaration(library: 'test', name: 'other');
 const _v = ValueId.new, _b = BlockId.new;
 
 void main() {
@@ -71,7 +71,7 @@ void main() {
 /// [_first] checks an index and leads to [_second], which each have another
 /// caller. Only a body that calls nothing in turn follows it into the loop.
 void _guards() {
-  const fail = (library: 'test', name: 'fail');
+  const fail = Declaration(library: 'test', name: 'fail');
   const signature = CallSignature(references: {0});
   for (final calls in [false, true]) {
     final f = _optimized([

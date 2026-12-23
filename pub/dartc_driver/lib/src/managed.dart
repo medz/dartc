@@ -222,10 +222,10 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
     pages.map: 6,
     ?pages.commit: 3,
     pages.abort: 0,
-    (library: 'libc', name: 'memcpy'): 3,
+    Declaration(library: 'libc', name: 'memcpy'): 3,
     moveBytes: 3,
     fillBytes: 3,
-    (library: 'libc', name: 'munmap'): 2,
+    Declaration(library: 'libc', name: 'munmap'): 2,
     releaseAtUnload: 1,
   };
   for (final fn in functions) {

@@ -3,8 +3,8 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:test/test.dart';
 
-const _name = (library: 'test', name: 'numbers');
-const _call = (library: 'test', name: 'other');
+const _name = Declaration(library: 'test', name: 'numbers');
+const _call = Declaration(library: 'test', name: 'other');
 const _reference = CallSignature(returnsReference: true);
 
 void main() {

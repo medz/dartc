@@ -31,14 +31,14 @@ extension on _Builder {
         ),
       ),
       _Functions(nullable: false, isOpen: true) => _defer(
-        (library: 'dartc:functions', name: '${kind.key}.$how'),
+        Declaration(library: 'dartc:functions', name: '${kind.key}.$how'),
         [value],
         sources._typeKind,
         (f, words) =>
             f._runtimeType(words.single.as(_Functions(f._targetsOf(kind)))),
       ),
       _Instances(types: [_, ...], nullable: false) => _defer(
-        (library: 'dartc:members', name: '${kind.key}.$how'),
+        Declaration(library: 'dartc:members', name: '${kind.key}.$how'),
         [value],
         sources._typeKind,
         (f, words) => f._runtimeType(
@@ -60,7 +60,7 @@ extension on _Builder {
       ),
       final _Record record => _recordType(value, record, isShown: isShown),
       _ => _defer(
-        (library: 'dartc:members', name: 'any.$how'),
+        Declaration(library: 'dartc:members', name: 'any.$how'),
         [_toGeneral(value)],
         sources._typeKind,
         (f, words) {

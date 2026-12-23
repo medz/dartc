@@ -3,9 +3,9 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:test/test.dart';
 
-const _name = (library: 'test', name: 'walk');
-const _step = (library: 'test', name: 'step');
-const _next = (library: 'test', name: 'next');
+const _name = Declaration(library: 'test', name: 'walk');
+const _step = Declaration(library: 'test', name: 'step');
+const _next = Declaration(library: 'test', name: 'next');
 const _pair = CallSignature(resultLanes: [.word, .word]);
 
 /// What an iteration tells of its next element, whether there is one and the
@@ -75,7 +75,7 @@ void main() {
     ]);
     final f = LeafInliner(
       {_name: caller, _next: callee},
-      roots: const {_name},
+      roots: {_name},
     ).inline(caller, maxValues: 100).optimize();
     expect(f.callees, [_step]);
   });

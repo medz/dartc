@@ -251,10 +251,11 @@ final class _Collector(
   void _clear(WordBlock at, ValueId from, ValueId to, WordBlock next) {
     if (reuse) {
       at.add(
-        CallDirect(
-          (library: 'libc', name: 'memset'),
-          [from, at.number(0), at.distance(from, to)],
-        ),
+        CallDirect(Declaration(library: 'libc', name: 'memset'), [
+          from,
+          at.number(0),
+          at.distance(from, to),
+        ]),
       );
       at.end = Jump(next.edge());
       return;

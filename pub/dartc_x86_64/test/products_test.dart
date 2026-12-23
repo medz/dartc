@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 
 /// The fused code for a product of two of three arguments and the other one.
 List<int> _code(ProductMode mode, List<int> order) {
-  const id = (library: 'test', name: 'product');
+  const id = Declaration(library: 'test', name: 'product');
   final f = WordBuilder(id), b = f.block(3);
   final [x, y, term] = [for (final i in order) b.parameters[i]];
   b.end = Return(b.add(ProductF64(mode, x, y, term)));
@@ -25,7 +25,7 @@ void main() {
   });
 
   test('three words and a spilled result need the stack once more', () {
-    const id = (library: 'test', name: 'products');
+    const id = Declaration(library: 'test', name: 'products');
     final f = WordBuilder(id), b = f.block(3);
     final [x, y, term] = b.parameters;
     final products = [

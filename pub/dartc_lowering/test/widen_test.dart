@@ -110,36 +110,33 @@ LirFunction _folding(
 }) {
   const v = ValueId.new, b = BlockId.new;
   const from = ValueId(0), n = ValueId(1), sum = ValueId(3), i = ValueId(4);
-  return LirFunction(
-    (library: 'test', name: 'fold'),
-    [
-      BasicBlock(
-        b(0),
-        [from, n],
-        [(v(2), ConstI64(0))],
-        Jump(Edge(b(1), [v(2), v(2)])),
-      ),
-      BasicBlock(
-        b(1),
-        [sum, i],
-        [
-          (v(13), ConstI64(1 - step)),
-          (v(14), AddI64(n, v(13))),
-          (v(5), SignedLessI64(i, v(14))),
-        ],
-        Branch(v(5), Edge(b(2)), Edge(b(3))),
-      ),
-      BasicBlock(b(2), [], [
-        (v(6), ConstI64(-width.bytes ~/ step)),
-        (v(7), SubProductI64(from, i, v(6))),
-        (v(8), LoadWord(v(7), width)),
-        ...change(sum, v(8)),
-        (v(10), ConstI64(step)),
-        (v(11), AddI64(i, v(10))),
-      ], Jump(Edge(b(1), [v(9), v(11)]))),
-      BasicBlock(b(3), [], [], Return(sum)),
-    ],
-  );
+  return LirFunction(Declaration(library: 'test', name: 'fold'), [
+    BasicBlock(
+      b(0),
+      [from, n],
+      [(v(2), ConstI64(0))],
+      Jump(Edge(b(1), [v(2), v(2)])),
+    ),
+    BasicBlock(
+      b(1),
+      [sum, i],
+      [
+        (v(13), ConstI64(1 - step)),
+        (v(14), AddI64(n, v(13))),
+        (v(5), SignedLessI64(i, v(14))),
+      ],
+      Branch(v(5), Edge(b(2)), Edge(b(3))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(6), ConstI64(-width.bytes ~/ step)),
+      (v(7), SubProductI64(from, i, v(6))),
+      (v(8), LoadWord(v(7), width)),
+      ...change(sum, v(8)),
+      (v(10), ConstI64(step)),
+      (v(11), AddI64(i, v(10))),
+    ], Jump(Edge(b(1), [v(9), v(11)]))),
+    BasicBlock(b(3), [], [], Return(sum)),
+  ]);
 }
 
 /// `for (i = 0; i < n; i++) to[i] = from[i] ^ mask`, where [apart] tells how
@@ -147,32 +144,29 @@ LirFunction _folding(
 LirFunction _loop({required int? apart}) {
   const v = ValueId.new, b = BlockId.new;
   const to = ValueId(0), from = ValueId(1), mask = ValueId(2), i = ValueId(5);
-  return LirFunction(
-    (library: 'test', name: 'loop'),
-    [
-      BasicBlock(
-        b(0),
-        [to, from, mask, v(3)],
-        [(v(4), ConstI64(0))],
-        Jump(Edge(b(1), [v(4)])),
-      ),
-      BasicBlock(
-        b(1),
-        [i],
-        [(v(6), SignedLessI64(i, v(3)))],
-        Branch(v(6), Edge(b(2)), Edge(b(3))),
-      ),
-      BasicBlock(b(2), [], [
-        (v(7), ConstI64(-4)),
-        (v(8), SubProductI64(from, i, v(7))),
-        (v(9), LoadWord(v(8), .word32)),
-        (v(10), XorI64(v(9), mask)),
-        (v(11), SubProductI64(apart == null ? to : from, i, v(7))),
-        (v(12), StoreWord(v(11), v(10), .word32, apart ?? 0)),
-        (v(13), ConstI64(1)),
-        (v(14), AddI64(i, v(13))),
-      ], Jump(Edge(b(1), [v(14)]))),
-      BasicBlock(b(3), [], [], Return(mask)),
-    ],
-  );
+  return LirFunction(Declaration(library: 'test', name: 'loop'), [
+    BasicBlock(
+      b(0),
+      [to, from, mask, v(3)],
+      [(v(4), ConstI64(0))],
+      Jump(Edge(b(1), [v(4)])),
+    ),
+    BasicBlock(
+      b(1),
+      [i],
+      [(v(6), SignedLessI64(i, v(3)))],
+      Branch(v(6), Edge(b(2)), Edge(b(3))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(7), ConstI64(-4)),
+      (v(8), SubProductI64(from, i, v(7))),
+      (v(9), LoadWord(v(8), .word32)),
+      (v(10), XorI64(v(9), mask)),
+      (v(11), SubProductI64(apart == null ? to : from, i, v(7))),
+      (v(12), StoreWord(v(11), v(10), .word32, apart ?? 0)),
+      (v(13), ConstI64(1)),
+      (v(14), AddI64(i, v(13))),
+    ], Jump(Edge(b(1), [v(14)]))),
+    BasicBlock(b(3), [], [], Return(mask)),
+  ]);
 }

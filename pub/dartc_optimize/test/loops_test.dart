@@ -3,7 +3,7 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:test/test.dart';
 
-const _sum = (library: 'test', name: 'sum');
+const _sum = Declaration(library: 'test', name: 'sum');
 
 void main() {
   test('code after a chained loop reads the chain', _chainExit);
@@ -94,7 +94,7 @@ void _counters(int step, int kept) {
       Branch(v(6), Edge(b(2)), Edge(b(3))),
     ),
     BasicBlock(b(2), [], [
-      (v(7), StaticCall((library: 'test', name: 'read'), [v(5)])),
+      (v(7), StaticCall(Declaration(library: 'test', name: 'read'), [v(5)])),
       (v(8), IntAdd(v(4), v(2))),
       (v(9), IntAdd(v(5), v(3))),
     ], Jump(Edge(b(1), [v(8), v(9)]))),
@@ -173,7 +173,7 @@ MirFunction _chainLoop([(ValueId, MirOp)? effect, ValueId? result]) {
 void _effectfulHeader() {
   const v = ValueId.new;
   final word = (
-    getter: (library: 'test', name: 'count'),
+    getter: Declaration(library: 'test', name: 'count'),
     lane: 0,
     traced: false,
   );

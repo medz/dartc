@@ -27,7 +27,7 @@ extension on _Builder {
     }
 
     return _defer(
-      (library: 'dartc:functions', name: 'apply'),
+      Declaration(library: 'dartc:functions', name: 'apply'),
       [
         _toGeneral(_checked(parameters.first.type, function)),
         argument(1, positional),

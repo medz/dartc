@@ -156,7 +156,7 @@ extension on _Builder {
       };
       return _deferFor(
         types,
-        (types) => (
+        (types) => Declaration(
           library: 'dartc:functions',
           name: '${kind.key}<${types.map(_typeKey).join(',')}>',
         ),
@@ -253,7 +253,7 @@ extension on _Builder {
     }
     if (kind is _Instances && kind.types.isNotEmpty) {
       return _defer(
-        (
+        Declaration(
           library: 'dartc:members',
           name:
               '${kind.key}.${_messageKey(message, const [])}'
@@ -406,7 +406,7 @@ extension on _Builder {
       if (common.every((t) => !t.comparesBound)) return same();
     }
     return _defer(
-      (library: 'dartc:functions', name: '${a.key} == ${b.key}'),
+      Declaration(library: 'dartc:functions', name: '${a.key} == ${b.key}'),
       [left, right],
       _Value.boolean,
       (f, words) {
@@ -424,7 +424,7 @@ extension on _Builder {
     final kind = function.kind as _Functions;
     if (kind.isOpen) {
       return _defer(
-        (library: 'dartc:functions', name: '${kind.key}.hashCode'),
+        Declaration(library: 'dartc:functions', name: '${kind.key}.hashCode'),
         [function],
         _Value.integer,
         (f, words) =>

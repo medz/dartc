@@ -4,6 +4,7 @@ part of '../dartc_frontend.dart';
 /// it is built when they are known. It reads names as [scope] does. Its
 /// [emit] gives the result, or null if it returned on each path.
 final class _Deferred(
+  final Declaration id,
   final _Routine scope,
   super.demand,
   final List<_Kind> kinds,
@@ -103,14 +104,14 @@ extension on LibraryMir {
       final call = _deferred[id];
       if (call == null || call.isCurrent) continue;
       isDone = false;
-      call.body = _complete(id, call);
+      call.body = _complete(call);
     }
     return !isDone;
   }
 
   /// Calls through an unknown receiver still bind defaults and check
   /// covariance, like any other call.
-  MirFunction? _complete(Declaration id, _Deferred call) {
+  MirFunction? _complete(_Deferred call) {
     _asked = call.answers = [];
     _building = call;
     final f = _Builder(call.scope, this, call);
@@ -122,12 +123,12 @@ extension on LibraryMir {
     } on _Abrupt {
       // The last path ended in a throw.
     } on _OutsideSlice {
-      if (f.at case final at?) refusals[id] = at;
+      if (f.at case final at?) refusals[call.id] = at;
       return null;
     } finally {
       _asked = null;
       _building = null;
     }
-    return f._finish(id);
+    return f._finish(call.id);
   }
 }

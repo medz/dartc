@@ -33,12 +33,15 @@ final class _ThrowEnds(
         when value == object && failures.containsKey(target)) {
       from--;
       (id, given) = (
-        (library: _library, name: 'throw ${target.name}'),
+        Declaration(library: _library, name: 'throw ${target.name}'),
         const [],
       );
     } else {
       if (!readsTraces) return null;
-      (id, given) = ((library: _library, name: 'throw object'), [object]);
+      (id, given) = (
+        Declaration(library: _library, name: 'throw object'),
+        [object],
+      );
     }
     final end = all.sublist(from, at + 1);
     final own = {...given, for (final (value, _) in end) value};

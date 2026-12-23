@@ -3,11 +3,11 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:test/test.dart';
 
-const _loop = (library: 'test', name: 'loop');
-const _caller = (library: 'test', name: 'caller');
-const _outer = (library: 'test', name: 'outer');
-const _run = (library: 'test', name: 'run');
-const _worker = (library: 'test', name: 'worker');
+const _loop = Declaration(library: 'test', name: 'loop');
+const _caller = Declaration(library: 'test', name: 'caller');
+const _outer = Declaration(library: 'test', name: 'outer');
+const _run = Declaration(library: 'test', name: 'run');
+const _worker = Declaration(library: 'test', name: 'worker');
 const _n = ValueId(0), _one = ValueId(1), _test = ValueId(2);
 const _a = ValueId(3), _b = ValueId(4), _c = ValueId(5);
 
@@ -156,7 +156,7 @@ void main() {
         Invoke(_n, [_n]),
         ReadBinding((getter: _loop, lane: 0, traced: false)),
         NewInstance(1, 0, storage: .heap),
-        StaticCall((library: 'external', name: 'unknown'), [_n]),
+        StaticCall(Declaration(library: 'external', name: 'unknown'), [_n]),
       ]) {
         final body = MirFunction(_loop, [
           BasicBlock(BlockId(0), [_n], [(_a, op)], Return(_n)),
@@ -181,7 +181,7 @@ void main() {
         expect(target, _loop);
         return _worker;
       },
-      batch: (caller, index) => (library: 'batch', name: '$index'),
+      batch: (caller, index) => Declaration(library: 'batch', name: '$index'),
       minimumIterations: 100,
       stackBytes: bytes,
       maxValues: 100,

@@ -4,8 +4,8 @@ const _exportMutex = 'dartc.export.mutex';
 
 // A slim lock of Windows is a word, of which a futex takes half.
 const _lockBytes = 8;
-const _release = (library: 'dartc', name: 'release');
-const _tryLock = (library: 'libc', name: 'pthread_mutex_trylock');
+const _release = Declaration(library: 'dartc', name: 'release');
+const _tryLock = Declaration(library: 'libc', name: 'pthread_mutex_trylock');
 final _releaseSymbol = _serviceSymbol(_release);
 
 /// Unmaps the heap when the image is unloaded or its process exits. A call
@@ -196,7 +196,7 @@ final class _CEntries(
       final call = StaticCall(target, args, signature: signature);
       final result = ValueId(count);
       final body = MirFunction(
-        (library: 'dartc:export', name: name),
+        Declaration(library: 'dartc:export', name: name),
         [
           BasicBlock(const BlockId(0), args, [(result, call)], Return(result)),
         ],

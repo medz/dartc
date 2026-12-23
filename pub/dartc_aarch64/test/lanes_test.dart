@@ -66,7 +66,9 @@ void main() {
         ],
         Return(by),
       );
-      final f = LirFunction((library: 'test', name: 'lanes'), [block]);
+      final f = LirFunction(Declaration(library: 'test', name: 'lanes'), [
+        block,
+      ]);
       final code = compileFunction(f, 'lanes', (d) => d.name).code;
       final words = ByteData.sublistView(code);
       expect(
@@ -97,7 +99,7 @@ void _indexed() {
     ],
     Return(v(1)),
   );
-  final f = LirFunction((library: 'test', name: 'lanes'), [block]);
+  final f = LirFunction(Declaration(library: 'test', name: 'lanes'), [block]);
   final code = compileFunction(f, 'lanes', (d) => d.name).code;
   final words = ByteData.sublistView(code);
   // LDR and STR of a Q at [X0, X1, LSL #4].
@@ -124,7 +126,7 @@ void _sums() {
       ],
       Return(v(3)),
     );
-    final f = LirFunction((library: 'test', name: 'sum'), [block]);
+    final f = LirFunction(Declaration(library: 'test', name: 'sum'), [block]);
     final code = compileFunction(f, 'sum', (d) => d.name).code;
     final words = ByteData.sublistView(code);
     expect(
@@ -161,7 +163,9 @@ void _choices() {
       ],
       Return(v(9)),
     );
-    final f = LirFunction((library: 'test', name: 'choice'), [block]);
+    final f = LirFunction(Declaration(library: 'test', name: 'choice'), [
+      block,
+    ]);
     final code = compileFunction(f, 'choice', (d) => d.name).code;
     final words = ByteData.sublistView(code);
     final all = [

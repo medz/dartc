@@ -23,23 +23,38 @@ const _spareBlock = 24, _spareStack = 40;
 const _leftThread = 0, _leftStack = 8;
 
 /// Makes a block for the mailbox that it gets. Zero if there is no memory.
-const openIsolate = (library: 'dartc:runtime', name: 'openIsolate');
+const openIsolate = Declaration(library: 'dartc:runtime', name: 'openIsolate');
 
 /// Leaves the block and the heap of the isolate to the next one. Only one waits
 /// for that, and only while its heap has the first size. All else is freed.
-const closeIsolate = (library: 'dartc:runtime', name: 'closeIsolate');
-const _isolateMain = (library: 'dartc:runtime', name: 'isolateMain');
-const _isolateExhausted = (library: 'dartc:runtime', name: 'isolateExhausted');
-const _releaseIsolate = (library: 'dartc:runtime', name: 'releaseIsolate');
-const _endThread = (library: 'linux', name: 'endThread');
-const _exitThread = (library: 'linux', name: 'exitThread');
+const closeIsolate = Declaration(
+  library: 'dartc:runtime',
+  name: 'closeIsolate',
+);
+const _isolateMain = Declaration(library: 'dartc:runtime', name: 'isolateMain');
+const _isolateExhausted = Declaration(
+  library: 'dartc:runtime',
+  name: 'isolateExhausted',
+);
+const _releaseIsolate = Declaration(
+  library: 'dartc:runtime',
+  name: 'releaseIsolate',
+);
+const _endThread = Declaration(library: 'linux', name: 'endThread');
+const _exitThread = Declaration(library: 'linux', name: 'exitThread');
 
-const _leaveThread = (library: 'libc', name: 'pthread_exit');
-const _attributes = (library: 'libc', name: 'pthread_attr_init');
-const _setStackBytes = (library: 'libc', name: 'pthread_attr_setstacksize');
-const _setStack = (library: 'libc', name: 'pthread_attr_setstack');
-const _setDetached = (library: 'libc', name: 'pthread_attr_setdetachstate');
-const _protect = (library: 'libc', name: 'mprotect');
+const _leaveThread = Declaration(library: 'libc', name: 'pthread_exit');
+const _attributes = Declaration(library: 'libc', name: 'pthread_attr_init');
+const _setStackBytes = Declaration(
+  library: 'libc',
+  name: 'pthread_attr_setstacksize',
+);
+const _setStack = Declaration(library: 'libc', name: 'pthread_attr_setstack');
+const _setDetached = Declaration(
+  library: 'libc',
+  name: 'pthread_attr_setdetachstate',
+);
+const _protect = Declaration(library: 'libc', name: 'mprotect');
 
 /// As much as the first thread has by default.
 const _isolateStackBytes = 8 << 20;
@@ -71,7 +86,7 @@ final class IsolateLayout(
 }
 
 /// What the calls of [isolateServices] take.
-const isolateCalls = {
+final isolateCalls = {
   openIsolate: 1,
   closeIsolate: 0,
   startIsolate: 3,

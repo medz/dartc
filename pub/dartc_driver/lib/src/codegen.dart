@@ -318,7 +318,7 @@ final class _Codegen(
       if (analyze) {
         forwardVoidExits(
           bodies,
-          returnsNull: const {consoleLine, decimalLine, ...endings},
+          returnsNull: {consoleLine, decimalLine, ...endings},
           terminates: commandError,
           exitsProcess: !batch && mode != .direct,
         );

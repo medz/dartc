@@ -52,7 +52,7 @@ extension on _Builder {
     final type = _calledFromC(native);
     final prototype = sources.foreign!.lookup(native, type, callback: true);
     if (prototype == null) throw const _OutsideSlice();
-    final Declaration id = (
+    final Declaration id = Declaration(
       library: 'dartc:callbacks',
       name: '$name ${_typeKey(native)}',
     );
@@ -113,7 +113,7 @@ extension on _Builder {
         : ('_functionAt', '_functionFor');
     final target = objects.ownFunction(shared, [native]);
     return _defer(
-      (library: 'dartc:callbacks', name: '$shared ${entry.name}'),
+      Declaration(library: 'dartc:callbacks', name: '$shared ${entry.name}'),
       [function],
       _declared(target.returnType)!,
       (f, given) => f.sources._startsIsolates
@@ -245,7 +245,7 @@ extension on _Builder {
     if (sources.isLibrary && !forThreads) throw const _OutsideSlice();
     if (isolate == .fresh) sources.startsIsolates = true;
     if (isolate == .ofThread) sources.servesHandles = true;
-    final (:library, :name) = target.routine.declaration;
+    final Declaration(:library, :name) = target.routine.declaration;
     final entry = _entry(
       '$library $name',
       native,
@@ -324,7 +324,7 @@ extension on _Builder {
   /// Calls a function with the arguments in a message.
   Declaration _reader(FunctionType native) {
     final type = _calledFromC(native);
-    final Declaration id = (
+    final Declaration id = Declaration(
       library: 'dartc:callbacks',
       name: 'read ${_typeKey(native)}',
     );

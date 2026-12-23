@@ -307,7 +307,7 @@ extension on _Builder {
       return _argumentAmong(kind.classes, object.word, owner, place);
     }
     return _defer(
-      (
+      Declaration(
         library: 'dartc:types',
         name: '${kind.key} as ${owner.library.uri} ${owner.name} $place',
       ),

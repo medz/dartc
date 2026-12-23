@@ -281,7 +281,7 @@ extension on _Builder {
       return value.as(to);
     }
     return _defer(
-      (library: 'dartc:types', name: '${from.key} as ${to.key}'),
+      Declaration(library: 'dartc:types', name: '${from.key} as ${to.key}'),
       [value],
       to,
       (f, words) {

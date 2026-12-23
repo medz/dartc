@@ -89,11 +89,11 @@ final class const ForeignPrototype(
 const suspendedFrames = 'dartc.suspended';
 
 /// Goes on where the program has last called C, by way of [enterC].
-const returnFromC = (library: 'dartc:runtime', name: 'returnFromC');
+const returnFromC = Declaration(library: 'dartc:runtime', name: 'returnFromC');
 
 /// Calls the function of C whose address is in the record of the suspended
 /// frame and notes there where that returns. The record has the address at the
 /// word before [noted], and then the preserved registers, the frame and stack
 /// pointers and the return address.
-const enterC = (library: 'dartc:runtime', name: 'enterC');
+const enterC = Declaration(library: 'dartc:runtime', name: 'enterC');
 const noted = 4;

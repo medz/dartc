@@ -121,7 +121,7 @@ extension on _Builder {
     final way = admits == null ? 'dynamic' : result.key;
     return _deferFor(
       message.types,
-      (types) => (
+      (types) => Declaration(
         library: 'dartc:members',
         name: 'any.$way ${_messageKey(_with(message, types), args)}',
       ),

@@ -93,7 +93,7 @@ extension on _Builder {
     sources._testsTypes = true;
     return (value.kind == _Value.managed
             ? _defer(
-                (library: 'dartc:types', name: 'any is of a type'),
+                Declaration(library: 'dartc:types', name: 'any is of a type'),
                 [value, wanted],
                 _Value.boolean,
                 (f, words) => f._isCoveredBy(words.first, words.last),
@@ -116,7 +116,10 @@ extension on _Builder {
     return _choose(_define(IntBelow(at, count)), () => _flag(true), () {
       _current.cold = true;
       return _defer(
-        (library: 'dartc:types', name: '${value.kind.key} has another type'),
+        Declaration(
+          library: 'dartc:types',
+          name: '${value.kind.key} has another type',
+        ),
         [value, wanted],
         _Value.boolean,
         (f, words) {
@@ -289,7 +292,7 @@ extension on _Builder {
     if (!kind.isOpen) return matches(this, value.word, type);
     return _deferFor(
       [type],
-      (types) => (
+      (types) => Declaration(
         library: 'dartc:types',
         name: '${kind.key} is ${_typeKey(types.single)}',
       ),
@@ -311,7 +314,7 @@ extension on _Builder {
     if (kind.types.isNotEmpty) {
       return _deferFor(
         [type],
-        (types) => (
+        (types) => Declaration(
           library: 'dartc:types',
           name: '${kind.key} is ${_typeKey(types.single)}',
         ),
@@ -422,7 +425,10 @@ extension on _Builder {
     }
     return _deferFor(
       [type],
-      (types) => (library: 'dartc:types', name: 'is ${_typeKey(types.single)}'),
+      (types) => Declaration(
+        library: 'dartc:types',
+        name: 'is ${_typeKey(types.single)}',
+      ),
       [.of(_Value.managed, word)],
       _Value.boolean,
       (f, words, types) => f._boolean(

@@ -1,10 +1,19 @@
 part of '../dartc_frontend.dart';
 
 /// Services that a value of any class can need. Each program has its own.
-const _equalsGeneral = (library: 'dartc:general', name: '==');
-const _identicalGeneral = (library: 'dartc:general', name: 'identical');
-const _toStringGeneral = (library: 'dartc:general', name: 'toString');
-const _instanceGeneral = (library: 'dartc:general', name: 'instanceText');
+const _equalsGeneral = Declaration(library: 'dartc:general', name: '==');
+const _identicalGeneral = Declaration(
+  library: 'dartc:general',
+  name: 'identical',
+);
+const _toStringGeneral = Declaration(
+  library: 'dartc:general',
+  name: 'toString',
+);
+const _instanceGeneral = Declaration(
+  library: 'dartc:general',
+  name: 'instanceText',
+);
 
 /// The fewest ranges that have all of [tags] and none that is not [free].
 List<(int, int)> _ranges(Iterable<int> tags, bool Function(int) free) {
@@ -45,6 +54,7 @@ extension on _Builder {
   ]) {
     if (at case final at?) sources.uses.putIfAbsent(id, () => at);
     return sources._deferred[id] ??= _Deferred(
+      id,
       routine,
       demand ?? _Demand(const []),
       kinds,
@@ -76,7 +86,10 @@ extension on _Builder {
       (f, words) => emit(f, words, given),
       _Demand(numbers),
     );
-    return _calling(id, [...arguments, ..._hiddenFor(call, variables)], result);
+    return _calling(call.id, [
+      ...arguments,
+      ..._hiddenFor(call, variables),
+    ], result);
   }
 
   ({
@@ -109,8 +122,13 @@ extension on _Builder {
     _Kind result,
     _Typed? Function(_Builder builder, List<_Typed> arguments) emit,
   ) {
-    _deferred(id, [for (final a in arguments) a.kind], result, emit);
-    return _calling(id, arguments, result);
+    final call = _deferred(
+      id,
+      [for (final a in arguments) a.kind],
+      result,
+      emit,
+    );
+    return _calling(call.id, arguments, result);
   }
 
   ValueId _generalCall(Declaration op, List<ValueId> words) {
@@ -316,7 +334,7 @@ extension on _Builder {
     if (kind.nullable) throw const _OutsideSlice();
     if (kind.types.isNotEmpty) {
       return _defer(
-        (library: 'dartc:members', name: '${kind.key}.name'),
+        Declaration(library: 'dartc:members', name: '${kind.key}.name'),
         [value],
         _Value.string,
         (f, words) => f._enumName(words.single.as(f.objects.whole(kind))),

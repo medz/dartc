@@ -2,8 +2,14 @@ part of '../dartc_runtime.dart';
 
 // The link is zero or a word-aligned frame until the image releases its heap.
 const releasedFrames = -1;
-const suspendNative = (library: 'dartc:runtime', name: 'suspendNative');
-const resumeNative = (library: 'dartc:runtime', name: 'resumeNative');
+const suspendNative = Declaration(
+  library: 'dartc:runtime',
+  name: 'suspendNative',
+);
+const resumeNative = Declaration(
+  library: 'dartc:runtime',
+  name: 'resumeNative',
+);
 
 /// The return PC selects the map of the calling Dart frame. Copy that pair
 /// into the caller's record while both frames are live. Each frame on the
@@ -27,8 +33,8 @@ LirFunction nativeExit() {
 
 /// The one thread on which C may call back.
 const callbackOwner = 'dartc.callbackOwner';
-const currentThread = (library: 'libc', name: 'pthread_self');
-const sameThread = (library: 'libc', name: 'pthread_equal');
+const currentThread = Declaration(library: 'libc', name: 'pthread_self');
+const sameThread = Declaration(library: 'libc', name: 'pthread_equal');
 
 /// A System V process can use its thread pointer only after its host
 /// initialized TLS. A kernel entry has neither a loader nor a TCB.

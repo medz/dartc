@@ -210,7 +210,7 @@ extension on _Builder {
   /// Calls the function [name] of the library if C has functions for handles,
   /// which a call without any can use too.
   _Typed _aroundC(String name, List<_Typed> args, _Kind result) => _defer(
-    (library: 'dartc:callbacks', name: name),
+    Declaration(library: 'dartc:callbacks', name: name),
     args,
     result,
     (f, given) => f.sources._servesHandles

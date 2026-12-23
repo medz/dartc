@@ -10,37 +10,34 @@ void main() {
 
 void _privateCell() {
   const v = ValueId.new, b = BlockId.new;
-  const next = (library: 'test', name: 'next');
+  const next = Declaration(library: 'test', name: 'next');
   MirFunction program({
     bool repeat = true,
     bool join = false,
     bool write = false,
     bool escape = false,
-  }) => MirFunction(
-    (library: 'test', name: 'private'),
-    [
-      BasicBlock(b(0), [v(0), v(1)], [], Branch(v(0), Edge(b(1)), Edge(b(5)))),
-      BasicBlock(b(1), [], [
-        (v(2), NewCells(1)),
-        (v(3), WriteCell(v(2), 0, v(0))),
-      ], Branch(v(1), Edge(b(3)), Edge(b(join ? 2 : 5)))),
-      if (join)
-        BasicBlock(b(2), [], [
-          (v(4), WriteCell(v(2), 0, v(1))),
-        ], Jump(Edge(b(3)))),
-      BasicBlock(b(3), [], [
-        (v(5), ReadCell(v(2), 0)),
-      ], Branch(v(5), Edge(b(4)), Edge(b(5)))),
-      if (!repeat)
-        BasicBlock(b(4), [], [], Return(v(5)))
-      else
-        BasicBlock(b(4), [], [
-          (v(6), StaticCall(next, [escape ? v(2) : v(5)])),
-          if (write) (v(7), WriteCell(v(2), 0, v(1))),
-        ], Branch(v(6), Edge(b(3)), Edge(b(5)))),
-      BasicBlock(b(5), [], [], Return(v(1))),
-    ],
-  ).optimize();
+  }) => MirFunction(Declaration(library: 'test', name: 'private'), [
+    BasicBlock(b(0), [v(0), v(1)], [], Branch(v(0), Edge(b(1)), Edge(b(5)))),
+    BasicBlock(b(1), [], [
+      (v(2), NewCells(1)),
+      (v(3), WriteCell(v(2), 0, v(0))),
+    ], Branch(v(1), Edge(b(3)), Edge(b(join ? 2 : 5)))),
+    if (join)
+      BasicBlock(b(2), [], [
+        (v(4), WriteCell(v(2), 0, v(1))),
+      ], Jump(Edge(b(3)))),
+    BasicBlock(b(3), [], [
+      (v(5), ReadCell(v(2), 0)),
+    ], Branch(v(5), Edge(b(4)), Edge(b(5)))),
+    if (!repeat)
+      BasicBlock(b(4), [], [], Return(v(5)))
+    else
+      BasicBlock(b(4), [], [
+        (v(6), StaticCall(next, [escape ? v(2) : v(5)])),
+        if (write) (v(7), WriteCell(v(2), 0, v(1))),
+      ], Branch(v(6), Edge(b(3)), Edge(b(5)))),
+    BasicBlock(b(5), [], [], Return(v(1))),
+  ]).optimize();
 
   final direct = program(repeat: false);
   expect(direct.operations.values.whereType<NewCells>(), isEmpty);
@@ -64,44 +61,41 @@ void _privateCell() {
 /// writes to or lets another function see.
 void _madeAnew() {
   const v = ValueId.new, b = BlockId.new;
-  const see = (library: 'test', name: 'see');
+  const see = Declaration(library: 'test', name: 'see');
   for (final (extra, objects) in <(MirOp?, int)>[
     (null, 0),
     (WriteField(v(3), 0, v(0), size: 1), 2),
     (StaticCall(see, [v(3)]), 2),
     (WordEquals(v(3), v(2)), 2),
   ]) {
-    final body = MirFunction(
-      (library: 'test', name: 'count'),
-      [
-        BasicBlock(
-          b(0),
-          [v(0)],
-          [
-            (v(1), IntLiteral(5)),
-            (v(2), NewInstance(7, 1, storage: .heap)),
-            (v(12), WriteField(v(2), 0, v(1), size: 1)),
-          ],
-          Jump(Edge(b(1), [v(2)])),
-        ),
-        BasicBlock(
-          b(1),
-          [v(3)],
-          [(v(4), ReadField(v(3), 0, size: 1)), (v(5), IntLess(v(4), v(0)))],
-          Branch(v(5), Edge(b(2)), Edge(b(3))),
-        ),
-        BasicBlock(b(2), [], [
-          if (extra != null) (v(6), extra),
-          (v(7), IntLiteral(1)),
-          (v(8), IntAdd(v(4), v(7))),
-          (v(9), NewInstance(7, 1, storage: .heap)),
-          (v(13), WriteField(v(9), 0, v(8), size: 1)),
-        ], Jump(Edge(b(1), [v(9)]))),
-        BasicBlock(b(3), [], [
-          (v(10), ReadField(v(3), 0, size: 1)),
-        ], Return(v(10))),
-      ],
-    );
+    final body = MirFunction(Declaration(library: 'test', name: 'count'), [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [
+          (v(1), IntLiteral(5)),
+          (v(2), NewInstance(7, 1, storage: .heap)),
+          (v(12), WriteField(v(2), 0, v(1), size: 1)),
+        ],
+        Jump(Edge(b(1), [v(2)])),
+      ),
+      BasicBlock(
+        b(1),
+        [v(3)],
+        [(v(4), ReadField(v(3), 0, size: 1)), (v(5), IntLess(v(4), v(0)))],
+        Branch(v(5), Edge(b(2)), Edge(b(3))),
+      ),
+      BasicBlock(b(2), [], [
+        if (extra != null) (v(6), extra),
+        (v(7), IntLiteral(1)),
+        (v(8), IntAdd(v(4), v(7))),
+        (v(9), NewInstance(7, 1, storage: .heap)),
+        (v(13), WriteField(v(9), 0, v(8), size: 1)),
+      ], Jump(Edge(b(1), [v(9)]))),
+      BasicBlock(b(3), [], [
+        (v(10), ReadField(v(3), 0, size: 1)),
+      ], Return(v(10))),
+    ]);
     final result = dissolveObjects(body, maxValues: 100);
     final values = result.operations.values;
     expect(values.whereType<NewInstance>(), hasLength(objects));

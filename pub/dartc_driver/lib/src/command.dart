@@ -170,7 +170,7 @@ extension on _Codegen {
     return (_closedObject(object, target, isCommand: true), main);
   }
   final readsArguments = arguments == .vector;
-  const called = (library: 'dartc', name: 'command');
+  const called = Declaration(library: 'dartc', name: 'command');
   final body = startWindows(called, readsArguments: readsArguments);
   final entry = _serviceSymbol(windowsStart);
   final imports = <String>{};

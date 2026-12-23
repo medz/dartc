@@ -3,11 +3,11 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:test/test.dart' hide Throws;
 
-const _quiet = (library: 'test', name: 'quiet');
-const _loud = (library: 'test', name: 'loud');
-const _quietTable = (library: 'test', name: 'table of quiet');
-const _loudTable = (library: 'test', name: 'table of loud');
-const _caller = (library: 'test', name: 'caller');
+const _quiet = Declaration(library: 'test', name: 'quiet');
+const _loud = Declaration(library: 'test', name: 'loud');
+const _quietTable = Declaration(library: 'test', name: 'table of quiet');
+const _loudTable = Declaration(library: 'test', name: 'table of loud');
+const _caller = Declaration(library: 'test', name: 'caller');
 const _v = ValueId.new, _b = BlockId.new;
 
 void main() {

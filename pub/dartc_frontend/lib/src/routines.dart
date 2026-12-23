@@ -143,7 +143,7 @@ final class _Routine(
     final time = nth == 0 ? '' : '.$nth';
     return arguments.isEmpty && time.isEmpty && !isBody
         ? id
-        : (
+        : Declaration(
             library: id.library,
             name: '${id.name}$arguments$time${isBody ? '.body' : ''}',
           );

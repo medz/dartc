@@ -58,33 +58,28 @@ final _bank = RegisterFile(
 /// word that the loop adds.
 void _coldCall() {
   const v = ValueId.new, b = BlockId.new;
-  const refill = (library: 'example', name: 'refill');
-  RegisterAllocation plan({
-    bool cold = true,
-    int? changes,
-  }) => RegisterAllocation(
-    LirFunction(
-      (library: 'example', name: 'run'),
-      [
-        BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0)]))),
-        BasicBlock(
-          b(1),
-          [v(2)],
-          [(v(3), AddI64(v(2), v(1)))],
-          Branch(v(3), Edge(b(2)), Edge(b(3))),
-        ),
-        BasicBlock(
-          b(2),
-          [],
-          [(v(4), CallDirect(refill, [], signature: .new(changes: changes)))],
-          Jump(Edge(b(1), [v(3)])),
-          cold: cold,
-        ),
-        BasicBlock(b(3), [], [], Return(v(3))),
-      ],
-    ),
-    _bank,
-  );
+  const refill = Declaration(library: 'example', name: 'refill');
+  RegisterAllocation plan({bool cold = true, int? changes}) =>
+      RegisterAllocation(
+        LirFunction(Declaration(library: 'example', name: 'run'), [
+          BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0)]))),
+          BasicBlock(
+            b(1),
+            [v(2)],
+            [(v(3), AddI64(v(2), v(1)))],
+            Branch(v(3), Edge(b(2)), Edge(b(3))),
+          ),
+          BasicBlock(
+            b(2),
+            [],
+            [(v(4), CallDirect(refill, [], signature: .new(changes: changes)))],
+            Jump(Edge(b(1), [v(3)])),
+            cold: cold,
+          ),
+          BasicBlock(b(3), [], [], Return(v(3))),
+        ]),
+        _bank,
+      );
 
   final aside = plan();
   expect(aside.saved, isEmpty);
@@ -113,8 +108,8 @@ void _coldCall() {
 /// calls, which it reads afterwards.
 void _arrival() {
   const v = ValueId.new, b = BlockId.new;
-  const run = (library: 'example', name: 'run');
-  const make = (library: 'example', name: 'make');
+  const run = Declaration(library: 'example', name: 'run');
+  const make = Declaration(library: 'example', name: 'make');
   RegisterAllocation plan({required bool storesMakeFrames}) =>
       RegisterAllocation(
         LirFunction(run, [
@@ -160,21 +155,18 @@ void _arrival() {
 
 void _lastUse() {
   const v = ValueId.new, b = BlockId.new;
-  const read = (library: 'example', name: 'read');
+  const read = Declaration(library: 'example', name: 'read');
   RegisterAllocation plan(bool reuse) {
-    final run = LirFunction(
-      (library: 'example', name: 'run'),
-      [
-        BasicBlock(b(0), [v(0)], [], Jump(Edge(b(1), [v(0)]))),
-        BasicBlock(b(1), [v(1)], [], Branch(v(1), Edge(b(2)), Edge(b(3)))),
-        BasicBlock(b(2), [], [
-          (v(2), CallDirect(read, [v(1)])),
-          (v(3), AddI64(v(1), v(2))),
-          if (reuse) (v(4), AddI64(v(3), v(1))),
-        ], Jump(Edge(b(1), [reuse ? v(4) : v(3)]))),
-        BasicBlock(b(3), [], [], Return(v(1))),
-      ],
-    );
+    final run = LirFunction(Declaration(library: 'example', name: 'run'), [
+      BasicBlock(b(0), [v(0)], [], Jump(Edge(b(1), [v(0)]))),
+      BasicBlock(b(1), [v(1)], [], Branch(v(1), Edge(b(2)), Edge(b(3)))),
+      BasicBlock(b(2), [], [
+        (v(2), CallDirect(read, [v(1)])),
+        (v(3), AddI64(v(1), v(2))),
+        if (reuse) (v(4), AddI64(v(3), v(1))),
+      ], Jump(Edge(b(1), [reuse ? v(4) : v(3)]))),
+      BasicBlock(b(3), [], [], Return(v(1))),
+    ]);
     return RegisterAllocation(run, _bank);
   }
 
@@ -185,7 +177,7 @@ void _lastUse() {
 }
 
 void _pressure() {
-  const collect = (library: 'example', name: 'collect');
+  const collect = Declaration(library: 'example', name: 'collect');
   const v = ValueId.new, b = BlockId.new;
   final definitions = <(ValueId, WordOp)>[];
   ValueId emit(WordOp op) {
@@ -209,13 +201,10 @@ void _pressure() {
     emit(StoreWord(area, selected, .word, i * 8));
   }
   final result = v(definitions.length + 1);
-  final body = LirFunction(
-    (library: 'example', name: 'sum'),
-    [
-      BasicBlock(b(0), [v(0)], definitions, Jump(Edge(b(1)))),
-      BasicBlock(b(1), [], [(result, LoadWord(area, .word))], Return(result)),
-    ],
-  );
+  final body = LirFunction(Declaration(library: 'example', name: 'sum'), [
+    BasicBlock(b(0), [v(0)], definitions, Jump(Edge(b(1)))),
+    BasicBlock(b(1), [], [(result, LoadWord(area, .word))], Return(result)),
+  ]);
   final plan = RegisterAllocation(body, _bank);
   expect(plan.slots, greaterThan(0));
   expect(plan.slots, lessThan(16));

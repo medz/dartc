@@ -1,6 +1,6 @@
 part of '../dartc_driver.dart';
 
-const _waitToPublish = (library: 'dartc', name: 'waitToPublish');
+const _waitToPublish = Declaration(library: 'dartc', name: 'waitToPublish');
 
 /// A total call tree doing only integer arithmetic and record projections
 /// has a single visible effect, returning the C result. It can compute the

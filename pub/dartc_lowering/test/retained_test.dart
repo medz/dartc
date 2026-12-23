@@ -4,7 +4,7 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:test/test.dart';
 
-const _other = (library: 'test', name: 'other');
+const _other = Declaration(library: 'test', name: 'other');
 
 /// The reference in a field is read only to keep its object. That takes a
 /// load if something could collect the object meanwhile, on any path.
@@ -16,7 +16,7 @@ void main() {
         if (calls) (v(3), StaticCall(_other, [v(1)])),
       ];
       final f = MirFunction(
-        (library: 'test', name: 'keep'),
+        Declaration(library: 'test', name: 'keep'),
         [
           BasicBlock(
             b(0),

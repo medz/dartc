@@ -2,13 +2,13 @@ part of '../dartc_runtime.dart';
 
 /// Move a checked byte range. The caller keeps both buffers live until
 /// all workers have joined, including when the ranges overlap.
-const moveMemory = (library: 'dartc:runtime', name: 'moveMemory');
-const divideTrips = (library: 'dartc:runtime', name: 'divideTrips');
-const _copyRange = (library: 'dartc:runtime', name: 'copyRange');
-const moveBytes = (library: 'libc', name: 'memmove');
+const moveMemory = Declaration(library: 'dartc:runtime', name: 'moveMemory');
+const divideTrips = Declaration(library: 'dartc:runtime', name: 'divideTrips');
+const _copyRange = Declaration(library: 'dartc:runtime', name: 'copyRange');
+const moveBytes = Declaration(library: 'libc', name: 'memmove');
 
 /// Sets a count of bytes to one value.
-const fillBytes = (library: 'libc', name: 'memset');
+const fillBytes = Declaration(library: 'libc', name: 'memset');
 
 /// A transfer can split only if no destination byte is a source byte.
 /// An overlapping transfer has the as-if-temporary semantics of memmove.

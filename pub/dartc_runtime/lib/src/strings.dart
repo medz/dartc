@@ -1,6 +1,6 @@
 part of '../dartc_runtime.dart';
 
-const _memcpy = (library: 'libc', name: 'memcpy');
+const _memcpy = Declaration(library: 'libc', name: 'memcpy');
 final _units = heapFormat.payload, _size = heapFormat.count;
 final _hash = heapFormat.offsetOf(0);
 

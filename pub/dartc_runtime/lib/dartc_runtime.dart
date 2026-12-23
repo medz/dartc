@@ -44,7 +44,7 @@ part 'src/windows_stack.dart';
 const bindingData = 'dartc.bindings';
 
 /// Word counts of the calls that the collector and the allocator answer.
-const heapServices = {
+final heapServices = {
   allocateObject: 2,
   allocateUnset: 2,
   allocateBytes: 2,
@@ -69,7 +69,7 @@ const heapServices = {
 };
 
 /// Word counts of calls implemented by the runtime at the library boundary.
-const libraryServices = {
+final libraryServices = {
   ...heapServices,
   copyString: 3,
   joinStrings: 2,
@@ -102,8 +102,8 @@ const libraryServices = {
   featureLock: 0,
   programId: 0,
 };
-const decimalLine = (library: 'dartc:runtime', name: 'decimalLine');
-const decimalText = (library: 'dartc:runtime', name: 'decimalText');
+const decimalLine = Declaration(library: 'dartc:runtime', name: 'decimalLine');
+const decimalText = Declaration(library: 'dartc:runtime', name: 'decimalText');
 
 /// An unsigned byte length followed by UTF-8. The supported string operations
 /// borrow this view for the duration of a call, including embedded zero bytes.

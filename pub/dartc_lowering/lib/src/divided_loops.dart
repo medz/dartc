@@ -11,7 +11,8 @@ final class LoopDivision(
   /// What the threads run, each for one loop.
   final parts = <LirFunction>[];
 
-  Declaration get _next => (library: 'dartc:part', name: '${parts.length}');
+  Declaration get _next =>
+      Declaration(library: 'dartc:part', name: '${parts.length}');
 }
 
 /// The trips that `first` and `end` bound in bytes, which go to `entry` unless

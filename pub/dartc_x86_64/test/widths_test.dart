@@ -8,7 +8,7 @@ const _rax = X64Assembler.rax, _rdi = X64Assembler.rdi;
 
 /// The code that gives what [body] makes of an argument.
 List<int> _code(ValueId Function(WordBlock, ValueId) body) {
-  const id = (library: 'test', name: 'narrow');
+  const id = Declaration(library: 'test', name: 'narrow');
   final f = WordBuilder(id), b = f.block(1);
   b.end = Return(body(b, b.parameters.single));
   return compileFunction(f.finish(), id.name, (d) => d.name).code;
@@ -65,7 +65,7 @@ void main() {
   });
 
   test('a number that a loop counts up can use the whole word', () {
-    const id = (library: 'test', name: 'count');
+    const id = Declaration(library: 'test', name: 'count');
     final f = WordBuilder(id), entry = f.block(1);
     final head = f.block(1), step = f.block(), done = f.block();
     final i = head.parameters.single;

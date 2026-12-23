@@ -1,7 +1,7 @@
 part of '../dartc_runtime.dart';
 
-const _askKernel = (library: 'linux', name: 'clock_gettime');
-const _findClock = (library: 'linux', name: 'findClock');
+const _askKernel = Declaration(library: 'linux', name: 'clock_gettime');
+const _findClock = Declaration(library: 'linux', name: 'findClock');
 const _initialStack = 'linux.stack', _clockAddress = 'linux.clock';
 
 /// The kernel maps a library into each process that reads most clocks without

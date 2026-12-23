@@ -124,7 +124,7 @@ extension on LeafInliner {
 
 /// What is known of the calls into the runtime. The storage it takes back has
 /// no elements any more.
-const _runtimeWrites = <Declaration, CallWrites>{
+final _runtimeWrites = <Declaration, CallWrites>{
   releaseStorage: (fields: {}, elements: true, repeats: false, reads: {}),
 };
 

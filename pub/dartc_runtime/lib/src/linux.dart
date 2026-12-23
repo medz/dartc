@@ -1,17 +1,17 @@
 part of '../dartc_runtime.dart';
 
-const systemThreadId = (library: 'system', name: 'gettid');
-const _processId = (library: 'linux', name: 'getpid');
-const _sendSignal = (library: 'linux', name: 'tgkill');
-const _signalAction = (library: 'libc', name: 'rt_sigaction');
-const _tryLock = (library: 'libc', name: 'pthread_mutex_trylock');
-const _exchange = (library: 'linux', name: 'exchange');
-const _futex = (library: 'linux', name: 'futex');
-const _notify = (library: 'linux', name: 'notify');
+const systemThreadId = Declaration(library: 'system', name: 'gettid');
+const _processId = Declaration(library: 'linux', name: 'getpid');
+const _sendSignal = Declaration(library: 'linux', name: 'tgkill');
+const _signalAction = Declaration(library: 'libc', name: 'rt_sigaction');
+const _tryLock = Declaration(library: 'libc', name: 'pthread_mutex_trylock');
+const _exchange = Declaration(library: 'linux', name: 'exchange');
+const _futex = Declaration(library: 'linux', name: 'futex');
+const _notify = Declaration(library: 'linux', name: 'notify');
 
 /// Only these services can extend the worker dispatcher's call stack.
 /// All their other calls are frameless leaves.
-const _linuxWorkerServices = {
+final _linuxWorkerServices = {
   abortProcess: _abortLinux,
   _mutexLock: _lockWord,
   _mutexUnlock: _unlockWord,
@@ -50,8 +50,8 @@ Map<Declaration, LirFunction Function()> linuxServices({
         _terminate(foreign ? _exit : _exitGroup, workers, resources),
 };
 
-const _exitGroup = (library: 'linux', name: 'exitGroup');
-const _exit = (library: 'libc', name: 'exit');
+const _exitGroup = Declaration(library: 'linux', name: 'exitGroup');
+const _exit = Declaration(library: 'libc', name: 'exit');
 
 /// A fatal command error and a failed print can both bypass threadMain's
 /// return. The owner has joined the current batch before either effect.
@@ -214,7 +214,7 @@ ValueId _classOf(WordBlock block, ValueId power) => block.add(
   ),
 );
 
-const linuxServiceCalls = {
+final linuxServiceCalls = {
   _processId: 0,
   _sendSignal: 3,
   _signalAction: 4,
@@ -337,9 +337,15 @@ LirFunction _unlockWord() {
 // image before its first call has finished. The low word remains the
 // ordinary waitable mutex. Only its live owner can observe a matching
 // kernel TID. It alone touches the depth of the nested calls.
-const systemRecursiveLock = (library: 'system', name: 'recursiveLock');
-const systemRecursiveTry = (library: 'system', name: 'recursiveTry');
-const systemRecursiveUnlock = (library: 'system', name: 'recursiveUnlock');
+const systemRecursiveLock = Declaration(
+  library: 'system',
+  name: 'recursiveLock',
+);
+const systemRecursiveTry = Declaration(library: 'system', name: 'recursiveTry');
+const systemRecursiveUnlock = Declaration(
+  library: 'system',
+  name: 'recursiveUnlock',
+);
 const _holder = 8, _nesting = 16;
 const systemRecursiveBytes = _nesting + 8;
 

@@ -5,7 +5,7 @@ String _serviceSymbol(Declaration d) =>
     ? d.name
     : '${d.library}.${d.name}';
 
-const _start = (library: 'dartc', name: 'start');
+const _start = Declaration(library: 'dartc', name: 'start');
 
 List<LirFunction> _helpers(
   Target target,
@@ -565,8 +565,8 @@ _lineCommand(
 }
 
 PageServices _pages(Host host, {String? release}) => (
-  map: (library: 'libc', name: 'mmap'),
-  abort: (library: 'libc', name: 'abort'),
+  map: Declaration(library: 'libc', name: 'mmap'),
+  abort: Declaration(library: 'libc', name: 'abort'),
   anonymous: host == .linux ? 0x20 : 0x1000, // MAP_ANONYMOUS
   commit: host == .windows ? protectPages : null,
   release: release,

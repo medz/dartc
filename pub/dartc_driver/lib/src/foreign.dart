@@ -101,7 +101,7 @@ final class _ForeignTypes(Target target, final _Assets assets)
     if (types.target.kernel != .windows) return null;
     final note = nativeAnnotation(target);
     if (note == null || !note.asset.startsWith('dart:')) return null;
-    final function = (library: windowsLibrary, name: note.symbol);
+    final function = Declaration(library: windowsLibrary, name: note.symbol);
     assets.signatures?[function] =
         (target as ExecutableElement).formalParameters.length;
     return function;

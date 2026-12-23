@@ -11,7 +11,7 @@ import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
 /// What this process runs.
 final CoffMachine thisMachine = Abi.current() == .windowsArm64 ? .arm64 : .x64;
 
-Declaration named(String name) => (library: 'test', name: name);
+Declaration named(String name) => Declaration(library: 'test', name: name);
 
 /// The code of [functions], each by its own name.
 TextSection compile(CoffMachine machine, List<LirFunction> functions) =>

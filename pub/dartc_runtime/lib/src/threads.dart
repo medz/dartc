@@ -1,10 +1,10 @@
 part of '../dartc_runtime.dart';
 
-const runRanges = (library: 'dartc:runtime', name: 'runRanges');
-const _serial = (library: 'dartc:runtime', name: 'serialBatch');
-const _submit = (library: 'dartc:runtime', name: 'submit');
-const _stackClaim = (library: 'dartc:runtime', name: 'claimStack');
-const _drain = (library: 'dartc:runtime', name: 'drain');
+const runRanges = Declaration(library: 'dartc:runtime', name: 'runRanges');
+const _serial = Declaration(library: 'dartc:runtime', name: 'serialBatch');
+const _submit = Declaration(library: 'dartc:runtime', name: 'submit');
+const _stackClaim = Declaration(library: 'dartc:runtime', name: 'claimStack');
+const _drain = Declaration(library: 'dartc:runtime', name: 'drain');
 
 /// Whose services a program uses.
 enum Host() {
@@ -22,14 +22,14 @@ enum Host() {
   bool get hasOwnServices => this != darwin;
 }
 
-const _synchronization = {
+final _synchronization = {
   abortProcess: 0,
   _mutexLock: 1,
   _mutexUnlock: 1,
   _wait: 2,
 };
 
-const _teamImports = {
+final _teamImports = {
   ..._synchronization,
   _wake: 1,
   _signal: 1,

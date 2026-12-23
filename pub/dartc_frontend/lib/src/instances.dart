@@ -52,9 +52,14 @@ extension on LibraryMir {
   ]) {
     final limits = _limitsOf(routine), id = _instance(routine, kinds, limits);
     // A call of main in the program is not the end of it.
-    final Declaration own = (library: id.library, name: '${id.name}.called');
     final isCall = origin != null && (id == start || _lending.contains(id));
-    return _enqueue(isCall ? own : id, routine, kinds, limits, origin);
+    return _enqueue(
+      isCall ? Declaration(library: id.library, name: '${id.name}.called') : id,
+      routine,
+      kinds,
+      limits,
+      origin,
+    );
   }
 
   Declaration _enqueue(
@@ -85,7 +90,7 @@ extension on LibraryMir {
         _wait(known);
       }
     }
-    return id;
+    return known.id;
   }
 
   void _wait(_Instance instance) {
@@ -178,6 +183,9 @@ extension on LibraryMir {
     ];
     return facts.isEmpty
         ? id
-        : (library: id.library, name: '${id.name}<${facts.join(',')}>');
+        : Declaration(
+            library: id.library,
+            name: '${id.name}<${facts.join(',')}>',
+          );
   }
 }

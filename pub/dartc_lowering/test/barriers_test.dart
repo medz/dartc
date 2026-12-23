@@ -10,7 +10,7 @@ void main() {
   test('a store of null tells nothing, and the next of an object does', () {
     const v = ValueId.new;
     final body = MirFunction(
-      (library: 'test', name: 'replace'),
+      Declaration(library: 'test', name: 'replace'),
       [
         BasicBlock(
           const BlockId(0),
@@ -40,7 +40,7 @@ void main() {
   test('a store after a new array is remembered again', () {
     const v = ValueId.new;
     final body = MirFunction(
-      (library: 'test', name: 'renew'),
+      Declaration(library: 'test', name: 'renew'),
       [
         BasicBlock(
           const BlockId(0),
@@ -75,45 +75,41 @@ void main() {
 /// finds no object only on a rare path.
 void _loop() {
   const v = ValueId.new, b = BlockId.new;
-  final body = MirFunction(
-    (library: 'test', name: 'fill'),
-    [
-      BasicBlock(
-        b(0),
-        [v(0), v(1)],
-        [(v(2), IntLiteral(0))],
-        Jump(Edge(b(1), [v(2)])),
-      ),
-      BasicBlock(
-        b(1),
-        [v(3)],
-        [(v(4), IntLess(v(3), v(1)))],
-        Branch(v(4), Edge(b(2)), Edge(b(5))),
-      ),
-      BasicBlock(b(2), [], [
-        (v(5), ReadElement(v(0), v(3), reference: true)),
-      ], Branch(v(5), Edge(b(4), [v(5)]), Edge(b(3)))),
-      BasicBlock(
-        b(3),
-        [],
-        [(v(6), NewArray(1, v(1), reference: true))],
-        Jump(Edge(b(4), [v(6)])),
-        cold: true,
-      ),
-      BasicBlock(
-        b(4),
-        [v(7)],
-        [
-          (v(8), WriteElement(v(0), v(3), v(7), reference: true)),
-          (v(9), IntLiteral(1)),
-          (v(10), IntAdd(v(3), v(9))),
-        ],
-        Jump(Edge(b(1), [v(10)])),
-      ),
-      BasicBlock(b(5), [], [], Return(v(3))),
-    ],
-    signature: const CallSignature(references: {0}),
-  ).lower();
+  final body = MirFunction(Declaration(library: 'test', name: 'fill'), [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [(v(2), IntLiteral(0))],
+      Jump(Edge(b(1), [v(2)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(3)],
+      [(v(4), IntLess(v(3), v(1)))],
+      Branch(v(4), Edge(b(2)), Edge(b(5))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(5), ReadElement(v(0), v(3), reference: true)),
+    ], Branch(v(5), Edge(b(4), [v(5)]), Edge(b(3)))),
+    BasicBlock(
+      b(3),
+      [],
+      [(v(6), NewArray(1, v(1), reference: true))],
+      Jump(Edge(b(4), [v(6)])),
+      cold: true,
+    ),
+    BasicBlock(
+      b(4),
+      [v(7)],
+      [
+        (v(8), WriteElement(v(0), v(3), v(7), reference: true)),
+        (v(9), IntLiteral(1)),
+        (v(10), IntAdd(v(3), v(9))),
+      ],
+      Jump(Edge(b(1), [v(10)])),
+    ),
+    BasicBlock(b(5), [], [], Return(v(3))),
+  ], signature: const CallSignature(references: {0})).lower();
   final loop = body.dominators.loops.values.single;
   final tests = [
     for (final block in body.blocks)

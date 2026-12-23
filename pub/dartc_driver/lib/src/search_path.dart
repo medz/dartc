@@ -51,38 +51,38 @@ guardSearchPath(Map<String, String> libraries) {
 }
 
 /// The program's own entry, which the guard calls.
-const guardedEntry = (library: 'dartc.search', name: 'program');
+const guardedEntry = Declaration(library: 'dartc.search', name: 'program');
 
 String searchPathSymbol(Declaration id) =>
     id.library == 'libc' ? id.name : '${id.library}.${id.name}';
 
 final Iterable<Declaration> searchPathImports = _imports.keys;
 
-const _start = (library: 'dartc.search', name: 'entry');
-const _check = (library: 'dartc.search', name: 'check');
-const _directories = (library: 'dartc.search', name: 'directories');
-const _checkDirectory = (library: 'dartc.search', name: 'directory');
-const _suffixes = (library: 'dartc.search', name: 'suffixes');
-const _checkFile = (library: 'dartc.search', name: 'file');
-const _printText = (library: 'dartc.search', name: 'print');
+const _start = Declaration(library: 'dartc.search', name: 'entry');
+const _check = Declaration(library: 'dartc.search', name: 'check');
+const _directories = Declaration(library: 'dartc.search', name: 'directories');
+const _checkDirectory = Declaration(library: 'dartc.search', name: 'directory');
+const _suffixes = Declaration(library: 'dartc.search', name: 'suffixes');
+const _checkFile = Declaration(library: 'dartc.search', name: 'file');
+const _printText = Declaration(library: 'dartc.search', name: 'print');
 const _table = 'dartc.search.table';
 
-const _getenv = (library: 'libc', name: 'getenv');
-const _dladdr = (library: 'libc', name: 'dladdr');
-const _strrchr = (library: 'libc', name: 'strrchr');
-const _strlcpy = (library: 'libc', name: 'strlcpy');
-const _strlcat = (library: 'libc', name: 'strlcat');
-const _strlen = (library: 'libc', name: 'strlen');
-const _strncmp = (library: 'libc', name: 'strncmp');
-const _strdup = (library: 'libc', name: 'strdup');
-const _strsep = (library: 'libc', name: 'strsep');
-const _free = (library: 'libc', name: 'free');
+const _getenv = Declaration(library: 'libc', name: 'getenv');
+const _dladdr = Declaration(library: 'libc', name: 'dladdr');
+const _strrchr = Declaration(library: 'libc', name: 'strrchr');
+const _strlcpy = Declaration(library: 'libc', name: 'strlcpy');
+const _strlcat = Declaration(library: 'libc', name: 'strlcat');
+const _strlen = Declaration(library: 'libc', name: 'strlen');
+const _strncmp = Declaration(library: 'libc', name: 'strncmp');
+const _strdup = Declaration(library: 'libc', name: 'strdup');
+const _strsep = Declaration(library: 'libc', name: 'strsep');
+const _free = Declaration(library: 'libc', name: 'free');
 
 /// `stat` with 64-bit inode numbers, which not every target calls so.
-const fileStatus = (library: 'libc', name: 'stat');
-const _write = (library: 'libc', name: 'write');
-const _exit = (library: 'libc', name: 'exit');
-const _imports = {
+const fileStatus = Declaration(library: 'libc', name: 'stat');
+const _write = Declaration(library: 'libc', name: 'write');
+const _exit = Declaration(library: 'libc', name: 'exit');
+final _imports = {
   _getenv: 1,
   _dladdr: 2,
   _strrchr: 2,

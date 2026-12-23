@@ -1,11 +1,11 @@
 part of '../dartc_runtime.dart';
 
-const _sysconf = (library: 'libc', name: 'sysconf');
-const _affinity = (library: 'libc', name: 'sched_getaffinity');
-const _sysinfo = (library: 'libc', name: 'sysinfo');
-const _sysctl = (library: 'libc', name: 'sysctl');
-const _clock = (library: 'libc', name: 'clock_gettime');
-const _capacity = (library: 'dartc:runtime', name: 'capacity');
+const _sysconf = Declaration(library: 'libc', name: 'sysconf');
+const _affinity = Declaration(library: 'libc', name: 'sched_getaffinity');
+const _sysinfo = Declaration(library: 'libc', name: 'sysinfo');
+const _sysctl = Declaration(library: 'libc', name: 'sysctl');
+const _clock = Declaration(library: 'libc', name: 'clock_gettime');
+const _capacity = Declaration(library: 'dartc:runtime', name: 'capacity');
 
 /// Work changes every batch. The load average changes over seconds, and
 /// even asking for online CPUs can open a file on Linux. Only the owner
@@ -150,10 +150,10 @@ LirFunction _scaleCapacity(
   return f.finish();
 }
 
-const _openAt = (library: 'linux', name: 'openAt');
-const _readFile = (library: 'linux', name: 'read');
-const _closeFile = (library: 'linux', name: 'close');
-const _online = (library: 'dartc:runtime', name: 'online');
+const _openAt = Declaration(library: 'linux', name: 'openAt');
+const _readFile = Declaration(library: 'linux', name: 'read');
+const _closeFile = Declaration(library: 'linux', name: 'close');
+const _online = Declaration(library: 'dartc:runtime', name: 'online');
 const linuxOnlineFile = 'linux.onlineFile';
 Uint8List linuxOnlinePath() =>
     Uint8List.fromList('/sys/devices/system/cpu/online\x00'.codeUnits);

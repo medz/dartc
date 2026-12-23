@@ -10,8 +10,8 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
-const _open = (library: 'test:loader', name: 'open');
-const _bind = (library: 'test:loader', name: 'bind');
+const _open = Declaration(library: 'test:loader', name: 'open');
+const _bind = Declaration(library: 'test:loader', name: 'bind');
 final _standard = StandardLibraries.read(
   Directory.current.uri.resolve('../../'),
 );
@@ -148,7 +148,8 @@ List<String> _calls(MirFunction body) {
         WriteCell(:final area, :final slot, :final value) =>
           cells[(read(area), slot)] = read(value),
         // They do nothing in a program without handles.
-        StaticCall(target: (library: 'dartc:callbacks', name: _)) => 0,
+        StaticCall(target: Declaration(library: 'dartc:callbacks', name: _)) =>
+          0,
         StaticCall(:final target, :final arguments) => call(
           target.name,
           arguments,

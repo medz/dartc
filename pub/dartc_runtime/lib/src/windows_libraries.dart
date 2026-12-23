@@ -14,7 +14,10 @@ final windowsLastError = _lastError;
 
 /// Where the executable lies, in UTF-8 and with the last separator. The
 /// caller frees it.
-const windowsDirectory = (library: windowsLibrary, name: 'dartc.directory');
+const windowsDirectory = Declaration(
+  library: windowsLibrary,
+  name: 'dartc.directory',
+);
 
 final _windowsLibraryCalls = {
   _load: 3,
@@ -30,7 +33,7 @@ final _windowsLibraryCalls = {
   nativeFree: 1,
 };
 
-const _place = (library: windowsLibrary, name: 'dartc.place');
+const _place = Declaration(library: windowsLibrary, name: 'dartc.place');
 
 // Windows ends a path at 2^15 units.
 const _pathUnits = 1 << 15;

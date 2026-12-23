@@ -243,10 +243,10 @@ final class ObjectPlan({
       if (!_functions.containsKey(body)) {
         throw mir.unbuilt(body, export.element);
       }
-      final id = _settling(body, (
-        library: body.library,
-        name: '${body.name}.entry',
-      ));
+      final id = _settling(
+        body,
+        Declaration(library: body.library, name: '${body.name}.entry'),
+      );
       final abi = foreign.classify(export.signature);
       if (abi == null || _functions[id]!.signature.returnsLanes) {
         throw Refusal('exporting this signature', _declared(export.element));

@@ -2,10 +2,19 @@ part of '../dartc_runtime.dart';
 
 /// A native registration owes one call until its release.
 /// A Dart delivery is optional and only becomes available to the event loop.
-const _nextAttachment = (library: 'dartc:runtime', name: 'popDelivery');
-const closeResourcesAtExit = (library: 'dartc:runtime', name: 'shutdown');
-const _liveReference = (library: 'dartc:runtime', name: 'liveReference');
-const _releaseDue = (library: 'dartc:runtime', name: 'release');
+const _nextAttachment = Declaration(
+  library: 'dartc:runtime',
+  name: 'popDelivery',
+);
+const closeResourcesAtExit = Declaration(
+  library: 'dartc:runtime',
+  name: 'shutdown',
+);
+const _liveReference = Declaration(
+  library: 'dartc:runtime',
+  name: 'liveReference',
+);
+const _releaseDue = Declaration(library: 'dartc:runtime', name: 'release');
 
 const _waiting = 96, _deliveries = 104, _registered = 112;
 // One word holds two independent 32-bit fields. At most one registration

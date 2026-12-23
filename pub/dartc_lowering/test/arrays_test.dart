@@ -8,27 +8,23 @@ import 'package:test/test.dart';
 void main() {
   test('elements a number apart share an address until a call', () {
     const v = ValueId.new;
-    const other = (library: 'test', name: 'other');
+    const other = Declaration(library: 'test', name: 'other');
     for (final (calls, addresses) in [(false, 1), (true, 2)]) {
-      final body = MirFunction(
-        (library: 'test', name: 'pair'),
-        [
-          BasicBlock(
-            const BlockId(0),
-            [v(0), v(1)],
-            [
-              (v(2), ReadElement(v(0), v(1), reference: false)),
-              if (calls) (v(3), StaticCall(other, const [])),
-              (v(4), IntLiteral(1)),
-              (v(5), IntAdd(v(1), v(4))),
-              (v(6), ReadElement(v(0), v(5), reference: false)),
-              (v(7), IntAdd(v(2), v(6))),
-            ],
-            Return(v(7)),
-          ),
-        ],
-        signature: const CallSignature(references: {0}),
-      ).lower();
+      final body = MirFunction(Declaration(library: 'test', name: 'pair'), [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1)],
+          [
+            (v(2), ReadElement(v(0), v(1), reference: false)),
+            if (calls) (v(3), StaticCall(other, const [])),
+            (v(4), IntLiteral(1)),
+            (v(5), IntAdd(v(1), v(4))),
+            (v(6), ReadElement(v(0), v(5), reference: false)),
+            (v(7), IntAdd(v(2), v(6))),
+          ],
+          Return(v(7)),
+        ),
+      ], signature: const CallSignature(references: {0})).lower();
       final ops = body.blocks.expand((b) => b.definitions).map((d) => d.$2);
       expect(ops.whereType<SubProductI64>(), hasLength(addresses));
       expect(ops.whereType<LoadWord>().map((o) => o.offset).toSet(), {24, 32});
@@ -41,22 +37,18 @@ void main() {
       (2, IntMultiply(v(1), v(2))),
       (1, IntShiftLeft(v(1), v(2))),
     ]) {
-      final body = MirFunction(
-        (library: 'test', name: 'first'),
-        [
-          BasicBlock(
-            const BlockId(0),
-            [v(0), v(1)],
-            [
-              (v(2), IntLiteral(number)),
-              (v(3), twice),
-              (v(4), ReadElement(v(0), v(3), reference: false)),
-            ],
-            Return(v(4)),
-          ),
-        ],
-        signature: const CallSignature(references: {0}),
-      ).lower();
+      final body = MirFunction(Declaration(library: 'test', name: 'first'), [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1)],
+          [
+            (v(2), IntLiteral(number)),
+            (v(3), twice),
+            (v(4), ReadElement(v(0), v(3), reference: false)),
+          ],
+          Return(v(4)),
+        ),
+      ], signature: const CallSignature(references: {0})).lower();
       final definitions = body.blocks.expand((b) => b.definitions).toList();
       final sum = definitions
           .map((d) => d.$2)
@@ -75,29 +67,25 @@ void main() {
 
 void _tables() {
   const v = ValueId.new;
-  final body = MirFunction(
-    (library: 'test', name: 'tables'),
-    [
-      BasicBlock(
-        const BlockId(0),
-        [v(0), v(1), v(2)],
-        [
-          (v(3), IntLiteral(4)),
-          (v(4), IntMultiply(v(2), v(3))),
-          (v(5), IntLiteral(4096)),
-          (v(6), IntAdd(v(5), v(4))),
-          (v(7), IntLiteral(4096 * 4)),
-          (v(8), IntAdd(v(7), v(4))),
-          for (final (i, index) in [4, 6, 8].indexed)
-            (v(9 + i), ReadSpan(v(0), v(1), v(index), bytes: 4)),
-          (v(12), IntAdd(v(9), v(10))),
-          (v(13), IntAdd(v(11), v(12))),
-        ],
-        Return(v(13)),
-      ),
-    ],
-    signature: const CallSignature(references: {0}),
-  ).lower();
+  final body = MirFunction(Declaration(library: 'test', name: 'tables'), [
+    BasicBlock(
+      const BlockId(0),
+      [v(0), v(1), v(2)],
+      [
+        (v(3), IntLiteral(4)),
+        (v(4), IntMultiply(v(2), v(3))),
+        (v(5), IntLiteral(4096)),
+        (v(6), IntAdd(v(5), v(4))),
+        (v(7), IntLiteral(4096 * 4)),
+        (v(8), IntAdd(v(7), v(4))),
+        for (final (i, index) in [4, 6, 8].indexed)
+          (v(9 + i), ReadSpan(v(0), v(1), v(index), bytes: 4)),
+        (v(12), IntAdd(v(9), v(10))),
+        (v(13), IntAdd(v(11), v(12))),
+      ],
+      Return(v(13)),
+    ),
+  ], signature: const CallSignature(references: {0})).lower();
   final ops = [for (final b in body.blocks) ...b.definitions.map((d) => d.$2)];
   // No target reaches the third in one instruction.
   expect(ops.whereType<SubProductI64>().map((o) => (o.from, o.left)), [

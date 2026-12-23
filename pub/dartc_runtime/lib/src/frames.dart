@@ -1,7 +1,7 @@
 part of '../dartc_runtime.dart';
 
 /// Given a byte offset into the image, return its frame description or zero.
-const _lookupFrame = (library: 'dartc:runtime', name: 'lookupFrame');
+const _lookupFrame = Declaration(library: 'dartc:runtime', name: 'lookupFrame');
 
 /// The `count` words of writable data from the word `first` on, which the
 /// collector starts from.

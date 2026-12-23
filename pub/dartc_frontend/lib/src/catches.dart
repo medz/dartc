@@ -25,7 +25,7 @@ final class _Failures(final LibraryMir sources) {
   final made = <Declaration, ({String text, String symbol})>{};
 
   static Declaration declaration(_Failure failure) =>
-      (library: 'dartc:failures', name: failure.name);
+      Declaration(library: 'dartc:failures', name: failure.name);
 
   _Class of(_Failure failure, LibraryElement library) {
     final core = library.typeProvider.objectType.element.library;

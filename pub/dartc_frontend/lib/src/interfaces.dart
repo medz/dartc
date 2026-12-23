@@ -88,7 +88,7 @@ extension on _Builder {
     );
     final value = _deferFor(
       message.types,
-      (types) => (
+      (types) => Declaration(
         library: 'dartc:members',
         name:
             '${kind.key}.${_messageKey(_with(message, types), args)} '

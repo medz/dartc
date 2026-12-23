@@ -30,7 +30,7 @@ void main() {
       (LaneArithmetic.greater, AccessWidth.half, 0x65),
       (LaneArithmetic.greater, AccessWidth.word32, 0x66),
     ]) {
-      final f = WordBuilder((library: 'test', name: 'lanes'));
+      final f = WordBuilder(Declaration(library: 'test', name: 'lanes'));
       final b = f.block(3);
       final [base, by, word] = b.parameters;
       final all = b.add(RepeatLane(word, width));
@@ -63,7 +63,7 @@ void main() {
       (AccessWidth.half, _halves),
       (AccessWidth.word32, _units),
     ]) {
-      final f = WordBuilder((library: 'test', name: 'sum'));
+      final f = WordBuilder(Declaration(library: 'test', name: 'sum'));
       final b = f.block(1);
       final lanes = b.add(LoadLanes(b.parameters.single));
       b.end = Return(b.add(LaneWord(b.add(SumHalves(lanes, width)), 0)));

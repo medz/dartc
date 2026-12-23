@@ -145,8 +145,8 @@ final class _FrameSplit(
         ].any((at) => !at.isRegister)) {
       return null;
     }
-    final (:library, :name) = _function.declaration;
-    final rest = (library: library, name: '$name.rest');
+    final Declaration(:library, :name) = _function.declaration;
+    final rest = Declaration(library: library, name: '$name.rest');
     final results = [
       for (var i = 0; i < max(1, signature.resultLanes.length); i++)
         ValueId(_function.valueLimit + i),

@@ -16,12 +16,9 @@ void _lowResult() {
   );
   final inputs = [word(.signed, 4), word(.unsigned, 4)];
   List<WordOp> lowered(MirOp op, int bytes) {
-    final body = MirFunction(
-      (library: 'test', name: 'operator'),
-      [
-        BasicBlock(b(0), [v(0), v(1)], [(v(2), op)], Return(v(2))),
-      ],
-    );
+    final body = MirFunction(Declaration(library: 'test', name: 'operator'), [
+      BasicBlock(b(0), [v(0), v(1)], [(v(2), op)], Return(v(2))),
+    ]);
     final f = body.lower(
       entry: (
         prototype: ForeignPrototype(inputs, word(.signed, bytes), 0),
@@ -47,14 +44,12 @@ void main() {
 
   test('a C entry locks first and unlocks and rewinds at every return', () {
     const b = BlockId.new, v = ValueId.new;
-    LirFunction lowered(CEntry entry) => MirFunction(
-      (library: 'test', name: 'pick'),
-      [
-        BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
-        BasicBlock(b(1), [], [], Return(v(0))),
-        BasicBlock(b(2), [], [(v(1), IntLiteral(7))], Return(v(1))),
-      ],
-    ).lower(entry: entry);
+    LirFunction lowered(CEntry entry) =>
+        MirFunction(Declaration(library: 'test', name: 'pick'), [
+          BasicBlock(b(0), [v(0)], [], Branch(v(0), Edge(b(1)), Edge(b(2)))),
+          BasicBlock(b(1), [], [], Return(v(0))),
+          BasicBlock(b(2), [], [(v(1), IntLiteral(7))], Return(v(1))),
+        ]).lower(entry: entry);
 
     CEntry entry(bool rewinds) => (
       prototype: null,

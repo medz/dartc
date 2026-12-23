@@ -33,7 +33,7 @@ extension on _Builder {
     final values = [function, for (final a in args) a.value];
     return _deferFor(
       types,
-      (types) => (
+      (types) => Declaration(
         library: 'dartc:functions',
         name: '${kind.key}.${name(types)} ${result.key}',
       ),
@@ -61,7 +61,8 @@ extension on _Builder {
             ? f._callSelected(
                 byTag,
                 types,
-                (types) => (library: 'dartc:functions', name: name(types)),
+                (types) =>
+                    Declaration(library: 'dartc:functions', name: name(types)),
                 words,
                 result,
                 (f, target, words, types) => among(f, [target], words, types),

@@ -35,7 +35,7 @@ extension on ObjectPlan {
     for (final MapEntry(key: id, :value) in _front.entries.entries) {
       final body = _functions[id];
       if (value.forThreads || body == null) continue;
-      final inner = (library: id.library, name: '${id.name}.body');
+      final inner = Declaration(library: id.library, name: '${id.name}.body');
       _functions[inner] = MirFunction(
         inner,
         body.blocks,

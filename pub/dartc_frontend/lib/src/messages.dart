@@ -1,11 +1,26 @@
 part of '../dartc_frontend.dart';
 
-const _receivesFromC = (library: 'dartc:general', name: 'receivesFromC');
-const _servesHandles = (library: 'dartc:general', name: 'servesHandles');
-const _isolateOrNone = (library: 'dartc:general', name: 'currentIsolate');
-const _messageShape = (library: 'dartc:general', name: 'messageShape');
-const _constantNumber = (library: 'dartc:general', name: 'constantNumber');
-const _constantAt = (library: 'dartc:general', name: 'constantAt');
+const _receivesFromC = Declaration(
+  library: 'dartc:general',
+  name: 'receivesFromC',
+);
+const _servesHandles = Declaration(
+  library: 'dartc:general',
+  name: 'servesHandles',
+);
+const _isolateOrNone = Declaration(
+  library: 'dartc:general',
+  name: 'currentIsolate',
+);
+const _messageShape = Declaration(
+  library: 'dartc:general',
+  name: 'messageShape',
+);
+const _constantNumber = Declaration(
+  library: 'dartc:general',
+  name: 'constantNumber',
+);
+const _constantAt = Declaration(library: 'dartc:general', name: 'constantAt');
 
 /// What `primitives.dart` has for the messages between isolates.
 extension on _Builder {
@@ -99,7 +114,7 @@ extension on _Builder {
   /// Only a thread that this program started ends here.
   Never _endIsolate() {
     _defer(
-      (library: 'dartc:isolates', name: 'end'),
+      Declaration(library: 'dartc:isolates', name: 'end'),
       const [],
       _Value.nullValue,
       (f, _) {

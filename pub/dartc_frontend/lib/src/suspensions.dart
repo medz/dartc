@@ -47,7 +47,7 @@ extension on _Builder {
     List<_Typed> arguments,
     _Suspended kind,
   ) {
-    final Declaration target = (
+    final Declaration target = Declaration(
       library: id.library,
       name: '${id.name}.${part.name}',
     );
@@ -137,7 +137,7 @@ extension on _Builder {
   /// Runs what the program scheduled, if anything in it can. Gives the exit code
   /// of the process.
   _Typed _runEvents() => _defer(
-    (library: 'dartc:runtime', name: 'runEvents'),
+    Declaration(library: 'dartc:runtime', name: 'runEvents'),
     const [],
     _Value.integer,
     (f, _) => sources._schedules

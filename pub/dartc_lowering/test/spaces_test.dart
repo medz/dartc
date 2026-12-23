@@ -5,7 +5,7 @@ import 'package:dartc_lowering/dartc_lowering.dart';
 import 'package:test/test.dart';
 
 const _b = BlockId.new, _v = ValueId.new;
-const _calls = (library: 'test', name: 'calls');
+const _calls = Declaration(library: 'test', name: 'calls');
 
 void main() {
   test('an object of one arm is empty where no arm has made it yet', () {
@@ -20,7 +20,7 @@ void main() {
 /// cleared where a path to that call skips the object.
 List<BlockId> _blocksOfSpace({required bool joined}) {
   final body = MirFunction(
-    (library: 'test', name: 'make'),
+    Declaration(library: 'test', name: 'make'),
     [
       BasicBlock(
         _b(0),

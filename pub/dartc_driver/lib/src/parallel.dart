@@ -55,14 +55,15 @@ extension _NativeThreads on _Codegen {
         if (bounds.counter != null &&
             bounds.stackBytes + sumRangeValues * 8 <= _taskStackBytes &&
             bodies[id]!.valueLimit + sumRangeValues <= _maxInlined)
-          id: ?sumRange(bodies[id]!, (
-            library: 'dartc:sum',
-            name: symbols[id]!,
-          ), work: work),
+          id: ?sumRange(
+            bodies[id]!,
+            Declaration(library: 'dartc:sum', name: symbols[id]!),
+            work: work,
+          ),
     };
     final entries = <Declaration, LirFunction>{};
     Declaration worker(Declaration id) => entries.putIfAbsent(id, () {
-      final entry = (library: 'dartc:worker', name: symbols[id]!);
+      final entry = Declaration(library: 'dartc:worker', name: symbols[id]!);
       final range = ranges[id]?.body;
       return workerEntry(entry, range ?? bodies[id]!, reduction: range != null);
     }).declaration;
@@ -71,8 +72,10 @@ extension _NativeThreads on _Codegen {
       run: runRanges,
       reductions: ranges,
       worker: worker,
-      batch: (caller, index) =>
-          (library: 'dartc:batch', name: '${symbols[caller]}.$index'),
+      batch: (caller, index) => Declaration(
+        library: 'dartc:batch',
+        name: '${symbols[caller]}.$index',
+      ),
       minimumIterations: _threadCost,
       stackBytes: _taskStackBytes,
       maxValues: _maxInlined,

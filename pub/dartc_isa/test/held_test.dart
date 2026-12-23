@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 /// `while (n != 0) { n = n + large; object = n + 8; call?(); }`
 LirFunction _loop({bool call = false}) {
   const v = ValueId.new, b = BlockId.new;
-  const name = (library: 'test', name: 'loop');
+  const name = Declaration(library: 'test', name: 'loop');
   return LirFunction(name, [
     BasicBlock(b(0), [v(0)], [], Jump(Edge(b(1), [v(0)]))),
     BasicBlock(b(1), [v(1)], [], Branch(v(1), Edge(b(2)), Edge(b(3)))),

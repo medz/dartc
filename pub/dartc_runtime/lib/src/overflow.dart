@@ -3,9 +3,12 @@ part of '../dartc_runtime.dart';
 /// Installs the signal stack and the handler of an exhausted stack for the
 /// main thread of a command. A program calls it before Dart starts, and only
 /// if its calls can nest without a limit.
-const watchStack = (library: 'dartc:runtime', name: 'watchStack');
-const _stackExhausted = (library: 'dartc:runtime', name: 'stackExhausted');
-const signalReturn = (library: 'linux', name: 'signalReturn');
+const watchStack = Declaration(library: 'dartc:runtime', name: 'watchStack');
+const _stackExhausted = Declaration(
+  library: 'dartc:runtime',
+  name: 'stackExhausted',
+);
+const signalReturn = Declaration(library: 'linux', name: 'signalReturn');
 const signalStack = 'dartc.signalStack';
 const _exhaustedText = 'dartc.stackExhausted';
 
@@ -17,7 +20,7 @@ final stackMessage = {
   _exhaustedText: textConstant('Unhandled exception: stack exhausted\n'),
 };
 
-const _alternateStack = (library: 'libc', name: 'sigaltstack');
+const _alternateStack = Declaration(library: 'libc', name: 'sigaltstack');
 const _errors = 2;
 
 /// The layouts of siginfo_t, ucontext_t, stack_t and struct sigaction.
@@ -37,7 +40,7 @@ typedef SignalHost = ({
 SignalHost signalHost({required bool linux, required bool arm64}) => linux
     ? (
         linux: true,
-        action: const (library: 'libc', name: 'rt_sigaction'),
+        action: const Declaration(library: 'libc', name: 'rt_sigaction'),
         signals: const [11],
         address: 16,
         stackPointer: arm64 ? 432 : 160,
@@ -47,7 +50,7 @@ SignalHost signalHost({required bool linux, required bool arm64}) => linux
       )
     : (
         linux: false,
-        action: const (library: 'libc', name: 'sigaction'),
+        action: const Declaration(library: 'libc', name: 'sigaction'),
         // A page without access is a bus error on Darwin.
         signals: const [10, 11],
         address: 24,
@@ -138,10 +141,11 @@ LirFunction _onFault(
   if (host.linux) {
     report.call(writeDiagnostic, [data, length]);
   } else {
-    report.call(
-      const (library: 'libc', name: 'write'),
-      [report.number(_errors), data, length],
-    );
+    report.call(const Declaration(library: 'libc', name: 'write'), [
+      report.number(_errors),
+      data,
+      length,
+    ]);
   }
   var exit = report;
   if (isolates != null) {
@@ -168,9 +172,10 @@ LirFunction _onFault(
       ..end = Return(block);
   }
   final status = exit.number(1);
-  exit.call(host.linux ? _exitGroup : const (library: 'libc', name: '_exit'), [
-    status,
-  ]);
+  exit.call(
+    host.linux ? _exitGroup : const Declaration(library: 'libc', name: '_exit'),
+    [status],
+  );
   exit.end = Return(status);
   final signal = other.add(ZeroExtendI32(number));
   _setAction(other, host, signal, other.number(0));

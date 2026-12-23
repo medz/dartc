@@ -27,22 +27,18 @@ void main() {
 
 void _floatingPair() {
   const v = ValueId.new;
-  final f = LirFunction(
-    (library: 'test', name: 'difference'),
-    [
-      BasicBlock(
-        const BlockId(0),
-        [v(0)],
-        [
-          (v(1), LoadWord(v(0), .word, 16)),
-          (v(2), LoadWord(v(0), .word, 24)),
-          (v(3), BinaryF64(.subtract, v(1), v(2))),
-        ],
-        Return(v(3)),
-      ),
-    ],
-    signature: const CallSignature(returnsDouble: true),
-  );
+  final f = LirFunction(Declaration(library: 'test', name: 'difference'), [
+    BasicBlock(
+      const BlockId(0),
+      [v(0)],
+      [
+        (v(1), LoadWord(v(0), .word, 16)),
+        (v(2), LoadWord(v(0), .word, 24)),
+        (v(3), BinaryF64(.subtract, v(1), v(2))),
+      ],
+      Return(v(3)),
+    ),
+  ], signature: const CallSignature(returnsDouble: true));
   // LDP D0,D1,[X0,#16] and FSUB D0,D0,D1.
   expect(_words(f).take(2), [0x6d410400, 0x1e613800]);
 }
@@ -50,13 +46,9 @@ void _floatingPair() {
 void _immediate() {
   const v = ValueId(0);
   List<int> load(int bits) => _words(
-    LirFunction(
-      (library: 'test', name: 'literal'),
-      [
-        BasicBlock(const BlockId(0), [], [(v, ConstI64(bits))], Return(v)),
-      ],
-      signature: const CallSignature(returnsDouble: true),
-    ),
+    LirFunction(Declaration(library: 'test', name: 'literal'), [
+      BasicBlock(const BlockId(0), [], [(v, ConstI64(bits))], Return(v)),
+    ], signature: const CallSignature(returnsDouble: true)),
   );
 
   // The encodable range includes 1/8 and -31 but excludes 32.
@@ -73,26 +65,22 @@ void _immediate() {
 void _signOfDouble() {
   const v = ValueId.new;
   final words = _words(
-    LirFunction(
-      (library: 'test', name: 'sign'),
-      [
-        BasicBlock(
-          const BlockId(0),
-          [v(0)],
-          [
-            (v(1), ConstI64(~(1 << 63))),
-            (v(2), AndI64(v(0), v(1))),
-            (v(3), ConstI64(1 << 63)),
-            (v(4), AddI64(v(2), v(3))),
-            (v(5), LessF64(v(4), v(0))),
-            (v(6), SelectI64(v(5), v(0), v(4))),
-            (v(7), BinaryF64(.add, v(6), v(0))),
-          ],
-          Return(v(7)),
-        ),
-      ],
-      signature: const CallSignature(doubles: {0}, returnsDouble: true),
-    ),
+    LirFunction(Declaration(library: 'test', name: 'sign'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0)],
+        [
+          (v(1), ConstI64(~(1 << 63))),
+          (v(2), AndI64(v(0), v(1))),
+          (v(3), ConstI64(1 << 63)),
+          (v(4), AddI64(v(2), v(3))),
+          (v(5), LessF64(v(4), v(0))),
+          (v(6), SelectI64(v(5), v(0), v(4))),
+          (v(7), BinaryF64(.add, v(6), v(0))),
+        ],
+        Return(v(7)),
+      ),
+    ], signature: const CallSignature(doubles: {0}, returnsDouble: true)),
   );
   // FABS D1,D0, FNEG D1,D1, then FCMP, FCSEL D1,D0,D1,MI and FADD D0,D1,D0.
   expect(words, [
@@ -108,18 +96,14 @@ void _signOfDouble() {
 void _products() {
   const v = ValueId.new;
   for (final mode in ProductMode.values) {
-    final f = LirFunction(
-      (library: 'test', name: mode.name),
-      [
-        BasicBlock(
-          const BlockId(0),
-          [v(0), v(1), v(2)],
-          [(v(3), ProductF64(mode, v(0), v(1), v(2)))],
-          Return(v(3)),
-        ),
-      ],
-      signature: const CallSignature(doubles: {0, 1, 2}, returnsDouble: true),
-    );
+    final f = LirFunction(Declaration(library: 'test', name: mode.name), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1), v(2)],
+        [(v(3), ProductF64(mode, v(0), v(1), v(2)))],
+        Return(v(3)),
+      ),
+    ], signature: const CallSignature(doubles: {0, 1, 2}, returnsDouble: true));
     // FMADD and FNMSUB D0,D0,D1,D2.
     expect(_words(f), [
       switch (mode) {

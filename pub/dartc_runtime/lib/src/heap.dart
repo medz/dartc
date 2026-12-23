@@ -2,21 +2,27 @@ part of '../dartc_runtime.dart';
 
 /// A tag and an aligned byte count. The caller fills the payload before
 /// any read, publication or subsequent collection.
-const allocateObject = (library: 'dartc:runtime', name: 'allocate');
+const allocateObject = Declaration(library: 'dartc:runtime', name: 'allocate');
 
 /// As [allocateBytes], but every byte of the new object must be written before
 /// it is read. A String needs no more than that.
-const allocateUnset = (library: 'dartc:runtime', name: 'allocateUnset');
-const allocateBytes = (library: 'dartc:runtime', name: 'allocateBytes');
-const allocateReferences = (
+const allocateUnset = Declaration(
+  library: 'dartc:runtime',
+  name: 'allocateUnset',
+);
+const allocateBytes = Declaration(
+  library: 'dartc:runtime',
+  name: 'allocateBytes',
+);
+const allocateReferences = Declaration(
   library: 'dartc:runtime',
   name: 'allocateReferences',
 );
 
 /// Returns one for a young collection and zero for a full trace or mapping.
-const _collectGarbage = (library: 'dartc:runtime', name: 'collect');
+const _collectGarbage = Declaration(library: 'dartc:runtime', name: 'collect');
 
-const _nextHole = (library: 'dartc:runtime', name: 'hole');
+const _nextHole = Declaration(library: 'dartc:runtime', name: 'hole');
 
 /// The active grant, arena bounds and collection state of one isolate.
 const heapState = 'dartc.heap';
@@ -68,9 +74,9 @@ const _tail = 184;
 const _heapStateBytes = _tail + 8;
 // In an isolate, the memory for its heap, before it uses that too.
 const _held = _heapStateBytes;
-const _reuse = (library: 'dartc:runtime', name: 'refill');
-const _gatherSpans = (library: 'dartc:runtime', name: 'gatherSpans');
-const _keepSpan = (library: 'dartc:runtime', name: 'keepSpan');
+const _reuse = Declaration(library: 'dartc:runtime', name: 'refill');
+const _gatherSpans = Declaration(library: 'dartc:runtime', name: 'gatherSpans');
+const _keepSpan = Declaration(library: 'dartc:runtime', name: 'keepSpan');
 
 /// The address space the heap may grow into, reserved once, so objects
 /// never move. Occupancy bits run backwards from the work stack.
@@ -123,7 +129,7 @@ typedef PageServices = ({
   String? release,
 });
 
-const releaseAtUnload = (library: 'libc', name: 'atexit');
+const releaseAtUnload = Declaration(library: 'libc', name: 'atexit');
 
 /// The complete set of layouts and root sources determines both the
 /// reserved bytes and the code that may access them.
@@ -395,10 +401,11 @@ LirFunction _array(
 void _clearPayload(WordBlock b, ValueId result, ValueId bytes) {
   final start = heapFormat.offsetOf(0);
   b.add(
-    CallDirect(
-      (library: 'libc', name: 'memset'),
-      [b.offset(result, start), b.number(0), b.offset(bytes, -start)],
-    ),
+    CallDirect(Declaration(library: 'libc', name: 'memset'), [
+      b.offset(result, start),
+      b.number(0),
+      b.offset(bytes, -start),
+    ]),
   );
 }
 

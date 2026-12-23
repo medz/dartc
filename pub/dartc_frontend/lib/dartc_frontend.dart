@@ -98,7 +98,7 @@ Declaration declarationOf(ExecutableElement element) {
     final place = fragment.libraryFragment.lineInfo.getLocation(
       fragment.offset,
     );
-    return (
+    return Declaration(
       library: parent.library,
       name: '${parent.name}.closure@${place.lineNumber}:${place.columnNumber}',
     );
@@ -110,7 +110,7 @@ Declaration declarationOf(ExecutableElement element) {
     SetterElement() => 'set:${element.displayName}',
     _ => element.displayName,
   };
-  return (
+  return Declaration(
     library: '${element.library.uri}',
     name: switch (element.enclosingElement) {
       final InterfaceElement owner when element is! ConstructorElement =>
@@ -196,6 +196,7 @@ final class LibraryMir(
     }
     final takesAny = entry!.formalParameters.any((p) => p.isPositional);
     _deferred[start!] = _Deferred(
+      start!,
       main,
       _Demand(const []),
       [if (takesAny) _Value.arguments],
@@ -286,12 +287,14 @@ final class LibraryMir(
       _coverTypes();
       // Those have objects of their own.
       if (_completeAll(reached)) continue;
-      final bodies = [for (final id in reached) ?_bodyAt(id)];
+      final bodies = Queue.of([for (final id in reached) ?_bodyAt(id)]);
       // Whoever gets them decides how long they last.
       _instances.clear();
       _deferred.clear();
       _tableBodies.clear();
-      yield* Stream.fromIterable(bodies);
+      while (bodies.isNotEmpty) {
+        yield bodies.removeFirst();
+      }
       return;
     }
   }
@@ -497,7 +500,7 @@ final class LibraryMir(
   late final start = switch (entry) {
     null => null,
     final main when _commandSignature(main) => declarationOf(main),
-    _ => (library: 'dartc:runtime', name: 'main'),
+    _ => Declaration(library: 'dartc:runtime', name: 'main'),
   };
 
   /// All the code of a function, method or factory. A generative constructor

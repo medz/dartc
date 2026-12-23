@@ -20,7 +20,7 @@ bool _needsTable(List<(int, Object)> targets) {
 extension on LibraryMir {
   /// The body that has [table].
   Declaration _tableOf(FunctionTable table) => _tables[table] ??= () {
-    final id = (library: 'dartc:tables', name: '${_tables.length}');
+    final id = Declaration(library: 'dartc:tables', name: '${_tables.length}');
     signatures?[id] = 0;
     _tableBodies[id] = MirFunction(id, [
       BasicBlock(BlockId(0), const [], [
@@ -61,7 +61,7 @@ extension on _Builder {
     }
     final functions = {
       for (final MapEntry(key: target, value: own) in tags.entries)
-        target: (
+        target: Declaration(
           library: name.library,
           name: '${name.name} ${result.key} of ${_tagsKey(own)}',
         ),
@@ -75,6 +75,7 @@ extension on _Builder {
         (f, words) => f._as(call(f, target, words, own), result),
         demand,
       );
+      functions[target] = function.id;
       demand.users.add(function);
       words = _hiddenFor(function, variables);
     }

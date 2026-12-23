@@ -3,7 +3,7 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_optimize/dartc_optimize.dart';
 import 'package:test/test.dart';
 
-const _name = (library: 'test', name: 'ranges');
+const _name = Declaration(library: 'test', name: 'ranges');
 
 /// The index checks that stay in a loop over a list, which
 /// starts at `start`, runs while `more` holds, or until it does, and moves by

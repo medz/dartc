@@ -29,41 +29,33 @@ void main() {
 void _cases() {
   const b = BlockId.new, v = ValueId.new;
   List<int> masks(int mask, {bool shared = false}) {
-    final f = MirFunction(
-      (library: 'test', name: 'pick'),
-      [
-        BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0), v(1)]))),
-        BasicBlock(
-          b(1),
-          [v(2), v(3)],
-          [],
-          Branch(v(2), Edge(b(2)), Edge(b(7))),
-        ),
-        BasicBlock(b(2), [], [
-          (v(4), IntLiteral(mask)),
-          (v(5), IntAnd(v(1), v(4))),
-          (v(6), IntLiteral(4)),
-          (v(7), WordEquals(v(5), v(6))),
-        ], Branch(v(7), Edge(b(5), [v(1)]), Edge(b(3)))),
-        BasicBlock(b(3), [], [
-          (v(8), IntLiteral(0)),
-          (v(9), WordEquals(v(5), v(8))),
-        ], Branch(v(9), Edge(b(5), [shared ? v(5) : v(2)]), Edge(b(4)))),
-        BasicBlock(b(4), [], [
-          (v(10), IntLiteral(5)),
-          (v(11), WordEquals(v(5), v(10))),
-        ], Branch(v(11), Edge(b(5), [v(3)]), Edge(b(5), [v(6)]))),
-        BasicBlock(
-          b(5),
-          [v(12)],
-          [(v(13), IntLiteral(1)), (v(14), IntSubtract(v(2), v(13)))],
-          Jump(Edge(b(6), [v(14), v(12)])),
-        ),
-        // The choice goes on through another join.
-        BasicBlock(b(6), [v(15), v(16)], [], Jump(Edge(b(1), [v(15), v(16)]))),
-        BasicBlock(b(7), [], [], Return(v(3))),
-      ],
-    ).lower();
+    final f = MirFunction(Declaration(library: 'test', name: 'pick'), [
+      BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0), v(1)]))),
+      BasicBlock(b(1), [v(2), v(3)], [], Branch(v(2), Edge(b(2)), Edge(b(7)))),
+      BasicBlock(b(2), [], [
+        (v(4), IntLiteral(mask)),
+        (v(5), IntAnd(v(1), v(4))),
+        (v(6), IntLiteral(4)),
+        (v(7), WordEquals(v(5), v(6))),
+      ], Branch(v(7), Edge(b(5), [v(1)]), Edge(b(3)))),
+      BasicBlock(b(3), [], [
+        (v(8), IntLiteral(0)),
+        (v(9), WordEquals(v(5), v(8))),
+      ], Branch(v(9), Edge(b(5), [shared ? v(5) : v(2)]), Edge(b(4)))),
+      BasicBlock(b(4), [], [
+        (v(10), IntLiteral(5)),
+        (v(11), WordEquals(v(5), v(10))),
+      ], Branch(v(11), Edge(b(5), [v(3)]), Edge(b(5), [v(6)]))),
+      BasicBlock(
+        b(5),
+        [v(12)],
+        [(v(13), IntLiteral(1)), (v(14), IntSubtract(v(2), v(13)))],
+        Jump(Edge(b(6), [v(14), v(12)])),
+      ),
+      // The choice goes on through another join.
+      BasicBlock(b(6), [v(15), v(16)], [], Jump(Edge(b(1), [v(15), v(16)]))),
+      BasicBlock(b(7), [], [], Return(v(3))),
+    ]).lower();
     final ops = f.operations;
     final made = [
       for (final b in f.blocks)
@@ -91,14 +83,17 @@ void _cases() {
 void _exceptionalReturn() {
   const b = BlockId.new, v = ValueId.new;
   LirFunction choose(MirOp other, {bool leaf = false}) => MirFunction(
-    (library: 'test', name: 'choose'),
+    Declaration(library: 'test', name: 'choose'),
     [
       BasicBlock(
         b(0),
         [v(0), v(1)],
         [
           if (!leaf)
-            (v(4), StaticCall((library: 'test', name: 'observe'), [v(0)])),
+            (
+              v(4),
+              StaticCall(Declaration(library: 'test', name: 'observe'), [v(0)]),
+            ),
         ],
         Branch(v(0), Edge(b(1)), Edge(b(2))),
       ),
@@ -116,17 +111,14 @@ void _exceptionalReturn() {
 
 void _product() {
   const b = BlockId.new, v = ValueId.new;
-  final f = MirFunction(
-    (library: 'test', name: 'clamp'),
-    [
-      BasicBlock(
-        b(0),
-        [v(0), v(1)],
-        [(v(2), IntLess(v(0), v(1))), (v(3), IntMultiply(v(1), v(2)))],
-        Return(v(3)),
-      ),
-    ],
-  ).lower();
+  final f = MirFunction(Declaration(library: 'test', name: 'clamp'), [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [(v(2), IntLess(v(0), v(1))), (v(3), IntMultiply(v(1), v(2)))],
+      Return(v(3)),
+    ),
+  ]).lower();
   final ops = f.blocks.single.definitions.map((d) => d.$2);
   expect(ops, isNot(contains(isA<MulI64>())));
   expect(
@@ -141,51 +133,45 @@ void _product() {
 /// two numbers. A [carried] one comes from the trip before.
 bool _choosesSum({required bool carried}) {
   const b = BlockId.new, v = ValueId.new;
-  final f = MirFunction(
-    (library: 'test', name: 'sum'),
-    [
-      BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0), v(1)]))),
-      BasicBlock(
-        b(1),
-        [v(2), v(3)],
-        [
-          (v(4), IntLiteral(1)),
-          (v(5), IntSubtract(v(2), v(4))),
-          (v(6), IntAnd(v(5), v(0))),
-        ],
-        Branch(v(2), Edge(b(2)), Edge(b(5))),
-      ),
-      BasicBlock(b(2), [], [], Branch(v(6), Edge(b(3)), Edge(b(4), [v(1)]))),
-      BasicBlock(b(3), [], [
-        (v(7), IntToDouble(v(5))),
-        (v(8), DoubleArithmetic(.add, v(carried ? 3 : 1), v(7))),
-      ], Jump(Edge(b(4), [v(8)]))),
-      BasicBlock(b(4), [v(9)], [], Jump(Edge(b(1), [v(5), v(9)]))),
-      BasicBlock(b(5), [], [], Return(v(3))),
-    ],
-  ).lower();
+  final f = MirFunction(Declaration(library: 'test', name: 'sum'), [
+    BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0), v(1)]))),
+    BasicBlock(
+      b(1),
+      [v(2), v(3)],
+      [
+        (v(4), IntLiteral(1)),
+        (v(5), IntSubtract(v(2), v(4))),
+        (v(6), IntAnd(v(5), v(0))),
+      ],
+      Branch(v(2), Edge(b(2)), Edge(b(5))),
+    ),
+    BasicBlock(b(2), [], [], Branch(v(6), Edge(b(3)), Edge(b(4), [v(1)]))),
+    BasicBlock(b(3), [], [
+      (v(7), IntToDouble(v(5))),
+      (v(8), DoubleArithmetic(.add, v(carried ? 3 : 1), v(7))),
+    ], Jump(Edge(b(4), [v(8)]))),
+    BasicBlock(b(4), [v(9)], [], Jump(Edge(b(1), [v(5), v(9)]))),
+    BasicBlock(b(5), [], [], Return(v(3))),
+  ]).lower();
   return f.operations.values.any((op) => op is SelectI64);
 }
 
 ValueId _v(int index) => ValueId(index);
 
 void _negated() {
-  final f = MirFunction(
-    (library: 'test', name: 'least'),
-    [
-      BasicBlock(
-        BlockId(0),
-        [_v(0), _v(1)],
-        [
-          (_v(2), IntLess(_v(0), _v(1))),
-          (_v(3), IntLiteral(0)),
-          (_v(4), WordEquals(_v(2), _v(3))),
-        ],
-        Branch(_v(4), _to(1, _v(1)), _to(1, _v(0))),
-      ),
-      BasicBlock(BlockId(1), [_v(5)], [], Return(_v(5))),
-    ],
-  ).lower();
+  final f = MirFunction(Declaration(library: 'test', name: 'least'), [
+    BasicBlock(
+      BlockId(0),
+      [_v(0), _v(1)],
+      [
+        (_v(2), IntLess(_v(0), _v(1))),
+        (_v(3), IntLiteral(0)),
+        (_v(4), WordEquals(_v(2), _v(3))),
+      ],
+      Branch(_v(4), _to(1, _v(1)), _to(1, _v(0))),
+    ),
+    BasicBlock(BlockId(1), [_v(5)], [], Return(_v(5))),
+  ]).lower();
   final ops = f.blocks.expand((b) => b.definitions).map((d) => d.$2);
   expect(ops.whereType<EqualI64>(), isEmpty);
   expect(
@@ -198,33 +184,30 @@ void _negated() {
 
 /// Adds to a number as an integer or as a double in each trip.
 void _carried() {
-  final ops = MirFunction(
-    (library: 'test', name: 'total'),
-    [
-      BasicBlock(
-        BlockId(0),
-        [_v(0), _v(1), _v(2)],
-        [],
-        Jump(Edge(BlockId(1), [_v(0), _v(1)])),
-      ),
-      BasicBlock(
-        BlockId(1),
-        [_v(3), _v(4)],
-        [],
-        Branch(_v(3), Edge(BlockId(2)), Edge(BlockId(5))),
-      ),
-      BasicBlock(BlockId(2), [], [
-        (_v(5), StaticCall((library: 'test', name: 'next'), [_v(3)])),
-      ], Branch(_v(2), Edge(BlockId(3)), Edge(BlockId(4)))),
-      BasicBlock(BlockId(3), [], [
-        (_v(6), IntAdd(_v(4), _v(5))),
-      ], Jump(Edge(BlockId(1), [_v(5), _v(6)]))),
-      BasicBlock(BlockId(4), [], [
-        (_v(7), DoubleArithmetic(.add, _v(4), _v(5))),
-      ], Jump(Edge(BlockId(1), [_v(5), _v(7)]))),
-      BasicBlock(BlockId(5), [], [], Return(_v(4))),
-    ],
-  ).lower().operations;
+  final ops = MirFunction(Declaration(library: 'test', name: 'total'), [
+    BasicBlock(
+      BlockId(0),
+      [_v(0), _v(1), _v(2)],
+      [],
+      Jump(Edge(BlockId(1), [_v(0), _v(1)])),
+    ),
+    BasicBlock(
+      BlockId(1),
+      [_v(3), _v(4)],
+      [],
+      Branch(_v(3), Edge(BlockId(2)), Edge(BlockId(5))),
+    ),
+    BasicBlock(BlockId(2), [], [
+      (_v(5), StaticCall(Declaration(library: 'test', name: 'next'), [_v(3)])),
+    ], Branch(_v(2), Edge(BlockId(3)), Edge(BlockId(4)))),
+    BasicBlock(BlockId(3), [], [
+      (_v(6), IntAdd(_v(4), _v(5))),
+    ], Jump(Edge(BlockId(1), [_v(5), _v(6)]))),
+    BasicBlock(BlockId(4), [], [
+      (_v(7), DoubleArithmetic(.add, _v(4), _v(5))),
+    ], Jump(Edge(BlockId(1), [_v(5), _v(7)]))),
+    BasicBlock(BlockId(5), [], [], Return(_v(4))),
+  ]).lower().operations;
   expect((ops[_v(6)] as AddI64).left, _v(4));
   expect((ops[_v(7)] as BinaryF64).left, isNot(_v(4)));
 }
@@ -238,19 +221,17 @@ void _paths() {
 }
 
 /// What a choice between [first] and a sum of doubles lowers to.
-Iterable<WordOp> _sums(MirOp first) => MirFunction(
-  (library: 'test', name: 'sum'),
-  [
-    BasicBlock(
-      BlockId(0),
-      [_v(0), _v(1), _v(2)],
-      [],
-      Branch(_v(2), Edge(BlockId(1)), Edge(BlockId(2))),
-    ),
-    BasicBlock(BlockId(1), [], [(_v(3), first)], Jump(_to(3, _v(3)))),
-    BasicBlock(BlockId(2), [], [
-      (_v(4), DoubleArithmetic(.add, _v(0), _v(1))),
-    ], Jump(_to(3, _v(4)))),
-    BasicBlock(BlockId(3), [_v(5)], [], Return(_v(5))),
-  ],
-).lower().blocks.expand((b) => b.definitions).map((d) => d.$2);
+Iterable<WordOp> _sums(MirOp first) =>
+    MirFunction(Declaration(library: 'test', name: 'sum'), [
+      BasicBlock(
+        BlockId(0),
+        [_v(0), _v(1), _v(2)],
+        [],
+        Branch(_v(2), Edge(BlockId(1)), Edge(BlockId(2))),
+      ),
+      BasicBlock(BlockId(1), [], [(_v(3), first)], Jump(_to(3, _v(3)))),
+      BasicBlock(BlockId(2), [], [
+        (_v(4), DoubleArithmetic(.add, _v(0), _v(1))),
+      ], Jump(_to(3, _v(4)))),
+      BasicBlock(BlockId(3), [_v(5)], [], Return(_v(5))),
+    ]).lower().blocks.expand((b) => b.definitions).map((d) => d.$2);

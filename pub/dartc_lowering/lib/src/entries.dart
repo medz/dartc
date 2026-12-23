@@ -12,8 +12,8 @@ typedef CEntry = ({
   ForeignPrototype? prototype,
 });
 
-const exportLock = (library: 'libc', name: 'pthread_mutex_lock');
-const exportUnlock = (library: 'libc', name: 'pthread_mutex_unlock');
+const exportLock = Declaration(library: 'libc', name: 'pthread_mutex_lock');
+const exportUnlock = Declaration(library: 'libc', name: 'pthread_mutex_unlock');
 
 typedef _Entered = ({
   String? mutex,

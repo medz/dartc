@@ -42,7 +42,7 @@ bool _observesStorage(MirFunction body) => body.blocks.any(
 /// Whether calls can nest without a limit given by the code. An indirect or
 /// foreign call can enter every function whose address is taken.
 bool _nestsWithoutLimit(Map<Declaration, MirFunction> bodies) {
-  const unknown = (library: '', name: '');
+  const unknown = Declaration(library: '', name: '');
   final entered = <Declaration>{}, indirect = <Declaration>{};
   for (final body in bodies.values) {
     for (final block in body.blocks) {

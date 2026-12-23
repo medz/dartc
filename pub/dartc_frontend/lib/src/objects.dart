@@ -238,7 +238,7 @@ extension on _Builder {
         for (final c in own.classes) (c.tag, own),
     ]..sort((a, b) => a.$1.compareTo(b.$1)),
     message.types,
-    (types) => (
+    (types) => Declaration(
       library: 'dartc:members',
       name: '${_messageKey(_with(message, types), args)}${_afterKey(after)}',
     ),

@@ -22,7 +22,7 @@ extension on _Builder {
   _Typed _deferredImport(PrefixElement prefix) {
     final cls = objects.own(_importClass, const []);
     final feature = sources.features?.of(prefix);
-    final id = sources._imports[prefix] ??= (
+    final id = sources._imports[prefix] ??= Declaration(
       library: 'dartc:imports',
       name: '${sources._imports.length}',
     );

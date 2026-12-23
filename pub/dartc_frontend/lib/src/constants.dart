@@ -285,7 +285,7 @@ const _ofSuperclass = '(super)';
 
 /// The function that gives the constant with this [number] among those made.
 Declaration _madeName(int number) =>
-    (library: 'dartc:constants', name: '$number');
+    Declaration(library: 'dartc:constants', name: '$number');
 
 /// The variable that has what `_kept` gives.
 BindingWord _keptWord(Declaration id) => (getter: id, lane: 0, traced: true);

@@ -24,37 +24,34 @@ void main() {
     'a loop value takes the saved register its exit keeps across a call',
     () {
       const v = ValueId.new, b = BlockId.new;
-      const read = (library: 'example', name: 'read');
+      const read = Declaration(library: 'example', name: 'read');
       final plan = RegisterAllocation(
-        LirFunction(
-          (library: 'example', name: 'run'),
-          [
-            // The address lives across a call, so a preserved register is
-            // saved. The loop starts from a constant, which has no register.
-            BasicBlock(
-              b(0),
-              [v(0)],
-              [
-                (v(1), CallDirect(read, [])),
-                (v(8), StoreWord(v(0), v(1), .word)),
-                (v(2), ConstI64(0)),
-              ],
-              Jump(Edge(b(1), [v(2)])),
-            ),
-            BasicBlock(b(1), [v(3)], [], Branch(v(3), Edge(b(2)), Edge(b(3)))),
-            BasicBlock(b(2), [], [
-              (v(4), AddI64(v(3), v(3))),
-            ], Jump(Edge(b(1), [v(4)]))),
-            BasicBlock(b(3), [], [], Jump(Edge(b(4), [v(3)]))),
-            // What the loop leaves with lives across another call.
-            BasicBlock(
-              b(4),
-              [v(5)],
-              [(v(6), CallDirect(read, [])), (v(7), AddI64(v(5), v(6)))],
-              Return(v(7)),
-            ),
-          ],
-        ),
+        LirFunction(Declaration(library: 'example', name: 'run'), [
+          // The address lives across a call, so a preserved register is
+          // saved. The loop starts from a constant, which has no register.
+          BasicBlock(
+            b(0),
+            [v(0)],
+            [
+              (v(1), CallDirect(read, [])),
+              (v(8), StoreWord(v(0), v(1), .word)),
+              (v(2), ConstI64(0)),
+            ],
+            Jump(Edge(b(1), [v(2)])),
+          ),
+          BasicBlock(b(1), [v(3)], [], Branch(v(3), Edge(b(2)), Edge(b(3)))),
+          BasicBlock(b(2), [], [
+            (v(4), AddI64(v(3), v(3))),
+          ], Jump(Edge(b(1), [v(4)]))),
+          BasicBlock(b(3), [], [], Jump(Edge(b(4), [v(3)]))),
+          // What the loop leaves with lives across another call.
+          BasicBlock(
+            b(4),
+            [v(5)],
+            [(v(6), CallDirect(read, [])), (v(7), AddI64(v(5), v(6)))],
+            Return(v(7)),
+          ),
+        ]),
         _bank,
       );
       expect(plan.locations[v(3)], plan.locations[v(5)]);
@@ -73,22 +70,19 @@ void main() {
 /// The parameter arrives where the call takes the product.
 void _exchange() {
   const v = ValueId.new;
-  const next = (library: 'example', name: 'next');
+  const next = Declaration(library: 'example', name: 'next');
   final plan = RegisterAllocation(
-    LirFunction(
-      (library: 'example', name: 'run'),
-      [
-        BasicBlock(
-          const BlockId(0),
-          [v(0)],
-          [
-            (v(1), MulI64(v(0), v(0))),
-            (v(2), CallDirect(next, [v(1), v(0)])),
-          ],
-          Return(v(2)),
-        ),
-      ],
-    ),
+    LirFunction(Declaration(library: 'example', name: 'run'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0)],
+        [
+          (v(1), MulI64(v(0), v(0))),
+          (v(2), CallDirect(next, [v(1), v(0)])),
+        ],
+        Return(v(2)),
+      ),
+    ]),
     _bank,
   );
   final moves = [
@@ -100,23 +94,19 @@ void _exchange() {
 
 void _suspended() {
   const v = ValueId.new;
-  const suspend = (library: 'example', name: 'suspend');
+  const suspend = Declaration(library: 'example', name: 'suspend');
   final plan = RegisterAllocation(
-    LirFunction(
-      (library: 'example', name: 'outer'),
-      [
-        BasicBlock(
-          const BlockId(0),
-          [v(0)],
-          [
-            (v(1), CallDirect(suspend, [], collects: true)),
-            (v(2), CallAddress(v(1), [])),
-          ],
-          Return(v(0)),
-        ),
-      ],
-      signature: const CallSignature(references: {0}, returnsReference: true),
-    ),
+    LirFunction(Declaration(library: 'example', name: 'outer'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0)],
+        [
+          (v(1), CallDirect(suspend, [], collects: true)),
+          (v(2), CallAddress(v(1), [])),
+        ],
+        Return(v(0)),
+      ),
+    ], signature: const CallSignature(references: {0}, returnsReference: true)),
     _bank,
     frameRoots: true,
   );
@@ -126,34 +116,29 @@ void _suspended() {
 
 void _loopJoin() {
   const v = ValueId.new, b = BlockId.new;
-  const notify = (library: 'example', name: 'notify');
-  final f = LirFunction(
-    (library: 'test', name: 'sum'),
-    [
-      BasicBlock(b(0), [v(0)], [(v(1), ConstI64(0))], Jump(Edge(b(1), [v(1)]))),
-      BasicBlock(
-        b(1),
-        [v(2)],
-        [(v(3), LoadWord(v(0), .word))],
-        Branch(v(3), Edge(b(3)), Edge(b(2))),
-      ),
-      BasicBlock(b(2), [], [
-        (v(4), CallDirect(notify, [])),
-      ], Jump(Edge(b(4), [v(2)]))),
-      BasicBlock(b(3), [], [
-        (v(5), AddI64(v(2), v(3))),
-      ], Jump(Edge(b(4), [v(5)]))),
-      BasicBlock(
-        b(4),
-        [v(6)],
-        [(v(7), LoadWord(v(0), .word, 8))],
-        Branch(v(7), Edge(b(1), [v(6)]), Edge(b(5))),
-      ),
-      BasicBlock(b(5), [], [
-        (v(8), StoreWord(v(0), v(6), .word)),
-      ], Return(v(7))),
-    ],
-  );
+  const notify = Declaration(library: 'example', name: 'notify');
+  final f = LirFunction(Declaration(library: 'test', name: 'sum'), [
+    BasicBlock(b(0), [v(0)], [(v(1), ConstI64(0))], Jump(Edge(b(1), [v(1)]))),
+    BasicBlock(
+      b(1),
+      [v(2)],
+      [(v(3), LoadWord(v(0), .word))],
+      Branch(v(3), Edge(b(3)), Edge(b(2))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(4), CallDirect(notify, [])),
+    ], Jump(Edge(b(4), [v(2)]))),
+    BasicBlock(b(3), [], [
+      (v(5), AddI64(v(2), v(3))),
+    ], Jump(Edge(b(4), [v(5)]))),
+    BasicBlock(
+      b(4),
+      [v(6)],
+      [(v(7), LoadWord(v(0), .word, 8))],
+      Branch(v(7), Edge(b(1), [v(6)]), Edge(b(5))),
+    ),
+    BasicBlock(b(5), [], [(v(8), StoreWord(v(0), v(6), .word))], Return(v(7))),
+  ]);
   final locations = RegisterAllocation(f, _bank).locations;
   expect(locations[v(2)]!.isRegister, isTrue);
   expect(locations[v(5)], locations[v(2)]);
@@ -162,64 +147,58 @@ void _loopJoin() {
 
 void _selectedLoad() {
   const b = BlockId.new, v = ValueId.new;
-  final fn = LirFunction(
-    (library: 'example', name: 'load'),
-    [
-      BasicBlock(
-        b(0),
-        [v(0), v(1), v(2)],
-        [(v(3), ConstI64(0))],
-        Jump(Edge(b(1), [v(3)])),
-      ),
-      BasicBlock(
-        b(1),
-        [v(4)],
-        [(v(5), SignedLessI64(v(4), v(1)))],
-        Branch(v(5), Edge(b(2)), Edge(b(6))),
-      ),
-      BasicBlock(b(2), [], [], Branch(v(2), Edge(b(3)), Edge(b(4)))),
-      BasicBlock(b(3), [], [
-        (v(6), LoadWord(v(0), .half)),
-      ], Jump(Edge(b(5), [v(6)]))),
-      BasicBlock(b(4), [], [
-        (v(7), LoadWord(v(0), .byte)),
-      ], Jump(Edge(b(5), [v(7)]))),
-      BasicBlock(
-        b(5),
-        [v(8)],
-        [(v(9), AddI64(v(4), v(8)))],
-        Jump(Edge(b(1), [v(9)])),
-      ),
-      BasicBlock(b(6), [], [], Return(v(4))),
-    ],
-  );
+  final fn = LirFunction(Declaration(library: 'example', name: 'load'), [
+    BasicBlock(
+      b(0),
+      [v(0), v(1), v(2)],
+      [(v(3), ConstI64(0))],
+      Jump(Edge(b(1), [v(3)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(4)],
+      [(v(5), SignedLessI64(v(4), v(1)))],
+      Branch(v(5), Edge(b(2)), Edge(b(6))),
+    ),
+    BasicBlock(b(2), [], [], Branch(v(2), Edge(b(3)), Edge(b(4)))),
+    BasicBlock(b(3), [], [
+      (v(6), LoadWord(v(0), .half)),
+    ], Jump(Edge(b(5), [v(6)]))),
+    BasicBlock(b(4), [], [
+      (v(7), LoadWord(v(0), .byte)),
+    ], Jump(Edge(b(5), [v(7)]))),
+    BasicBlock(
+      b(5),
+      [v(8)],
+      [(v(9), AddI64(v(4), v(8)))],
+      Jump(Edge(b(1), [v(9)])),
+    ),
+    BasicBlock(b(6), [], [], Return(v(4))),
+  ]);
   final blocks = RegisterAllocation(fn, _bank).layout();
   expect(blocks.map((block) => block.id.index), [0, 4, 5, 1, 2, 3, 6]);
 }
 
 void _nativeLoop() {
   const v = ValueId.new, b = BlockId.new;
-  final f = LirFunction(
-    (library: 'test', name: 'repeat'),
-    [
-      BasicBlock(
-        b(0),
-        [v(0), v(1)],
-        [(v(2), ConstI64(0)), (v(3), ConstI64(1))],
-        Jump(Edge(b(1), [v(1)])),
-      ),
-      BasicBlock(
-        b(1),
-        [v(4)],
-        [(v(5), SubI64(v(4), v(3))), (v(6), EqualI64(v(5), v(2)))],
-        Branch(v(6), Edge(b(3)), Edge(b(2))),
-      ),
-      BasicBlock(b(2), [], [
-        (v(7), CallAddress(v(0), [v(5)])),
-      ], Jump(Edge(b(1), [v(5)]))),
-      BasicBlock(b(3), [], [], Return(v(5))),
-    ],
-  );
+  final f = LirFunction(Declaration(library: 'test', name: 'repeat'), [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [(v(2), ConstI64(0)), (v(3), ConstI64(1))],
+      Jump(Edge(b(1), [v(1)])),
+    ),
+    BasicBlock(
+      b(1),
+      [v(4)],
+      [(v(5), SubI64(v(4), v(3))), (v(6), EqualI64(v(5), v(2)))],
+      Branch(v(6), Edge(b(3)), Edge(b(2))),
+    ),
+    BasicBlock(b(2), [], [
+      (v(7), CallAddress(v(0), [v(5)])),
+    ], Jump(Edge(b(1), [v(5)]))),
+    BasicBlock(b(3), [], [], Return(v(5))),
+  ]);
   final order = RegisterAllocation(f, _bank).layout();
   expect(order.map((block) => block.id), [b(0), b(2), b(1), b(3)]);
 }
@@ -228,21 +207,18 @@ void _nativeLoop() {
 /// when the test moves behind the block that jumps back to it.
 void _innerTest() {
   const v = ValueId.new, b = BlockId.new;
-  final f = LirFunction(
-    (library: 'test', name: 'rounds'),
-    [
-      BasicBlock(b(0), [v(0)], const [], Jump(Edge(b(1), [v(0)]))),
-      BasicBlock(b(1), [v(1)], [(v(2), ConstI64(1))], Jump(Edge(b(2), [v(0)]))),
-      BasicBlock(b(2), [v(3)], [], Branch(v(3), Edge(b(4)), Edge(b(3)))),
-      BasicBlock(b(3), [], [
-        (v(5), SubI64(v(1), v(2))),
-      ], Branch(v(5), Edge(b(1), [v(5)]), Edge(b(5)))),
-      BasicBlock(b(4), [], [
-        (v(4), SubI64(v(3), v(2))),
-      ], Jump(Edge(b(2), [v(4)]))),
-      BasicBlock(b(5), [], [], Return(v(0))),
-    ],
-  );
+  final f = LirFunction(Declaration(library: 'test', name: 'rounds'), [
+    BasicBlock(b(0), [v(0)], const [], Jump(Edge(b(1), [v(0)]))),
+    BasicBlock(b(1), [v(1)], [(v(2), ConstI64(1))], Jump(Edge(b(2), [v(0)]))),
+    BasicBlock(b(2), [v(3)], [], Branch(v(3), Edge(b(4)), Edge(b(3)))),
+    BasicBlock(b(3), [], [
+      (v(5), SubI64(v(1), v(2))),
+    ], Branch(v(5), Edge(b(1), [v(5)]), Edge(b(5)))),
+    BasicBlock(b(4), [], [
+      (v(4), SubI64(v(3), v(2))),
+    ], Jump(Edge(b(2), [v(4)]))),
+    BasicBlock(b(5), [], [], Return(v(0))),
+  ]);
   final order = RegisterAllocation(f, _bank).layout();
   expect(order.map((block) => block.id.index), [0, 1, 4, 2, 3, 5]);
 }
@@ -250,26 +226,18 @@ void _innerTest() {
 /// The inner loop leaves for the test of the outer one.
 void _bothTests() {
   const v = ValueId.new, b = BlockId.new;
-  final f = LirFunction(
-    (library: 'test', name: 'nested'),
-    [
-      BasicBlock(b(0), [v(0)], [(v(1), ConstI64(1))], Jump(Edge(b(1), [v(0)]))),
-      BasicBlock(b(1), [v(2)], [], Branch(v(2), Edge(b(2)), Edge(b(5)))),
-      BasicBlock(b(2), [], [
-        (v(3), SubI64(v(2), v(1))),
-      ], Jump(Edge(b(3), [v(0)]))),
-      BasicBlock(
-        b(3),
-        [v(4)],
-        [],
-        Branch(v(4), Edge(b(4)), Edge(b(1), [v(3)])),
-      ),
-      BasicBlock(b(4), [], [
-        (v(5), SubI64(v(4), v(1))),
-      ], Jump(Edge(b(3), [v(5)]))),
-      BasicBlock(b(5), [], [], Return(v(0))),
-    ],
-  );
+  final f = LirFunction(Declaration(library: 'test', name: 'nested'), [
+    BasicBlock(b(0), [v(0)], [(v(1), ConstI64(1))], Jump(Edge(b(1), [v(0)]))),
+    BasicBlock(b(1), [v(2)], [], Branch(v(2), Edge(b(2)), Edge(b(5)))),
+    BasicBlock(b(2), [], [
+      (v(3), SubI64(v(2), v(1))),
+    ], Jump(Edge(b(3), [v(0)]))),
+    BasicBlock(b(3), [v(4)], [], Branch(v(4), Edge(b(4)), Edge(b(1), [v(3)]))),
+    BasicBlock(b(4), [], [
+      (v(5), SubI64(v(4), v(1))),
+    ], Jump(Edge(b(3), [v(5)]))),
+    BasicBlock(b(5), [], [], Return(v(0))),
+  ]);
   final order = RegisterAllocation(f, _bank).layout();
   final ids = [
     for (final block in order)
@@ -281,28 +249,25 @@ void _bothTests() {
 /// Two ways into a block give it the same constant and one another.
 void _sharedMoves() {
   const v = ValueId.new, b = BlockId.new;
-  final f = LirFunction(
-    (library: 'test', name: 'shared'),
-    [
-      BasicBlock(
-        b(0),
-        [v(0), v(1)],
-        [(v(2), ConstI64(7)), (v(3), ConstI64(9))],
-        Branch(v(0), Edge(b(1)), Edge(b(2))),
-      ),
-      BasicBlock(b(1), [], [
-        (v(4), StoreWord(v(1), v(0), .word)),
-      ], Jump(Edge(b(5), [v(2)]))),
-      BasicBlock(b(2), [], [], Branch(v(1), Edge(b(3)), Edge(b(4)))),
-      BasicBlock(b(3), [], [
-        (v(5), StoreWord(v(1), v(1), .word)),
-      ], Jump(Edge(b(5), [v(3)]))),
-      BasicBlock(b(4), [], [
-        (v(6), StoreWord(v(1), v(0), .byte)),
-      ], Jump(Edge(b(5), [v(2)]))),
-      BasicBlock(b(5), [v(7)], [], Return(v(7))),
-    ],
-  );
+  final f = LirFunction(Declaration(library: 'test', name: 'shared'), [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [(v(2), ConstI64(7)), (v(3), ConstI64(9))],
+      Branch(v(0), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [
+      (v(4), StoreWord(v(1), v(0), .word)),
+    ], Jump(Edge(b(5), [v(2)]))),
+    BasicBlock(b(2), [], [], Branch(v(1), Edge(b(3)), Edge(b(4)))),
+    BasicBlock(b(3), [], [
+      (v(5), StoreWord(v(1), v(1), .word)),
+    ], Jump(Edge(b(5), [v(3)]))),
+    BasicBlock(b(4), [], [
+      (v(6), StoreWord(v(1), v(0), .byte)),
+    ], Jump(Edge(b(5), [v(2)]))),
+    BasicBlock(b(5), [v(7)], [], Return(v(7))),
+  ]);
   final order = RegisterAllocation(f, _bank).layout();
   final at = order.indexWhere((block) => block.id == b(5));
   final moves = order[at - 1];
@@ -317,19 +282,16 @@ void _sharedMoves() {
 /// The next link differs from the last one, which the exit still needs.
 void _walkToLast() {
   const v = ValueId.new, b = BlockId.new;
-  final f = LirFunction(
-    (library: 'test', name: 'last'),
-    [
-      BasicBlock(b(0), [v(0)], const [], Jump(Edge(b(1), [v(0)]))),
-      BasicBlock(
-        b(1),
-        [v(1)],
-        [(v(2), LoadWord(v(1), .word))],
-        Branch(v(2), Edge(b(1), [v(2)]), Edge(b(2))),
-      ),
-      BasicBlock(b(2), [], [], Return(v(1))),
-    ],
-  );
+  final f = LirFunction(Declaration(library: 'test', name: 'last'), [
+    BasicBlock(b(0), [v(0)], const [], Jump(Edge(b(1), [v(0)]))),
+    BasicBlock(
+      b(1),
+      [v(1)],
+      [(v(2), LoadWord(v(1), .word))],
+      Branch(v(2), Edge(b(1), [v(2)]), Edge(b(2))),
+    ),
+    BasicBlock(b(2), [], [], Return(v(1))),
+  ]);
   final [entry, step, header, exit] = RegisterAllocation(f, _bank).layout();
   expect([entry.id, header.id, exit.id], [b(0), b(1), b(2)]);
   expect((step.end as Jump).edge.block, b(1));
@@ -344,27 +306,24 @@ void _passedOn() {
   final words = [for (var i = 0; i < count; i++) v(100 + i)];
   final sums = [for (var i = 0; i < count; i++) v(200 + i)];
   final plan = RegisterAllocation(
-    LirFunction(
-      (library: 'example', name: 'run'),
-      [
-        BasicBlock(
-          b(0),
-          [v(0)],
-          [for (var i = 0; i < count; i++) (v(i + 1), LoadWord(v(0), .word))],
-          Jump(Edge(b(1), [v(0), for (var i = 0; i < count; i++) v(i + 1)])),
-        ),
-        BasicBlock(
-          b(1),
-          [v(50), ...words],
-          [
-            for (var i = 0; i < count; i++)
-              (sums[i], AddI64(i == 0 ? v(50) : sums[i - 1], words[i])),
-          ],
-          Branch(sums.last, Edge(b(1), [sums.last, ...words]), Edge(b(2))),
-        ),
-        BasicBlock(b(2), [], [], Return(sums.last)),
-      ],
-    ),
+    LirFunction(Declaration(library: 'example', name: 'run'), [
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [for (var i = 0; i < count; i++) (v(i + 1), LoadWord(v(0), .word))],
+        Jump(Edge(b(1), [v(0), for (var i = 0; i < count; i++) v(i + 1)])),
+      ),
+      BasicBlock(
+        b(1),
+        [v(50), ...words],
+        [
+          for (var i = 0; i < count; i++)
+            (sums[i], AddI64(i == 0 ? v(50) : sums[i - 1], words[i])),
+        ],
+        Branch(sums.last, Edge(b(1), [sums.last, ...words]), Edge(b(2))),
+      ),
+      BasicBlock(b(2), [], [], Return(sums.last)),
+    ]),
     _bank,
   );
   bool isRegister(ValueId v) => plan.locations[v]!.isRegister;
@@ -374,32 +333,29 @@ void _passedOn() {
 
 void _preferNextRead() {
   const v = ValueId.new, b = BlockId.new;
-  const read = (library: 'example', name: 'read');
+  const read = Declaration(library: 'example', name: 'read');
   final plan = RegisterAllocation(
-    LirFunction(
-      (library: 'example', name: 'run'),
-      [
-        // Four words live across calls, three preserved registers. The
-        // word read once at the end gives its register to the one read
-        // twice after the next call.
-        BasicBlock(
-          b(0),
-          [v(0)],
-          [
-            (v(1), LoadWord(v(0), .word)),
-            (v(2), CallDirect(read, [])),
-            (v(3), CallDirect(read, [])),
-            (v(4), CallDirect(read, [])),
-            (v(5), CallDirect(read, [])),
-            (v(6), AddI64(v(2), v(3))),
-            (v(7), AddI64(v(6), v(4))),
-            (v(8), AddI64(v(7), v(4))),
-            (v(9), StoreWord(v(1), v(8), .word)),
-          ],
-          Return(v(5)),
-        ),
-      ],
-    ),
+    LirFunction(Declaration(library: 'example', name: 'run'), [
+      // Four words live across calls, three preserved registers. The
+      // word read once at the end gives its register to the one read
+      // twice after the next call.
+      BasicBlock(
+        b(0),
+        [v(0)],
+        [
+          (v(1), LoadWord(v(0), .word)),
+          (v(2), CallDirect(read, [])),
+          (v(3), CallDirect(read, [])),
+          (v(4), CallDirect(read, [])),
+          (v(5), CallDirect(read, [])),
+          (v(6), AddI64(v(2), v(3))),
+          (v(7), AddI64(v(6), v(4))),
+          (v(8), AddI64(v(7), v(4))),
+          (v(9), StoreWord(v(1), v(8), .word)),
+        ],
+        Return(v(5)),
+      ),
+    ]),
     _bank,
   );
   expect(plan.locations[v(1)]!.isRegister, isFalse);
@@ -422,27 +378,24 @@ final _bank = RegisterFile(
 
 void _disjoint() {
   const v = ValueId.new, b = BlockId.new;
-  const read = (library: 'example', name: 'read');
+  const read = Declaration(library: 'example', name: 'read');
   RegisterAllocation allocate(bool through) => RegisterAllocation(
-    LirFunction(
-      (library: 'example', name: 'run'),
-      [
-        BasicBlock(
-          b(0),
-          [v(0), v(1), v(2)],
-          [(v(3), CallDirect(read, []))],
-          Branch(v(3), Edge(b(1)), Edge(b(3))),
-        ),
-        BasicBlock(b(1), [], [(v(4), CallDirect(read, []))], Jump(Edge(b(2)))),
-        BasicBlock(b(2), [], [
-          (v(5), CallDirect(read, [])),
-          (v(6), AddI64(v(1), v(2))),
-          (v(7), AddI64(v(4), v(6))),
-          if (through) (v(8), AddI64(v(7), v(0))),
-        ], Return(through ? v(8) : v(7))),
-        BasicBlock(b(3), [], [], Return(v(0))),
-      ],
-    ),
+    LirFunction(Declaration(library: 'example', name: 'run'), [
+      BasicBlock(
+        b(0),
+        [v(0), v(1), v(2)],
+        [(v(3), CallDirect(read, []))],
+        Branch(v(3), Edge(b(1)), Edge(b(3))),
+      ),
+      BasicBlock(b(1), [], [(v(4), CallDirect(read, []))], Jump(Edge(b(2)))),
+      BasicBlock(b(2), [], [
+        (v(5), CallDirect(read, [])),
+        (v(6), AddI64(v(1), v(2))),
+        (v(7), AddI64(v(4), v(6))),
+        if (through) (v(8), AddI64(v(7), v(0))),
+      ], Return(through ? v(8) : v(7))),
+      BasicBlock(b(3), [], [], Return(v(0))),
+    ]),
     _bank,
   );
 
@@ -462,18 +415,15 @@ void _floatingTests() {
 
 void _joins() {
   const v = ValueId.new, b = BlockId.new;
-  final f = LirFunction(
-    (library: 'test', name: 'join'),
-    [
-      BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0), v(1)]))),
-      BasicBlock(
-        b(1),
-        [v(2), v(3)],
-        [(v(4), BinaryF64(.multiply, v(2), v(3))), (v(5), AndI64(v(4), v(3)))],
-        Return(v(5)),
-      ),
-    ],
-  );
+  final f = LirFunction(Declaration(library: 'test', name: 'join'), [
+    BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0), v(1)]))),
+    BasicBlock(
+      b(1),
+      [v(2), v(3)],
+      [(v(4), BinaryF64(.multiply, v(2), v(3))), (v(5), AndI64(v(4), v(3)))],
+      Return(v(5)),
+    ),
+  ]);
   final plan = RegisterAllocation(f, _bank);
   expect(plan.doubles, {v(2), v(4)});
 }
@@ -482,31 +432,28 @@ void _nestedSum() {
   const v = ValueId.new, b = BlockId.new;
   // An inner loop takes the sum from the outer one and gives it back.
   RegisterAllocation sum(WordOp use) => RegisterAllocation(
-    LirFunction(
-      (library: 'test', name: 'sum'),
-      [
-        BasicBlock(
-          b(0),
-          [v(0), v(1)],
-          [(v(2), BinaryF64(.multiply, v(1), v(1)))],
-          Jump(Edge(b(1), [v(2)])),
-        ),
-        BasicBlock(b(1), [v(3)], [], Jump(Edge(b(2), [v(3)]))),
-        BasicBlock(
-          b(2),
-          [v(4)],
-          [(v(5), BinaryF64(.add, v(4), v(4)))],
-          Branch(v(0), Edge(b(2), [v(5)]), Edge(b(3), [v(5)])),
-        ),
-        BasicBlock(
-          b(3),
-          [v(6)],
-          [(v(7), use)],
-          Branch(v(0), Edge(b(1), [v(6)]), Edge(b(4))),
-        ),
-        BasicBlock(b(4), [], [], Return(v(7))),
-      ],
-    ),
+    LirFunction(Declaration(library: 'test', name: 'sum'), [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [(v(2), BinaryF64(.multiply, v(1), v(1)))],
+        Jump(Edge(b(1), [v(2)])),
+      ),
+      BasicBlock(b(1), [v(3)], [], Jump(Edge(b(2), [v(3)]))),
+      BasicBlock(
+        b(2),
+        [v(4)],
+        [(v(5), BinaryF64(.add, v(4), v(4)))],
+        Branch(v(0), Edge(b(2), [v(5)]), Edge(b(3), [v(5)])),
+      ),
+      BasicBlock(
+        b(3),
+        [v(6)],
+        [(v(7), use)],
+        Branch(v(0), Edge(b(1), [v(6)]), Edge(b(4))),
+      ),
+      BasicBlock(b(4), [], [], Return(v(7))),
+    ]),
     _bank,
   );
   expect(
@@ -518,21 +465,17 @@ void _nestedSum() {
 
 void _products() {
   const v = ValueId.new;
-  final body = LirFunction(
-    (library: 'test', name: 'error'),
-    [
-      BasicBlock(
-        const BlockId(0),
-        [v(0), v(1)],
-        [
-          (v(2), BinaryF64(.multiply, v(0), v(1))),
-          (v(3), ProductF64(.residual, v(0), v(1), v(2))),
-        ],
-        Return(v(3)),
-      ),
-    ],
-    signature: const CallSignature(doubles: {0, 1}, returnsDouble: true),
-  );
+  final body = LirFunction(Declaration(library: 'test', name: 'error'), [
+    BasicBlock(
+      const BlockId(0),
+      [v(0), v(1)],
+      [
+        (v(2), BinaryF64(.multiply, v(0), v(1))),
+        (v(3), ProductF64(.residual, v(0), v(1), v(2))),
+      ],
+      Return(v(3)),
+    ),
+  ], signature: const CallSignature(doubles: {0, 1}, returnsDouble: true));
   final split = separateProducts(body);
   expect(usesProducts(split), isFalse);
   expect(split.valueLimit, greaterThan(body.valueLimit));
@@ -541,25 +484,21 @@ void _products() {
 
 void _copies() {
   const v = ValueId.new;
-  final f = LirFunction(
-    (library: 'test', name: 'bank'),
-    [
-      BasicBlock(
-        BlockId(0),
-        [v(0), v(1)],
-        [
-          (v(2), CopyI64(v(0))),
-          (v(3), CopyI64(v(0))),
-          (v(4), CopyI64(v(1))),
-          (v(5), BinaryF64(.multiply, v(2), v(3))),
-          (v(6), BinaryF64(.add, v(4), v(5))),
-          (v(7), XorI64(v(6), v(3))),
-        ],
-        Return(v(7)),
-      ),
-    ],
-    signature: const CallSignature(references: {1}),
-  );
+  final f = LirFunction(Declaration(library: 'test', name: 'bank'), [
+    BasicBlock(
+      BlockId(0),
+      [v(0), v(1)],
+      [
+        (v(2), CopyI64(v(0))),
+        (v(3), CopyI64(v(0))),
+        (v(4), CopyI64(v(1))),
+        (v(5), BinaryF64(.multiply, v(2), v(3))),
+        (v(6), BinaryF64(.add, v(4), v(5))),
+        (v(7), XorI64(v(6), v(3))),
+      ],
+      Return(v(7)),
+    ),
+  ], signature: const CallSignature(references: {1}));
   final plan = RegisterAllocation(f, _bank);
   expect(plan.doubles, unorderedEquals([v(2), v(5), v(6)]));
   expect(plan.references, contains(v(4)));

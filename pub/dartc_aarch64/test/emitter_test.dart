@@ -46,23 +46,20 @@ void main() {
   test('a select uses the zero register and the flags of an adjacent AND', () {
     const v = ValueId.new;
     for (final mask in [63, null]) {
-      final fn = LirFunction(
-        (library: 'test', name: 'pick'),
-        [
-          BasicBlock(
-            const BlockId(0),
-            [v(0), if (mask == null) v(1)],
-            [
-              if (mask != null) (v(1), ConstI64(mask)),
-              (v(2), ConstI64(0)),
-              (v(3), AndI64(v(0), v(1))),
-              (v(4), EqualI64(v(3), v(2))),
-              (v(5), SelectI64(v(4), v(2), v(0))),
-            ],
-            Return(v(5)),
-          ),
-        ],
-      );
+      final fn = LirFunction(Declaration(library: 'test', name: 'pick'), [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), if (mask == null) v(1)],
+          [
+            if (mask != null) (v(1), ConstI64(mask)),
+            (v(2), ConstI64(0)),
+            (v(3), AndI64(v(0), v(1))),
+            (v(4), EqualI64(v(3), v(2))),
+            (v(5), SelectI64(v(4), v(2), v(0))),
+          ],
+          Return(v(5)),
+        ),
+      ]);
       // ANDS X1, X0, #63 or X1, then CSEL X0, XZR, X0, EQ.
       expect(_words(fn), [
         mask == null ? 0xea010001 : 0xf2401401,
@@ -82,34 +79,28 @@ void main() {
 
 void _thread() {
   final id = ValueId(0);
-  final fn = LirFunction(
-    (library: 'test', name: 'thread'),
-    [
-      BasicBlock(const BlockId(0), [], [(id, ThreadPointer())], Return(id)),
-    ],
-  );
+  final fn = LirFunction(Declaration(library: 'test', name: 'thread'), [
+    BasicBlock(const BlockId(0), [], [(id, ThreadPointer())], Return(id)),
+  ]);
   expect(_words(fn), [0xd53bd040, 0xd65f03c0]);
 }
 
 void _toggle() {
   const v = ValueId.new;
   final words = _words(
-    LirFunction(
-      (library: 'test', name: 'toggle'),
-      [
-        BasicBlock(
-          const BlockId(0),
-          [v(0), v(1), v(2)],
-          [
-            (v(3), AddI64(v(0), v(1))),
-            (v(4), LoadWord(v(3), .word)),
-            (v(5), XorI64(v(4), v(2))),
-            (v(6), StoreWord(v(3), v(5), .word)),
-          ],
-          Return(v(0)),
-        ),
-      ],
-    ),
+    LirFunction(Declaration(library: 'test', name: 'toggle'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1), v(2)],
+        [
+          (v(3), AddI64(v(0), v(1))),
+          (v(4), LoadWord(v(3), .word)),
+          (v(5), XorI64(v(4), v(2))),
+          (v(6), StoreWord(v(3), v(5), .word)),
+        ],
+        Return(v(0)),
+      ),
+    ]),
   );
   // LDR X16, [X0, X1] / EOR X16, X16, X2 / STR X16, [X0, X1].
   expect(words.take(3), [0xf8616810, 0xca020210, 0xf8216810]);
@@ -118,14 +109,11 @@ void _toggle() {
 void _exchange() {
   const v = ValueId.new;
   final args = [v(0), v(1), v(2)];
-  final fn = LirFunction(
-    (library: 'test', name: 'exchange'),
-    [
-      BasicBlock(const BlockId(0), args, [
-        (v(3), CallDirect(compareExchange, args)),
-      ], Return(v(3))),
-    ],
-  );
+  final fn = LirFunction(Declaration(library: 'test', name: 'exchange'), [
+    BasicBlock(const BlockId(0), args, [
+      (v(3), CallDirect(compareExchange, args)),
+    ], Return(v(3))),
+  ]);
   // CASAL x1, x2, [x0], MOV x0, x1, RET
   expect(_words(fn, lse: true), [0xc8e1fc02, 0xaa0103e0, 0xd65f03c0]);
   final call = compileFunction(fn, 'caller', (d) => d.name);
@@ -141,17 +129,14 @@ void _exchange() {
     0xd65f03c0,
   ]);
 
-  final release = LirFunction(
-    (library: 'test', name: 'release'),
-    [
-      BasicBlock(
-        const BlockId(0),
-        [v(0)],
-        [(v(1), AcquireWord(v(0))), (v(2), ReleaseWord(v(0), v(1)))],
-        Return(v(0)),
-      ),
-    ],
-  );
+  final release = LirFunction(Declaration(library: 'test', name: 'release'), [
+    BasicBlock(
+      const BlockId(0),
+      [v(0)],
+      [(v(1), AcquireWord(v(0))), (v(2), ReleaseWord(v(0), v(1)))],
+      Return(v(0)),
+    ),
+  ]);
   // LDAR x1, [x0], STLR x1, [x0], RET
   expect(_words(release), [0xc8dffc01, 0xc89ffc01, 0xd65f03c0]);
 }
@@ -159,12 +144,9 @@ void _exchange() {
 void _shifts() {
   const v = ValueId.new;
   List<int> code(List<(ValueId, WordOp)> defs) => _words(
-    LirFunction(
-      (library: 'test', name: 'shift'),
-      [
-        BasicBlock(const BlockId(0), [v(0), v(1)], defs, Return(defs.last.$1)),
-      ],
-    ),
+    LirFunction(Declaration(library: 'test', name: 'shift'), [
+      BasicBlock(const BlockId(0), [v(0), v(1)], defs, Return(defs.last.$1)),
+    ]),
   );
 
   // Bit 63 shifted right by the low six bits of X0.
@@ -205,21 +187,18 @@ void _shifts() {
 void _sum() {
   const v = ValueId.new;
   List<int> code({required bool keep}) => _words(
-    LirFunction(
-      (library: 'test', name: 'sum'),
-      [
-        BasicBlock(
-          const BlockId(0),
-          [v(0), v(1), v(2)],
-          [
-            (v(3), MulI64(v(0), v(1))),
-            (v(4), AddI64(v(2), v(3))),
-            if (keep) (v(5), AddI64(v(4), v(3))),
-          ],
-          Return(v(keep ? 5 : 4)),
-        ),
-      ],
-    ),
+    LirFunction(Declaration(library: 'test', name: 'sum'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1), v(2)],
+        [
+          (v(3), MulI64(v(0), v(1))),
+          (v(4), AddI64(v(2), v(3))),
+          if (keep) (v(5), AddI64(v(4), v(3))),
+        ],
+        Return(v(keep ? 5 : 4)),
+      ),
+    ]),
   );
   expect(code(keep: false), [0x9b010800, 0xd65f03c0]); // MADD X0,X0,X1,X2
   expect(code(keep: true).first, 0x9b017c00); // MUL X0,X0,X1
@@ -228,25 +207,22 @@ void _sum() {
 void _maskedProduct() {
   const v = ValueId.new;
   List<int> code(int mask, {bool alsoWide = false}) => _words(
-    LirFunction(
-      (library: 'test', name: 'mix'),
-      [
-        BasicBlock(
-          const BlockId(0),
-          [v(0)],
-          [
-            (v(1), ConstI64(0x23456789)),
-            (v(2), MulI64(v(0), v(1))),
-            (v(3), ConstI64(0x10203040)),
-            (v(4), AddI64(v(2), v(3))),
-            (v(5), ConstI64(mask)),
-            (v(6), AndI64(v(5), v(4))),
-            if (alsoWide) (v(7), SubI64(v(4), v(6))),
-          ],
-          Return(v(alsoWide ? 7 : 6)),
-        ),
-      ],
-    ),
+    LirFunction(Declaration(library: 'test', name: 'mix'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0)],
+        [
+          (v(1), ConstI64(0x23456789)),
+          (v(2), MulI64(v(0), v(1))),
+          (v(3), ConstI64(0x10203040)),
+          (v(4), AddI64(v(2), v(3))),
+          (v(5), ConstI64(mask)),
+          (v(6), AndI64(v(5), v(4))),
+          if (alsoWide) (v(7), SubI64(v(4), v(6))),
+        ],
+        Return(v(alsoWide ? 7 : 6)),
+      ),
+    ]),
   );
   // Each constant needs two instructions. The sum returns in W0 or
   // X0 depending on whether bit 32 can still reach an observer.
@@ -257,24 +233,21 @@ void _maskedProduct() {
 
 void _sign() {
   const v = ValueId.new, b = BlockId.new;
-  final fn = LirFunction(
-    (library: 'test', name: 'magnitude'),
-    [
-      BasicBlock(
-        b(0),
-        [v(0)],
-        [
-          (v(1), ConstI64(0)),
-          (v(2), SignedLessI64(v(0), v(1))),
-          (v(3), SubI64(v(1), v(0))),
-          (v(4), SelectI64(v(2), v(3), v(0))),
-        ],
-        Branch(v(2), Edge(b(1)), Edge(b(2))),
-      ),
-      BasicBlock(b(1), [], [], Return(v(4))),
-      BasicBlock(b(2), [], [], Return(v(1))),
-    ],
-  );
+  final fn = LirFunction(Declaration(library: 'test', name: 'magnitude'), [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [
+        (v(1), ConstI64(0)),
+        (v(2), SignedLessI64(v(0), v(1))),
+        (v(3), SubI64(v(1), v(0))),
+        (v(4), SelectI64(v(2), v(3), v(0))),
+      ],
+      Branch(v(2), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [], Return(v(4))),
+    BasicBlock(b(2), [], [], Return(v(1))),
+  ]);
   final words = _words(fn);
   // CSNEG with GE as the non-negated condition. The following test
   // branches on bit 63 of the original input, not on the magnitude.
@@ -287,22 +260,19 @@ void _sign() {
 void _increment() {
   const v = ValueId.new;
   int choices(ValueId yes, ValueId no, ValueId result) => _words(
-    LirFunction(
-      (library: 'test', name: 'increment'),
-      [
-        BasicBlock(
-          const BlockId(0),
-          [v(0), v(1), v(2)],
-          [
-            (v(3), ConstI64(1)),
-            (v(4), AddI64(v(0), v(3))),
-            (v(5), SelectI64(v(2), yes, no)),
-            (v(6), AddI64(v(5), result)),
-          ],
-          Return(v(6)),
-        ),
-      ],
-    ),
+    LirFunction(Declaration(library: 'test', name: 'increment'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1), v(2)],
+        [
+          (v(3), ConstI64(1)),
+          (v(4), AddI64(v(0), v(3))),
+          (v(5), SelectI64(v(2), yes, no)),
+          (v(6), AddI64(v(5), result)),
+        ],
+        Return(v(6)),
+      ),
+    ]),
   ).where((w) => w & 0xffe00c00 == 0x9a800400).length;
   expect(choices(v(4), v(1), v(1)), 1);
   expect(choices(v(1), v(4), v(1)), 1);
@@ -313,35 +283,31 @@ void _increment() {
 /// those moves would turn every predicted hit into a taken branch.
 void _walk() {
   const b = BlockId.new, v = ValueId.new;
-  final walk = LirFunction(
-    (library: 'test', name: 'sum'),
-    [
-      BasicBlock(
-        b(0),
-        [v(0)],
-        [(v(1), ConstI64(0))],
-        Jump(Edge(b(1), [v(0), v(1)])),
-      ),
-      BasicBlock(b(2), [], [
-        (v(4), LoadWord(v(2), .word, 8)),
-        (v(5), LoadReference(v(2), 16)),
-        (v(6), AddI64(v(3), v(4))),
-        (v(7), ConstI64(-24)),
-        (v(8), AddI64(v(2), v(7))),
-        (v(9), EqualI64(v(5), v(8))),
-      ], Branch(v(9), Edge(b(1), [v(8), v(6)]), Edge(b(4), [v(5), v(6)]))),
-      BasicBlock(b(1), [v(2), v(3)], [], Branch(v(2), Edge(b(2)), Edge(b(3)))),
-      BasicBlock(b(3), [], [], Return(v(3))),
-      BasicBlock(
-        b(4),
-        [v(10), v(11)],
-        [],
-        Jump(Edge(b(1), [v(10), v(11)])),
-        cold: true,
-      ),
-    ],
-    signature: const CallSignature(references: {0}),
-  );
+  final walk = LirFunction(Declaration(library: 'test', name: 'sum'), [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [(v(1), ConstI64(0))],
+      Jump(Edge(b(1), [v(0), v(1)])),
+    ),
+    BasicBlock(b(2), [], [
+      (v(4), LoadWord(v(2), .word, 8)),
+      (v(5), LoadReference(v(2), 16)),
+      (v(6), AddI64(v(3), v(4))),
+      (v(7), ConstI64(-24)),
+      (v(8), AddI64(v(2), v(7))),
+      (v(9), EqualI64(v(5), v(8))),
+    ], Branch(v(9), Edge(b(1), [v(8), v(6)]), Edge(b(4), [v(5), v(6)]))),
+    BasicBlock(b(1), [v(2), v(3)], [], Branch(v(2), Edge(b(2)), Edge(b(3)))),
+    BasicBlock(b(3), [], [], Return(v(3))),
+    BasicBlock(
+      b(4),
+      [v(10), v(11)],
+      [],
+      Jump(Edge(b(1), [v(10), v(11)])),
+      cold: true,
+    ),
+  ], signature: const CallSignature(references: {0}));
   final words = _words(walk);
   final test = words.indexWhere((w) => w & 0xff000000 == 0xb5000000);
   // B.NE to the cold block, then CBNZ back to the step.
@@ -352,24 +318,21 @@ void _indirect() {
   List<int> call(int address) {
     const v = ValueId.new;
     return _words(
-      LirFunction(
-        (library: 'test', name: 'apply'),
-        [
-          BasicBlock(
-            const BlockId(0),
-            [v(0), v(1)],
-            [
-              (
-                v(2),
-                CallAddress(v(address), [
-                  v(1 - address),
-                ], abi: const CallSignature()),
-              ),
-            ],
-            Return(v(2)),
-          ),
-        ],
-      ),
+      LirFunction(Declaration(library: 'test', name: 'apply'), [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1)],
+          [
+            (
+              v(2),
+              CallAddress(v(address), [
+                v(1 - address),
+              ], abi: const CallSignature()),
+            ),
+          ],
+          Return(v(2)),
+        ),
+      ]),
     );
   }
 
@@ -381,16 +344,13 @@ void _indirect() {
 void _acquire() {
   const v = ValueId.new;
   final words = _words(
-    LirFunction(
-      (library: 'test', name: 'read'),
-      [
-        BasicBlock(const BlockId(0), [], [
-          (v(0), DataAddress('state')),
-          (v(1), LoadAcquire32(v(0))),
-          (v(2), LoadAcquire32(v(0))),
-        ], Return(v(2))),
-      ],
-    ),
+    LirFunction(Declaration(library: 'test', name: 'read'), [
+      BasicBlock(const BlockId(0), [], [
+        (v(0), DataAddress('state')),
+        (v(1), LoadAcquire32(v(0))),
+        (v(2), LoadAcquire32(v(0))),
+      ], Return(v(2))),
+    ]),
   );
   // LDAR Wt, [Xn] has no displacement. Relocate the ADD after ADRP.
   expect(words[1] & 0xffc00000, 0x91000000);
@@ -426,7 +386,7 @@ void _indexed() {
         definitions,
         Return(result),
       );
-      final f = LirFunction((library: 'test', name: 'at'), [block]);
+      final f = LirFunction(Declaration(library: 'test', name: 'at'), [block]);
       expect(_words(f).first, word);
     }
   }
@@ -435,12 +395,9 @@ void _indexed() {
 void _fields() {
   const v = ValueId.new;
   List<int> field(List<(ValueId, WordOp)> ops) => _words(
-    LirFunction(
-      (library: 'test', name: 'field'),
-      [
-        BasicBlock(const BlockId(0), [v(0)], ops, Return(ops.last.$1)),
-      ],
-    ),
+    LirFunction(Declaration(library: 'test', name: 'field'), [
+      BasicBlock(const BlockId(0), [v(0)], ops, Return(ops.last.$1)),
+    ]),
   );
   // UBFX X0, X0, #47, #5.
   expect(
@@ -483,22 +440,19 @@ void _fields() {
 void _operands() {
   const v = ValueId.new;
   List<int> made(WordOp first, WordOp then, {bool keep = false}) => _words(
-    LirFunction(
-      (library: 'test', name: 'operand'),
-      [
-        BasicBlock(
-          const BlockId(0),
-          [v(0), v(1)],
-          [
-            (v(2), ConstI64(3)),
-            (v(3), first),
-            (v(4), then),
-            if (keep) (v(5), OrI64(v(4), v(3))),
-          ],
-          Return(v(keep ? 5 : 4)),
-        ),
-      ],
-    ),
+    LirFunction(Declaration(library: 'test', name: 'operand'), [
+      BasicBlock(
+        const BlockId(0),
+        [v(0), v(1)],
+        [
+          (v(2), ConstI64(3)),
+          (v(3), first),
+          (v(4), then),
+          if (keep) (v(5), OrI64(v(4), v(3))),
+        ],
+        Return(v(keep ? 5 : 4)),
+      ),
+    ]),
   );
   final left = ShiftLeftI64(v(0), v(2));
   final right = ShiftRightI64(v(0), 3, signed: true);
@@ -519,7 +473,7 @@ void _operands() {
 
 void _sums() {
   List<int> instructions(int n, {bool keep = false, bool shift = false}) {
-    const id = (library: 'test', name: 'scale');
+    const id = Declaration(library: 'test', name: 'scale');
     const v = ValueId.new;
     final fn = LirFunction(id, [
       BasicBlock(

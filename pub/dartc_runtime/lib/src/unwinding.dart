@@ -2,7 +2,7 @@ part of '../dartc_runtime.dart';
 
 /// Finds where a thrown value is caught and restores what the frames up to
 /// there have saved.
-const findHandler = (library: 'dartc:runtime', name: 'findHandler');
+const findHandler = Declaration(library: 'dartc:runtime', name: 'findHandler');
 
 /// The value of the last throw, until its handler has read it. Nothing can
 /// allocate in between.

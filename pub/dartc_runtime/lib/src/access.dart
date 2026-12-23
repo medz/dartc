@@ -1,11 +1,11 @@
 part of '../dartc_runtime.dart';
 
-const disposeHeap = (library: 'dartc:runtime', name: 'dispose');
+const disposeHeap = Declaration(library: 'dartc:runtime', name: 'dispose');
 
 /// Unmaps the heap of an isolate, which may come from an earlier one and not be
 /// in use yet.
-const dropHeap = (library: 'dartc:runtime', name: 'dropHeap');
-const _unmap = (library: 'libc', name: 'munmap');
+const dropHeap = Declaration(library: 'dartc:runtime', name: 'dropHeap');
+const _unmap = Declaration(library: 'libc', name: 'munmap');
 
 /// A non-moving address gives stable identity without writing the header,
 /// including for constants in a read-only mapping.
