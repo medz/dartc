@@ -101,7 +101,7 @@ int answer() {
   try {
     SecurityContext().usePrivateKeyBytes([]);
     return 0;
-  } on ArgumentError {
+  } on TlsException {
     return 42;
   }
 }

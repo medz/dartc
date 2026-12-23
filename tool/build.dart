@@ -10,14 +10,16 @@ import 'release.dart' show writeRelease;
 const _nativeAssets = 'pub/dartc/native';
 
 const _usage = '''
-Usage: dartc-build --checkout=<path> [--with=<dartc>] [--release] [output]
+Usage: dartc-build --checkout=<path> [--with=<dartc>]
+       [--release[=<target>]] [output]
 
 Builds dartc with the given dartc, as one program that needs no other files,
-at output (build/dartc). Without one, the official dart on the path runs the
-compiler of the checkout, whose packages must already be resolved.
+at output (build/dartc, or build/dartc.exe on Windows). Without one, the
+official dart on the path runs the compiler of the checkout, whose packages must
+already be resolved.
 
-With --release, it archives the compiler for every target with xz and builds
-its shared library:
+With --release, it archives the compiler for every target that runs it, or for
+the given one, with xz and builds its shared library:
 build/standalone/<target>/dartc,
 build/standalone/dartc-<target>.tar.xz, its .json manifest and $_nativeAssets/<target>/.''';
 
@@ -27,7 +29,15 @@ Future<void> main(List<String> arguments) async {
       if (a.startsWith(option)) a.substring(option.length),
   ];
   final seeds = values('--with='), checkouts = values('--checkout=');
-  final release = arguments.contains('--release');
+  final hosts = Target.values.where((target) => target.makes(null));
+  final releases = [
+    if (arguments.contains('--release')) ...hosts,
+    for (final name in values('--release='))
+      ?hosts
+          .where((host) => host.label == name.replaceAll('-', '_'))
+          .firstOrNull,
+  ];
+  final options = arguments.where((a) => a.startsWith('--release')).length;
   final rest = [
     for (final a in arguments)
       if (!a.startsWith('--')) a,
@@ -37,7 +47,9 @@ Future<void> main(List<String> arguments) async {
       seeds.length > 1 ||
       seeds.firstOrNull == '' ||
       rest.length > 1 ||
-      1 + seeds.length + rest.length + (release ? 1 : 0) != arguments.length) {
+      options > 1 ||
+      options == 1 && releases.isEmpty ||
+      1 + seeds.length + rest.length + options != arguments.length) {
     stderr.writeln(_usage);
     exit(64);
   }
@@ -61,7 +73,7 @@ Future<void> main(List<String> arguments) async {
     );
     exit(64);
   }
-  final output = rest.firstOrNull ?? 'build/dartc';
+  final output = rest.firstOrNull ?? 'build/${_programName(hostTarget)}';
   File(output).parent.createSync(recursive: true);
   final libraries =
       'final _libraries = unpackLibraries('
@@ -69,31 +81,38 @@ Future<void> main(List<String> arguments) async {
   final command = _writeCommandEntry(libraries);
   stdout.writeln('Compiler entry ${command.path}');
   await _compile(seed, [command.path, '-o', output]);
-  if (release) {
-    await _writeReleases(File(output).absolute.path, libraries, command);
+  if (releases.isNotEmpty) {
+    await _writeReleases(
+      releases,
+      File(output).absolute.path,
+      libraries,
+      command,
+    );
   }
 }
 
-/// Builds the compiler and its library with [compiler] for every system that
-/// runs it.
+/// What the compiler is called on [host].
+String _programName(Target? host) =>
+    host?.system == .windows ? 'dartc.exe' : 'dartc';
+
+/// Builds the compiler and its library with [compiler] for each of [targets].
 Future<void> _writeReleases(
+  List<Target> targets,
   String compiler,
   String libraries,
   File command,
 ) async {
   final library = _writeLibraryEntry(libraries);
-  for (final target in Target.values) {
-    if (!target.makes(null)) continue;
-    final label = target.label;
-    final mac = target.system == .macos, windows = target.system == .windows;
+  for (final target in targets) {
+    final label = target.label, mac = target.system == .macos;
     final name = mac
         ? 'libdartc.dylib'
-        : windows
+        : target.system == .windows
         ? 'dartc.dll'
         : 'libdartc.so';
     final assets = '$_nativeAssets/$label';
     final shared = '$assets/$name';
-    final executable = 'build/standalone/$label/dartc${windows ? '.exe' : ''}';
+    final executable = 'build/standalone/$label/${_programName(target)}';
     for (final path in [shared, executable]) {
       File(path).parent.createSync(recursive: true);
     }

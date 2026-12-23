@@ -463,12 +463,12 @@ A relative seed path starts at the directory of the caller, a relative output
 path at the checkout.
 
 Pass `--release` to have the new compiler build the standalone releases and
-shared compiler libraries for every system that runs dartc. The build writes
-the shared libraries to `pub/dartc/native/` and the executables under
-`build/standalone/`. It uses `xz` to write the archives with fixed tar
-metadata. The accompanying JSON records the archive SHA-256 and the build ID
-and SHA-256 of each binary. Pub packaging, testing and publishing remain
-separate from the native build.
+shared compiler libraries for every system that runs dartc, or
+`--release=windows-x64` for one of them. The build writes the shared libraries
+to `pub/dartc/native/` and the executables under `build/standalone/`. It uses
+`xz` to write the archives with fixed tar metadata. The accompanying JSON
+records the archive SHA-256 and the build ID and SHA-256 of each binary. Pub
+packaging, testing and publishing remain separate from the native build.
 
 ```sh
 dart tool/build.dart --checkout="$PWD" --release
