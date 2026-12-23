@@ -114,7 +114,6 @@ void abandonMailbox(int mailbox) {
   store64(mailbox + _firstMessage, known._messages._next);
   store64(mailbox + _firstControl, known._controlled._next);
   known._endWait();
-  leaveWait(known.file);
   closePoller();
   _push(_abandonedPlace, mailbox);
 }

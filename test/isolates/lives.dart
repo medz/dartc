@@ -329,6 +329,51 @@ Future<void> neighbours() async {
   await heard.cancel();
 }
 
+/// Starts a process that lasts a little.
+Future<Process> lasting() =>
+    Process.start(Platform.resolvedExecutable, ['lasts']);
+
+void leavesProcess(bool isExhausted) async {
+  final process = await lasting();
+  unawaited(process.exitCode);
+  // The wait for the process begins before this.
+  Timer(const Duration(milliseconds: 1), () {
+    isExhausted ? deep(1) : Isolate.exit();
+  });
+}
+
+/// What an ended isolate waited for tells none that lives.
+Future<void> strangers() async {
+  for (final isExhausted in [false, true]) {
+    final ends = ReceivePort(), ended = StreamIterator<Object?>(ends);
+    for (var i = 0; i < 4; i++) {
+      await Isolate.spawn(leavesProcess, isExhausted, onExit: ends.sendPort);
+    }
+    for (var i = 0; i < 4; i++) {
+      await ended.moveNext();
+    }
+    await ended.cancel();
+    final port = ReceivePort(), heard = StreamIterator<Object?>(port);
+    final all = <SendPort>[];
+    for (var i = 0; i < 8; i++) {
+      await Isolate.spawn(answers, port.sendPort, onError: port.sendPort);
+      await heard.moveNext();
+      all.add(heard.current as SendPort);
+    }
+    // Its end is after that of the others.
+    await (await lasting()).exitCode;
+    for (final (i, own) in all.indexed) {
+      own.send(i);
+      await heard.moveNext();
+      check(heard.current == '$i', '${heard.current}, not $i');
+    }
+    for (final own in all) {
+      own.send(null);
+    }
+    await heard.cancel();
+  }
+}
+
 /// What an isolate had goes with it, also what it said last.
 Future<void> memory() async {
   const count = 2000;
@@ -380,7 +425,8 @@ Future<void> files() async {
   check(more < 25, 'files stay open: $more');
 }
 
-Future<void> main() async {
+Future<void> main(List<String> arguments) async {
+  if (arguments.isNotEmpty) return sleep(const Duration(milliseconds: 300));
   await variables();
   // This one can have the memory of the first.
   await variables();
@@ -392,6 +438,7 @@ Future<void> main() async {
   await remains();
   await successors();
   await neighbours();
+  await strangers();
   await memory();
   await many();
   await files();

@@ -108,12 +108,6 @@ void clearWait(int signal) {
   isWindows ? _clearRecord(signal) : readFile(signal, Bytes(8), 0, 8);
 }
 
-/// Lets [wake] tell no queue of the thread that waited at [reader], since that
-/// ends. Only Windows keeps which one it was.
-void leaveWait(int reader) {
-  if (isWindows) store64(_recordOf(reader) + _recordPort, 0);
-}
-
 /// Closes what [openWait] gave, which is the same descriptor twice on Windows.
 void closeWait(int reader, int signal) {
   closeFile(reader);

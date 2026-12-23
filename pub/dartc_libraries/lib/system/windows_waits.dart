@@ -8,7 +8,8 @@ const _recordMark = 1;
 
 // The words of a record: the event, the completion port that hears of it or
 // zero, the token there, a registered wait, what the record is for, its kind,
-// whether an operation goes on, and that with the memory that it uses.
+// whether an operation goes on, the memory that this uses, the number of the
+// port and the operation.
 const _recordPort = 8;
 const _recordToken = 16;
 const _recordWait = 24;
@@ -16,8 +17,9 @@ const _recordObject = 32;
 const _recordKind = 40;
 const _recordBusy = 48;
 const _recordHeld = 56;
-const _operation = 64;
-const _recordBytes = 96;
+const _recordNumber = 64;
+const _operation = 72;
+const _recordBytes = 104;
 
 /// Set by [wake] alone.
 const _wakeKind = 0;
@@ -78,8 +80,7 @@ int _newEvent() => _createEvent(0, 1, 0, 0);
 void _wakeRecord(int file) {
   final record = _recordOf(file);
   _setEvent(loadInt64(record));
-  final port = loadInt64(record + _recordPort);
-  if (port != 0) _postEvent(port, 0, record, 0);
+  if (loadInt64(record + _recordPort) != 0) _tellPort(record, 0);
 }
 
 void _clearRecord(int file) {
@@ -290,9 +291,7 @@ int _millisecondsOf(int nanoseconds) => nanoseconds < 0
 void _armRecord(int record) {
   _beginWait(record);
   if (loadInt64(record + _recordKind) == _wakeKind) {
-    if (_isReady(record)) {
-      _postEvent(loadInt64(record + _recordPort), 0, record, 0);
-    }
+    if (_isReady(record)) _tellPort(record, 0);
     return;
   }
   const once = 8;
@@ -317,11 +316,30 @@ void _disarmRecord(int record) {
 
 final _tellPortCode = codeForThreads<Void Function(IntPtr, Int32)>(_tellPort);
 
+/// Another thread can call this when the port is closed already and Windows has
+/// given its handle to that of another isolate. Only the number tells.
 void _tellPort(int record, int _) {
-  _postEvent(loadInt64(record + _recordPort), 0, record, 0);
+  _postEvent(
+    loadInt64(record + _recordPort),
+    0,
+    record,
+    loadInt64(record + _recordNumber),
+  );
 }
 
-int _openPort() => _createPort(-1, 0, 0, 1);
+/// The number that no other port of the program ever has.
+var _portNumber = 0;
+
+int get _lastPortNumber => sharedWord() + 64;
+
+int _openPort() {
+  while (true) {
+    final last = loadInt64(_lastPortNumber);
+    if (compareExchange(_lastPortNumber, last, last + 1) != last) continue;
+    _portNumber = last + 1;
+    return _createPort(-1, 0, 0, 1);
+  }
+}
 
 /// Changes what [port] tells of [file]. False if it cannot tell anything.
 bool _changePort(
@@ -345,6 +363,7 @@ bool _changePort(
   if (record == 0) return false;
   _disarmRecord(record);
   store64(record + _recordToken, token);
+  store64(record + _recordNumber, _portNumber);
   store64(record + _recordPort, isWatched ? port : 0);
   if (isWatched) _armRecord(record);
   return true;
@@ -379,11 +398,15 @@ final class _PortEvents(final int _most) {
     return result == 0 ? 0 : count.getUint32(0);
   }
 
-  /// An event may be from before the last change of its record.
+  /// An event may be from before the last change of its record, or for a port
+  /// that had this handle before.
   (int, bool, bool) at(int index) {
     final record = _bytes.getInt64(index * _size);
     if (record.isOdd) {
       return _socketEvent(record, _bytes.getUint32(index * _size + 24));
+    }
+    if (_bytes.getInt64(index * _size + 8) != _portNumber) {
+      return (0, false, false);
     }
     final isReady = loadInt64(record + _recordPort) != 0 && _isReady(record);
     if (isReady) _told.add(record);

@@ -439,7 +439,7 @@ external int trampolines();
 /// The address of what the isolate has for itself, in a program that starts any.
 external int currentIsolate();
 
-/// The address of three words that all isolates share. They start with zeros.
+/// The address of the words that all isolates share. They start with zeros.
 external int sharedWord();
 
 /// In a split program, the places of its modules, what tells which of them each

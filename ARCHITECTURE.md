@@ -137,7 +137,9 @@ that the system sets after the start.
 Windows gives programs its public API alone, whose numbers for the kernel are
 nobody's contract. The [providers](pub/dartc_windows/lib/src/providers.dart)
 name the library of each function. [What waits](pub/dartc_libraries/lib/system/windows_waits.dart)
-reports to one completion port for each isolate. Sockets do so through
+reports to one completion port for each isolate. Another thread can report when
+that is closed and its handle leads to the port of another isolate, so each
+report has a number that no two ports share. Sockets report through
 `ProcessSocketNotifications`, which came with Windows 11 and Windows Server
 2022. A shared library gets an import library beside it, which
 [callers in C](test/library_test.dart) link. The compiler
