@@ -292,6 +292,7 @@ extension on _Builder {
         (f, words) => f._enumName(words.single.as(f.objects.whole(kind))),
       );
     }
+    if (kind.classes.isEmpty) _unreachable();
     return _selectByTag(
       [for (final c in kind.classes) (c.tag, c.element as EnumElement)],
       () => _define(ClassTag(value.word)),
