@@ -25,34 +25,55 @@ void _keepTrace(StackTrace? trace) => _onItsWay = trace;
 StackTrace? _keptTrace() => _onItsWay;
 
 /// The calls that had not returned when it was made, the last one first. C
-/// around them ends it.
+/// around them ends it. Most traces are never read, so it only keeps where the
+/// calls return to.
 final class _CallTrace implements StackTrace {
-  final List<int> _names;
+  final List<int> _addresses;
 
-  _CallTrace(int record) : _names = _around(record);
+  _CallTrace(int record) : _addresses = _around(record);
 
   static List<int> _around(int record) {
-    final names = <int>[];
-    while (true) {
-      final name = _nameBefore(loadInt64(record + 8));
-      if (name == 0) return names;
-      if (name != 1) names.add(name);
+    final addresses = List.filled(_countAround(record), 0);
+    for (var i = 0; i < addresses.length; i++) {
+      addresses[i] = loadInt64(record + 8);
       record = loadInt64(record);
     }
+    return addresses;
+  }
+
+  /// How many frames of the program follow each other from [record] on. The
+  /// first one of a thread that dartc starts names no other.
+  static int _countAround(int record) {
+    final table = functionNames(), last = 8 * loadInt32(table) - 4;
+    final start = namesBase() + loadInt32(table + 4);
+    final length = namesBase() + loadInt32(table + last) - start;
+    var count = 0;
+    while (record != 0) {
+      final address = loadInt64(record + 8), at = address - start;
+      if ((at <= 0 || at > length) && _placeInFeatures(address) < 0) break;
+      count++;
+      record = loadInt64(record);
+    }
+    return count;
+  }
+
+  /// How far into the space for features the call lies that returns to
+  /// [address], or less than 0 if it is not there.
+  static int _placeInFeatures(int address) {
+    final space = featureSpace();
+    if (space == 0) return -1;
+    final place = address - space - 1, table = featureTable();
+    return place < loadInt32(table + 4) << loadInt32(table) ? place : -1;
   }
 
   /// The address of the name of the function whose call returns to [address].
   /// A function can end in a call.
   static int _nameBefore(int address) {
     var table = functionNames(), at = address - namesBase() - 1;
-    if (featureSpace() != 0) {
-      final shift = loadInt32(featureTable());
-      final place = address - featureSpace() - 1;
-      if (place >= 0 && place < loadInt32(featureTable() + 4) << shift) {
-        at = place & (1 << shift) - 1;
-        final module = featureSpace() + place - at;
-        table = module + loadInt32(module + 8);
-      }
+    if (_placeInFeatures(address) case final place when place >= 0) {
+      at = place & (1 << loadInt32(featureTable())) - 1;
+      final module = featureSpace() + place - at;
+      table = module + loadInt32(module + 8);
     }
     var low = 0, high = loadInt32(table);
     while (low < high) {
@@ -68,11 +89,14 @@ final class _CallTrace implements StackTrace {
   }
 
   String toString() {
-    var text = '';
-    for (var i = 0; i < _names.length; i++) {
-      text = '$text#$i ${_read(_names[i])}\n';
+    final text = StringBuffer();
+    var count = 0;
+    for (final address in _addresses) {
+      final name = _nameBefore(address);
+      if (name == 0) break;
+      if (name != 1) text.writeln('#${count++} ${_read(name)}');
     }
-    return text;
+    return text.toString();
   }
 
   static String _read(int name) {
