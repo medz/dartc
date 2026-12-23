@@ -4,13 +4,51 @@ part of '../dartc_optimize.dart';
 ///
 /// [Throw](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L11747-L11790)
 final class Throws(final Map<Declaration, MirFunction> _bodies) {
-  /// The functions that a value can name.
-  late final Set<Declaration> _named = {
-    for (final body in _bodies.values)
-      for (final block in body.blocks)
-        for (final (_, op) in block.definitions)
-          if (op case FunctionOp(:final named)) ...named,
-  };
+  /// The functions of each table, and for null those that a value can name.
+  final _named = <Declaration?, Set<Declaration>>{null: {}};
+
+  /// The table that a call selects its function from.
+  final _tables = Map<MirOp, Declaration>.identity();
+
+  this {
+    for (final MapEntry(key: id, value: body) in _bodies.entries) {
+      if (FunctionTable.of(body) case final table?) {
+        _named[id] = table.targets.toSet();
+      }
+    }
+    _bodies.values
+        .where((b) => !_named.containsKey(b.declaration))
+        .forEach(_readValues);
+  }
+
+  void _readValues(MirFunction body) {
+    final any = _named[null]!, selected = <ValueId, Declaration>{};
+    for (final block in body.blocks) {
+      for (final (id, op) in block.definitions) {
+        if (op is SelectedFunction) {
+          selected[id] = op.table;
+        } else if (op case FunctionOp(:final named)) {
+          any.addAll(named);
+        }
+      }
+    }
+    void pass(ValueId value) {
+      if (selected[value] case final table?) any.addAll(_named[table]!);
+    }
+
+    for (final block in body.blocks) {
+      for (final (_, op) in block.definitions) {
+        if (op case Invoke(:final function, :final arguments)
+            when selected.containsKey(function)) {
+          _tables[op] = selected[function]!;
+          arguments.forEach(pass);
+        } else {
+          op.inputs.forEach(pass);
+        }
+      }
+      block.end.inputs.forEach(pass);
+    }
+  }
 
   /// The bodies that a throw can leave: those that reach [throwObject]
   /// without a handler in between.
@@ -18,7 +56,7 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
 
   Set<Declaration> _leaving() {
     final callers = <Declaration, Set<Declaration>>{};
-    final invokers = <Declaration>{};
+    final invokers = <Declaration?, Set<Declaration>>{};
     for (final MapEntry(key: id, value: body) in _bodies.entries) {
       for (final block in body.blocks) {
         for (final (value, op) in block.definitions) {
@@ -26,7 +64,7 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
           if (op case StaticCall(:final target)) {
             (callers[target] ??= {}).add(id);
           } else if (op is Invoke) {
-            invokers.add(id);
+            (invokers[_tables[op]] ??= {}).add(id);
           }
         }
       }
@@ -39,10 +77,11 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
     while (pending.isNotEmpty) {
       final id = pending.removeLast();
       callers[id]?.forEach(leaves);
-      if (_named.contains(id)) {
-        invokers.forEach(leaves);
-        invokers.clear();
-      }
+      invokers.removeWhere((table, callers) {
+        if (!_named[table]!.contains(id)) return false;
+        callers.forEach(leaves);
+        return true;
+      });
     }
     return found;
   }
@@ -51,7 +90,7 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
   /// frame of C.
   Iterable<Declaration> _entered(MirOp op) => switch (op) {
     StaticCall(:final target) => [target],
-    Invoke() => _named,
+    Invoke() => _named[_tables[op]]!,
     _ => const [],
   };
 
@@ -62,10 +101,9 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
 
   Set<Declaration> _reachedFromHandlers() {
     final found = <Declaration>{}, pending = <Declaration>[];
-    var runsNamed = false;
+    final ran = <Declaration?>{};
     void enter(MirOp op) {
-      if (op is! Invoke || !runsNamed) pending.addAll(_entered(op));
-      runsNamed |= op is Invoke;
+      if (op is! Invoke || ran.add(_tables[op])) pending.addAll(_entered(op));
     }
 
     for (final body in _bodies.values) {
