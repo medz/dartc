@@ -315,9 +315,8 @@ final class LeafInliner(
     for (final block in function.blocks) {
       for (final (id, op) in block.definitions) {
         if (op is! StaticCall || block.catches(id)) continue;
-        final callee = _leaf(op.target);
+        final callee = _guarded(op.target);
         if (callee == null ||
-            !callee.guarded ||
             values + callee.body.valueLimit > maxValues ||
             block.cold ||
             !callee.brief && !repeated.contains(block.id)) {
@@ -328,6 +327,19 @@ final class LeafInliner(
       }
     }
     return calls.isEmpty ? function : _moveBodies(function, calls);
+  }
+
+  /// The body of [target] if it is guarded, with that of the only function
+  /// that it calls if both are.
+  _Leaf? _guarded(Declaration target) {
+    final leaf = _leaf(target);
+    if (leaf == null || leaf.guarded) return leaf;
+    if (leaf.onward case (final call, final next)?) {
+      if (_leaf(next) case final inner? when inner.guarded) {
+        return _Leaf(_moveBodies(leaf.body, {call: inner.body}));
+      }
+    }
+    return null;
   }
 
   /// Whether callers take [function] in place of a call, so that it has to

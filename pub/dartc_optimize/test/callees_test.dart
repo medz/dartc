@@ -60,7 +60,89 @@ void main() {
   test('a function that passes its call on is the one it calls', _passes);
   test('a call tells the class that its function always gives', _gives);
   test('nothing follows a call to a function that never returns', _stays);
+  test('a loop takes in a check and what it leads to', _guards);
   test('a call that a known class decides is the call it leads to', _chosen);
+}
+
+/// [_first] checks an index and leads to [_second], which each have another
+/// caller. Only a body that calls nothing in turn follows it into the loop.
+void _guards() {
+  const fail = (library: 'test', name: 'fail');
+  const signature = CallSignature(references: {0});
+  for (final calls in [false, true]) {
+    final f = _optimized([
+      MirFunction(_second, [
+        BasicBlock(
+          _b(0),
+          [_v(0), _v(1)],
+          [
+            (_v(2), ReadField(_v(0), 0)),
+            (_v(3), IntAdd(_v(2), _v(1))),
+            (_v(4), ReadField(_v(0), 1)),
+            (_v(5), IntMultiply(_v(3), _v(4))),
+            (_v(6), WriteField(_v(0), 2, _v(5))),
+            if (calls) (_v(7), StaticCall(_other, [_v(5)])),
+          ],
+          Return(_v(5)),
+        ),
+      ], signature: signature),
+      MirFunction(_first, [
+        BasicBlock(
+          _b(0),
+          [_v(0), _v(1)],
+          [(_v(2), ReadField(_v(0), 3)), (_v(3), IntBelow(_v(1), _v(2)))],
+          Branch(_v(3), Edge(_b(1)), Edge(_b(2))),
+        ),
+        BasicBlock(_b(1), [], [
+          (_v(4), StaticCall(_second, [_v(0), _v(1)], signature: signature)),
+        ], Return(_v(4))),
+        BasicBlock(
+          _b(2),
+          [],
+          [
+            (_v(5), StaticCall(fail, [_v(1)])),
+          ],
+          Return(_v(5)),
+          cold: true,
+        ),
+      ], signature: signature),
+      MirFunction(_caller, [
+        BasicBlock(
+          _b(0),
+          [_v(0), _v(1)],
+          [
+            (_v(2), IntLiteral(0)),
+            for (final (i, target) in [_first, _second].indexed)
+              (
+                _v(10 + i),
+                StaticCall(target, [_v(0), _v(1)], signature: signature),
+              ),
+          ],
+          Jump(Edge(_b(1), [_v(2)])),
+        ),
+        BasicBlock(
+          _b(1),
+          [_v(3)],
+          [(_v(4), IntLess(_v(3), _v(1)))],
+          Branch(_v(4), Edge(_b(2)), Edge(_b(3))),
+        ),
+        BasicBlock(_b(2), [], [
+          (_v(5), StaticCall(_first, [_v(0), _v(3)], signature: signature)),
+          (_v(6), IntLiteral(1)),
+          (_v(7), IntAdd(_v(3), _v(6))),
+        ], Jump(Edge(_b(1), [_v(7)]))),
+        BasicBlock(_b(3), [], [], Return(_v(3))),
+      ], signature: signature),
+    ]);
+    final repeated = {for (final loop in f.dominators.loops.values) ...loop};
+    final called = {
+      for (final block in f.blocks)
+        if (repeated.contains(block.id) && !block.cold)
+          for (final (_, op) in block.definitions)
+            if (op case StaticCall(:final target)) target,
+    };
+    expect(called, calls ? {_first} : isEmpty);
+  }
 }
 
 void _chosen() {

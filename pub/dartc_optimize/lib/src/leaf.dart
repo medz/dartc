@@ -35,16 +35,31 @@ final class _Leaf(final MirFunction body) {
 
   /// Whether every call runs the same operations, without a call of its own,
   /// unless it fails. Such a body takes about the time of the call.
-  late final guarded =
+  late final guarded = _guards && _usual.isEmpty;
+
+  /// The only call of a body that is like a guarded one but for it.
+  late final (ValueId, Declaration)? onward = switch (_usual) {
+    [(final id, StaticCall(:final target))] when _guards => (id, target),
+    _ => null,
+  };
+
+  late final _guards =
       !loops &&
-      body.blocks.every((b) {
-        if (b.cold) return b.definitions.length <= 4;
-        final ways = b.end.edges.where((e) => !_cold.contains(e.block));
-        return ways.length <= 1 &&
-            b.definitions.every(
-              (d) => !d.$2.effects.calls && !d.$2.effects.collects,
-            );
-      });
+      body.blocks.every(
+        (b) => b.cold
+            ? b.definitions.length <= 4
+            : b.end is! Catch &&
+                  b.end.edges.where((e) => !_cold.contains(e.block)).length <=
+                      1,
+      );
+
+  /// The calls that do not lead to a failure.
+  late final _usual = [
+    for (final b in body.blocks)
+      if (!b.cold)
+        for (final (id, op) in b.definitions)
+          if (op.effects.calls || op.effects.collects) (id, op),
+  ];
 
   late final _cold = {
     for (final b in body.blocks)
@@ -114,30 +129,28 @@ final class _Leaf(final MirFunction body) {
 
   /// The only call that usually runs, if that resumes the activation in a
   /// [field] of parameter [index].
-  ({int field, ValueId call})? resumed(int index) => _resumed.putIfAbsent(
-    index,
-    () {
-      final object = body.parameters[index];
-      final ops = body.operations;
-      final warm = [
-        for (final b in body.blocks)
-          if (!b.cold)
-            for (final (id, op) in b.definitions)
-              if (op.effects.calls) (id, op),
-      ];
-      if (warm case [(final call, Invoke(:final function, :final arguments))]) {
-        if ((ops[function], ops[arguments.first])
-            case (
-              ReadField(field: 0, :final receiver),
-              ReadField(receiver: final holder, :final field),
-            )
-            when receiver == arguments.first && holder == object) {
-          return (field: field, call: call);
+  ({int field, ValueId call})? resumed(int index) =>
+      _resumed.putIfAbsent(index, () {
+        final object = body.parameters[index];
+        final ops = body.operations;
+        final calls = [
+          for (final d in _usual)
+            if (d.$2.effects.calls) d,
+        ];
+        if (calls case [
+          (final call, Invoke(:final function, :final arguments)),
+        ]) {
+          if ((ops[function], ops[arguments.first])
+              case (
+                ReadField(field: 0, :final receiver),
+                ReadField(receiver: final holder, :final field),
+              )
+              when receiver == arguments.first && holder == object) {
+            return (field: field, call: call);
+          }
         }
-      }
-      return null;
-    },
-  );
+        return null;
+      });
 
   /// The body with that of [target] in place of [call], which resumes it. It
   /// calls nothing, so it throws nothing either.
