@@ -203,15 +203,23 @@ class RangeError extends ArgumentError {
     String? endName,
     String? message,
   ]) {
-    if (start < 0 || start > length) {
-      throw RangeError.range(start, 0, length, startName ?? 'start', message);
-    }
     final last = end ?? length;
-    if (last < start || last > length) {
-      throw RangeError.range(last, start, length, endName ?? 'end', message);
+    if (start < 0 || last < start || last > length) {
+      _invalidRange(start, last, length, startName, endName, message);
     }
     return last;
   }
+
+  static Never _invalidRange(
+    int start,
+    int end,
+    int length,
+    String? startName,
+    String? endName,
+    String? message,
+  ) => throw start < 0 || start > length
+      ? RangeError.range(start, 0, length, startName ?? 'start', message)
+      : RangeError.range(end, start, length, endName ?? 'end', message);
 
   static int checkNotNegative(int value, [String? name, String? message]) {
     if (value < 0) {
