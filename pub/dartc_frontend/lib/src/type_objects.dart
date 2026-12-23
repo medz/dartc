@@ -143,7 +143,7 @@ extension on LibraryMir {
       case FunctionType(:final typeParameters, :final formalParameters):
         final names = [
           for (final p in formalParameters)
-            '${p.isRequired ? '!' : ''}${p.isNamed ? p.name : ''}',
+            '${p.isRequired ? '!' : '?'}${p.isNamed ? p.name : ''}',
         ];
         final own = [...bound, ...typeParameters];
         return shaped(

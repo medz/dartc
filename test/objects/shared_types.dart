@@ -61,6 +61,10 @@ class Limited<T extends num> {
   bool get isLimit => same is X Function<X extends int>(X);
 }
 
+/// What a call may leave out belongs to the type of a function.
+List<bool> shapes<T>(Object f) => [f is T Function(), f is T Function([T?])];
+Cat optional([Cat? given]) => given ?? Cat();
+
 void main() {
   final cats = Box(Cat()), animals = Box(Animal()), texts = Box('a');
   // An instance has the type arguments that made it, whatever code it shares.
@@ -95,6 +99,12 @@ void main() {
   // Only the bound of a function names the type argument of its class.
   final Limited<num> limited = Limited<int>();
   print([refuses(() => limited.same as num Function(num)), limited.isLimit]);
+
+  print([
+    shapes<Animal>(optional),
+    shapes<Cat>(optional),
+    shapes<Cat>(Cat.new),
+  ]);
 
   print(nested<int>(3));
   print(depthOf(texts, 20));
