@@ -134,15 +134,11 @@ extension on LibraryMir {
   /// null where a call always tells the same.
   List<_Kind?> _limitsOf(_Routine called) => _limits[called] ??= () {
     final routine = called.canonical, e = routine.element;
-    _Kind? own() => switch (e.enclosingElement) {
-      ExtensionElement(:final extendedType) => _declared(
-        routine.resolve(extendedType),
-      ),
-      InstanceElement(:final thisType) => _declared(routine.resolve(thisType)),
-      _ => null,
-    };
     return [
-      if (e is LocalFunctionElement) null else if (routine.hasReceiver) own(),
+      if (e is LocalFunctionElement)
+        null
+      else if (routine.hasReceiver)
+        _receiverKind(routine),
       for (final p
           in routine.isBody ? _bodyParameters(routine) : e.formalParameters)
         _declared(routine.typeOf(p)),

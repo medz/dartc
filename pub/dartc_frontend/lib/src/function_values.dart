@@ -292,7 +292,7 @@ extension on _Builder {
 
   /// The same method has one target, whatever is known of its receiver.
   _Typed _boundMethod(_Routine routine, _Typed receiver) {
-    final kind = _receiverKind(routine);
+    final kind = sources._receiverKind(routine)!;
     return _functionObject(closures.target(routine, kind), routine.types, [
       _as(receiver, kind),
     ]);

@@ -246,12 +246,19 @@ extension on _Builder {
   /// them in another way, and then this is a copy.
   _Typed _asStorage(_Typed value, _Storage from, _Storage to) {
     if (from.held == to.held || from.traced && to.traced) return value.as(to);
-    final count = _slotCount(from, value.word);
-    final copy = _newStorage(to, count);
-    _eachIndex(
-      count,
-      (i) => _writeSlot(to, copy, i, _readSlot(from, value.word, i)),
+    return _defer(
+      (library: 'dartc:types', name: '${from.key} as ${to.key}'),
+      [value],
+      to,
+      (f, words) {
+        final own = words.single.word, count = f._slotCount(from, own);
+        final copy = f._newStorage(to, count);
+        f._eachIndex(
+          count,
+          (i) => f._writeSlot(to, copy, i, f._readSlot(from, own, i)),
+        );
+        return .of(to, copy);
+      },
     );
-    return .of(to, copy);
   }
 }

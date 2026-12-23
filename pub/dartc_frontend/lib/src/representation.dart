@@ -119,6 +119,24 @@ extension on LibraryMir {
   DartType _plainType(DartType type) =>
       _system.promoteToNonNull(_closureOf(type));
 
+  /// What [method] takes as its receiver, or null if it has none. Only objects
+  /// of its own shape run the code of a class, though a static type with the
+  /// same arguments admits others.
+  _Kind? _receiverKind(_Routine method) {
+    final code = method.canonical;
+    return switch (method.element.enclosingElement) {
+      ExtensionElement(:final extendedType) => _declared(
+        code.resolve(extendedType),
+      ),
+      InstanceElement(:final thisType) => switch (code.resolve(thisType)) {
+        final InterfaceType type =>
+          _objects.declared(_objectShape(type)) ?? _declared(type),
+        final type => _declared(type),
+      },
+      _ => null,
+    };
+  }
+
   /// Whether a parameter or local of [kind] keeps the facts of its argument,
   /// so that a body is built for each.
   bool _specializes(_Kind kind) =>
