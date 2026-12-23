@@ -150,7 +150,7 @@ extension on _Builder {
   /// never let a hidden value out, so a member that takes or gives one is not
   /// there.
   _Member? _openMember(_Class c, _Message message) {
-    final member = c.member(message, own: sources._argumentsOf(c)),
+    final member = c.member(message, own: sources._enteredArguments(c)),
         element = member?.routine.element;
     final types = [
       ?element?.returnType,

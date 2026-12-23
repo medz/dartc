@@ -19,13 +19,19 @@ extension on TypeParameterElement {
   /// so to resolve a type twice changes nothing.
   TypeParameterElement get own => _owned[this] ??= _renamed(this, _owned);
 
-  /// This parameter in the object that a call or test looks at, which can be
-  /// another instance of the same class or function.
+  /// This parameter in the object that a test looks at, which can be another
+  /// instance of the same class or function.
   TypeParameterElement get held => _held[this] ??= _renamed(this, _held);
+
+  /// This parameter in the object that a call enters. A test of an argument
+  /// can compare it with that of another instance.
+  TypeParameterElement get entered =>
+      _entered[this] ??= _renamed(this, _entered);
 }
 
 final _owned = Expando<TypeParameterElement>();
 final _held = Expando<TypeParameterElement>();
+final _entered = Expando<TypeParameterElement>();
 
 /// A new parameter for [p], whose bound names those that [renamed] has for
 /// the parameters beside it.

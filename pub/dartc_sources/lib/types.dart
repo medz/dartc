@@ -218,11 +218,16 @@ bool isCovariant(ExecutableElement method, int index) {
   if (parameter.isCovariant) return true;
   if (method.isStatic || owner is! InterfaceElement) return false;
   if (owner is ExtensionTypeElement) return false;
+  // A narrower argument leaves a parameter with less, unless its type only
+  // names what a function takes.
   bool byClass(InterfaceElement owner, DartType type) =>
-      owner.typeParameters.any((x) {
-        final v = (x as TypeParameterElementImpl).computeVarianceInType(type);
-        return v.isCovariant || v.isInvariant;
-      });
+      !owner.library.typeSystem.isSubtypeOf(
+        type,
+        substitute(type, owner.typeParameters, [
+          for (final _ in owner.typeParameters)
+            owner.library.typeProvider.neverType,
+        ]),
+      );
   if (byClass(owner, parameter.type)) return true;
   for (final t in owner.allSupertypes) {
     final overridden = method is SetterElement

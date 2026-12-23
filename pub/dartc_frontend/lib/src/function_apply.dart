@@ -87,7 +87,7 @@ extension on _Builder {
     return _selectByTag(
       [for (final t in targets) (t.tag, t)],
       () => _define(ClassTag(function)),
-      (t, _, _) => _viewing(t, function, () {
+      (t, _, _) => _entering(t, function, () {
         final code = _dynamicTarget(_routineOf(t), const []);
         final args = _collected(
           code.element.formalParameters,

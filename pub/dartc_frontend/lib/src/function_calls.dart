@@ -323,7 +323,7 @@ extension on _Builder {
     return _selectByTag(
       [for (final t in targets) (t.tag, t)],
       () => _define(ClassTag(function)),
-      (t, _, _) => _viewing(t, function, () {
+      (t, _, _) => _entering(t, function, () {
         final own = _routineOf(t);
         final code = dynamicCall
             ? _dynamicTarget(own, types)
@@ -341,7 +341,7 @@ extension on _Builder {
   }
 
   /// The function of [t] with the types that its objects hold.
-  _Routine _routineOf(_Target t) => t.routine.of(sources._argumentsOf(t));
+  _Routine _routineOf(_Target t) => t.routine.of(sources._enteredArguments(t));
 
   /// The first argument that [function], an object of [target], gives.
   _Typed? _boundIn(ValueId function, _Target target) => switch (target.bound) {

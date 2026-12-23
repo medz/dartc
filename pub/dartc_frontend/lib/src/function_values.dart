@@ -133,7 +133,7 @@ extension on _Builder {
       );
     }
     types = [for (final t in types) scope.resolve(t)];
-    _Typed instance(_Target generic) => _viewing(generic, function.word, () {
+    _Typed instance(_Target generic) => _entering(generic, function.word, () {
       final routine = _bounding(_routineOf(generic).instantiate(types));
       if (generic.bound case final bound?) {
         return _functionObject(closures.target(routine, bound), routine.types, [
@@ -273,7 +273,7 @@ extension on _Builder {
 
   _Typed _methodOf(_Typed receiver, _Message message, _SuperOf? after) {
     _Member member(_Class c) =>
-        c.member(message, after: after, own: sources._argumentsOf(c)) ??
+        c.member(message, after: after, own: sources._enteredArguments(c)) ??
         (throw const _OutsideSlice());
     final provider = library.typeProvider;
     final own = switch (receiver.kind) {

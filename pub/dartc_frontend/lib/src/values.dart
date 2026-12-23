@@ -157,17 +157,40 @@ final class _Typed(
 
   _Typed typed(DartType type) => _Typed(kind, lanes, type, made);
 
-  /// Whether its static type says something by one of [variables].
-  bool names(Iterable<TypeParameterElement> variables) => switch (type) {
-    final own? => variablesOf(own).any(variables.contains),
-    null => false,
-  };
-
   /// The same words where they are the object [made], if that is known.
   _Typed created(InterfaceType? made) => made == null || kind is! _Instances
       ? this
       : _Typed(kind, lanes, made, made);
+
+  /// The same words where nothing names the [variables].
+  _Typed outside(Set<TypeParameterElement> variables, TypeSystem system) {
+    T? closed<T extends DartType>(T? type) =>
+        type == null || variablesOf(type).any(variables.contains) ? null : type;
+    return _Typed(
+      _outside(kind, variables, system),
+      lanes,
+      closed(type),
+      closed(made),
+    );
+  }
 }
+
+/// [kind] as far as it can be told without the [variables].
+_Kind _outside(
+  _Kind kind,
+  Set<TypeParameterElement> variables,
+  TypeSystem system,
+) => switch (kind) {
+  _Functions(:final type?, :final targets, :final nullable) => _Functions(
+    targets,
+    type: closureOf(type, variables, system),
+    nullable: nullable,
+  ),
+  _Record() => _Record(kind.positional, kind.names, [
+    for (final f in kind.fields) _outside(f, variables, system),
+  ], nullable: kind.nullable),
+  _ => kind,
+};
 
 /// An evaluated argument of a call.
 typedef _Argument = ({String? name, _Typed value});

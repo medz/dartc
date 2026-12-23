@@ -182,7 +182,7 @@ extension on _Builder {
     }
     final self = after == null ? receiver : _extending(receiver, after);
     _Member lookup(_Class c) =>
-        c.member(message, after: after, own: sources._argumentsOf(c)) ??
+        c.member(message, after: after, own: sources._enteredArguments(c)) ??
         (throw const _OutsideSlice());
     if (self.kind case final _Instances kind) {
       final field = args.isEmpty ? _sameField(kind.classes, lookup) : null;
@@ -372,7 +372,7 @@ extension on _Builder {
         };
     if (known != null) return run(known);
     if (classes case [final cls]) {
-      return _viewing(cls, self.word, () => emit(first));
+      return _entering(cls, self.word, () => emit(first));
     }
     final own = first.routine.types.take(count).toList();
     bool isSame(_Class c) =>
@@ -380,12 +380,12 @@ extension on _Builder {
           return t.$2 == own[t.$1];
         });
     if (!own.any(_isOpen) && classes.every(isSame)) return emit(first);
-    return _viewingAs(
+    return _enteringAs(
       owner,
       self,
       () => run([
         for (final (i, t) in first.routine.shape.take(count).indexed)
-          t == someType ? owner.typeParameters[i].held.type : t,
+          t == someType ? owner.typeParameters[i].entered.type : t,
       ]),
     );
   }
