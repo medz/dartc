@@ -45,11 +45,11 @@ useful times, so none are here. The peak of memory on macOS is 17.2 / 5.8 MB.
 The receiver copies all objects of a message at once and then adds their address
 to each reference. In `transfer` the bytes of earlier rounds stay until a
 collection, so more of them are in use than in the C and the caches hold fewer: five
-blocks on average when another is made, and one in the C. On Linux the user time is
+blocks on average with the one just made, and two in the C. On Linux the user time is
 that of the C, 338 and 335 ms, but the system has 210 ms and not 46: a collection
 frees two blocks at once, and the allocator of dartc keeps one of them and maps the
-other anew. Where a trial let each collection free only one, the system time was
-that of the C. An isolate has the memory and the stack of the
+other anew. Where a trial collected more often, the system time was 17%
+more than that of the C. An isolate has the memory and the stack of the
 one before it. The system still makes a thread for each, and what it waits with.
 
 ### Assembly
