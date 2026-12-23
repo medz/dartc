@@ -3,13 +3,7 @@ part of '../dartc_optimize.dart';
 /// Reads each place once while nothing can change it. A String never
 /// changes, so one read of its length serves every block it dominates.
 MirFunction _shareReads(MirFunction body) {
-  if (!body.blocks.any(
-    (b) => b.definitions.any(
-      (d) => d.$2 is StringLength || _readPlace(d.$2) != null,
-    ),
-  )) {
-    return body;
-  }
+  if (!_readsAgain(body)) return body;
   final dominators = body.dominators;
   final known = _KnownReads(_enterHeaders(body, dominators));
   final entered = known.body;
@@ -143,7 +137,7 @@ final class _Tested(
     switch (_ops[v]) {
       case null when _isMadeInside(v):
         _loops.graph.arguments[v]!.where(_objects.add).forEach(_follow);
-      case null when !_carries && _loops._places[v]!.$1 == _header:
+      case null when !_carries && _loops.place(v).$1 == _header:
         _carries = true;
         _loops.graph.arguments[v]!.where(_objects.add).forEach(_follow);
         _carries = false;
@@ -172,7 +166,7 @@ final class _Tested(
 
   bool _isMadeInside(ValueId v) {
     if (_carries) return false;
-    final home = _loops._places[v]!.$1;
+    final home = _loops.place(v).$1;
     return home != _header && _loops.blocks(_header).contains(home);
   }
 

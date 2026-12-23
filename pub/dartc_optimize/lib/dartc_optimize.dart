@@ -53,12 +53,11 @@ extension MirOptimization on MirFunction {
   /// made around them into loops, and bypasses empty arms of conditionals.
   /// [addShift] is the largest left shift a register add can absorb.
   MirFunction optimize({int addShift = 0}) {
+    final ended = _endFailures(this), numbered = _numberValues(ended);
+    final shared = _foldLocalValues(_shareCalls(_shareReads(numbered)));
+    // Where the passes so far changed nothing, numbering again changes nothing.
     final known = _nonNullPaths(
-      _numberValues(
-        _foldLocalValues(
-          _shareCalls(_shareReads(_numberValues(_endFailures(this)))),
-        ),
-      ),
+      identical(shared, ended) ? shared : _numberValues(shared),
     );
     final led = _passDecided(known);
     final locals = identical(led, known) ? known : _numberValues(led);

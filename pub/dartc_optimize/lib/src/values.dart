@@ -67,9 +67,11 @@ final class _Numbers(final MirFunction _body) {
   void _unite() {
     final groups = {
       for (final b in _body.blocks.skip(1))
-        for (final p in b.parameters)
-          if (_graph.arguments.containsKey(p)) p: b.id.index,
+        if (b.parameters.length > 1)
+          for (final p in b.parameters)
+            if (_graph.arguments.containsKey(p)) p: b.id.index,
     };
+    if (groups.isEmpty) return;
     Object operand(ValueId v) =>
         groups[v] ??
         switch (_graph.ops[v]) {

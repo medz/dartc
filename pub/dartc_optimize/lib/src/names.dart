@@ -7,6 +7,8 @@ final class _Slots(final MirFunction _body) {
   final _slots = <ValueId, int>{};
   late final _object = ValueId(next++);
 
+  Iterable<ValueId> get all => _slots.keys;
+
   void add(ValueId v) => _slots[v] ??= _slots.length;
 
   static Iterable<ValueId> definedBy(BasicBlock<MirOp> block) =>

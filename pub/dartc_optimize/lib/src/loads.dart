@@ -52,6 +52,23 @@ _Place? _readPlace(MirOp op) => switch (op) {
   _ => null,
 };
 
+/// Whether [body] can find what it reads from an earlier read or store: in a
+/// loop, or if it reads or stores a place of the same kind elsewhere.
+bool _readsAgain(MirFunction body) {
+  final found = <_PlaceKind>{}, read = <_PlaceKind>{};
+  var loops = false;
+  for (final b in body.blocks) {
+    for (final (_, op) in b.definitions) {
+      final kind = _PlaceKind.used(op);
+      if (kind == null) continue;
+      if (op is! WriteField && op is! WriteElement) read.add(kind);
+      if (!found.add(kind) && read.contains(kind)) return true;
+    }
+    loops |= b.end.edges.any((e) => e.block.index <= b.id.index);
+  }
+  return loops && read.isNotEmpty;
+}
+
 /// What some operations can change. Different values can name one object,
 /// so a store changes the same field of every owner that is not known to be
 /// another one. An element of an array is never a field of an instance.
@@ -117,8 +134,13 @@ final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
   final _changes = <BlockId, _Changes>{};
   final _reads = <Set<BlockId>, Map<_Place, MirOp>>{};
 
-  /// The block of each value and its place there, parameters before all.
   late final _places = _placesIn(graph.body);
+
+  /// The places of values that the function gets while it is looked at.
+  final _added = <ValueId, (BlockId, int)>{};
+
+  /// The block of [v] and its place there, parameters before all.
+  (BlockId, int) place(ValueId v) => _places[v] ?? _added[v]!;
 
   static ValueTable<(BlockId, int)> _placesIn(MirFunction body) {
     final places = ValueTable<(BlockId, int)>(body.valueLimit);
@@ -155,8 +177,8 @@ final class _Loops(final _LoopGraph graph, final Dominators<MirOp> dominators) {
 
   bool _made(ValueId v, {required ValueId after}) {
     if (graph.ops[v] is! NewInstance) return false;
-    final (block, i) = _places[v]!;
-    final (before, j) = _places[after]!;
+    final (block, i) = place(v);
+    final (before, j) = place(after);
     return block == before ? j < i : dominators.dominates(before, block);
   }
 
@@ -217,9 +239,7 @@ final class _KnownReads(final MirFunction _source) {
         ]);
 
   this {
-    if (_source.blocks.any(
-      (b) => b.definitions.any((d) => _readPlace(d.$2) != null),
-    )) {
+    if (_readsAgain(_source)) {
       _follow(propose: true);
       // Losing one parameter can only lose others.
       while (_retract()) {
@@ -266,7 +286,8 @@ final class _KnownReads(final MirFunction _source) {
     final changes = _loops.blocks(id).isEmpty ? null : _loops.changes(id);
     bool stays(_Place place, ValueId v) =>
         changes?.keeps(place) != false && others.every((o) => o?[place] == v);
-    if (propose && sources.isNotEmpty) {
+    // What the only way in does not know, no other one does.
+    if (propose && (changes != null || sources.length > 1)) {
       if (changes != null) {
         for (final place in known.carried(others, changes, _loops._read)) {
           _carry(id, place);
@@ -292,7 +313,7 @@ final class _KnownReads(final MirFunction _source) {
   void _carry(BlockId id, _Place place) {
     final parameter = ValueId(_next++);
     (_parameters[id] ??= {})[place] = parameter;
-    _loops._places[parameter] = (id, -1);
+    _loops._added[parameter] = (id, -1);
   }
 
   /// What a block reads before anything in it changes the place, of owners
@@ -302,7 +323,7 @@ final class _KnownReads(final MirFunction _source) {
     if (!definitions.any((d) => _readPlace(d.$2) != null)) return const {};
     final reads = <_Place, MirOp>{};
     final before = _Changes(_loops);
-    bool earlier(ValueId? v) => v == null || _loops._places[v]!.$1 != id;
+    bool earlier(ValueId? v) => v == null || _loops.place(v).$1 != id;
     for (final (_, op) in definitions) {
       if (_readPlace(op) case final read? when read.span == null) {
         final place = _named(read);
@@ -362,7 +383,7 @@ final class _KnownReads(final MirFunction _source) {
     if (missing.singleOrNull case final before?) {
       if (before.end is! Jump || _out[before.id] == null) return;
       final v = ValueId(_next++);
-      _loops._places[v] = (before.id, before.definitions.length);
+      _loops._added[v] = (before.id, before.definitions.length);
       (_ahead[before.id] ??= []).add((v, op));
       _out[before.id]!.set(place, v, _time++);
     }

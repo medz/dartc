@@ -1,7 +1,8 @@
 part of '../dartc_optimize.dart';
 
 /// The places that one operation can change together: those of a field by its
-/// number, all elements, all spans, or all classes.
+/// number, all elements, all spans, all classes, or all lengths of Strings,
+/// which nothing changes.
 extension type const _PlaceKind(int number) {
   new of(_Place place)
     : this(
@@ -10,10 +11,22 @@ extension type const _PlaceKind(int number) {
                 ? spans.number
                 : place.index != null
                 ? elements.number
-                : -3),
+                : classes.number),
       );
 
   static const elements = _PlaceKind(-1), spans = _PlaceKind(-2);
+  static const classes = _PlaceKind(-3), lengths = _PlaceKind(-4);
+
+  /// The kind of the place that [op] reads, or stores a known value in.
+  static _PlaceKind? used(MirOp op) => switch (op) {
+    ReadField(weak: true) => null,
+    ReadField(:final field) || WriteField(:final field) => _PlaceKind(field),
+    ReadElement() || WriteElement() => elements,
+    ReadSpan() => spans,
+    ClassTag() => classes,
+    StringLength() => lengths,
+    _ => null,
+  };
 }
 
 /// What places hold at one point. Each fact has the value and a number that

@@ -274,27 +274,37 @@ final class _Decided(final MirFunction _body) {
     return word == null ? null : word != 0;
   }
 
-  MirFunction _rewritten() => _values.settle([
-    for (final b in _body.blocks)
-      () {
-        final added = _added[b.id] ?? const [];
-        final led = b.changed(
-          parameters: [...b.parameters, ...added],
-          definitions: _defined[b.id],
-          end: b.end.mapEdges((e) => _edges[(b.id, e)] ?? e),
-        );
-        final names = _Names(_values)
-          ..keep(_Slots.definedBy(b))
-          ..rename(added);
-        return names.block(
-          b.id,
-          led.parameters.map(names.use),
-          [led],
-          (use) => mapTransfer(led.end, use),
-          cold: b.cold,
-        );
-      }(),
-  ]);
+  /// Blocks that no test changes and that read nothing of one stay.
+  MirFunction _rewritten() {
+    final changed = {
+      ..._added.keys,
+      ..._defined.keys,
+      for (final (from, _) in _edges.keys) from,
+      for (final v in _values.all) ...?_body.readers[v],
+    };
+    return _values.settle([
+      for (final b in _body.blocks) changed.contains(b.id) ? _renamed(b) : b,
+    ]);
+  }
+
+  BasicBlock<MirOp> _renamed(BasicBlock<MirOp> b) {
+    final added = _added[b.id] ?? const [];
+    final led = b.changed(
+      parameters: [...b.parameters, ...added],
+      definitions: _defined[b.id],
+      end: b.end.mapEdges((e) => _edges[(b.id, e)] ?? e),
+    );
+    final names = _Names(_values)
+      ..keep(_Slots.definedBy(b))
+      ..rename(added);
+    return names.block(
+      b.id,
+      led.parameters.map(names.use),
+      [led],
+      (use) => mapTransfer(led.end, use),
+      cold: b.cold,
+    );
+  }
 }
 
 /// What is the same for each computation of the word [v]. The number of a
