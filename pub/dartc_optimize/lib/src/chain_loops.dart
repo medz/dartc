@@ -162,47 +162,71 @@ NewChain? _linkedChain(
   ValueId one,
   ValueId n,
 ) {
-  final constants = <ValueId, int>{};
-  int? tag, link;
-  late final List<int?> words;
+  final node = _ChainNode(made, i);
   for (final (id, op) in body.definitions) {
+    final counts = op is IntAdd && node.constants[one] == 1;
+    if (!counts && !node.takes(id, op, rest: head)) return null;
+  }
+  // The body runs only after the header found `1 <= n`.
+  return node.chain(n, nonEmpty: true);
+}
+
+/// What a block writes into the instance [made] of a chain, where it has
+/// [index].
+final class _ChainNode(final ValueId made, final ValueId index) {
+  final constants = <ValueId, int>{};
+  int? _tag, _link;
+  late final List<int?> _words;
+
+  /// Whether the definition of [id] is a constant, makes the instance or
+  /// writes a field: once the [rest] of the chain, else its index or a constant.
+  bool takes(ValueId id, MirOp op, {required ValueId? rest}) {
     switch (op) {
       case IntLiteral(:final value):
         constants[id] = value;
       case NullLiteral():
         constants[id] = 0;
-      case IntAdd() when constants[one] == 1:
-        break;
       case NewInstance(
             :final classTag?,
             :final fields,
             storage: != InstanceStorage.frame,
           )
-          when id == made && tag == null:
-        tag = classTag;
-        words = List.filled(fields, 0);
+          when id == made:
+        _tag = classTag;
+        _words = List.filled(fields, 0);
       case WriteField(
             :final receiver,
             :final field,
             :final value,
             :final reference,
           )
-          when receiver == made && tag != null && field != link:
-        if (value == head && reference && link == null) {
-          link = field;
-        } else if (value == i && !reference) {
-          words[field] = null;
+          when receiver == made && _tag != null && field != _link:
+        if (value == rest && reference && _link == null) {
+          _link = field;
+        } else if (value == index && !reference) {
+          _words[field] = null;
         } else if (constants[value] case final word?
             when !reference || word == 0) {
-          words[field] = word;
+          _words[field] = word;
         } else {
-          return null;
+          return false;
         }
       default:
-        return null;
+        return false;
     }
+    return true;
   }
-  if (tag == null || link == null) return null;
-  // The body runs only after the header found `1 <= n`.
-  return NewChain(n, tag, link, words, nonEmpty: true);
+
+  /// The chain of [length] such instances, if they are linked.
+  NewChain? chain(ValueId length, {bool nonEmpty = false}) =>
+      switch ((_tag, _link)) {
+        (final tag?, final link?) => NewChain(
+          length,
+          tag,
+          link,
+          _words,
+          nonEmpty: nonEmpty,
+        ),
+        _ => null,
+      };
 }
