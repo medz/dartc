@@ -16,7 +16,7 @@ stays the same between two rounds, or it would add up the values once.
 
 ## Native measurements
 
-At [d3770f786](https://github.com/medz/dartc/commit/d3770f786) on an Apple M3 Max,
+At [a0af40070](https://github.com/medz/dartc/commit/a0af40070) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -24,10 +24,10 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `miss 100000000` | 559 M | 252 M | 2.22 | 174 ms | 102 ms | 1.71 |
-| `collide 20000000` | 383 M | 212 M | 1.81 | 105 ms | 55.6 ms | 1.90 |
-| `grow 20000` | 281 M | 130 M | 2.16 | 77.1 ms | 37.4 ms | 2.06 |
-| `iterate 200000` | 260 M | 135 M | 1.93 | 70.7 ms | 50.6 ms | 1.40 |
+| `miss 100000000` | 556 M | 255 M | 2.18 | 162 ms | 102 ms | 1.59 |
+| `collide 20000000` | 361 M | 211 M | 1.71 | 98 ms | 55 ms | 1.78 |
+| `grow 20000` | 301 M | 134 M | 2.25 | 78 ms | 37 ms | 2.11 |
+| `iterate 200000` | 262 M | 135 M | 1.94 | 71 ms | 50 ms | 1.42 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -35,14 +35,15 @@ useful times, so none are here. The peak of memory on macOS is 1.3 / 1.3 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 22,224 / 4,016 | 23,568 / 4,020 | 25,296 / 3,893 |
-| File | 66,057 / 34,248 | 36,752 / 71,296 | 37,752 / 16,560 |
+| Code | 21,716 / 4,016 | 23,072 / 4,020 | 25,024 / 3,893 |
+| File | 66,056 / 34,248 | 35,984 / 71,296 | 37,480 / 16,560 |
 
 Both compilers of C add up `iterate` with vectors, as its array has no gaps. The
 map of dartc asks at each step whether the map changed. `miss` calls a search
 that all lookups share. It reads one cell first, and the fields that only a used
-cell needs after that. Reading all of them first took 726 M cycles. An absent key
-comes back with its hash, so that `grow` computes it once.
+cell needs after that. Reading all of them first took 726 M cycles. The C takes
+651 M cycles when its search is a call too. An absent key comes back with its
+hash, and one that finds the table full gets its cell with the others.
 
 ### Assembly
 
