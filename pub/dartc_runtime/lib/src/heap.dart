@@ -178,9 +178,6 @@ final class HeapPlan(
     bool ownsCursor = false,
     FeatureSpace? modules,
   }) {
-    if (entries.contains(growStorage)) {
-      entries = {...entries, allocateUnset, allocateReferences, releaseStorage};
-    }
     final features = _Features(this, entries);
     final alone = ownsCursor && _rootless && entries.length == 1;
     return [
@@ -196,7 +193,6 @@ final class HeapPlan(
             entries.contains(allocateObject),
       ),
       if (entries.contains(rememberStore)) _remember(),
-      if (entries.contains(growStorage)) _growArray(),
       if (entries.contains(releaseStorage)) _releaseArray(features),
       if (indexed) ...[
         _Refill().build(),

@@ -7,8 +7,11 @@ part of '../dartc_runtime.dart';
 ///
 /// What was allocated last grows where it is, as far as the grant has room.
 /// The marks of an array that a collection found do not cover what it would
-/// add, so such a one moves. The caller keeps the array for a collection.
-LirFunction _growArray() {
+/// add, so such a one moves.
+///
+/// It keeps the array across the allocation, which the [FrameUses] of a
+/// [HeapPlan] have to include. So it is compiled before the other services.
+LirFunction growingService() {
   final f = WordBuilder(growStorage);
   final entry = f.block(6), young = f.block(), last = f.block();
   final here = f.block(), clear = f.block(), same = f.block();

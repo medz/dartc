@@ -60,7 +60,12 @@ final class _ManagedHeap(
       ownsCursor: !used.contains(heapState),
       modules: modules,
     );
-    assert(_verifiedHeap(functions, pages));
+    assert(
+      _verifiedHeap([
+        ...functions,
+        if (calls.contains(growStorage)) growingService(),
+      ], pages),
+    );
     final bodies = {for (final f in functions) f.declaration: f};
     final work = calls.where(bodies.containsKey).toList();
     while (work.isNotEmpty) {
@@ -115,14 +120,26 @@ _ProgramImage _assembleProgram(
   _Split? split,
 }) {
   final fragments = code.fragments;
-  final all = split == null ? fragments : [...fragments, ...split.functions];
+  final all = fragments.followedBy(split?.functions ?? const []);
   final private = split?.onlyCalled(privateFunctions) ?? privateFunctions;
-  final uses = _frameUses(all), used = _requested(all, code.imports);
-  final unwinding = _throws(all) ? UnwindTable(anchor) : null;
-  split?.assemble(private, heap == null ? null : uses, unwinding != null);
   // Threads share the work of a large move in a program that has them for it.
   final mover = _serviceSymbol(moveMemory);
   final divides = fragments.any((f) => f.symbol == mover);
+  Fragment compiled(LirFunction service) => _compileService(
+    target,
+    service,
+    code.imports,
+    (id) => divides && id == moveBytes ? mover : _serviceSymbol(id),
+    isolated: isolated,
+    hostLinked: hostLinked,
+  );
+  // It keeps a reference while it allocates, which the frames have to tell.
+  if (_requested(all, code.imports).contains(_serviceSymbol(growStorage))) {
+    fragments.add(compiled(growingService()));
+  }
+  final uses = _frameUses(all), used = _requested(all, code.imports);
+  final unwinding = _throws(all) ? UnwindTable(anchor) : null;
+  split?.assemble(private, heap == null ? null : uses, unwinding != null);
   for (final service in [
     if (unwinding != null) _unwinding(target, anchor, fragments, split),
     if (heap != null)
@@ -135,16 +152,7 @@ _ProgramImage _assembleProgram(
         modules: split?.space,
       ),
   ]) {
-    fragments.add(
-      _compileService(
-        target,
-        service,
-        code.imports,
-        (id) => divides && id == moveBytes ? mover : _serviceSymbol(id),
-        isolated: isolated,
-        hostLinked: hostLinked,
-      ),
-    );
+    fragments.add(compiled(service));
   }
   if (unwinding != null) fragments.add(_throwEntry(target, all));
   if (used.contains(x64.fusedProbeSymbol)) fragments.add(x64.fusedProbe());
@@ -165,17 +173,16 @@ _ProgramImage _assembleProgram(
     if (heap != null) ...heap._constants(text, frames),
     unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
   };
-  final zeroFill = _programStorage(
-    [text, ...?split?.overlays.map((o) => o.code.text)],
-    heap,
-    isEmbedded: isolated.containsKey(heapState),
-    hasWorkers: wrapper != null,
-  );
   return (
     text: text,
     entry: wrapper ?? entry,
     constants: constants,
-    zeroFill: zeroFill,
+    zeroFill: _programStorage(
+      [text, ...?split?.overlays.map((o) => o.code.text)],
+      heap,
+      isEmbedded: isolated.containsKey(heapState),
+      hasWorkers: wrapper != null,
+    ),
   );
 }
 
@@ -201,7 +208,7 @@ Map<String, int> _programStorage(
   };
 }
 
-bool _throws(List<Fragment> fragments) {
+bool _throws(Iterable<Fragment> fragments) {
   final entry = _serviceSymbol(throwObject);
   return fragments.any((f) => f.relocations.any((r) => r.symbol == entry));
 }
@@ -243,7 +250,7 @@ Fragment _throwEntry(Target target, Iterable<Fragment> code) {
 }
 
 /// The runtime services that [fragments] and their [imports] name.
-Set<String> _requested(List<Fragment> fragments, Set<String> imports) => {
+Set<String> _requested(Iterable<Fragment> fragments, Set<String> imports) => {
   ..._requests.intersection(imports),
   for (final fragment in fragments)
     for (final r in fragment.relocations)

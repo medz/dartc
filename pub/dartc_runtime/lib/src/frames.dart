@@ -72,6 +72,7 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
   void add(int pc, List<int> slots, List<int> registers, Map<int, int> saved) {
     assert(pc >= _previous && pc % unit == 0);
     assert(_uses._registers?.containsAll(registers) ?? true);
+    assert(_uses._slots || slots.isEmpty);
     while (_starts.length <= pc ~/ _slice) {
       _previous = _starts.length * _slice;
       _plan = 0;
