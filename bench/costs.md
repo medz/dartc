@@ -25,6 +25,13 @@ A local that nothing reads after the wait takes no room. Each one that lives
 takes its eight bytes, and the call has no more for a debugger or a stack trace.
 A subscription also holds its zone, the callback and the state of the pause.
 
+## Waiting
+
+A thousand timers that are due between one second and 1.1 seconds after the start
+end after 1.10 s. They take 8 M cycles on macOS and 3 ms of the processor on Linux
+ARM64, where the program sleeps 96 times and makes 104 calls of the kernel in all.
+One timer takes one second and less than 8 M cycles, which are those of starting.
+
 ## Errors, their text and traces
 
 The bytes of a program that reads a list out of bounds, by what it does with the
