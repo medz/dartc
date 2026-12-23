@@ -41,16 +41,9 @@ extension on _Builder {
       ),
       _Functions(targets: [], nullable: false) ||
       _Instances(classes: [], types: [], nullable: false) => _unreachable(),
-      _Functions(nullable: false, :final targets) => _selectByTag(
-        [for (final t in targets) (t.tag, t)],
-        () => _define(ClassTag(value.word)),
-        (t, _, _) {
-          final own = _typeOfTarget(t);
-          return _isOpen(own)
-              ? _viewing(t, value.word, () => _typeOfWord(_typeWord(own)))
-              : _typeValue(own, t.element);
-        },
-      ),
+      _Functions(nullable: false, :final targets) => _typeOfOne(value.word, {
+        for (final t in targets) t: _typeOfTarget(t),
+      }),
       _Instances(:final classes, types: [], nullable: false) => _typeOfOne(
         value.word,
         {
@@ -78,12 +71,13 @@ extension on _Builder {
     };
   }
 
-  /// The type of [object], which each class that it can have tells.
-  _Typed _typeOfOne(ValueId object, Map<_Class, DartType> types) {
+  /// The type of [object], which each class or function that it can be of
+  /// tells.
+  _Typed _typeOfOne(ValueId object, Map<_Reified, DartType> types) {
     final tag = _define(ClassTag(object));
     final closed = {
       for (final MapEntry(key: c, value: type) in types.entries)
-        if (!_isOpen(type)) c.tag: type,
+        if (!_isOpen(type)) c.tag: (type, c is _Target ? c.element : null),
     };
     final first = closed.keys.firstOrNull ?? 0;
     final last = closed.keys.lastOrNull ?? 0;
@@ -92,14 +86,14 @@ extension on _Builder {
     _Typed select() => _selectByTag(
       [
         for (final MapEntry(key: c, value: type) in types.entries)
-          if (_isOpen(type) || !hasTable)
-            (c.tag, (_isOpen(type) ? c : null, type)),
+          if (closed[c.tag] == null || !hasTable)
+            (c.tag, (_isOpen(type) ? c : null, type, closed[c.tag]?.$2)),
       ],
       () => tag,
       (answer, _, _) {
-        final (c, type) = answer;
+        final (c, type, function) = answer;
         return c == null
-            ? _typeValue(type)
+            ? _typeValue(type, function)
             : _viewing(c, object, () => _typeOfWord(_typeWord(type)));
       },
     );
@@ -107,7 +101,14 @@ extension on _Builder {
     final slots = _slotsOf(sources._anyType);
     final table = sources._constantSlots(slots, [
       for (var t = first; t <= last; t++)
-        closed[t] == null ? _bits(0) : sources._typeObject(closed[t]!, library),
+        switch (closed[t]) {
+          null => _bits(0),
+          (final type, final function) => sources._typeObject(
+            type,
+            library,
+            function: function,
+          ),
+        },
     ]);
     _Typed read(ValueId index) => _typeOfWord(
       _readSlot(

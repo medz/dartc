@@ -18,8 +18,14 @@ abstract class _Reified() {
   List<DartType> get arguments;
   List<TypeParameterElement> get parameters;
 
-  /// How many words the instances have for anything else.
+  /// What tells its instances from others at run time.
+  int get tag;
+
+  /// How many words the instances have for anything else, and which of these
+  /// hold objects or borrow addresses.
   int get size;
+  InstanceEdges get edges;
+  int get borrowed;
 
   /// The one closed type that each argument has in all instances so far, or
   /// null for another one.
@@ -113,19 +119,14 @@ extension on LibraryMir {
 
   /// Tells the collector which words of an instance of [r] hold objects.
   void _layOut(_Reified r) {
-    final (tag, edges, borrowed) = switch (r) {
-      final _Class c => (c.tag, c.edges, c.borrowed),
-      final _Target t => (t.tag, t.edges, t.borrowed),
-      _ => throw StateError('$r'),
-    };
-    layouts[tag] = (
+    layouts[r.tag] = (
       strong: [
-        ...edges.strong,
+        ...r.edges.strong,
         for (final (i, _) in r._held.indexed) r.size + i,
       ],
-      weak: edges.weak,
+      weak: r.edges.weak,
     );
-    _borrowed[tag] = borrowed;
+    _borrowed[r.tag] = r.borrowed;
   }
 
   /// The words that a constant instance of [r] with the arguments [types]

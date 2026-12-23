@@ -198,7 +198,7 @@ extension on _Builder {
       return _hasType(value, typeArguments.single);
     }
     if (type is! FunctionType && !type.isDartCoreFunction) return _literal(0);
-    ValueId matches(_Builder f, ValueId object) {
+    ValueId matches(_Builder f, ValueId object, DartType type) {
       final targets = f._targetsOf(kind), system = library.typeSystem;
       Object answer(_Target t) {
         final own = f._typeOfTarget(t);
@@ -209,8 +209,14 @@ extension on _Builder {
             : false;
       }
 
+      final answers = [for (final t in targets) (t.tag, answer(t))];
+      // Then what tells the type of a function serves all tests.
+      if (answers.where((a) => a.$2 is _Target).length > _few) {
+        final own = f._runtimeType(_Typed.of(kind, object), isShown: false);
+        return f._isSubtypeWord(own.word, type);
+      }
       return f._matching(
-        [for (final t in targets) (t.tag, answer(t))],
+        answers,
         () => f._define(ClassTag(object)),
         (t) => f._isSubtypeWord(
           f._viewing(
@@ -223,7 +229,7 @@ extension on _Builder {
       );
     }
 
-    if (!kind.isOpen) return matches(this, value.word);
+    if (!kind.isOpen) return matches(this, value.word, type);
     return _deferFor(
       [type],
       (types) => (
@@ -232,13 +238,8 @@ extension on _Builder {
       ),
       [value],
       _Value.boolean,
-      (f, words, types) => f._boolean(
-        f._isFunction(
-          words.single.as(_Functions(f._targetsOf(kind))),
-          _Functions(f._targetsOf(kind)),
-          types.single,
-        ),
-      ),
+      (f, words, types) =>
+          f._boolean(matches(f, words.single.word, types.single)),
     ).word;
   }
 

@@ -36,10 +36,10 @@ Element _rootOf(Element e) =>
 final class _Target(
   final _Routine routine,
   final _Kind? bound,
-  final int tag,
+  @override final int tag,
   @override final int size,
-  final InstanceEdges edges,
-  final int borrowed, {
+  @override final InstanceEdges edges,
+  @override final int borrowed, {
 
   /// The type of its objects, whose type arguments can be open.
   required final DartType type,

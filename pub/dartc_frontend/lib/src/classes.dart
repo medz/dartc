@@ -153,7 +153,7 @@ typedef _SuperOf = ({InterfaceElement element, int nth});
 /// tells as much at run time.
 final class _Class(
   final InterfaceType type,
-  final int tag,
+  @override final int tag,
   final _Objects objects,
 ) extends _Reified {
   @override
@@ -205,6 +205,7 @@ final class _Class(
   int get _reserved =>
       parent?.size ?? _observer?.size ?? (element is EnumElement ? 1 : 0);
   late final _observer = _Observer.of(element);
+  @override
   late final InstanceEdges edges = (strong: references, weak: _observer?.weak);
 
   /// The slots that hold objects.
@@ -215,6 +216,7 @@ final class _Class(
           f.slot + i,
   ];
 
+  @override
   late final int borrowed = fields.values.fold(
     0,
     (bits, f) => bits | _borrowedLanes(f.kind, f.slot),

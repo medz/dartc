@@ -191,74 +191,22 @@ extension on _Builder {
     }
     final own = _declared(result);
     if (own == null) throw const _OutsideSlice();
-    final given = _sharedResult(own, switch (kind.type) {
+    final held = _sharedResult(own, switch (kind.type) {
       FunctionType(:final returnType) => returnType,
       _ => null,
     });
-    final how = dynamicCall ? ' dynamic' : (checks ? ' checked' : '');
-    Declaration name(List<DartType> types) => (
-      library: 'dartc:functions',
-      name:
-          '${kind.key}.${_messageKey(_message(.method, 'call', types), args)}'
-          '$how ${given.key}',
-    );
-    _Typed among(
-      _Builder f,
-      List<_Target> targets,
-      List<_Typed> words,
-      List<DartType> types,
-    ) => f._callTargets(
-      targets,
-      words.first.word,
-      _passed(args, words),
-      types,
-      dynamicCall: dynamicCall,
-      checks: checks,
-      isOpen: true,
-    );
     if (kind.type case final FunctionType type when !dynamicCall) {
       args = _asTaken(type, function.type, args);
     }
-    final values = [function, for (final a in args) a.value];
-    final value = _deferFor(types, name, values, given, (f, words, types) {
-      final targets = f._targetsOf(kind);
-      final byTag = [for (final t in targets) (t.tag, t)];
-      return _needsTable(byTag)
-          ? f._callSelected(
-              byTag,
-              types,
-              name,
-              words,
-              given,
-              (f, target, words, types) => among(f, [target], words, types),
-            )
-          : among(f, targets, words, types);
-    });
+    final value = _callOpen(
+      function,
+      args,
+      types,
+      held,
+      dynamicCall: dynamicCall,
+      checks: checks,
+    );
     return _as(value, own);
-  }
-
-  /// The [args] as a function of the type [type] takes them, so that one
-  /// function serves all calls with it. It says Never for what only the type
-  /// [seen] by the call tells.
-  List<_Argument> _asTaken(
-    FunctionType type,
-    DartType? seen,
-    List<_Argument> args,
-  ) {
-    final own = _parametersFor(args, type.formalParameters);
-    final known = seen is FunctionType
-        ? _parametersFor(args, seen.formalParameters)
-        : own;
-    return [
-      for (final (i, (:name, :value)) in args.indexed)
-        (
-          name: name,
-          value: _asKnown(
-            (own[i].type is NeverType ? known : own)[i].type,
-            value,
-          ),
-        ),
-    ];
   }
 
   /// Whether a function of the static type [type] takes [args]. The receiver

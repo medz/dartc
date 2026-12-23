@@ -51,4 +51,61 @@ void main() {
       print('no z');
     }
   }
+  print(takeRecords([(7, null), (8, 9)]));
+  print(testFunctions(functions.first));
+}
+
+/// Functions of one type take a record as it is or as any object. A list of
+/// functions that take other records cannot be asked for these.
+String takeRecords(List<(int, int?)> records) {
+  final functions = <Object? Function((int, int?))>[
+    (r) => r.$1 + (r.$2 ?? 0),
+    (Object r) => '0$r',
+    (Object? r) => '1$r',
+    (Object r) => '2${r is (int, int)}',
+    (Object r) => '3${r == (7, null)}',
+    ((num, Object?) r) => r.$1 / 2,
+    (Object r) => '4${r is (int, Null)}',
+    (Record r) => '5$r',
+    (Object r) => '6${(8, 9) == r}',
+    (Object r) => '9${r is Function}',
+    (dynamic r) => '7${r.$1}',
+  ];
+  final others = <Object? Function((int, String))>[
+    (r) => r.$2.length,
+    (Object r) => '8$r',
+  ];
+  return [
+    for (final r in records)
+      for (final (i, f) in functions.indexed) '${f(r)}|${functions[i ~/ 2](r)}',
+    for (final f in others) f((1, 'one')),
+  ].join(' ');
+}
+
+/// The type of a function that holds a type argument is not known before it
+/// runs.
+String testFunctions(Object other) {
+  List<Object> of<T>(T x) => [
+    (T a) => x,
+    (T a, T b) => x,
+    ([T? a]) => x,
+    ({T? a}) => x,
+    () => x,
+    (List<T> a) => x,
+    (T a) => <T>[x],
+    (T a, [T? b]) => x,
+    (T a, {T? b}) => x,
+    ({required T a}) => x,
+  ];
+  return [
+    for (final f in [...of<int>(1), ...of<String>('s'), other])
+      [
+        if (f is int Function(int)) 'a',
+        if (f is Object Function(String)) 'b',
+        if (f is String Function()) 'c',
+        if (f is num Function(int, int)) 'd',
+        if (f is Object Function({int a})) 'e',
+        if (f is Object Function(Never)) 'f',
+      ].join(),
+  ].join(' ');
 }
