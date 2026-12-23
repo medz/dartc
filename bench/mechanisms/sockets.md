@@ -6,6 +6,10 @@ connects and both ends close in order (`connect`). One pair sends 16 bytes to an
 fro (`message`), or 64 KiB at a time in one direction until the server has all of
 them (`stream`).
 
+A closed connection keeps its port for a while, 30 seconds on macOS, which has
+16,384 of them. So `connect` makes few, and both programs fail alike when
+repeated runs use up the ports. Wait between them.
+
 Each connection adds one, each way of a message its 16 bytes, and the stream
 its length.
 
@@ -15,7 +19,7 @@ makes the same calls without blocking. Its buffer is one of 64 KiB for all reads
 ## Program and expected output
 
 ```dart program.dart
-// Arguments: connect 5000
+// Arguments: connect 500
 // Arguments: message 50000
 // Arguments: stream 4000
 
@@ -100,7 +104,7 @@ Future<void> main(List<String> args) async {
 ```
 
 ```text stdout.connect
-5000
+500
 ```
 
 ```text stdout.message

@@ -11,7 +11,8 @@ insertion](../../std/lib/collection/linked_hash_map.dart#L18-L20)
 
 The C has [one table](table.h) for all of them, with the hash and the equality
 of each type of key compiled in. Iteration looks at the length in each step,
-since a change of it is an error.
+since a change of it is an error. Nothing tells the C compiler that the map
+stays the same between two rounds, or it would add up the values once.
 
 ## Program and expected output
 
@@ -173,7 +174,10 @@ int64_t iterate(Heap *heap, int64_t rounds) {
   Table map = new_table(heap);
   for (int64_t i = 0; i < 1000; i++) insert(heap, &map, i, i, words);
   int64_t total = 0;
-  for (int64_t round = 0; round < rounds; round++) total += sum(&map);
+  for (int64_t round = 0; round < rounds; round++) {
+    __asm__ volatile("" : : "r"(&map) : "memory");
+    total += sum(&map);
+  }
   return total;
 }
 ```
