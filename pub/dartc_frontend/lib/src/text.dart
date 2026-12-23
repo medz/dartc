@@ -102,37 +102,72 @@ extension on _Builder {
       'write' || 'writeln',
       [final Expression argument],
     )) {
-      _Typed send(String name, List<_Argument> args) => _send(
+      final types = library.typeProvider;
+      _Typed send(
+        String name,
+        List<_Typed> values,
+        DartType result, {
+        _Access access = .method,
+      }) => _send(
         buffer,
         (
-          access: .method,
+          access: access,
           name: name,
-          library: library.typeProvider.objectElement.library,
+          library: types.objectElement.library,
           types: const [],
           isOwn: false,
         ),
-        args,
-        library.typeProvider.voidType,
+        [for (final value in values) (name: null, value: value)],
+        result,
       );
-      for (final part
-          in argument is StringInterpolation
-              ? _interpolated(argument)
-              : [_expression(argument)]) {
-        if (part == '') continue;
-        final value = part is _Typed ? part : _text(part as String);
-        final writer = switch (value.kind) {
-          _Value.integer => '_writeInt',
-          _Value.string => '_writeText',
-          _ => 'write',
-        };
-        send(writer, [(name: null, value: value)]);
+      _Typed number(int n) => .of(_Value.integer, _define(IntLiteral(n)));
+      final List<Object> parts = switch (argument) {
+        StringInterpolation() => _interpolated(argument),
+        SimpleStringLiteral(:final value) => [value],
+        _ => [_expression(argument)],
+      };
+      if (parts case [_Typed(:final kind) && final value]
+          when kind != _Value.integer && kind != _Value.string) {
+        send('write', [value], types.voidType);
+        parts.clear();
       }
-      if (name == 'write') return _null;
-      final end = _Typed.of(_Value.integer, _define(IntLiteral(0x0a)));
-      return send('writeCharCode', [(name: null, value: end)]);
+      if (name == 'writeln') {
+        final last = parts.lastOrNull;
+        last is String ? parts.last = '$last\n' : parts.add('\n');
+      }
+      if (parts.isEmpty) return _null;
+      // No code of the program runs between the parts.
+      var at = send('_length', const [], types.intType, access: .getter);
+      for (final part in parts) {
+        at = switch (part) {
+          '' => at,
+          final String text => switch (_unitWord(text)) {
+            final word? => send('_putWord', [
+              number(word),
+              number(text.length),
+              at,
+            ], types.intType),
+            null => send('_putText', [_text(text), at], types.intType),
+          },
+          _Typed(kind: _Value.integer) && final number => send('_putInt', [
+            number,
+            at,
+          ], types.intType),
+          _ => send('_putText', [part as _Typed, at], types.intType),
+        };
+      }
+      send('_length', [at], types.voidType, access: .setter);
+      return _null;
     }
     return null;
   }
+
+  /// The units of [text] in the bytes of a word, the first one in
+  /// the lowest, or null if they do not fit.
+  int? _unitWord(String text) =>
+      text.length <= 8 && text.codeUnits.every((unit) => unit <= 0xff)
+      ? text.codeUnits.reversed.fold(0, (word, unit) => word! << 8 | unit)
+      : null;
 
   /// The console borrows a view of a literal, an int or a bool directly.
   _Typed _print(Expression argument) {

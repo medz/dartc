@@ -33,55 +33,73 @@ class StringBuffer implements StringSink {
   bool get isNotEmpty => _length != 0;
 
   void write(Object? object) {
-    if (object is int) {
-      _writeInt(object);
-    } else {
-      _writeText(object is String ? object : object.toString());
-    }
+    _length = object is int
+        ? _putInt(object, _length)
+        : _putText(object is String ? object : object.toString(), _length);
   }
 
-  void _writeInt(int value) {
-    final at = _length;
+  // Each of these writes at the unit [at] and gives the length from then on.
+  // Several writes in a row need [_length] only after the last one.
+
+  int _putInt(int value, int at) {
     if (_wide != null || !isIndex(value, _eightDigits) || at + 8 > _capacity) {
-      return _writeText(_intText(value));
+      return _putText(_intText(value), at);
     }
     // The first digit is the lowest byte, and a zero has one too.
     final digits = _digitsOf(value),
         zeros = trailingZeros(digits | 1 << 56) & 56;
     _narrow.setWord(at, (digits | 0x3030303030303030) >>> zeros);
-    _length = at + 8 - (zeros >> 3);
+    return at + 8 - (zeros >> 3);
   }
 
-  void _writeText(String text) {
-    final at = _length, count = textBytes(text), end = at + count;
+  int _putText(String text, int at) {
+    final count = textBytes(text), end = at + count;
     // More than the words of a cache line are worth a call that moves them.
     if (_wide != null || !isNarrow(text) || count > 64 || end > _capacity) {
       rare();
-      return _writeBetween(text, 0, text.length);
+      return _putBetween(text, 0, text.length, at);
     }
     final narrow = _narrow;
     for (var i = 0; at + i < end; i += 8) {
       narrow.setWord(at + i, textWordAt(text, i));
     }
-    _length = end;
+    return end;
+  }
+
+  /// Writes the [count] units in the bytes of [word], from the lowest one on.
+  int _putWord(int word, int count, int at) {
+    final end = at + count;
+    if (end > _capacity) {
+      rare();
+      _grow(at, end);
+    }
+    if (_wide case final wide?) {
+      rare();
+      for (var i = 0; i < count; i++) {
+        wide[at + i] = word >>> 8 * i & 0xff;
+      }
+    } else {
+      _narrow.setWord(at, word);
+    }
+    return end;
   }
 
   void writeCharCode(int charCode) {
     if (charCode >>> 8 == 0 && _wide == null) {
       if (_length == _capacity) {
         rare();
-        _grow(_length + 1);
+        _grow(_length, _length + 1);
       }
       _narrow[_length++] = charCode;
     } else {
-      _writeText(_textOfCode(charCode));
+      _length = _putText(_textOfCode(charCode), _length);
     }
   }
 
   void writeAll(Iterable<dynamic> objects, [String separator = ""]) {
     var isFirst = true;
     for (final Object? object in objects) {
-      if (!isFirst) _writeText(separator);
+      if (!isFirst) _length = _putText(separator, _length);
       isFirst = false;
       write(object);
     }
@@ -102,36 +120,36 @@ class StringBuffer implements StringSink {
   }
 
   /// Writes the units of [text] from [start] to [end].
-  void _writeBetween(String text, int start, int end) {
-    final count = end - start, at = _length;
-    if (at + count > _capacity) {
+  int _putBetween(String text, int start, int end, int at) {
+    final count = end - start, length = at + count;
+    if (length > _capacity) {
       rare();
-      _grow(at + count);
+      _grow(at, length);
     }
-    _length = at + count;
     if (_wide == null) {
       if (isNarrow(text)) {
         _narrow.copyText(at, text, start, count);
-        return;
+        return length;
       }
       if (_isNarrowBetween(text, start, end)) {
         _copyNarrow(_narrow, at, text, start, count);
-        return;
+        return length;
       }
       _widen(at);
     }
     _wide!.copyText(at, text, start, count);
+    return length;
   }
 
-  /// Makes room for at least [length] units, and for twice as many as before,
-  /// so that writing takes constant time for each unit.
-  void _grow(int length) {
+  /// Makes room for [length] units, of which the first [used] stay, and for
+  /// twice as many as before, so that writing takes constant time for each.
+  void _grow(int used, int length) {
     final capacity = length > 2 * _capacity ? length : 2 * _capacity;
     _capacity = capacity;
     if (_wide case final wide?) {
-      _wide = wide.grow(capacity, _length, true);
+      _wide = wide.grow(capacity, used, true);
     } else {
-      _narrow = _narrow.grow(capacity + _slack, _length, true);
+      _narrow = _narrow.grow(capacity + _slack, used, true);
     }
   }
 
@@ -142,6 +160,10 @@ class StringBuffer implements StringSink {
       wide[i] = narrow[i];
     }
     _narrow = NarrowText(0);
+  }
+
+  void _writeBetween(String text, int start, int end) {
+    _length = _putBetween(text, start, end, _length);
   }
 
   String toString() {

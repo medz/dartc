@@ -51,6 +51,23 @@ void buffers() {
   print('${buffer.length} ${buffer.isEmpty} $buffer');
 }
 
+/// What a buffer holds is its parts one after another, wherever it grows.
+void grown(String start) {
+  final buffer = StringBuffer(start);
+  var text = start;
+  for (var i = -40; i < 40; i++) {
+    buffer
+      ..write('\u00ff\u0000$i, ')
+      ..writeln('and ${i * 123456789}')
+      ..write('longer than a word');
+    text +=
+        '\u00ff\u0000$i, '
+        'and ${i * 123456789}\n'
+        'longer than a word';
+    if ('$buffer' != text || buffer.length != text.length) throw text;
+  }
+}
+
 /// What reads the [fields](../../std/lib/core/errors.dart#L241-L305) of
 /// an error or only catches it makes no text.
 void errors(List<int> list, int index) {
@@ -102,5 +119,7 @@ void main(List<String> args) {
   final bad = Shown('bad', fails: true);
   show(() => '${made('a', a)}${made('bad', bad)}${made('b', b)}');
   buffers();
+  grown('');
+  grown('\u6c34');
   errors([1, 2, 3], 7 + args.length);
 }
