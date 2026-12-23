@@ -162,7 +162,7 @@ final class _Codegen(
       ? (words: true, unsigned: true)
       : (words: false, unsigned: false);
 
-  Future<(CompiledCode, _Arguments, bool)> _compile(
+  Future<(_CompiledCode, _Arguments, bool)> _compile(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> prepared, {
     Map<BindingWord, int> bindings = const {},

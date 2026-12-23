@@ -4,7 +4,7 @@ part of '../dartc_driver.dart';
 /// program needs its own writable storage. Closed commands can specialize
 /// the frame reader to the roots in their machine code. A library's
 /// [release] unmaps the heap when its image is unloaded.
-final class ManagedHeap(
+final class _ManagedHeap(
   final Map<int, HeapLayout> classes, {
   final bool everyAllocation = false,
   final String? release,
@@ -92,7 +92,7 @@ final _requests = {
 };
 
 /// The code of a program with where it starts, and what else it needs.
-typedef ProgramImage = ({
+typedef _ProgramImage = ({
   TextSection text,
   String? entry,
   Map<String, Uint8List> constants,
@@ -101,12 +101,12 @@ typedef ProgramImage = ({
 
 /// Consume the selected functions, including any startup and library
 /// helpers. Place all code once, then encode return PCs in the final layout.
-ProgramImage _assembleProgram(
+_ProgramImage _assembleProgram(
   Target target,
-  CompiledCode code, {
+  _CompiledCode code, {
   required String anchor,
   String? entry,
-  ManagedHeap? heap,
+  _ManagedHeap? heap,
   InitialGrant? grant,
   Map<String, int> isolated = const {},
   Set<String> privateFunctions = const {},
@@ -182,7 +182,7 @@ ProgramImage _assembleProgram(
 /// the heap [isEmbedded] in what is its own.
 Map<String, int> _programStorage(
   List<TextSection> parts,
-  ManagedHeap? heap, {
+  _ManagedHeap? heap, {
   required bool isEmbedded,
   required bool hasWorkers,
 }) {

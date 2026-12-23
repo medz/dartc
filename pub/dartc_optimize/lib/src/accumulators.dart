@@ -3,7 +3,7 @@ part of '../dartc_optimize.dart';
 /// Accumulate the addend of a returned recursive call before its back
 /// edge. Addition wraps and is associative, so the order of effects is
 /// unchanged. Unless [some] calls may stay, recursion must end altogether.
-MirFunction accumulateSums(MirFunction body, {bool some = false}) {
+MirFunction _accumulateSums(MirFunction body, {bool some = false}) {
   final recursive = _recursiveSums(body, some: some);
   if (recursive == null) return body;
   var next = body.valueLimit;

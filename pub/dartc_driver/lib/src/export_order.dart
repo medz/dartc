@@ -66,7 +66,7 @@ LirFunction _publishResult(LirFunction f) {
     BasicBlock(
       check,
       [word],
-      [(gate, DataAddress(exportMutex)), (busy, LoadAcquire32(gate))],
+      [(gate, DataAddress(_exportMutex)), (busy, LoadAcquire32(gate))],
       Branch(busy, Edge(wait), Edge(done)),
     ),
     BasicBlock(done, [], [], Return(word)),
@@ -86,7 +86,7 @@ LirFunction _publishResult(LirFunction f) {
 /// release. Use the existing lock's wait queue, including its wake chain.
 Fragment _waitForOrder(Target target) {
   final f = WordBuilder(_waitToPublish), b = f.block(1);
-  final mutex = b.add(DataAddress(exportMutex));
+  final mutex = b.add(DataAddress(_exportMutex));
   b.add(CallDirect(exportLock, [mutex]));
   b.add(CallDirect(exportUnlock, [mutex]));
   b.end = Return(b.parameters.single);

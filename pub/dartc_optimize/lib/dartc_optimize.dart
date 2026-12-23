@@ -59,8 +59,8 @@ extension MirOptimization on MirFunction {
     final led = _passDecided(known);
     final locals = identical(led, known) ? known : _numberValues(led);
     final branches = _foldBooleanReturns(_decideRanges(locals));
-    final loops = constructInLoops(chainLoops(accumulateSums(branches)));
-    final folded = foldIntegerLoops(loops, addShift);
+    final loops = _constructInLoops(_chainLoops(_accumulateSums(branches)));
+    final folded = _foldIntegerLoops(loops, addShift);
     final live = folded.withBlocks(pruneScalars(folded.blocks));
     final short = _joinPaths(_shareEqual(_joinPaths(live))).shortcutTransfers();
     // The thread planner measures a function of scalars alone by its calls.
@@ -73,7 +73,7 @@ extension MirOptimization on MirFunction {
   /// Threads divide the calls and loops of [optimize], so this follows them.
   MirFunction settleLoops() {
     final led = _joinPaths(_dispatch(this));
-    final turned = _walkTails(accumulateSums(led, some: true));
+    final turned = _walkTails(_accumulateSums(led, some: true));
     final stepped = _stepProducts(_moveOut(_testAhead(_writeBack(turned))));
     return identical(stepped, this) ? this : _numberValues(stepped);
   }

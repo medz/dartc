@@ -23,7 +23,7 @@ final class _Collector(
   HeapRoots get roots => features.plan.roots;
   final FrameUses frames = features.plan.frames ?? FrameUses.all();
 
-  final f = WordBuilder(collectGarbage);
+  final f = WordBuilder(_collectGarbage);
   late final ValueId heap, start, end, bottom;
   late final ValueId lines, layouts, low;
   late final ValueId color, markedHeader;

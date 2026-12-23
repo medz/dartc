@@ -1,6 +1,6 @@
 part of '../coff.dart';
 
-const coffSymbolBytes = 18;
+const _coffSymbolBytes = 18;
 const _external = 2, _static = 3, _joined = 104;
 
 /// The symbols of an object or an image, with the names that are longer than
@@ -9,7 +9,7 @@ final class CoffSymbols() {
   final _table = ByteWriter(.little), _names = ByteWriter(.little);
 
   /// How many entries the table has.
-  int get length => _table.length ~/ coffSymbolBytes;
+  int get length => _table.length ~/ _coffSymbolBytes;
 
   /// Adds a symbol of [section], or an undefined one if that is 0, and gives
   /// its number. One that [isSection] stands for the parts of that name in

@@ -4,7 +4,7 @@ part of '../dartc_runtime.dart';
 /// main thread of a command. A program calls it before Dart starts, and only
 /// if its calls can nest without a limit.
 const watchStack = (library: 'dartc:runtime', name: 'watchStack');
-const stackExhausted = (library: 'dartc:runtime', name: 'stackExhausted');
+const _stackExhausted = (library: 'dartc:runtime', name: 'stackExhausted');
 const signalReturn = (library: 'linux', name: 'signalReturn');
 const signalStack = 'dartc.signalStack';
 const _exhaustedText = 'dartc.stackExhausted';
@@ -12,7 +12,7 @@ const _exhaustedText = 'dartc.stackExhausted';
 /// Enough for a kernel frame with every vector register on all targets.
 const signalStackBytes = 64 * 1024;
 
-/// The text the handler of [stackExhausted] writes.
+/// The text the handler of [_stackExhausted] writes.
 final stackMessage = {
   _exhaustedText: textConstant('Unhandled exception: stack exhausted\n'),
 };
@@ -95,7 +95,7 @@ LirFunction _watchStack(SignalHost host, String Function(Declaration) symbol) {
   b.write(stack, 8, host.linux ? zero : size);
   b.write(stack, 16, host.linux ? size : zero);
   b.call(_alternateStack, [stack, zero]);
-  final handler = b.add(DataAddress(symbol(stackExhausted)));
+  final handler = b.add(DataAddress(symbol(_stackExhausted)));
   final restorer = host.linux ? b.add(DataAddress(symbol(signalReturn))) : null;
   for (final signal in host.signals) {
     _setAction(b, host, b.number(signal), handler, restorer: restorer);
@@ -115,7 +115,7 @@ LirFunction _onFault(
   IsolateLayout? isolates,
   String Function(Declaration) symbol,
 ) {
-  final f = WordBuilder(stackExhausted), b = f.block(3);
+  final f = WordBuilder(_stackExhausted), b = f.block(3);
   final report = f.block(), other = f.block();
   final [number, info, context] = b.parameters;
   const reach = 64 * 1024;

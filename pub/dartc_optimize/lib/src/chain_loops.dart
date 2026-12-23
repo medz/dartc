@@ -8,13 +8,13 @@ part of '../dartc_optimize.dart';
 /// is never allocated, so the header's test would fail and need not run.
 /// A new block joins both exits and gives later uses the final values.
 /// Each rewrite removes a loop, so the search ends.
-MirFunction chainLoops(MirFunction body) {
+MirFunction _chainLoops(MirFunction body) {
   final graph = _LoopGraph(body);
   for (final header in body.blocks) {
     // The header's last test is not run, so nothing later may read it.
     if (_chainStepOf(graph, header) case final step?
         when !_later(body, header, step).any(step.tested.contains)) {
-      return chainLoops(_joined(body, header, step));
+      return _chainLoops(_joined(body, header, step));
     }
   }
   return body;

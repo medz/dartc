@@ -83,7 +83,7 @@ _Arguments _argumentsOf(MirFunction main) {
 }
 
 (Fragment?, Set<String>) _commandServices(
-  CompiledCode code,
+  _CompiledCode code,
   Map<int, HeapLayout>? layouts,
   Declaration main,
   Target target,
@@ -145,7 +145,7 @@ _Arguments _argumentsOf(MirFunction main) {
 }
 
 /// The symbols that [code] refers to.
-Set<String> _calledIn(CompiledCode code) {
+Set<String> _calledIn(_CompiledCode code) {
   final called = {
     for (final f in code.fragments)
       for (final r in f.relocations) r.symbol,
@@ -164,7 +164,7 @@ Set<String> _calledIn(CompiledCode code) {
 /// call. They can also allocate. Include their calls and maps before selecting
 /// the collector and its frame reader.
 void _addHelpers(
-  CompiledCode code,
+  _CompiledCode code,
   Set<String> called,
   Target target,
   Fragment Function(LirFunction) compile, {
@@ -323,7 +323,7 @@ typedef _Pool = ({
 /// Assemble a closed command with borrowed arguments and its entry symbol.
 (NativeObject, String) _commandObject(
   Target target,
-  CompiledCode code,
+  _CompiledCode code,
   Declaration main,
   String Function(Declaration) symbolOf, {
   required _AssetImage assets,
@@ -332,7 +332,7 @@ typedef _Pool = ({
   required InitialGrant? grant,
   required _Pool pool,
   required GeneralTags? general,
-  required FunctionLabels? labels,
+  required _FunctionLabels? labels,
   required _Bindings bindings,
   required bool watches,
   required IsolateLayout? isolates,
@@ -400,11 +400,11 @@ typedef _Pool = ({
 /// The object of a command with the [image] of its code. [backed] is what its
 /// variables start with, if they are in the file.
 NativeObject _linkable(
-  ProgramImage image,
+  _ProgramImage image,
   Set<String> called,
   Set<String> imports,
   _Pool pool, {
-  required FunctionLabels? labels,
+  required _FunctionLabels? labels,
   required _AssetImage assets,
   required _Bindings bindings,
   required DataFragment? backed,

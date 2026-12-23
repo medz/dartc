@@ -5,7 +5,7 @@ part of '../dartc_runtime.dart';
 /// isolate, the memory that the block is in, the frame of the thread's first
 /// function, what the thread runs, what an exhausted stack runs and the stack
 /// that the kernel does not free. The symbol is that of [currentIsolate].
-const isolateState = 'dartc.isolate';
+const _isolateState = 'dartc.isolate';
 const _mailbox = 0, _mapping = 8, _base = 16, _body = 24;
 const _abandon = 32, _stack = 40;
 
@@ -44,16 +44,16 @@ final class IsolateLayout(
 }) {
   static const _heapStart = 64;
   late final Map<String, int> offsets = {
-    isolateState: 0,
+    _isolateState: 0,
     caughtObject: 48,
     suspendedFrames: 56,
     heapState: _heapStart,
-    callbackOwner: _heapStart + heapStateBytes,
-    bindingData: _heapStart + heapStateBytes + 8,
+    callbackOwner: _heapStart + _heapStateBytes,
+    bindingData: _heapStart + _heapStateBytes + 8,
     signalStack: _signalStart,
   };
   late final int _signalStart =
-      (_heapStart + heapStateBytes + 8 + bindings + 15) & -16;
+      (_heapStart + _heapStateBytes + 8 + bindings + 15) & -16;
   late final int bytes = 1 << (_signalStart + signalStackBytes - 1).bitLength;
 }
 
@@ -277,7 +277,7 @@ final class _IsolateThreads(
 
   LirFunction _close() {
     final f = WordBuilder(closeIsolate), b = f.block();
-    final memory = b.read(b.add(DataAddress(isolateState)), _mapping);
+    final memory = b.read(b.add(DataAddress(_isolateState)), _mapping);
     b
       ..call(disposeHeap, [])
       ..end = Return(b.call(_unmap, [memory, b.number(2 * layout.bytes)]));
@@ -287,7 +287,7 @@ final class _IsolateThreads(
   /// Nothing after this uses the block or, without a C library, the stack.
   LirFunction _release() {
     final f = WordBuilder(_releaseIsolate), b = f.block();
-    final block = b.add(DataAddress(isolateState)), zero = b.number(0);
+    final block = b.add(DataAddress(_isolateState)), zero = b.number(0);
     if (watches && layout.host != .windows) {
       final stack = b.add(StackSpace(24));
       final disabled = b.number(signals.linux ? 2 : 4);
@@ -312,7 +312,7 @@ final class _IsolateThreads(
   /// is used again.
   LirFunction _exhausted() {
     final f = WordBuilder(_isolateExhausted), b = f.block();
-    final block = b.add(DataAddress(isolateState));
+    final block = b.add(DataAddress(_isolateState));
     b
       ..add(CallAddress(b.read(block, _abandon), [b.read(block, _mailbox)]))
       ..end = Return(b.call(_releaseIsolate, []));

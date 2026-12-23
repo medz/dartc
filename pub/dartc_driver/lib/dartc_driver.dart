@@ -89,7 +89,7 @@ const _maxInlined = 2048;
 }
 
 /// Code and the native imports it introduces.
-typedef CompiledCode = ({List<Fragment> fragments, Set<String> imports});
+typedef _CompiledCode = ({List<Fragment> fragments, Set<String> imports});
 
 /// Selects what a command or the C entries of a library reach in a single set
 /// of resolved libraries.

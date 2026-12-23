@@ -2,7 +2,7 @@ part of '../dartc_runtime.dart';
 
 /// A native registration owes one call until its release.
 /// A Dart delivery is optional and only becomes available to the event loop.
-const nextAttachment = (library: 'dartc:runtime', name: 'popDelivery');
+const _nextAttachment = (library: 'dartc:runtime', name: 'popDelivery');
 const closeResourcesAtExit = (library: 'dartc:runtime', name: 'shutdown');
 const _liveReference = (library: 'dartc:runtime', name: 'liveReference');
 const _releaseDue = (library: 'dartc:runtime', name: 'release');
@@ -228,7 +228,7 @@ Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
   if (features.native) yield _settle(features);
   for (final id in features.entries) {
     if (id != registerResource &&
-        id != nextAttachment &&
+        id != _nextAttachment &&
         id != closeResourcesAtExit &&
         id != runningFinalizer &&
         id != accountExternal) {
@@ -238,7 +238,7 @@ Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
     final b = f.block(id == registerResource || id == accountExternal ? 1 : 0);
     final h = b.add(DataAddress(heapState));
     final zero = b.number(0);
-    if (id == nextAttachment) {
+    if (id == _nextAttachment) {
       final take = f.block(), empty = f.block();
       final base = b.add(LoadWord(h, .word, _start));
       final top = b.add(LoadWord(h, .word, _deliveries));
@@ -283,7 +283,7 @@ Iterable<LirFunction> _lifetimeServices(_Features features) sync* {
       );
     }
     yield f.finish(
-      signature: id == nextAttachment
+      signature: id == _nextAttachment
           ? _returnsReference
           : const CallSignature(),
     );

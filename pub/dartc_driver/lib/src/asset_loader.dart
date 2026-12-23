@@ -21,7 +21,7 @@ final class _Assets(final Map<Declaration, int>? signatures) {
       id.library == 'dartc:asset' && _resolvers.containsValue(id);
 
   _AssetImage emit(
-    CompiledCode code,
+    _CompiledCode code,
     AssetDemands? demands,
     Target target,
     String Function(StringData) literal,

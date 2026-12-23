@@ -7,7 +7,7 @@ typedef SumRange = ({MirFunction body, int? seed});
 /// Two limits, zero, two loop parameters and an optional argument base.
 const sumRangeValues = 6;
 
-/// Specialize a counted sum to (low, high]. [accumulateSums] introduces
+/// Specialize a counted sum to (low, high]. [_accumulateSums] introduces
 /// an accumulator for a returned sum. A tail recursion may already take
 /// one as an argument. Either way, each range begins with zero.
 /// [work] supplies the closed scalar callees that a term may use.

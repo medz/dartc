@@ -1,8 +1,8 @@
 part of '../dartc_driver.dart';
 
 extension on _Codegen {
-  FunctionLabels? get _functionLabels => switch (labels) {
-    (:final base, :final names) => FunctionLabels(symbols[base], {
+  _FunctionLabels? get _functionLabels => switch (labels) {
+    (:final base, :final names) => _FunctionLabels(symbols[base], {
       for (final MapEntry(key: id, value: symbol) in symbols.entries)
         symbol: names[id] ?? '',
     }),
@@ -13,7 +13,7 @@ extension on _Codegen {
 /// The names of functions by symbol, and the symbol that their addresses
 /// count from, or null where nothing looks an address up. The name is empty
 /// where a trace leaves the function out.
-final class FunctionLabels(
+final class _FunctionLabels(
   final String? base,
   final Map<String, String> names,
 ) {
@@ -24,7 +24,7 @@ final class FunctionLabels(
 
   /// The names in a module that starts with the symbol [start].
   Uint8List of(TextSection text, String start) =>
-      FunctionLabels(start, names)._encode(text.symbols, text.bytes.length);
+      _FunctionLabels(start, names)._encode(text.symbols, text.bytes.length);
 
   /// The functions of the program in the order of their addresses in
   /// [symbols]. A function without a label is not Dart's, and so is what

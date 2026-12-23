@@ -179,7 +179,7 @@ LirFunction _clonePayload(_Features features) {
   final tag = entry.add(LoadWord(from, heapFormat.tagWidth));
   final object = entry.add(
     CallDirect(
-      allocateInitialized,
+      _allocateInitialized,
       [tag, bytes],
       collects: true,
       signature: _returnsReference,

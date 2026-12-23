@@ -12,7 +12,7 @@ final class _Split(
   final Features _features,
   Map<Declaration, String> symbols,
   final _Pool _pool,
-  final FunctionLabels? _labels,
+  final _FunctionLabels? _labels,
 ) {
   /// The features with the library of each function, by its symbol.
   final _owners = {

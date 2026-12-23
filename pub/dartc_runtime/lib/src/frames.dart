@@ -1,7 +1,7 @@
 part of '../dartc_runtime.dart';
 
 /// Given a byte offset into the image, return its frame description or zero.
-const lookupFrame = (library: 'dartc:runtime', name: 'lookupFrame');
+const _lookupFrame = (library: 'dartc:runtime', name: 'lookupFrame');
 
 /// The `count` words of writable data from the word `first` on, which the
 /// collector starts from.
@@ -192,12 +192,12 @@ final class FrameTable(final int unit, {FrameUses? uses}) {
 
 /// Only the bytes between consecutive slice starts can match the PC.
 /// Each iteration consumes one byte, including an offset digit or skip.
-LirFunction frameLookup(
+LirFunction _frameLookup(
   int unit, {
   required String anchor,
   FeatureSpace? features,
 }) {
-  final f = WordBuilder(lookupFrame);
+  final f = WordBuilder(_lookupFrame);
   final first = f.block(1), offset = first.parameters.single;
   if (features == null) {
     _findFrame(f, first, offset, first.add(DataAddress(heapSafepoints)), unit);
@@ -301,7 +301,7 @@ extension _Frames on _Collector {
     final record = walk.parameters.first;
     final text = walk.add(DataAddress(anchor));
     final pc = walk.add(SubI64(walk.add(LoadWord(record, .word, 8)), text));
-    final descriptor = walk.add(CallDirect(lookupFrame, [pc]));
+    final descriptor = walk.add(CallDirect(_lookupFrame, [pc]));
     final caller = walk.add(LoadWord(record, .word));
     next.end = Jump(
       walk.edge([caller, if (link != null) walk.parameters.last]),

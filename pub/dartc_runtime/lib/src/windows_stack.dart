@@ -45,14 +45,14 @@ LirFunction _watchWindowsStack(
   final first = isolates ? f.block() : start;
   first.call(_addHandler, [
     first.number(1),
-    first.add(DataAddress(symbol(stackExhausted))),
+    first.add(DataAddress(symbol(_stackExhausted))),
   ]);
   if (!isolates) {
     first.end = Return(first.number(0));
     return f.finish();
   }
   final every = f.block();
-  final block = start.add(DataAddress(isolateState));
+  final block = start.add(DataAddress(_isolateState));
   start.end = Branch(start.read(block, _mailbox), every.edge(), first.edge());
   first
     ..write(first.add(DataAddress(isolateKey)), 0, first.call(_makeKey, []))
@@ -71,7 +71,7 @@ LirFunction _onException(
   _ExceptionContext? context,
 ) {
   const exhausted = 0xc00000fd;
-  final f = WordBuilder(stackExhausted), b = f.block(1);
+  final f = WordBuilder(_stackExhausted), b = f.block(1);
   final report = f.block()..cold = true, other = f.block();
   final pointers = b.parameters.single;
   final code = b.add(LoadWord(b.read(pointers, 0), .word32));

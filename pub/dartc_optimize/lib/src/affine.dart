@@ -187,7 +187,7 @@ final class _MaskedUpdates(final MirFunction body) {
 /// Keep a separate unmasked recurrence for a dynamic trip count.
 /// Evaluate a constant number of affine updates by squaring. Reuse value
 /// numbers from the removed step. The entry and final test still execute.
-MirFunction foldIntegerLoops(MirFunction f, int addShift) {
+MirFunction _foldIntegerLoops(MirFunction f, int addShift) {
   if (f.blocks.length < 4) return f;
   final graph = _LoopGraph(f);
   final checked = _checkedUpdates(f, graph);

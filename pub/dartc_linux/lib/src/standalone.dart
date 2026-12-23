@@ -26,7 +26,7 @@ final class _Entry(final NativeObject code, final String target) {
     return name;
   }
 
-  bool get keepsStack => code.data.offsets.containsKey(linuxStack);
+  bool get keepsStack => code.data.offsets.containsKey(_linuxStack);
 
   TextSection assemble(ElfMachine machine) => switch ((hosted, machine)) {
     (true, .arm64) => _armStart(target, keepsStack: keepsStack),
@@ -95,7 +95,7 @@ final class _Entry(final NativeObject code, final String target) {
     const sp = X64Assembler.rsp, fp = X64Assembler.rbp;
     const di = X64Assembler.rdi, si = X64Assembler.rsi;
     final a = X64Assembler();
-    if (keepsStack) a.store(sp, const Memory.relative(linuxStack));
+    if (keepsStack) a.store(sp, const Memory.relative(_linuxStack));
     if (count != 0) {
       final next = a.label();
       a

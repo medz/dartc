@@ -11,8 +11,8 @@ extension on ElfMachine {
   int get resolverBytes => this == .arm64 ? 48 : 53;
   int get resolverReach => this == .arm64 ? 1 << 32 : 1 << 31;
   Uint8List resolveBases(int at, int table) => this == .arm64
-      ? ElfBaseFixups.arm64(at, table)
-      : ElfBaseFixups.x64(at, table);
+      ? _ElfBaseFixups.arm64(at, table)
+      : _ElfBaseFixups.x64(at, table);
 
   int get stubBytes => this == .arm64 ? arm64StubBytes : x64StubBytes;
   Uint8List stubs(List<String> names, int address, int slots) => this == .arm64

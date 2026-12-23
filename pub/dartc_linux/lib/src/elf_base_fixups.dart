@@ -1,17 +1,17 @@
 part of '../dartc_linux.dart';
 
-typedef ElfObjectRelocation = ({bool writable, int offset, String target});
+typedef _ElfObjectRelocation = ({bool writable, int offset, String target});
 
 /// Relative addresses in file-backed slots that the resolver fills in.
-final class ElfBaseFixups(final Set<ElfObjectRelocation> sites) {
-  ElfObjectRelocation get first => sites.first;
+final class _ElfBaseFixups(final Set<_ElfObjectRelocation> sites) {
+  _ElfObjectRelocation get first => sites.first;
   int get tapeBytes => sites.length * 8;
 
   /// The first addend is returned by IRELATIVE. The remaining pairs are
   /// the image-relative slot offset and addend for each direct store.
   Uint8List tape(
-    int Function(ElfObjectRelocation) slot,
-    int Function(ElfObjectRelocation) target,
+    int Function(_ElfObjectRelocation) slot,
+    int Function(_ElfObjectRelocation) target,
   ) {
     final bytes = Uint8List(tapeBytes);
     final words = ByteData.sublistView(bytes)
@@ -27,8 +27,8 @@ final class ElfBaseFixups(final Set<ElfObjectRelocation> sites) {
     return bytes;
   }
 
-  static ElfBaseFixups? pack(
-    List<ElfObjectRelocation> fixups, {
+  static _ElfBaseFixups? pack(
+    List<_ElfObjectRelocation> fixups, {
     required Map<String, int> imports,
     required int backedBytes,
     required int stubBytes,
@@ -50,7 +50,7 @@ final class ElfBaseFixups(final Set<ElfObjectRelocation> sites) {
       if (a.writable != b.writable) return a.writable ? 1 : -1;
       return a.offset.compareTo(b.offset);
     });
-    return ElfBaseFixups(candidates.toSet());
+    return _ElfBaseFixups(candidates.toSet());
   }
 
   /// The loader calls this leaf before sealing RELRO. It returns the first

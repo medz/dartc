@@ -42,7 +42,7 @@ ByteImage linkLinuxCommand(
 const _libcStart = '__libc_start_main';
 
 void _keepArmStack(Arm64Assembler a) => a
-  ..address(1, linuxStack)
+  ..address(1, _linuxStack)
   ..addSigned(2, Arm64Assembler.stack, 0)
   ..store(2, 1, 0);
 
@@ -69,7 +69,7 @@ TextSection _x64Start(String main, {required bool keepsStack}) {
   const sp = X64Assembler.rsp, fp = X64Assembler.rbp;
   const cx = X64Assembler.rcx, dx = X64Assembler.rdx, r8 = X64Assembler.r8;
   final a = X64Assembler();
-  if (keepsStack) a.store(sp, const Memory.relative(linuxStack));
+  if (keepsStack) a.store(sp, const Memory.relative(_linuxStack));
   a
     ..binary(.xor, fp, fp)
     ..mov(X64Assembler.r9, dx)

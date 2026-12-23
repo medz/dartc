@@ -1,6 +1,6 @@
 part of '../dartc_driver.dart';
 
-const exportMutex = 'dartc.export.mutex';
+const _exportMutex = 'dartc.export.mutex';
 
 // A slim lock of Windows is a word, of which a futex takes half.
 const _lockBytes = 8;
@@ -16,7 +16,7 @@ Fragment _releaseHeap(Target target, _ExportPlan plan) {
   final builder = WordBuilder(_release);
   final entry = builder.block(), acquired = builder.block();
   final done = builder.block();
-  final lock = entry.add(DataAddress(exportMutex));
+  final lock = entry.add(DataAddress(_exportMutex));
   final status = entry.add(CallDirect(_tryLock, [lock]));
   entry.end = Branch(
     entry.add(ZeroExtendI32(status)),
@@ -141,7 +141,7 @@ final class _ExportPlan(
           serialized &&
               !(allReturn && independent.contains(id)) &&
               !ordered.contains(id)
-          ? exportMutex
+          ? _exportMutex
           : null,
       reentrantHeap: heap && reentrant,
       rewinds: rewinds.contains(id),
@@ -231,7 +231,7 @@ final class _CEntries(
 
 extension on _Codegen {
   NativeObject _libraryObject(
-    CompiledCode code,
+    _CompiledCode code,
     _CEntries entries, {
     required _Bindings bindings,
     required Map<int, HeapLayout> layouts,
@@ -239,7 +239,7 @@ extension on _Codegen {
   }) {
     final heap = layouts.isEmpty
         ? null
-        : ManagedHeap(
+        : _ManagedHeap(
             layouts,
             everyAllocation: collectsAlways,
             roots: HeapRoots(
@@ -280,7 +280,7 @@ extension on _Codegen {
         bindingData: ?initial,
         ...pointers,
         if (entries.plan.serialized)
-          exportMutex: DataFragment(
+          _exportMutex: DataFragment(
             entries.plan.lock(target),
             const {},
             alignment: 8,
@@ -304,7 +304,7 @@ extension on _Codegen {
 
   /// Adds what the code of a library calls in the runtime and in others. Gives
   /// the symbols that it refers to and the storage that this needs.
-  (Set<String>, Map<String, int>) _serveLibrary(CompiledCode code) {
+  (Set<String>, Map<String, int>) _serveLibrary(_CompiledCode code) {
     Fragment compile(LirFunction f) => _compileService(
       target,
       f,

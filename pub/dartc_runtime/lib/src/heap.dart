@@ -5,7 +5,7 @@ part of '../dartc_runtime.dart';
 const allocateObject = (library: 'dartc:runtime', name: 'allocate');
 
 /// A tag and a byte count. Return an aligned object with zeroed fields.
-const allocateInitialized = (library: 'dartc:runtime', name: 'initialize');
+const _allocateInitialized = (library: 'dartc:runtime', name: 'initialize');
 
 /// As [allocateBytes], but every byte of the new object must be written before
 /// it is read. A String needs no more than that.
@@ -17,7 +17,7 @@ const allocateReferences = (
 );
 
 /// Returns one for a young collection and zero for a full trace or mapping.
-const collectGarbage = (library: 'dartc:runtime', name: 'collect');
+const _collectGarbage = (library: 'dartc:runtime', name: 'collect');
 
 const _nextHole = (library: 'dartc:runtime', name: 'hole');
 
@@ -66,7 +66,7 @@ const _untraced = 160;
 // still zero.
 const _added = 168, _collections = 176;
 
-const heapStateBytes = _collections + 8;
+const _heapStateBytes = _collections + 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
 
 /// The address space the heap may grow into, reserved once, so objects
@@ -150,7 +150,7 @@ final class HeapPlan(
 
   int get bytes {
     if (_rootless) return youngGrant + 8;
-    if (indexed || counted) return heapStateBytes;
+    if (indexed || counted) return _heapStateBytes;
     if (_native) return _externalLimit + 8;
     if (layouts.any((c) => c.weak?.dartEvent == true)) return _deliveries + 8;
     return layouts.any((c) => c.weak != null) ? _waiting + 8 : _scanned + 8;
@@ -189,7 +189,7 @@ final class HeapPlan(
       if (entries.contains(growStorage)) _growArray(),
       if (entries.contains(releaseStorage)) _releaseArray(features),
       if (indexed) _Refill().build() else if (!_rootless) _hole(),
-      frameLookup(instructionBytes, anchor: anchor, features: modules),
+      _frameLookup(instructionBytes, anchor: anchor, features: modules),
       _Collector(pages, anchor, features).build(),
       if (pages.commit case final commit?) _extend(features, commit, pages),
       ..._lifetimeServices(features),
@@ -245,7 +245,7 @@ final class _Features(final HeapPlan plan, final Set<Declaration> entries) {
       .where((w) => w.native != null)
       .firstOrNull;
   bool get native => entries.contains(registerResource);
-  bool get dartEvents => entries.contains(nextAttachment);
+  bool get dartEvents => entries.contains(_nextAttachment);
 
   // Every queued address owns a different attachment in the arena.
   // Its smallest possible layout bounds the queue before code generation.
@@ -375,7 +375,7 @@ LirFunction _array(
 
 /// A caller may publish the object before initializing every field.
 LirFunction _reserveInstance() {
-  final f = WordBuilder(allocateInitialized);
+  final f = WordBuilder(_allocateInitialized);
   final entry = f.block(2);
   final [tag, request] = entry.parameters;
   final bytes = entry.alignedBytes(request);
@@ -434,7 +434,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
 
     final attempt = f.block(1), none = f.block(), fits = f.block();
     CallDirect collect() =>
-        CallDirect(collectGarbage, [], collects: true, capture: capture);
+        CallDirect(_collectGarbage, [], collects: true, capture: capture);
     if (everyAllocation) entry.add(collect());
     heap = entry.add(DataAddress(heapState));
     entry.end = Jump(attempt.edge([entry.number(everyAllocation ? 1 : 0)]));

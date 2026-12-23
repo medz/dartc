@@ -12,7 +12,7 @@ const _notify = (library: 'linux', name: 'notify');
 
 /// Only these services can extend the worker dispatcher's call stack.
 /// All their other calls are frameless leaves.
-const linuxWorkerServices = {
+const _linuxWorkerServices = {
   abortProcess: _abortLinux,
   _mutexLock: _lockWord,
   _mutexUnlock: _unlockWord,
@@ -35,7 +35,7 @@ Map<Declaration, LirFunction Function()> linuxServices({
   required bool workers,
   required bool resources,
 }) => {
-  ...linuxWorkerServices,
+  ..._linuxWorkerServices,
   if (clock != null) ...{
     _clock: _readLinuxClock,
     _findClock: () => _searchLinuxClock(symbol, clock),

@@ -1,13 +1,13 @@
 part of '../dartc_driver.dart';
 
-ManagedHeap? _managedHeap(
+_ManagedHeap? _managedHeap(
   Map<int, HeapLayout>? layouts,
   Set<String> called,
   _Bindings bindings, {
   required bool always,
 }) => layouts == null
     ? null
-    : ManagedHeap(
+    : _ManagedHeap(
         layouts,
         everyAllocation: always,
         roots: HeapRoots(
@@ -66,7 +66,7 @@ extension on _Codegen {
         host: thread,
       );
 
-  _AssetImage _emitAssets(CompiledCode code, AssetDemands? demands) =>
+  _AssetImage _emitAssets(_CompiledCode code, AssetDemands? demands) =>
       _assets.emit(
         code,
         demands,

@@ -8,7 +8,7 @@ part of '../dartc_optimize.dart';
 /// first object, which the function returns. No object is reachable before
 /// the function returns, so the order they are made in cannot be observed,
 /// and the loop takes no stack.
-MirFunction constructInLoops(MirFunction body) {
+MirFunction _constructInLoops(MirFunction body) {
   final counted = _countedConstruction(body);
   if (counted != null) return counted;
   final found = _constructedCalls(body);

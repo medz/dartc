@@ -5,19 +5,19 @@ part of '../dartc_linux.dart';
 const linuxVectors = 'linux.vectors';
 
 /// The last freed block of memory of C for each power of two up to 32 MiB.
-const linuxFreed = 'linux.freed';
+const _linuxFreed = 'linux.freed';
 
 /// The initial stack of a command, which its entry stores for code that names
 /// it, and the address of the function that reads clocks once it is known.
-const linuxStack = 'linux.stack', linuxClock = 'linux.clock';
+const _linuxStack = 'linux.stack', _linuxClock = 'linux.clock';
 
 /// The zeroed storage that [code] needs besides what its image defines.
 Map<String, int> linuxStorage(Iterable<Relocation> code) => {
   for (final (symbol, bytes) in const [
     (linuxVectors, 4),
-    (linuxFreed, 26 * 8),
-    (linuxStack, 8),
-    (linuxClock, 8),
+    (_linuxFreed, 26 * 8),
+    (_linuxStack, 8),
+    (_linuxClock, 8),
   ])
     if (code.any((r) => r.symbol == symbol)) symbol: bytes,
 };
