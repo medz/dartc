@@ -141,6 +141,7 @@ int multiply(int d, int n, int m) => addProduct(d, n, m, zero);
 int addProduct(int d, int n, int m, int a) =>
     0x9b000000 | m << 16 | a << 10 | n << 5 | d;
 int divideUnsigned(int d, int n, int m) => 0x9ac00800 | m << 16 | n << 5 | d;
+int divideSigned(int d, int n, int m) => 0x9ac00c00 | m << 16 | n << 5 | d;
 int multiplyHigh(int d, int n, int m) => 0x9bc07c00 | m << 16 | n << 5 | d;
 int subtractProduct(int d, int n, int m, int a) =>
     0x9b008000 | m << 16 | a << 10 | n << 5 | d;

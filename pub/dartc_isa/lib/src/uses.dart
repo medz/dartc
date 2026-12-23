@@ -122,6 +122,16 @@ extension on RegisterAllocation {
     _lendWords();
     _passFloating(floating, passes);
     _fold(tests, floatingOnly, immediateCopies, floatingWords);
+    _repeatReads();
+  }
+
+  /// Each test of a folded comparison reads its operands again.
+  void _repeatReads() {
+    comparisons.forEach((id, comparison) {
+      for (final v in comparison.inputs) {
+        _uses[v] = uses(v) + uses(id) - 1;
+      }
+    });
   }
 
   /// The doubles that [op] chooses from or gives another sign.
@@ -198,11 +208,12 @@ extension on RegisterAllocation {
           if (floatingOnly(p)) doubles.add(p);
         }
       }
-      final tested = {
-        for (final (_, operation) in block.definitions)
-          if (operation case SelectI64(:final condition)) condition,
-        if (block.end case Branch(:final condition)) condition,
-      };
+      final tested = <ValueId, int>{};
+      void test(ValueId id) => tested[id] = (tested[id] ?? 0) + 1;
+      for (final (_, operation) in block.definitions) {
+        if (operation case SelectI64(:final condition)) test(condition);
+      }
+      if (block.end case Branch(:final condition)) test(condition);
       for (final (id, operation) in block.definitions) {
         final moves = switch (operation) {
           CopyI64() || LoadWord(width: .word) => true,
@@ -218,7 +229,7 @@ extension on RegisterAllocation {
           }
         }
         if (operation is Comparison &&
-            (uses(id) == 1 && tested.contains(id) ||
+            (uses(id) != 0 && tested[id] == uses(id) ||
                 operation is SignedLessI64 &&
                     constants[operation.right] == 0 &&
                     tests[id] == uses(id))) {

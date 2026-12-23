@@ -1,6 +1,6 @@
 part of '../dartc_lowering.dart';
 
-typedef _Fold = ({Transfer end, (ValueId, WordOp) select});
+typedef _Fold = ({Transfer end, List<(ValueId, WordOp)> selects});
 
 extension on _Lowering {
   // A dense chain of equality tests enumerates all but one combination
@@ -116,35 +116,10 @@ extension on _Lowering {
       final result = _fresh();
       return (
         end: Return(result),
-        select: (result, SelectI64(condition, yes, no)),
+        selects: [(result, SelectI64(condition, yes, no))],
       );
     }
     return null;
-  }
-
-  /// The joins whose only parameter goes on to the next iteration as it is. The
-  /// decision there can run in parallel with the arithmetic of this one.
-  Set<BlockId> get _carriedJoins {
-    final sources = <ValueId, List<ValueId>>{};
-    final pending = <ValueId>[];
-    final parameters = {for (final b in _blocks) b.id: b.parameters};
-    for (final b in _blocks) {
-      for (final edge in b.end.edges) {
-        if (edge.block.index <= b.id.index) pending.addAll(edge.arguments);
-        for (final (i, p) in parameters[edge.block]!.indexed) {
-          (sources[p] ??= []).add(edge.arguments[i]);
-        }
-      }
-    }
-    final carried = <ValueId>{};
-    while (pending.isNotEmpty) {
-      final v = pending.removeLast();
-      if (carried.add(v)) pending.addAll(sources[v] ?? const []);
-    }
-    return {
-      for (final b in _blocks)
-        if (b.parameters case [final p] when carried.contains(p)) b.id,
-    };
   }
 
   /// Whether both this arm and its alternative can run on every path. Two
@@ -162,7 +137,10 @@ extension on _Lowering {
             OrI64() ||
             XorI64() ||
             ShiftLeftI64() ||
-            ShiftRightI64():
+            ShiftRightI64() ||
+            SignedI64ToF64():
+          steps++;
+        case BinaryF64(:final operation) when operation != .divide:
           steps++;
         case MulI64(:final right) when constants.containsKey(right):
           steps++;
@@ -180,10 +158,8 @@ extension on _Lowering {
 
   /// Fold only private arms with total word operations. A load, call,
   /// store or second entry ends the fold.
-  Iterable<BasicBlock<WordOp>> _carriedChoices() {
-    final joins = _carriedJoins;
+  Iterable<BasicBlock<WordOp>> _choices() {
     final returns = _shareEpilogue;
-    if (joins.isEmpty && !returns) return _blocks;
     final parents = <BlockId, int>{};
     final constants = <ValueId, int>{};
     for (final b in _blocks) {
@@ -197,21 +173,18 @@ extension on _Lowering {
     final blocks = <BlockId, BasicBlock<WordOp>>{};
     final folded = <BlockId, _Fold>{};
     final absorbed = <BlockId>{};
-    Edge? arm(Edge edge) {
-      if (joins.contains(edge.block)) return edge;
+    Edge? through(Edge edge) {
       final b = blocks[edge.block];
       if (b == null ||
+          b.cold ||
           b.parameters.isNotEmpty ||
           parents[b.id] != 1 ||
           !_evaluable(b, constants)) {
         return null;
       }
-      return switch (b.end) {
-        Jump(edge: final target) when joins.contains(target.block) => target,
-        _ => switch (folded[b.id]?.end) {
-          Jump(:final edge) => edge,
-          _ => null,
-        },
+      return switch (folded[b.id]?.end ?? b.end) {
+        Jump(:final edge) => edge,
+        _ => null,
       };
     }
 
@@ -232,18 +205,14 @@ extension on _Lowering {
             continue;
           }
         }
-        final a = arm(yes), c = arm(no);
-        if (a == null || c == null || a.block != c.block) continue;
-        final value = _fresh();
-        if (a != yes) absorbed.add(yes.block);
-        if (c != no) absorbed.add(no.block);
-        folded[b.id] = (
-          end: Jump(Edge(a.block, [value])),
-          select: (
-            value,
-            SelectI64(condition, a.arguments.single, c.arguments.single),
-          ),
-        );
+        final a = through(yes), c = through(no);
+        for (final (x, y) in [(yes, no), (a, no), (yes, c), (a, c)]) {
+          if (x == null || y == null || x.block != y.block) continue;
+          if (x != yes) absorbed.add(yes.block);
+          if (y != no) absorbed.add(no.block);
+          folded[b.id] = _chosen(condition, x, y);
+          break;
+        }
       }
     }
     return [
@@ -251,6 +220,26 @@ extension on _Lowering {
         if (!absorbed.contains(b.id))
           _balance(_flattenChoice(b, blocks, folded, absorbed)),
     ];
+  }
+
+  _Fold _chosen(ValueId condition, Edge yes, Edge no) {
+    final selects = <(ValueId, WordOp)>[];
+    ValueId choose(ValueId a, ValueId b) {
+      if (a == b) return a;
+      final value = _fresh();
+      selects.add((value, SelectI64(condition, a, b)));
+      return value;
+    }
+
+    return (
+      end: Jump(
+        Edge(yes.block, [
+          for (final (i, a) in yes.arguments.indexed)
+            choose(a, no.arguments[i]),
+        ]),
+      ),
+      selects: selects,
+    );
   }
 
   // Emit each private subtree once, with both inputs before their select.
@@ -268,7 +257,7 @@ extension on _Lowering {
     while (stack.isNotEmpty) {
       final (b, done) = stack.removeLast();
       if (done) {
-        defs.add(folded[b.id]!.select);
+        defs.addAll(folded[b.id]!.selects);
         continue;
       }
       defs.addAll(b.definitions);

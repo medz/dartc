@@ -169,7 +169,7 @@ extension on _Lowering {
     IntOr() => OrI64(left, right),
     IntXor() => XorI64(left, right),
     IntMultiplyHigh() => MultiplyHighI64(left, right),
-    IntModulo() => _modulo(left, right, _sourceBlock),
+    IntModulo() => _modulo(op, _sourceBlock),
     IntQuotient() => _truncate(left, right, _sourceBlock),
     IntShiftLeft() => switch (_bitCount(right)) {
       final count? => ShiftLeftI64(left, count),
@@ -234,6 +234,7 @@ extension on _Lowering {
       final less = _add(ShiftRightI64(sign, 64 - bits));
       return ShiftRightI64(_add(AddI64(x, less)), bits, signed: true);
     }
+    if (_bounds.nonnegative(divisor, where)) return SignedDivideI64(x, divisor);
     final zero = _number(0);
     final negative = _add(SignedLessI64(x, zero));
     final magnitude = _add(SelectI64(negative, _add(SubI64(zero, x)), x));
@@ -241,9 +242,12 @@ extension on _Lowering {
     return SelectI64(negative, _add(SubI64(zero, result)), result);
   }
 
-  /// For x < 0, x % d = d - 1 - ((~x) % d), including the least int.
+  /// The remainder of a division that rounds toward zero is below zero only by
+  /// less than the divisor, and zero just where this one is. A divisor above
+  /// the largest int only looks negative, which no remainder depends on.
   /// A loop's successful test can establish a smaller unsigned dividend.
-  WordOp _modulo(ValueId x, ValueId d, BlockId where) {
+  WordOp _modulo(IntModulo op, BlockId where) {
+    final IntModulo(left: x, right: d) = op;
     final divisor = _bounds.literal(d);
     if (divisor != null && divisor & (divisor - 1) == 0) {
       return AndI64(x, _number(divisor - 1));
@@ -256,14 +260,15 @@ extension on _Lowering {
     if (_bounds.nonnegative(x, where)) {
       return SubProductI64(x, _add(UnsignedDivideI64(x, d)), d);
     }
-    final negative = _add(SignedLessI64(x, _number(0)));
-    final magnitude = _add(
-      SelectI64(negative, _add(XorI64(x, _number(-1))), x),
+    final quotient = _add(SignedDivideI64(x, d));
+    final remainder = SubProductI64(x, quotient, d);
+    if (_zeroTested.contains(op)) return remainder;
+    final least = _add(remainder);
+    return SelectI64(
+      _add(SignedLessI64(least, _number(0))),
+      _add(AddI64(least, d)),
+      least,
     );
-    final quotient = _add(UnsignedDivideI64(magnitude, d));
-    final remainder = _add(SubProductI64(magnitude, quotient, d));
-    final other = _add(SubI64(_add(SubI64(d, _number(1))), remainder));
-    return SelectI64(negative, other, remainder);
   }
 
   /// If x*d < 2^s, rounding 2^s/d up adds less than 1/d to x/d.
@@ -279,5 +284,28 @@ extension on _Lowering {
       }
     }
     return _add(UnsignedDivideI64(x, d));
+  }
+
+  /// The remainders that the function only compares with zero.
+  Set<MirOp> _findZeroTested() {
+    final read = <ValueId>{};
+    for (final b in function.blocks) {
+      for (final (_, op) in b.definitions) {
+        if (op case WordEquals(:final right) when _knownNumber(right) == 0) {
+          read.add(right);
+        } else {
+          read.addAll(op.inputs);
+        }
+      }
+      if (b.end is Return) read.addAll(b.end.inputs);
+      for (final e in b.end.edges) {
+        read.addAll(e.arguments);
+      }
+    }
+    return {
+      for (final b in function.blocks)
+        for (final (id, op) in b.definitions)
+          if (op is IntModulo && !read.contains(id)) op,
+    };
   }
 }

@@ -52,7 +52,7 @@ sealed class WordOp() implements Operation {
     AndI64(:final left, :final right) ||
     SubI64(:final left, :final right) ||
     MulI64(:final left, :final right) ||
-    UnsignedDivideI64(:final left, :final right) ||
+    DivideI64(:final left, :final right) ||
     Comparison(:final left, :final right) => [left, right],
     ProductF64(:final left, :final right, :final term) => [left, right, term],
     SubProductI64(:final from, :final left, :final right) => [
@@ -208,8 +208,13 @@ final class MulI64(final ValueId left, final ValueId right) extends ComputeOp;
 final class MultiplyHighI64(final ValueId left, final ValueId right)
     extends ComputeOp;
 
-final class UnsignedDivideI64(final ValueId left, final ValueId right)
+sealed class DivideI64(final ValueId left, final ValueId right)
     extends ComputeOp;
+
+final class UnsignedDivideI64(super.left, super.right) extends DivideI64;
+
+/// The quotient is rounded toward zero. No divisor is zero or minus one.
+final class SignedDivideI64(super.left, super.right) extends DivideI64;
 
 /// [from] minus the product of [left] and [right].
 final class SubProductI64(

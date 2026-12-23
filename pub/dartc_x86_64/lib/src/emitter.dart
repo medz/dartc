@@ -420,8 +420,8 @@ final class _Emitter(
         _multiply(d, left, right, narrow: narrow);
       case MultiplyHighI64(:final left, :final right):
         _multiplyHigh(d, left, right);
-      case UnsignedDivideI64(:final left, :final right):
-        _divide(d, left, right);
+      case DivideI64():
+        _divide(d, op);
       case SubProductI64():
         _subProduct(d, id, op);
       case Comparison():
@@ -448,8 +448,13 @@ final class _Emitter(
     return false;
   }
 
-  void _divide(int d, ValueId left, ValueId right) {
-    if (_shift(alloc.constants[right]) case final shift?) {
+  void _divide(int d, DivideI64 op) {
+    final DivideI64(:left, :right) = op;
+    if (op is SignedDivideI64) {
+      _into(_ax, left);
+      a.divideSigned(_read(right, _other));
+      _copy(d, _ax);
+    } else if (_shift(alloc.constants[right]) case final shift?) {
       _into(d, left);
       final narrow = _narrow.contains(left) && shift < 32;
       a.shiftImmediate(.shr, d, shift, narrow: narrow);

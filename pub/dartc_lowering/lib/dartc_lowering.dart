@@ -126,6 +126,7 @@ final class _Lowering(
   }();
 
   late final _dominators = function.dominators;
+  late final _zeroTested = _findZeroTested();
 
   /// Where each object is known to have so many fields.
   late final _accesses = () {
@@ -222,7 +223,7 @@ final class _Lowering(
       );
     }
     final blocks = _withoutUnused(
-      _FrameWords(_carriedChoices().toList(), signature, _fresh).build(),
+      _FrameWords(_choices().toList(), signature, _fresh).build(),
     );
     return LirFunction(
       function.declaration,

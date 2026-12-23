@@ -345,6 +345,13 @@ final class _Numbers(final MirFunction _body) {
         _bitsOf(a.toDouble()),
         DoubleEquals.new,
       ),
+      DoubleArithmetic(operation: .divide)
+          when b != null && _inverse(b) != null =>
+        _WithNumber(
+          left,
+          _inverse(b)!,
+          (x, y) => DoubleArithmetic(.multiply, x, y),
+        ),
       WordEquals() when left == right => _Number(1),
       WordEquals() when b == 0 => switch (_ops[left]) {
         WordEquals(left: final x, right: final y)
@@ -371,6 +378,15 @@ final class _Numbers(final MirFunction _body) {
     },
     _ => (v, 0),
   };
+
+  /// The bits of the double whose product with any other is its quotient by the
+  /// one of [bits]: both are powers of two.
+  static int? _inverse(int bits) {
+    final exponent = bits >>> 52 & 0x7ff;
+    return bits & 0xfffffffffffff == 0 && exponent > 0 && exponent < 0x7fe
+        ? bits & 1 << 63 | 0x7fe - exponent << 52
+        : null;
+  }
 
   static bool _isBit(MirOp? op) =>
       op is WordEquals || op is IntLess || op is IntBelow || op is IsNull;

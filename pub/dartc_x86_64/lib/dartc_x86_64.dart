@@ -282,6 +282,14 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   void multiplyUnsigned(int m) => _reg(0xf7, 4, m);
   void divideUnsigned(int m, {bool narrow = false}) =>
       _reg(0xf7, 6, m, wide: !narrow);
+
+  /// Divides the word in rax, whose sign fills rdx.
+  void divideSigned(int m) {
+    _byte(0x48);
+    _byte(0x99); // CQO
+    _reg(0xf7, 7, m);
+  }
+
   void imul(int d, int m, {bool narrow = false}) =>
       _reg(0x0faf, d, m, wide: !narrow);
   void multiplyAt(int d, Memory m) => _memory(0x0faf, d, m);

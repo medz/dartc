@@ -301,8 +301,8 @@ extension on _Emitter {
     final (id, op) = ops[i];
     // DIV writes both words. Its register file reserves RDX even
     // while the quotient is moved into its allocated location.
-    if (op is UnsignedDivideI64 &&
-        _shift(alloc.constants[op.right]) == null &&
+    if (op is DivideI64 &&
+        (op is SignedDivideI64 || _shift(alloc.constants[op.right]) == null) &&
         alloc.locations[id] != const Location.inRegister(_dx)) {
       if (alloc.remainder(ops, i) case final result?) {
         _operation(id, op);
@@ -530,6 +530,10 @@ extension on _Emitter {
     ValueId no, {
     required bool narrow,
   }) {
+    if ((_immediate(yes), _immediate(no)) case (1, 0) || (0, 1)) {
+      final holds = _condition(condition);
+      return _boolean(d, _immediate(yes) == 1 ? holds : holds.inverse);
+    }
     final clear = _immediate(yes) == 0;
     final alternative = clear ? no : yes;
     bool occupies(ValueId value) =>

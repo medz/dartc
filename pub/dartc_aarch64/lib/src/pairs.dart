@@ -107,7 +107,7 @@ extension on FunctionEmitter {
       }
       if (next is SelectI64 && _alters(id, first, out, next)) return 2;
     }
-    if (first is UnsignedDivideI64 &&
+    if (first is DivideI64 &&
         _allocation.remainder(defs, i) != null &&
         _allocation.uses(out) != 0 &&
         _allocation.locations[id]!.isRegister) {
@@ -118,7 +118,9 @@ extension on FunctionEmitter {
         final n = _read(first.left, _left), m = _read(first.right, _right);
         final q = _target(id), d = _target(out);
         _words
-          ..add(divideUnsigned(q, n, m))
+          ..add(
+            (first is SignedDivideI64 ? divideSigned : divideUnsigned)(q, n, m),
+          )
           ..add(subtractProduct(d, q, m, n));
         _write(out, d);
         return 2;

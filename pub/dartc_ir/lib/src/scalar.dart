@@ -156,7 +156,7 @@ final class DoubleEquals(super.left, super.right) extends BinaryWord;
 
 final class IntDoubleEquals(super.left, super.right) extends BinaryWord;
 
-/// Euclidean remainder. The divisor is an unsigned word other than zero.
+/// Euclidean remainder. The divisor is the magnitude of an int other than zero.
 final class IntModulo(super.left, super.right) extends BinaryWord;
 
 /// The signed left word divided by the right one, which is an unsigned word

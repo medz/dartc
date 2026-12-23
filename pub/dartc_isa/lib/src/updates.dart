@@ -97,7 +97,7 @@ extension WordUpdates on RegisterAllocation {
     if (i + 1 == defs.length) return null;
     final (id, op) = defs[i];
     final (result, next) = defs[i + 1];
-    if (op is UnsignedDivideI64 &&
+    if (op is DivideI64 &&
         next is SubProductI64 &&
         next.from == op.left &&
         next.left == id &&

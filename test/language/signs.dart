@@ -38,6 +38,13 @@ int climb(int n, int count) {
   return n;
 }
 
+// A comparison with zero needs no more of a remainder than whether it is one.
+int multiple(int n) =>
+    (n % 3 == 0 ? 1 : 0) + (n % 9 != 0 ? 2 : 0) + (0 == n % 7 ? 4 : 0);
+
+int rest(int n, int divisor) => n % divisor;
+int quotient(int n, int divisor) => n ~/ divisor;
+
 void main(List<String> arguments) {
   final n = int.parse(arguments[0]);
   print(positive(n));
@@ -48,4 +55,7 @@ void main(List<String> arguments) {
   print(drift(n, 40));
   print(climb(n, 9));
   print(halve(n));
+  print(multiple(n));
+  final divisors = [-7, 1 << 63];
+  print(divisors.map((d) => '${rest(n, d)},${quotient(n, d)}').join(','));
 }

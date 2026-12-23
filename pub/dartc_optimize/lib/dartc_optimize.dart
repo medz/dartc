@@ -263,13 +263,16 @@ final class _Returns(MirFunction body, {bool throughJoins = false}) {
 
 MirFunction _foldLocalValues(MirFunction body) {
   final cells = <ValueId, BlockId>{};
-  final records = <ValueId, List<ValueId>>{};
+  final records = <ValueId, List<ValueId>>{}, lanes = <ValueId, int>{};
   final projections = <ValueId, ProjectRecord>{};
   final aliases = <ValueId, ValueId>{};
   for (final block in body.blocks) {
     final stores = <BindingWord, ValueId>{};
     for (final (id, op) in block.definitions) {
       switch (op) {
+        case StaticCall(:final signature) || Invoke(:final signature):
+          stores.clear();
+          lanes[id] = signature.resultLanes.length;
         case WriteBinding(:final word, :final value):
           stores[word] = value;
         case ReadBinding(:final word):
@@ -295,6 +298,11 @@ MirFunction _foldLocalValues(MirFunction body) {
       aliases[key] = fields[value.index];
     }
   }
+  records.forEach((id, fields) {
+    if (_reassembled(fields, projections, lanes) case final call?) {
+      aliases[id] = call;
+    }
+  });
 
   final retained = {
     if (body.signature.returnsLanes)
@@ -325,6 +333,24 @@ MirFunction _foldLocalValues(MirFunction body) {
       ),
   ]);
   return cells.isEmpty ? projected : _promoteCells(projected, cells);
+}
+
+/// The call that returned [fields] in this order, and nothing else. [lanes] has
+/// the number of its results.
+ValueId? _reassembled(
+  List<ValueId> fields,
+  Map<ValueId, ProjectRecord> projections,
+  Map<ValueId, int> lanes,
+) {
+  final call = projections[fields.first]?.record;
+  bool isLane((int, ValueId) field) => switch (projections[field.$2]) {
+    ProjectRecord(:final record, :final index) =>
+      record == call && index == field.$1,
+    null => false,
+  };
+  return lanes[call] == fields.length && fields.indexed.every(isLane)
+      ? call
+      : null;
 }
 
 MirFunction _joinPaths(MirFunction body) {

@@ -314,8 +314,13 @@ base class RegisterAllocation(
       _hints[id] = bank.remainder;
       return;
     }
-    final divisor = constants[(op as UnsignedDivideI64).right];
-    if (divisor != null && divisor > 0 && divisor & (divisor - 1) == 0) return;
+    final divisor = constants[(op as DivideI64).right];
+    if (op is UnsignedDivideI64 &&
+        divisor != null &&
+        divisor > 0 &&
+        divisor & (divisor - 1) == 0) {
+      return;
+    }
     _divides.add(position);
     _hints[id] = bank.quotient;
     if (remainder(defs, i) case final result?) {
@@ -352,7 +357,7 @@ base class RegisterAllocation(
           }
         }
         if (needed(id, operation)) {
-          if (operation is UnsignedDivideI64 || operation is MultiplyHighI64) {
+          if (operation is DivideI64 || operation is MultiplyHighI64) {
             _divide(block.definitions, i, position);
           }
           for (final value in operation.inputs.expand(_read)) {

@@ -48,7 +48,7 @@ List<BasicBlock<MirOp>> pruneScalars(List<BasicBlock<MirOp>> blocks) {
   var unread = 0;
   for (final b in blocks) {
     for (final (v, op) in b.definitions) {
-      if (op is ScalarOp) {
+      if (op is ScalarOp || op is RecordOp) {
         tests[v] = op;
         unread++;
       } else {

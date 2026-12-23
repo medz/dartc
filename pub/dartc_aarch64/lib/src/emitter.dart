@@ -467,6 +467,8 @@ final class FunctionEmitter(
           final shift? => shiftRight(d, _read(left, _left), shift),
           null => divideUnsigned(d, _read(left, _left), _read(right, _right)),
         });
+      case SignedDivideI64(:final left, :final right):
+        _words.add(divideSigned(d, _read(left, _left), _read(right, _right)));
       case SubProductI64(:final from, :final left, :final right):
         final x = _read(left, _left);
         final base = _read(from, 8);
