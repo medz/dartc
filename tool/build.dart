@@ -214,4 +214,7 @@ $libraries
 )
 void invoke(Pointer<Uint8> request, int length, Pointer<UintPtr> out) =>
     invokeCompiler(request, length, out, _libraries);
+
+@Export<Void Function(IntPtr, Pointer<Uint8>)>(symbol: 'dartc_take')
+void take(int number, Pointer<Uint8> to) => takeAnswer(number, to);
 ''');

@@ -10,17 +10,17 @@ import 'package:dartc_sources/dartc_sources.dart';
 import 'build.dart';
 import 'command.dart';
 
-@Native<Pointer<Uint8> Function(Size)>(symbol: 'malloc')
-external Pointer<Uint8> _allocate(int bytes);
-
 /// What a request gives: facts as JSON, and the file that it built, if any.
 typedef _Answer = (Map<String, Object?> facts, Uint8List? file);
 
+/// The bytes of the answers that no caller has taken yet, by their numbers.
+final _answers = <int, List<Uint8List>>{};
+var _count = 0;
+
 /// Answers the JSON [request] of [length] bytes that `package:dartc` makes.
 ///
-/// [answer] has room for two buffers, each an address and a length: the facts
-/// as JSON, and the file. The caller frees both. The address of the facts
-/// stays 0 if there is no memory for the answer.
+/// [answer] has room for its number, which is not 0, and two lengths: that of
+/// the facts as JSON, and that of the file. [takeAnswer] gives their bytes.
 void invokeCompiler(
   Pointer<Uint8> request,
   int length,
@@ -31,20 +31,25 @@ void invokeCompiler(
   unawaited(
     _answer(jsonDecode(text) as Map<String, Object?>, libraries).then((given) {
       final (facts, file) = given;
-      if (file == null || _give(file, answer + 2)) {
-        _give(utf8.encode(jsonEncode(facts)), answer);
-      }
+      final parts = [utf8.encode(jsonEncode(facts)), file ?? Uint8List(0)];
+      _answers[++_count] = parts;
+      answer[1] = parts[0].length;
+      answer[2] = parts[1].length;
+      answer[0] = _count;
     }),
   );
 }
 
-bool _give(Uint8List bytes, Pointer<UintPtr> to) {
-  final buffer = _allocate(bytes.length);
-  if (buffer == nullptr) return false;
-  buffer.asTypedList(bytes.length).setAll(0, bytes);
-  to[0] = buffer.address;
-  to[1] = bytes.length;
-  return true;
+/// Forgets the answer [number] and writes its facts and then its file at [to],
+/// unless that is null.
+void takeAnswer(int number, Pointer<Uint8> to) {
+  final parts = _answers.remove(number)!;
+  if (to == nullptr) return;
+  var at = to;
+  for (final part in parts) {
+    at.asTypedList(part.length).setAll(0, part);
+    at += part.length;
+  }
 }
 
 Future<_Answer> _answer(

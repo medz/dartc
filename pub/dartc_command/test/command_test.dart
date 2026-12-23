@@ -155,31 +155,29 @@ external Pointer<Void> _calloc(int count, int size);
 external void _free(Pointer<Void> pointer);
 
 /// What the library answers to [request], as `package:dartc` asks it.
-Future<(Map<String, Object?>, Uint8List?)> _ask(
+Future<(Map<String, Object?>, Uint8List)> _ask(
   Map<String, Object?> request,
 ) async {
   final text = utf8.encode(jsonEncode(request));
-  final block = _calloc(1, 4 * sizeOf<UintPtr>() + text.length);
+  final block = _calloc(1, 3 * sizeOf<UintPtr>() + text.length);
   final answer = block.cast<UintPtr>();
-  final bytes = (answer + 4).cast<Uint8>();
+  final bytes = (answer + 3).cast<Uint8>();
   bytes.asTypedList(text.length).setAll(0, text);
   invokeCompiler(bytes, text.length, answer, _libraries);
   // A native export runs its events before it returns.
   while (answer[0] == 0) {
     await Future<void>.delayed(const Duration(milliseconds: 5));
   }
-  Uint8List? take(int at) {
-    if (answer[at] == 0) return null;
-    final buffer = Pointer<Uint8>.fromAddress(answer[at]);
-    final taken = Uint8List.fromList(buffer.asTypedList(answer[at + 1]));
-    _free(buffer.cast());
-    return taken;
-  }
-
-  final facts = jsonDecode(utf8.decode(take(0)!)) as Map<String, Object?>;
-  final file = take(2);
+  final facts = answer[1], file = answer[2];
+  final buffer = _calloc(1, facts + file).cast<Uint8>();
+  takeAnswer(answer[0], buffer);
+  final given = (
+    jsonDecode(utf8.decode(buffer.asTypedList(facts))) as Map<String, Object?>,
+    Uint8List.fromList((buffer + facts).asTypedList(file)),
+  );
+  _free(buffer.cast());
   _free(block);
-  return (facts, file);
+  return given;
 }
 
 void _requests() {
@@ -229,7 +227,7 @@ void _requests() {
   test('a command and its problems are answered as data', () async {
     final source = _source("int x = 'a';\nvoid main() {}\n");
     final (failed, none) = await _ask(request('program', source));
-    expect(none, isNull);
+    expect(none, isEmpty);
     expect((failed['problems'] as List).single, {
       'path': File(source).resolveSymbolicLinksSync(),
       'line': 1,

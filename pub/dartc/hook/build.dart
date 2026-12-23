@@ -15,6 +15,15 @@ Future<void> main(List<String> arguments) =>
         _ => null,
       };
       if (name == null) return;
+      output.assets.code.add(
+        CodeAsset(
+          package: input.packageName,
+          name: 'memory.dart',
+          linkMode: os == OS.windows
+              ? DynamicLoadingSystem(Uri.file('ucrtbase.dll'))
+              : LookupInProcess(),
+        ),
+      );
       final library = input.packageRoot.resolve('native/${os}_$arch/$name');
       output.dependencies.add(_dependencyOn(library));
       // Pub omits .pubignore from the archive. Only the checkout can

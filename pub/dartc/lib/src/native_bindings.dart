@@ -5,10 +5,13 @@ import 'dart:typed_data';
 
 import '../compiler_api.dart';
 
-@Native<Pointer<Void> Function(Size, Size)>(symbol: 'calloc')
+// The C library of the system is part of the process except on Windows.
+const _memory = 'package:dartc/memory.dart';
+
+@Native<Pointer<Void> Function(Size, Size)>(assetId: _memory, symbol: 'calloc')
 external Pointer<Void> _calloc(int count, int size);
 
-@Native<Void Function(Pointer<Void>)>(symbol: 'free')
+@Native<Void Function(Pointer<Void>)>(assetId: _memory, symbol: 'free')
 external void _free(Pointer<Void> pointer);
 
 @Native<Void Function(Pointer<Uint8>, IntPtr, Pointer<UintPtr>)>(
@@ -17,7 +20,13 @@ external void _free(Pointer<Void> pointer);
 )
 external void _invoke(Pointer<Uint8> request, int size, Pointer<UintPtr> out);
 
-/// Invokes the bundled compiler and takes ownership of its returned buffers.
+@Native<Void Function(IntPtr, Pointer<Uint8>)>(
+  assetId: 'package:dartc/compiler.dart',
+  symbol: 'dartc_take',
+)
+external void _take(int number, Pointer<Uint8> to);
+
+/// Invokes the bundled compiler and takes what it answers.
 ({Map<String, Object?> metadata, Uint8List bytes}) invoke(
   Map<String, Object?> request,
 ) {
@@ -25,29 +34,29 @@ external void _invoke(Pointer<Uint8> request, int size, Pointer<UintPtr> out);
     throw UnsupportedError('dartc does not run on ${Abi.current()}.');
   }
   final text = utf8.encode(jsonEncode(request));
-  // Two (address, length) pairs, followed by the encoded request.
-  final block = _calloc(1, 4 * sizeOf<UintPtr>() + text.length);
+  // The number of the answer and two lengths, followed by the encoded request.
+  final block = _calloc(1, 3 * sizeOf<UintPtr>() + text.length);
   if (block == nullptr) throw OutOfMemoryError();
   final out = block.cast<UintPtr>();
   try {
-    final input = (out + 4).cast<Uint8>();
+    final input = (out + 3).cast<Uint8>();
     input.asTypedList(text.length).setAll(0, text);
     _invoke(input, text.length, out);
-    if (out[0] == 0) throw OutOfMemoryError();
-    final json = utf8.decode(
-      Pointer<Uint8>.fromAddress(out[0]).asTypedList(out[1]),
-    );
-    final metadata = jsonDecode(json) as Map<String, Object?>;
-    if (metadata['ok'] != true) _throwFailure(metadata);
-    final bytes = out[3] == 0
-        ? Uint8List(0)
-        : Uint8List.fromList(
-            Pointer<Uint8>.fromAddress(out[2]).asTypedList(out[3]),
-          );
-    return (metadata: metadata, bytes: bytes);
+    final facts = out[1], file = out[2];
+    final buffer = _calloc(1, facts + file).cast<Uint8>();
+    _take(out[0], buffer);
+    if (buffer == nullptr) throw OutOfMemoryError();
+    try {
+      final metadata = jsonDecode(
+        utf8.decode(buffer.asTypedList(facts)),
+      ) as Map<String, Object?>;
+      if (metadata['ok'] != true) _throwFailure(metadata);
+      final bytes = (buffer + facts).asTypedList(file);
+      return (metadata: metadata, bytes: Uint8List.fromList(bytes));
+    } finally {
+      _free(buffer.cast());
+    }
   } finally {
-    _free(Pointer.fromAddress(out[0]));
-    _free(Pointer.fromAddress(out[2]));
     _free(block);
   }
 }
