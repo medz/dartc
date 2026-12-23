@@ -16,7 +16,13 @@ LirFunction _readLinuxClock() {
   find.write(find.add(DataAddress(_clockAddress)), 0, found);
   find.end = Jump(ask.edge([found]));
   ask.end = Return(
-    ask.add(CallAddress(ask.parameters.single, start.parameters)),
+    ask.add(
+      CallAddress(
+        ask.parameters.single,
+        start.parameters,
+        abi: const CallSignature(),
+      ),
+    ),
   );
   return f.finish();
 }
