@@ -107,7 +107,7 @@ void main() => print(isSet ? 7 : 1);
     final built = await _command([
       _checkout.resolve('test/assets/add.dart').toFilePath(),
       '--kind=static',
-      '--header=${_work.path}/sum.h',
+      '--header=${_work.path}/include/sum.h',
       '-o',
       library,
     ]);
@@ -115,7 +115,7 @@ void main() => print(isSet ? 7 : 1);
     final caller = File('${_work.path}/caller.c')
       ..writeAsStringSync('''
 #include <stdio.h>
-#include "sum.h"
+#include "include/sum.h"
 int main(void) { printf("%lld\\n", (long long)add(2, 3)); }
 ''');
     final cc = await Process.run('cc', [

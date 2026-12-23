@@ -1,5 +1,4 @@
 import 'dart:convert' show utf8;
-import 'dart:io';
 
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_driver/dartc_driver.dart'
@@ -123,6 +122,8 @@ Future<void> _writeLibrary(
     name: options.output,
     installName: options.installName,
   );
-  if (options.header case final path?) File(path).writeAsStringSync(header);
+  if (options.header case final path?) {
+    writeOutput(utf8.encode(header), path, isExecutable: false);
+  }
   writeLibrary(bytes, linkedNames, options.output, kind);
 }
