@@ -13,7 +13,7 @@ The C calls the library of the host, which is part of what is compared.
 
 ## Native measurements
 
-At [d002c665c](https://github.com/medz/dartc/commit/d002c665c) on an Apple M3 Max,
+At [8b49ad179](https://github.com/medz/dartc/commit/8b49ad179) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -21,16 +21,16 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `sin 200` | 160 M | 383 M | 0.42 | 43.0 ms | 162 ms | 0.26 |
-| `cos 200` | 160 M | 366 M | 0.44 | 43.0 ms | 177 ms | 0.24 |
-| `tan 200` | 206 M | 354 M | 0.58 | 55.7 ms | 124 ms | 0.45 |
-| `asin 200` | 203 M | 320 M | 0.63 | 54.4 ms | 154 ms | 0.35 |
-| `acos 200` | 204 M | 448 M | 0.45 | 54.4 ms | 156 ms | 0.35 |
-| `atan 200` | 182 M | 410 M | 0.44 | 49.1 ms | 60.1 ms | 0.82 |
-| `atan2 200` | 328 M | 986 M | 0.33 | 89.3 ms | 216 ms | 0.41 |
-| `exp 200` | 97.2 M | 310 M | 0.31 | 25.5 ms | 24.2 ms | 1.05 |
-| `log 200` | 124 M | 128 M | 0.97 | 32.6 ms | 31.3 ms | 1.04 |
-| `pow 200` | 332 M | 552 M | 0.60 | 90.6 ms | 77.9 ms | 1.16 |
+| `sin 200` | 162 M | 375 M | 0.43 | 43.8 ms | 177 ms | 0.25 |
+| `cos 200` | 161 M | 355 M | 0.45 | 44.0 ms | 191 ms | 0.23 |
+| `tan 200` | 206 M | 347 M | 0.60 | 56.0 ms | 132 ms | 0.42 |
+| `asin 200` | 203 M | 313 M | 0.65 | 54.7 ms | 165 ms | 0.33 |
+| `acos 200` | 203 M | 452 M | 0.45 | 55.2 ms | 176 ms | 0.31 |
+| `atan 200` | 184 M | 404 M | 0.46 | 50.4 ms | 61.5 ms | 0.82 |
+| `atan2 200` | 281 M | 986 M | 0.29 | 77.8 ms | 222 ms | 0.35 |
+| `exp 200` | 92.7 M | 312 M | 0.30 | 24.8 ms | 24.7 ms | 1.00 |
+| `log 200` | 124 M | 128 M | 0.97 | 33.4 ms | 31.6 ms | 1.05 |
+| `pow 200` | 305 M | 548 M | 0.56 | 83.6 ms | 78.4 ms | 1.07 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -38,12 +38,12 @@ useful times, so none are here. The peak of memory on macOS is 1.6 / 1.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 27,372 / 1,148 | 28,720 / 1,536 | 44,624 / 1,530 |
-| File | 66,057 / 34,032 | 50,576 / 71,024 | 66,424 / 16,504 |
+| Code | 27,468 / 1,148 | 28,816 / 1,536 | 44,992 / 1,530 |
+| File | 66,057 / 34,032 | 50,064 / 71,024 | 66,344 / 16,504 |
 
 dartc carries its own functions, and the C calls those of the system. `pow` has as
 many operations on numbers as that of glibc, and more around them for its special
-cases.
+cases. On Linux its time moves by about 5% with the place of its table in memory.
 
 ### Assembly
 

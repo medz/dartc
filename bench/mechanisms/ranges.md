@@ -15,7 +15,7 @@ can be read-only, as any `Uint8List` can be a view.
 
 ## Native measurements
 
-At [d002c665c](https://github.com/medz/dartc/commit/d002c665c) on an Apple M3 Max,
+At [8b49ad179](https://github.com/medz/dartc/commit/8b49ad179) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -23,14 +23,14 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `1 64000000` | 497 M | 456 M | 1.09 | 142 ms | 142 ms | 1.00 |
-| `7 64000000` | 1089 M | 1018 M | 1.07 | 123 ms | 124 ms | 0.99 |
-| `8 64000000` | 583 M | 518 M | 1.12 | 106 ms | 107 ms | 0.99 |
-| `16 64000000` | 775 M | 711 M | 1.09 | 111 ms | 106 ms | 1.05 |
-| `32 64000000` | 903 M | 839 M | 1.08 | 109 ms | 106 ms | 1.02 |
-| `64 64000000` | 575 M | 540 M | 1.07 | 120 ms | 111 ms | 1.08 |
-| `1048576 6400` | 334 M | 332 M | 1.01 | 158 ms | 165 ms | 0.96 |
-| `overlap 64000000` | 789 M | 791 M | 1.00 | 308 ms | 302 ms | 1.02 |
+| `1 64000000` | 459 M | 455 M | 1.01 | 132 ms | 150 ms | 0.88 |
+| `7 64000000` | 1018 M | 1016 M | 1.00 | 114 ms | 137 ms | 0.84 |
+| `8 64000000` | 518 M | 518 M | 1.00 | 105 ms | 114 ms | 0.92 |
+| `16 64000000` | 710 M | 710 M | 1.00 | 107 ms | 114 ms | 0.94 |
+| `32 64000000` | 838 M | 838 M | 1.00 | 115 ms | 121 ms | 0.95 |
+| `64 64000000` | 533 M | 541 M | 0.99 | 121 ms | 123 ms | 0.99 |
+| `1048576 6400` | 339 M | 338 M | 1.00 | 158 ms | 170 ms | 0.93 |
+| `overlap 64000000` | 783 M | 792 M | 0.99 | 319 ms | 313 ms | 1.02 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -38,13 +38,17 @@ useful times, so none are here. The peak of memory on macOS is 1.5 / 1.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 22,508 / 984 | 23,856 / 1,356 | 25,264 / 1,219 |
-| File | 66,057 / 33,936 | 37,008 / 71,032 | 37,768 / 16,392 |
+| Code | 22,292 / 984 | 23,648 / 1,356 | 25,072 / 1,219 |
+| File | 66,057 / 33,936 | 37,008 / 71,032 | 37,576 / 16,392 |
 
 The C calls `memmove`. The closed Linux program has a copy of its own. On macOS
-dartc calls the same `memmove`, and its checks before it take about a cycle more.
+dartc calls the same `memmove`, and its checks before it take as long as those
+of the C.
 
 ### Assembly
+
+This compares the C and the assembly as they ran at
+[d002c665c](https://github.com/medz/dartc/commit/d002c665c). Neither has changed since.
 
 | Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
