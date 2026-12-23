@@ -406,6 +406,7 @@ double log(num x) {
   final value = x.toDouble();
   var bits = doubleBits(value);
   if (!_isPlain(bits)) {
+    rare();
     if (value == 0) return double.negativeInfinity;
     if (value < 0) return double.nan;
     if (value.isNaN || value == double.infinity) return value;
@@ -486,53 +487,31 @@ double _logNearOne(double z) {
 /// A sum with it has the nearest whole number in its last bits.
 const _wholeBias = 6755399441055744.0;
 
-/// e to the power of [x] + [tail] with the bit [sign].
-double _exponential(double x, double tail, int sign) {
-  final rounded = productSum(_wholeBias, x, 64 * log2e);
-  final steps = rounded - _wholeBias;
-  final r =
-      productSum(x, steps, -_ln2High / 64) +
-      productSum(tail, steps, -_ln2Low / 64);
-  return _raised(x, doubleBits(rounded), r, sign);
-}
-
 /// e to the power of [x] with the bit [sign], where x is [count]*ln(2)/64 +
 /// [r]. For count = 64*n+j it is 2^n * 2^(j/64) * e^r.
 ///
 /// A count that matters has at most 18 bits.
 double _raised(double x, int count, double r, int sign) {
+  var n = count << 46, scale = 1.0;
+  // Below 512 neither the result nor its power of two leaves the range.
+  if (_exponentOf(x) >= 1023 + 9) {
+    rare();
+    if (x.isNaN) return x;
+    if (x > 710) return doubleFromBits(doubleBits(double.infinity) | sign);
+    if (x < -746) return doubleFromBits(sign);
+    // 2^1000 and its inverse bring the power into the range and back.
+    n += x < 0 ? 1000 << 52 : -1000 << 52;
+    scale = x < 0 ? 9.332636185032189e-302 : 1.0715086071862673e301;
+  }
   final row = 2 * (count & 63);
-  final bits = doubleBits(entryOf(_powersOfTwo, row + 1)) + (count << 46);
+  final bits = doubleBits(entryOf(_powersOfTwo, row + 1)) + n | sign;
   // (e^r-1-r)/s, interpolated at the roots of T4 on [-.0055,.0055].
   final s = r * r;
   final a = productSum(0.4999999999998506, 0.16666666666664534, r);
   final b = productSum(0.041666707403338075, 0.008333339152857227, r);
   final low = productSum(entryOf(_powersOfTwo, row) + r, s, a);
-  final change = productSum(low, s * s, b);
-  // Below 512 neither the result nor its power of two leaves the range.
-  if (_exponentOf(x) < 1023 + 9) {
-    final result = doubleFromBits(bits | sign);
-    return productSum(result, result, change);
-  }
-  return _farExponential(x, bits, change, sign);
-}
-
-/// The result p + p*[change] for a power of two p with the encoding [bits]
-/// that can be out of range.
-double _farExponential(double x, int bits, double change, int sign) {
-  if (x.isNaN) return x;
-  final double magnitude;
-  if (x > 710) {
-    magnitude = double.infinity;
-  } else if (x < -746) {
-    magnitude = 0;
-  } else {
-    // 2^1000 and its inverse bring p into the range and back.
-    final power = doubleFromBits(bits + (x < 0 ? 1000 << 52 : -1000 << 52));
-    final scale = x < 0 ? 9.332636185032189e-302 : 1.0715086071862673e301;
-    magnitude = productSum(power, power, change) * scale;
-  }
-  return doubleFromBits(doubleBits(magnitude) | sign);
+  final change = productSum(low, s * s, b), power = doubleFromBits(bits);
+  return productSum(power, power, change) * scale;
 }
 
 double _power(double x, double y) {
@@ -540,6 +519,7 @@ double _power(double x, double y) {
   final exponent = _exponentOf(y);
   // An exponent from 2^-64 to 2^64 for a plain base needs no more care.
   if (!_isPlain(base) || exponent < 959 || exponent >= 1087) {
+    rare();
     if (y == 0 || x == 1) return 1;
     if (x.isNaN || y.isNaN) return double.nan;
     final a = x.abs(), b = y.abs(), isPositive = y > 0;
@@ -562,7 +542,12 @@ double _power(double x, double y) {
   final (high, low) = _logOf(base);
   final product = high * y;
   final error = productSum(productError(high, y, product), low, y);
-  return _exponential(product, error, sign);
+  final rounded = productSum(_wholeBias, product, 64 * log2e);
+  final steps = rounded - _wholeBias;
+  final r =
+      productSum(product, steps, -_ln2High / 64) +
+      productSum(error, steps, -_ln2Low / 64);
+  return _raised(product, doubleBits(rounded), r, sign);
 }
 
 /// [a] + [b] and the error of it, if [a] is zero or not less than [b].
