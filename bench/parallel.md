@@ -205,9 +205,9 @@ the compilation plan both kept source data live. In a diagnostic build,
 unwinding the resolver alone still peaked at 2551 MiB. Doing that and
 passing only the prepared bridge output peaked at 1692 MiB.
 
-The [driver](../src/lib/src/driver/compile.dart) now returns from the
-resolver after translation and hands off the MIR and the symbol tables.
-This still lets the final imports choose which bridge functions to emit.
+The driver was then changed to return from the resolver after translation
+and to hand off the MIR and the symbol tables. The final imports could
+still choose which bridge functions to emit.
 The repeated measurements below use that production path without probes.
 
 ### A larger host and C references
