@@ -68,10 +68,10 @@ int _propagate(int handle) {
 int _fromPersistent(int handle) => _newLocal(_read(handle));
 
 int _newPersistent(int handle) =>
-    _handle(_persistents.add(_read(handle)), _persistent);
+    _handle((_persistents ??= Table()).add(_read(handle)), _persistent);
 
 int _setPersistent(int persistent, int handle) {
-  _persistents[_place(persistent)] = _read(handle);
+  _persistents?[_place(persistent)] = _read(handle);
   return 0;
 }
 
@@ -86,7 +86,7 @@ int _deleteHandle(int handle) {
     store64(memory + 8, _deleted);
     _deleted = memory;
   } else {
-    _removeDeleted();
+    if (_deleted != 0) _removeDeleted();
     _removeHandle(handle);
   }
   return 0;
@@ -105,7 +105,10 @@ void _removeDeleted() {
 
 void _removeHandle(int handle) {
   final place = _place(handle);
-  if (handle & _tag == _persistent) return _persistents.remove(place);
+  if (handle & _tag == _persistent) {
+    _persistents?.remove(place);
+    return;
+  }
   final release = _weaklyHeld[place]!._release;
   if (release.isDue) {
     freeMemory(release.token);

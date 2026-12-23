@@ -50,7 +50,9 @@ int _place(int handle) => handle >> 3;
 /// their scope was opened.
 Storage<Object?> _locals = Storage<Object?>.empty();
 var _localCount = 0;
-final _persistents = Table<Object?>();
+
+/// There from the first persistent handle on.
+Table<Object?>? _persistents;
 final _weaklyHeld = Table<_WeaklyHeld>();
 
 /// What ends with the local at [_place], which is its own: the memory of a text
@@ -80,7 +82,7 @@ void _mark(int text) {
 
 Object? _read(int handle) => switch (handle & _tag) {
   _local => _locals[_place(handle)],
-  _persistent => _persistents[_place(handle)],
+  _persistent => _persistents?[_place(handle)],
   _ => null,
 };
 
@@ -90,40 +92,39 @@ Object? _objectOf(int handle) => switch (_read(handle)) {
   final object => object,
 };
 
-/// Ends the locals from [start] on, and with them their marks.
-void _endLocals(int start) {
-  final locals = _locals;
-  for (var i = start; i < _localCount; i++) {
-    locals[i] = null;
-  }
-  _localCount = start;
-  var mark = _lastMark;
-  while (mark != null && mark._place >= start) {
-    if (mark._text != 0) freeMemory(mark._text);
-    mark = mark._before;
-  }
-  _lastMark = mark;
-}
-
 /// Ends the scope that C has opened last.
 void _closeScope() {
   var mark = _lastMark;
   while (mark != null && mark._text != 0) {
     mark = mark._before;
   }
-  if (mark != null) _endLocals(mark._place);
+  if (mark != null) _leaveC(mark._place);
 }
 
 /// Opens the scope of a call of C. Gives where its locals start.
 int _enterC() => _localCount;
 
-/// Ends the scopes of a call of C and throws what C has propagated.
+/// Ends the locals from [start] on, and with them their marks. Then throws what
+/// C has propagated.
 void _leaveC(int start) {
-  if (_localCount != start) _endLocals(start);
+  while (_localCount > start) {
+    _locals[--_localCount] = null;
+  }
+  if (_lastMark != null) _endMarks(start);
   if (_propagated case final failure?) {
     _propagated = null;
     failure.raise();
   }
+}
+
+void _endMarks(int start) {
+  rare();
+  var mark = _lastMark;
+  while (mark != null && mark._place >= start) {
+    if (mark._text != 0) freeMemory(mark._text);
+    mark = mark._before;
+  }
+  _lastMark = mark;
 }
 
 /// As [_leaveC], for a call that gave [handle].
