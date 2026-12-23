@@ -440,19 +440,11 @@ void forwardVoidExits(
     for (final f in bodies.values)
       if (_wordResult(f.signature)) f.declaration,
   };
+  final returned = {for (final f in bodies.values) f.declaration: _returned(f)};
   // What stays returns null, or what another one that stays returns.
   bool isRefuted(Declaration id) =>
-      bodies[id]?.blocks.any(
-        (b) => switch (b.end) {
-          Return(:final value) => switch (bodies[id]!.operations[value]) {
-            NullLiteral() => false,
-            StaticCall(:final target) => !known.contains(target),
-            _ => true,
-          },
-          _ => false,
-        },
-      ) ??
-      false;
+      returned.containsKey(id) &&
+      !(returned[id]?.every(known.contains) ?? false);
   for (var count = 0; count != known.length;) {
     count = known.length;
     known.removeWhere(isRefuted);
@@ -467,6 +459,32 @@ void forwardVoidExits(
     },
   };
   bodies.updateAll((_, f) => _forwardVoid(f, known, exits));
+}
+
+/// The functions whose results [f] returns beside null, or null if it returns
+/// anything else.
+Set<Declaration>? _returned(MirFunction f) {
+  late final arguments = _LoopGraph(f).arguments;
+  final values = {
+    for (final b in f.blocks)
+      if (b.end case Return(:final value)) value,
+  };
+  final targets = <Declaration>{}, pending = values.toList();
+  while (pending.isNotEmpty) {
+    final value = pending.removeLast();
+    switch (f.operations[value]) {
+      case NullLiteral():
+        break;
+      case StaticCall(:final target):
+        targets.add(target);
+      default:
+        // A handler gets what was thrown from no edge.
+        final passed = arguments[value];
+        if (passed == null || f.parameters.contains(value)) return null;
+        pending.addAll(passed.where(values.add));
+    }
+  }
+  return targets;
 }
 
 bool _exitsThrough(MirFunction f, Declaration terminates) {
@@ -484,10 +502,8 @@ bool _exitsThrough(MirFunction f, Declaration terminates) {
 // reference and a scalar. A void declaration alone says nothing about it.
 bool _wordResult(CallSignature s) => !s.returnsDouble && !s.returnsLanes;
 
-bool _voidExit(MirFunction f, BasicBlock<MirOp> b) => switch (b.end) {
-  Return(:final value) => f.operations[value] is NullLiteral,
-  _ => false,
-};
+bool _isNull(MirFunction f, ValueId? value) =>
+    value != null && f.operations[value] is NullLiteral;
 
 /// The place of the last operation of [b] that does something.
 int _lastWork(BasicBlock<MirOp> b) =>
@@ -499,26 +515,44 @@ MirFunction _forwardVoid(
   Set<Declaration> exits,
 ) {
   if (!_wordResult(f.signature)) return f;
+  late final returns = _Returns(f, throughJoins: true);
   late final voidBlocks = {
     for (final b in f.blocks)
-      if (_lastWork(b) < 0 && _voidExit(f, b)) b.id,
+      if (_lastWork(b) < 0 && _isNull(f, returns.value(b.end))) b.id,
+  };
+  bool leaves(Transfer end) =>
+      returns.value(end) != null ||
+      end is Jump && voidBlocks.contains(end.edge.block);
+  // Exits share the way out of a frame that other calls need. Each would have
+  // to leave it by itself.
+  late final keepsFrame = f.blocks.any(
+    (b) =>
+        !b.cold &&
+        b.definitions
+            .take(leaves(b.end) ? max(0, _lastWork(b)) : b.definitions.length)
+            .any((d) => d.$2.effects.calls),
+  );
+  bool isVoid(Transfer end) => switch (end) {
+    Jump(:final edge) =>
+      !keepsFrame &&
+          (voidBlocks.contains(edge.block) || _isNull(f, returns.value(end))),
+    _ => true,
   };
   final failures = <BlockId>{};
   List<BasicBlock<MirOp>>? changed;
   for (final (i, b) in f.blocks.indexed) {
     final defs = b.definitions;
     final last = switch (b.end) {
-      Return() when _voidExit(f, b) => _lastWork(b),
+      Return(:final value) when !_isNull(f, value) => -1,
+      Return() => _lastWork(b),
       Jump() => _lastWork(b),
       _ => -1,
     };
     if (last < 0) continue;
     if (defs[last] case (final id, StaticCall(:final target, :final signature))
         when _wordResult(signature)) {
-      final end = b.end;
       if (!exits.contains(target) &&
-          (!known.contains(target) ||
-              end is Jump && !voidBlocks.contains(end.edge.block))) {
+          !(known.contains(target) && isVoid(b.end))) {
         continue;
       }
       if (exits.contains(target)) failures.add(b.id);

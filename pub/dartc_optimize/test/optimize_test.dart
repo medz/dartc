@@ -55,6 +55,8 @@ void main() {
   test('all paths must agree on a fresh field', _freshJoin);
   test('only a shared tag survives a constant join', _constantTags);
   test('only a process exit can cut the error continuation', _exits);
+
+  test('a null through a join ends the caller too', _joinedNulls);
   test('an opaque call invalidates the binding at the back edge', _binding);
   test(
     'binding aliases follow dominance even in reverse block order',
@@ -405,6 +407,40 @@ void _exits() {
     expect(blocks[b(2)]!.cold, exits);
     expect(blocks[b(1)]!.cold, isFalse);
     expect(bodies[fail]!.blocks.single.definitions.last.$2, isA<KeepAlive>());
+  }
+}
+
+/// A call that returns null through a join ends its caller, unless that keeps
+/// a frame for another call.
+void _joinedNulls() {
+  const v = ValueId.new, b = BlockId.new;
+  const fail = (library: 'test', name: 'fail');
+  const joined = (library: 'test', name: 'joined');
+  MirFunction choice(Declaration id, {bool calls = false}) => MirFunction(id, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [
+        if (calls) (v(4), StaticCall(fail, [v(0)])),
+      ],
+      Branch(v(0), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [
+      (v(1), StaticCall(id == joined ? fail : joined, [v(0)])),
+      (v(2), NullLiteral()),
+    ], Jump(Edge(b(3), [v(2)]))),
+    BasicBlock(b(2), [], [
+      (v(5), StaticCall(fail, [v(0)])),
+    ], Jump(Edge(b(3), [v(5)]))),
+    BasicBlock(b(3), [v(3)], [], Return(v(3))),
+  ]);
+  for (final calls in [false, true]) {
+    final bodies = {joined: choice(joined), _sum: choice(_sum, calls: calls)};
+    forwardVoidExits(bodies, returnsNull: endings, terminates: fail);
+    expect(
+      bodies[_sum]!.blockTable[b(1)]!.end,
+      calls ? isA<Jump>() : isA<Return>(),
+    );
   }
 }
 
