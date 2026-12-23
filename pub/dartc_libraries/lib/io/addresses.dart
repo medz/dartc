@@ -119,7 +119,7 @@ abstract interface class InternetAddress {
   static InternetAddress? tryParse(String address) =>
       switch (parseAddress(address)) {
         null => null,
-        final parsed => _Address(parsed),
+        final parsed => _Address(parsed, null, address),
       };
 }
 
@@ -127,6 +127,9 @@ base class _Address(
   /// Its port means nothing.
   final SocketAddress _address, [
   final String? _host,
+
+  /// The numbers as the program wrote them.
+  final String? _written,
 ]) implements InternetAddress {
   Bytes get _bytes => _address.address;
 
@@ -137,14 +140,16 @@ base class _Address(
   InternetAddressType get type => ._of(_address.family);
 
   @override
-  String get address => switch (_address.family) {
-    .unix => _textOf((_bytes, _bytes.length)),
-    .ipv4 => [for (var i = 0; i < 4; i++) _bytes.getUint8(i)].join('.'),
-    .ipv6 =>
-      isLinkLocal && _address.scope != 0
-          ? '$_groups%${_scopeName ?? _address.scope}'
-          : _groups,
-  };
+  String get address =>
+      _written ??
+      switch (_address.family) {
+        .unix => _textOf((_bytes, _bytes.length)),
+        .ipv4 => [for (var i = 0; i < 4; i++) _bytes.getUint8(i)].join('.'),
+        .ipv6 =>
+          isLinkLocal && _address.scope != 0
+              ? '$_groups%${_scopeName ?? _address.scope}'
+              : _groups,
+      };
 
   String? get _scopeName => listInterfaces()
       .where((entry) => entry.index == _address.scope)

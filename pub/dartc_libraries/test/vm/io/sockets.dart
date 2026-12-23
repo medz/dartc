@@ -51,14 +51,16 @@ void addresses() {
   assert(ipv4.type == InternetAddressType.IPv4 && ipv4.host == '127.0.0.1');
   assert('${ipv4.rawAddress}' == '[127, 0, 0, 1]');
   final ipv6 = InternetAddress('2001:0db8:0:0:1:0:0:1');
-  assert(ipv6.address == '2001:db8::1:0:0:1');
   assert(ipv6.rawAddress.length == 16);
-  assert(InternetAddress.fromRawAddress(ipv6.rawAddress) == ipv6);
+  // The bytes are the address. How it was written is not.
+  final raw = InternetAddress.fromRawAddress(ipv6.rawAddress);
+  assert(raw == ipv6 && raw.address == '2001:db8::1:0:0:1');
   assert(InternetAddress('::').address == '::');
   // No static type tells which address is meant.
   dynamic any = ipv4;
   assert(any.address == '127.0.0.1' && any.host == any.address);
-  assert(InternetAddress('1:0:2:3:4:5:6:7').address == '1:0:2:3:4:5:6:7');
+  final long = InternetAddress('1:0:2:3:4:5:6:7').rawAddress;
+  assert(InternetAddress.fromRawAddress(long).address == '1:0:2:3:4:5:6:7');
   assert(InternetAddress('fe80::1').isLinkLocal);
   assert(InternetAddress('224.0.0.1').isMulticast);
   assert(InternetAddress('ff02::1').isMulticast);
