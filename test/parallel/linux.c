@@ -262,8 +262,6 @@ int main(int argc, char **argv) {
   owner = fork();
   if (owner < 0) fail("fork");
   if (!owner) {
-    const char *library = getenv("TEST_LIBRARY");
-    if (library && setenv("LD_PRELOAD", library, 1)) fail("foreign symbols");
     if (ptrace(PTRACE_TRACEME, 0, 0, 0) || raise(SIGSTOP)) fail("trace");
     // Concurrent tests may still have a write descriptor across a fork.
     do execv(argv[1], argv + 1); while (errno == ETXTBSY);

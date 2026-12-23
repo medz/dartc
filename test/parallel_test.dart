@@ -11,23 +11,22 @@ import 'support/compile.dart';
 import 'support/observer.dart';
 import 'support/parallel_outputs.dart';
 
-/// What the tracer of Windows cannot do: give a program symbols, a load, or
-/// more processors than there are.
-const _notOnWindows = {'windows': Skip('The tracer cannot arrange this.')};
-
 void main() {
   setUpAll(setUpFixtures);
   late Directory work;
   late Observer observe;
+  late String foreign;
 
   setUpAll(() async {
     work = Directory.systemTemp.createTempSync('dartc-parallel-');
     addTearDown(() => work.deleteSync(recursive: true));
     observe = await Observer.start(work.path);
+    foreign = '${work.path}/foreign.${LibraryKind.shared.extension}';
+    await compileSharedC('test/parallel/foreign.c', foreign);
   });
 
   Future<String> compileWithFlag(String source, String flag) async {
-    final path = '${work.path}/$flag';
+    final path = '${work.path}/$flag.exe';
     final result = await command([source, flag, '-o', path]);
     expect(result.code, 0, reason: result.errors);
     return path;
@@ -41,6 +40,8 @@ void main() {
       ),
   ];
   final parallel = CompileOptions(target: target, parallel: .auto);
+  // Windows does not tell how much work waits for its processors.
+  final hasLoad = !Platform.isWindows;
 
   test('the owner sends repeated lines and reports the first error', () async {
     for (final (options, _) in policies) {
@@ -248,19 +249,17 @@ void main() {
       await observe(
         program,
         '1954913437\n',
-        foreign: true,
-        args: ['24000000'],
+        args: ['24000000', foreign],
         serial: serial,
       );
       await observe(
         program,
         '1954913437\n',
-        foreign: true,
-        args: ['24000000', 'ordered'],
+        args: ['24000000', foreign, 'ordered'],
         serial: true,
       );
     }
-  }, onPlatform: _notOnWindows);
+  });
 
   test(
     'independent calls in a native callback leave ownership on the caller',
@@ -271,13 +270,11 @@ void main() {
         await observe(
           program,
           '1954913424\n',
-          foreign: true,
-          args: ['24000000'],
+          args: ['24000000', foreign],
           serial: serial,
         );
       }
     },
-    onPlatform: _notOnWindows,
   );
 
   test('isolates share one pool of helpers', () async {
@@ -303,7 +300,7 @@ void main() {
     final serial = await build(source);
     expect(
       latin1.decode(File(serial).readAsBytesSync()),
-      isNot(contains('pthread_create')),
+      isNot(contains(Platform.isWindows ? 'CreateThread' : 'pthread_create')),
     );
     await observe(serial, output, serial: true);
 
@@ -317,7 +314,7 @@ void main() {
     await observe(program, '2359680311630391303\n', args: ['one'], joins: 2);
     await observe(program, '686901\n', args: ['one', 'two'], serial: true);
     // All 160 batches share one resident worker until contention retires it.
-    for (final load in ['0', '0,1,0']) {
+    for (final load in ['0', if (hasLoad) '0,1,0']) {
       await observe(
         program,
         '1666686666760000160\n',
@@ -327,7 +324,7 @@ void main() {
         args: List.filled(12, 'x'),
       );
     }
-  }, onPlatform: _notOnWindows);
+  });
 
   test('work follows the available CPUs and survives a failed split', () async {
     const source = 'test/parallel/group.dart';
@@ -335,9 +332,18 @@ void main() {
     const args = ['250000'];
     final program = await build(source, options: parallel);
     await observe(program, output, args: args, cpus: 1);
-    await observe(program, output, args: args, cpus: 1, load: 1, serial: true);
     await observe(program, output, args: args, cpus: 3, joins: 3);
-    await observe(program, output, args: args, cpus: 8, load: 15, joins: 4);
+    if (hasLoad) {
+      await observe(
+        program,
+        output,
+        args: args,
+        cpus: 1,
+        load: 1,
+        serial: true,
+      );
+      await observe(program, output, args: args, cpus: 8, load: 15, joins: 4);
+    }
     if (Platform.isLinux) {
       // Three allowed CPUs on an eight-CPU host. The load is host-wide.
       await observe(
@@ -364,7 +370,7 @@ void main() {
       await observe(path, output, args: args, cpus: 8, joins: idle);
       await observe(path, output, args: args, cpus: 8, lag: true, joins: 2);
     }
-  }, onPlatform: _notOnWindows);
+  });
 
   test('smaller batches reuse helpers and pressure retires them', () async {
     const source = 'test/parallel/batches.dart';
@@ -373,8 +379,10 @@ void main() {
     final program = await build(source, options: parallel);
     await observe(program, output, cpus: 7, joins: 7);
     // Load 15 reduces the pool to three. The next large sum adds four.
-    await observe(program, output, cpus: 7, load: '0,15,0', joins: 11);
-  }, onPlatform: _notOnWindows);
+    if (hasLoad) {
+      await observe(program, output, cpus: 7, load: '0,15,0', joins: 11);
+    }
+  });
 
   test('each call owns its local fields and mutable frame storage', () async {
     const source = 'test/parallel/private.dart';

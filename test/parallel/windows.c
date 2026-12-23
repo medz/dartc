@@ -57,13 +57,14 @@ static void loaded(void *base, HANDLE file) {
 
 // What the program calls here instead of the system. Nothing is mapped at
 // these addresses, so each call stops at the debugger.
-enum { CREATE = 0x1000, CLOCK = 0x2000 };
+enum { CREATE = 0x1000, CLOCK = 0x2000, PROCESSORS = 0x3000 };
 
 // System libraries are at the same address in every process.
 static ULONG_PTR original(ULONG_PTR trap) {
-  return (ULONG_PTR)GetProcAddress(
-      GetModuleHandleA("kernel32"),
-      trap == CREATE ? "CreateThread" : "QueryPerformanceCounter");
+  return (ULONG_PTR)GetProcAddress(GetModuleHandleA("kernel32"),
+                                   trap == CREATE  ? "CreateThread"
+                                   : trap == CLOCK ? "QueryPerformanceCounter"
+                                                   : "GetProcessAffinityMask");
 }
 
 static void intercept(void) {
@@ -78,6 +79,7 @@ static void intercept(void) {
       read_child((ULONG_PTR)slot, &value, sizeof value);
       if (value == original(CREATE)) trap = CREATE;
       else if (value == original(CLOCK)) trap = CLOCK;
+      else if (value == original(PROCESSORS)) trap = PROCESSORS;
       else continue;
       if (!VirtualProtectEx(process, slot, 8, PAGE_READWRITE, &before) ||
           !WriteProcessMemory(process, slot, &trap, sizeof trap, NULL) ||
@@ -143,22 +145,32 @@ static int refuses(ULONG_PTR stack, ULONG_PTR entry) {
   return 0;
 }
 
+static void answer(ULONG_PTR address, ULONG64 value) {
+  if (!WriteProcessMemory(process, (void *)address, &value, sizeof value, NULL))
+    fail("answer");
+}
+
 // The pool does not grow where starts are slow, as they are here. This time
-// goes on as if they took none.
-static void tell_time(ULONG_PTR address) {
+// goes on as if they took none, or a millisecond.
+static ULONG64 told_time(void) {
   static unsigned ticks;
-  LARGE_INTEGER time;
-  QueryPerformanceFrequency(&time);
-  time.QuadPart *= 1 + ticks++ / 32;
-  if (!WriteProcessMemory(process, (void *)address, &time, sizeof time, NULL))
-    fail("time");
+  LARGE_INTEGER second;
+  QueryPerformanceFrequency(&second);
+  return second.QuadPart * (1 + ticks++ / 32) +
+         (workers && getenv("TEST_LAG") ? second.QuadPart / 1000 : 0);
 }
 
 static void called(HANDLE thread, ULONG_PTR trap) {
   CONTEXT c = {.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER};
   if (!GetThreadContext(thread, &c)) fail("get registers");
   if (trap == CLOCK) {
-    tell_time(ARGUMENT(c, 0));
+    answer(ARGUMENT(c, 0), told_time());
+    give(&c, 1);
+  } else if (trap == PROCESSORS) {
+    // The machine can have fewer.
+    const ULONG64 mask = (1ULL << atoi(getenv("TEST_CPUS"))) - 1;
+    answer(ARGUMENT(c, 1), mask);
+    answer(ARGUMENT(c, 2), mask);
     give(&c, 1);
   } else if (refuses(ARGUMENT(c, 1), ARGUMENT(c, 2))) {
     give(&c, 0);
@@ -207,15 +219,10 @@ static HANDLE launch(void) {
   };
   PROCESS_INFORMATION child;
   if (!CreateProcessA(NULL, end, NULL, NULL, TRUE,
-                      DEBUG_ONLY_THIS_PROCESS | CREATE_SUSPENDED, NULL, NULL,
+                      DEBUG_ONLY_THIS_PROCESS, NULL, NULL,
                       &start, &child))
     fail("launch");
-  // The program gets the first processors, or all if there are fewer.
-  DWORD_PTR mask, all;
-  GetProcessAffinityMask(child.hProcess, &mask, &all);
-  DWORD_PTR few = ((DWORD_PTR)1 << atoi(getenv("TEST_CPUS"))) - 1;
-  if (!SetProcessAffinityMask(child.hProcess, all & few)) fail("affinity");
-  ResumeThread(child.hThread);
+  CloseHandle(child.hThread);
   return child.hProcess;
 }
 
@@ -226,7 +233,7 @@ int main(void) {
   for (;;) {
     DEBUG_EVENT event;
     if (!WaitForDebugEvent(&event, INFINITE)) fail("wait");
-    DWORD answer = DBG_CONTINUE;
+    DWORD status = DBG_CONTINUE;
     switch (event.dwDebugEventCode) {
     case CREATE_PROCESS_DEBUG_EVENT:
       process = event.u.CreateProcessInfo.hProcess;
@@ -251,22 +258,22 @@ int main(void) {
         // The loader stops here once it has bound the imports.
         prepared = 1;
         intercept();
-      } else if (at == CREATE || at == CLOCK) {
+      } else if (at == CREATE || at == CLOCK || at == PROCESSORS) {
         HANDLE thread = opened(event.dwThreadId);
         called(thread, at);
         CloseHandle(thread);
       } else {
-        answer = DBG_EXCEPTION_NOT_HANDLED;
+        status = DBG_EXCEPTION_NOT_HANDLED;
       }
       break;
     }
     case EXIT_PROCESS_DEBUG_EVENT:
       if (workers) fail("missing join");
-      ContinueDebugEvent(event.dwProcessId, event.dwThreadId, answer);
+      ContinueDebugEvent(event.dwProcessId, event.dwThreadId, status);
       // Its file can be deleted from then on.
       WaitForSingleObject(child, INFINITE);
       return event.u.ExitProcess.dwExitCode;
     }
-    ContinueDebugEvent(event.dwProcessId, event.dwThreadId, answer);
+    ContinueDebugEvent(event.dwProcessId, event.dwThreadId, status);
   }
 }
