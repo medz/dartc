@@ -1,3 +1,7 @@
+/// Gives the values of a function in LIR their registers and places in the
+/// frame.
+library;
+
 import 'dart:math' show max, min;
 import 'dart:typed_data';
 
@@ -8,17 +12,17 @@ import 'package:dartc_object/dartc_object.dart'
 
 import 'moves.dart' show Move;
 
-part 'cold_calls.dart';
-part 'frame_bounds.dart';
-part 'frame_split.dart';
-part 'held.dart';
-part 'loop_order.dart';
-part 'products.dart';
-part 'recolor.dart';
-part 'updates.dart';
-part 'uses.dart';
-part 'registers.dart';
-part 'storage.dart';
+part 'src/cold_calls.dart';
+part 'src/frame_bounds.dart';
+part 'src/frame_split.dart';
+part 'src/held.dart';
+part 'src/loop_order.dart';
+part 'src/products.dart';
+part 'src/recolor.dart';
+part 'src/updates.dart';
+part 'src/uses.dart';
+part 'src/registers.dart';
+part 'src/storage.dart';
 
 /// Where each value of [function] is kept. Constants are made where they are
 /// used, and a comparison used only by the next selection or branch is made

@@ -1,4 +1,4 @@
-part of 'allocation.dart';
+part of '../allocation.dart';
 
 extension on RegisterAllocation {
   /// A single-use word load can disappear if the following operation

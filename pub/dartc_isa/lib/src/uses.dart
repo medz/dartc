@@ -1,4 +1,4 @@
-part of 'allocation.dart';
+part of '../allocation.dart';
 
 extension on RegisterAllocation {
   /// Makes what a block reads from others live on every path to it.

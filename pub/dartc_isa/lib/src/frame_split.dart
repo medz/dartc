@@ -1,4 +1,4 @@
-part of 'allocation.dart';
+part of '../allocation.dart';
 
 /// Emits [function] as the code of [symbol], by [emit] of a function and the
 /// block that comes last in it. What the function does before it needs a

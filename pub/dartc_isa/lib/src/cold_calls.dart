@@ -1,4 +1,4 @@
-part of 'allocation.dart';
+part of '../allocation.dart';
 
 /// A value that only calls in cold blocks interrupt can stay in a register
 /// that they change. Each of these calls then stores it before and loads it

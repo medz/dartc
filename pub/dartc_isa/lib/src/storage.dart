@@ -1,4 +1,4 @@
-part of 'allocation.dart';
+part of '../allocation.dart';
 
 /// References in the storage of a frame.
 extension on RegisterAllocation {

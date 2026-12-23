@@ -1,4 +1,4 @@
-part of 'allocation.dart';
+part of '../allocation.dart';
 
 extension LeafLayout on RegisterAllocation {
   /// Whether a branch that falls through to neither block should jump on [no].

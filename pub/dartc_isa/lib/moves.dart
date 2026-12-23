@@ -1,3 +1,6 @@
+/// Orders moves that happen at once.
+library;
+
 import 'package:dartc_ir/lir.dart' show CallAddress;
 import 'package:dartc_ir/ssa.dart';
 

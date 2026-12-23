@@ -1,4 +1,4 @@
-part of 'allocation.dart';
+part of '../allocation.dart';
 
 /// Exchanges registers after the scan, which gives each value a place before
 /// it knows those of later ones. A value that takes another register gives its

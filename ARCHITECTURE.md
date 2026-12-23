@@ -748,7 +748,7 @@ what follows from its state, if that makes the function shorter. Then
 [what each iteration would compute again](pub/dartc_optimize/lib/src/motion.dart)
 moves before the loop, and an index that is a product with its counter is
 stepped by an addition. A constant that a target needs several instructions
-for [stays in a register](pub/dartc_isa/lib/held.dart) through a loop without
+for [stays in a register](pub/dartc_isa/lib/src/held.dart) through a loop without
 calls.
 
 ### Native auto-vectorization
@@ -816,11 +816,11 @@ and [parallel moves](pub/dartc_isa/lib/moves.dart) in `dartc_isa`. Each supplies
 the allocatable and preserved registers and the argument and result locations.
 The x64 emitter reserves RDX and RAX for a hardware divide and spills values
 live across a call when their register class has no preserved registers.
-A value that only [cold calls](pub/dartc_isa/lib/cold_calls.dart) interrupt may
+A value that only [cold calls](pub/dartc_isa/lib/src/cold_calls.dart) interrupt may
 stay in a register that they change. Each of them stores and loads it. A single
 such call can also have the frame to itself, which the other paths then need
 not build. The tables of Windows for x64 allow a frame only from the start.
-After the scan, values [exchange registers](pub/dartc_isa/lib/recolor.dart)
+After the scan, values [exchange registers](pub/dartc_isa/lib/src/recolor.dart)
 where that saves moves, first of all in loops.
 
 AArch64 can write an add to a third register. On x64, LEA can compute a sum
@@ -1108,7 +1108,7 @@ supplies the loader options. The front end and
 [lowering](pub/dartc_lowering/lib/src/foreign.dart) share a
 [ForeignPrototype](pub/dartc_ir/lib/ssa.dart) with register classes,
 strides, stack offsets and indirect storage. Only the ISA's
-[RegisterFile](pub/dartc_isa/lib/registers.dart) assigns physical argument
+[RegisterFile](pub/dartc_isa/lib/src/registers.dart) assigns physical argument
 and result registers. The current layouts assume 64-bit pointers and
 little-endian words. A target with different widths or byte order must
 also supply its layout and lane assembly rules.

@@ -1,4 +1,4 @@
-part of 'allocation.dart';
+part of '../allocation.dart';
 
 bool usesProducts(LirFunction function) {
   for (final block in function.blocks) {

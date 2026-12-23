@@ -1,4 +1,4 @@
-part of 'allocation.dart';
+part of '../allocation.dart';
 
 /// Keeps a constant that a target makes in several steps in a register while
 /// arithmetic in a loop uses it. A call would leave few registers for that, so

@@ -1,4 +1,4 @@
-part of 'allocation.dart';
+part of '../allocation.dart';
 
 /// A frame record and at most one word per LIR value, for its spill or a
 /// distinct saved register, plus the storage that callees borrow. A bank that

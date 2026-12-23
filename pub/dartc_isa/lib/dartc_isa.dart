@@ -1,3 +1,6 @@
+/// What the assemblers of all instruction sets have in common.
+library;
+
 import 'dart:typed_data';
 
 import 'package:dartc_object/dartc_object.dart';
