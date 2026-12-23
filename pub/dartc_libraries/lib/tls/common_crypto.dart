@@ -64,7 +64,7 @@ int? _decryptOnMacos(
     IntPtr,
     IntPtr,
   )
->(symbol: 'CCCrypt')
+>(symbol: 'CCCrypt', isLeaf: true)
 external int _ccCrypt(
   int operation,
   int algorithm,
@@ -91,7 +91,7 @@ external int _ccCrypt(
     IntPtr,
     IntPtr,
   )
->(symbol: 'CCKeyDerivationPBKDF')
+>(symbol: 'CCKeyDerivationPBKDF', isLeaf: true)
 external int _ccKeyDerivation(
   int algorithm,
   int password,

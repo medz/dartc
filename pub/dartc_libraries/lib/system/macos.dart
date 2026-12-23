@@ -9,94 +9,112 @@ const _macCurrentDirectory = -2;
 @Native<Pointer<Void> Function()>(symbol: '__error', isLeaf: true)
 external Pointer<Void> _errorLocation();
 
-@Native<Int Function(IntPtr, IntPtr)>(symbol: 'nanosleep')
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'nanosleep', isLeaf: true)
 external int _nanosleep(int time, int left);
 
-@Native<IntPtr Function(IntPtr, IntPtr)>(symbol: 'getcwd')
+@Native<IntPtr Function(IntPtr, IntPtr)>(symbol: 'getcwd', isLeaf: true)
 external int _getcwd(int buffer, int size);
 
-@Native<Int Function(IntPtr, IntPtr)>(symbol: 'getentropy')
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'getentropy', isLeaf: true)
 external int _getentropy(int buffer, int size);
 
-@Native<IntPtr Function()>(symbol: '_NSGetEnviron')
+@Native<IntPtr Function()>(symbol: '_NSGetEnviron', isLeaf: true)
 external int _environmentLocation();
 
-@Native<Int Function(IntPtr, Int, VarArgs<(Int,)>)>(symbol: 'open')
+@Native<Int Function(IntPtr, Int, VarArgs<(Int,)>)>(
+  symbol: 'open',
+  isLeaf: true,
+)
 external int _open(int path, int flags, int mode);
 
-@Native<Int Function(Int)>(symbol: 'close')
+@Native<Int Function(Int)>(symbol: 'close', isLeaf: true)
 external int _close(int file);
 
-@Native<IntPtr Function(Int, IntPtr, IntPtr)>(symbol: 'read')
+@Native<IntPtr Function(Int, IntPtr, IntPtr)>(symbol: 'read', isLeaf: true)
 external int _read(int file, int buffer, int count);
 
-@Native<Void Function()>(symbol: 'tzset')
+@Native<Void Function()>(symbol: 'tzset', isLeaf: true)
 external void _tzset();
 
-@Native<IntPtr Function(IntPtr, IntPtr)>(symbol: 'localtime_r')
+@Native<IntPtr Function(IntPtr, IntPtr)>(symbol: 'localtime_r', isLeaf: true)
 external int _localtime(int time, int result);
 
-@Native<IntPtr Function(Int)>(symbol: 'strerror')
+@Native<IntPtr Function(Int)>(symbol: 'strerror', isLeaf: true)
 external int _strerror(int code);
 
 @Native<IntPtr Function(Int, IntPtr, IntPtr)>(symbol: 'write', isLeaf: true)
 external int _write(int file, int buffer, int count);
 
-@Native<Int64 Function(Int, Int64, Int)>(symbol: 'lseek')
+@Native<Int64 Function(Int, Int64, Int)>(symbol: 'lseek', isLeaf: true)
 external int _lseek(int file, int offset, int origin);
 
-@Native<Int Function(Int, Int64)>(symbol: 'ftruncate')
+@Native<Int Function(Int, Int64)>(symbol: 'ftruncate', isLeaf: true)
 external int _ftruncate(int file, int length);
 
-@Native<Int Function(Int)>(symbol: 'fsync')
+@Native<Int Function(Int)>(symbol: 'fsync', isLeaf: true)
 external int _fsync(int file);
 
-@Native<Int Function(Int, Int, VarArgs<(IntPtr,)>)>(symbol: 'fcntl')
+@Native<Int Function(Int, Int, VarArgs<(IntPtr,)>)>(
+  symbol: 'fcntl',
+  isLeaf: true,
+)
 external int _fcntl(int file, int command, int argument);
 
-@Native<Int Function(Int, UnsignedLong, VarArgs<(IntPtr,)>)>(symbol: 'ioctl')
+@Native<Int Function(Int, UnsignedLong, VarArgs<(IntPtr,)>)>(
+  symbol: 'ioctl',
+  isLeaf: true,
+)
 external int _ioctl(int file, int request, int argument);
 
-@Native<Int Function(Int, IntPtr, IntPtr, Int)>(symbol: 'utimensat')
+@Native<Int Function(Int, IntPtr, IntPtr, Int)>(
+  symbol: 'utimensat',
+  isLeaf: true,
+)
 external int _utimensat(int directory, int path, int times, int flags);
 
-@Native<Int Function(IntPtr)>(symbol: 'unlink')
+@Native<Int Function(IntPtr)>(symbol: 'unlink', isLeaf: true)
 external int _unlink(int path);
 
-@Native<Int Function(IntPtr)>(symbol: 'rmdir')
+@Native<Int Function(IntPtr)>(symbol: 'rmdir', isLeaf: true)
 external int _rmdir(int path);
 
-@Native<Int Function(IntPtr, UnsignedShort)>(symbol: 'mkdir')
+@Native<Int Function(IntPtr, UnsignedShort)>(symbol: 'mkdir', isLeaf: true)
 external int _mkdir(int path, int mode);
 
-@Native<Int Function(IntPtr, IntPtr)>(symbol: 'rename')
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'rename', isLeaf: true)
 external int _rename(int from, int to);
 
-@Native<Int Function(IntPtr, IntPtr)>(symbol: 'symlink')
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'symlink', isLeaf: true)
 external int _symlink(int target, int path);
 
-@Native<IntPtr Function(IntPtr, IntPtr, IntPtr)>(symbol: 'readlink')
+@Native<IntPtr Function(IntPtr, IntPtr, IntPtr)>(
+  symbol: 'readlink',
+  isLeaf: true,
+)
 external int _readlink(int path, int buffer, int size);
 
-@Native<IntPtr Function(IntPtr, IntPtr)>(symbol: 'realpath')
+@Native<IntPtr Function(IntPtr, IntPtr)>(symbol: 'realpath', isLeaf: true)
 external int _realpath(int path, int result);
 
-@Native<Int Function(IntPtr)>(symbol: 'chdir')
+@Native<Int Function(IntPtr)>(symbol: 'chdir', isLeaf: true)
 external int _chdir(int path);
 
-@Native<Int Function(IntPtr)>(symbol: 'pipe')
+@Native<Int Function(IntPtr)>(symbol: 'pipe', isLeaf: true)
 external int _pipe(int files);
 
-@Native<Int Function(IntPtr)>(symbol: 'closedir')
+@Native<Int Function(IntPtr)>(symbol: 'closedir', isLeaf: true)
 external int _closedir(int directory);
 
-@Native<Int Function(IntPtr, UnsignedInt, Int)>(symbol: 'poll')
+@Native<Int Function(IntPtr, UnsignedInt, Int)>(symbol: 'poll', isLeaf: true)
 external int _poll(int entries, int count, int milliseconds);
 
-@Native<Int Function()>(symbol: 'kqueue')
+@Native<Int Function()>(symbol: 'kqueue', isLeaf: true)
 external int _kqueue();
 
-@Native<Int Function(Int, IntPtr, Int, IntPtr, Int, IntPtr)>(symbol: 'kevent')
+@Native<Int Function(Int, IntPtr, Int, IntPtr, Int, IntPtr)>(
+  symbol: 'kevent',
+  isLeaf: true,
+)
 external int _kevent(
   int queue,
   int changes,
@@ -106,32 +124,36 @@ external int _kevent(
   int time,
 );
 
-@Native<Int Function(Int, Int, IntPtr, UnsignedInt)>(symbol: 'fcopyfile')
+@Native<Int Function(Int, Int, IntPtr, UnsignedInt)>(
+  symbol: 'fcopyfile',
+  isLeaf: true,
+)
 external int _fcopyfile(int from, int to, int state, int flags);
 
-@Native<Int Function()>(symbol: 'getpid')
+@Native<Int Function()>(symbol: 'getpid', isLeaf: true)
 external int _getpid();
 
 @Native<Void Function(Int)>(symbol: 'exit')
 external void _exit(int status);
 
-@Native<Int Function(Int, Int)>(symbol: 'kill')
+@Native<Int Function(Int, Int)>(symbol: 'kill', isLeaf: true)
 external int _kill(int process, int signal);
 
-@Native<Int Function(Int, IntPtr, Int)>(symbol: 'waitpid')
+@Native<Int Function(Int, IntPtr, Int)>(symbol: 'waitpid', isLeaf: true)
 external int _waitpid(int process, int status, int options);
 
-@Native<IntPtr Function(Int, IntPtr)>(symbol: 'signal')
+@Native<IntPtr Function(Int, IntPtr)>(symbol: 'signal', isLeaf: true)
 external int _signal(int signal, int handler);
 
-@Native<Long Function(Int)>(symbol: 'sysconf')
+@Native<Long Function(Int)>(symbol: 'sysconf', isLeaf: true)
 external int _sysconf(int name);
 
-@Native<Int Function(IntPtr, IntPtr)>(symbol: 'gethostname')
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'gethostname', isLeaf: true)
 external int _gethostname(int name, int size);
 
 @Native<Int Function(IntPtr, IntPtr, IntPtr, IntPtr, IntPtr)>(
   symbol: 'sysctlbyname',
+  isLeaf: true,
 )
 external int _sysctlbyname(
   int name,
@@ -141,17 +163,24 @@ external int _sysctlbyname(
   int newSize,
 );
 
-@Native<Int Function(IntPtr, IntPtr)>(symbol: '_NSGetExecutablePath')
+@Native<Int Function(IntPtr, IntPtr)>(
+  symbol: '_NSGetExecutablePath',
+  isLeaf: true,
+)
 external int _executablePath(int path, int size);
 
-@Native<IntPtr Function()>(symbol: '_NSGetArgv')
+@Native<IntPtr Function()>(symbol: '_NSGetArgv', isLeaf: true)
 external int _argumentsPointer();
 
-@Native<Int Function(UnsignedInt, Int, IntPtr, IntPtr)>(symbol: 'task_info')
+@Native<Int Function(UnsignedInt, Int, IntPtr, IntPtr)>(
+  symbol: 'task_info',
+  isLeaf: true,
+)
 external int _taskInfo(int task, int kind, int information, int count);
 
 @Native<Int Function(IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, IntPtr)>(
   symbol: 'posix_spawn',
+  isLeaf: true,
 )
 external int _posixSpawn(
   int process,
@@ -162,62 +191,82 @@ external int _posixSpawn(
   int environment,
 );
 
-@Native<Int Function(IntPtr)>(symbol: 'posix_spawn_file_actions_init')
+@Native<Int Function(IntPtr)>(
+  symbol: 'posix_spawn_file_actions_init',
+  isLeaf: true,
+)
 external int _posixSpawnFileActionsInit(int actions);
 
-@Native<Int Function(IntPtr)>(symbol: 'posix_spawn_file_actions_destroy')
+@Native<Int Function(IntPtr)>(
+  symbol: 'posix_spawn_file_actions_destroy',
+  isLeaf: true,
+)
 external int _posixSpawnFileActionsDestroy(int actions);
 
 @Native<Int Function(IntPtr, Int, Int)>(
   symbol: 'posix_spawn_file_actions_adddup2',
+  isLeaf: true,
 )
 external int _posixSpawnFileActionsAdddup2(int actions, int from, int to);
 
 @Native<Int Function(IntPtr, IntPtr)>(
   symbol: 'posix_spawn_file_actions_addchdir_np',
+  isLeaf: true,
 )
 external int _posixSpawnFileActionsAddchdir(int actions, int path);
 
-@Native<Int Function(IntPtr)>(symbol: 'posix_spawnattr_init')
+@Native<Int Function(IntPtr)>(symbol: 'posix_spawnattr_init', isLeaf: true)
 external int _posixSpawnattrInit(int attributes);
 
-@Native<Int Function(IntPtr)>(symbol: 'posix_spawnattr_destroy')
+@Native<Int Function(IntPtr)>(symbol: 'posix_spawnattr_destroy', isLeaf: true)
 external int _posixSpawnattrDestroy(int attributes);
 
-@Native<Int Function(IntPtr, Short)>(symbol: 'posix_spawnattr_setflags')
+@Native<Int Function(IntPtr, Short)>(
+  symbol: 'posix_spawnattr_setflags',
+  isLeaf: true,
+)
 external int _posixSpawnattrSetflags(int attributes, int flags);
 
-@Native<Int Function(IntPtr, IntPtr)>(symbol: 'posix_spawnattr_setsigdefault')
+@Native<Int Function(IntPtr, IntPtr)>(
+  symbol: 'posix_spawnattr_setsigdefault',
+  isLeaf: true,
+)
 external int _posixSpawnattrSetsigdefault(int attributes, int signals);
 
-@Native<Int Function(IntPtr, IntPtr)>(symbol: 'posix_spawnattr_setsigmask')
+@Native<Int Function(IntPtr, IntPtr)>(
+  symbol: 'posix_spawnattr_setsigmask',
+  isLeaf: true,
+)
 external int _posixSpawnattrSetsigmask(int attributes, int signals);
 
-@Native<UnsignedInt>(symbol: 'mach_task_self_')
+@Native<UnsignedInt>(symbol: 'mach_task_self_', isLeaf: true)
 external final int _ownTask;
 
-@Native<Int Function(Int, Int, Int)>(symbol: 'socket')
+@Native<Int Function(Int, Int, Int)>(symbol: 'socket', isLeaf: true)
 external int _socket(int family, int type, int protocol);
 
-@Native<Int Function(Int, IntPtr, UnsignedInt)>(symbol: 'connect')
+@Native<Int Function(Int, IntPtr, UnsignedInt)>(symbol: 'connect', isLeaf: true)
 external int _connect(int socket, int address, int size);
 
-@Native<Int Function(Int, IntPtr, UnsignedInt)>(symbol: 'bind')
+@Native<Int Function(Int, IntPtr, UnsignedInt)>(symbol: 'bind', isLeaf: true)
 external int _bind(int socket, int address, int size);
 
-@Native<Int Function(Int, Int)>(symbol: 'listen')
+@Native<Int Function(Int, Int)>(symbol: 'listen', isLeaf: true)
 external int _listen(int socket, int backlog);
 
-@Native<Int Function(Int, IntPtr, IntPtr)>(symbol: 'accept')
+@Native<Int Function(Int, IntPtr, IntPtr)>(symbol: 'accept', isLeaf: true)
 external int _accept(int socket, int address, int size);
 
-@Native<Int Function(Int, IntPtr, IntPtr)>(symbol: 'getsockname')
+@Native<Int Function(Int, IntPtr, IntPtr)>(symbol: 'getsockname', isLeaf: true)
 external int _getsockname(int socket, int address, int size);
 
-@Native<Int Function(Int, IntPtr, IntPtr)>(symbol: 'getpeername')
+@Native<Int Function(Int, IntPtr, IntPtr)>(symbol: 'getpeername', isLeaf: true)
 external int _getpeername(int socket, int address, int size);
 
-@Native<Int Function(Int, Int, Int, IntPtr, UnsignedInt)>(symbol: 'setsockopt')
+@Native<Int Function(Int, Int, Int, IntPtr, UnsignedInt)>(
+  symbol: 'setsockopt',
+  isLeaf: true,
+)
 external int _setsockopt(
   int socket,
   int level,
@@ -226,7 +275,10 @@ external int _setsockopt(
   int size,
 );
 
-@Native<Int Function(Int, Int, Int, IntPtr, IntPtr)>(symbol: 'getsockopt')
+@Native<Int Function(Int, Int, Int, IntPtr, IntPtr)>(
+  symbol: 'getsockopt',
+  isLeaf: true,
+)
 external int _getsockopt(
   int socket,
   int level,
@@ -235,11 +287,12 @@ external int _getsockopt(
   int size,
 );
 
-@Native<Int Function(Int, Int)>(symbol: 'shutdown')
+@Native<Int Function(Int, Int)>(symbol: 'shutdown', isLeaf: true)
 external int _shutdown(int socket, int how);
 
 @Native<IntPtr Function(Int, IntPtr, IntPtr, Int, IntPtr, UnsignedInt)>(
   symbol: 'sendto',
+  isLeaf: true,
 )
 external int _sendto(
   int socket,
@@ -252,6 +305,7 @@ external int _sendto(
 
 @Native<IntPtr Function(Int, IntPtr, IntPtr, Int, IntPtr, IntPtr)>(
   symbol: 'recvfrom',
+  isLeaf: true,
 )
 external int _recvfrom(
   int socket,
@@ -262,24 +316,24 @@ external int _recvfrom(
   int size,
 );
 
-@Native<IntPtr Function(Int, IntPtr, Int)>(symbol: 'sendmsg')
+@Native<IntPtr Function(Int, IntPtr, Int)>(symbol: 'sendmsg', isLeaf: true)
 external int _sendmsg(int socket, int message, int flags);
 
-@Native<IntPtr Function(Int, IntPtr, Int)>(symbol: 'recvmsg')
+@Native<IntPtr Function(Int, IntPtr, Int)>(symbol: 'recvmsg', isLeaf: true)
 external int _recvmsg(int socket, int message, int flags);
 
-@Native<Int Function(IntPtr)>(symbol: 'getifaddrs')
+@Native<Int Function(IntPtr)>(symbol: 'getifaddrs', isLeaf: true)
 external int _getifaddrs(int first);
 
-@Native<Void Function(IntPtr)>(symbol: 'freeifaddrs')
+@Native<Void Function(IntPtr)>(symbol: 'freeifaddrs', isLeaf: true)
 external void _freeifaddrs(int first);
 
-@Native<UnsignedInt Function(IntPtr)>(symbol: 'if_nametoindex')
+@Native<UnsignedInt Function(IntPtr)>(symbol: 'if_nametoindex', isLeaf: true)
 external int _ifNametoindex(int name);
 
 @Native<
   Int32 Function(IntPtr, Uint32, Uint32, IntPtr, Uint16, Uint16, IntPtr, IntPtr)
->(symbol: 'DNSServiceQueryRecord')
+>(symbol: 'DNSServiceQueryRecord', isLeaf: true)
 external int _dnsServiceQueryRecord(
   int reference,
   int flags,
@@ -291,13 +345,13 @@ external int _dnsServiceQueryRecord(
   int context,
 );
 
-@Native<Int Function(IntPtr)>(symbol: 'DNSServiceRefSockFD')
+@Native<Int Function(IntPtr)>(symbol: 'DNSServiceRefSockFD', isLeaf: true)
 external int _dnsServiceRefSockFD(int reference);
 
 @Native<Int32 Function(IntPtr)>(symbol: 'DNSServiceProcessResult')
 external int _dnsServiceProcessResult(int reference);
 
-@Native<Void Function(IntPtr)>(symbol: 'DNSServiceRefDeallocate')
+@Native<Void Function(IntPtr)>(symbol: 'DNSServiceRefDeallocate', isLeaf: true)
 external void _dnsServiceRefDeallocate(int reference);
 
 @Native<IntPtr Function(IntPtr, IntPtr, Int, Int, Int, Int64)>(
@@ -316,7 +370,7 @@ external int _mmap(
 @Native<Int Function(IntPtr, IntPtr)>(symbol: 'munmap', isLeaf: true)
 external int _munmap(int address, int size);
 
-@Native<UnsignedInt>(symbol: 'mach_task_self_')
+@Native<UnsignedInt>(symbol: 'mach_task_self_', isLeaf: true)
 external int _task;
 
 @Native<
@@ -333,7 +387,7 @@ external int _task;
     IntPtr,
     UnsignedInt,
   )
->(symbol: 'vm_remap')
+>(symbol: 'vm_remap', isLeaf: true)
 external int _vmRemap(
   int targetTask,
   int target,
@@ -357,43 +411,43 @@ external void _abortProcess();
 int _fstat(int file, int result) =>
     isArm64 ? _armFstat(file, result) : _x64Fstat(file, result);
 
-@Native<Int Function(Int, IntPtr)>(symbol: 'fstat')
+@Native<Int Function(Int, IntPtr)>(symbol: 'fstat', isLeaf: true)
 external int _armFstat(int file, int result);
 
-@Native<Int Function(Int, IntPtr)>(symbol: r'fstat$INODE64')
+@Native<Int Function(Int, IntPtr)>(symbol: r'fstat$INODE64', isLeaf: true)
 external int _x64Fstat(int file, int result);
 
 int _stat(int path, int result) =>
     isArm64 ? _armStat(path, result) : _x64Stat(path, result);
 
-@Native<Int Function(IntPtr, IntPtr)>(symbol: 'stat')
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'stat', isLeaf: true)
 external int _armStat(int path, int result);
 
-@Native<Int Function(IntPtr, IntPtr)>(symbol: r'stat$INODE64')
+@Native<Int Function(IntPtr, IntPtr)>(symbol: r'stat$INODE64', isLeaf: true)
 external int _x64Stat(int path, int result);
 
 int _lstat(int path, int result) =>
     isArm64 ? _armLstat(path, result) : _x64Lstat(path, result);
 
-@Native<Int Function(IntPtr, IntPtr)>(symbol: 'lstat')
+@Native<Int Function(IntPtr, IntPtr)>(symbol: 'lstat', isLeaf: true)
 external int _armLstat(int path, int result);
 
-@Native<Int Function(IntPtr, IntPtr)>(symbol: r'lstat$INODE64')
+@Native<Int Function(IntPtr, IntPtr)>(symbol: r'lstat$INODE64', isLeaf: true)
 external int _x64Lstat(int path, int result);
 
 int _opendir(int path) => isArm64 ? _armOpendir(path) : _x64Opendir(path);
 
-@Native<IntPtr Function(IntPtr)>(symbol: 'opendir')
+@Native<IntPtr Function(IntPtr)>(symbol: 'opendir', isLeaf: true)
 external int _armOpendir(int path);
 
-@Native<IntPtr Function(IntPtr)>(symbol: r'opendir$INODE64')
+@Native<IntPtr Function(IntPtr)>(symbol: r'opendir$INODE64', isLeaf: true)
 external int _x64Opendir(int path);
 
 int _readdir(int directory) =>
     isArm64 ? _armReaddir(directory) : _x64Readdir(directory);
 
-@Native<IntPtr Function(IntPtr)>(symbol: 'readdir')
+@Native<IntPtr Function(IntPtr)>(symbol: 'readdir', isLeaf: true)
 external int _armReaddir(int directory);
 
-@Native<IntPtr Function(IntPtr)>(symbol: r'readdir$INODE64')
+@Native<IntPtr Function(IntPtr)>(symbol: r'readdir$INODE64', isLeaf: true)
 external int _x64Readdir(int directory);

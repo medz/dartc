@@ -21,7 +21,7 @@ abstract final class DirectoryNotice() {
     IntPtr,
     Uint32,
   )
->(symbol: 'ReadDirectoryChangesExW')
+>(symbol: 'ReadDirectoryChangesExW', isLeaf: true)
 external int _askForChanges(
   int directory,
   int to,
