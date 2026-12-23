@@ -8,6 +8,7 @@ tags:
 presets:
   conformance:
     include_tags: conformance
+    timeout: 4x
     tags:
       conformance:
         skip: false

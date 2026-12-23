@@ -134,8 +134,39 @@ const _contrary = {
   // Type.toString in std/lib/core/type.dart.
   'LanguageFeatures/Patterns/type_inference_A05_t01.dart':
       'expects a format of Type.toString, which has no guaranteed one',
+  // String.compareTo in std/lib/core/string.dart.
+  'LibTest/core/String/compareTo_A01_t01.dart':
+      'expects -1 and 1, where only the sign is guaranteed',
+  // The others are declared in std/lib/io and _http. Directory.delete:
+  // a link that resolves to a directory counts as one, and goes.
+  'LibTest/io/Directory/delete_A02_t05.dart': _linkedDirectory,
+  'LibTest/io/Directory/deleteSync_A02_t06.dart': _linkedDirectory,
+  'LibTest/io/Directory/exists_A02_t02.dart': _linkedDirectory,
+  'LibTest/io/Directory/existsSync_A02_t02.dart': _linkedDirectory,
+  // InternetAddress.address: the hexadecimal representation.
+  'LibTest/io/InternetAddress/InternetAddress_A01_t02.dart': _leadingZeros,
+  'LibTest/io/InternetAddress/address_A02_t01.dart': _leadingZeros,
+  // Process.start: the parent's variables, with those given taking precedence.
+  'LibTest/io/Process/start_A03_t01.dart':
+      'expects variables of the environment in an order that nothing tells',
+  // RawDatagramSocket.bind: all listeners at an address have to reuse it.
+  'LibTest/io/RawDatagramSocket/bind_A03_t08.dart':
+      'expects a socket that does not reuse an address to share it',
+  // RawDatagramSocket.receive: null if there are no datagrams.
+  'LibTest/io/RawDatagramSocket/receive_A01_t02.dart':
+      'expects null for a datagram without bytes, which is one',
+  // Stdin.echoMode and lineMode: modes of the local terminal.
+  'LibTest/io/Stdin/echoMode_A01_t01.dart': _terminal,
+  'LibTest/io/Stdin/lineMode_A01_t01.dart': _terminal,
+  // WebSocket.addError: sends no error event to the remote peer.
+  'LibTest/io/WebSocket/connect_A01_t02.dart':
+      'expects an error that one side adds to reach the other',
 };
 
+const _linkedDirectory =
+    'expects a directory not to be found or deleted through a link to it';
+const _leadingZeros = 'expects an address to keep the zeros it was given with';
+const _terminal = 'reads a mode of a terminal, which the input is not';
 const _loopAssigns =
     'expects a variable that a loop assigns to be definitely unassigned';
 
