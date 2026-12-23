@@ -5,12 +5,12 @@ reviews:
     - path: "pub/**"
       instructions: >-
         Compare the design with ARCHITECTURE.md, especially Native acceptance.
-        Request changes for a port from VM/AOT internals, even if
-        rewritten as LIR or hidden behind generated SDK sources. Check that
+        Request changes for a port of another implementation's internals, even if
+        rewritten as LIR. Check that
         each cited specification link names the commit the submodule pins and
         a line that says what is claimed. A library guarantee rests on its
         declaration and documentation comment in std, never on the
-        documentation site. Check the actual SSA bodies on macOS ARM64,
+        documentation site. Check the actual machine code on macOS ARM64,
         Linux ARM64 and Linux x64. Require
         equivalent hand-written C and assembly controls on each applicable
         host. A C caller or disassembly alone cannot establish C performance.
@@ -59,7 +59,7 @@ issue_enrichment:
           diagnostics, or compile-time analysis and constant evaluation.
       - label: "area: translation"
         instructions: >-
-          Apply to translation of resolved Dart into SSA MIR, including
+          Apply to translation of resolved Dart into MIR, including
           null-short chains, closures, dispatch, and type adaptation.
       - label: "area: runtime"
         instructions: >-

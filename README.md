@@ -236,8 +236,8 @@ An app links the libraries for iOS and Android with its usual build, which also 
 
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
 
-So do `compileProgram` and `compileLibrary` in the Dart API unless
-`CompileOptions` names a target, such as `CompileOptions(target: .linuxX64)`.
+`compileProgram` and `compileLibrary` in the Dart API target the host too unless
+`CompileOptions` names another, such as `CompileOptions(target: .linuxX64)`.
 [Target options](pub/dartc/lib/src/api/options.dart)
 
 dartc refuses a program that it does not support completely, with the position
@@ -257,13 +257,6 @@ header or `NEEDED` library. [Linux startup and services](ARCHITECTURE.md#linux-p
 ## Know what to expect
 
 dartc follows the Dart language specification and the documented behavior of the core libraries. Tests take their expected results from those rules and from the official co19 conformance suite, not from what another implementation prints. The [benchmarks](bench/README.md) give time, memory use and executable size for specific programs.
-
-These checks used the [published 0.6.0 compiler](https://github.com/medz/dartc/releases/tag/v0.6.0), not a build from the current checkout.
-
-- **Isolates and Unicode.** On macOS ARM64, a C caller linked a Dart static library that used `Isolate.run` and `RegExp(r'\p{Script=Greek}', unicode: true)`. The host read the count from an output parameter as soon as its call returned: `2` for `αβ`, `0` for `AB`. Unicode-mode `\P{…}` matches a property's complement; an unknown property name raises `FormatException`. `Isolate.spawnUri` is unsupported. Even using the running program’s own URI with default options completed with `IsolateSpawnException`. [C caller and reproduction](https://github.com/medz/dartc/issues/222#issuecomment-7519936781) · [Unicode cases](https://github.com/medz/dartc/blob/v0.6.0/test/programs/library/regular_expressions_know_properties.dart)
-- **Weak references and finalizers.** On macOS ARM64 and Linux x64, a Dart executable cleared unreachable `WeakReference` targets and released `Expando` values whose keys were unreachable. The `Finalizer` callback ran on a later event turn. Neither clearing a weak reference nor calling a Dart finalizer is guaranteed. The `NativeFinalizer` fixture observed C callbacks during collection and for a remaining attachment at normal isolate-group shutdown, but none for the detached token. [Release fixture](https://github.com/medz/dartc/blob/v0.6.0/test/driver/finalizers.dart) · [Weak-reference contract](https://github.com/medz/dartc/blob/v0.6.0/std/lib/core/weak.dart#L71-L76) · [Dart callback contract](https://github.com/medz/dartc/blob/v0.6.0/std/lib/core/weak.dart#L193-L215) · [Native callback contract](https://github.com/medz/dartc/blob/v0.6.0/std/lib/ffi/native_finalizer.dart#L239-L254)
-- **Language and libraries.** Executables on macOS ARM64 and Linux x64 used `Never` variables and SIMD operations. An `external` variable declaration compiled; reading a getter with no implementation threw `NoSuchMethodError`. Deferred code shipped in the same image: access through an unloaded prefix failed even after calling `loadLibrary()`, then succeeded after awaiting its future. [External variables](https://github.com/medz/dartc/blob/v0.6.0/test/programs/syntax/external_variables.dart) · [Deferred prefix before and after `await`](https://github.com/medz/dartc/blob/v0.6.0/test/programs/program/deferred_imports/main.dart#L79-L89)
-- **I/O and traces.** Executables on macOS ARM64 and Linux x64 launched a subprocess, received a signal, round-tripped gzip and zlib data, and reported file changes. Stack traces can show Dart function names and source lines; standard-library frames refer to dartc's library sources. [I/O cases](https://github.com/medz/dartc/blob/v0.6.0/test/driver/io_test.dart) · [0.6.0 limits](https://github.com/medz/dartc/blob/v0.6.0/LIMITS.md)
 
 JavaScript interop and `dart:mirrors` are out of scope.
 
@@ -369,9 +362,8 @@ time-share it. A positive resident count can keep helpers available under
 load. Only proven independent work in a large enough batch can run on
 a helper.
 
-The compiler no longer takes `--workers`. A native dartc built by
-[`tool/build.dart`](tool/build.dart) schedules its own eligible work.
-The policy on the command line applies to the programs it builds.
+The policy on the command line applies to the programs that dartc builds, not to
+its own work.
 Explicit Dart isolates and the event loop retain their own semantics.
 [Eligible work and scheduling](ARCHITECTURE.md#native-parallelism) ·
 [Native measurements](bench/parallel.md)

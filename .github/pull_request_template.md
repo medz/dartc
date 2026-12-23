@@ -9,6 +9,5 @@
 
 ## Native acceptance
 
-<!-- For pub/ implementations see ARCHITECTURE.md#native-acceptance.
-Give default and strict backend reports, or named SSA bodies and executed callers.
+<!-- See ARCHITECTURE.md#native-acceptance. Name the programs and C callers that ran.
 Show overlap and the required serial control on macOS ARM64, Linux ARM64 and Linux x64. -->
