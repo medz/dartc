@@ -358,31 +358,26 @@ const _wholeBias = 6755399441055744.0;
 /// [r]. [_wholeBias] encodes a count of zero, and one that matters has at most
 /// 18 bits. For count = 64*n+j it is 2^n * 2^(j/64) * e^r.
 double _raised(double x, int count, double r, int sign) {
+  var scale = 1.0;
   // Below 512 neither the result nor its power of two leaves the range.
-  if (x.abs() < 512) {
-    final row = 2 * (count & 63), n = count << 46;
-    final bits = doubleBits(entryOf(_powersOfTwo, row + 1)) + n | sign;
-    // (e^r-1-r)/s, interpolated at the roots of T4 on [-.0055,.0055].
-    final s = r * r;
-    final a = productSum(0.4999999999998506, 0.16666666666664534, r);
-    final b = productSum(0.041666707403338075, 0.008333339152857227, r);
-    final low = productSum(entryOf(_powersOfTwo, row) + r, s, a);
-    final change = productSum(low, s * s, b), power = doubleFromBits(bits);
-    return productSum(power, power, change);
+  if (!(x.abs() < 512)) {
+    rare();
+    if (x.isNaN) return x;
+    if (x > 710) return doubleFromBits(doubleBits(double.infinity) | sign);
+    if (x < -746) return doubleFromBits(sign);
+    // By way of the power that is 2^1000 nearer to one.
+    count += x < 0 ? 64000 : -64000;
+    scale = x < 0 ? 9.332636185032189e-302 : 1.0715086071862673e301;
   }
-  rare();
-  return _farRaised(x, count, r, sign);
-}
-
-/// As [_raised] by way of the power that is 2^1000 nearer to one.
-double _farRaised(double x, int count, double r, int sign) {
-  if (x.isNaN) return x;
-  if (x > 710) return doubleFromBits(doubleBits(double.infinity) | sign);
-  if (x < -746) return doubleFromBits(sign);
-  const distance = 1000 * ln2;
-  return x < 0
-      ? _raised(x + distance, count + 64000, r, sign) * 9.332636185032189e-302
-      : _raised(x - distance, count - 64000, r, sign) * 1.0715086071862673e301;
+  final row = 2 * (count & 63), n = count << 46;
+  final bits = doubleBits(entryOf(_powersOfTwo, row + 1)) + n | sign;
+  // (e^r-1-r)/s, interpolated at the roots of T4 on [-.0055,.0055].
+  final s = r * r;
+  final a = productSum(0.4999999999998506, 0.16666666666664534, r);
+  final b = productSum(0.041666707403338075, 0.008333339152857227, r);
+  final low = productSum(entryOf(_powersOfTwo, row) + r, s, a);
+  final change = productSum(low, s * s, b), power = doubleFromBits(bits);
+  return productSum(power, power, change) * scale;
 }
 
 double _power(double x, double y) {
