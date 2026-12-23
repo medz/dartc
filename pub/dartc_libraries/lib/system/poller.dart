@@ -38,6 +38,10 @@ abstract class Watcher(final int file) {
   void watch({required bool forReading, required bool forWriting}) =>
       _Poller.instance._change(this, forReading, forWriting);
 
+  /// Has [onReadable] called after the next look at the queue, which does not
+  /// wait. The descriptor itself needs nothing to read for that.
+  void readAgain() => _Poller.instance._again = this;
+
   /// Ends the wait before others close the descriptor.
   void unwatch() => _Poller.instance._leave(this);
 
@@ -73,7 +77,9 @@ void holdProgram() => _Poller.instance.begin();
 void letProgramEnd() => _Poller.instance.end();
 
 /// Ends all that this isolate waits for.
-void closePoller() => closeFile(_Poller.instance._queue);
+void closePoller() {
+  if (_Poller.instance._opened case final queue?) closeFile(queue);
+}
 
 final class _Poller._() extends EventSource {
   static final instance = () {
@@ -82,7 +88,10 @@ final class _Poller._() extends EventSource {
     return poller;
   }();
 
-  late final _queue = openPoller();
+  /// The queue, which only a wait or a change that it hears of opens.
+  int? _opened;
+  int get _queue => _opened ??= openPoller();
+
   final _watchers = <Watcher?>[];
   final _free = <int>[];
 
@@ -93,6 +102,9 @@ final class _Poller._() extends EventSource {
   final _events = PollerEvents(64);
 
   SharedWait? _shared;
+
+  /// Who has more to read that the queue does not know of.
+  Watcher? _again;
 
   /// Those that changed since the last wait. Much of that changes again before
   /// the next, of which the system hears nothing.
@@ -173,7 +185,7 @@ final class _Poller._() extends EventSource {
       _handle(nanoseconds);
     } else {
       // It waits for what the queue knows already.
-      if (_changed.isNotEmpty && _handle(0)) return;
+      if ((_changed.isNotEmpty || _again != null) && _handle(0)) return;
       shared(_queue, nanoseconds);
       _handle(0);
     }
@@ -187,7 +199,12 @@ final class _Poller._() extends EventSource {
     }
     final isReady = _changed.any((watcher) => watcher._ready.isSet);
     _changed.clear();
-    final count = _events.wait(_queue, isReady ? 0 : nanoseconds);
+    final again = _again;
+    _again = null;
+    final count = _events.wait(
+      _queue,
+      isReady || again != null ? 0 : nanoseconds,
+    );
     for (var i = 0; i < count; i++) {
       final (slot, isReadable, isWritable, isOver) = _events.at(i);
       if (_events.isRefused(i)) {
@@ -209,9 +226,13 @@ final class _Poller._() extends EventSource {
         }
       }
     }
+    if (again != null) {
+      again.onReadable();
+      runTasks();
+    }
     _free.addAll(_released);
     _released.clear();
-    return count > 0;
+    return count > 0 || again != null;
   }
 
   void _refuse(Watcher watcher) {

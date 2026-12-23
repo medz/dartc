@@ -1280,7 +1280,8 @@ in the bits at the start of the chunk.
 No sender waits for another, and the order of taking room is the order of the
 messages. The owner reads up to the first incomplete message, whose sender
 wakes it later: a sender that finds the owner asleep writes to a pipe among the
-descriptors that the event loop waits for. The owner keeps a mebibyte of the
+descriptors that the event loop waits for. An owner that finds more messages
+itself looks at the other events without a wait and writes nothing. The owner keeps a mebibyte of the
 chunks that it has read for later messages, of which only the bits have to be
 zero again, and unmaps the others.
 

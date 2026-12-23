@@ -351,7 +351,7 @@ final class _Mailbox._(final int address) extends Watcher {
 
   @override
   void onReadable() {
-    clearWait(file);
+    if (_isArmed) clearWait(file);
     _isArmed = false;
     handle();
   }
@@ -367,7 +367,7 @@ final class _Mailbox._(final int address) extends Watcher {
       _takeControls();
     }
     _arm();
-    if (_messages.isReady || _controlled.isReady) _disarm();
+    if ((_messages.isReady || _controlled.isReady) && _disarm()) readAgain();
   }
 
   void _arm() {
@@ -375,11 +375,11 @@ final class _Mailbox._(final int address) extends Watcher {
     _isArmed = true;
   }
 
-  /// Wakes this at once.
-  void _disarm() {
-    if (compareExchange(address + _waits, 1, 0) == 1) {
-      wake(loadInt64(address + _signal), address);
-    }
+  /// Lets nobody wake this. False if someone already does.
+  bool _disarm() {
+    if (compareExchange(address + _waits, 1, 0) != 1) return false;
+    _isArmed = false;
+    return true;
   }
 
   void _takeControls() {
@@ -423,8 +423,9 @@ void awaitControls(bool Function() isOver) {
   final mailbox = _Mailbox.instance;
   while (!isOver()) {
     mailbox._arm();
-    if (mailbox._controlled.isReady) mailbox._disarm();
-    clearWait(mailbox.file);
+    if (!mailbox._controlled.isReady || !mailbox._disarm()) {
+      clearWait(mailbox.file);
+    }
     mailbox._isArmed = false;
     mailbox._takeControls();
   }
