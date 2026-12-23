@@ -50,21 +50,21 @@ enum Strategy() {
 final class _Deflater(
   int level,
   final int _windowBits,
-  final int _memoryLevel,
+  int memoryLevel,
   final Strategy _strategy,
 ) {
   final _Effort? _effort = level == 0 ? null : _Effort.levels[level - 1];
 
-  late final _window = max(1 << _windowBits, _leastWindow);
+  final int _window = _windowOf(_windowBits);
 
   /// The search needs room for a repetition after the window.
-  static const _leastWindow = 512;
+  static int _windowOf(int bits) => max(1 << bits, 512);
 
   /// The data: the last [_window] bytes and what comes after them. Some bytes
   /// after it can be read, but mean nothing.
-  late final _data = Bytes(2 * _window + 16);
-  late final writer = _BlockWriter(
-    1 << _memoryLevel + 6,
+  final _data = Bytes(2 * _windowOf(_windowBits) + 16);
+  final writer = _BlockWriter(
+    1 << memoryLevel + 6,
     isFixed: _strategy == .fixed,
   );
 
@@ -75,10 +75,10 @@ final class _Deflater(
   var _start = 0;
 
   // The last place of each hash, and for each place the one before with the
-  // same hash. 0 stands for none.
-  late final _hashBits = _memoryLevel + 7;
-  late final _last = Bytes(2 << _hashBits);
-  late final _before = Bytes(2 * _window);
+  // same hash. 0 stands for none. Without compression nobody asks for them.
+  final int _hashBits = memoryLevel + 7;
+  final _last = Bytes(level == 0 ? 0 : 2 << memoryLevel + 7);
+  final _before = Bytes(level == 0 ? 0 : 2 * _windowOf(_windowBits));
 
   /// How much must follow a byte so that no repetition is cut off.
   static const _needed = _mostMatch + _leastMatch + 1;
@@ -149,11 +149,20 @@ final class _Deflater(
     _shift(_before);
   }
 
+  /// Moves four places at a time by the window. Those before it become 0.
   void _shift(Bytes places) {
-    final window = _window;
-    for (var i = 0; i < places.length; i += 2) {
-      final place = places.getUint16(i);
-      places.set16(i, place > window ? place - window : 0);
+    const halves = 0x0000ffff0000ffff, ones = 0x0000000100000001;
+    final window = _window * ones;
+    // The bit above a place tells whether it is not less than the window.
+    int moved(int two) {
+      final left = (two | ones << 16) - window;
+      return left & (left >>> 16 & ones) * 0xffff;
+    }
+
+    for (var at = 0; at < places.length; at += 8) {
+      final four = places.getInt64(at);
+      final low = moved(four & halves), high = moved(four >>> 16 & halves);
+      places.set64(at, high << 16 | low);
     }
   }
 

@@ -5,11 +5,11 @@ final class _Codes(final int _size) {
   static const _most = 15;
 
   /// How often each symbol occurs.
-  late final counts = Bytes(_size * 4);
+  final counts = Bytes(_size * 4);
 
   /// For each symbol its code as the output needs it, with the length from bit
   /// 16 on.
-  late final codes = Bytes(_size * 4);
+  final codes = Bytes(_size * 4);
 
   int length(int symbol) => codes.getInt32(symbol * 4) >> 16;
 

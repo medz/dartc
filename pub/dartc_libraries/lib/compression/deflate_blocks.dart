@@ -8,12 +8,12 @@ final class _BlockWriter(
 }) {
   /// Bytes and repetitions. The low 16 bits have a byte or the length less
   /// [_leastMatch], and those above the distance, or 0 for a byte.
-  late final _symbols = Bytes(_most * 4);
+  final _symbols = Bytes(_most * 4);
   var _count = 0;
 
   final _literals = _Codes(286);
   final _distances = _Codes(30);
-  late final _lengths = _Codes(19);
+  final _lengths = _Codes(19);
 
   static final _fixedLiterals = () {
     final codes = _Codes(288);
