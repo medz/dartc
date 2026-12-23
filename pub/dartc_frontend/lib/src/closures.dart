@@ -364,7 +364,7 @@ final class _CapturePlan(final Element root, final _Closures closures)
         _inside
           ..clear()
           ..add(closure);
-        init.accept(_InitializerNames(this));
+        init.accept(_InitializerNames(this, init));
         _inside.clear();
         pending.addAll(used.difference(before));
       }
@@ -516,17 +516,26 @@ bool _isUnqualified(Identifier node) => switch (node.parent) {
   _ => true,
 };
 
-/// The names in the initializer of a late variable, which count as uses where
-/// that is read.
-final class _InitializerNames(final _CapturePlan plan)
-    extends _ReachableVisitor {
+/// The names in the [initializer] of a late variable, which count as uses where
+/// that is read, but for those that it declares itself.
+final class _InitializerNames(
+  final _CapturePlan plan,
+  final Expression initializer,
+) extends _ReachableVisitor {
+  void _use(Element e, Element? owner) {
+    final at = e.firstFragment.offset;
+    final isOwn =
+        e is LocalElement && initializer.offset <= at && at < initializer.end;
+    if (!isOwn) plan._use(e, owner);
+  }
+
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
     switch (node.element) {
       case final LocalFunctionElement f:
-        plan._use(f, _localOwner(f));
+        _use(f, _localOwner(f));
       case final VariableElement v when v is LocalElement:
-        plan._use(_shared(v), _declarerOf(v));
+        _use(_shared(v), _declarerOf(v));
       case final e? when _isOfThis(e, node):
         plan._useThis();
     }
@@ -538,7 +547,7 @@ final class _InitializerNames(final _CapturePlan plan)
   @override
   void visitFunctionExpression(FunctionExpression node) {
     for (final e in plan.free[node.declaredFragment?.element] ?? const {}) {
-      plan._use(e, null);
+      _use(e, null);
     }
   }
 }
