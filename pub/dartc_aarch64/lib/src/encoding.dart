@@ -369,6 +369,10 @@ int branchOnBit(int t, int bit, int distance, {required bool set}) =>
     (distance & 0x3fff) << 5 |
     t;
 
+/// Loads the double [distance] words from the instruction.
+int loadNear(int d, int distance) =>
+    0x5c000000 | (distance & 0x7ffff) << 5 | (d - d0);
+
 /// `cbnz`, or `cbz` where not [ifNonzero].
 int branchIfZero(int t, int distance, {required bool ifNonzero}) =>
     (ifNonzero ? 0xb5000000 : 0xb4000000) | (distance & 0x7ffff) << 5 | t;

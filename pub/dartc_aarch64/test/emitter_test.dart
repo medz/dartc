@@ -479,7 +479,8 @@ void _immediate() {
   expect(load(0x3fc0000000000000), [0x1e681000, 0xd65f03c0]);
   expect(load(0xc03f000000000000), [0x1e77f000, 0xd65f03c0]);
   expect(load(0x4040000000000000).length, greaterThan(2));
-  expect(load(0x3ff0000000000001).length, greaterThan(2));
+  // LDR D0,#8 reads the constant behind the return.
+  expect(load(0x3ff0000000000001), [0x5c000040, 0xd65f03c0, 1, 0x3ff00000]);
   expect(load(0), [0x9e6703e0, 0xd65f03c0]);
   expect(load(1 << 63).length, greaterThan(2));
 }

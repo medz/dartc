@@ -121,18 +121,24 @@ final class Fragment._(
     return this;
   }
 
-  /// This function with [rest] behind it, to which its end leads.
+  /// This function with [rest] behind it, to which its end leads. Constants
+  /// behind its code keep the branch.
   Fragment followedBy(Fragment rest) {
     final first = before(rest.symbol), at = first.code.length;
+    final code = Uint8List.fromList([...first.code, ...rest.code]);
+    final words = ByteData.sublistView(code);
+    final (branches, others) = (<Relocation>[], <Relocation>[]);
+    for (final r in first.relocations) {
+      (r.symbol == rest.symbol ? branches : others).add(r);
+    }
+    for (final Relocation(:offset) in branches) {
+      words.setUint32(offset, 0x14000000 | (at - offset) >> 2, .little);
+    }
     return Fragment._(
       symbol,
-      (BytesBuilder(copy: false)
-            ..add(first.code)
-            ..add(rest.code))
-          .takeBytes()
-          .asUnmodifiableView(),
+      code.asUnmodifiableView(),
       .unmodifiable([
-        ...first.relocations,
+        ...others,
         for (final r in rest.relocations)
           Relocation(at + r.offset, r.kind, r.symbol, r.addend),
       ]),

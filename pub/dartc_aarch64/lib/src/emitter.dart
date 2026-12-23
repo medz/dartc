@@ -73,6 +73,9 @@ final class FunctionEmitter(
   /// register and the bit.
   (ValueId value, int word, int register, int bit)? _bitSource;
   final _labels = <Object, int>{};
+
+  /// The doubles behind the code, each with its label.
+  final _doubles = <int, Object>{};
   final _fixups = <(int, Object, int, int Function(int))>[];
   final _calls = <CallSite>[];
   final _addresses = <AddressSite>[];
@@ -129,6 +132,13 @@ final class FunctionEmitter(
       for (final (returned, edge) in _handlers)
         (returned: returned, handler: 4 * _landing(edge)),
     ];
+    if (_framed) _describeFrame();
+    for (final MapEntry(key: bits, value: label) in _doubles.entries) {
+      _labels[label] = _words.length;
+      _words
+        ..add(bits & 0xffffffff)
+        ..add(bits >>> 32);
+    }
     for (final (at, label, bits, encode) in _fixups) {
       final distance = _labels[label]! - at;
       if (distance.bitLength >= bits) {
@@ -137,7 +147,6 @@ final class FunctionEmitter(
       }
       _words[at] = encode(distance);
     }
-    if (_framed) _describeFrame();
     return Fragment(
       symbol,
       instructionBytes(_words),
@@ -230,11 +239,16 @@ final class FunctionEmitter(
     }
     final word = register < d0 ? register : _left;
     final mask = bits.bitLength > 16 ? Arm64Assembler.maskOf(bits) : null;
-    if (mask != null) {
-      _words.add(moveMask(word, mask));
-    } else {
-      _words.addAll(materialize(word, bits));
+    final made = mask != null
+        ? [moveMask(word, mask)]
+        : materialize(word, bits);
+    if (word != register && made.length > 1 && !far) {
+      final label = _doubles.putIfAbsent(bits, Object.new);
+      _fixups.add((_words.length, label, 19, (n) => loadNear(register, n)));
+      _words.add(0);
+      return;
     }
+    _words.addAll(made);
     if (word != register) _words.add(move(register, word));
   }
 
