@@ -14,8 +14,6 @@ final class Storage<E>._(final List<Object?> _slots) {
   E operator [](int index) => _slots[index] as E;
   void operator []=(int index, E value) => _slots[index] = value;
 
-  bool isUnset(int index) => _slots[index] == null;
-
   void copy(int at, Storage<E> source, int start, int count) =>
       _slots.setRange(at, at + count, source._slots, start);
 

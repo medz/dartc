@@ -17,7 +17,6 @@ abstract final class ErrorCode() {
   /// Who wanted a connection is gone before it was taken.
   static int get aborted => _choose(53, 103, 10054);
   static int get inProgress => _choose(36, 115, 10036);
-  static int get tooManyLinks => _choose(62, 40, 1921);
 
   static int _choose(int darwin, int linux, int windows) => isDarwin
       ? darwin

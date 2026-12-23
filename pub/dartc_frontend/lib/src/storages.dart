@@ -205,9 +205,6 @@ extension on _Builder {
   ) {
     ValueId word(int i) => _as(args[i], _Value.integer).word;
     switch (name) {
-      case 'isUnset':
-        final first = _readWord(kind.elements, self, _wordsOf(kind, word(0)));
-        return _boolean(_define(IsNull(first)));
       case 'grow':
         return .of(
           kind,

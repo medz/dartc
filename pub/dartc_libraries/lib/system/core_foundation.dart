@@ -49,10 +49,6 @@ final dictionaryCreate = foundation
       IntPtr Function(IntPtr, IntPtr, IntPtr, IntPtr, IntPtr, IntPtr),
       int Function(int, int, int, int, int, int)
     >('CFDictionaryCreate');
-final dictionaryValue = foundation
-    .lookupFunction<IntPtr Function(IntPtr, IntPtr), int Function(int, int)>(
-      'CFDictionaryGetValue',
-    );
 final stringCreate = foundation
     .lookupFunction<
       IntPtr Function(IntPtr, IntPtr, Uint32),

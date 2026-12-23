@@ -20,10 +20,6 @@ final class Storage<E> {
   external E operator [](int index);
   external void operator []=(int index, E value);
 
-  /// Whether the slot at [index] holds no reference. Only for types that are
-  /// kept as a reference.
-  external bool isUnset(int index);
-
   /// Moves [count] values from [start] of [source] to [at]. The ranges may
   /// overlap. If [source] was created for a subtype of [E], its values may be
   /// in another representation, and then they are converted.
