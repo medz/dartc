@@ -18,29 +18,33 @@ It calls its functions directly and has no isolate, no scopes and no errors.
 
 ## Native measurements
 
-At [4681f3583](https://github.com/medz/dartc/commit/4681f3583) on an Apple M3 Max,
+At [d6f79ecdb](https://github.com/medz/dartc/commit/d6f79ecdb) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `retain 1000000` | 267 M | 62.3 M | 4.28 | 73 ms | 10 ms | 7.3 |
-| `integers 1000000` | 320 M | 92.3 M | 3.46 | 88 ms | 20 ms | 4.4 |
-| `bytes 200000` | 165 M | 36.9 M | 4.47 | 85 ms | 47 ms | 1.8 |
+| `retain 1000000` | 131 M | 62.7 M | 2.09 | 36 ms | 9 ms | 4.0 |
+| `integers 1000000` | 181 M | 93.5 M | 1.94 | 52 ms | 20 ms | 2.6 |
+| `bytes 200000` | 84.6 M | 37.2 M | 2.27 | 26 ms | 47 ms | 0.6 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 3.5 / 2.9 MB.
+useful times, so none are here. The peak of memory on macOS is 3.6 / 2.9 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 136,624 / 1,548 | 134,660 / 1,892 | 140,637 / 1,824 |
-| File | 246,953 / 51,344 | 243,488 / 71,856 | 258,016 / 17,064 |
+| Code | 130,008 / 1,548 | 128,724 / 1,892 | 135,197 / 1,824 |
+| File | 246,953 / 51,344 | 236,096 / 71,856 | 250,712 / 17,064 |
 
-Each call of C opens a scope for its handles and closes it, also one that needs
-none. The program holds the code for every function of the table, since C finds
-them by name. A message goes through the stream of its port and a future.
+Each function of the table asks the system which isolate the thread is in, and
+each call of C saves the registers that an error of C has to restore, so
+`retain` does both three times for an object. The program holds the code for
+every function of the table, since C finds them by name. A message goes through
+the stream of its port and a future. Its bytes are copied twice, to the mailbox
+and to the heap. The C copies them once, but on Linux two thirds of its time are
+that of the system, while a mailbox uses its memory again.
 
 ### Assembly
 
