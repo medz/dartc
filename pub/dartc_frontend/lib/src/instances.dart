@@ -130,7 +130,7 @@ extension on LibraryMir {
     return result;
   }
 
-  /// What the types of the parameters of [routine] tell of their values, or
+  /// What the types of the parameters of [called] tell of their values, or
   /// null where a call always tells the same.
   List<_Kind?> _limitsOf(_Routine called) => _limits[called] ??= () {
     final routine = called.canonical, e = routine.element;

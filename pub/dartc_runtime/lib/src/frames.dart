@@ -3,7 +3,7 @@ part of '../dartc_runtime.dart';
 /// Given a byte offset into the image, return its frame description or zero.
 const lookupFrame = (library: 'dartc:runtime', name: 'lookupFrame');
 
-/// The [count] words of writable data from the word [first] on, which the
+/// The `count` words of writable data from the word `first` on, which the
 /// collector starts from.
 typedef RootWords = ({String symbol, int first, int count});
 

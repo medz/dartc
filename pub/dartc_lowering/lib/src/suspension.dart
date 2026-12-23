@@ -55,8 +55,8 @@ final class Suspensions(
   }
 }
 
-/// Where a body goes on after a [Suspend]: at [block], where [passed] is the
-/// reference from the resumer. [kept] is what the rest of the body uses.
+/// Where a body goes on after a [Suspend]: at `block`, where `passed` is the
+/// reference from the resumer. `kept` is what the rest of the body uses.
 typedef _Resumption = ({
   BlockId from,
   BlockId block,

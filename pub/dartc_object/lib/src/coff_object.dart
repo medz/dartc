@@ -134,7 +134,7 @@ final class _CoffObject(final NativeObject code, final CoffMachine machine) {
   static _CoffSection _data(String name, CoffUse use, DataSection data) =>
       _CoffSection(name, use, Uint8List.fromList(data.bytes), data.alignment);
 
-  /// Refers to [at] in [target] from a word of [section], and gives what the
+  /// Refers to [target] from the word at [site] of [section], and gives what the
   /// word has to add to the symbol.
   int _refer(
     _CoffSection section,

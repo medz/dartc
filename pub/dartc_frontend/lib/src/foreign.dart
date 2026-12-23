@@ -1,7 +1,7 @@
 part of '../dartc_frontend.dart';
 
 /// Where C keeps a field, or a variable of its own. An array has the lengths
-/// of its [dimensions].
+/// of its `dimensions`.
 typedef ForeignField = ({
   int offset,
   int bytes,

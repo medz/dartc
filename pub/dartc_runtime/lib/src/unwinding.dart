@@ -87,10 +87,10 @@ final class UnwindTable(final String anchor) {
 }
 
 /// The preserved registers of a target, by the frames that save them: a word
-/// each, at the address [step] bytes after the one before.
+/// each, at the address `step` bytes after the one before.
 typedef PreservedBank = ({int words, int step});
 
-/// The body of [findHandler]. Its [bank] receives the preserved words and
+/// The body of [findHandler]. Its bank receives the preserved words and
 /// then the frame and stack pointers of the handler, whose address it
 /// returns. If no frame of this image has one, [uncaughtObject] ends the
 /// program before any frame is left. An image that never [reports] catches
@@ -162,7 +162,7 @@ LirFunction handlerSearch(
   return f.finish();
 }
 
-/// An unwind [table] and what its offsets count from.
+/// An unwind `table` and what its offsets count from.
 typedef _UnwindImage = ({
   ValueId table,
   ValueId text,

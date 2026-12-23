@@ -129,8 +129,8 @@ extension on LibraryMir {
     _borrowed[r.tag] = r.borrowed;
   }
 
-  /// The words that a constant instance of [r] with the arguments [types]
-  /// holds after its fields, once all are known.
+  /// The type arguments that constant instances hold after their fields, once
+  /// all are known.
   void _finishConstants() {
     // A type can be one more.
     for (var i = 0; i < _constantInstances.length; i++) {

@@ -84,7 +84,7 @@ extension on _Builder {
       kind.lanes.length > 1 && _representable(kind);
 
   /// The functions of [kind] that a call with [args] can reach. If many take
-  /// one that is spread as a general word, they are [general]: that word is
+  /// one that is spread as a general word, they are `general`: that word is
   /// made once and the choice among them serves other calls too.
   ({List<_Target> own, List<_Target> general}) _takers(
     _Functions kind,

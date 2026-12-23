@@ -22,8 +22,9 @@ part 'src/registers.dart';
 part 'src/vectors.dart';
 part 'src/widths.dart';
 
-/// Jumps to [count] imports through consecutive slots, from [address] on.
 const x64StubBytes = 8;
+
+/// Jumps to [count] imports through consecutive slots, from [address] on.
 Uint8List x64Stubs(int count, int address, int slots) {
   final code = ByteData(count * x64StubBytes);
   for (var i = 0; i < count; i++) {

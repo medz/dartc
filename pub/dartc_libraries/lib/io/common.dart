@@ -122,7 +122,7 @@ Uint8List _bytesFrom(List<int> data, int start, int end) => data is Uint8List
 (Bytes, int) _memoryOf(Uint8List bytes) =>
     (bytesOf(bytes), bytes.offsetInBytes);
 
-/// The text of the first [length] of [bytes].
+/// The text of the first bytes of [text].
 String _textOf((Bytes, int) text) => textOf(text.$1, 0, text.$2);
 
 /// [bytes] with a zero at the end, for the system.

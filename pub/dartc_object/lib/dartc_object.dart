@@ -196,15 +196,15 @@ final class const Safepoint(
 }
 
 /// How a throw leaves a frame. The registers of the preserved bank that are
-/// set in [saved] lie [distance] bytes below the frame record, in order of
-/// the bank. The stack pointer is [frame] bytes below the record.
+/// set in `saved` lie `distance` bytes below the frame record, in order of
+/// the bank. The stack pointer is `frame` bytes below the record.
 typedef FrameExit = ({int saved, int distance, int frame});
 
 /// Where a call returns, and where it continues when it throws.
 typedef HandlerSite = ({int returned, int handler});
 
 /// Receives, in the order of the text, where each function with a frame
-/// starts and where its calls have handlers, from the start of [anchor].
+/// starts and where its calls have handlers, from the start of `anchor`.
 typedef UnwindOutput = ({
   String anchor,
   void Function(int start, FrameExit exit) enter,

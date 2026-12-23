@@ -285,7 +285,7 @@ int _millisecondsOf(int nanoseconds) => nanoseconds < 0
     ? _forever
     : min((nanoseconds + 999999) ~/ 1000000, _forever - 1);
 
-/// Lets [port] hear once when [record] is ready.
+/// Lets the port of [record] hear once when that is ready.
 void _armRecord(int record) {
   _beginWait(record);
   if (loadInt64(record + _recordKind) == _wakeKind) {

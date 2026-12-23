@@ -2,7 +2,9 @@ import 'package:dartc_ir/lir.dart' show AccessWidth;
 import 'package:dartc_ir/ssa.dart'
     show
         compareExchange,
+        enterC,
         noted,
+        returnFromC,
         suspendedFrames,
         trampolineBytes,
         trampolineCount,

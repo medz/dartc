@@ -19,7 +19,7 @@ final class _Deferred(
   bool get isCurrent => answers?.every((a) => a.holds) ?? false;
 }
 
-/// The [answer] to a question about the program so far.
+/// The answer to a question about the program so far.
 final class _Answer(
   final List<Object?> Function() _ask,
   final List<Object?> _answer,

@@ -128,7 +128,7 @@ final class _Leaf(final MirFunction body) {
   final _resumed = <int, ({int field, ValueId call})?>{};
 
   /// The only call that usually runs, if that resumes the activation in a
-  /// [field] of parameter [index].
+  /// `field` of parameter [index].
   ({int field, ValueId call})? resumed(int index) =>
       _resumed.putIfAbsent(index, () {
         final object = body.parameters[index];

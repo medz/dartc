@@ -110,7 +110,7 @@ final class _Lent() {
   void free() => _blocks.forEach(freeMemory);
 }
 
-/// Gives a certificate in the store [certificates] its private key.
+/// Gives [certificate], which is in a store, its private key.
 ///
 /// Schannel works in a process of the system, which finds only keys that have a
 /// name there. So this one has a name until Schannel holds it.

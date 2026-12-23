@@ -30,8 +30,8 @@ Fragment emitSplit(
   ).followedBy(emit(rest, name, symbolOf, null));
 }
 
-/// A function in two parts. [first] needs no frame and ends, in its block
-/// [last], in a tail call of [rest], whose code follows it.
+/// A function in two parts. `first` needs no frame and ends, in its block
+/// `last`, in a tail call of `rest`, whose code follows it.
 typedef _Parts = ({LirFunction first, BlockId last, LirFunction rest});
 
 _Parts? _split(LirFunction function, RegisterFile file) {

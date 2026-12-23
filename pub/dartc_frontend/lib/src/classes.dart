@@ -103,7 +103,7 @@ bool _isSubtype(InterfaceType a, DartType b) =>
 typedef _Field = ({int slot, _Kind kind, int size});
 
 /// A member of a class: its code, the field that it reads or writes, or the
-/// [handler] that gets an Invocation instead of a call.
+/// `handler` that gets an Invocation instead of a call.
 typedef _Member = ({_Routine routine, _Field? field, _Routine? handler});
 
 /// The field that each of [classes] has at the same place, if several do. No
@@ -124,8 +124,8 @@ _Field? _sameField(List<_Class> classes, _Member Function(_Class) lookup) {
   return common;
 }
 
-/// What an expression asks of an object. Private names belong to [library]. If
-/// the object [isOwn], it is `this`, whose type arguments no type hides, and
+/// What an expression asks of an object. Private names belong to `library`. If
+/// the object `isOwn`, it is `this`, whose type arguments no type hides, and
 /// what a call passes has the types that these tell.
 typedef _Message = ({
   _Access access,
@@ -141,7 +141,7 @@ typedef _Layer = ({InterfaceType type, int nth});
 typedef _FieldOf = ({FieldElement field, int nth});
 typedef _SuperOf = ({InterfaceElement element, int nth});
 
-/// The [element] of a [layer] that implements something, and the [field] that
+/// The `element` of a `layer` that implements something, and the `field` that
 /// it stands for.
 typedef _Implementation = ({
   ExecutableElement element,

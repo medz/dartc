@@ -482,7 +482,7 @@ final class LibraryMir(
     return function;
   }
 
-  /// Whether [element] has parameters and a result this front end builds.
+  /// Whether [routine] has parameters and a result this front end builds.
   bool _canBuild(_Routine routine, Declaration id) =>
       _supports(routine, resultUnused: id == start);
 

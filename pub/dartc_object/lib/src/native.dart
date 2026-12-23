@@ -54,7 +54,7 @@ final class Overlay(
   };
 }
 
-/// The bytes of an overlay in a linked image. The words at [pointers] hold the
+/// The bytes of an overlay in a linked image. The words at `pointers` hold the
 /// distances of symbols from the start of its space.
 typedef LinkedOverlay = ({Uint8List bytes, List<int> pointers});
 

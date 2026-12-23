@@ -178,7 +178,7 @@ extension on LibraryMir {
       type.allSupertypes.any((t) => _isUnsendable(t.element));
 }
 
-/// The first lane of each [Bytes] in a value of [kind] at [slot], as bits. The
+/// The first lane of each `Bytes` in a value of [kind] at [slot], as bits. The
 /// lane has an address in the object of the third.
 int _borrowedLanes(_Kind kind, int slot) => switch (kind) {
   _Memory(type: .bytes) => 1 << slot,

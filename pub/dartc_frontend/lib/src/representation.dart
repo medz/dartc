@@ -145,7 +145,7 @@ extension on LibraryMir {
       kind is _Numbers ||
       kind == _Value.managed;
 
-  /// What a call of [e] gives. A cast may observe the object returned even
+  /// What a call of [routine] gives. A cast may observe the object returned even
   /// through a void result.
   /// [Function execution](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12713-L12714)
   /// [Void](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L22873-L22880)

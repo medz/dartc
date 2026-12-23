@@ -30,7 +30,7 @@ int adler32(int adler, Bytes bytes, int start, int end) {
   return b << 16 | a;
 }
 
-/// Eight tables: that at [i] is for a byte with [i] bytes after it.
+/// Eight tables: that at `i` is for a byte with `i` bytes after it.
 final Bytes _crcTables = () {
   const polynomial = 0xedb88320;
   final tables = Bytes(8 * 256 * 4);

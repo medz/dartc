@@ -57,7 +57,7 @@ bool _direct(ForeignPrototype abi) {
   return same(abi.result) && abi.arguments.every(same);
 }
 
-/// How C enters each export of a closed library, and each of its [callbacks]
+/// How C enters each export of a closed library, and each of its callbacks
 /// that takes a turn as the exports do.
 final class _ExportPlan(
   Map<Declaration, MirFunction> bodies,

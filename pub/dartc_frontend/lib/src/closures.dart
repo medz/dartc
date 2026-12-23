@@ -167,7 +167,7 @@ final class _Closures(final LibraryMir sources) {
     return result;
   }
 
-  /// What the object of the local function [routine] holds, by its element.
+  /// What the object of the local function [of] holds, by its element.
   /// The receiver goes by the class around it.
   List<_Capture> captures(_Routine of) => _captures[of] ??= () {
     final routine = of.canonical;

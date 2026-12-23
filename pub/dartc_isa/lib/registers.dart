@@ -101,7 +101,7 @@ extension on RegisterAllocation {
 
 /// Where a value is kept for all of its life: a register, a slot of the
 /// frame, or a word of the area through which a call passes what registers
-/// do not hold. The callee can overwrite the words that came [incoming].
+/// do not hold. The callee can overwrite the words that came in.
 extension type const Location._(int _code) {
   const factory inRegister(int number) = Location._;
   factory inSlot(int index) => Location._(-1 - index);

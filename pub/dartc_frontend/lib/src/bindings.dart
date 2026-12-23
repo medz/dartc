@@ -1,6 +1,6 @@
 part of '../dartc_frontend.dart';
 
-/// A library or static variable, in the words of its [kind].
+/// A library or static variable, in the words of its kind.
 final class LibraryVariable._(
   final PropertyInducingElement _variable,
   final VariableDeclaration _node,
