@@ -42,6 +42,20 @@ Each call of C opens a scope for its handles and closes it, also one that needs
 none. The program holds the code for every function of the table, since C finds
 them by name. A message goes through the stream of its port and a future.
 
+### Assembly
+
+On macOS the allocator takes more than 90% of the time of `retain` in the C. In
+`integers` it is the allocator and the lock, and in `bytes` they and `memcpy`. A
+handle becomes its object in three loads, and what `delete` does after `free` is
+what an author would write, so there is no assembly control:
+
+```text
+adrp x8, unused
+ldr  x9, [x8, #:lo12:unused]
+str  x9, [x20, x19, lsl #3]  ; the place leads to the next free one
+str  x19, [x8, #:lo12:unused]
+```
+
 ## Program and expected output
 
 ```dart program.dart
