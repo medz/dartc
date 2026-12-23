@@ -122,15 +122,13 @@ extension on FunctionEmitter {
       LessF64(:final orEqual) => orEqual ? Condition.ls : Condition.mi,
     };
     final compared = (kind, left, right);
-    if (_flags case (final held, final holds) when held == compared) {
-      return holds;
-    }
+    if (_flags[compared] case final holds?) return holds;
     final holds = switch (comparison) {
       EqualI64() => _compareEqual(left, right),
       CompareI64() => _compareLess(left, right, kind),
       LessF64() => _compareDoubles(left, right, kind),
     };
-    _flags = (compared, holds);
+    _flags = {compared: holds};
     return holds;
   }
 
@@ -140,7 +138,7 @@ extension on FunctionEmitter {
     if (_flagSource case (final value, final word, final setFlags)
         when value == id && word == _words.length - 1) {
       _words[word] = setFlags(_words[word]);
-      _flags = null;
+      _flags = const {};
       return true;
     }
     return false;
@@ -193,14 +191,15 @@ extension on FunctionEmitter {
     return kind;
   }
 
-  /// Sets the flags from [value] and gives the condition that holds where it
-  /// is true.
+  /// Sets the flags from [value], unless they tell it already, and gives the
+  /// condition that holds where it is true.
   Condition _condition(ValueId value) {
     if (_allocation.comparisons[value] case final comparison?) {
       return _compare(comparison);
     }
+    if (_flags[value] case final holds?) return holds;
     _words.add(compareImmediate(_read(value, _left), 0));
-    _flags = null;
+    _flags = {value: .ne};
     return .ne;
   }
 

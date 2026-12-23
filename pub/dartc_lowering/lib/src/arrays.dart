@@ -37,13 +37,15 @@ extension on _Lowering {
 
   /// What the bytes of [words] words are a multiple of. A shift by two powers
   /// of two is one shift.
-  (ValueId, int) _scaled(ValueId words) => switch (_sources[words]) {
-    IntMultiply(:final left, :final right) => switch (_bounds.literal(right)) {
-      final n? when n > 0 && n < 1 << 24 && n & (n - 1) == 0 => (left, 8 * n),
-      _ => (words, 8),
-    },
-    _ => (words, 8),
-  };
+  (ValueId, int) _scaled(ValueId words) {
+    if (_sources[words] case IntMultiply(:final left, :final right)) {
+      for (final (value, factor) in [(left, right), (right, left)]) {
+        final n = _bounds.literal(factor) ?? 0;
+        if (n > 0 && n < 1 << 24 && n & (n - 1) == 0) return (value, 8 * n);
+      }
+    }
+    return (words, 8);
+  }
 
   /// As many stores as a call takes instructions need no more room than it.
   WordOp _clear(ClearElements op) {

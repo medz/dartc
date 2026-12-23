@@ -471,7 +471,7 @@ void _fields() {
 }
 
 void _sums() {
-  List<int> instructions(int factor, {bool keep = false}) {
+  List<int> instructions(int n, {bool keep = false, bool shift = false}) {
     const id = (library: 'test', name: 'scale');
     const v = ValueId.new;
     final fn = LirFunction(id, [
@@ -479,8 +479,8 @@ void _sums() {
         const BlockId(0),
         [v(0), v(1)],
         [
-          (v(2), ConstI64(factor)),
-          (v(3), MulI64(v(0), v(2))),
+          (v(2), ConstI64(n)),
+          (v(3), shift ? ShiftLeftI64(v(0), v(2)) : MulI64(v(0), v(2))),
           (v(4), AddI64(v(3), v(1))),
           if (keep) (v(5), SubI64(v(4), v(3))),
         ],
@@ -493,6 +493,7 @@ void _sums() {
   // SUB X17, X1, X0 and ADD X0, X17, X0, LSL #5.
   expect(instructions(31), [0xcb000031, 0x8b001620, 0xd65f03c0]);
   expect(instructions(128), [0x8b001c20, 0xd65f03c0]); // ADD X0,X1,X0,LSL #7
+  expect(instructions(7, shift: true), instructions(128));
   expect(instructions(33).first, 0x8b001400); // ADD X0, X0, X0, LSL #5
   // MOV X16, #40 and MADD X0, X0, X16, X1.
   expect(instructions(40), [0xd2800510, 0x9b100400, 0xd65f03c0]);

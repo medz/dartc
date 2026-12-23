@@ -33,6 +33,8 @@ void main() {
     }
   });
 
+  test('choices by one comparison read the flags it left', _choices);
+
   test('a path without a call returns before the frame is built', () {
     const v = ValueId.new, b = BlockId.new;
     const other = (library: 'test', name: 'other');
@@ -70,4 +72,37 @@ void main() {
     expect(fragment.safepoints.single.offset, call + 4);
     expect(fragment.exit, isNotNull);
   });
+}
+
+void _choices() {
+  const v = ValueId.new;
+  final code = compileFunction(
+    LirFunction(
+      (library: 'test', name: 'ordered'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1)],
+          [
+            (v(2), SignedLessI64(v(0), v(1))),
+            (v(3), SelectI64(v(2), v(0), v(1))),
+            (v(4), SelectI64(v(2), v(1), v(0))),
+            (v(5), SubI64(v(4), v(3))),
+          ],
+          Return(v(5)),
+        ),
+      ],
+    ),
+    'ordered',
+    (d) => d.name,
+  ).code;
+  final data = ByteData.sublistView(code);
+  final compares = [
+    for (var at = 0; at < code.length; at += 4)
+      if (data.getUint32(at, .little) case final word
+          when word & 0xff00001f == 0xeb00001f || // CMP of registers
+              word & 0xff80001f == 0xf100001f) // and with a constant
+        word,
+  ];
+  expect(compares, hasLength(1));
 }

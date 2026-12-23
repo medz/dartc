@@ -94,9 +94,10 @@ final class FunctionEmitter(
   /// The frame's restore and return, which later returns branch to.
   Object? _epilogue;
 
-  /// The comparison the flags hold, and the condition that tests it. A call
-  /// or a block start, which other code may reach, forgets it.
-  ((Condition, ValueId, ValueId), Condition)? _flags;
+  /// What the flags tell, a comparison or a value that is zero or not, and the
+  /// condition that holds where it is true. A call or a block start, which
+  /// other code may reach, forgets it.
+  var _flags = const <Object, Condition>{};
 
   /// Where each page base's loads and stores are, to add the low bits to.
   late final _lows = {for (final base in _allocation.pageBases) base: <int>[]};
@@ -109,7 +110,7 @@ final class FunctionEmitter(
   Fragment? emit() {
     for (final (i, block) in _blocks.indexed) {
       _flagSource = null;
-      _flags = null;
+      _flags = const {};
       _labels[block.id.index] = _words.length;
       _moveAll(_arrivals(block.id));
       if (i == 0) {
@@ -220,7 +221,7 @@ final class FunctionEmitter(
 
   /// After each call.
   void _return(ValueId call) {
-    _flags = null;
+    _flags = const {};
     _returned = _words.length * 4;
     if (_allocation.safepoints[call] case final live?) {
       final traced = _allocation.traced[call] ?? const <int>{};
@@ -229,6 +230,16 @@ final class FunctionEmitter(
       ]);
     }
   }
+
+  /// How often the function reads each constant. From the second read on a
+  /// double behind the code takes no more room than two instructions for each.
+  late final _constantUses = () {
+    final uses = <int, int>{};
+    _allocation.constants.forEach((id, bits) {
+      uses[bits] = (uses[bits] ?? 0) + _allocation.uses(id);
+    });
+    return uses;
+  }();
 
   void _constant(int register, int bits) {
     if (register >= d0) {
@@ -242,7 +253,9 @@ final class FunctionEmitter(
     final made = mask != null
         ? [moveMask(word, mask)]
         : materialize(word, bits);
-    if (word != register && made.length > 1 && !far) {
+    if (word != register &&
+        (made.length > 1 || _constantUses[bits]! > 1) &&
+        !far) {
       final label = _doubles.putIfAbsent(bits, Object.new);
       _fixups.add((_words.length, label, 19, (n) => loadNear(register, n)));
       _words.add(0);
@@ -340,9 +353,10 @@ final class FunctionEmitter(
         _lowSource = (id, _words.length - 1);
         _write(id, d);
       case Comparison():
-        final d = _target(id);
-        _words.add(setIf(d, _compare(operation)));
+        final d = _target(id), holds = _compare(operation);
+        _words.add(setIf(d, holds));
         _write(id, d);
+        _flags = {..._flags, id: holds};
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
         final holds = _condition(condition);
         final d = _target(id);

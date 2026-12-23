@@ -299,7 +299,11 @@ extension on FunctionEmitter {
   /// In word arithmetic (2^k - 1)x + y = (y - x) + (x << k).
   bool _scaledSum(List<(ValueId, WordOp)> defs, int i, int j) {
     final (id, scale) = defs[i];
-    if (scale is! MulI64 && scale is! UnsignedDivideI64) return false;
+    if (scale is! MulI64 &&
+        scale is! ShiftLeftI64 &&
+        scale is! UnsignedDivideI64) {
+      return false;
+    }
     final (out, op) = defs[j];
     final other = switch (op) {
       AddI64(:final left, :final right) ||
@@ -314,6 +318,10 @@ extension on FunctionEmitter {
     }
     final factor = switch (scale) {
       MulI64() => _factor(scale),
+      ShiftLeftI64(:final left, :final right) => (
+        left,
+        1 << ((_allocation.constants[right] ?? 0) & 63),
+      ),
       UnsignedDivideI64(:final left, :final right) => (
         left,
         _allocation.constants[right] ?? 0,
@@ -345,7 +353,7 @@ extension on FunctionEmitter {
       if (bits < 32) _lowSource = (out, _words.length - 1);
     } else {
       // LSL and ADD immediate use no extra register for the addend.
-      if (scale is MulI64 &&
+      if (scale is! UnsignedDivideI64 &&
           op is AddI64 &&
           _immediate(other) != null &&
           _allocation.constants[other] != 0) {
