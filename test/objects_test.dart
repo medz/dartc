@@ -23,15 +23,12 @@ void main() {
     test(name, () async {
       final expected = File(path.replaceFirst(RegExp(r'\.dart$'), '.out'))
           .readAsStringSync();
-      for (final optimizations in [
-        const {...Optimization.values},
-        const <Optimization>{},
-      ]) {
+      for (final simplifies in [true, false]) {
         final program = await build(
           path,
           options: CompileOptions(
             target: target,
-            optimizations: optimizations,
+            simplifies: simplifies,
             collectsAlways: true,
           ),
         );

@@ -1,6 +1,5 @@
 import 'dart:ffi' show Abi;
 
-import 'optimization.dart';
 import 'target.dart';
 
 /// Additional native threads in the generated program. The calling thread
@@ -56,8 +55,8 @@ final class const Parallelism._(final int resident, final int? maximum) {
 final class const CompileOptions({
   final Target? _target,
 
-  /// What is done to make programs fast.
-  final Set<Optimization> optimizations = const {...Optimization.values},
+  /// Whether functions are simplified, which programs only need to be fast.
+  final bool simplifies = true,
 
   /// What `String.fromEnvironment` and the like know.
   final Map<String, String> environment = const {},
@@ -72,7 +71,7 @@ final class const CompileOptions({
   /// like profilers.
   final bool namesFunctions = false,
 
-  /// Scheduling policy for independent work in generated SSA code.
+  /// Scheduling policy for independent work in the program.
   final Parallelism parallel = .off,
 }) {
   /// What the result runs on: this machine, unless another target was given.

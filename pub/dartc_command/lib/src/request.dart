@@ -114,10 +114,7 @@ Future<_Answer> _build(
   final path = request['path'] as String;
   final options = CompileOptions(
     target: Target.values.byName(request['target'] as String),
-    optimizations: {
-      for (final name in request['optimizations'] as List<Object?>)
-        Optimization.values.byName(name as String),
-    },
+    simplifies: request['simplifies'] as bool,
     environment: (request['environment'] as Map<String, Object?>).cast(),
     checksAssertions: request['checksAssertions'] as bool,
     collectsAlways: request['collectsAlways'] as bool,

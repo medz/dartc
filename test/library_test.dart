@@ -18,7 +18,7 @@ void main() {
     for (final kind in LibraryKind.values)
       for (final options in [
         plain,
-        CompileOptions(target: target, optimizations: {}),
+        CompileOptions(target: target, simplifies: false),
         CompileOptions(target: target, collectsAlways: true),
       ])
         (
@@ -40,7 +40,7 @@ void main() {
     for (final kind in [LibraryKind.object, LibraryKind.shared])
       for (final options in [
         plain,
-        CompileOptions(target: target, optimizations: {}),
+        CompileOptions(target: target, simplifies: false),
       ])
         ('pairs', kind, options, 'threads', ['pairSum']),
     for (final kind in LibraryKind.values)
@@ -92,8 +92,8 @@ void main() {
     for (final kind in [LibraryKind.static, LibraryKind.shared])
       ('features', kind, plain, 'features', ['evaluate']),
   ]) {
-    final mode = options.optimizations.isEmpty
-        ? ' without MIR optimization'
+    final mode = !options.simplifies
+        ? ' without simplification'
         : options.collectsAlways
         ? ' collecting always'
         : '';

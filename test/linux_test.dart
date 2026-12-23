@@ -96,7 +96,7 @@ void main() {
       final source = File('test/callbacks/$name.dart').absolute;
       final program = await build(
         source.path,
-        options: CompileOptions(target: target, optimizations: {}),
+        options: CompileOptions(target: target, simplifies: false),
         contract: SsaCodeContract(
           requiredBodies: {
             for (final fn in ['main', entry])

@@ -115,10 +115,7 @@ void main() {
               source,
               options: CompileOptions(
                 target: target,
-                optimizations: {
-                  for (final o in Optimization.values)
-                    if (optimize || o != Optimization.simplifyMir) o,
-                },
+                simplifies: optimize,
                 checksAssertions: checks,
               ),
             ),

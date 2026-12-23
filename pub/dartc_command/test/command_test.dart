@@ -185,7 +185,7 @@ void _requests() {
     'command': command,
     'path': path,
     'target': hostTarget!.name,
-    'optimizations': ['simplifyMir'],
+    'simplifies': true,
     'environment': <String, String>{},
     'checksAssertions': false,
     'collectsAlways': false,

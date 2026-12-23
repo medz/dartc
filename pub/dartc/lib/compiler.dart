@@ -59,7 +59,7 @@ Map<String, Object?> _request(
   'command': command,
   'path': File(path).absolute.path,
   'target': options.target.name,
-  'optimizations': [for (final pass in options.optimizations) pass.name],
+  'simplifies': options.simplifies,
   'environment': {...options.environment},
   'checksAssertions': options.checksAssertions,
   'collectsAlways': options.collectsAlways,

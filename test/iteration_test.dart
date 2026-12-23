@@ -9,13 +9,10 @@ void main() {
   setUpAll(setUpFixtures);
   for (final program in ['sum', 'record_sum']) {
     test('$program preserves a parsed seed through a callback loop', () async {
-      for (final optimizations in [
-        const <Optimization>{},
-        const {...Optimization.values},
-      ]) {
+      for (final simplifies in [false, true]) {
         final exe = await build(
           'bench/programs/$program.dart',
-          options: CompileOptions(target: target, optimizations: optimizations),
+          options: CompileOptions(target: target, simplifies: simplifies),
         );
         // Iterate x := (31*x + i) mod 2^31, i = 0 through 3999999.
         for (final (seed, result) in [
@@ -28,20 +25,17 @@ void main() {
             exitCode: 0,
             stdout: '$result\n',
             stderr: '',
-          ), reason: '$seed, $optimizations');
+          ), reason: '$seed, simplifies: $simplifies');
         }
       }
     });
   }
 
   test('a counted loop passes as often at the ends of the range', () async {
-    for (final optimizations in [
-      const <Optimization>{},
-      const {...Optimization.values},
-    ]) {
+    for (final simplifies in [false, true]) {
       final exe = await build(
         'test/iteration/bounds.dart',
-        options: CompileOptions(target: target, optimizations: optimizations),
+        options: CompileOptions(target: target, simplifies: simplifies),
       );
       for (final (start, end, result) in [
         ('5', '3', 1),
@@ -57,7 +51,7 @@ void main() {
           exitCode: 0,
           stdout: '$result\n',
           stderr: '',
-        ), reason: '$start $end, $optimizations');
+        ), reason: '$start $end, simplifies: $simplifies');
       }
     }
   });

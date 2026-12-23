@@ -432,10 +432,7 @@ void main() {
             source.path,
             options: CompileOptions(
               target: target,
-              optimizations: {
-                for (final opt in Optimization.values)
-                  if (simplify || opt != Optimization.simplifyMir) opt,
-              },
+              simplifies: simplify,
               collectsAlways: true,
             ),
             contract: SsaCodeContract(

@@ -108,7 +108,7 @@ ObjectPlan _plan(
 }) => ObjectPlan(
   program.units,
   target: options.target,
-  simplifies: options.optimizations.contains(Optimization.simplifyMir),
+  simplifies: options.simplifies,
   parallel: (
     resident: options.parallel.resident,
     maximum: options.parallel.maximum,

@@ -126,10 +126,7 @@ final class CommandOptions._({
         checksAssertions: given.has('--enable-asserts'),
         namesFunctions: given.has('--symbols'),
         parallel: given.parallel,
-        optimizations: {
-          for (final pass in Optimization.values)
-            if (pass != .simplifyMir || !given.has('--no-simplify-mir')) pass,
-        },
+        simplifies: !given.has('--no-simplify-mir'),
       ),
     );
   }
