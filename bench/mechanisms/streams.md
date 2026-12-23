@@ -16,29 +16,31 @@ The C has the state of a stream and its subscription in one structure from
 
 ## Native measurements
 
-At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+At [efb89cb7b](https://github.com/medz/dartc/commit/efb89cb7b) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
-time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+time, the median of 11 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
 there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `steady 5000000` | 546 M | 102 M | 5.36 | 149 ms | 33.5 ms | 4.46 |
-| `first 2000000` | 516 M | 195 M | 2.65 | 144 ms | 33.2 ms | 4.33 |
-| `pause 2000000` | 231 M | 64.4 M | 3.59 | 63.3 ms | 21.7 ms | 2.92 |
+| `steady 5000000` | 369 M | 97.8 M | 3.77 | 109 ms | 37 ms | 2.95 |
+| `first 2000000` | 360 M | 193 M | 1.87 | 113 ms | 37 ms | 3.05 |
+| `pause 2000000` | 150 M | 64.1 M | 2.33 | 41 ms | 22 ms | 1.86 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 2.3 / 1.6 MB.
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 62,952 / 2,304 | 61,968 / 2,488 | 63,152 / 2,719 |
-| File | 115,369 / 34,144 | 112,032 / 71,240 | 112,080 / 16,568 |
+| Code | 64,056 / 2,304 | 63,040 / 2,488 | 65,152 / 2,719 |
+| File | 115,369 / 34,128 | 112,800 / 71,240 | 113,624 / 16,568 |
 
-Each event completes a future, runs in its zone and passes several small calls.
-The C resumes the consumer from the queue directly.
+A steady event allocates nothing. It takes about 360 instructions where the C
+takes 128, in some seventeen calls: the listener is a closure that runs in its
+zone, completes the future of the loop, and that resumes the body. The C resumes
+the consumer from the queue directly.
 
 ### Assembly
 
