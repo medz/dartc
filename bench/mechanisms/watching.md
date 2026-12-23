@@ -123,9 +123,16 @@ int main(int argc, char **argv) {
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 static char awaited[32];
 static bool arrived;
+/* Each event tells whether it is about a directory. */
+static bool is_directory(const char *path) {
+  struct stat status;
+  if (stat(path, &status)) outside();
+  return S_ISDIR(status.st_mode);
+}
 static void on_created(const char *name) {
   if (strcmp(name, awaited) == 0) arrived = true;
 }
@@ -143,8 +150,11 @@ static void on_events(ConstFSEventStreamRef stream, void *context, size_t count,
 }
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 static Watch start(const char *directory) {
+  /* The events have the path without links. */
+  char resolved[PATH_MAX];
+  if (!is_directory(directory) || !realpath(directory, resolved)) outside();
   CFStringRef path =
-      CFStringCreateWithCString(NULL, directory, kCFStringEncodingUTF8);
+      CFStringCreateWithCString(NULL, resolved, kCFStringEncodingUTF8);
   CFArrayRef paths =
       CFArrayCreate(NULL, (const void **)&path, 1, &kCFTypeArrayCallBacks);
   FSEventStreamRef stream = FSEventStreamCreate(
@@ -170,6 +180,7 @@ static void wait_for(Watch stream) {
 #include <sys/inotify.h>
 typedef int Watch;
 static Watch start(const char *directory) {
+  if (!is_directory(directory)) outside();
   int queue = inotify_init1(IN_CLOEXEC);
   if (queue < 0 || inotify_add_watch(queue, directory, IN_CREATE) < 0) outside();
   return queue;
