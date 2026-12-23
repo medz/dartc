@@ -7,60 +7,6 @@ int openPoller() => isDarwin
     ? _openPort()
     : systemCall(_Call.makePoller, OpenFlags.closeOnExec);
 
-/// Changes what [queue] waits for at [file]. Its events carry [token]. False
-/// if the system cannot wait for such a file.
-bool changePoller(
-  int queue,
-  int file,
-  int token, {
-  required bool wasReading,
-  required bool wasWriting,
-  required bool forReading,
-  required bool forWriting,
-}) {
-  if (isWindows) {
-    return _changePort(
-      queue,
-      file,
-      token,
-      forReading: forReading,
-      forWriting: forWriting,
-    );
-  }
-  if (isDarwin) {
-    var isWatched = true;
-    if (wasReading != forReading) {
-      isWatched = _changeFilter(queue, file, _readFilter, token, forReading);
-    }
-    if (wasWriting != forWriting) {
-      isWatched =
-          _changeFilter(queue, file, _writeFilter, token, forWriting) &&
-          isWatched;
-    }
-    return isWatched;
-  }
-  final event = _epollEvent(
-    (forReading ? _epollIn | _epollEnd : 0) | (forWriting ? _epollOut : 0),
-    token,
-  );
-  const add = 1;
-  const remove = 2;
-  const modify = 3;
-  final operation = !wasReading && !wasWriting
-      ? add
-      : forReading || forWriting
-      ? modify
-      : remove;
-  return systemCall(
-        _Call.controlPoller,
-        queue,
-        operation,
-        file,
-        addressOf(event),
-      ) >=
-      0;
-}
-
 const _readFilter = -1;
 const _writeFilter = -2;
 const _processFilter = -5;
@@ -69,25 +15,30 @@ const _signalFilter = -6;
 /// A flag of an event whose file gives nothing more after what it has.
 const _endOfFile = 0x8000;
 
-/// Adds or removes one filter of a kqueue. A `struct kevent` has the number of
-/// what it is for, the filter, flags, flags of the filter, data and a token.
-bool _changeFilter(
-  int queue,
+/// A flag of an event that tells why a filter was not changed.
+const _refused = 0x4000;
+
+/// A `struct kevent` has the number of what it is for, the filter, flags, flags
+/// of the filter, data and a token.
+const _filterSize = 32;
+
+void _setFilter(
+  Bytes changes,
+  int at,
   int id,
-  int filter,
-  int token,
-  bool isAdded, [
+  int filter, {
+  required bool isAdded,
+  int token = 0,
   int filterFlags = 0,
-]) {
+}) {
   const add = 1;
   const remove = 2;
-  final change = Bytes(32)
-    ..set64(0, id)
-    ..set16(8, filter)
-    ..set16(10, isAdded ? add : remove)
-    ..set32(12, filterFlags)
-    ..set64(24, token);
-  return _checked(_kevent(queue, addressOf(change), 1, 0, 0, 0)) >= 0;
+  changes
+    ..set64(at, id)
+    ..set16(at + 8, filter)
+    ..set16(at + 10, isAdded ? add : remove)
+    ..set32(at + 12, filterFlags)
+    ..set64(at + 24, token);
 }
 
 const _epollIn = 1;
@@ -103,10 +54,83 @@ Bytes _epollEvent(int events, int token) => Bytes(16)
   ..set32(0, events)
   ..set64(_epollEventSize - 8, token);
 
-/// Room for [_most] events at a time.
+/// The events of a queue, at least [_most] at a time.
 final class PollerEvents(final int _most) {
-  late final _bytes = Bytes(_most * 32);
+  late var _bytes = Bytes(_most * _filterSize);
   late final _ofPort = _PortEvents(_most);
+
+  /// What the next wait of macOS changes before it.
+  late var _changes = Bytes(_most * _filterSize);
+  var _changesEnd = 0;
+
+  /// Changes what [queue] waits for at [file] before the next wait. Its events
+  /// carry [token]. False if the system cannot wait for such a file, which
+  /// macOS tells later.
+  bool change(
+    int queue,
+    int file,
+    int token, {
+    required bool wasReading,
+    required bool wasWriting,
+    required bool forReading,
+    required bool forWriting,
+  }) {
+    if (isWindows) {
+      return _changePort(
+        queue,
+        file,
+        token,
+        forReading: forReading,
+        forWriting: forWriting,
+      );
+    }
+    if (isDarwin) {
+      if (wasReading != forReading) {
+        _addChange(file, _readFilter, token, isAdded: forReading);
+      }
+      if (wasWriting != forWriting) {
+        _addChange(file, _writeFilter, token, isAdded: forWriting);
+      }
+      return true;
+    }
+    final event = _epollEvent(
+      (forReading ? _epollIn | _epollEnd : 0) | (forWriting ? _epollOut : 0),
+      token,
+    );
+    const add = 1;
+    const remove = 2;
+    const modify = 3;
+    final operation = !wasReading && !wasWriting
+        ? add
+        : forReading || forWriting
+        ? modify
+        : remove;
+    return systemCall(
+          _Call.controlPoller,
+          queue,
+          operation,
+          file,
+          addressOf(event),
+        ) >=
+        0;
+  }
+
+  /// Each change can fail, so that there is room for as many events.
+  void _addChange(int file, int filter, int token, {required bool isAdded}) {
+    if (_changesEnd == _changes.length) {
+      _changes = Bytes(2 * _changesEnd)..copy(0, _changes, 0, _changesEnd);
+      _bytes = Bytes(2 * _changesEnd);
+    }
+    _setFilter(
+      _changes,
+      _changesEnd,
+      file,
+      filter,
+      isAdded: isAdded,
+      token: token,
+    );
+    _changesEnd += _filterSize;
+  }
 
   /// Waits for the first event, but no longer than [nanoseconds] unless it is
   /// negative. Gives the number of events that came.
@@ -122,12 +146,13 @@ final class PollerEvents(final int _most) {
       }
       count = _kevent(
         queue,
-        0,
-        0,
+        addressOf(_changes),
+        _changesEnd ~/ _filterSize,
         addressOf(_bytes),
-        _most,
+        _bytes.length ~/ _filterSize,
         nanoseconds < 0 ? 0 : addressOf(time),
       );
+      _changesEnd = 0;
     } else {
       // Milliseconds, of which a part counts as a whole.
       final left = nanoseconds < 0 ? -1 : (nanoseconds + 999999) ~/ 1000000;
@@ -143,6 +168,10 @@ final class PollerEvents(final int _most) {
     return count < 0 ? 0 : count;
   }
 
+  /// Whether an event only tells that a change failed.
+  bool isRefused(int index) =>
+      isDarwin && _bytes.getUint16(index * _filterSize + 10) & _refused != 0;
+
   /// The token of an event, whether its file can be read and written, and
   /// whether the reads may come to an end or an error.
   (int, bool, bool, bool) at(int index) {
@@ -151,7 +180,7 @@ final class PollerEvents(final int _most) {
       return (token, reads, writes, true);
     }
     if (isDarwin) {
-      final at = index * 32;
+      final at = index * _filterSize;
       final filter = _bytes.getInt16(at + 8);
       return (
         _bytes.getInt64(at + 24),

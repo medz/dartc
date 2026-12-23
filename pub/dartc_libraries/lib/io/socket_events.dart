@@ -122,10 +122,7 @@ abstract base class _EventSocket(int file) extends _SocketEvents {
       _watcher.watch(forReading: _awaitsRead, forWriting: _awaitsWrite);
 
   @override
-  void _release() {
-    _watcher.unwatch();
-    closeFile(_file);
-  }
+  void _release() => _watcher.close();
 
   SocketException _socketFailure(int code, String message) => SocketException(
     message,
@@ -286,6 +283,8 @@ final class _RawSocket(
     if (_isClosed) return;
     if (direction == .both) return _end();
     final isSend = direction == .send;
+    // The other side has ended it already.
+    if (!isSend && _isReadOver) return;
     shutdownSocket(_file, reads: !isSend, writes: isSend);
     if (!isSend) return;
     _isWriteOver = true;

@@ -99,11 +99,13 @@ final class _Connecting(
   }
 
   void _end(_Attempt attempt) {
-    attempt.unwatch();
     _attempts.remove(attempt);
     final error = takeSocketError(attempt.file);
-    if (error == 0) return _succeed(attempt.file, attempt._address);
-    closeFile(attempt.file);
+    if (error == 0) {
+      attempt.unwatch();
+      return _succeed(attempt.file, attempt._address);
+    }
+    attempt.close();
     _failed(attempt._address, error);
     _tryNext();
   }
@@ -131,8 +133,7 @@ final class _Connecting(
     _next?.cancel();
     _addresses = const [];
     for (final attempt in _attempts) {
-      attempt.unwatch();
-      closeFile(attempt.file);
+      attempt.close();
     }
     _attempts.clear();
     return _connected;

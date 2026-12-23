@@ -295,9 +295,10 @@ int openProcess(int process) {
 /// A kqueue for one event. A queue can itself be waited for.
 int _openFilter(int id, int filter, [int filterFlags = 0]) {
   final queue = _checked(_kqueue());
-  if (queue < 0 || _changeFilter(queue, id, filter, 0, true, filterFlags)) {
-    return queue;
-  }
+  if (queue < 0) return queue;
+  final change = Bytes(_filterSize);
+  _setFilter(change, 0, id, filter, isAdded: true, filterFlags: filterFlags);
+  if (_kevent(queue, addressOf(change), 1, 0, 0, 0) >= 0) return queue;
   final error = _checked(-1);
   closeFile(queue);
   return error;

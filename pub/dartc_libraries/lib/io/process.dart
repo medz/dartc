@@ -326,8 +326,7 @@ final class _End(final int _process, {required final bool isAwaited})
 
   @override
   void onReadable() {
-    unwatch();
-    closeFile(file);
+    close();
     _finish();
   }
 

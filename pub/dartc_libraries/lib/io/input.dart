@@ -77,7 +77,7 @@ final class _Input(
 ]) extends Watcher {
   late final _controller = StreamController<List<int>>(
     onListen: _resume,
-    onPause: unwatch,
+    onPause: _pause,
     onResume: _resume,
     onCancel: _end,
     sync: true,
@@ -91,11 +91,12 @@ final class _Input(
     if (!_isOver) watch(forReading: true, forWriting: false);
   }
 
+  void _pause() => watch(forReading: false, forWriting: false);
+
   void _end() {
     if (_isOver) return;
     _isOver = true;
-    unwatch();
-    if (_closes) closeFile(file);
+    _closes ? close() : unwatch();
   }
 
   @override

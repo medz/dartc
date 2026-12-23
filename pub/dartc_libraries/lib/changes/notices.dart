@@ -16,8 +16,7 @@ final class _Notifier(
   void stop() {
     if (_isStopped) return;
     _isStopped = true;
-    unwatch();
-    closeFile(file);
+    close();
   }
 
   @override

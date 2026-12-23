@@ -181,7 +181,7 @@ final class _Acceptor<T>(
         ),
       );
       // Most likely no more files can be open, so it takes others to go on.
-      unwatch();
+      watch(forReading: false, forWriting: false);
       Timer(const Duration(milliseconds: 100), _update);
       return;
     }
@@ -190,12 +190,12 @@ final class _Acceptor<T>(
   @override
   void onWritable() {}
 
+  @override
   void close() {
     if (_isClosed) return;
     _isClosed = true;
-    unwatch();
     _shared.remove(this);
-    closeFile(file);
+    super.close();
     _controller.close();
   }
 }
