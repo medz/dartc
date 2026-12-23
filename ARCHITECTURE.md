@@ -1444,7 +1444,9 @@ The [frame table](pub/dartc_runtime/lib/src/frames.dart) indexes those
 locations by the return address after branch relaxation. The collector
 walks the frames and visits globals and registered native roots too.
 An older object that acquires a young reference enters the remembered set
-through the [store barrier](pub/dartc_runtime/lib/src/barrier.dart).
+through the [store barrier](pub/dartc_runtime/lib/src/barrier.dart). A loop
+that stores into one object on every trip tells of it [ahead](pub/dartc_lowering/lib/src/barriers.dart),
+and again only behind an allocation or a rare path that may have collected.
 
 A [captured](pub/dartc_frontend/lib/src/closures.dart) general variable
 shares one box with all readers and writers of the binding. The box has a

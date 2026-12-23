@@ -91,6 +91,7 @@ extension on _Lowering {
             block.definitions.length == 1 &&
             block.end is Jump &&
             _entries[edge.block] == 1 &&
+            !_ahead.last.containsKey(edge.block) &&
             !_exits.containsKey(edge.block)
         ? block
         : null;

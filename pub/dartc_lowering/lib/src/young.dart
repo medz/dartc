@@ -1,11 +1,12 @@
 part of '../dartc_lowering.dart';
 
-/// Which objects are young, so that storing into them needs no barrier.
+/// Which objects are young or told of, so that storing into them needs no
+/// barrier.
 extension on _Lowering {
-  /// The objects allocated since the last operation that can collect on
-  /// every path to each block. A loop's objects are found by starting from
-  /// what the first path to its head brings and keeping only what every
-  /// path brings, so the sets only shrink and the iteration ends.
+  /// The objects allocated or stored into since the last operation that can
+  /// collect on every path to each block. A loop's objects are found by
+  /// starting from what the first path to its head brings and keeping only
+  /// what every path brings, so the sets only shrink and the iteration ends.
   Map<BlockId, Set<ValueId>> _youngAtEntry() {
     final blocks = function.blockTable;
     final entry = <BlockId, Set<ValueId>>{function.blocks.first.id: {}};
@@ -40,9 +41,34 @@ extension on _Lowering {
   Set<ValueId> _youngThrough(BasicBlock<MirOp> block, Set<ValueId> young) {
     var through = young;
     for (final (id, op) in block.definitions) {
-      if (heapCalls.mayCollect(op)) through = {if (op is InstanceOp) id};
+      if (heapCalls.mayCollect(op)) {
+        through = _youngAfter(id, op);
+      } else if (_Barriers._owner(op) case final owner?) {
+        through = {...through, owner};
+      }
     }
-    return through;
+    return {...through, ...?_ahead.last[block.id]};
+  }
+
+  Set<ValueId> _youngAfter(ValueId id, MirOp op) => {
+    if (op is InstanceOp) id,
+    ...?_ahead.renewed[id],
+  };
+
+  /// Tells the collector that stores into [owner] may follow.
+  void _tell(ValueId owner) {
+    if (_frames != null || _inFrame.contains(owner) || !_covered.add(owner)) {
+      return;
+    }
+    if (!_ahead.unsure.contains((_sourceBlock, owner))) return _barrier(owner);
+    // What follows can use the address on either way.
+    _heapBase ??= _add(DataAddress(heapState));
+    final object = _label(), some = _label(), done = _label();
+    final kind = _add(AndI64(owner, _number(7)));
+    _split(Branch(kind, Edge(done), Edge(some)), some, const []);
+    _split(Branch(owner, Edge(object), Edge(done)), object, const []);
+    _barrier(owner);
+    _split(Jump(Edge(done)), done, const []);
   }
 
   /// Tells the collector that [receiver] may name [value]. Storing the object
@@ -53,17 +79,25 @@ extension on _Lowering {
         when value == object && before.contains(receiver)) {
       slow.add((_fresh(), remember(receiver)));
     } else {
-      final heap = _heapBase ??= _add(DataAddress(heapState));
-      final barrier = writeBarrier(_add, heap, receiver);
-      final add = _label(), done = _label();
-      _split(Branch(barrier.needed, Edge(add), Edge(done)), add, const []);
-      if (_leafStore) {
-        barrier.record(_add);
-      } else {
-        _add(remember(receiver));
-      }
-      _split(Jump(Edge(done)), done, const [], cold: true);
+      _barrier(receiver);
     }
+  }
+
+  void _barrier(ValueId owner) {
+    if (_coldSource && !_leafStore) {
+      _add(remember(owner));
+      return;
+    }
+    final heap = _heapBase ??= _add(DataAddress(heapState));
+    final barrier = writeBarrier(_add, heap, owner);
+    final add = _label(), done = _label();
+    _split(Branch(barrier.needed, Edge(add), Edge(done)), add, const []);
+    if (_leafStore) {
+      barrier.record(_add);
+    } else {
+      _add(remember(owner));
+    }
+    _split(Jump(Edge(done)), done, const [], cold: true);
   }
 
   // Remove the frame only when the barrier would be its only call.
@@ -235,6 +269,8 @@ extension on _Lowering {
           collects: true,
         ),
       ),
+      for (final owner in _ahead.renewed[id] ?? const <ValueId>{})
+        (_fresh(), remember(owner)),
     ];
     final args = [made];
     if (loop != null) {

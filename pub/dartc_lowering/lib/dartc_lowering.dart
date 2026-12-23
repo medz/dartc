@@ -23,6 +23,7 @@ part 'src/walks.dart';
 part 'src/placement.dart';
 part 'src/regions.dart';
 part 'src/young.dart';
+part 'src/barriers.dart';
 part 'src/bytes.dart';
 part 'src/cells.dart';
 part 'src/arrays.dart';
@@ -68,7 +69,7 @@ extension MirLowering on MirFunction {
     LoweringPlan? inputs,
     CEntry? entry,
   }) => _Lowering(
-    _walkBodies(_shareArms(_countDownLoops(this))),
+    _rememberAhead(_walkBodies(_shareArms(_countDownLoops(this))), heapCalls),
     literal,
     symbol,
     bindings,
@@ -84,7 +85,7 @@ extension MirLowering on MirFunction {
 /// Calls to collecting functions can reach the collector, and so can every
 /// call through a closure in a program that has any.
 final class _Lowering(
-  final MirFunction function,
+  final _Ahead _ahead,
   final String Function(StringData)? literal,
   final String Function(Declaration)? symbol,
 
@@ -96,6 +97,7 @@ final class _Lowering(
   final LoweringPlan? inputs,
   final CEntry? entry,
 ) {
+  late final function = _ahead.body;
   late var _next = function.valueLimit;
   late final _frames = everyAllocation ? null : inputs?._destinations;
   late final _result = _frames?[function.declaration] == null ? null : _fresh();
@@ -347,12 +349,13 @@ final class _Lowering(
       }
       // Only an instance is known to be young after its own allocation.
       if (collects) {
-        _covered = {if (op is InstanceOp) id};
+        _covered = _youngAfter(id, op);
         if (_allocation?.object != id) _allocation = null;
       }
       if (i == until) mark = _release(mark!);
     }
     _definitions.addAll(_clearing());
+    _ahead.last[block.id]?.forEach(_tell);
     _finishBlock(block.end);
   }
 
