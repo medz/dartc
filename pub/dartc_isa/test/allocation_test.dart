@@ -13,6 +13,7 @@ void main() {
     _suspended,
   );
   test('a counted native call falls through to its next test', _nativeLoop);
+  test('a trip of an inner loop takes one branch', _innerTest);
   test('the moves of a walk fall into its next test', _walkToLast);
   test('the updated arm reuses a loop value kept across a call', _loopJoin);
 
@@ -273,6 +274,29 @@ void _nativeLoop() {
   );
   final order = RegisterAllocation(f, _bank).layout();
   expect(order.map((block) => block.id), [b(0), b(2), b(1), b(3)]);
+}
+
+/// The way out of the inner loop leads on in the outer one. It comes along
+/// when the test moves behind the block that jumps back to it.
+void _innerTest() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = LirFunction(
+    (library: 'test', name: 'rounds'),
+    [
+      BasicBlock(b(0), [v(0)], const [], Jump(Edge(b(1), [v(0)]))),
+      BasicBlock(b(1), [v(1)], [(v(2), ConstI64(1))], Jump(Edge(b(2), [v(0)]))),
+      BasicBlock(b(2), [v(3)], [], Branch(v(3), Edge(b(4)), Edge(b(3)))),
+      BasicBlock(b(3), [], [
+        (v(5), SubI64(v(1), v(2))),
+      ], Branch(v(5), Edge(b(1), [v(5)]), Edge(b(5)))),
+      BasicBlock(b(4), [], [
+        (v(4), SubI64(v(3), v(2))),
+      ], Jump(Edge(b(2), [v(4)]))),
+      BasicBlock(b(5), [], [], Return(v(0))),
+    ],
+  );
+  final order = RegisterAllocation(f, _bank).layout();
+  expect(order.map((block) => block.id.index), [0, 1, 4, 2, 3, 5]);
 }
 
 /// The next link differs from the last one, which the exit still needs.
