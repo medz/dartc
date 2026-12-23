@@ -32,11 +32,12 @@ final class Expando<T extends Object> {
     Storage<Ephemeron<Object, T>?> entries,
     Object object,
   ) {
-    final last = entries.length - 1;
+    // No number and no record is a key, so one object is one word.
+    final last = entries.length - 1, word = wordOf(object);
     var at = identityHash(object) * 0x9e3779b97f4a7c15 >>> 32 & last;
     while (true) {
       final entry = entries[at];
-      if (entry == null || identical(entry.key, object)) return at;
+      if (entry == null || wordOf(entry.key) == word) return at;
       at = at + 1 & last;
     }
   }
