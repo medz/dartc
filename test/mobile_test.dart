@@ -16,8 +16,12 @@ void main() {
   setUpAll(() => work = Directory.systemTemp.createTempSync('dartc-mobile-'));
   tearDownAll(() => work.deleteSync(recursive: true));
 
-  Future<String> tool(String name, List<String> arguments) async {
-    final run = await Process.run(name, arguments);
+  Future<String> tool(
+    String name,
+    List<String> arguments, [
+    Map<String, String>? environment,
+  ]) async {
+    final run = await Process.run(name, arguments, environment: environment);
     expect(run.exitCode, 0, reason: '${run.stdout}${run.stderr}');
     return run.stdout as String;
   }
@@ -57,8 +61,22 @@ void main() {
           ]);
           final run = Platform.environment['DARTC_IOS_SIMULATOR'];
           if (to != .iosSimulatorArm64 || run == null) return;
+          // The work of the host must not decide whether a thread starts.
+          final observer = '${work.path}/observe.dylib';
+          await tool('xcrun', [
+            ...['--sdk', sdk, 'clang', '-target', 'arm64-apple-$triple'],
+            ...['-dynamiclib', 'test/parallel/observe.c', '-o', observer],
+          ]);
+          final [name, ...arguments] = run.split(' ');
           expect(
-            await tool(run.split(' ').first, [...run.split(' ').skip(1), app]),
+            await tool(
+              name,
+              [...arguments, app],
+              {
+                'SIMCTL_CHILD_DYLD_INSERT_LIBRARIES': observer,
+                'SIMCTL_CHILD_TEST_CPUS': '2',
+              },
+            ),
             _output('ios ios_arm64 8 true false'),
           );
         });

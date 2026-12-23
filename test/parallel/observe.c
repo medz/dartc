@@ -19,6 +19,10 @@ static pthread_t owner;
 
 __attribute__((constructor)) static void record_owner(void) {
   owner = pthread_self();
+#ifdef __APPLE__
+  // Programs of the system that the test starts cannot load this library.
+  unsetenv("DYLD_INSERT_LIBRARIES");
+#endif
 }
 
 int64_t dartc_test_owner(void) {
