@@ -1,10 +1,10 @@
 part of 'compression.dart';
 
-/// Room for [length] numbers of 32 bits.
+/// Room for [length] numbers of 32 bits without a sign.
 Bytes _numbers(int length) => Bytes(length * 4);
 
 extension on Bytes {
-  int operator [](int index) => getInt32(index * 4);
+  int operator [](int index) => getUint32(index * 4);
   void operator []=(int index, int value) => set32(index * 4, value);
 }
 

@@ -53,16 +53,16 @@ extension on _Lowering {
     return _add(SubProductI64(_payload(array), of, _number(-bytes)));
   }
 
-  /// What the bytes of [words] words are a multiple of. A shift by two powers
-  /// of two is one shift.
-  (ValueId, int) _scaled(ValueId words) {
-    if (_sources[words] case IntMultiply(:final left, :final right)) {
+  /// What the bytes of [count] elements of [size] bytes are a multiple of. A
+  /// shift by two powers of two is one shift.
+  (ValueId, int) _scaled(ValueId count, [int size = 8]) {
+    if (_sources[count] case IntMultiply(:final left, :final right)) {
       for (final (value, factor) in [(left, right), (right, left)]) {
         final n = _bounds.literal(factor) ?? 0;
-        if (n > 0 && n < 1 << 24 && n & (n - 1) == 0) return (value, 8 * n);
+        if (n > 0 && n < 1 << 24 && n & (n - 1) == 0) return (value, size * n);
       }
     }
-    return (words, 8);
+    return (count, size);
   }
 
   /// As many stores as a call takes instructions need no more room than it.
@@ -119,7 +119,7 @@ extension on _Lowering {
         ? (index, 0)
         : _distance(index);
     if (from == null) return (payload ?? array, first + 8 * words);
-    final address = _elements[(array, from)] ??= () {
+    final address = _elements[(array, from, 8)] ??= () {
       final (of, bytes) = _scaled(from);
       return _add(SubProductI64(payload ?? array, of, _number(-bytes)));
     }();
@@ -164,6 +164,10 @@ extension on _Lowering {
       IntAdd(:final left, :final right) when near(right) != null => (
         left,
         near(right)!,
+      ),
+      IntAdd(:final left, :final right) when near(left) != null => (
+        right,
+        near(left)!,
       ),
       IntSubtract(:final left, :final right) when (near(right) ?? 33) <= 32 => (
         left,

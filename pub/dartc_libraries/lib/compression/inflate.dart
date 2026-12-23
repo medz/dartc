@@ -203,19 +203,20 @@ final class _Inflater(final _BitReader _reader) {
     while (_read < all) {
       // The last bits of the data may be fewer than the longest code.
       _reader.has(14);
-      final entry = _lengthCodes._entries.getInt32(_reader.peek(7) * 4);
-      final bits = entry & 15;
-      final symbol = entry >> 10;
+      final entry = _lengthCodes._entries[_reader.peek(7)];
+      final isMissing = entry & _DecodingTable.special != 0;
+      final bits = entry & 63;
+      final symbol = entry >> 16;
       final extra = switch (symbol) {
         16 => 2,
         17 => 3,
         18 => 7,
         _ => 0,
       };
-      if (entry == 0 && _reader._count >= 7) {
+      if (isMissing && _reader._count >= 7) {
         throw const FormatException('Unknown code in a compressed block');
       }
-      if (entry == 0 || bits + extra > _reader._count) return false;
+      if (isMissing || bits + extra > _reader._count) return false;
       _reader.take(bits);
       if (symbol < 16) {
         _lengths.set8(_read++, symbol);
@@ -260,10 +261,13 @@ final class _Inflater(final _BitReader _reader) {
   /// with all bits of an incomplete code still there.
   bool _decode() {
     final reader = _reader;
+    // A code for a byte or length can be found, unless the input ends.
+    reader.has(_DecodingTable._mostBits);
     final input = reader._input;
     final end = reader._end;
     final output = _output;
     final room = _room;
+    final window = _window;
     final literals = _literals._entries;
     final distances = _distances._entries;
     var next = reader._next;
@@ -273,8 +277,10 @@ final class _Inflater(final _BitReader _reader) {
     var isEnd = false;
 
     while (at < room) {
-      // A length and a distance have at most 48 bits together. Bits above the
-      // count come again with the next word.
+      // A length and a distance have at most 48 bits together. After a whole
+      // word all 64 bits are there, whatever the count, so that enough are left
+      // to find the next code before more come. The others come again.
+      var entry = literals[bits & _literalMask];
       if (next + 8 <= end) {
         bits |= input.getInt64(next) << (count & 63);
         next += (63 - count) >> 3;
@@ -285,43 +291,44 @@ final class _Inflater(final _BitReader _reader) {
           bits |= input.getUint8(next++) << count;
           count += 8;
         }
+        entry = literals[bits & _literalMask];
       }
-      var entry = _find(literals, bits, _literalMask);
-      final length = entry & 15;
-      final kind = entry >> 8 & 3;
-      if (kind != _DecodingTable.base) {
-        if (length > count) break;
-        bits >>>= length;
-        count -= length;
-        isEnd = kind == _DecodingTable.end;
+      if (entry & _DecodingTable.special != 0) {
+        rare();
+        entry = _findLonger(literals, bits, entry);
+        if (entry & _DecodingTable.missing == _DecodingTable.missing) {
+          if (count < _DecodingTable._mostBits) break;
+          throw const FormatException('Unknown code in compressed data');
+        }
+      }
+      final rest = bits >>> (entry & 63);
+      var used = entry & 63;
+      if (entry & (_DecodingTable.literal | _DecodingTable.special) != 0) {
+        if (used > count) break;
+        bits = rest;
+        count -= used;
+        isEnd = entry & _DecodingTable.special != 0;
         if (isEnd) break;
-        output.set8(at++, entry >> 10);
+        output.set8(at++, entry >> 16);
         continue;
       }
-      if (length == 0) {
-        if (count < 15) break;
-        throw const FormatException('Unknown code in compressed data');
+      final size = _valueOf(entry, bits);
+      entry = distances[rest & _distanceMask];
+      if (entry & _DecodingTable.special != 0) {
+        rare();
+        entry = _findLonger(distances, rest, entry);
+        if (entry & _DecodingTable.special != 0) {
+          if (count < used + _DecodingTable._mostBits) break;
+          throw const FormatException('Unknown distance in compressed data');
+        }
       }
-      final lengthExtra = entry >> 4 & 15;
-      var used = length + lengthExtra;
-      final size = (entry >> 10) + (bits >>> length & (1 << lengthExtra) - 1);
-
-      final rest = bits >>> used;
-      entry = _find(distances, rest, _distanceMask);
-      final distanceLength = entry & 15;
-      if (distanceLength == 0) {
-        if (count < used + 15) break;
-        throw const FormatException('Unknown distance in compressed data');
-      }
-      final distanceExtra = entry >> 4 & 15;
-      used += distanceLength + distanceExtra;
+      used += entry & 63;
       if (used > count) break;
-      final distance =
-          (entry >> 10) + (rest >>> distanceLength & (1 << distanceExtra) - 1);
-      if (distance > at || distance > _window) {
+      final distance = _valueOf(entry, rest);
+      if (distance > at || distance > window) {
         throw const FormatException('A distance goes back too far');
       }
-      bits >>>= used;
+      bits = rest >>> (entry & 63);
       count -= used;
       _repeat(output, at, distance, size);
       at += size;
@@ -335,18 +342,17 @@ final class _Inflater(final _BitReader _reader) {
     return isEnd;
   }
 
-  /// The entry for the code that [bits] start with.
-  static int _find(Bytes table, int bits, int mask) {
-    final entry = table.getInt32((bits & mask) * 4);
-    if (entry >> 8 & 3 != _DecodingTable.longer) return entry;
-    rare();
-    return _findLonger(table, bits, entry);
-  }
+  /// The length or distance of [entry], whose code [bits] start with. Shifts
+  /// count modulo 64, which leaves the length of the code.
+  static int _valueOf(int entry, int bits) =>
+      (entry >> 16) + ((bits & (1 << (entry & 63)) - 1) >>> (entry >> 8 & 63));
 
-  /// The entry in the table that [entry] leads to.
+  /// The entry that [entry] leads to if it does, for the code that [bits] start
+  /// with.
   static int _findLonger(Bytes table, int bits, int entry) {
-    final place = bits >>> (entry & 15) & (1 << (entry >> 4 & 15)) - 1;
-    return table.getInt32(((entry >> 10) + place) * 4);
+    if (entry & _DecodingTable.longer != _DecodingTable.longer) return entry;
+    final place = bits >>> (entry & 63) & (1 << (entry >> 8 & 15)) - 1;
+    return table[(entry >> 16) + place];
   }
 
   /// Copies [size] bytes from [distance] back to [at]. They may overlap, and

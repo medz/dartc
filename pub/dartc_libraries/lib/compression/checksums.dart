@@ -64,16 +64,17 @@ final Bytes _farCrcTables = () {
 
 const _crcTablesSize = 8 * 256 * 4;
 
-/// What the eight bytes of [word] add to the sum behind them.
+/// What the eight bytes of [word] add to the sum behind them. No table waits for
+/// more than two others.
 int _crcOf(Bytes tables, int word) =>
-    tables.getUint32(0x1c00 + (word & 0xff) * 4) ^
-    tables.getUint32(0x1800 + (word >>> 8 & 0xff) * 4) ^
-    tables.getUint32(0x1400 + (word >>> 16 & 0xff) * 4) ^
-    tables.getUint32(0x1000 + (word >>> 24 & 0xff) * 4) ^
-    tables.getUint32(0xc00 + (word >>> 32 & 0xff) * 4) ^
-    tables.getUint32(0x800 + (word >>> 40 & 0xff) * 4) ^
-    tables.getUint32(0x400 + (word >>> 48 & 0xff) * 4) ^
-    tables.getUint32((word >>> 56) * 4);
+    (tables.getUint32(0x1c00 + (word & 0xff) * 4) ^
+        tables.getUint32(0x1800 + (word >>> 8 & 0xff) * 4) ^
+        (tables.getUint32(0x1400 + (word >>> 16 & 0xff) * 4) ^
+            tables.getUint32(0x1000 + (word >>> 24 & 0xff) * 4))) ^
+    (tables.getUint32(0xc00 + (word >>> 32 & 0xff) * 4) ^
+        tables.getUint32(0x800 + (word >>> 40 & 0xff) * 4) ^
+        (tables.getUint32(0x400 + (word >>> 48 & 0xff) * 4) ^
+            tables.getUint32((word >>> 56) * 4)));
 
 /// CRC-32 of [bytes] from [start] to [end] after data with the sum [crc]. The
 /// sum of nothing is 0.

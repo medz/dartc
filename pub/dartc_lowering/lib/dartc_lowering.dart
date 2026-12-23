@@ -170,9 +170,9 @@ final class _Lowering(
   _Entered? _entered;
   ValueId? _resultArea;
 
-  /// The addresses in arrays that this block has computed since the last call,
-  /// by array and index.
-  final _elements = <(ValueId, ValueId), ValueId>{};
+  /// The addresses in arrays and spans that this block has computed since the
+  /// last call, by array or first byte, index and size of what it counts.
+  final _elements = <(ValueId, ValueId, int), ValueId>{};
 
   /// A young receiver or one already recorded needs no further barrier
   /// until the next operation that can collect.
