@@ -67,7 +67,7 @@ extension on _Lowering {
     final at = start + count * scale, isNear = _isNear(at, bytes);
     if (isNear && from == null) return (base, at);
     final (to, by, offset) = isNear ? (base, from!, at) : (address, index, 0);
-    final place = _elements[(to, by, scale)] ??= () {
+    final place = (_elements[to] ??= {})[(by, scale)] ??= () {
       final (of, size) = _scaled(by, scale);
       return _add(
         size == 1 ? AddI64(to, of) : SubProductI64(to, of, _number(-size)),

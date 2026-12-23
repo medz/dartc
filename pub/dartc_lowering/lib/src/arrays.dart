@@ -127,7 +127,7 @@ extension on _Lowering {
         ? (index, 0)
         : _distance(index);
     if (from == null) return (payload ?? array, first + 8 * words);
-    final address = _elements[(array, from, 8)] ??= () {
+    final address = (_elements[array] ??= {})[(from, 8)] ??= () {
       final (of, bytes) = _scaled(from);
       return _add(SubProductI64(payload ?? array, of, _number(-bytes)));
     }();
