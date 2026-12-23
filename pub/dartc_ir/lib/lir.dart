@@ -134,10 +134,15 @@ final class RoundF64(final Rounding direction, final ValueId value)
 /// Which word a NaN gives depends on the target.
 final class F64ToSignedI64(final ValueId value) extends ComputeOp;
 
+/// Zero if either is a NaN.
+sealed class CompareF64(super.left, super.right) extends Comparison;
+
+final class EqualF64(super.left, super.right) extends CompareF64;
+
 /// One when [left] is less than [right], or also when they are equal if
-/// [orEqual]. Zero if either is a NaN.
+/// [orEqual].
 final class LessF64(super.left, super.right, {final bool orEqual = false})
-    extends Comparison;
+    extends CompareF64;
 
 final class BinaryF64(
   final FloatArithmetic operation,

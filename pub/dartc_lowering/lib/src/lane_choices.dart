@@ -14,16 +14,18 @@ extension on _Widening {
           : null;
     }
     if (!_lanes.containsKey(left) && !_lanes.containsKey(right)) return null;
-    final floating = op is LessF64;
+    final floating = op is CompareF64;
     final l = _inLanes(left, floating: floating);
     final r = _inLanes(right, floating: floating);
     if (l == null || r == null) return null;
     final ValueId lanes;
-    if (op case LessF64(:final orEqual)) {
-      final LaneArithmetic less = orEqual
-          ? .lessOrEqualFloating
-          : .lessFloating;
-      lanes = _add(_trip, BinaryLanes(less, _width, l.id, r.id));
+    if (op is CompareF64) {
+      final LaneArithmetic test = switch (op) {
+        EqualF64() => .equalFloating,
+        LessF64(orEqual: true) => .lessOrEqualFloating,
+        LessF64() => .lessFloating,
+      };
+      lanes = _add(_trip, BinaryLanes(test, _width, l.id, r.id));
     } else {
       final signed = _agree(l, r);
       if (signed == null) return null;

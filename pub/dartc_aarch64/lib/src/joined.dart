@@ -33,7 +33,7 @@ final class _JoinedTests(final LirFunction _function) {
   late final _blocks = {for (final b in _function.blocks) b.id: b};
   late var _next = _function.valueLimit;
 
-  bool get changed => _next != _function.valueLimit;
+  bool changed = false;
 
   this {
     for (final b in _function.blocks) {
@@ -47,8 +47,9 @@ final class _JoinedTests(final LirFunction _function) {
         _entries.update(edge.block, (n) => n + 1, ifAbsent: () => 1);
       }
     }
+    _function.blocks.forEach(_combine);
     for (final b in _function.blocks) {
-      if (!b.cold && _blocks.containsKey(b.id)) _join(b);
+      if (!b.cold && _blocks.containsKey(b.id)) _join(_blocks[b.id]!);
       if (_blocks.containsKey(b.id)) _nest(b.id);
     }
   }
@@ -58,6 +59,7 @@ final class _JoinedTests(final LirFunction _function) {
   /// Adds [op] to [definitions] under a name of its own.
   ValueId _define(List<(ValueId, WordOp)> definitions, WordOp op) {
     final id = ValueId(_next++);
+    changed = true;
     definitions.add((id, op));
     if (op case ConstI64(:final bits)) _constants[id] = bits;
     if (op is Comparison) _comparisons[id] = op;
@@ -66,6 +68,27 @@ final class _JoinedTests(final LirFunction _function) {
   }
 
   LirFunction result() => _function.withBlocks(_blocks.values);
+
+  /// Makes one test of two whose results an operation combines.
+  void _combine(BasicBlock<WordOp> b) {
+    final definitions = [...b.definitions];
+    final own = {for (final (id, _) in definitions) id};
+    bool joins(ValueId v) =>
+        own.contains(v) && _uses[v] == 1 && _comparisons.containsKey(v);
+    for (final (i, (id, op)) in definitions.indexed) {
+      if (op
+          case AndI64(:final left, :final right) ||
+              OrI64(:final left, :final right)
+          when joins(left) && joins(right)) {
+        final (first, last) = _isShort(left) ? (left, right) : (right, left);
+        if (!_isShort(first)) continue;
+        final test = JoinedTest(first, last, any: op is OrI64, negated: false);
+        definitions[i] = (id, _comparisons[id] = test);
+        changed = true;
+      }
+    }
+    _blocks[b.id] = b.changed(definitions: definitions);
+  }
 
   void _join(BasicBlock<WordOp> first) {
     final steps = <_Step>[], chain = [first];
@@ -124,12 +147,13 @@ final class _JoinedTests(final LirFunction _function) {
         b.definitions.every((d) => d.$2 is ConstI64 || d.$2 is Comparison);
   }
 
-  /// Whether a conditional comparison has room for the constant, if there is
-  /// one.
+  /// Whether one conditional comparison makes the test. It has room for the
+  /// constant, if there is one.
   bool _isShort(ValueId condition) => switch (_comparisons[condition]) {
     final CompareI64 test => test.inputs.every(
       (v) => (_constants[v] ?? 0).abs() < 32,
     ),
+    JoinedTest() => false,
     _ => true,
   };
 
@@ -209,7 +233,7 @@ final class _JoinedTests(final LirFunction _function) {
   /// inner one that also increments or negates stays.
   _Nested? _outer(SelectI64 outer, Map<ValueId, WordOp> ops) {
     final (left, holds) = _positive(outer.condition);
-    if (_comparisons[left] is JoinedTest || !_isShort(left)) return null;
+    if (!_isShort(left)) return null;
     bool alters(ValueId v) =>
         _uses[v] == 1 && (ops[v] is AddI64 || ops[v] is SubI64);
     for (final (taken, other, holding) in [

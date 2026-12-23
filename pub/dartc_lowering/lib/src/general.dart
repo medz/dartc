@@ -39,28 +39,16 @@ extension on _Lowering {
             : EqualI64(_add(AndI64(other, _number(magnitude))), _number(0));
       }
     }
-    final most = LessF64(a, b, orEqual: true);
-    return a == b
-        ? most
-        : AndI64(_add(most), _add(LessF64(b, a, orEqual: true)));
+    return a == b ? LessF64(a, b, orEqual: true) : EqualF64(a, b);
   }
 
-  // An integer converts exactly iff its magnitude spans at most 53
-  // significant bits. Unsigned magnitude also covers the minimum int.
+  // An int that rounds to the double and is what the double converts to
+  // equals it. The greatest int rounds to 2^63, which converts back to it.
   WordOp _equalIntDouble(ValueId n, ValueId d) {
-    final zero = _number(0);
-    final magnitude = _add(
-      SelectI64(_add(SignedLessI64(n, zero)), _add(SubI64(zero, n)), n),
-    );
-    final padding = _add(
-      AddI64(
-        _add(CountZerosI64(magnitude)),
-        _add(CountZerosI64(magnitude, trailing: true)),
-      ),
-    );
-    final exact = _add(SignedLessI64(_number(10), padding));
-    final same = _add(_equalDoubles(_add(SignedI64ToF64(n)), d));
-    return AndI64(exact, same);
+    final rounded = _add(EqualF64(_add(SignedI64ToF64(n)), d));
+    final whole = _add(EqualI64(_add(F64ToSignedI64(d)), n));
+    final below = _add(SignedLessI64(n, _number(0x7fffffffffffffff)));
+    return AndI64(rounded, _add(AndI64(whole, below)));
   }
 
   /// 2n+1 unless shifting loses the sign, otherwise a fresh box.

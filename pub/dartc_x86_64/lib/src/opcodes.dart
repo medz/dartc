@@ -87,6 +87,7 @@ enum Sse(final int opcode, [final int? predicate]) {
   cmpeqps(0x0fc2, 0),
   cmpltps(0x0fc2, 1),
   cmpleps(0x0fc2, 2),
+  cmpeqsd(0xf20fc2, 0),
   cmpeqpd(0x660fc2, 0),
   cmpltpd(0x660fc2, 1),
   cmplepd(0x660fc2, 2),

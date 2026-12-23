@@ -54,7 +54,7 @@ bool _readsDoubles(WordOp op) =>
     op is SqrtF64 ||
     op is RoundF64 ||
     op is F64ToSignedI64 ||
-    op is LessF64 ||
+    op is CompareF64 ||
     op is ConvertFloat;
 
 bool _producesDouble(WordOp op) =>

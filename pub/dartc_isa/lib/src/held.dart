@@ -125,6 +125,10 @@ WordOp _reading(
     ),
     ProductF64(:final mode, :final left, :final right, :final term) =>
       ProductF64(mode, double(left), double(right), double(term)),
+    EqualF64(:final left, :final right) => EqualF64(
+      double(left),
+      double(right),
+    ),
     LessF64(:final left, :final right, :final orEqual) => LessF64(
       double(left),
       double(right),

@@ -491,9 +491,21 @@ final class _Emitter(
 
   X64Condition _compare(Comparison op) => switch (op) {
     CompareI64() => _compareWords(op),
+    EqualF64() => _equalDoubles(op),
     LessF64() => _compareDoubles(op),
     JoinedTest() => throw StateError('No comparison depends on another: $op'),
   };
+
+  /// Equal doubles leave all bits set, which is a NaN, and others leave zero.
+  /// So one condition tells them apart, where UCOMISD needs two.
+  X64Condition _equalDoubles(EqualF64 op) {
+    final right = _read(op.right, _floatRight) - _xmm;
+    _into(_floatTemp, op.left);
+    a
+      ..sse(.cmpeqsd, _floatTemp - _xmm, right)
+      ..sse(.ucomisd, _floatTemp - _xmm, _floatTemp - _xmm);
+    return .parity;
+  }
 
   X64Condition _compareDoubles(LessF64 op) {
     final at = _doubleAt(op.left);

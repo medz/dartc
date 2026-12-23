@@ -123,7 +123,7 @@ extension on FunctionEmitter {
     final holds = switch (comparison) {
       EqualI64() => _compareEqual(left, right),
       CompareI64() => _compareLess(left, right, _kindOf(comparison)),
-      LessF64() => _compareDoubles(left, right, _kindOf(comparison)),
+      CompareF64() => _compareDoubles(left, right, _kindOf(comparison)),
       JoinedTest() => _compareJoined(comparison),
     };
     _flags = {compared: holds};
@@ -133,7 +133,7 @@ extension on FunctionEmitter {
   Condition _kindOf(Comparison comparison) => switch (comparison) {
     SignedLessI64() => .lt,
     UnsignedLessI64() => .lo,
-    EqualI64() => .eq,
+    EqualI64() || EqualF64() => .eq,
     LessF64(:final orEqual) => orEqual ? .ls : .mi,
     JoinedTest() => .ne,
   };
@@ -148,7 +148,7 @@ extension on FunctionEmitter {
     var kind = test == null ? Condition.ne : _kindOf(test);
     final Comparison(left: a, right: b) = test ?? EqualI64(left, left);
     final int Function(int flags) make;
-    if (test is LessF64) {
+    if (test is CompareF64) {
       final n = _read(a, _doubleScratch), m = _read(b, d0 + 30);
       make = (flags) => compareDoublesIf(open, n, m, flags);
     } else if (test == null) {
