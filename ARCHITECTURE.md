@@ -152,8 +152,9 @@ nobody's contract. The [providers](pub/dartc_windows/lib/src/providers.dart)
 name the library of each function. [What waits](pub/dartc_libraries/lib/system/windows_waits.dart)
 reports to one completion port for each isolate. Sockets do so through
 `ProcessSocketNotifications`, which came with Windows 11 and Windows Server
-2022. A shared library gets an import library beside it.
-[Windows test](test/windows_test.dart)
+2022. A shared library gets an import library beside it, which
+[callers in C](test/library_test.dart) link. The compiler in `pub/`
+[compiles itself](test/windows_test.dart) there.
 
 On ARM64, X18 leads to the block of the thread. A function that takes variable
 arguments gets all of them in words, so its doubles use no register for
