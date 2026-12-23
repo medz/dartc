@@ -9,3 +9,5 @@
 !/hook/
 !/lib/
 !/native/
+# Linkers alone read the import library beside the DLL.
+/native/**/*.lib
