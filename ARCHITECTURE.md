@@ -582,10 +582,12 @@ Lists, sets and maps are [Dart classes](pub/dartc_libraries/lib/core/list.dart)
 over a [storage](pub/dartc_libraries/lib/primitives.dart), whose slots the
 compiler reads and writes at the representation of their type. The front end
 knows the classes only where a
-[literal](pub/dartc_frontend/lib/src/collections.dart) creates one. Growth
-replaces the storage, so every alias sees the same elements. The list owned
-the old one alone and [gives it back](pub/dartc_runtime/lib/src/release.dart)
-at once, unless a sort is still at work in it.
+[literal](pub/dartc_frontend/lib/src/collections.dart) creates one. A list owns
+its storage alone and every alias of it is the list, so
+[growth](pub/dartc_runtime/lib/src/release.dart) may replace the storage. What
+was allocated last grows where it is, if no collection has marked it. Other
+storage is copied and given back at once, unless a sort is still at work in
+it. The block of a `StringBuffer` grows in the same way.
 
 The collector takes any word of traced storage for a reference. Integers and
 doubles therefore use untraced words and Booleans use one byte each. A
@@ -622,7 +624,8 @@ The interfaces of the libraries leave these open.
   made with and becomes text only when asked. The text names the argument, the
   message, the limits and the value. The message is converted like in an
   interpolation, the value by `Error.safeToString`, which runs no code of its
-  class. The error of a failed cast has only its name.
+  class. A range error knows that its value is a number and that its limits are
+  integers, so a program without doubles keeps none of the code for their text. The error of a failed cast has only its name.
 
 ### Suspension
 

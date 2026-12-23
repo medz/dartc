@@ -136,7 +136,10 @@ final class _Ranges(final MirFunction _body) {
       for (final (id, op) in b.definitions) {
         _homes[id] = b.id;
         final point = _Point(b.id, .end);
-        if (op case NewArray(:final length) || NewByteList(:final length)) {
+        if (op
+            case NewArray(:final length) ||
+                GrowArray(:final length) ||
+                NewByteList(:final length)) {
           _between(length, point, 0, _longest);
         }
       }

@@ -228,6 +228,16 @@ extension on _Builder {
     switch (name) {
       case 'finish':
         return .of(_Value.string, _define(FinishText(self.word)));
+      case 'grow':
+        final grown = GrowArray(
+          self.word,
+          _define(IntMultiply(word(0), _literal(size))),
+          _define(IntMultiply(word(1), _literal(size))),
+          _as(args[2], _Value.boolean).word,
+          classTag: wide ? _tags.wide : _tags.narrow,
+          bytes: 1,
+        );
+        return .of(self.kind, _define(grown));
       case 'setWord':
         _writeSpan(span, word(0), word(1), 8);
       case 'copy':

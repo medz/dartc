@@ -103,6 +103,30 @@ extension on _Builder {
     });
   }
 
+  /// References beyond the [used] slots are null at once, as the collector
+  /// reads them.
+  ValueId _growStorage(
+    _Storage kind,
+    ValueId storage,
+    ValueId slots,
+    ValueId used,
+    ValueId releases,
+  ) {
+    final length = _wordsOf(kind, slots), kept = _wordsOf(kind, used);
+    final (tag, bytes) = switch (kind.elements) {
+      .references => (sources._references, null),
+      .words => (sources._words, 8),
+      .bytes => (sources._byteList, 1),
+    };
+    final grown = _define(
+      GrowArray(storage, length, kept, releases, classTag: tag, bytes: bytes),
+    );
+    if (kind.cleared && !kind.traced) {
+      _clearSlots(kind, grown, used, _define(IntSubtract(slots, used)));
+    }
+    return grown;
+  }
+
   ValueId _readWord(_Elements elements, ValueId storage, ValueId index) =>
       _define(
         elements == .bytes
@@ -184,6 +208,17 @@ extension on _Builder {
       case 'isUnset':
         final first = _readWord(kind.elements, self, _wordsOf(kind, word(0)));
         return _boolean(_define(IsNull(first)));
+      case 'grow':
+        return .of(
+          kind,
+          _growStorage(
+            kind,
+            self,
+            word(0),
+            word(1),
+            _as(args[2], _Value.boolean).word,
+          ),
+        );
       case 'copy':
         final from = _as(args[1], kind).word;
         _copySlots(kind, self, word(0), from, word(2), word(3));

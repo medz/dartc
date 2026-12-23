@@ -81,20 +81,20 @@ mixin _Untraced implements Error {
 /// An argument that the function does not accept.
 class ArgumentError extends Error {
   final bool _hasValue;
-  final dynamic invalidValue;
+  final Object? _value;
   final String? name;
   final dynamic message;
 
-  ArgumentError([this.message, this.name])
-    : invalidValue = null,
-      _hasValue = false;
+  ArgumentError([this.message, this.name]) : _value = null, _hasValue = false;
   ArgumentError.value(value, [this.name, this.message])
-    : invalidValue = value,
+    : _value = value,
       _hasValue = true;
   ArgumentError.notNull([this.name])
-    : invalidValue = null,
+    : _value = null,
       message = 'Must not be null',
       _hasValue = false;
+
+  dynamic get invalidValue => _value;
 
   static T checkNotNull<T>(T? argument, [String? name]) =>
       argument ?? (throw ArgumentError.notNull(name));
@@ -103,6 +103,9 @@ class ArgumentError extends Error {
 
   /// The title where neither a name nor a value is known.
   String get _general => 'Invalid argument(s)';
+
+  /// The value as [toString] shows it.
+  String get _shown => Error.safeToString(_value);
 
   /// What [toString] adds after the value.
   String get _limits => '';
@@ -113,20 +116,19 @@ class ArgumentError extends Error {
     if (!_hasValue) {
       return name == null ? '$_general$what' : '$_title$where$what';
     }
-    final value = Error.safeToString(invalidValue);
-    return '$_title$where$what$_limits: $value';
+    return '$_title$where$what$_limits: $_shown';
   }
 }
 
 /// A value outside the range from [start] to [end], both inclusive.
 class RangeError extends ArgumentError {
-  final num? start;
-  final num? end;
+  final int? _first;
+  final int? _last;
 
-  RangeError(dynamic message) : start = null, end = null, super(message);
+  RangeError(dynamic message) : _first = null, _last = null, super(message);
   RangeError.value(num value, [String? name, String? message])
-    : start = null,
-      end = null,
+    : _first = null,
+      _last = null,
       super.value(value, name, message ?? 'Value not in range');
   RangeError.range(
     num invalidValue,
@@ -134,8 +136,8 @@ class RangeError extends ArgumentError {
     int? maxValue, [
     String? name,
     String? message,
-  ]) : start = minValue,
-       end = maxValue,
+  ]) : _first = minValue,
+       _last = maxValue,
        super.value(invalidValue, name, message ?? 'Invalid value');
   factory RangeError.index(
     int index,
@@ -145,16 +147,21 @@ class RangeError extends ArgumentError {
     int? length,
   ]) = IndexError;
 
+  num? get start => _first;
+  num? get end => _last;
   num? get invalidValue => super.invalidValue;
 
   String get _title => 'RangeError';
   String get _general => _title;
 
-  String get _limits => switch ((start, end)) {
+  /// The value is a number.
+  String get _shown => _value.toString();
+
+  String get _limits => switch ((_first, _last)) {
     (null, null) => '',
     (null, final last) => ': Not less than or equal to $last',
     (final first, null) => ': Not greater than or equal to $first',
-    (final int first, final int last) when last < first =>
+    (final first?, final last?) when last < first =>
       ': Valid value range is empty',
     (final first, final last) when first == last =>
       ': Only valid value is $first',
@@ -260,10 +267,13 @@ class IndexError extends ArgumentError implements RangeError {
   }
 
   int get invalidValue => super.invalidValue;
-  int get start => 0;
-  int get end => length - 1;
+  int get start => _first;
+  int get end => _last;
+  int get _first => 0;
+  int get _last => length - 1;
 
   String get _title => 'RangeError';
+  String get _shown => '$invalidValue';
 
   String get _limits => switch (length) {
     _ when invalidValue < 0 => ': index must not be negative',

@@ -170,6 +170,7 @@ Set<int>? _storedParameters(
         WriteField(:final receiver, reference: true) ||
         WriteElement(array: final receiver, reference: true) ||
         MoveElements(to: final receiver, reference: true) => into(receiver),
+        GrowArray(:final array) => into(array),
         StaticCall(:final target, :final arguments) =>
           writes[target]?.every((j) => into(arguments[j])) ?? false,
         _ => true,

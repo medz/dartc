@@ -19,6 +19,9 @@ final class Storage<E>._(final List<Object?> _slots) {
   void copy(int at, Storage<E> source, int start, int count) =>
       _slots.setRange(at, at + count, source._slots, start);
 
+  Storage<E> grow(int length, int used, bool releases) =>
+      Storage(length)..copy(0, this, 0, used);
+
   void clear(int start, int end) => _slots.fillRange(start, end, null);
   void release() => _slots.fillRange(0, length, null);
 }
@@ -98,6 +101,9 @@ final class Bytes._(final int _address, final Uint8List _bytes) {
 final class NarrowText._(final Uint8List _units) {
   factory(int length) => NarrowText._(Uint8List(length));
 
+  NarrowText grow(int length, int used, bool releases) =>
+      NarrowText(length)..copy(0, this, 0, used);
+
   int operator [](int index) => _units[index];
   void operator []=(int index, int unit) {
     assert(unit >>> 8 == 0);
@@ -126,6 +132,9 @@ final class NarrowText._(final Uint8List _units) {
 
 final class WideText._(final Uint16List _units) {
   factory(int length) => WideText._(Uint16List(length));
+
+  WideText grow(int length, int used, bool releases) =>
+      WideText(length)..copy(0, this, 0, used);
 
   int operator [](int index) => _units[index];
   void operator []=(int index, int unit) {

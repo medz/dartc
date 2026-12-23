@@ -15,6 +15,9 @@ const accountExternal = (library: 'dartc:runtime', name: 'externalBytes');
 /// Called after a reference is stored into an object that may be old.
 const rememberStore = (library: 'dartc:runtime', name: 'remember');
 
+/// Makes an array longer, where it is or elsewhere.
+const growStorage = (library: 'dartc:runtime', name: 'growStorage');
+
 /// Called with an array that nothing reads or writes any more.
 const releaseStorage = (library: 'dartc:runtime', name: 'releaseStorage');
 

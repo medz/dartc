@@ -1,5 +1,103 @@
 part of '../dartc_runtime.dart';
 
+/// Takes an array, its tag, a larger count, the bytes to keep, by how many bits
+/// a count is shifted to give bytes, and whether to release an array that does
+/// not grow where it is. Gives an array of that count, whose references beyond
+/// those kept are null.
+///
+/// What was allocated last grows where it is, as far as the grant has room.
+/// The marks of an array that a collection found do not cover what it would
+/// add, so such a one moves. The caller keeps the array for a collection.
+LirFunction _growArray() {
+  final f = WordBuilder(growStorage);
+  final entry = f.block(6), young = f.block(), last = f.block();
+  final here = f.block(), clear = f.block(), same = f.block();
+  final moved = f.block(), dead = f.block(), done = f.block();
+  final [array, tag, count, used, shift, releases] = entry.parameters;
+  void unless(WordBlock b, ValueId moves, WordBlock next) =>
+      b.end = Branch(moves, moved.edge(), next.edge());
+  ValueId endOf(WordBlock b, ValueId count) => b.add(
+    AddI64(
+      array,
+      b.alignedBytes(
+        b.add(ShiftLeftI64(count, shift)),
+        header: heapFormat.payload,
+      ),
+    ),
+  );
+
+  unless(entry, entry.add(LoadWord(array, .byte, _color)), young);
+  final old = young.add(LoadWord(array, .word, heapFormat.count));
+  final end = endOf(young, old);
+  final heap = young.add(DataAddress(heapState));
+  final cursor = young.add(LoadWord(heap, .word, _cursor));
+  young.end = Branch(
+    young.add(EqualI64(end, cursor)),
+    last.edge(),
+    moved.edge(),
+  );
+  final limit = last.add(LoadWord(heap, .word, _limit));
+  final room = last.add(
+    ShiftRightByI64(last.distance(end, limit), shift, signed: true),
+  );
+  final added = last.distance(old, count);
+  unless(last, last.add(SignedLessI64(room, added)), here);
+
+  final after = endOf(here, count);
+  here.add(StoreWord(heap, after, .word, _cursor));
+  here.add(StoreWord(array, count, .word, heapFormat.count));
+  here.end = Branch(shift, clear.edge(), same.edge());
+  clear.add(
+    CallDirect(fillBytes, [end, clear.number(0), clear.distance(end, after)]),
+  );
+  clear.end = Jump(same.edge());
+  same.end = Return(array);
+
+  final (filled, other) = _allocateArray(f, moved, tag, count, shift);
+  filled.add(
+    CallDirect(moveBytes, [
+      filled.offset(other, heapFormat.payload),
+      filled.offset(array, heapFormat.payload),
+      used,
+    ]),
+  );
+  filled.end = Branch(releases, dead.edge(), done.edge());
+  dead.add(CallDirect(releaseStorage, [array]));
+  dead.end = Jump(done.edge());
+  done.end = Return(other);
+  return f.finish(
+    signature: const CallSignature(references: {0}, returnsReference: true),
+  );
+}
+
+/// A new array of [count] in the block that follows [block]. It holds
+/// references if [shift] is not zero.
+(WordBlock, ValueId) _allocateArray(
+  WordBuilder f,
+  WordBlock block,
+  ValueId tag,
+  ValueId count,
+  ValueId shift,
+) {
+  final bytes = f.block(), references = f.block(), next = f.block(1);
+  block.end = Branch(shift, references.edge(), bytes.edge());
+  for (final (b, service) in [
+    (bytes, allocateUnset),
+    (references, allocateReferences),
+  ]) {
+    final other = b.add(
+      CallDirect(
+        service,
+        [tag, count],
+        collects: true,
+        signature: _returnsReference,
+      ),
+    );
+    b.end = Jump(next.edge([other]));
+  }
+  return (next, next.parameters.single);
+}
+
 /// Gives back what an array holds before a collection finds that it is dead.
 /// Its header stays, for a stale root may still name it, and says that there
 /// are no elements.

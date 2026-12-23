@@ -33,7 +33,12 @@ final class Storage<E> {
   /// keep no object alive.
   external void clear(int start, int end);
 
-  /// Gives the memory back. Nobody reads or writes this storage after that.
+  /// Storage of [length] slots, more than here, that starts with the first
+  /// [used] of these. It is this one if that can grow where it is. Otherwise
+  /// [releases] gives the memory of this one back, as [release] does.
+  external Storage<E> grow(int length, int used, bool releases);
+
+  /// Gives the memory back. Nobody reads or writes it after that.
   external void release();
 }
 
@@ -99,6 +104,9 @@ external void storeFloat64(int address, double value);
 final class NarrowText {
   external factory(int length);
 
+  /// As [Storage.grow]. Nobody finishes a text that grew.
+  external NarrowText grow(int length, int used, bool releases);
+
   external int operator [](int index);
   external void operator []=(int index, int unit);
   external void fill(int start, int end, int unit);
@@ -120,6 +128,9 @@ final class NarrowText {
 /// above 0xff at the end.
 final class WideText {
   external factory(int length);
+
+  /// As [Storage.grow]. Nobody finishes a text that grew.
+  external WideText grow(int length, int used, bool releases);
 
   external int operator [](int index);
   external void operator []=(int index, int unit);

@@ -129,9 +129,9 @@ class StringBuffer implements StringSink {
     final capacity = length > 2 * _capacity ? length : 2 * _capacity;
     _capacity = capacity;
     if (_wide case final wide?) {
-      _wide = WideText(capacity)..copy(0, wide, 0, _length);
+      _wide = wide.grow(capacity, _length, true);
     } else {
-      _narrow = NarrowText(capacity + _slack)..copy(0, _narrow, 0, _length);
+      _narrow = _narrow.grow(capacity + _slack, _length, true);
     }
   }
 

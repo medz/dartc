@@ -21,6 +21,7 @@ enum HeapEntry(
   reserveReferences(allocateReferences, 2, .reference),
   clonePayload(copyPayload, 2, .reference),
   rememberOwner(rememberStore, 1, .none),
+  growArray(growStorage, 6, .reference),
   releaseArray(releaseStorage, 1, .none),
   frameInfo(lookupFrame, 1),
   containsObject(inArena, 1),
@@ -163,6 +164,9 @@ ProgramImage assembleProgram(
   final uses = _frameUses(all), used = _requested(all, code.imports);
   final unwinding = _throws(all) ? UnwindTable(anchor) : null;
   split?.assemble(private, heap == null ? null : uses, unwinding != null);
+  // Threads share the work of a large move in a program that has them for it.
+  final mover = _serviceSymbol(moveMemory);
+  final divides = fragments.any((f) => f.symbol == mover);
   for (final service in [
     if (unwinding != null) _unwinding(target, anchor, fragments, split),
     if (heap != null)
@@ -180,7 +184,7 @@ ProgramImage assembleProgram(
         target,
         service,
         code.imports,
-        _serviceSymbol,
+        (id) => divides && id == moveBytes ? mover : _serviceSymbol(id),
         isolated: isolated,
         hostLinked: hostLinked,
       ),
@@ -294,7 +298,8 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
     ?pages.commit: 3,
     pages.abort: 0,
     (library: 'libc', name: 'memcpy'): 3,
-    (library: 'libc', name: 'memset'): 3,
+    moveBytes: 3,
+    fillBytes: 3,
     (library: 'libc', name: 'munmap'): 2,
     releaseAtUnload: 1,
   };

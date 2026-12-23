@@ -12,12 +12,30 @@ extension on _Lowering {
       _number(classTag),
       _wordBytes(length),
     ),
+    GrowArray() => _grow(op),
     ReadElement() => _readElement(op),
     WriteElement() => _writeElement(id, op),
     ElementCount(:final array, :final bytes) => _count(array, bytes),
     MoveElements() => _move(id, op),
     ClearElements() => _clear(op),
   };
+
+  WordOp _grow(GrowArray op) {
+    final GrowArray(:array, :length, :used, :bytes) = op;
+    // An array counts references or bytes.
+    final count = bytes == 8 ? _wordBytes(length) : length;
+    final kept = bytes == 1 ? used : _size(used);
+    final shift = _number(bytes == null ? 3 : 0);
+    return _onSpans(
+      [array],
+      CallDirect(
+        growStorage,
+        [array, _number(op.classTag), count, kept, shift, op.releases],
+        signature: const CallSignature(references: {0}, returnsReference: true),
+        collects: true,
+      ),
+    );
+  }
 
   WordOp _count(ValueId array, int bytes) {
     final count = LoadWord(array, .word, heapFormat.count);

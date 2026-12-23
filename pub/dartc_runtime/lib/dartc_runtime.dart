@@ -49,6 +49,7 @@ const libraryServices = {
   wallTime: 0,
   countCollections: 0,
   rememberStore: 1,
+  growStorage: 6,
   releaseStorage: 1,
   inArena: 1,
   sizeOfInstance: 1,
