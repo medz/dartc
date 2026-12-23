@@ -34,6 +34,9 @@ const _isTable = 3;
 /// The object there has the bytes of a [_Transferable].
 const _isTransferable = 4;
 
+/// Instead of a note: the object is an [Alarm].
+const _isAlarm = -1;
+
 int _aligned(int bytes) => (bytes + 7) & -8;
 
 // What is the same for all objects of a class takes one of a few places by its
@@ -115,6 +118,7 @@ final class _Copier(final Object? _root) {
       ..set64(at + _noteStart, switch (object) {
         Rehashed() => _isTable,
         _Transferable() => _isTransferable,
+        Alarm() => _isAlarm,
         _ => 0,
       });
   }
@@ -225,6 +229,13 @@ final class _Copier(final Object? _root) {
       _borrow(at + trailingZeros(words) * _wordBytes);
     }
     if (note == 0) return;
+    if (note == _isAlarm) {
+      // It is set only here, so its links, the first three fields, stay here.
+      for (var i = 1; i <= 3; i++) {
+        _copies.set64(at + i * _wordBytes, 0);
+      }
+      return;
+    }
     _notes.add(at - _objectsStart + note);
     if (valueOf(address) case final _Transferable giver) {
       _givers.add(giver..check());

@@ -100,6 +100,22 @@ Future<void> graphs() async {
   check(count == 100000, 'a long chain');
 }
 
+/// A copy of a timer does not run, and leads to no other timer.
+Future<void> timers() async {
+  final port = ReceivePort();
+  final before = Timer(const Duration(hours: 1), port.close);
+  final timer = Timer(const Duration(hours: 1), () {});
+  final after = Timer(const Duration(hours: 1), port.close);
+  final copy = await sent(timer);
+  check(!copy.isActive && timer.isActive, 'a timer stays with its isolate');
+  copy.cancel();
+  check(before.isActive && after.isActive, 'its copy cancels no other');
+  for (final timer in [before, timer, after]) {
+    timer.cancel();
+  }
+  port.close();
+}
+
 Future<void> collections() async {
   final key = Node('key');
   final (map, set, own) = await sent((
@@ -277,6 +293,7 @@ Future<void> crowds() async {
 Future<void> main() async {
   await scalars();
   await graphs();
+  await timers();
   await collections();
   await bytes();
   await closures();
