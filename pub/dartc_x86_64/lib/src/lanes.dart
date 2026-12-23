@@ -71,15 +71,13 @@ extension on _Emitter {
   /// Exchanges the bits in which the two differ where [SelectLanes.condition]
   /// has them.
   void _chooseLanes(int d, SelectLanes op) {
-    int place(ValueId v, int spare) => switch (alloc.locations[v]!) {
+    int? place(ValueId v) => switch (alloc.locations[v]!) {
       final at when at.isRegister => at.register - _xmm,
-      _ => spare,
+      _ => null,
     };
     int read(ValueId v) => _readLanes(v, _floatRight);
-    final no = place(op.ifFalse, -1);
-    final made = d == no || d == place(op.condition, -1)
-        ? _floatTemp - _xmm
-        : d;
+    final no = place(op.ifFalse);
+    final made = d == no || d == place(op.condition) ? _floatTemp - _xmm : d;
     final yes = _readLanes(op.ifTrue, made + _xmm);
     if (yes != made) a.sse(.movapd, made, yes);
     a

@@ -317,12 +317,7 @@ final class _Emitter(
       case StoreWord(:final address, :final value, :final width, :final offset):
         _storeAt(value, width, _access(address, offset));
         return;
-      case CallDirect(
-        :final target,
-        :final arguments,
-        :final signature,
-        :final variadic,
-      ):
+      case CallDirect(:final target, :final arguments, :final signature):
         if (!framed && id == alloc.framedCall) _enter();
         _moveAll(alloc.shelve(id));
         _moveAll(alloc.argumentMoves(arguments, signature));
@@ -336,7 +331,6 @@ final class _Emitter(
           }
           return;
         }
-        if (variadic) _nameFloats(signature);
         final stops = alloc.stops.contains(id);
         if (alloc.tailCalls.contains(id) || stops && !framed) {
           if (framed) _leave();

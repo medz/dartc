@@ -424,7 +424,7 @@ final class _Lowering(
     RecordOp() => _record(op),
     ByteListOp() => _byteOperation(id, op),
     ArrayOp() => _arrayOperation(id, op),
-    SpanOp() => _span(id, op),
+    SpanOp() => _span(op),
     GeneralOp() => _general(id, op),
     TextOp() => _text(id, op),
     ForeignOp() => _foreign(id, op),

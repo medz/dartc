@@ -115,11 +115,14 @@ void _options() {
       'package:b/b.dart=system:libsqlite3.so.0',
       'package:c/c.dart=process',
     ]);
-    expect(AssetDemands(supplies).placements, {
-      'package:a/a.dart': 'bundled:lib/lib a.so',
-      'package:b/b.dart': 'system:libsqlite3.so.0',
-      'package:c/c.dart': 'process',
-    });
+    expect(supplies.keys, [
+      for (final c in 'abc'.split('')) 'package:$c/$c.dart',
+    ]);
+    final [file, system, process] = [...supplies.values];
+    expect((file as LibraryFile).path, 'build/lib a.so');
+    expect(file.name, 'lib a.so');
+    expect((system as SystemLibrary).name, 'libsqlite3.so.0');
+    expect(process, isA<InProcess>());
   });
 
   for (final (options, told) in [
@@ -153,16 +156,6 @@ void _loaderNames() {
     final demands = AssetDemands(
       parseAssets(['$id=$source', 'system=system:$original']),
     )..ids.addAll([id, 'system']);
-    final linux = demands.placementsFor('linux_x64');
-    expect(linux[id], 'bundled:lib/$placed');
-    expect(linux['system'], 'system:$original');
-    expect(demands.placementsFor('linux_arm64'), linux);
-    final mac = demands.placementsFor('macos_arm64');
-    expect(mac[id], 'bundled:lib/$original');
-    expect(
-      () => AssetDemands.checked(demands, mac, 'linux_x64'),
-      throwsA(isA<AssetFailure>()),
-    );
     final assembly = demands.assemble('linux_x64');
     expect(assembly.files.keys, ['lib/$placed']);
     expect(assembly.report, contains('$id: lib/$placed, from $source'));
@@ -194,7 +187,7 @@ void _supplies() {
       'a\u{10000}': const InProcess(),
       'a\uFFFD': const InProcess(),
     };
-    expect(AssetDemands(names).placements.keys, orderedEquals(names.keys));
+    expect(AssetDemands(names).supplies.keys, orderedEquals(names.keys));
     for (final (supplies, cause) in [
       ({'a\x00b': const InProcess()}, 'NUL'),
       ({'a': SystemLibrary('b\x00c')}, 'NUL'),
@@ -209,32 +202,6 @@ void _supplies() {
             (e) => e.message,
             'cause',
             contains(cause),
-          ),
-        ),
-      );
-    }
-  });
-
-  test('selection and placement must agree even if one is absent', () {
-    final source = <String, CodeSupply>{'a': LibraryFile('build/a.so')};
-    final demands = AssetDemands(source);
-    source['a'] = const InProcess();
-    expect(
-      AssetDemands.checked(demands, {'a': 'bundled:lib/a.so'}),
-      same(demands),
-    );
-    for (final (selection, placements) in [
-      (null, demands.placements),
-      (demands, <String, String>{}),
-      (demands, {'a': 'process'}),
-    ]) {
-      expect(
-        () => AssetDemands.checked(selection, placements),
-        throwsA(
-          isA<AssetFailure>().having(
-            (e) => e.message,
-            'asset',
-            contains('Asset a'),
           ),
         ),
       );

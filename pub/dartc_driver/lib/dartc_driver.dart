@@ -208,11 +208,9 @@ final class ObjectPlan(
     if (!_functions.containsKey(root)) {
       throw _unbuilt(root);
     }
-    final selected = _select(
-      [root],
-      scope: _code.simplifies && !collectsAlways,
-      assets: assets,
-    );
+    final selected = _select([
+      root,
+    ], scope: _code.simplifies && !collectsAlways);
     final reached = _references(selected, [root]);
     final missing = reached
         .where(

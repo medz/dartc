@@ -134,7 +134,7 @@ void _verifyRecordResults(
 void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
   final verifier = _Verifier(body, SsaPhase.lowering);
   final arity = signatures[body.declaration];
-  final lanes = _checkLanes(body, verifier);
+  final lanes = _checkLanes(body);
   _checkVectors(body, verifier);
   verifier.verify(false, arity, (block, value, operation) {
     switch (operation) {
@@ -189,7 +189,7 @@ void _checkVectors(LirFunction body, _Verifier<WordOp> verifier) {
 }
 
 /// The lanes that directly follow a call with as many results.
-Set<ValueId> _checkLanes(LirFunction body, _Verifier<WordOp> verifier) {
+Set<ValueId> _checkLanes(LirFunction body) {
   final lanes = <ValueId>{};
   for (final block in body.blocks) {
     ValueId? call;

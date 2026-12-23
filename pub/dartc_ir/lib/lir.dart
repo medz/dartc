@@ -306,10 +306,7 @@ enum LaneArithmetic() {
   greater,
   greaterUnsigned,
   lessDouble,
-  lessOrEqualDouble;
-
-  /// Whether each lane of the result has all of its bits or none.
-  bool get compares => index >= equal.index;
+  lessOrEqualDouble,
 }
 
 /// Computes each lane from the same lane of [left] and [right].
@@ -394,12 +391,12 @@ sealed class CallOp(Iterable<ValueId> arguments, {final bool collects = false})
 /// caller reads follow the call at once.
 final class ResultLane(final ValueId call, final int index) extends ComputeOp;
 
-/// Calls the function at [address], a Dart one or by [abi] one of C. A call that [collects] can run the
-/// collector before it returns.
+/// Calls the function at [address], a Dart one or by [abi] one of C.
 final class CallAddress(
   final ValueId address,
   super.arguments, {
   final CallSignature? abi,
+  // Such a function of C is also told which registers have doubles.
   final bool variadic = false,
   super.collects,
 }) extends CallOp;
@@ -418,8 +415,6 @@ final class CallDirect(
   super.arguments, {
   final CallSignature signature = const CallSignature(),
   super.collects,
-  // A System V variadic call also passes the number of vector registers.
-  final bool variadic = false,
   // Preserved word registers a stack walk needs in memory, by ABI
   // index. Null requests the complete bank.
   final Set<int>? capture = const {},

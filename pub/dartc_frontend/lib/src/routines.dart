@@ -136,7 +136,6 @@ final class _Routine(
   };
 
   _Routine get body => _Routine(element, types, isBody: true);
-  _Routine get whole => isBody ? _Routine(element, types) : this;
 
   Declaration get declaration {
     final id = declarationOf(element);

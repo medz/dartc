@@ -12,14 +12,7 @@ final class LibraryVariable._(
   final List<({int bits, String? reference})>? initial,
 ) {
   late final Declaration getter = declarationOf(_variable.getter!);
-  String get name => _variable.displayName;
   bool get isFinal => _variable.isFinal;
-  String get path => _variable.firstFragment.libraryFragment.source.fullName;
-  late final _location = (_node.root as CompilationUnit).lineInfo.getLocation(
-    (_node.initializer ?? _node).offset,
-  );
-  int get line => _location.lineNumber;
-  int get column => _location.columnNumber;
 
   BindingWord _lane(int i) =>
       (getter: getter, lane: i, traced: _kind.lanes[i].traced);

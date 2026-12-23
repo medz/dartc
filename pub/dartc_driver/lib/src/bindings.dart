@@ -60,7 +60,6 @@ extension _BindingPlan on ObjectPlan {
   Map<Declaration, MirFunction> _select(
     Iterable<Declaration> roots, {
     bool scope = false,
-    AssetDemands? assets,
   }) {
     final throws = Throws(_reachable(_functions, roots));
     var candidates = _reachable(
@@ -114,13 +113,12 @@ extension _BindingPlan on ObjectPlan {
 
 Set<Declaration> _references(
   Map<Declaration, MirFunction> bodies,
-  Iterable<Declaration> roots, {
-  Declaration? stopBefore,
-}) {
+  Iterable<Declaration> roots,
+) {
   final visited = <Declaration>{}, pending = roots.toList();
   while (pending.isNotEmpty) {
     final next = pending.removeLast();
-    if (next != stopBefore && visited.add(next)) {
+    if (visited.add(next)) {
       pending.addAll(bodies[next]?.callees ?? const []);
     }
   }

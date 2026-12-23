@@ -94,7 +94,7 @@ final class _Barriers(final MirFunction _body, final HeapCalls _calls) {
         final owner = _owner(op);
         if (owner == null || _served[id]?.contains(owner) == true) continue;
         if (_sameAs(owner, loop, usual) case final same?) {
-          _take(same, loop, usual);
+          _take(same, usual);
         }
       }
     }
@@ -145,7 +145,7 @@ final class _Barriers(final MirFunction _body, final HeapCalls _calls) {
     return same;
   }
 
-  void _take(Set<ValueId> same, Set<BlockId> loop, Set<BlockId> usual) {
+  void _take(Set<ValueId> same, Set<BlockId> usual) {
     final needed = _neededIn(same, usual);
     final renewed = {for (final id in usual) ..._renewedIn(id, needed, same)};
     bool isSure(MapEntry<ValueId, Set<ValueId>> e) {

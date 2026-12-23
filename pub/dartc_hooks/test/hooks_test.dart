@@ -178,6 +178,9 @@ void main() {
   _refusals();
 }
 
+Matcher _file(String name) =>
+    isA<LibraryFile>().having((file) => file.name, 'name', name);
+
 void _reuse() {
   test('hooks run in order, pass metadata and are kept', () async {
     await _workspace({'bundles': _bundles, 'reads': _reads});
@@ -187,16 +190,10 @@ void _reuse() {
       'build hook of bundles: ran',
       'build hook of reads: ran',
     ]);
-    expect(
-      {
-        for (final MapEntry(:key, :value) in first.supplies.entries)
-          key: value.placement,
-      },
-      {
-        'package:bundles/b.dart': 'bundled:lib/linux_x64.so',
-        'package:reads/getpid': 'process',
-      },
-    );
+    expect(first.supplies, {
+      'package:bundles/b.dart': _file('linux_x64.so'),
+      'package:reads/getpid': isA<InProcess>(),
+    });
 
     final second = await _run();
     expect(_compiled, isEmpty);
@@ -218,7 +215,7 @@ void _reuse() {
       'build hook of reads: ran',
       'package:reads/getpid: --asset replaces the build hook of reads',
     ]);
-    expect(third.supplies['package:reads/getpid']!.placement, 'system:libc');
+    expect(third.supplies['package:reads/getpid'], isA<SystemLibrary>());
     for (final policy in ['auto', '1,4']) {
       await _run(parallel: policy);
       expect(_compiled, ['bundles', 'reads']);
@@ -236,10 +233,7 @@ void _reuse() {
     ]) {
       final assets = await _run(target: target);
       expect(assets.report, ['build hook of bundles: $report']);
-      expect(
-        assets.supplies['package:bundles/b.dart']!.placement,
-        'bundled:lib/$target.so',
-      );
+      expect(assets.supplies['package:bundles/b.dart'], _file('$target.so'));
       expect(
         _compiled,
         target == 'linux_x64' && report == 'ran' ? ['bundles'] : isEmpty,

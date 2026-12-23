@@ -45,29 +45,8 @@ final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
   });
 
   /// One selection shared by the lookup code, file placement and reports.
-  Map<String, CodeSupply> suppliesFor(String? target) {
-    final linux = target == null
-        ? Platform.isLinux
-        : target.startsWith('linux_');
-    return linux ? _linux : supplies;
-  }
-
-  /// The SDK that a program was resolved with must place what [demands]
-  /// supplies. Check even when only one side has been configured, before
-  /// emitting any code.
-  static AssetDemands? checked(
-    AssetDemands? demands,
-    Map<String, String> placements, [
-    String? target,
-  ]) {
-    final expected = demands?.suppliesFor(target) ?? const {};
-    for (final id in {...expected.keys, ...placements.keys}) {
-      if (expected[id]?.placement != placements[id]) {
-        throw AssetFailure('Asset $id: supply and placement disagree.');
-      }
-    }
-    return demands;
-  }
+  Map<String, CodeSupply> suppliesFor(String target) =>
+      target.startsWith('linux_') ? _linux : supplies;
 
   /// The IDs of the `@Native` declarations that the program calls.
   final ids = <String>{};
@@ -78,14 +57,6 @@ final class AssetDemands([Map<String, CodeSupply> given = const {}]) {
 
   /// Whether a call to `DynamicLibrary.codeAsset` can name any supply.
   bool anyId = false;
-
-  /// Placements for a native build. Pass the target label for a cross-build.
-  Map<String, String> get placements => placementsFor(null);
-
-  Map<String, String> placementsFor(String? target) => {
-    for (final entry in suppliesFor(target).entries)
-      entry.key: entry.value.placement,
-  };
 
   /// Whether the program can open the supply for [id].
   bool uses(String id) => anyId || ids.contains(id) || libraries.contains(id);

@@ -53,7 +53,7 @@ extension on _Lowering {
         collects: true,
       );
 
-  ValueId _down(ValueId v, int bits) => _add(ShiftRightI64(v, bits));
+  ValueId _half(ValueId v) => _add(ShiftRightI64(v, 1));
 
   ValueId _payload(ValueId list) => _offset(list, heapFormat.payload);
 

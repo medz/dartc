@@ -145,8 +145,8 @@ int pageAddress(int d) => 0x90000000 | d;
 
 int loadAcquire32(int t, int n) => 0x88dffc00 | n << 5 | t;
 
-int loadSized(int d, int n, int bytes, int scaled, {bool signed = false}) =>
-    storeSized(d, n, bytes, scaled) | (signed ? 2 : 1) << 22;
+int loadSized(int d, int n, int bytes, int scaled) =>
+    storeSized(d, n, bytes, scaled) | 1 << 22;
 
 int storeSized(int t, int n, int bytes, int scaled) =>
     0x39000000 |

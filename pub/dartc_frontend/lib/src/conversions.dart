@@ -90,9 +90,9 @@ extension on _Builder {
   /// [value] as one general word. Every class whose instances become general
   /// joins the classes that the dispatchers cover.
   _Typed _toGeneral(_Typed value) {
-    ValueId box(Scalar scalar, int? tag, [ValueId? word]) {
+    ValueId box(Scalar scalar, int? tag) {
       sources._generalScalars.add(scalar);
-      return _define(ToGeneral(word ?? value.word, scalar, boxTag: tag));
+      return _define(ToGeneral(value.word, scalar, boxTag: tag));
     }
 
     switch (value.kind) {

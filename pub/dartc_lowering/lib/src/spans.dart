@@ -17,7 +17,7 @@ Iterable<(AccessWidth, int)> _pieces(int bytes) sync* {
 }
 
 extension on _Lowering {
-  WordOp? _span(ValueId id, SpanOp op) => switch (op) {
+  WordOp? _span(SpanOp op) => switch (op) {
     PayloadOf(:final object) => _offsetOf(object, heapFormat.payload),
     FinishText(:final text) => CopyI64(text),
     ReadSpan() => _readSpan(op),

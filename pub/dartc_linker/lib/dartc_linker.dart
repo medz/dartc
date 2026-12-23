@@ -68,7 +68,7 @@ extension ImageSections on NativeObject {
       final address = symbolAddress(symbols, target);
       data.setUint32(
         offset - start,
-        _signed(address - symbolAddress(symbols, base), 32, target),
+        _signed(address - symbolAddress(symbols, base), target),
         .little,
       );
     },
@@ -114,11 +114,7 @@ extension ImageSections on NativeObject {
               .little,
             );
           case .call32 || .relative32:
-            words.setUint32(
-              local,
-              _signed(target - (at + 4), 32, symbol),
-              .little,
-            );
+            words.setUint32(local, _signed(target - (at + 4), symbol), .little);
         }
       });
 
@@ -195,10 +191,9 @@ Iterable<Uint8List> _relocate<T>(
   }
 }
 
-int _signed(int value, int bits, String symbol) {
-  final limit = 1 << (bits - 1);
-  if (value < -limit || value >= limit) {
+int _signed(int value, String symbol) {
+  if (value != value.toSigned(32)) {
     throw ImageError('$symbol is out of reach.');
   }
-  return value & ((1 << bits) - 1);
+  return value.toUnsigned(32);
 }

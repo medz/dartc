@@ -84,7 +84,6 @@ _Arguments _argumentsOf(MirFunction main) {
 
 (Fragment?, Set<String>) _commandServices(
   _CompiledCode code,
-  Map<int, HeapLayout>? layouts,
   Declaration main,
   Target target,
   _Arguments mode,
@@ -351,7 +350,6 @@ typedef _Pool = ({
   final isolated = isolates?.offsets ?? const <String, int>{};
   final (entry, called) = _commandServices(
     code,
-    layouts,
     main,
     target,
     mode,

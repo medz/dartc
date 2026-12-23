@@ -517,9 +517,7 @@ final class WeakFields {
     required int callback,
     required int token,
     required int charge,
-    int? detach,
-    int? owner,
-  }) : slots = [target, ?detach, ?owner],
+  }) : slots = [target],
        native = (callback: callback, token: token, charge: charge);
 
   final List<int> slots;

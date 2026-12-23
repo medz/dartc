@@ -194,7 +194,7 @@ extension on _Lowering {
     if (known != null) {
       return known.wide ? ShiftRightI64(size, 1) : CopyI64(size);
     }
-    return SelectI64(_isWide(value, tag), _down(size, 1), size);
+    return SelectI64(_isWide(value, tag), _half(size), size);
   }
 
   /// The units of a narrow literal that a few stores can write in no more
@@ -244,10 +244,10 @@ extension on _Lowering {
     final known = _strings[part];
     if (known?.units case final n?) return _number(n);
     final size = _add(LoadWord(part, .word, heapFormat.count));
-    if (known != null) return known.wide ? _down(size, 1) : size;
+    if (known != null) return known.wide ? _half(size) : size;
     final tag = _add(LoadWord(part, heapFormat.tagWidth));
     final narrow = _add(EqualI64(tag, _number(tags.narrow)));
-    return _add(SelectI64(narrow, size, _down(size, 1)));
+    return _add(SelectI64(narrow, size, _half(size)));
   }
 
   Null _joinAny(ValueId id, List<ValueId> pieces) {

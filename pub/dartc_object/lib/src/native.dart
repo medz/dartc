@@ -79,7 +79,6 @@ final class NativeObject._(
   final Map<String, String> exports,
   final String? finalizer,
   final String? _buildIdSymbol,
-  final String? _textSymbol,
   final int alignment, [
   final int? _entry,
   final List<Overlay> overlays = const [],
@@ -94,7 +93,6 @@ final class NativeObject._(
     Map<String, String> exports = const {},
     String? finalizer,
     String? buildIdSymbol,
-    String? textSymbol,
     int alignment = 16,
     List<Overlay> overlays = const [],
   }) : this._(
@@ -121,7 +119,6 @@ final class NativeObject._(
          .unmodifiable(exports),
          finalizer,
          buildIdSymbol,
-         textSymbol,
          alignment,
          null,
          overlays,
@@ -151,8 +148,7 @@ final class NativeObject._(
     ),
   );
 
-  Iterable<String> get functionNames =>
-      text.symbols.keys.where((name) => name != _textSymbol);
+  Iterable<String> get functionNames => text.symbols.keys;
 
   /// An external linker cannot carry a low offset into the ADRP. This
   /// also checks references added by [including] after data was packed.
@@ -198,7 +194,6 @@ final class NativeObject._(
     Iterable<String> imports = const [],
     Map<String, int> zeroFill = const {},
     Map<String, Uint8List> constants = const {},
-    int? constantAlignment,
   }) {
     if (functions.isEmpty &&
         imports.isEmpty &&
@@ -217,7 +212,7 @@ final class NativeObject._(
           : DataSection._constants(
               constants,
               const {},
-              constantAlignment ?? alignment,
+              alignment,
               null,
               _alignments(section, overlays),
               prefix: _constants,
@@ -249,7 +244,6 @@ final class NativeObject._(
     exports,
     finalizer,
     _buildIdSymbol,
-    _textSymbol,
     alignment,
     entry,
     overlays,

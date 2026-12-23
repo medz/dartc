@@ -172,12 +172,6 @@ final class Arm64Assembler() extends Assembler {
     _emit(a64.call(0));
   }
 
-  /// Branch to another fragment without writing the link register.
-  void tailCall(String symbol) {
-    _refs.add(Relocation(offset, .call26, symbol));
-    _emit(a64.branch(0));
-  }
-
   void address(int d, String symbol) {
     _refs.add(Relocation(offset, .page21, symbol));
     _emit(a64.pageAddress(d));
@@ -196,9 +190,9 @@ final class Arm64Assembler() extends Assembler {
     _emit(a64.branchIfZero(t, 0, ifNonzero: !isZero));
   }
 
-  void jumpIf(a64.Condition condition, CodeLabel label, {bool holds = true}) {
+  void jumpIf(a64.Condition condition, CodeLabel label) {
     _branches.add((offset, label, 19));
-    _emit(a64.branchIf(holds ? condition : condition.inverse, 0));
+    _emit(a64.branchIf(condition, 0));
   }
 }
 

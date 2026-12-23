@@ -269,16 +269,14 @@ LirFunction _sendLine(
   WordBlock ready,
   ValueId buffer,
   ValueId length,
-  Host host, {
-  int descriptor = 1,
-}) {
+  Host host,
+) {
   final done = _sendBytes(
     f,
     ready,
     buffer,
     ready.offset(length, _feedBytes(host)),
     host,
-    descriptor: descriptor,
   );
   done.end = Return(done.number(0));
   return f.finish();
