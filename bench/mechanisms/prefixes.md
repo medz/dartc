@@ -16,7 +16,7 @@ the program through a pointer. The texts are built before the loop.
 
 ## Native measurements
 
-At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+At [7224e0ba8](https://github.com/medz/dartc/commit/7224e0ba8) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -24,23 +24,25 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `early 80000000` | 1324 M | 642 M | 2.06 | 373 ms | 148 ms | 2.51 |
-| `full 40000000` | 1122 M | 452 M | 2.48 | 303 ms | 101 ms | 3.00 |
-| `empty 80000000` | 1143 M | 807 M | 1.42 | 331 ms | 226 ms | 1.46 |
-| `custom 40000000` | 457 M | 127 M | 3.61 | 127 ms | 34.5 ms | 3.68 |
+| `early 80000000` | 769 M | 640 M | 1.20 | 214 ms | 149 ms | 1.44 |
+| `full 40000000` | 608 M | 451 M | 1.35 | 170 ms | 97 ms | 1.75 |
+| `empty 80000000` | 566 M | 807 M | 0.70 | 158 ms | 226 ms | 0.70 |
+| `custom 40000000` | 257 M | 126 M | 2.03 | 71 ms | 34 ms | 2.09 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 1.6 / 1.6 MB.
+useful times, so none are here. The peak of memory on macOS is 1.2 / 1.2 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 18,792 / 2,948 | 20,144 / 1,308 | 21,440 / 1,155 |
-| File | 49,641 / 34,128 | 32,400 / 71,008 | 33,240 / 16,384 |
+| Code | 19,436 / 2,948 | 20,784 / 1,308 | 22,336 / 1,155 |
+| File | 49,635 / 34,120 | 32,912 / 71,008 | 34,136 / 16,384 |
 
-Each comparison is a call with a test of the width of both texts, and the C knows
-that they have one byte per unit. The custom matcher returns an object through
-an interface, which the C returns in registers.
+Each comparison is a call that first tests the width of both texts, and the C
+knows that they have one byte per unit. It reads two words at a time and the
+last two again. `custom` tests the width twice, for the length and for the unit,
+and gives an object or null, which its caller only then compares with null. The
+C returns a bit.
 
 ### Assembly
 
