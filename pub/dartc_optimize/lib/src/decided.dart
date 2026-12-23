@@ -5,16 +5,82 @@ part of '../dartc_optimize.dart';
 /// block as parameters. The header of a loop stays the only way in.
 MirFunction _passDecided(MirFunction body) {
   for (;;) {
-    final next = _Decided(body).lead();
-    if (identical(next, body)) return body;
+    final straight = _straightToTests(_testsAtJoins(body));
+    final next = _Decided(straight).lead();
+    if (identical(next, straight)) return straight;
     body = next;
   }
+}
+
+/// Moves a test that only an empty join leads to into the join. The end of a
+/// function that was inlined is one, and its caller tests the result.
+MirFunction _testsAtJoins(MirFunction body) {
+  final moved = <BlockId, BasicBlock<MirOp>>{}, gone = <BlockId>{};
+  for (final join in body.blocks.skip(1)) {
+    if (join.definitions.isNotEmpty || join.parameters.isEmpty) continue;
+    final passed = <BlockId>{};
+    var last = join;
+    while (last.definitions.isEmpty) {
+      if (last.end case Jump(:final edge)
+          when edge.arguments.isEmpty &&
+              body.incoming[edge.block]!.length == 1) {
+        passed.add(edge.block);
+        last = body.blockTable[edge.block]!;
+      } else {
+        break;
+      }
+    }
+    if (passed.isEmpty || last.end is! Branch) continue;
+    gone.addAll(passed);
+    moved[join.id] = join.changed(definitions: last.definitions, end: last.end);
+  }
+  if (moved.isEmpty) return body;
+  return body.withBlocks([
+    for (final b in body.blocks)
+      if (!gone.contains(b.id)) moved[b.id] ?? b,
+  ]);
+}
+
+/// Leads the ways into a block that only passes its parameters on to a test
+/// straight to that, where each can tell what it decides. The header of a loop
+/// keeps the block in front of it.
+MirFunction _straightToTests(MirFunction body) {
+  bool isAhead(BasicBlock<MirOp> b) =>
+      body.incoming[b.id]!.every((from) => from.id.index < b.id.index);
+  bool isRead(ValueId v, BlockId own) =>
+      body.readers[v]?.any((reader) => reader != own) ?? false;
+  final passing = <BlockId, BasicBlock<MirOp>>{};
+  for (final b in body.blocks.skip(1).toList().reversed) {
+    if (b.definitions.isNotEmpty || b.parameters.isEmpty) continue;
+    if (b.end case Jump(:final edge)) {
+      final next = body.blockTable[edge.block]!;
+      if ((next.end is Branch || passing.containsKey(next.id)) &&
+          isAhead(b) &&
+          isAhead(next) &&
+          !b.parameters.any((v) => isRead(v, b.id)) &&
+          body.incoming[b.id]!.every((from) => from.end is! Catch)) {
+        passing[b.id] = b;
+      }
+    }
+  }
+  if (passing.isEmpty) return body;
+  Edge straight(Edge edge) {
+    final b = passing[edge.block];
+    if (b == null) return edge;
+    final words = Map.fromIterables(b.parameters, edge.arguments);
+    final next = b.end.edges.single;
+    return straight(Edge(next.block, next.arguments.map((v) => words[v] ?? v)));
+  }
+
+  return body.withBlocks([
+    for (final b in body.blocks)
+      if (!passing.containsKey(b.id)) b.changed(end: b.end.mapEdges(straight)),
+  ]);
 }
 
 final class _Decided(final MirFunction _body) {
   late final _graph = _LoopGraph(_body);
   late final _dominators = _body.dominators;
-  late final _readers = _findReaders();
   late final _values = _Slots(_body);
 
   /// The arms that only a comparison leads to, and whether it holds there.
@@ -32,19 +98,6 @@ final class _Decided(final MirFunction _body) {
 
   /// What a test and the block behind both its arms define from now on.
   final _defined = <BlockId, List<(ValueId, MirOp)>>{};
-
-  Map<ValueId, Set<BlockId>> _findReaders() {
-    final readers = <ValueId, Set<BlockId>>{};
-    for (final b in _body.blocks) {
-      for (final v in [
-        for (final (_, op) in b.definitions) ...op.inputs,
-        ...b.end.inputs,
-      ]) {
-        (readers[v] ??= {}).add(b.id);
-      }
-    }
-    return readers;
-  }
 
   Map<Object, List<(BlockId, bool)>> _findTaken() {
     final taken = <Object, List<(BlockId, bool)>>{};
@@ -163,7 +216,7 @@ final class _Decided(final MirFunction _body) {
     final tested = {...test.end.inputs};
     final readers = {
       for (final v in _Slots.definedBy(test))
-        v: {...?_readers[v]}..remove(test.id),
+        v: {...?_body.readers[v]}..remove(test.id),
     };
     final kept = <(ValueId, MirOp)>[];
     final sunk = <BlockId, List<(ValueId, MirOp)>>{};

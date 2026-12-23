@@ -202,6 +202,7 @@ final class _Numbers(final MirFunction _body) {
 
   int? _literal(ValueId v) => switch (_ops[v]) {
     IntLiteral(:final value) => value,
+    NullLiteral() => 0,
     _ => null,
   };
 
@@ -232,6 +233,10 @@ final class _Numbers(final MirFunction _body) {
           final present? => _Number(present ? 0 : 1),
           null => null,
         },
+      },
+      StringLength(:final value) => switch (_ops[value]) {
+        ConstantReference(text: final s?) => _Number(s.length),
+        _ => null,
       },
       ClassTag(:final receiver) => switch (_ops[receiver]) {
         NewInstance(:final classTag?) ||
