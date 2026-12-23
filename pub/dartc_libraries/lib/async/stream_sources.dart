@@ -67,7 +67,7 @@ final class _IterableSubscription<T>(
     } catch (error, stackTrace) {
       return _deliver(_Event(.error, null, AsyncError(error, stackTrace)));
     }
-    _deliver(_Event(.data, value, null));
+    _deliverData(value);
   }
 
   void _elementsEnd(AsyncError error) {

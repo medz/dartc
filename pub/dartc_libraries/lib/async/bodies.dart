@@ -12,7 +12,12 @@ typedef _Body = Suspended<_Future<Object?>, _Future<Object?>?>;
 /// Runs [body] up to its first suspension.
 Future<T> _begin<T>(_Body body) {
   final result = _Future<T>();
-  final waited = _advance(body, result, result);
+  _Future<Object?>? waited;
+  try {
+    waited = body.resume(result);
+  } catch (error, stackTrace) {
+    _threw(result, error, stackTrace);
+  }
   if (waited != null) {
     waited._listen(_Waiting(result, body));
   } else if (result._isFailed) {
@@ -22,20 +27,11 @@ Future<T> _begin<T>(_Body body) {
   return result;
 }
 
-_Future<Object?>? _advance(
-  _Body body,
-  _Future<Object?> result,
-  _Future<Object?> passed,
-) {
-  try {
-    return body.resume(passed);
-  } catch (error, stackTrace) {
+/// Settles the [result] of a body that threw.
+void _threw(_Future<Object?> result, Object error, StackTrace stackTrace) =>
     result
       .._error = AsyncError(error, stackTrace)
       .._state = _hasError;
-    return null;
-  }
-}
 
 /// Goes on with a body when a future is done. One is enough for all that a
 /// body waits for, since it waits for one at a time.
@@ -48,7 +44,12 @@ final class _Waiting(final _Future<Object?> _result, final _Body _body)
   _Future<Object?>? _take(_Future<Object?> source) {
     final outer = Zone._current;
     Zone._current = _zone;
-    final waited = _advance(_body, _result, source);
+    _Future<Object?>? waited;
+    try {
+      waited = _body.resume(source);
+    } catch (error, stackTrace) {
+      _threw(_result, error, stackTrace);
+    }
     Zone._current = outer;
     if (waited == null) return _result;
     waited._listen(this);
@@ -113,8 +114,9 @@ final class _Generator<T>(
   /// makes it go on.
   var _isIdle = true;
 
-  /// The value that the body stopped at.
-  _Event<T>? _yielded;
+  /// The value that the body stopped at, if it did at one.
+  T? _yielded;
+  var _hasYielded = false;
 
   /// The stream whose events the body adds as its own, and what tells the body
   /// that there are no more.
@@ -129,18 +131,14 @@ final class _Generator<T>(
   late final _GeneratorWait _wait = _GeneratorWait(this);
 
   @override
-  bool get _hasNext => _isIdle || !_waiting.isEmpty;
-
-  @override
-  void _next() => _waiting.isEmpty ? _step(this) : super._next();
+  bool get _hasNext => _isIdle || _hasEvent;
 
   /// A pause holds the body at its next value. So once a resume has let the
   /// body go on, it does, although another pause has come since.
   /// [Yield](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19641-L19646)
   @override
   void run() {
-    final isHeld = _pauses > 0 && _waiting.isEmpty;
-    if (!_isOver && !isHeld) return super.run();
+    if (_hasEvent) return super.run();
     _isScheduled = false;
     if (_isIdle) _step(this);
   }
@@ -163,9 +161,15 @@ final class _Generator<T>(
     if (!_isIdle) return _finish();
     // The body goes on by itself after a cancellation.
     if (_isOver) return _step(this);
-    final event = _yielded;
+    if (!_hasYielded) return;
+    final value = _yielded as T;
+    _hasYielded = false;
     _yielded = null;
-    if (event != null) _give(event);
+    // No callback of the listener runs now.
+    _pauses > 0 || _hasEvent
+        ? _put(_Event(.data, value, null))
+        : _deliverData(value);
+    _schedule();
   }
 
   /// The body has ended.
@@ -175,11 +179,8 @@ final class _Generator<T>(
     end == null ? _close() : end._finish(null);
   }
 
-  void _goOn(_Future<Object?> source) {
-    _step(source);
-    // A cancellation has scheduled the body by itself.
-    if (_hasNext) _schedule();
-  }
+  @override
+  bool get _hasSource => _inner != null;
 
   @override
   void _pauseSource() => _inner?.pause();
@@ -214,7 +215,7 @@ final class _GeneratorWait(final _Generator<Object?> _generator)
   _Future<Object?>? _take(_Future<Object?> source) {
     final outer = Zone._current;
     Zone._current = _zone;
-    _generator._goOn(source);
+    _generator._step(source);
     Zone._current = outer;
     return null;
   }
@@ -223,7 +224,8 @@ final class _GeneratorWait(final _Generator<Object?> _generator)
 /// Adds [value] to the stream of [generator]. The body must stop then.
 void _yield<T>(_Generator<T> generator, T value) => generator
   .._isIdle = true
-  .._yielded = _Event(.data, value, null);
+  .._hasYielded = true
+  .._yielded = value;
 
 /// Whether the body must stop before it adds a stream. Then it goes on when
 /// the listener is not paused any more or has canceled.
@@ -245,3 +247,13 @@ _Future<void> _yieldAll<T>(_Generator<T> generator, Stream<T> stream) {
   );
   return end;
 }
+
+/// The events of an `await for`. Its body waits for one at a time and alone
+/// sees the future of the next, so one future serves them all.
+final class _LoopEvents<T>(super._stream) extends _StreamIterator<T> {
+  final _future = _Future<bool>();
+}
+
+/// The future that `await for` waits for before each round.
+_Future<bool> _nextRound<T>(_LoopEvents<T> events) =>
+    events._ask(events._future.._state = _pending);

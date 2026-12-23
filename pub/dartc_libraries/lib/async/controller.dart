@@ -95,6 +95,9 @@ final class _HubSubscription<T>(
   super._cancelsOnError,
 ) extends _Subscription<T> {
   @override
+  bool get _hasSource => true;
+
+  @override
   void _pauseSource() => _hub._pause();
 
   @override
@@ -284,7 +287,7 @@ base class _Controller<T>(
     if (subscription != null) {
       _dispatch(subscription, event);
     } else if (!_wasListened) {
-      _early.add(event);
+      _early._keepEvent(event);
     }
   }
 
@@ -306,8 +309,8 @@ base class _Controller<T>(
       onError,
       onDone,
       cancelsOnError,
-    ).._waiting = _early;
-    if (!_early.isEmpty) subscription._schedule();
+    ).._takeOver(_early);
+    if (subscription._hasEvent) subscription._schedule();
     _added?._subscription.resume();
     final callback = onListen;
     if (callback != null) subscription._call(callback);

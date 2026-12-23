@@ -103,8 +103,6 @@ final class Zone {
 
   ZoneDelegate get _parentDelegate => ZoneDelegate._(_parent!);
 
-  ZoneDelegate get _self => ZoneDelegate._(this);
-
   Zone get errorZone {
     var zone = this;
     while (zone._parent != null &&
@@ -162,23 +160,23 @@ final class Zone {
   }
 
   void handleUncaughtError(Object error, StackTrace stackTrace) =>
-      _self.handleUncaughtError(this, error, stackTrace);
+      _handleUncaughtError(this, error, stackTrace);
 
   Zone fork({
     ZoneSpecification? specification,
     Map<Object?, Object?>? zoneValues,
-  }) => _self.fork(this, specification, zoneValues);
+  }) => _fork(this, specification, zoneValues);
 
-  R run<R>(R Function() action) => _self.run(this, action);
+  R run<R>(R Function() action) => _run(this, action);
 
   R runUnary<R, T>(R Function(T argument) action, T argument) =>
-      _self.runUnary(this, action, argument);
+      _runUnary(this, action, argument);
 
   R runBinary<R, T1, T2>(
     R Function(T1 argument1, T2 argument2) action,
     T1 argument1,
     T2 argument2,
-  ) => _self.runBinary(this, action, argument1, argument2);
+  ) => _runBinary(this, action, argument1, argument2);
 
   void runGuarded(void Function() action) {
     try {
@@ -209,14 +207,14 @@ final class Zone {
   }
 
   ZoneCallback<R> registerCallback<R>(R Function() callback) =>
-      _self.registerCallback(this, callback);
+      _registerCallback(this, callback);
 
   ZoneUnaryCallback<R, T> registerUnaryCallback<R, T>(R Function(T) callback) =>
-      _self.registerUnaryCallback(this, callback);
+      _registerUnaryCallback(this, callback);
 
   ZoneBinaryCallback<R, T1, T2> registerBinaryCallback<R, T1, T2>(
     R Function(T1, T2) callback,
-  ) => _self.registerBinaryCallback(this, callback);
+  ) => _registerBinaryCallback(this, callback);
 
   ZoneCallback<R> bindCallback<R>(R Function() callback) {
     final registered = registerCallback(callback);
@@ -255,20 +253,20 @@ final class Zone {
   }
 
   AsyncError? errorCallback(Object error, StackTrace? stackTrace) =>
-      _self.errorCallback(this, error, stackTrace);
+      _errorCallback(this, error, stackTrace);
 
   void scheduleMicrotask(void Function() callback) =>
-      _self.scheduleMicrotask(this, callback);
+      _scheduleMicrotask(this, callback);
 
   Timer createTimer(Duration duration, void Function() callback) =>
-      _self.createTimer(this, duration, callback);
+      _createTimer(this, duration, callback);
 
   Timer createPeriodicTimer(
     Duration period,
     void Function(Timer timer) callback,
-  ) => _self.createPeriodicTimer(this, period, callback);
+  ) => _createPeriodicTimer(this, period, callback);
 
-  void print(String line) => _self.print(this, line);
+  void print(String line) => _print(this, line);
 
   dynamic operator [](Object? key) {
     for (Zone? zone = this; zone != null; zone = zone._parent) {

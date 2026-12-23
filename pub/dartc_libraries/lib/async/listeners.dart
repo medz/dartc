@@ -15,10 +15,7 @@ abstract base class _Listener() extends Task {
   _Future<Object?>? _take(_Future<Object?> source);
 
   @override
-  void run() {
-    final done = _pass(_source!, this);
-    if (done != null) _tell(done);
-  }
+  void run() => _pass(_source!, this);
 }
 
 /// Tells the listeners of [future] its result, and those of each future that
@@ -26,43 +23,57 @@ abstract base class _Listener() extends Task {
 void _tell(_Future<Object?> future) {
   var source = future;
   while (true) {
-    var listener = _listenersOf(source);
-    if (listener == null) {
+    final last = source._listeners;
+    if (last == null) {
       if (source._isFailed && !source._isHandled) _report(source);
       return;
     }
-    for (var next = listener.next; next != null; next = listener.next) {
-      listener!.next = null;
-      final done = _pass(source, listener);
-      if (done != null) _tell(done);
-      listener = next as _Listener;
+    source._listeners = null;
+    final earlier = last.next;
+    if (earlier != null) {
+      last.next = null;
+      _tellEarlier(source, earlier);
     }
-    final done = _pass(source, listener!);
+    final done = source._isFailed && _isBarred(source, last)
+        ? null
+        : last._take(source);
     if (done == null) return;
     source = done;
   }
 }
 
-/// Takes the listeners of [source], first first.
-_Listener? _listenersOf(_Future<Object?> source) {
+/// Tells [last] and those that came before it, first first.
+void _tellEarlier(_Future<Object?> source, Task last) {
   Task? first;
-  Task? rest = source._listeners;
-  source._listeners = null;
+  Task? rest = last;
   while (rest != null) {
     final after = rest.next;
     rest.next = first;
     first = rest;
     rest = after;
   }
-  return first as _Listener?;
+  while (first != null) {
+    final after = first.next;
+    first.next = null;
+    _pass(source, first as _Listener);
+    first = after;
+  }
 }
 
-_Future<Object?>? _pass(_Future<Object?> source, _Listener listener) {
-  if (source._isFailed && !source._zone.inSameErrorZone(listener._zone)) {
-    _report(source);
-    return null;
-  }
-  return listener._take(source);
+/// Gives [listener] the result of [source], and tells those who wait for what
+/// this completes.
+void _pass(_Future<Object?> source, _Listener listener) {
+  if (source._isFailed && _isBarred(source, listener)) return;
+  final done = listener._take(source);
+  if (done != null) _tell(done);
+}
+
+/// Whether the error of [source] must not reach [listener]. Then it is
+/// reported.
+bool _isBarred(_Future<Object?> source, _Listener listener) {
+  if (source._zone.inSameErrorZone(listener._zone)) return false;
+  _report(source);
+  return true;
 }
 
 void _report(_Future<Object?> source) {

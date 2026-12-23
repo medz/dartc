@@ -16,22 +16,31 @@ enum _EventKind() {
 }
 
 /// Events in the order they came.
-final class _Events<T>() {
-  _Event<T>? _first;
-  _Event<T>? _last;
+base mixin class _Events<T>() {
+  _Event<T>? _firstEvent;
+  _Event<T>? _lastEvent;
 
-  bool get isEmpty => _first == null;
+  bool get _hasEvent => _firstEvent != null;
 
-  void add(_Event<T> event) {
-    final last = _last;
-    last == null ? _first = event : last.next = event;
-    _last = event;
+  void _keepEvent(_Event<T> event) {
+    final last = _lastEvent;
+    last == null ? _firstEvent = event : last.next = event;
+    _lastEvent = event;
   }
 
-  _Event<T> take() {
-    final event = _first!;
-    if ((_first = event.next) == null) _last = null;
+  _Event<T> _takeEvent() {
+    final event = _firstEvent!;
+    if ((_firstEvent = event.next) == null) _lastEvent = null;
     return event;
+  }
+
+  void _dropEvents() => _firstEvent = _lastEvent = null;
+
+  /// Takes the events of [other] in place of its own.
+  void _takeOver(_Events<T> other) {
+    _firstEvent = other._firstEvent;
+    _lastEvent = other._lastEvent;
+    other._dropEvents();
   }
 }
 
@@ -45,7 +54,7 @@ base class _Subscription<T>(
   Function? onError,
   void Function()? onDone,
   final bool _cancelsOnError,
-) extends Task implements StreamSubscription<T> {
+) extends Task with _Events<T> implements StreamSubscription<T> {
   this {
     this.onData(onData);
     this.onError(onError);
@@ -56,7 +65,6 @@ base class _Subscription<T>(
   void Function(T event)? _onData;
   Function? _onError;
   void Function()? _onDone;
-  var _waiting = _Events<T>();
 
   /// How many calls of [pause] have no [resume] yet.
   var _pauses = 0;
@@ -71,6 +79,10 @@ base class _Subscription<T>(
   /// Whether no more events come: after the done event and after [cancel].
   var _isOver = false;
   Future<void>? _canceled;
+
+  /// Whether a source outside of this makes the events. Only that has to know
+  /// of pauses.
+  bool get _hasSource => false;
 
   /// Tells the source of the events what the listener wants.
   void _pauseSource() {}
@@ -97,21 +109,24 @@ base class _Subscription<T>(
 
   // Sources that act at once call these three.
 
-  void _add(T value) => _give(_Event(_EventKind.data, value, null));
+  void _add(T value) => _mustWait
+      ? _put(_Event(_EventKind.data, value, null))
+      : _deliverData(value);
 
   void _addError(AsyncError error) =>
       _give(_Event(_EventKind.error, null, error));
 
   void _close() => _give(_Event(_EventKind.done, null, null));
 
-  void _give(_Event<T> event) => _isBusy || _pauses > 0 || !_waiting.isEmpty
-      ? _put(event)
-      : _deliver(event);
+  /// Whether an event of now has to come after others or a pause.
+  bool get _mustWait => _isBusy || _pauses > 0 || _hasEvent;
+
+  void _give(_Event<T> event) => _mustWait ? _put(event) : _deliver(event);
 
   /// Keeps [event] for a later microtask.
   void _put(_Event<T> event) {
     if (_isOver) return;
-    _waiting.add(event);
+    _keepEvent(event);
     _schedule();
   }
 
@@ -121,10 +136,10 @@ base class _Subscription<T>(
     _enqueue(_zone, this);
   }
 
-  /// Whether [_next] has something to deliver.
-  bool get _hasNext => !_waiting.isEmpty;
+  /// Whether a task of this has something to do.
+  bool get _hasNext => _hasEvent;
 
-  void _next() => _deliver(_waiting.take());
+  void _next() => _deliver(_takeEvent());
 
   @override
   void run() {
@@ -134,16 +149,20 @@ base class _Subscription<T>(
     if (_hasNext) _schedule();
   }
 
+  void _deliverData(T value) {
+    final onData = _onData;
+    if (_isOver || onData == null) return;
+    _isBusy = true;
+    _zone.runUnaryGuarded(onData, value);
+    _isBusy = false;
+    _tellSource();
+  }
+
   void _deliver(_Event<T> event) {
     if (_isOver) return;
     switch (event.kind) {
       case .data:
-        final onData = _onData;
-        if (onData == null) return;
-        _isBusy = true;
-        _zone.runUnaryGuarded(onData, event.value as T);
-        _isBusy = false;
-        _tellSource();
+        _deliverData(event.value as T);
       case .error:
         if (!_cancelsOnError) return _deliverError(event.error!);
         _afterCancel(this, () => _deliverError(event.error!));
@@ -173,8 +192,9 @@ base class _Subscription<T>(
   /// Pauses the source with the listener. Resumes it once the events that
   /// waited are delivered.
   void _tellSource() {
+    if (!_hasSource) return;
     while (!_isBusy && !_isOver) {
-      final pause = _pauses > 0 || _isSourcePaused && !_waiting.isEmpty;
+      final pause = _pauses > 0 || _isSourcePaused && _hasEvent;
       if (pause == _isSourcePaused) return;
       _isSourcePaused = pause;
       _isBusy = true;
@@ -202,7 +222,7 @@ base class _Subscription<T>(
   Future<void> cancel() {
     if (!_isOver) {
       _isOver = true;
-      _waiting = _Events();
+      _dropEvents();
       _canceled = _cancelSource();
     }
     return _canceled ?? _Future.valued(null);

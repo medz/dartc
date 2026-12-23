@@ -613,6 +613,7 @@ are the iterable and the iterator. For `async` the body gives the future that it
 waits for, and [Dart code](pub/dartc_libraries/lib/async/bodies.dart) resumes
 it from that future's listeners. With `async*` that code is the subscription,
 which goes on with the body once the listener has the value that it stopped at.
+One future serves all rounds of an `await for`, since only its body sees it.
 The object keeps nothing for a diagnostic: a stack trace that is recorded after
 an `await` holds the functions that resumed the body and not who waits for it.
 What a program schedules runs before the function that the process enters

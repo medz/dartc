@@ -68,7 +68,7 @@ abstract interface class StreamIterator<T> {
 }
 
 /// Keeps its subscription paused while nobody waits for an event.
-final class _StreamIterator<T>(final Stream<T> _stream)
+base class _StreamIterator<T>(final Stream<T> _stream)
     implements StreamIterator<T> {
   StreamSubscription<T>? _subscription;
 
@@ -84,7 +84,12 @@ final class _StreamIterator<T>(final Stream<T> _stream)
   Future<bool> moveNext() {
     if (_next != null) throw StateError('moveNext is still at work');
     if (_isOver) return _Future.valued(false);
-    final next = _next = _Future<bool>();
+    return _ask(_Future<bool>());
+  }
+
+  /// Lets the next event complete [next].
+  _Future<bool> _ask(_Future<bool> next) {
+    _next = next;
     final subscription = _subscription;
     if (subscription == null) {
       _listen();

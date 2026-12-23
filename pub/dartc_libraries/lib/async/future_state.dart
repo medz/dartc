@@ -24,7 +24,6 @@ final class _Future<T> extends Task implements Future<T> {
 
   final Zone _zone = Zone._current;
   var _state = _pending;
-  T? _value;
   AsyncError? _error;
 
   /// The listeners that wait, last first.
@@ -32,6 +31,9 @@ final class _Future<T> extends Task implements Future<T> {
 
   /// Whether the error of this future is no surprise to anybody.
   var _isHandled = false;
+
+  /// The last field, so that the others have one place whatever [T] is.
+  T? _value;
 
   /// Whether the result, or where it will come from, is decided.
   bool get _isSettled => _state != _pending;
