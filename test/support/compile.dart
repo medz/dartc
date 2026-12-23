@@ -223,7 +223,11 @@ Future<({int exitCode, String stdout, String stderr})?> runTestProgram(
   ).wait;
   // `print` ends a line as the system does.
   final printed = Platform.isWindows ? out.replaceAll('\r\n', '\n') : out;
-  return stopped ? null : (exitCode: code, stdout: printed, stderr: err);
+  if (stopped) {
+    printOnFailure('Stopped after:\n$printed$err');
+    return null;
+  }
+  return (exitCode: code, stdout: printed, stderr: err);
 }
 
 /// What [build] gives, or null after skipping the test with the reason
