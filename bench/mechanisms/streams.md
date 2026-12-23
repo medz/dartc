@@ -16,7 +16,7 @@ The C has the state of a stream and its subscription in one structure from
 
 ## Native measurements
 
-At [efb89cb7b](https://github.com/medz/dartc/commit/efb89cb7b) on an Apple M3 Max,
+At [69489d201](https://github.com/medz/dartc/commit/69489d201) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 11 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -24,9 +24,9 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `steady 5000000` | 369 M | 97.8 M | 3.77 | 109 ms | 37 ms | 2.95 |
-| `first 2000000` | 360 M | 193 M | 1.87 | 113 ms | 37 ms | 3.05 |
-| `pause 2000000` | 150 M | 64.1 M | 2.33 | 41 ms | 22 ms | 1.86 |
+| `steady 5000000` | 410 M | 96.4 M | 4.25 | 105 ms | 34 ms | 3.09 |
+| `first 2000000` | 387 M | 191 M | 2.02 | 100 ms | 34 ms | 2.94 |
+| `pause 2000000` | 154 M | 63.6 M | 2.42 | 43 ms | 20 ms | 2.15 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -34,8 +34,8 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 64,056 / 2,304 | 63,040 / 2,488 | 65,152 / 2,719 |
-| File | 115,369 / 34,128 | 112,800 / 71,240 | 113,624 / 16,568 |
+| Code | 65,024 / 2,304 | 63,840 / 2,488 | 65,776 / 2,719 |
+| File | 115,369 / 34,128 | 114,080 / 71,240 | 114,528 / 16,568 |
 
 A steady event allocates nothing. It takes about 360 instructions where the C
 takes 128, in some seventeen calls: the listener is a closure that runs in its
