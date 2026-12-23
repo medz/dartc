@@ -6,15 +6,14 @@ import 'package:test/test.dart';
 import 'co19_files.dart';
 import 'compile.dart';
 
-/// Runs co19 through `pub/` alone if [onlySsa], or as the command builds by
-/// default, with the existing compiler for each program that `pub/` refuses.
+/// Runs co19, each test in a program of its own.
 ///
 /// A run-time test passes by exiting normally. A static error test passes when
 /// every problem reported is on a line that its `[analyzer]` markers name.
-/// Each test prints a `co19` line with its kind, and a run-time test that was
-/// built also its backend, for `tool/co19_report.dart`. One that `pub/` refused
-/// gives the reason.
-void co19({required bool onlySsa}) {
+/// Each test prints a `co19` line with its kind, and a run-time test also
+/// whether it was built, for `tool/co19_report.dart`. One that is not supported
+/// yet gives the reason.
+void co19() {
   final compiler = Co19Compiler();
   tearDownAll(compiler.close);
   String? area;
@@ -33,22 +32,19 @@ void co19({required bool onlySsa}) {
     test(name, () async {
       // Release the analyzer's file graph at each top-level suite boundary.
       if (suite != area) {
-        await compiler.close();
+        compiler.close();
         area = suite;
       }
       final lines = _errors(path);
       _report({'kind': lines == null ? 'runtime' : 'static'});
-      final build = compiler.build(path, onlySsa: onlySsa);
+      final build = compiler.build(path);
       if (lines != null) return _refused(build, lines);
-      final built = await unlessUnsupported(
+      final executable = await unlessUnsupported(
         build,
         onRefused: (problem) => _report({'refused': _reason(problem)}),
       );
-      if (built == null) return;
-      _report({'backend': built.backend.name});
-      if (built.fallback case final problem?) {
-        _report({'refused': _reason(problem)});
-      }
+      if (executable == null) return;
+      _report({'built': true});
       if (_needsDartLauncher.contains(name) || _readsChildArgument(path)) {
         markTestSkipped(
           'needs the Dart CLI as Platform.resolvedExecutable because '
@@ -56,8 +52,8 @@ void co19({required bool onlySsa}) {
         );
         return;
       }
-      _placeResources(path, built.executable);
-      await expectRuns(built.executable, environment: _environment);
+      _placeResources(path, executable);
+      await expectRuns(executable, environment: _environment);
     }, skip: skip);
   }
 }
@@ -135,7 +131,7 @@ const _contrary = {
   'TypeSystem/upper-lower-bounds/up_A10_t01.dart':
       'expects a variable without a type, set to a value of type Null, not to '
       'be dynamic',
-  // Type.toString in src/sdk/std/lib/core/type.dart.
+  // Type.toString in std/lib/core/type.dart.
   'LanguageFeatures/Patterns/type_inference_A05_t01.dart':
       'expects a format of Type.toString, which has no guaranteed one',
 };
@@ -281,7 +277,7 @@ Future<void> _refused(
 /// What [problem] says is not supported, without the program's own text.
 String _reason(SourceProblem problem) => problem.message
     .substring(unsupported.length)
-    .split(RegExp(r': `|\.(?: \(|$)'))
+    .split(RegExp(r': `|\.$'))
     .first;
 
 /// Prints what `tool/co19_report.dart` reads of the current test.

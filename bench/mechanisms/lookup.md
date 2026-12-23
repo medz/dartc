@@ -6,7 +6,7 @@ class of the program has eight hashes for 64 keys (`collide`), and every key
 is found by an equal one, whose number is its value: 2,016 for all 64. A map
 grows from nothing to 1,000 entries in each round (`grow`). The values 0 to 999
 of one are added up in [the order of
-insertion](../../src/sdk/std/lib/collection/linked_hash_map.dart#L18-L20)
+insertion](../../std/lib/collection/linked_hash_map.dart#L18-L20)
 (`iterate`).
 
 The C has [one table](table.h) for all of them, with the hash and the equality

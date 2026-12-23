@@ -1,6 +1,6 @@
 # A timed function without a tool
 
-[`Timeline.timeSync`](../../src/sdk/std/lib/developer/timeline.dart#L174-L176)
+[`Timeline.timeSync`](../../std/lib/developer/timeline.dart#L174-L176)
 calls a function between two events. No tool can attach to these programs, so
 nothing is recorded, and the C only calls through a pointer.
 

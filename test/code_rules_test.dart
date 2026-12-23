@@ -9,24 +9,6 @@ import 'package:test/test.dart';
 import 'support/citations.dart';
 import 'support/dependencies.dart';
 
-/// Files and functions that were longer before the limits were checked, with
-/// their lengths then. They may shrink but not grow.
-const _longer = {
-  'src/lib/src/translate/expression.dart': 603,
-  'src/lib/src/hir/verify.dart _checkInstruction': 84,
-  'src/lib/src/lir/fold.dart foldFunction': 91,
-  'src/lib/src/lower/function.dart _instruction': 96,
-  'src/lib/src/lower/machine.dart lower': 108,
-  'src/lib/src/lower/native_ports.dart _makeNativePort': 85,
-  'src/lib/src/lower/native_ports.dart _postToPort': 85,
-  'src/lib/src/optimize/calls.dart _measure': 101,
-  'src/lib/src/translate/closures.dart _create': 84,
-  'src/lib/src/translate/dispatch.dart _adapt': 98,
-};
-
-/// Deleting a legacy caller lowers these counts.
-const _legacy = (files: 307, lines: 52345);
-
 /// The files of this repository matching [patterns], without the official
 /// sources.
 List<String> _sources([List<String> patterns = const ['*.dart']]) {
@@ -40,7 +22,7 @@ List<String> _sources([List<String> patterns = const ['*.dart']]) {
   return [
     for (final path in (listed as String).split('\n'))
       if (path.isNotEmpty &&
-          !path.startsWith('src/sdk/std/') &&
+          !path.startsWith('std/') &&
           File(path).existsSync())
         path,
   ];
@@ -99,26 +81,10 @@ void main() {
     expect(_sources(['*.py', '*.sh', '*.jq', '*.js', '*.rb', '*.pl']), isEmpty);
   });
 
-  test('src/ has the files and lines recorded for it', () {
-    final legacy = [
-      for (final path in _sources())
-        if (path.startsWith('src/')) path,
-    ];
-    final lines = legacy.fold(
-      0,
-      (sum, path) => sum + File(path).readAsLinesSync().length,
-    );
-    expect(
-      (files: legacy.length, lines: lines),
-      _legacy,
-      reason: 'Retire legacy code with its callers and update _legacy.',
-    );
-  });
-
   test('files have at most 600 lines and functions at most 80', () {
     final found = <String>[];
     void check(String what, int lines, int limit) {
-      if (lines > (_longer[what] ?? limit)) found.add('$what: $lines lines');
+      if (lines > limit) found.add('$what: $lines lines');
     }
 
     for (final path in _sources()) {

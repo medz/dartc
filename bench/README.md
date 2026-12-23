@@ -22,8 +22,8 @@ the inputs, C and assembly controls, and commands for each comparison.
 [Native acceptance](../ARCHITECTURE.md#native-acceptance) applies to each
 implementation that affects a generated program. Run on **macos-arm64**,
 **linux-arm64** and **linux-x64**. Use a native machine and the compiler
-built from the commit under review. Record default and strict backend
-reports, or the actual SSA bodies exercised by a C caller.
+built from the commit under review. For a C caller, record the SSA
+bodies that it exercises.
 
 Write the same work in C and the hot path in assembly, with one caller for
 both. Use AArch64 on ARM64 and x86-64 on x64. Match input, outputs, lifetime,
@@ -37,10 +37,9 @@ notes, build `build/dartc` from the current commit and run
 [example](lists.md) names the fenced blocks for the program, expected
 stdout, common caller, C function and two assembly variants. Only run
 trusted notes. The tool builds the sources in a temporary directory, checks
-both executables and measures the strict one. A first line `// Arguments: …`
-gives the input of all the programs. If `--only-ssa` refuses the program, the
-tool reports the refusal, checks the default executable and measures the
-controls alone. The linker drops functions that a control does not call.
+the executable and measures it. A first line `// Arguments: …`
+gives the input of all the programs. If dartc refuses the program, the
+tool reports the refusal and measures the controls alone. The linker drops functions that a control does not call.
 
 For a directory it runs all the notes in it. The [mechanisms](mechanisms/)
 are fixed targets for what general code has to do well:
@@ -121,13 +120,12 @@ revision before the change. This comparison times three programs at one
 revision. The separate revision comparison above measures the change.
 
 ```sh
-build/dartc "$work/program.dart" --report-backend -o "$work/default"
-build/dartc "$work/program.dart" --only-ssa --report-backend -o "$work/program"
-"$work/default" > "$work/observed" && cmp "$work/expected" "$work/observed"
+build/dartc "$work/program.dart" -o "$work/program"
+"$work/program" > "$work/observed" && cmp "$work/expected" "$work/observed"
 clang -O2 -g0 -fwrapv "$work/caller.c" "$work/kernel.c" -o "$work/c"
 clang -O2 -g0 "$work/caller.c" "$work/kernel.s" -o "$work/assembly"
 dart run bench/compare.dart --references "$base" "$work/program" "$work/c" \
-  "$work/assembly" "$work/expected" -- --only-ssa --report-backend
+  "$work/assembly" "$work/expected"
 ```
 
 Arguments after the expected file go to all programs. Options after `--`

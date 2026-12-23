@@ -28,9 +28,9 @@ void main() {
     final built = await command([
       'test/mobile/app.dart',
       ...['--kind', kind.name, '--target', label, '--parallel'],
-      ...['--header', '${work.path}/app.h', '--report-backend', '-o', path],
+      ...['--header', '${work.path}/app.h', '-o', path],
     ]);
-    expect(built, (code: 0, output: 'backend=ssa target=$label\n', errors: ''));
+    expect(built, (code: 0, output: '', errors: ''));
     return path;
   }
 

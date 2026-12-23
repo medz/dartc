@@ -1,6 +1,6 @@
 # UTF-8 in whole and in parts
 
-[A decoder](../../src/sdk/std/lib/convert/utf.dart#L45-L57) makes a String of
+[A decoder](../../std/lib/convert/utf.dart#L45-L57) makes a String of
 about 4,000 bytes that are ASCII (`ascii`), of one to four bytes for a character
 (`mixed`) or have a wrong byte in every line, for which it writes U+FFFD
 (`malformed`). It gets the mixed bytes in parts of seven too, which split

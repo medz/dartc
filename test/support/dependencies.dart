@@ -144,58 +144,16 @@ const _irImports = <String, Set<String>>{
   'word_builder.dart': {'lir.dart', 'ssa.dart'},
 };
 
-const _driver = 'dartc_driver/dartc_driver.dart';
-
-const _legacyPackage = 'dartc_compiler';
-const _legacyDependencies = {'analyzer', 'dartc', 'dartc_driver'};
-
-/// Legacy callers still need these bridges during the migration to pub/.
-const _legacyBridges = {
-  'src/lib/driver.dart',
-  'src/lib/native.dart',
-  'src/lib/src/driver/compile.dart',
-  'src/lib/src/driver/packaged.dart',
-  'src/lib/src/driver/sdk.dart',
-  'src/lib/src/emit/code.dart',
-  'src/lib/src/lower/system_calls.dart',
-  'src/lib/src/source/analysis.dart',
-  'src/lib/src/source/archive.dart',
-  'src/lib/src/source/sdk.dart',
-  'src/lib/src/source/sdk_files.dart',
-  'src/lib/src/translate/program.dart',
-  'src/lib/src/translate/translate.dart',
-};
-
-/// Cross-package re-exports still used by legacy callers. Empty sets mark
-/// whole-library exports that predate the check.
+/// The only re-exports from one package of the compiler by another.
 const _exports = <String, Map<String, Set<String>>>{
   'pub/dartc_driver/lib/dartc_driver.dart': {
-    'dartc_aarch64/assembler.dart': {'Arm64Assembler', 'Condition', 'Neon'},
     'dartc_assets/dartc_assets.dart': {
       'AssetDemands',
       'AssetFailure',
       'CodeSupply',
       'parseAssets',
     },
-    'dartc_ffi/dartc_ffi.dart': {},
-    'dartc_frontend/dartc_frontend.dart': {'LibraryResolver'},
     'dartc_hooks/dartc_hooks.dart': {'runBuildHooks'},
-    'dartc_ir/verify.dart': {'SsaVerificationError'},
-    'dartc_isa/dartc_isa.dart': {'Access', 'Assembler', 'CodeLabel'},
-    'dartc_object/dartc_object.dart': {'DataFragment', 'NativeObject'},
-    'dartc_sources/dartc_sources.dart': {
-      'Program',
-      'Sources',
-      'StandardLibraries',
-    },
-    'dartc_x86_64/dartc_x86_64.dart': {
-      'Alu',
-      'Memory',
-      'Shift',
-      'Sse',
-      'X64Assembler',
-      'X64Condition',
-    },
   },
 };
 
@@ -251,17 +209,12 @@ Iterable<String> _manifestViolations() sync* {
       continue;
     }
     final imports = _imports[owner];
-    final manifest = switch (owner) {
-      _legacyPackage => 'src/pubspec.yaml',
-      _ => 'pub/$owner/pubspec.yaml',
-    };
-    if (imports == null && owner != _legacyPackage) {
+    final manifest = 'pub/$owner/pubspec.yaml';
+    if (imports == null) {
       yield '$manifest: $owner has no compiler dependency policy';
       continue;
     }
-    final allowed = owner == _legacyPackage
-        ? _legacyDependencies
-        : {for (final uri in imports!) uri.split('/').first};
+    final allowed = {for (final uri in imports) uri.split('/').first};
     final declared = graph[owner] = {
       for (final name in package['directDependencies'] as List<Object?>)
         name as String,
@@ -315,7 +268,6 @@ Iterable<String> _directiveViolations(
 
 String? _owner(String path) => switch (path.split('/')) {
   ['pub', final package, ...] => package,
-  ['src', 'lib', ...] => _legacyPackage,
   _ => null,
 };
 
@@ -327,7 +279,7 @@ String? _boundary(
   Directive directive,
 ) {
   if (uri.scheme == 'dart') {
-    return owner != _legacyPackage && uri.path.startsWith('_')
+    return uri.path.startsWith('_')
         ? 'use the public SDK, never a private SDK bridge'
         : null;
   }
@@ -352,18 +304,11 @@ String? _boundary(
   if (directive is! NamespaceDirective) {
     return 'parts must stay within their package';
   }
-  if (owner == _legacyPackage) {
-    return !_legacyDependencies.contains(destination) ||
-            destination == 'dartc_driver' &&
-                !(reference == _driver && _legacyBridges.contains(path))
-        ? 'use the existing legacy driver bridges'
-        : null;
-  }
   if (directive is ExportDirective) {
     final names = _exports[path]?[reference];
     return names != null && _showsOnly(directive, names)
         ? null
-        : 'outside the existing cross-package re-exports';
+        : 'outside the cross-package re-exports';
   }
   if (path.startsWith('pub/$owner/test/') &&
       directive is ImportDirective &&
@@ -398,7 +343,6 @@ String? _withinPackage(String owner, String path, String target) {
 }
 
 bool _showsOnly(NamespaceDirective directive, Set<String> names) =>
-    names.isEmpty ||
     switch (directive.combinators.singleOrNull) {
       ShowCombinator(:final shownNames) => shownNames.every(
         (name) => names.contains(name.name),

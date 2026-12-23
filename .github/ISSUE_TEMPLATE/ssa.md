@@ -10,7 +10,7 @@ Link the pinned language clause, public SDK declaration or ABI. What may the imp
 
 ## Design in pub/
 
-<!-- Derive the work from these requirements. Identify the responsible stage, the last caller and any src/ code to delete. Never port a legacy or VM implementation. -->
+<!-- Derive the work from these requirements. Identify the responsible stage and any code to delete. Never port a VM implementation. -->
 
 ## Acceptance
 

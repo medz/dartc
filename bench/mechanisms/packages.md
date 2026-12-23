@@ -1,6 +1,6 @@
 # Packages of a configuration
 
-[`resolvePackageUriSync`](../../src/sdk/std/lib/isolate/isolate.dart#L380-L404) finds a
+[`resolvePackageUriSync`](../../std/lib/isolate/isolate.dart#L380-L404) finds a
 library of the last of ten packages (`found`), one of a package that is not there
 (`absent`), and one without a configuration (`none`). With one, the program
 writes it and starts itself again with its name in the environment, and so does

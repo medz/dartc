@@ -47,7 +47,7 @@ void main() {
               },
               collectsAlways: true,
             ),
-            contract: SsaExecutableContract(
+            contract: SsaCodeContract(
               requiredBodies: {
                 for (final body in bodies)
                   (library: source.uri.toString(), name: body),
@@ -58,7 +58,7 @@ void main() {
         }
       },
     );
-    test('$name runs through the default and strict commands', () async {
+    test('$name runs through the command', () async {
       await _check(await buildByCommand(source.path), answers);
     });
   }

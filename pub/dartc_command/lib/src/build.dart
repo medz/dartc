@@ -7,6 +7,7 @@ import 'package:dartc_driver/dartc_driver.dart'
         CommandImage,
         EmitCommand,
         ObjectPlan,
+        SsaCodeContract,
         SsaRefusal,
         checkOutput,
         readCInterface,
@@ -18,7 +19,9 @@ import 'package:dartc_sources/dartc_sources.dart';
 /// [packages] if given.
 ///
 /// Records the code assets that its code references in [assets], and its
-/// files outside the SDK in [sources].
+/// files outside the SDK in [sources]. A caller that builds many programs
+/// gives each as [program], loaded against the same libraries, and [contract]
+/// tells which bodies the code must have.
 /// Throws [CompileFailure] if it has an error or is not supported yet.
 Future<CommandImage> buildExecutable(
   String path,
@@ -27,21 +30,26 @@ Future<CommandImage> buildExecutable(
   AssetDemands? assets,
   String? packages,
   Set<String>? sources,
+  Program? program,
+  SsaCodeContract? contract,
 }) async {
   // Its frame ends before the code is emitted, and the analysis with it.
   Future<EmitCommand> select() async {
     checkOutput(options.target, null);
-    final program = await Program.load(
-      path,
-      libraries,
-      packages: packages,
-      declared: options.environment,
-    );
-    sources?.addAll(program.paths);
-    return _plan(program, options, isExecutable: true).command(
+    final source =
+        program ??
+        await Program.load(
+          path,
+          libraries,
+          packages: packages,
+          declared: options.environment,
+        );
+    sources?.addAll(source.paths);
+    return _plan(source, options, isExecutable: true).command(
       identifier: Uri.file(path).pathSegments.last,
       namesFunctions: options.namesFunctions,
       assets: assets,
+      contract: contract,
     );
   }
 
@@ -55,6 +63,7 @@ Future<CommandImage> buildExecutable(
 /// [name] is what the file will be called. Programs load a macOS library
 /// from there, unless [installName] names another place. For a system whose
 /// linkers do not read shared libraries, `linkedNames` is what they need.
+/// [contract] tells which bodies the code must have.
 /// Throws [CompileFailure] if it has an error or is not supported yet.
 Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   String path,
@@ -63,6 +72,7 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   CompileOptions options, {
   required String name,
   String? installName,
+  SsaCodeContract? contract,
 }) => _reported(path, () async {
   checkOutput(options.target, kind);
   final program = await Program.load(
@@ -71,7 +81,10 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
     declared: options.environment,
   );
   final (:entries, :header) = readCInterface(program, options.target);
-  final code = await _plan(program, options).library(entries);
+  final code = await _plan(
+    program,
+    options,
+  ).library(entries, contract: contract);
   return (
     bytes: writeNativeLibrary(
       code,

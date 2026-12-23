@@ -12,7 +12,6 @@ final class _Codegen(
   /// them to itself.
   var ({int resident, int? maximum}) parallel, {
   required final bool simplifies,
-  required bool? verifiesSsa,
 }) {
   final symbols = <Declaration, String>{
     uncaughtObject: _serviceSymbol(uncaughtObject),
@@ -33,9 +32,8 @@ final class _Codegen(
 
   this {
     // Every compilation with asserts on checks its SSA, as tests do.
-    var asserts = false;
-    assert(asserts = true);
-    final verifies = verifiesSsa ?? asserts;
+    var verifies = false;
+    assert(verifies = true);
     _signatures = verifies
         ? {
             ...libraryServices,

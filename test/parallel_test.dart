@@ -24,7 +24,7 @@ void main() {
 
   Future<String> compileWithFlag(String source, String flag) async {
     final path = '${work.path}/$flag';
-    final result = await command([source, flag, '--only-ssa', '-o', path]);
+    final result = await command([source, flag, '-o', path]);
     expect(result.code, 0, reason: result.errors);
     return path;
   }
@@ -212,7 +212,7 @@ void main() {
       final program = await build(
         source,
         options: options,
-        contract: SsaExecutableContract(
+        contract: SsaCodeContract(
           requiredBodies: {
             (library: File(source).absolute.uri.toString(), name: 'main'),
           },
@@ -244,7 +244,7 @@ void main() {
         final program = await build(
           source,
           options: options,
-          contract: SsaExecutableContract(
+          contract: SsaCodeContract(
             requiredBodies: {
               for (final name in ['main', 'respond'])
                 (library: File(source).absolute.uri.toString(), name: name),
@@ -365,7 +365,7 @@ void main() {
     final program = await build(
       source,
       options: parallel,
-      contract: SsaExecutableContract(
+      contract: SsaCodeContract(
         requiredBodies: {
           (library: File(source).absolute.uri.toString(), name: 'seeded'),
         },

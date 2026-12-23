@@ -236,7 +236,7 @@ extension on _Codegen {
     required _Bindings bindings,
     required Map<int, HeapLayout> layouts,
     required bool collectsAlways,
-    SsaObjectContract? contract,
+    SsaCodeContract? contract,
   }) {
     final heap = layouts.isEmpty
         ? null

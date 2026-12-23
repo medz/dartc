@@ -1,6 +1,6 @@
-// [startsWith](../../src/sdk/std/lib/core/string.dart#L279-L305) looks for a
+// [startsWith](../../std/lib/core/string.dart#L279-L305) looks for a
 // match at the index, which must be from 0 to the length. It asks a pattern
-// that is no string to [match there](../../src/sdk/std/lib/core/pattern.dart#L39-L55).
+// that is no string to [match there](../../std/lib/core/pattern.dart#L39-L55).
 
 final class Asked(final String text) implements Pattern {
   final asked = <String>[];

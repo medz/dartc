@@ -1,9 +1,5 @@
 part of '../dartc_runtime.dart';
 
-const hashAddress = (library: 'dartc:runtime', name: 'hashAddress');
-const deferredOffset = (library: 'dartc:runtime', name: 'deferred');
-const selfContained = (library: 'dartc:runtime', name: 'selfContained');
-const hasAttachment = (library: 'dartc:runtime', name: 'hasAttachment');
 const disposeHeap = (library: 'dartc:runtime', name: 'dispose');
 const _unmap = (library: 'libc', name: 'munmap');
 
@@ -12,13 +8,6 @@ const _unmap = (library: 'libc', name: 'munmap');
 WordOp identityHash(ValueId object, ValueId Function(WordOp) add) {
   final product = add(MulI64(object, add(ConstI64(0x9e3779b97f4a7c15))));
   return UnsignedDivideI64(product, add(ConstI64(1 << 34)));
-}
-
-LirFunction _identity() {
-  final f = WordBuilder(hashAddress);
-  final b = f.block(1);
-  b.end = Return(b.add(identityHash(b.parameters.single, b.add)));
-  return f.finish();
 }
 
 /// The code only separates what a reference is from what a number is.
@@ -109,11 +98,7 @@ LirFunction _contains(HeapPlan plan) {
 LirFunction _query(Declaration service, _Features features) {
   final f = WordBuilder(service);
   final entry = f.block(
-    service == numberOfPointers ||
-            service == pointerOffset ||
-            service == deferredOffset
-        ? 2
-        : 1,
+    service == numberOfPointers || service == pointerOffset ? 2 : 1,
   );
   final object = entry.parameters.first;
   final layout = entry.plan(object);
@@ -132,28 +117,8 @@ LirFunction _query(Declaration service, _Features features) {
       count,
     ),
   );
-  if (service == deferredOffset) {
-    if (features.weak) {
-      final index = entry.parameters.last;
-      final hit = f.block(), miss = f.block();
-      entry.end = Branch(
-        entry.add(SignedLessI64(index, observers)),
-        hit.edge(),
-        miss.edge(),
-      );
-      hit.end = Return(hit.word32(hit.offset(extra, 8), index));
-      miss.end = Return(miss.number(0));
-    } else {
-      entry.end = Return(entry.number(0));
-    }
-  } else if (service == sizeOfInstance) {
+  if (service == sizeOfInstance) {
     entry.end = Return(entry.extent(layout, object, stride));
-  } else if (service == hasAttachment) {
-    entry.end = Return(entry.add(EqualI64(observers, entry.number(3))));
-  } else if (service == selfContained) {
-    final fields = entry.add(AddI64(count, observers));
-    final total = entry.add(AddI64(fields, stride));
-    entry.end = Return(entry.add(EqualI64(total, entry.number(0))));
   } else if (service == numberOfPointers) {
     final all = entry.add(AddI64(strong, observers));
     entry.end = Return(

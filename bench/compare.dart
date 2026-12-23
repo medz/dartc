@@ -99,7 +99,6 @@ void requireCommittedSources(String repository) {
             '--untracked-files=all',
             '--',
             'tool',
-            'src',
             'pub',
             'patches',
             'pubspec.yaml',

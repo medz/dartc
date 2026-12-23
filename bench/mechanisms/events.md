@@ -1,11 +1,11 @@
 # Microtasks, timers and errors of a zone
 
 [Microtasks run in the order in which they were
-scheduled](../../src/sdk/std/lib/async/schedule_microtask.dart#L120-L124), before any
+scheduled](../../std/lib/async/schedule_microtask.dart#L120-L124), before any
 timer. One program schedules a thousand and then a timer for the next turn
 (`microtask`). Another has a thousand timers without delay in each turn
 (`timer`), and one creates as many for the next hour and [cancels
-them](../../src/sdk/std/lib/async/timer.dart#L110-L123) (`cancel`). The last throws
+them](../../std/lib/async/timer.dart#L110-L123) (`cancel`). The last throws
 in each of a thousand microtasks of a zone, whose handler gets the errors
 (`error`).
 

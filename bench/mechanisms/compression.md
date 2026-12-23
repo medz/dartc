@@ -1,6 +1,6 @@
 # Compressed streams
 
-[`gzip`](../../src/sdk/std/lib/io/data_transformer.dart#L152-L154) encodes and
+[`gzip`](../../std/lib/io/data_transformer.dart#L152-L154) encodes and
 decodes 100 bytes (`small`) or a mebibyte in parts of 64 KiB (`sustained`) at level
 6. The format leaves the size of the result to the encoder.
 

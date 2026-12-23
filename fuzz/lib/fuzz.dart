@@ -4,8 +4,9 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dartc/compiler_api.dart' show CompileFailure, hostTarget;
-import 'package:dartc_compiler/driver.dart';
+import 'package:dartc/compiler_api.dart';
+import 'package:dartc_command/dartc_command.dart';
+import 'package:dartc_sources/dartc_sources.dart';
 
 export 'generate.dart';
 
@@ -26,10 +27,11 @@ final class Invalid(final String errors) extends Verdict;
 
 /// Judges programs in [work], with the official `dart` that runs this.
 final class Judge(final Directory work) {
-  /// The host, which runs what dartc builds; `pub/` refuses hosts it does
-  /// not build for yet.
+  /// The host, which runs what dartc builds.
   static final _target = hostTarget!;
-  final _sdk = packagedSdk(_target);
+  final _libraries = StandardLibraries.read(
+    Directory.current.uri.resolve('../'),
+  );
   var _count = 0;
 
   Future<Verdict> judge(String source) async {
@@ -55,9 +57,8 @@ final class Judge(final Directory work) {
     try {
       final built = await buildExecutable(
         path,
-        await _sdk,
+        _libraries,
         CompileOptions(target: _target, collectsAlways: collectsAlways),
-        onlySsa: true,
       );
       writeProgram(built.bytes, '$path.exe');
     } on CompileFailure catch (failure) {
@@ -66,7 +67,7 @@ final class Judge(final Directory work) {
       );
       final first = failure.problems.first.message;
       return unsupported
-          ? Refused(first.substring(0, first.indexOf(' (')))
+          ? Refused(first)
           : Disagreed('dartc reported:\n$failure');
     } on Object catch (error, stack) {
       return Disagreed('dartc crashed: $error\n$stack');

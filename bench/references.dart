@@ -72,7 +72,7 @@ void _buildControl(List<String> sources, String include, String output) =>
     ], null);
 
 /// Rebuilds one published reference on the current native host. A program
-/// that SSA refuses leaves the native controls to measure.
+/// that dartc does not support yet leaves the native controls to measure.
 void _fromNotes(String base, String notes) {
   final target = _target();
   final directory = Directory.systemTemp.createTempSync('dartc-probe-');
@@ -103,25 +103,10 @@ void _fromNotes(String base, String notes) {
     final answer = ExpectedOutput(File(expected).readAsStringSync());
     final name = File(notes).uri.pathSegments.last.split('.').first;
     final program = path('dartc-$name');
-    const options = ['--only-ssa', '--report-backend'];
     final build = ['${_repository()}/build/dartc', source];
     print('\n### $name\n');
-    final refusal = _probe([...build, ...options], program, arguments, answer);
-    final report = _run(build.first, [
-      source,
-      '--report-backend',
-      '-o',
-      path('default'),
-    ], null);
-    print('strict: ${refusal ?? 'backend=ssa target=$target'}');
-    print('default: ${_first(report)}');
-    _checkReport(report, strict: refusal == null);
-    if (!answer.accepts(
-      _run(path('default'), arguments, null).stdout as String,
-    )) {
-      throw StateError('Unexpected default output for $notes');
-    }
-
+    final refusal = _probe(build, program, arguments, answer);
+    print(refusal ?? 'target=$target');
     print(_first(_run('clang', ['--version'], null)));
     final links = [
       for (final line in RegExp(
@@ -142,7 +127,7 @@ void _fromNotes(String base, String notes) {
         asm == null ? null : path('assembly'),
         expected,
         arguments: arguments,
-        options: options,
+        options: const [],
         refusal: refusal,
       );
     }
@@ -168,22 +153,19 @@ bool compareSdk(
   String app(String label) => '${scratch.path}/app-$label';
   final dartc = [compilers.current, source, ...options];
   final previous = [compilers.previous, source, ...options];
-  final strict = options.contains('--only-ssa');
-  final refusal = strict
-      ? _probe(previous, app('before'), arguments, answer)
-      : null;
-  if (refusal != null) print('Baseline SSA refusal: $refusal');
+  final refusal = _probe(previous, app('before'), arguments, answer);
+  if (refusal != null) print('The baseline refuses: $refusal');
   final commands = {
     'dartc': dartc,
     'SDK': [Platform.resolvedExecutable, 'compile', 'exe', source],
     'control': dartc,
-    if (strict && refusal == null) 'before': previous,
+    if (refusal == null) 'before': previous,
   };
   final compilersTimed = commands.keys.toList();
   print('\n### Public compiler commands for $name\n');
   final (order, times) = _buildTimes(timer, [
     for (final label in compilersTimed) [...commands[label]!, '-o', app(label)],
-  ], strict: strict);
+  ]);
   recordMeasurement('compiler', name, {
     'order': order,
     'options': options,
@@ -228,15 +210,6 @@ bool compareSdk(
   return true;
 }
 
-void _checkReport(ProcessResult result, {required bool strict}) {
-  final report = (result.stdout as String).trim().split('\n').first;
-  final target = 'target=${_target()}';
-  if (!report.endsWith(' $target') ||
-      strict && report != 'backend=ssa $target') {
-    throw StateError('Unexpected compiler report: $report');
-  }
-}
-
 // The warm-up doubles as the capability check. A refusal has no time.
 String? _probe(
   List<String> command,
@@ -260,18 +233,16 @@ String? _probe(
     final source = File(command[1]).resolveSymbolicLinksSync();
     return refusal.replaceFirst('$source:', '');
   }
-  _checkReport(result, strict: true);
   if (!answer.accepts(_run(output, arguments, null).stdout as String)) {
-    throw StateError('Unexpected SSA output for ${command[1]}');
+    throw StateError('Unexpected output for ${command[1]}');
   }
   return null;
 }
 
 (List<List<int>>, List<_Sample>) _buildTimes(
   String timer,
-  List<List<String>> builds, {
-  required bool strict,
-}) {
+  List<List<String>> builds,
+) {
   final times = [for (final _ in builds) <_Reading>[]];
   final order = List.generate(12, (n) {
     final row = benchOrder(n, 3);
@@ -283,7 +254,6 @@ String? _probe(
   for (var n = -1; n < order.length; n++) {
     for (final i in n < 0 ? [0, 1, 2] : order[n]) {
       final result = _run(timer, builds[i], null);
-      if (i != 1) _checkReport(result, strict: strict);
       if (n >= 0) times[i].add(_nativeSample(result.stderr as String));
     }
   }

@@ -2,13 +2,12 @@
 
 ### Compiler
 
-- `--target macos-x64` and `Target.macosX64` build executables, objects, static and shared libraries for Intel Macs. SSA alone builds for them, so what it does not support is refused. ([#220](https://github.com/medz/dartc/issues/220))
-- `--target ios-arm64` and `ios-simulator-arm64` build objects and static libraries for an app to link, also with SSA alone. ([#403](https://github.com/medz/dartc/issues/403))
+- `--target macos-x64` and `Target.macosX64` build executables, objects, static and shared libraries for Intel Macs. ([#220](https://github.com/medz/dartc/issues/220))
+- `--target ios-arm64` and `ios-simulator-arm64` build objects and static libraries for an app to link. ([#403](https://github.com/medz/dartc/issues/403))
 - `--target android-arm64` and `android-x64` build shared libraries for an app to load through JNI, and objects and static libraries for the NDK to link. ([#403](https://github.com/medz/dartc/issues/403))
-- **Breaking change.** Use `--only-ssa` in place of `--require-ssa` for executables. Remove `--no-ssa`, `--experimental-ssa` and the `ssa` argument to `CompileOptions`. The compiler selects SSA for supported code on macOS ARM64, Linux ARM64 and Linux x64. Use `--report-backend` to see which backend built an executable.
-- SSA builds supported shared libraries on macOS ARM64, Linux ARM64 and Linux x64, as it does object files and static libraries. `--only-ssa` and `--report-backend` now apply to every kind of output. ([#404](https://github.com/medz/dartc/issues/404))
-- SSA builds `while` and `do` statements, `break`, labeled `continue`, labeled statements and `for` statements without a condition. Functions using them no longer fall back to the existing compiler. ([#238](https://github.com/medz/dartc/issues/238))
-- One compiler builds each output. A program or library that SSA does not support completely is now built by the existing compiler alone, where earlier versions could combine both. `--report-backend` reports `ssa` or `legacy`, no longer `mixed`.
+- **Breaking change.** One compiler builds every executable, object, static library and shared library on every target. What it does not support is refused with its position. Remove `--only-ssa`, `--require-ssa`, `--report-backend`, `--no-ssa` and `--experimental-ssa`, and the `ssa` argument to `CompileOptions`. ([#274](https://github.com/medz/dartc/issues/274))
+- **Breaking change.** `package:dartc_compiler` is gone. Embed the compiler through `package:dartc`. ([#274](https://github.com/medz/dartc/issues/274))
+- The official `dart` can build dartc from a checkout, without an earlier dartc. ([#274](https://github.com/medz/dartc/issues/274))
 
 ## [0.7.0](https://github.com/medz/dartc/compare/v0.6.2...v0.7.0) — 2026-12-12
 

@@ -62,8 +62,8 @@ Future<void> compileSharedC(
   ]);
 }
 
-/// Builds the library at [source] into [directory] with its header, where SSA
-/// has to give the functions called [bodies]. Gives what C links.
+/// Builds the library at [source] into [directory] with its header, which
+/// has to hold the functions called [bodies]. Gives what C links.
 Future<String> buildForC(
   String source,
   LibraryKind kind, {
@@ -73,19 +73,13 @@ Future<String> buildForC(
 }) async {
   final name = File(source).uri.pathSegments.last.split('.').first;
   final path = '$directory/$name.${kind.extension}';
-  final (
-    :bytes,
-    :header,
-    :linkedNames,
-    backend: _,
-    fallback: _,
-  ) = await buildLibrary(
+  final (:bytes, :header, :linkedNames) = await buildLibrary(
     source,
     kind,
-    await packagedSdk(target),
+    libraries,
+    options,
     name: path,
-    options: options,
-    ssaContract: SsaObjectContract(
+    contract: SsaCodeContract(
       requiredBodies: {
         for (final body in bodies) (library: '${Uri.file(source)}', name: body),
       },

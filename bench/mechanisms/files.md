@@ -1,9 +1,9 @@
 # Files, links and missing paths
 
-The programs [open](../../src/sdk/std/lib/io/file.dart#L479-L488), read and close
+The programs [open](../../std/lib/io/file.dart#L479-L488), read and close
 one file of 4,096 bytes (`read`), find [where a link
-leads](../../src/sdk/std/lib/io/file_system_entity.dart#L341-L373) (`link`) and ask for
-[the type](../../src/sdk/std/lib/io/file_system_entity.dart#L711-L722) of a path
+leads](../../std/lib/io/file_system_entity.dart#L341-L373) (`link`) and ask for
+[the type](../../std/lib/io/file_system_entity.dart#L711-L722) of a path
 that is missing (`missing`). A program that only reads [the current
 directory](resolution.md) is measured alone.
 

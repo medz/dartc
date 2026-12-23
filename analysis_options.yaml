@@ -9,8 +9,7 @@ analyzer:
     - test/programs/**
     - test/objects/**
     # The official libraries and the patches that only resolve within them.
-    - src/sdk/std/**
-    - src/sdk/native/**
+    - std/**
     # dart:core is only valid as dart:core, which its interface test checks.
     - pub/dartc_libraries/lib/core/**
     # The parts of it that the Dart VM can load, and their tests.

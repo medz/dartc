@@ -29,7 +29,7 @@ void main() {
     final path = '${work.path}/$policy/program';
     final result = await command([
       'test/$source.dart',
-      ...['--parallel=$policy', '--only-ssa', '--no-hooks', ...flags],
+      ...['--parallel=$policy', '--no-hooks', ...flags],
       ...['-o', path],
     ]);
     expect(result.code, 0, reason: result.errors);

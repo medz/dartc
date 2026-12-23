@@ -39,7 +39,7 @@ void main() {
       final exe = await build(
         file.path,
         options: CompileOptions(target: target, collectsAlways: true),
-        contract: SsaExecutableContract(
+        contract: SsaCodeContract(
           requiredBodies: {
             for (final body in {'main', ...bodies})
               (library: file.uri.toString(), name: body),

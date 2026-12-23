@@ -232,16 +232,12 @@ Fragment _compileService(
   String Function(Declaration) symbolOf, {
   Map<String, int> isolated = const {},
   bool hostLinked = false,
-  Set<String>? local,
 }) => emitNativeFunction(
   target,
   fn,
   _serviceSymbol(fn.declaration),
   (id) {
-    if (_isService(id)) {
-      if (local != null) return _privateService(id, local);
-      imports.add(_serviceSymbol(id));
-    }
+    if (_isService(id)) imports.add(_serviceSymbol(id));
     return symbolOf(id);
   },
   isolated: isolated,

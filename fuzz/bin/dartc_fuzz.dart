@@ -58,7 +58,7 @@ Future<void> main(List<String> arguments) async {
     stdout.writeln('$value refused: $key');
   }
   if (agreed == 0 && failed == 0) {
-    stderr.writeln('No generated program ran through SSA.');
+    stderr.writeln('dartc built no generated program.');
   }
   if (failed > 0 || agreed == 0) exitCode = 1;
 }

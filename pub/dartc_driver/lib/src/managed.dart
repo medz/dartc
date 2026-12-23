@@ -23,16 +23,12 @@ enum HeapEntry(
   rememberOwner(rememberStore, 1, .none),
   releaseArray(releaseStorage, 1, .none),
   frameInfo(lookupFrame, 1),
-  objectHash(hashAddress, 1),
   containsObject(inArena, 1),
   revealReference(wordOfReference, 1),
   restoreReference(referenceOfWord, 1, .reference),
   instanceBytes(sizeOfInstance, 1),
   edgeCount(numberOfPointers, 2),
   edgeOffset(pointerOffset, 2),
-  weakOffset(deferredOffset, 2),
-  selfContainedMessage(selfContained, 1),
-  attachment(hasAttachment, 1),
   watchNative(registerResource, 1, .none),
   chargeExternal(accountExternal, 1, .none),
   takeCollected(nextAttachment, 0, .reference),
@@ -131,7 +127,6 @@ final class ManagedHeap(
 
 final _requests = {
   for (final e in HeapEntry.values) e.symbol,
-  linuxMainStack,
   linuxOnlineFile,
   heapState,
 };
@@ -149,7 +144,6 @@ assembleProgram(
   CompiledCode code, {
   required String anchor,
   String? entry,
-  TextSection? prefix,
   ManagedHeap? heap,
   InitialGrant? grant,
   Map<String, int> isolated = const {},
@@ -158,24 +152,24 @@ assembleProgram(
   bool hostLinked = false,
 }) {
   final fragments = code.fragments;
-  final place = (
-    hosted: prefix != null,
-    hostLinked: hostLinked,
-    isolated: isolated,
-  );
-  // The frames of a prefix are not known here.
-  final uses = prefix == null ? _frameUses(fragments) : null;
-  final used = _requested(code, prefix);
-  final stack = used.contains(linuxMainStack)
-      ? linuxMainStackQuery(target)
-      : null;
+  final uses = _frameUses(fragments), used = _requested(code);
   final unwinding = _throws(fragments) ? UnwindTable(anchor) : null;
-  final leaves = _appendServices(target, code, [
-    ...?stack?.bodies,
+  for (final service in [
     if (unwinding != null) _unwinding(target, anchor, fragments),
     if (heap != null)
       ...heap._services(target, used, anchor, uses, grant: grant),
-  ], place);
+  ]) {
+    fragments.add(
+      _compileService(
+        target,
+        service,
+        code.imports,
+        _serviceSymbol,
+        isolated: isolated,
+        hostLinked: hostLinked,
+      ),
+    );
+  }
   if (unwinding != null) fragments.add(_throwEntry(target));
   final wrapper = _startup(target, entry, fragments);
   late final frames = FrameTable(
@@ -184,15 +178,12 @@ assembleProgram(
   );
   final text = TextSection.assemble(
     fragments,
-    prefix: prefix,
     frames: heap == null ? null : (anchor: anchor, add: frames.add),
     unwinding: unwinding?.output,
-    leaves: leaves,
     privateFunctions: privateFunctions,
   );
   fragments.clear();
   final constants = {
-    ...?stack?.data,
     if (used.contains(linuxOnlineFile)) linuxOnlineFile: linuxOnlinePath(),
     if (heap != null) ...heap._constants(text, frames),
     unwindEntries: ?unwinding?.finish(text.symbols, text.bytes.length),
@@ -244,53 +235,13 @@ Fragment _throwEntry(Target target) {
   };
 }
 
-/// Stack discovery and heap management also use the worker's syscall
-/// leaves. Only include a shared leaf once in the entire image.
-Set<String> _appendServices(
-  Target target,
-  CompiledCode code,
-  List<LirFunction> functions,
-  ({bool hosted, bool hostLinked, Map<String, int> isolated}) place,
-) {
-  final (:hosted, :hostLinked, :isolated) = place;
-  final local = hosted && target.kernel == .linux ? <String>{} : null;
-  final leaves = <String>{};
-  for (final fn in functions) {
-    if (hosted && _leaf(fn)) leaves.add(_serviceSymbol(fn.declaration));
-    code.fragments.add(
-      _compileService(
-        target,
-        fn,
-        code.imports,
-        _serviceSymbol,
-        isolated: isolated,
-        hostLinked: hostLinked,
-        local: local,
-      ),
-    );
-  }
-  if (local != null && local.isNotEmpty) {
-    final labels = {for (final fn in code.fragments) fn.symbol};
-    local.removeWhere((name) => labels.contains(_localService(name)));
-    code.fragments.addAll(_ownFunctions(target, local, isolated: true));
-  }
-  return leaves;
-}
-
-/// The runtime services that [code] and [prefix] name.
-Set<String> _requested(CompiledCode code, TextSection? prefix) {
-  final (:fragments, :imports) = code;
-  final used = _requests.intersection(imports);
-  for (final r in (prefix?.relocations ?? const <Relocation>[]).followedBy(
-    fragments.expand((f) => f.relocations),
-  )) {
-    if (_requests.contains(r.symbol)) used.add(r.symbol);
-  }
-  return used;
-}
-
-bool _leaf(LirFunction fn) =>
-    fn.blocks.every((b) => b.definitions.every((d) => d.$2 is! CallOp));
+/// The runtime services that [code] names.
+Set<String> _requested(CompiledCode code) => {
+  ..._requests.intersection(code.imports),
+  for (final fragment in code.fragments)
+    for (final r in fragment.relocations)
+      if (_requests.contains(r.symbol)) r.symbol,
+};
 
 bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
   final signatures = {

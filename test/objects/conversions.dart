@@ -1,6 +1,6 @@
 // Text is made of an object only where the program asks for it, in the order
 // of the [interpolation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9761-L9777) or
-// of the writes to a [StringBuffer](../../src/sdk/std/lib/core/string_buffer.dart).
+// of the writes to a [StringBuffer](../../std/lib/core/string_buffer.dart).
 
 final log = <String>[];
 
@@ -51,7 +51,7 @@ void buffers() {
   print('${buffer.length} ${buffer.isEmpty} $buffer');
 }
 
-/// What reads the [fields](../../src/sdk/std/lib/core/errors.dart#L241-L305) of
+/// What reads the [fields](../../std/lib/core/errors.dart#L241-L305) of
 /// an error or only catches it makes no text.
 void errors(List<int> list, int index) {
   show(() {
@@ -86,7 +86,7 @@ void errors(List<int> list, int index) {
           identical(e.message, message);
     }
   });
-  // [safeToString](../../src/sdk/std/lib/core/errors.dart#L75-L78) keeps an
+  // [safeToString](../../std/lib/core/errors.dart#L75-L78) keeps an
   // error from running the code of the value it refuses. The message is asked.
   show(() {
     final text = '$error';

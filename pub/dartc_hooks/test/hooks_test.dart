@@ -131,7 +131,7 @@ var _compiled = <String>[];
 
 /// Compiles a hook with the official `dart`, as dartc's command does with
 /// itself, and gives the files it read.
-Future<HookBuild> _compile(
+Future<Iterable<String>> _compile(
   String source,
   String packages,
   String output,
@@ -150,10 +150,7 @@ Future<HookBuild> _compile(
     throw ProcessException('dart', [], '${result.stderr}');
   }
   final depfile = File('$output.d').readAsStringSync();
-  return (
-    files: depfile.substring(depfile.indexOf(': ') + 2).trim().split(' '),
-    backend: 'vm',
-  );
+  return depfile.substring(depfile.indexOf(': ') + 2).trim().split(' ');
 }
 
 Future<HookAssets> _run({
@@ -187,8 +184,8 @@ void _reuse() {
     final first = await _run();
     expect(_compiled, ['bundles', 'reads']);
     expect(first.report, [
-      'build hook of bundles: ran, backend=vm',
-      'build hook of reads: ran, backend=vm',
+      'build hook of bundles: ran',
+      'build hook of reads: ran',
     ]);
     expect(
       {
@@ -204,8 +201,8 @@ void _reuse() {
     final second = await _run();
     expect(_compiled, isEmpty);
     expect(second.report, [
-      'build hook of bundles: reused its last output, backend=vm',
-      'build hook of reads: reused its last output, backend=vm',
+      'build hook of bundles: reused its last output',
+      'build hook of reads: reused its last output',
     ]);
 
     File('${work.path}/reads/config.txt').writeAsStringSync('2');
@@ -217,8 +214,8 @@ void _reuse() {
     );
     expect(_compiled, ['bundles']);
     expect(third.report, [
-      'build hook of bundles: ran, backend=vm',
-      'build hook of reads: ran, backend=vm',
+      'build hook of bundles: ran',
+      'build hook of reads: ran',
       'package:reads/getpid: --asset replaces the build hook of reads',
     ]);
     expect(third.supplies['package:reads/getpid']!.placement, 'system:libc');
@@ -238,7 +235,7 @@ void _reuse() {
       ('linux_x64', 'reused its last output'),
     ]) {
       final assets = await _run(target: target);
-      expect(assets.report, ['build hook of bundles: $report, backend=vm']);
+      expect(assets.report, ['build hook of bundles: $report']);
       expect(
         assets.supplies['package:bundles/b.dart']!.placement,
         'bundled:lib/$target.so',
@@ -252,7 +249,7 @@ void _reuse() {
 }
 
 void _compilers() {
-  // What builds a hook, and with which backend, is up to the compiler.
+  // What builds a hook is up to the compiler.
   test('a compiler that has changed compiles the hook again', () async {
     await _workspace({'fails': _fails});
     final script = File('${work.path}/compiler.dart')
@@ -268,7 +265,7 @@ Future<void> main(List<String> args) async {
       print('compiled');
       File(output).writeAsStringSync('#!/bin/sh\nexit 3\n');
       Process.runSync('chmod', ['+x', output]);
-      return (files: [source], backend: 'vm');
+      return [source];
     });
   } on AssetFailure catch (failure) {
     print(failure.message.split('\n').first);

@@ -1,7 +1,7 @@
 # Sockets of one process
 
 A server and its clients are in one program and use the loopback address, so no
-name is looked up. [A client](../../src/sdk/std/lib/io/socket.dart#L847-L857)
+name is looked up. [A client](../../std/lib/io/socket.dart#L847-L857)
 connects and both ends close in order (`connect`). One pair sends 16 bytes to and
 fro (`message`), or 64 KiB at a time in one direction until the server has all of
 them (`stream`).

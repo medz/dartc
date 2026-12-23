@@ -85,7 +85,7 @@ final class Program._(
         if (!seen.add(next)) continue;
         pending.add(next);
         if (next.firstFragment.source.fullName.startsWith(
-          StandardLibraries.own,
+          StandardLibraries.sources,
         )) {
           found.add(next);
         }
@@ -142,7 +142,7 @@ final class Sources(
         ),
         PackageMapUriResolver(files, {
           for (final package in known.packages) package.name: package.libFolder,
-          'dartc_libraries': files.getFolder(StandardLibraries.own),
+          'dartc_libraries': files.getFolder(StandardLibraries.sources),
         }),
         ResourceUriResolver(files),
       ]),

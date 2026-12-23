@@ -1,7 +1,7 @@
 <!-- Link the issue with Closes or Refs. Remove sections that do not apply. -->
 ## Change
 
-<!-- Name the caller, observable contract and reason for this design. Identify any last caller and the src/ code it retires. -->
+<!-- Name the caller, observable contract and reason for this design. Identify any code it replaces. -->
 
 ## Verification
 

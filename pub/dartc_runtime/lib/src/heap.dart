@@ -188,7 +188,6 @@ final class HeapPlan(
       _Collector(pages, anchor, features).build(),
       if (pages.commit case final commit?) _extend(features, commit, pages),
       ..._lifetimeServices(features),
-      if (entries.contains(hashAddress)) _identity(),
       if (entries.contains(countCollections)) _countCollections(),
       if (entries.contains(wordOfReference))
         _reinterpret(wordOfReference, const CallSignature(references: {0})),
@@ -197,14 +196,7 @@ final class HeapPlan(
       if (entries.contains(inArena)) _contains(this),
       if (entries.contains(disposeHeap)) _dispose(features.mapped),
       if (entries.contains(copyPayload)) _clonePayload(features),
-      for (final service in [
-        sizeOfInstance,
-        numberOfPointers,
-        pointerOffset,
-        deferredOffset,
-        selfContained,
-        hasAttachment,
-      ])
+      for (final service in [sizeOfInstance, numberOfPointers, pointerOffset])
         if (entries.contains(service)) _query(service, features),
     ];
   }

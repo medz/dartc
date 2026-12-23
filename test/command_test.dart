@@ -2,8 +2,6 @@ library;
 
 import 'dart:io';
 
-import 'package:dartc_command/dartc_command.dart' as pub;
-import 'package:dartc_driver/dartc_driver.dart' show StandardLibraries;
 import 'package:test/test.dart';
 
 import 'support/compile.dart';
@@ -46,30 +44,15 @@ void main() {
     expect(result.errors, isNotEmpty);
   });
 
-  test('default and strict builds both use SSA on this host', () async {
+  test('an unused supply changes nothing', () async {
     final main = source("void main() { print('hello'); }");
     final program = '${work.path}/program';
-    final label = target.label.replaceAll('_', '-');
-    for (final strict in [false, true]) {
-      final path = strict ? '$program-strict' : program;
-      final built = await command([
-        main,
-        if (strict) '--only-ssa',
-        '--report-backend',
-        '-o',
-        path,
-      ]);
-      expect(built, (
-        code: 0,
-        output: 'backend=ssa target=$label\n',
-        errors: '',
-      ));
-      await expectRuns(path, output: 'hello\n');
-    }
-    expect(
-      File('$program-strict').readAsBytesSync(),
-      File(program).readAsBytesSync(),
-    );
+    expect(await command([main, '-o', program]), (
+      code: 0,
+      output: '',
+      errors: '',
+    ));
+    await expectRuns(program, output: 'hello\n');
 
     // An unused supply neither reads the missing file nor adds a lookup.
     final unused = await command([
@@ -91,41 +74,6 @@ void main() {
     );
     expect(Directory('${work.path}/lib').existsSync(), isFalse);
   }, tags: 'native');
-
-  test('the command of pub/ writes what a strict build writes', () async {
-    final libraries = StandardLibraries.read(Directory.current.uri);
-    for (final (fixture, kind) in [
-      ('assets/bindings', 'exe'),
-      ('library/numbers', 'object'),
-      ('library/numbers', 'static'),
-      ('library/bindings', 'shared'),
-    ]) {
-      final output = '${work.path}/$kind';
-      final arguments = [
-        File('test/$fixture.dart').absolute.path,
-        '--kind=$kind',
-        if (kind == 'exe') '--no-hooks' else '--header=$output.h',
-        '-o',
-        output,
-      ];
-      List<List<int>> written() => [
-        File(output).readAsBytesSync(),
-        if (kind != 'exe') File('$output.h').readAsBytesSync(),
-      ];
-      final strict = await command([...arguments, '--only-ssa']);
-      expect(strict, (code: 0, output: '', errors: ''));
-      final expected = written();
-      final errors = StringBuffer();
-      final code = await pub.runCommand(
-        arguments,
-        libraries,
-        output: StringBuffer(),
-        errors: errors,
-      );
-      expect((code, '$errors'), (0, ''));
-      expect(written(), expected, reason: '$fixture as $kind');
-    }
-  });
 
   test('a catch keeps the error that it binds', () async {
     final main = source('''
@@ -166,7 +114,7 @@ void main() {
 }
 ''');
     final program = '${work.path}/stack';
-    final built = await command([main, '--only-ssa', '-o', program]);
+    final built = await command([main, '-o', program]);
     expect((built.code, built.errors), (0, ''));
     if (Platform.isLinux) {
       final imports = await Process.run('nm', [
@@ -226,36 +174,27 @@ int odds(List<String> args) {
 void main(List<String> args) => print(odds(args));
 ''');
     final path = '${work.path}/odds';
-    for (final strict in [false, true]) {
-      final result = await command([
-        main,
-        if (strict) '--only-ssa',
-        '--report-backend',
-        '-o',
-        path,
-      ]);
-      expect(result.code, 0, reason: result.errors);
-      expect(result.output, startsWith('backend=ssa '));
-      for (final (args, answer) in [
-        (<String>[], -1),
-        (['0', '1'], -1),
-        (['0x'], -2),
-        (['a'], -2),
-        (['0x`'], -2),
-        (['-0X10000000000000000'], -2),
-        (['9223372036854775808'], -2),
-        (['-9223372036854775808'], 0),
-        (['0xffffffffffffffff'], 0),
-        (['+9'], 16),
-        (['0xA'], 25),
-      ]) {
-        final run = await runTestProgram(path, arguments: args);
-        expect(run, (
-          exitCode: 0,
-          stdout: '$answer\n',
-          stderr: '',
-        ), reason: '$args');
-      }
+    final result = await command([main, '-o', path]);
+    expect(result.code, 0, reason: result.errors);
+    for (final (args, answer) in [
+      (<String>[], -1),
+      (['0', '1'], -1),
+      (['0x'], -2),
+      (['a'], -2),
+      (['0x`'], -2),
+      (['-0X10000000000000000'], -2),
+      (['9223372036854775808'], -2),
+      (['-9223372036854775808'], 0),
+      (['0xffffffffffffffff'], 0),
+      (['+9'], 16),
+      (['0xA'], 25),
+    ]) {
+      final run = await runTestProgram(path, arguments: args);
+      expect(run, (
+        exitCode: 0,
+        stdout: '$answer\n',
+        stderr: '',
+      ), reason: '$args');
     }
   }, tags: 'native');
 
@@ -289,12 +228,10 @@ void main(List<String> args) => stderr
     }, tags: 'native');
   }
 
-  test(
-    'the default build ends at ever larger types and creates its directory',
-    () async {
-      final program = '${work.path}/missing/program';
-      final built = await command([
-        source(r'''
+  test('a build ends at ever larger types and creates its directory', () async {
+    final program = '${work.path}/missing/program';
+    final built = await command([
+      source(r'''
 int depth<T>(int n) => n == 0 ? 0 : 1 + depth<List<T>>(n - 1);
 
 final kept = List.generate(3, (i) => 'kept $i');
@@ -308,18 +245,12 @@ void main() {
   print(depth<int>(5));
 }
 '''),
-        '--report-backend',
-        '-o',
-        program,
-      ]);
-      expect(built.code, 0, reason: built.errors);
-      expect(built.output, startsWith('backend=ssa '));
-      await expectRuns(
-        program,
-        output: '24000003 [kept 0, kept 1, kept 2]\n5\n',
-      );
-    },
-  );
+      '-o',
+      program,
+    ]);
+    expect(built.code, 0, reason: built.errors);
+    await expectRuns(program, output: '24000003 [kept 0, kept 1, kept 2]\n5\n');
+  });
 
   for (final (arguments, told) in [
     (['--asset', 'x'], 'Expected --asset <id>=<supply>: x'),
@@ -354,7 +285,7 @@ void main() {
   ]) {
     test('$name is reported at its position, and nothing written', () async {
       final program = '${work.path}/program';
-      final result = await command([source(text), '--only-ssa', '-o', program]);
+      final result = await command([source(text), '-o', program]);
       expect(result.code, 1);
       expect(result.errors, contains(told));
       expect(File(program).existsSync(), isFalse);

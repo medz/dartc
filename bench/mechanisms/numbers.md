@@ -1,8 +1,8 @@
 # Numbers of either type
 
 Two lists of `num` hold the numbers 0 to 999, some as `int` and some as
-`double`. [Numbers are equal by their value](../../src/sdk/std/lib/core/num.dart#L18-L47),
-and [equal ones have equal hashes](../../src/sdk/std/lib/core/num.dart#L49-L56).
+`double`. [Numbers are equal by their value](../../std/lib/core/num.dart#L18-L47),
+and [equal ones have equal hashes](../../std/lib/core/num.dart#L49-L56).
 The second list has half more for each odd multiple of five, which leaves 900
 equal pairs in each round (`equal`). A map with the numbers of the first list
 as its keys has as many of the second (`keys`).

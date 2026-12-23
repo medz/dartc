@@ -1,7 +1,7 @@
 # Seeded random numbers
 
 [A seed gives the same numbers each
-time](../../src/sdk/std/lib/math/random.dart#L7-L31), and which ones they are
+time](../../std/lib/math/random.dart#L7-L31), and which ones they are
 is free. The programs draw numbers below 1,000 from one generator (`draw`) or
 the first number of as many (`create`), and tell whether each was in range and
 their mean within one of 499.5. Its standard error is 0.09 for ten million

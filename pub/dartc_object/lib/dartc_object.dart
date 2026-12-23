@@ -297,14 +297,12 @@ final class TextSection.take(
     TextSection? prefix,
     FrameOutput? frames,
     UnwindOutput? unwinding,
-    Set<String> leaves = const {},
     Set<String> privateFunctions = const {},
   }) {
     final text = BytesBuilder(copy: false);
     if (prefix != null) text.add(prefix.bytes);
     final definitions = {...?prefix?.symbols};
     final refs = [...?prefix?.relocations];
-    final skip = leaves.isEmpty ? const <int>{} : _leafReturns(refs, leaves);
     final maps = <Safepoint>[], entries = [...?prefix?.frames];
     late final origin = definitions[frames!.anchor]!;
     void record(int pc, Safepoint p) {
@@ -316,7 +314,7 @@ final class TextSection.take(
     }
 
     for (final p in prefix?.safepoints ?? const <Safepoint>[]) {
-      if (!skip.contains(p.offset)) record(p.offset, p);
+      record(p.offset, p);
     }
     final bodies = privateFunctions.isEmpty || fragments is List<Fragment>
         ? fragments
@@ -369,14 +367,6 @@ final class TextSection.take(
     return .take(bytes, definitions, refs, maps, alignment, entries);
   }
 }
-
-/// The A64 call and the x64 displacement both end four bytes after the
-/// relocation. A direct leaf cannot collect above the caller.
-Set<int> _leafReturns(List<Relocation> refs, Set<String> leaves) => {
-  for (final r in refs)
-    if (r.kind.isCall && r.addend == 0 && leaves.contains(r.symbol))
-      r.offset + 4,
-};
 
 /// The functions of an image that cannot share an equal body: those with
 /// other users than direct calls, and those that run on into another.

@@ -1,8 +1,6 @@
 import 'dart:collection';
 import 'dart:typed_data';
 
-import 'package:analyzer/dart/analysis/results.dart' show ResolvedLibraryResult;
-import 'package:analyzer/dart/analysis/session.dart' show AnalysisSession;
 import 'package:analyzer/dart/ast/ast.dart'
     hide Declaration, NullLiteral, StringLiteral, FunctionReference;
 import 'package:analyzer/dart/ast/ast.dart'
@@ -121,7 +119,7 @@ final class LibraryMir(
   /// What the program is compiled for.
   required final ({bool isDarwin, bool isMobile, bool isWindows, bool isArm64})
   machine,
-  final StandardSources? standard,
+  required final StandardSources standard,
   final TopLevelFunctionElement? entry,
   final ForeignTypes? foreign,
   final Map<Declaration, int>? signatures,

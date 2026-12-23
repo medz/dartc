@@ -70,7 +70,7 @@ Future<void> _writeExecutable(
 
 /// Builds a build hook for this machine, where it runs, and gives the files
 /// it read.
-Future<({Iterable<String> files, String backend})> _compileHook(
+Future<Iterable<String>> _compileHook(
   String source,
   String packages,
   String executable,
@@ -91,7 +91,7 @@ Future<({Iterable<String> files, String backend})> _compileHook(
     sources: sources,
   );
   await writeExecutable(image.stream, executable);
-  return (files: sources, backend: 'ssa');
+  return sources;
 }
 
 Future<void> _writeLibrary(

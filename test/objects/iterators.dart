@@ -63,9 +63,9 @@ List<int> captured(Iterable<int> values) {
   return [for (final f in read) f() + f()];
 }
 
-/// A list tells that [its length changed](../../src/sdk/std/lib/core/list.dart#L107-L113)
+/// A list tells that [its length changed](../../std/lib/core/list.dart#L107-L113)
 /// but not that a value did. Sets and maps
-/// [typically](../../src/sdk/std/lib/core/iterable.dart#L54-L58) tell too, and
+/// [typically](../../std/lib/core/iterable.dart#L54-L58) tell too, and
 /// those of dartc do.
 String changed(Iterable<int> values, void Function(int) change) {
   final seen = <int>[];

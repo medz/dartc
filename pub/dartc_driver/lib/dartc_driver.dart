@@ -41,36 +41,17 @@ import 'package:dartc_x86_64/dartc_x86_64.dart' as x64;
 import 'src/console.dart';
 import 'src/output.dart';
 
-export 'package:dartc_aarch64/assembler.dart'
-    show Arm64Assembler, Condition, Neon;
-export 'package:dartc_isa/dartc_isa.dart' show Access, Assembler, CodeLabel;
-export 'package:dartc_x86_64/dartc_x86_64.dart'
-    show Alu, Memory, Shift, Sse, X64Assembler, X64Condition;
 export 'package:dartc_assets/dartc_assets.dart'
     show AssetDemands, AssetFailure, CodeSupply, parseAssets;
 export 'package:dartc_hooks/dartc_hooks.dart' show runBuildHooks;
-export 'package:dartc_ffi/dartc_ffi.dart';
-export 'package:dartc_frontend/dartc_frontend.dart' show LibraryResolver;
-export 'package:dartc_ir/verify.dart' show SsaVerificationError;
-export 'package:dartc_object/dartc_object.dart' show DataFragment, NativeObject;
-export 'package:dartc_sources/dartc_sources.dart'
-    show Program, Sources, StandardLibraries;
 
 export 'src/output.dart'
-    show
-        CommandImage,
-        linkNativeExecutable,
-        recursiveMutexFor,
-        writeLinkedNames,
-        writeNativeLibrary;
-
-export 'src/runtime_sources.dart' show readRuntimePatches;
+    show CommandImage, writeLinkedNames, writeNativeLibrary;
 
 part 'src/binding_flow.dart';
 part 'src/asset_index.dart';
 part 'src/asset_loader.dart';
 part 'src/own_services.dart';
-part 'src/linux_stack.dart';
 part 'src/bindings.dart';
 part 'src/command.dart';
 part 'src/heap.dart';
@@ -104,7 +85,7 @@ const _maxInlined = 2048;
 typedef CompiledCode = ({List<Fragment> fragments, Set<String> imports});
 
 /// Selects what a command or the C entries of a library reach in a single set
-/// of resolved libraries. The output holds nothing from another compiler.
+/// of resolved libraries.
 ///
 /// If [collectsAlways], the collector runs before every allocation.
 final class ObjectPlan(
@@ -113,8 +94,7 @@ final class ObjectPlan(
   bool simplifies = true,
   ({int resident, int? maximum}) parallel = (resident: 0, maximum: 0),
   TopLevelFunctionElement? entry,
-  StandardSources? standard,
-  bool? verifiesSsa,
+  required StandardSources standard,
   bool checksAssertions = false,
   final bool collectsAlways = false,
 }) {
@@ -127,12 +107,7 @@ final class ObjectPlan(
   late final _ForeignTypes _foreign;
 
   this {
-    _code = _Codegen(
-      target,
-      parallel,
-      simplifies: simplifies,
-      verifiesSsa: verifiesSsa,
-    );
+    _code = _Codegen(target, parallel, simplifies: simplifies);
     _foreign = _ForeignTypes(target, _code._assets);
     _mir = LibraryMir(
       units,
@@ -393,7 +368,7 @@ final class ObjectPlan(
   /// The library owns one heap, and its export lock orders every entry.
   Future<NativeObject> library(
     List<CExport<Object?>> entries, {
-    SsaObjectContract? contract,
+    SsaCodeContract? contract,
   }) async {
     await _accept(_mir.library({for (final e in entries) e.element}));
     if (entries.isEmpty) throw SsaRefusal('a library without C entries');
@@ -481,11 +456,8 @@ final class SsaCodeContract({
       final symbol = symbols[body] ?? aliases[body];
       if (emitted.contains(symbol)) continue;
       throw StateError(
-        'The new backend did not emit ${body.name} in ${body.library}.',
+        'The code has no body for ${body.name} in ${body.library}.',
       );
     }
   }
 }
-
-/// What a fixture requires of an object or a library.
-typedef SsaObjectContract = SsaCodeContract;

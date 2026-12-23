@@ -1,6 +1,6 @@
 # Loops over iterables
 
-One function adds up what [an iterator](../../src/sdk/std/lib/core/iterator.dart#L35-L60)
+One function adds up what [an iterator](../../std/lib/core/iterator.dart#L35-L60)
 gives, for a growable list (`list`) and for a class of the program (`custom`),
 and stops at a limit (`early`). [A loop asks for one value after the
 other](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L18547-L18565).

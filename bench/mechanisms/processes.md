@@ -1,6 +1,6 @@
 # Child processes
 
-[`Process.run`](../../src/sdk/std/lib/io/process.dart#L382-L439) starts `/bin/echo`
+[`Process.run`](../../std/lib/io/process.dart#L382-L439) starts `/bin/echo`
 and collects its output (`output`), or a shell that writes to both streams and
 exits with three (`both`). One child runs at a time.
 

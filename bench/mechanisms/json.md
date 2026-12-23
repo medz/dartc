@@ -1,9 +1,9 @@
 # JSON values
 
 A document has 100 records with a number, a name, two tags, a price and a truth
-value. The programs [decode](../../src/sdk/std/lib/convert/json.dart#L120-L157) it
+value. The programs [decode](../../std/lib/convert/json.dart#L120-L157) it
 (`decode`), decode it with [a function that sees each
-value](../../src/sdk/std/lib/convert/json.dart#L120-L157) and counts it
+value](../../std/lib/convert/json.dart#L120-L157) and counts it
 (`reviver`), and encode the values again (`encode`). UTF-8 is [measured
 alone](utf8.md).
 

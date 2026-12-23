@@ -203,19 +203,11 @@ final class _Measurements(
       if (parallel) policy,
       mode,
     ].join('-');
-    final app = path(id), ordinary = path('ordinary');
-    final options = [
-      '--only-ssa',
-      '--report-backend',
-      if (parallel) '--parallel=$policy',
-    ];
-    final report = _run(current, [source.path, ...options, '-o', app]);
-    _run(current, [source.path, ...options.skip(1), '-o', ordinary]);
-    final hash = sha256.convert(File(app).readAsBytesSync()).toString();
-    if (hash != '${sha256.convert(File(ordinary).readAsBytesSync())}') {
-      throw StateError('The ordinary and strict builds differ for $id.');
-    }
-    print('\n$id ${report.trim()}');
+    final app = path(id);
+    final options = [if (parallel) '--parallel=$policy'];
+    _run(current, [source.path, ...options, '-o', app]);
+    final hash = sha256.convert(File(app).readAsBytesSync());
+    print('\n$id');
     final format = _run('file', ['-b', app]).trim();
     final machine = switch (target) {
       'linux-x64' => 'x86-64',
@@ -225,7 +217,6 @@ final class _Measurements(
     };
     if (!format.startsWith(Platform.isMacOS ? 'Mach-O 64-bit' : 'ELF 64-bit') ||
         !format.contains(machine) ||
-        report != 'backend=ssa target=$target\n' ||
         _run(app, input.args) != input.answer) {
       throw StateError('$id did not run the requested program.');
     }
@@ -330,11 +321,10 @@ final class _Measurements(
             .replaceFirst('n + 1, 53', 'n + ${m - n}, 53');
         source.writeAsStringSync(program);
         final label = '$n-$m', serial = path('serial');
-        const options = ['--only-ssa', '--report-backend'];
         _compile(current, (
           id: label,
           source: source,
-          options: options,
+          options: const [],
         ), serial);
         final omitted = sha256.convert(File(serial).readAsBytesSync());
         for (final policy in ['0', 'auto', '1,none']) {
@@ -342,9 +332,9 @@ final class _Measurements(
           final build = (
             id: id,
             source: source,
-            options: [...options, '--parallel=$policy'],
+            options: ['--parallel=$policy'],
           );
-          if (_compile(current, build, path(id)) == null) {
+          if (!_compile(current, build, path(id))) {
             throw StateError('Lost support for $label $policy');
           }
           _observe(id, [], answer, policy, n);
@@ -379,33 +369,30 @@ final class _Measurements(
     try {
       for (final p in benchmarkPrograms(bench, copies)) {
         final answer = benchAnswer(p.name, p.args);
-        for (final strict in [false, true]) {
-          final id = "${p.name}-${strict ? 'strict' : 'default'}";
-          final options = [if (strict) '--only-ssa', '--report-backend'];
-          final build = (id: id, source: p.entry, options: options);
-          final app = path(id);
-          final report = _compile(current, build, app);
-          if (report == null) {
-            if (_compile(previous, build, path('old')) != null) {
-              throw StateError('Lost support for $id');
-            }
-            continue;
+        final id = p.name;
+        final build = (id: id, source: p.entry, options: const <String>[]);
+        final app = path(id);
+        if (!_compile(current, build, app)) {
+          if (_compile(previous, build, path('old'))) {
+            throw StateError('Lost support for $id');
           }
-          final file = File(app);
-          print(
-            '$id ${file.lengthSync()} B, text ${textBytes(app)} B, '
-            '${sha256.convert(file.readAsBytesSync())}',
-          );
-          if (!answer.accepts(_run(app, p.args))) throw StateError(id);
-          _comparePrevious(build, p.args, answer, 1);
+          continue;
         }
+        final file = File(app);
+        print(
+          '$id ${file.lengthSync()} B, text ${textBytes(app)} B, '
+          '${sha256.convert(file.readAsBytesSync())}',
+        );
+        if (!answer.accepts(_run(app, p.args))) throw StateError(id);
+        _comparePrevious(build, p.args, answer, 1);
       }
     } finally {
       copies.deleteSync(recursive: true);
     }
   }
 
-  String? _compile(String compiler, _Build build, String out) {
+  /// Whether [compiler] supports the program that it is to build at [out].
+  bool _compile(String compiler, _Build build, String out) {
     final (:id, :options, :source) = build;
     final result = Process.runSync(compiler, [
       source.path,
@@ -415,20 +402,13 @@ final class _Measurements(
     ]);
     if (result.exitCode != 0) {
       final diagnostic = result.stderr.toString();
-      if (!options.contains('--only-ssa') ||
-          !diagnostic.contains('Not supported yet:')) {
+      if (!diagnostic.contains('Not supported yet:')) {
         throw StateError(diagnostic);
       }
       print('$id $compiler refused $diagnostic');
-      return null;
+      return false;
     }
-    final report = result.stdout.toString().split('\n').first;
-    print('$id $compiler $report');
-    if (!report.endsWith(' target=$target') ||
-        options.contains('--only-ssa') && !report.startsWith('backend=ssa ')) {
-      throw StateError(report);
-    }
-    return report;
+    return true;
   }
 
   void _comparePrevious(
@@ -439,7 +419,7 @@ final class _Measurements(
   ) {
     final id = build.id, app = path(id);
     final old = path('old');
-    if (_compile(previous, build, old) == null) return;
+    if (!_compile(previous, build, old)) return;
     print('Before ${sha256.convert(File(old).readAsBytesSync())}');
     compareExecutables(
       id,

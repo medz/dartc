@@ -9,8 +9,10 @@ environment:
 dependencies:
   dartc:
     path: ../pub/dartc
-  dartc_compiler:
-    path: ../src
+  dartc_command:
+    path: ../pub/dartc_command
+  dartc_sources:
+    path: ../pub/dartc_sources
 
 dev_dependencies:
   test: ^1.33.0

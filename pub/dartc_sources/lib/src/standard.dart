@@ -3,38 +3,18 @@ import 'dart:io';
 /// The `dart:` libraries that programs can use.
 final class StandardLibraries(
   /// Dart files by their paths below `lib/`, and the language's `version`.
-  /// Those of `pub/dartc_libraries` are below `own/`, and those of the
-  /// pinned `std` below `std/`.
   final Map<String, String> files,
 ) {
-  /// Reads our own libraries in the repository [checkout]. A library that
-  /// has none yet gives its declarations only, from the pinned `std`.
+  /// Reads the libraries in the repository [checkout].
   static StandardLibraries read(Uri checkout) {
-    final files = <String, String>{};
-    void add(String under, Uri from, FileSystemEntity entry) {
-      final found = switch (entry) {
-        Directory() => entry.listSync(recursive: true).whereType<File>(),
-        _ => [entry as File],
-      };
-      for (final file in found) {
-        if (!file.path.endsWith('.dart')) continue;
-        final path = file.uri.path.substring(from.path.length);
-        files['$under/$path'] = file.readAsStringSync();
-      }
-    }
-
-    final std = checkout.resolve('src/sdk/std/');
-    files[_version] = File.fromUri(std.resolve(_version)).readAsStringSync();
-    final written = checkout.resolve('pub/dartc_libraries/lib/');
-    for (final entry in Directory.fromUri(written).listSync()) {
-      add('own', written, entry);
-    }
-    final declared = std.resolve('lib/');
-    for (final name in [...public, ..._internal]) {
-      if (files.containsKey('own/$name/${_mainOf(name)}.dart')) continue;
-      add('std', declared, Directory.fromUri(declared.resolve('$name/')));
-    }
-    return StandardLibraries(files);
+    final lib = Directory.fromUri(checkout.resolve('pub/dartc_libraries/lib/'));
+    return StandardLibraries({
+      _version: File.fromUri(checkout.resolve('std/$_version'))
+          .readAsStringSync(),
+      for (final file in lib.listSync(recursive: true).whereType<File>())
+        if (file.path.endsWith('.dart'))
+          file.uri.path.substring(lib.uri.path.length): file.readAsStringSync(),
+    });
   }
 
   /// What a program can import.
@@ -51,17 +31,14 @@ final class StandardLibraries(
     'typed_data',
   ];
 
-  /// What the declarations in `std` refer to.
-  static const _internal = ['internal', '_http'];
-
   static const _version = 'version';
 
   /// Where the analyzer finds the libraries, which no real file is below.
   static final place = pathOf('');
 
-  /// Where it finds those that `pub/` compiles, which are also what
+  /// Where it finds their files, which is also what
   /// `package:dartc_libraries/` means inside them.
-  static final own = pathOf('lib/own');
+  static final sources = pathOf('lib');
 
   /// The absolute path of this system for [path] below [place]. An absolute
   /// one of Windows has a drive.
@@ -83,22 +60,27 @@ final class StandardLibraries(
   void install(void Function(String path, String text) add) {
     final mains = <String, String>{};
     files.forEach((path, text) {
-      if (path == _version) return add(pathOf(path), text);
+      if (path == _version) return;
       add(pathOf('lib/$path'), text);
-      if (path.split('/') case [_, final directory, final file]
-          when file == '${_mainOf(directory)}.dart') {
-        final name = switch (directory) {
-          'internal' => '_internal',
-          _ when path.startsWith('own/') && !public.contains(directory) =>
-            'dartc.$directory',
-          _ => directory,
-        };
-        mains[name] = path;
+      if (path.split('/') case [final name, final file]
+          when file == '$name.dart') {
+        mains[public.contains(name) ? name : 'dartc.$name'] = path;
       }
     });
-    add(pathOf('lib/_internal/allowed_experiments.json'), _experiments);
+    describe(mains, files[_version]!, (path, text) => add(pathOf(path), text));
+  }
+
+  /// Gives what the analyzer reads about libraries of the language [version],
+  /// whose main files below `lib/` are [mains], with its path to [add].
+  static void describe(
+    Map<String, String> mains,
+    String version,
+    void Function(String path, String text) add,
+  ) {
+    add(_version, version);
+    add('lib/_internal/allowed_experiments.json', _experiments);
     add(
-      pathOf('lib/_internal/sdk_library_metadata/lib/libraries.dart'),
+      'lib/_internal/sdk_library_metadata/lib/libraries.dart',
       [
         'const Map<String, LibraryInfo> libraries = const {',
         for (final MapEntry(key: name, value: main) in mains.entries)
@@ -107,10 +89,6 @@ final class StandardLibraries(
       ].join('\n'),
     );
   }
-
-  /// The main file of `dart:_http` is `_http/http.dart`.
-  static String _mainOf(String directory) =>
-      directory.startsWith('_') ? directory.substring(1) : directory;
 
   static const _experiments =
       '{"version": 1, "experimentSets": {"none": []}, '

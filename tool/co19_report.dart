@@ -1,9 +1,8 @@
-/// Totals from the JSON reports of a co19 preset, per compiler that built the
-/// run-time tests, and how many of them `pub/` refused for each reason.
+/// Totals from the JSON reports of co19, and how many of its run-time tests
+/// are not supported yet for each reason.
 ///
 /// With `--check` the reports must cover each entry of the pinned suite once,
-/// and code built by `pub/` must have passed a run-time test. An individual
-/// shard may contain only static errors and programs that SSA cannot build yet.
+/// and a run-time test must have passed.
 library;
 
 import 'dart:convert';
@@ -24,8 +23,8 @@ void main(List<String> reports) {
   if (check) _requireComplete(tests);
   final results = _summary(tests);
   _printRefusals(tests);
-  if (check && !results['runtime, ssa']!.containsKey('pass')) {
-    stderr.writeln('No co19 run-time test passed with code built by pub/.');
+  if (check && !results['runtime']!.containsKey('pass')) {
+    stderr.writeln('No co19 run-time test passed.');
     exitCode = 1;
   }
 }
@@ -50,8 +49,7 @@ void _requireComplete(List<_Test> tests) {
 Map<String, Map<String, int>> _summary(List<_Test> tests) {
   final results = {
     for (final kind in [
-      'runtime, ssa',
-      'runtime, legacy',
+      'runtime',
       'runtime, not built',
       'static',
       'out of scope',
@@ -60,7 +58,7 @@ Map<String, Map<String, int>> _summary(List<_Test> tests) {
   };
   for (final (name: _, :result, :facts) in tests) {
     final kind = switch (facts['kind']) {
-      'runtime' => 'runtime, ${facts['backend'] ?? 'not built'}',
+      'runtime' when facts['built'] == null => 'runtime, not built',
       final kind => kind ?? 'out of scope',
     };
     results[kind]!.update(result, (n) => n + 1, ifAbsent: () => 1);
@@ -85,7 +83,7 @@ void _printRefusals(List<_Test> tests) {
     }
   }
   if (counts.isEmpty) return;
-  print('\n| refused by pub/ | tests |');
+  print('\n| not supported yet | tests |');
   print('| --- | ---: |');
   final reasons = counts.entries.toList()..sort((a, b) => b.value - a.value);
   for (final MapEntry(key: reason, value: count) in reasons) {
