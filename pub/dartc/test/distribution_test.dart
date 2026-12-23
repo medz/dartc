@@ -44,7 +44,7 @@ void main() {
     expect(cli.exitCode, 0, reason: cli.stderr.toString());
     expect(executable.readAsBytesSync(), program);
     final run = await Process.run(executable.path, const []);
-    expect((run.exitCode, run.stdout), (0, 'green\n'));
+    expect((run.exitCode, run.stdout), (0, 'green${Platform.lineTerminator}'));
 
     source.writeAsStringSync('void main() => missing();');
     await expectLater(
