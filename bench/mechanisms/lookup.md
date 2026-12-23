@@ -16,7 +16,7 @@ stays the same between two rounds, or it would add up the values once.
 
 ## Native measurements
 
-At [4bef3b88c](https://github.com/medz/dartc/commit/4bef3b88c) on an Apple M3 Max,
+At [ff448e6e7](https://github.com/medz/dartc/commit/ff448e6e7) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -24,25 +24,25 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `miss 100000000` | 726 M | 254 M | 2.86 | 201 ms | 101 ms | 1.99 |
-| `collide 20000000` | 443 M | 212 M | 2.08 | 122 ms | 55.2 ms | 2.21 |
-| `grow 20000` | 311 M | 136 M | 2.29 | 85.6 ms | 37.4 ms | 2.29 |
-| `iterate 200000` | 260 M | 136 M | 1.91 | 71.2 ms | 50.2 ms | 1.42 |
+| `miss 100000000` | 561 M | 252 M | 2.23 | 161 ms | 101 ms | 1.60 |
+| `collide 20000000` | 382 M | 211 M | 1.81 | 111 ms | 56.4 ms | 1.98 |
+| `grow 20000` | 294 M | 134 M | 2.19 | 82.3 ms | 37.4 ms | 2.20 |
+| `iterate 200000` | 261 M | 136 M | 1.92 | 71.0 ms | 50.6 ms | 1.40 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 2.3 / 1.6 MB.
+useful times, so none are here. The peak of memory on macOS is 1.6 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 22,804 / 4,016 | 24,160 / 4,020 | 26,160 / 3,893 |
-| File | 66,057 / 34,248 | 37,520 / 71,296 | 38,680 / 16,560 |
+| Code | 22,480 / 4,016 | 23,840 / 4,020 | 25,552 / 3,893 |
+| File | 66,057 / 34,248 | 37,008 / 71,296 | 37,944 / 16,560 |
 
 Both compilers of C add up `iterate` with vectors, as its array has no gaps. The
 map of dartc asks at each step whether the map changed. `miss` calls a search
-that all lookups share, which reads the fields of the map each time. An absent
-key also gets the mark that a new entry needs, so that `grow` hashes it once. The
-search before that took 623 M or 724 M cycles, by where its code lay in the file.
+that all lookups share. It reads one cell first, and the fields that only a used
+cell needs after that. Reading all of them first took 726 M cycles. An absent key
+comes back with its hash, so that `grow` computes it once.
 
 ### Assembly
 

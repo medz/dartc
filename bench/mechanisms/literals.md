@@ -16,7 +16,7 @@ has room for the entries of the literal and compares the keys one by one.
 
 ## Native measurements
 
-At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+At [ff448e6e7](https://github.com/medz/dartc/commit/ff448e6e7) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -24,18 +24,18 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `fixed 20000000` | 287 M | 1040 M | 0.28 | 79.7 ms | 136 ms | 0.58 |
-| `spread 20000000` | 1278 M | 1217 M | 1.05 | 358 ms | 152 ms | 2.36 |
-| `keys 20000000` | 2111 M | 1093 M | 1.93 | 587 ms | 146 ms | 4.01 |
+| `fixed 20000000` | 316 M | 1032 M | 0.31 | 86.5 ms | 135 ms | 0.64 |
+| `spread 20000000` | 1299 M | 1216 M | 1.07 | 369 ms | 150 ms | 2.46 |
+| `keys 20000000` | 2121 M | 1099 M | 1.93 | 529 ms | 148 ms | 3.58 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 22,220 / 1,964 | 23,568 / 1,500 | 25,040 / 1,405 |
-| File | 66,057 / 34,144 | 38,032 / 71,024 | 38,792 / 16,400 |
+| Code | 22,576 / 1,964 | 23,936 / 1,500 | 25,648 / 1,405 |
+| File | 66,057 / 34,144 | 38,288 / 71,024 | 39,336 / 16,400 |
 
 A fixed literal is one allocation. A spread asks an iterator of any class for
 its elements, and the C copies an array.

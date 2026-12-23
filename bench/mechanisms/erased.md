@@ -14,7 +14,7 @@ numbers reads for each element.
 
 ## Native measurements
 
-At [4bef3b88c](https://github.com/medz/dartc/commit/4bef3b88c) on an Apple M3 Max,
+At [ff448e6e7](https://github.com/medz/dartc/commit/ff448e6e7) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -22,8 +22,8 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `test 20000000` | 283 M | 219 M | 1.29 | 79.8 ms | 104 ms | 0.76 |
-| `cast 20000000` | 8146 M | 1730 M | 4.71 | 2278 ms | 331 ms | 6.89 |
+| `test 20000000` | 287 M | 221 M | 1.30 | 77.6 ms | 103 ms | 0.75 |
+| `cast 20000000` | 4011 M | 1734 M | 2.31 | 1113 ms | 330 ms | 3.37 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -31,13 +31,14 @@ useful times, so none are here. The peak of memory on macOS is 1.6 / 1.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 21,440 / 1,460 | 22,800 / 1,260 | 24,848 / 1,160 |
-| File | 66,057 / 33,984 | 36,496 / 70,904 | 38,072 / 16,288 |
+| Code | 21,356 / 1,460 | 22,704 / 1,260 | 24,688 / 1,160 |
+| File | 66,057 / 33,984 | 36,496 / 70,904 | 37,912 / 16,288 |
 
 The loop of `test` adds eight numbers at a time in the C, as assembly would. The
 list of `cast` can hold integers or doubles, and dartc asks for each element.
-The C asks once before the loop. A `num` is one word that a general register
-holds, so each sum of doubles also waits for two moves between the registers.
+The C asks once before the loop. A `num` is one word. The loop keeps the sum in a
+general and in a floating-point register, so that the next sum waits for no move
+between them. With one register `cast` took 8,167 M cycles.
 
 ### Assembly
 
