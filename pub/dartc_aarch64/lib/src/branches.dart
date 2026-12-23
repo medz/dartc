@@ -116,20 +116,61 @@ extension on FunctionEmitter {
   /// true.
   Condition _compare(Comparison comparison) {
     final Comparison(:left, :right) = comparison;
-    final kind = switch (comparison) {
-      SignedLessI64() => Condition.lt,
-      UnsignedLessI64() => Condition.lo,
-      EqualI64() => Condition.eq,
-      LessF64(:final orEqual) => orEqual ? Condition.ls : Condition.mi,
-    };
-    final compared = (kind, left, right);
+    final compared = comparison is JoinedTest
+        ? comparison
+        : (_kindOf(comparison), left, right);
     if (_flags[compared] case final holds?) return holds;
     final holds = switch (comparison) {
       EqualI64() => _compareEqual(left, right),
-      CompareI64() => _compareLess(left, right, kind),
-      LessF64() => _compareDoubles(left, right, kind),
+      CompareI64() => _compareLess(left, right, _kindOf(comparison)),
+      LessF64() => _compareDoubles(left, right, _kindOf(comparison)),
+      JoinedTest() => _compareJoined(comparison),
     };
     _flags = {compared: holds};
+    return holds;
+  }
+
+  Condition _kindOf(Comparison comparison) => switch (comparison) {
+    SignedLessI64() => .lt,
+    UnsignedLessI64() => .lo,
+    EqualI64() => .eq,
+    LessF64(:final orEqual) => orEqual ? .ls : .mi,
+    JoinedTest() => .ne,
+  };
+
+  /// Makes the right test, and then the left one if that leaves the answer
+  /// open. The flags otherwise become such as the answer has.
+  Condition _compareJoined(JoinedTest joined) {
+    final JoinedTest(:left, :right, :any, :negated) = joined;
+    final so = _condition(right);
+    final open = any ? so.inverse : so;
+    final test = _allocation.comparisons[left];
+    var kind = test == null ? Condition.ne : _kindOf(test);
+    final Comparison(left: a, right: b) = test ?? EqualI64(left, left);
+    final int Function(int flags) make;
+    if (test is LessF64) {
+      final n = _read(a, _doubleScratch), m = _read(b, d0 + 30);
+      make = (flags) => compareDoublesIf(open, n, m, flags);
+    } else if (test == null) {
+      final n = _read(left, _left);
+      make = (flags) => compareConstantIf(open, n, 0, flags);
+    } else if (_allocation.constants[b] case final bits?) {
+      final n = _read(a, _left);
+      make = (flags) => compareConstantIf(open, n, bits, flags);
+    } else if (_allocation.constants[a] case final bits?) {
+      final n = _read(b, _left);
+      kind = switch (kind) {
+        .lt => .gt,
+        .lo => .hi,
+        final equal => equal,
+      };
+      make = (flags) => compareConstantIf(open, n, bits, flags);
+    } else {
+      final n = _read(a, _left), m = _read(b, _right);
+      make = (flags) => compareRegistersIf(open, n, m, flags);
+    }
+    final holds = negated ? kind.inverse : kind;
+    _words.add(make((any ? holds : holds.inverse).flags));
     return holds;
   }
 

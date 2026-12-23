@@ -492,6 +492,7 @@ final class _Emitter(
   X64Condition _compare(Comparison op) => switch (op) {
     CompareI64() => _compareWords(op),
     LessF64() => _compareDoubles(op),
+    JoinedTest() => throw StateError('No comparison depends on another: $op'),
   };
 
   X64Condition _compareDoubles(LessF64 op) {

@@ -70,6 +70,29 @@ extension on RegisterAllocation {
     (crosses: false, floating: false) => registers.words,
   };
 
+  void _divide(List<(ValueId, WordOp)> defs, int i, int position) {
+    final bank = registers.division;
+    if (bank == null) return;
+    final (id, op) = defs[i];
+    if (op is MultiplyHighI64) {
+      _divides.add(position);
+      _hints[id] = bank.remainder;
+      return;
+    }
+    final divisor = constants[(op as DivideI64).right];
+    if (op is UnsignedDivideI64 &&
+        divisor != null &&
+        divisor > 0 &&
+        divisor & (divisor - 1) == 0) {
+      return;
+    }
+    _divides.add(position);
+    _hints[id] = bank.quotient;
+    if (remainder(defs, i) case final result?) {
+      _hints[result] = bank.remainder;
+    }
+  }
+
   /// The registers of a division that [value] outlives.
   List<int> _divided(ValueId value) {
     final start = _first[value.index], end = _last[value.index];

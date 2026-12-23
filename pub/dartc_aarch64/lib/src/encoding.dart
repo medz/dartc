@@ -96,6 +96,14 @@ enum Condition(final int bits) {
 
   /// The condition that holds where this one does not.
   Condition get inverse => values[index ^ 1];
+
+  /// Flags (NZCV) where this condition holds.
+  int get flags => switch (this) {
+    eq || le => 4,
+    hs || hi => 2,
+    mi || lt => 8,
+    ne || lo || pl || ls || ge || gt => 0,
+  };
 }
 
 int addRegisters(int d, int n, int m, [int shift = 0]) =>
@@ -227,6 +235,22 @@ int compareImmediate(int n, int value) =>
 /// `cmn`: compares [n] with the negation of an unsigned 12-bit [value].
 int compareNegated(int n, int value) =>
     0xb1000000 | value << 10 | n << 5 | zero;
+
+/// `ccmp` where [holds]: compares [n] with [m], and otherwise sets [flags].
+int compareRegistersIf(Condition holds, int n, int m, int flags) =>
+    0xfa400000 | m << 16 | holds.bits << 12 | n << 5 | flags;
+
+/// `ccmp` or `ccmn`: the same with a constant below 32 in magnitude.
+int compareConstantIf(Condition holds, int n, int value, int flags) =>
+    (value < 0 ? 0xba400800 : 0xfa400800) |
+    value.abs() << 16 |
+    holds.bits << 12 |
+    n << 5 |
+    flags;
+
+/// `fccmp` where [holds]: compares two doubles, and otherwise sets [flags].
+int compareDoublesIf(Condition holds, int n, int m, int flags) =>
+    0x1e600400 | (m - d0) << 16 | holds.bits << 12 | (n - d0) << 5 | flags;
 
 /// `lsl` by [shift] bits (UBFM Xd, Xn, #(-shift mod 64), #(63 - shift)).
 int shiftLeft(int d, int n, int shift) =>

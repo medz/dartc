@@ -80,7 +80,7 @@ extension on RegisterAllocation {
           outgoingBytes = operation.outgoing;
         }
         if (operation case ConstI64(:final bits)) constants[id] = bits;
-        if (operation case SelectI64(:final condition)) test(condition);
+        _testedBy(operation).forEach(test);
         if (floatingWords) {
           if (_floatingInputs(operation) case final values?) {
             passes[id] = values;
@@ -125,14 +125,22 @@ extension on RegisterAllocation {
     _repeatReads();
   }
 
-  /// Each test of a folded comparison reads its operands again.
+  /// Each test of a folded comparison reads its operands again. The tests
+  /// that a joined one reads come before it.
   void _repeatReads() {
-    comparisons.forEach((id, comparison) {
-      for (final v in comparison.inputs) {
+    for (final id in comparisons.keys.toList().reversed) {
+      for (final v in comparisons[id]!.inputs) {
         _uses[v] = uses(v) + uses(id) - 1;
       }
-    });
+    }
   }
+
+  /// What [op] only asks whether it is zero.
+  List<ValueId> _testedBy(WordOp op) => switch (op) {
+    SelectI64(:final condition) => [condition],
+    JoinedTest(:final inputs) => inputs,
+    _ => const [],
+  };
 
   /// The doubles that [op] chooses from or gives another sign.
   List<ValueId>? _floatingInputs(WordOp op) => switch (op) {
@@ -212,7 +220,7 @@ extension on RegisterAllocation {
       final tested = <ValueId, int>{};
       void test(ValueId id) => tested[id] = (tested[id] ?? 0) + 1;
       for (final (_, operation) in block.definitions) {
-        if (operation case SelectI64(:final condition)) test(condition);
+        _testedBy(operation).forEach(test);
       }
       if (block.end case Branch(:final condition)) test(condition);
       for (final (id, operation) in block.definitions) {

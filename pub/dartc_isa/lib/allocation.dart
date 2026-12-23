@@ -26,7 +26,8 @@ part 'src/storage.dart';
 /// used, and a comparison used only by the next selection or branch is made
 /// there, so neither has a place. With `frameRoots`, every live root at a
 /// collecting call stays in its own frame, even across a native stack. With
-/// [storesMakeFrames], a store can take the space of a frame.
+/// [storesMakeFrames], a store can take the space of a frame. Where
+/// [flagsStay], choices in a row on one condition test it once.
 base class RegisterAllocation(
   final LirFunction function,
   final RegisterFile _file, {
@@ -37,6 +38,7 @@ base class RegisterAllocation(
   bool floatingWords = false,
   bool frameRoots = false,
   final bool storesMakeFrames = false,
+  final bool flagsStay = false,
 }) {
   late final registers = switch (function.signature.changes) {
     final count? => _file.first(count),
@@ -317,29 +319,6 @@ base class RegisterAllocation(
     if (position > _last[i]) _last[i] = position;
   }
 
-  void _divide(List<(ValueId, WordOp)> defs, int i, int position) {
-    final bank = registers.division;
-    if (bank == null) return;
-    final (id, op) = defs[i];
-    if (op is MultiplyHighI64) {
-      _divides.add(position);
-      _hints[id] = bank.remainder;
-      return;
-    }
-    final divisor = constants[(op as DivideI64).right];
-    if (op is UnsignedDivideI64 &&
-        divisor != null &&
-        divisor > 0 &&
-        divisor & (divisor - 1) == 0) {
-      return;
-    }
-    _divides.add(position);
-    _hints[id] = bank.quotient;
-    if (remainder(defs, i) case final result?) {
-      _hints[result] = bank.remainder;
-    }
-  }
-
   /// Numbers each point of the function and finds where each value is live.
   void _live() {
     var position = 0;
@@ -348,6 +327,7 @@ base class RegisterAllocation(
       final number = block.id.index;
       _start[number] = position++;
       var returned = 0;
+      ValueId? tested;
       for (final parameter in block.parameters) {
         _origin[parameter.index] = number;
         if (uses(parameter) > 0) _extend(parameter, _start[number]);
@@ -372,7 +352,16 @@ base class RegisterAllocation(
           if (operation is DivideI64 || operation is MultiplyHighI64) {
             _divide(block.definitions, i, position);
           }
-          for (final value in operation.inputs.expand(_read)) {
+          final inputs = switch (operation) {
+            SelectI64(:final condition, :final ifTrue, :final ifFalse)
+                when condition == tested =>
+              [ifTrue, ifFalse],
+            _ => operation.inputs,
+          };
+          tested = operation is SelectI64 && flagsStay
+              ? operation.condition
+              : null;
+          for (final value in inputs.expand(_read)) {
             reads[value] = position;
             _extend(value, position);
           }

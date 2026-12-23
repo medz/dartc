@@ -1,5 +1,6 @@
 // Cascades, dot shorthands, switches, patterns and their guards. A getter of a
-// matched object runs once however many cases read it.
+// matched object runs once however many cases read it. Tests that choose
+// together decide like each by itself.
 class P() {
   int x = 0, y = 0;
   P? next;
@@ -153,8 +154,62 @@ String kept(List<String> l) {
 }
 
 (int, String) both(int n) => (n + 1, 'n$n');
+
+/// Several tests that choose at once, beside the same with each kept in a list.
+int misjudged(int a, int b, double x, double y, int? c) {
+  final t = [
+    a < 31, b == -31, x < y, a != b, x <= y, // 4
+    b > -32, a >= 32, c == null, -31 < a, x != y, // 9
+    c != null && c > b, a > b, y > 0, c == null || b >= c, // 13
+  ];
+  final m = a + 7, k = b - 3;
+  final pairs = [
+    (a < 31 && b == -31 ? m : k, t[0] && t[1] ? m : k),
+    (a < 31 || b == -31 ? m : 1, t[0] || t[1] ? m : 1),
+    (x < y && a != b ? 1 : k, t[2] && t[3] ? 1 : k),
+    (a != b && x < y ? m : -1, t[3] && t[2] ? m : -1),
+    (a != b || !(x <= y) ? m : k, t[3] || !t[4] ? m : k),
+    (!(x < y) && b > -32 ? m : 0, !t[2] && t[5] ? m : 0),
+    (b > -32 && (a >= 32 || x < y) ? m : k, t[5] && (t[6] || t[2]) ? m : k),
+    (b > -32 || (a >= 32 && x < y) ? m : k, t[5] || (t[6] && t[2]) ? m : k),
+    (!(-31 < a || a != b) || x != y ? 5 : k, !(t[8] || t[3]) || t[9] ? 5 : k),
+    (c != null && (c > b || a > b) ? m : k, !t[7] && (t[10] || t[11]) ? m : k),
+    (c == null || c <= b ? k : 2, t[13] ? k : 2),
+    (
+      x <= y && x != y && y > 0 && a > b ? m : k,
+      t[4] && t[9] && t[12] && t[11] ? m : k,
+    ),
+  ];
+  final texts = (
+    a < 31 && c == null ? 'both' : 'not',
+    t[0] && t[7] ? 'both' : 'not',
+  );
+  return pairs.where((p) => p.$1 != p.$2).length +
+      (texts.$1 == texts.$2 ? 0 : 1);
+}
+
+String judge() {
+  const words = [-1 << 63, -33, -32, -31, -30, 0, 30, 31, 32, 33, ~(-1 << 63)];
+  const doubles = [double.nan, double.negativeInfinity, -0.0, 0.0, 2.5];
+  var wrong = 0, asked = 0;
+  for (final a in words) {
+    for (final b in words) {
+      for (final x in doubles) {
+        for (final y in doubles) {
+          for (final c in [null, b, 0]) {
+            wrong += misjudged(a, b, x, y, c);
+            asked++;
+          }
+        }
+      }
+    }
+  }
+  return '$wrong of $asked';
+}
+
 void main(List<String> args) {
   final n = args.length + 3;
+  print(judge());
   final p = P()
     ..x = n
     ..y = 4

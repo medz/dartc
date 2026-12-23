@@ -846,6 +846,10 @@ addressing modes and encodings, and selects instructions allowed by the requeste
 CPU features. Both emitters use the [linear scan](pub/dartc_isa/lib/allocation.dart)
 and [parallel moves](pub/dartc_isa/lib/moves.dart) in `dartc_isa`. Each supplies
 the allocatable and preserved registers and the argument and result locations.
+On ARM64 several [tests that choose](pub/dartc_aarch64/lib/src/joined.dart) one
+of two sets of values become one condition of conditional comparisons, which
+takes no more instructions than their branches. On x64 it would take more bytes,
+so the branches stay there.
 The x64 emitter reserves RDX and RAX for a hardware divide and spills values
 live across a call when their register class has no preserved registers.
 A value that only [cold calls](pub/dartc_isa/lib/src/cold_calls.dart) interrupt may

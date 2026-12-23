@@ -10,6 +10,7 @@ import 'package:dartc_object/dartc_object.dart';
 
 import 'src/allocation.dart' show ordinaryRegisters;
 import 'src/emitter.dart';
+import 'src/joined.dart';
 
 export 'src/allocation.dart' show ordinaryRegisters;
 
@@ -29,7 +30,7 @@ Fragment compileFunction(
   bool isWindows = false,
   bool frameRoots = false,
 }) {
-  return emitSplit(function, ordinaryRegisters, symbol, symbolOf, (
+  return emitSplit(joinTests(function), ordinaryRegisters, symbol, symbolOf, (
     function,
     symbol,
     symbolOf,

@@ -245,6 +245,15 @@ final class SignedLessI64(super.left, super.right) extends CompareI64;
 
 final class UnsignedLessI64(super.left, super.right) extends CompareI64;
 
+/// Whether both words are not zero, or where [any] at least one. [negated]
+/// asks whether [left] is zero instead.
+final class JoinedTest(
+  super.left,
+  super.right, {
+  required final bool any,
+  required final bool negated,
+}) extends Comparison;
+
 /// The address of [bytes] bytes in this invocation's frame. The collector
 /// follows the references at the offsets [traced] at the calls that come after
 /// this on every path.
