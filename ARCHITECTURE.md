@@ -752,9 +752,9 @@ states the last one left, as an inlined generator does, is
 what follows from its state, if that makes the function shorter. Then
 [what each iteration would compute again](pub/dartc_optimize/lib/src/motion.dart)
 moves before the loop, and an index that is a product with its counter is
-stepped by an addition. A constant that a target needs several instructions
-for [stays in a register](pub/dartc_isa/lib/src/held.dart) through a loop without
-calls.
+stepped by an addition. A constant that is no operand of the instructions that
+use it [stays in a register](pub/dartc_isa/lib/src/held.dart) through a loop that
+calls nothing, or only where it rarely goes.
 
 ### Native auto-vectorization
 

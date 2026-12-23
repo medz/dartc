@@ -2,8 +2,10 @@ part of '../allocation.dart';
 
 /// Keeps a constant that a target makes in several steps in a register while
 /// arithmetic in a loop uses it. A call would leave few registers for that, so
-/// the loop is an outermost one among those without calls. [costly] tells the
-/// constants, read as a double or as a word.
+/// the loop is an outermost one among those that only call where they rarely
+/// go. [costly] tells the constants, read as a double or as a word. Where the
+/// registers do not suffice, a constant is the first to leave its own, since a
+/// loop never stores it.
 ///
 /// Each takes the place of a value that needed none, so a bound on the frame
 /// that counts every value stays one.
@@ -119,6 +121,8 @@ WordOp _reading(
       double(left),
       double(right),
     ),
+    ProductF64(:final mode, :final left, :final right, :final term) =>
+      ProductF64(mode, double(left), double(right), double(term)),
     LessF64(:final left, :final right, :final orEqual) => LessF64(
       double(left),
       double(right),
@@ -142,12 +146,12 @@ WordOp _reading(
   };
 }
 
-/// The loops without calls that one edge enters and that lie in no other, with
+/// The loops whose calls are all rare that one edge enters and that lie in no other, with
 /// the block of that edge.
 Iterable<(BlockId, Set<BlockId>, BlockId)> _quietLoops(LirFunction f) sync* {
   final calls = {
     for (final b in f.blocks)
-      if (b.definitions.any((d) => d.$2 is CallOp)) b.id,
+      if (!b.cold && b.definitions.any((d) => d.$2 is CallOp)) b.id,
   };
   final inside = <BlockId>{};
   final tree = f.dominators;

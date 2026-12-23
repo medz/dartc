@@ -64,6 +64,7 @@ void main() {
     'a value read again sooner takes the register of one read once',
     _preferNextRead,
   );
+  test('what a loop only passes on leaves its register first', _passedOn);
   test('only a cold call stores and loads what it changes', _coldCall);
   test('a value leaves its register to a later one', _exchange);
 }
@@ -320,6 +321,42 @@ void _walkToLast() {
   expect([entry.id, header.id, exit.id], [b(0), b(1), b(2)]);
   expect((step.end as Jump).edge.block, b(1));
   expect((header.end as Branch).yes.block, step.id);
+}
+
+/// A loop that adds more words from before it than there are registers. Each
+/// word and each sum is read once a trip, but a sum would be stored too.
+void _passedOn() {
+  const v = ValueId.new, b = BlockId.new;
+  final count = _bank.words.length;
+  final words = [for (var i = 0; i < count; i++) v(100 + i)];
+  final sums = [for (var i = 0; i < count; i++) v(200 + i)];
+  final plan = RegisterAllocation(
+    LirFunction(
+      (library: 'example', name: 'run'),
+      [
+        BasicBlock(
+          b(0),
+          [v(0)],
+          [for (var i = 0; i < count; i++) (v(i + 1), LoadWord(v(0), .word))],
+          Jump(Edge(b(1), [v(0), for (var i = 0; i < count; i++) v(i + 1)])),
+        ),
+        BasicBlock(
+          b(1),
+          [v(50), ...words],
+          [
+            for (var i = 0; i < count; i++)
+              (sums[i], AddI64(i == 0 ? v(50) : sums[i - 1], words[i])),
+          ],
+          Branch(sums.last, Edge(b(1), [sums.last, ...words]), Edge(b(2))),
+        ),
+        BasicBlock(b(2), [], [], Return(sums.last)),
+      ],
+    ),
+    _bank,
+  );
+  bool isRegister(ValueId v) => plan.locations[v]!.isRegister;
+  expect(sums.every(isRegister), isTrue);
+  expect(words.every(isRegister), isFalse);
 }
 
 void _preferNextRead() {

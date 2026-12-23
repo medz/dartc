@@ -143,7 +143,7 @@ base class RegisterAllocation(
       <ValueId, ({CallSignature signature, List<ValueId> live})>{};
   final _interruptions = <ValueId, List<CallSignature>>{};
   final _shelves = <ValueId, int>{};
-  late final _reads = _countReads();
+  late final _accesses = _countAccesses();
   late final _saving = _countSaving();
   final _lastRead = <BlockId, Map<ValueId, int>>{};
   late final _liveIn = <BlockId, Set<ValueId>>{
@@ -443,8 +443,8 @@ base class RegisterAllocation(
     }
   }
 
-  /// Takes a register in [pool] from the value among [holders] that is read
-  /// least often, if that is less often than [value], and moves it to a slot.
+  /// Takes a register in [pool] from the value among [holders] that a slot
+  /// costs least, if that is less than for [value], and moves it to one.
   /// Of several, the one that ends last gives way.
   int? _evict(ValueId value, Iterable<int> pool, Iterable<ValueId> holders) {
     final held = <int, List<ValueId>>{};
@@ -454,14 +454,14 @@ base class RegisterAllocation(
         (held[at.register] ??= []).add(other);
       }
     }
-    int reads(ValueId v) => _reads[v] ?? 0;
+    int accesses(ValueId v) => _accesses[v] ?? 0;
     int? taken;
     ValueId? last;
     for (final MapEntry(key: register, value: values) in held.entries) {
       if (values case [final other]
-          when reads(other) < reads(last ?? value) ||
+          when accesses(other) < accesses(last ?? value) ||
               last != null &&
-                  reads(other) == reads(last) &&
+                  accesses(other) == accesses(last) &&
                   _last[other.index] > _last[last.index]) {
         (taken, last) = (register, other);
       }

@@ -25,7 +25,7 @@ extension on FunctionEmitter {
         _product(d, operation);
       case BinaryF64(:final operation, :final left, :final right):
         final n = _read(left, _doubleScratch);
-        final m = _read(right, d0 + 30);
+        final m = right == left ? n : _read(right, d0 + 30);
         _words.add(binaryDouble(operation, d, n, m));
       default:
         throw StateError('No operation on doubles: $operation');
@@ -35,8 +35,8 @@ extension on FunctionEmitter {
 
   void _product(int d, ProductF64 op) {
     final n = _read(op.left, _doubleScratch);
-    final m = _read(op.right, d0 + 30);
-    final a = _read(op.term, d0 + 29);
+    final m = op.right == op.left ? n : _read(op.right, d0 + 30);
+    final a = op.term == op.left ? n : _read(op.term, d0 + 29);
     _words.add(productDouble(op.mode, d, n, m, a));
   }
 

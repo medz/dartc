@@ -17,12 +17,11 @@ part 'words.dart';
 /// Scratch registers, which hold a value only within one operation or move.
 const _left = left, _right = right, _doubleScratch = d0 + 31;
 
-/// Whether a constant takes more than one instruction to make and is no
-/// immediate operand. One beside a power of two is a shift and a sum.
+/// Whether a constant takes an instruction to make, since it is no immediate
+/// operand. One beside a power of two is a shift and a sum.
 bool needsRegister(int bits, {required bool floating}) => floating
-    ? immediateDouble(0, bits) == null
-    : materialize(0, bits).length > 1 &&
-          maskOf(bits) == null &&
+    ? bits != 0
+    : maskOf(bits) == null &&
           addImmediateOf(bits) == null &&
           exponentOf(bits - 1) == null &&
           exponentOf(bits + 1) == null;
