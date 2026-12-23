@@ -440,6 +440,7 @@ extension on _Builder {
         _define(_not(_isZero(_define(StaticCall(runningFinalizer, const []))))),
       ),
       'returnFromC' => _command(StaticCall(returnFromC, const [])),
+      'loadShared' => _integer(_define(ReadShared(word()))),
       'compareExchange' => service(compareExchange, [
         for (var i = 0; i < 3; i++) word(i),
       ]),

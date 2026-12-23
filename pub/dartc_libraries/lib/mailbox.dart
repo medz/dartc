@@ -105,20 +105,29 @@ bool forgetPlace(int mailbox, int number) {
   return false;
 }
 
-// The words of a mailbox: where the next message goes, whether its thread waits
-// for one, what wakes it, where the next control message goes, and then for its
-// thread alone what it waits with and the first place of each. The last leads to
-// what C has for its receivers. A chunk starts at a multiple of its size and has
-// zeros where no message has been written.
-const _waits = 8;
-const _signal = 16;
-const _controls = 24;
-const _reader = 32;
-const _firstMessage = 40;
-const _firstControl = 48;
-const _places = 56;
-const _mailboxBytes = 64;
+// The words of a mailbox: where the next message goes and the first spare chunk,
+// the same for control messages, whether its thread waits for one, what wakes it,
+// and then for its thread alone what it waits with and the first place of each.
+// The last leads to what C has for its receivers.
+//
+// A chunk starts at a multiple of its size, with a bit for each word of it. That
+// of the first word of a message is one once the message is written. The bits for
+// the bits themselves have no use, and a spare chunk has two words there: the
+// first message of the next spare chunk, and how many there are from it on.
+const _spares = 8;
+const _controls = 16;
+const _waits = 32;
+const _signal = 40;
+const _reader = 48;
+const _firstMessage = 56;
+const _firstControl = 64;
+const _places = 72;
+const _mailboxBytes = 80;
 const _chunkBytes = 1 << 16;
+const _mapBytes = _chunkBytes >> 6;
+
+/// The spare chunks of a queue take a mebibyte at most.
+const _mostSpares = 1 << 4;
 
 /// Leads from the last message of a chunk to the next chunk.
 const _link = -1;
@@ -155,16 +164,64 @@ int makeMailbox() {
 /// another did that already.
 void _leave(int address) {
   if (compareExchange(_sparePlace, 0, address) == 0) return;
-  unmapMemory(loadInt64(address + _firstMessage) - _linkBytes, _chunkBytes);
-  unmapMemory(loadInt64(address + _firstControl) - _linkBytes, _chunkBytes);
+  _freeChunk(loadInt64(address + _firstMessage));
+  _freeChunk(loadInt64(address + _firstControl));
   closeFile(loadInt64(address + _reader));
   closeFile(loadInt64(address + _signal));
 }
 
-int _newChunk() => mapMemory(_chunkBytes, alignment: _chunkBytes) + _linkBytes;
+/// Gives where the first message goes.
+int _newChunk() => mapMemory(_chunkBytes, alignment: _chunkBytes) + _mapBytes;
+
+void _freeChunk(int first) => unmapMemory(first - _mapBytes, _chunkBytes);
+
+/// Where the bit of [place] is.
+int _mapWord(int place) => place & -_chunkBytes | place >> 6 & (_mapBytes - 8);
+
+/// Lets the reader have what is written at [place].
+void _publish(int place) {
+  final word = _mapWord(place), bit = 1 << (place >> 3 & 63);
+  var bits = loadInt64(word);
+  while (true) {
+    final found = compareExchange(word, bits, bits | bit);
+    if (found == bits) return;
+    bits = found;
+  }
+}
 
 // These run on threads that the program does not know. They must not touch an
 // object or a variable.
+
+/// Takes all spare chunks of [queue], so that nobody else reads or frees them.
+/// Gives where the first message of the first one goes, or 0.
+int _takeSpares(int queue) {
+  final first = loadInt64(queue + _spares);
+  return first != 0 && compareExchange(queue + _spares, first, 0) == first
+      ? first
+      : 0;
+}
+
+/// Gives [queue] the spare chunks from [first] on, unless it has got others.
+void _giveSpares(int queue, int first) {
+  if (compareExchange(queue + _spares, 0, first) != 0) _freeSpares(first);
+}
+
+void _freeSpares(int first) {
+  while (first != 0) {
+    final next = loadInt64(first - _mapBytes);
+    _freeChunk(first);
+    first = next;
+  }
+}
+
+/// A chunk without a message.
+int _emptyChunk(int queue) {
+  final first = _takeSpares(queue);
+  if (first == 0) return _newChunk();
+  final others = loadInt64(first - _mapBytes);
+  if (others != 0) _giveSpares(queue, others);
+  return first;
+}
 
 /// Memory for a message of [bytes], a multiple of eight, in [queue], which is a
 /// mailbox or its controls. The messages come in the order of this. Zero if the
@@ -172,25 +229,32 @@ int _newChunk() => mapMemory(_chunkBytes, alignment: _chunkBytes) + _linkBytes;
 int reserveMessage(int queue, int bytes) {
   while (true) {
     final place = loadInt64(queue);
-    if (place == _closed) return 0;
+    if (place == _closed) {
+      // Another sender can have given them after the end.
+      _freeSpares(_takeSpares(queue));
+      return 0;
+    }
     if ((place & (_chunkBytes - 1)) + bytes <= _chunkBytes - _linkBytes) {
       if (compareExchange(queue, place, place + bytes) == place) return place;
       continue;
     }
-    final next = _newChunk();
+    final next = _emptyChunk(queue);
     if (compareExchange(queue, place, next) == place) {
       store64(place + 8, next);
-      compareExchange(place, 0, _link);
+      store64(place, _link);
+      _publish(place);
     } else {
-      unmapMemory(next - _linkBytes, _chunkBytes);
+      _freeChunk(next);
     }
   }
 }
 
 /// Sends the [message] of [bytes] to [mailbox] once all of it is written.
 void postMessage(int mailbox, int message, int bytes) {
-  compareExchange(message, 0, bytes);
-  if (compareExchange(mailbox + _waits, 1, 0) == 1) {
+  store64(message, bytes);
+  _publish(message);
+  final waits = mailbox + _waits;
+  if (loadShared(waits) == 1 && compareExchange(waits, 1, 0) == 1) {
     wake(loadInt64(mailbox + _signal), mailbox);
   }
 }
@@ -210,19 +274,20 @@ int _closePlace(int queue) {
   }
 }
 
-/// The messages from [_next] on, in the order of their places.
-final class _Queue(var int _next) {
+/// The messages of [_queue] from [_next] on, in the order of their places.
+final class _Queue(final int _queue, var int _next) {
   int get next => _next;
 
   /// Whether the next message is written. Also makes what its sender wrote
   /// visible here.
   bool get isReady {
     while (true) {
-      final size = compareExchange(_next, 0, 0);
-      if (size != _link) return size != 0;
-      final next = loadInt64(_next + 8);
-      _freeChunk();
-      _next = next;
+      if (loadShared(_mapWord(_next)) >> (_next >> 3 & 63) & 1 == 0) {
+        return false;
+      }
+      if (loadInt64(_next) != _link) return true;
+      rare();
+      _leaveChunk();
     }
   }
 
@@ -233,26 +298,43 @@ final class _Queue(var int _next) {
     handle(message);
   }
 
-  void _freeChunk() => unmapMemory(_next & -_chunkBytes, _chunkBytes);
+  /// Goes on in the next chunk and makes the one that ends here a spare one.
+  void _leaveChunk() {
+    final chunk = _next & -_chunkBytes, first = chunk + _mapBytes;
+    _next = loadInt64(_next + 8);
+    final others = _takeSpares(_queue);
+    final count = others == 0 ? 0 : loadInt64(others - _mapBytes + 8);
+    if (count == _mostSpares) {
+      _freeChunk(first);
+      return _giveSpares(_queue, others);
+    }
+    Bytes.at(chunk, _mapBytes).fill(0, _mapBytes, 0);
+    store64(chunk, others);
+    store64(chunk + 8, count + 1);
+    _giveSpares(_queue, first);
+  }
 
-  /// Ends the queue at [place] and gives [drop] what is left in it. Gives where
-  /// the first message goes in the last chunk, which is as good as new.
-  int close(int place, void Function(int message) drop) {
-    final end = _closePlace(place);
+  /// Ends the queue and gives [drop] what is left in it. Gives where the first
+  /// message goes in the last chunk, which is as good as new.
+  int close(void Function(int message) drop) {
+    final end = _closePlace(_queue);
     // Who has a place still writes there.
     while (_next != end) {
       isReady ? take(drop) : sleep(1000);
     }
-    final start = end & -_chunkBytes;
-    final used = end - start;
-    Bytes.at(start, used).fill(0, used, 0);
-    return start + _linkBytes;
+    _freeSpares(_takeSpares(_queue));
+    final chunk = end & -_chunkBytes;
+    Bytes.at(chunk, _mapBytes).fill(0, _mapBytes, 0);
+    return chunk + _mapBytes;
   }
 }
 
 final class _Mailbox._(final int address) extends Watcher {
-  final _messages = _Queue(loadInt64(address + _firstMessage));
-  final _controlled = _Queue(loadInt64(address + _firstControl));
+  final _messages = _Queue(address, loadInt64(address + _firstMessage));
+  final _controlled = _Queue(
+    controlsOf(address),
+    loadInt64(address + _firstControl),
+  );
 
   /// Whether the pipe is empty until someone wakes this.
   var _isArmed = false;
@@ -352,7 +434,7 @@ void awaitControls(bool Function() isOver) {
 /// there from now on is lost.
 void closeMailbox() {
   final mailbox = _Mailbox.instance, address = mailbox.address;
-  final messages = mailbox._messages.close(address, (message) {
+  final messages = mailbox._messages.close((message) {
     final number = loadInt64(message + 8);
     if (number < 0) return;
     final receiver = _receivers[number & _indexMask];
@@ -360,10 +442,7 @@ void closeMailbox() {
         ? receiver.drop(message)
         : onUndelivered?.call(message);
   });
-  final controls = mailbox._controlled.close(
-    controlsOf(address),
-    onUndelivered!,
-  );
+  final controls = mailbox._controlled.close(onUndelivered!);
   // Who took the word is going to write to the pipe.
   if (compareExchange(address + _waits, 1, 0) != 1 && mailbox._isArmed) {
     clearWait(mailbox.file);

@@ -244,6 +244,26 @@ Future<void> rawPorts() async {
   RawReceivePort().keepIsolateAlive = false;
 }
 
+/// Sends numbers of three words each, some with what fills much of a chunk.
+void sendMany((SendPort, int) to) {
+  final (port, sender) = to;
+  for (var i = 0; i < 20000; i++) {
+    port.send((sender, i, i % 97 == 0 ? Uint8List(9000) : null));
+  }
+}
+
+/// Several isolates send at once, more than the spare chunks hold.
+Future<void> crowds() async {
+  final port = ReceivePort(), next = List.filled(4, 0);
+  for (var sender = 0; sender < next.length; sender++) {
+    await Isolate.spawn(sendMany, (port.sendPort, sender));
+  }
+  await for (final (int sender, int i, Uint8List? _) in port) {
+    if (next[sender]++ != i) throw StateError('$sender sent $i too early');
+    if (next.every((n) => n == 20000)) port.close();
+  }
+}
+
 Future<void> main() async {
   await scalars();
   await graphs();
@@ -254,6 +274,7 @@ Future<void> main() async {
   await isolation();
   await transfers();
   await rawPorts();
+  await crowds();
   refuses(ReceivePort()..close());
   refuses(RawReceivePort()..close());
   refuses(Finalizer<int>((_) {}));

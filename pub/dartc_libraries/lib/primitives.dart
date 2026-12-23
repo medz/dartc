@@ -385,6 +385,11 @@ external int wallMicroseconds();
 /// this also finds everything written before it.
 external int compareExchange(int address, int expected, int value);
 
+/// The word at [address], which eight divides. Who finds the value of a
+/// [compareExchange] with this also finds everything written before it. No such
+/// read comes before an earlier [compareExchange] of the same thread.
+external int loadShared(int address);
+
 /// Whether some code of the program lets C send objects.
 external bool receivesFromC();
 

@@ -174,7 +174,8 @@ final class _CReader(
   }
 
   Bytes _bytes(int length) {
-    final bytes = Bytes(length)..copy(0, Bytes.at(_at, length), 0, length);
+    final bytes = Bytes.unset(length)
+      ..copy(0, Bytes.at(_at, length), 0, length);
     _at += _aligned(length);
     return bytes;
   }
@@ -220,7 +221,8 @@ final class _CReader(
     final kind = _NumberKind.values[_word().toUnsigned(32)], count = _word();
     final data = _word(), peer = _word(), callback = _word();
     final length = isDelivered ? count * kind.bytes : 0;
-    final bytes = Bytes(length)..copy(0, Bytes.at(data, length), 0, length);
+    final bytes = Bytes.unset(length)
+      ..copy(0, Bytes.at(data, length), 0, length);
     callFunction(callback, 0, peer);
     return kind.on(bufferOf(bytes));
   }

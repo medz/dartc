@@ -409,6 +409,8 @@ int compareExchange(int address, int expected, int value) {
   return old;
 }
 
+int loadShared(int address) => loadInt64(address);
+
 bool receivesFromC() => false;
 bool servesHandles() => false;
 int allocateMemory(int bytes) => _allocate(1, bytes).address;

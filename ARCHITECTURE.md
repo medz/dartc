@@ -1275,12 +1275,14 @@ The C function of a listener runs on any thread. It copies its arguments into
 the [mailbox](pub/dartc_libraries/lib/mailbox.dart) of the thread that made the
 listener and touches nothing else of the program. A mailbox is a chain of
 chunks. A sender takes room at the end of the last chunk with one
-compare-and-exchange, writes, and marks the message as complete with another.
+compare-and-exchange, writes, and marks the message as complete with another
+in the bits at the start of the chunk.
 No sender waits for another, and the order of taking room is the order of the
 messages. The owner reads up to the first incomplete message, whose sender
 wakes it later: a sender that finds the owner asleep writes to a pipe among the
-descriptors that the event loop waits for. The owner unmaps each chunk that it
-has read.
+descriptors that the event loop waits for. The owner keeps a mebibyte of the
+chunks that it has read for later messages, of which only the bits have to be
+zero again, and unmaps the others.
 
 An open callable keeps the program waiting unless `keepIsolateAlive` is false.
 Closing a listener sends a last message, so that every one sent before
