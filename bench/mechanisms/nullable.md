@@ -15,6 +15,32 @@ general register on ARM64. The assembly keeps it in a floating-point one. A
 call for the left child and a loop over the right remain in the C. The
 assembly makes no call for a missing child.
 
+## Native measurements
+
+At [4c5231e3d](https://github.com/medz/dartc/commit/4c5231e3d) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `4095 2000` | 263 M | 261 M | 1.01 | 73 ms | 31 ms | 2.37 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 1.9 / 1.8 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 20,516 / 1,040 | 21,968 / 9,992 | 23,792 / 11,099 |
+| File | 49,660 / 33,912 | 35,216 / 70,992 | 36,488 / 24,544 |
+
+With `-O3` GCC puts copies of the recursive functions into themselves, which
+makes nine times the code. With `-O2` it takes 62 ms. dartc makes no such copies.
+On ARM64 one condition of three comparisons chooses the better number and its
+flag, so there is no branch to foresee.
+
 ## Program and expected output
 
 ```dart program.dart

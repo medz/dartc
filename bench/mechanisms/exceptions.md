@@ -17,7 +17,7 @@ memory back after a catch.
 
 ## Native measurements
 
-At [6dd2ad8ca](https://github.com/medz/dartc/commit/6dd2ad8ca) on an Apple M3 Max,
+At [4c5231e3d](https://github.com/medz/dartc/commit/4c5231e3d) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -25,7 +25,7 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `5000000 8` | 319 M | 184 M | 1.73 | 88 ms | 37 ms | 2.38 |
+| `5000000 8` | 297 M | 183 M | 1.62 | 83 ms | 38 ms | 2.20 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -33,16 +33,17 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 18,040 / 592 | 19,392 / 1,212 | 20,944 / 1,005 |
-| File | 49,644 / 33,840 | 31,376 / 70,824 | 32,552 / 16,256 |
+| Code | 17,968 / 592 | 19,328 / 1,212 | 20,848 / 1,005 |
+| File | 49,646 / 33,840 | 31,376 / 70,824 | 32,456 / 16,256 |
 
 A program of which every key throws tells what a throw costs on macOS: about 14
 cycles, and five for each frame that the object leaves, where a call that returns
-takes three. The search looks up the return address of each frame. With the keys
-in turn, as here, it costs 20 more for each key from eight calls on and none up
-to six. That fits a processor that no longer foresees which key throws, since
-each frame of the search adds to the jumps that it has to remember. A call that
-returns pays nothing for a throw. The C tests what every call returned.
+takes three. The search looks up the return address of each frame. The record of
+a frame gives the address of the next, and the stack that the handler goes on
+with depends on the last of them, so nothing after a throw begins before the
+search ends. The counters of the processor show this wait where every other key
+throws, and no work thrown away for a wrong guess. A call that returns pays
+nothing for a throw. The C tests what every call returned.
 
 ### Assembly
 
