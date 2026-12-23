@@ -69,7 +69,7 @@ extension on _Builder {
             : among(f, own, words, types);
         if (general.isEmpty) return callOwn();
         final isOwn = f._matchTags(
-          [for (final t in own) t.tag, for (final t in general) t.tag],
+          {for (final t in own) t.tag, for (final t in general) t.tag},
           () => f._define(ClassTag(words.first.word)),
           {for (final t in own) t.tag},
         );

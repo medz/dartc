@@ -107,7 +107,7 @@ extension on _Builder {
   }
 
   /// The object of [type] that [words] has for [tag], one of its keys, which
-  /// ascend. Tables hold most of them. [select] tells the others, which are
+  /// ascend. That can be the index of an enum value too. Tables hold most of them. [select] tells the others, which are
   /// null or alone.
   _Typed _tellByTag(
     DartType type,

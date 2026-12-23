@@ -292,12 +292,23 @@ extension on _Builder {
     _ => [_typeOfWord(_typeWord(type))],
   };
 
-  _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) =>
-      _selectByTag(
-        e.constants.indexed.toList(),
-        () => _define(ReadField(receiver.word, 0)),
-        (constant, _, _) => _text('$prefix${constant.name}'),
-      );
+  _Typed _constantName(EnumElement e, _Typed receiver, [String prefix = '']) {
+    final index = _define(ReadField(receiver.word, 0));
+    final names = [for (final c in e.constants) '$prefix${c.name}'];
+    return _tellByTag(
+      library.typeProvider.stringType,
+      index,
+      {
+        for (final (i, name) in names.indexed)
+          i: _address(sources._string(name).symbol),
+      },
+      (_) => _selectByTag(
+        names.indexed.toList(),
+        () => index,
+        (name, _, _) => _text(name),
+      ),
+    );
+  }
 
   /// The name of an enum value of any class.
   _Typed _enumName(_Typed value) {

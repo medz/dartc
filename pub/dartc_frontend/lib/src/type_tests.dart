@@ -349,7 +349,7 @@ extension on _Builder {
   ) {
     if (cases.every((c) => c.$2 is bool)) {
       return _matchTags(
-        [for (final (tag, _) in cases) tag],
+        {for (final (tag, _) in cases) tag},
         readTag,
         {
           for (final (tag, answer) in cases)
@@ -367,23 +367,23 @@ extension on _Builder {
   /// Whether [word] is one of the keys of [answers] that say so. It is always
   /// one of the keys.
   ValueId _anyOf(ValueId word, Map<int, bool> answers) =>
-      _matchTags(answers.keys.toList(), () => word, {
+      _matchTags(answers.keys.toSet(), () => word, {
         for (final MapEntry(:key, :value) in answers.entries)
           if (value) key,
       }).word;
 
   _Typed _matchTags(
-    List<int> tags,
+    Set<int> tags,
     ValueId Function() readTag,
     Set<int> accepted,
   ) {
     if (accepted.isEmpty || accepted.length == tags.length) {
       return _flag(accepted.isNotEmpty);
     }
-    final all = tags.toSet(), word = readTag();
-    bool free(int tag) => !all.contains(tag);
+    final word = readTag();
+    bool free(int tag) => !tags.contains(tag);
     final yes = _ranges(accepted, free);
-    final no = _ranges(all.difference(accepted), free);
+    final no = _ranges(tags.difference(accepted), free);
     return _boolean(
       yes.length <= no.length
           ? _isWithin(word, yes)
