@@ -20,6 +20,26 @@ extension on RegisterAllocation {
     }
   }
 
+  /// Finds the words that blocks load last and only to compare them with
+  /// another word. The comparison takes no address that the operation before
+  /// adds up.
+  void _compareInMemory() {
+    for (final block in function.blocks) {
+      if (block.end case Branch(:final condition)
+          when comparisons[condition] is CompareI64) {
+        final ops = block.definitions, at = ops.length - 2;
+        if (at < 0 || ops.last.$1 != condition) continue;
+        if (ops[at] case (final id, LoadWord(:final address, width: .word))
+            when uses(id) == 1 &&
+                ops.last.$2.inputs.contains(id) &&
+                !ops.last.$2.inputs.any(constants.containsKey) &&
+                (at == 0 || ops[at - 1].$1 != address)) {
+          _comparedInMemory.add(id);
+        }
+      }
+    }
+  }
+
   /// Whether [a] and [b] are needed at one point. The definition of one is
   /// then on every path to that of the other, which finds the first live.
   bool _meet(ValueId a, ValueId b) => _finds(a, b) || _finds(b, a);

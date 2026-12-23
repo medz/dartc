@@ -53,6 +53,9 @@ base class RegisterAllocation(
   };
   final constants = <ValueId, int>{};
   final comparisons = <ValueId, Comparison>{};
+
+  /// Words that the test at the end of a block compares where they are.
+  final _comparedInMemory = <ValueId>{};
   late final Map<ValueId, int> displacements;
   final locations = <ValueId, Location>{};
   late final _coldBlocks = {
@@ -162,6 +165,7 @@ base class RegisterAllocation(
   this {
     _references();
     _count(immediateCopies, floatingWords);
+    if (registers.memoryArithmetic) _compareInMemory();
     bufferBytes = outgoingBytes;
     displacements = direct == null || isolated.isEmpty
         ? const {}
@@ -287,7 +291,9 @@ base class RegisterAllocation(
 
   /// The values that using [value] reads from places.
   Iterable<ValueId> _read(ValueId value) {
-    if (constants.containsKey(value)) return const [];
+    if (constants.containsKey(value) || _comparedInMemory.contains(value)) {
+      return const [];
+    }
     if (comparisons[value] case Comparison(:final left, :final right)) {
       return [..._read(left), ..._read(right)];
     }
@@ -364,7 +370,9 @@ base class RegisterAllocation(
             reads[value] = position;
             _extend(value, position);
           }
-          if (uses(id) != 0) _extend(id, position + 1);
+          if (uses(id) != 0 && !_comparedInMemory.contains(id)) {
+            _extend(id, position + 1);
+          }
         }
         position += 2;
       }
