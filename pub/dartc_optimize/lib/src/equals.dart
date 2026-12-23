@@ -74,6 +74,17 @@ int _shapeOf(BasicBlock<MirOp> b) => Object.hash(
   b.definitions.lastOrNull?.$2.runtimeType,
 );
 
+/// Joins paths and gives equal blocks one place. A choice between equal blocks
+/// is none, which can make the block before them equal to another.
+MirFunction _joinEqual(MirFunction body) {
+  var joined = _joinPaths(body);
+  while (true) {
+    final shared = _shareEqual(joined);
+    if (identical(shared, joined)) return joined;
+    joined = _joinPaths(shared);
+  }
+}
+
 /// Gives equal blocks one place. A back edge keeps the block that it leaves,
 /// and so does a value that another block reads.
 MirFunction _shareEqual(MirFunction body) {

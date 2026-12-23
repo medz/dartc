@@ -30,24 +30,28 @@ void main() {
         MirFunction(_caller, [
           BasicBlock(
             _b(0),
-            [_v(0), _v(1)],
+            [_v(0), _v(1), _v(2)],
             [],
             Branch(_v(1), Edge(_b(1)), Edge(_b(2))),
           ),
           BasicBlock(_b(1), [], [
-            (_v(2), StaticCall(_first, [_v(0)])),
-          ], Jump(Edge(_b(3), [_v(2)]))),
-          BasicBlock(_b(2), [], [
-            (_v(3), StaticCall(_second, [_v(0)])),
-          ], Jump(Edge(_b(3), [_v(3)]))),
+            (_v(3), StaticCall(_first, [_v(0)])),
+          ], Jump(Edge(_b(6), [_v(3)]))),
+          // What this block chooses from is equal before it is itself.
+          BasicBlock(_b(2), [], [], Branch(_v(2), Edge(_b(3)), Edge(_b(4)))),
+          for (final (id, value) in [(3, 4), (4, 5)])
+            BasicBlock(_b(id), [], [
+              (_v(value), StaticCall(_second, [_v(0)])),
+            ], Jump(Edge(_b(5), [_v(value)]))),
+          BasicBlock(_b(5), [_v(6)], [], Jump(Edge(_b(6), [_v(6)]))),
           BasicBlock(
-            _b(3),
-            [_v(4)],
+            _b(6),
+            [_v(7)],
             [
-              (_v(5), StaticCall(_first, [_v(4)])),
-              (_v(6), StaticCall(_second, [_v(5)])),
+              (_v(8), StaticCall(_first, [_v(7)])),
+              (_v(9), StaticCall(_second, [_v(8)])),
             ],
-            Return(_v(6)),
+            Return(_v(9)),
           ),
         ]),
       ]);
