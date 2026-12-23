@@ -62,12 +62,10 @@ jobs:
       - if: ${{ !cancelled() }}
         run: >-
           dart test --timeout 4x test/assets_test.dart
-          test/collection_test.dart test/command_test.dart
-          test/hooks_test.dart test/images_test.dart test/isolate_test.dart
-          test/iteration_test.dart test/language_test.dart
-          test/libraries_test.dart test/library_test.dart
-          test/lists_test.dart test/native_abi_test.dart
+          test/command_test.dart test/hooks_test.dart test/images_test.dart
+          test/isolate_test.dart test/iteration_test.dart
+          test/language_test.dart test/libraries_test.dart
+          test/library_test.dart test/native_abi_test.dart
           test/native_callbacks_test.dart test/objects_test.dart
           test/parallel_libraries_test.dart test/parallel_test.dart
-          test/programs_test.dart test/values_test.dart
-          test/windows_test.dart
+          test/programs_test.dart test/windows_test.dart

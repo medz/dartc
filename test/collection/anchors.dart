@@ -1,7 +1,7 @@
 import 'dart:ffi';
 
 import 'leases.dart' show Lease, exercise, repeat;
-import 'respond.dart' show respond;
+import 'support/respond.dart' show respond;
 
 void main(List<String> args) {
   final release = NativeFinalizer(
