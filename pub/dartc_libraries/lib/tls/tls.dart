@@ -140,6 +140,15 @@ int _written(void Function(int place) create) {
 // An object could move when [create] looks a function up.
 final _result = keepMemory(8);
 
+/// The first [length] of [bytes], which are kept if those are all, as in the
+/// records of much data.
+Uint8List _firstOf(Bytes bytes, int length) {
+  final part = length == bytes.length
+      ? bytes
+      : (Bytes.unset(length)..copy(0, bytes, 0, length));
+  return listOf(part, length) as Uint8List;
+}
+
 /// One side of a connection.
 abstract base class TlsSession() {
   /// Called when a library that works on threads of its own went on.
@@ -149,7 +158,7 @@ abstract base class TlsSession() {
   /// or on closing, and calls [onProgress] when it is done.
   bool get isBusy => false;
 
-  /// Takes what the other side sent.
+  /// Takes what the other side sent. Nobody else may change [data] any more.
   void receive(Uint8List data);
 
   /// The other side sends no more.

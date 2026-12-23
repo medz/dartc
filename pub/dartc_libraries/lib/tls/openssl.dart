@@ -367,7 +367,7 @@ final class _OpenSslSession(
   Uint8List? takeOutput() {
     final size = _bufferPending(_output);
     if (size == 0) return null;
-    final bytes = Bytes(size);
+    final bytes = Bytes.unset(size);
     _bufferRead(_output, addressOf(bytes), size);
     return listOf(bytes, size) as Uint8List;
   }
@@ -422,13 +422,12 @@ final class _OpenSslSession(
 
   @override
   Uint8List? read(int most) {
-    final bytes = Bytes(most);
+    final bytes = Bytes.unset(most);
     final length = _run(
       () => _sslReadData(_connection, addressOf(bytes), most),
     );
     if (length > 0) {
-      return listOf(Bytes(length)..copy(0, bytes, 0, length), length)
-          as Uint8List;
+      return _firstOf(bytes, length);
     }
     return switch (_sslError(_connection, length)) {
       _wantsRead => Uint8List(0),

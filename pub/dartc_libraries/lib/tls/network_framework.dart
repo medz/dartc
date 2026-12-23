@@ -79,6 +79,18 @@ final class _NetworkSession(super._identity, super._objects, super._request)
 
   static final _errorCode = _addressIn(_network, 'nw_error_get_error_code');
   static final _dispatchRetain = _addressIn(_process, 'dispatch_retain');
+  static final _dispatchAsync = _addressIn(_process, 'dispatch_async_f');
+
+  /// What [_deliverInput] calls.
+  static final _inputFunctions = [
+    _addressIn(_network, 'nw_framer_message_create'),
+    _addressIn(_network, 'nw_framer_deliver_input'),
+    _addressIn(_network, 'nw_release'),
+    _addressIn(_process, 'free'),
+  ];
+  static final _anyMessage = loadInt64(
+    _addressIn(_network, '_nw_content_context_default_message'),
+  );
 
   late final int _place = placeForC(mailbox, addReceiver(_receiver));
   late final _receiver = _NetworkReceiver(this);
@@ -198,7 +210,7 @@ final class _NetworkSession(super._identity, super._objects, super._request)
   /// What came before.
   final _early = <(Uint8List, bool)>[];
 
-  final _output = BytesBuilder();
+  final _output = BytesBuilder(copy: false);
 
   @override
   void receive(Uint8List data) => _give(data, isEnd: false);
@@ -225,10 +237,7 @@ final class _NetworkSession(super._identity, super._objects, super._request)
         address,
         length,
         isEnd ? 1 : 0,
-        _addressIn(_network, 'nw_framer_message_create'),
-        _addressIn(_network, 'nw_framer_deliver_input'),
-        _addressIn(_network, 'nw_release'),
-        _addressIn(_process, 'free'),
+        ..._inputFunctions,
       ]),
       (block) => _framerRun(_framer, block),
     );
@@ -243,12 +252,7 @@ final class _NetworkSession(super._identity, super._objects, super._request)
     if (!_isInputOver || _framer == 0 || _isCancelled) return;
     _questions++;
     _pass(
-      _block(_passCode, [
-        _place,
-        _addressIn(_process, 'dispatch_async_f'),
-        _queue,
-        _quietCode,
-      ]),
+      _block(_passCode, [_place, _dispatchAsync, _queue, _quietCode]),
       (block) => _framerRun(_framer, block),
     );
   }
@@ -419,13 +423,7 @@ final class _NetworkSession(super._identity, super._objects, super._request)
     _writes++;
     _pass(
       _block(_writtenCode, [_place]),
-      (block) => _connectionSend(
-        _connection,
-        content,
-        loadInt64(_addressIn(_network, '_nw_content_context_default_message')),
-        0,
-        block,
-      ),
+      (block) => _connectionSend(_connection, content, _anyMessage, 0, block),
     );
     _dispatchRelease(content);
   }

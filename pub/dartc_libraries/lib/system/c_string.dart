@@ -24,6 +24,7 @@ Bytes toCString(String text) {
 int startOf(Uint8List data) => addressOf(bytesOf(data)) + data.offsetInBytes;
 
 /// The [length] bytes at [address].
-Uint8List bytesAt(int address, int length) =>
-    listOf(Bytes(length)..copy(0, Bytes.at(address, length), 0, length), length)
-        as Uint8List;
+Uint8List bytesAt(int address, int length) => listOf(
+  Bytes.unset(length)..copy(0, Bytes.at(address, length), 0, length),
+  length,
+) as Uint8List;

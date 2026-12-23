@@ -96,10 +96,10 @@ final class _TransportSession(super._identity, super._objects, super._request)
   // and the start of the next one.
   final _input = <Uint8List>[];
   var _at = 0;
-  final _record = BytesBuilder();
+  final _record = BytesBuilder(copy: false);
   var _isInputOver = false;
 
-  final _output = BytesBuilder();
+  final _output = BytesBuilder(copy: false);
 
   @override
   void receive(Uint8List data) {
@@ -116,7 +116,7 @@ final class _TransportSession(super._identity, super._objects, super._request)
       _input.add(Uint8List.sublistView(left, 0, size));
       left = Uint8List.sublistView(left, size);
     }
-    _record.add(left);
+    if (left.isNotEmpty) _record.add(left);
   }
 
   /// The type, the version and the length of a record.
@@ -226,15 +226,13 @@ final class _TransportSession(super._identity, super._objects, super._request)
   @override
   Uint8List? read(int most) {
     if (_isOver) return null;
-    // The number of bytes comes first.
-    final bytes = Bytes(8 + most);
+    final bytes = Bytes.unset(most), read = Bytes(8);
     final status = _run(
-      () => _sslRead(_context, addressOf(bytes) + 8, most, addressOf(bytes)),
+      () => _sslRead(_context, addressOf(bytes), most, addressOf(read)),
     );
-    final length = bytes.getInt64(0);
+    final length = read.getInt64(0);
     if (length > 0) {
-      return listOf(Bytes(length)..copy(0, bytes, 8, length), length)
-          as Uint8List;
+      return _firstOf(bytes, length);
     }
     switch (status) {
       case 0 || _wouldBlock:
