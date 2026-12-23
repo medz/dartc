@@ -38,6 +38,7 @@ final serviceOutputs = {
   'weak': '$sum true kept',
   'processes': '$sum sent 0',
   'sockets': '$sum onetwo',
+  'secure': '$sum refused',
   'partial': '$sum true true',
   'changes': '$sum watched${Platform.pathSeparator}new 0',
   'compression': '$sum onetwo\ndamaged',

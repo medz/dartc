@@ -150,6 +150,21 @@ Future<void> sockets(int n) async {
   await client.drain<void>();
 }
 
+/// A session begins, and a peer without TLS ends it.
+Future<void> secure(int n) async {
+  final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  final client = SecureSocket.connect(server.address, server.port);
+  final peer = await server.first;
+  final sum = both(n);
+  peer.write('No record of TLS starts like this.');
+  try {
+    (await client).destroy();
+  } on TlsException {
+    print('$sum refused');
+  }
+  peer.destroy();
+}
+
 /// A full buffer takes a part of the bytes, and the rest follows it.
 Future<void> partial(int n) async {
   final server = await RawServerSocket.bind(InternetAddress.loopbackIPv4, 0);
@@ -281,6 +296,7 @@ const services = <String, FutureOr<void> Function(int)>{
   'weak': weak,
   'processes': processes,
   'sockets': sockets,
+  'secure': secure,
   'partial': partial,
   'changes': changes,
   'compression': compression,
