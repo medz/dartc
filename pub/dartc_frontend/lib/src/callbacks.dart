@@ -258,7 +258,7 @@ extension on _Builder {
             for (final word in words)
               (name: null, value: f._integer(word.word)),
           ],
-          f.library.typeProvider.intType,
+          target.routine.returnType,
         );
         f._end(.of(f._result, result.word));
       },
