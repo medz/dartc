@@ -12,7 +12,7 @@ output grows by 64 KiB. zlib checks the checksum and the length at the end.
 
 ## Native measurements
 
-At [d002c665c](https://github.com/medz/dartc/commit/d002c665c) on an Apple M3 Max,
+At [89b45e3a2](https://github.com/medz/dartc/commit/89b45e3a2) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -20,24 +20,26 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `small 20000` | 290 M | 274 M | 1.06 | 97.6 ms | 493 ms | 0.20 |
-| `sustained 10` | 203 M | 166 M | 1.22 | 63.8 ms | 51.5 ms | 1.24 |
+| `small 20000` | 270 M | 273 M | 0.99 | 83.5 ms | 458 ms | 0.18 |
+| `sustained 10` | 183 M | 166 M | 1.10 | 53.5 ms | 47.0 ms | 1.14 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 7.7 / 5.7 MB.
+useful times, so none are here. The peak of memory on macOS is 7.3 / 5.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 53,084 / 1,384 | 54,432 / 1,548 | 60,464 / none |
-| File | 98,889 / 34,400 | 79,504 / 71,240 | 83,488 / none |
+| Code | 51,840 / 1,384 | 53,200 / 1,548 | 58,880 / none |
+| File | 98,889 / 34,400 | 78,224 / 71,240 | 81,736 / none |
 
 The Linux C calls the zlib of the system. The image of the emulated x64 system
 has no zlib, so its C size is missing.
 
-`sustained` spends the most on finding repetitions, where dartc takes 10% more than
-the zlib of Linux. Reading the parts back takes a third more than there. The parts
-are also joined at the end, while the C lets zlib write into the result.
+`sustained` spends the most on finding repetitions, where dartc takes about 5%
+more than the zlib of Linux. It reads the parts back in about the time of that
+one, but the zlib of macOS needs half. That also has the checksum from
+instructions of the processor, and dartc from tables on every target. The parts are
+joined at the end, while the C lets zlib write into the result.
 
 ### Assembly
 

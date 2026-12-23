@@ -12,7 +12,7 @@ processor for the work.
 
 ## Native measurements
 
-At [d002c665c](https://github.com/medz/dartc/commit/d002c665c) on an Apple M3 Max,
+At [89b45e3a2](https://github.com/medz/dartc/commit/89b45e3a2) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -20,34 +20,34 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `deliver 200` | 200 M | 161 M | 1.24 | 3.28 ms | 2.97 ms | 1.10 |
-| `subscribe 500` | 119 M | 102 M | 1.16 | 31.0 ms | 25.4 ms | 1.22 |
+| `deliver 200` | 236 M | 209 M | 1.13 | 3.21 ms | 2.82 ms | 1.14 |
+| `subscribe 500` | 134 M | 118 M | 1.14 | 26.5 ms | 23.0 ms | 1.15 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 9.1 / 4.8 MB.
+useful times, so none are here. The peak of memory on macOS is 9.3 / 5.2 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 96,816 / 1,336 | 80,816 / 1,296 | 83,712 / 1,210 |
-| File | 181,081 / 35,456 | 164,768 / 71,536 | 165,384 / 16,896 |
+| Code | 96,264 / 1,336 | 79,536 / 1,296 | 82,224 / 1,210 |
+| File | 181,081 / 35,456 | 163,232 / 71,536 | 163,584 / 16,896 |
 
 Both ask first whether the path is a directory. Most of the time of `subscribe` on
 macOS is in calls of the kernel for the queue and the port of the event stream.
-On Linux dartc also adds each `inotify` to the queue of its event loop and takes
-it out, as others may have to be heard meanwhile. The C only reads it. It delivers
-its events on the run loop of its thread on macOS.
+On Linux both make the same calls, as dartc adds an `inotify` to the queue of its
+event loop only if it still listens when it waits. The C delivers its events on the
+run loop of its thread on macOS.
 
 ### Assembly
 
 The processor time by who uses it, at
-[d002c665c](https://github.com/medz/dartc/commit/d002c665c), the median of seven
+[89b45e3a2](https://github.com/medz/dartc/commit/89b45e3a2), the median of seven
 runs:
 
 | Input, user / system in ms | macOS: dartc | C | Linux ARM64: dartc | C |
 | --- | ---: | ---: | ---: | ---: |
-| `deliver 200` | 9.6 / 51.6 | 6.2 / 49.1 | 0.0 / 3.3 | 0.0 / 2.9 |
-| `subscribe 500` | 13.8 / 32.2 | 10.8 / 29.9 | 12.3 / 0.0 | 0.0 / 21.0 |
+| `deliver 200` | 10.1 / 56.0 | 7.1 / 50.8 | 0.0 / 3.6 | 0.0 / 3.0 |
+| `subscribe 500` | 12.9 / 30.1 | 10.5 / 28.2 | 0.0 / 25.8 | 0.0 / 18.5 |
 
 The C only calls the service of the system, so there is no assembly control. The
 user time is that of its library on macOS. On Linux the times are near the clock
