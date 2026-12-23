@@ -3,6 +3,10 @@ part of '../dartc_runtime.dart';
 const _memcpy = (library: 'libc', name: 'memcpy');
 final _units = heapFormat.payload, _size = heapFormat.count;
 final _hash = heapFormat.offsetOf(0);
+
+/// A part of more bytes than this is copied by a call, which then takes less
+/// time than a loop over its words.
+const _called = 64;
 const _allocated = CallSignature(returnsReference: true);
 
 /// A String in read-only data: the layout of a heap String with zeroed
@@ -161,9 +165,10 @@ LirFunction joinStringsService(GeneralTags tags) {
 ///
 /// A word that ends with a part covers up to eight units. What it has before
 /// them is there to be read, as each String has a header, and the part before
-/// writes over it, or whoever made the text over its size.
+/// writes over it, or whoever made the text over its size. The words before
+/// that one are copied from the first on.
 WordBlock _joinNarrow(WordBuilder f, ValueId parts, Edge done) {
-  final copy = f.block(2), more = f.block(), pair = f.block();
+  final copy = f.block(2), more = f.block(), words = f.block(2);
   final large = f.block(), short = f.block(), copied = f.block();
   final [end, to] = copy.parameters;
   final at = copy.offset(end, -8), source = copy.read(at, 0);
@@ -176,14 +181,20 @@ WordBlock _joinNarrow(WordBuilder f, ValueId parts, Edge done) {
   );
   final units = more.offset(source, _units);
   more.end = Branch(
-    more.add(UnsignedLessI64(more.number(16), size)),
+    more.add(UnsignedLessI64(more.number(_called), size)),
     large.edge(),
-    pair.edge(),
+    words.edge([units, start]),
   );
   large.add(CallDirect(_memcpy, [start, units, size]));
   large.end = Jump(copied.edge());
-  pair.add(StoreWord(start, pair.add(LoadWord(units, .word)), .word));
-  pair.end = Jump(short.edge());
+  final [from, target] = words.parameters;
+  words.add(StoreWord(target, words.add(LoadWord(from, .word)), .word));
+  final next = words.offset(target, 8);
+  words.end = Branch(
+    words.add(UnsignedLessI64(next, words.offset(to, -8))),
+    words.edge([words.offset(from, 8), next]),
+    short.edge(),
+  );
   final tail = short.add(AddI64(source, size));
   final word = short.add(LoadWord(tail, .word, _units - 8));
   short.add(StoreWord(short.offset(to, -8), word, .word));

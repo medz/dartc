@@ -107,16 +107,20 @@ class ArgumentError extends Error {
   /// The value as [toString] shows it.
   String get _shown => Error.safeToString(_value);
 
-  /// What [toString] adds after the value.
-  String get _limits => '';
+  /// What [toString] tells of the values that would do, in three parts.
+  (String, String, String) get _limits => ('', '', '');
 
+  /// Joins all parts at once, so that no text is copied twice.
   String toString() {
-    final where = name == null ? '' : ' ($name)';
-    final what = message == null ? '' : ': $message';
-    if (!_hasValue) {
-      return name == null ? '$_general$what' : '$_title$where$what';
-    }
-    return '$_title$where$what$_limits: $_shown';
+    final name = this.name, message = this.message;
+    final (open, close) = name == null ? ('', '') : (' (', ')');
+    final title = _hasValue || name != null ? _title : _general;
+    final what = message == null ? '' : ': ';
+    final reason = message == null ? '' : '$message';
+    final (limit, bound, last) = _hasValue ? _limits : ('', '', '');
+    final (colon, shown) = _hasValue ? (': ', _shown) : ('', '');
+    return '$title$open${name ?? ''}$close$what$reason'
+        '$limit$bound$last$colon$shown';
   }
 }
 
@@ -157,15 +161,25 @@ class RangeError extends ArgumentError {
   /// The value is a number.
   String get _shown => _value.toString();
 
-  String get _limits => switch ((_first, _last)) {
-    (null, null) => '',
-    (null, final last) => ': Not less than or equal to $last',
-    (final first, null) => ': Not greater than or equal to $first',
-    (final first?, final last?) when last < first =>
+  (String, String, String) get _limits => switch ((_first, _last)) {
+    (null, null) => ('', '', ''),
+    (null, final last) => (': Not less than or equal to ', '$last', ''),
+    (final first, null) => (': Not greater than or equal to ', '$first', ''),
+    (final first?, final last?) when last < first => (
       ': Valid value range is empty',
-    (final first, final last) when first == last =>
-      ': Only valid value is $first',
-    (final first, final last) => ': Not in inclusive range $first..$last',
+      '',
+      '',
+    ),
+    (final first, final last) when first == last => (
+      ': Only valid value is ',
+      '$first',
+      '',
+    ),
+    (final first, final last) => (
+      ': Not in inclusive range ',
+      '$first',
+      '..$last',
+    ),
   };
 
   static int checkValueInInterval(
@@ -283,10 +297,10 @@ class IndexError extends ArgumentError implements RangeError {
   String get _title => 'RangeError';
   String get _shown => '$invalidValue';
 
-  String get _limits => switch (length) {
-    _ when invalidValue < 0 => ': index must not be negative',
-    0 => ': no indices are valid',
-    _ => ': index should be less than $length',
+  (String, String, String) get _limits => switch (length) {
+    _ when invalidValue < 0 => (': index must not be negative', '', ''),
+    0 => (': no indices are valid', '', ''),
+    _ => (': index should be less than ', '$length', ''),
   };
 }
 

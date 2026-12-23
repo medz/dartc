@@ -57,47 +57,51 @@ extension on _Builder {
   _Typed _composedString(Expression node) {
     final text = node.computeConstantValue()?.value?.toStringValue();
     if (text != null) return _text(text);
-    if (node is AdjacentStrings) {
-      return _concatenate([for (final s in node.strings) _expression(s).word]);
-    }
-    return _joined(_interpolated(node as StringInterpolation));
+    return _joined(_interpolated(node as ast.StringLiteral));
   }
 
-  _Typed _joined(List<Object> parts) {
-    final words = <ValueId>[], text = StringBuffer();
-    void end() {
-      if (text.isNotEmpty) words.add(_text('$text').word);
-      text.clear();
-    }
+  _Typed _joined(List<Object> parts) => _concatenate([
+    for (final part in _merged(parts))
+      if (part is _Typed)
+        _stringOf(part).word
+      else if (part != '')
+        _text(part as String).word,
+  ]);
 
-    for (final part in parts) {
-      if (part is! _Typed) {
-        text.write(part);
-        continue;
-      }
-      end();
-      words.add(_stringOf(part).word);
-    }
-    end();
-    return _concatenate(words);
-  }
-
-  /// The literal text and the values of an interpolation. Each value becomes
-  /// a String before the next one is evaluated, except an int, whose digits
-  /// no later expression can change.
+  /// The literal text and the values of a string in turn, where [adjacent
+  /// strings](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9476)
+  /// are one. Each value becomes a String before the next one is evaluated,
+  /// except an int, whose digits no later expression can change.
   /// [String interpolation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L9723-L9770)
-  List<Object> _interpolated(StringInterpolation node) => [
-    for (final part in node.elements)
-      switch (part) {
-        InterpolationString(:final value) => value,
-        InterpolationExpression(:final expression) => switch (_expression(
-          expression,
-        )) {
-          _Typed(kind: _Value.integer) && final number => number,
-          final value => _stringOf(value),
-        },
-      },
-  ];
+  List<Object> _interpolated(ast.StringLiteral node) => _merged([
+    for (final string in node is AdjacentStrings ? node.strings : [node])
+      if (string is SimpleStringLiteral)
+        string.value
+      else
+        for (final part in (string as StringInterpolation).elements)
+          switch (part) {
+            InterpolationString(:final value) => value,
+            InterpolationExpression(:final expression) => switch (_expression(
+              expression,
+            )) {
+              _Typed(kind: _Value.integer) && final number => number,
+              final value => _stringOf(value),
+            },
+          },
+  ]);
+
+  /// [parts] with each run of literal texts as one.
+  List<Object> _merged(List<Object> parts) {
+    final merged = <Object>[];
+    for (final part in parts) {
+      if ((merged.lastOrNull, part) case (final String text, String())) {
+        merged.last = '$text$part';
+      } else {
+        merged.add(part);
+      }
+    }
+    return merged;
+  }
 
   /// Gives the parts of an interpolation to [buffer] one by one, since nothing
   /// else sees the String that they are.
@@ -127,8 +131,7 @@ extension on _Builder {
       );
       _Typed number(int n) => .of(_Value.integer, _define(IntLiteral(n)));
       final List<Object> parts = switch (argument) {
-        StringInterpolation() => _interpolated(argument),
-        SimpleStringLiteral(:final value) => [value],
+        ast.StringLiteral() => _interpolated(argument),
         _ => [_expression(argument)],
       };
       if (parts case [_Typed(:final kind) && final value]
@@ -136,14 +139,11 @@ extension on _Builder {
         send('write', [value], types.voidType);
         parts.clear();
       }
-      if (name == 'writeln') {
-        final last = parts.lastOrNull;
-        last is String ? parts.last = '$last\n' : parts.add('\n');
-      }
-      if (parts.isEmpty) return _null;
+      final all = name == 'writeln' ? _merged([...parts, '\n']) : parts;
+      if (all.isEmpty) return _null;
       // No code of the program runs between the parts.
       var at = send('_length', const [], types.intType, access: .getter);
-      for (final part in parts) {
+      for (final part in all) {
         at = switch (part) {
           '' => at,
           final String text => switch (_unitWord(text)) {
@@ -177,11 +177,9 @@ extension on _Builder {
   /// The console borrows a view of a literal, an int or a bool directly.
   _Typed _print(Expression argument) {
     final node = argument.unParenthesized;
-    if (node is SimpleStringLiteral) {
-      return _printLine(StringLiteral(node.value));
-    }
-    if (node is! StringInterpolation) return _printValue(_expression(node));
+    if (node is! ast.StringLiteral) return _printValue(_expression(node));
     final parts = _interpolated(node);
+    if (parts case [final String text]) return _printLine(StringLiteral(text));
     final values = parts.whereType<_Typed>().toList();
     if (values.length == 1 && parts.whereType<String>().every((s) => s == '')) {
       return _printValue(values.single);

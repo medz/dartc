@@ -9,7 +9,7 @@ import 'package:analyzer/dart/ast/ast.dart'
     hide Declaration, NullLiteral, StringLiteral, FunctionReference;
 import 'package:analyzer/dart/ast/ast.dart'
     as ast
-    show FunctionReference, NullLiteral;
+    show FunctionReference, NullLiteral, StringLiteral;
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/constant/value.dart' show DartObject;
 import 'package:analyzer/dart/element/element.dart';
