@@ -14,7 +14,7 @@ numbers reads for each element.
 
 ## Native measurements
 
-At [d3770f786](https://github.com/medz/dartc/commit/d3770f786) on an Apple M3 Max,
+At [955f2e09c](https://github.com/medz/dartc/commit/955f2e09c) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -22,8 +22,8 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `test 20000000` | 288 M | 220 M | 1.31 | 78.3 ms | 104 ms | 0.75 |
-| `cast 20000000` | 3986 M | 1737 M | 2.29 | 1108 ms | 330 ms | 3.35 |
+| `test 20000000` | 307 M | 224 M | 1.37 | 82 ms | 103 ms | 0.80 |
+| `cast 20000000` | 1644 M | 1729 M | 0.95 | 456 ms | 329 ms | 1.39 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -31,14 +31,18 @@ useful times, so none are here. The peak of memory on macOS is 1.2 / 1.2 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 21,488 / 1,460 | 22,832 / 1,260 | 24,912 / 1,160 |
-| File | 66,057 / 33,984 | 36,752 / 70,904 | 38,200 / 16,288 |
+| Code | 20,756 / 1,460 | 22,112 / 1,260 | 24,256 / 1,160 |
+| File | 66,057 / 33,984 | 35,728 / 70,904 | 37,480 / 16,288 |
 
-The loop of `test` adds eight numbers at a time in the C, as assembly would. The
-list of `cast` can hold integers or doubles, and dartc asks for each element.
-The C asks once before the loop. A `num` is one word. The loop keeps the sum in a
-general and in a floating-point register, so that the next sum waits for no move
-between them. With one register `cast` took 8,167 M cycles.
+The loop of `test` adds eight numbers at a time, as that of the C and the
+assembly does. Around it, dartc compares the texts `args[0]` and `'test'` in every
+round, where the C is given the answer.
+
+The list of `cast` can hold integers or doubles. dartc asks for that once before
+the loop, and the loop has a part for a sum that is still an integer and one for a
+double, which are shorter than one loop that asks for the kind of its sum. When it
+asked for each element, `cast` took 4,000 M cycles. The part for integers adds one
+number at a time, where the C adds several. That is what remains on Linux.
 
 ### Assembly
 
