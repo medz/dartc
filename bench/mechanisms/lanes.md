@@ -16,7 +16,7 @@ for each of them and at the ranges of a copy, for which it calls `memmove`.
 
 ## Native measurements
 
-At [1975ab1ec](https://github.com/medz/dartc/commit/1975ab1ec) on an Apple M3 Max,
+At [ed40c0b56](https://github.com/medz/dartc/commit/ed40c0b56) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -24,9 +24,9 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `lanes 200000` | 340 M | 443 M | 0.77 | 107 ms | 72.5 ms | 1.48 |
-| `external 10000000` | 1754 M | 1728 M | 1.02 | 594 ms | 475 ms | 1.25 |
-| `returned 10000000` | 1752 M | 1724 M | 1.02 | 604 ms | 475 ms | 1.27 |
+| `lanes 200000` | 338 M | 442 M | 0.76 | 106 ms | 72 ms | 1.47 |
+| `external 10000000` | 1769 M | 1699 M | 1.04 | 593 ms | 469 ms | 1.26 |
+| `returned 10000000` | 1761 M | 1708 M | 1.03 | 604 ms | 472 ms | 1.28 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -34,20 +34,20 @@ useful times, so none are here. The peak of memory on macOS is 1.5 / 1.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 26,424 / 908 | 27,776 / 1,172 | 29,696 / 1,083 |
-| File | 66,089 / 33,984 | 43,840 / 71,024 | 45,384 / 16,408 |
+| Code | 26,308 / 908 | 27,648 / 1,172 | 29,808 / 1,083 |
+| File | 66,089 / 33,984 | 43,840 / 71,024 | 45,888 / 16,408 |
 
 A step of dartc reads two vectors, multiplies, adds and writes one, and makes no
 object. clang also reads both lengths and both addresses again for each vector.
-A trip of dartc takes four branches and one of GCC two. The loop of dartc begins
-with its test and jumps back to it, and a write also asks how many elements the
-list lets a program write, since a view can be unmodifiable.
+A trip of dartc takes three branches and one of GCC two, since a write also asks
+how many elements the list lets a program write, as a view can be unmodifiable.
+Without that branch the same loop takes 1.53 cycles a trip and not 1.78.
 
 ### Assembly
 
 | Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `lanes 200000` | 443 M | 164 M | 0.37 | 72.5 ms | 44.9 ms | 0.62 |
+| `lanes 200000` | 442 M | 164 M | 0.37 | 72 ms | 45 ms | 0.62 |
 
 | C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
