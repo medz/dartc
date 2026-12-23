@@ -373,9 +373,3 @@ double _power(double x, double y) {
   final sum = a + b, second = sum - a;
   return (sum, a - (sum - second) + (b - second));
 }
-
-/// [value] - [x] * [y] for a product that is close to it.
-double _minusProduct(double value, double x, double y) {
-  final product = x * y;
-  return value - product - productError(x, y, product);
-}

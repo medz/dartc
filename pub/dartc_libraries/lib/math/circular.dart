@@ -86,27 +86,50 @@ const _cosines = <double>[
   -1.1382561273542965e-11,
 ];
 
-/// tan(r + k*pi/4) = (a+b*t)/(c+d*t) for t = tan(r), in rows of k.
-const _octants = <double>[
-  ...[0, 1, 1, 0],
-  ...[1, 1, 1, -1],
-  ...[-1, 0, 0, 1],
-  ...[-1, 1, 1, 1],
-];
-
 /// The sine of [radians].
-double sin(num radians) => _circular(radians.toDouble(), 0);
+double sin(num radians) => _circular(radians.toDouble(), _sine);
 
 /// The cosine of [radians].
-double cos(num radians) => _circular(radians.toDouble(), 1);
+double cos(num radians) => _circular(radians.toDouble(), _cosine);
 
-/// The sine [turns] quarter turns after [x].
-double _circular(double x, int turns) {
+/// The tangent of [radians].
+double tan(num radians) => _circular(radians.toDouble(), _tangent);
+
+/// The functions of an angle. The first two are the quarter turns after which
+/// the sine is the function.
+const _sine = 0, _cosine = 1, _tangent = 2;
+
+double _circular(double x, int function) {
   final exponent = _exponentOf(x);
-  // Below 2^-27 the cosine is one and the sine x.
-  if (exponent < 996) return turns == 0 ? x : 1;
-  final (count, r, l) = _angle(x, exponent, 0);
-  final row = 11 * (count + turns & 3), s = r * r;
+  // Below 2^-27 the cosine is one and the others are x.
+  if (exponent < 996) return function == _cosine ? 1 : x;
+  if (exponent >= 1038) {
+    final (count, r, l) = _wideAngle(x, exponent);
+    return _ofAngle(function, count, r, l);
+  }
+  // The first two terms of a quarter turn have 37 bits. A count has 16 here,
+  // so their products are exact.
+  const bias = 6755399441055744.0;
+  final rounded = productSum(bias, x, 0.6366197723675814);
+  final steps = rounded - bias;
+  // Where there are steps, x and their product are multiples of 2^-53 with a
+  // difference below one, so it is exact and a multiple of the last bit of
+  // the next product.
+  final part = productSum(x, steps, -1.5707963267923333);
+  final (r, rest) = _leadingSum(part, steps * -2.5633441515839558e-12);
+  final l = productSum(rest, steps, -1.0562999066987428e-23);
+  return _ofAngle(function, doubleBits(rounded), r, l);
+}
+
+/// The value of [function] for [count] quarter turns and [r] + [l].
+double _ofAngle(int function, int count, double r, double l) =>
+    function == _tangent
+    ? _tangentAfter(count, r, l)
+    : _sineAfter(count + function, r, l);
+
+/// The sine of [r] + [l] after [turns] quarter turns.
+double _sineAfter(int turns, double r, double l) {
+  final row = 11 * (turns & 3), s = r * r;
   double at(int index) => entryOf(_quadrants, row + index);
   final b = productSum(at(0), at(1), r), m = s * b;
   final (sum, error) = _leadingSum(b, m * at(4));
@@ -115,71 +138,46 @@ double _circular(double x, int turns) {
   final second = productSum(at(7), at(8), s);
   final third = productSum(at(9), at(10), s);
   final others = productSum(first, productSum(second, third, s2), s2);
-  final low = error + l * productSum(at(2), at(3), r);
+  final low = productSum(error, l, productSum(at(2), at(3), r));
   return sum + productSum(low, m * s, others);
 }
 
-/// The tangent of [radians].
-double tan(num radians) {
-  final x = radians.toDouble(), exponent = _exponentOf(x);
-  if (exponent < 996) return x;
-  final (count, r, l) = _angle(x, exponent, 1);
-  final s = r * r, low = productSum(l, r * s, _tangentTail(s));
-  final row = 4 * (count & 3);
-  // A slope is a unit or zero, so its products are exact.
-  (double, double) side(int at) {
-    final base = entryOf(_octants, at), slope = entryOf(_octants, at + 1);
-    final sum = productSum(base, slope, r);
-    return (sum, productSum(productSum(base - sum, slope, r), slope, low));
-  }
-
-  // The error of the quotient corrects the roundings before it.
-  final (n, nl) = side(row);
-  final (d, dl) = side(row + 2);
-  final inverse = 1 / (d + dl), quotient = (n + nl) * inverse;
-  final error = _minusProduct(n, quotient, d) + (nl - quotient * dl);
-  return productSum(quotient, error, inverse);
+/// The tangent of [r] + [l] after [turns] quarter turns.
+double _tangentAfter(int turns, double r, double l) {
+  // tan(r)/r = 1+s/3+..., interpolated at the roots of T15 for s up to .617.
+  final s = r * r, s2 = s * s, s4 = s2 * s2;
+  final a = productSum(0.13333333333333, 0.053968253968655476, s);
+  final b = productSum(0.021869488517073682, 0.008863236003501862, s);
+  final c = productSum(0.0035921209803406995, 0.001455902741013659, s);
+  final d = productSum(0.0005895755943473237, 0.00024122640285124727, s);
+  final e = productSum(8.998505813193702e-05, 5.558814479553675e-05, s);
+  final f = productSum(-1.1014032445221995e-05, 3.6516567252883386e-05, s);
+  final g = productSum(-1.8315550972898846e-05, 8.483397382032138e-06, s);
+  final first = productSum(productSum(a, b, s2), productSum(c, d, s2), s4);
+  final second = productSum(productSum(e, f, s2), g, s4);
+  final series = productSum(first, second, s4 * s4);
+  // What the cube leaves out counts by about 2/5 where that matters. The
+  // square of the tangent is close to s+s^2.
+  final cube = r * s;
+  final lost = productSum(productError(r, s, cube), r, productError(r, r, s));
+  final low = productSum(productSum(l, l, s + s2), lost, 0.4);
+  final others = productSum(low, cube * s, series);
+  final (tangent, rest) = _leadingSum(r, productSum(others, cube, 1 / 3));
+  // A quarter turn later it is the negative inverse. The products with the
+  // rounded one give what that leaves out.
+  final inverse = -1 / tangent;
+  final error = productSum(productError(inverse, tangent, -1), inverse, rest);
+  final later = productSum(inverse, inverse, error);
+  return turns.isEven ? tangent : later;
 }
 
-/// (tan(r)/r-1)/s for s = r^2, interpolated at the roots of T9 for s up to
-/// .1545.
-double _tangentTail(double s) {
-  final s2 = s * s;
-  final a = productSum(0.33333333333333337, 0.1333333333332817, s);
-  final b = productSum(0.05396825397715423, 0.02186948794660502, s);
-  final c = productSum(0.008863255046634133, 0.003591766339649573, s);
-  final last = productSum(0.0005655977079464116, 0.00031908800795915805, s);
-  final d = productSum(0.0014597497165776316, last, s);
-  return productSum(productSum(a, b, s2), productSum(c, d, s2), s2 * s2);
-}
-
-/// The number of steps in [x] modulo 4 and the rest in two terms. A step is
-/// pi/2, or half of it if [halves] is 1.
-(int, double, double) _angle(double x, int exponent, int halves) {
-  if (exponent >= 1038) return _wideAngle(x, exponent, halves);
-  // The first two terms of a step have 37 bits. A count has 16 here, so their
-  // products are exact.
-  const bias = 6755399441055744.0;
-  final isHalf = halves != 0;
-  final frequency = isHalf ? 1.2732395447351628 : 0.6366197723675814;
-  final high = isHalf ? -0.7853981633961666 : -1.5707963267923333;
-  final middle = isHalf ? -1.2816720757919779e-12 : -2.5633441515839558e-12;
-  final low = isHalf ? -5.281499533493714e-24 : -1.0562999066987428e-23;
-  final rounded = productSum(bias, x, frequency), steps = rounded - bias;
-  // Where there are steps, x and their product are multiples of 2^-53 with a
-  // difference below one, so it is exact and a multiple of the last bit of
-  // the next product.
-  final part = productSum(x, steps, high);
-  final (r, rest) = _leadingSum(part, steps * middle);
-  return (doubleBits(rounded), r, productSum(rest, steps, low));
-}
-
-/// Multiplies the digits of [x] by those of 2/pi that matter.
+/// The number of quarter turns modulo four and the rest for the digits of [x]
+/// with [exponent]. It multiplies them by those digits of 2/pi that matter.
 ///
 /// x is m * 2^(e-52). The digits before e~/27 - 2 only add multiples of four.
 /// Eleven leave at least 215 bits after the point.
-(int, double, double) _wideAngle(double x, int exponent, int halves) {
-  if (exponent == 2047) return (0, double.nan, 0);
+(int, double, double) _wideAngle(double x, int exponent) {
+  if (!x.isFinite) return (0, double.nan, 0);
   const mask = (1 << 27) - 1, unit = 1.0 / (1 << 27);
   final e = exponent - 1023, index = e ~/ 27;
   final m = doubleBits(x) & (1 << 52) - 1 | 1 << 52;
@@ -203,15 +201,14 @@ double _tangentTail(double s) {
 
   // The last bits of the whole are after the point. The mask changes nothing
   // but tells that a shift by them is allowed.
-  final bits = 54 - (e + 2 - 27 * index) - halves & 63;
+  final bits = 54 - (e + 2 - 27 * index) & 63;
   final count = whole + (1 << bits >>> 1) >>> bits;
   final (sum, error) = _sum((whole - (count << bits)).toDouble(), high);
   final scale = doubleFromBits(1023 - bits << 52);
   final (h, l) = _sum(sum * scale, (error + low) * scale);
-  final step = halves != 0 ? pi / 4 : pi / 2;
-  final stepLow = halves != 0 ? _piLow / 4 : _piLow / 2;
-  final product = h * step;
-  final rest = productError(h, step, product) + l * step + h * stepLow;
+  final product = h * (pi / 2);
+  final rest =
+      productError(h, pi / 2, product) + l * (pi / 2) + h * (_piLow / 2);
   final (r, tail) = _sum(product, rest);
   return x < 0 ? (-count, -r, -tail) : (count, r, tail);
 }
