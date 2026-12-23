@@ -64,9 +64,12 @@ final class DataSection._(
     );
   }
 
+  /// Holds [data] and [tables]. The word at each place of a table has the
+  /// distance from the table to a symbol. Other tables lie in what is left
+  /// between them.
   factory _constants(
     Map<String, Uint8List> data,
-    Map<String, List<String>> tables,
+    Map<String, Map<int, String>> tables,
     int alignment,
     String? id,
     Map<String, int> alignments, {
@@ -93,17 +96,34 @@ final class DataSection._(
       start(id);
       out.add(Uint8List(16));
     }
-    tables.forEach((base, functions) {
-      start(base);
-      for (final (i, target) in functions.indexed) {
-        differences.add((
-          offset: out.length + i * 4,
-          base: base,
-          target: target,
-        ));
+    out.add(Uint8List(-out.length % 4));
+    final words = <SymbolDifference?>[], origin = out.length;
+    var free = 0;
+    // What has the fewest gaps left to fit in goes first.
+    for (final MapEntry(key: base, value: targets)
+        in tables.entries.toList()
+          ..sort((a, b) => b.value.length.compareTo(a.value.length))) {
+      while (free < words.length && words[free] != null) {
+        free++;
       }
-      out.add(Uint8List(functions.length * 4));
-    });
+      final required = alignments[base] ?? 1;
+      boundary = max(boundary, required);
+      var at = max(0, free - targets.keys.first);
+      while ((origin + at * 4) % required != 0 ||
+          targets.keys.any((i) => words.elementAtOrNull(at + i) != null)) {
+        at++;
+      }
+      offsets[base] = origin + at * 4;
+      targets.forEach((i, target) {
+        while (words.length <= at + i) {
+          words.add(null);
+        }
+        final offset = origin + (at + i) * 4;
+        words[at + i] = (offset: offset, base: base, target: target);
+      });
+    }
+    differences.addAll(words.nonNulls);
+    out.add(Uint8List(words.length * 4));
     return DataSection._(
       out.toBytes(),
       offsets,

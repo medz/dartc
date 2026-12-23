@@ -184,7 +184,8 @@ extension on _Builder {
       return _sendLater(receiver, message, args, _declared(result), after);
     }
     final self = after == null ? receiver : _extending(receiver, after);
-    _Member lookup(_Class c) =>
+    final found = <_Class, _Member>{};
+    _Member lookup(_Class c) => found[c] ??=
         c.member(message, after: after, own: sources._enteredArguments(c)) ??
         (throw const _OutsideSlice());
     if (self.kind case final _Instances kind) {
@@ -200,24 +201,23 @@ extension on _Builder {
       if (held ?? _declared(result) case final result?) {
         final targets = [for (final c in kind.classes) (c.tag, lookup(c))];
         if (_needsTable(targets)) {
+          final owners = <_Member, List<_Class>>{};
+          for (final c in kind.classes) {
+            (owners[lookup(c)] ??= []).add(c);
+          }
           return _callSelected(
             targets,
             message.types,
             (types) => (
               library: 'dartc:members',
               name:
-                  '${kind.key}.${_messageKey(_with(message, types), args)}'
+                  '${_messageKey(_with(message, types), args)}'
                   '${_afterKey(after)}',
             ),
             [self, for (final a in args) a.value],
             result,
             (f, member, words, types) => f._send(
-              words.first.as(
-                _Instances([
-                  for (final c in kind.classes)
-                    if (lookup(c) == member) c,
-                ]),
-              ),
+              words.first.as(_Instances(owners[member]!)),
               _with(message, types),
               _passed(args, words),
               library.typeProvider.voidType,

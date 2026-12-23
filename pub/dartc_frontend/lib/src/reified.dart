@@ -39,7 +39,7 @@ abstract class _Reified() {
   final _readers = <_Unit>{};
   final _users = <_Unit>{};
 
-  bool get isShared => arguments.any(_isOpen);
+  late final isShared = arguments.any(_isOpen);
 }
 
 extension on LibraryMir {

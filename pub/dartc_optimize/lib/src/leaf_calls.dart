@@ -85,8 +85,12 @@ final class LeafInliner(
       FunctionReference(:final target) => FunctionReference(
         _equals[target] ?? target,
       ),
-      SelectedFunction(:final index, :final targets) => SelectedFunction(
+      SelectedFunction(:final index, :final table) => SelectedFunction(
         index,
+        _equals[table] ?? table,
+      ),
+      FunctionTable(:final places, :final targets) => FunctionTable(
+        places,
         targets.map((id) => _equals[id] ?? id),
       ),
       _ => op,

@@ -40,9 +40,11 @@ extension on _Builder {
 
   /// How a function that serves all calls gives a [result] where those that
   /// it calls promise one of [type]. What a caller knows of an object beyond
-  /// that changes no word.
+  /// that changes no word, and a record is an object for code that shares its
+  /// type.
   _Kind _sharedResult(_Kind result, DartType? type) =>
-      _isShared(result) && sources._declared(type) == _Value.managed
+      (_isShared(result) || result is _Record) &&
+          sources._declared(type) == _Value.managed
       ? _Value.managed
       : result;
 

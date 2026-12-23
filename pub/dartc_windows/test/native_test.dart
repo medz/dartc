@@ -39,7 +39,7 @@ NativeObject _program(CoffMachine machine) {
     externals: const ['ExitProcess', 'GetStdHandle', 'WriteFile'],
     constants: {'text': utf8.encode(text)},
     tables: const {
-      'table': ['seven'],
+      'table': {0: 'seven'},
     },
     objects: {
       'pointer': DataFragment(Uint8List(8), const {0: 'text'}, writable: false),

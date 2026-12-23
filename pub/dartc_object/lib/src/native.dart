@@ -88,7 +88,7 @@ final class NativeObject._(
     TextSection text, {
     Iterable<String> externals = const [],
     Map<String, Uint8List> constants = const {},
-    Map<String, List<String>> tables = const {},
+    Map<String, Map<int, String>> tables = const {},
     Map<String, DataFragment> objects = const {},
     Map<String, int> zeroFill = const {},
     Map<String, String> exports = const {},

@@ -276,6 +276,7 @@ extension on _Codegen {
           ? _releaseSymbol
           : null,
       constants: plain,
+      tables: _tables,
       zeroFill: {...image.zeroFill, ...places, ..._runtimeStorage(called)},
       objects: {
         bindingData: ?initial,

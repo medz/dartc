@@ -4,25 +4,39 @@ part of '../dartc_frontend.dart';
 const _few = 8;
 
 /// Whether a table of [targets], each with its tag and in the order of that,
-/// takes less than comparisons of tags, each with a call. Three comparisons
-/// that lead to a direct call are also as fast as the loads of an indirect one.
+/// takes less than comparisons of tags, each with a call. The tags between them
+/// take no room, since tables share it. Three comparisons that lead to a direct
+/// call are also as fast as the loads of an indirect one.
 bool _needsTable(List<(int, Object)> targets) {
   var calls = 1;
   for (var i = 1; i < targets.length; i++) {
     if (targets[i].$2 != targets[i - 1].$2) calls++;
   }
-  const comparison = 8, call = 8, word = 8, indirect = 24;
+  const comparison = 8, call = 8, place = 4, indirect = 32;
   return calls > _few &&
-      (targets.last.$1 - targets.first.$1 + 1) * word + indirect <
-          calls * (comparison + call);
+      targets.length * place + indirect < calls * (comparison + call);
+}
+
+extension on LibraryMir {
+  /// The body that has [table].
+  Declaration _tableOf(FunctionTable table) => _tables[table] ??= () {
+    final id = (library: 'dartc:tables', name: '${_tables.length}');
+    signatures?[id] = 0;
+    _tableBodies[id] = MirFunction(id, [
+      BasicBlock(BlockId(0), const [], [
+        (ValueId(0), table),
+      ], Return(ValueId(0))),
+    ]);
+    return id;
+  }();
 }
 
 /// Calls of one of many functions through a table by tag.
 extension on _Builder {
   /// Calls the one of [targets] for the tag of the first of [given]. A function
-  /// for each, whose name begins with the one [named], takes these values and
-  /// gives a [result]. [call] makes the call there. They depend on [types], and
-  /// all take the same words for them.
+  /// for each takes these values and gives a [result]. [call] makes the call
+  /// there. What is [named] alike shares these functions, whichever targets it
+  /// has. They depend on [types], and all take the same words for them.
   _Typed _callSelected<T extends Object>(
     List<(int, T)> targets,
     List<DartType> types,
@@ -41,14 +55,17 @@ extension on _Builder {
     final name = named(own);
     final demand = sources._shared[name] ??= _Demand(numbers);
     final kinds = [for (final v in given) v.kind];
-    final functions = <T, Declaration>{};
-    final byTag = <int, Declaration>{};
+    final tags = <T, List<int>>{};
     for (final (tag, target) in targets) {
-      byTag[tag] = functions[target] ??= (
-        library: name.library,
-        name: '${name.name} ${result.key} of $tag',
-      );
+      (tags[target] ??= []).add(tag);
     }
+    final functions = {
+      for (final MapEntry(key: target, value: own) in tags.entries)
+        target: (
+          library: name.library,
+          name: '${name.name} ${result.key} of ${own.join('|')}',
+        ),
+    };
     var words = const <_Typed>[];
     for (final MapEntry(key: target, value: id) in functions.entries) {
       final function = _deferred(
@@ -62,13 +79,17 @@ extension on _Builder {
       words = _hiddenFor(function, variables);
     }
     final all = [...given, ...words];
-    final first = targets.first.$1, last = targets.last.$1;
-    final tag = _define(ClassTag(given.first.word));
     // Nothing here has a tag without a target.
+    final first = targets.first.$1;
+    final table = sources._tableOf(
+      .new(
+        [for (final (tag, _) in targets) tag - first],
+        [for (final (_, target) in targets) functions[target]!],
+      ),
+    );
+    final tag = _define(ClassTag(given.first.word));
     final function = _define(
-      SelectedFunction(_define(IntSubtract(tag, _literal(first))), [
-        for (var t = first; t <= last; t++) byTag[t] ?? byTag[first]!,
-      ]),
+      SelectedFunction(_define(IntSubtract(tag, _literal(first))), table),
     );
     return _resultOf(
       Invoke(function, [

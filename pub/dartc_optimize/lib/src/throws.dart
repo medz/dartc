@@ -61,18 +61,24 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
   late final Set<Declaration> _guarded = _reachedFromHandlers();
 
   Set<Declaration> _reachedFromHandlers() {
-    final found = <Declaration>{};
-    final pending = [
-      for (final body in _bodies.values)
-        for (final block in body.blocks)
-          if (block.end is Catch) ..._entered(block.definitions.last.$2),
-    ];
+    final found = <Declaration>{}, pending = <Declaration>[];
+    var runsNamed = false;
+    void enter(MirOp op) {
+      if (op is! Invoke || !runsNamed) pending.addAll(_entered(op));
+      runsNamed |= op is Invoke;
+    }
+
+    for (final body in _bodies.values) {
+      for (final block in body.blocks) {
+        if (block.end is Catch) enter(block.definitions.last.$2);
+      }
+    }
     while (pending.isNotEmpty) {
       final id = pending.removeLast(), body = _bodies[id];
       if (body == null || !leaving.contains(id) || !found.add(id)) continue;
       for (final block in body.blocks) {
         for (final (_, op) in block.definitions) {
-          pending.addAll(_entered(op));
+          enter(op);
         }
       }
     }

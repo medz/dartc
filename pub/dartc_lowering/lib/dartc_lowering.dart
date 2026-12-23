@@ -60,7 +60,6 @@ extension MirLowering on MirFunction {
   LirFunction lower({
     String Function(StringData)? literal,
     String Function(Declaration)? symbol,
-    String Function(List<Declaration>)? functions,
     Map<BindingWord, int> bindings = const {},
     CallbackThread callbackThread = .darwin,
     bool needsClassTags = true,
@@ -72,7 +71,6 @@ extension MirLowering on MirFunction {
     _walkBodies(_shareArms(_countDownLoops(this))),
     literal,
     symbol,
-    functions,
     bindings,
     callbackThread,
     needsClassTags,
@@ -90,8 +88,6 @@ final class _Lowering(
   final String Function(StringData)? literal,
   final String Function(Declaration)? symbol,
 
-  /// Names a constant object whose fields are the addresses of functions.
-  final String Function(List<Declaration>)? functions,
   final Map<BindingWord, int> bindings,
   final CallbackThread callbackThread,
   final bool needsClassTags,

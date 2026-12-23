@@ -82,7 +82,7 @@ void verifyMir(
           signatures,
           closed,
         );
-      case FunctionReference() || SelectedFunction():
+      case FunctionReference() || SelectedFunction() || FunctionTable():
         for (final target in operation.callees) {
           if (closed && !signatures.containsKey(target)) {
             verifier.fail('missing signature for ${target.name}', block, value);

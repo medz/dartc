@@ -52,16 +52,12 @@ extension on _Codegen {
 
   InitialGrant _grant(Declaration root) => InitialGrant(root, symbols[root]!);
 
+  _Pool get _pool =>
+      (literals: _literals, constants: constants, tables: _tables);
+
   _Split? _split(Features? features) => features == null
       ? null
-      : _Split(
-          target,
-          features,
-          symbols,
-          constants,
-          _literals,
-          _functionLabels,
-        );
+      : _Split(target, features, symbols, _pool, _functionLabels);
 
   EmitCommand _command(
     Declaration root,
@@ -120,8 +116,7 @@ extension on _Codegen {
       isolates: isolates,
       grant: grant,
       lineBytes: lineBytes,
-      literals: _literals,
-      constants: constants,
+      pool: _pool,
       general: general,
       labels: _functionLabels,
       bindings: bindings,

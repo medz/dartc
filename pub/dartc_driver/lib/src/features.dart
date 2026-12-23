@@ -11,8 +11,7 @@ final class _Split(
   final Target _target,
   final Features _features,
   Map<Declaration, String> symbols,
-  final Map<String, ConstantData> _pool,
-  final Map<StringData, String> _literals,
+  final _Pool _pool,
   final FunctionLabels? _labels,
 ) {
   /// The features with the library of each function, by its symbol.
@@ -45,7 +44,7 @@ final class _Split(
     Iterable<String> roots,
   ) {
     final nodes = {for (final f in fragments) f.symbol: f};
-    final literals = _literals.values.toSet();
+    final literals = _pool.literals.values.toSet();
     _addressed = {
       for (final f in fragments)
         for (final r in f.relocations)
@@ -54,13 +53,16 @@ final class _Split(
     Iterable<String> uses(String symbol) =>
         [
           ...?nodes[symbol]?.relocations.map((r) => r.symbol),
-          for (final field in _pool[symbol]?.fields ?? const <Never>[])
+          for (final field
+              in _pool.constants[symbol]?.fields ?? const <Never>[])
             ?field.reference,
+          ...?_pool.tables[symbol]?.values,
         ].where(
           (s) =>
               !_owners.containsKey(s) &&
               (nodes.containsKey(s) ||
-                  _pool.containsKey(s) ||
+                  _pool.constants.containsKey(s) ||
+                  _pool.tables.containsKey(s) ||
                   literals.contains(s)),
         );
 
@@ -172,8 +174,8 @@ final class _Split(
         for (final MapEntry(key: symbol, value: place) in _places.entries)
           if (place == module) symbol,
       },
-      _pool,
-      _literals,
+      _pool.constants,
+      _pool.literals,
       {
         _table(module, .frames): ?frames?.finish(),
         if (unwinding != null && !unwinding.isEmpty)
@@ -189,9 +191,16 @@ final class _Split(
       text,
       alignment: 8,
       constants: plain,
+      tables: tablesIn(module),
       objects: pointers,
     );
   }
+
+  /// The function tables in [module], or those there from the start.
+  Map<String, Map<int, String>> tablesIn(int? module) => {
+    for (final MapEntry(key: symbol, value: table) in _pool.tables.entries)
+      if (_places[symbol] == module) symbol: table,
+  };
 
   bool isThereFromTheStart(String symbol) => !_places.containsKey(symbol);
 

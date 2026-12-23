@@ -312,6 +312,14 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
     ? entry
     : null;
 
+/// What the code of a program names besides functions: its texts, its constant
+/// objects, and the functions at the places of its tables.
+typedef _Pool = ({
+  Map<StringData, String> literals,
+  Map<String, ConstantData> constants,
+  Map<String, Map<int, String>> tables,
+});
+
 /// Assemble a closed command with borrowed arguments and its entry symbol.
 (NativeObject, String) _commandObject(
   Target target,
@@ -322,8 +330,7 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
   required _Arguments mode,
   required int? lineBytes,
   required InitialGrant? grant,
-  required Map<StringData, String> literals,
-  required Map<String, ConstantData> constants,
+  required _Pool pool,
   required GeneralTags? general,
   required FunctionLabels? labels,
   required _Bindings bindings,
@@ -381,8 +388,7 @@ Fragment? _mapped(Fragment? entry, List<Fragment> fragments) =>
     image,
     called,
     imports,
-    literals,
-    constants,
+    pool,
     labels: labels,
     assets: assets,
     bindings: bindings,
@@ -399,8 +405,7 @@ NativeObject _linkable(
   ProgramImage image,
   Set<String> called,
   Set<String> imports,
-  Map<StringData, String> literals,
-  Map<String, ConstantData> constants, {
+  _Pool pool, {
   required FunctionLabels? labels,
   required _AssetImage assets,
   required _Bindings bindings,
@@ -410,8 +415,8 @@ NativeObject _linkable(
 }) {
   final (plain, pointers) = _constantData(
     called,
-    constants,
-    literals,
+    pool.constants,
+    pool.literals,
     {
       ...image.constants,
       ...?labels?.data(called, image.text),
@@ -425,6 +430,7 @@ NativeObject _linkable(
     alignment: 8,
     externals: imports,
     constants: plain,
+    tables: split?.tablesIn(null) ?? pool.tables,
     objects: {
       isolates == null ? bindingData : bindingTemplate: ?backed,
       ...pointers,

@@ -26,6 +26,7 @@ extension on _Lowering {
   WordOp? _function(ValueId id, FunctionOp op) => switch (op) {
     FunctionReference(:final target) => DataAddress(symbol!(target)),
     SelectedFunction() => _selected(op),
+    FunctionTable() => throw StateError('A table that code reads: $op'),
     CaughtObject() => LoadReference(_add(DataAddress(caughtObject))),
     FrameRecord() => FrameAddress(),
     FunctionNames() => DataAddress(functionNames),
@@ -34,18 +35,11 @@ extension on _Lowering {
     Activate() || Suspend() => throw StateError('An unsplit activation: $op'),
   };
 
-  /// Loads the address. The header of the table takes the place of a function
-  /// before the first one, so the index counts from one.
+  /// The table holds the distance from itself to each function.
   WordOp _selected(SelectedFunction op) {
-    final (from, less) = switch (_sources[op.index]) {
-      IntSubtract(:final left, :final right)
-          when _bounds.literal(right) != null =>
-        (left, _bounds.literal(right)!),
-      _ => (op.index, 0),
-    };
-    final index = less == 1 ? from : _add(SubI64(from, _number(less - 1)));
-    final table = _add(DataAddress(functions!(op.targets)));
-    return LoadWord(_add(SubProductI64(table, index, _number(-8))), .word);
+    final table = _add(DataAddress(symbol!(op.table)));
+    final at = _add(SubProductI64(table, op.index, _number(-4)));
+    return AddI64(table, _add(SignExtendI32(_add(LoadWord(at, .word32)))));
   }
 
   WordOp? _invoke(ValueId id, Invoke call) => _returned(

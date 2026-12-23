@@ -14,12 +14,8 @@ extension on _Builder {
   }) {
     final kind = function.kind as _Functions;
     final how = dynamicCall ? ' dynamic' : (checks ? ' checked' : '');
-    Declaration name(List<DartType> types) => (
-      library: 'dartc:functions',
-      name:
-          '${kind.key}.${_messageKey(_message(.method, 'call', types), args)}'
-          '$how ${result.key}',
-    );
+    String name(List<DartType> types) =>
+        '${_messageKey(_message(.method, 'call', types), args)}$how';
     _Typed among(
       _Builder f,
       List<_Target> targets,
@@ -35,42 +31,51 @@ extension on _Builder {
       isOpen: true,
     );
     final values = [function, for (final a in args) a.value];
-    return _deferFor(types, name, values, result, (f, words, types) {
-      final (:own, :general) = f._takers(kind, args, checks: checks);
-      _Typed callGeneral() => f._callOpen(
-        words.first,
-        [
-          for (final (:name, :value) in _passed(args, words))
-            (
-              name: name,
-              value: _isSpread(value.kind) ? f._toGeneral(value) : value,
-            ),
-        ],
-        types,
-        result,
-        dynamicCall: dynamicCall,
-        checks: checks,
-      );
-      if (own.isEmpty && general.isNotEmpty) return callGeneral();
-      final byTag = [for (final t in own) (t.tag, t)];
-      _Typed callOwn() => _needsTable(byTag)
-          ? f._callSelected(
-              byTag,
-              types,
-              name,
-              words,
-              result,
-              (f, target, words, types) => among(f, [target], words, types),
-            )
-          : among(f, own, words, types);
-      if (general.isEmpty) return callOwn();
-      final isOwn = f._matchTags(
-        [for (final t in own) t.tag, for (final t in general) t.tag],
-        () => f._define(ClassTag(words.first.word)),
-        {for (final t in own) t.tag},
-      );
-      return f._choose(isOwn.word, callOwn, callGeneral);
-    });
+    return _deferFor(
+      types,
+      (types) => (
+        library: 'dartc:functions',
+        name: '${kind.key}.${name(types)} ${result.key}',
+      ),
+      values,
+      result,
+      (f, words, types) {
+        final (:own, :general) = f._takers(kind, args, checks: checks);
+        _Typed callGeneral() => f._callOpen(
+          words.first,
+          [
+            for (final (:name, :value) in _passed(args, words))
+              (
+                name: name,
+                value: _isSpread(value.kind) ? f._toGeneral(value) : value,
+              ),
+          ],
+          types,
+          result,
+          dynamicCall: dynamicCall,
+          checks: checks,
+        );
+        if (own.isEmpty && general.isNotEmpty) return callGeneral();
+        final byTag = [for (final t in own) (t.tag, t)];
+        _Typed callOwn() => _needsTable(byTag)
+            ? f._callSelected(
+                byTag,
+                types,
+                (types) => (library: 'dartc:functions', name: name(types)),
+                words,
+                result,
+                (f, target, words, types) => among(f, [target], words, types),
+              )
+            : among(f, own, words, types);
+        if (general.isEmpty) return callOwn();
+        final isOwn = f._matchTags(
+          [for (final t in own) t.tag, for (final t in general) t.tag],
+          () => f._define(ClassTag(words.first.word)),
+          {for (final t in own) t.tag},
+        );
+        return f._choose(isOwn.word, callOwn, callGeneral);
+      },
+    );
   }
 
   /// Whether a value of [kind] takes several words, though one general word

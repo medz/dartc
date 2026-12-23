@@ -142,7 +142,17 @@ extension on _Builder {
   _Typed _passedAs(DartType type, _Typed value) {
     final formal = _declared(type);
     if (formal == null) throw const _OutsideSlice();
-    return sources._specializes(formal) ? value : _as(value, formal);
+    return switch ((value.kind, formal)) {
+      // Shared code can have known less of it than the parameter promises.
+      (
+        _Functions(type: final own?, :final nullable),
+        final _Functions promised && _Functions(:final type?),
+      )
+          when !library.typeSystem.isSubtypeOf(own, type) =>
+        value.as(promised._or(nullable: nullable)),
+      _ when sources._specializes(formal) => value,
+      _ => _as(value, formal),
+    };
   }
 
   /// The constant a missing optional parameter takes. That of a redirecting

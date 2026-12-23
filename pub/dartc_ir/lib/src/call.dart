@@ -5,10 +5,11 @@ sealed class FunctionOp() extends MirOp {
   @override
   FunctionOp _reading(ValueId Function(ValueId) use) => switch (this) {
     FunctionReference() ||
+    FunctionTable() ||
     CaughtObject() ||
     FrameRecord() ||
     FunctionNames() => this,
-    SelectedFunction o => SelectedFunction(use(o.index), o.targets),
+    SelectedFunction o => SelectedFunction(use(o.index), o.table),
     Invoke o => Invoke(
       use(o.function),
       o.arguments.map(use),
@@ -29,7 +30,8 @@ sealed class FunctionOp() extends MirOp {
   @override
   Object get form => switch (this) {
     FunctionReference(:final target) => (FunctionReference, target),
-    SelectedFunction(:final targets) => (SelectedFunction, targets.join(' ')),
+    SelectedFunction(:final table) => (SelectedFunction, table),
+    FunctionTable() => this,
     CaughtObject() || FrameRecord() || FunctionNames() => runtimeType,
     Invoke(:final signature) => (Invoke, signature),
     StaticCall(:final target, :final signature) => (
@@ -44,6 +46,7 @@ sealed class FunctionOp() extends MirOp {
   Effects get effects => switch (this) {
     FunctionReference() ||
     SelectedFunction() ||
+    FunctionTable() ||
     FrameRecord() ||
     FunctionNames() => .none,
     CaughtObject() => const Effects(reads: [.variables]),
@@ -61,7 +64,8 @@ sealed class FunctionOp() extends MirOp {
     FunctionReference(:final target) ||
     StaticCall(:final target) ||
     Activate(:final target) => [target],
-    SelectedFunction(:final targets) => targets,
+    SelectedFunction(:final table) => [table],
+    FunctionTable(:final targets) => targets,
     Invoke() ||
     CaughtObject() ||
     FrameRecord() ||
@@ -71,18 +75,52 @@ sealed class FunctionOp() extends MirOp {
 
   /// The functions that a value names from here on.
   List<Declaration> get named => switch (this) {
-    FunctionReference() || SelectedFunction() || Activate() => callees,
+    FunctionReference() ||
+    SelectedFunction() ||
+    FunctionTable() ||
+    Activate() => callees,
     _ => const [],
   };
 }
 
 final class FunctionReference(final Declaration target) extends FunctionOp;
 
-/// The address of the function at [index] among [targets].
-final class SelectedFunction(final ValueId index, Iterable<Declaration> targets)
+/// A table with the function in [targets] for each of [places], which ascend. No
+/// index leads to a place between them, so others can use it.
+///
+/// A body of its own returns the table, and nothing calls that. However many
+/// functions select from it, one body names what it has.
+final class FunctionTable(Iterable<int> places, Iterable<Declaration> targets)
     extends FunctionOp {
+  final List<int> places = .unmodifiable(places);
   final List<Declaration> targets = .unmodifiable(targets);
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FunctionTable &&
+          other.places.length == places.length &&
+          places.indexed.every(
+            (p) =>
+                other.places[p.$1] == p.$2 &&
+                other.targets[p.$1] == targets[p.$1],
+          );
+
+  @override
+  int get hashCode => Object.hash(places.length, places.last, targets.last);
+
+  /// The table that [body] returns, if it does only that.
+  static FunctionTable? of(MirFunction body) =>
+      switch (body.blocks.first.definitions) {
+        [(_, final FunctionTable table)] => table,
+        _ => null,
+      };
 }
+
+/// The address of the function that the [FunctionTable] of [table] has at
+/// [index].
+final class SelectedFunction(final ValueId index, final Declaration table)
+    extends FunctionOp;
 
 /// The general value that led to the handler of a [Catch], before anything
 /// else there runs.

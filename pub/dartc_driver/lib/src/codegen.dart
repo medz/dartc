@@ -25,8 +25,8 @@ final class _Codegen(
   ({Declaration? base, Map<Declaration, String> names})? labels;
   final _scalars = <Declaration>{};
 
-  /// The number of each function that a table names.
-  final _targets = <String, int>{};
+  /// The function at each place of the tables that code reads, by symbol.
+  final _tables = <String, Map<int, String>>{};
   late final Map<Declaration, int>? _signatures;
   late final _Assets _assets = _Assets(_signatures);
 
@@ -82,22 +82,19 @@ final class _Codegen(
   String _literal(StringData data) =>
       _literals.putIfAbsent(data, () => 'dartc.string.${_literals.length}');
 
-  /// The object whose fields are the addresses of [targets].
-  String Function(List<Declaration>) _tables(
+  /// Takes the tables out of [bodies], whose code only names them.
+  void _placeTables(
+    Map<Declaration, MirFunction> bodies,
     String Function(Declaration) symbol,
-  ) => (targets) {
-    final names = [for (final t in targets) symbol(t)];
-    final key = names
-        .map((n) => _targets.putIfAbsent(n, () => _targets.length))
-        .join(' ');
-    final name = 'dartc.functions.$key';
-    constants[name] ??= (
-      tag: 0,
-      text: null,
-      fields: [for (final n in names) (bits: 0, reference: n)],
-    );
-    return name;
-  };
+  ) => bodies.removeWhere((id, body) {
+    final table = FunctionTable.of(body);
+    if (table == null) return false;
+    _tables[symbol(id)] = {
+      for (final (i, place) in table.places.indexed)
+        place: symbol(table.targets[i]),
+    };
+    return true;
+  });
 
   Map<Declaration, int>? _entryArities(
     Map<Declaration, int>? base,
@@ -205,11 +202,11 @@ final class _Codegen(
     final suspends = heapCalls.collecting.contains(suspendNative);
     final emit = _emitter(legal, grant, symbol, hostLinked, suspends, isolates);
 
+    _placeTables(functions, symbol);
     LirFunction lower(MirFunction body) {
       final lir = body.lower(
         literal: _literal,
         symbol: symbol,
-        functions: _tables(symbol),
         callbackThread: thread,
         bindings: bindings,
         needsClassTags: needsClassTags,
