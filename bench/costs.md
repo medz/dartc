@@ -131,7 +131,7 @@ disk, and dartc compiles the parts of its own that the program reaches.
 | [iteration](mechanisms/iteration.md) | 0.58 s, 108 MB | 0.09 s, 50 MB |
 | [futures](mechanisms/futures.md) | 0.88 s, 113 MB | 0.09 s, 49 MB |
 | [views](mechanisms/views.md) | 0.72 s, 113 MB | 0.09 s, 50 MB |
-| [lanes](mechanisms/lanes.md) | 0.74 s, 112 MB | 0.08 s, 50 MB |
+| [lanes](mechanisms/lanes.md) | 0.71 s, 107 MB | 0.08 s, 50 MB |
 | [files](mechanisms/files.md) | 1.30 s, 154 MB | 0.08 s, 50 MB |
 | [isolates](mechanisms/isolates.md) | 1.63 s, 151 MB | 0.09 s, 51 MB |
 | [literals](mechanisms/literals.md) | 0.64 s, 109 MB | 0.09 s, 49 MB |

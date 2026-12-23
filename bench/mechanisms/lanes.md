@@ -16,7 +16,7 @@ for each of them and at the ranges of a copy, for which it calls `memmove`.
 
 ## Native measurements
 
-At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+At [1975ab1ec](https://github.com/medz/dartc/commit/1975ab1ec) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -24,22 +24,37 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `lanes 200000` | 7871 M | 443 M | 17.79 | 2528 ms | 72.5 ms | 34.86 |
-| `external 10000000` | 1791 M | 1795 M | 1.00 | 594 ms | 473 ms | 1.26 |
-| `returned 10000000` | 1826 M | 1771 M | 1.03 | 610 ms | 496 ms | 1.23 |
+| `lanes 200000` | 340 M | 443 M | 0.77 | 107 ms | 72.5 ms | 1.48 |
+| `external 10000000` | 1754 M | 1728 M | 1.02 | 594 ms | 475 ms | 1.25 |
+| `returned 10000000` | 1752 M | 1724 M | 1.02 | 604 ms | 475 ms | 1.27 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
+useful times, so none are here. The peak of memory on macOS is 1.5 / 1.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 26,412 / 908 | 27,760 / 1,172 | 29,488 / 1,083 |
-| File | 66,089 / 34,000 | 43,840 / 71,024 | 45,240 / 16,408 |
+| Code | 26,424 / 908 | 27,776 / 1,172 | 29,696 / 1,083 |
+| File | 66,089 / 33,984 | 43,840 / 71,024 | 45,384 / 16,408 |
 
-dartc has no vectors in registers. A `Float32x4` is an object with four numbers,
-so each step reads and writes 16 numbers one by one and makes four objects.
-4,096 bytes take 46 ns to copy from memory of C and 48 ns to it.
+A step of dartc reads two vectors, multiplies, adds and writes one, and makes no
+object. clang also reads both lengths and both addresses again for each vector.
+A trip of dartc takes four branches and one of GCC two. The loop of dartc begins
+with its test and jumps back to it, and a write also asks how many elements the
+list lets a program write, since a view can be unmodifiable.
+
+### Assembly
+
+| Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `lanes 200000` | 443 M | 164 M | 0.37 | 72.5 ms | 44.9 ms | 0.62 |
+
+| C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 908 / 968 | 1,172 / 1,236 | 1,083 / 1,150 |
+| File | 33,984 / 33,992 | 71,024 / 71,048 | 16,408 / 16,392 |
+
+The assembly compares the lengths once and takes four vectors a trip, on x64 two.
 
 ## Program and expected output
 
