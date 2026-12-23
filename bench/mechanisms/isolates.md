@@ -36,6 +36,8 @@ there leaves loops alone that clang widens.
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
 useful times, so none are here. The peak of memory on macOS is 17.2 / 5.8 MB.
+It does not grow with the isolates that ended: that of dartc is 2.3 MB for
+`run 2000` and for `run 48000`.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
