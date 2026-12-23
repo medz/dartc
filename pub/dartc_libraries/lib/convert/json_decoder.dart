@@ -16,18 +16,6 @@ final class const JsonDecoder([
       });
 }
 
-/// A list or a map that is not complete, inside [_outer].
-final class _OpenValue(
-  final _OpenValue? _outer,
-  final List<dynamic>? _list,
-  final Map<String, dynamic>? _map,
-) {
-  /// The name of the next value of the map.
-  String _key = '';
-
-  Object get _value => _list ?? _map!;
-}
-
 /// Reads the grammar of RFC 8259.
 final class _JsonParser(
   final String _text,
@@ -36,19 +24,40 @@ final class _JsonParser(
   final int _end = _text.length;
   int _at = 0;
 
-  /// The innermost list or map around the next value.
-  _OpenValue? _open;
+  /// What the open lists and maps have so far, the outermost first. The name of
+  /// an entry is before its value, and what [_open] was outside a list or map
+  /// is before its first part. The list or map is made at its end, when its
+  /// size is known.
+  final List<dynamic> _parts = [];
+
+  /// Twice the index in [_parts] where the innermost open list or map begins,
+  /// plus one for a map, or -1 if none is open.
+  int _open = -1;
 
   Object? parse() {
     while (true) {
-      while (_opens()) {}
-      var value = _wholeValue();
-      while (_open != null) {
-        if (_addTo(_open!, value)) break;
-        value = _open!._value;
-        _open = _open!._outer;
+      final unit = _next();
+      Object? value;
+      if (unit == 0x5b || unit == 0x7b) {
+        _at++;
+        if (_next() != unit + 2) {
+          _parts.add(_open);
+          _open = 2 * _parts.length;
+          if (unit == 0x7b) {
+            _open++;
+            _parts.add(_name());
+          }
+          continue;
+        }
+        _at++;
+        value = unit == 0x5b ? <dynamic>[] : <String, dynamic>{};
+      } else {
+        value = _simple(unit);
       }
-      if (_open == null) {
+      while (_open >= 0 && !_add(value)) {
+        value = _close();
+      }
+      if (_open < 0) {
         if (_next() >= 0) _fail();
         return switch (_reviver) {
           final revive? => revive(null, value),
@@ -60,55 +69,59 @@ final class _JsonParser(
 
   /// The next unit that is no space, or -1 at the end.
   int _next() {
-    for (; _at < _end; _at++) {
-      final unit = _unitAt(_text, _at);
-      if (unit > 0x20) return unit;
-      if (unit != 0x20 && unit != 0x0a && unit != 0x0d && unit != 0x09) {
+    final text = _text, end = _end;
+    for (var at = _at; at < end; at++) {
+      final unit = isNarrow(text)
+          ? narrowUnitAt(text, at)
+          : wideUnitAt(text, at);
+      if (unit > 0x20 ||
+          unit != 0x20 && unit != 0x0a && unit != 0x0d && unit != 0x09) {
+        _at = at;
         return unit;
       }
     }
+    _at = end;
     return -1;
   }
 
-  /// Whether a list or map begins here that is not empty. An empty one is left
-  /// to [_wholeValue].
-  bool _opens() {
-    final start = _next(), before = _at;
-    if (start != 0x5b && start != 0x7b) return false;
-    _at++;
-    if (_next() == start + 2) {
-      _at = before;
-      return false;
-    }
-    if (start == 0x5b) {
-      _open = _OpenValue(_open, <dynamic>[], null);
+  /// Adds [value] to the innermost list or map and tells whether another value
+  /// follows.
+  bool _add(Object? value) {
+    final parts = _parts, revive = _reviver, isMap = _open & 1 != 0;
+    if (revive == null) {
+      parts.add(value);
     } else {
-      _open = _OpenValue(_open, null, <String, dynamic>{}).._key = _name();
+      final count = parts.length;
+      parts.add(revive(isMap ? parts[count - 1] : count - (_open >> 1), value));
     }
-    return true;
+    final unit = _next();
+    if (unit == 0x2c) {
+      _at++;
+      if (isMap) parts.add(_name());
+      return true;
+    }
+    if (unit != (isMap ? 0x7d : 0x5d)) _fail();
+    _at++;
+    return false;
   }
 
-  /// Adds [value] to [open] and tells whether another value follows.
-  bool _addTo(_OpenValue open, Object? value) {
-    final list = open._list, map = open._map, revive = _reviver;
-    if (list != null) {
-      list.add(revive == null ? value : revive(list.length, value));
+  /// Takes the innermost list or map out of [_parts].
+  Object _close() {
+    final parts = _parts, start = _open >> 1;
+    final Object result;
+    if (_open & 1 == 0) {
+      result = parts.sublist(start);
     } else {
-      final key = open._key;
-      map![key] = revive == null ? value : revive(key, value);
+      final map = <String, dynamic>{}, count = parts.length;
+      if (map is HashedMap<String, dynamic>) map.reserve(count - start >> 1);
+      for (var i = start; i < count; i += 2) {
+        map[parts[i] as String] = parts[i + 1];
+      }
+      result = map;
     }
-    switch (_next()) {
-      case 0x2c:
-        _at++;
-        if (map != null) open._key = _name();
-        return true;
-      case 0x5d when list != null:
-      case 0x7d when map != null:
-        _at++;
-        return false;
-      default:
-        _fail();
-    }
+    _open = parts[start - 1] as int;
+    parts.length = start - 1;
+    return result;
   }
 
   /// A name and the colon after it.
@@ -120,35 +133,29 @@ final class _JsonParser(
     return name;
   }
 
-  Object? _wholeValue() {
-    final unit = _next();
-    switch (unit) {
-      case 0x22:
-        return _string();
-      case 0x2d || >= 0x30 && <= 0x39:
-        return _number();
-      case 0x5b:
-      case 0x7b:
-        // [_opens] saw the end.
-        _at++;
-        _next();
-        _at++;
-        return unit == 0x5b ? <dynamic>[] : <String, dynamic>{};
-      case 0x74:
-        return _word('true', true);
-      case 0x66:
-        return _word('false', false);
-      case 0x6e:
-        return _word('null', null);
-      default:
-        _fail();
-    }
-  }
+  /// The value that begins with [unit] and is neither a list nor a map.
+  Object? _simple(int unit) => switch (unit) {
+    0x22 => _string(),
+    0x2d || >= 0x30 && <= 0x39 => _number(unit == 0x2d),
+    0x74 => _word('true', true),
+    0x66 => _word('false', false),
+    0x6e => _word('null', null),
+    _ => _fail(),
+  };
 
+  /// Reads [word], which has only units of ASCII.
   Object? _word(String word, Object? value) {
-    for (var i = 0; i < word.length; i++, _at++) {
-      if (_at == _end || _unitAt(_text, _at) != _unitAt(word, i)) _fail();
+    final start = _at;
+    var i = 0;
+    for (final text = _text, end = _end; i < word.length; i++) {
+      if (start + i == end) break;
+      final unit = isNarrow(text)
+          ? narrowUnitAt(text, start + i)
+          : wideUnitAt(text, start + i);
+      if (unit != narrowUnitAt(word, i)) break;
     }
+    _at = start + i;
+    if (i < word.length) _fail();
     return value;
   }
 
@@ -207,62 +214,57 @@ final class _JsonParser(
     ...[1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22],
   ];
 
-  /// The digits of the number being read as an int, how many there are, and how
-  /// many of them follow the point. The int is right up to 18 digits.
-  int _digits = 0;
-  int _count = 0;
-  int _fraction = 0;
-
-  num _number() {
-    final start = _at, isNegative = _unitAt(_text, _at) == 0x2d;
-    if (isNegative) _at++;
-    _digits = _count = _fraction = 0;
-    final first = _at;
-    _readDigits();
-    if (_at > first + 1 && _unitAt(_text, first) == 0x30) {
+  num _number(bool isNegative) {
+    final start = _at, first = isNegative ? start + 1 : start;
+    // The digits as an int, which is right up to 18 of them, how many there
+    // are after zeros, and where those after the point begin.
+    var digits = 0, count = 0, point = -1, at = first, unit = -1;
+    final text = _text, end = _end;
+    for (; ; at++) {
+      unit = at == end
+          ? -1
+          : isNarrow(text)
+          ? narrowUnitAt(text, at)
+          : wideUnitAt(text, at);
+      final digit = unit - 0x30;
+      if (isIndex(digit, 10)) {
+        digits = 10 * digits + digit;
+        if (digits != 0) count++;
+      } else if (unit == 0x2e && point < 0 && at > first) {
+        point = at + 1;
+      } else {
+        break;
+      }
+    }
+    if ((point < 0 ? at : point - 1) > first + 1 &&
+        _unitAt(text, first) == 0x30) {
       _at = first + 1;
       _fail();
     }
-    var isInt = true, exponent = 0;
-    if (_accepts(0x2e)) {
+    _at = at;
+    if (at == first || at == point) _fail();
+    var isInt = point < 0, power = isInt ? 0 : point - at;
+    if (unit | 0x20 == 0x65) {
+      _at++;
       isInt = false;
-      final point = _at;
-      _readDigits();
-      _fraction = _at - point;
+      power += _exponent();
     }
-    if (_accepts(0x65) || _accepts(0x45)) {
-      isInt = false;
-      exponent = _exponent();
-    }
-    final digits = isNegative ? -_digits : _digits;
-    if (_count <= 18) {
-      if (isInt) return digits == 0 && isNegative ? -0.0 : digits;
+    if (count <= 18) {
+      final value = isNegative ? -digits : digits;
+      if (isInt) return digits == 0 && isNegative ? -0.0 : value;
       // Both numbers are exact, so that the result is rounded once.
-      final power = exponent - _fraction;
-      if (_digits <= 1 << 53 && _digits > 0 && power.abs() <= 22) {
-        return power < 0 ? digits / _powers[-power] : digits * _powers[power];
+      if (digits <= 1 << 53 && digits > 0 && power.abs() <= 22) {
+        return power < 0 ? value / _powers[-power] : value * _powers[power];
       }
     }
-    final text = _text.substring(start, _at);
-    return (isInt ? int.tryParse(text) : null) ?? double.parse(text);
+    final number = text.substring(start, _at);
+    return (isInt ? int.tryParse(number) : null) ?? double.parse(number);
   }
 
   bool _accepts(int unit) {
     if (_at == _end || _unitAt(_text, _at) != unit) return false;
     _at++;
     return true;
-  }
-
-  /// Reads at least one digit.
-  void _readDigits() {
-    final start = _at;
-    for (; _at < _end; _at++) {
-      final digit = _unitAt(_text, _at) ^ 0x30;
-      if (digit > 9) break;
-      _digits = 10 * _digits + digit;
-      if (_digits != 0) _count++;
-    }
-    if (_at == start) _fail();
   }
 
   /// An exponent after its `e`, or a larger one if it is out of range anyway.
