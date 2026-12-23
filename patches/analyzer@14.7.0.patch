@@ -1567,10 +1567,29 @@ index a0597833f6239207fbb851461da24b469ee0651d..a31762ab83829bc5a4100f59b045ff6b
    void _checkPrivateOptionalParameter(FormalParameter node) {
      var element = node.declaredFragment!.element;
 diff --git a/lib/src/generated/ffi_verifier.dart b/lib/src/generated/ffi_verifier.dart
-index 9d0eaf326c07c622c50dc5687d8c5fb3facf9009..b2e91315ce07cf0a1a1e2a11085f265cc82e36ab 100644
+index 9d0eaf326c07c622c50dc5687d8c5fb3facf9009..b9cf1a4fa9593889d9e501b39d704177a1905163 100644
 --- a/lib/src/generated/ffi_verifier.dart
 +++ b/lib/src/generated/ffi_verifier.dart
-@@ -1346,7 +1346,7 @@ class FfiVerifier extends RecursiveAstVisitor2<void> {
+@@ -1219,11 +1219,14 @@ class FfiVerifier extends RecursiveAstVisitor2<void> {
+   }
+ 
+   void _validateAbiSpecificIntegerAnnotation(ClassDeclaration2Impl node) {
++    var constKeyword = switch ((node.namePart, node.body.members)) {
++      (PrimaryConstructorDeclaration(:var constKeyword), []) => constKeyword,
++      (NameWithTypeParameters(), [ConstructorDeclaration2(:var constKeyword)]) =>
++        constKeyword,
++      _ => null,
++    };
+     if ((node.namePart.typeParameters?.length ?? 0) != 0 ||
+-        node.body.members.length != 1 ||
+-        node.body.members.single is! ConstructorDeclaration2 ||
+-        (node.body.members.single as ConstructorDeclaration2).constKeyword ==
+-            null) {
++        constKeyword == null) {
+       _diagnosticReporter.report(
+         diag.abiSpecificIntegerInvalid.at(node.namePart.typeName),
+       );
+@@ -1346,7 +1349,7 @@ class FfiVerifier extends RecursiveAstVisitor2<void> {
      if (receiver == null) {
        return;
      }
@@ -1579,7 +1598,7 @@ index 9d0eaf326c07c622c50dc5687d8c5fb3facf9009..b2e91315ce07cf0a1a1e2a11085f265c
        case ReceiverIndexExpression(receiver: Expression indexedReceiver):
          // Array or TypedData element.
          var type = indexedReceiver.staticType;
-@@ -1356,11 +1356,18 @@ class FfiVerifier extends RecursiveAstVisitor2<void> {
+@@ -1356,11 +1359,18 @@ class FfiVerifier extends RecursiveAstVisitor2<void> {
          if (type?.isTypedData ?? false) {
            return;
          }

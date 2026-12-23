@@ -1,6 +1,6 @@
 /// Lists and views of fixed-size numbers over shared bytes, with what the other
-/// libraries need to share them.
-library;
+/// libraries need to share them. The analyzer finds typed data by this name.
+library dart.typed_data;
 
 import 'dart:collection';
 import 'dart:math' as math;

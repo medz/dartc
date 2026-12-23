@@ -1,12 +1,14 @@
 part of '../dartc_frontend.dart';
 
 /// Where C keeps a field, or a variable of its own. An array has the lengths
-/// of its `dimensions`.
+/// of its `dimensions`, and only the program knows how many elements one of
+/// variable length has.
 typedef ForeignField = ({
   int offset,
   int bytes,
   ForeignStorage storage,
   List<int> dimensions,
+  bool isVariable,
 });
 
 /// Native declaration facts supplied by the driver. AST nodes and elements
@@ -45,6 +47,15 @@ bool _ffi(DartType? type, String name) =>
     type.element.name == name &&
     type.nullabilitySuffix == .none &&
     _isForeign(type.element);
+
+/// Whether [e] gives the address of the number or `bool` that is its receiver.
+bool _isPlaceAddress(GetterElement e) =>
+    _isForeign(e) &&
+    const {
+      'IntAddress',
+      'DoubleAddress',
+      'BoolAddress',
+    }.contains(e.enclosingElement.name);
 
 /// Whether the program declares [e] without saying what it does.
 bool _isExternal(ExecutableElement e) =>
@@ -265,6 +276,7 @@ extension on _Builder {
       '_bytes': bytes,
       '_offset': offset,
       '_length': _number(length),
+      '_limit': _number(field.isVariable ? 0x7fffffffffffffff : length),
       '_stride': _number(length == 0 ? 0 : field.bytes ~/ length),
       '_inner': symbol == null
           ? _null
@@ -420,6 +432,39 @@ extension on _Builder {
     }
     return _callForeign(address, _prototype(native, type), type, [
       for (final a in args) a.value,
+    ]);
+  }
+
+  /// The address of [place], a field of a struct or union, or an element of an
+  /// array or of typed data. Its value is not read.
+  _Typed _placeAddress(Expression place) {
+    if (place case IndexExpression(:final target?, :final index)) {
+      final values = _receiver(target);
+      _lend(values);
+      final at = _as(
+        _evaluated(index, library.typeProvider.intType),
+        _Value.integer,
+      );
+      return switch (target.staticType) {
+        InterfaceType(:final typeArguments) && final type
+            when _ffi(type, 'Array') =>
+          _callOwn('_addressInArray', const [], [
+            values,
+            at,
+            _number(_sizeOf(scope.resolve(typeArguments.single))),
+          ]),
+        _ => _callOwn('_addressInList', const [], [values, at]),
+      };
+    }
+    final (source, member) = _selection(place);
+    final compound = _receiver(source);
+    _lend(compound);
+    final variable = (member.element as GetterElement).variable;
+    final field = sources.foreign!.field(variable as FieldElement);
+    if (field == null) throw const _OutsideSlice();
+    return _callOwn('_addressInCompound', const [], [
+      compound,
+      _number(field.offset),
     ]);
   }
 

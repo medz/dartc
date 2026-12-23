@@ -136,12 +136,20 @@ final class _ForeignTypes(Target target, final _Assets assets)
 
   ForeignField? _field(NativeField? field) => switch (field) {
     null => null,
-    (:final offset, :final type, :final dimensions, element: _) => (
-      offset: offset,
-      bytes: type.size,
-      storage: _storage(type),
-      dimensions: dimensions,
-    ),
+    (
+      :final offset,
+      :final type,
+      :final dimensions,
+      :final isVariable,
+      element: _,
+    ) =>
+      (
+        offset: offset,
+        bytes: type.size,
+        storage: _storage(type),
+        dimensions: dimensions,
+        isVariable: isVariable,
+      ),
   };
 
   @override

@@ -15,6 +15,9 @@ typedef NativeField = ({
 
   /// For arrays, how many elements each dimension has.
   List<int> dimensions,
+
+  /// Whether only the program knows how many elements the array has.
+  bool isVariable,
 });
 
 /// What the types of `dart:ffi` are in C.
@@ -118,6 +121,7 @@ final class NativeTypes(final Target target) {
           offset: made.offsets[i],
           type: type,
           dimensions: dimensions,
+          isVariable: _isVariable(field),
         ),
     ];
     return _compounds[element] = made;
@@ -149,6 +153,7 @@ final class NativeTypes(final Target target) {
           offset: 0,
           type: type,
           dimensions: dimensions,
+          isVariable: _isVariable(element),
         ),
         _ => null,
       };
@@ -190,6 +195,10 @@ final class NativeTypes(final Target target) {
     ...field.metadata.annotations,
     ...?field.getter?.metadata.annotations,
   ].map((annotation) => annotation.computeConstantValue()).nonNulls;
+
+  static bool _isVariable(PropertyInducingElement field) => _annotationsOf(
+    field,
+  ).any((value) => value.getField('variableDimension')?.toIntValue() != null);
 
   /// The elements of each dimension of the array [field].
   static List<int>? _dimensionsOf(PropertyInducingElement field) {
