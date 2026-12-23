@@ -124,7 +124,6 @@ int main(int argc, char **argv) {
 ```c kernel.c
 #include "control.h"
 #include <stdlib.h>
-#include <string.h>
 #include <zlib.h>
 enum { PART = 1 << 16 };
 typedef struct Bytes { int64_t length, capacity; uint8_t *bytes; } Bytes;
@@ -165,8 +164,10 @@ int64_t run(const uint8_t *bytes, int64_t length, int64_t rounds) {
     if (inflateInit2(&inflating, 31)) exhausted();
     through(inflate, packed.bytes, packed.length, &inflating, &decoded);
     inflateEnd(&inflating);
-    if (decoded.length == length && memcmp(decoded.bytes, bytes, length) == 0)
-      total += decoded.length;
+    bool same = decoded.length == length;
+    for (int64_t i = 0; same && i < length; i++)
+      same = decoded.bytes[i] == bytes[i];
+    if (same) total += decoded.length;
     free(packed.bytes);
     free(decoded.bytes);
   }

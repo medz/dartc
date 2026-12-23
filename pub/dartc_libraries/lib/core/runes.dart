@@ -14,6 +14,28 @@ final class _CodeUnits extends ListBase<int> implements List<int> {
 
   static Never _refuse() =>
       throw UnsupportedError('Cannot modify an unmodifiable list');
+
+  Iterator<int> get iterator => _UnitIterator(_text);
+}
+
+/// Goes through the units of a string, which cannot change meanwhile.
+final class _UnitIterator implements Iterator<int> {
+  final String _text;
+  int _next = 0;
+  int? _current;
+
+  _UnitIterator(this._text);
+
+  bool moveNext() {
+    if (_next >= _text.length) {
+      _current = null;
+      return false;
+    }
+    _current = _unitAt(_text, _next++);
+    return true;
+  }
+
+  int get current => _current as int;
 }
 
 /// The Unicode code points of [string]. A surrogate without its other half

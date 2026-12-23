@@ -89,7 +89,7 @@ final class _BlockWriter(
   /// What was written since the last call, without the last incomplete byte.
   Bytes? take() {
     if (_at == 0) return null;
-    final result = Bytes(_at)..copy(0, _output, 0, _at);
+    final result = Bytes.unset(_at)..copy(0, _output, 0, _at);
     _at = 0;
     return result;
   }

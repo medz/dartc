@@ -95,7 +95,8 @@ final class _Inflater(final _BitReader _reader) {
 
   /// What was decompressed since the last call.
   Bytes take() {
-    final result = Bytes(_at - _given)..copy(0, _output, _given, _at - _given);
+    final count = _at - _given;
+    final result = Bytes.unset(count)..copy(0, _output, _given, count);
     _given = _at;
     if (_at >= _full) {
       _output.copy(0, _output, _at - _mostWindow, _mostWindow);
