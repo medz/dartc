@@ -190,15 +190,18 @@ final class FunctionEmitter(
 
   int _slot(int slot) => _outgoing ~/ 8 + _allocation.saved.length + slot;
 
+  /// The register that a place in memory is above, and by how many words.
+  (int, int) _wordOf(Location at) => switch (at.incomingWord) {
+    final word? when _framed => (frame, word + 2),
+    final word? => (sp, word),
+    null => (sp, at.outgoingWord ?? _slot(at.slot!)),
+  };
+
   /// Loads or stores [register] at a place in memory. The return address is
   /// saved in the frame of a function with that many words, so its register
   /// forms the address.
   void _transferWord(int register, Location at, {required bool load}) {
-    final (base, index) = switch (at.incomingWord) {
-      final word? when _framed => (frame, word + 2),
-      final word? => (sp, word),
-      null => (sp, at.outgoingWord ?? _slot(at.slot!)),
-    };
+    final (base, index) = _wordOf(at);
     final access = load ? loadWord : store;
     if (index < 4096) {
       _words.add(access(register, base, index));
@@ -519,20 +522,52 @@ final class FunctionEmitter(
 
   /// Performs [moves] as if at once.
   void _moveAll(List<Move> moves) {
-    for (final (:from, :bits, :to, :wide) in sequenceMoves(moves)) {
+    final writes = sequenceMoves(moves);
+    for (var i = 0; i < writes.length;) {
+      final (:from, :bits, :to, :wide) = writes[i];
       if (wide) {
         _moveLanes(from!, to);
+      } else if (from == null) {
+        _constant(to.register, bits!);
+      } else if (from.isRegister && to.isRegister) {
+        _words.add(move(to.register, from.register));
+      } else {
+        final run = writes
+            .skip(i)
+            .takeWhile(
+              (m) =>
+                  !m.wide &&
+                  m.from?.isRegister == from.isRegister &&
+                  m.to.isRegister == to.isRegister,
+            )
+            .toList();
+        _transferWords([
+          for (final (:from, bits: _, :to, wide: _) in run)
+            from!.isRegister ? (from.register, to) : (to.register, from),
+        ], load: to.isRegister);
+        i += run.length;
         continue;
       }
-      switch ((from, to.isRegister)) {
-        case (null, _):
-          _constant(to.register, bits!);
-        case (final from?, true) when from.isRegister:
-          _words.add(move(to.register, from.register));
-        case (final from?, true):
-          _transferWord(to.register, from, load: true);
-        case (final from?, false):
-          _transferWord(from.register, to, load: false);
+      i++;
+    }
+  }
+
+  /// Loads or stores [registers] in any order, two at once where they are of
+  /// one kind and their words are neighbours.
+  void _transferWords(List<(int, Location)> registers, {required bool load}) {
+    final sorted = [
+      for (final (register, at) in registers) (register, at, _wordOf(at)),
+    ]..sort((a, b) => a.$3.$2 - b.$3.$2);
+    for (var i = 0; i < sorted.length; i++) {
+      final (first, at, (base, index)) = sorted[i];
+      if (sorted.elementAtOrNull(i + 1) case (final second, _, final next)
+          when next == (base, index + 1) &&
+              first < d0 == second < d0 &&
+              index < 64) {
+        _words.add(pair(first, second, base, index, load: load));
+        i++;
+      } else {
+        _transferWord(first, at, load: load);
       }
     }
   }
