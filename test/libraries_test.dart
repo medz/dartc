@@ -25,10 +25,12 @@ const _programs = {
   'developer': <String>{},
   'elementary': <String>{},
   'math': <String>{},
+  'names': <String>{},
   'typed_data': <String>{},
   'io/directories': <String>{},
   'io/files': <String>{},
   'io/http': {'processes', 'sockets', 'compression'},
+  'io/overrides': {'changes', 'sockets'},
   'io/processes': {'processes'},
   'io/sockets': {'processes', 'sockets'},
   'io/tls': {'processes', 'sockets'},
@@ -114,6 +116,26 @@ void main() {
       ),
     );
     await expectServices(executable, const {});
+  });
+
+  test('each constant of a shuffle names the lanes that it gives', () async {
+    final source = StringBuffer("import 'dart:typed_data';\nvoid main() {");
+    for (final type in ['Float32x4', 'Int32x4']) {
+      source.writeln('  final v$type = $type(0, 1, 2, 3);');
+      for (var mask = 0; mask < 256; mask++) {
+        final name = [
+          for (final i in const [0, 1, 2, 3]) 'xyzw'[mask >> 2 * i & 3],
+        ].join();
+        source.writeln('  final $name$type = v$type.shuffle($type.$name);');
+        for (final i in const [0, 1, 2, 3]) {
+          source.writeln(
+            '  assert($name$type.${'xyzw'[i]} == ${mask >> 2 * i & 3});',
+          );
+        }
+      }
+    }
+    final result = await runTestProgram(await buildSource('$source}\n'));
+    expect(result?.exitCode, 0, reason: result?.stderr);
   });
 
   // RFC 3986 leaves only the slashes of this path as they are.

@@ -13,6 +13,7 @@ Future<void> main() async {
     copies(home);
     await failures(home);
     await overrides(home);
+    await pipes();
     await locks(home);
   } finally {
     home.deleteSync(recursive: true);
@@ -207,6 +208,16 @@ Future<void> overrides(Directory home) async {
     },
   );
   assert(paths.join() == 'xy');
+}
+
+/// What is written to a pipe comes out of it.
+Future<void> pipes() async {
+  for (final pipe in [await Pipe.create(), Pipe.createSync()]) {
+    pipe.write.add(utf8.encode('Hello'));
+    await pipe.write.flush();
+    await pipe.write.close();
+    assert(await utf8.decodeStream(pipe.read) == 'Hello');
+  }
 }
 
 /// A lock holds for other processes alone.

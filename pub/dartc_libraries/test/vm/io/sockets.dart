@@ -20,6 +20,8 @@ Future<void> main() async {
   await failures();
   await servers();
   await datagrams();
+  await multicast();
+  await options();
   await handles();
   await waiting();
   final before = openFiles();
@@ -417,6 +419,47 @@ Future<void> datagrams() async {
   two.close();
 }
 
+/// The members of a group get what is sent to it.
+Future<void> multicast() async {
+  final group = InternetAddress('239.1.2.3');
+  final all = await NetworkInterface.list(includeLoopback: true);
+  final loopback = all.singleWhere(
+    (one) => one.addresses.contains(InternetAddress.loopbackIPv4),
+  );
+  final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+  socket
+    ..joinMulticast(group, loopback)
+    ..setRawOption(
+      RawSocketOption(
+        RawSocketOption.levelIPv4,
+        RawSocketOption.IPv4MulticastInterface,
+        InternetAddress.loopbackIPv4.rawAddress,
+      ),
+    )
+    ..send([8], group, socket.port);
+  await socket.firstWhere((event) => event == RawSocketEvent.read);
+  assert('${socket.receive()!.data}' == '[8]');
+  socket
+    ..leaveMulticast(group, loopback)
+    ..close();
+}
+
+/// An option of the system is read as it was written.
+Future<void> options() async {
+  final tcp = RawSocketOption.levelTcp;
+  const noDelay = 1;
+  final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  final socket = await Socket.connect(server.address, server.port);
+  for (final on in [true, false]) {
+    socket.setRawOption(RawSocketOption.fromBool(tcp, noDelay, on));
+    final option = RawSocketOption(tcp, noDelay, Uint8List(4));
+    final read = socket.getRawOption(option);
+    assert(read.any((byte) => byte != 0) == on);
+  }
+  socket.destroy();
+  await server.close();
+}
+
 /// Descriptors go from one side to the other.
 Future<void> handles() async {
   if (Platform.isWindows) return noMessages();
@@ -446,10 +489,75 @@ Future<void> handles() async {
   assert(utf8.decode(received.readSync(20)) == 'contents');
   assert(await fails<StateError>(handle.toFile));
   received.closeSync();
+  await otherHandles(client, other);
   await client.close();
   await other.close();
   file.deleteSync();
   File(path).deleteSync();
+}
+
+/// Each kind of descriptor that [client] sends works for who gets it.
+Future<void> otherHandles(RawSocket client, RawSocket other) async {
+  final host = InternetAddress.loopbackIPv4;
+  final toRead = Pipe.createSync(), toWrite = Pipe.createSync();
+  final server = await ServerSocket.bind(host, 0), first = server.first;
+  final socket = await Socket.connect(host, server.port), peer = await first;
+  final rawServer = await RawServerSocket.bind(host, 0);
+  final rawFirst = rawServer.first;
+  final raw = await RawSocket.connect(host, rawServer.port);
+  final rawPeer = await rawFirst;
+  final datagrams = await RawDatagramSocket.bind(host, 0);
+  final receiver = await RawDatagramSocket.bind(host, 0);
+  client.sendMessage(
+    [
+      SocketControlMessage.fromHandles([
+        ResourceHandle.fromReadPipe(toRead.read),
+        ResourceHandle.fromWritePipe(toWrite.write),
+        ResourceHandle.fromSocket(socket),
+        ResourceHandle.fromRawSocket(raw),
+        ResourceHandle.fromRawDatagramSocket(datagrams),
+        ResourceHandle.fromStdin(stdin),
+        ResourceHandle.fromStdout(stdout),
+      ]),
+    ],
+    [1],
+  );
+  SocketMessage? message;
+  while ((message ??= other.readMessage()) == null) {
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
+  final [read, write, stream, rawStream, sender, input, output] = [
+    for (final part in message!.controlMessages) ...part.extractHandles(),
+  ];
+  toRead.write.add([1, 2]);
+  await toRead.write.close();
+  assert('${await read.toReadPipe().single}' == '[1, 2]');
+  final writer = write.toWritePipe()..add([3]);
+  await writer.close();
+  assert('${await toWrite.read.first}' == '[3]');
+  final received = stream.toSocket()..add([4]);
+  await received.flush();
+  assert('${await peer.first}' == '[4]');
+  final receivedRaw = rawStream.toRawSocket();
+  assert(receivedRaw.write([5, 6]) == 2);
+  await rawPeer.firstWhere((event) => event == RawSocketEvent.read);
+  assert('${rawPeer.read()}' == '[5, 6]');
+  final receivedSender = sender.toRawDatagramSocket()
+    ..send([7], host, receiver.port);
+  await receiver.firstWhere((event) => event == RawSocketEvent.read);
+  assert('${receiver.receive()!.data}' == '[7]');
+  input.toFile().closeSync();
+  output.toFile()
+    ..writeStringSync('to the standard output\n')
+    ..closeSync();
+  for (final end in [
+    ...[socket.destroy, peer.destroy, received.destroy],
+    ...[raw.close, rawPeer.close, receivedRaw.close],
+    ...[datagrams.close, receiver.close, receivedSender.close],
+    ...[server.close, rawServer.close],
+  ]) {
+    end();
+  }
 }
 
 Future<void> noMessages() async {
