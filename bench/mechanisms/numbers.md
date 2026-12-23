@@ -13,7 +13,7 @@ of the `int`. The map is [the common table](table.h).
 
 ## Native measurements
 
-At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+At [68fde7942](https://github.com/medz/dartc/commit/68fde7942) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -21,8 +21,8 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `equal 100000` | 583 M | 403 M | 1.45 | 163 ms | 188 ms | 0.87 |
-| `keys 50000` | 868 M | 453 M | 1.91 | 243 ms | 173 ms | 1.40 |
+| `equal 100000` | 450 M | 402 M | 1.12 | 124 ms | 181 ms | 0.69 |
+| `keys 50000` | 564 M | 454 M | 1.24 | 152 ms | 176 ms | 0.86 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -30,11 +30,12 @@ useful times, so none are here. The peak of memory on macOS is 1.7 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 24,252 / 2,408 | 25,600 / 2,968 | 28,160 / 3,006 |
-| File | 66,057 / 34,160 | 40,080 / 71,008 | 41,768 / 16,384 |
+| Code | 24,032 / 2,408 | 25,376 / 2,968 | 28,352 / 3,006 |
+| File | 66,057 / 34,160 | 39,824 / 71,008 | 41,896 / 16,384 |
 
-An element of the list is a reference, a small integer or a boxed double, and
-each comparison tells them apart. The C reads a tag beside the number. A
+An element of the list is a word and the type of it, as in the C. A lookup is a
+call, which the C has in its loop. Both hash the key there, and dartc also
+compares the bits of the hash that a cell holds before it reads the entry. A
 barrier in the C keeps every round of `equal`.
 
 ### Assembly
