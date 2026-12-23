@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 
 void check(bool holds, String claim) {
@@ -31,7 +32,7 @@ void changes(SendPort port) {
 }
 
 /// Each isolate has its own variables.
-Future<void> memory() async {
+Future<void> variables() async {
   variable = 5;
   final port = ReceivePort();
   await Isolate.spawn(changes, port.sendPort);
@@ -194,8 +195,48 @@ Future<void> results() async {
   });
   check('$lost' == 'lost' && lost is RemoteError, 'an error nobody handles');
   check(await failure(() => port.close()) is ArgumentError, 'a port captured');
-  // An exhausted stack ends only its isolate.
-  check(await failure(() => deep(1)) is RemoteError, 'an exhausted stack');
+}
+
+void burrows(SendPort port) {
+  try {
+    port.send(deep(1));
+  } on StackOverflowError {
+    port.send('caught');
+  } finally {
+    port.send('finally');
+  }
+}
+
+/// [An exhausted stack](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L12672-L12679)
+/// ends only its isolate, whatever that says of errors, and all who listen hear
+/// of it.
+Future<void> exhaustion() async {
+  final port = ReceivePort();
+  await Isolate.spawn(
+    burrows,
+    port.sendPort,
+    errorsAreFatal: false,
+    onError: port.sendPort,
+    onExit: port.sendPort,
+  );
+  final said = await until(port, (message) => message == null);
+  if (said case [[String _, String _], null]) return;
+  throw StateError('an exhausted stack: $said');
+}
+
+/// What an isolate had goes with it, also what it said last.
+Future<void> memory() async {
+  const count = 2000;
+  Future<int> after(int count) async {
+    for (var i = 0; i < count; i++) {
+      await Isolate.run(() => i);
+    }
+    return ProcessInfo.currentRss;
+  }
+
+  final before = await after(count ~/ 10), grown = await after(count) - before;
+  // Less than half of the smallest page for each.
+  check(grown < count * 2048, 'memory grew by $grown');
 }
 
 int work(int seed) {
@@ -221,11 +262,13 @@ Future<void> many() async {
 }
 
 Future<void> main() async {
-  await memory();
+  await variables();
   await ends();
   await controls();
   await errors();
   await results();
+  await exhaustion();
+  await memory();
   await many();
   check(await Isolate.run(() => Isolate.current.debugName) == null, 'no name');
   // The program ends with this isolate, whatever others do.

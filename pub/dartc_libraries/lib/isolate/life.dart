@@ -31,8 +31,12 @@ final class _Life._(
 ) {
   static _Life? _known;
 
-  /// The first [_LastWord], or 0.
+  /// The first [_LastWord] for those who listen to the end, or 0.
   static var _lastWords = 0;
+
+  /// The first [_LastWord] for those who listen to errors, or 0. It tells of the
+  /// one error that leaves no way to tell of it.
+  static var _errorWords = 0;
 
   /// The first isolate finds out about itself when it is asked.
   static _Life get current => _known ??= _Life._(true, 'main');
@@ -46,7 +50,6 @@ final class _Life._(
   late final isolate = Isolate._(mailbox, _name);
 
   final _pauses = <Object?>{};
-  final _errorListeners = <Object?>{};
   var _errorsAreFatal = true;
 
   void _obey(Object? message) {
@@ -68,40 +71,26 @@ final class _Life._(
           _errorsAreFatal = second as bool;
         }
       case .addExitListener:
-        _removeLastWord(first as _SendPort);
-        _lastWords = _Parcel(second).keep(first, _lastWords);
+        final others = _LastWord.without(_lastWords, first as _SendPort);
+        _lastWords = _Parcel(second).keep(first, others);
       case .removeExitListener:
-        _removeLastWord(first as _SendPort);
+        _lastWords = _LastWord.without(_lastWords, first as _SendPort);
       case .addErrorListener:
-        _errorListeners.add(first);
+        _addErrorListener(first as _SendPort);
       case .removeErrorListener:
-        _errorListeners.remove(first);
+        _errorWords = _LastWord.without(_errorWords, first as _SendPort);
     }
   }
 
-  void _removeLastWord(_SendPort port) {
-    var before = 0;
-    for (var word = _lastWords; word != 0; word = _LastWord.next(word)) {
-      if (port == _LastWord.portOf(word)) {
-        final next = _LastWord.next(word);
-        before == 0 ? _lastWords = next : store64(before, next);
-        return _LastWord.free(word);
-      }
-      before = word;
-    }
-  }
-
-  static void _sayLastWords() {
-    for (var word = _lastWords; word != 0; word = _LastWord.next(word)) {
-      _LastWord.send(word);
-    }
-  }
+  static void _addErrorListener(_SendPort port) =>
+      _errorWords = _Parcel(const ['Stack exhausted', ''])
+          .keep(port, _LastWord.without(_errorWords, port));
 
   bool _uncaught(Object error, StackTrace trace) {
-    if (_errorListeners.isNotEmpty) {
+    if (_errorWords != 0) {
       final texts = [_textOf(error), '$trace'];
-      for (final port in _errorListeners) {
-        (port as SendPort).send(texts);
+      for (var word = _errorWords; word != 0; word = _LastWord.next(word)) {
+        _LastWord.portOf(word).send(texts);
       }
     } else if (!_isMain) {
       writeErrorText('Unhandled exception:\n${_textOf(error)}\n$trace\n');
@@ -124,7 +113,7 @@ final class _Life._(
     if (start.onExit case final _SendPort port?) {
       _lastWords = _Parcel(null).keep(port, 0);
     }
-    if (start.onError case final port?) _errorListeners.add(port);
+    if (start.onError case final _SendPort port?) _addErrorListener(port);
     if (start.isPaused) {
       _pauses.add(isolate.pauseCapability);
       awaitControls(() => _pauses.isEmpty);
@@ -134,8 +123,14 @@ final class _Life._(
 
   /// Ends the isolate, of which no more code runs.
   Never end() {
-    _sayLastWords();
+    _LastWord.sendAll(_lastWords);
     if (_isMain) exitProgram(exitStatus);
+    while (_errorWords != 0) {
+      _errorWords = _LastWord.without(
+        _errorWords,
+        _LastWord.portOf(_errorWords),
+      );
+    }
     closeMailbox();
     endIsolate();
   }
@@ -161,6 +156,7 @@ void _runIsolate(int mailbox) {
 /// Runs in place of all code of an isolate that has exhausted its stack.
 // ignore: unused_element
 void _abandonIsolate(int mailbox) {
-  _Life._sayLastWords();
+  _LastWord.sendAll(_Life._errorWords);
+  _LastWord.sendAll(_Life._lastWords);
   abandonMailbox(mailbox);
 }

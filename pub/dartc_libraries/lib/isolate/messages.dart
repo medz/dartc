@@ -25,7 +25,7 @@ final class _Parcel(Object? value) {
   void send(int mailbox, int id) =>
       _post(mailbox, id, _word, _copier.copies, _copier.length);
 
-  /// Leaves it to [_LastWord.send]. Gives where it is.
+  /// Leaves it to [_LastWord.sendAll]. Gives where it is.
   int keep(_SendPort port, int next) {
     final length = _copier.length;
     final memory = mapMemory(_LastWord._start + length);
@@ -71,21 +71,36 @@ abstract final class _LastWord() {
   static _SendPort portOf(int word) =>
       _SendPort(loadInt64(word + 8), loadInt64(word + 16));
 
-  static void send(int word) {
-    final length = loadInt64(word + 32);
-    _post(
-      loadInt64(word + 8),
-      loadInt64(word + 16),
-      loadInt64(word + 24),
-      Bytes.at(word + _start, length),
-      length,
-    );
+  /// Sends all from [first] on and gives back their memory.
+  static void sendAll(int first) {
+    for (var word = first; word != 0;) {
+      final after = next(word), length = loadInt64(word + 32);
+      _post(
+        loadInt64(word + 8),
+        loadInt64(word + 16),
+        loadInt64(word + 24),
+        Bytes.at(word + _start, length),
+        length,
+      );
+      unmapMemory(word, _start + length);
+      word = after;
+    }
   }
 
-  static void free(int word) {
-    final length = loadInt64(word + 32);
-    _Transferable.refuse(word + _start, length);
-    unmapMemory(word, _start + length);
+  /// Those from [first] on that are not for [port].
+  static int without(int first, _SendPort port) {
+    for (var before = 0, word = first; word != 0; word = next(word)) {
+      if (port == portOf(word)) {
+        final after = next(word), length = loadInt64(word + 32);
+        _Transferable.refuse(word + _start, length);
+        unmapMemory(word, _start + length);
+        if (before == 0) return after;
+        store64(before, after);
+        return first;
+      }
+      before = word;
+    }
+    return first;
   }
 }
 
