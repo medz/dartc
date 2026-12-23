@@ -92,7 +92,6 @@ LirFunction copyStringService(GeneralTags tags) {
 LirFunction joinStringsService(GeneralTags tags) {
   final f = WordBuilder(joinStrings), entry = f.block(2);
   final measure = f.block(3), add = f.block(), measured = f.block();
-  final copy = f.block(2), done = f.block();
   final [parts, count] = entry.parameters;
   final zero = entry.number(0);
   final end = entry.advance(parts, count, 8);
@@ -128,38 +127,73 @@ LirFunction joinStringsService(GeneralTags tags) {
   );
   final size = measured.add(ShiftLeftI64(units, wide));
   final text = _string(measured, tag, size);
-  measured.end = Jump(copy.edge([parts, measured.offset(text, _units)]));
-  final [from, to] = copy.parameters;
-  final source = copy.read(from, 0);
-  final narrow = f.block(), widen = f.block(), copied = f.block(1);
-  copy.end = Branch(wide, widen.edge(), narrow.edge());
-  final bytes = narrow.add(LoadWord(source, .word, _size));
-  final large = _copyShort(
-    f,
-    narrow,
-    to,
-    narrow.offset(source, _units),
-    bytes,
-    copied.edge([bytes]),
+  final first = measured.offset(text, _units);
+  final done = f.block(), widen = f.block(2);
+  final last = measured.add(AddI64(first, size));
+  measured.end = Branch(
+    wide,
+    widen.edge([parts, zero]),
+    _joinNarrow(f, parts, done.edge()).edge([end, last]),
   );
-  large.add(CallDirect(_memcpy, [to, large.offset(source, _units), bytes]));
-  large.end = Jump(copied.edge([bytes]));
+  final [from, to] = widen.parameters;
   final written = widen.add(
     CallDirect(copyString, [
       text,
-      widen.add(SubI64(to, widen.offset(text, _units))),
-      source,
+      to,
+      widen.read(from, 0),
     ], signature: stringSignatures[copyString]!),
   );
-  widen.end = Jump(copied.edge([written]));
-  final next = copied.offset(from, 8);
-  copied.end = Branch(
-    copied.add(EqualI64(next, end)),
+  final next = widen.offset(from, 8);
+  widen.end = Branch(
+    widen.add(EqualI64(next, end)),
     done.edge(),
-    copy.edge([next, copied.add(AddI64(to, copied.parameters.single))]),
+    widen.edge([next, widen.add(AddI64(to, written))]),
   );
+  // The first part of narrow ones can have covered it.
+  done.add(StoreWord(text, size, .word, _size));
   done.end = Return(text);
   return f.finish(signature: stringSignatures[joinStrings]!);
+}
+
+/// Copies narrow Strings, whose addresses are in the table at [parts], from the
+/// last one to the first. The block that it returns takes where the ones that
+/// are left end in the table and in the text.
+///
+/// A word that ends with a part covers up to eight units. What it has before
+/// them is there to be read, as each String has a header, and the part before
+/// writes over it, or whoever made the text over its size.
+WordBlock _joinNarrow(WordBuilder f, ValueId parts, Edge done) {
+  final copy = f.block(2), more = f.block(), pair = f.block();
+  final large = f.block(), short = f.block(), copied = f.block();
+  final [end, to] = copy.parameters;
+  final at = copy.offset(end, -8), source = copy.read(at, 0);
+  final size = copy.add(LoadWord(source, .word, _size));
+  final start = copy.add(SubI64(to, size));
+  copy.end = Branch(
+    copy.add(UnsignedLessI64(copy.number(8), size)),
+    more.edge(),
+    short.edge(),
+  );
+  final units = more.offset(source, _units);
+  more.end = Branch(
+    more.add(UnsignedLessI64(more.number(16), size)),
+    large.edge(),
+    pair.edge(),
+  );
+  large.add(CallDirect(_memcpy, [start, units, size]));
+  large.end = Jump(copied.edge());
+  pair.add(StoreWord(start, pair.add(LoadWord(units, .word)), .word));
+  pair.end = Jump(short.edge());
+  final tail = short.add(AddI64(source, size));
+  final word = short.add(LoadWord(tail, .word, _units - 8));
+  short.add(StoreWord(short.offset(to, -8), word, .word));
+  short.end = Jump(copied.edge());
+  copied.end = Branch(
+    copied.add(EqualI64(at, parts)),
+    done,
+    copy.edge([at, start]),
+  );
+  return copy;
 }
 
 /// Copies at most 16 bytes without a call, and goes on in the block that it
