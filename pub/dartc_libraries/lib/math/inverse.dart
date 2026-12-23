@@ -8,48 +8,47 @@ double _signed(double value, double sign) =>
     doubleBits(sign) < 0 ? -value : value;
 
 /// The angle from -pi/2 to pi/2 with the sine [x].
+double asin(num x) => _arc(x.toDouble(), 0);
+
+/// The angle from zero to pi with the cosine [x].
+double acos(num x) => _arc(x.toDouble(), 12);
+
+/// The rows (angle, factor, low, change) of [_arc], three for [asin] and three
+/// for [acos]. The first is for |x| up to 1/2, the second for a larger x and
+/// the third for a smaller one.
+const _arcs = <double>[
+  ...[-0.0, 1, -0.0, 0],
+  ...[pi / 2, -2, _piLow / 2, 1],
+  ...[-pi / 2, 2, -_piLow / 2, -1],
+  ...[pi / 2, -1, _piLow / 2, 0],
+  ...[0, 2, 0, -1],
+  ...[pi, -2, _piLow, 1],
+];
+
+/// The function of [x] with the rows from [first] on.
 ///
-/// Beyond 1/2 it is pi/2-2*asin(sqrt(s)) for s = (1-x)/2, and else asin(x) for
-/// s = x^2. Which of them is no branch, since programs mix both.
-double asin(num x) {
-  final sine = x.toDouble(), t = sine.abs();
-  if (!(t < 1)) return t <= 1 ? _signed(pi / 2, sine) : double.nan;
-  final isLarge = t > 0.5, half = productSum(0.5, -0.5, t), square = t * t;
+/// It is angle + low + factor*asin(v), for v = x up to 1/2 and beyond for the
+/// root v of (1-|x|)/2. Which of them is no branch, since programs mix both.
+/// The root has half of m too much, so the function gets change*m.
+double _arc(double x, int first) {
+  final t = x.abs(), exponent = _exponentOf(x), isLarge = exponent >= 1022;
+  final side = 4 + 4 * (doubleBits(x) >>> 63);
+  final row = first + (isLarge ? side : 0);
+  final angle = entryOf(_arcs, row), factor = entryOf(_arcs, row + 1);
+  final low = entryOf(_arcs, row + 2);
+  // Below 2^-27 the sine is the angle.
+  if (!isIndex(exponent - 996, 27)) {
+    if (t < 1) return angle + productSum(low, factor, x);
+    return t == 1 ? angle : double.nan;
+  }
+  final half = productSum(0.5, -0.5, t), square = t * t;
   final s = isLarge ? half : square, root = squareRoot(s);
-  final twice = -2 * root, missing = _rootRest(root, s) + _piLow / 2;
-  final angle = _angleSum(
-    isLarge ? pi / 2 : 0,
-    isLarge ? twice : t,
-    isLarge ? missing : 0,
-    s,
+  final part = factor * (isLarge ? root : x);
+  final rest = productSum(
+    low,
+    entryOf(_arcs, row + 3),
+    productError(root, root, s) / root,
   );
-  return _signed(angle, sine);
-}
-
-/// The angle from zero to pi with the cosine [x], in the steps of [asin].
-double acos(num x) {
-  final cosine = x.toDouble(), t = cosine.abs();
-  if (!(t < 1)) return t <= 1 ? (cosine < 0 ? pi : 0) : double.nan;
-  final isLarge = t > 0.5, half = productSum(0.5, -0.5, t), square = t * t;
-  final s = isLarge ? half : square, root = squareRoot(s);
-  final twice = root + root, missing = _rootRest(root, s);
-  final right = -missing, left = missing + _piLow, isLeft = cosine < 0;
-  final base = isLeft ? pi : 0.0, part = isLeft ? -twice : twice;
-  final rest = isLeft ? left : right;
-  return _angleSum(
-    isLarge ? base : pi / 2,
-    isLarge ? part : -cosine,
-    isLarge ? rest : _piLow / 2,
-    s,
-  );
-}
-
-/// What twice [root] has more than twice the root of [s].
-double _rootRest(double root, double s) => productError(root, root, s) / root;
-
-/// The sum of an angle, [part]*asin(sqrt(s))/sqrt(s) and [rest]. The angle is
-/// zero or not less than [part].
-double _angleSum(double angle, double part, double rest, double s) {
   // (asin(sqrt(s))/sqrt(s)-1)/s, interpolated at the roots of T13 for s up to
   // 1/4.
   final s2 = s * s, s4 = s2 * s2;

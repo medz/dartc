@@ -10,6 +10,7 @@ part 'inverse.dart';
 part 'point.dart';
 part 'random.dart';
 part 'rectangle.dart';
+part 'tangent.dart';
 
 const double e = 2.718281828459045;
 const double ln10 = 2.302585092994046;

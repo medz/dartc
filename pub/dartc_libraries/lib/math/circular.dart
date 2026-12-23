@@ -92,20 +92,17 @@ double sin(num radians) => _circular(radians.toDouble(), _sine);
 /// The cosine of [radians].
 double cos(num radians) => _circular(radians.toDouble(), _cosine);
 
-/// The tangent of [radians].
-double tan(num radians) => _circular(radians.toDouble(), _tangent);
+/// The quarter turns after which the sine is the function.
+const _sine = 0, _cosine = 1;
 
-/// The functions of an angle. The first two are the quarter turns after which
-/// the sine is the function.
-const _sine = 0, _cosine = 1, _tangent = 2;
-
-double _circular(double x, int function) {
+/// The sine of [x] after [turns] quarter turns.
+double _circular(double x, int turns) {
   final exponent = _exponentOf(x);
-  // Below 2^-27 the cosine is one and the others are x.
-  if (exponent < 996) return function == _cosine ? 1 : x;
+  // Below 2^-27 the cosine is one and the sine is x.
+  if (exponent < 996) return turns == _cosine ? 1 : x;
   if (exponent >= 1038) {
     final (count, r, l) = _wideAngle(x, exponent);
-    return _ofAngle(function, count, r, l);
+    return _sineAfter(count + turns, r, l);
   }
   // The first two terms of a quarter turn have 37 bits. A count has 16 here,
   // so their products are exact.
@@ -118,14 +115,8 @@ double _circular(double x, int function) {
   final part = productSum(x, steps, -1.5707963267923333);
   final (r, rest) = _leadingSum(part, steps * -2.5633441515839558e-12);
   final l = productSum(rest, steps, -1.0562999066987428e-23);
-  return _ofAngle(function, doubleBits(rounded), r, l);
+  return _sineAfter(doubleBits(rounded) + turns, r, l);
 }
-
-/// The value of [function] for [count] quarter turns and [r] + [l].
-double _ofAngle(int function, int count, double r, double l) =>
-    function == _tangent
-    ? _tangentAfter(count, r, l)
-    : _sineAfter(count + function, r, l);
 
 /// The sine of [r] + [l] after [turns] quarter turns.
 double _sineAfter(int turns, double r, double l) {
@@ -140,35 +131,6 @@ double _sineAfter(int turns, double r, double l) {
   final others = productSum(first, productSum(second, third, s2), s2);
   final low = productSum(error, l, productSum(at(2), at(3), r));
   return sum + productSum(low, m * s, others);
-}
-
-/// The tangent of [r] + [l] after [turns] quarter turns.
-double _tangentAfter(int turns, double r, double l) {
-  // tan(r)/r = 1+s/3+..., interpolated at the roots of T15 for s up to .617.
-  final s = r * r, s2 = s * s, s4 = s2 * s2;
-  final a = productSum(0.13333333333333, 0.053968253968655476, s);
-  final b = productSum(0.021869488517073682, 0.008863236003501862, s);
-  final c = productSum(0.0035921209803406995, 0.001455902741013659, s);
-  final d = productSum(0.0005895755943473237, 0.00024122640285124727, s);
-  final e = productSum(8.998505813193702e-05, 5.558814479553675e-05, s);
-  final f = productSum(-1.1014032445221995e-05, 3.6516567252883386e-05, s);
-  final g = productSum(-1.8315550972898846e-05, 8.483397382032138e-06, s);
-  final first = productSum(productSum(a, b, s2), productSum(c, d, s2), s4);
-  final second = productSum(productSum(e, f, s2), g, s4);
-  final series = productSum(first, second, s4 * s4);
-  // What the cube leaves out counts by about 2/5 where that matters. The
-  // square of the tangent is close to s+s^2.
-  final cube = r * s;
-  final lost = productSum(productError(r, s, cube), r, productError(r, r, s));
-  final low = productSum(productSum(l, l, s + s2), lost, 0.4);
-  final others = productSum(low, cube * s, series);
-  final (tangent, rest) = _leadingSum(r, productSum(others, cube, 1 / 3));
-  // A quarter turn later it is the negative inverse. The products with the
-  // rounded one give what that leaves out.
-  final inverse = -1 / tangent;
-  final error = productSum(productError(inverse, tangent, -1), inverse, rest);
-  final later = productSum(inverse, inverse, error);
-  return turns.isEven ? tangent : later;
 }
 
 /// The number of quarter turns modulo four and the rest for the digits of [x]

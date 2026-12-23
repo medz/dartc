@@ -2,8 +2,8 @@
 
 The ten functions of [dart:math](../../std/lib/math/math.dart#L136-L255)
 are called through a pointer with 65,536 arguments each, spread evenly over a
-range in an order that no branch predictor knows. Each round starts at another
-argument. The output is the sum of a round times a thousand as an integer.
+range. Equal steps through it would be a pattern that branch predictors learn,
+so shifts and products mix the order. Each round starts at another argument. The output is the sum of a round times a thousand as an integer.
 
 Python computed the sums with `math.fsum` and
 the C library of macOS. No sum is near a half, and an error below one unit in
@@ -27,13 +27,20 @@ The C calls the library of the host, which is part of what is compared.
 
 import 'dart:math';
 
+/// Takes the numbers below 65536 to each other in no order.
+int mixed(int i) {
+  final first = (i ^ i >>> 7) * 40503 & 65535;
+  final second = (first ^ first >>> 9) * 27205 & 65535;
+  return second ^ second >>> 6;
+}
+
 double one(int rounds, double low, double high, double Function(double) f) {
   final step = (high - low) / 65536;
   var sum = 0.0;
   for (var round = 0; round < rounds; round++) {
     sum = 0;
     for (var i = 0; i < 65536; i++) {
-      final at = (i * 7919 + round) & 65535;
+      final at = mixed((i + round) & 65535);
       sum += f(low + step * at);
     }
   }
@@ -51,7 +58,7 @@ double two(
   for (var round = 0; round < rounds; round++) {
     sum = 0;
     for (var i = 0; i < 65536; i++) {
-      final at = (i * 7919 + round) & 65535;
+      final at = mixed((i + round) & 65535);
       sum += f(low + step * at, -3 + 6 / 65536 * ((at * 7919) & 65535));
     }
   }
@@ -146,12 +153,17 @@ int main(int argc, char **argv) {
 
 ```c kernel.c
 #include "control.h"
+static inline int64_t mixed(int64_t i) {
+  int64_t first = ((i ^ i >> 7) * 40503) & 65535;
+  int64_t second = ((first ^ first >> 9) * 27205) & 65535;
+  return second ^ second >> 6;
+}
 double one(int64_t rounds, double low, double high, double (*f)(double)) {
   double step = (high - low) / 65536, sum = 0;
   for (int64_t round = 0; round < rounds; round++) {
     sum = 0;
     for (int64_t i = 0; i < 65536; i++) {
-      int64_t at = (i * 7919 + round) & 65535;
+      int64_t at = mixed((i + round) & 65535);
       sum += f(low + step * at);
     }
   }
@@ -163,7 +175,7 @@ double two(int64_t rounds, double low, double step,
   for (int64_t round = 0; round < rounds; round++) {
     sum = 0;
     for (int64_t i = 0; i < 65536; i++) {
-      int64_t at = (i * 7919 + round) & 65535;
+      int64_t at = mixed((i + round) & 65535);
       sum += f(low + step * at, -3 + 6.0 / 65536 * ((at * 7919) & 65535));
     }
   }

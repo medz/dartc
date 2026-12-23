@@ -193,8 +193,9 @@ external double squareRoot(double value);
 /// [term] + [x] * [y], where the product may be rounded or not, as is faster.
 external double productSum(double term, double x, double y);
 
-/// The exact [x] * [y] - [product], where [product] is the rounded one. The
-/// numbers are far enough from the ends of the range to split them.
+/// The exact [x] * [y] - [product], where [product] is the rounded one, or the
+/// nearly exact one for another number. The numbers are far enough from the
+/// ends of the range to split them.
 external double productError(double x, double y, double product);
 
 /// A number that stays the same for as long as [object] lives. [object] is
