@@ -47,9 +47,16 @@ extension on FunctionEmitter {
     _transferLanes(v, _read(op.address, _left), op.offset, load: false);
   }
 
-  /// LDR or STR of a Q at the sum of two registers.
-  void _lanesAtIndex(ValueId id, WordOp op, int base, int index) {
-    final at = index << 16 | base << 5;
+  /// LDR or STR of a Q at [base] plus [index], which counts vectors where
+  /// [scaled] and otherwise bytes.
+  void _lanesAtIndex(
+    ValueId id,
+    WordOp op,
+    int base,
+    int index, {
+    bool scaled = false,
+  }) {
+    final at = index << 16 | (scaled ? 1 << 12 : 0) | base << 5;
     if (op is StoreLanes) {
       _words.add(0x3ca06800 | at | _readLanes(op.value, _doubleScratch));
       return;

@@ -76,9 +76,33 @@ void main() {
     }
   });
 
+  test('vectors are read and written at the index of an element', _indexed);
+
   test('neighbours add up until there are two words', _sums);
 
   test('a choice of lanes writes over one of what it reads', _choices);
+}
+
+void _indexed() {
+  const v = ValueId.new;
+  final block = BasicBlock<WordOp>(
+    const BlockId(0),
+    [v(0), v(1)],
+    [
+      (v(2), ConstI64(-16)),
+      (v(3), SubProductI64(v(0), v(1), v(2))),
+      (v(4), LoadLanes(v(3))),
+      (v(5), SubProductI64(v(0), v(1), v(2))),
+      (v(6), StoreLanes(v(5), v(4))),
+    ],
+    Return(v(1)),
+  );
+  final f = LirFunction((library: 'test', name: 'lanes'), [block]);
+  final code = compileFunction(f, 'lanes', (d) => d.name).code;
+  final words = ByteData.sublistView(code);
+  // LDR and STR of a Q at [X0, X1, LSL #4].
+  expect(words.getUint32(0, .little) & ~31, 0x3ce17800);
+  expect(words.getUint32(4, .little) & ~31, 0x3ca17800);
 }
 
 void _sums() {

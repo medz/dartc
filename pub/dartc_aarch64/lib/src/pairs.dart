@@ -438,15 +438,25 @@ extension on FunctionEmitter {
   /// An access at a scaled index. A spilled index and a spilled value would
   /// need the same scratch register.
   bool _atIndex(ValueId at, SubProductI64 sum, ValueId id, WordOp op) {
-    final (address, width) = switch (op) {
+    final (address, bytes) = switch (op) {
       LoadWord(:final address, :final width, offset: 0) ||
-      StoreWord(:final address, :final width, offset: 0) => (address, width),
-      LoadReference(:final address, offset: 0) => (address, AccessWidth.word),
-      _ => (null, AccessWidth.word),
+      StoreWord(
+        :final address,
+        :final width,
+        offset: 0,
+      ) => (address, width.bytes),
+      LoadReference(:final address, offset: 0) => (address, 8),
+      LoadLanes(:final address, offset: 0) ||
+      StoreLanes(:final address, offset: 0) => (address, 16),
+      _ => (null, 0),
     };
-    final bytes = width.bytes;
     if (address != at || _allocation.constants[sum.right] != -bytes) {
       return false;
+    }
+    if (bytes == 16) {
+      final base = _read(sum.from, _left), index = _read(sum.left, _right);
+      _lanesAtIndex(id, op, base, index, scaled: true);
+      return true;
     }
     if (op case StoreWord(:final value)) {
       final spilled = [
