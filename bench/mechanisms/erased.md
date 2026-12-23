@@ -36,13 +36,15 @@ useful times, so none are here. The peak of memory on macOS is 1.2 / 1.2 MB.
 
 The loop of `test` adds eight numbers at a time, as that of the C and the
 assembly does. Around it, dartc compares the texts `args[0]` and `'test'` in every
-round, where the C is given the answer.
+round, where the C is given the answer. With that answer kept in a variable, `test`
+takes 237 M cycles on macOS, 1.06 of the C.
 
 The list of `cast` can hold integers or doubles. dartc asks for that once before
 the loop, and the loop has a part for a sum that is still an integer and one for a
 double, which are shorter than one loop that asks for the kind of its sum. When it
-asked for each element, `cast` took 4,000 M cycles. The part for integers adds one
-number at a time, where the C adds several. That is what remains on Linux.
+asked for each element, `cast` took 4,000 M cycles. On Linux, `cast`
+takes 125 ms (C 179 ms) if all lists hold integers and 475 ms (C 436 ms) if all
+hold doubles. What remains there comes only where the two take turns.
 
 ### Assembly
 
