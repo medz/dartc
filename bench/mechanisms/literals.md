@@ -40,6 +40,26 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
 A fixed literal is one allocation. A spread asks an iterator of any class for
 its elements, and the C copies an array.
 
+### Assembly
+
+The allocator takes 90% of the time of the C on macOS, and copying the spread
+4%. Its own code has 7%, 8% and 6%. That of `fixed` is what an author would
+write between the calls, and so there is no assembly control:
+
+```text
+str  x25, [x21, #8]          ; i, after free
+add  x8, x25, #2
+add  x25, x25, #1
+stp  x25, x8, [x21, #16]     ; i + 1 and i + 2
+str  x21, [x23, x26, lsl #3] ; the place
+cmp  x25, x20
+b.eq 2f
+and  x26, x25, #15
+ldr  x22, [x23, x26, lsl #3] ; the old list
+mov  w0, #32
+bl   malloc
+```
+
 ## Program and expected output
 
 ```dart program.dart

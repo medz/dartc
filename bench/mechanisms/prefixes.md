@@ -42,6 +42,24 @@ Each comparison is a call with a test of the width of both texts, and the C know
 that they have one byte per unit. The custom matcher returns an object through
 an interface, which the C returns in registers.
 
+### Assembly
+
+| Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `early 80000000` | 641 M | 351 M | 0.55 | 148 ms | 98.1 ms | 0.66 |
+| `full 40000000` | 452 M | 378 M | 0.84 | 97.1 ms | 105 ms | 1.08 |
+| `empty 80000000` | 807 M | 407 M | 0.50 | 226 ms | 113 ms | 0.50 |
+| `custom 40000000` | 127 M | 126 M | 1.00 | 34.9 ms | 34.3 ms | 0.98 |
+
+| C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 2,948 / 2,864 | 1,308 / 1,160 | 1,155 / 1,022 |
+| File | 34,120 / 34,008 | 71,008 / 71,072 | 16,384 / 16,232 |
+
+The assembly compares short texts in place, where the C calls `memcmp`, and
+begins with the first unit, which tells most of them apart. On Linux the call is
+as good for the 64 units of `full`. `custom` is the same call through a pointer.
+
 ## Program and expected output
 
 ```dart program.dart
@@ -173,4 +191,198 @@ int64_t count_unit(const Text *texts, char unit, int64_t start, int64_t n) {
   Pattern pattern = {match_unit, {0, NULL}, unit};
   return count(texts, &pattern, start, n);
 }
+```
+
+## AArch64
+
+```asm arm64.S
+#include "control.h"
+.p2align 2
+Loutside:
+  bl NAME(outside)
+/* x0 to x3 are the texts, the start, the rounds left and the sum, x4 the
+   round. x5 and x6 are the length and units of a text, x7 is its rest. x8 is
+   the code of a class or zero, and x9 its unit. For a text x9 and x10 are the
+   length and units. */
+Lmatch_unit:
+  cbz x7, 1f
+  ldrb w11, [x6, x1]
+  cmp w11, w9
+  cinc x3, x3, eq
+1:
+  ret
+.globl NAME(count_text)
+NAME(count_text):
+  mov x9, x1
+  mov x10, x2
+  mov x1, x3
+  mov x2, x4
+  mov x8, #0
+  b Lcount
+.globl NAME(count_unit)
+NAME(count_unit):
+  and w9, w1, #255
+  mov x1, x2
+  mov x2, x3
+  adr x8, Lmatch_unit
+Lcount:
+  stp x29, x30, [sp, #-16]!
+  mov x29, sp
+  mov x3, #0
+  mov x4, #0
+  cmp x2, #0
+  b.le Ldone
+  tbnz x1, #63, Loutside
+Lround:
+  and x11, x4, #7
+  add x11, x0, x11, lsl #4
+  ldp x5, x6, [x11]
+  subs x7, x5, x1
+  b.lt Loutside
+  cbz x8, Ltext
+  blr x8
+Lnext:
+  add x4, x4, #1
+  cmp x4, x2
+  b.ne Lround
+Ldone:
+  mov x0, x3
+  ldp x29, x30, [sp], #16
+  ret
+Ltext:
+  cmp x9, x7
+  b.gt Lnext
+  add x11, x6, x1
+  mov x12, x10
+  subs x13, x9, #16
+  b.lo Lshort
+  mov w5, #16
+/* The last sixteen units of a length that is no multiple are read again. */
+1:
+  ldp x14, x15, [x11]
+  ldp x16, x17, [x12]
+  cmp x14, x16
+  ccmp x15, x17, #0, eq
+  b.ne Lnext
+  cbz x13, Lsame
+  cmp x13, #16
+  csel x14, x13, x5, lo
+  add x11, x11, x14
+  add x12, x12, x14
+  sub x13, x13, x14
+  b 1b
+Lsame:
+  add x3, x3, #1
+  b Lnext
+Lshort:
+  mov x13, #0
+3:
+  cmp x13, x9
+  b.eq Lsame
+  ldrb w14, [x11, x13]
+  ldrb w15, [x10, x13]
+  add x13, x13, #1
+  cmp w14, w15
+  b.eq 3b
+  b Lnext
+```
+
+## System V AMD64
+
+```asm x64.S
+#include "control.h"
+.p2align 4
+/* rdi, rsi and rdx are the texts, the start and the rounds, rax is the sum and
+   rcx the round. r8 is the code of a class or zero, and r9 its unit. For a
+   text r9 and r10 are the length and units. r11 is the rest of a text and rbx
+   where it begins. */
+.Lmatch_unit:
+  test %r11, %r11
+  je 1f
+  cmp %r9b, (%rbx)
+  jne 1f
+  inc %rax
+1:
+  ret
+.globl NAME(count_text)
+NAME(count_text):
+  mov %rsi, %r9
+  mov %rdx, %r10
+  mov %rcx, %rsi
+  mov %r8, %rdx
+  xor %r8d, %r8d
+  jmp .Lcount
+.globl NAME(count_unit)
+NAME(count_unit):
+  mov %rsi, %r9
+  mov %rdx, %rsi
+  mov %rcx, %rdx
+  lea .Lmatch_unit(%rip), %r8
+.Lcount:
+  push %rbx
+  push %rbp
+  push %r12
+  xor %eax, %eax
+  xor %ecx, %ecx
+  test %rdx, %rdx
+  jle .Ldone
+  test %rsi, %rsi
+  js .Loutside
+.p2align 4
+.Lround:
+  mov %ecx, %ebp
+  and $7, %ebp
+  shl $4, %ebp
+  mov (%rdi,%rbp), %r11
+  sub %rsi, %r11
+  jl .Loutside
+  mov 8(%rdi,%rbp), %rbx
+  add %rsi, %rbx
+  test %r8, %r8
+  je .Ltext
+  call *%r8
+.Lnext:
+  inc %rcx
+  cmp %rdx, %rcx
+  jne .Lround
+.Ldone:
+  pop %r12
+  pop %rbp
+  pop %rbx
+  ret
+.p2align 4
+.Ltext:
+  cmp %r11, %r9
+  jg .Lnext
+  xor %ebp, %ebp
+  mov %r9, %r11
+  sub $16, %r11
+  jb .Lshort
+/* The last sixteen units of a length that is no multiple are read again. */
+1:
+  movdqu (%rbx,%rbp), %xmm0
+  movdqu (%r10,%rbp), %xmm1
+  pcmpeqb %xmm1, %xmm0
+  pmovmskb %xmm0, %r12d
+  cmp $0xffff, %r12d
+  jne .Lnext
+  cmp %r11, %rbp
+  je .Lsame
+  add $16, %rbp
+  cmp %r11, %rbp
+  cmova %r11, %rbp
+  jmp 1b
+.Lsame:
+  inc %rax
+  jmp .Lnext
+.Lshort:
+  cmp %r9, %rbp
+  je .Lsame
+  movzbl (%rbx,%rbp), %r12d
+  cmp (%r10,%rbp), %r12b
+  jne .Lnext
+  inc %rbp
+  jmp .Lshort
+.Loutside:
+  call outside
 ```

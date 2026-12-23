@@ -44,6 +44,28 @@ useful times, so none are here. The peak of memory on macOS is 1.6 / 1.5 MB.
 dartc carries its own functions, and the C calls those of the system. On Linux
 `exp`, `log` and `pow` of glibc take 11 to 17% less time.
 
+### Assembly
+
+The functions of the library take 90 to 97% of the time of the C on macOS, and
+71% for `log`, the shortest. The loop is what an author would write, and so
+there is no assembly control:
+
+```text
+and   x9, x8, #0xffff        ; i + round
+ubfx  x8, x8, #7, #9
+eor   w8, w8, w9
+mul   w8, w8, w22
+ubfx  w9, w8, #9, #7
+eor   w8, w9, w8
+mul   w8, w8, w23
+and   x8, x8, #0xffff
+eor   x8, x8, x8, lsr #6     ; the mixed place
+ucvtf d0, x8
+fmadd d0, d10, d0, d8        ; low + step * at
+blr   x19
+fadd  d9, d9, d0
+```
+
 ## Program and expected output
 
 ```dart program.dart

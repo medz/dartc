@@ -30,9 +30,9 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `decode 5000` | 745 M | 263 M | 2.83 | 196 ms | 55.0 ms | 3.57 |
-| `reviver 5000` | 740 M | 265 M | 2.79 | 196 ms | 55.4 ms | 3.53 |
-| `encode 5000` | 666 M | 199 M | 3.35 | 187 ms | 65.3 ms | 2.87 |
+| `decode 5000` | 745 M | 212 M | 3.52 | 196 ms | 48.9 ms | 4.00 |
+| `reviver 5000` | 740 M | 218 M | 3.39 | 196 ms | 50.2 ms | 3.91 |
+| `encode 5000` | 666 M | 170 M | 3.93 | 187 ms | 44.7 ms | 4.18 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -40,12 +40,32 @@ useful times, so none are here. The peak of memory on macOS is 3.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 53,052 / 6,564 | 54,384 / 6,944 | 57,920 / 7,221 |
-| File | 98,889 / 34,576 | 95,888 / 71,768 | 97,960 / 20,984 |
+| Code | 53,052 / 6,984 | 54,384 / 7,360 | 57,920 / 7,589 |
+| File | 98,889 / 34,712 | 95,888 / 71,888 | 97,960 / 21,056 |
 
 Every character is read by a call that tells the two widths of text apart, and
 every value is allocated and its type is tested when it is read. The C knows the
 width and keeps a tagged record.
+
+### Assembly
+
+| Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `decode 5000` | 212 M | 186 M | 0.88 | 48.9 ms | 45.2 ms | 0.92 |
+| `reviver 5000` | 218 M | 193 M | 0.88 | 50.2 ms | 46.1 ms | 0.92 |
+| `encode 5000` | 170 M | 124 M | 0.73 | 44.7 ms | 36.4 ms | 0.81 |
+
+| C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 6,984 / 7,128 | 7,360 / 7,504 | 7,589 / 7,893 |
+| File | 34,712 / 34,744 | 71,888 / 71,952 | 21,056 / 21,056 |
+
+The assembly replaces the reading and the writing of a text without escapes, as
+most are, and shares the parser. It takes a branch for each of the first 16
+units, whose predictions tell the end of a short text sooner than a comparison
+of vectors, and then vectors.
+
+The C of both tables was measured again when the assembly was written.
 
 ## Program and expected output
 
@@ -181,26 +201,17 @@ static int hex(char unit) {
   return digit;
 }
 /* A text without escapes is copied as it is. Only units below 256 occur. */
-static const Text *string(Parser *p) {
+const Text *escaped_string(Parser *p) {
   const char *start = p->at, *end = start;
-  bool escaped = false;
   while (end < p->end && *end != '"') {
     if ((unsigned char)*end < 32) outside();
-    if (*end == '\\') {
-      escaped = true;
-      end++;
-    }
-    end++;
+    end += *end == '\\' ? 2 : 1;
   }
   if (end >= p->end) outside();
   Text *text = take(&p->heap, sizeof(Text));
   char *to = take(&p->heap, (end - start + 7) & ~7);
-  *text = (Text){end - start, to};
+  text->units = to;
   p->at = end + 1;
-  if (!escaped) {
-    memcpy(to, start, end - start);
-    return text;
-  }
   while (start < end) {
     char unit = *start++;
     if (unit == '\\') {
@@ -220,6 +231,21 @@ static const Text *string(Parser *p) {
     *to++ = unit;
   }
   text->length = to - text->units;
+  return text;
+}
+HOT const Text *string(Parser *p) {
+  const char *start = p->at, *end = start;
+  while (end < p->end && *end != '"') {
+    if ((unsigned char)*end < 32) outside();
+    if (*end == '\\') return escaped_string(p);
+    end++;
+  }
+  if (end >= p->end) outside();
+  Text *text = take(&p->heap, sizeof(Text));
+  char *to = take(&p->heap, (end - start + 7) & ~7);
+  *text = (Text){end - start, to};
+  p->at = end + 1;
+  memcpy(to, start, end - start);
   return text;
 }
 static bool digit(const Parser *p) {
@@ -334,7 +360,7 @@ static char *room(Output *to, int64_t count) {
 static void put(Output *to, const char *units, int64_t length) {
   memcpy(room(to, length), units, length);
 }
-static void quote(Output *to, const Text *text) {
+void quote_escaped(Output *to, const Text *text) {
   *room(to, 1) = '"';
   int64_t start = 0;
   for (int64_t i = 0; i < text->length; i++) {
@@ -348,6 +374,19 @@ static void quote(Output *to, const Text *text) {
   }
   put(to, text->units + start, text->length - start);
   *room(to, 1) = '"';
+}
+HOT void quote(Output *to, const Text *text) {
+  for (int64_t i = 0; i < text->length; i++) {
+    unsigned char unit = text->units[i];
+    if (unit < 32 || unit == '"' || unit == '\\') {
+      quote_escaped(to, text);
+      return;
+    }
+  }
+  char *units = room(to, text->length + 2);
+  *units++ = '"';
+  memcpy(units, text->units, text->length);
+  units[text->length] = '"';
 }
 static void decimal(Output *to, int64_t value) {
   char digits[20];
@@ -444,4 +483,372 @@ int64_t run(Heap *heap, const char *text, int64_t length, int64_t rounds,
   }
   return total + calls;
 }
+```
+
+## AArch64
+
+```asm arm64.S
+#include "control.h"
+.p2align 2
+Loutside:
+  bl NAME(outside)
+Lexhausted:
+  bl NAME(exhausted)
+.macro SPECIALS
+  movi v16.8b, #32
+  movi v17.8b, #'"'
+  movi v18.8b, #'\\'
+.endm
+/* Sets a byte of \to for each unit of d0 that a text has to escape. */
+.macro SPECIAL to
+  cmhi v1.8b, v16.8b, v0.8b
+  cmeq v2.8b, v0.8b, v17.8b
+  cmeq v3.8b, v0.8b, v18.8b
+  orr v1.8b, v1.8b, v2.8b
+  orr v1.8b, v1.8b, v3.8b
+  fmov \to, d1
+.endm
+/* x0 is the parser. x8 to x9 is the input from the text on, and x10 where it
+   ends. A branch for each of the first units foretells the end of a short text,
+   for which what follows would wait after a comparison of eight. */
+.globl NAME(string)
+NAME(string):
+  stp x29, x30, [sp, #-16]!
+  mov x29, sp
+  ldp x8, x9, [x0, #16]
+  mov x10, x8
+  add x11, x8, #16
+  cmp x11, x9
+  csel x11, x11, x9, lo
+1:
+  cmp x10, x11
+  b.eq 2f
+  ldrb w12, [x10]
+  cmp w12, #'"'
+  b.eq 3f
+  mov w13, #'\\'
+  cmp w12, w13
+  ccmp w12, #31, #0, ne
+  b.ls 7f
+  add x10, x10, #1
+  b 1b
+2:
+  cmp x10, x9
+  b.eq Loutside
+  mov x11, x9
+  SPECIALS
+6:
+  sub x12, x9, x10
+  cmp x12, #8
+  b.lo 1b
+  ldr d0, [x10]
+  SPECIAL x12
+  add x10, x10, #8
+  cbz x12, 6b
+  rbit x12, x12
+  clz x12, x12
+  sub x10, x10, #8
+  add x10, x10, x12, lsr #3
+  b 1b
+3:
+/* The words of the text go to the heap, whose memory is taken in words. */
+  ldp x3, x4, [x0]
+  sub x2, x10, x8
+  add x5, x2, #23
+  and x5, x5, #-8
+  sub x4, x4, x3
+  cmp x4, x5
+  b.lo Lexhausted
+  add x6, x3, x5
+  add x7, x3, #16
+  stp x2, x7, [x3]
+  str x6, [x0]
+  add x10, x10, #1
+  str x10, [x0, #16]
+  mov x0, x3
+  sub x5, x5, #16
+  sub x9, x9, x8
+  cmp x9, x5
+  b.lo 5f
+4:
+  cmp x7, x6
+  b.eq 8f
+  ldr x5, [x8], #8
+  str x5, [x7], #8
+  b 4b
+5:
+  cbz x2, 8f
+  ldrb w5, [x8], #1
+  strb w5, [x7], #1
+  sub x2, x2, #1
+  b 5b
+7:
+  cmp w12, #'\\'
+  b.ne Loutside
+  ldp x29, x30, [sp], #16
+  b NAME(escaped_string)
+8:
+  ldp x29, x30, [sp], #16
+  ret
+/* x0 is the output and x1 the text. x2 and x3 are the length and the units, x5
+   the length of the output and x8 where the units go. */
+.globl NAME(quote)
+NAME(quote):
+  ldp x2, x3, [x1]
+  ldp x4, x5, [x0, #8]
+  ldr x6, [x0, #24]
+  add x7, x5, x2
+  add x9, x7, #10
+  cmp x9, x6
+  b.hi 6f
+  SPECIALS
+  mov w9, #'"'
+  strb w9, [x4, x5]
+  add x8, x4, x5
+  add x8, x8, #1
+  subs x10, x2, #8
+  b.lo 3f
+/* The last eight units of a length that is no multiple are read again. */
+  mov x11, #0
+1:
+  ldr d0, [x3, x11]
+  SPECIAL x12
+  cbnz x12, 6f
+  str d0, [x8, x11]
+  cmp x11, x10
+  b.eq 5f
+  add x11, x11, #8
+  cmp x11, x10
+  csel x11, x10, x11, hi
+  b 1b
+/* Fewer than eight are put together in one word, with spaces after them. */
+3:
+  mov x12, #0x2020202020202020
+  lsl x13, x2, #3
+  lsl x12, x12, x13
+  tbz x2, #2, 4f
+  ldr w14, [x3]
+  sub x11, x2, #4
+  ldr w15, [x3, x11]
+  lsl x11, x11, #3
+  lsl x15, x15, x11
+  orr x12, x12, x14
+  orr x12, x12, x15
+  b 2f
+4:
+  cbz x2, 2f
+  ldrb w14, [x3]
+  lsr x11, x2, #1
+  ldrb w15, [x3, x11]
+  lsl x11, x11, #3
+  lsl x15, x15, x11
+  orr x12, x12, x14
+  orr x12, x12, x15
+  sub x11, x2, #1
+  ldrb w15, [x3, x11]
+  lsl x11, x11, #3
+  lsl x15, x15, x11
+  orr x12, x12, x15
+2:
+  fmov d0, x12
+  SPECIAL x12
+  cbnz x12, 6f
+  str d0, [x8]
+5:
+  strb w9, [x8, x2]
+  add x7, x7, #2
+  str x7, [x0, #16]
+  ret
+6:
+  b NAME(quote_escaped)
+```
+
+## System V AMD64
+
+```asm x64.S
+#include "control.h"
+.p2align 4
+.macro UNITS value, to
+  movabs $\value * 0x0101010101010101, %rax
+  movq %rax, \to
+.endm
+.macro SPECIALS
+  UNITS 31, %xmm5
+  UNITS '"', %xmm6
+  UNITS '\\', %xmm7
+.endm
+/* Sets a bit of eax for each unit of xmm0 that a text has to escape. */
+.macro SPECIAL
+  movdqa %xmm0, %xmm1
+  movdqa %xmm0, %xmm2
+  movdqa %xmm0, %xmm3
+  pminub %xmm5, %xmm1
+  pcmpeqb %xmm6, %xmm2
+  pcmpeqb %xmm0, %xmm1
+  pcmpeqb %xmm7, %xmm3
+  por %xmm2, %xmm1
+  por %xmm3, %xmm1
+  pmovmskb %xmm1, %eax
+  and $255, %eax
+.endm
+/* rdi is the parser. r8 to r9 is the input from the text on, and r10 where it
+   ends. A branch for each of the first units foretells the end of a short text,
+   for which what follows would wait after a comparison of eight. */
+.globl NAME(string)
+NAME(string):
+  mov 16(%rdi), %r8
+  mov 24(%rdi), %r9
+  mov %r8, %r10
+  lea 16(%r8), %r11
+  cmp %r9, %r11
+  cmova %r9, %r11
+.p2align 4
+1:
+  cmp %r11, %r10
+  je 2f
+  movzbl (%r10), %eax
+  cmp $'"', %al
+  je 3f
+  cmp $'\\', %al
+  je 7f
+  cmp $31, %al
+  jbe 7f
+  inc %r10
+  jmp 1b
+2:
+  cmp %r9, %r10
+  je .Loutside
+  mov %r9, %r11
+  SPECIALS
+6:
+  lea 8(%r10), %rcx
+  cmp %r9, %rcx
+  ja 1b
+  movq (%r10), %xmm0
+  SPECIAL
+  test %eax, %eax
+  jne 9f
+  mov %rcx, %r10
+  jmp 6b
+9:
+  bsf %eax, %eax
+  add %rax, %r10
+  jmp 1b
+3:
+/* The words of the text go to the heap, whose memory is taken in words. */
+  mov (%rdi), %rax
+  mov %r10, %rdx
+  sub %r8, %rdx
+  lea 23(%rdx), %rcx
+  and $-8, %rcx
+  mov 8(%rdi), %rsi
+  sub %rax, %rsi
+  cmp %rcx, %rsi
+  jb .Lexhausted
+  lea 16(%rax), %r11
+  mov %rdx, (%rax)
+  mov %r11, 8(%rax)
+  lea (%rax,%rcx), %rsi
+  mov %rsi, (%rdi)
+  inc %r10
+  mov %r10, 16(%rdi)
+  sub $16, %rcx
+  sub %r8, %r9
+  cmp %rcx, %r9
+  jb 5f
+4:
+  sub $8, %rcx
+  jl 8f
+  mov (%r8,%rcx), %rdx
+  mov %rdx, (%r11,%rcx)
+  jmp 4b
+5:
+  dec %rdx
+  js 8f
+  movzbl (%r8,%rdx), %ecx
+  mov %cl, (%r11,%rdx)
+  jmp 5b
+7:
+  cmp $'\\', %al
+  jne .Loutside
+  jmp escaped_string
+8:
+  ret
+.Loutside:
+  jmp outside
+.Lexhausted:
+  jmp exhausted
+/* rdi is the output and rsi the text. rdx and r8 are the length and the units,
+   r9 the length of the output and r10 where the units go. */
+.p2align 4
+.globl NAME(quote)
+NAME(quote):
+  mov (%rsi), %rdx
+  mov 8(%rsi), %r8
+  mov 16(%rdi), %r9
+  lea 10(%r9,%rdx), %rax
+  cmp 24(%rdi), %rax
+  ja quote_escaped
+  SPECIALS
+  mov 8(%rdi), %r10
+  add %r9, %r10
+  movb $'"', (%r10)
+  inc %r10
+  mov %rdx, %r11
+  sub $8, %r11
+  jb 3f
+/* The last eight units of a length that is no multiple are read again. */
+  xor %ecx, %ecx
+1:
+  movq (%r8,%rcx), %xmm0
+  SPECIAL
+  test %eax, %eax
+  jne quote_escaped
+  movq %xmm0, (%r10,%rcx)
+  cmp %r11, %rcx
+  je 5f
+  add $8, %rcx
+  cmp %r11, %rcx
+  cmova %r11, %rcx
+  jmp 1b
+/* Fewer than eight are put together in one word, with spaces after them. */
+3:
+  movabs $0x2020202020202020, %rax
+  lea (,%rdx,8), %ecx
+  shl %cl, %rax
+  cmp $4, %edx
+  jb 4f
+  mov (%r8), %r11d
+  or %r11, %rax
+  mov -4(%r8,%rdx), %r11d
+  sub $32, %ecx
+  shl %cl, %r11
+  or %r11, %rax
+  jmp 2f
+4:
+  test %edx, %edx
+  je 2f
+  movzbl (%r8), %r11d
+  or %r11, %rax
+  movzbl -1(%r8,%rdx), %r11d
+  sub $8, %ecx
+  shl %cl, %r11
+  or %r11, %rax
+  mov %edx, %ecx
+  shr $1, %ecx
+  movzbl (%r8,%rcx), %r11d
+  shl $3, %ecx
+  shl %cl, %r11
+  or %r11, %rax
+2:
+  movq %rax, %xmm0
+  SPECIAL
+  test %eax, %eax
+  jne quote_escaped
+  movq %xmm0, (%r10)
+5:
+  movb $'"', (%r10,%rdx)
+  lea 2(%r9,%rdx), %rax
+  mov %rax, 16(%rdi)
+  ret
 ```

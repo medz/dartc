@@ -39,6 +39,23 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
 The kernel takes most of the time. The rest is the text of the path and the
 object for the failure of `missing`.
 
+### Assembly
+
+The processor time by who uses it, at
+[98a0e7034](https://github.com/medz/dartc/commit/98a0e7034), the median of seven
+runs:
+
+| Input, user / system in ms | macOS: dartc | C | Linux ARM64: dartc | C |
+| --- | ---: | ---: | ---: | ---: |
+| `read 100000` | 54.3 / 1133 | 38.0 / 1086 | 32.1 / 125 | 24.0 / 116 |
+| `link 50000` | 98.9 / 821 | 99.6 / 831 | 22.2 / 67.6 | 26.8 / 61.6 |
+| `missing 200000` | 65.1 / 188 | 20.5 / 181 | 35.7 / 47.4 | 12.0 / 44.8 |
+
+In the C the kernel has 97% of the time of `read`, 89% of `link` and 90% of
+`missing`. The rest is `malloc`, `realpath` and the wrappers of the system calls
+in the C library, which an assembly control would call too, so there is none.
+For the same rest dartc needs 1.4, 1.0 and 3.2 times the user time on macOS.
+
 ## Program and expected output
 
 ```dart program.dart

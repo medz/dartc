@@ -43,6 +43,23 @@ macOS needs free ports, so its rows are the medians of five runs. Per message,
 dartc asks the poller for readiness and completes a future. The C blocks on the
 socket.
 
+### Assembly
+
+The processor time by who uses it, at
+[98a0e7034](https://github.com/medz/dartc/commit/98a0e7034), the median of seven
+runs:
+
+| Input, user / system in ms | macOS: dartc | C | Linux ARM64: dartc | C |
+| --- | ---: | ---: | ---: | ---: |
+| `connect 500` | 5.6 / 19.5 | 2.2 / 18.2 | 0.0 / 9.9 | 0.0 / 7.2 |
+| `message 50000` | 113 / 493 | 55.5 / 523 | 66.1 / 203 | 12.0 / 126 |
+| `stream 4000` | 11.6 / 31.2 | 1.4 / 32.6 | 15.2 / 31.9 | 0.0 / 26.1 |
+
+The kernel has 90% or more of the time of the C, and what is left are the
+wrappers of its calls. An assembly control would make the same calls, so there
+is none. dartc adds 1.1 µs of user time to a message, for the future and the
+event loop.
+
 ## Program and expected output
 
 ```dart program.dart

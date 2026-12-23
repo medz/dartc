@@ -41,6 +41,23 @@ The C moves the references of `exact` with vectors. dartc also asks for each
 stored object whether the collector has to know. The checked loops call the
 same test for each element as the C.
 
+### Assembly
+
+| Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `exact 100000` | 41.8 M | 42.6 M | 1.02 | 29.6 ms | 10.2 ms | 0.34 |
+| `widened 100000` | 161 M | 117 M | 0.73 | 43.6 ms | 31.3 ms | 0.72 |
+| `varying 100000` | 160 M | 113 M | 0.71 | 43.8 ms | 30.1 ms | 0.69 |
+
+| C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 1,100 / 992 | 1,192 / 1,028 | 1,145 / 1,003 |
+| File | 33,880 / 33,832 | 70,920 / 70,872 | 16,296 / 16,192 |
+
+The assembly of `exact` moves 64 bytes at a time, as clang does and GCC does
+not. A checked loop looks at two elements at once and at the bounds once for the
+list, since no write changes its length.
+
 ## Program and expected output
 
 ```dart program.dart
@@ -148,4 +165,222 @@ void run(List *dogs, List *animals, int64_t rounds, char kind) {
     else move_any(kind == 'w' || (round & 1) == 0 ? dogs : animals);
   }
 }
+```
+
+## AArch64
+
+```asm arm64.S
+#include "control.h"
+.p2align 2
+Loutside:
+  bl NAME(outside)
+/* x0 is the list. x4 is its length and x5 its values, x6 the first of them. */
+Lmove_exact:
+  ldp x4, x5, [x0, #16]
+  cbz x4, Loutside
+  ldr x6, [x5]
+  sub x7, x4, #1
+  subs x8, x7, #8
+  b.lo 2f
+1:
+  ldur q0, [x5, #8]
+  ldur q1, [x5, #24]
+  ldur q2, [x5, #40]
+  ldur q3, [x5, #56]
+  stp q0, q1, [x5], #32
+  stp q2, q3, [x5], #32
+  subs x8, x8, #8
+  b.hs 1b
+2:
+  ands x8, x7, #7
+  b.eq 4f
+3:
+  ldr x9, [x5, #8]
+  str x9, [x5], #8
+  subs x8, x8, #1
+  b.ne 3b
+4:
+  str x6, [x5]
+  ret
+/* x2 is the first class that the list accepts and x3 how many follow it. */
+Lmove_any:
+  ldp x4, x5, [x0, #16]
+  ldp x2, x3, [x0]
+  cbz x4, Loutside
+  ldr x6, [x5]
+  sub x7, x4, #1
+  subs x8, x7, #2
+  b.lo 2f
+1:
+  ldp x9, x10, [x5, #8]
+  ldr x11, [x9]
+  ldr x12, [x10]
+  sub x11, x11, x2
+  sub x12, x12, x2
+  cmp x11, x3
+  b.hi Loutside
+  str x9, [x5], #8
+  cmp x12, x3
+  b.hi Loutside
+  str x10, [x5], #8
+  subs x8, x8, #2
+  b.hs 1b
+2:
+  tbz x7, #0, 3f
+  ldr x9, [x5, #8]
+  ldr x11, [x9]
+  sub x11, x11, x2
+  cmp x11, x3
+  b.hi Loutside
+  str x9, [x5], #8
+3:
+  ldr x11, [x6]
+  sub x11, x11, x2
+  cmp x11, x3
+  b.hi Loutside
+  str x6, [x5]
+  ret
+.globl NAME(run)
+NAME(run):
+  stp x29, x30, [sp, #-16]!
+  mov x29, sp
+  mov x13, x0
+  mov x14, x1
+  cmp w3, #'v'
+  csel x14, x14, x13, eq
+  mov w15, w3
+  subs x16, x2, #0
+  b.le 3f
+  mov x17, #0
+1:
+  tst x17, #1
+  csel x0, x13, x14, eq
+  cmp w15, #'e'
+  b.eq 2f
+  bl Lmove_any
+  add x17, x17, #1
+  cmp x17, x16
+  b.ne 1b
+  b 3f
+2:
+  bl Lmove_exact
+  add x17, x17, #1
+  cmp x17, x16
+  b.ne 1b
+3:
+  ldp x29, x30, [sp], #16
+  ret
+```
+
+## System V AMD64
+
+```asm x64.S
+#include "control.h"
+.p2align 4
+/* rdi is the list. rcx is its length and rsi its values, r8 the first of
+   them. */
+.Lmove_exact:
+  mov 16(%rdi), %rcx
+  mov 24(%rdi), %rsi
+  test %rcx, %rcx
+  je outside
+  mov (%rsi), %r8
+  dec %rcx
+  mov %rcx, %rdx
+  sub $8, %rdx
+  jb 2f
+.p2align 4
+1:
+  movups 8(%rsi), %xmm0
+  movups 24(%rsi), %xmm1
+  movups 40(%rsi), %xmm2
+  movups 56(%rsi), %xmm3
+  movups %xmm0, (%rsi)
+  movups %xmm1, 16(%rsi)
+  movups %xmm2, 32(%rsi)
+  movups %xmm3, 48(%rsi)
+  add $64, %rsi
+  sub $8, %rdx
+  jae 1b
+2:
+  and $7, %ecx
+  je 4f
+3:
+  mov 8(%rsi), %rax
+  mov %rax, (%rsi)
+  add $8, %rsi
+  dec %ecx
+  jne 3b
+4:
+  mov %r8, (%rsi)
+  ret
+.p2align 4
+/* r9 is the first class that the list accepts and r10 how many follow it. */
+.Lmove_any:
+  mov 16(%rdi), %rcx
+  mov 24(%rdi), %rsi
+  mov (%rdi), %r9
+  mov 8(%rdi), %r10
+  test %rcx, %rcx
+  je outside
+  mov (%rsi), %r8
+  dec %rcx
+  je 2f
+.p2align 4
+1:
+  mov 8(%rsi), %rax
+  mov (%rax), %rdx
+  sub %r9, %rdx
+  cmp %r10, %rdx
+  ja outside
+  mov %rax, (%rsi)
+  add $8, %rsi
+  dec %rcx
+  jne 1b
+2:
+  mov (%r8), %rdx
+  sub %r9, %rdx
+  cmp %r10, %rdx
+  ja outside
+  mov %r8, (%rsi)
+  ret
+.globl NAME(run)
+NAME(run):
+  push %rbx
+  push %rbp
+  push %r12
+  push %r13
+  push %r14
+  mov %rdi, %rbx
+  mov %rsi, %rbp
+  mov %rdx, %r12
+  mov %ecx, %r13d
+  cmp $'v', %cl
+  cmovne %rdi, %rbp
+  xor %r14d, %r14d
+  test %r12, %r12
+  jle 3f
+1:
+  mov %rbx, %rdi
+  test $1, %r14b
+  cmovne %rbp, %rdi
+  cmp $'e', %r13b
+  je 2f
+  call .Lmove_any
+  inc %r14
+  cmp %r12, %r14
+  jne 1b
+  jmp 3f
+2:
+  call .Lmove_exact
+  inc %r14
+  cmp %r12, %r14
+  jne 1b
+3:
+  pop %r14
+  pop %r13
+  pop %r12
+  pop %rbp
+  pop %rbx
+  ret
 ```

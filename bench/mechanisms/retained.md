@@ -44,6 +44,28 @@ useful times, so none are here. The peak of memory on macOS is 409.1 / 244.4 MB.
 Of the time of `append` more than half is the collector, which copies and frees
 what survives. The C gives each block back at a known point.
 
+### Assembly
+
+The allocator takes 91% of the time of `append` in the C on macOS, 95% of
+`queue` and 98% of `replace`. The loop of `replace` has nothing to leave out,
+and so there is no assembly control:
+
+```text
+madd w8, w23, w24, w25       ; the next slot
+and  x23, x8, #0x1ffff
+ldr  x0, [x20, x23, lsl #3]
+cbz  x0, 1f
+ldr  x8, [x0]
+add  x21, x8, x21
+1:
+bl   free
+mov  w0, #16
+bl   malloc
+cbz  x0, 2f
+stp  x22, xzr, [x0]
+str  x0, [x20, x23, lsl #3]
+```
+
 ## Program and expected output
 
 ```dart program.dart

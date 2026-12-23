@@ -38,6 +38,25 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 The hot loop of the C makes the digits by a multiplication, a shift, a
 subtraction and a store each, and dartc takes the same steps.
 
+### Assembly
+
+The allocator takes about three quarters of the time of the C on macOS, `memcpy`
+11 to 13% and its own code 6% of `numbers` and 10% of `objects`. The digits are
+what an author would write for a number of any size:
+
+```text
+umulh x13, x9, x11           ; a tenth, times eight
+lsr   x13, x13, #3
+msub  w14, w13, w12, w9
+orr   w14, w14, #0x30
+strb  w14, [x10, w15, sxtw]
+```
+
+Three assembly controls counted the digits first and wrote them right into the
+text: with this loop, and without a branch from the end and from the start of
+the text. They took 0.84 to 1.02 times the cycles of the C on macOS, but 0.95 to
+1.6 times its time on Linux. So the C stays the control.
+
 ## Program and expected output
 
 ```dart program.dart

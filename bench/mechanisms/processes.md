@@ -35,6 +35,21 @@ useful times, so none are here. The peak of memory on macOS is 2.6 / 2.1 MB.
 
 Starting the child takes the time. dartc also starts from an event loop.
 
+### Assembly
+
+The processor time by who uses it, at
+[98a0e7034](https://github.com/medz/dartc/commit/98a0e7034), the median of seven
+runs:
+
+| Input, user / system in ms | macOS: dartc | C | Linux ARM64: dartc | C |
+| --- | ---: | ---: | ---: | ---: |
+| `output 300` | 151 / 245 | 131 / 228 | 61.3 / 37.2 | 56.8 / 29.4 |
+| `both 200` | 228 / 378 | 214 / 370 | 39.6 / 25.5 | 41.4 / 19.2 |
+
+The times include those of the children. All samples of the C itself are in
+system calls, and it looks at a few characters, so there is no assembly control.
+For each child dartc adds less than 0.2 ms.
+
 ## Program and expected output
 
 ```dart program.dart

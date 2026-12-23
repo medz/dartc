@@ -36,6 +36,13 @@ The Linux C calls the zlib of the system. The image of the emulated x64 system
 has no zlib, so its C size is missing. A small text pays for clearing and
 counting its tables.
 
+### Assembly
+
+No sample of the C is in its own code. zlib has all of `sustained`, and `small`
+is zlib, the allocator and clearing its tables. The C calls zlib once or twice
+for each 64 KiB, so an assembly control would measure zlib again and there is
+none.
+
 ## Program and expected output
 
 ```dart program.dart

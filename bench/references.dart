@@ -117,7 +117,21 @@ void _fromNotes(String base, String notes) {
     ];
     final include = File(notes).parent.path;
     _buildControl([caller, kernel, ...links], include, path('c'));
-    if (asm != null) _buildControl([caller, asm], include, path('assembly'));
+    if (asm != null) {
+      // The assembly replaces the hot functions of a kernel that marks them,
+      // and otherwise all of it.
+      final shared = File(kernel).readAsStringSync().contains('HOT ');
+      _buildControl(
+        [
+          caller,
+          asm,
+          if (shared) ...['-DASSEMBLY', kernel],
+          ...links,
+        ],
+        include,
+        path('assembly'),
+      );
+    }
     for (final (arguments, expected) in cases) {
       if (cases.length > 1) print('\n#### ${arguments.join(' ')}\n');
       _compareReferences(

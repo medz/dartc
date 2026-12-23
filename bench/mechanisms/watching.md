@@ -36,6 +36,21 @@ The system calls are the same. Most of the time of `subscribe` on macOS is in ca
 of the kernel for the queue and the port of the event stream. The C delivers its
 events on the run loop of its thread.
 
+### Assembly
+
+The processor time by who uses it, at
+[98a0e7034](https://github.com/medz/dartc/commit/98a0e7034), the median of seven
+runs:
+
+| Input, user / system in ms | macOS: dartc | C | Linux ARM64: dartc | C |
+| --- | ---: | ---: | ---: | ---: |
+| `deliver 200` | 10.3 / 50.6 | 6.3 / 47.7 | 0.0 / 4.4 | 0.0 / 6.0 |
+| `subscribe 500` | 13.2 / 29.7 | 10.0 / 23.7 | 3.3 / 29.6 | 0.0 / 27.7 |
+
+The C only calls the service of the system, so there is no assembly control. The
+user time is that of its library on macOS. On Linux the times are near the clock
+tick of the kernel, and only their sums tell something.
+
 ## Program and expected output
 
 ```dart program.dart

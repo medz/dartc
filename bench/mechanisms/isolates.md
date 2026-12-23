@@ -46,6 +46,23 @@ A copy goes object by object through a table of what it copied already. On Linux
 every freed block was a mapping given back until dartc kept the last one of each
 size.
 
+### Assembly
+
+The processor time by who uses it, at
+[98a0e7034](https://github.com/medz/dartc/commit/98a0e7034), the median of seven
+runs:
+
+| Input, user / system in ms | macOS: dartc | C | Linux ARM64: dartc | C |
+| --- | ---: | ---: | ---: | ---: |
+| `copy 5000` | 323 / 84.5 | 101 / 30.4 | 331 / 135 | 213 / 86.8 |
+| `transfer 5000` | 294 / 53.0 | 176 / 34.6 | 485 / 388 | 444 / 132 |
+| `run 2000` | 17.1 / 198 | 5.4 / 25.4 | 33.5 / 473 | 11.4 / 110 |
+
+Of the samples of the C on macOS 61% wait for the other thread in `copy` and 59%
+in `transfer`, which spends 37% in `memmove`. `run` makes a thread in each
+round. The own loops of `copy` have 4%, and the rest is the allocator, so an
+assembly control would measure the same calls and there is none.
+
 ## Program and expected output
 
 ```dart program.dart

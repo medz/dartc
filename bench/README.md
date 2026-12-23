@@ -58,12 +58,18 @@ dart run bench/compare.dart --references HEAD^ bench/mechanisms
 | [covariant](mechanisms/covariant.md) | writes checked against the element type of a list |
 
 These notes measure what the libraries have to do. Their C does the same work
-with the same checks. Each has its native measurements, with what is known of the cause where dartc needs more than
-the C. They have no assembly. The loops of `random` and of the test in `erased`
-are in C what one would write by hand, and for the others that is not shown. A
-program with several lines of arguments has an answer and a table
-for each. The C of [compression](mechanisms/compression.md) needs zlib with its
-header.
+with the same checks. Each has its native measurements, with what is known of
+the cause where dartc needs more than the C. Where an assembly author would write other code than the compiler of C
+does, there is an assembly control too, with its own table. The others show the
+hot loop of the C, or how little of the time is not that of the kernel, of the
+allocator or of a library. A program with several lines of arguments has an
+answer and a table for each. The C of [compression](mechanisms/compression.md)
+needs zlib with its header.
+
+A kernel of C marks its hot functions with [`HOT`](mechanisms/control.h) if the
+assembly replaces only those. Then the two share the rest of it, and the
+assembly control compiles the kernel with `-DASSEMBLY`. Without a mark the
+assembly is the whole kernel.
 
 | Notes | Work |
 | --- | --- |
@@ -100,8 +106,8 @@ header.
 | [packages](mechanisms/packages.md) | package URIs with and without a configuration |
 
 Each of the notes derives its output, and tells which checks and calls remain
-in the C. Those with assembly checked this for the three targets with clang 21
-and say where the assembly differs.
+in the C. Those of the first table checked this for the three targets with
+clang 21, and all with assembly say where it differs.
 The controls take memory in order from [one reservation](mechanisms/control.h)
 and check its limit. They give it back when the objects of a round are dead.
 They have no collector, and an object names its class only where the program

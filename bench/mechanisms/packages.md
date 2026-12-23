@@ -24,9 +24,9 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `found 1000000` | 8.07 M | 7.20 M | 1.12 | 627 ms | 89.0 ms | 7.04 |
-| `absent 3000000` | 7.63 M | 6.48 M | 1.18 | 126 ms | 15.4 ms | 8.15 |
-| `none 5000000` | 819 M | 80.1 M | 10.23 | 204 ms | 18.6 ms | 10.98 |
+| `found 1000000` | 8.07 M | 7.20 M | 1.12 | 627 ms | 81.9 ms | 7.65 |
+| `absent 3000000` | 7.63 M | 6.48 M | 1.18 | 126 ms | 16.1 ms | 7.84 |
+| `none 5000000` | 819 M | 76.4 M | 10.72 | 204 ms | 20.2 ms | 10.12 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -34,13 +34,35 @@ useful times, so none are here. The peak of memory on macOS is 2.4 / 1.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 151,688 / 3,700 | 146,160 / 8,980 | 148,864 / 8,974 |
-| File | 263,113 / 35,248 | 267,424 / 72,600 | 265,584 / 26,000 |
+| Code | 151,688 / 3,716 | 146,160 / 9,004 | 148,864 / 9,053 |
+| File | 263,113 / 35,256 | 267,424 / 72,608 | 265,584 / 26,008 |
 
 `found` and `absent` run in a child, so their cycles on macOS leave it out. The
-processor time has it, 6.2 and 5.5 times that of the C. dartc
+processor time has it, 7.7 and 7.8 times that of the C. dartc
 resolves each URI by the general rules, and the C joins four known parts. In
 `none` the C only finds an empty table, and dartc makes the text of null.
+
+### Assembly
+
+| Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `found 1000000` | | | | 81.9 ms | 38.6 ms | 0.47 |
+| `absent 3000000` | | | | 16.1 ms | 18.1 ms | 1.12 |
+| `none 5000000` | 76.4 M | 71.4 M | 0.94 | 20.2 ms | 18.7 ms | 0.93 |
+
+| C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 3,716 / 3,660 | 9,004 / 8,316 | 9,053 / 8,093 |
+| File | 35,256 / 35,208 | 72,608 / 72,560 | 26,008 / 25,824 |
+
+The assembly replaces the search for the package and the joining of its URI. It
+compares names and copies segments without calls. `absent` only compares the
+lengths of ten names, for which GCC has a copy of the test for each. The cycles
+of `found` and `absent` on macOS leave out the child. With a configuration in
+the environment they need none, and the C and the assembly take 319 M and 203 M
+for `found`, and 85.7 M and 67.0 M for `absent`.
+
+The C of both tables was measured again when the assembly was written.
 
 ## Program and expected output
 
@@ -302,17 +324,17 @@ static const Package *find(const Parser *p, const char *name) {
   }
   return NULL;
 }
-static __attribute__((noinline)) char *resolve(
-    const Parser *p, const char *config, const char *name, const char *path) {
+/* The configuration is in the directory `home`, which ends with a slash. */
+HOT char *resolve(const Parser *p, const char *home, int64_t length,
+                  const char *name, const char *path) {
   const Package *package = find(p, name);
   if (!package) return NULL;
-  int64_t length = strrchr(config, '/') + 1 - config;
   char *result = malloc(7 + length + package->root.length +
                         package->library.length + strlen(path) + 3);
   if (!result) exhausted();
   memcpy(result, "file://", 7);
   char *start = result + 7, *to = start + length;
-  memcpy(start, config, length);
+  memcpy(start, home, length);
   to = join(start, to, package->root, true);
   to = join(start, to, package->library, true);
   *join(start, to, (Slice){path, strlen(path)}, false) = 0;
@@ -326,13 +348,386 @@ int64_t run(const char *name, const char *path, const char *expected, int64_t n)
     value(&p, 0);
     if (next(&p)) outside();
   }
-  int64_t total = 0;
+  int64_t length = config ? strrchr(config, '/') + 1 - config : 0, total = 0;
   for (int64_t i = 0; i < n; i++) {
-    char *place = resolve(&p, config, name, path);
+    char *place = resolve(&p, config, length, name, path);
     total += place && expected ? strcmp(place, expected) == 0 : place == expected;
     free(place);
   }
   free(text);
   return total;
 }
+```
+
+## AArch64
+
+```asm arm64.S
+#include "texts.h"
+/* A package has its name, its root and its library, each with where it starts
+   and its length. The packages and their count are parts of the parser. */
+#define PACKAGES 56
+#define COUNT 824
+#define ROOT 16
+#define LIBRARY 32
+#define SIZE 48
+/* Joins the x2 units at x1 to the directory that ends at x0 and began at
+   x3. */
+Ljoin:
+  add x4, x1, x2
+1:
+  cmp x1, x4
+  b.eq 4f
+  ldrb w9, [x1], #1
+  cmp w9, #'.'
+  b.eq 5f
+2:
+  strb w9, [x0], #1
+  cmp w9, #'/'
+  b.eq 1b
+  cmp x1, x4
+  b.eq 4f
+  ldrb w9, [x1], #1
+  b 2b
+4:
+  ret
+5:
+  cmp x1, x4
+  b.eq 4b
+  ldrb w10, [x1]
+  cmp w10, #'/'
+  b.eq 8f
+  cmp w10, #'.'
+  b.ne 2b
+  add x5, x1, #1
+  cmp x5, x4
+  b.eq 6f
+  ldrb w10, [x5]
+  cmp w10, #'/'
+  b.ne 2b
+6:
+  mov x1, x5
+  add x9, x3, #1
+  cmp x0, x9
+  b.ls 7f
+  sub x0, x0, #1
+7:
+  cmp x0, x3
+  b.eq 9f
+  ldurb w9, [x0, #-1]
+  cmp w9, #'/'
+  b.eq 9f
+  sub x0, x0, #1
+  b 7b
+8:
+  add x1, x1, #1
+  b 1b
+9:
+  cmp x1, x4
+  b.ne 8b
+  ret
+.globl NAME(resolve)
+NAME(resolve):
+  stp x29, x30, [sp, #-64]!
+  mov x29, sp
+  stp x19, x20, [sp, #16]
+  stp x21, x22, [sp, #32]
+  str x23, [sp, #48]
+  mov x19, x0
+  mov x20, x1
+  mov x21, x2
+  mov x22, x4
+  mov x23, x3
+  mov x0, x3
+  bl NAME(strlen)
+  ldr x9, [x19, #COUNT]
+  add x19, x19, #PACKAGES
+  add x9, x9, x9, lsl #1
+  add x9, x19, x9, lsl #4
+/* Goes over two packages at once to the first that has the length. There is
+   room for an even number, so one after the last can be read. */
+0:
+  cmp x19, x9
+  b.hs Lreturn
+  ldr x10, [x19, #8]
+  ldr x11, [x19, #SIZE + 8]
+  add x19, x19, #2 * SIZE
+  cmp x10, x0
+  ccmp x11, x0, #4, ne
+  b.ne 0b
+  sub x19, x19, #2 * SIZE
+1:
+  cmp x19, x9
+  b.eq Lreturn
+  ldp x10, x11, [x19], #SIZE
+  cmp x11, x0
+  b.ne 1b
+  mov x12, x23
+  subs x11, x11, #8
+  b.lo 3f
+/* The last eight units of a length that is no multiple are read again. */
+2:
+  ldr x13, [x10], #8
+  ldr x14, [x12], #8
+  cmp x13, x14
+  b.ne 1b
+  cbz x11, 5f
+  subs x11, x11, #8
+  b.hs 2b
+  add x10, x10, x11
+  add x12, x12, x11
+  mov x11, #0
+  b 2b
+3:
+  adds x11, x11, #8
+4:
+  b.eq 5f
+  ldrb w13, [x10], #1
+  ldrb w14, [x12], #1
+  cmp w13, w14
+  b.ne 1b
+  subs x11, x11, #1
+  b 4b
+5:
+  sub x19, x19, #SIZE
+  mov x0, x22
+  bl NAME(strlen)
+  mov x23, x0
+  ldr x9, [x19, #ROOT + 8]
+  ldr x10, [x19, #LIBRARY + 8]
+  add x0, x0, x21
+  add x0, x0, x9
+  add x0, x0, x10
+  add x0, x0, #10
+  bl NAME(malloc)
+  cbz x0, 7f
+  adr x9, 8f
+  ldr x10, [x9]
+  str x10, [x0], #7
+  mov x1, x20
+  mov x2, x21
+  mov x20, x0
+  bl Lcopy
+  mov x3, x20
+  ldp x1, x2, [x19, #ROOT]
+  bl Ljoin
+  ldurb w9, [x0, #-1]
+  mov w10, #'/'
+  cmp w9, w10
+  b.eq 5f
+  strb w10, [x0], #1
+5:
+  ldp x1, x2, [x19, #LIBRARY]
+  bl Ljoin
+  ldurb w9, [x0, #-1]
+  mov w10, #'/'
+  cmp w9, w10
+  b.eq 6f
+  strb w10, [x0], #1
+6:
+  mov x1, x22
+  mov x2, x23
+  bl Ljoin
+  strb wzr, [x0]
+  sub x19, x20, #7
+  b 1f
+Lreturn:
+  mov x19, #0
+1:
+  mov x0, x19
+  ldr x23, [sp, #48]
+  ldp x21, x22, [sp, #32]
+  ldp x19, x20, [sp, #16]
+  ldp x29, x30, [sp], #64
+  ret
+7:
+  bl NAME(exhausted)
+.p2align 3
+8:
+  .ascii "file:///"
+```
+
+## System V AMD64
+
+```asm x64.S
+#include "texts.h"
+/* A package has its name, its root and its library, each with where it starts
+   and its length. The packages and their count are parts of the parser. */
+#define PACKAGES 56
+#define COUNT 824
+#define ROOT 16
+#define LIBRARY 32
+#define SIZE 48
+/* Joins the rdx units at rsi to the directory that ends at rdi and began at
+   r12. */
+.Ljoin:
+  lea (%rsi,%rdx), %rcx
+1:
+  cmp %rcx, %rsi
+  je 4f
+  movzbl (%rsi), %eax
+  inc %rsi
+  cmp $'.', %al
+  je 5f
+2:
+  mov %al, (%rdi)
+  inc %rdi
+  cmp $'/', %al
+  je 1b
+  cmp %rcx, %rsi
+  je 4f
+  movzbl (%rsi), %eax
+  inc %rsi
+  jmp 2b
+4:
+  ret
+5:
+  cmp %rcx, %rsi
+  je 4b
+  cmpb $'/', (%rsi)
+  je 8f
+  cmpb $'.', (%rsi)
+  jne 2b
+  lea 1(%rsi), %r8
+  cmp %rcx, %r8
+  je 6f
+  cmpb $'/', (%r8)
+  jne 2b
+6:
+  mov %r8, %rsi
+  lea 1(%r12), %rax
+  cmp %rax, %rdi
+  jbe 7f
+  dec %rdi
+7:
+  cmp %r12, %rdi
+  je 9f
+  cmpb $'/', -1(%rdi)
+  je 9f
+  dec %rdi
+  jmp 7b
+8:
+  inc %rsi
+  jmp 1b
+9:
+  cmp %rcx, %rsi
+  jne 8b
+  ret
+.globl resolve
+.hidden resolve
+resolve:
+  push %rbp
+  push %rbx
+  push %r12
+  push %r13
+  push %r14
+  mov %rdi, %rbx
+  mov %rsi, %r12
+  mov %rdx, %r13
+  mov %r8, %rbp
+  mov %rcx, %r14
+  mov %rcx, %rdi
+  call strlen@PLT
+  mov COUNT(%rbx), %rdx
+  add $PACKAGES, %rbx
+  lea (%rdx,%rdx,2), %rdx
+  shl $4, %rdx
+  add %rbx, %rdx
+/* Goes over two packages at once to the first that has the length. There is
+   room for an even number, so one after the last can be read. */
+0:
+  cmp %rdx, %rbx
+  jae .Lnone
+  cmp %rax, 8(%rbx)
+  je 1f
+  add $2 * SIZE, %rbx
+  cmp %rax, 8 - SIZE(%rbx)
+  jne 0b
+  sub $SIZE, %rbx
+1:
+  cmp %rdx, %rbx
+  je .Lnone
+  add $SIZE, %rbx
+  cmp %rax, 8 - SIZE(%rbx)
+  jne 1b
+  mov -SIZE(%rbx), %rsi
+  mov %r14, %rdi
+  mov %rax, %rcx
+  sub $8, %rcx
+  jb 3f
+/* The last eight units of a length that is no multiple are read again. */
+2:
+  mov (%rsi), %r8
+  cmp (%rdi), %r8
+  jne 1b
+  test %rcx, %rcx
+  je 5f
+  mov $8, %r8d
+  cmp %r8, %rcx
+  cmovb %rcx, %r8
+  add %r8, %rsi
+  add %r8, %rdi
+  sub %r8, %rcx
+  jmp 2b
+3:
+  add $8, %rcx
+4:
+  je 5f
+  movzbl (%rsi), %r8d
+  cmp (%rdi), %r8b
+  jne 1b
+  inc %rsi
+  inc %rdi
+  dec %rcx
+  jmp 4b
+5:
+  sub $SIZE, %rbx
+  mov %rbp, %rdi
+  call strlen@PLT
+  mov %rax, %r14
+  lea 10(%rax,%r13), %rdi
+  add ROOT + 8(%rbx), %rdi
+  add LIBRARY + 8(%rbx), %rdi
+  call malloc@PLT
+  test %rax, %rax
+  je 8f
+  movabs $0x2f2f2f3a656c6966, %rcx
+  mov %rcx, (%rax)
+  lea 7(%rax), %rdi
+  mov %r12, %rsi
+  mov %r13, %rdx
+  mov %rdi, %r12
+  call .Lcopy
+  mov ROOT(%rbx), %rsi
+  mov ROOT + 8(%rbx), %rdx
+  call .Ljoin
+  cmpb $'/', -1(%rdi)
+  je 6f
+  movb $'/', (%rdi)
+  inc %rdi
+6:
+  mov LIBRARY(%rbx), %rsi
+  mov LIBRARY + 8(%rbx), %rdx
+  call .Ljoin
+  cmpb $'/', -1(%rdi)
+  je 7f
+  movb $'/', (%rdi)
+  inc %rdi
+7:
+  mov %rbp, %rsi
+  mov %r14, %rdx
+  call .Ljoin
+  movb $0, (%rdi)
+  lea -7(%r12), %rax
+9:
+  pop %r14
+  pop %r13
+  pop %r12
+  pop %rbx
+  pop %rbp
+  ret
+.Lnone:
+  xor %eax, %eax
+  jmp 9b
+8:
+  call exhausted
 ```
