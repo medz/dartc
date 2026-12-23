@@ -99,10 +99,13 @@ final class DataSection._(
     out.add(Uint8List(-out.length % 4));
     final words = <SymbolDifference?>[], origin = out.length;
     var free = 0;
-    // What has the fewest gaps left to fit in goes first.
+    // What has the fewest gaps left to fit in goes first. A sort may put equals
+    // in any order, so names tell those of one length apart.
     for (final MapEntry(key: base, value: targets)
-        in tables.entries.toList()
-          ..sort((a, b) => b.value.length.compareTo(a.value.length))) {
+        in tables.entries.toList()..sort((a, b) {
+          final byLength = b.value.length.compareTo(a.value.length);
+          return byLength != 0 ? byLength : a.key.compareTo(b.key);
+        })) {
       while (free < words.length && words[free] != null) {
         free++;
       }
