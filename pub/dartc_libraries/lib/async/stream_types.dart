@@ -68,8 +68,9 @@ abstract interface class StreamIterator<T> {
 }
 
 /// Keeps its subscription paused while nobody waits for an event.
-base class _StreamIterator<T>(final Stream<T> _stream)
-    implements StreamIterator<T> {
+base class _StreamIterator<T>(Stream<T> stream) implements StreamIterator<T> {
+  /// The stream until this listens to it.
+  Stream<T>? _stream = stream;
   StreamSubscription<T>? _subscription;
 
   /// The future that the next event completes.
@@ -99,21 +100,25 @@ base class _StreamIterator<T>(final Stream<T> _stream)
     return next;
   }
 
-  void _listen() => _subscription = _stream.listen(
-    (value) {
-      _value = value;
-      _take()?._finish(true);
-      if (_next == null && !_isOver) _subscription!.pause();
-    },
-    onError: (Object error, StackTrace stackTrace) {
-      final next = _end();
-      _afterCancel(
-        _subscription!,
-        () => next?._fail(AsyncError(error, stackTrace)),
-      );
-    },
-    onDone: () => _end()?._finish(false),
-  );
+  void _listen() {
+    final stream = _stream!;
+    _stream = null;
+    _subscription = stream.listen(
+      (value) {
+        _value = value;
+        _take()?._finish(true);
+        if (_next == null && !_isOver) _subscription!.pause();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        final next = _end();
+        _afterCancel(
+          _subscription!,
+          () => next?._fail(AsyncError(error, stackTrace)),
+        );
+      },
+      onDone: () => _end()?._finish(false),
+    );
+  }
 
   _Future<bool>? _take() {
     final next = _next;

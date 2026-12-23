@@ -96,7 +96,7 @@ final class _GeneratedStream<T>(final _StreamBody _body) extends Stream<T> {
   }) {
     if (_wasListened) throw StateError('Stream has already been listened to');
     _wasListened = true;
-    return _Generator<T>(_body, onData, onError, onDone, cancelOnError ?? false)
+    return _Generator<T>(this, onData, onError, onDone, cancelOnError ?? false)
       .._schedule();
   }
 }
@@ -104,7 +104,9 @@ final class _GeneratedStream<T>(final _StreamBody _body) extends Stream<T> {
 /// Runs a body with `async*` for its one listener. Each task goes on with the
 /// body up to its next value, which the listener gets at once.
 final class _Generator<T>(
-  final _StreamBody _body,
+  /// What holds the body, until that has ended. What the body used can be
+  /// large, and its end can lead to all the rest of the program.
+  var _GeneratedStream<T>? _source,
   super.onData,
   super.onError,
   super.onDone,
@@ -122,8 +124,6 @@ final class _Generator<T>(
   /// that there are no more.
   StreamSubscription<T>? _inner;
   _Future<void>? _innerEnd;
-
-  var _isDone = false;
 
   /// What waits after a cancellation for the end of the body.
   _Future<void>? _end;
@@ -148,10 +148,10 @@ final class _Generator<T>(
     _isIdle = false;
     final _Future<Object?>? waited;
     try {
-      waited = _body.resume(passed);
+      waited = _source!._body.resume(passed);
     } catch (error, stackTrace) {
       final failure = AsyncError(error, stackTrace);
-      _isDone = true;
+      _source = null;
       final end = _end;
       if (end != null) return end._fail(failure);
       _addError(failure);
@@ -174,7 +174,7 @@ final class _Generator<T>(
 
   /// The body has ended.
   void _finish() {
-    _isDone = true;
+    _source = null;
     final end = _end;
     end == null ? _close() : end._finish(null);
   }
@@ -191,7 +191,7 @@ final class _Generator<T>(
   @override
   Future<void>? _cancelSource() {
     // The done event also cancels.
-    if (_isDone) return null;
+    if (_source == null) return null;
     final inner = _inner;
     if (inner != null) {
       _inner = null;

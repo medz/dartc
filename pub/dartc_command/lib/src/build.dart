@@ -43,11 +43,14 @@ Future<CommandImage> buildExecutable(
           declared: options.environment,
         );
     sources?.addAll(source.paths);
-    return _plan(source, options, isExecutable: true, splits: splits).command(
+    final plan = _plan(source, options, isExecutable: true, splits: splits);
+    final emit = await plan.command(
       identifier: Uri.file(path).pathSegments.last,
       namesFunctions: options.namesFunctions,
       assets: assets,
     );
+    if (program == null) await source.close();
+    return emit;
   }
 
   final emit = await _reported(path, select);

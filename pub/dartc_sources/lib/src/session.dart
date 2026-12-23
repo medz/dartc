@@ -58,6 +58,11 @@ final class Program._(
     ).load(entry);
   }
 
+  /// Ends the analysis that [load] began. Nothing may read from this program
+  /// any more. The analyzer waits for timers, which would keep all of it for
+  /// as long as the rest of a compilation leaves them no time.
+  Future<void> close() => _sources._driver.dispose2();
+
   LibraryElement get library => libraries.first.element;
 
   /// The files of the libraries, each parsed and resolved.
