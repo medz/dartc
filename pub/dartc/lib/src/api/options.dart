@@ -54,7 +54,7 @@ final class const Parallelism._(final int resident, final int? maximum) {
 
 /// How to compile.
 final class const CompileOptions({
-  final Target target = .macosArm64,
+  final Target? _target,
 
   /// What is done to make programs fast.
   final Set<Optimization> optimizations = const {...Optimization.values},
@@ -74,7 +74,13 @@ final class const CompileOptions({
 
   /// Scheduling policy for independent work in generated SSA code.
   final Parallelism parallel = .off,
-});
+}) {
+  /// What the result runs on: this machine, unless another target was given.
+  Target get target =>
+      _target ??
+      hostTarget ??
+      (throw UnsupportedError('dartc builds no programs for this machine.'));
+}
 
 /// What this machine runs, if it is supported.
 Target? get hostTarget => switch (Abi.current()) {

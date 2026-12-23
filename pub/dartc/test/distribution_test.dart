@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:dartc/compiler.dart';
 import 'package:test/test.dart';
@@ -15,6 +16,9 @@ void main() {
       : 'libdartc.so';
   final built =
       host != null && File('native/${host.label}/$libraryName').existsSync();
+  final skip = built
+      ? false
+      : 'Build the release libraries with tool/build.dart.';
   test('the CLI and compiler API use the bundled compiler', () async {
     final directory = Directory.systemTemp.createTempSync('dartc-package-');
     addTearDown(() => directory.deleteSync(recursive: true));
@@ -64,7 +68,61 @@ void main() {
         ),
       ),
     );
-  }, skip: built ? false : 'Build the release libraries with tool/build.dart.');
+  }, skip: skip);
+
+  test(
+    'a request that names no target is for this machine',
+    _checkTargets,
+    skip: skip,
+  );
+}
+
+/// Builds a program and an object with different options, and reads what they are.
+Future<void> _checkTargets() async {
+  final directory = Directory.systemTemp.createTempSync('dartc-package-');
+  addTearDown(() => directory.deleteSync(recursive: true));
+  final path = (await _source(directory)).path;
+  Future<List<Uint8List>> make([CompileOptions? options]) async {
+    final given = options ?? const CompileOptions();
+    final program = options == null
+        ? compileProgram(path)
+        : compileProgram(path, options);
+    final (:bytes, header: _, linkedNames: _) = await compileLibrary(
+      path,
+      .object,
+      name: 'answer.o',
+      options: given,
+    );
+    return [await program, bytes];
+  }
+
+  final host = await make(CompileOptions(target: hostTarget!));
+  expect(await make(), host);
+  final kinds = host.map(_kind);
+  expect((await make(CompileOptions(parallel: .auto))).map(_kind), kinds);
+  for (final (target, kind) in [
+    (Target.macosArm64, ('Mach-O', 0x100000c)),
+    (Target.linuxX64, ('ELF', 62)),
+    (Target.windowsArm64, ('COFF', 0xaa64)),
+  ]) {
+    final made = (await make(CompileOptions(target: target))).map(_kind);
+    expect(made, [kind, kind]);
+    expect(target == hostTarget, kinds.first == kind);
+  }
+}
+
+/// The format of an image or object, and the machine that it names.
+(String, int) _kind(Uint8List bytes) {
+  final data = ByteData.sublistView(bytes);
+  return switch (data.getUint32(0, .little)) {
+    0xfeedfacf => ('Mach-O', data.getUint32(4, .little)),
+    0x464c457f => ('ELF', data.getUint16(18, .little)),
+    final start when start & 0xffff == 0x5a4d => (
+      'COFF',
+      data.getUint16(data.getUint32(0x3c, .little) + 4, .little),
+    ),
+    final start => ('COFF', start & 0xffff),
+  };
 }
 
 // A caller's map can belong to its isolate. Only the entries travel.

@@ -176,12 +176,10 @@ target ABI. Identify the implementation choices these leave open. Design from
 that contract and the capabilities already in `pub/`. A historical proposal in an issue can explain a cost. It does
 not define how SSA must represent a value or implement a service.
 
-The CLI uses
-`hostTarget` by default. [The Dart API](pub/dartc/lib/compiler.dart)
-sends the target in [CompileOptions](pub/dartc/lib/src/api/options.dart),
-which currently defaults to macOS ARM64. For a native API run specify
-`target: hostTarget!` and check the output format and architecture. Exercise
-omitted options separately for [release qualification](https://github.com/medz/dartc/issues/275).
+The CLI and [the Dart API](pub/dartc/lib/compiler.dart) build for this machine
+unless [CompileOptions](pub/dartc/lib/src/api/options.dart) or `--target` names
+another one. Check the format and the architecture of the output. [Released
+packages](pub/dartc/test/distribution_test.dart) do so with and without a target.
 
 Deliver a shared capability together on **macOS ARM64, Linux ARM64 and Linux
 x64**. A platform-specific contract needs the hosts where it applies, including
@@ -1297,7 +1295,11 @@ serves again. A caller that needs a final delivery can close from that delivery
 as in [the batch example](test/callbacks/batch.dart). A pointer in a message
 belongs to the sender until the callback [frees it](test/callbacks/listener.dart).
 A command with only listeners needs no suspended Dart frame across a C call.
-`NativeCallable.isolateGroupBound` is refused.
+`NativeCallable.isolateGroupBound` is refused where the program can reach it. Its
+[declaration](std/lib/ffi/ffi.dart) calls it experimental. The function would run
+on any thread at any time, so the heap, the static variables and every library
+that it reaches would have to be safe for that. No program pays for this yet. A
+listener serves C that calls from any thread.
 
 A local callback of a [library](pub/dartc_driver/lib/src/library_entries.dart)
 belongs to no thread. It takes its turn among the exports, so whichever thread

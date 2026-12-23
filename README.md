@@ -59,7 +59,7 @@ To compile from an application running on the Dart SDK:
 import 'package:dartc/compiler.dart';
 
 Future<void> main() async {
-  final bytes = await compileProgram('hello.dart', CompileOptions(target: hostTarget!));
+  final bytes = await compileProgram('hello.dart');
   writeProgram(bytes, 'hello');
 }
 ```
@@ -236,10 +236,9 @@ An app links the libraries for iOS and Android with its usual build, which also 
 
 Cross-compilation does not require a matching host. Running or loading the result requires the selected target environment.
 
-In the Dart API, pass `CompileOptions(target: hostTarget!)` to
-`compileProgram` or `compileLibrary` for the current host. Omitting options
-or the `target` argument currently selects `Target.macosArm64`, including
-on Linux. [Target options](pub/dartc/lib/src/api/options.dart)
+So do `compileProgram` and `compileLibrary` in the Dart API unless
+`CompileOptions` names a target, such as `CompileOptions(target: .linuxX64)`.
+[Target options](pub/dartc/lib/src/api/options.dart)
 
 dartc refuses a program that it does not support completely, with the position
 of what is missing. [Native checks](ARCHITECTURE.md#native-acceptance)
@@ -361,9 +360,8 @@ program and its build hooks.
 | `--parallel=2,none` | Use up to two helpers, with no adaptive expansion. |
 | `--parallel=2,6` | Keep up to two helpers once needed and expand up to six. |
 
-For a program on this host, use
-`CompileOptions(target: hostTarget!, parallel: .auto)` or, for the last row,
-`CompileOptions(target: hostTarget!, parallel: Parallelism(2, maximum: 6))`.
+In the Dart API, use `CompileOptions(parallel: .auto)` or, for the last row,
+`CompileOptions(parallel: Parallelism(2, maximum: 6))`.
 A ceiling must be at least the resident count. For a process with a budget of four CPU
 threads, `--parallel=0,3` lets the caller share work with up to three
 helpers. On a single CPU, `--parallel=1,none` allows one helper to
