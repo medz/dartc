@@ -319,6 +319,9 @@ final class HashIterator<T>(
   int _next = 0;
   T? _current;
 
+  /// Where the current key is.
+  int get index => _next - 1;
+
   @override
   bool moveNext() {
     _table.checkChanges(_changes);

@@ -150,7 +150,7 @@ final class _HashEntries<K, V>(final HashedMap<K, V> _map)
   @override
   Iterator<MapEntry<K, V>> get iterator => _HashEntryIterator<K, V>(
     HashIterator<K>(_map, _map.keySlots),
-    HashIterator<V>(_map, _map._values),
+    _map._values,
   );
   @override
   int get length => _map.count;
@@ -160,12 +160,19 @@ final class _HashEntries<K, V>(final HashedMap<K, V> _map)
 
 final class _HashEntryIterator<K, V>(
   final HashIterator<K> _keys,
-  final HashIterator<V> _values,
+  final Storage<V> _values,
 ) implements Iterator<MapEntry<K, V>> {
+  V? _value;
+
   @override
-  bool moveNext() => _keys.moveNext() && _values.moveNext();
+  bool moveNext() {
+    final isFound = _keys.moveNext();
+    _value = isFound ? _values[_keys.index] : null;
+    return isFound;
+  }
+
   @override
-  MapEntry<K, V> get current => MapEntry<K, V>(_keys.current, _values.current);
+  MapEntry<K, V> get current => MapEntry<K, V>(_keys.current, _value as V);
 }
 
 /// The one hash set, which keeps the order in which its elements were added.
