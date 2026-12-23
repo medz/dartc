@@ -25,17 +25,21 @@ extension on FunctionEmitter {
 
   /// A small frame takes its space as it saves the first registers, then
   /// stores the frame record above them; a larger one touches its pages in
-  /// order so that it meets the guard page.
+  /// order so that it meets the guard page. Without registers to save, a
+  /// parameter can take the space.
   void _enter() {
     _steps = [];
     _enteredAt = _words.length;
+    final arriving = _arriving;
     if (_smallFrame) {
       final frameBytes = _extra + 16;
       if (_folded) {
         _save(_savedGroups.first, moved: frameBytes);
       } else {
         _step(
-          subImmediate(sp, sp, frameBytes),
+          arriving != null && frameBytes <= 256
+              ? indexed(arriving, sp, -frameBytes, load: false, before: true)
+              : subImmediate(sp, sp, frameBytes),
           (end) => AllocateStep(end, frameBytes),
         );
       }
@@ -51,8 +55,17 @@ extension on FunctionEmitter {
       _reserve(_extra);
       _savedGroups.forEach(_save);
     }
+    if (arriving != null && _extra + 16 > 256) {
+      _step(store(arriving, sp, 0), TouchStep.new);
+    }
     _reserve(_outgoing);
   }
+
+  /// The register of the parameter that the entry stores in the first slot.
+  int? get _arriving => switch (_allocation.entering) {
+    final value? => _allocation.locations[value]!.register,
+    null => null,
+  };
 
   /// Emits [word] for an instruction that belongs to a frame.
   void _step(int word, FrameStep Function(int end) step) {

@@ -11,25 +11,50 @@ extension ColdCalls on RegisterAllocation {
     null => null,
   };
 
-  /// Stores what [call] would lose.
+  /// Stores what [call] would lose, unless the entry did.
   List<Move> shelve(ValueId call) => [
+    for (final (value, move) in _shelvings(call))
+      if (value != entering) move,
+  ];
+
+  /// Loads what [call] lost, once its results are in place.
+  List<Move> unshelve(ValueId call) => [
+    for (final (_, (:from, bits: _, :to, :wide)) in _shelvings(call))
+      (from: to, bits: null, to: from!, wide: wide),
+  ];
+
+  List<(ValueId, Move)> _shelvings(ValueId call) => [
     if (_interrupted[call] case (:final signature, :final live)?)
       for (final value in live)
         if (_shelfOf(value) case final shelf?
             when !registers.keeps(locations[value]!.register, signature))
           (
-            from: locations[value],
-            bits: null,
-            to: shelf,
-            wide: wide.contains(value),
+            value,
+            (
+              from: locations[value],
+              bits: null,
+              to: shelf,
+              wide: wide.contains(value),
+            ),
           ),
   ];
 
-  /// Loads what [call] lost, once its results are in place.
-  List<Move> unshelve(ValueId call) => [
-    for (final (:from, bits: _, :to, :wide) in shelve(call))
-      (from: to, bits: null, to: from!, wide: wide),
-  ];
+  /// The parameter in the first slot of a frame that saves no register. To
+  /// store it where it arrives takes the space of the frame, so its value is
+  /// there before any call.
+  ValueId? _storedAtEntry() {
+    if (!storesMakeFrames || saved.isNotEmpty || framedCall != null) {
+      return null;
+    }
+    for (final (i, value) in function.parameters.indexed) {
+      if (_shelves[value] == 0 &&
+          locations[value] == incoming[i] &&
+          !wide.contains(value)) {
+        return value;
+      }
+    }
+    return null;
+  }
 
   /// The call that alone needs a frame, if it rarely runs. The frame is then
   /// built before it and gone after it, and the other paths have none.
@@ -73,6 +98,24 @@ extension ColdCalls on RegisterAllocation {
           .where((signature) => !registers.keeps(register, signature))
           .length;
 
+  /// Whether the store of [value] from [register] can make the frame.
+  bool _canEnter(ValueId value, int register) =>
+      storesMakeFrames &&
+      saved.isEmpty &&
+      slots == 0 &&
+      _calls.length > 1 &&
+      incoming.indexed.any(
+        (at) =>
+            function.parameters[at.$1] == value &&
+            at.$2 == Location.inRegister(register),
+      );
+
+  void _notePassing(ValueId value, int register) => _passings.update(
+    (value, register),
+    (times) => times + 1,
+    ifAbsent: () => 1,
+  );
+
   /// How many stores and loads it takes to save a register. The returns share
   /// their loads, but each tail call has its own.
   int _countSaving() {
@@ -88,7 +131,9 @@ extension ColdCalls on RegisterAllocation {
   /// A register for a value that only cold calls interrupt: one that they
   /// leave alone and that needs no saving in this function, or else one that
   /// some of them change if these take no more stores and loads than to save
-  /// another. Only the calls pay for them.
+  /// another. Only the calls pay for them. One that the entry stores needs
+  /// just the loads, which replace the moves from where it arrives to another
+  /// register and from there to where it is passed.
   int? _interruptedRegister(ValueId value, List<int> pool, Set<int> busy) {
     int? where(bool Function(int) suits) =>
         _registerFor(value, pool.where(suits).toList(), busy);
@@ -98,7 +143,11 @@ extension ColdCalls on RegisterAllocation {
               : _losses(value, r) == 0,
         ) ??
         where(
-          (r) => !registers.preserves(r) && 2 * _losses(value, r) <= _saving,
+          (r) =>
+              !registers.preserves(r) &&
+              (2 * _losses(value, r) <= _saving ||
+                  _canEnter(value, r) &&
+                      _losses(value, r) <= _passings[(value, r)]!),
         ) ??
         where(registers.preserves) ??
         _registerFor(value, pool, busy);

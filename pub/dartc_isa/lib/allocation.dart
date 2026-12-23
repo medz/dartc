@@ -25,7 +25,8 @@ part 'src/storage.dart';
 /// Where each value of [function] is kept. Constants are made where they are
 /// used, and a comparison used only by the next selection or branch is made
 /// there, so neither has a place. With `frameRoots`, every live root at a
-/// collecting call stays in its own frame, even across a native stack.
+/// collecting call stays in its own frame, even across a native stack. With
+/// [storesMakeFrames], a store can take the space of a frame.
 base class RegisterAllocation(
   final LirFunction function,
   final RegisterFile _file, {
@@ -35,6 +36,7 @@ base class RegisterAllocation(
   bool immediateCopies = false,
   bool floatingWords = false,
   bool frameRoots = false,
+  final bool storesMakeFrames = false,
 }) {
   late final registers = switch (function.signature.changes) {
     final count? => _file.first(count),
@@ -119,6 +121,7 @@ base class RegisterAllocation(
   bool get calls => _calls.isNotEmpty;
   bool _addressesFrame = false;
   late final ValueId? framedCall = _callWithFrame();
+  late final ValueId? entering = _storedAtEntry();
   bool get needsFrame =>
       calls ||
       _addressesFrame ||
@@ -146,6 +149,9 @@ base class RegisterAllocation(
       <ValueId, ({CallSignature signature, List<ValueId> live})>{};
   final _interruptions = <ValueId, List<CallSignature>>{};
   final _shelves = <ValueId, int>{};
+
+  /// How often each value comes in a register or is passed in it.
+  final _passings = <(ValueId, int), int>{};
   late final _accesses = _countAccesses();
   late final _saving = _countSaving();
   final _lastRead = <BlockId, Map<ValueId, int>>{};
@@ -398,7 +404,10 @@ base class RegisterAllocation(
   /// also give a loop parameter its register, saving a move per iteration.
   void _hint() {
     for (final (i, at) in incoming.indexed) {
-      if (at.isRegister) _hints[function.parameters[i]] = at.register;
+      if (at.isRegister) {
+        _hints[function.parameters[i]] = at.register;
+        _notePassing(function.parameters[i], at.register);
+      }
     }
     for (final block in function.blocks) {
       if (registers.memoryArithmetic) _memoryOperands(block.definitions);
@@ -418,6 +427,7 @@ base class RegisterAllocation(
               in registers.arguments(arguments.length, signature).indexed) {
             if (at.isRegister) {
               _hints.putIfAbsent(arguments[i], () => at.register);
+              _notePassing(arguments[i], at.register);
             }
           }
         }

@@ -62,6 +62,7 @@ final class Allocation(
         isolate: 28,
         direct: fitsOffset,
         floatingWords: true,
+        storesMakeFrames: true,
       ) {
     // The linker adds a word-aligned symbol's low bits without carry.
     pageBases = directBases(

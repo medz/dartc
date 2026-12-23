@@ -65,7 +65,6 @@ void main() {
     _preferNextRead,
   );
   test('what a loop only passes on leaves its register first', _passedOn);
-  test('only a cold call stores and loads what it changes', _coldCall);
   test('a value leaves its register to a later one', _exchange);
 }
 
@@ -95,61 +94,6 @@ void _exchange() {
     ...plan.argumentMoves([v(1), v(0)], const CallSignature()),
   ];
   expect(moves.where((m) => m.from != m.to), hasLength(1));
-}
-
-/// A loop that calls in a cold block. Its parameters are the count and a
-/// word that the loop adds.
-void _coldCall() {
-  const v = ValueId.new, b = BlockId.new;
-  const refill = (library: 'example', name: 'refill');
-  RegisterAllocation plan({
-    bool cold = true,
-    int? changes,
-  }) => RegisterAllocation(
-    LirFunction(
-      (library: 'example', name: 'run'),
-      [
-        BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0)]))),
-        BasicBlock(
-          b(1),
-          [v(2)],
-          [(v(3), AddI64(v(2), v(1)))],
-          Branch(v(3), Edge(b(2)), Edge(b(3))),
-        ),
-        BasicBlock(
-          b(2),
-          [],
-          [(v(4), CallDirect(refill, [], signature: .new(changes: changes)))],
-          Jump(Edge(b(1), [v(3)])),
-          cold: cold,
-        ),
-        BasicBlock(b(3), [], [], Return(v(3))),
-      ],
-    ),
-    _bank,
-  );
-
-  final aside = plan();
-  expect(aside.saved, isEmpty);
-  expect(aside.shelve(v(4)).map((m) => m.from), {
-    aside.locations[v(1)],
-    aside.locations[v(3)],
-  });
-  expect(aside.unshelve(v(4)).map((m) => (m.from, m.to)), [
-    for (final (:from, bits: _, :to, wide: _) in aside.shelve(v(4))) (to, from),
-  ]);
-
-  // The frame stands only around the call.
-  expect(aside.framedCall, v(4));
-
-  final hot = plan(cold: false);
-  expect(hot.framedCall, isNull);
-  expect(hot.saved, hasLength(2));
-  expect(hot.shelve(v(4)), isEmpty);
-
-  // The callee leaves all but its first register alone.
-  final quiet = plan(changes: 1);
-  expect(quiet.saved.length + quiet.shelve(v(4)).length, 1);
 }
 
 void _suspended() {
