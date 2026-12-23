@@ -14,6 +14,34 @@ of each type of key compiled in. Iteration looks at the length in each step,
 since a change of it is an error. Nothing tells the C compiler that the map
 stays the same between two rounds, or it would add up the values once.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `miss 100000000` | 620 M | 252 M | 2.46 | 167 ms | 97.6 ms | 1.71 |
+| `collide 20000000` | 421 M | 209 M | 2.01 | 116 ms | 55.2 ms | 2.10 |
+| `grow 20000` | 377 M | 152 M | 2.49 | 106 ms | 37.0 ms | 2.86 |
+| `iterate 200000` | 1424 M | 134 M | 10.60 | 402 ms | 50.4 ms | 7.98 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.4 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 22,272 / 3,800 | 23,600 / 3,812 | 24,960 / 3,621 |
+| File | 66,057 / 34,176 | 36,752 / 71,120 | 37,656 / 16,456 |
+
+Both compilers of C add up `iterate` with vectors, as its array has no gaps. The
+map of dartc asks at each step whether an entry was removed or the map changed,
+through a cursor that stays a call so that programs do not grow.
+
 ## Program and expected output
 
 ```dart program.dart

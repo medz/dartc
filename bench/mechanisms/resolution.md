@@ -15,6 +15,31 @@ hold](https://www.rfc-editor.org/rfc/rfc3986#section-3.3) and follows section
 5.2 for a reference. Texts come from `malloc`, and the parts of a URI are slices of
 its text.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `base 500000` | 18291 M | 16980 M | 1.08 | 171 ms | 106 ms | 1.62 |
+| `resolve 4000000` | 4077 M | 701 M | 5.82 | 1125 ms | 198 ms | 5.68 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 43,804 / 2,416 | 44,736 / 3,452 | 45,680 / 3,701 |
+| File | 82,505 / 34,448 | 67,472 / 71,424 | 67,184 / 16,736 |
+
+Each reference becomes a `Uri` whose parts are texts of their own, checked and
+brought to the normal form. The C joins the path in one buffer.
+
 ## Program and expected output
 
 ```dart program.dart

@@ -66,8 +66,11 @@ dart run bench/compare.dart --references HEAD^ bench/mechanisms
 | [covariant](mechanisms/covariant.md) | writes checked against the element type of a list |
 
 These notes measure what the libraries have to do, for the issues that wait for
-such a comparison. Their C does the same work with the same checks, and they have
-no assembly. A program with several lines of arguments has an answer and a table
+such a comparison. Their C does the same work with the same checks. Each has its
+native measurements, with what is known of the cause where dartc needs more than
+the C. They have no assembly. The loops of `random` and of the test in `erased`
+are in C what one would write by hand, and for the others that is not shown. A
+program with several lines of arguments has an answer and a table
 for each. The C of [compression](mechanisms/compression.md) needs zlib with its
 header.
 

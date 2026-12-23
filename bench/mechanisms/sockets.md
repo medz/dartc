@@ -16,6 +16,33 @@ its length.
 The C waits with the queue of the system, `kqueue` or `epoll`, as dartc does, and
 makes the same calls without blocking. Its buffer is one of 64 KiB for all reads.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 5 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `connect 500` | 66.2 M | 58.6 M | 1.13 | 10.2 ms | 6.92 ms | 1.47 |
+| `message 50000` | 1933 M | 1753 M | 1.10 | 264 ms | 138 ms | 1.92 |
+| `stream 4000` | 137 M | 123 M | 1.11 | 48.7 ms | 26.5 ms | 1.84 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 3.1 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 193,696 / 2,640 | 184,256 / 3,092 | 187,520 / 3,297 |
+| File | 378,057 / 100,944 | 388,768 / 137,472 | 387,920 / 82,864 |
+
+macOS needs free ports, so its rows are the medians of five runs. Per message,
+dartc asks the poller for readiness and completes a future. The C blocks on the
+socket.
+
 ## Program and expected output
 
 ```dart program.dart

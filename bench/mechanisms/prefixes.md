@@ -14,6 +14,34 @@ the program looks at one character (`custom`) and matches an eighth.
 The C tells the two kinds of pattern apart by a tag and calls the matcher of
 the program through a pointer. The texts are built before the loop.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `early 80000000` | 1262 M | 644 M | 1.96 | 348 ms | 147 ms | 2.37 |
+| `full 40000000` | 918 M | 452 M | 2.03 | 254 ms | 95.8 ms | 2.65 |
+| `empty 80000000` | 1142 M | 807 M | 1.41 | 312 ms | 222 ms | 1.40 |
+| `custom 40000000` | 457 M | 126 M | 3.61 | 125 ms | 33.9 ms | 3.70 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 1.6 / 1.5 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 19,068 / 2,948 | 20,400 / 1,308 | 21,680 / 1,155 |
+| File | 49,641 / 34,112 | 32,912 / 71,008 | 33,672 / 16,384 |
+
+Each comparison is a call with a test of the width of both texts, and the C knows
+that they have one byte per unit. The custom matcher returns an object through
+an interface, which the C returns in registers.
+
 ## Program and expected output
 
 ```dart program.dart

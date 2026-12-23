@@ -14,6 +14,33 @@ the weights 0 to 999.
 The C has the numbers of the classes in the list, and an exact list has no
 test. It looks at the length for each access.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `exact 100000` | 120 M | 38.9 M | 3.10 | 32.7 ms | 29.0 ms | 1.13 |
+| `widened 100000` | 160 M | 158 M | 1.01 | 56.3 ms | 42.4 ms | 1.33 |
+| `varying 100000` | 160 M | 158 M | 1.02 | 56.2 ms | 42.4 ms | 1.32 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 1.6 / 1.5 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 24,632 / 1,100 | 25,968 / 1,192 | 27,296 / 1,145 |
+| File | 66,057 / 33,872 | 42,640 / 70,920 | 43,232 / 16,296 |
+
+The C moves the references of `exact` with vectors. dartc also asks for each
+stored object whether the collector has to know. The checked loops call the
+same test for each element as the C.
+
 ## Program and expected output
 
 ```dart program.dart

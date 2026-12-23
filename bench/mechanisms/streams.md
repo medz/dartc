@@ -14,6 +14,32 @@ with one more for each stream that was left.
 The C has the state of a stream and its subscription in one structure from
 `malloc`. An event and the way back each go through [a queue](tasks.h).
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `steady 5000000` | 543 M | 98.6 M | 5.50 | 151 ms | 33.2 ms | 4.53 |
+| `first 2000000` | 502 M | 195 M | 2.57 | 142 ms | 33.0 ms | 4.29 |
+| `pause 2000000` | 226 M | 62.9 M | 3.59 | 63.3 ms | 20.3 ms | 3.12 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.3 / 1.5 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 63,936 / 2,304 | 62,416 / 2,488 | 63,296 / 2,719 |
+| File | 115,369 / 34,128 | 112,800 / 71,240 | 112,544 / 16,568 |
+
+Each event completes a future, runs in its zone and passes several small calls.
+The C resumes the consumer from the queue directly.
+
 ## Program and expected output
 
 ```dart program.dart

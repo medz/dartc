@@ -17,6 +17,35 @@ a function returns it beside its value. Only the programs that ask for a trace
 record one. It holds the return addresses from the chain of frames, and its
 text finds the function of each by a binary search in a table of the names.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `value 20000000` | 1564 M | 1415 M | 1.10 | 425 ms | 196 ms | 2.17 |
+| `text 4000000` | 1301 M | 617 M | 2.11 | 310 ms | 84.0 ms | 3.69 |
+| `rethrow 4000000` | 1382 M | 380 M | 3.63 | 396 ms | 63.6 ms | 6.23 |
+| `trace 4000000` | 605 M | 797 M | 0.76 | 161 ms | 125 ms | 1.29 |
+| `render 400000` | 206 M | 396 M | 0.52 | 54.3 ms | 79.8 ms | 0.68 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 20,892 / 2,424 | 22,224 / 3,248 | 23,200 / 2,614 |
+| File | 66,057 / 50,848 | 36,240 / 72,232 | 36,664 / 17,256 |
+
+A value that is only caught costs the construction and the search for its handler.
+The C returns a code. `rethrow` searches twice, and the C has one more return.
+Text is made only where the program asks for it.
+
 ## Program and expected output
 
 ```dart program.dart

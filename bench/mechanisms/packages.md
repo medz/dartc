@@ -14,6 +14,34 @@ and the file once and checks the syntax of all of it. Each lookup looks for the
 name among the packages, and joins the URI of the configuration, the root of the
 package and its `lib/`. The names in the configuration need no escapes.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `found 1000000` | 8.07 M | 7.20 M | 1.12 | 627 ms | 89.0 ms | 7.04 |
+| `absent 3000000` | 7.63 M | 6.48 M | 1.18 | 126 ms | 15.4 ms | 8.15 |
+| `none 5000000` | 819 M | 80.1 M | 10.23 | 204 ms | 18.6 ms | 10.98 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.4 / 1.5 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 151,688 / 3,700 | 146,160 / 8,980 | 148,864 / 8,974 |
+| File | 263,113 / 35,248 | 267,424 / 72,600 | 265,584 / 26,000 |
+
+`found` and `absent` run in a child, so their cycles on macOS leave it out. The
+processor time has it, 6.2 and 5.5 times that of the C. dartc
+resolves each URI by the general rules, and the C joins four known parts. In
+`none` the C only finds an empty table, and dartc makes the text of null.
+
 ## Program and expected output
 
 ```dart program.dart

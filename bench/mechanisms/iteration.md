@@ -12,6 +12,32 @@ The C calls the iterator of the program through pointers and keeps it on the
 stack. The one of a list looks at the length in each step, since a change of
 it is an error.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `list 200000` | 822 M | 625 M | 1.32 | 233 ms | 225 ms | 1.04 |
+| `custom 100000` | 736 M | 710 M | 1.04 | 204 ms | 195 ms | 1.04 |
+| `early 20000000` | 329 M | 566 M | 0.58 | 91.7 ms | 156 ms | 0.59 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 18,544 / 844 | 19,872 / 1,132 | 21,088 / 1,002 |
+| File | 49,641 / 34,016 | 32,144 / 71,128 | 32,952 / 16,432 |
+
+Both follow an iterator, and dartc has its calls inlined in the loop. On Linux the
+three are at the level of the C. The cause of the 1.3 of `list` on macOS is open.
+
 ## Program and expected output
 
 ```dart program.dart

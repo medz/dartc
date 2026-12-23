@@ -10,6 +10,32 @@ draws.
 Both use SplitMix64. A number is the upper half of the product of the bound
 and 32 random bits. One more draw replaces those that would favor a number.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `draw 200000000` | 1019 M | 1174 M | 0.87 | 274 ms | 263 ms | 1.04 |
+| `create 200000000` | 1275 M | 1174 M | 1.09 | 322 ms | 279 ms | 1.15 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 18,044 / 652 | 19,376 / 928 | 20,720 / 875 |
+| File | 49,657 / 33,872 | 31,376 / 70,672 | 32,328 / 16,144 |
+
+The loop of the C is eleven instructions: the step of the generator, its mixing,
+the bound and the test for another draw. Assembly needs the same, so this C is
+that control too.
+
 ## Program and expected output
 
 ```dart program.dart

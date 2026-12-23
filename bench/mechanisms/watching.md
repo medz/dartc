@@ -10,6 +10,32 @@ macOS, whose events come through a run loop. How long the system waits before it
 tells of a change is part of the elapsed time, so compare the time of the
 processor for the work.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `deliver 200` | 182 M | 139 M | 1.30 | 2.96 ms | 2.64 ms | 1.12 |
+| `subscribe 500` | 328 M | 87.3 M | 3.76 | 27.1 ms | 21.3 ms | 1.27 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 9.7 / 5.1 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 98,612 / 1,236 | 79,088 / 1,220 | 81,216 / 1,142 |
+| File | 181,081 / 35,408 | 162,464 / 71,440 | 162,560 / 16,848 |
+
+The system calls are the same. Most of the time of `subscribe` on macOS is in calls
+of the kernel for the queue and the port of the event stream. The C delivers its
+events on the run loop of its thread.
+
 ## Program and expected output
 
 ```dart program.dart

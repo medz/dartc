@@ -19,6 +19,33 @@ constructor](../../std/lib/isolate/isolate.dart#L1063-L1068) says, and moves as 
 pointer. dartc also keeps shared objects shared, for
 which the C puts the copy of an object in a table by its address.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `copy 5000` | 1112 M | 366 M | 3.04 | 420 ms | 172 ms | 2.44 |
+| `transfer 5000` | 761 M | 608 M | 1.25 | 444 ms | 319 ms | 1.39 |
+| `run 2000` | 596 M | 90.0 M | 6.62 | 204 ms | 64.9 ms | 3.14 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 35.4 / 3.7 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 107,044 / 1,684 | 105,120 / 2,112 | 109,184 / 2,277 |
+| File | 214,025 / 50,976 | 218,040 / 71,496 | 220,216 / 16,880 |
+
+A copy goes object by object through a table of what it copied already. On Linux
+every freed block was a mapping given back until dartc kept the last one of each
+size.
+
 ## Program and expected output
 
 ```dart program.dart

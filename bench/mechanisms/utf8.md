@@ -16,6 +16,35 @@ like dartc. It looks for the first byte beyond ASCII in words, counts the units,
 allocates and then writes. Texts come from `malloc`. The parts are written to a
 buffer that doubles.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ascii 200000` | 175 M | 197 M | 0.89 | 49.9 ms | 48.7 ms | 1.02 |
+| `plain 200000` | 172 M | 195 M | 0.89 | 49.6 ms | 48.7 ms | 1.02 |
+| `mixed 50000` | 1579 M | 2201 M | 0.72 | 434 ms | 639 ms | 0.68 |
+| `malformed 50000` | 1552 M | 1402 M | 1.11 | 428 ms | 623 ms | 0.69 |
+| `chunked 20000` | 2281 M | 774 M | 2.95 | 594 ms | 235 ms | 2.53 |
+| `encode 50000` | 759 M | 359 M | 2.12 | 212 ms | 376 ms | 0.57 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.3 / 1.7 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 29,016 / 3,124 | 30,352 / 5,060 | 31,776 / 5,014 |
+| File | 66,057 / 34,272 | 44,944 / 71,592 | 45,624 / 20,824 |
+
+Whole texts are at the level of the C or ahead. A chunked conversion makes a text
+for every piece of seven bytes and appends it to a buffer.
+
 ## Program and expected output
 
 ```dart program.dart

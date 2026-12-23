@@ -17,6 +17,34 @@ their time, which it reads from the clock, and then by their number. Both take
 structures from `malloc`. Nothing sleeps, since a timer is due when all else is
 done.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `microtask 5000` | 142 M | 255 M | 0.56 | 36.8 ms | 47.3 ms | 0.78 |
+| `timer 2000` | 750 M | 543 M | 1.38 | 519 ms | 116 ms | 4.47 |
+| `cancel 5000` | 1939 M | 1016 M | 1.91 | 1347 ms | 205 ms | 6.58 |
+| `error 2000` | 341 M | 246 M | 1.38 | 96.0 ms | 34.8 ms | 2.75 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 3.0 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 34,276 / 2,396 | 32,688 / 2,440 | 33,664 / 2,351 |
+| File | 82,537 / 34,608 | 51,616 / 71,816 | 51,944 / 17,032 |
+
+On Linux each timer reads the clock by a call of the kernel. The kernel takes half
+of the processor time of `timer` and `cancel`. The C library reads the clock from
+a page that the kernel maps for this.
+
 ## Program and expected output
 
 ```dart program.dart

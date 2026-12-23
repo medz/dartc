@@ -12,6 +12,35 @@ The integers 64 and 1 at the ends give 65 for each new list.
 
 The C keeps the check of each index. It gives a new list back to `malloc`.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `view 40000` | 18.0 M | 36.5 M | 0.49 | 4.00 ms | 50.1 ms | 0.08 |
+| `words 100000` | 283 M | 132 M | 2.15 | 77.0 ms | 21.3 ms | 3.61 |
+| `external 40000` | 18.4 M | 36.2 M | 0.51 | 4.04 ms | 49.8 ms | 0.08 |
+| `collect 10000000` | 972 M | 1296 M | 0.75 | 273 ms | 246 ms | 1.11 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 24,300 / 1,580 | 25,632 / 1,792 | 26,800 / 1,800 |
+| File | 66,089 / 34,064 | 40,512 / 71,024 | 41,576 / 16,376 |
+
+dartc adds up bytes with `UADDLV`, one instruction for sixteen, and C widens them
+in steps. Assembly would do what dartc does. `words` reads numbers whose bytes
+are in the other order, four bytes apart. C takes them with vectors and dartc
+one by one.
+
 ## Program and expected output
 
 ```dart program.dart

@@ -8,6 +8,31 @@ The function counts its calls and gives the number of the call (`value`), or
 throws it for the caller to catch (`throw`). The sum for n calls is
 n(n + 1)/2. An error in the C is an object in the memory of a round.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `value 200000000` | 606 M | 606 M | 1.00 | 160 ms | 213 ms | 0.75 |
+| `throw 5000000` | 91.7 M | 19.7 M | 4.67 | 23.9 ms | 12.6 ms | 1.90 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 17,688 / 460 | 19,024 / 784 | 20,176 / 676 |
+| File | 49,641 / 33,840 | 31,376 / 70,880 | 32,104 / 16,280 |
+
+Without a tool `timeSync` only calls its function. The throwing case has the
+search for a handler, and the C a returned code.
+
 ## Program and expected output
 
 ```dart program.dart

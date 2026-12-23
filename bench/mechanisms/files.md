@@ -13,6 +13,32 @@ adds 4,096. A link adds one if it leads to the file, and so does a missing path.
 The C makes the same system calls, one each to open, read and close. Both ask
 `realpath`, or its work with `readlink` where a program has no C library.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `read 100000` | 3642 M | 3502 M | 1.04 | 149 ms | 122 ms | 1.23 |
+| `link 50000` | 3198 M | 3200 M | 1.00 | 85.4 ms | 82.7 ms | 1.03 |
+| `missing 200000` | 857 M | 692 M | 1.24 | 75.2 ms | 54.5 ms | 1.38 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 44,952 / 1,220 | 44,272 / 1,460 | 46,560 / 1,327 |
+| File | 98,921 / 34,864 | 71,584 / 71,728 | 72,360 / 17,096 |
+
+The kernel takes most of the time. The rest is the text of the path and the
+object for the failure of `missing`.
+
 ## Program and expected output
 
 ```dart program.dart

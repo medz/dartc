@@ -20,6 +20,33 @@ given back together. A number with at most 15 digits is exact after one
 division, and one that is a whole number of thousandths is written as such. All
 other numbers go through `strtod` and `snprintf`.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `decode 5000` | 745 M | 263 M | 2.83 | 196 ms | 55.0 ms | 3.57 |
+| `reviver 5000` | 740 M | 265 M | 2.79 | 196 ms | 55.4 ms | 3.53 |
+| `encode 5000` | 666 M | 199 M | 3.35 | 187 ms | 65.3 ms | 2.87 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 3.2 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 53,052 / 6,564 | 54,384 / 6,944 | 57,920 / 7,221 |
+| File | 98,889 / 34,576 | 95,888 / 71,768 | 97,960 / 20,984 |
+
+Every character is read by a call that tells the two widths of text apart, and
+every value is allocated and its type is tested when it is read. The C knows the
+width and keeps a tagged record.
+
 ## Program and expected output
 
 ```dart program.dart

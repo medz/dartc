@@ -11,6 +11,32 @@ A number in the C is a word and the type of it. An `int` equals a `double` if
 the conversion of either gives the other. The hash of a whole `double` is that
 of the `int`. The map is [the common table](table.h).
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `equal 100000` | 577 M | 403 M | 1.43 | 160 ms | 182 ms | 0.88 |
+| `keys 50000` | 834 M | 455 M | 1.83 | 229 ms | 172 ms | 1.33 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 1.7 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 24,224 / 2,408 | 25,552 / 2,968 | 27,808 / 3,006 |
+| File | 66,057 / 34,144 | 40,080 / 71,008 | 41,672 / 16,384 |
+
+An element of the list is a reference, a small integer or a boxed double, and
+each comparison tells them apart. The C reads a tag beside the number. A
+barrier in the C keeps every round of `equal`.
+
 ## Program and expected output
 
 ```dart program.dart

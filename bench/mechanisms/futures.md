@@ -13,6 +13,32 @@ A suspended function in the C is a structure from `malloc` that ends with the
 function. What goes on is put in [a queue](tasks.h), once for the awaited value
 and once for the result.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `value 5000000` | 509 M | 487 M | 1.05 | 150 ms | 65.5 ms | 2.29 |
+| `pending 5000000` | 578 M | 974 M | 0.59 | 167 ms | 94.2 ms | 1.77 |
+| `error 2000000` | 681 M | 316 M | 2.16 | 189 ms | 37.7 ms | 5.01 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 40,508 / 1,528 | 38,976 / 2,248 | 39,808 / 2,530 |
+| File | 82,537 / 34,128 | 59,296 / 71,128 | 59,544 / 16,504 |
+
+An error travels through a throw, a handler and a completion for each function.
+The C passes a tag along the same queue.
+
 ## Program and expected output
 
 ```dart program.dart

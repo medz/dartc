@@ -18,6 +18,32 @@ The C calls `malloc` and `free` for each object, since they die one by one, and
 `free` has to trace what lives, and has to have room for the objects that died
 since. The room grows with the root of what lives.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `append 10000000` | 537 M | 366 M | 1.47 | 139 ms | 156 ms | 0.89 |
+| `queue 30000000` | 872 M | 1462 M | 0.60 | 328 ms | 202 ms | 1.63 |
+| `replace 20000000` | 289 M | 1068 M | 0.27 | 104 ms | 145 ms | 0.71 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 409.1 / 244.4 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 18,704 / 872 | 20,032 / 1,084 | 21,152 / 1,002 |
+| File | 49,641 / 34,000 | 32,656 / 70,984 | 33,544 / 16,416 |
+
+Of the time of `append` more than half is the collector, which copies and frees
+what survives. The C gives each block back at a known point.
+
 ## Program and expected output
 
 ```dart program.dart

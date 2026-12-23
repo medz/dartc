@@ -13,6 +13,37 @@ bytes of the one list are 7.
 The C checks both ranges and calls `memmove`. Its lists also have an offset and
 can be read-only, as any `Uint8List` can be a view.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `1 64000000` | 524 M | 453 M | 1.16 | 141 ms | 141 ms | 1.00 |
+| `7 64000000` | 1082 M | 1016 M | 1.06 | 122 ms | 123 ms | 0.99 |
+| `8 64000000` | 581 M | 517 M | 1.12 | 108 ms | 106 ms | 1.02 |
+| `16 64000000` | 774 M | 710 M | 1.09 | 140 ms | 105 ms | 1.33 |
+| `32 64000000` | 903 M | 838 M | 1.08 | 144 ms | 107 ms | 1.35 |
+| `64 64000000` | 583 M | 539 M | 1.08 | 216 ms | 112 ms | 1.94 |
+| `1048576 6400` | 327 M | 326 M | 1.00 | 159 ms | 166 ms | 0.95 |
+| `overlap 64000000` | 781 M | 791 M | 0.99 | 324 ms | 301 ms | 1.08 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 3.7 / 3.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 22,524 / 984 | 23,856 / 1,356 | 24,736 / 1,219 |
+| File | 66,057 / 33,936 | 37,264 / 70,984 | 37,496 / 16,392 |
+
+The C calls `memmove`. The closed Linux program has a copy of its own, with one
+path for all sizes above 16 bytes. On Linux glibc is faster from 16 to 64 bytes.
+
 ## Program and expected output
 
 ```dart program.dart

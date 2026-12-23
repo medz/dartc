@@ -13,6 +13,31 @@ Python and multiplies the sum by the number of cycles.
 A text in the C is its length and its bytes from `malloc`, given back at once.
 It writes the digits of a number from the end into a buffer on the stack.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `numbers 20480000` | 1425 M | 1807 M | 0.79 | 380 ms | 264 ms | 1.44 |
+| `objects 10240000` | 1033 M | 2442 M | 0.42 | 273 ms | 354 ms | 0.77 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 17,860 / 1,568 | 19,184 / 1,836 | 20,512 / 2,081 |
+| File | 49,641 / 34,272 | 31,376 / 71,224 | 32,248 / 16,560 |
+
+The hot loop of the C makes the digits by a multiplication, a shift, a
+subtraction and a store each, and dartc takes the same steps.
+
 ## Program and expected output
 
 ```dart program.dart

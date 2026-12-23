@@ -12,6 +12,32 @@ four rounds one has each of the lists and two have none. A test gives
 A list in the C names the type of its elements, which an access to a list of
 numbers reads for each element.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `test 20000000` | 282 M | 219 M | 1.29 | 75.8 ms | 100 ms | 0.75 |
+| `cast 20000000` | 9188 M | 1736 M | 5.29 | 2494 ms | 322 ms | 7.74 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 1.6 / 1.5 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 21,440 / 1,460 | 22,768 / 1,260 | 24,352 / 1,160 |
+| File | 66,057 / 33,984 | 36,752 / 70,904 | 37,768 / 16,288 |
+
+The loop of `test` adds eight numbers at a time in the C, as assembly would. The
+list of `cast` can hold integers or doubles, and dartc asks for each element.
+The C asks once before the loop.
+
 ## Program and expected output
 
 ```dart program.dart

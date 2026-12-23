@@ -13,6 +13,32 @@ each that started.
 The C has an iterable and its position in structures from `malloc` and gives
 them back when they are replaced.
 
+## Native measurements
+
+At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `never 50000000` | 632 M | 2398 M | 0.26 | 79.5 ms | 327 ms | 0.24 |
+| `first 20000000` | 423 M | 1027 M | 0.41 | 103 ms | 145 ms | 0.71 |
+| `part 20000000` | 694 M | 1268 M | 0.55 | 216 ms | 222 ms | 0.98 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 21,696 / 768 | 23,024 / 896 | 24,080 / 775 |
+| File | 66,057 / 34,000 | 37,008 / 70,888 | 37,536 / 16,312 |
+
+An iterator that nobody advances is only an allocation, and the C has the same
+state with an indirect call.
+
 ## Program and expected output
 
 ```dart program.dart
