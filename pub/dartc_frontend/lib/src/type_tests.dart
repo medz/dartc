@@ -81,25 +81,40 @@ extension on _Builder {
     if (_coreType(kind) case final core? when !_canHave(core, type)) {
       return _literal(0);
     }
-    return kind is _Instances && !kind.nullable
-        ? _isObjectOf(value, kind, type)
+    return kind is _Instances && !kind.nullable || kind == _Value.managed
+        ? _isCoveredBy(value, type)
         : _isSubtypeWord(_runtimeType(value, isShown: false).word, type);
   }
 
-  /// Whether the object [value] has [type]. Its class mostly is one that the
-  /// type covers, and only another one needs its own type.
-  ValueId _isObjectOf(_Typed value, _Instances kind, DartType type) {
+  /// Whether [value], an object or a general word, has [type]. A general word
+  /// takes more to test, so all such tests share a function.
+  ValueId _isCoveredBy(_Typed value, DartType type) {
     sources._testsTypes = true;
     final wanted = _typeOfWord(_typeWord(type));
+    if (value.kind != _Value.managed) return _isOfType(value, wanted).word;
+    return _defer(
+      (library: 'dartc:types', name: 'any is of a type'),
+      [value, wanted],
+      _Value.boolean,
+      (f, words) => f._isOfType(words.first, words.last),
+    ).word;
+  }
+
+  /// Whether [value] has the type [wanted]. Its tag mostly is one that the
+  /// type covers, and only another one needs its own type.
+  _Typed _isOfType(_Typed value, _Typed wanted) {
     final [first, count] = [
       for (final slot in sources._coverage)
         _define(ReadField(wanted.word, slot)),
     ];
-    final at = _define(IntSubtract(_define(ClassTag(value.word)), first));
+    final tag = value.kind == _Value.managed
+        ? ValueTag(value.word, _tags)
+        : ClassTag(value.word);
+    final at = _define(IntSubtract(_define(tag), first));
     return _choose(_define(IntBelow(at, count)), () => _flag(true), () {
       _current.cold = true;
       return _defer(
-        (library: 'dartc:types', name: '${kind.key} is of a type'),
+        (library: 'dartc:types', name: '${value.kind.key} has another type'),
         [value, wanted],
         _Value.boolean,
         (f, words) => f._boolean(
@@ -109,7 +124,7 @@ extension on _Builder {
           ]),
         ),
       );
-    }).word;
+    });
   }
 
   /// [type] with Object? for each argument that every instance of its class

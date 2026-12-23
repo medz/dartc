@@ -124,6 +124,8 @@ final class _Closures(final LibraryMir sources) {
   final _captures = <_Routine, List<_Capture>>{};
   final _boxes = <String, int>{};
 
+  Iterable<_Target> get targets => _targets.values;
+
   /// The variables that live in a [_Box].
   final boxed = <Element>{};
 

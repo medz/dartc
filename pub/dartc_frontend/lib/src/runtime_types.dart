@@ -18,11 +18,18 @@ extension on _Builder {
   /// to themselves.
   _Typed _runtimeType(_Typed value, {bool isShown = true}) {
     final kind = value.kind, how = isShown ? 'runtimeType' : 'type';
-    if (_coreType(kind) case final core?) return _typeValue(core);
-    if (kind == _Value.nullValue) {
-      return _typeValue(library.typeProvider.nullType);
-    }
+    if (_onlyType(kind) case final type?) return _typeValue(type);
     return switch (kind) {
+      _Record(nullable: true) ||
+      _Value.optionalString ||
+      _Value.optionalBoolean => _choose(
+        _isNull(value)!,
+        () => _typeValue(library.typeProvider.nullType),
+        () => _runtimeType(
+          _present(value, library.typeProvider.objectType),
+          isShown: isShown,
+        ),
+      ),
       _Functions(nullable: false, isOpen: true) => _defer(
         (library: 'dartc:functions', name: '${kind.key}.$how'),
         [value],
@@ -51,11 +58,7 @@ extension on _Builder {
             c: isShown ? _shownOf(c) : sources._typeOf(c),
         },
       ),
-      final _Record record when !record.nullable => _recordType(
-        value,
-        record,
-        isShown: isShown,
-      ),
+      final _Record record => _recordType(value, record, isShown: isShown),
       _ => _defer(
         (library: 'dartc:members', name: 'any.$how'),
         [_toGeneral(value)],
@@ -139,6 +142,17 @@ extension on _Builder {
       for (final p in t.parameters.take(t.arguments.length)) p.own,
     ], sources._argumentsOf(t)),
   );
+
+  /// The type of every value of [kind], if that alone says it.
+  DartType? _onlyType(_Kind kind) {
+    if (kind is! _Record || kind.nullable) return _coreType(kind);
+    final types = [for (final f in kind.fields) ?_onlyType(f)];
+    if (types.length < kind.fields.length) return null;
+    return recordType(types.sublist(0, kind.positional), {
+      for (final (i, name) in kind.names.indexed)
+        name: types[kind.positional + i],
+    });
+  }
 
   /// A record has the types of its fields.
   _Typed _recordType(_Typed value, _Record kind, {required bool isShown}) {

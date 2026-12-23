@@ -92,16 +92,27 @@ extension on LibraryMir {
     );
   }
 
-  /// Tells each closed type the longest range of classes whose instances all
-  /// have it.
+  /// Tells each closed type the longest range of tags whose values all have
+  /// it.
   void _coverTypes() {
     if (!_testsTypes) return;
-    final created = _objects.created;
+    final values = [
+      for (final c in _objects.created) ([c.tag], _boundOf(c)),
+      ([for (final r in _records.values) r.tag], _provider.recordType),
+      ([for (final t in _closures.targets) t.tag], _provider.functionType),
+      if (_general case final tags?) ...[
+        ([tags.none], _provider.nullType),
+        ([tags.integer], _provider.intType),
+        ([tags.boolean], _provider.boolType),
+        ([tags.floating], _provider.doubleType),
+        ([tags.narrow, tags.wide], _provider.stringType),
+      ],
+    ];
     for (final (:word, hash: _, :type) in _runtimeTypes.values) {
       if (_isOpen(type)) continue;
       final others = <int>{}, within = <int>{};
-      for (final c in created) {
-        (_system.isSubtypeOf(_boundOf(c), type) ? within : others).add(c.tag);
+      for (final (tags, own) in values) {
+        (_system.isSubtypeOf(own, type) ? within : others).addAll(tags);
       }
       if (within.isEmpty) continue;
       final (first, last) = _ranges(
