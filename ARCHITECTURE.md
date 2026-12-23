@@ -570,10 +570,12 @@ the compiler, so a [constant set or map](pub/dartc_frontend/lib/src/constants.da
 and what holds one, is made when it is first evaluated and kept.
 [Measurements and controls](bench/list_operations.md)
 
-A `for`-`in` loop over what may be one of these lists or a list of another
-class asks once which it is. A list is then read by an index, and each step
-[looks at the length](std/lib/core/list.dart#L107-L113). Where only one kind of
-class can arrive or the type is just `Iterable`, the loop asks an iterator.
+A `for`-`in` loop over one of these lists reads it by an index, and each step
+[looks at the length](std/lib/core/list.dart#L107-L113). The loop knows from the
+type of the list how it holds its elements, which an iterator for all types does
+not. Where a list of another class may come too, the loop asks once which it is.
+Where the type is just `Iterable`, or no such list can arrive, the loop asks an
+iterator.
 
 ### Library choices
 

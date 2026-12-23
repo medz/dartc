@@ -322,6 +322,13 @@ void _makeRoom<E>(_GrowableList<E> list, Iterable<Object?> elements) =>
     ? (known<Iterator<E>>(elements), elements._length)
     : (elements.iterator, -1);
 
+/// The index after [index] in a loop over [list], which had [length] elements at
+/// its start, or zero at the end.
+int _indexAfter<E>(_List<E> list, int length, int index) {
+  if (list._length != length) throwChanged(list);
+  return index < length ? index + 1 : 0;
+}
+
 /// The next element of a loop after the first [index] ones, and how many there
 /// are with it, or zero at the end. An iterator does not count them.
 (int, E?) _nextOf<E>(Iterator<E> walked, int length, int index) {

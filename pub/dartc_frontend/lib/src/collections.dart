@@ -376,6 +376,10 @@ extension on _Builder {
         own.asInstanceOf(provider.iterableElement)?.typeArguments.single,
       _ => null,
     };
+    if (source.kind case final _Instances kind
+        when kind.types.isEmpty && _ownLists(kind).length == kind.length) {
+      return _readList(node, source, element ?? provider.dynamicType, body);
+    }
     if (_mayBeList(own, source.kind)) {
       return _walk(node, source, element ?? provider.dynamicType, body);
     }
@@ -429,6 +433,48 @@ extension on _Builder {
       for (final c in kind.classes)
         if (c.type.asInstanceOf(list) != null) c,
     ];
+  }
+
+  /// Runs [body] for each [element] of [source], which is one of the lists of
+  /// the libraries, by an index. What this type of a list tells about how it
+  /// holds the elements gets lost in an iterator.
+  bool _readList(
+    AstNode node,
+    _Typed source,
+    DartType element,
+    bool Function(_Typed value, DartType type) body,
+  ) {
+    final length = _send(
+      source,
+      _message(.getter, 'length'),
+      const [],
+      library.typeProvider.intType,
+    );
+    final read = (
+      access: _Access.method,
+      name: '_at',
+      library: objects.ownClass('_List').library,
+      types: const <DartType>[],
+      isOwn: false,
+    );
+    final index = freshVariable('index');
+    _locals[index] = _integer(_literal(0));
+    late _Typed at;
+    final returns = _loop(
+      node,
+      () {
+        final place = [(name: null, value: at)];
+        return body(_send(source, read, place, element), element);
+      },
+      () {
+        at = _locals[index]!;
+        final next = _callOwn('_indexAfter', [element], [source, length, at]);
+        return _decision((_locals[index] = next).word);
+      },
+      hidden: [index],
+    );
+    _locals.remove(index);
+    return returns;
   }
 
   /// Runs [body] for each [element] of [source], which has no iterator if it is
