@@ -10,7 +10,8 @@ offset + s - 1 for up to 64, which sums to 2,016 + 64(s - 1) over all
 offsets. A mebibyte gives the offset less one, or 255, which sums to 2,208. All
 bytes of the one list are 7.
 
-The C checks both ranges and calls `memmove`.
+The C checks both ranges and calls `memmove`. Its lists also have an offset and
+can be read-only, as any `Uint8List` can be a view.
 
 ## Program and expected output
 
@@ -88,10 +89,13 @@ void main(List<String> args) {
 
 ```c caller.c
 #include "caller.h"
-typedef struct Bytes { int64_t length; uint8_t *bytes; } Bytes;
+typedef struct Bytes {
+  int64_t length, writable, offset;
+  uint8_t *bytes;
+} Bytes;
 extern int64_t copy(const Bytes *, const Bytes *, int64_t, int64_t, int64_t);
 static Bytes bytes(Heap *heap, int64_t length) {
-  Bytes list = {length, take(heap, length)};
+  Bytes list = {length, length, 0, take(heap, length)};
   memset(list.bytes, 0, length);
   return list;
 }
@@ -118,12 +122,17 @@ int main(int argc, char **argv) {
 ```c kernel.c
 #include "control.h"
 #include <string.h>
-typedef struct Bytes { int64_t length; uint8_t *bytes; } Bytes;
+typedef struct Bytes {
+  int64_t length, writable, offset;
+  uint8_t *bytes;
+} Bytes;
 static void set_range(const Bytes *to, int64_t start, int64_t end,
                       const Bytes *from, int64_t skip) {
+  if (to->writable < 0) outside();
   if (start < 0 || end < start || end > to->length) outside();
   if (skip < 0 || end - start > from->length - skip) outside();
-  memmove(to->bytes + start, from->bytes + skip, end - start);
+  memmove(to->bytes + to->offset + start, from->bytes + from->offset + skip,
+          end - start);
 }
 int64_t copy(const Bytes *to, const Bytes *from, int64_t size, int64_t shift,
              int64_t n) {
@@ -133,7 +142,7 @@ int64_t copy(const Bytes *to, const Bytes *from, int64_t size, int64_t shift,
     set_range(to, at, at + size, from, start);
     int64_t last = at + size - 1;
     if ((uint64_t)last >= (uint64_t)to->length) outside();
-    total += to->bytes[last];
+    total += to->bytes[to->offset + last];
   }
   return total;
 }
