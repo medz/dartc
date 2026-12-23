@@ -28,5 +28,22 @@ void main() {
       expect(f.blocks.where((b) => b.end is Return), hasLength(returns));
       expect(f.blocks, hasLength(added ? 5 : 3));
     }
+
+    // The callee gives only the first of the results.
+    final pair = MirFunction(
+      (library: 'test', name: 'pair'),
+      [
+        BasicBlock(
+          b(0),
+          [v(0)],
+          [
+            (v(1), StaticCall(other, [v(0)])),
+          ],
+          Jump(Edge(b(1), [v(1)])),
+        ),
+        BasicBlock(b(1), [v(2)], [], Return(v(2), [v(0)])),
+      ],
+    ).lower();
+    expect((pair.blocks.last.end as Return).rest, hasLength(1));
   });
 }
