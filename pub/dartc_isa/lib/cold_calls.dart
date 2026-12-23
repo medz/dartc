@@ -17,13 +17,18 @@ extension ColdCalls on RegisterAllocation {
       for (final value in live)
         if (_shelfOf(value) case final shelf?
             when !registers.keeps(locations[value]!.register, signature))
-          (from: locations[value], bits: null, to: shelf),
+          (
+            from: locations[value],
+            bits: null,
+            to: shelf,
+            wide: wide.contains(value),
+          ),
   ];
 
   /// Loads what [call] lost, once its results are in place.
   List<Move> unshelve(ValueId call) => [
-    for (final (:from, bits: _, :to) in shelve(call))
-      (from: to, bits: null, to: from!),
+    for (final (:from, bits: _, :to, :wide) in shelve(call))
+      (from: to, bits: null, to: from!, wide: wide),
   ];
 
   /// The call that alone needs a frame, if it rarely runs. The frame is then

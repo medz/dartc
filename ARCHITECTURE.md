@@ -783,17 +783,24 @@ calls.
 [Lowering](pub/dartc_lowering/lib/src/widen.dart) makes widths, addresses and tests
 explicit, so the vectorizer works on LIR and serves every target. It takes an
 innermost loop whose trips all go one way, count one up and only read, compute
-and write elements of one width. Before it goes a loop that takes sixteen
-bytes a trip. The loop that was there does what is left, always at least one
-trip. So a failure comes from the original loop, after all that the trips
+and write elements of one width, or add words to sums. Before it goes a loop
+that takes sixteen bytes a trip. The loop that was there does what is left,
+always at least one trip. So a failure comes from the original loop, after all that the trips
 before it wrote.
 
 The way in proves the rest once. The counter with a whole step ahead is below
 every limit that a trip tests, and every condition that no trip changes holds.
 Of two accesses in a trip, of which one writes, the later does not lie one to
 fifteen bytes above the earlier. Otherwise the original loop runs alone, as when
-each trip writes what the next one reads. A sum over the elements or a choice
-between them keeps its loop.
+each trip writes what the next one reads. A choice between elements keeps its
+loop.
+
+Each sum of words, or the bits that all of them or any or an odd number have,
+waits for the trip before. The operation gives the same in any order, so a single
+sum is taken in four parts at once and each of two in two parts. The parts come
+together before the original loop, which adds the rest. A sum of doubles depends
+on the order and one of narrower elements needs wider lanes, so these keep their
+loop.
 [Overlapping views and failures](test/objects/lanes.dart)
 
 To make such loops, [a loop that writes elements](pub/dartc_optimize/lib/src/rotation.dart)

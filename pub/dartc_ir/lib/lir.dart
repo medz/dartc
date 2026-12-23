@@ -20,6 +20,7 @@ sealed class WordOp() implements Operation {
     RetainReference(:final value) ||
     CopyI64(:final value) ||
     RepeatLane(:final value) ||
+    LaneWord(:final value) ||
     SignedI64ToF64(:final value) ||
     ConvertFloat(:final value) ||
     SqrtF64(:final value) ||
@@ -263,15 +264,20 @@ final class LoadWord(
 /// is discarded orders subsequent memory operations after the acquire.
 final class LoadAcquire32(final ValueId address) extends WordOp;
 
-/// Sixteen bytes in as many lanes of one width as they hold. Only another
-/// operation on lanes in the same loop or before it reads them: they cross no
-/// edge as an argument and no call.
+/// Sixteen bytes in as many lanes of one width as they hold. Only operations
+/// on lanes read them, and parameters that every edge gives lanes. No call
+/// comes between.
 sealed class LaneOp() implements WordOp;
 
-final class LoadLanes(final ValueId address) extends WordOp implements LaneOp;
+final class LoadLanes(final ValueId address, [final int offset = 0])
+    extends WordOp
+    implements LaneOp;
 
-final class StoreLanes(final ValueId address, final ValueId value)
-    extends WordOp;
+final class StoreLanes(
+  final ValueId address,
+  final ValueId value, [
+  final int offset = 0,
+]) extends WordOp;
 
 /// The low part of [value] in every lane. A [floating] one is a double.
 final class RepeatLane(
@@ -299,6 +305,29 @@ final class BinaryLanes(
   final ValueId left,
   final ValueId right,
 ) extends ComputeOp implements LaneOp;
+
+/// The word at [index] of two, lowest first.
+final class LaneWord(final ValueId value, final int index) extends ComputeOp;
+
+/// The values of [function] that have lanes.
+Set<ValueId> lanesOf(LirFunction function) {
+  final lanes = {
+    for (final block in function.blocks)
+      for (final (id, op) in block.definitions)
+        if (op is LaneOp) id,
+  };
+  if (lanes.isEmpty) return lanes;
+  final parameters = {for (final b in function.blocks) b.id: b.parameters};
+  for (var known = 0; known != lanes.length;) {
+    known = lanes.length;
+    for (final edge in function.blocks.expand((b) => b.end.edges)) {
+      for (final (i, argument) in edge.arguments.indexed) {
+        if (lanes.contains(argument)) lanes.add(parameters[edge.block]![i]);
+      }
+    }
+  }
+  return lanes;
+}
 
 /// Loads a word that holds a heap reference or null.
 final class LoadReference(final ValueId address, [final int offset = 0])

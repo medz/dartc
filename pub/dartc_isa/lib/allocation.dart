@@ -62,11 +62,7 @@ base class RegisterAllocation(
   };
 
   /// The values of sixteen bytes, whose place without a register is two slots.
-  late final wide = {
-    for (final block in function.blocks)
-      for (final (id, op) in block.definitions)
-        if (op is LaneOp) id,
-  };
+  late final wide = lanesOf(function);
 
   /// What a throw through this frame restores: the saved registers, which
   /// lie [distance] bytes below the frame record, and [frame], the distance

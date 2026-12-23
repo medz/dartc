@@ -233,6 +233,7 @@ final class RegisterFile({
     CopyI64(:final value) => [value],
     _ when !overwrites => const [],
     BinaryF64(:final left) ||
+    BinaryLanes(:final left) ||
     SubI64(:final left) ||
     ShiftLeftI64(:final left) ||
     ShiftRightByI64(:final left) => [left],
@@ -246,7 +247,7 @@ final class RegisterFile({
 
   ValueId? _partner(WordOp op) => switch (op) {
     CopyI64(:final value) => value,
-    BinaryF64(:final left) when overwrites => left,
+    BinaryF64(:final left) || BinaryLanes(:final left) when overwrites => left,
     _ => null,
   };
 

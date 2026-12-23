@@ -125,8 +125,8 @@ extension WordUpdates on RegisterAllocation {
         8,
         offset,
       ),
-      LoadLanes(:final address) ||
-      StoreLanes(:final address) => (address, 16, 0),
+      LoadLanes(:final address, :final offset) ||
+      StoreLanes(:final address, :final offset) => (address, 16, offset),
       StoreWord(:final address, :final width, :final offset) => (
         address,
         width.bytes,

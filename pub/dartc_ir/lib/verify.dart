@@ -154,17 +154,14 @@ void verifyLir(LirFunction body, Map<Declaration, int> signatures) {
 
 /// Only an operation on lanes reads what another makes.
 void _checkVectors(LirFunction body, _Verifier<WordOp> verifier) {
-  final vectors = {
-    for (final block in body.blocks)
-      for (final (id, op) in block.definitions)
-        if (op is LaneOp) id,
-  };
+  final vectors = lanesOf(body);
   if (vectors.isEmpty) return;
+  final parameters = {for (final b in body.blocks) b.id: b.parameters};
   for (final block in body.blocks) {
     for (final (id, op) in block.definitions) {
       final read = switch (op) {
         BinaryLanes(:final left, :final right) => [left, right],
-        StoreLanes(:final value) => [value],
+        StoreLanes(:final value) || LaneWord(:final value) => [value],
         _ => const <ValueId>[],
       };
       for (final input in op.inputs) {
@@ -173,8 +170,13 @@ void _checkVectors(LirFunction body, _Verifier<WordOp> verifier) {
         }
       }
     }
-    for (final input in block.end.inputs.where(vectors.contains)) {
-      verifier.fail('lanes cannot cross a transfer', block.id, input);
+    for (final edge in block.end.edges) {
+      for (final (i, argument) in edge.arguments.indexed) {
+        if (vectors.contains(parameters[edge.block]![i]) !=
+            vectors.contains(argument)) {
+          verifier.fail('lanes and words differ', block.id, argument);
+        }
+      }
     }
   }
 }

@@ -1,8 +1,11 @@
 import 'package:dartc_ir/lir.dart';
 import 'package:dartc_ir/ssa.dart';
 
+part 'counted_loop.dart';
+
 /// Runs the trips of loops over elements several at a time where nothing can
-/// tell. A loop with sixteen byte steps goes before the one there is, which
+/// tell. A loop with steps of sixteen bytes, or of several times that where
+/// each step of a sum waits for the last, goes before the one there is, which
 /// still does what is left. It runs only while every test of the trips it
 /// takes together holds and one more trip follows, so each failure comes from
 /// the loop that was there, with all that the trips before it wrote.
@@ -30,167 +33,12 @@ final class _Names(var int _value, var int _block) {
   BlockId block() => BlockId(_block++);
 }
 
-/// A sum of values from outside a loop, a multiple of its counter and a
-/// number.
-final class _Linear(
-  final Map<ValueId, int> terms,
-  final int steps,
-  final int number,
-) {
-  _Linear plus(_Linear other, [int factor = 1]) => _Linear(
-    {
-      for (final v in {...terms.keys, ...other.terms.keys})
-        if ((terms[v] ?? 0) + factor * (other.terms[v] ?? 0) case final n
-            when n != 0)
-          v: n,
-    },
-    steps + factor * other.steps,
-    number + factor * other.number,
-  );
-
-  bool get isNumber => terms.isEmpty && steps == 0;
-  bool get isZero => isNumber && number == 0;
-}
-
 /// Where a trip reads or writes one element.
 typedef _Access = ({_Linear place, bool writes});
 
-/// A loop whose trips all take the same way through its [body] and count one
-/// up, and what every trip tests.
-final class _Loop._(
-  final BasicBlock<WordOp> before,
-  final Edge entry,
-  final BasicBlock<WordOp> header,
-  final List<BasicBlock<WordOp>> body,
-  final ValueTable<WordOp> _ops,
-) {
-  /// What the loop defines.
-  final _homes = <ValueId>{};
-  final _linear = <ValueId, _Linear?>{};
-  late final ValueId counter;
-
-  /// What the counter has to be below, and other conditions with whether
-  /// they have to hold.
-  final limits = <ValueId>{};
-  final conditions = <(ValueId, bool)>[];
-
-  static _Loop? at(LirFunction f, BlockId id, Set<BlockId> inside) {
-    final blocks = f.blockTable;
-    final entries = f.incoming[id]!.where((b) => !inside.contains(b.id));
-    final before = entries.singleOrNull;
-    if (before == null || before.end is! Jump) return null;
-    final way = <BasicBlock<WordOp>>[];
-    Edge? next = Edge(id);
-    do {
-      final b = blocks[next!.block]!;
-      if (way.contains(b) || way.isNotEmpty && b.parameters.isNotEmpty) {
-        return null;
-      }
-      way.add(b);
-      next = b.end.edges.where((e) => inside.contains(e.block)).singleOrNull;
-      if (next == null) return null;
-    } while (next.block != id);
-    if (way.length != inside.length) return null;
-    final entry = before.end.edges.single;
-    final loop = _Loop._(before, entry, blocks[id]!, way, f.operations);
-    return loop._counts(next.arguments) && loop._tests() ? loop : null;
-  }
-
-  bool _counts(List<ValueId> back) {
-    for (final b in body) {
-      _homes
-        ..addAll(b.parameters)
-        ..addAll(b.definitions.map((d) => d.$1));
-    }
-    if (header.parameters.length != 1) return false;
-    counter = header.parameters.single;
-    final step = linear(back.single);
-    return step != null &&
-        step.terms.isEmpty &&
-        step.steps == 1 &&
-        step.number == 1;
-  }
-
-  bool _tests() {
-    for (final b in body) {
-      final end = b.end;
-      if (end is Jump) continue;
-      if (end is! Branch) return false;
-      final holds = !_leaves(end.yes);
-      final condition = _ops[end.condition];
-      if (_isFixed(end.condition)) {
-        conditions.add((end.condition, holds));
-        continue;
-      }
-      if (condition is! CompareI64) return false;
-      final CompareI64(:left, :right) = condition;
-      if (_isFixed(left) && _isFixed(right)) {
-        conditions.add((end.condition, holds));
-        continue;
-      }
-      final index = linear(left);
-      if (condition is EqualI64 ||
-          !holds ||
-          !_isFixed(right) ||
-          index == null ||
-          index.terms.isNotEmpty ||
-          index.steps != 1 ||
-          index.number < 0 ||
-          index.number > 1) {
-        return false;
-      }
-      limits.add(right);
-    }
-    return limits.isNotEmpty;
-  }
-
-  bool _leaves(Edge edge) => !body.any((b) => b.id == edge.block);
-
-  /// Whether [v] is a number or from outside the loop.
-  bool _isFixed(ValueId v) => !_homes.contains(v) || _ops[v] is ConstI64;
-
-  WordOp? operator [](ValueId v) => _ops[v];
-
-  bool isInside(ValueId v) => _homes.contains(v);
-
-  /// How [v] follows from the counter, or null if it does not by sums alone.
-  _Linear? linear(ValueId v) => _linear.putIfAbsent(v, () {
-    if (v == counter) return _Linear(const {}, 1, 0);
-    if (!_isFixed(v) || _ops[v] is ConstI64) return _inLoop(v);
-    return _Linear({v: 1}, 0, 0);
-  });
-
-  _Linear? _inLoop(ValueId v) {
-    switch (_ops[v]) {
-      case ConstI64(:final bits):
-        return _Linear(const {}, 0, bits);
-      case AddI64(:final left, :final right):
-        return _sum(left, right, 1);
-      case SubI64(:final left, :final right):
-        return _sum(left, right, -1);
-      case MulI64(:final left, :final right) when _number(right) != null:
-        return _sum(null, left, _number(right)!);
-      case ShiftLeftI64(:final left, :final right) when _number(right) != null:
-        return _sum(null, left, 1 << (_number(right)! & 63));
-      case SubProductI64(:final from, :final left, :final right)
-          when _number(right) != null:
-        return _sum(from, left, -_number(right)!);
-      default:
-        return null;
-    }
-  }
-
-  int? _number(ValueId v) => switch (_ops[v]) {
-    ConstI64(:final bits) => bits,
-    _ => null,
-  };
-
-  _Linear? _sum(ValueId? base, ValueId other, int factor) {
-    final from = base == null ? _Linear(const {}, 0, 0) : linear(base);
-    final by = linear(other);
-    return from == null || by == null ? null : from.plus(by, factor);
-  }
-}
+/// One part of a sum: what it starts from, the parameter that carries it and
+/// what a trip makes of that.
+typedef _Part = ({ValueId first, ValueId part, ValueId next});
 
 /// The loop that takes several trips of [_loop] together.
 final class _Widening(final _Loop _loop, final _Names _names) {
@@ -200,6 +48,7 @@ final class _Widening(final _Loop _loop, final _Names _names) {
 
   /// Where each access begins before the loop.
   final _bases = <(_Linear, ValueId)>[];
+  final _moved = <ValueId, ValueId>{};
   final _repeated = <(ValueId, bool), ValueId>{};
   final _lanes = <ValueId, ValueId>{};
 
@@ -208,6 +57,18 @@ final class _Widening(final _Loop _loop, final _Names _names) {
   final _accesses = <_Access>[];
   late final AccessWidth _width;
 
+  /// How many times sixteen bytes a trip takes, and which of these come next.
+  /// A processor can start four additions before the first one is done, which
+  /// a single sum has to wait for.
+  late final _vectors = switch (_loop.sums.length) {
+    1 => 4,
+    2 => 2,
+    _ => 1,
+  };
+  var _vector = 0;
+
+  final _sums = <_Sum, List<_Part>>{};
+
   /// The bytes that each access has moved on by.
   late final _counter = _names.value();
 
@@ -215,10 +76,18 @@ final class _Widening(final _Loop _loop, final _Names _names) {
   /// has to follow the other.
   List<BasicBlock<WordOp>>? build() {
     final definitions = _loop.body.expand((b) => b.definitions);
-    final store = definitions.map((d) => d.$2).whereType<StoreWord>();
-    if (store.isEmpty) return null;
-    _width = store.first.width;
-    if (!definitions.every((d) => _step(d.$1, d.$2))) return null;
+    final ops = definitions.map((d) => d.$2);
+    final width =
+        ops.whereType<StoreWord>().firstOrNull?.width ??
+        ops.whereType<LoadWord>().firstOrNull?.width;
+    // A sum is a word, and only words carry all of it.
+    if (width == null || _loop.sums.isNotEmpty && width != .word) return null;
+    if (_loop.sums.isEmpty && !ops.any((op) => op is StoreWord)) return null;
+    _width = width;
+    for (; _vector < _vectors; _vector++) {
+      _lanes.clear();
+      if (!definitions.every((d) => _step(d.$1, d.$2))) return null;
+    }
     final distances = <_Linear>[];
     for (final (i, first) in _accesses.indexed) {
       for (final second in _accesses.skip(i + 1)) {
@@ -235,10 +104,13 @@ final class _Widening(final _Loop _loop, final _Names _names) {
   }
 
   /// Whether a trip can reach what the first of two accesses that far apart
-  /// does in a later one of the same sixteen bytes.
-  static bool _overlaps(int distance) => distance > 0 && distance < 16;
+  /// does in a later one of those taken together.
+  bool _overlaps(int distance) => distance > 0 && distance < 16 * _vectors;
 
   bool _step(ValueId id, WordOp op) {
+    if (_loop.sums.where((s) => s.next == id).firstOrNull case final sum?) {
+      return _accumulate(sum);
+    }
     switch (op) {
       case RetainReference(:final value):
         _add(_trip, RetainReference(value));
@@ -249,7 +121,7 @@ final class _Widening(final _Loop _loop, final _Names _names) {
         final lanes = _inLanes(value);
         final at = _access(address, offset, width, writes: true);
         if (lanes == null || at == null) return false;
-        _add(_trip, StoreLanes(at, lanes));
+        _add(_trip, StoreLanes(at, lanes, 16 * _vector));
         return true;
       case ShiftLeftI64(:final left, :final right)
           when _lanes.containsKey(left) && _loop[right] is ConstI64:
@@ -276,8 +148,47 @@ final class _Widening(final _Loop _loop, final _Names _names) {
   bool _load(ValueId id, ValueId address, int offset, AccessWidth width) {
     final at = _access(address, offset, width, writes: false);
     if (at == null) return false;
-    _lanes[id] = _add(_trip, LoadLanes(at));
+    _lanes[id] = _add(_trip, LoadLanes(at, 16 * _vector));
     return true;
+  }
+
+  bool _accumulate(_Sum sum) {
+    final lanes = _inLanes(sum.added);
+    if (lanes == null) return false;
+    final none = _add(_ahead, ConstI64(sum.op is AndI64 ? -1 : 0));
+    final part = _names.value();
+    (_sums[sum] ??= []).add((
+      first: _add(_ahead, RepeatLane(none, _width)),
+      part: part,
+      next: _add(_trip, BinaryLanes(_operationOf(sum), _width, part, lanes)),
+    ));
+    return true;
+  }
+
+  static LaneArithmetic _operationOf(_Sum sum) => switch (sum.op) {
+    AndI64() => .and,
+    OrI64() => .or,
+    XorI64() => .xor,
+    _ => .add,
+  };
+
+  /// All that the wide loop added to the sum that was [start].
+  ValueId _total(_Sum sum, ValueId start, List<(ValueId, WordOp)> out) {
+    final operation = _operationOf(sum);
+    final lanes = _sums[sum]!
+        .map((s) => s.next)
+        .reduce((a, b) => _add(out, BinaryLanes(operation, _width, a, b)));
+    return [
+      for (final i in [0, 1]) _add(out, LaneWord(lanes, i)),
+    ].fold(
+      start,
+      (total, word) => _add(out, switch (operation) {
+        .and => AndI64(total, word),
+        .or => OrI64(total, word),
+        .xor => XorI64(total, word),
+        _ => AddI64(total, word),
+      }),
+    );
   }
 
   /// The address of an access that moves on by its own width each trip. All
@@ -293,10 +204,12 @@ final class _Widening(final _Loop _loop, final _Names _names) {
       return null;
     }
     final place = sum.plus(_Linear(const {}, 0, offset));
-    _accesses.add((place: place, writes: writes));
+    if (_vector == 0) _accesses.add((place: place, writes: writes));
     var base = _bases.where((b) => b.$1.plus(place, -1).isZero).firstOrNull?.$2;
     if (base == null) _bases.add((place, base = _sum(place, _ahead)));
-    return _add(_trip, AddI64(base, _counter));
+    // A single access takes both parts of the address itself.
+    ValueId moved() => _add(_trip, AddI64(base!, _counter));
+    return _vectors == 1 ? moved() : _moved.putIfAbsent(base, moved);
   }
 
   /// The low part of each result needs only the low parts of its operands.
@@ -408,8 +321,12 @@ final class _Widening(final _Loop _loop, final _Names _names) {
       (id, parameters, out) = (next, const [], []);
     }
 
-    final count = 16 ~/ _width.bytes;
-    final start = _loop.entry.arguments.single;
+    final count = 16 * _vectors ~/ _width.bytes;
+    final entering = Map.fromIterables(
+      _loop.header.parameters,
+      _loop.entry.arguments,
+    );
+    final start = entering[_loop.counter]!;
     final ValueId through;
     if (_loop[start] case ConstI64(:final bits)
         when bits >= 0 && bits < 1 << 62) {
@@ -430,9 +347,9 @@ final class _Widening(final _Loop _loop, final _Names _names) {
     }
     for (final distance in distances) {
       final near = _sum(distance.plus(_Linear(const {}, 0, -1)), out);
-      require(_add(out, UnsignedLessI64(near, _add(out, ConstI64(15)))), false);
+      final reach = _add(out, ConstI64(16 * _vectors - 1));
+      require(_add(out, UnsignedLessI64(near, reach)), false);
     }
-    final trips = _names.block();
     final last = _add(out, AddI64(limit, _add(out, ConstI64(-count))));
     out.addAll(_ahead);
     // Each trip below the limit has memory of its own, so this cannot wrap.
@@ -445,24 +362,45 @@ final class _Widening(final _Loop _loop, final _Names _names) {
       ConstI64(:final bits) => _add(out, ConstI64(bits << shift)),
       _ => inBytes(start),
     };
-    done.add(BasicBlock(id, parameters, out, Jump(Edge(trips, [first]))));
-    final next = _add(_trip, AddI64(_counter, _add(_trip, ConstI64(16))));
+    final trips = _names.block();
+    final entry = Edge(trips, [first, for (final p in _parts) p.first]);
+    done
+      ..add(BasicBlock(id, parameters, out, Jump(entry)))
+      ..addAll(_trips(trips, end, shift, entering))
+      ..add(BasicBlock(past.block, const [], const [], Jump(_loop.entry)));
+    return done;
+  }
+
+  List<_Part> get _parts => [for (final parts in _sums.values) ...parts];
+
+  /// The wide loop, whose counter stops at [end], and the way from it into the
+  /// one that was there.
+  List<BasicBlock<WordOp>> _trips(
+    BlockId trips,
+    ValueId end,
+    int shift,
+    Map<ValueId, ValueId> entering,
+  ) {
+    final step = _add(_trip, ConstI64(16 * _vectors));
+    final next = _add(_trip, AddI64(_counter, step));
     final more = _add(_trip, SignedLessI64(next, end)), rest = _names.block();
-    done.add(
+    final out = <(ValueId, WordOp)>[];
+    final reached = {
+      _loop.counter: shift == 0 ? next : _add(out, ShiftRightI64(next, shift)),
+      for (final sum in _loop.sums)
+        sum.parameter: _total(sum, entering[sum.parameter]!, out),
+    };
+    final again = Edge(trips, [next, for (final p in _parts) p.next]);
+    final on = [for (final p in _loop.header.parameters) reached[p]!];
+    return [
       BasicBlock(
         trips,
-        [_counter],
+        [_counter, for (final p in _parts) p.part],
         _trip,
-        Branch(more, Edge(trips, [next]), Edge(rest)),
+        Branch(more, again, Edge(rest)),
       ),
-    );
-    out = [];
-    final taken = shift == 0 ? next : _add(out, ShiftRightI64(next, shift));
-    done.add(
-      BasicBlock(rest, const [], out, Jump(Edge(_loop.header.id, [taken]))),
-    );
-    done.add(BasicBlock(past.block, const [], const [], Jump(_loop.entry)));
-    return done;
+      BasicBlock(rest, const [], out, Jump(Edge(_loop.header.id, on))),
+    ];
   }
 
   /// [place] apart from what the counter adds.

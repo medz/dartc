@@ -368,6 +368,8 @@ final class FunctionEmitter(
         _storeLanes(operation);
       case LaneOp():
         _makeLanes(id, operation);
+      case LaneWord(:final value, :final index):
+        _takeLane(id, value, index);
       case ConstI64():
         break;
       default:
@@ -503,7 +505,11 @@ final class FunctionEmitter(
 
   /// Performs [moves] as if at once.
   void _moveAll(List<Move> moves) {
-    for (final (:from, :bits, :to) in sequenceMoves(moves)) {
+    for (final (:from, :bits, :to, :wide) in sequenceMoves(moves)) {
+      if (wide) {
+        _moveLanes(from!, to);
+        continue;
+      }
       switch ((from, to.isRegister)) {
         case (null, _):
           _constant(to.register, bits!);

@@ -263,7 +263,8 @@ final class _Emitter(
   // On a transfer the preceding condition has already been consumed.
   // Select operands still use MOV to preserve flags for CMOV.
   void _move(Move move) {
-    final (:from, :bits, :to) = move;
+    final (:from, :bits, :to, :wide) = move;
+    if (wide) return _moveLanes(from!, to);
     if (!to.isRegister) {
       _store(_register(from!), to);
       return;
@@ -377,8 +378,9 @@ final class _Emitter(
       case CallAddress():
         _indirectCall(id, op);
         return;
-      case StoreLanes(:final address) || LoadLanes(:final address):
-        return _lanesAt(id, op, _access(address, 0));
+      case StoreLanes(:final address, :final offset) ||
+          LoadLanes(:final address, :final offset):
+        return _lanesAt(id, op, _access(address, offset));
       case LaneOp():
         return _makeLanes(id, op);
       default:
@@ -413,6 +415,8 @@ final class _Emitter(
           ProductF64() ||
           BinaryF64():
         _onDoubles(d, op);
+      case LaneWord(:final value, :final index):
+        _takeLane(d, value, index);
       case RotateRightI64(:final value, :final bits):
         _into(d, value);
         a.shiftImmediate(.ror, d, bits);

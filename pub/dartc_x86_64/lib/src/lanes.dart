@@ -13,6 +13,21 @@ extension on _Emitter {
   /// Slots grow down, so the second one has the lower address.
   Memory _twoSlots(Location at) => _place(_savedWords + at.slot! + 1);
 
+  void _moveLanes(Location from, Location to) {
+    int lanes(Location at) => switch (at.register) {
+      moves.left => _floatTemp,
+      moves.right => _floatRight,
+      final r => r,
+    };
+    if (from.isRegister && to.isRegister) {
+      _copy(lanes(to), lanes(from));
+    } else if (from.isRegister) {
+      a.storeVector(lanes(from) - _xmm, _twoSlots(to));
+    } else {
+      a.loadVector(lanes(to) - _xmm, _twoSlots(from));
+    }
+  }
+
   /// Loads or stores lanes at [place].
   void _lanesAt(ValueId id, WordOp op, Memory place) {
     if (op is StoreLanes) {
@@ -45,6 +60,17 @@ extension on _Emitter {
         throw StateError('No operation on lanes: $op');
     }
     if (!at.isRegister) a.storeVector(d, _twoSlots(at));
+  }
+
+  void _takeLane(int d, ValueId value, int index) {
+    var lanes = _readLanes(value, _floatTemp);
+    if (index == 1) {
+      a
+        ..sse(.pshufd, _floatTemp - _xmm, lanes)
+        .._byte(0xee);
+      lanes = _floatTemp - _xmm;
+    }
+    a.floatToBits(d, lanes);
   }
 
   void _repeat(int d, RepeatLane op) {

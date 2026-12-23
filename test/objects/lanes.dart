@@ -31,6 +31,34 @@ void words(List<int> to, List<int> from) {
   }
 }
 
+int total(List<int> from, int sum) {
+  for (var i = 0; i < from.length; i++) {
+    sum += from[i];
+  }
+  return sum;
+}
+
+/// Neither list tells how long the other one is.
+(int, int, int) bits(List<int> a, List<int> b) {
+  var (all, any, odd) = (-1, 0, 5);
+  for (var i = 0; i < a.length; i++) {
+    all &= a[i] | 1;
+    any |= b[i];
+    odd ^= a[i];
+  }
+  return (all, any, odd);
+}
+
+/// Adds up what each trip replaces.
+int replace(List<int> to, List<int> from) {
+  var sum = 0;
+  for (var i = 0; i < to.length; i++) {
+    sum += to[i];
+    to[i] = from[i];
+  }
+  return sum;
+}
+
 /// More words than there are registers for lanes.
 void mix(Uint32List to, Uint32List s, List<int> m) {
   final m0 = m[0];
@@ -149,6 +177,15 @@ void main() {
   print(sums);
   words(sums, sums);
   print(sums);
+
+  // The sums of all lengths up to two trips and more, which wrap around.
+  final large = [for (var i = 1; i < 21; i++) i << 59];
+  print([for (var n = 0; n < 21; n++) total(large.sublist(0, n), n) >> 59]);
+  print([for (var n = 0; n < 21; n++) total(large.sublist(0, n), n) & 63]);
+  final some = [for (var i = 0; i < 7; i++) 6 << i];
+  print(bits(some, some));
+  print(attempt(() => bits(large, some)));
+  print('${replace(sums, large)} $sums');
 
   final masks = [
     for (var i = 0; i < 34; i++) 0x9e3779b9 * (i + 1) & 0xffffffff,

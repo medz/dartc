@@ -120,6 +120,7 @@ extension on RegisterAllocation {
         }
       }
     }
+    doubles.addAll(wide);
     _lendWords();
     _passFloating(floating, passes);
     _fold(tests, floatingOnly, immediateCopies, floatingWords);

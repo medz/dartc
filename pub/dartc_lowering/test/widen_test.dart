@@ -27,6 +27,51 @@ void main() {
       expect(ops.any((op) => op is LaneOp), wide, reason: '$apart bytes');
     }
   });
+
+  test('a sum of words has four parts and one of less is not whole', () {
+    for (final (width, loads) in [
+      (AccessWidth.word, 4),
+      (AccessWidth.word32, 0),
+    ]) {
+      final ops = widenLoops(_sum(width)).blocks
+          .expand((b) => b.definitions)
+          .map((d) => d.$2);
+      expect(ops.whereType<LoadLanes>(), hasLength(loads));
+      expect(ops.whereType<LaneWord>(), hasLength(loads ~/ 2));
+    }
+  });
+}
+
+/// `for (i = 0; i < n; i++) sum += from[i]`.
+LirFunction _sum(AccessWidth width) {
+  const v = ValueId.new, b = BlockId.new;
+  const from = ValueId(0), n = ValueId(1), sum = ValueId(3), i = ValueId(4);
+  return LirFunction(
+    (library: 'test', name: 'sum'),
+    [
+      BasicBlock(
+        b(0),
+        [from, n],
+        [(v(2), ConstI64(0))],
+        Jump(Edge(b(1), [v(2), v(2)])),
+      ),
+      BasicBlock(
+        b(1),
+        [sum, i],
+        [(v(5), SignedLessI64(i, n))],
+        Branch(v(5), Edge(b(2)), Edge(b(3))),
+      ),
+      BasicBlock(b(2), [], [
+        (v(6), ConstI64(-width.bytes)),
+        (v(7), SubProductI64(from, i, v(6))),
+        (v(8), LoadWord(v(7), width)),
+        (v(9), AddI64(sum, v(8))),
+        (v(10), ConstI64(1)),
+        (v(11), AddI64(i, v(10))),
+      ], Jump(Edge(b(1), [v(9), v(11)]))),
+      BasicBlock(b(3), [], [], Return(sum)),
+    ],
+  );
 }
 
 /// `for (i = 0; i < n; i++) to[i] = from[i] ^ mask`, where [apart] tells how

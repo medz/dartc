@@ -10,6 +10,22 @@ extension on FunctionEmitter {
     return scratch - d0;
   }
 
+  void _moveLanes(Location from, Location to) {
+    int lanes(Location at) => switch (at.register) {
+      left => _doubleScratch - d0,
+      right => 30,
+      final r => r - d0,
+    };
+    if (from.isRegister && to.isRegister) {
+      final v = lanes(from);
+      _words.add(0x4ea01c00 | v << 16 | v << 5 | lanes(to)); // MOV
+    } else if (from.isRegister) {
+      _transferLanes(lanes(from), sp, 8 * _slot(to.slot!), load: false);
+    } else {
+      _transferLanes(lanes(to), sp, 8 * _slot(from.slot!), load: true);
+    }
+  }
+
   void _transferLanes(int v, int base, int offset, {required bool load}) {
     final direct = load ? 0x3dc00000 : 0x3d800000; // LDR and STR of a Q
     if (offset >= 0 && offset < 1 << 16 && offset & 15 == 0) {
@@ -28,7 +44,7 @@ extension on FunctionEmitter {
 
   void _storeLanes(StoreLanes op) {
     final v = _readLanes(op.value, _doubleScratch);
-    _transferLanes(v, _read(op.address, _left), 0, load: false);
+    _transferLanes(v, _read(op.address, _left), op.offset, load: false);
   }
 
   /// LDR or STR of a Q at the sum of two registers.
@@ -50,12 +66,18 @@ extension on FunctionEmitter {
     _transferLanes(d, sp, 8 * _slot(at.slot!), load: false);
   }
 
+  void _takeLane(ValueId id, ValueId lanes, int index) {
+    final d = _target(id), n = _readLanes(lanes, _doubleScratch);
+    _words.add(0x4e083c00 | index << 20 | n << 5 | d); // UMOV
+    _write(id, d);
+  }
+
   void _makeLanes(ValueId id, WordOp op) {
     final at = _allocation.locations[id]!;
     final d = (at.isRegister ? at.register : _doubleScratch) - d0;
     switch (op) {
-      case LoadLanes(:final address):
-        _transferLanes(d, _read(address, _left), 0, load: true);
+      case LoadLanes(:final address, :final offset):
+        _transferLanes(d, _read(address, _left), offset, load: true);
       case RepeatLane(:final value) when _allocation.constants[value] == 0:
         _words.add(0x6f00e400 | d); // MOVI
       case RepeatLane(:final value, floating: true):

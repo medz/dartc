@@ -14,6 +14,7 @@ void main() {
   );
   test('a counted native call falls through to its next test', _nativeLoop);
   test('a trip of an inner loop takes one branch', _innerTest);
+  test('a move of lanes waits for each word that it overwrites', _laneMoves);
   test('the moves of a walk fall into its next test', _walkToLast);
   test('the updated arm reuses a loop value kept across a call', _loopJoin);
 
@@ -134,7 +135,7 @@ void _coldCall() {
     aside.locations[v(3)],
   });
   expect(aside.unshelve(v(4)).map((m) => (m.from, m.to)), [
-    for (final (:from, bits: _, :to) in aside.shelve(v(4))) (to, from),
+    for (final (:from, bits: _, :to, wide: _) in aside.shelve(v(4))) (to, from),
   ]);
 
   // The frame stands only around the call.
@@ -512,4 +513,17 @@ void _copies() {
   final plan = RegisterAllocation(f, _bank);
   expect(plan.doubles, unorderedEquals([v(2), v(5), v(6)]));
   expect(plan.references, contains(v(4)));
+}
+
+void _laneMoves() {
+  Move move(Location from, Location to, {bool wide = false}) =>
+      (from: from, bits: null, to: to, wide: wide);
+  const word = Location.inRegister(3);
+  // The second word of the lanes goes where the other value still is.
+  final (slot, lanes) = (Location.inSlot(5), Location.inSlot(4));
+  final moves = sequenceMoves([
+    move(const .inRegister(9), lanes, wide: true),
+    move(slot, word),
+  ]);
+  expect(moves.map((m) => m.to), [word, lanes]);
 }
