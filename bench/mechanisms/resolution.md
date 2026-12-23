@@ -17,7 +17,7 @@ its text.
 
 ## Native measurements
 
-At [8ad2d23e7](https://github.com/medz/dartc/commit/8ad2d23e7) on an Apple M3 Max,
+At [ae05fbe37](https://github.com/medz/dartc/commit/ae05fbe37) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -25,8 +25,8 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `base 500000` | 19800 M | 18822 M | 1.05 | 141 ms | 110 ms | 1.28 |
-| `resolve 4000000` | 1028 M | 709 M | 1.45 | 276 ms | 197 ms | 1.40 |
+| `base 500000` | 17898 M | 18052 M | 0.99 | 136 ms | 105 ms | 1.30 |
+| `resolve 4000000` | 788 M | 707 M | 1.11 | 212 ms | 195 ms | 1.09 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -34,13 +34,16 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 40,704 / 2,416 | 41,680 / 3,452 | 43,408 / 3,701 |
-| File | 82,505 / 34,464 | 61,584 / 71,424 | 62,168 / 16,736 |
+| Code | 39,688 / 2,416 | 40,656 / 3,452 | 42,480 / 3,701 |
+| File | 82,505 / 34,464 | 60,304 / 71,424 | 61,176 / 16,736 |
 
 A reference in its normal form becomes a `Uri` with the places of its parts, and
-its text follows the start of the base. Four of the 16 have segments of dots to
+its text follows the start of the base. Three of the 16 have segments of dots to
 take out first, which gives their path a text of its own. The C knows no normal
 form and does not check which characters a part can have.
+
+On Linux the directory is short, and `base` pays for the text of the directory,
+the one with a slash at its end and the `Uri`, where the C has one text.
 
 ### Assembly
 
