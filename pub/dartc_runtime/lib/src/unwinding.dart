@@ -126,7 +126,8 @@ LirFunction handlerSearch(
   FeatureSpace? features,
 }) {
   final f = WordBuilder(findHandler), entry = f.block(4);
-  final walk = f.block(2), leave = f.block();
+  // A frame without registers or handlers leads to the next by one jump.
+  final left = f.block(), walk = f.block(2), leave = f.block();
   final search = f.block(1), above = f.block();
   final restore = f.block(2), caught = f.block();
   final [object, bank, returning, record] = entry.parameters;
@@ -151,7 +152,7 @@ LirFunction handlerSearch(
       _imageOf(f, walk, address, own, reports ? lost : null, features);
   final (known, entered) = _functionOf(f, inside, pc, starts, shift, table);
   final offset = known.add(LoadWord(entered, .word32));
-  final described = f.block(), left = f.block();
+  final described = f.block();
   known.end = Branch(offset, described.edge(), left.edge());
   left.end = Jump(outward(left));
   final exit = described.add(AddI64(table, offset));
