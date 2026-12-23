@@ -308,6 +308,14 @@ final class _UnmodifiableList<E> extends _List<E>
   _UnmodifiableList(super._slots, super._length);
 }
 
+/// How much room a list literal makes for [elements] before it adds them.
+int _countOf(Iterable<Object?> elements) =>
+    elements is _List<Object?> ? elements._length : 0;
+
+/// Makes room in [list] for one more element for each of [elements].
+void _makeRoom<E>(_GrowableList<E> list, Iterable<Object?> elements) =>
+    list._reserve(list._length + _countOf(elements));
+
 /// What a loop over [elements] goes through: an iterator and -1, or a list in
 /// its place and the length.
 (Iterator<E>, int) _startWalk<E>(Iterable<E> elements) => elements is _List<E>

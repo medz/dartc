@@ -56,11 +56,19 @@ extension on _Lowering {
   /// What the bytes of [count] elements of [size] bytes are a multiple of. A
   /// shift by two powers of two is one shift.
   (ValueId, int) _scaled(ValueId count, [int size = 8]) {
-    if (_sources[count] case IntMultiply(:final left, :final right)) {
-      for (final (value, factor) in [(left, right), (right, left)]) {
-        final n = _bounds.literal(factor) ?? 0;
-        if (n > 0 && n < 1 << 24 && n & (n - 1) == 0) return (value, size * n);
-      }
+    switch (_sources[count]) {
+      case IntMultiply(:final left, :final right):
+        for (final (value, factor) in [(left, right), (right, left)]) {
+          final n = _bounds.literal(factor) ?? 0;
+          if (n > 0 && n < 1 << 24 && n & (n - 1) == 0) {
+            return (value, size * n);
+          }
+        }
+      case IntShiftLeft(:final left, :final right):
+        final bits = _bounds.literal(right) ?? 24;
+        if (bits < 24) return (left, size << bits);
+      default:
+        break;
     }
     return (count, size);
   }

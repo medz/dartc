@@ -37,29 +37,37 @@ void main() {
 
   test('the start of an element of two words is one scaled address', () {
     const v = ValueId.new;
-    final body = MirFunction(
-      (library: 'test', name: 'first'),
-      [
-        BasicBlock(
-          const BlockId(0),
-          [v(0), v(1)],
-          [
-            (v(2), IntLiteral(2)),
-            (v(3), IntMultiply(v(1), v(2))),
-            (v(4), ReadElement(v(0), v(3), reference: false)),
-          ],
-          Return(v(4)),
-        ),
-      ],
-      signature: const CallSignature(references: {0}),
-    ).lower();
-    final definitions = body.blocks.expand((b) => b.definitions).toList();
-    final sum = definitions.map((d) => d.$2).whereType<SubProductI64>().single;
-    expect(sum.left, v(1));
-    expect(
-      definitions.where((d) => d.$1 == sum.right).single.$2,
-      isA<ConstI64>().having((c) => c.bits, 'bits', -16),
-    );
+    for (final (number, twice) in [
+      (2, IntMultiply(v(1), v(2))),
+      (1, IntShiftLeft(v(1), v(2))),
+    ]) {
+      final body = MirFunction(
+        (library: 'test', name: 'first'),
+        [
+          BasicBlock(
+            const BlockId(0),
+            [v(0), v(1)],
+            [
+              (v(2), IntLiteral(number)),
+              (v(3), twice),
+              (v(4), ReadElement(v(0), v(3), reference: false)),
+            ],
+            Return(v(4)),
+          ),
+        ],
+        signature: const CallSignature(references: {0}),
+      ).lower();
+      final definitions = body.blocks.expand((b) => b.definitions).toList();
+      final sum = definitions
+          .map((d) => d.$2)
+          .whereType<SubProductI64>()
+          .single;
+      expect(sum.left, v(1));
+      expect(
+        definitions.where((d) => d.$1 == sum.right).single.$2,
+        isA<ConstI64>().having((c) => c.bits, 'bits', -16),
+      );
+    }
   });
 
   test('numbers in tables behind each other share one scaled address', _tables);

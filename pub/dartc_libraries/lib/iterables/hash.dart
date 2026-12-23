@@ -39,8 +39,8 @@ final class CustomKeys<K>(
     int Function(K key)? hashCode,
     bool Function(Object? key)? isValidKey,
   ) => switch ((equals, hashCode, isValidKey)) {
-    (null, null, null) => EqualKeys(),
-    (identical, identityHashCode, null) => IdenticalKeys(),
+    (null, null, null) => const EqualKeys(),
+    (identical, identityHashCode, null) => const IdenticalKeys(),
     _ => CustomKeys<K>(equals, hashCode, isValidKey),
   };
 
@@ -58,7 +58,7 @@ final class CustomKeys<K>(
 /// The cells of every table without entries: two that are free.
 final _noCells = Bytes(8);
 
-/// Where a key was found: the offset of its cell and the index of its entry.
+/// Where a key was found: the number of its cell and the index of its entry.
 /// For a key that is not in the table, the free cell where it belongs and its
 /// hash, made negative.
 typedef _Place = ({int cell, int index});
@@ -84,6 +84,9 @@ abstract interface class Rehashed() {
 abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   Bytes _cells = _noCells;
 
+  /// `2^b - 1`, the number of the last cell.
+  int _mask = 1;
+
   /// `64 - b`. A shift by `_shift & 63` needs no test of its count.
   int _shift = 63;
 
@@ -92,12 +95,14 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// A bit for each index whose key was removed, or null if none was.
   Bytes? _removed;
   int _used = 0;
-  int _length = 0;
+
+  /// How many of the indices in use are of removed keys.
+  int _gone = 0;
 
   /// Tells an iterator that the keys changed.
   int _changes = 0;
 
-  int get count => _length;
+  int get count => _used - _gone;
 
   /// The number of indices in use, some of which may be of removed keys.
   int get used => _used;
@@ -118,27 +123,25 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// 64 bits, of which the high ones depend on all of [hash].
   static int _spread(int hash) => hash * 0x9e3779b97f4a7c15;
 
-  /// What the cell of an entry holds beside its number, for cells whose last
-  /// index is [mask].
-  static int _markOf(int hash, int mask) => hash & (0xffffffff ^ mask);
+  /// The bits of a hash that a cell holds beside the number of its entry.
+  static int _marks(int mask) => 0xffffffff ^ mask;
 
   _Place _find(K key) {
     final hash = _spread(keying.hash(key));
     // Comparing keys can run code that changes the table.
-    final cells = _cells, last = cells.length - 4;
-    var at = hash >>> (_shift & 63) << 2;
-    var cell = cells.getUint32(at);
+    final cells = _cells, mask = _mask;
+    var at = hash >>> (_shift & 63);
+    var cell = cells.getUint32(at << 2);
     if (cell != 0) {
-      final keys = _keys, changes = _changes;
-      final mask = last >>> 2, mark = _markOf(hash, mask);
+      final keys = _keys, changes = _changes, mark = hash & _marks(mask);
       do {
         final index = (cell ^ mark) - 1;
         if (isIndex(index, mask) && keying.isSame(keys[index], key)) {
           checkChanges(changes);
           return (cell: at, index: index);
         }
-        at = at + 4 & last;
-        cell = cells.getUint32(at);
+        at = at + 1 & mask;
+        cell = cells.getUint32(at << 2);
       } while (cell != 0);
       checkChanges(changes);
     }
@@ -150,10 +153,9 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     if (keying is! EqualKeys) return _nowhere;
     final hash = _spread(key.hashCode);
     final cells = _cells, keys = _keys, changes = _changes;
-    final last = cells.length - 4, mask = last >>> 2;
-    final mark = _markOf(hash, mask);
-    for (var at = hash >>> (_shift & 63) << 2; ; at = at + 4 & last) {
-      final cell = cells.getUint32(at);
+    final mask = _mask, mark = hash & _marks(mask);
+    for (var at = hash >>> (_shift & 63); ; at = at + 1 & mask) {
+      final cell = cells.getUint32(at << 2);
       if (cell == 0) return _nowhere;
       final index = (cell ^ mark) - 1;
       if (isIndex(index, mask) && keys[index] == key) {
@@ -179,21 +181,19 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     if (_used == _keys.length) {
       rare();
       // Growing by half the entries or more keeps an insertion constant.
-      _rebuild(4 * _length > 3 * _used ? 2 * _used : _used);
+      _rebuild(4 * _gone < _used ? 2 * _used : _used);
       place = _find(key);
     }
     final index = _used++;
     _keys[index] = key;
-    _length++;
     _changes++;
-    final cells = _cells, mask = (cells.length >>> 2) - 1;
-    cells.set32(place.cell, _markOf(place.index, mask) | _used);
+    _cells.set32(place.cell << 2, place.index & _marks(_mask) | _used);
     return index;
   }
 
   /// Makes room for [count] more keys.
   void reserve(int count) {
-    if (_used + count > _keys.length) _rebuild(_length + count);
+    if (_used + count > _keys.length) _rebuild(this.count + count);
   }
 
   /// Closes the gaps of removed keys and makes room for [least] or more.
@@ -202,14 +202,15 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     packEntries(capacity);
     _keys = pack(_keys, capacity);
     _removed = null;
-    _used = _length;
+    _used = count;
+    _gone = 0;
     _changes++;
     _makeCells(capacity);
   }
 
   @override
   void enterAgain() {
-    if (_shift < 63) _rebuild(_length);
+    if (_shift < 63) _rebuild(count);
   }
 
   /// Makes the cells for [capacity] entries, a power of two, and puts each
@@ -218,15 +219,15 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     // To hash a key can run code that changes the table.
     final cells = _cells = Bytes(8 * capacity);
     final shift = _shift = 64 - capacity.bitLength;
+    final mask = _mask = 2 * capacity - 1, marks = _marks(mask);
     final keys = _keys, used = _used, changes = _changes;
-    final last = cells.length - 4;
     for (var i = 0; i < used; i++) {
       final hash = _spread(keying.hash(keys[i]));
-      var at = hash >>> (shift & 63) << 2;
-      while (cells.getUint32(at) != 0) {
-        at = at + 4 & last;
+      var at = hash >>> (shift & 63);
+      while (cells.getUint32(at << 2) != 0) {
+        at = at + 1 & mask;
       }
-      cells.set32(at, _markOf(hash, last >>> 2) | i + 1);
+      cells.set32(at << 2, hash & marks | i + 1);
     }
     checkChanges(changes);
   }
@@ -247,7 +248,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     final (:cell, :index) = _findAny(key);
     if (index < 0) return -1;
     // No entry has the number zero, and the cell is not free.
-    _cells.set32(cell, -(_cells.length >> 2));
+    _cells.set32(cell << 2, -_mask - 1);
     _mark(index);
     return index;
   }
@@ -257,13 +258,13 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     final at = index >> 3;
     removed.set8(at, removed.getUint8(at) | 1 << (index & 7));
     _keys.clear(index, index + 1);
-    _length--;
+    _gone++;
     _changes++;
   }
 
   /// Removes the keys whose index satisfies [test].
   void removeIndices(bool Function(int index) test) {
-    final before = _length;
+    final before = _gone;
     final changes = _changes;
     final doomed = Bytes((_used >> 3) + 1);
     for (var i = 0; i < _used; i++) {
@@ -274,18 +275,19 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     for (var i = 0; i < _used; i++) {
       if (_isRemoved(doomed, i)) _mark(i);
     }
-    if (_length < before) _rebuild(_length);
+    if (_gone > before) _rebuild(count);
   }
 
   void clear() {
     if (_used == 0) return;
     packEntries(0);
     _cells = _noCells;
+    _mask = 1;
     _shift = 63;
     _keys = Storage<K>.empty();
     _removed = null;
     _used = 0;
-    _length = 0;
+    _gone = 0;
     _changes++;
   }
 
@@ -302,7 +304,6 @@ base mixin LazyTable<K> on HashTable<K> {
   void adopt(Storage<K> keys, int length) {
     _keys = keys;
     _used = length;
-    _length = length;
   }
 
   void _prepare() {

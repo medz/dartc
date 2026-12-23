@@ -7,11 +7,9 @@ abstract final class LinkedHashSet<E> implements Set<E> {
     int Function(E)? hashCode,
     bool Function(dynamic)? isValidKey,
   }) => _HashSet<E>(CustomKeys.choose<E>(equals, hashCode, isValidKey));
-  factory identity() => _HashSet<E>(IdenticalKeys());
-  factory from(Iterable<dynamic> elements) =>
-      _HashSet<E>(EqualKeys())..addEach(elements);
-  factory of(Iterable<E> elements) =>
-      _HashSet<E>(EqualKeys())..addAll(elements);
+  factory identity() => _HashSet<E>(const IdenticalKeys());
+  factory from(Iterable<dynamic> elements) => _HashSet<E>()..addEach(elements);
+  factory of(Iterable<E> elements) => _HashSet<E>()..addAll(elements);
 
   @override
   void forEach(void Function(E element) action);
