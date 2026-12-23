@@ -136,6 +136,8 @@ void fails(SendPort port) {
   Timer(const Duration(milliseconds: 5), () => port.send('went on'));
 }
 
+void failsWithZero(void _) => throw 'before\x00after';
+
 Future<void> errors() async {
   for (final isFatal in [true, false]) {
     final port = ReceivePort();
@@ -162,6 +164,10 @@ Future<void> errors() async {
       'errors: $heard $said',
     );
   }
+  // Nobody listens, so it goes to the standard error stream.
+  final port = ReceivePort();
+  await Isolate.spawn(failsWithZero, null, onExit: port.sendPort);
+  check(await port.first == null, 'an error with a zero in its text');
 }
 
 void leaves(SendPort port) {

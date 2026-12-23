@@ -64,8 +64,10 @@ int writeFile(int file, Bytes bytes, int at, int count) => _retried(
 /// Writes [text] to the standard error stream.
 void writeErrorText(String text) {
   const errors = 2;
-  final bytes = toCString(text);
-  writeWholeFile(errors, bytes, 0, bytes.length - 1);
+  final length = utf8Length(text, 0, text.length);
+  final bytes = Bytes.unset(length);
+  writeUtf8(bytes, 0, length, text, 0, text.length);
+  writeWholeFile(errors, bytes, 0, length);
 }
 
 /// Writes all [count] bytes to a file that waits for them. Gives 0.

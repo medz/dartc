@@ -87,13 +87,14 @@ final class _Life._(
           .keep(port, _LastWord.without(_errorWords, port));
 
   bool _uncaught(Object error, StackTrace trace) {
-    if (_errorWords != 0) {
-      final texts = [_textOf(error), '$trace'];
-      for (var word = _errorWords; word != 0; word = _LastWord.next(word)) {
-        _LastWord.portOf(word).send(texts);
+    if (_errorWords != 0 || !_isMain) {
+      final text = _textOf(error), stack = '$trace';
+      if (_errorWords == 0) {
+        writeErrorText('Unhandled exception:\n$text\n$stack\n');
       }
-    } else if (!_isMain) {
-      writeErrorText('Unhandled exception:\n${_textOf(error)}\n$trace\n');
+      for (var word = _errorWords; word != 0; word = _LastWord.next(word)) {
+        _LastWord.portOf(word).send([text, stack]);
+      }
     }
     if (!_errorsAreFatal) return true;
     if (_isMain) return false;
