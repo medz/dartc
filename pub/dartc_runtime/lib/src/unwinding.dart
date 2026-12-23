@@ -13,30 +13,35 @@ typedef _Exit = ({int saved, int distance});
 typedef _Run = ({int returned, int? handler});
 typedef _Function = ({int start, _Exit exit, List<_Run> runs});
 
-/// How many low bits of a place in [text] bytes of code tell where it is in
-/// its part of an [UnwindTable], for at least two of the [ranges] in each part
-/// on average. The other bits of a word are enough for the actions: a handler has
-/// a word and an exit two, and the runtime adds fewer than 64 functions.
-int unwindPartBits({required int text, required int ranges}) {
-  final most = 32 - (4 * (ranges + 64)).bitLength;
-  var bits = 1;
-  while (bits < most && 2 * (text >> bits) > ranges) {
-    bits++;
+/// The parts of an [UnwindTable]: two to the power of [bits] bytes of code, whose
+/// first range has a number of [width].
+final class const UnwindParts._(final int bits, final AccessWidth width) {
+  /// Parts for [text] bytes of code, at most one for each of the [ranges]. The
+  /// runtime adds fewer than 64 functions, whose ranges are not counted. The
+  /// bits of a word beside [bits] are enough for the actions: a handler has a
+  /// word and an exit two.
+  factory({required int text, required int ranges}) {
+    final all = ranges + 64, most = 32 - (4 * all).bitLength;
+    var bits = 1;
+    while (bits < most && text >> bits > ranges) {
+      bits++;
+    }
+    // A part has one start and adds at most one range.
+    final words = 2 * ((text >> bits) + all);
+    return ._(bits, words < 1 << 16 ? .half : .word32);
   }
-  return bits;
 }
 
 /// Finds what a throw does at each return address in a program with handlers.
 ///
-/// The text is divided into parts of two to the power of [bits] bytes. Its
-/// length and the offset of the actions come first, then for each part the
-/// offset of what precedes its first range. The ranges follow in order, and one
-/// ends where its part does. The high [bits] of a range have its last byte in
+/// The text is divided into parts of [parts]. Its length and the offset of the actions
+/// come first, then for each part the number of the word before its first range. The ranges follow in order, and one
+/// ends where its part does. The high bits of a range have its last byte in
 /// the part, and the low ones the number of its action, from one on, or zero
 /// where leaving takes no more than the frame record. An action is a word,
 /// twice the place of a handler less one, or two: twice the registers by bit
 /// and the bytes from the record down to the first of them.
-final class UnwindTable(final String anchor, final int bits) {
+final class UnwindTable(final String anchor, final UnwindParts parts) {
   final _functions = <_Function>[];
 
   bool get isEmpty => _functions.isEmpty;
@@ -95,14 +100,18 @@ final class UnwindTable(final String anchor, final int bits) {
         return number;
       }),
     };
-    final first = 2 + (end - 1 >> bits) + 1;
-    final starts = <int>[], words = <int>[];
+    final UnwindParts(:bits, :width) = parts;
+    final count = (end - 1 >> bits) + 1;
+    final starts = width == .half
+        ? Uint16List(count + 1 & -2)
+        : Uint32List(count);
+    final first = 2 + starts.lengthInBytes ~/ 4, words = <int>[];
     var from = 0;
     for (final (end: until, :handler, :exit) in _ranges(end)) {
       final number = action(handler, exit);
       while (from < until) {
         if (from & (1 << bits) - 1 == 0) {
-          starts.add(4 * (first + words.length - 1));
+          starts[from >> bits] = first + words.length - 1;
         }
         final part = (from >> bits) + 1 << bits;
         from = until < part ? until : part;
@@ -112,7 +121,7 @@ final class UnwindTable(final String anchor, final int bits) {
     return Uint32List.fromList([
       end,
       4 * (first + words.length - 1),
-      ...starts,
+      ...Uint32List.sublistView(starts),
       ...words,
       ...actions,
     ]).buffer.asUint8List();
@@ -125,11 +134,11 @@ final class UnwindTable(final String anchor, final int bits) {
 /// saved registers comes first, with their place, the record and the registers
 /// by bit. The caller loads them and goes on from the next frame. If no frame
 /// of this image has a handler, [uncaughtObject] ends the program above all of
-/// them. The tables have parts of [bits]. An image that never [reports]
+/// them. The tables have [parts]. An image that never [reports]
 /// catches everything it throws.
 LirFunction handlerSearch(
   String anchor, {
-  required int bits,
+  required UnwindParts parts,
   required bool reports,
   FeatureSpace? features,
 }) {
@@ -163,8 +172,10 @@ LirFunction handlerSearch(
     reports ? lost : null,
     features,
   );
-  final (known, range) = _rangeOf(f, inside, call, starts, bits, table);
-  final number = known.add(AndI64(range, known.number((1 << 32 - bits) - 1)));
+  final (known, range) = _rangeOf(f, inside, call, starts, parts, table);
+  final number = known.add(
+    AndI64(range, known.number((1 << 32 - parts.bits) - 1)),
+  );
   final other = f.block();
   known.end = Branch(number, other.edge(), left.edge());
   left.end = Jump(outward(left));
@@ -262,14 +273,17 @@ _UnwindImage _unwindImage(WordBlock b, ValueId table, ValueId text) => (
   WordBlock from,
   ValueId call,
   ValueId starts,
-  int bits,
+  UnwindParts parts,
   ValueId table,
 ) {
   final search = f.block(1), known = f.block();
+  final UnwindParts(:bits, :width) = parts;
   final part = from.add(ShiftRightI64(call, bits));
-  final first = from.add(LoadWord(from.advance(starts, part, 4), .word32));
+  final first = from.add(
+    LoadWord(from.advance(starts, part, width.bytes), width),
+  );
   // Most calls are in one of the first two ranges, told without a jump.
-  final before = from.add(AddI64(table, first));
+  final before = from.advance(table, first, 4);
   final place = from.add(
     ShiftRightI64(from.add(ShiftLeftI64(call, from.number(64 - bits))), 32),
   );

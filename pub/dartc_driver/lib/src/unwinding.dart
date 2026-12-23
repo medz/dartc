@@ -20,7 +20,7 @@ UnwindTable _unwindTable(String anchor, Iterable<Fragment> fragments) {
       ranges++;
     }
   }
-  return UnwindTable(anchor, unwindPartBits(text: text, ranges: ranges));
+  return UnwindTable(anchor, UnwindParts(text: text, ranges: ranges));
 }
 
 LirFunction _unwinding(
@@ -32,7 +32,7 @@ LirFunction _unwinding(
   final report = _serviceSymbol(uncaughtObject);
   return handlerSearch(
     table.anchor,
-    bits: table.bits,
+    parts: table.parts,
     reports: fragments.any((f) => f.symbol == report),
     features: split?.space,
   );

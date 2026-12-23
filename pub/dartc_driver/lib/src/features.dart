@@ -111,11 +111,10 @@ final class _Split(
 
   /// Lays out the modules, whose frames are described as [uses] tells if a
   /// collector reads them, and where they catch what is thrown, in parts of
-  /// [partBits], if the program has handlers.
-  void assemble(Set<String> private, FrameUses? uses, int? partBits) {
+  /// [parts], if the program has handlers.
+  void assemble(Set<String> private, FrameUses? uses, UnwindParts? parts) {
     final modules = [
-      for (var i = 0; i < _users.length; i++)
-        _module(i, private, uses, partBits),
+      for (var i = 0; i < _users.length; i++) _module(i, private, uses, parts),
     ];
     final page = _pageBytes;
     var stride = page;
@@ -150,10 +149,10 @@ final class _Split(
     int module,
     Set<String> private,
     FrameUses? uses,
-    int? partBits,
+    UnwindParts? parts,
   ) {
     final start = _start(module);
-    final unwinding = partBits == null ? null : UnwindTable(start, partBits);
+    final unwinding = parts == null ? null : UnwindTable(start, parts);
     final frames = uses == null
         ? null
         : FrameTable(_target.architecture == .arm64 ? 4 : 1, uses: uses);

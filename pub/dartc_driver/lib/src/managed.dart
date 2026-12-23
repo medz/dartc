@@ -139,7 +139,7 @@ _ProgramImage _assembleProgram(
   }
   final uses = _frameUses(all), used = _requested(all, code.imports);
   final unwinding = _throws(all) ? _unwindTable(anchor, all) : null;
-  split?.assemble(private, heap == null ? null : uses, unwinding?.bits);
+  split?.assemble(private, heap == null ? null : uses, unwinding?.parts);
   for (final service in [
     if (unwinding != null) _unwinding(target, unwinding, fragments, split),
     if (heap != null)
