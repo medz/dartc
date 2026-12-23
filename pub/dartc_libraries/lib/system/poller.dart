@@ -72,6 +72,9 @@ void holdProgram() => _Poller.instance.begin();
 
 void letProgramEnd() => _Poller.instance.end();
 
+/// Ends all that this isolate waits for.
+void closePoller() => closeFile(_Poller.instance._queue);
+
 final class _Poller._() extends EventSource {
   static final instance = () {
     final poller = _Poller._();

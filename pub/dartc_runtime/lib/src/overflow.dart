@@ -87,20 +87,25 @@ void _setAction(
   }
 }
 
-LirFunction _watchStack(SignalHost host, String Function(Declaration) symbol) {
-  final f = WordBuilder(watchStack), b = f.block();
+/// Lets the handlers of this thread run on the signal stack at [address].
+void _setSignalStack(WordBlock b, SignalHost host, ValueId address) {
   final stack = b.add(StackSpace(24)), zero = b.number(0);
   final size = b.number(signalStackBytes);
-  b.write(stack, 0, b.add(DataAddress(signalStack)));
+  b.write(stack, 0, address);
   b.write(stack, 8, host.linux ? zero : size);
   b.write(stack, 16, host.linux ? size : zero);
   b.call(_alternateStack, [stack, zero]);
+}
+
+LirFunction _watchStack(SignalHost host, String Function(Declaration) symbol) {
+  final f = WordBuilder(watchStack), b = f.block();
+  _setSignalStack(b, host, b.add(DataAddress(signalStack)));
   final handler = b.add(DataAddress(symbol(_stackExhausted)));
   final restorer = host.linux ? b.add(DataAddress(symbol(signalReturn))) : null;
   for (final signal in host.signals) {
     _setAction(b, host, b.number(signal), handler, restorer: restorer);
   }
-  b.end = Return(zero);
+  b.end = Return(b.number(0));
   return f.finish();
 }
 

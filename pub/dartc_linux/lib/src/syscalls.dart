@@ -33,6 +33,7 @@ const _syscalls = {
   'munmap': _Call(215, 11),
   'system.terminate': _exitGroup,
   'linux.exitGroup': _exitGroup,
+  'linux.exitThread': _Call(93, 60),
   'linux.getpid': _Call(172, 39),
   'linux.tgkill': _Call(131, 234),
   'system.gettid': _Call(178, 186),

@@ -11,6 +11,7 @@ import 'package:dartc_ir/ssa.dart';
 import 'package:dartc_ir/word_builder.dart';
 
 part 'src/access.dart';
+part 'src/arena.dart';
 part 'src/barrier.dart';
 part 'src/capacity.dart';
 part 'src/callbacks.dart';
@@ -67,6 +68,7 @@ const heapServices = {
   countCollections: 0,
   closeResourcesAtExit: 0,
   disposeHeap: 0,
+  dropHeap: 0,
 };
 
 /// Word counts of calls implemented by the runtime at the library boundary.

@@ -69,6 +69,8 @@ const _added = 168, _collections = 176;
 const _tail = 184;
 
 const _heapStateBytes = _tail + 8;
+// In an isolate, the memory for its heap, before it uses that too.
+const _held = _heapStateBytes;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
 const _gatherSpans = (library: 'dartc:runtime', name: 'gatherSpans');
 const _keepSpan = (library: 'dartc:runtime', name: 'keepSpan');
@@ -137,6 +139,9 @@ final class HeapPlan(
   /// Whether the program asks how many collections there were.
   final bool counted = false,
 
+  /// Whether an isolate can get the memory of one that ended.
+  final bool handsOn = false,
+
   /// Whether pages take memory from others only once they are used.
   final bool overcommits = true,
 }) {
@@ -184,11 +189,11 @@ final class HeapPlan(
     return [
       _reserveInstance(),
       if (entries.contains(allocateUnset))
-        _array(pages, allocateUnset, 1, alone: alone, indexed: indexed),
+        _array(pages, allocateUnset, 1, alone: alone, plan: this),
       if (entries.contains(allocateBytes))
-        _array(pages, allocateBytes, 1, alone: alone, indexed: indexed),
+        _array(pages, allocateBytes, 1, alone: alone, plan: this),
       if (entries.contains(allocateReferences))
-        _array(pages, allocateReferences, 8, alone: alone, indexed: indexed),
+        _array(pages, allocateReferences, 8, alone: alone, plan: this),
       _Allocator(pages, this).build(
         grant?.bytes != null &&
             entries.length == 1 &&
@@ -213,7 +218,8 @@ final class HeapPlan(
       if (entries.contains(referenceOfWord))
         _reinterpret(referenceOfWord, _returnsReference),
       if (entries.contains(inArena)) _contains(this),
-      if (entries.contains(disposeHeap)) _dispose(features.mapped),
+      for (final id in [disposeHeap, dropHeap])
+        if (entries.contains(id)) _dispose(id, features.mapped),
       if (entries.contains(copyPayload)) _clonePayload(features),
       for (final service in [sizeOfInstance, numberOfPointers, pointerOffset])
         if (entries.contains(service)) _query(service, features),
@@ -293,7 +299,7 @@ LirFunction _array(
   Declaration id,
   int stride, {
   required bool alone,
-  required bool indexed,
+  required HeapPlan plan,
 }) {
   final f = WordBuilder(id);
   final entry = f.block(2);
@@ -305,11 +311,17 @@ LirFunction _array(
   if (alone) {
     // Every older allocation is dead. No caller can observe a cursor,
     // a grant number or a high water mark between these requests.
-    (b, result) = _Arena(f, fits, pages, _reserve).base();
+    (b, result) = _Arena(
+      f,
+      fits,
+      pages,
+      _reserve,
+      handsOn: plan.handsOn,
+    ).base();
     b.add(StoreWord(result, tag, .word));
   } else {
     b = fits;
-    if (indexed && id != allocateUnset) {
+    if (plan.indexed && id != allocateUnset) {
       heap = b.add(DataAddress(heapState));
       b.add(StoreWord(heap, b.number(-1 >>> 1), .word, _added));
     }
@@ -434,13 +446,13 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     final [tag, request] = entry.parameters;
     bytes = request;
     if (plan._rootless && initial) {
-      final opened = f.block();
-      final address = _openArena(entry, pages, bytes, f.block(), opened);
-      _tag(opened, address, tag);
+      final opened = f.block(1);
+      _openArena(entry, pages, bytes, f.block(), opened);
+      _tag(opened, opened.parameters.single, tag);
       return f.finish(signature: _returnsReference);
     }
     if (plan._rootless) {
-      final arena = _Arena(f, entry, pages, _reserve);
+      final arena = _Arena(f, entry, pages, _reserve, handsOn: plan.handsOn);
       final (b, base) = arena.reissue(bytes);
       _tag(b, base, tag);
       return f.finish(signature: _returnsReference);
@@ -574,23 +586,4 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     grown.add(StoreWord(heap, rounded, .word, _limit));
     grown.end = Jump(retry);
   }
-}
-
-ValueId _mapPages(WordBlock block, PageServices pages, ValueId bytes) =>
-    block.add(
-      CallDirect(pages.map, [
-        block.number(0),
-        bytes,
-        // PROT_READ | PROT_WRITE
-        block.number(pages.commit == null ? 3 : 0),
-        block.number(2 | pages.anonymous), // MAP_PRIVATE
-        block.number(-1),
-        block.number(0),
-      ]),
-    );
-
-/// The language leaves running out of memory to the implementation.
-void _abort(WordBlock block, PageServices pages) {
-  block.add(CallDirect(pages.abort, []));
-  block.end = Return(block.number(0));
 }

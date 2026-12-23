@@ -431,7 +431,7 @@ int codeForThreads<T extends Function>(Function function) =>
     throw UnsupportedError('Code of the compiler');
 int currentIsolate() => throw UnsupportedError('Code of the compiler');
 int sharedWord() => _shared.address;
-final _shared = _allocate(3, 8);
+final _shared = _allocate(6, 8);
 int trampolines() => throw UnsupportedError('Code of the compiler');
 int featureSpace() => 0;
 int featureTable() => 0;

@@ -261,7 +261,20 @@ Future<void> many() async {
   }
 }
 
+/// What an isolate has open ends with it.
+Future<void> files() async {
+  int open() => Directory('/dev/fd').listSync(followLinks: false).length;
+  final before = open();
+  for (var i = 0; i < 50; i++) {
+    await Isolate.run(() => i);
+  }
+  final more = open() - before;
+  check(more < 25, 'files stay open: $more');
+}
+
 Future<void> main() async {
+  await variables();
+  // This one can have the memory of the first.
   await variables();
   await ends();
   await controls();
@@ -270,6 +283,7 @@ Future<void> main() async {
   await exhaustion();
   await memory();
   await many();
+  await files();
   check(await Isolate.run(() => Isolate.current.debugName) == null, 'no name');
   // The program ends with this isolate, whatever others do.
   await Isolate.spawn(counts, (ReceivePort()..close()).sendPort);

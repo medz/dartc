@@ -22,6 +22,7 @@ final class _ManagedHeap(
     roots: roots,
     frames: frames,
     counted: calls.contains(countCollections),
+    handsOn: calls.contains(dropHeap),
     overcommits: overcommits,
   );
 
@@ -193,7 +194,8 @@ Map<String, int> _programStorage(
     if (hasWorkers) threadPool: threadPoolBytes,
     // A handler can outlive all that threw to it.
     if (names(caughtObject)) caughtObject: 8,
-    if (names(_serviceSymbol(sharedWord))) _serviceSymbol(sharedWord): 24,
+    if (names(_serviceSymbol(sharedWord)))
+      _serviceSymbol(sharedWord): sharedWords * 8,
     if (names(x64.fusedState)) x64.fusedState: 4,
     ...transferStorage(parts.first.relocations),
   };

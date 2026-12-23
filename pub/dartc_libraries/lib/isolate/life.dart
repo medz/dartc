@@ -125,6 +125,7 @@ final class _Life._(
   Never end() {
     _LastWord.sendAll(_lastWords);
     if (_isMain) exitProgram(exitStatus);
+    _LastWord.free(_lastWords);
     while (_errorWords != 0) {
       _errorWords = _LastWord.without(
         _errorWords,
@@ -140,15 +141,12 @@ final class _Life._(
 /// [mailbox]. The compiler calls this.
 // ignore: unused_element
 void _runIsolate(int mailbox) {
-  adoptMailbox(mailbox);
   if (servesHandles()) joinThread();
   onControl = (message) {
     final start = _open(message) as _Start;
-    final life = _Life._known = _Life._(false, start.name);
-    letProgramEnd();
-    life._begin(start);
+    (_Life._known = _Life._(false, start.name))._begin(start);
   };
-  holdProgram();
+  adoptMailbox(mailbox);
   runEventLoop();
   _Life.current.end();
 }

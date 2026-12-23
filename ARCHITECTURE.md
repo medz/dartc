@@ -1355,9 +1355,17 @@ as a closure like in any message. Commands for an isolate come through a second
 queue before other messages, so a paused one still hears them. The process ends
 with the first isolate.
 
+The kernel takes longer to map the address space of a heap than to start a
+thread. So the last isolate that ended leaves its block to the next one, with its
+heap unless that has grown, and also the chunks and the wait of its mailbox and
+on Linux its stack. Each is one word that all isolates share. Who takes it by a
+compare and exchange has it alone, and any more are unmapped. The variables and
+the state of the heap start again as in new memory. The heap itself needs no
+clearing, since the allocator takes no memory of the first size to be zero.
+
 What `Isolate` says about packages comes from the [file that the environment
-names](pub/dartc_libraries/lib/isolate/packages.dart), read anew for each
-question. A lookup reads that file and makes objects, which belongs to the
+names](pub/dartc_libraries/lib/isolate/packages.dart), which each isolate reads
+once. Reading it and looking a package up make objects, which belongs to the
 owner, so no helper takes part. Only a program that asks holds this code.
 
 C [posts](pub/dartc_libraries/lib/isolate/c_messages.dart) its own objects to a

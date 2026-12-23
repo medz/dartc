@@ -28,7 +28,8 @@ final class _Parcel(Object? value) {
   /// Leaves it to [_LastWord.sendAll]. Gives where it is.
   int keep(_SendPort port, int next) {
     final length = _copier.length;
-    final memory = mapMemory(_LastWord._start + length);
+    final memory = allocateMemory(_LastWord._start + length);
+    if (memory == 0) throw const OutOfMemoryError();
     store64(memory, next);
     store64(memory + 8, port._mailbox);
     store64(memory + 16, port._id);
@@ -71,10 +72,11 @@ abstract final class _LastWord() {
   static _SendPort portOf(int word) =>
       _SendPort(loadInt64(word + 8), loadInt64(word + 16));
 
-  /// Sends all from [first] on and gives back their memory.
+  /// Sends all from [first] on. Their memory stays, since the stack may have
+  /// ended inside the allocator.
   static void sendAll(int first) {
-    for (var word = first; word != 0;) {
-      final after = next(word), length = loadInt64(word + 32);
+    for (var word = first; word != 0; word = next(word)) {
+      final length = loadInt64(word + 32);
       _post(
         loadInt64(word + 8),
         loadInt64(word + 16),
@@ -82,7 +84,14 @@ abstract final class _LastWord() {
         Bytes.at(word + _start, length),
         length,
       );
-      unmapMemory(word, _start + length);
+    }
+  }
+
+  /// Gives back the memory of all from [first] on.
+  static void free(int first) {
+    for (var word = first; word != 0;) {
+      final after = next(word);
+      freeMemory(word);
       word = after;
     }
   }
@@ -91,9 +100,9 @@ abstract final class _LastWord() {
   static int without(int first, _SendPort port) {
     for (var before = 0, word = first; word != 0; word = next(word)) {
       if (port == portOf(word)) {
-        final after = next(word), length = loadInt64(word + 32);
-        _Transferable.refuse(word + _start, length);
-        unmapMemory(word, _start + length);
+        final after = next(word);
+        _Transferable.refuse(word + _start, loadInt64(word + 32));
+        freeMemory(word);
         if (before == 0) return after;
         store64(before, after);
         return first;

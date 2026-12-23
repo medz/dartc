@@ -1,6 +1,10 @@
 part of '../dartc_runtime.dart';
 
 const disposeHeap = (library: 'dartc:runtime', name: 'dispose');
+
+/// Unmaps the heap of an isolate, which may come from an earlier one and not be
+/// in use yet.
+const dropHeap = (library: 'dartc:runtime', name: 'dropHeap');
 const _unmap = (library: 'libc', name: 'munmap');
 
 /// A non-moving address gives stable identity without writing the header,
@@ -240,11 +244,11 @@ LirFunction _clonePayload(_Features features) {
   return f.finish(signature: _returnsReference);
 }
 
-LirFunction _dispose(int bytes) {
-  final f = WordBuilder(disposeHeap);
+LirFunction _dispose(Declaration id, int bytes) {
+  final f = WordBuilder(id);
   final b = f.block(), release = f.block(), done = f.block();
   final heap = b.add(DataAddress(heapState));
-  final start = b.add(LoadWord(heap, .word, _start));
+  final start = b.read(heap, id == dropHeap ? _held : _start);
   b.end = Branch(start, release.edge(), done.edge());
   release.add(CallDirect(_unmap, [start, release.number(bytes)]));
   release.end = Jump(done.edge());
