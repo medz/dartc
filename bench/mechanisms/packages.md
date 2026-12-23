@@ -16,7 +16,7 @@ package and its `lib/`. The names in the configuration need no escapes.
 
 ## Native measurements
 
-At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+At [4bef3b88c](https://github.com/medz/dartc/commit/4bef3b88c) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -24,9 +24,9 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `found 1000000` | 8.07 M | 7.20 M | 1.12 | 627 ms | 81.9 ms | 7.65 |
-| `absent 3000000` | 7.63 M | 6.48 M | 1.18 | 126 ms | 16.1 ms | 7.84 |
-| `none 5000000` | 819 M | 76.4 M | 10.72 | 204 ms | 20.2 ms | 10.12 |
+| `found 1000000` | 10.4 M | 9.18 M | 1.14 | 623 ms | 80.9 ms | 7.70 |
+| `absent 3000000` | 10.7 M | 9.37 M | 1.14 | 132 ms | 15.4 ms | 8.54 |
+| `none 5000000` | 857 M | 71.1 M | 12.05 | 217 ms | 18.7 ms | 11.60 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -34,11 +34,11 @@ useful times, so none are here. The peak of memory on macOS is 2.4 / 1.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 151,688 / 3,716 | 146,160 / 9,004 | 148,864 / 9,053 |
-| File | 263,113 / 35,256 | 267,424 / 72,608 | 265,584 / 26,008 |
+| Code | 146,152 / 3,716 | 142,480 / 9,004 | 147,152 / 9,053 |
+| File | 263,113 / 35,256 | 263,328 / 72,608 | 263,104 / 26,008 |
 
 `found` and `absent` run in a child, so their cycles on macOS leave it out. The
-processor time has it, 7.7 and 7.8 times that of the C. dartc
+processor time has it, 7.7 and 8.5 times that of the C. dartc
 resolves each URI by the general rules, and the C joins four known parts. In
 `none` the C only finds an empty table, and dartc makes the text of null.
 

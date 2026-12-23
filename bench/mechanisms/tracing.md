@@ -10,7 +10,7 @@ n(n + 1)/2. An error in the C is an object in the memory of a round.
 
 ## Native measurements
 
-At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+At [4bef3b88c](https://github.com/medz/dartc/commit/4bef3b88c) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -18,17 +18,17 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `value 200000000` | 606 M | 606 M | 1.00 | 160 ms | 213 ms | 0.75 |
-| `throw 5000000` | 91.7 M | 19.7 M | 4.67 | 23.9 ms | 12.6 ms | 1.90 |
+| `value 200000000` | 606 M | 607 M | 1.00 | 175 ms | 230 ms | 0.76 |
+| `throw 5000000` | 130 M | 21.5 M | 6.05 | 33.7 ms | 13.3 ms | 2.53 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 17,688 / 460 | 19,024 / 784 | 20,176 / 676 |
-| File | 49,641 / 33,840 | 31,376 / 70,880 | 32,104 / 16,280 |
+| Code | 17,976 / 460 | 19,328 / 784 | 20,880 / 676 |
+| File | 49,641 / 33,840 | 31,632 / 70,880 | 32,616 / 16,280 |
 
 Without a tool `timeSync` only calls its function. The throwing case has the
 search for a handler, and the C a returned code.

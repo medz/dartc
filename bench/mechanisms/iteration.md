@@ -14,7 +14,7 @@ it is an error.
 
 ## Native measurements
 
-At [0480b9b5e](https://github.com/medz/dartc/commit/0480b9b5e) on an Apple M3 Max,
+At [4bef3b88c](https://github.com/medz/dartc/commit/4bef3b88c) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -22,9 +22,9 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `list 200000` | 493 M | 626 M | 0.79 | 144 ms | 226 ms | 0.64 |
-| `custom 100000` | 713 M | 711 M | 1.00 | 199 ms | 200 ms | 1.00 |
-| `early 20000000` | 223 M | 567 M | 0.39 | 63.0 ms | 176 ms | 0.36 |
+| `list 200000` | 492 M | 625 M | 0.79 | 144 ms | 228 ms | 0.63 |
+| `custom 100000` | 711 M | 710 M | 1.00 | 200 ms | 198 ms | 1.01 |
+| `early 20000000` | 213 M | 568 M | 0.38 | 60.9 ms | 158 ms | 0.39 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -32,8 +32,8 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 18,180 / 844 | 19,536 / 1,132 | 20,736 / 1,002 |
-| File | 49,641 / 34,016 | 31,632 / 71,128 | 32,344 / 16,432 |
+| Code | 18,784 / 844 | 20,144 / 1,132 | 21,744 / 1,002 |
+| File | 49,641 / 34,016 | 32,400 / 71,128 | 33,416 / 16,432 |
 
 Both follow an iterator, and dartc has its calls inlined in the loop. Where the
 type of what the loop goes through is `List`, there is

@@ -18,7 +18,7 @@ come from `malloc`.
 
 ## Native measurements
 
-At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+At [4bef3b88c](https://github.com/medz/dartc/commit/4bef3b88c) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -26,9 +26,9 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `target 200000` | 1452 M | 296 M | 4.91 | 433 ms | 69.4 ms | 6.24 |
-| `expando 50000` | 1154 M | 213 M | 5.42 | 309 ms | 46.7 ms | 6.62 |
-| `detach 10000000` | 1421 M | 1297 M | 1.10 | 377 ms | 147 ms | 2.56 |
+| `target 200000` | 1632 M | 297 M | 5.50 | 486 ms | 70.4 ms | 6.90 |
+| `expando 50000` | 1203 M | 217 M | 5.54 | 334 ms | 47.2 ms | 7.08 |
+| `detach 10000000` | 1386 M | 1299 M | 1.07 | 369 ms | 151 ms | 2.44 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -36,8 +36,8 @@ useful times, so none are here. The peak of memory on macOS is 2.5 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 35,216 / 2,084 | 33,632 / 2,352 | 35,328 / 2,357 |
-| File | 82,537 / 34,288 | 55,968 / 71,240 | 56,592 / 16,592 |
+| Code | 38,556 / 2,084 | 37,440 / 2,352 | 40,048 / 2,357 |
+| File | 82,537 / 34,288 | 60,064 / 71,240 | 61,504 / 16,592 |
 
 A list of weak references goes through an iterator that stays a call. The C reads
 an array. Both find what an `Expando` has by a hash table, and dartc by one of
