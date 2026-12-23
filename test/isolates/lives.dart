@@ -269,7 +269,9 @@ Future<void> many() async {
 
 /// What an isolate has open ends with it.
 Future<void> files() async {
-  int open() => Directory('/dev/fd').listSync(followLinks: false).length;
+  int open() => Platform.isWindows
+      ? 0
+      : Directory('/dev/fd').listSync(followLinks: false).length;
   final before = open();
   for (var i = 0; i < 50; i++) {
     await Isolate.run(() => i);

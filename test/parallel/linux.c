@@ -49,7 +49,7 @@ static uint64_t cpu(pid_t tid) {
 struct worker {
   pid_t tid;
   uint64_t address, caller, start, used;
-  int joining;
+  int joining, isolate;
   struct worker *next;
 };
 static struct worker *workers;
@@ -65,6 +65,9 @@ static void created(void) {
   if (!w) fail("worker");
   w->tid = tid;
   w->address = call.entry.args[2]; // parent_tid
+  // The word is in the record of a helper, but right above the first word of
+  // the stack of an isolate.
+  w->isolate = w->address == call.entry.args[1] + 8;
   // Include even the time between clone entry and the initial child stop.
   // Worker CPU covers its entire lifetime, so the wall interval must too.
   w->start = before_clone;
@@ -73,20 +76,15 @@ static void created(void) {
   workers = w;
 }
 
-// At this stop a thread still has the memory of the process, also where all of
-// it ends. The thread of an isolate has no owner to join it and has unmapped
-// its own stack by now.
+// The thread of an isolate has no owner to join it. It has unmapped its own
+// stack by now or leaves it to the next isolate.
 static void exiting(pid_t tid) {
   for (struct worker **at = &workers; *at; at = &(*at)->next) {
     struct worker *w = *at;
     if (w->tid != tid) continue;
     w->used = cpu(tid);
     if (!w->used) fail("no worker CPU");
-    uint32_t word;
-    struct iovec here = {&word, sizeof word};
-    struct iovec there = {(void *)w->address, sizeof word};
-    if (process_vm_readv(tid, &here, 1, &there, 1, 0) >= 0) return;
-    if (errno != EFAULT) fail("read stack");
+    if (!w->isolate) return;
     *at = w->next;
     free(w);
     return;
