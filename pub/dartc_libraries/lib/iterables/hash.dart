@@ -59,8 +59,8 @@ final class CustomKeys<K>(
 final _noCells = Bytes(8);
 
 /// Where a key was found: the offset of its cell and the index of its entry.
-/// For a key that is not in the table, the free cell where it belongs and the
-/// complement of what that holds of its hash.
+/// For a key that is not in the table, the free cell where it belongs and its
+/// hash, made negative.
 typedef _Place = ({int cell, int index});
 
 const _nowhere = (cell: -1, index: -1);
@@ -119,21 +119,24 @@ abstract base class HashTable<K>(final Keying keying) {
   _Place _find(K key) {
     final hash = _spread(keying.hash(key));
     // Comparing keys can run code that changes the table.
-    final cells = _cells, keys = _keys, changes = _changes;
-    final last = cells.length - 4, mask = last >>> 2;
-    final mark = _markOf(hash, mask);
-    for (var at = hash >>> (_shift & 63) << 2; ; at = at + 4 & last) {
-      final cell = cells.getUint32(at);
-      if (cell == 0) {
-        checkChanges(changes);
-        return (cell: at, index: ~mark);
-      }
-      final index = (cell ^ mark) - 1;
-      if (isIndex(index, mask) && keying.isSame(keys[index], key)) {
-        checkChanges(changes);
-        return (cell: at, index: index);
-      }
+    final cells = _cells, last = cells.length - 4;
+    var at = hash >>> (_shift & 63) << 2;
+    var cell = cells.getUint32(at);
+    if (cell != 0) {
+      final keys = _keys, changes = _changes;
+      final mask = last >>> 2, mark = _markOf(hash, mask);
+      do {
+        final index = (cell ^ mark) - 1;
+        if (isIndex(index, mask) && keying.isSame(keys[index], key)) {
+          checkChanges(changes);
+          return (cell: at, index: index);
+        }
+        at = at + 4 & last;
+        cell = cells.getUint32(at);
+      } while (cell != 0);
+      checkChanges(changes);
     }
+    return (cell: at, index: hash | 1 << 63);
   }
 
   /// As [_find] for a key that is not a [K] but may equal one, as 1.0 does.
@@ -166,39 +169,20 @@ abstract base class HashTable<K>(final Keying keying) {
   /// Adds [key], for which there is only the place [free], and returns its
   /// index.
   int _addNew(K key, _Place free) {
-    final isFull = _used == _keys.length;
-    if (isFull) {
+    var place = free;
+    if (_used == _keys.length) {
       rare();
       // Growing by half the entries or more keeps an insertion constant.
       _rebuild(4 * _length > 3 * _used ? 2 * _used : _used);
+      place = _find(key);
     }
     final index = _used++;
     _keys[index] = key;
     _length++;
     _changes++;
-    if (isFull) {
-      rare();
-      _enter(index);
-    } else {
-      _cells.set32(free.cell, ~free.index | _used);
-    }
+    final cells = _cells, mask = (cells.length >>> 2) - 1;
+    cells.set32(place.cell, _markOf(place.index, mask) | _used);
     return index;
-  }
-
-  /// Puts the entries from the index [first] on each in a free cell.
-  void _enter(int first) {
-    // To hash a key can run code that changes the table.
-    final cells = _cells, keys = _keys, used = _used, changes = _changes;
-    final last = cells.length - 4, shift = _shift & 63;
-    for (var i = first; i < used; i++) {
-      final hash = _spread(keying.hash(keys[i]));
-      var at = hash >>> shift << 2;
-      while (cells.getUint32(at) != 0) {
-        at = at + 4 & last;
-      }
-      cells.set32(at, _markOf(hash, last >>> 2) | i + 1);
-    }
-    checkChanges(changes);
   }
 
   /// Makes room for [count] more keys.
@@ -208,14 +192,13 @@ abstract base class HashTable<K>(final Keying keying) {
 
   /// Closes the gaps of removed keys and makes room for [least] or more.
   void _rebuild(int least) {
-    final bits = least <= 4 ? 3 : (least - 1).bitLength + 1;
-    final capacity = 1 << bits - 1;
+    final capacity = least <= 4 ? 4 : 1 << ((least - 1).bitLength & 63);
     packEntries(capacity);
     _keys = pack(_keys, capacity);
     _removed = null;
     _used = _length;
     _changes++;
-    _makeCells(bits);
+    _makeCells(capacity);
   }
 
   /// Finds a new cell for each key, for keys that have other hash codes now.
@@ -223,10 +206,23 @@ abstract base class HashTable<K>(final Keying keying) {
     if (_shift < 63) _rebuild(_length);
   }
 
-  void _makeCells(int bits) {
-    _cells = Bytes(4 << bits);
-    _shift = 64 - bits;
-    _enter(0);
+  /// Makes the cells for [capacity] entries, a power of two, and puts each
+  /// entry in the first that is free.
+  void _makeCells(int capacity) {
+    // To hash a key can run code that changes the table.
+    final cells = _cells = Bytes(8 * capacity);
+    final shift = _shift = 64 - capacity.bitLength;
+    final keys = _keys, used = _used, changes = _changes;
+    final last = cells.length - 4;
+    for (var i = 0; i < used; i++) {
+      final hash = _spread(keying.hash(keys[i]));
+      var at = hash >>> (shift & 63) << 2;
+      while (cells.getUint32(at) != 0) {
+        at = at + 4 & last;
+      }
+      cells.set32(at, _markOf(hash, last >>> 2) | i + 1);
+    }
+    checkChanges(changes);
   }
 
   /// The values of [from] at live indices, in a storage of [capacity] values.
@@ -304,7 +300,9 @@ base mixin LazyTable<K> on HashTable<K> {
   }
 
   void _prepare() {
-    if (_shift == 63 && _used > 0) _makeCells((_used - 1 | 1).bitLength + 1);
+    if (_shift == 63 && _used > 0) {
+      _makeCells(1 << ((_used - 1 | 1).bitLength & 63));
+    }
   }
 
   @override
