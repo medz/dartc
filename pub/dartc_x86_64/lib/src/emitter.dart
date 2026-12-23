@@ -70,7 +70,12 @@ final class _Emitter(
   /// Whether the function has its frame from the start to the end, as the
   /// tables of Windows describe it.
   late final framed =
-      alloc.needsFrame && (abi == .windows || alloc.framedCall == null);
+      alloc.needsFrame && (abi == .windows || alloc.framedCalls.isEmpty);
+
+  /// Whether the frame stands only around [call]. The return address is on the
+  /// stack without one.
+  bool _hasOwnFrame(ValueId call) =>
+      !framed && alloc.framedCalls.contains(call) && !alloc.returnsOnly(call);
 
   /// The instructions that build the frame.
   final _steps = <FrameStep>[];
@@ -321,7 +326,7 @@ final class _Emitter(
         _storeAt(value, width, _access(address, offset));
         return;
       case CallDirect(:final target, :final arguments, :final signature):
-        if (!framed && id == alloc.framedCall) _enter();
+        if (_hasOwnFrame(id)) _enter();
         _moveAll(alloc.shelve(id));
         _moveAll(alloc.argumentMoves(arguments, signature));
         if (target == compareExchange) {

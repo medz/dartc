@@ -61,6 +61,15 @@ extension on FunctionEmitter {
     _reserve(_outgoing);
   }
 
+  /// Builds the frame of [call] alone.
+  void _enterFor(ValueId call) => _allocation.returnsOnly(call)
+      ? _words.add(indexed(link, sp, -16, load: false, before: true))
+      : _enter();
+
+  void _leaveAfter(ValueId call) => _allocation.returnsOnly(call)
+      ? _words.add(indexed(link, sp, 16, load: true, before: false))
+      : _restoreFrame();
+
   /// The register of the parameter that the entry stores in the first slot.
   int? get _arriving => switch (_allocation.entering) {
     final value? => _allocation.locations[value]!.register,

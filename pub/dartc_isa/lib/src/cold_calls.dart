@@ -43,7 +43,7 @@ extension ColdCalls on RegisterAllocation {
   /// store it where it arrives takes the space of the frame, so its value is
   /// there before any call.
   ValueId? _storedAtEntry() {
-    if (!storesMakeFrames || saved.isNotEmpty || framedCall != null) {
+    if (!storesMakeFrames || saved.isNotEmpty || framedCalls.isNotEmpty) {
       return null;
     }
     for (final (i, value) in function.parameters.indexed) {
@@ -56,22 +56,34 @@ extension ColdCalls on RegisterAllocation {
     return null;
   }
 
-  /// The call that alone needs a frame, if it rarely runs. The frame is then
-  /// built before it and gone after it, and the other paths have none.
-  ValueId? _callWithFrame() {
-    if (_calls.length != 1 ||
-        saved.isNotEmpty ||
+  /// The calls that need a frame if all of them rarely run. Each builds one
+  /// before it, which is gone after it, and the other paths have none. Several
+  /// share one frame if more than one of them needs all of it, since that takes
+  /// fewer bytes.
+  Set<ValueId> _callsWithFrames() {
+    if (saved.isNotEmpty ||
         bufferBytes != 0 ||
         _addressesFrame ||
         [...incoming, ...locations.values].any((at) => !at.isRegister)) {
-      return null;
+      return const {};
     }
-    final call = _calls.single;
-    final block = function.blocks.firstWhere(
-      (b) => b.definitions.any((d) => d.$1 == call),
-    );
-    return block.cold && !block.catches(call) ? call : null;
+    for (final block in function.blocks) {
+      for (final (id, _) in block.definitions) {
+        if (_calls.contains(id) && (!block.cold || block.catches(id))) {
+          return const {};
+        }
+      }
+    }
+    return _calls.where((call) => !returnsOnly(call)).length > 1
+        ? const {}
+        : _calls;
   }
+
+  /// Whether [call] with a frame of its own needs just the return address in
+  /// it: it interrupts nothing, and the callee, whose convention is that of a
+  /// runtime service, neither throws nor walks the stack.
+  bool returnsOnly(ValueId call) =>
+      _interrupted[call]!.signature.changes != null && _shelvings(call).isEmpty;
 
   /// Notes that [live] are needed after [call]. The handler of a caught call
   /// finds only what the frame or a preserved register holds.

@@ -92,10 +92,10 @@ void _coldCall() {
   ]);
 
   // The frame stands only around the call.
-  expect(aside.framedCall, v(4));
+  expect(aside.framedCalls, {v(4)});
 
   final hot = plan(cold: false);
-  expect(hot.framedCall, isNull);
+  expect(hot.framedCalls, isEmpty);
   expect(hot.saved, hasLength(2));
   expect(hot.shelve(v(4)), isEmpty);
 

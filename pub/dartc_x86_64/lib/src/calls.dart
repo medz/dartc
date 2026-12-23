@@ -209,7 +209,7 @@ extension on _Emitter {
     }
     _moveAll(alloc.resultMoves(id, signature));
     _moveAll(alloc.unshelve(id));
-    if (!framed && id == alloc.framedCall) _leave();
+    if (_hasOwnFrame(id)) _leave();
   }
 
   /// Tells a variadic function which registers have doubles: their number in
@@ -227,7 +227,7 @@ extension on _Emitter {
   void _indirectCall(ValueId id, CallAddress site) {
     final signature = site.abi ?? const CallSignature();
     final (:target, :moves) = alloc.indirectMoves(site, _ax);
-    if (!framed && id == alloc.framedCall) _enter();
+    if (_hasOwnFrame(id)) _enter();
     _moveAll(alloc.shelve(id));
     _moveAll(moves);
     var callee = target;

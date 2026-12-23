@@ -55,7 +55,8 @@ final class FunctionEmitter(
   );
 
   /// Whether the function has its frame from the start to the end.
-  late final _framed = _allocation.needsFrame && _allocation.framedCall == null;
+  late final _framed =
+      _allocation.needsFrame && _allocation.framedCalls.isEmpty;
   late final _bufferBase = 8 * (_allocation.saved.length + _allocation.slots);
   late final _outgoing = _allocation.outgoingBytes;
   late final _extra =
