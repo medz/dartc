@@ -92,14 +92,16 @@ extension on LeafInliner {
     }
     CallWrites? known(Declaration id) =>
         found.containsKey(id) ? found[id] : _writes[id];
-    final pending = found.keys.toSet();
+    final pending = [...found.keys], isPending = pending.toSet();
     while (pending.isNotEmpty) {
-      final id = pending.last;
-      pending.remove(id);
+      final id = pending.removeLast();
+      isPending.remove(id);
       final before = found[id], now = _writesOf(_bodies[id]!, known);
       if (before == null || now != null && _isAsLarge(before, now)) continue;
       found[id] = now;
-      pending.addAll([...?callers[id]?.where(found.containsKey)]);
+      pending.addAll([
+        ...?callers[id]?.where((c) => found.containsKey(c) && isPending.add(c)),
+      ]);
     }
     for (final MapEntry(:key, :value) in found.entries) {
       if (value != null) _writes[key] = value;
