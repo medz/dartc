@@ -41,7 +41,7 @@ extension on ObjectPlan {
         body.blocks,
         signature: body.signature,
       );
-      _code.symbols[inner] = _serviceSymbol(inner);
+      _nameBody(inner);
       _code._signatures?[inner] = body.parameters.length;
       _settling(inner, id);
     }
@@ -77,7 +77,7 @@ extension on ObjectPlan {
       BasicBlock(settle, const [], [(value(5), run)], Jump(Edge(end))),
       BasicBlock(end, const [], const [], Return(value(0))),
     ], signature: signature);
-    _code.symbols.putIfAbsent(id, () => _serviceSymbol(id));
+    _nameBody(id);
     _code._signatures?[id] = count;
     return id;
   }

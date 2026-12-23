@@ -145,12 +145,15 @@ final class ObjectPlan(
       }
       final id = body.declaration;
       _functions[id] = body;
-      _code.symbols.putIfAbsent(
-        id,
-        () => 'ssa.${_code.symbols.length}.${id.name}',
-      );
+      _nameBody(id);
     }
   }
+
+  /// Gives the code of [id] a name that does not tell where its source is.
+  void _nameBody(Declaration id) => _code.symbols.putIfAbsent(
+    id,
+    () => 'ssa.${_code.symbols.length}.${id.name}',
+  );
 
   /// How C enters each of the [selected] bodies of a command that it calls.
   Map<Declaration, CEntry> _callbackEntries(

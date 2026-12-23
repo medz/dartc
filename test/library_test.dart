@@ -151,6 +151,29 @@ void main() {
     expect(await runTestProgram(loader, arguments: [host]), loaded);
   });
 
+  test('where a library is compiled is not part of it', () async {
+    final work = Directory('.dart_tool').createTempSync('library-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    final source = File('test/library/language.dart');
+    for (final system in ['macos_arm64', 'linux_x64', 'windows_x64']) {
+      final built = <List<int>>[];
+      for (final place in ['here', 'elsewhere']) {
+        final directory = '${work.path}/$place';
+        Directory(directory).createSync();
+        source.copySync('$directory/language.dart');
+        final result = await command([
+          ...['$directory/language.dart', '--kind=shared', '--symbols'],
+          '--target=$system',
+          if (system == 'macos_arm64') '--install-name=language',
+          ...['-o', '$directory/language'],
+        ]);
+        expect(result, (code: 0, output: '', errors: ''));
+        built.add(File('$directory/language').readAsBytesSync());
+      }
+      expect(built.first, built.last, reason: system);
+    }
+  });
+
   for (final kind in LibraryKind.values) {
     test(
       'the end of an export runs what it scheduled or threw, ${kind.name}',
