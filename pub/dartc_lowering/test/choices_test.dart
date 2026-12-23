@@ -12,6 +12,11 @@ void main() {
 
   test('a product with a comparison chooses between a word and zero', _product);
 
+  test('a trip waits for no sum of doubles that it does not choose', () {
+    expect(_choosesSum(carried: false), isTrue);
+    expect(_choosesSum(carried: true), isFalse);
+  });
+
   test('a carried choice can split a complete set of cases by bit', () {
     const b = BlockId.new, v = ValueId.new;
     List<int> masks(int mask, {bool shared = false}) {
@@ -127,4 +132,34 @@ void _product() {
         .having((s) => s.condition, 'condition', v(2))
         .having((s) => s.ifTrue, 'ifTrue', v(1)),
   );
+}
+
+/// Whether a loop computes both values that it chooses between, where one adds
+/// two numbers. A [carried] one comes from the trip before.
+bool _choosesSum({required bool carried}) {
+  const b = BlockId.new, v = ValueId.new;
+  final f = MirFunction(
+    (library: 'test', name: 'sum'),
+    [
+      BasicBlock(b(0), [v(0), v(1)], [], Jump(Edge(b(1), [v(0), v(1)]))),
+      BasicBlock(
+        b(1),
+        [v(2), v(3)],
+        [
+          (v(4), IntLiteral(1)),
+          (v(5), IntSubtract(v(2), v(4))),
+          (v(6), IntAnd(v(5), v(0))),
+        ],
+        Branch(v(2), Edge(b(2)), Edge(b(5))),
+      ),
+      BasicBlock(b(2), [], [], Branch(v(6), Edge(b(3)), Edge(b(4), [v(1)]))),
+      BasicBlock(b(3), [], [
+        (v(7), IntToDouble(v(5))),
+        (v(8), DoubleArithmetic(.add, v(carried ? 3 : 1), v(7))),
+      ], Jump(Edge(b(4), [v(8)]))),
+      BasicBlock(b(4), [v(9)], [], Jump(Edge(b(1), [v(5), v(9)]))),
+      BasicBlock(b(5), [], [], Return(v(3))),
+    ],
+  ).lower();
+  return f.operations.values.any((op) => op is SelectI64);
 }

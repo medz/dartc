@@ -124,8 +124,14 @@ extension on _Lowering {
 
   /// Whether both this arm and its alternative can run on every path. Two
   /// steps of arithmetic take less time than a mispredicted branch. A shift
-  /// is one step, but a division that needs the divider is not.
-  bool _evaluable(BasicBlock<WordOp> arm, Map<ValueId, int> constants) {
+  /// is one step, but a division that needs the divider is not. A step of
+  /// doubles from a word that a loop [carried] counts twice, since the next
+  /// trip waits for it.
+  bool _evaluable(
+    BasicBlock<WordOp> arm,
+    Map<ValueId, int> constants,
+    Set<ValueId> carried,
+  ) {
     var steps = 0;
     for (final (_, op) in arm.definitions) {
       switch (op) {
@@ -137,11 +143,10 @@ extension on _Lowering {
             OrI64() ||
             XorI64() ||
             ShiftLeftI64() ||
-            ShiftRightI64() ||
-            SignedI64ToF64():
+            ShiftRightI64():
           steps++;
-        case BinaryF64(:final operation) when operation != .divide:
-          steps++;
+        case SignedI64ToF64() || BinaryF64(operation: != .divide):
+          steps += op.inputs.any(carried.contains) ? 2 : 1;
         case MulI64(:final right) when constants.containsKey(right):
           steps++;
         case UnsignedDivideI64(:final right)
@@ -162,9 +167,14 @@ extension on _Lowering {
     final returns = _shareEpilogue;
     final parents = <BlockId, int>{};
     final constants = <ValueId, int>{};
+    final carried = <ValueId>{};
+    final parameters = {for (final b in _blocks) b.id: b.parameters};
     for (final b in _blocks) {
       for (final edge in b.end.edges) {
         parents[edge.block] = (parents[edge.block] ?? 0) + 1;
+        if (edge.block.index <= b.id.index) {
+          carried.addAll(parameters[edge.block]!);
+        }
       }
       for (final (id, op) in b.definitions) {
         if (op case ConstI64(:final bits)) constants[id] = bits;
@@ -179,7 +189,7 @@ extension on _Lowering {
           b.cold ||
           b.parameters.isNotEmpty ||
           parents[b.id] != 1 ||
-          !_evaluable(b, constants)) {
+          !_evaluable(b, constants, carried)) {
         return null;
       }
       return switch (folded[b.id]?.end ?? b.end) {
