@@ -468,6 +468,13 @@ extension on _Builder {
   /// Whether a value of [kind] that is not null can have the type [type], as
   /// far as the kind alone tells.
   bool _canHave(_Kind kind, DartType type) {
+    // A kind that tells a type is never that of a future.
+    if (type case InterfaceType(
+      isDartAsyncFutureOr: true,
+      typeArguments: [final held],
+    )) {
+      return _canHave(kind, held);
+    }
     final provider = library.typeProvider;
     bool fits(DartType own) => library.typeSystem.isSubtypeOf(own, type);
     return switch (kind) {
