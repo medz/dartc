@@ -49,4 +49,7 @@ void main(List<String> args) {
   final wide = List<Node?>.filled(n, null);
   wide[n - 1] = Node(3);
   print('${wide[0] == null} ${wide[n - 1]!.value}');
+
+  final all = <Object>[...flags, ...doubles, ...texts]..addAll(<Object>['end']);
+  print(all.join(' '));
 }

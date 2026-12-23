@@ -192,6 +192,11 @@ extension on _Builder {
       if (field != null) {
         return _as(_readField(self.word, field), held ?? field.kind);
       }
+      // Each class keeps the values of its own type argument in its own way.
+      final kinds = {for (final c in kind.classes) lookup(c).field?.kind};
+      if (kinds.length > 1 && kinds.any((k) => k is _Storage)) {
+        held ??= _declared(result);
+      }
       if (held ?? _declared(result) case final result?) {
         final targets = [for (final c in kind.classes) (c.tag, lookup(c))];
         if (_needsTable(targets)) {

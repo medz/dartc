@@ -19,8 +19,10 @@ void main() {
       'elements',
       {'build', 'sum', 'main'},
       [
-        '499500\n1499500\n1.5 -0.0\ntrue true false\nab1000水 3\n$_mixed',
-        '500500\n1500500\n1.5 -0.0\ntrue false false\nab1001水 3\n$_mixed',
+        '499500\n1499500\n1.5 -0.0\ntrue true false\nab1000水 3\n$_mixed'
+            'true true false 1.5 -0.0 1.5 a b1000 水 end\n',
+        '500500\n1500500\n1.5 -0.0\ntrue false false\nab1001水 3\n$_mixed'
+            'true false false 1.5 -0.0 1.5 a b1001 水 end\n',
       ],
     ),
     (
