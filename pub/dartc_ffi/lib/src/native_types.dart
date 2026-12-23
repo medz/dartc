@@ -93,9 +93,6 @@ final class NativeTypes(final Target target) {
     // value. Pointers end the traversal. Cache only complete layouts.
     if (_compounds.containsKey(element)) return _compounds[element];
     _compounds[element] = null;
-    final isUnion = element.allSupertypes.any(
-      (type) => isFfi(type.element) && type.element.name == 'Union',
-    );
     final packing = element.metadata.annotations
         .map((annotation) => annotation.computeConstantValue())
         .map((value) => value?.getField('memberAlignment')?.toIntValue())
@@ -103,7 +100,7 @@ final class NativeTypes(final Target target) {
         .firstOrNull;
     final made = NativeCompound(
       element.displayName,
-      isUnion: isUnion,
+      isUnion: isUnion(element),
       packing: packing,
     );
     final fields = <(FieldElement, NativeType, List<int>)>[];
@@ -126,14 +123,10 @@ final class NativeTypes(final Target target) {
     return _compounds[element] = made;
   }
 
-  /// Whether [element] is a struct or union.
-  static bool isCompound(Element? element) =>
-      element is InterfaceElement &&
-      element.allSupertypes.any(
-        (type) =>
-            isFfi(type.element) &&
-            const ['Struct', 'Union'].contains(type.element.name),
-      );
+  /// Whether [element], a struct or union, is a union.
+  static bool isUnion(InterfaceElement element) => element.allSupertypes.any(
+    (type) => isFfi(type.element) && type.element.name == 'Union',
+  );
 
   static bool _isNative(Element? element) =>
       element?.name == 'Native' && isFfi(element);

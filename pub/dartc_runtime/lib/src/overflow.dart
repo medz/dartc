@@ -58,16 +58,6 @@ SignalHost signalHost({required bool linux, required bool arm64}) => linux
         returnBytes: arm64 ? 0 : 8,
       );
 
-/// Arities of the calls of [stackServices].
-Map<Declaration, int> stackCalls(SignalHost host) => {
-  _alternateStack: 2,
-  host.action: host.linux ? 4 : 3,
-  if (!host.linux) ...const {
-    (library: 'libc', name: 'write'): 3,
-    (library: 'libc', name: '_exit'): 1,
-  },
-};
-
 List<LirFunction> stackServices(
   SignalHost host, {
   required String Function(Declaration) symbol,

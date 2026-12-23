@@ -1,46 +1,5 @@
 part of '../dartc_driver.dart';
 
-/// Managed results must remain visible to the collector across later calls.
-enum HeapResult() {
-  none,
-  word,
-  reference,
-}
-
-/// Word calls available to SDK intrinsics and selectors. A declaration
-/// supplies both the symbol at a use and the definition selected at link.
-enum HeapEntry(
-  final Declaration declaration,
-  final int words, [
-  final HeapResult result = .word,
-]) {
-  reserve(allocateInitialized, 2, .reference),
-  storage(allocateObject, 2, .reference),
-  reserveUnset(allocateUnset, 2, .reference),
-  reserveBytes(allocateBytes, 2, .reference),
-  reserveReferences(allocateReferences, 2, .reference),
-  clonePayload(copyPayload, 2, .reference),
-  rememberOwner(rememberStore, 1, .none),
-  growArray(growStorage, 6, .reference),
-  releaseArray(releaseStorage, 1, .none),
-  frameInfo(lookupFrame, 1),
-  containsObject(inArena, 1),
-  revealReference(wordOfReference, 1),
-  restoreReference(referenceOfWord, 1, .reference),
-  instanceBytes(sizeOfInstance, 1),
-  edgeCount(numberOfPointers, 2),
-  edgeOffset(pointerOffset, 2),
-  watchNative(registerResource, 1, .none),
-  chargeExternal(accountExternal, 1, .none),
-  takeCollected(nextAttachment, 0, .reference),
-  inFinalizer(runningFinalizer, 0),
-  collectionCount(countCollections, 0),
-  closeResources(closeResourcesAtExit, 0, .none),
-  disposeArena(disposeHeap, 0, .none);
-
-  String get symbol => _serviceSymbol(declaration);
-}
-
 /// All code in an image uses one tag table. Each instance of the
 /// program needs its own writable storage. Closed commands can specialize
 /// the frame reader to the roots in their machine code. A library's
@@ -51,9 +10,6 @@ final class ManagedHeap(
   final String? release,
   final HeapRoots roots = const HeapRoots(),
 }) {
-  static const format = heapFormat;
-  static const storage = heapState;
-  static const bindings = bindingData;
   late HeapPlan _plan = _planFor(null, const {}, overcommits: true);
 
   HeapPlan _planFor(
@@ -78,8 +34,8 @@ final class ManagedHeap(
   }
 
   static Set<Declaration> _entries(Set<String> used) => {
-    for (final e in HeapEntry.values)
-      if (used.contains(e.symbol)) e.declaration,
+    for (final service in heapServices.keys)
+      if (used.contains(_serviceSymbol(service))) service,
   };
 
   Iterable<LirFunction> _services(
@@ -129,7 +85,7 @@ final class ManagedHeap(
 }
 
 final _requests = {
-  for (final e in HeapEntry.values) e.symbol,
+  for (final service in heapServices.keys) _serviceSymbol(service),
   linuxOnlineFile,
   x64.fusedProbeSymbol,
   heapState,
@@ -304,13 +260,6 @@ bool _verifiedHeap(List<LirFunction> functions, PageServices pages) {
     releaseAtUnload: 1,
   };
   for (final fn in functions) {
-    for (final entry in HeapEntry.values) {
-      if (entry.declaration != fn.declaration) continue;
-      if (entry.words != fn.parameters.length ||
-          (entry.result == .reference) != fn.signature.returnsReference) {
-        throw StateError('Wrong heap signature for ${entry.symbol}');
-      }
-    }
     verifyLir(fn, signatures);
   }
   return true;

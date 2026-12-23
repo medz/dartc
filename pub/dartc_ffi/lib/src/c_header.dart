@@ -63,10 +63,8 @@ final class HeaderWriter(final NativeTypes _types) {
       _identifier.hasMatch(name) && !_words.contains(name);
 
   String _tag(InterfaceElement element) {
-    final isUnion = element.allSupertypes.any(
-      (type) => NativeTypes.isFfi(type.element) && type.element.name == 'Union',
-    );
-    return '${isUnion ? 'union' : 'struct'} ${_name(element)}';
+    final kind = NativeTypes.isUnion(element) ? 'union' : 'struct';
+    return '$kind ${_name(element)}';
   }
 
   /// Declares [declarator] as a function of [type].

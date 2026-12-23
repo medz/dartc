@@ -59,7 +59,6 @@ final class _Codegen(
             decimalText: 2,
             moveBytes: 3,
             fillBytes: 3,
-            for (final e in HeapEntry.values) e.declaration: e.words,
             ...isolateCalls,
           }
         : null;

@@ -4,7 +4,6 @@ part of '../dartc_runtime.dart';
 /// trace plans are in bytes.
 final class const HeapFormat() {
   final tagWidth = AccessWidth.word32;
-  final reservationBytes = _reserve;
   static const _word = 8;
   final tag = 0;
   final count = 2 * _word;
