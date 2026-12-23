@@ -73,13 +73,23 @@ static void created(void) {
   workers = w;
 }
 
+// At this stop a thread still has the memory of the process, also where all of
+// it ends. The thread of an isolate has no owner to join it and has unmapped
+// its own stack by now.
 static void exiting(pid_t tid) {
-  for (struct worker *w = workers; w; w = w->next) {
-    if (w->tid == tid) {
-      w->used = cpu(tid);
-      if (!w->used) fail("no worker CPU");
-      return;
-    }
+  for (struct worker **at = &workers; *at; at = &(*at)->next) {
+    struct worker *w = *at;
+    if (w->tid != tid) continue;
+    w->used = cpu(tid);
+    if (!w->used) fail("no worker CPU");
+    uint32_t word;
+    struct iovec here = {&word, sizeof word};
+    struct iovec there = {(void *)w->address, sizeof word};
+    if (process_vm_readv(tid, &here, 1, &there, 1, 0) >= 0) return;
+    if (errno != EFAULT) fail("read stack");
+    *at = w->next;
+    free(w);
+    return;
   }
   fail("unobserved worker");
 }
@@ -97,23 +107,6 @@ static void release(int completed) {
     }
     fprintf(stderr, "joined %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
             cpu(owner) - w->caller, w->used, nanos() - w->start);
-    *at = w->next;
-    free(w);
-    return;
-  }
-}
-
-// The thread of an isolate has no owner to join it and unmaps its own stack.
-static void left(pid_t tid) {
-  for (struct worker **at = &workers; *at; at = &(*at)->next) {
-    struct worker *w = *at;
-    if (w->tid != tid) continue;
-    uint32_t word;
-    struct iovec here = {&word, sizeof word};
-    struct iovec there = {(void *)w->address, sizeof word};
-    if (w->joining || process_vm_readv(owner, &here, 1, &there, 1, 0) >= 0)
-      return;
-    if (errno != EFAULT) fail("read stack");
     *at = w->next;
     free(w);
     return;
@@ -269,10 +262,7 @@ int main(int argc, char **argv) {
     if (tid < 0) fail("wait");
     if (WIFSIGNALED(state)) return 128 + WTERMSIG(state);
     if (WIFEXITED(state)) {
-      if (tid != owner) {
-        left(tid);
-        continue;
-      }
+      if (tid != owner) continue;
       if (workers || refused) fail("missing join");
       return WEXITSTATUS(state);
     }
