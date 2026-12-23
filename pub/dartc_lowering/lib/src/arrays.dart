@@ -95,13 +95,41 @@ extension on _Lowering {
     _add(RetainReference(array));
     final payload = _payloads[array];
     final first = payload == null ? heapFormat.payload : 0;
-    final (from, words) = _distance(index);
+    final (from, words) = _ownIndices.contains((array, index))
+        ? (index, 0)
+        : _distance(index);
     if (from == null) return (payload ?? array, first + 8 * words);
     final address = _elements[(array, from)] ??= () {
       final (of, bytes) = _scaled(from);
       return _add(SubProductI64(payload ?? array, of, _number(-bytes)));
     }();
     return (address, first + 8 * words);
+  }
+
+  /// The indices that others than accesses of elements read as well, where no
+  /// element nearby is accessed. An address made of what such an index is
+  /// computed from would keep both alive.
+  Set<(ValueId, ValueId)> _findOwnIndices() {
+    final near = <(ValueId, ValueId?), Set<ValueId>>{};
+    final read = <ValueId>{};
+    for (final block in function.blocks) {
+      read.addAll(block.end.inputs);
+      for (final (_, op) in block.definitions) {
+        if (op
+            case ReadElement(:final array, :final index) ||
+                WriteElement(:final array, :final index)) {
+          (near[(array, _distance(index).$1)] ??= {}).add(index);
+          read.addAll(op.inputs.where((v) => v != index));
+        } else {
+          read.addAll(op.inputs);
+        }
+      }
+    }
+    return {
+      for (final MapEntry(key: (array, _), value: indices) in near.entries)
+        if (indices.singleOrNull case final index? when read.contains(index))
+          (array, index),
+    };
   }
 
   /// A value and how far [index] lies beyond it, or from zero without one.
