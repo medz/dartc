@@ -277,7 +277,6 @@ extension on _Builder {
     required bool checks,
     required bool isOpen,
   }) {
-    if (targets.isEmpty) _unreachable();
     return _selectByTag(
       [for (final t in targets) (t.tag, t)],
       () => _define(ClassTag(function)),

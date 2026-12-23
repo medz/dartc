@@ -325,7 +325,6 @@ extension on _Builder {
     InterfaceElement owner,
     int place,
   ) {
-    if (classes.isEmpty) _unreachable();
     DartType argument(_Class c) =>
         sources._typeOf(c).asInstanceOf(owner)!.typeArguments[place];
     return _selectByTag(

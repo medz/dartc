@@ -433,7 +433,8 @@ extension on _Builder {
   }
 
   /// Selects among [cases] by tag. An [arm] is for all neighbours that share
-  /// an answer, from one place up to another. Only a split needs the tag.
+  /// an answer, from one place up to another. Only a split needs the tag, and
+  /// without a case there is no object.
   _Typed _selectByTag<T>(
     List<(int tag, T answer)> cases,
     ValueId Function() readTag,
