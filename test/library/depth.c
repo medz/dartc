@@ -24,7 +24,8 @@ static int unchanged(void) {
 }
 
 static void *exhaust(void *unused) {
-  ULONG kept = 1 << 14;
+  // What finds the host's handler needs more than that itself.
+  ULONG kept = 1 << 16;
   SetThreadStackGuarantee(&kept);
   return (void *)(intptr_t)depth(1000000000);
 }
@@ -42,6 +43,7 @@ static int end(int threaded) {
   WaitForSingleObject(child.hProcess, INFINITE);
   DWORD code;
   GetExitCodeProcess(child.hProcess, &code);
+  fprintf(stderr, "ended with %lx\n", code);
   return code == 7 ? 1 : code == EXCEPTION_STACK_OVERFLOW ? 0 : -1;
 }
 

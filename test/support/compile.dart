@@ -164,7 +164,7 @@ Future<void> expectRuns(
   final result = await runTestProgram(executable, environment: environment);
   if (result == null) return;
   expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
-  if (output != null) expect(result.stdout, output);
+  if (output != null) expect(result.stdout, output, reason: result.stderr);
 }
 
 /// Linux refuses to run a file that any process holds open for writing
