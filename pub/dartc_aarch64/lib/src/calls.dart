@@ -13,7 +13,15 @@ extension on FunctionEmitter {
       _words.addAll(exchangeWord(lse: true));
       if (tail) _words.add(returnToLink);
     } else {
-      _calls.add(CallSite(_words.length * 4, symbolOf(target)));
+      final outward =
+          !tail && _allocation.throwsOutward(id, site) && _restoresAtOnce;
+      if (outward) {
+        for (final group in _savedGroups) {
+          _words.add(_access(group, load: true));
+        }
+      }
+      final entered = outward ? throwOutward : target;
+      _calls.add(CallSite(_words.length * 4, symbolOf(entered)));
       _words.add(tail ? branch(0) : call(0));
     }
     if (tail) return;

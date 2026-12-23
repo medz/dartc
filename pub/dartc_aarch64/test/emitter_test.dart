@@ -469,6 +469,15 @@ void _fields() {
     ]),
     [0xd374f800, 0xd65f03c0],
   );
+  // UBFIZ X0, X0, #22, #10.
+  expect(
+    field([
+      (v(1), ConstI64(54)),
+      (v(2), ShiftLeftI64(v(0), v(1))),
+      (v(3), ShiftRightI64(v(2), 32)),
+    ]),
+    [0xd36a2400, 0xd65f03c0],
+  );
 }
 
 void _operands() {

@@ -3,6 +3,10 @@ part of '../ssa.dart';
 /// Throws a general value to the nearest handler among the callers.
 const throwObject = (library: 'dartc:runtime', name: 'throwObject');
 
+/// [throwObject] from a frame that has only its record and no handler for this
+/// throw. The search starts at the caller of that frame.
+const throwOutward = (library: 'dartc:runtime', name: 'throwOutward');
+
 /// Reports a general value that nothing catches and ends the program. The
 /// front end supplies its body.
 const uncaughtObject = (library: 'dartc:runtime', name: 'uncaughtObject');

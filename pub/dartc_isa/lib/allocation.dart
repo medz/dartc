@@ -15,6 +15,7 @@ import 'moves.dart';
 part 'src/cold_calls.dart';
 part 'src/frame_bounds.dart';
 part 'src/frame_split.dart';
+part 'src/handlers.dart';
 part 'src/held.dart';
 part 'src/loop_order.dart';
 part 'src/products.dart';
@@ -76,15 +77,17 @@ base class RegisterAllocation(
   late final wide = lanesOf(function);
 
   /// What a throw through this frame restores: the saved registers, which
-  /// lie [distance] bytes below the frame record, and [frame], the distance
-  /// from there to the stack pointer.
-  FrameExit frameExit({required int distance, required int frame}) {
+  /// lie [distance] bytes below the frame record.
+  FrameExit frameExit({required int distance}) {
     var bits = 0;
     for (final (i, r) in registers.bank.indexed) {
       if (saved.contains(r)) bits |= 1 << i;
     }
-    return (saved: bits, distance: distance, frame: frame);
+    return (saved: bits, distance: distance);
   }
+
+  /// The blocks that only a throw enters.
+  late final caught = _onlyCaught(function);
 
   /// Calls that can return directly where the caller returns.
   final tailCalls = <ValueId>{};

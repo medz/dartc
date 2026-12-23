@@ -129,6 +129,23 @@ extension on FunctionEmitter {
     if (!_framed) _describeFrame();
   }
 
+  /// Whether at most one instruction loads the saved registers.
+  bool get _restoresAtOnce =>
+      _savedGroups.isEmpty || _savedGroups.length == 1 && _outgoing == 0;
+
+  /// A throw gives its handler the frame record alone.
+  void _regainStack() {
+    var from = frame;
+    for (final (bits, shifted) in [
+      (recordOffset >> 12, true),
+      (recordOffset & 4095, false),
+    ]) {
+      if (bits == 0 && (shifted || from == sp)) continue;
+      _words.add(subImmediate(sp, from, bits, shifted: shifted));
+      from = sp;
+    }
+  }
+
   /// Tells Windows where the code has the frame that [_enter] built.
   void _describeFrame() {
     if (!isWindows) return;

@@ -21,11 +21,12 @@ import 'package:dartc/compiler_api.dart'
     show CompileFailure, LibraryKind, SourceProblem, Target;
 import 'package:dartc_aarch64/assembler.dart'
     show
-        arm64Bank,
+        arm64BankWords,
         arm64CompareExchange,
         arm64EnterC,
         arm64ReturnFromC,
         arm64Throw,
+        arm64ThrowOutward,
         arm64Trampolines;
 import 'package:dartc_assets/dartc_assets.dart';
 import 'package:dartc_ffi/dartc_ffi.dart';
@@ -68,6 +69,7 @@ part 'src/export_order.dart';
 part 'src/features.dart';
 part 'src/parallel.dart';
 part 'src/program.dart';
+part 'src/unwinding.dart';
 part 'src/foreign.dart';
 part 'src/returns.dart';
 part 'src/codegen.dart';

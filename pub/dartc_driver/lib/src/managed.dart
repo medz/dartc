@@ -138,10 +138,10 @@ _ProgramImage _assembleProgram(
     fragments.add(compiled(growingService()));
   }
   final uses = _frameUses(all), used = _requested(all, code.imports);
-  final unwinding = _throws(all) ? UnwindTable(anchor) : null;
-  split?.assemble(private, heap == null ? null : uses, unwinding != null);
+  final unwinding = _throws(all) ? _unwindTable(anchor, all) : null;
+  split?.assemble(private, heap == null ? null : uses, unwinding?.bits);
   for (final service in [
-    if (unwinding != null) _unwinding(target, anchor, fragments, split),
+    if (unwinding != null) _unwinding(target, unwinding, fragments, split),
     if (heap != null)
       ...heap._services(
         target,
@@ -154,7 +154,7 @@ _ProgramImage _assembleProgram(
   ]) {
     fragments.add(compiled(service));
   }
-  if (unwinding != null) fragments.add(_throwEntry(target, all));
+  if (unwinding != null) fragments.addAll(_throwEntries(target, all));
   if (used.contains(x64.fusedProbeSymbol)) fragments.add(x64.fusedProbe());
   final wrapper = _startup(target, entry, fragments);
   late final frames = FrameTable(
@@ -205,47 +205,6 @@ Map<String, int> _programStorage(
       _serviceSymbol(sharedWord): sharedWords * 8,
     if (names(x64.fusedState)) x64.fusedState: 4,
     ...transferStorage(parts.first.relocations),
-  };
-}
-
-bool _throws(Iterable<Fragment> fragments) {
-  final entry = _serviceSymbol(throwObject);
-  return fragments.any((f) => f.relocations.any((r) => r.symbol == entry));
-}
-
-LirFunction _unwinding(
-  Target target,
-  String anchor,
-  List<Fragment> fragments,
-  _Split? split,
-) {
-  final report = _serviceSymbol(uncaughtObject);
-  return handlerSearch(
-    _preservedBank(target),
-    anchor,
-    reports: fragments.any((f) => f.symbol == report),
-    features: split?.space,
-  );
-}
-
-PreservedBank _preservedBank(Target target) => switch (target.architecture) {
-  .arm64 => arm64Bank,
-  .x64 => x64AbiOf(target).bank,
-};
-
-/// Only a register that some frame saves can differ where a handler is.
-Fragment _throwEntry(Target target, Iterable<Fragment> code) {
-  final saved = code.fold(0, (bits, f) => bits | (f.exit?.saved ?? 0));
-  final symbol = _serviceSymbol(throwObject);
-  final search = _serviceSymbol(findHandler);
-  return switch (target.architecture) {
-    .arm64 => arm64Throw(symbol, search: search, saved: saved),
-    .x64 => x64.x64Throw(
-      symbol,
-      search: search,
-      saved: saved,
-      abi: x64AbiOf(target),
-    ),
   };
 }
 

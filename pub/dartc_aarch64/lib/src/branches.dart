@@ -261,7 +261,7 @@ extension on FunctionEmitter {
       case Branch(:final condition, :final yes, :final no):
         _branch(condition, yes, no, next);
       case Catch(next: final edge, :final handler):
-        _handlers.add((_returned, handler));
+        _handlers.caught(handler);
         _transfer(Jump(edge), next);
       case Stop():
         break;
@@ -271,8 +271,10 @@ extension on FunctionEmitter {
   /// The word at which the handler of [edge] starts, after its moves.
   int _landing(Edge edge) {
     final moves = _allocation.edgeMoves(edge), block = edge.block.index;
-    if (moves.isEmpty) return _labels[block]!;
+    final caught = _allocation.caught.contains(edge.block);
+    if (caught && moves.isEmpty) return _labels[block]!;
     final at = _words.length;
+    _regainStack();
     _moveAll(moves);
     _jump(block);
     return at;

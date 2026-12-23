@@ -73,7 +73,7 @@ enum X64Abi({
 
   /// The words that a frame can save, in descending order in every frame. A
   /// vector has its high half first.
-  ({int words, int step}) get bank => (words: _bank.length, step: -8);
+  int get bankWords => _bank.length;
 
   /// The frame of a function that is all of [text], if the system needs to
   /// know how the function entered it.

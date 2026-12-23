@@ -262,9 +262,10 @@ int shiftLeft(int d, int n, int shift) =>
 int shiftRight(int d, int n, int shift) =>
     0xd340fc00 | shift << 16 | n << 5 | d;
 
-/// `ubfx`: [width] bits of [n] from bit [low].
+/// `ubfx`: [width] bits of [n] from bit [low]. Below zero this is `ubfiz`,
+/// where [width] counts the zeroes below them.
 int extractBits(int d, int n, int low, int width) =>
-    0xd3400000 | low << 16 | (low + width - 1) << 10 | n << 5 | d;
+    0xd3400000 | (low & 63) << 16 | (low + width - 1) << 10 | n << 5 | d;
 
 /// `asr`: [n] shifted right by [shift] bits, copying the sign bit.
 int shiftRightSigned(int d, int n, int shift) =>
@@ -447,6 +448,10 @@ int branchOnBit(int t, int bit, int distance, {required bool set}) =>
     (bit & 31) << 19 |
     (distance & 0x3fff) << 5 |
     t;
+
+/// Loads the word or the double at [n] into [t] and moves [n] past it.
+int loadAndAdvance(int t, int n) =>
+    (t < d0 ? 0xf8408400 : 0xfc408400) | n << 5 | t & 31;
 
 /// Loads the double [distance] words from the instruction.
 int loadNear(int d, int distance) =>

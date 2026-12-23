@@ -49,7 +49,7 @@ final class Fragment._(
   Iterable<Safepoint> safepoints, {
   final List<CodeSpan> loops = const [],
   final FrameExit? exit,
-  final List<HandlerSite> handlers = const [],
+  final List<HandlerRun> handlers = const [],
   final List<CodeFrame> frames = const [],
   final bool _continues = false,
 }) {
@@ -60,7 +60,7 @@ final class Fragment._(
     Iterable<AddressSite> addresses = const [],
     Iterable<Safepoint> safepoints = const [],
     FrameExit? exit,
-    List<HandlerSite> handlers = const [],
+    List<HandlerRun> handlers = const [],
     List<CodeFrame> frames = const [],
   }) : this._(
          symbol,
@@ -79,7 +79,7 @@ final class Fragment._(
     TextSection text, {
     List<CodeSpan> loops = const [],
     FrameExit? exit,
-    List<HandlerSite> handlers = const [],
+    List<HandlerRun> handlers = const [],
     List<CodeFrame> frames = const [],
   }) : this._(
          symbol,
@@ -155,10 +155,7 @@ final class Fragment._(
           (start: at + start, end: at + end),
       ],
       exit: rest.exit,
-      handlers: [
-        for (final (:returned, :handler) in rest.handlers)
-          (returned: at + returned, handler: at + handler),
-      ],
+      handlers: [for (final run in rest.handlers) run.at(at)],
       frames: [...first.frames, for (final f in rest.frames) f.at(at)],
     );
   }
@@ -200,18 +197,26 @@ final class const Safepoint(
 
 /// How a throw leaves a frame. The registers of the preserved bank that are
 /// set in `saved` lie `distance` bytes below the frame record, in order of
-/// the bank. The stack pointer is `frame` bytes below the record.
-typedef FrameExit = ({int saved, int distance, int frame});
+/// the bank.
+typedef FrameExit = ({int saved, int distance});
 
-/// Where a call returns, and where it continues when it throws.
-typedef HandlerSite = ({int returned, int handler});
+/// Where the last of successive calls returns, and where each of them
+/// continues when it throws, or null if that is not in this function.
+typedef HandlerRun = ({int returned, int? handler});
+
+extension on HandlerRun {
+  HandlerRun at(int start) => (
+    returned: start + returned,
+    handler: handler == null ? null : start + handler!,
+  );
+}
 
 /// Receives, in the order of the text, where each function with a frame
 /// starts and where its calls have handlers, from the start of `anchor`.
 typedef UnwindOutput = ({
   String anchor,
   void Function(int start, FrameExit exit) enter,
-  void Function(HandlerSite) handle,
+  void Function(HandlerRun) handle,
 });
 
 /// A final link can consume the roots as soon as their PCs are known.
@@ -350,9 +355,7 @@ final class TextSection.take(
       if ((unwinding, fragment.exit) case (final output?, final exit?)) {
         final start = at - definitions[output.anchor]!;
         output.enter(start, exit);
-        for (final (:returned, :handler) in fragment.handlers) {
-          output.handle((returned: start + returned, handler: start + handler));
-        }
+        fragment.handlers.map((run) => run.at(start)).forEach(output.handle);
       }
     }
 

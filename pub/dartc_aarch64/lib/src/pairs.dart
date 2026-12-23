@@ -180,8 +180,8 @@ extension on FunctionEmitter {
     return false;
   }
 
-  /// The bit field that two operations select: a value, the lowest bit
-  /// and the width.
+  /// The bit field that two operations select: a value, the lowest bit, which
+  /// is below zero for a shift left, and the width with its zeroes.
   (ValueId, int, int)? _extract(ValueId id, WordOp first, WordOp next) {
     final constants = _allocation.constants;
     switch ((first, next)) {
@@ -198,7 +198,7 @@ extension on FunctionEmitter {
           )
           when value == id:
         final count = constants[right];
-        if (count == null || count & 63 > bits) return null;
+        if (count == null) return null;
         return (left, bits - (count & 63), 64 - bits);
       default:
         return null;

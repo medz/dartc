@@ -75,17 +75,17 @@ final class _Emitter(
   /// The instructions that build the frame.
   final _steps = <FrameStep>[];
 
-  /// The return address of each caught call with its handler, the handlers
-  /// that start with moves, and the last return address.
-  final _handlers = <(int, CodeLabel)>[];
+  /// The runs of calls with one handler or none, and the handlers that have
+  /// code of their own.
+  final _handlers = HandlerRuns<CodeLabel>();
   final _landings = <(CodeLabel, Edge)>[];
-  var _returned = 0;
 
   Fragment emit(String symbol) {
     if (framed) _enter();
     _moveAll(alloc.entryMoves);
     for (final (i, block) in blocks.indexed) {
       a.bind(labels[block.id]!);
+      if (alloc.caught.contains(block.id)) _regainStack();
       _zero = null;
       final ops = block.definitions;
       X64Condition? comparison;
@@ -340,7 +340,9 @@ final class _Emitter(
           a.tailCall(symbolOf(target));
           return;
         }
-        a.call(symbolOf(target));
+        final outward = alloc.throwsOutward(id, op) && alloc.saved.length < 2;
+        if (outward && alloc.saved.isNotEmpty) _loadSaved();
+        a.call(symbolOf(outward ? throwOutward : target));
         _called(id, signature);
         return;
       case CallAddress():
@@ -560,7 +562,7 @@ final class _Emitter(
         _moveAll(alloc.edgeMoves(rest));
         if (rest.block != next) a.jump(labels[rest.block]!);
       case Catch(next: final edge, :final handler):
-        _handlers.add((_returned, _landing(handler)));
+        _handlers.caught(_landing(handler));
         _transfer(Jump(edge), next, null);
       case Stop():
         break;

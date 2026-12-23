@@ -10,11 +10,13 @@ import 'package:dartc_ir/ssa.dart'
         noted,
         returnFromC,
         suspendedFrames,
+        throwOutward,
         trampolineBytes,
         trampolineCount,
         trampolineDataBytes,
         trampolineDistance,
         trampolines;
+import 'package:dartc_isa/allocation.dart' show restoreOrder;
 import 'package:dartc_isa/dartc_isa.dart';
 import 'package:dartc_object/dartc_object.dart';
 
@@ -42,7 +44,7 @@ final class Arm64Assembler() extends Assembler {
       }
       _words.setWord(
         pc,
-        _words.readWord(pc) | distance.toUnsigned(bits) << (bits == 19 ? 5 : 0),
+        _words.readWord(pc) | distance.toUnsigned(bits) << (bits == 26 ? 0 : 5),
       );
     }
     return Assembly(
@@ -169,6 +171,11 @@ final class Arm64Assembler() extends Assembler {
     _emit(a64.call(0));
   }
 
+  void tailCall(String symbol) {
+    _refs.add(Relocation(offset, .call26, symbol));
+    _emit(a64.branch(0));
+  }
+
   void address(int d, String symbol) {
     _refs.add(Relocation(offset, .page21, symbol));
     _emit(a64.pageAddress(d));
@@ -187,41 +194,68 @@ final class Arm64Assembler() extends Assembler {
     _emit(a64.branchIfZero(t, 0, ifNonzero: !isZero));
   }
 
+  void _jumpUnlessBit(int t, int bit, CodeLabel label) {
+    _branches.add((offset, label, 14));
+    _emit(a64.branchOnBit(t, bit, 0, set: false));
+  }
+
   void jumpIf(a64.Condition condition, CodeLabel label) {
     _branches.add((offset, label, 19));
     _emit(a64.branchIf(condition, 0));
   }
 }
 
-/// The words that [arm64Throw] saves, in ascending order in every frame.
-const arm64Bank = (words: 17, step: 8);
+/// The preserved registers, in the order in which a frame saves some of them.
+final _preserved = [
+  for (var r = 19; r < 28; r++) r,
+  for (var r = a64.d0 + 8; r < a64.d0 + 16; r++) r,
+];
 
-/// Throws the value in x0 where the program saves the registers of the bank
-/// that are in [saved]. [search] receives the value with their place, the
-/// address after the call and the frame record there. It returns the address of
-/// the handler with its frame record and its stack, and leaves what its frame
-/// holds in the registers' place.
+/// The words that [enterC] keeps.
+final arm64BankWords = _preserved.length;
+
+/// Throws the value in x0. [search] receives it with the address after the
+/// call and the frame record there. It gives it back with the address and the
+/// frame record of the handler. Or it gives the place of the registers that a
+/// frame on the way saved, that frame and which they are. They are loaded, and
+/// the search goes on from the next frame. The program saves those in [saved].
 Fragment arm64Throw(
   String symbol, {
   required String search,
   required int saved,
 }) {
-  final a = Arm64Assembler();
-  a
-    ..mov(2, a64.link)
-    ..mov(3, a64.frame)
+  const at = 1, record = 2, bits = 3;
+  final again = CodeLabel(), leave = CodeLabel(), next = CodeLabel();
+  final a = Arm64Assembler()
+    ..mov(at, a64.link)
+    ..mov(record, a64.frame)
     ..pushFrame()
     .._emit(a64.addImmediate(a64.frame, a64.sp, 0))
-    .._emit(a64.subImmediate(a64.sp, a64.sp, 144));
-  a._bank(a64.sp, 0, load: false, saved: saved);
-  a
-    .._emit(a64.addImmediate(1, a64.sp, 0))
+    ..bind(again)
     ..call(search);
-  a._bank(a64.sp, 0, load: true, saved: saved);
+  if (saved != 0) a.jumpIfZero(bits, leave, isZero: false);
   a
-    ..mov(a64.frame, 1)
-    .._emit(a64.addImmediate(a64.sp, 2, 0))
-    ..jumpRegister(0);
+    ..mov(a64.frame, record)
+    ..jumpRegister(at);
+  if (saved != 0) {
+    a.bind(leave);
+    for (final (:index, :mayEnd) in restoreOrder(saved)) {
+      final skip = CodeLabel();
+      if (mayEnd) {
+        a
+          ..cmpImmediate(bits, 1 << index)
+          ..jumpIf(.lo, next);
+      }
+      a
+        .._jumpUnlessBit(bits, index, skip)
+        .._emit(a64.loadAndAdvance(_preserved[index], at))
+        ..bind(skip);
+    }
+    a
+      ..bind(next)
+      ..loadPair(record, at, record, 0)
+      ..jump(again);
+  }
   final text = a.finish().text;
   return Fragment.assembled(
     symbol,
@@ -230,10 +264,17 @@ Fragment arm64Throw(
       CodeFrame(0, text.bytes.length, const [
         SaveStep(12, a64.frame, second: a64.link, moved: 16),
         RecordStep(16, 0),
-        AllocateStep(20, 144),
       ]),
     ],
   );
+}
+
+/// [throwOutward], which goes on as [thrower] would in the caller.
+Fragment arm64ThrowOutward(String symbol, {required String thrower}) {
+  final a = Arm64Assembler()
+    ..loadPair(a64.frame, a64.link, a64.frame, 0)
+    ..tailCall(thrower);
+  return Fragment.assembled(symbol, a.finish().text);
 }
 
 // The link of the suspended frames leads to the second word of a record.
@@ -272,19 +313,16 @@ extension on Arm64Assembler {
     load(_link, suspended == null ? _link : 28, suspended ?? 0);
   }
 
-  /// Moves the preserved registers in [saved], all by default, to or from the
-  /// words after [first] at [base].
-  void _bank(int base, int first, {required bool load, int saved = -1}) {
-    void pair(int t, int u, int at) {
-      if (saved >> at & 3 == 0) return;
-      _emit(a64.pair(t, u, base, first + at, load: load));
-    }
+  /// Moves the preserved registers to or from the words after [first] at
+  /// [base].
+  void _bank(int base, int first, {required bool load}) {
+    void pair(int t, int u, int at) =>
+        _emit(a64.pair(t, u, base, first + at, load: load));
 
     for (var i = 0; i < 8; i += 2) {
       pair(19 + i, 20 + i, i);
       pair(a64.d0 + 8 + i, a64.d0 + 9 + i, 9 + i);
     }
-    if (saved >> 8 & 1 == 0) return;
     _emit((load ? a64.loadWord : a64.store)(27, base, first + 8));
   }
 }

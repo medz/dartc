@@ -123,6 +123,7 @@ extension on _Emitter {
     final length = a.offset;
     for (final (label, edge) in _landings) {
       a.bind(label);
+      _regainStack();
       _moveAll(alloc.edgeMoves(edge));
       a.jump(labels[edge.block]!);
     }
@@ -145,12 +146,13 @@ extension on _Emitter {
               when span.end - span.start <= codeLine)
             span,
       ],
-      exit: alloc.needsFrame
-          ? alloc.frameExit(distance: 8, frame: bytes)
-          : null,
+      exit: alloc.needsFrame ? alloc.frameExit(distance: 8) : null,
       handlers: [
-        for (final (returned, label) in _handlers)
-          (returned: moved(returned), handler: moved(label.offset)),
+        for (final (returned, label) in _handlers.finish())
+          (
+            returned: moved(returned),
+            handler: label == null ? null : moved(label.offset),
+          ),
       ],
       frames: abi._framesOf(text, _steps),
     );

@@ -14,7 +14,7 @@ extension on _Codegen {
       // gets its own frame and record.
       final record = ValueId(next++);
       final leaves = servesHandles;
-      final words = leaves ? noted + _preservedBank(target).words + 3 : 3;
+      final words = leaves ? noted + _bankWords(target) + 3 : 3;
       BasicBlock<MirOp> wrap(BasicBlock<MirOp> b) {
         final first = b == body.blocks.first;
         if (!first && !calls(b)) return b;
