@@ -78,55 +78,89 @@ extension on _Builder {
   /// tells.
   _Typed _typeOfOne(ValueId object, Map<_Reified, DartType> types) {
     final tag = _define(ClassTag(object));
-    final closed = {
-      for (final MapEntry(key: c, value: type) in types.entries)
-        if (!_isOpen(type)) c.tag: (type, c is _Target ? c.element : null),
-    };
-    final first = closed.keys.firstOrNull ?? 0;
-    final last = closed.keys.lastOrNull ?? 0;
-    // A comparison with a jump and the address of a type take three words.
-    final hasTable = closed.length > _few && last - first < 3 * closed.length;
-    _Typed select() => _selectByTag(
-      [
+    ExecutableElement? functionOf(_Reified c) =>
+        c is _Target ? c.element : null;
+    return _tellByTag(
+      sources._anyType,
+      tag,
+      {
         for (final MapEntry(key: c, value: type) in types.entries)
-          if (closed[c.tag] == null || !hasTable)
-            (c.tag, (_isOpen(type) ? c : null, type, closed[c.tag]?.$2)),
-      ],
-      () => tag,
-      (answer, _, _) {
-        final (c, type, function) = answer;
-        return c == null
-            ? _typeValue(type, function)
-            : _viewing(c, object, () => _typeOfWord(_typeWord(type)));
+          c.tag: _isOpen(type)
+              ? null
+              : sources._typeObject(type, library, function: functionOf(c)),
       },
-    );
-    if (!hasTable) return select();
-    final slots = _slotsOf(sources._anyType);
-    final table = sources._constantSlots(slots, [
-      for (var t = first; t <= last; t++)
-        switch (closed[t]) {
-          null => _bits(0),
-          (final type, final function) => sources._typeObject(
-            type,
-            library,
-            function: function,
-          ),
+      (tabled) => _selectByTag(
+        [
+          for (final MapEntry(key: c, value: type) in types.entries)
+            if (!tabled.contains(c.tag))
+              (c.tag, (_isOpen(type) ? c : null, type, functionOf(c))),
+        ],
+        () => tag,
+        (answer, _, _) {
+          final (c, type, function) = answer;
+          return c == null
+              ? _typeValue(type, function)
+              : _viewing(c, object, () => _typeOfWord(_typeWord(type)));
         },
-    ]);
-    _Typed read(ValueId index) => _typeOfWord(
-      _readSlot(
-        slots,
-        _define(ConstantReference(table.reference!)),
-        index,
-      ).word,
+      ),
     );
-    final at = _define(IntSubtract(tag, _literal(first)));
-    if (closed.length == types.length) return read(at);
-    final isInside = _define(IntBelow(at, _literal(last - first + 1)));
-    return _choose(isInside, () {
-      final known = read(at);
-      return _choose(_define(IsNull(known.word)), select, () => known);
-    }, select);
+  }
+
+  /// The object of [type] that [words] has for [tag], one of its keys, which
+  /// ascend. Tables hold most of them. [select] tells the others, which are
+  /// null or alone.
+  _Typed _tellByTag(
+    DartType type,
+    ValueId tag,
+    Map<int, _Word?> words,
+    _Typed Function(Set<int> tabled) select,
+  ) {
+    final runs = _denseRuns([
+      for (final MapEntry(key: tag, value: word) in words.entries)
+        if (word != null) tag,
+    ]);
+    if (runs.isEmpty) return select(const {});
+    final slots = _slotsOf(type);
+    _Typed read(List<int> run) {
+      final [first, ..., last] = run;
+      final table = sources._constantSlots(slots, [
+        for (var t = first; t <= last; t++) words[t] ?? _bits(0),
+      ]);
+      final base = _define(ConstantReference(table.reference!));
+      return _readSlot(slots, base, _define(IntSubtract(tag, _literal(first))));
+    }
+
+    final kind = sources._declared(type)!,
+        tabled = {for (final r in runs) ...r};
+    if (tabled.length == words.length && runs.length == 1) {
+      return .of(kind, read(runs.single).word);
+    }
+    final known = runs.fold(
+      _null,
+      (rest, run) => _choose(
+        _isWithin(tag, [(run.first, run.last)]),
+        () => read(run),
+        () => rest,
+      ),
+    );
+    return _choose(
+      _define(IsNull(known.word)),
+      () => select(tabled),
+      () => .of(kind, known.word),
+    );
+  }
+
+  /// The longest parts of [tags], which ascend, that a table serves best. A
+  /// comparison with a jump and the address of a type take three words.
+  List<List<int>> _denseRuns(Iterable<int> tags) {
+    final runs = <List<int>>[];
+    for (final tag in tags) {
+      final run = runs.lastOrNull;
+      run != null && tag - run.first < 3 * (run.length + 1)
+          ? run.add(tag)
+          : runs.add([tag]);
+    }
+    return runs.where((run) => run.length > _few).toList();
   }
 
   /// The type that an instance of [c] shows. A representation of the class is

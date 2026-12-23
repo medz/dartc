@@ -240,11 +240,30 @@ extension on _Builder {
     if (kind is! _Instances || kind.types.isNotEmpty) {
       throw const _OutsideSlice();
     }
-    return _selectByTag(
-      [for (final c in kind.classes) (c.tag, c)],
-      () => _define(ClassTag(receiver.word)),
-      (c, _, _) => _classText(c, receiver),
+    final tag = _define(ClassTag(receiver.word));
+    return _tellByTag(
+      library.typeProvider.stringType,
+      tag,
+      {for (final c in kind.classes) c.tag: _knownText(c)},
+      (tabled) => _selectByTag(
+        [
+          for (final c in kind.classes)
+            if (!tabled.contains(c.tag)) (c.tag, c),
+        ],
+        () => tag,
+        (c, _, _) => _classText(c, receiver),
+      ),
     );
+  }
+
+  /// The text for every instance of [c], if they have the same.
+  _Word? _knownText(_Class c) {
+    final type = _shownOf(c);
+    return c.element is EnumElement || _isOpen(type)
+        ? null
+        : _address(
+            sources._string("Instance of '${type.getDisplayString()}'").symbol,
+          );
   }
 
   _Typed _classText(_Class c, _Typed receiver) {
