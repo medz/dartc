@@ -130,25 +130,21 @@ void main() => print((one(), nothing));
     expect(await read(core), isNotEmpty);
   });
 
-  test('packed libraries keep their code and its lines', () async {
+  test('packed libraries keep their code and its places', () async {
     final packed = unpackLibraries(packLibraries(_standard));
     expect(packed.files.keys, _standard.files.keys);
     final path = _write('main.dart', 'void main() => print(1);');
-    Future<List<int>> lines(StandardLibraries libraries) async {
+    Future<List<String>> places(StandardLibraries libraries) async {
       final program = await Program.load(path, libraries);
       final core = program.library.firstFragment.importedLibraries.single;
       return [
         for (final unit in await program.standard.read(core))
           for (final declaration in unit.declarations)
-            unit.lineInfo
-                .getLocation(
-                  declaration.firstTokenAfterCommentAndMetadata.offset,
-                )
-                .lineNumber,
+            '${unit.lineInfo.getLocation(declaration.firstTokenAfterCommentAndMetadata.offset)}',
       ];
     }
 
-    expect(await lines(packed), await lines(_standard));
+    expect(await places(packed), await places(_standard));
   });
 }
 

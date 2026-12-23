@@ -11,9 +11,12 @@ final class StandardLibraries(
     return StandardLibraries({
       _version: File.fromUri(checkout.resolve('std/$_version'))
           .readAsStringSync(),
-      for (final file in lib.listSync(recursive: true).whereType<File>())
-        if (file.path.endsWith('.dart'))
-          file.uri.path.substring(lib.uri.path.length): file.readAsStringSync(),
+      for (final path in [
+        for (final file in lib.listSync(recursive: true))
+          if (file.path.endsWith('.dart'))
+            file.uri.path.substring(lib.uri.path.length),
+      ]..sort())
+        path: File.fromUri(lib.uri.resolve(path)).readAsStringSync(),
     });
   }
 

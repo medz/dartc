@@ -86,9 +86,15 @@ Declaration declarationOf(ExecutableElement element) {
           ? owner.getter!
           : owner as ExecutableElement,
     );
+    // A standalone dartc has the libraries without documentation, which leaves
+    // code on its lines.
+    final fragment = element.firstFragment;
+    final place = fragment.libraryFragment.lineInfo.getLocation(
+      fragment.offset,
+    );
     return (
       library: parent.library,
-      name: '${parent.name}.closure@${element.firstFragment.offset}',
+      name: '${parent.name}.closure@${place.lineNumber}:${place.columnNumber}',
     );
   }
   final member = switch (element) {
