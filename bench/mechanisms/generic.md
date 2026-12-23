@@ -23,7 +23,7 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `1000 50000` | 268 M | 166 M | 1.61 | 123 ms | 50 ms | 2.46 |
+| `1000 50000` | 268 M | 166 M | 1.61 | 102 ms | 55 ms | 1.85 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
