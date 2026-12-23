@@ -49,7 +49,7 @@ typedef _Part = ({ValueId first, ValueId part, ValueId next});
 
 /// Lanes with the low parts of words, between which numbers all of these are if
 /// that is known. They can be the same in each trip, so that the loop has them
-/// from before it, and then may repeat the word [fixed].
+/// from before it, and then may repeat the word `fixed`.
 typedef _Lanes = ({
   ValueId id,
   (int, int)? range,

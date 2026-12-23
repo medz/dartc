@@ -68,7 +68,8 @@ Set<Declaration> _collecting(Map<Declaration, MirFunction> bodies) {
   ];
   final found = pending.toSet();
   while (pending.isNotEmpty) {
-    for (final caller in callers[pending.removeLast()] ?? const []) {
+    for (final caller
+        in callers[pending.removeLast()] ?? const <Declaration>[]) {
       if (found.add(caller)) pending.add(caller);
     }
   }

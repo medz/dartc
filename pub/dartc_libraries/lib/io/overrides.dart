@@ -109,22 +109,22 @@ abstract base class IOOverrides() {
   Link createLink(String path) => _Link(path, toCString(path));
 
   Future<Socket> socketConnect(
-    host,
+    dynamic host,
     int port, {
-    sourceAddress,
+    dynamic sourceAddress,
     int sourcePort = 0,
     Duration? timeout,
   }) => Socket._connect(host, port, sourceAddress, sourcePort, timeout);
 
   Future<ConnectionTask<Socket>> socketStartConnect(
-    host,
+    dynamic host,
     int port, {
-    sourceAddress,
+    dynamic sourceAddress,
     int sourcePort = 0,
   }) => Socket._startConnect(host, port, sourceAddress, sourcePort);
 
   Future<ServerSocket> serverSocketBind(
-    address,
+    dynamic address,
     int port, {
     int backlog = 0,
     bool v6Only = false,

@@ -548,7 +548,8 @@ final class _InitializerNames(
 
   @override
   void visitFunctionExpression(FunctionExpression node) {
-    for (final e in plan.free[node.declaredFragment?.element] ?? const {}) {
+    for (final e
+        in plan.free[node.declaredFragment?.element] ?? const <Element>{}) {
       _use(e, null);
     }
   }

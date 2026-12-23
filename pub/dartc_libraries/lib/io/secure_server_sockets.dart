@@ -10,7 +10,7 @@ class SecureServerSocket._(final RawSecureServerSocket _raw)
   /// servers on macOS have no TLS 1.3. They have no support for ALPN either, so
   /// no protocol is selected there.
   static Future<SecureServerSocket> bind(
-    address,
+    dynamic address,
     int port,
     SecurityContext? context, {
     int backlog = 0,
@@ -35,9 +35,9 @@ class SecureServerSocket._(final RawSecureServerSocket _raw)
 
   @override
   StreamSubscription<SecureSocket> listen(
-    void onData(SecureSocket socket)?, {
+    void Function(SecureSocket socket)? onData, {
     Function? onError,
-    void onDone()?,
+    void Function()? onDone,
     bool? cancelOnError,
   }) => _raw
       .map(_SecureSocket.new)
@@ -74,7 +74,7 @@ class RawSecureServerSocket._(
   /// servers on macOS have no TLS 1.3. They have no support for ALPN either, so
   /// no protocol is selected there.
   static Future<RawSecureServerSocket> bind(
-    address,
+    dynamic address,
     int port,
     SecurityContext? context, {
     int backlog = 0,
@@ -145,9 +145,9 @@ class RawSecureServerSocket._(
 
   @override
   StreamSubscription<RawSecureSocket> listen(
-    void onData(RawSecureSocket s)?, {
+    void Function(RawSecureSocket s)? onData, {
     Function? onError,
-    void onDone()?,
+    void Function()? onDone,
     bool? cancelOnError,
   }) => _controller.stream.listen(
     onData,

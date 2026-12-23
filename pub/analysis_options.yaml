@@ -1,0 +1,20 @@
+include: package:lints/recommended.yaml
+
+analyzer:
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+  errors:
+    # The analyzer knows types such as FutureOr by the name of their library.
+    unnecessary_library_name: ignore
+
+linter:
+  rules:
+    - comment_references
+    - unnecessary_primary_constructor_body
+    - unnecessary_type_name_in_constructor
+    - use_declaring_parameters
+    - use_primary_constructors
+    - use_null_aware_elements
+    - use_super_parameters

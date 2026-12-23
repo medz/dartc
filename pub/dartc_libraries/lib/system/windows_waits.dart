@@ -148,8 +148,9 @@ void _beginWait(int record) {
   final kind = loadInt64(record + _recordKind);
   if (kind == _wakeKind ||
       kind == _eventKind ||
-      loadInt64(record + _recordBusy) != 0)
+      loadInt64(record + _recordBusy) != 0) {
     return;
+  }
   if (kind == _inputKind) return _beginInput(record);
   if (kind >= _directoryKind) return _askRecord(record);
   if (kind == _readerKind) {

@@ -24,8 +24,8 @@ enum _Fold() {
   };
 }
 
-/// What the trips make of [parameter]: [next] at the end of each. Only [nodes]
-/// lead there. Numbers are in order as words with a sign unless [unsigned].
+/// What the trips make of `parameter`: `next` at the end of each. Only `nodes`
+/// lead there. Numbers are in order as words with a sign unless `unsigned`.
 typedef _Sum = ({
   ValueId parameter,
   ValueId next,

@@ -280,7 +280,7 @@ final class _Codegen(
           )
         : null;
     final run = command && inputs != null && batch
-        ? lineCommand(inputs, host: _host, mode: mode, watches: watches)
+        ? _lineCommand(inputs, host: _host, mode: mode, watches: watches)
         : null;
     final plan = inputs?.finish();
     final base = plan?.arities(_signatures) ?? _signatures;

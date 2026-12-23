@@ -3,7 +3,7 @@ part of 'io.dart';
 /// Turns requests into web sockets.
 /// [RFC 6455, 4](https://www.rfc-editor.org/rfc/rfc6455#section-4)
 final class _WebSocketTransformer(
-  final Function(List<String> protocols)? _select,
+  final dynamic Function(List<String> protocols)? _select,
   final CompressionOptions _compression,
   final int _most,
 ) extends StreamTransformerBase<HttpRequest, WebSocket>

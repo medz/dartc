@@ -1,4 +1,4 @@
-abstract class Shape {
+abstract class Shape() {
   num get area;
 }
 

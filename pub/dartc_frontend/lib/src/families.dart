@@ -154,7 +154,7 @@ extension on _Builder {
         element = member?.routine.element;
     final types = [
       ?element?.returnType,
-      for (final p in element?.formalParameters ?? const []) p.type,
+      ...?element?.formalParameters.map((p) => p.type),
     ];
     return types.any((t) => _isPrimitive(t.element)) ? null : member;
   }

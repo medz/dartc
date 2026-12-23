@@ -38,7 +38,7 @@ extension on _Codegen {
             } else {
               defs.add(d);
             }
-            defs..add((ValueId(next++), StaticCall(resumeNative, [previous])));
+            defs.add((ValueId(next++), StaticCall(resumeNative, [previous])));
           } else {
             defs.add(d);
           }

@@ -372,7 +372,7 @@ typedef _Pool = ({
     symbolOf(uncaughtObject),
     ...?backed?.references.values,
   ]);
-  final image = assembleProgram(
+  final image = _assembleProgram(
     target,
     code,
     anchor: (_mapped(entry, fragments) ?? first).symbol,
@@ -535,7 +535,7 @@ List<ValueId> _commandArguments(
   Map<Declaration, MirFunction> producers,
   Map<Declaration, int> arities,
 })?
-lineCommand(
+_lineCommand(
   CallInputs inputs, {
   required Host host,
   required _Arguments mode,

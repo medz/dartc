@@ -5,13 +5,11 @@ part of '../dartc_frontend.dart';
 /// [emit] gives the result, or null if it returned on each path.
 final class _Deferred(
   final _Routine scope,
-  _Demand demand,
+  super.demand,
   final List<_Kind> kinds,
   final _Kind result,
   final _Typed? Function(_Builder builder, List<_Typed> arguments) emit,
 ) extends _Unit {
-  this : super(demand);
-
   /// What the code follows from, once it is built.
   List<_Answer>? answers;
   MirFunction? body;

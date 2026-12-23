@@ -1,0 +1,20 @@
+include: ../analysis_options.yaml
+
+analyzer:
+  exclude:
+    # dart:core is only valid as dart:core, which the interface test checks.
+    - lib/core/**
+    # The parts of it that the Dart VM can load, and their tests.
+    - test/support/core.dart
+    - test/vm/core/**
+  language:
+    # The public interfaces have raw types.
+    strict-raw-types: false
+
+linter:
+  rules:
+    # So are these names and annotations theirs.
+    avoid_renaming_method_parameters: false
+    constant_identifier_names: false
+    non_constant_identifier_names: false
+    provide_deprecation_message: false

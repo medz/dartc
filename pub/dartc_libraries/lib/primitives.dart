@@ -169,7 +169,7 @@ external void keepHash(String text, int hash);
 
 /// A call of a function with `sync*`, `async` or `async*` whose body has not
 /// begun or has stopped.
-final class Suspended<A, R> {
+final class Suspended<A, R>() {
   /// Goes on until the body stops again or ends. The body gets [passed] where
   /// it stopped, and this gives what the body has for it.
   external R resume(A passed);
@@ -278,19 +278,17 @@ final class Ephemeron<K extends Object, V extends Object> {
 /// A call of a function of C that is due when an object dies. The collector
 /// reads the fields by their order and clears them all once the call is made.
 @pragma('vm:isolate-unsendable')
-final class Release {
-  // ignore_for_file: unused_field
-  Object? _target;
-  int _callback;
-  final int token;
-  int _size;
-
-  Release._(this._target, this._callback, this.token, this._size);
-
+final class Release._(
+  // ignore: unused_field_from_primary_constructor
+  var Object? _target,
+  var int _callback,
+  final int token,
+  var int _size,
+) {
   /// Calls the function at [callback] with [token] once: when [target] is not
   /// alive any more, or else when the program ends. [size] tells the collector
   /// how many bytes that frees.
-  factory Release(Object target, int callback, int token, int size) {
+  factory(Object target, int callback, int token, int size) {
     final release = Release._(target, callback, token, size);
     addRelease(release);
     addExternalBytes(size);

@@ -1,6 +1,7 @@
 part of 'io.dart';
 
 /// A web socket over a socket on which both sides agreed on it.
+// ignore: use_super_parameters, the field tells more than that of the sink
 final class _WebSocket._(
   final Socket _socket,
   @override final String? protocol,

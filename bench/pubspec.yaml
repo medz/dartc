@@ -6,6 +6,7 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  analyzer: 14.7.0
   crypto: ^3.0.8
   dart_style: 3.1.14
   markdown: 7.3.1

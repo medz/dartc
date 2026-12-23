@@ -34,7 +34,7 @@ abstract interface class RawDatagramSocket() extends Stream<RawSocketEvent> {
   /// Takes messages at [host], a name or an [InternetAddress]. With [port] 0
   /// the system chooses one. Only sockets that all [reuseAddress] share one.
   static Future<RawDatagramSocket> bind(
-    host,
+    dynamic host,
     int port, {
     bool reuseAddress = true,
     bool reusePort = false,

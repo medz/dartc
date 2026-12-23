@@ -255,7 +255,7 @@ extension on _Codegen {
     if (heap != null) code.fragments.add(_releaseHeap(target, entries.plan));
     final (called, places) = _serveLibrary(code);
     packFunctions(target, code.fragments);
-    final image = assembleProgram(
+    final image = _assembleProgram(
       target,
       code,
       anchor: code.fragments.first.symbol,

@@ -3,7 +3,7 @@ part of '../dartc_frontend.dart';
 /// The parts of a program that it loads while it runs: one for each library
 /// that some import defers, with all that this library needs and the start of
 /// the program does not.
-final class Features(LibraryElement _main) {
+final class Features(LibraryElement main) {
   /// The name of each feature: the prefix of its first import. A number
   /// follows where that is the name of another one already.
   final names = <String>[];
@@ -12,7 +12,7 @@ final class Features(LibraryElement _main) {
   final _parts = <String, Set<int>>{};
 
   this {
-    final start = _imported(_main), found = Queue.of(start);
+    final start = _imported(main), found = Queue.of(start);
     while (found.isNotEmpty) {
       for (final import in _imports(found.removeFirst())) {
         final library = import.importedLibrary;

@@ -145,7 +145,7 @@ typedef ProgramImage = ({
 
 /// Consume the selected functions, including any startup and library
 /// helpers. Place all code once, then encode return PCs in the final layout.
-ProgramImage assembleProgram(
+ProgramImage _assembleProgram(
   Target target,
   CompiledCode code, {
   required String anchor,

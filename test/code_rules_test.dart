@@ -63,6 +63,14 @@ void main() {
     expect(excluded, isEmpty);
   });
 
+  test('the analyzer has nothing to report', () {
+    final result = Process.runSync(Platform.resolvedExecutable, [
+      'analyze',
+      '--fatal-infos',
+    ]);
+    expect(result.exitCode, 0, reason: result.stdout as String);
+  });
+
   test('citations name pinned language lines and explain divergences', () {
     final citations = Citations.pinned();
     final found = [

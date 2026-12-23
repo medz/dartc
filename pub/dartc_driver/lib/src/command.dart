@@ -172,8 +172,9 @@ extension on _Codegen {
   String main,
   _Arguments arguments,
 ) {
-  if (target.kernel != .windows)
+  if (target.kernel != .windows) {
     return (_closedObject(object, target, isCommand: true), main);
+  }
   final readsArguments = arguments == .vector;
   const called = (library: 'dartc', name: 'command');
   final body = startWindows(called, readsArguments: readsArguments);

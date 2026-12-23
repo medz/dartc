@@ -2,8 +2,7 @@ part of 'internal.dart';
 
 /// Bytes that move to another isolate without a copy.
 abstract final class TransferableTypedData {
-  factory TransferableTypedData.fromList(List<TypedData> list) =
-      _Transferable.of;
+  factory fromList(List<TypedData> list) = _Transferable.of;
 
   ByteBuffer materialize();
 }

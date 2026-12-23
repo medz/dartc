@@ -174,28 +174,19 @@ final class GZipCodec extends Codec<List<int>, List<int>> {
   );
 }
 
-/// Compresses.
+/// Compresses, with the options of [ZLibCodec].
 final class ZLibEncoder({
-  this.gzip = false,
-  this.level = ZLibOption.defaultLevel,
-  this.windowBits = ZLibOption.defaultWindowBits,
-  this.memLevel = ZLibOption.defaultMemLevel,
-  this.strategy = ZLibOption.strategyDefault,
-  this.dictionary,
-  this.raw = false,
+  final bool gzip = false,
+  final int level = ZLibOption.defaultLevel,
+  final int windowBits = ZLibOption.defaultWindowBits,
+  final int memLevel = ZLibOption.defaultMemLevel,
+  final int strategy = ZLibOption.strategyDefault,
+  final List<int>? dictionary,
+  final bool raw = false,
 }) extends Converter<List<int>, List<int>> {
   this {
     _checkOptions(level, windowBits, memLevel, strategy);
   }
-
-  // These are as in [ZLibCodec].
-  final bool gzip;
-  final int level;
-  final int memLevel;
-  final int strategy;
-  final int windowBits;
-  final List<int>? dictionary;
-  final bool raw;
 
   RawZLibFilter get _filter => .deflateFilter(
     gzip: gzip,
@@ -215,22 +206,17 @@ final class ZLibEncoder({
       _FilterSink(_filter, sink);
 }
 
-/// Decompresses. Data that is damaged or ends early is a [FormatException].
+/// Decompresses, with the options of [ZLibCodec]. Data that is damaged or ends
+/// early is a [FormatException].
 final class ZLibDecoder({
-  this.gzip = false,
-  this.windowBits = ZLibOption.defaultWindowBits,
-  this.dictionary,
-  this.raw = false,
+  final bool gzip = false,
+  final int windowBits = ZLibOption.defaultWindowBits,
+  final List<int>? dictionary,
+  final bool raw = false,
 }) extends Converter<List<int>, List<int>> {
   this {
     _checkWindow(windowBits);
   }
-
-  // These are as in [ZLibCodec].
-  final bool gzip;
-  final int windowBits;
-  final List<int>? dictionary;
-  final bool raw;
 
   RawZLibFilter get _filter => .inflateFilter(
     gzip: gzip,
@@ -249,7 +235,7 @@ final class ZLibDecoder({
 
 /// Converts data in parts.
 abstract interface class RawZLibFilter {
-  /// Compresses.
+  /// Compresses, with the options of [ZLibCodec].
   factory deflateFilter({
     bool gzip = false,
     int level = ZLibOption.defaultLevel,

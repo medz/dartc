@@ -2,7 +2,7 @@ part of '../coff.dart';
 
 /// The numbers of the relocations of code. What a word adds to its symbol is in
 /// the field that the linker changes.
-abstract final class _Arm64Relocation {
+abstract final class _Arm64Relocation() {
   static const branch = 3, _page = 4, _addition = 6, _access = 7;
 
   static int of(ByteData words, int at, RelocationKind kind) => switch (kind) {

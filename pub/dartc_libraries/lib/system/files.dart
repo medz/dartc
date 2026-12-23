@@ -276,8 +276,9 @@ List<bool> _waitForAny(
   bool forWriting = false,
   int most = -1,
 }) {
-  if (isWindows)
+  if (isWindows) {
     return _waitForRecords(files, forWriting: forWriting, most: most);
+  }
   // Each is a `struct pollfd` with the file, the events to wait for and those
   // that happened.
   const input = 1;

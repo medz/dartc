@@ -57,8 +57,9 @@ String? _loadModule(int number) {
 /// that made the program, whose code has all the addresses in the other.
 bool _belongs(Bytes header, int number) {
   for (var i = 0; i < 16; i++) {
-    if (header.getUint8(_moduleId + i) != loadUint8(programId() + i))
+    if (header.getUint8(_moduleId + i) != loadUint8(programId() + i)) {
       return false;
+    }
   }
   return header.getInt32(_moduleNumber) == number;
 }

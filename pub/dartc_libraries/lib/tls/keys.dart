@@ -243,8 +243,9 @@ const _wrongPassword = TlsFailure('The password is wrong');
 abstract base class _OwnFormats() extends TlsLibrary {
   @override
   Uint8List decryptKey(PemPart pem, String password) {
-    if (pem.headers.isNotEmpty)
+    if (pem.headers.isNotEmpty) {
       return _KeyCipher.ofPem(pem, password).decrypt();
+    }
     return _decryptKey(_Der(pem.data), password);
   }
 

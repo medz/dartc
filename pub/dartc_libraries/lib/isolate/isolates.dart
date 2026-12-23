@@ -13,11 +13,11 @@ final class Isolate {
   /// What the isolate was called when it was started.
   final String? debugName;
 
-  Isolate(this.controlPort, {this.pauseCapability, this.terminateCapability})
+  new(this.controlPort, {this.pauseCapability, this.terminateCapability})
     : debugName = null;
 
   /// The isolate with the [mailbox] and the right to control it.
-  Isolate._(int mailbox, this.debugName)
+  new _(int mailbox, this.debugName)
     : controlPort = _SendPort(mailbox, _controlId),
       pauseCapability = _Capability._(mailbox, _pauseNumber),
       terminateCapability = _Capability._(mailbox, _terminateNumber);
