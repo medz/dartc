@@ -197,10 +197,17 @@ extension on _Builder {
   _Typed _await(AwaitExpression node) =>
       _waitFor(_expression(node.expression), node.staticType!);
 
-  /// Waits for [value], where the result has the type [type].
+  /// Waits for [value], where the result has the type [type]. One that is no
+  /// future stays in the body, which then waits only for its turn.
   _Typed _waitFor(_Typed value, DartType type) {
     type = scope.resolve(type);
-    final isFuture = _proves(value, library.typeProvider.futureType(type));
+    final future = library.typeProvider.futureType(type);
+    if (_future case final own?
+        when _answerOf(_hasType(value, future)) == false) {
+      _define(Suspend(_callOwn('_nextTurn', [_futureType], [own]).word));
+      return value;
+    }
+    final isFuture = _proves(value, future);
     final source = _callOwn(
       isFuture ? '_awaitedFuture' : '_awaited',
       [type],

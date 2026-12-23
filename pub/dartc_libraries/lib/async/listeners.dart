@@ -14,36 +14,48 @@ abstract base class _Listener() extends Task {
   /// now, and must tell its listeners.
   _Future<Object?>? _take(_Future<Object?> source);
 
+  /// Takes the result of [source] in a microtask.
+  void _follow(_Future<Object?> source) {
+    _source = source;
+    _enqueue(source._zone, this);
+  }
+
   @override
-  void run() => _pass(_source!, this);
+  void run() => _tell(_source!, this);
 }
 
-/// Tells the listeners of [future] its result, and those of each future that
-/// they complete.
-void _tell(_Future<Object?> future) {
-  var source = future;
+/// Tells the listeners of [source] its result, or only [listener] if that is
+/// given. The first comes first, and those of each future that one completes
+/// come before the next.
+void _tell(_Future<Object?> source, [_Listener? listener]) {
+  Task? rest = listener;
   while (true) {
-    final last = source._listeners;
-    if (last == null) {
-      if (source._isFailed && !source._isHandled) _report(source);
-      return;
+    if (rest == null) {
+      final last = source._listeners;
+      if (last == null) {
+        if (source._isFailed && !source._isHandled) _report(source);
+        return;
+      }
+      source._listeners = null;
+      rest = last.next == null ? last : _reversed(last);
     }
-    source._listeners = null;
-    final earlier = last.next;
-    if (earlier != null) {
-      last.next = null;
-      _tellEarlier(source, earlier);
-    }
-    final done = source._isFailed && _isBarred(source, last)
+    final next = known<_Listener>(rest);
+    rest = next.next;
+    next.next = null;
+    final done = source._isFailed && _isBarred(source, next)
         ? null
-        : last._take(source);
-    if (done == null) return;
-    source = done;
+        : next._take(source);
+    if (rest == null) {
+      if (done == null) return;
+      source = done;
+    } else if (done != null) {
+      _tell(done);
+    }
   }
 }
 
-/// Tells [last] and those that came before it, first first.
-void _tellEarlier(_Future<Object?> source, Task last) {
+/// The tasks from [last] on in the other order.
+Task _reversed(Task last) {
   Task? first;
   Task? rest = last;
   while (rest != null) {
@@ -52,20 +64,7 @@ void _tellEarlier(_Future<Object?> source, Task last) {
     first = rest;
     rest = after;
   }
-  while (first != null) {
-    final after = first.next;
-    first.next = null;
-    _pass(source, first as _Listener);
-    first = after;
-  }
-}
-
-/// Gives [listener] the result of [source], and tells those who wait for what
-/// this completes.
-void _pass(_Future<Object?> source, _Listener listener) {
-  if (source._isFailed && _isBarred(source, listener)) return;
-  final done = listener._take(source);
-  if (done != null) _tell(done);
+  return first!;
 }
 
 /// Whether the error of [source] must not reach [listener]. Then it is

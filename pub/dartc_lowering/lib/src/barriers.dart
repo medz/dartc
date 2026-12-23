@@ -15,6 +15,38 @@ typedef _Ahead = ({
   Map<ValueId, Set<ValueId>> renewed,
 });
 
+/// Null is no object, so nobody has to tell the collector who names it.
+MirFunction _nameObjects(MirFunction body) {
+  final ops = body.operations;
+  bool isNull(ValueId value) => ops[value] is NullLiteral;
+  return body.withBlocks([
+    for (final b in body.blocks)
+      b.changed(
+        definitions: [
+          for (final (id, op) in b.definitions)
+            (
+              id,
+              switch (op) {
+                WriteField(
+                  :final receiver,
+                  :final field,
+                  :final value,
+                  reference: true,
+                  :final size,
+                )
+                    when isNull(value) =>
+                  WriteField(receiver, field, value, size: size),
+                WriteElement(:final array, :final index, :final value)
+                    when op.reference && isNull(value) =>
+                  WriteElement(array, index, value, reference: false),
+                _ => op,
+              },
+            ),
+        ],
+      ),
+  ]);
+}
+
 /// Nothing but a collection makes a store tell of its owner again. If the
 /// usual paths of a loop collect only to make instances, it is enough to do so
 /// before the loop, behind such a collection and on the way back from a rare

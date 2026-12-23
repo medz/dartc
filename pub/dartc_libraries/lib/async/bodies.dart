@@ -5,7 +5,8 @@ part of 'async.dart';
 
 /// The body of a function with `async`. First it gets the future of its
 /// result. It runs until it has to wait, gives the future that it waits for
-/// and gets it back once that is done. It gives null after its last part,
+/// and gets it back once that is done. It gives [_nextTurn] to go on in a
+/// microtask, and null after its last part,
 /// which has settled the result unless it threw.
 typedef _Body = Suspended<_Future<Object?>, _Future<Object?>?>;
 
@@ -19,7 +20,7 @@ Future<T> _begin<T>(_Body body) {
     _threw(result, error, stackTrace);
   }
   if (waited != null) {
-    waited._listen(_Waiting(result, body));
+    _Waiting(result, body)._waitFor(waited);
   } else if (result._isFailed) {
     // The caller cannot listen before it has the future.
     result._failLater(result._error!);
@@ -52,9 +53,13 @@ final class _Waiting(final _Future<Object?> _result, final _Body _body)
     }
     Zone._current = outer;
     if (waited == null) return _result;
-    waited._listen(this);
+    _waitFor(waited);
     return null;
   }
+
+  void _waitFor(_Future<Object?> waited) => waited._state == _resting
+      ? _follow(waited.._state = _pending)
+      : waited._listen(this);
 }
 
 /// The future that `await` waits for if the operand is [value].
@@ -64,6 +69,10 @@ _Future<T> _awaited<T>(FutureOr<T> value) => value is Future<T>
 
 _Future<T> _awaitedFuture<T>(Future<T> value) =>
     value is _Future<T> ? value : (_Future<T>().._follow(value));
+
+/// What `await` waits for if the operand is no future, where [result] is that of
+/// the body. The operand stays in the body.
+_Future<T> _nextTurn<T>(_Future<T> result) => result.._state = _resting;
 
 /// What `await` gives when [source] is done.
 T _received<T>(_Future<T> source) {

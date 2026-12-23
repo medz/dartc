@@ -7,6 +7,34 @@ import 'package:test/test.dart';
 
 void main() {
   test('a loop tells of its owner again only where something collects', _loop);
+  test('a store of null tells nothing, and the next of an object does', () {
+    const v = ValueId.new;
+    final body = MirFunction(
+      (library: 'test', name: 'replace'),
+      [
+        BasicBlock(
+          const BlockId(0),
+          [v(0), v(1)],
+          [
+            (v(2), NullLiteral()),
+            (v(3), WriteField(v(0), 0, v(2), reference: true)),
+            (v(4), WriteField(v(0), 1, v(1), reference: true)),
+          ],
+          Return(v(1)),
+        ),
+      ],
+      signature: const CallSignature(
+        references: {0, 1},
+        returnsReference: true,
+      ),
+    ).lower();
+    final stored = [
+      for (final (_, op) in body.blocks.first.definitions)
+        if (op case StoreWord(:final value)) value,
+    ];
+    expect(stored, [v(2), v(1)], reason: 'nothing comes between the stores');
+    expect(body.blocks.first.end, isA<Branch>());
+  });
   // A new array can collect, after which the owner may be old and nothing
   // records the reference stored next.
   test('a store after a new array is remembered again', () {

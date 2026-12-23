@@ -78,7 +78,10 @@ extension MirLowering on MirFunction {
     CEntry? entry,
     bool returnsErrors = false,
   }) => _Lowering(
-    _rememberAhead(_walkBodies(_shareArms(_countDownLoops(this))), heapCalls),
+    _rememberAhead(
+      _nameObjects(_walkBodies(_shareArms(_countDownLoops(this)))),
+      heapCalls,
+    ),
     literal,
     symbol,
     bindings,
