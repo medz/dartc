@@ -24,6 +24,34 @@ void _expectPieces<T, R>(
   }
 }
 
+/// A buffer that takes text alone.
+final class _Texts() extends StringBuffer {
+  @override
+  void write(Object? object) => super.write(object as String);
+}
+
+/// Checks [text] for every cut of [bytes] into three, wherever it goes.
+void _expectText(Utf8Decoder decoder, List<int> bytes, String text) {
+  _expectPieces(decoder, bytes, (results) => expect(results.join(), text));
+  // What is no byte is as wrong as 0xff.
+  final list = Uint8List.fromList([
+    for (final byte in bytes) byte & ~0xff == 0 ? byte : 0xff,
+  ]);
+  for (var i = 0; i <= list.length; i++) {
+    for (var j = i; j <= list.length; j++) {
+      for (final buffer in [StringBuffer(), _Texts()]) {
+        decoder.startChunkedConversion(
+            StringConversionSink.fromStringSink(buffer),
+          )
+          ..add(Uint8List.sublistView(list, 0, i))
+          ..addSlice(list, i, j, false)
+          ..addSlice(list, j, list.length, true);
+        expect(buffer.toString(), text);
+      }
+    }
+  }
+}
+
 /// Characters of each length in UTF-8, at the bounds of the lengths.
 final _characters = {
   '\x7f': [0x7f],
@@ -50,7 +78,8 @@ void _checkUtf8() {
       expect(utf8.decoder.convert(Uint8List.sublistView(encoded, 0)), text);
     }
   }
-  _expectPieces(utf8.decoder, bytes, (results) => expect(results.join(), text));
+  _expectText(utf8.decoder, bytes, text);
+  _expectText(utf8.decoder, utf8.encode('aé\xff'), 'aé\xff');
   for (var i = 0; i <= text.length; i++) {
     final results = <int>[];
     utf8.encoder.startChunkedConversion(
@@ -79,7 +108,7 @@ void _checkMalformed() {
   const lenient = Utf8Decoder(allowMalformed: true);
   cases.forEach((bytes, text) {
     expect(lenient.convert(bytes), text);
-    _expectPieces(lenient, bytes, (results) => expect(results.join(), text));
+    _expectText(lenient, bytes, text);
     expect(() => utf8.decode(bytes), throwsFormatException);
     expect(
       () =>
@@ -102,11 +131,7 @@ void _checkMalformed() {
 void _checkMark() {
   const marked = [0xef, 0xbb, 0xbf, 0x61, 0xef, 0xbb, 0xbf];
   expect(utf8.decode(marked), 'a\ufeff');
-  _expectPieces(
-    utf8.decoder,
-    marked,
-    (results) => expect(results.join(), 'a\ufeff'),
-  );
+  _expectText(utf8.decoder, marked, 'a\ufeff');
 }
 
 void _checkBase64() {

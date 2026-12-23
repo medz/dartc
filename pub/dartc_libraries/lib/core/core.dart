@@ -17,6 +17,7 @@ import 'package:dartc_libraries/system/system.dart' show readCurrentDirectory;
 import 'package:dartc_libraries/printing.dart';
 import 'package:dartc_libraries/system/calendar.dart';
 import 'package:dartc_libraries/system/system.dart';
+import 'package:dartc_libraries/utf8.dart';
 
 export 'dart:async'
     show

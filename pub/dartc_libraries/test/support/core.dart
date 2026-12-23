@@ -11,6 +11,7 @@ import 'dart:typed_data' show Uint8List;
 import 'package:dartc_libraries/decimal.dart';
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/system/system.dart' show readCurrentDirectory;
+import 'package:dartc_libraries/utf8.dart';
 
 part 'bigint.dart';
 part 'bigint_text.dart';

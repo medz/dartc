@@ -1439,7 +1439,8 @@ alone implements a type is code of every program that names the type.
 
 UTF-8 is read in [one place](pub/dartc_libraries/lib/utf8.dart), for
 `dart:convert` and for the names and texts of the system. `AsciiCodec` finds
-its first other byte there too. The formats of `dart:io` compression are Dart
+its first other byte there too. A chunked conversion to a `StringBuffer` gives it
+the bytes, which it decodes where it keeps its text. The formats of `dart:io` compression are Dart
 code without a library of the host.
 
 No tool can attach to a program to record a timeline. Tracing is therefore

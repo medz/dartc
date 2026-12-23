@@ -35,6 +35,8 @@ class StringBuffer implements StringSink {
   void write(Object? object) {
     _length = object is int
         ? _putInt(object, _length)
+        : object is Utf8Piece
+        ? _putUtf8(object, _length)
         : _putText(object is String ? object : object.toString(), _length);
   }
 
@@ -62,6 +64,28 @@ class StringBuffer implements StringSink {
       narrow.setWord(at + i, textWordAt(text, i));
     }
     return end;
+  }
+
+  int _putUtf8(Utf8Piece piece, int at) {
+    final Utf8Piece(:bytes, :end, :allowMalformed) = piece;
+    var start = piece.start;
+    final most = end - start;
+    // Each unit comes from at least one byte.
+    if (at + most > _capacity) {
+      rare();
+      _grow(at, at + most);
+    }
+    if (_wide case final wide?) {
+      (at, start) = writeWideUtf8(wide, at, bytes, start, end, allowMalformed);
+      piece.end = start;
+      return at;
+    }
+    final plain = asciiEnd(bytes, start, end), prefix = plain - start;
+    _narrow.copyBytes(at, bytes, start, prefix);
+    (at, start) = writeNarrowUtf8(_narrow, at + prefix, bytes, plain, end);
+    if (start == end) return at;
+    piece.start = start;
+    return _putText(piece.toString(), at);
   }
 
   /// Writes the [count] units in the bytes of [word], from the lowest one on.
