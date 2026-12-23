@@ -5,14 +5,14 @@ decodes 100 bytes (`small`) or a mebibyte in parts of 64 KiB (`sustained`) at le
 6. The format leaves the size of the result to the encoder.
 
 The bytes are lines with a number in each, and the decoded bytes have to be the
-same. The answer adds up the decoded lengths.
+same, which both programs find out byte by byte. The answer adds up the decoded lengths.
 
 The C asks zlib with the same level, window and memory for the same parts. Its
 output grows by 64 KiB. zlib checks the checksum and the length at the end.
 
 ## Native measurements
 
-At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+At [d002c665c](https://github.com/medz/dartc/commit/d002c665c) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -20,21 +20,24 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `small 20000` | 536 M | 269 M | 2.00 | 196 ms | 424 ms | 0.46 |
-| `sustained 10` | 273 M | 154 M | 1.77 | 74.5 ms | 41.5 ms | 1.80 |
+| `small 20000` | 290 M | 274 M | 1.06 | 97.6 ms | 493 ms | 0.20 |
+| `sustained 10` | 203 M | 166 M | 1.22 | 63.8 ms | 51.5 ms | 1.24 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 7.4 / 4.1 MB.
+useful times, so none are here. The peak of memory on macOS is 7.7 / 5.7 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 53,696 / 1,372 | 55,024 / 1,532 | 59,728 / none |
-| File | 98,889 / 34,448 | 80,528 / 71,240 | 83,520 / none |
+| Code | 53,084 / 1,384 | 54,432 / 1,548 | 60,464 / none |
+| File | 98,889 / 34,400 | 79,504 / 71,240 | 83,488 / none |
 
 The Linux C calls the zlib of the system. The image of the emulated x64 system
-has no zlib, so its C size is missing. A small text pays for clearing and
-counting its tables.
+has no zlib, so its C size is missing.
+
+`sustained` spends the most on finding repetitions, where dartc takes 10% more than
+the zlib of Linux. Reading the parts back takes a third more than there. The parts
+are also joined at the end, while the C lets zlib write into the result.
 
 ### Assembly
 
