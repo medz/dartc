@@ -67,4 +67,38 @@ void main() {
     expect(loops, hasLength(2));
     expect(loops.any((loop) => loop.contains(home.id)), isFalse);
   });
+
+  test('a counter grows after its last read, and stores stand together', _late);
+}
+
+void _late() {
+  const v = ValueId.new, b = BlockId.new;
+  final body = MirFunction(
+    (library: 'test', name: 'fill'),
+    [
+      BasicBlock(b(0), [v(0), v(1)], const [], Jump(Edge(b(1), [v(1)]))),
+      BasicBlock(
+        b(1),
+        [v(2)],
+        [
+          (v(3), IntLiteral(1)),
+          (v(4), IntSubtract(v(2), v(3))),
+          (v(5), WriteField(v(0), 0, v(2))),
+          (v(6), IntMultiply(v(2), v(1))),
+          (v(7), WriteField(v(0), 1, v(6))),
+        ],
+        Branch(v(4), Edge(b(1), [v(4)]), Edge(b(2))),
+      ),
+      BasicBlock(b(2), const [], const [], Return(v(0))),
+    ],
+    signature: const CallSignature(references: {0}),
+  ).lower();
+  final loop = body.blocks.firstWhere(
+    (b) => b.definitions.any((d) => d.$2 is StoreWord),
+  );
+  final ops = [
+    for (final (_, op) in loop.definitions)
+      if (op is SubI64 || op is MulI64 || op is StoreWord) op.runtimeType,
+  ];
+  expect(ops, [MulI64, StoreWord, StoreWord, SubI64]);
 }

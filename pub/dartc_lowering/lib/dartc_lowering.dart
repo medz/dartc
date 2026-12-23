@@ -221,9 +221,14 @@ final class _Lowering(
     return LirFunction(
       function.declaration,
       _lastCalls(
-        _adjacentLoads(
-          _branchesOnComparisons(
-            _openSpaces(_Sinking(_withWaysIn(blocks, _label)).build(), _fresh),
+        _lateSteps(
+          _adjacentAccesses(
+            _branchesOnComparisons(
+              _openSpaces(
+                _Sinking(_withWaysIn(blocks, _label)).build(),
+                _fresh,
+              ),
+            ),
           ),
         ),
       ),

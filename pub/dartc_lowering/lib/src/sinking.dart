@@ -95,7 +95,7 @@ final class _Sinking(final List<BasicBlock<WordOp>> _blocks) {
 
   /// A lane has to be read right after its call. The collector finds an object
   /// in a grant only by its own address.
-  bool _movable(WordOp op) =>
+  static bool _movable(WordOp op) =>
       op is ComputeOp &&
       op is! ConstI64 &&
       op is! StackSpace &&
@@ -120,4 +120,72 @@ final class _Sinking(final List<BasicBlock<WordOp>> _blocks) {
         ..add(to);
     }
   }
+}
+
+/// Lets what is computed from one word follow the last read of that in its
+/// block unless it is read before. One register can then hold both, as for a
+/// counter and its next value. If the last read is such a word too, it has the
+/// register already.
+List<BasicBlock<WordOp>> _lateSteps(List<BasicBlock<WordOp>> blocks) {
+  final constants = {
+    for (final b in blocks)
+      for (final (id, op) in b.definitions)
+        if (op is ConstI64) id,
+  };
+  ValueId? source(WordOp op) => _Sinking._movable(op)
+      ? {
+          for (final v in op.inputs)
+            if (!constants.contains(v)) v,
+        }.singleOrNull
+      : null;
+  return [for (final b in blocks) _withLateSteps(b, source)];
+}
+
+BasicBlock<WordOp> _withLateSteps(
+  BasicBlock<WordOp> block,
+  ValueId? Function(WordOp) source,
+) {
+  final definitions = block.definitions;
+  final kept = {
+    ...block.end.inputs,
+    for (final edge in block.end.edges) ...edge.arguments,
+  };
+  final last = <ValueId, int>{};
+  for (final (i, (_, op)) in definitions.indexed) {
+    for (final v in op.inputs) {
+      last[v] = i;
+    }
+  }
+  bool accesses(int i) => switch (definitions.elementAtOrNull(i)?.$2) {
+    LoadWord() || LoadReference() || StoreWord() => true,
+    _ => false,
+  };
+  final late = <int, List<(ValueId, WordOp)>>{}, moved = <ValueId>{};
+  for (final (i, (id, op)) in definitions.indexed) {
+    final from = source(op);
+    if (from == null || kept.contains(from)) continue;
+    var to = last[from]!;
+    final reader = definitions[to].$2;
+    if (reader is CallOp || source(reader) == from) continue;
+    // Two accesses that a target can join stay together.
+    while (accesses(to) && accesses(to + 1)) {
+      to++;
+    }
+    if (definitions
+        .getRange(i + 1, to + 1)
+        .any((d) => d.$2.inputs.contains(id))) {
+      continue;
+    }
+    (late[to] ??= []).add((id, op));
+    moved.add(id);
+  }
+  if (moved.isEmpty) return block;
+  return block.changed(
+    definitions: [
+      for (final (i, d) in definitions.indexed) ...[
+        if (!moved.contains(d.$1)) d,
+        ...?late[i],
+      ],
+    ],
+  );
 }
