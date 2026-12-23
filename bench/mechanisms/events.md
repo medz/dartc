@@ -19,7 +19,7 @@ done.
 
 ## Native measurements
 
-At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+At [3eb6816bf](https://github.com/medz/dartc/commit/3eb6816bf) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -27,22 +27,26 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `microtask 5000` | 122 M | 257 M | 0.48 | 45.0 ms | 48.2 ms | 0.93 |
-| `timer 2000` | 742 M | 545 M | 1.36 | 220 ms | 117 ms | 1.88 |
-| `cancel 5000` | 1922 M | 1033 M | 1.86 | 594 ms | 209 ms | 2.85 |
-| `error 2000` | 388 M | 249 M | 1.56 | 107 ms | 35.1 ms | 3.06 |
+| `microtask 5000` | 114 M | 254 M | 0.45 | 47 ms | 47 ms | 1.00 |
+| `timer 2000` | 260 M | 550 M | 0.47 | 81 ms | 113 ms | 0.72 |
+| `cancel 5000` | 653 M | 1005 M | 0.65 | 206 ms | 196 ms | 1.05 |
+| `error 2000` | 366 M | 247 M | 1.48 | 105 ms | 35 ms | 3.00 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 2.9 / 1.7 MB.
+useful times, so none are here. The peak of memory on macOS is 2.8 / 1.3 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 33,908 / 2,548 | 32,880 / 2,604 | 34,016 / 2,539 |
-| File | 82,537 / 34,624 | 51,616 / 71,816 | 52,040 / 17,032 |
+| Code | 34,440 / 2,548 | 33,456 / 2,604 | 35,376 / 2,539 |
+| File | 82,537 / 34,624 | 52,384 / 71,816 | 53,360 / 17,032 |
 
-Most of `timer` and `cancel` is the comparison of two alarms in the queue, which
-stays a call in dartc. Neither side enters the kernel for a timer that is due.
+dartc keeps the timers in a [pairing heap](../../pub/dartc_libraries/lib/event_loop.dart),
+a tree that they form by themselves: one comparison sets a timer, and none
+cancels one with no other below it. The same tree in C needs 364 M cycles for
+`timer` and 701 M for `cancel`, 1.4 and 1.0 times those of dartc. What is left of
+`cancel` on Linux is largely the clock, which waits there for the memory of the
+timer before it. Neither side enters the kernel for a timer that is due.
 
 ### Assembly
 
