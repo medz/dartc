@@ -4,7 +4,7 @@ part of '../dartc_runtime.dart';
 /// holds. It starts with these words: the mailbox, which is zero for the first
 /// isolate, the memory that the block is in, the frame of the thread's first
 /// function, what the thread runs, what an exhausted stack runs and the stack
-/// that the kernel does not free. The symbol is that of [currentIsolate].
+/// that the system does not free. The symbol is that of [currentIsolate].
 const _isolateState = 'dartc.isolate';
 const _mailbox = 0, _mapping = 8, _base = 16, _body = 24;
 const _abandon = 32, _stack = 40;
@@ -14,9 +14,13 @@ const bindingTemplate = 'dartc.firstBindings';
 
 /// The words that all isolates share: what the program ends with, one more than
 /// the key of the threads, the first signal of Windows, and the block, the
-/// mailbox and the stack that the next isolate can have.
+/// mailbox and the stack that the next isolate can have, for which macOS has the
+/// words of [_leftThread].
 const sharedWords = 6;
 const _spareBlock = 24, _spareStack = 40;
+
+/// What a thread of macOS says about the stack that it leaves.
+const _leftThread = 0, _leftStack = 8;
 
 /// Makes a block for the mailbox that it gets. Zero if there is no memory.
 const openIsolate = (library: 'dartc:runtime', name: 'openIsolate');
@@ -32,8 +36,10 @@ const _exitThread = (library: 'linux', name: 'exitThread');
 
 const _leaveThread = (library: 'libc', name: 'pthread_exit');
 const _attributes = (library: 'libc', name: 'pthread_attr_init');
-const _setStack = (library: 'libc', name: 'pthread_attr_setstacksize');
+const _setStackBytes = (library: 'libc', name: 'pthread_attr_setstacksize');
+const _setStack = (library: 'libc', name: 'pthread_attr_setstack');
 const _setDetached = (library: 'libc', name: 'pthread_attr_setdetachstate');
+const _protect = (library: 'libc', name: 'mprotect');
 
 /// As much as the first thread has by default.
 const _isolateStackBytes = 8 << 20;
@@ -76,8 +82,11 @@ const isolateCalls = {
   _create: 4,
   _leaveThread: 1,
   _attributes: 1,
-  _setStack: 2,
+  _setStackBytes: 2,
+  _setStack: 3,
   _setDetached: 2,
+  _protect: 3,
+  _join: 2,
   _endThread: 2,
   _exitThread: 1,
 };
@@ -216,9 +225,11 @@ final class _IsolateThreads(
     switch (layout.host) {
       case .linuxKernel:
         _launch(f, open, block, release, done);
+      case .darwin:
+        _createJoined(f, open, block, release, done);
       case .windows:
         _createWindows(open, block, release, done);
-      case .darwin || .linuxHost:
+      case .linuxHost:
         _createDetached(open, block, release, done);
     }
     return f.finish();
@@ -233,15 +244,99 @@ final class _IsolateThreads(
     final attributes = b.add(StackSpace(64)), thread = b.add(StackSpace(8));
     b
       ..call(_attributes, [attributes])
-      ..call(_setStack, [attributes, b.number(_isolateStackBytes)])
-      ..call(_setDetached, [attributes, b.number(signals.linux ? 1 : 2)]);
-    final error = b.call(_create, [
-      thread,
-      attributes,
-      b.add(DataAddress(symbol(_isolateMain))),
-      block,
+      ..call(_setStackBytes, [attributes, b.number(_isolateStackBytes)])
+      ..call(_setDetached, [attributes, b.number(1)]);
+    b.end = Branch(
+      _createThreadOf(b, thread, attributes, block),
+      release.edge(),
+      done.edge(),
+    );
+  }
+
+  /// Not zero if there is no thread.
+  ValueId _createThreadOf(
+    WordBlock b,
+    ValueId thread,
+    ValueId attributes,
+    ValueId block,
+  ) => b.add(
+    ZeroExtendI32(
+      b.call(_create, [
+        thread,
+        attributes,
+        b.add(DataAddress(symbol(_isolateMain))),
+        block,
+      ]),
+    ),
+  );
+
+  /// The system maps and unmaps a stack of this size for longer than it takes to
+  /// start the thread, so the thread gets one that another has left.
+  void _createJoined(
+    WordBuilder f,
+    WordBlock open,
+    ValueId block,
+    WordBlock release,
+    WordBlock done,
+  ) {
+    final (b, stack) = _takeStack(f, open, release, _protect, (left, spare) {
+      final stack = left.read(spare, _leftStack);
+      left.call(_join, [left.read(spare, _leftThread), left.number(0)]);
+      return (left, stack);
+    });
+    b.write(block, _stack, stack);
+    final attributes = b.add(StackSpace(64)), thread = b.add(StackSpace(8));
+    b
+      ..call(_attributes, [attributes])
+      ..call(_setStack, [attributes, stack, b.number(_isolateStackBytes)]);
+    final fail = _freeStack(f, stack, release);
+    b.end = Branch(
+      _createThreadOf(b, thread, attributes, block),
+      fail.edge(),
+      done.edge(),
+    );
+  }
+
+  /// The stack that a thread left, once [leave] has waited for its end in the
+  /// block that it gets, or a new one. Goes on in the block that this gives.
+  (WordBlock, ValueId) _takeStack(
+    WordBuilder f,
+    WordBlock open,
+    WordBlock fail,
+    Declaration protect,
+    (WordBlock, ValueId) Function(WordBlock, ValueId spare) leave,
+  ) {
+    final take = f.block(), left = f.block(), map = f.block();
+    final b = f.block(1);
+    final shared = open.add(DataAddress(symbol(sharedWord)));
+    final spare = open.read(shared, _spareStack);
+    open.end = Branch(spare, take.edge(), map.edge());
+    final taken = take.call(compareExchange, [
+      take.offset(shared, _spareStack),
+      spare,
+      take.number(0),
     ]);
-    b.end = Branch(b.add(ZeroExtendI32(error)), release.edge(), done.edge());
+    take.end = Branch(
+      take.add(EqualI64(taken, spare)),
+      left.edge(),
+      map.edge(),
+    );
+    final (free, stack) = leave(left, spare);
+    free.end = Jump(b.edge([stack]));
+    final (mapped, memory) = _map(f, map, _isolateStackBytes, fail);
+    mapped
+      ..call(protect, [memory, mapped.number(_guard), mapped.number(0)])
+      ..end = Jump(b.edge([memory]));
+    return (b, b.parameters.single);
+  }
+
+  /// Unmaps the [stack] that got no thread.
+  WordBlock _freeStack(WordBuilder f, ValueId stack, WordBlock release) {
+    final b = f.block();
+    b
+      ..call(_unmap, [stack, b.number(_isolateStackBytes)])
+      ..end = Jump(release.edge());
+    return b;
   }
 
   void _createWindows(
@@ -274,31 +369,18 @@ final class _IsolateThreads(
     WordBlock release,
     WordBlock done,
   ) {
-    final take = f.block(), leaves = f.block(), waits = f.block();
-    final map = f.block(), b = f.block(1);
-    final shared = open.add(DataAddress(symbol(sharedWord)));
-    final spare = open.read(shared, _spareStack);
-    open.end = Branch(spare, take.edge(), map.edge());
-    final taken = take.call(compareExchange, [
-      take.offset(shared, _spareStack),
+    final (b, stack) = _takeStack(f, open, release, protectPages, (
+      left,
       spare,
-      take.number(0),
-    ]);
-    take.end = Branch(
-      take.add(EqualI64(taken, spare)),
-      leaves.edge(),
-      map.edge(),
-    );
-    // The thread that left it may still run on it.
-    final word = leaves.offset(spare, _isolateStackBytes - 8);
-    final thread32 = leaves.add(LoadWord(word, .word32));
-    leaves.end = Branch(thread32, waits.edge(), b.edge([spare]));
-    _sleepOn(f, waits, word, thread32, leaves.edge(), shared: true);
-    final (mapped, memory) = _map(f, map, _isolateStackBytes, release);
-    mapped
-      ..call(protectPages, [memory, mapped.number(_guard), mapped.number(0)])
-      ..end = Jump(b.edge([memory]));
-    final stack = b.parameters.single;
+    ) {
+      // The thread that left it may still run on it.
+      final waits = f.block(), free = f.block();
+      final word = left.offset(spare, _isolateStackBytes - 8);
+      final thread = left.add(LoadWord(word, .word32));
+      left.end = Branch(thread, waits.edge(), free.edge());
+      _sleepOn(f, waits, word, thread, left.edge(), shared: true);
+      return (free, spare);
+    });
     b.write(block, _stack, stack);
     final top = b.offset(stack, _isolateStackBytes - 16);
     b.write(top, 0, block);
@@ -307,15 +389,11 @@ final class _IsolateThreads(
       top,
       b.offset(top, 8),
     ]);
-    final fail = f.block();
     b.end = Branch(
       b.add(SignedLessI64(thread, b.number(0))),
-      fail.edge(),
+      _freeStack(f, stack, release).edge(),
       done.edge(),
     );
-    fail
-      ..call(_unmap, [stack, fail.number(_isolateStackBytes)])
-      ..end = Jump(release.edge());
   }
 
   LirFunction _main() {
@@ -371,7 +449,8 @@ final class _IsolateThreads(
     return f.finish();
   }
 
-  /// Nothing after this uses the block or, without a C library, the stack.
+  /// Nothing after this uses the block or, on Linux without a C library, the
+  /// stack.
   LirFunction _release() {
     final f = WordBuilder(_releaseIsolate), b = f.block();
     final block = b.add(DataAddress(_isolateState)), zero = b.number(0);
@@ -390,10 +469,49 @@ final class _IsolateThreads(
       _leaveStack(f, b, stack);
       return f.finish();
     }
+    if (layout.host == .darwin) {
+      _leaveJoined(f, b, stack);
+      return f.finish();
+    }
     b.end = Return(
       b.call(layout.host == .windows ? _leaveWindows : _leaveThread, [zero]),
     );
     return f.finish();
+  }
+
+  /// Ends the thread. The next one can have its [stack] after joining this. A
+  /// thread that waited for that until now is joined here, since no thread can
+  /// free the stack that it runs on.
+  void _leaveJoined(WordBuilder f, WordBlock b, ValueId stack) {
+    final swap = f.block(), check = f.block(), free = f.block();
+    final leave = f.block();
+    // In a frame that lasts as long as the thread, and in memory after it.
+    final left = b.add(StackSpace(16));
+    b
+      ..write(left, _leftThread, b.call(currentThread, []))
+      ..write(left, _leftStack, stack)
+      ..end = Jump(swap.edge());
+    final shared = swap.offset(
+      swap.add(DataAddress(symbol(sharedWord))),
+      _spareStack,
+    );
+    final other = swap.read(shared, 0);
+    final found = swap.call(compareExchange, [shared, other, left]);
+    swap.end = Branch(
+      swap.add(EqualI64(found, other)),
+      check.edge(),
+      swap.edge(),
+    );
+    check.end = Branch(other, free.edge(), leave.edge());
+    final thread = free.read(other, _leftThread);
+    final memory = free.read(other, _leftStack);
+    free
+      ..call(_join, [thread, free.number(0)])
+      ..call(_unmap, [memory, free.number(_isolateStackBytes)])
+      ..end = Jump(leave.edge());
+    leave
+      ..call(_leaveThread, [leave.number(0)])
+      ..end = Return(leave.number(0));
   }
 
   /// Ends the thread. The next one can have its [stack] unless one waits for

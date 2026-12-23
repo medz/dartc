@@ -1369,7 +1369,9 @@ with the first isolate.
 The kernel takes longer to map the address space of a heap than to start a
 thread. So the last isolate that ended leaves its block to the next one, with its
 heap unless that has grown, and also the chunks and the wait of its mailbox and
-on Linux its stack. Each is one word that all isolates share. Who takes it by a
+its stack. A thread may still run on that, so on Linux the next one waits until
+the kernel clears a word there, and on macOS it joins the thread before. With a
+C library Linux keeps stacks itself. Each is one word that all isolates share. Who takes it by a
 compare and exchange has it alone, and any more are unmapped. The variables and
 the state of the heap start again as in new memory. The heap itself needs no
 clearing, since the allocator takes no memory of the first size to be zero.
