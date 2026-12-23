@@ -34,7 +34,7 @@ jobs:
           xcrun simctl bootstatus "$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')" -b
           echo 'DARTC_IOS_SIMULATOR=xcrun simctl spawn booted' >> "$GITHUB_ENV"
       # How fast a runner is says nothing about the compiler.
-      - run: dart test --tags native --timeout 4x
+      - run: dart test --tags native --timeout 4x test pub/dartc_command
 
   windows:
     strategy:
