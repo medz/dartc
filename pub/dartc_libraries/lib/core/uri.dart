@@ -25,14 +25,14 @@ abstract interface class Uri {
     String? fragment,
   }) => _Uri.of(
     scheme: _scheme(scheme ?? ''),
-    userInfo: _component(userInfo ?? '', _UriClass.userInfo),
+    userInfo: _component(userInfo ?? '', _UriSet.userInfo),
     host: host == null ? null : _constructedHost(host),
     port: port,
     path: _path(path, pathSegments) ?? '',
     query: query == '' && queryParameters == null
         ? null
         : _query(query, queryParameters),
-    fragment: fragment == null ? null : _component(fragment, _UriClass.query),
+    fragment: fragment == null ? null : _component(fragment, _UriSet.query),
   );
 
   factory Uri.http(
@@ -162,15 +162,17 @@ abstract interface class Uri {
   }
 
   static String encodeComponent(String component) =>
-      _escaped(component, _UriClass.component);
+      _escaped(component, _UriSet.component);
 
   /// Encodes [component] for a form, with `+` for a space.
   static String encodeQueryComponent(
     String component, {
     Encoding encoding = utf8,
-  }) => _isAllowed(component, _UriClass.unreserved)
+  }) =>
+      _UriSet.unreserved.endIn(component, 0, component.length) ==
+          component.length
       ? component
-      : _escapedBytes(encoding.encode(component), _UriClass.unreserved, true);
+      : _escapedBytes(encoding.encode(component), _UriSet.unreserved, true);
 
   static String decodeComponent(String encodedComponent) =>
       _unescaped(encodedComponent, utf8, false);
@@ -180,7 +182,7 @@ abstract interface class Uri {
     Encoding encoding = utf8,
   }) => _unescaped(encodedComponent, encoding, true);
 
-  static String encodeFull(String uri) => _escaped(uri, _UriClass.full);
+  static String encodeFull(String uri) => _escaped(uri, _UriSet.full);
 
   static String decodeFull(String uri) => _unescaped(uri, utf8, false);
 

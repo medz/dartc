@@ -1,6 +1,6 @@
 part of 'core.dart';
 
-/// A URI as its text and the places where the components begin.
+/// A URI as its text, which is ASCII, and the places where the components begin.
 final class _Uri(
   final String _text,
 
@@ -48,13 +48,13 @@ final class _Uri(
       if (needsHost) host = '';
     }
     final isRelative = scheme.isEmpty && host == null && !path.startsWith('/');
+    if (host != null && path.isNotEmpty && !path.startsWith('/')) {
+      path = '/$path';
+    }
     // The content of a data URI is no path.
     if (scheme != 'data') path = _withoutDots(path, isRelative);
     if (isRelative) path = _withoutScheme(path);
     if (host == null && path.startsWith('//')) host = '';
-    if (host != null && path.isNotEmpty && !path.startsWith('/')) {
-      path = '/$path';
-    }
 
     final text = StringBuffer(scheme);
     if (scheme.isNotEmpty) text.write(':');
@@ -205,7 +205,8 @@ final class _Uri(
   bool get hasEmptyPath => _pathStart == _queryStart;
 
   @override
-  bool get hasAbsolutePath => _text.startsWith('/', _pathStart);
+  bool get hasAbsolutePath =>
+      !hasEmptyPath && narrowUnitAt(_text, _pathStart) == 0x2f;
 
   @override
   String get origin {
@@ -219,7 +220,8 @@ final class _Uri(
 
   @override
   bool isScheme(String scheme) =>
-      scheme.length == _schemeLength && scheme.toLowerCase() == this.scheme;
+      scheme.length == _schemeLength &&
+      (_hasTextAt(_text, 0, scheme) || _startsIgnoringCase(_text, scheme));
 
   @override
   String toFilePath({bool? windows}) {
@@ -261,14 +263,14 @@ final class _Uri(
     scheme: scheme == null ? this.scheme : _scheme(scheme),
     userInfo: userInfo == null
         ? this.userInfo
-        : _component(userInfo, _UriClass.userInfo),
+        : _component(userInfo, _UriSet.userInfo),
     host: host == null ? _wholeHost : _constructedHost(host),
     port: port ?? _explicitPort,
     path: _path(path, pathSegments) ?? this.path,
     query: _query(query, queryParameters) ?? (hasQuery ? this.query : null),
     fragment: fragment == null
         ? (hasFragment ? this.fragment : null)
-        : _component(fragment, _UriClass.query),
+        : _component(fragment, _UriSet.query),
   );
 
   @override
@@ -296,36 +298,95 @@ final class _Uri(
     final other = reference is _Uri
         ? reference
         : _UriParser('$reference', '$reference'.length).parse(0);
-    final fragment = other.hasFragment ? other.fragment : null;
-    if (other.hasAuthority) {
-      return _Uri.of(
-        scheme: scheme,
-        userInfo: other.userInfo,
-        host: other._wholeHost,
-        port: other._explicitPort,
-        path: other.path,
-        query: other.hasQuery ? other.query : null,
-        fragment: fragment,
-      );
+    if (other.hasAuthority) return hasScheme ? _withScheme(other) : other;
+    if (other.hasEmptyPath) {
+      return other.hasQuery
+          ? _continued(_queryStart, other, 0)
+          : _continued(_fragmentStart, other, 0);
     }
-    final hasOwnQuery = other.hasQuery || !other.hasEmptyPath;
-    final source = hasOwnQuery ? other : this;
+    if (other.hasAbsolutePath) return _continued(_pathStart, other, 0);
+    if (hasAuthority) return _continuedPath(other);
     return _Uri.of(
       scheme: scheme,
-      userInfo: userInfo,
-      host: _wholeHost,
-      port: _explicitPort,
-      path: _resolvedPath(other),
-      query: source.hasQuery ? source.query : null,
-      fragment: fragment,
+      path:
+          _text.substring(_pathStart, _directoryEnd(_queryStart)) + other.path,
+      query: other.hasQuery ? other.query : null,
+      fragment: other.hasFragment ? other.fragment : null,
     );
   }
 
-  String _resolvedPath(_Uri reference) {
-    if (reference.hasEmptyPath) return path;
-    if (reference.hasAbsolutePath) return reference.path;
-    if (hasAuthority && hasEmptyPath) return '/${reference.path}';
-    final base = path;
-    return base.substring(0, base.lastIndexOf('/') + 1) + reference.path;
+  /// The scheme of this before [other], which has an authority.
+  _Uri _withScheme(_Uri other) {
+    final start = _schemeLength + 1;
+    var text = other._text, moved = start;
+    if (other.hasPort && other._explicitPort == _defaultPort(scheme)) {
+      text = text.replaceRange(other._hostEnd, other._pathStart, '');
+      moved -= other._pathStart - other._hostEnd;
+    }
+    return _Uri(
+      _joined(start, text, 0),
+      _schemeLength,
+      other._hostStart + start,
+      other._hostEnd + start,
+      other._pathStart + moved,
+      other._queryStart + moved,
+      other._fragmentStart + moved,
+    );
+  }
+
+  /// The relative path of [other] after the directory of this. Only the start
+  /// of [other] can have segments of dots, and a slash follows each.
+  _Uri _continuedPath(_Uri other) {
+    final text = other._text, length = other._queryStart;
+    var end = _directoryEnd(_queryStart), from = 0;
+    while (from < length && narrowUnitAt(text, from) == 0x2e) {
+      if (narrowUnitAt(text, from + 1) == 0x2f) {
+        from += 2;
+      } else if (_hasTextAt(text, from, '../')) {
+        from += 3;
+        if (end > _pathStart) end = _directoryEnd(end - 1);
+      } else {
+        break;
+      }
+    }
+    return _continued(end, other, from);
+  }
+
+  /// The end of the last slash of the path before [end], or [_pathStart].
+  int _directoryEnd(int end) {
+    var at = end;
+    while (at > _pathStart && narrowUnitAt(_text, at - 1) != 0x2f) {
+      at--;
+    }
+    return at;
+  }
+
+  /// This up to [end] and then [other], which has no authority, from [from] on.
+  _Uri _continued(int end, _Uri other, int from) {
+    // Only the first slash of the path can be missing between the two.
+    final needsSlash =
+        end == _pathStart && !other.hasEmptyPath && !other.hasAbsolutePath;
+    final text = needsSlash
+        ? '${_text.substring(0, end)}/${other._text.substring(from)}'
+        : _joined(end, other._text, from);
+    final moved = text.length - other._text.length;
+    return _Uri(
+      text,
+      _schemeLength,
+      _hostStart,
+      _hostEnd,
+      _pathStart,
+      other.hasEmptyPath ? _queryStart : other._queryStart + moved,
+      other._fragmentStart + moved,
+    );
+  }
+
+  /// The text of this up to [end], and then [other] from [from] on.
+  String _joined(int end, String other, int from) {
+    final count = other.length - from;
+    return (NarrowText(end + count)
+          ..copyText(0, _text, 0, end)
+          ..copyText(end, other, from, count))
+        .finish();
   }
 }

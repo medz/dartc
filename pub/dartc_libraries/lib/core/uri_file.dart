@@ -9,19 +9,22 @@ _Uri _webUri(
 ) {
   final parsed = _UriParser(authority, authority.length);
   if (authority.isNotEmpty) {
-    parsed._readAuthority(0, authority.length, scheme);
+    parsed._readAuthority(0, authority.length);
   }
   return _Uri.of(
     scheme: scheme,
     userInfo: parsed._userInfo ?? '',
-    host: parsed._host,
+    host: authority.isEmpty ? null : parsed._wholeHost,
     port: parsed._port,
-    path: _escaped(path, _UriClass.path),
+    path: _escaped(path, _UriSet.path),
     query: _query(null, parameters),
   );
 }
 
-Uri _fileUri(String path) => _segmentsUri(path.split('/'), null);
+Uri _fileUri(String path) => _Uri.of(
+  scheme: path.startsWith('/') ? 'file' : '',
+  path: _escaped(path, _UriSet.path),
+);
 
 /// An absolute URI if the first segment is empty.
 Uri _segmentsUri(List<String> segments, String? host) {

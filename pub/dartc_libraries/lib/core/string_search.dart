@@ -27,10 +27,25 @@ int _commonLength(String a, int i, String b, int j, int count) {
       return at + (trailingZeros(difference) >> 3) >> shift;
     }
   }
-  for (at >>= shift; at < count; at++) {
-    if (_unitAt(a, i + at) != _unitAt(b, j + at)) break;
+  final rest = bytes - at;
+  if (rest == 0) return count;
+  final difference =
+      _partOfWord(a, from + at, rest) ^ _partOfWord(b, to + at, rest);
+  return difference == 0
+      ? count
+      : at + (trailingZeros(difference) >> 3) >> shift;
+}
+
+/// The [count] bytes of [text] from the byte at [at], at least one and less
+/// than eight, and zeros above them. It reads whole words that begin before the
+/// end of the text.
+int _partOfWord(String text, int at, int count) {
+  final before = at & 7;
+  var word = textWordAt(text, at - before) >>> 8 * before;
+  if (before + count > 8) {
+    word |= textWordAt(text, at - before + 8) << 64 - 8 * before;
   }
-  return at;
+  return word & (1 << 8 * count) - 1;
 }
 
 bool _hasTextAt(String text, int at, String part) {
@@ -89,6 +104,7 @@ int _indexOfText(String text, String part, int start) {
   final count = part.length, last = text.length - count;
   if (count == 0) return start;
   final first = _unitAt(part, 0);
+  if (count == 1) return _indexOfUnit(text, first, start, text.length);
   for (var at = start; at <= last; at++) {
     at = _indexOfUnit(text, first, at, last + 1);
     if (at < 0) return -1;

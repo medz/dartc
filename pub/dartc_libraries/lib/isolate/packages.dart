@@ -39,11 +39,14 @@ Map<String, Uri> _readPackages() {
 /// Where the file or directory of [uri] is, as the package configuration says.
 Uri? _resolvePackageUri(Uri uri) {
   if (!uri.isScheme('package')) return uri;
+  // Most programs run without a configuration.
+  final libraries = _libraries;
+  if (libraries.isEmpty) return null;
   // The name of the package comes right after the scheme.
-  if (uri.hasAuthority || uri.hasAbsolutePath) return null;
-  final segments = uri.pathSegments;
-  if (segments.length < 2 || segments.first.isEmpty) return null;
-  return _libraries[segments.first]?.resolve(
-    segments.skip(1).map(Uri.encodeComponent).join('/'),
-  );
+  const start = 'package:'.length;
+  final text = '$uri', slash = text.indexOf('/', start);
+  if (slash <= start) return null;
+  final library = libraries[text.substring(start, slash)];
+  if (library == null) return null;
+  return Uri.parse('$library${uri.path.substring(slash + 1 - start)}');
 }

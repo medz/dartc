@@ -56,6 +56,11 @@ void _checkReferences() {
   });
   expect('${Uri.parse('../a/b').resolve('../../../c')}', '../../../c');
   expect('${Uri.parse('http://a').resolve('b')}', 'http://a/b');
+  expect('${Uri.parse('http://a').resolve('../b?c')}', 'http://a/b?c');
+  expect('${base.resolve('//u@g:80/h?i#j')}', 'http://u@g/h?i#j');
+  expect('${base.resolve('//g:81')}', 'http://g:81');
+  expect('${Uri.parse('s:/a/b').resolve('..//c#d')}', 's:////c#d');
+  expect(base.isScheme('HTTP') && !base.isScheme('HTTQ'), isTrue);
 }
 
 void _checkNormalForm() {
@@ -71,6 +76,7 @@ void _checkNormalForm() {
     'a/..': './',
     'a/..//b': './/b',
     './a:b': 'a%3Ab',
+    'file:..//a': 'file:////a',
     'file:/a': 'file:///a',
     'data:text/plain,a/../b': 'data:text/plain,a/../b',
     'http://[FE80::1%25En0]:8/': 'http://[fe80::1%25En0]:8/',
