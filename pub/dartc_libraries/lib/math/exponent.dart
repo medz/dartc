@@ -69,171 +69,43 @@ const _powersOfTwo = <double>[
   2.0414278897578303e-17, 0.9970405131939755, //
 ];
 
-/// For each of 32 intervals between 0.6796875 and 1.359375 a centre c, a
-/// factor k of at most seven bits near 1/c, c*k-1 and -log(k) in two terms.
-/// The interval around one has c = k = 1. The high term has no bit below
-/// 2^-41, so adding the high part of a multiple of ln(2) is exact.
+/// For each of 32 intervals between 0.6796875 and 1.359375 a factor k of at most
+/// seven bits near the inverse of its centre and -log(k) in two terms. The
+/// interval around one has k = 1. The high term has no bit below 2^-41, so
+/// adding the high part of a multiple of ln(2) is exact.
 const _logRows = <double>[
-  0.6875,
-  1.453125,
-  -0.0009765625,
-  -0.37371640979108633,
-  -2.4977460858617273e-12,
-  0.703125,
-  1.421875,
-  -0.000244140625,
-  -0.3519764231532463,
-  -3.931897398968193e-12,
-  0.71875,
-  1.390625,
-  -0.00048828125,
-  -0.3297532863653032,
-  -7.164770900287833e-12,
-  0.734375,
-  1.359375,
-  -0.001708984375,
-  -0.30702503529028036,
-  -4.631505071912565e-12,
-  0.75,
-  1.328125,
-  -0.00390625,
-  -0.28376817312528146,
-  -5.363134038400932e-12,
-  0.765625,
-  1.3125,
-  0.0048828125,
-  -0.271933715477644,
-  -5.997758629252121e-12,
-  0.78125,
-  1.28125,
-  0.0009765625,
-  -0.24783616390413954,
-  -4.4171755371315547e-13,
-  0.796875,
-  1.25,
-  -0.00390625,
-  -0.22314355131311459,
-  -1.0951704113708883e-12,
-  0.8125,
-  1.234375,
-  0.0029296875,
-  -0.21056476910598576,
-  -1.3638769807710745e-12,
-  0.828125,
-  1.203125,
-  -0.003662109375,
-  -0.18492233849246986,
-  -1.5421305604413734e-12,
-  0.84375,
-  1.1875,
-  0.001953125,
-  -0.17185025692378986,
-  -2.869365384689896e-12,
-  0.859375,
-  1.15625,
-  -0.00634765625,
-  -0.1451820098409371,
-  -3.560798793723432e-12,
-  0.875,
-  1.140625,
-  -0.001953125,
-  -0.13157635778770782,
-  -1.011452054010013e-12,
-  0.890625,
-  1.125,
-  0.001953125,
-  -0.11778303565552051,
-  -8.629474042969438e-13,
-  0.90625,
-  1.109375,
-  0.00537109375,
-  -0.10379679368088546,
-  -7.581073923016376e-13,
-  0.921875,
-  1.078125,
-  -0.006103515625,
-  -0.07522342123593262,
-  -1.6549063876898699e-12,
-  0.9375,
-  1.0625,
-  -0.00390625,
-  -0.06062462181580486,
-  -6.299848199383311e-13,
-  0.953125,
-  1.046875,
-  -0.002197265625,
-  -0.045809536030901654,
-  -3.925490088917062e-13,
-  0.96875,
-  1.03125,
-  -0.0009765625,
-  -0.03077165866670839,
-  -4.529814257790929e-14,
-  0.984375,
-  1.015625,
-  -0.000244140625,
-  -0.015504186535963527,
-  -1.7274567499706107e-15,
-  1.0,
-  1.0,
-  0.0,
-  0.0,
-  0.0,
-  1.03125,
-  0.96875,
-  -0.0009765625,
-  0.03174869831400429,
-  5.760144989774553e-13,
-  1.0625,
-  0.9375,
-  -0.00390625,
-  0.06453852113736502,
-  2.0614806739842207e-13,
-  1.09375,
-  0.9140625,
-  -0.000244140625,
-  0.0898563291211758,
-  6.85242901210438e-13,
-  1.125,
-  0.890625,
-  0.001953125,
-  0.11583181552487076,
-  2.509424976252708e-13,
-  1.15625,
-  0.859375,
-  -0.00634765625,
-  0.15154989812435815,
-  2.842786732663313e-12,
-  1.1875,
-  0.84375,
-  0.001953125,
-  0.1698990367949591,
-  4.383710744723666e-13,
-  1.21875,
-  0.8203125,
-  -0.000244140625,
-  0.19806991376026417,
-  1.8296235318501246e-12,
-  1.25,
-  0.796875,
-  -0.00390625,
-  0.22705745063285576,
-  2.4903230623768357e-12,
-  1.28125,
-  0.78125,
-  0.0009765625,
-  0.24686007792843156,
-  3.0942329426396442e-12,
-  1.3125,
-  0.765625,
-  0.0048828125,
-  0.2670627852421603,
-  6.884929735995119e-12,
-  1.34375,
-  0.7421875,
-  -0.002685546875,
-  0.2981533723141183,
-  4.95801677641235e-12,
+  1.453125, -0.37371640979108633, -2.4977460858617273e-12, //
+  1.421875, -0.3519764231532463, -3.931897398968193e-12, //
+  1.390625, -0.3297532863653032, -7.164770900287833e-12, //
+  1.359375, -0.30702503529028036, -4.631505071912565e-12, //
+  1.328125, -0.28376817312528146, -5.363134038400932e-12, //
+  1.3125, -0.271933715477644, -5.997758629252121e-12, //
+  1.28125, -0.24783616390413954, -4.4171755371315547e-13, //
+  1.25, -0.22314355131311459, -1.0951704113708883e-12, //
+  1.234375, -0.21056476910598576, -1.3638769807710745e-12, //
+  1.203125, -0.18492233849246986, -1.5421305604413734e-12, //
+  1.1875, -0.17185025692378986, -2.869365384689896e-12, //
+  1.15625, -0.1451820098409371, -3.560798793723432e-12, //
+  1.140625, -0.13157635778770782, -1.011452054010013e-12, //
+  1.125, -0.11778303565552051, -8.629474042969438e-13, //
+  1.109375, -0.10379679368088546, -7.581073923016376e-13, //
+  1.078125, -0.07522342123593262, -1.6549063876898699e-12, //
+  1.0625, -0.06062462181580486, -6.299848199383311e-13, //
+  1.046875, -0.045809536030901654, -3.925490088917062e-13, //
+  1.03125, -0.03077165866670839, -4.529814257790929e-14, //
+  1.015625, -0.015504186535963527, -1.7274567499706107e-15, //
+  1.0, 0.0, 0.0, //
+  0.96875, 0.03174869831400429, 5.760144989774553e-13, //
+  0.9375, 0.06453852113736502, 2.0614806739842207e-13, //
+  0.9140625, 0.0898563291211758, 6.85242901210438e-13, //
+  0.890625, 0.11583181552487076, 2.509424976252708e-13, //
+  0.859375, 0.15154989812435815, 2.842786732663313e-12, //
+  0.84375, 0.1698990367949591, 4.383710744723666e-13, //
+  0.8203125, 0.19806991376026417, 1.8296235318501246e-12, //
+  0.796875, 0.22705745063285576, 2.4903230623768357e-12, //
+  0.78125, 0.24686007792843156, 3.0942329426396442e-12, //
+  0.765625, 0.2670627852421603, 6.884929735995119e-12, //
+  0.7421875, 0.2981533723141183, 4.95801677641235e-12, //
 ];
 
 /// The encoding where the first interval begins.
@@ -449,21 +321,16 @@ double _logNearOne(double z) {
 /// The logarithm of the number that [bits] encode as the sum of the first two
 /// results and log(1+z) for the third.
 ///
-/// With 2^e * m for the number and m in the interval of a row, z is m*k-1. m-c
-/// has at most 46 bits and k seven, so the product is exact, and z is a
+/// With 2^e * m for the number and m in the interval of a row, z is m*k-1, a
 /// multiple of 2^-59 below 81/4096.
 (double, double, double) _logTerms(int bits) {
-  final above = bits - _logStart, row = 5 * (above >>> 47 & 31);
+  final above = bits - _logStart, row = 3 * (above >>> 47 & 31);
   final scale = (above >> 52).toDouble();
   final m = doubleFromBits(bits - (above & -1 << 52));
   return (
-    productSum(entryOf(_logRows, row + 3), scale, _ln2High),
-    productSum(entryOf(_logRows, row + 4), scale, _ln2Low),
-    productSum(
-      entryOf(_logRows, row + 2),
-      m - entryOf(_logRows, row),
-      entryOf(_logRows, row + 1),
-    ),
+    productSum(entryOf(_logRows, row + 1), scale, _ln2High),
+    productSum(entryOf(_logRows, row + 2), scale, _ln2Low),
+    productError(m, entryOf(_logRows, row), 1),
   );
 }
 
@@ -481,44 +348,48 @@ double _logNearOne(double z) {
   final d = productSum(0.1111822463978298, -0.10006520773156155, z);
   final series = productSum(a, productSum(b, productSum(c, d, s), s), s);
   final tail = productSum(productError(slope, z, square), z * s, series);
-  return _leadingSum(sum, rest + low + tail);
+  return (sum, rest + low + tail);
 }
 
 /// A sum with it has the nearest whole number in its last bits.
 const _wholeBias = 6755399441055744.0;
 
 /// e to the power of [x] with the bit [sign], where x is [count]*ln(2)/64 +
-/// [r]. For count = 64*n+j it is 2^n * 2^(j/64) * e^r.
-///
-/// A count that matters has at most 18 bits.
+/// [r]. [_wholeBias] encodes a count of zero, and one that matters has at most
+/// 18 bits. For count = 64*n+j it is 2^n * 2^(j/64) * e^r.
 double _raised(double x, int count, double r, int sign) {
-  var n = count << 46, scale = 1.0;
   // Below 512 neither the result nor its power of two leaves the range.
-  if (_exponentOf(x) >= 1023 + 9) {
-    rare();
-    if (x.isNaN) return x;
-    if (x > 710) return doubleFromBits(doubleBits(double.infinity) | sign);
-    if (x < -746) return doubleFromBits(sign);
-    // 2^1000 and its inverse bring the power into the range and back.
-    n += x < 0 ? 1000 << 52 : -1000 << 52;
-    scale = x < 0 ? 9.332636185032189e-302 : 1.0715086071862673e301;
+  if (x.abs() < 512) {
+    final row = 2 * (count & 63), n = count << 46;
+    final bits = doubleBits(entryOf(_powersOfTwo, row + 1)) + n | sign;
+    // (e^r-1-r)/s, interpolated at the roots of T4 on [-.0055,.0055].
+    final s = r * r;
+    final a = productSum(0.4999999999998506, 0.16666666666664534, r);
+    final b = productSum(0.041666707403338075, 0.008333339152857227, r);
+    final low = productSum(entryOf(_powersOfTwo, row) + r, s, a);
+    final change = productSum(low, s * s, b), power = doubleFromBits(bits);
+    return productSum(power, power, change);
   }
-  final row = 2 * (count & 63);
-  final bits = doubleBits(entryOf(_powersOfTwo, row + 1)) + n | sign;
-  // (e^r-1-r)/s, interpolated at the roots of T4 on [-.0055,.0055].
-  final s = r * r;
-  final a = productSum(0.4999999999998506, 0.16666666666664534, r);
-  final b = productSum(0.041666707403338075, 0.008333339152857227, r);
-  final low = productSum(entryOf(_powersOfTwo, row) + r, s, a);
-  final change = productSum(low, s * s, b), power = doubleFromBits(bits);
-  return productSum(power, power, change) * scale;
+  rare();
+  return _farRaised(x, count, r, sign);
+}
+
+/// As [_raised] by way of the power that is 2^1000 nearer to one.
+double _farRaised(double x, int count, double r, int sign) {
+  if (x.isNaN) return x;
+  if (x > 710) return doubleFromBits(doubleBits(double.infinity) | sign);
+  if (x < -746) return doubleFromBits(sign);
+  const distance = 1000 * ln2;
+  return x < 0
+      ? _raised(x + distance, count + 64000, r, sign) * 9.332636185032189e-302
+      : _raised(x - distance, count - 64000, r, sign) * 1.0715086071862673e301;
 }
 
 double _power(double x, double y) {
   var base = doubleBits(x), sign = 0;
   final exponent = _exponentOf(y);
   // An exponent from 2^-64 to 2^64 for a plain base needs no more care.
-  if (!_isPlain(base) || exponent < 959 || exponent >= 1087) {
+  if (!_isPlain(base) || !isIndex(exponent - 959, 128)) {
     rare();
     if (y == 0 || x == 1) return 1;
     if (x.isNaN || y.isNaN) return double.nan;
@@ -540,12 +411,15 @@ double _power(double x, double y) {
     if (base >>> 52 == 0) base = _subnormalBits(a);
   }
   final (high, low) = _logOf(base);
-  final product = high * y;
-  final error = productSum(productError(high, y, product), low, y);
+  final product = (high + low) * y;
   final rounded = productSum(_wholeBias, product, 64 * log2e);
   final steps = rounded - _wholeBias;
+  // The first part of the product without the second, which may be larger than
+  // what the steps leave.
+  final first = high * y;
+  final error = productSum(productError(high, y, first), low, y);
   final r =
-      productSum(product, steps, -_ln2High / 64) +
+      productSum(first, steps, -_ln2High / 64) +
       productSum(error, steps, -_ln2Low / 64);
   return _raised(product, doubleBits(rounded), r, sign);
 }
