@@ -57,9 +57,10 @@ final class _Waiting(final _Future<Object?> _result, final _Body _body)
     return null;
   }
 
-  void _waitFor(_Future<Object?> waited) => waited._state == _resting
-      ? _follow(waited.._state = _pending)
-      : waited._listen(this);
+  void _waitFor(_Future<Object?> waited) {
+    if (waited._state != _resting) return waited._listen(this);
+    _follow(waited.._state = _pending);
+  }
 }
 
 /// The future that `await` waits for if the operand is [value].
@@ -147,38 +148,76 @@ final class _Generator<T>(
   /// [Yield](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L19641-L19646)
   @override
   void run() {
-    if (_hasEvent) return super.run();
+    if (_hasEvent) {
+      rare();
+      return super.run();
+    }
     _isScheduled = false;
-    if (_isIdle) _step(this);
+    if (_isIdle) _goOn(this);
   }
 
-  /// Goes on with the body, which gets [passed].
-  void _step(Object passed) {
-    _isIdle = false;
-    final _Future<Object?>? waited;
+  /// Goes on with the body, which gets [passed]: this in a task of its own, or
+  /// the future that it waited for.
+  void _goOn(Object passed) {
+    final outer = Zone._current;
+    Zone._current = _zone;
+    // The next task goes on at once if nothing comes before it.
+    while (_step(passed) && identical(passed, this) && _isAlone) {}
+    Zone._current = outer;
+    if (_isIdle && _pauses == 0) _schedule();
+  }
+
+  /// Whether a task that this schedules is the next one to run. An event that
+  /// waits and a cancellation have scheduled theirs.
+  bool get _isAlone =>
+      !hasTasks && _pauses == 0 && !_zone._interceptsMicrotasks;
+
+  /// Goes on with the body, which gets [passed]. Returns whether it stands
+  /// after a value.
+  bool _step(Object passed) {
+    _Future<Object?>? waited;
     try {
-      waited = _source!._body.resume(passed);
+      do {
+        _isIdle = false;
+        waited = _source!._body.resume(passed);
+        passed = this;
+        // The body goes on by itself after a cancellation.
+      } while (_isIdle && _isOver);
     } catch (error, stackTrace) {
-      final failure = AsyncError(error, stackTrace);
-      _source = null;
-      final end = _end;
-      if (end != null) return end._fail(failure);
-      _addError(failure);
-      return _close();
+      _failed(AsyncError(error, stackTrace));
+      return false;
     }
-    if (waited != null) return waited._listen(_wait);
-    if (!_isIdle) return _finish();
-    // The body goes on by itself after a cancellation.
-    if (_isOver) return _step(this);
-    if (!_hasYielded) return;
+    if (waited != null) {
+      waited._listen(_wait);
+      return false;
+    }
+    if (!_isIdle) {
+      _finish();
+      return false;
+    }
+    if (!_hasYielded) return false;
     final value = _yielded as T;
     _hasYielded = false;
     _yielded = null;
-    // No callback of the listener runs now.
-    _pauses > 0 || _hasEvent
-        ? _put(_Event(.data, value, null))
-        : _deliverData(value);
-    _schedule();
+    // No callback of the listener runs now, and nothing outside of the body
+    // has to know what the listener does.
+    if (_pauses > 0 || _hasEvent) {
+      _put(_Event(.data, value, null));
+    } else if (_reader case final reader?) {
+      if (!reader._accept(value)) _pauses++;
+    } else {
+      _deliverData(value);
+    }
+    return true;
+  }
+
+  /// The body threw.
+  void _failed(AsyncError failure) {
+    _source = null;
+    final end = _end;
+    if (end != null) return end._fail(failure);
+    _addError(failure);
+    _close();
   }
 
   /// The body has ended.
@@ -222,10 +261,7 @@ final class _GeneratorWait(final _Generator<Object?> _generator)
 
   @override
   _Future<Object?>? _take(_Future<Object?> source) {
-    final outer = Zone._current;
-    Zone._current = _zone;
-    _generator._step(source);
-    Zone._current = outer;
+    _generator._goOn(source);
     return null;
   }
 }
@@ -260,21 +296,22 @@ _Future<void> _yieldAll<T>(_Generator<T> generator, Stream<T> stream) {
 /// The events of an `await for`. Its body waits for one at a time and alone
 /// sees the future of the next, so one future serves them all.
 final class _LoopEvents<T>(super._stream) extends _StreamIterator<T> {
-  final _future = _Future<bool>();
+  final _future = _Future<bool>.valued(true);
 
-  /// Only the body waits for [_future].
+  /// Only the body waits for [_future], and it reads the result only after the
+  /// last event.
   @override
   bool _accept(T value) {
     _value = value;
     final waiter = _future._listeners;
-    if (waiter == null) return false;
+    if (waiter == null) {
+      // A stream of the program can give an event before the body waits.
+      _take()?._state = _hasValue;
+      return false;
+    }
     _next = null;
-    final ended = waiter._take(
-      _future
-        .._listeners = null
-        .._value = true
-        .._state = _hasValue,
-    );
+    _future._listeners = null;
+    final ended = waiter._take(_future);
     if (ended != null) _tell(ended);
     return _next != null || _isOver;
   }

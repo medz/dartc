@@ -9,6 +9,9 @@ abstract class Task() {
   void run();
 }
 
+/// The VM does not tell, so a task never goes on in place of the next.
+bool get hasTasks => true;
+
 void schedule(Task task) => scheduleMicrotask(task.run);
 
 /// The microtasks run once the VM gets its turn.

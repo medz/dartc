@@ -92,13 +92,15 @@ base class _StreamIterator<T>(Stream<T> stream) implements StreamIterator<T> {
   _Future<bool> _ask(_Future<bool> next) {
     _next = next;
     final subscription = _subscription;
-    if (subscription == null) {
-      _listen();
-    } else if (subscription.isPaused) {
-      subscription.resume();
+    if (subscription == null || subscription.isPaused) {
+      rare();
+      _wake(subscription);
     }
     return next;
   }
+
+  void _wake(StreamSubscription<T>? subscription) =>
+      subscription == null ? _listen() : subscription.resume();
 
   void _listen() {
     final stream = _stream!;

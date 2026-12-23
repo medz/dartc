@@ -620,7 +620,8 @@ are the iterable and the iterator. For `async` the body gives the future that it
 waits for, and [Dart code](pub/dartc_libraries/lib/async/bodies.dart) resumes
 it from that future's listeners. With `async*` that code is the subscription,
 which goes on with the body once the listener has the value that it stopped at.
-One future serves all rounds of an `await for`, since only its body sees it.
+While no task waits, the subscription goes on at once instead of in the next
+task, which would be the same one. One future serves all rounds of an `await for`, since only its body sees it.
 The object keeps nothing for a diagnostic: a stack trace that is recorded after
 an `await` holds the functions that resumed the body and not who waits for it.
 What a program schedules runs before the function that the process enters
@@ -870,8 +871,9 @@ live across a call when their register class has no preserved registers.
 A value that only [cold calls](pub/dartc_isa/lib/src/cold_calls.dart) interrupt may
 stay in a register that they change. Each of them stores and loads it. On ARM64
 the entry can store a parameter instead: that takes the space of a frame which
-saves no register, so it costs no instruction. A single such call can also have the frame to itself, which the other paths then need
-not build. The tables of Windows for x64 allow a frame only from the start.
+saves no register, so it costs no instruction. If a function has only such calls, each
+can have a frame to itself, which the other paths then need not build. Two that
+need a whole frame share one, which takes fewer bytes. The tables of Windows for x64 allow a frame only from the start.
 After the scan, values [exchange registers](pub/dartc_isa/lib/src/recolor.dart)
 where that saves moves, first of all in loops.
 While they emit straight code, both emitters know [which places hold the same

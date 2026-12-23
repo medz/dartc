@@ -103,7 +103,15 @@ extension on _Builder {
         ),
         () {
           final next = _callOwn('_nextRound', [element], [events]);
-          return _decision(_resumed(next, provider.boolType).word);
+          final done = _Typed.of(next.kind, _define(Suspend(next.word)));
+          // There is an event unless the stream is over. Only then the future
+          // tells whether the loop ends or throws.
+          final more = _choose(
+            _readOwn(events, '_isOver').word,
+            () => _callOwn('_received', [provider.boolType], [done]),
+            () => _flag(true),
+          );
+          return _decision(more.word);
         },
       ),
       () {

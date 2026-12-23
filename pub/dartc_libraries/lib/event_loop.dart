@@ -19,6 +19,9 @@ abstract class Task() {
 Task? _first;
 Task? _last;
 
+/// Whether a task waits.
+bool get hasTasks => _first != null;
+
 /// Runs [task] after the tasks that wait already.
 void schedule(Task task) {
   final last = _last;
