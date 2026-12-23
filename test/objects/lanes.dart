@@ -59,6 +59,40 @@ int replace(List<int> to, List<int> from) {
   return sum;
 }
 
+int bytesOf(Uint8List from, int total) {
+  for (var i = 0; i < from.length; i++) {
+    total += from[i];
+  }
+  return total;
+}
+
+int signedBytesOf(Int8List from) {
+  var total = 0;
+  for (var i = 0; i < from.length; i++) {
+    total += from[i];
+  }
+  return total;
+}
+
+/// Two sums in one loop.
+(int, int) halvesOf(Int16List from, Uint16List other) {
+  var signed = 0, unsigned = 1;
+  for (var i = 0; i < from.length; i++) {
+    signed += from[i];
+    unsigned += other[i];
+  }
+  return (unsigned, signed);
+}
+
+(int, int) unitsOf(Int32List from, Uint32List other) {
+  var signed = 0, unsigned = 1;
+  for (var i = 0; i < from.length; i++) {
+    signed += from[i];
+    unsigned += other[i];
+  }
+  return (unsigned, signed);
+}
+
 /// More words than there are registers for lanes.
 void mix(Uint32List to, Uint32List s, List<int> m) {
   final m0 = m[0];
@@ -186,6 +220,22 @@ void main() {
   print(bits(some, some));
   print(attempt(() => bits(large, some)));
   print('${replace(sums, large)} $sums');
+
+  // Every length up to two trips and one more, with the least and most of each.
+  for (final length in [0, 1, 15, 16, 17, 33, 40]) {
+    final some = Uint8List.fromList([
+      for (var i = 0; i < length; i++) i.isEven ? 255 : 128 + i,
+    ]);
+    final long = [for (var i = 0; i < length; i++) 0x8000000080008000 + i];
+    final halves = Uint16List.fromList(long), units = Uint32List.fromList(long);
+    print([
+      length,
+      bytesOf(some, -5),
+      signedBytesOf(Int8List.sublistView(some)),
+      halvesOf(Int16List.sublistView(halves), halves),
+      unitsOf(Int32List.sublistView(units), units),
+    ]);
+  }
 
   final masks = [
     for (var i = 0; i < 34; i++) 0x9e3779b9 * (i + 1) & 0xffffffff,

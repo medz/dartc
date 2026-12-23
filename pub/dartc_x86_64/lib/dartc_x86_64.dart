@@ -482,6 +482,13 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     if (op.predicate case final predicate?) _byte(predicate);
   }
 
+  /// Shifts each lane of [bytes] logically.
+  void shiftVector(int d, int bits, {required int bytes, bool left = false}) {
+    final opcode = bytes == 8 ? 0x660f73 : 0x660f72;
+    _reg(opcode, left ? 6 : 2, d, wide: false);
+    _byte(bits);
+  }
+
   void sseAt(Sse op, int d, Memory m) => _memory(op.opcode, d, m, wide: false);
 
   void intToFloat(int d, int m) => _reg(0xf20f2a, d, m);

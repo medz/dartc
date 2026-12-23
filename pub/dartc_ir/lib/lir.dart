@@ -21,6 +21,7 @@ sealed class WordOp() implements Operation {
     CopyI64(:final value) ||
     RepeatLane(:final value) ||
     LaneWord(:final value) ||
+    SumLanes(:final value) ||
     SignedI64ToF64(:final value) ||
     ConvertFloat(:final value) ||
     SqrtF64(:final value) ||
@@ -308,6 +309,11 @@ final class BinaryLanes(
 
 /// The word at [index] of two, lowest first.
 final class LaneWord(final ValueId value, final int index) extends ComputeOp;
+
+/// The sum of all lanes of [value], each a number of [width] without a sign.
+/// Two words are no such width, as they need no wider lanes.
+final class SumLanes(final ValueId value, final AccessWidth width)
+    extends ComputeOp;
 
 /// The values of [function] that have lanes.
 Set<ValueId> lanesOf(LirFunction function) {

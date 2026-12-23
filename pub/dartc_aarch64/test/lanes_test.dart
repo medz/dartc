@@ -49,4 +49,28 @@ void main() {
       );
     }
   });
+
+  test('the sum of all lanes goes into a word', () {
+    // UADDLV from V0 into D31.
+    for (final (width, add) in [
+      (AccessWidth.byte, 0x6e30381f),
+      (AccessWidth.half, 0x6e70381f),
+      (AccessWidth.word32, 0x6eb0381f),
+    ]) {
+      const v = ValueId.new;
+      final block = BasicBlock<WordOp>(
+        const BlockId(0),
+        [v(0)],
+        [(v(1), LoadLanes(v(0))), (v(2), SumLanes(v(1), width))],
+        Return(v(2)),
+      );
+      final f = LirFunction((library: 'test', name: 'sum'), [block]);
+      final code = compileFunction(f, 'sum', (d) => d.name).code;
+      final words = ByteData.sublistView(code);
+      expect(
+        [for (var i = 0; i < 12; i += 4) words.getUint32(i, .little)],
+        [0x3dc00000, add, 0x9e6603e0],
+      );
+    }
+  });
 }

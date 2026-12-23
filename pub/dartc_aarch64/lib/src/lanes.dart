@@ -60,11 +60,26 @@ extension on FunctionEmitter {
     _keepLanes(place, d);
   }
 
+  /// UADDLV into the low part of a register, and FMOV from there.
+  void _sumLanes(ValueId id, SumLanes op) {
+    final n = _readLanes(op.value, _doubleScratch), d = _target(id);
+    final v = _doubleScratch - d0;
+    _words
+      ..add(0x6e303800 | op.width.index << 22 | n << 5 | v)
+      ..add(0x9e660000 | v << 5 | d);
+    _write(id, d);
+  }
+
   /// Stores lanes made in [d] if they have no register.
   void _keepLanes(Location at, int d) {
     if (at.isRegister) return;
     _transferLanes(d, sp, 8 * _slot(at.slot!), load: false);
   }
+
+  void _wordOfLanes(ValueId id, WordOp op) => switch (op) {
+    LaneWord(:final value, :final index) => _takeLane(id, value, index),
+    _ => _sumLanes(id, op as SumLanes),
+  };
 
   void _takeLane(ValueId id, ValueId lanes, int index) {
     final d = _target(id), n = _readLanes(lanes, _doubleScratch);

@@ -415,8 +415,8 @@ final class _Emitter(
           ProductF64() ||
           BinaryF64():
         _onDoubles(d, op);
-      case LaneWord(:final value, :final index):
-        _takeLane(d, value, index);
+      case LaneWord() || SumLanes():
+        _wordOfLanes(d, op);
       case RotateRightI64(:final value, :final bits):
         _into(d, value);
         a.shiftImmediate(.ror, d, bits);

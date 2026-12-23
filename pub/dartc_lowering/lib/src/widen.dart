@@ -54,15 +54,18 @@ final class _Widening(final _Loop _loop, final _Names _names) {
 
   /// Lanes that are to be shifted left by a number of bits.
   final _raised = <ValueId, (ValueId, int)>{};
+
+  /// Words that are nothing but one narrow element, and whether it has a sign.
+  final _elements = <ValueId, bool>{};
   final _accesses = <_Access>[];
   late final AccessWidth _width;
 
   /// How many times sixteen bytes a trip takes, and which of these come next.
   /// A processor can start four additions before the first one is done, which
-  /// a single sum has to wait for.
+  /// a single sum has to wait for. A sum of narrow elements stays one word.
   late final _vectors = switch (_loop.sums.length) {
-    1 => 4,
-    2 => 2,
+    1 when _width == .word => 4,
+    2 when _width == .word => 2,
     _ => 1,
   };
   var _vector = 0;
@@ -80,8 +83,7 @@ final class _Widening(final _Loop _loop, final _Names _names) {
     final width =
         ops.whereType<StoreWord>().firstOrNull?.width ??
         ops.whereType<LoadWord>().firstOrNull?.width;
-    // A sum is a word, and only words carry all of it.
-    if (width == null || _loop.sums.isNotEmpty && width != .word) return null;
+    if (width == null) return null;
     if (_loop.sums.isEmpty && !ops.any((op) => op is StoreWord)) return null;
     _width = width;
     for (; _vector < _vectors; _vector++) {
@@ -127,16 +129,20 @@ final class _Widening(final _Loop _loop, final _Names _names) {
           when _lanes.containsKey(left) && _loop[right] is ConstI64:
         _raised[id] = (_lanes[left]!, (_loop[right]! as ConstI64).bits);
         return true;
-      case ShiftRightI64(:final value, :final bits)
+      case ShiftRightI64(:final value, :final bits, :final signed)
           when _raised.containsKey(value):
         final (lanes, by) = _raised[value]!;
         _lanes[id] = lanes;
+        if (64 - bits == 8 * _width.bytes) _elements[id] = signed;
         // Both keep the low part of the word and only extend it.
         return by == bits && 64 - bits >= 8 * _width.bytes;
       case ComputeOp() when op.inputs.any(_lanes.containsKey):
         final made = _compute(op);
         if (made == null) return false;
         _lanes[id] = made;
+        if (_width == .word32 && (op is ZeroExtendI32 || op is SignExtendI32)) {
+          _elements[id] = op is SignExtendI32;
+        }
         return true;
       case ComputeOp():
         return true;
@@ -149,10 +155,12 @@ final class _Widening(final _Loop _loop, final _Names _names) {
     final at = _access(address, offset, width, writes: false);
     if (at == null) return false;
     _lanes[id] = _add(_trip, LoadLanes(at, 16 * _vector));
+    _elements[id] = false;
     return true;
   }
 
   bool _accumulate(_Sum sum) {
+    if (_width != .word) return _addAcross(sum);
     final lanes = _inLanes(sum.added);
     if (lanes == null) return false;
     final none = _add(_ahead, ConstI64(sum.op is AndI64 ? -1 : 0));
@@ -165,6 +173,28 @@ final class _Widening(final _Loop _loop, final _Names _names) {
     return true;
   }
 
+  /// Adds up the elements of sixteen bytes. Those with a sign first move up by
+  /// half of the numbers that their width has.
+  bool _addAcross(_Sum sum) {
+    var lanes = _lanes[sum.added];
+    final signed = _elements[sum.added];
+    if (sum.op is! AddI64 || lanes == null || signed == null) return false;
+    final half = 1 << 8 * _width.bytes - 1;
+    if (signed) {
+      final up = _add(_ahead, RepeatLane(_add(_ahead, ConstI64(half)), _width));
+      lanes = _add(_trip, BinaryLanes(.xor, _width, lanes, up));
+    }
+    final part = _names.value();
+    var next = _add(_trip, AddI64(part, _add(_trip, SumLanes(lanes, _width))));
+    if (signed) {
+      final all = _add(_trip, ConstI64(half * (16 ~/ _width.bytes)));
+      next = _add(_trip, SubI64(next, all));
+    }
+    final first = _loop.entered[sum.parameter]!;
+    _sums[sum] = [(first: first, part: part, next: next)];
+    return true;
+  }
+
   static LaneArithmetic _operationOf(_Sum sum) => switch (sum.op) {
     AndI64() => .and,
     OrI64() => .or,
@@ -172,8 +202,9 @@ final class _Widening(final _Loop _loop, final _Names _names) {
     _ => .add,
   };
 
-  /// All that the wide loop added to the sum that was [start].
-  ValueId _total(_Sum sum, ValueId start, List<(ValueId, WordOp)> out) {
+  /// The sum after the wide loop.
+  ValueId _total(_Sum sum, List<(ValueId, WordOp)> out) {
+    if (_width != .word) return _sums[sum]!.single.next;
     final operation = _operationOf(sum);
     final lanes = _sums[sum]!
         .map((s) => s.next)
@@ -181,7 +212,7 @@ final class _Widening(final _Loop _loop, final _Names _names) {
     return [
       for (final i in [0, 1]) _add(out, LaneWord(lanes, i)),
     ].fold(
-      start,
+      _loop.entered[sum.parameter]!,
       (total, word) => _add(out, switch (operation) {
         .and => AndI64(total, word),
         .or => OrI64(total, word),
@@ -322,11 +353,7 @@ final class _Widening(final _Loop _loop, final _Names _names) {
     }
 
     final count = 16 * _vectors ~/ _width.bytes;
-    final entering = Map.fromIterables(
-      _loop.header.parameters,
-      _loop.entry.arguments,
-    );
-    final start = entering[_loop.counter]!;
+    final start = _loop.entered[_loop.counter]!;
     final ValueId through;
     if (_loop[start] case ConstI64(:final bits)
         when bits >= 0 && bits < 1 << 62) {
@@ -366,7 +393,7 @@ final class _Widening(final _Loop _loop, final _Names _names) {
     final entry = Edge(trips, [first, for (final p in _parts) p.first]);
     done
       ..add(BasicBlock(id, parameters, out, Jump(entry)))
-      ..addAll(_trips(trips, end, shift, entering))
+      ..addAll(_trips(trips, end, shift))
       ..add(BasicBlock(past.block, const [], const [], Jump(_loop.entry)));
     return done;
   }
@@ -375,20 +402,14 @@ final class _Widening(final _Loop _loop, final _Names _names) {
 
   /// The wide loop, whose counter stops at [end], and the way from it into the
   /// one that was there.
-  List<BasicBlock<WordOp>> _trips(
-    BlockId trips,
-    ValueId end,
-    int shift,
-    Map<ValueId, ValueId> entering,
-  ) {
+  List<BasicBlock<WordOp>> _trips(BlockId trips, ValueId end, int shift) {
     final step = _add(_trip, ConstI64(16 * _vectors));
     final next = _add(_trip, AddI64(_counter, step));
     final more = _add(_trip, SignedLessI64(next, end)), rest = _names.block();
     final out = <(ValueId, WordOp)>[];
     final reached = {
       _loop.counter: shift == 0 ? next : _add(out, ShiftRightI64(next, shift)),
-      for (final sum in _loop.sums)
-        sum.parameter: _total(sum, entering[sum.parameter]!, out),
+      for (final sum in _loop.sums) sum.parameter: _total(sum, out),
     };
     final again = Edge(trips, [next, for (final p in _parts) p.next]);
     final on = [for (final p in _loop.header.parameters) reached[p]!];

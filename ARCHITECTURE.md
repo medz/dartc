@@ -808,9 +808,9 @@ loop.
 Each sum of words, or the bits that all of them or any or an odd number have,
 waits for the trip before. The operation gives the same in any order, so a single
 sum is taken in four parts at once and each of two in two parts. The parts come
-together before the original loop, which adds the rest. A sum of doubles depends
-on the order and one of narrower elements needs wider lanes, so these keep their
-loop.
+together before the original loop, which adds the rest. Narrower elements are
+added up across the sixteen bytes, and their sum stays one word. A sum of doubles
+depends on the order, so it keeps its loop.
 
 Stores wait for nothing, so a loop that has them and no sum takes sixteen bytes a
 trip. With 32 bytes, `to[i] = from[i] ^ mask` over 1000 elements of a `Uint32List`

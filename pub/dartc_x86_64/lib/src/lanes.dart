@@ -62,6 +62,11 @@ extension on _Emitter {
     if (!at.isRegister) a.storeVector(d, _twoSlots(at));
   }
 
+  void _wordOfLanes(int d, WordOp op) => switch (op) {
+    LaneWord(:final value, :final index) => _takeLane(d, value, index),
+    _ => _sumLanes(d, op as SumLanes),
+  };
+
   void _takeLane(int d, ValueId value, int index) {
     var lanes = _readLanes(value, _floatTemp);
     if (index == 1) {
@@ -71,6 +76,35 @@ extension on _Emitter {
       lanes = _floatTemp - _xmm;
     }
     a.floatToBits(d, lanes);
+  }
+
+  /// Adds neighbours until two words are left, and then those.
+  void _sumLanes(int d, SumLanes op) {
+    final all = _floatTemp - _xmm, other = _floatRight - _xmm;
+    final from = _readLanes(op.value, _floatTemp);
+    if (from != all) a.sse(.movapd, all, from);
+    void pairs(int bytes, Sse add) {
+      final bits = 4 * bytes;
+      a
+        ..sse(.movapd, other, all)
+        ..shiftVector(other, bits, bytes: bytes)
+        ..shiftVector(all, bits, bytes: bytes, left: true)
+        ..shiftVector(all, bits, bytes: bytes)
+        ..sse(add, all, other);
+    }
+
+    if (op.width == .byte) {
+      a
+        ..sse(.pxor, other, other)
+        ..sse(.psadbw, all, other);
+    }
+    if (op.width == .half) pairs(4, .paddd);
+    if (op.width != .byte) pairs(8, .paddq);
+    a
+      ..sse(.pshufd, other, all)
+      .._byte(0xee)
+      ..sse(.paddq, all, other)
+      ..floatToBits(d, all);
   }
 
   void _repeat(int d, RepeatLane op) {

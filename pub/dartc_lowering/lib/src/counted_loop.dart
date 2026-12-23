@@ -46,6 +46,9 @@ final class _Loop._(
   final conditions = <(ValueId, bool)>[];
   final sums = <_Sum>[];
 
+  /// What each parameter is before the first trip.
+  late final entered = Map.fromIterables(header.parameters, entry.arguments);
+
   static _Loop? at(LirFunction f, BlockId id, Set<BlockId> inside) {
     final blocks = f.blockTable;
     final entries = f.incoming[id]!.where((b) => !inside.contains(b.id));

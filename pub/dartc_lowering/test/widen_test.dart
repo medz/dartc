@@ -28,16 +28,17 @@ void main() {
     }
   });
 
-  test('a sum of words has four parts and one of less is not whole', () {
-    for (final (width, loads) in [
-      (AccessWidth.word, 4),
-      (AccessWidth.word32, 0),
+  test('a sum of words has four parts and one of less stays a word', () {
+    for (final (width, loads, words) in [
+      (AccessWidth.word, 4, 2),
+      (AccessWidth.word32, 1, 0),
     ]) {
       final ops = widenLoops(_sum(width)).blocks
           .expand((b) => b.definitions)
           .map((d) => d.$2);
       expect(ops.whereType<LoadLanes>(), hasLength(loads));
-      expect(ops.whereType<LaneWord>(), hasLength(loads ~/ 2));
+      expect(ops.whereType<LaneWord>(), hasLength(words));
+      expect(ops.whereType<SumLanes>(), hasLength(words == 0 ? 1 : 0));
     }
   });
 }
