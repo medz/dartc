@@ -31,7 +31,7 @@ Some unsupported features are rejected at compile time; some library operations 
 
 Download the compiler for your machine from [Releases](https://github.com/medz/dartc/releases/latest).
 
-1. Extract the archive for your host (for example, `dartc-macos_arm64.tar.xz`); it holds one file, `dartc`.
+1. Extract the archive for your host (for example, `dartc-macos_arm64.tar.xz`); it holds one file, `dartc` or `dartc.exe`.
 2. Move `dartc` to a directory on your `PATH`.
 3. Check the installation:
 

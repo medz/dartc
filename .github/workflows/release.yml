@@ -20,25 +20,9 @@ jobs:
           sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
-      - name: Build release with the published dartc seed
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = arm64
-          # Update the version and digest together after verifying a new seed.
-          seed_version=v0.6.2
-          seed_sha256=bf41fc639220bcfe68962527370f217e227e0add03bea62391cd743e3674172c
-          seed_dir="$(mktemp -d "$RUNNER_TEMP/dartc-seed.XXXXXX")"
-          archive="$seed_dir/dartc-macos_arm64.tar.xz"
-          curl --fail --location --retry 3 --output "$archive" \
-            "https://github.com/medz/dartc/releases/download/$seed_version/dartc-macos_arm64.tar.xz"
-          printf '%s  %s\n' "$seed_sha256" "$archive" | shasum -a 256 -c -
-          tar -xf "$archive" -C "$seed_dir"
-          mkdir -p build "$seed_dir/tools"
-          ln -s "$(command -v xz)" "$seed_dir/tools/xz"
-          PATH="$seed_dir/tools" "$seed_dir/dartc" tool/build.dart -o build/dartc-build
-          PATH="$seed_dir/tools" build/dartc-build --checkout="$PWD" \
-            --with="$seed_dir/dartc" --release
+      # The official dart runs the compiler of this checkout, which then builds
+      # every release.
+      - run: dart tool/build.dart --checkout=. --release
       - run: cd pub/dartc && dart test
       - uses: actions/upload-artifact@v7
         with:
@@ -53,7 +37,8 @@ jobs:
           if-no-files-found: error
           path: pub/dartc/native
 
-  # Each archived compiler builds and runs a program on its own system.
+  # Each archived compiler builds and runs a program on its own system, and
+  # each bundled library serves the published package there.
   run:
     needs: package
     strategy:
@@ -61,38 +46,46 @@ jobs:
       matrix:
         include:
           - {runner: macos-latest, target: macos_arm64}
+          - {runner: macos-15-intel, target: macos_x64}
           - {runner: ubuntu-latest, target: linux_x64}
           - {runner: ubuntu-24.04-arm, target: linux_arm64}
+          - {runner: windows-latest, target: windows_x64}
+          - {runner: windows-11-arm, target: windows_arm64}
     runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v6
-        if: matrix.target == 'macos_arm64'
         with:
           persist-credentials: false
-          sparse-checkout: tool/smoke
       - uses: actions/download-artifact@v8
         with:
           name: release
-          # The sparse checkout still includes the workspace pubspec.
-          path: ${{ runner.temp }}/dartc-release-smoke
+          path: build/standalone
+      - uses: actions/download-artifact@v8
+        with:
+          name: pub-native
+          path: pub/dartc/native
       - name: Run the archived compiler
-        working-directory: ${{ runner.temp }}/dartc-release-smoke
-        shell: bash
+        working-directory: build/standalone
         run: |
           tar -xf "dartc-${{ matrix.target }}.tar.xz"
           echo "void main() => print('hello');" > hello.dart
-          ./dartc hello.dart -o hello
-          output="$(./hello)"
-          test "$output" = hello
+          ./dartc hello.dart -o hello.exe
+          test "$(./hello.exe)" = hello
       # Check the default runtime for the macOS idle-socket regression.
       - name: Check runtime progress during I/O
-        if: matrix.target == 'macos_arm64'
+        if: runner.os == 'macOS'
         timeout-minutes: 2
-        working-directory: ${{ runner.temp }}/dartc-release-smoke
-        shell: bash
+        working-directory: build/standalone
         run: |
-          cp "$GITHUB_WORKSPACE/tool/smoke/io_progress.dart" io_progress.dart
-          ./dartc io_progress.dart -o io-progress
+          ./dartc ../../tool/smoke/io_progress.dart -o io-progress
           output="$(./io-progress)"
           printf '%s\n' "$output"
           test "$output" = 'ready events ran during I/O'
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - run: dart pub get
+      - run: cd pub/dartc && dart test

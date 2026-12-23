@@ -8,7 +8,11 @@ import 'package:test/test.dart';
 
 void main() {
   final host = hostTarget;
-  final libraryName = Platform.isMacOS ? 'libdartc.dylib' : 'libdartc.so';
+  final libraryName = Platform.isMacOS
+      ? 'libdartc.dylib'
+      : Platform.isWindows
+      ? 'dartc.dll'
+      : 'libdartc.so';
   final built =
       host != null && File('native/${host.label}/$libraryName').existsSync();
   test('the CLI and compiler API use the bundled compiler', () async {
@@ -26,7 +30,9 @@ void main() {
     ).wait;
     expect(library.bytes, isNotEmpty);
     expect(library.header, contains('int32_t answer(void)'));
-    final executable = File.fromUri(directory.uri.resolve('hello'));
+    final executable = File.fromUri(
+      directory.uri.resolve(Platform.isWindows ? 'hello.exe' : 'hello'),
+    );
     final cli = await Process.run(Platform.resolvedExecutable, [
       'run',
       'dartc',

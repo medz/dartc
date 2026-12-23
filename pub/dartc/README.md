@@ -19,7 +19,7 @@ dart run dartc hello.dart -o hello
 ```
 
 This package requires Dart SDK 3.14 or later in the 3.x series. It includes the
-compiler library for macOS ARM64, Linux ARM64 and Linux x64. Output executables
+compiler library for macOS, Linux and Windows, each on ARM64 and x64. Output executables
 do not require the Dart SDK.
 
 ## Compile from Dart

@@ -9,8 +9,9 @@ Future<void> main(List<String> arguments) =>
       final config = input.config.code;
       final os = config.targetOS, arch = config.targetArchitecture;
       final name = switch ((os, arch)) {
-        (OS.macOS, Architecture.arm64) => 'libdartc.dylib',
+        (OS.macOS, Architecture.arm64 || Architecture.x64) => 'libdartc.dylib',
         (OS.linux, Architecture.arm64 || Architecture.x64) => 'libdartc.so',
+        (OS.windows, Architecture.arm64 || Architecture.x64) => 'dartc.dll',
         _ => null,
       };
       if (name == null) return;
