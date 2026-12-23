@@ -8,11 +8,11 @@ import 'package:test/test.dart';
 import 'support/c.dart';
 import 'support/compile.dart';
 
-/// C programs call Dart functions that `pub/` compiles into an object, a
+/// C programs call Dart functions that dartc compiles into an object, a
 /// static library or a shared library, through the header it writes.
 void main() {
   final plain = CompileOptions(target: target);
-  for (final (program, kind, options, callerSource, bodies) in [
+  for (final (program, kind, options, callerSource) in [
     // Dart's addition wraps where C's would overflow. Each list_sum call
     // allocates its own list, in both MIR modes and collecting always.
     for (final kind in LibraryKind.values)
@@ -21,76 +21,38 @@ void main() {
         CompileOptions(target: target, simplifies: false),
         CompileOptions(target: target, collectsAlways: true),
       ])
-        (
-          'steps',
-          kind,
-          options,
-          'caller',
-          [
-            'step',
-            'callStep',
-            'directSum',
-            'recordSum',
-            'narrowStep',
-            'listSum',
-            'listSums',
-          ],
-        ),
+        ('steps', kind, options, 'caller'),
     // A straight-line entry that allocates still takes turns with the heap.
     for (final kind in [LibraryKind.object, LibraryKind.shared])
       for (final options in [
         plain,
         CompileOptions(target: target, simplifies: false),
       ])
-        ('pairs', kind, options, 'threads', ['pairSum']),
+        ('pairs', kind, options, 'threads'),
     for (final kind in LibraryKind.values)
       for (final options in [
         plain,
         CompileOptions(target: target, collectsAlways: true),
       ])
-        ('reentry', kind, options, 'reentry', ['outer', 'inner', 'sum']),
+        ('reentry', kind, options, 'reentry'),
     for (final kind in LibraryKind.values)
       for (final options in [
         plain,
         CompileOptions(target: target, collectsAlways: true),
       ])
-        ('callbacks', kind, options, 'callbacks', ['arrange', 'gather']),
-    ('bindings', LibraryKind.object, plain, 'bindings', ['deposit']),
-    for (final kind in LibraryKind.values)
-      (
-        'numbers',
-        kind,
-        plain,
-        'numbers',
-        [
-          'sine',
-          'cosine',
-          'tangent',
-          'arcSine',
-          'arcCosine',
-          'arcTangent',
-          'angle',
-          'exponential',
-          'logarithm',
-          'power',
-          'residue',
-          'modulo',
-          'signedInterval',
-          'wrappedInterval',
-          'root',
-        ],
-      ),
+        ('callbacks', kind, options, 'callbacks'),
+    ('bindings', LibraryKind.object, plain, 'bindings'),
+    for (final kind in LibraryKind.values) ('numbers', kind, plain, 'numbers'),
     for (final options in [
       plain,
       CompileOptions(target: target, collectsAlways: true),
     ])
-      ('throws', LibraryKind.shared, options, 'throws', ['settled']),
+      ('throws', LibraryKind.shared, options, 'throws'),
     // The process ends as the host decides, at the end of its own stack.
-    for (final kind in LibraryKind.values)
-      ('depth', kind, plain, 'depth', ['depth']),
+    for (final kind in LibraryKind.values) ('depth', kind, plain, 'depth'),
     // The native entry resumes a generic callback and catches its throw.
     for (final kind in [LibraryKind.static, LibraryKind.shared])
-      ('features', kind, plain, 'features', ['evaluate']),
+      ('features', kind, plain, 'features'),
   ]) {
     final mode = !options.simplifies
         ? ' without simplification'
@@ -105,7 +67,6 @@ void main() {
         kind,
         directory: work.path,
         options: options,
-        bodies: bodies,
       );
       final caller = '${work.path}/caller.exe';
       await compileC([

@@ -62,14 +62,13 @@ Future<void> compileSharedC(
   ]);
 }
 
-/// Builds the library at [source] into [directory] with its header, which
-/// has to hold the functions called [bodies]. Gives what C links.
+/// Builds the library at [source] into [directory] with its header. Gives
+/// what C links.
 Future<String> buildForC(
   String source,
   LibraryKind kind, {
   required String directory,
   required CompileOptions options,
-  required List<String> bodies,
 }) async {
   final name = File(source).uri.pathSegments.last.split('.').first;
   final path = '$directory/$name.${kind.extension}';
@@ -79,9 +78,6 @@ Future<String> buildForC(
     libraries,
     options,
     name: path,
-    requiredBodies: {
-      for (final body in bodies) (library: '${Uri.file(source)}', name: body),
-    },
   );
   writeLibrary(bytes, linkedNames, path, kind);
   File('$directory/$name.h').writeAsStringSync(header);

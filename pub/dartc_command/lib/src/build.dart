@@ -5,7 +5,6 @@ import 'package:dartc_driver/dartc_driver.dart'
     show
         AssetDemands,
         CommandImage,
-        Declaration,
         EmitCommand,
         ObjectPlan,
         Refusal,
@@ -20,8 +19,7 @@ import 'package:dartc_sources/dartc_sources.dart';
 ///
 /// Records the code assets that its code references in [assets], and its
 /// files outside the SDK in [sources]. A caller that builds many programs
-/// gives each as [program], loaded against the same libraries, and
-/// the code must have the [requiredBodies].
+/// gives each as [program], loaded against the same libraries.
 /// Throws [CompileFailure] if it has an error or is not supported yet.
 Future<CommandImage> buildExecutable(
   String path,
@@ -31,7 +29,6 @@ Future<CommandImage> buildExecutable(
   String? packages,
   Set<String>? sources,
   Program? program,
-  Set<Declaration> requiredBodies = const {},
   bool splits = false,
 }) async {
   // Its frame ends before the code is emitted, and the analysis with it.
@@ -50,7 +47,6 @@ Future<CommandImage> buildExecutable(
       identifier: Uri.file(path).pathSegments.last,
       namesFunctions: options.namesFunctions,
       assets: assets,
-      requiredBodies: requiredBodies,
     );
   }
 
@@ -64,7 +60,6 @@ Future<CommandImage> buildExecutable(
 /// [name] is what the file will be called. Programs load a macOS library
 /// from there, unless [installName] names another place. For a system whose
 /// linkers do not read shared libraries, `linkedNames` is what they need.
-/// The code must have the [requiredBodies].
 /// Throws [CompileFailure] if it has an error or is not supported yet.
 Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   String path,
@@ -73,7 +68,6 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   CompileOptions options, {
   required String name,
   String? installName,
-  Set<Declaration> requiredBodies = const {},
 }) => _reported(path, () async {
   checkOutput(options.target, kind);
   final program = await Program.load(
@@ -82,10 +76,7 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
     declared: options.environment,
   );
   final (:entries, :header) = readCInterface(program, options.target);
-  final code = await _plan(
-    program,
-    options,
-  ).library(entries, requiredBodies: requiredBodies);
+  final code = await _plan(program, options).library(entries);
   return (
     bytes: writeNativeLibrary(
       code,

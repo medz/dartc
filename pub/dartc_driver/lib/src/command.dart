@@ -94,12 +94,9 @@ extension on _Codegen {
     required String identifier,
     required bool namesFunctions,
     required bool collectsAlways,
-    required Set<Declaration> requiredBodies,
-    required Map<Declaration, String> aliases,
-    required Set<Declaration> named,
     required Features? features,
   }) => () async {
-    _prepare([root], bodies, named: named, features: features);
+    _prepare([root], bodies, features: features);
     entered.removeWhere((id, _) => !bodies.containsKey(id));
     final heap = _heapLayouts(bodies.values);
     if (heap.isNotEmpty && callsBack) _nativeExits(bodies);
@@ -120,7 +117,6 @@ extension on _Codegen {
       transfers: parallel.maximum != 0 && bodies.values.any(_movesMuch),
       mode: arguments,
       everyAllocation: collectsAlways,
-      requiredBodies: requiredBodies,
       bindings: bindings.offsets,
       usesHeap: heap.isNotEmpty,
       grant: grant,
@@ -128,7 +124,6 @@ extension on _Codegen {
       isolates: isolates,
       entered: entered,
     );
-    _checkBodies(requiredBodies, symbols, code.fragments, aliases);
     final assets = _emitAssets(code, demands);
     final split = _split(features);
     final (object, main) = _commandObject(
@@ -201,20 +196,4 @@ bool _movesMuch(MirFunction body) {
       _ => false,
     },
   );
-}
-
-/// Throws unless [fragments] have each of the [requiredBodies].
-void _checkBodies(
-  Set<Declaration> requiredBodies,
-  Map<Declaration, String> symbols,
-  Iterable<Fragment> fragments,
-  Map<Declaration, String> aliases,
-) {
-  final emitted = {for (final fragment in fragments) fragment.symbol};
-  for (final body in requiredBodies) {
-    if (emitted.contains(symbols[body] ?? aliases[body])) continue;
-    throw StateError(
-      'The code has no body for ${body.name} in ${body.library}.',
-    );
-  }
 }

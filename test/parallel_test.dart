@@ -243,13 +243,7 @@ void main() {
   test('scalar C calls stay ordered on the owner across a join', () async {
     const source = 'test/parallel/foreign.dart';
     for (final (options, serial) in policies) {
-      final program = await build(
-        source,
-        options: options,
-        requiredBodies: {
-          (library: File(source).absolute.uri.toString(), name: 'main'),
-        },
-      );
+      final program = await build(source, options: options);
       // The loops contribute 1954913424. The shared log returns 1 then 12.
       await observe(
         program,
@@ -273,14 +267,7 @@ void main() {
     () async {
       const source = 'test/parallel/callback.dart';
       for (final (options, serial) in policies) {
-        final program = await build(
-          source,
-          options: options,
-          requiredBodies: {
-            for (final name in ['main', 'respond'])
-              (library: File(source).absolute.uri.toString(), name: name),
-          },
-        );
+        final program = await build(source, options: options);
         await observe(
           program,
           '1954913424\n',
@@ -393,13 +380,7 @@ void main() {
     const source = 'test/parallel/private.dart';
     const output = '1783104163300195777\n';
     await observe(await build(source), output, serial: true);
-    final program = await build(
-      source,
-      options: parallel,
-      requiredBodies: {
-        (library: File(source).absolute.uri.toString(), name: 'seeded'),
-      },
-    );
+    final program = await build(source, options: parallel);
     await observe(program, output);
     // One reduction can call a second, closed scalar function per term.
     await observe(
@@ -513,10 +494,6 @@ void main() {
         kind,
         directory: work.path,
         options: parallel,
-        bodies: [
-          ...['walk', 'root', 'dependent', 'independent', 'chain'],
-          ...['alongside', 'flipped'],
-        ],
       );
       final caller = '${work.path}/caller.exe';
       await compileC([

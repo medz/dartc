@@ -88,19 +88,12 @@ void main() {
     });
   }
 
-  for (final (name, entry, value) in [
-    ('owner', 'next', 17),
-    ('inbox', 'receive', 23),
-  ]) {
+  for (final (name, value) in [('owner', 17), ('inbox', 23)]) {
     test('a live $name sleeps without a C host', () async {
       final source = File('test/callbacks/$name.dart').absolute;
       final program = await build(
         source.path,
         options: CompileOptions(target: target, simplifies: false),
-        requiredBodies: {
-          for (final fn in ['main', entry])
-            (library: source.uri.toString(), name: fn),
-        },
       );
       final result = (await runTestProgram(
         trace,

@@ -7,7 +7,6 @@ import 'dart:typed_data';
 
 import 'package:dartc/compiler_api.dart';
 import 'package:dartc_command/dartc_command.dart';
-import 'package:dartc_driver/dartc_driver.dart' show Declaration;
 import 'package:dartc_sources/dartc_sources.dart';
 import 'package:test/test.dart';
 
@@ -38,17 +37,12 @@ Sources _sourcesAt(String root) => Sources(
 ///
 /// Throws [CompileFailure] if the program has an error or is not supported
 /// yet.
-Future<String> build(
-  String path, {
-  CompileOptions? options,
-  Set<Declaration> requiredBodies = const {},
-}) async {
+Future<String> build(String path, {CompileOptions? options}) async {
   final built = await buildExecutable(
     path,
     libraries,
     options ?? CompileOptions(target: target),
     program: await _fixtures?.load(File(path).resolveSymbolicLinksSync()),
-    requiredBodies: requiredBodies,
   );
   return _written(built.bytes);
 }

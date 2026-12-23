@@ -155,7 +155,6 @@ const _exports = <String, Map<String, Set<String>>>{
       'parseAssets',
     },
     'dartc_hooks/dartc_hooks.dart': {'runBuildHooks'},
-    'dartc_ir/ssa.dart': {'Declaration'},
   },
 };
 

@@ -213,7 +213,6 @@ final class _Codegen(
     Map<BindingWord, int> bindings = const {},
     bool usesHeap = false,
     InitialGrant? grant,
-    required Set<Declaration> requiredBodies,
     bool persistent = false,
     _Arguments mode = .unused,
     bool everyAllocation = false,
@@ -229,7 +228,7 @@ final class _Codegen(
     final heapCalls = usesHeap ? _heapCalls(prepared) : noHeapCalls;
     final (scheduled, helpers, onThreads) = _parallelize(
       prepared,
-      roots.followedBy(requiredBodies),
+      roots,
       transfers: transfers,
       persistent: persistent,
       hasIsolates: isolates != null,
@@ -339,12 +338,10 @@ final class _Codegen(
   /// Optimizes each function after those it calls, so that an inlined body
   /// is the one that would run. A body that suspends is split as soon as
   /// nothing changes it any more, so its callers see what a call of it keeps.
-  /// Keep declaration order when inlining removes unreachable callees. A
-  /// [named] body stays a function of its own.
+  /// Keep declaration order when inlining removes unreachable callees.
   void _prepare(
     Iterable<Declaration> roots,
     Map<Declaration, MirFunction> bodies, {
-    Set<Declaration> named = const {},
     Set<Declaration> returningEntries = const {},
     Features? features,
   }) {
@@ -361,7 +358,8 @@ final class _Codegen(
         returningEntries: returningEntries,
         roots: {
           ...roots,
-          ...named,
+          // The writer of a line can write a number without its text.
+          integerString,
           // Code that moved to another part would be loaded with that.
           if (features != null)
             for (final MapEntry(key: id, value: body) in bodies.entries)

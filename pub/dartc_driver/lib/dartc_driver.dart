@@ -49,7 +49,6 @@ import 'src/output.dart';
 export 'package:dartc_assets/dartc_assets.dart'
     show AssetDemands, AssetFailure, CodeSupply, parseAssets;
 export 'package:dartc_hooks/dartc_hooks.dart' show runBuildHooks;
-export 'package:dartc_ir/ssa.dart' show Declaration;
 
 export 'src/output.dart'
     show CommandImage, ProgramModules, writeLinkedNames, writeNativeLibrary;
@@ -153,31 +152,6 @@ final class ObjectPlan(
     }
   }
 
-  /// Bodies with a source declaration. A dispatcher of general words has
-  /// none.
-  Map<Declaration, String> _aliases(Iterable<Declaration> ids) => {
-    for (final id in ids)
-      if (_mir.declarations[id] case final e?)
-        declarationOf(e): _code.symbols[id]!,
-  };
-
-  /// The [requiredBodies] of the code, and the one that a
-  /// reader of its text can do without.
-  Set<Declaration> _named(
-    Iterable<Declaration> ids,
-    Set<Declaration> requiredBodies,
-  ) => {
-    integerString,
-    if (requiredBodies.isNotEmpty)
-      for (final id in ids)
-        if (requiredBodies.contains(id) ||
-            switch (_mir.declarations[id]) {
-              final e? => requiredBodies.contains(declarationOf(e)),
-              null => false,
-            })
-          id,
-  };
-
   /// How C enters each of the [selected] bodies of a command that it calls.
   Map<Declaration, CEntry> _callbackEntries(
     Map<Declaration, MirFunction> selected, {
@@ -200,7 +174,6 @@ final class ObjectPlan(
     required String identifier,
     required bool namesFunctions,
     AssetDemands? assets,
-    Set<Declaration> requiredBodies = const {},
   }) async {
     final root = _mir.start;
     if (root == null) throw Refusal('no entry point');
@@ -226,9 +199,6 @@ final class ObjectPlan(
       throw _unbuilt(missing);
     }
     _keepData();
-    final aliases = requiredBodies.isEmpty
-        ? const <Declaration, String>{}
-        : _aliases(selected.keys);
     return _code._command(
       root,
       selected,
@@ -240,9 +210,6 @@ final class ObjectPlan(
       identifier: identifier,
       namesFunctions: namesFunctions,
       collectsAlways: collectsAlways,
-      requiredBodies: requiredBodies,
-      aliases: aliases,
-      named: _named(selected.keys, requiredBodies),
       features: _mir.features,
     );
   }
@@ -360,10 +327,7 @@ final class ObjectPlan(
   /// export call. The collector stops at the C caller or resumes at the
   /// suspended Dart caller when C has entered the same library again.
   /// The library owns one heap, and its export lock orders every entry.
-  Future<NativeObject> library(
-    List<CExport<Object?>> entries, {
-    Set<Declaration> requiredBodies = const {},
-  }) async {
+  Future<NativeObject> library(List<CExport<Object?>> entries) async {
     await _accept(_mir.library({for (final e in entries) e.element}));
     if (entries.isEmpty) throw Refusal('a library without C entries');
     final (exports, abis) = _entered(entries);
@@ -375,15 +339,11 @@ final class ObjectPlan(
     _keepData();
     final layout = _code._bindingLayout(bodies.values);
     final (:total, :pure) = _integerReturns(bodies.values);
-    final aliases = requiredBodies.isEmpty
-        ? const <Declaration, String>{}
-        : _aliases(bodies.keys);
     final allReturn = roots.followedBy(turns.keys).every(total.contains);
     final linux = _code.target.kernel == .linux;
     _code._prepare(
       roots,
       bodies,
-      named: _named(bodies.keys, requiredBodies),
       returningEntries: linux && !allReturn ? roots.toSet() : const {},
     );
     final heap = _code._heapLayouts(bodies.values);
@@ -402,14 +362,12 @@ final class ObjectPlan(
       roots,
       bodies,
       bindings: layout.offsets,
-      requiredBodies: requiredBodies,
       usesHeap: heap.isNotEmpty,
       everyAllocation: collectsAlways,
       hostLinked: true,
       entered: {...plan.entered, ...threads},
       exports: plan,
     );
-    _checkBodies(requiredBodies, _code.symbols, code.fragments, aliases);
     return _code._libraryObject(
       code,
       _CEntries(_code.target, exports, _code.symbols, abis, plan),

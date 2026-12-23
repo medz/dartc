@@ -9,15 +9,10 @@ import 'support/compile.dart';
 
 void main() {
   setUpAll(setUpFixtures);
-  for (final (name, bodies, answers) in [
-    (
-      'access',
-      {'total', 'store', 'append', 'read', 'removed', 'check', 'main'},
-      [_access(3, 54, 43), _access(4, 61, 44)],
-    ),
+  for (final (name, answers) in [
+    ('access', [_access(3, 54, 43), _access(4, 61, 44)]),
     (
       'elements',
-      {'build', 'sum', 'main'},
       [
         '499500\n1499500\n1.5 -0.0\ntrue true false\nab1000水 3\n$_mixed'
             'true true false 1.5 -0.0 1.5 a b1000 水 end\n',
@@ -27,7 +22,6 @@ void main() {
     ),
     (
       'places',
-      {'Shelf.put', 'marked', 'main'},
       [
         '1002 500\n1002 8\n6\n2\n3 3 2\n1 12\n2 true false\ntrue false\n3 8 3\n',
         '1003 500\n1003 8\n6\n2\n3 3 2\n1 12\n1 true false\ntrue false\n3 8 3\n',
@@ -46,10 +40,6 @@ void main() {
               simplifies: simplify,
               collectsAlways: true,
             ),
-            requiredBodies: {
-              for (final body in bodies)
-                (library: source.uri.toString(), name: body),
-            },
           );
           await _check(exe, answers);
         }

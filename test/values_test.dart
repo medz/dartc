@@ -9,23 +9,17 @@ import 'support/compile.dart';
 
 void main() {
   setUpAll(setUpFixtures);
-  for (final (name, bodies, answers) in [
+  for (final (name, answers) in [
     (
       'arguments',
-      {'mixed', 'lanes', 'turned'},
       [
         '312\n43\n15.0\n9 10 1 2 3 4 5 6\n16\n',
         '288\n45\n13.0\n9 9 10 1 2 3 4 5\n15\n',
       ],
     ),
-    (
-      'roots',
-      {'frame', 'field', 'captured', 'many', 'caught', 'make'},
-      ['45\n45\n45\n210\n45\n', '55\n55\n55\n231\n55\n'],
-    ),
+    ('roots', ['45\n45\n45\n210\n45\n', '55\n55\n55\n231\n55\n']),
     (
       'initializers',
-      {'main'},
       [
         '5\n9\n9\n5\n3\n6\n88\n1\n7\n8\n2\n2\n2\n3\n0\n18\n-1\n',
         '5\n9\n9\n5\n4\n8\n110\n5\n5\n6\n4\n4\n4\n5\n1\n18\n1\n-1\n',
@@ -33,16 +27,14 @@ void main() {
     ),
     (
       'parts',
-      {'main', 'joined'},
       [
         '63\n-9223372036854775808|0|9223372036854775807\n',
         '60\n-9223372036854775807|1|9223372036854775806\n',
       ],
     ),
-    ('hashes', {'main', 'copied'}, ['11\n11\n', '10\n11\n']),
+    ('hashes', ['11\n11\n', '10\n11\n']),
     (
       'slices',
-      {'main', 'ranges'},
       [
         'null\n48\n-1\n2\n1\n2\n3\n4\n5\n6\n',
         '0\n55296\n49\n-1\n2\n1\n2\n3\n4\n5\n6\n',
@@ -50,7 +42,6 @@ void main() {
     ),
     (
       'words',
-      {'effects', 'identity', 'shorted', 'main'},
       [
         '1\n水𝄞0\nnull\nfalse\ntype\nmark(0)\nø\ntrue\nnull\n1.25\n𝄞�|�\n',
         '水𝄞1\n2\nnull\nfalse\ntype\nmark(1)\nø\ntrue\nnull\n1.25\n𝄞�|�\n',
@@ -58,7 +49,6 @@ void main() {
     ),
     (
       'records',
-      {'made', 'text', 'swap', 'wide', 'main'},
       [
         '15\n3.5 null 8.0 n8 8\n2 1\n1.75\n7\n6 5 21.5\n',
         '17\n4.0 8 9.0 n9 0.5\n1 2\n2.0\n8\n7 6 28.5\n',
@@ -66,7 +56,6 @@ void main() {
     ),
     (
       'numbers',
-      {'main'},
       [
         '2\n'
             'null\n'
@@ -164,7 +153,6 @@ void main() {
     ),
     (
       'cases',
-      {'color', 'number', 'jump', 'word', 'area', 'once', 'guarded', 'main'},
       [
         '7 3 9\n'
             '5\n'
@@ -230,7 +218,6 @@ void main() {
     ),
     (
       'globals',
-      {'churn', 'sum', 'step', 'main'},
       [
         '3 1.5 start null 2 null text null true null\n'
             '3 start0 start0 2.5 7 0 true false false\n'
@@ -278,7 +265,6 @@ void main() {
     ),
     (
       'late',
-      {'sum', 'main'},
       [
         '0\n'
             '2 2 1\n'
@@ -316,7 +302,6 @@ void main() {
     ),
     (
       'extensions',
-      {'find', 'main'},
       [
         '6 5 23 110 6 1 1\n'
             'a3! true\n'
@@ -374,7 +359,6 @@ void main() {
     ),
     (
       'general_records',
-      {'find', 'main'},
       [
         '(1, name: zero) int 1 named zero\n'
             '(1, 2.5) int 1 double 2.5\n'
@@ -437,10 +421,6 @@ void main() {
               simplifies: simplify,
               collectsAlways: true,
             ),
-            requiredBodies: {
-              for (final body in bodies)
-                (library: source.uri.toString(), name: body),
-            },
           );
           await _check(exe, answers);
         }

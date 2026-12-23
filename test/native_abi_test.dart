@@ -51,10 +51,6 @@ void main() {
         kind,
         directory: work,
         options: CompileOptions(target: target),
-        bodies: [
-          ...['add', 'move', 'step', 'edit', 'translate', 'replace', 'update'],
-          ...['change', 'echo', 'overflow', 'increment', 'store', 'narrow'],
-        ],
       );
       await _call(work, '$work/exports.${kind.extension}', kind);
     });

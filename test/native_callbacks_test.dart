@@ -20,29 +20,22 @@ void main() {
       await compileSharedC('test/callbacks/$name.c', '$work/$library');
     }
   });
-  for (final (name, bodies) in [
-    ('local', {'respond'}),
-    ('listener', {'onOwner'}),
-    for (final name in [
-      'batch',
-      'isolates',
-      'sequence',
-      'ports',
-      'handles',
-      'values',
-    ])
-      (name, <String>{}),
-    ('resources', {'exercise'}),
+  for (final name in [
+    'local',
+    'listener',
+    'batch',
+    'isolates',
+    'sequence',
+    'ports',
+    'handles',
+    'values',
+    'resources',
   ]) {
     test('C calls $name back', () async {
       final file = File('test/callbacks/$name.dart').absolute;
       final exe = await build(
         file.path,
         options: CompileOptions(target: target, collectsAlways: true),
-        requiredBodies: {
-          for (final body in {'main', ...bodies})
-            (library: file.uri.toString(), name: body),
-        },
       );
       expect(await runTestProgram(exe, workingDirectory: work), (
         exitCode: 0,
