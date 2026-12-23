@@ -14,6 +14,8 @@ void main() {
   );
   test('a counted native call falls through to its next test', _nativeLoop);
   test('a trip of an inner loop takes one branch', _innerTest);
+  test('an outer test follows the inner one', _bothTests);
+  test('edges share the moves that they have in common', _sharedMoves);
   test('a move of lanes waits for each word that it overwrites', _laneMoves);
   test('the moves of a walk fall into its next test', _walkToLast);
   test('the updated arm reuses a loop value kept across a call', _loopJoin);
@@ -243,6 +245,73 @@ void _innerTest() {
   );
   final order = RegisterAllocation(f, _bank).layout();
   expect(order.map((block) => block.id.index), [0, 1, 4, 2, 3, 5]);
+}
+
+/// The inner loop leaves for the test of the outer one.
+void _bothTests() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = LirFunction(
+    (library: 'test', name: 'nested'),
+    [
+      BasicBlock(b(0), [v(0)], [(v(1), ConstI64(1))], Jump(Edge(b(1), [v(0)]))),
+      BasicBlock(b(1), [v(2)], [], Branch(v(2), Edge(b(2)), Edge(b(5)))),
+      BasicBlock(b(2), [], [
+        (v(3), SubI64(v(2), v(1))),
+      ], Jump(Edge(b(3), [v(0)]))),
+      BasicBlock(
+        b(3),
+        [v(4)],
+        [],
+        Branch(v(4), Edge(b(4)), Edge(b(1), [v(3)])),
+      ),
+      BasicBlock(b(4), [], [
+        (v(5), SubI64(v(4), v(1))),
+      ], Jump(Edge(b(3), [v(5)]))),
+      BasicBlock(b(5), [], [], Return(v(0))),
+    ],
+  );
+  final order = RegisterAllocation(f, _bank).layout();
+  final ids = [
+    for (final block in order)
+      if (block.id.index < 6) block.id.index,
+  ];
+  expect(ids, [0, 2, 4, 3, 1, 5]);
+}
+
+/// Two ways into a block give it the same constant and one another.
+void _sharedMoves() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = LirFunction(
+    (library: 'test', name: 'shared'),
+    [
+      BasicBlock(
+        b(0),
+        [v(0), v(1)],
+        [(v(2), ConstI64(7)), (v(3), ConstI64(9))],
+        Branch(v(0), Edge(b(1)), Edge(b(2))),
+      ),
+      BasicBlock(b(1), [], [
+        (v(4), StoreWord(v(1), v(0), .word)),
+      ], Jump(Edge(b(5), [v(2)]))),
+      BasicBlock(b(2), [], [], Branch(v(1), Edge(b(3)), Edge(b(4)))),
+      BasicBlock(b(3), [], [
+        (v(5), StoreWord(v(1), v(1), .word)),
+      ], Jump(Edge(b(5), [v(3)]))),
+      BasicBlock(b(4), [], [
+        (v(6), StoreWord(v(1), v(0), .byte)),
+      ], Jump(Edge(b(5), [v(2)]))),
+      BasicBlock(b(5), [v(7)], [], Return(v(7))),
+    ],
+  );
+  final order = RegisterAllocation(f, _bank).layout();
+  final at = order.indexWhere((block) => block.id == b(5));
+  final moves = order[at - 1];
+  expect(moves.definitions, isEmpty);
+  final next = {
+    for (final block in order)
+      if (block.end case Jump(:final edge)) block.id.index: edge.block,
+  };
+  expect([next[1], next[3], next[4]], [moves.id, b(5), moves.id]);
 }
 
 /// The next link differs from the last one, which the exit still needs.

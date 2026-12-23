@@ -834,6 +834,11 @@ To make such loops, [a loop that writes elements](pub/dartc_optimize/lib/src/rot
 tests once before its first trip. What each trip would read from the same
 field then comes before the loop, and only where a trip follows.
 
+The [order of blocks](pub/dartc_isa/lib/src/loop_order.dart) puts the test of a
+loop within another one last if all trips jump back from one block, so that a
+trip takes one branch less. Edges into one block that need the same moves share
+them.
+
 ### Native ISA contract
 
 The [assembler interface](pub/dartc_isa/lib/dartc_isa.dart) takes physical

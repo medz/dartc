@@ -77,7 +77,9 @@ extension LeafLayout on RegisterAllocation {
         if (last != null) blocks.firstWhere((b) => b.id == last),
       ]),
     );
-    return _testsLast(_fallThrough(ordered, fixed: last), fixed: last);
+    return _movesOnce(
+      _testsLast(_fallThrough(ordered, fixed: last), fixed: last),
+    );
   }
 
   /// The blocks that do more than jump on. What leads to another goes straight
@@ -159,6 +161,52 @@ extension LeafLayout on RegisterAllocation {
     ];
   }
 
+  /// The moves of an edge that falls through as a block of their own where
+  /// other edges into the same block need the same ones, so that these lead
+  /// there and the function holds the moves once.
+  List<BasicBlock<WordOp>> _movesOnce(List<BasicBlock<WordOp>> blocks) {
+    final into = <BlockId, List<List<Move>>>{};
+    for (final b in blocks) {
+      for (final e in b.end.edges) {
+        (into[e.block] ??= []).add(edgeMoves(e));
+      }
+    }
+    bool same(List<Move> a, List<Move> b) =>
+        a.length == b.length && a.indexed.every((m) => m.$2 == b[m.$1]);
+    final shared = <BlockId, (List<Move>, BasicBlock<WordOp>)>{};
+    for (final (i, b) in blocks.skip(1).indexed) {
+      final way = blocks[i];
+      final edge = way.end.edges.where((e) => e.block == b.id).firstOrNull;
+      if (edge == null) continue;
+      final moves = edgeMoves(edge);
+      if (moves.isEmpty) continue;
+      if (into[b.id]!.where((m) => same(m, moves)).length < 2) continue;
+      final id = BlockId(_nextBlock++);
+      blockParameters[id] = const [];
+      final once = BasicBlock<WordOp>(
+        id,
+        const [],
+        const [],
+        Jump(edge),
+        cold: way.cold,
+      );
+      shared[b.id] = (moves, once);
+    }
+    if (shared.isEmpty) return blocks;
+    Edge led(Edge edge) => switch (shared[edge.block]) {
+      (final moves, final once) when same(edgeMoves(edge), moves) => Edge(
+        once.id,
+      ),
+      _ => edge,
+    };
+    return [
+      for (final b in blocks) ...[
+        ?shared[b.id]?.$2,
+        b.changed(end: b.end.mapEdges(led)),
+      ],
+    ];
+  }
+
   bool _moves(Edge edge) {
     final parameters = blockParameters[edge.block]!;
     return edge.arguments.indexed.any(
@@ -167,6 +215,90 @@ extension LeafLayout on RegisterAllocation {
           locations[a.$2] != locations[parameters[a.$1]],
     );
   }
+
+  /// Brings the test of a loop behind the block that jumps back to it, so that
+  /// a trip takes one branch. What the test falls through to on its way out goes
+  /// along. The way in then needs a jump. A loop within another one is worth
+  /// that if every trip takes the jump back. Any other loop only comes in this
+  /// order where the function has no more jumps for it.
+  List<BasicBlock<WordOp>> _testsLast(
+    List<BasicBlock<WordOp>> blocks, {
+    BlockId? fixed,
+  }) {
+    final tree = Dominators(blocks);
+    if (tree.loops.isEmpty) return blocks;
+    final byId = {for (final b in blocks) b.id: b};
+    final before = <BlockId, BasicBlock<WordOp>>{};
+    final after = <BlockId, BasicBlock<WordOp>>{};
+    void link(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) {
+      if (next == null) {
+        after.remove(b.id);
+      } else {
+        after[b.id] = next;
+        before[next.id] = b;
+      }
+    }
+
+    for (final (i, b) in blocks.skip(1).indexed) {
+      link(blocks[i], b);
+    }
+    bool falls(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) =>
+        b.end.edges.any((e) => e.block == next?.id);
+    bool jumps(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) =>
+        b.end.edges.isNotEmpty && !falls(b, next);
+    // From the inside, so that an outer test can follow an inner one.
+    for (final MapEntry(key: header, value: loop)
+        in tree.loops.entries.toList().reversed) {
+      final test = byId[header]!, way = before[header];
+      final returns = loop.where((id) => falls(byId[id]!, test)).length;
+      final more = returns == 1 && tree.around(header).length > 1 ? 1 : 0;
+      if (way == null || test.cold || header == fixed) continue;
+      for (final id in loop) {
+        final step = byId[id]!, rest = after[id];
+        if (step.cold || rest == test || !falls(step, test)) continue;
+        var last = test;
+        for (
+          var next = after[last.id];
+          next != null && next.id != fixed && falls(last, next);
+          next = after[last.id]
+        ) {
+          last = loop.contains(next.id) ? test : next;
+          if (last == test) break;
+        }
+        if (last == step) continue;
+        final next = after[last.id];
+        final old = [
+          if (jumps(way, test)) way,
+          if (jumps(last, next)) last,
+          if (jumps(step, rest)) step,
+        ];
+        final now = [
+          if (jumps(way, next)) way,
+          if (jumps(last, rest)) last,
+          if (jumps(step, test)) step,
+        ];
+        int inside(List<BasicBlock<WordOp>> jumping) => jumping
+            .where((b) => loop.contains(b.id) && loop.contains(_jump(b.end)))
+            .length;
+        if (now.length > old.length + more || inside(now) >= inside(old)) {
+          continue;
+        }
+        link(way, next);
+        link(step, test);
+        link(last, rest);
+        break;
+      }
+    }
+    return [
+      for (BasicBlock<WordOp>? b = blocks.first; b != null; b = after[b.id]) b,
+    ];
+  }
+
+  /// Where the jump goes that ends a block which falls through to nothing.
+  BlockId _jump(Transfer end) => switch (end) {
+    Branch(:final yes, :final no) when !prefersOther(yes, no, null) => no.block,
+    _ => end.edges.first.block,
+  };
 }
 
 // Keep a back edge and the following test together. Each selected group
@@ -310,76 +442,6 @@ List<BasicBlock<WordOp>> _fallThrough(
     next = first;
   }
   return order.toList();
-}
-
-/// Brings the test of a loop behind the block that jumps back to it, so that
-/// a trip takes one branch. What the test falls through to on its way out goes
-/// along. The way in then needs a jump, so this is only for a loop where the
-/// function has no more jumps for it.
-List<BasicBlock<WordOp>> _testsLast(
-  List<BasicBlock<WordOp>> blocks, {
-  BlockId? fixed,
-}) {
-  final tree = Dominators(blocks);
-  if (tree.loops.isEmpty) return blocks;
-  final byId = {for (final b in blocks) b.id: b};
-  final before = <BlockId, BasicBlock<WordOp>>{};
-  final after = <BlockId, BasicBlock<WordOp>>{};
-  void link(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) {
-    if (next == null) {
-      after.remove(b.id);
-    } else {
-      after[b.id] = next;
-      before[next.id] = b;
-    }
-  }
-
-  for (final (i, b) in blocks.skip(1).indexed) {
-    link(blocks[i], b);
-  }
-  bool falls(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) =>
-      b.end.edges.any((e) => e.block == next?.id);
-  bool jumps(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) =>
-      b.end.edges.isNotEmpty && !falls(b, next);
-  for (final MapEntry(key: header, value: loop) in tree.loops.entries) {
-    final test = byId[header]!, way = before[header];
-    if (way == null || test.cold || header == fixed) continue;
-    for (final id in loop) {
-      final step = byId[id]!, rest = after[id];
-      if (step.cold || rest == test || !falls(step, test)) continue;
-      var last = test;
-      for (
-        var next = after[last.id];
-        next != null && next.id != fixed && falls(last, next);
-        next = after[last.id]
-      ) {
-        last = loop.contains(next.id) ? test : next;
-        if (last == test) break;
-      }
-      if (last == step) continue;
-      final next = after[last.id];
-      final old = [
-        if (jumps(way, test)) way,
-        if (jumps(last, next)) last,
-        if (jumps(step, rest)) step,
-      ];
-      final now = [
-        if (jumps(way, next)) way,
-        if (jumps(last, rest)) last,
-        if (jumps(step, test)) step,
-      ];
-      int inside(List<BasicBlock<WordOp>> jumping) =>
-          jumping.where((b) => loop.contains(b.id)).length;
-      if (now.length > old.length || inside(now) >= inside(old)) continue;
-      link(way, next);
-      link(step, test);
-      link(last, rest);
-      break;
-    }
-  }
-  return [
-    for (BasicBlock<WordOp>? b = blocks.first; b != null; b = after[b.id]) b,
-  ];
 }
 
 /// The first and last position in [blocks] of each loop around no other.
