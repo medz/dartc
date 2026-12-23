@@ -53,39 +53,7 @@ final class _Emitter(
   );
   late final _nonzeroScans = _guardedScans(function);
 
-  /// The words whose high half is zero.
-  late final _narrow = () {
-    final narrow = <ValueId>{};
-    bool isNarrow(ValueId v) => switch (alloc.constants[v]) {
-      final n? => n.toUnsigned(32) == n,
-      null => narrow.contains(v),
-    };
-    for (final b in function.blocks) {
-      for (final (id, op) in b.definitions) {
-        if (switch (op) {
-          LoadWord(:final width) => width != .word,
-          ZeroExtendI32() ||
-          LoadAcquire32() ||
-          Comparison() ||
-          PopulationI64() ||
-          CountZerosI64() => true,
-          ShiftRightI64(:final value, :final bits, signed: false) =>
-            bits >= 32 || isNarrow(value),
-          AndI64(:final left, :final right) =>
-            isNarrow(left) || isNarrow(right),
-          OrI64(:final left, :final right) ||
-          XorI64(
-            :final left,
-            :final right,
-          ) => isNarrow(left) && isNarrow(right),
-          _ => false,
-        }) {
-          narrow.add(id);
-        }
-      }
-    }
-    return narrow;
-  }();
+  late final _narrow = _narrowWords(function, alloc.constants);
   late final relative = _relativeBases();
   late final blocks = alloc.layout(last: last);
   late final labels = {for (final block in blocks) block.id: CodeLabel()};
@@ -210,7 +178,7 @@ final class _Emitter(
     final r => r,
   };
 
-  void _copy(int d, int s) {
+  void _copy(int d, int s, {bool narrow = false}) {
     if (d == s) return;
     if (d >= _xmm) {
       if (s >= _xmm) {
@@ -221,15 +189,16 @@ final class _Emitter(
     } else if (s >= _xmm) {
       a.floatToBits(d, s - _xmm);
     } else {
-      a.mov(d, s);
+      a.mov(d, s, narrow: narrow);
     }
   }
 
   void _store(int r, Location at) =>
       a.store(r >= _xmm ? r - _xmm : r, _slot(at), float: r >= _xmm);
 
-  void _load(int r, Location at) =>
-      a.load(r >= _xmm ? r - _xmm : r, _slot(at), float: r >= _xmm);
+  void _load(int r, Location at, {bool narrow = false}) => r >= _xmm
+      ? a.load(r - _xmm, _slot(at), float: true)
+      : a.loadWidth(narrow ? .u32 : .i64, r, _slot(at));
 
   void _constant(int d, int bits) {
     if (d < _xmm) {
@@ -292,13 +261,14 @@ final class _Emitter(
         if ((at.register < _xmm) == (scratch < _xmm)) return at.register;
         _copy(scratch, at.register);
       } else {
-        _load(scratch, at);
+        _load(scratch, at, narrow: _narrow.contains(value));
       }
     }
     return scratch;
   }
 
-  void _into(int d, ValueId value) => _copy(d, _read(value, d));
+  void _into(int d, ValueId value) =>
+      _copy(d, _read(value, d), narrow: _narrow.contains(value));
 
   void _write(ValueId id, int r) {
     final at = alloc.locations[id];
@@ -404,6 +374,7 @@ final class _Emitter(
 
   /// Whether ZF now tells whether the result is zero.
   bool _compute(int d, ValueId id, WordOp op) {
+    final narrow = _narrow.contains(id);
     switch (op) {
       case CopyI64(:final value):
         _into(d, value);
@@ -422,7 +393,10 @@ final class _Emitter(
         a.shiftImmediate(.ror, d, bits);
       case ShiftRightI64(:final value, :final bits, :final signed):
         _into(d, value);
-        a.shiftImmediate(signed ? .sar : .shr, d, bits);
+        // A word with a high half of zeros is not negative.
+        final zeros = _narrow.contains(value);
+        final shift = signed && !zeros ? Shift.sar : Shift.shr;
+        a.shiftImmediate(shift, d, bits, narrow: zeros && bits < 32);
         return bits != 0;
       case PopulationI64(:final value):
         _population(d, value);
@@ -432,21 +406,21 @@ final class _Emitter(
       case ZeroExtendI32(:final value) || SignExtendI32(:final value):
         a.extend32(d, _read(value, _tmp), signed: op is SignExtendI32);
       case AddI64(:final left, :final right):
-        return _add(d, left, right);
+        return _add(d, left, right, narrow: narrow);
       case XorI64(:final left, :final right):
-        return _logic(d, left, right, .xor);
+        return _logic(d, left, right, .xor, narrow: narrow);
       case OrI64(:final left, :final right):
-        return _logic(d, left, right, .or);
+        return _logic(d, left, right, .or, narrow: narrow);
       case AndI64(:final left, :final right):
-        return _logic(d, left, right, .and);
+        return _logic(d, left, right, .and, narrow: narrow);
       case ShiftLeftI64(:final left, :final right):
-        _shiftLeft(d, left, right);
+        _shiftLeft(d, left, right, narrow: narrow);
       case ShiftRightByI64(:final left, :final right, :final signed):
         _shiftByRegister(signed ? .sar : .shr, d, left, right);
       case SubI64(:final left, :final right):
         return _subtract(d, left, right);
       case MulI64(:final left, :final right):
-        _multiply(d, left, right);
+        _multiply(d, left, right, narrow: narrow);
       case MultiplyHighI64(:final left, :final right):
         _multiplyHigh(d, left, right);
       case UnsignedDivideI64(:final left, :final right):
@@ -456,7 +430,7 @@ final class _Emitter(
       case Comparison():
         _boolean(d, _compare(op));
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
-        _choose(d, condition, ifTrue, ifFalse);
+        _choose(d, condition, ifTrue, ifFalse, narrow: narrow);
       case StackArguments(:final outgoing):
         a.lea(d, outgoing == 0 ? _incoming : const Memory(_sp));
       case StackSpace():
@@ -480,15 +454,24 @@ final class _Emitter(
   void _divide(int d, ValueId left, ValueId right) {
     if (_shift(alloc.constants[right]) case final shift?) {
       _into(d, left);
-      a.shiftImmediate(.shr, d, shift);
+      final narrow = _narrow.contains(left) && shift < 32;
+      a.shiftImmediate(.shr, d, shift, narrow: narrow);
     } else {
       _into(_ax, left);
       a
         .._reg(0x31, _dx, _dx, wide: false)
-        ..divideUnsigned(_read(right, _other));
+        ..divideUnsigned(
+          _read(right, _other),
+          narrow: _narrow.contains(left) && _isNarrow(right),
+        );
       _copy(d, _ax);
     }
   }
+
+  bool _isNarrow(ValueId id) => switch (alloc.constants[id]) {
+    final n? => n.toUnsigned(32) == n,
+    null => _narrow.contains(id),
+  };
 
   int? _immediate(ValueId id) => switch (alloc.constants[id]) {
     final n? when X64Assembler.isImmediate(n) => n,
@@ -531,8 +514,7 @@ final class _Emitter(
     }
     final flagged = op is EqualI64 && _zero == (l, a.offset);
     final n = _read(l, _tmp), bits = _immediate(r);
-    final narrow =
-        _narrow.contains(l) && (bits == null ? _narrow.contains(r) : bits >= 0);
+    final narrow = _isNarrow(l) && _isNarrow(r);
     if (bits == null) {
       a.binary(.cmp, n, _read(r, _other), narrow: narrow);
     } else if (bits != 0) {

@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart';
@@ -19,6 +20,7 @@ part 'src/opcodes.dart';
 part 'src/products.dart';
 part 'src/registers.dart';
 part 'src/vectors.dart';
+part 'src/widths.dart';
 
 /// Jumps to [count] imports through consecutive slots, from [address] on.
 const x64StubBytes = 8;
@@ -214,9 +216,9 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     _dividend = -1;
   }
 
-  void mov(int d, int m) {
+  void mov(int d, int m, {bool narrow = false}) {
     final before = offset;
-    _reg(0x89, m, d);
+    _reg(0x89, m, d, wide: !narrow);
     if (keepLiteral(before, d)) {
       if (d == _dividend) _dividend = -1;
       if (d == rax) _dividend = m;
@@ -225,8 +227,8 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
 
   void extend32(int d, int m, {required bool signed}) =>
       signed ? _reg(0x63, d, m) : _reg(0x8b, d, m, wide: false);
-  void moveIf(X64Condition condition, int d, int m) =>
-      _reg(0x0f40 | condition.bits, d, m);
+  void moveIf(X64Condition condition, int d, int m, {bool narrow = false}) =>
+      _reg(0x0f40 | condition.bits, d, m, wide: !narrow);
   void binary(Alu op, int d, int m, {bool narrow = false}) {
     final before = offset;
     _reg(op.bits << 3 | 1, m, d, wide: !narrow);
@@ -261,8 +263,8 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   }
 
   void shiftByCl(Shift op, int d) => _reg(0xd3, op.bits, d);
-  void shiftImmediate(Shift op, int d, int count) {
-    _reg(count == 1 ? 0xd1 : 0xc1, op.bits, d);
+  void shiftImmediate(Shift op, int d, int count, {bool narrow = false}) {
+    _reg(count == 1 ? 0xd1 : 0xc1, op.bits, d, wide: !narrow);
     if (count != 1) _byte(count);
   }
 
@@ -270,7 +272,8 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   void neg(int d) => _reg(0xf7, 3, d);
   void complement(int d) => _reg(0xf7, 2, d);
   void multiplyUnsigned(int m) => _reg(0xf7, 4, m);
-  void divideUnsigned(int m) => _reg(0xf7, 6, m);
+  void divideUnsigned(int m, {bool narrow = false}) =>
+      _reg(0xf7, 6, m, wide: !narrow);
   int _dividend = -1, _extended = -1, _overflowTest = -1;
 
   void _multiplier(int at, int factor) {
@@ -348,13 +351,14 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     if (keepLiteral(at, rdx)) _extended = offset;
   }
 
-  void imul(int d, int m) => _reg(0x0faf, d, m);
+  void imul(int d, int m, {bool narrow = false}) =>
+      _reg(0x0faf, d, m, wide: !narrow);
   void multiplyAt(int d, Memory m) => _memory(0x0faf, d, m);
-  void imulImmediate(int d, int m, int value) {
+  void imulImmediate(int d, int m, int value, {bool narrow = false}) {
     if (!isImmediate(value)) throw RangeError.value(value);
     final before = offset;
     final short = value.bitLength < 8;
-    _reg(short ? 0x6b : 0x69, d, m);
+    _reg(short ? 0x6b : 0x69, d, m, wide: !narrow);
     short ? _byte(value) : _int32(value);
     _keepScratch(before, d);
   }
@@ -384,12 +388,12 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
   void extendByte(int d, int m) =>
       _reg(0x0fb6, d, m, wide: false, byte: m >= 4);
 
-  void lea(int d, Memory at) {
+  void lea(int d, Memory at, {bool narrow = false}) {
     if (at case Memory(_disp32: false, :final base, index: null, offset: 0)) {
-      return mov(d, base);
+      return mov(d, base, narrow: narrow);
     }
     final before = offset;
-    _memory(0x8d, d, at);
+    _memory(0x8d, d, at, wide: !narrow);
     _keepScratch(before, d);
   }
 

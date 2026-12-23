@@ -16,47 +16,27 @@ extension on MaskOperation {
 }
 
 extension on _Emitter {
-  void _multiply(int d, ValueId left, ValueId right) {
+  void _multiply(int d, ValueId left, ValueId right, {bool narrow = false}) {
     if (_immediate(right) case final n?) {
       final value = _read(left, _tmp);
       if (_shift(n - 1) case final shift? when shift <= 3) {
-        a.lea(d, Memory(value, index: value, shift: shift));
+        a.lea(
+          d,
+          Memory(value, index: value, shift: shift),
+          narrow: narrow,
+        );
       } else {
-        a.imulImmediate(d, value, n);
+        a.imulImmediate(d, value, n, narrow: narrow);
       }
       return;
     }
     final r = _read(right, _tmp);
     if (d == r) {
-      a.imul(d, _read(left, _other));
+      a.imul(d, _read(left, _other), narrow: narrow);
     } else {
       _into(d, left);
-      a.imul(d, r);
+      a.imul(d, r, narrow: narrow);
     }
-  }
-
-  void _floating(int d, BinaryF64 op) {
-    var BinaryF64(:operation, :left, :right) = op;
-    final (code, swaps) = switch (operation) {
-      .add => (Sse.addsd, true),
-      .subtract => (Sse.subsd, false),
-      .multiply => (Sse.mulsd, true),
-      .divide => (Sse.divsd, false),
-    };
-    if (swaps && _doubleAt(left) != null) (left, right) = (right, left);
-    if (_doubleAt(right) case final at?) {
-      _into(d, left);
-      return a.sseAt(code, d - _xmm, at);
-    }
-    // SSE2 overwrites the first operand. Preserve a dying right
-    // operand when its register was assigned to this result.
-    var r = _read(right, _floatRight);
-    if (r == d && left != right) {
-      _copy(_floatRight, r);
-      r = _floatRight;
-    }
-    _into(d, left);
-    a.sse(code, d - _xmm, r - _xmm);
   }
 
   // Keep a shared base for repeated accesses on the hot path. A single
@@ -255,25 +235,25 @@ extension on _Emitter {
   // Flags have no live range between LIR operations. Use destructive
   // arithmetic for an expiring operand and LEA for three distinct places.
   /// Whether ZF tells whether the sum is zero. LEA leaves the flags.
-  bool _add(int d, ValueId left, ValueId right) {
+  bool _add(int d, ValueId left, ValueId right, {required bool narrow}) {
     if (_immediate(left) != null && _immediate(right) == null) {
       (left, right) = (right, left);
     }
     final base = _read(left, _tmp);
     if (_immediate(right) case final n?) {
       if (d == base && (n == 1 || n == -1)) {
-        a._reg(0xff, n > 0 ? 0 : 1, d);
+        a._reg(0xff, n > 0 ? 0 : 1, d, wide: !narrow);
         return true;
       }
-      a.lea(d, Memory(base, offset: n));
+      a.lea(d, Memory(base, offset: n), narrow: narrow);
       return false;
     }
     final index = _read(right, _other);
     if (base == d || index == d) {
-      a.binary(.add, d, base == d ? index : base);
+      a.binary(.add, d, base == d ? index : base, narrow: narrow);
       return true;
     }
-    a.lea(d, Memory(base, index: index));
+    a.lea(d, Memory(base, index: index), narrow: narrow);
     return false;
   }
 
@@ -385,6 +365,7 @@ extension on _Emitter {
     final place = alloc.locations[result];
     if (place == null) return false;
     final d = place.isRegister ? place.register : _tmp;
+    final narrow = _narrow.contains(result);
     if (op is Comparison && alloc.negates(id, use)) {
       _boolean(d, _compare(op).inverse);
     } else if (op is MulI64 && use is AddI64 && use.left == id) {
@@ -394,7 +375,8 @@ extension on _Emitter {
       final offset = _immediate(use.right);
       if (shift != null && shift <= 3 && offset != null) {
         final n = _read(op.left, _tmp);
-        a.lea(d, Memory(n, index: n, shift: shift, offset: offset));
+        final sum = Memory(n, index: n, shift: shift, offset: offset);
+        a.lea(d, sum, narrow: narrow);
       } else if (!_shiftSum(d, id, op.left, factor, use.right)) {
         return false;
       }
@@ -404,7 +386,11 @@ extension on _Emitter {
       final offset = _immediate(use.right);
       if (offset == null || _immediate(op.right) != null) return false;
       final base = _read(op.left, _tmp), index = _read(op.right, _other);
-      a.lea(d, Memory(base, index: index, offset: offset));
+      a.lea(
+        d,
+        Memory(base, index: index, offset: offset),
+        narrow: narrow,
+      );
     } else if (op is StackSpace && use is AddI64 && use.left == id) {
       final offset = _immediate(use.right);
       if (offset == null) return false;
@@ -428,10 +414,11 @@ extension on _Emitter {
           alloc.locations[use.ifFalse] != Location.inRegister(d)) {
         a._reg(0x31, d, d, wide: false);
         _testMask(input, mask);
-        a.moveIf(.notEqual, d, _read(use.ifFalse, _other));
+        final other = _read(use.ifFalse, _other);
+        a.moveIf(.notEqual, d, other, narrow: narrow);
       } else {
         _testMask(input, mask);
-        _select(d, use.ifTrue, use.ifFalse, .equal);
+        _select(d, use.ifTrue, use.ifFalse, .equal, narrow: narrow);
       }
     } else {
       return false;
@@ -525,7 +512,13 @@ extension on _Emitter {
 
   // XOR must precede the test. No input of the condition or the
   // surviving alternative may be in the register that it clears.
-  void _choose(int d, ValueId condition, ValueId yes, ValueId no) {
+  void _choose(
+    int d,
+    ValueId condition,
+    ValueId yes,
+    ValueId no, {
+    required bool narrow,
+  }) {
     final clear = _immediate(yes) == 0;
     final alternative = clear ? no : yes;
     bool occupies(ValueId value) =>
@@ -538,19 +531,26 @@ extension on _Emitter {
       if (op == null || !occupies(op.left) && !occupies(op.right)) {
         a._reg(0x31, d, d, wide: false);
         final test = _condition(condition);
-        a.moveIf(clear ? test.inverse : test, d, _read(alternative, _other));
+        final other = _read(alternative, _other);
+        a.moveIf(clear ? test.inverse : test, d, other, narrow: narrow);
         return;
       }
     }
-    _select(d, yes, no, _condition(condition));
+    _select(d, yes, no, _condition(condition), narrow: narrow);
   }
 
-  void _select(int d, ValueId ifTrue, ValueId ifFalse, X64Condition holds) {
+  void _select(
+    int d,
+    ValueId ifTrue,
+    ValueId ifFalse,
+    X64Condition holds, {
+    bool narrow = false,
+  }) {
     if (alloc.locations[ifTrue] == Location.inRegister(d)) {
-      a.moveIf(holds.inverse, d, _read(ifFalse, _other));
+      a.moveIf(holds.inverse, d, _read(ifFalse, _other), narrow: narrow);
     } else {
       _into(d, ifFalse);
-      a.moveIf(holds, d, _read(ifTrue, _other));
+      a.moveIf(holds, d, _read(ifTrue, _other), narrow: narrow);
     }
   }
 
