@@ -50,11 +50,12 @@ final class _Instances(
   @override
   late final String key = [
     [
-      for (final c in classes) '${c.element.name}@${c.tag}',
+      if (classes.firstOrNull case final c?) '${c.element.name}@$_tags',
       for (final t in types) '*${_typeKey(t)}',
     ].join('|'),
     if (nullable) '?',
   ].join();
+  late final String _tags = _tagsKey([for (final c in classes) c.tag]);
 
   _Instances get nonNull => nullable ? _Instances(classes, types: types) : this;
 

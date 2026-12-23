@@ -88,7 +88,7 @@ final class _Functions(
   late final String key =
       'fn${switch (type) {
         final type? => '<${_typeKey(type)}>',
-        null => targets.map((t) => t.tag).join('|'),
+        null => _tagsKey(targets.map((t) => t.tag)),
       }}${nullable ? '?' : ''}';
 
   @override

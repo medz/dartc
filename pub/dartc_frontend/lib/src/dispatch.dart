@@ -27,6 +27,12 @@ List<(int, int)> _ranges(Iterable<int> tags, bool Function(int) free) {
   return result;
 }
 
+/// A name for [tags] that no others have, with the two ends of each range.
+String _tagsKey(Iterable<int> tags) => [
+  for (final (first, last) in _ranges(tags, (_) => false))
+    first == last ? '$first' : '$first-$last',
+].join(',');
+
 extension on _Builder {
   /// Names the function [id], which [emit] writes at the end. It takes types
   /// as [demand] tells.

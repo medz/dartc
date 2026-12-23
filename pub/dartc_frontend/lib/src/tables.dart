@@ -63,7 +63,7 @@ extension on _Builder {
       for (final MapEntry(key: target, value: own) in tags.entries)
         target: (
           library: name.library,
-          name: '${name.name} ${result.key} of ${own.join('|')}',
+          name: '${name.name} ${result.key} of ${_tagsKey(own)}',
         ),
     };
     var words = const <_Typed>[];
