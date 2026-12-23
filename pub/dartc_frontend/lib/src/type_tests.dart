@@ -55,13 +55,15 @@ extension on _Builder {
   /// Whether [value] is an instance of [type], which only a run tells.
   ValueId _hasOpenType(_Typed value, DartType type) {
     final kind = value.kind, system = library.typeSystem;
+    ValueId takesNull() =>
+        _typeCall('_acceptsNull', [_typeOfWord(_typeWord(type))]);
+    if (kind == _Value.nullValue) return takesNull();
     if (value.type case final own?
         when _admitsNull(kind) &&
             system.isSubtypeOf(system.promoteToNonNull(own), type)) {
       return _choose(
         _isNull(value)!,
-        () =>
-            _boolean(_typeCall('_acceptsNull', [_typeOfWord(_typeWord(type))])),
+        () => _boolean(takesNull()),
         () => _flag(true),
       ).word;
     }
