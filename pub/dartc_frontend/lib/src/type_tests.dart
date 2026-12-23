@@ -146,8 +146,7 @@ extension on _Builder {
           ? c
           : false;
     }
-    if (type is! InterfaceType ||
-        !_hasShape(c.shape, sources._staticShape(type))) {
+    if (type is! InterfaceType || !_hasShape(c.shape, _staticShape(type))) {
       return false;
     }
     return _isOpen(type) || _isOpen(sources._typeOf(c)) ? c : false;
@@ -375,8 +374,7 @@ extension on _Builder {
   }
 
   InterfaceType _plain(InterfaceType type) =>
-      library.typeSystem.promoteToNonNull(sources._staticShape(type))
-          as InterfaceType;
+      library.typeSystem.promoteToNonNull(_staticShape(type)) as InterfaceType;
 
   ValueId _isOneOf(ValueId value, DartType type, List<_Class> classes) {
     final provider = library.typeProvider, tags = _tags;

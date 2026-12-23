@@ -322,10 +322,10 @@ extension on _Builder {
         objects.declared(type) == null) {
       return nullable ? original : original.nonNull;
     }
-    final bound = sources._staticShape(type);
+    final bound = _staticShape(type);
     final within = [
       for (final t in original.types)
-        if (system.isSubtypeOf(t, bound)) t,
+        if (_hasShapes(t, bound)) t,
     ];
     final exact = _Instances(
       [

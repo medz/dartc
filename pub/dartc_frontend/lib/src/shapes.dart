@@ -110,45 +110,96 @@ List<DartType?> _knownOf(List<DartType> types) => [
     _isOpen(t) || t is RecordType && !_isExact(t) ? null : t,
 ];
 
+/// [type], or null too where [other] has it.
+DartType _optionalAs(DartType type, DartType other, LibraryElement library) =>
+    library.typeSystem.isNullable(other)
+    ? library.typeSystem.leastUpperBound(type, library.typeProvider.nullType)
+    : type;
+
+/// The static type [type] as far as shapes tell. The shape of every object
+/// that has [type] is a subtype of it.
+InterfaceType _staticShape(InterfaceType type) {
+  final parameters = type.element.typeParameters,
+      library = type.element.library;
+  return type.element.instantiate(
+    typeArguments: [
+      for (final (i, t) in type.typeArguments.indexed)
+        if (_shape(parameters[i], t) != someType)
+          t
+        else if (t is RecordType)
+          _staticFields(t, library)
+        else if (_admitsScalars(t, library))
+          library.typeProvider.objectQuestionType
+        else
+          _optionalAs(someType, t, library),
+    ],
+    nullabilitySuffix: type.nullabilitySuffix,
+  );
+}
+
+/// The record [type] as far as shapes tell. A field whose value has no code of
+/// its own can hold any.
+DartType _staticFields(RecordType type, LibraryElement library) {
+  DartType shape(DartType t) => switch (t) {
+    _ when _isExact(t) => t,
+    RecordType() => _staticFields(t, library),
+    _ => library.typeProvider.objectQuestionType,
+  };
+  final result = recordType(
+    [for (final f in type.positionalFields) shape(f.type)],
+    {for (final f in type.namedFields) f.name: shape(f.type)},
+  );
+  return _optionalAs(result, type, library);
+}
+
+/// Whether a type with code of its own can be a subtype of [type].
+bool _admitsScalars(DartType type, LibraryElement library) {
+  final system = library.typeSystem, provider = library.typeProvider;
+  if (_isOpen(type)) type = closureOf(type, variablesOf(type), system);
+  if (type is RecordType) return true;
+  if (type is InterfaceType && type.isDartAsyncFutureOr) {
+    return _admitsScalars(type.typeArguments.single, library);
+  }
+  return [
+    provider.intType,
+    provider.doubleType,
+    provider.boolType,
+    provider.recordType,
+  ].any((t) => system.isSubtypeOf(t, type));
+}
+
+/// Whether an object with the shape [own] can have a type with the shape
+/// [wide].
+bool _hasShape(InterfaceType own, InterfaceType wide) =>
+    switch (own.asInstanceOf(wide.element)) {
+      null => false,
+      final base => _isCovered(_objectShape(base), wide),
+    };
+
+/// Whether [wide] has every shape that the static type [own] has.
+bool _hasShapes(InterfaceType own, InterfaceType wide) =>
+    switch (own.asInstanceOf(wide.element)) {
+      null => false,
+      final base => _isCovered(_staticShape(base), wide),
+    };
+
+bool _isCovered(InterfaceType own, InterfaceType wide) {
+  final library = own.element.library, system = library.typeSystem;
+  return own.typeArguments.indexed.every((t) {
+    final (at, argument) = t;
+    final limit = wide.typeArguments[at];
+    // A record with a reference in it is one of the values that share code.
+    return system.isSubtypeOf(argument, limit) ||
+        limit is RecordType &&
+            !_isExact(limit) &&
+            system.isSubtypeOf(argument, _optionalAs(someType, limit, library));
+  });
+}
+
 extension on LibraryMir {
   TypeSystem get _system => units.first.declaredFragment!.element.typeSystem;
   TypeProvider get _provider =>
       units.first.declaredFragment!.element.typeProvider;
-
-  /// The static type [type] as far as shapes tell. The shape of every object
-  /// that has [type] is a subtype of it.
-  InterfaceType _staticShape(InterfaceType type) {
-    final parameters = type.element.typeParameters;
-    return type.element.instantiate(
-      typeArguments: [
-        for (final (i, t) in type.typeArguments.indexed)
-          if (_shape(parameters[i], t) != someType)
-            t
-          else if (_admitsScalars(t))
-            _provider.objectQuestionType
-          else if (_system.isNullable(t))
-            _system.leastUpperBound(someType, _provider.nullType)
-          else
-            someType,
-      ],
-      nullabilitySuffix: type.nullabilitySuffix,
-    );
-  }
-
-  /// Whether a type with code of its own can be a subtype of [type].
-  bool _admitsScalars(DartType type) {
-    type = _closureOf(type);
-    if (type is RecordType) return true;
-    if (type is InterfaceType && type.isDartAsyncFutureOr) {
-      return _admitsScalars(type.typeArguments.single);
-    }
-    return [
-      _provider.intType,
-      _provider.doubleType,
-      _provider.boolType,
-      _provider.recordType,
-    ].any((t) => _system.isSubtypeOf(t, type));
-  }
 
   /// The least closed type that every instance of [type] has.
   DartType _closureOf(DartType type) =>

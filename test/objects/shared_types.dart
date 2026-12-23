@@ -65,6 +65,36 @@ class Limited<T extends num> {
 List<bool> shapes<T>(Object f) => [f is T Function(), f is T Function([T?])];
 Cat optional([Cat? given]) => given ?? Cat();
 
+/// Lists that are known by their types alone, each of which admits lists that
+/// hold their elements in other ways.
+class Lists(
+  final List<String> texts,
+  final List<(int, Object?)> pairs,
+  final List<(int, Object?)?> gaps,
+  final List<Object?> any,
+) {
+  List<Object?> choose(int i) => i == 0
+      ? texts
+      : i == 1
+      ? any
+      : i == 2
+      ? pairs
+      : gaps;
+
+  /// Only one of two is asked for here, and the wider one comes last or first.
+  Object? first(bool narrow) => (narrow ? texts : any)[0];
+  Object? last(bool narrow) => (narrow ? pairs : any).last;
+  Object? wide(bool wide) => (wide ? gaps : pairs).last;
+
+  int sum() {
+    var sum = 0;
+    for (final (n, _) in pairs) {
+      sum += n;
+    }
+    return sum;
+  }
+}
+
 void main() {
   final cats = Box(Cat()), animals = Box(Animal()), texts = Box('a');
   // An instance has the type arguments that made it, whatever code it shares.
@@ -131,4 +161,25 @@ void main() {
     refuses(() => areLike(cat(), cat())),
     refuses(() => areLike(cat(), animal())),
   ]);
+  for (final lists in [
+    Lists(['a'], [(1, 'b'), (2, null)], [null, (3, 'c')], <int>[4, 5]),
+    Lists(['d'], <(int, int)>[(6, 7), (8, 9)], <Null>[null], <double>[1.5]),
+    Lists(['e'], <(int, Null)>[(2, null)], <(int, int)?>[(3, 4)], [true]),
+    Lists(
+      ['f'],
+      <(int, String)>[(5, 'g')],
+      <(int, int)>[(1, 1)],
+      <(int, int)>[(0, 1)],
+    ),
+  ]) {
+    print([
+      for (var i = 0; i < 4; i++) lists.choose(i),
+      for (final b in [true, false]) ...[
+        lists.first(b),
+        lists.last(b),
+        lists.wide(b),
+      ],
+      lists.sum(),
+    ]);
+  }
 }

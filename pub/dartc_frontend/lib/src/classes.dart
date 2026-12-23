@@ -67,18 +67,20 @@ final class _Instances(
   /// those of the other can hold it.
   _Instances union(_Instances other) {
     bool isWithin(InterfaceType t, List<InterfaceType> types) =>
-        types.any((w) => _hasShape(t, w));
+        types.any((w) => _hasShapes(t, w));
+    bool isOneOf(_Class c, List<InterfaceType> types) =>
+        types.any((w) => _hasShape(c.shape, w));
     final wider = [
       for (final t in other.types)
         if (!isWithin(t, types)) t,
     ];
     final more = [
       for (final c in other.classes)
-        if (!classes.contains(c) && !isWithin(c.shape, types)) c,
+        if (!classes.contains(c) && !isOneOf(c, types)) c,
     ];
     if (wider.isEmpty && more.isEmpty) return other.nullable ? orNull : this;
     return _Instances(
-      [...classes.where((c) => !isWithin(c.shape, wider)), ...more]
+      [...classes.where((c) => !isOneOf(c, wider)), ...more]
         ..sort((a, b) => a.tag.compareTo(b.tag)),
       types: [...types.where((t) => !isWithin(t, wider)), ...wider],
       nullable: nullable || other.nullable,
@@ -94,16 +96,6 @@ final class _Instances(
 
 bool _isSubtype(InterfaceType a, DartType b) =>
     a.element.library.typeSystem.isSubtypeOf(a, b);
-
-/// Whether some type with the shape [own] is a subtype of one with the shape
-/// [wide].
-bool _hasShape(InterfaceType own, InterfaceType wide) {
-  final base = own.asInstanceOf(wide.element);
-  if (base == null) return false;
-  final system = own.element.library.typeSystem;
-  return _objectShape(base).typeArguments.indexed
-      .every((t) => system.isSubtypeOf(t.$2, wide.typeArguments[t.$1]));
-}
 
 /// The first word of a field, how it holds a value, and how many words every
 /// object with this field has at least.
@@ -508,7 +500,7 @@ final class _Objects(final LibraryMir sources) {
   /// What a reference of [type] can denote, if the program declares it.
   _Instances? declared(DartType type) {
     if (type is! InterfaceType || !elements.contains(type.element)) return null;
-    final shape = sources._staticShape(type);
+    final shape = _staticShape(type);
     return _declared[shape] ??= _declare(shape);
   }
 
