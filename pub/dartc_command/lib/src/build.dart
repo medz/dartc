@@ -16,8 +16,9 @@ import 'package:dartc_sources/dartc_sources.dart';
 /// Compiles the program at [path], with the package configuration file
 /// [packages] if given.
 ///
-/// Records the code assets that its code references in [assets], and its
-/// files outside the SDK in [sources]. A caller that builds many programs
+/// Records the code assets that its code references in [assets], and in
+/// [sources] the files outside the SDK that each library which it imports
+/// reaches, by its own. A caller that builds many programs
 /// gives each as [program], loaded against the same libraries.
 /// Throws [CompileFailure] if it has an error or is not supported yet.
 Future<CommandImage> buildExecutable(
@@ -26,7 +27,7 @@ Future<CommandImage> buildExecutable(
   CompileOptions options, {
   AssetDemands? assets,
   String? packages,
-  Set<String>? sources,
+  Map<String, List<String>>? sources,
   Program? program,
   bool splits = false,
 }) async {
@@ -41,7 +42,7 @@ Future<CommandImage> buildExecutable(
           packages: packages,
           declared: options.environment,
         );
-    sources?.addAll(source.paths);
+    sources?.addAll(source.imported);
     final entry = source.library.entryPoint;
     if (entry == null) throw Refusal('no entry point');
     final plan = _plan(options, splits: splits);

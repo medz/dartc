@@ -11,11 +11,12 @@ import 'package:yaml/yaml.dart';
 import 'packages.dart';
 
 /// Compiles the program at [source], with the packages that [packageConfig]
-/// resolves, to an executable for this machine at [executable], and gives
-/// the files it read, which are all that the executable depends on.
+/// resolves, to an executable for this machine at [executable]. Gives for each
+/// library that the program imports, by its file, the files that it reaches.
+/// These are all that the executable depends on.
 ///
 /// Throws an [Exception] that tells why if it cannot.
-typedef HookCompiler = Future<Iterable<String>> Function(
+typedef HookCompiler = Future<Map<String, List<String>>> Function(
   String source,
   String packageConfig,
   String executable,
@@ -38,10 +39,11 @@ const _protocol = 2;
 /// Runs the build hooks of the packages that the program at [program]
 /// reaches, for programs for [target], named as `Target.label` names it.
 ///
-/// [compile] builds each hook, kept in the workspace's `.dart_tool/dartc/hooks/`
-/// while its sources, compiler and [parallel] policy stay the same.
-/// A hook runs again only when its input, its executable or a dependency
-/// of its last output has changed. A supply in [given] wins over a
+/// [compile] builds one program of all the hooks, since most of each is the
+/// packages that they share. The workspace's `.dart_tool/dartc/` keeps it while
+/// the sources, the compiler and the [parallel] policy stay the same.
+/// A hook runs again only when its input, one of these for its own sources or a
+/// dependency of its last output has changed. A supply in [given] wins over a
 /// hook's for the same ID, which the hook may supply in any way.
 ///
 /// Throws [AssetFailure] if a hook cannot be compiled, fails, or supplies
@@ -66,6 +68,7 @@ Future<HookAssets> runBuildHooks(
       '${order.first} uses hooks $version; this dartc runs hooks $_protocol.x.',
     );
   }
+  final hooks = await _Hooks(packages, order, parallel).compiled(compile);
   final code = _codeFor(target)..setupLogger(Logger.detached('dartc_hooks'));
   final defines = _userDefines(packages);
   final forBuild = <String, List<EncodedAsset>>{};
@@ -73,12 +76,11 @@ Future<HookAssets> runBuildHooks(
   final supplies = <String, CodeSupply>{};
   final report = <String>[];
   for (final package in order) {
-    final hook = await _Hook(packages, package, parallel).compiled(compile);
     final input = _inputFor(packages, package, code, defines[package], {
       for (final dependency in packages.dependencies[package]!)
         dependency: ?forBuild[dependency],
     });
-    final (output, ran) = await hook.run(input, code);
+    final (output, ran) = await hooks.run(package, input, code);
     report.add(
       'build hook of $package: ${ran ? 'ran' : 'reused its last output'}',
     );
@@ -180,65 +182,106 @@ BuildInput _inputFor(
   return builder.build();
 }
 
-/// The build hook of [_package], compiled.
-final class _Hook(
+/// The build hooks of [_order], compiled to one program.
+final class _Hooks(
   final Packages _packages,
-  final String _package,
+  final List<String> _order,
   final String _parallel,
 ) {
-  late final _kept = _keptFor(_packages, _package);
-  late final _executable = File.fromUri(_kept.resolve('hook'));
+  /// Another program of the workspace can reach other hooks.
+  late final _kept = _packages.workspace.resolve(
+    '.dart_tool/dartc/programs/${_digest({'': '$_order'})}/',
+  );
+  late final _executable = File.fromUri(_kept.resolve('hooks'));
 
-  /// What the executable was compiled from: a digest of [_record].
-  late String _sources;
+  /// What each hook was compiled from.
+  late final Map<String, Object?> _compiled;
 
-  late final _record = File.fromUri(_kept.resolve('hook.json'));
+  late final _record = File.fromUri(_kept.resolve('hooks.json'));
 
-  /// Compiles the hook with [compile], unless the kept executable was
+  /// Compiles the hooks with [compile], unless the kept executable was
   /// compiled by the same compiler from files that are all the same.
-  Future<_Hook> compiled(HookCompiler compile) async {
+  Future<_Hooks> compiled(HookCompiler compile) async {
     if (_executable.existsSync() && _record.existsSync()) {
       final kept = _record.readAsStringSync();
       final record = jsonDecode(kept) as Map<String, Object?>;
-      final files = record['files'] as Map<String, Object?>;
-      if (jsonEncode(_compiledFrom(files.keys)) == kept) return _keep(kept);
+      final files = {
+        for (final MapEntry(key: package, value: from) in record.entries)
+          package: [...((from as Map)['files'] as Map).keys.cast<String>()],
+      };
+      if (jsonEncode(_compiledFrom(files)) == kept) {
+        return this.._compiled = record;
+      }
     }
     final staged = '${_executable.path}.tmp-$pid';
-    _executable.parent.createSync(recursive: true);
-    final source = _hookOf(_packages, _package).toFilePath();
-    final Iterable<String> read;
+    final source = File.fromUri(_kept.resolve('hooks.dart'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(_program);
+    final Map<String, List<String>> read;
     try {
-      read = await compile(source, _packages.config.path, staged);
+      read = await compile(source.path, _packages.config.path, staged);
     } on Exception catch (error) {
       throw AssetFailure(
-        'The build hook of $_package: $error\n'
-        'Pass --no-hooks and --asset to supply its assets.',
+        'The build hooks of ${_order.join(', ')}: $error\n'
+        'Pass --no-hooks and --asset to supply their assets.',
       );
     }
     File(staged).renameSync(_executable.path);
-    final record = jsonEncode(_compiledFrom([...read, _packages.config.path]));
-    _record.writeAsStringSync(record);
-    return _keep(record);
-  }
-
-  _Hook _keep(String record) {
-    _sources = _digest({'': record});
+    _compiled = _compiledFrom({
+      for (final package in _order)
+        package: read[_hookOf(_packages, package).toFilePath()]!,
+    });
+    _record.writeAsStringSync(jsonEncode(_compiled));
     return this;
   }
 
-  /// The compiler, and the fingerprint of each of [files]. A compiler that
-  /// `dart` runs is its script, and one that dartc built is the executable.
-  Map<String, Object> _compiledFrom(Iterable<String> files) => {
-    'compiler': [
+  /// Runs the `main` of the hook that the first argument names with the others,
+  /// if it takes any.
+  String get _program => [
+    for (final (index, package) in _order.indexed)
+      // A URI has no quotation mark, but can have an apostrophe and a dollar.
+      'import r"${_hookOf(_packages, package)}" as hook$index;',
+    'void main(List<String> arguments) {',
+    '  final hook = <String, Function>{',
+    for (final (index, package) in _order.indexed)
+      "    '$package': hook$index.main,",
+    '  }[arguments.first]!;',
+    '  if (hook is void Function(List<String>)) {',
+    '    hook(arguments.sublist(1));',
+    '  } else {',
+    '    hook();',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+
+  /// For each package, the compiler, the fingerprint of each of the [files]
+  /// of its hook, and how their imports resolve. A compiler that `dart` runs is
+  /// its script, and one that dartc built is the executable.
+  Map<String, Object> _compiledFrom(Map<String, List<String>> files) {
+    final compiler = [
       for (final path in [Platform.resolvedExecutable, Platform.script.path])
         '$path ${_versionOf(path)}',
-    ],
-    if (_parallel != '0') 'parallel': _parallel,
-    'files': {for (final file in files) file: _fingerprint(Uri.file(file))},
-  };
+    ];
+    final fingerprints = <String, String>{};
+    return {
+      for (final MapEntry(key: package, value: files) in files.entries)
+        package: {
+          'compiler': compiler,
+          if (_parallel != '0') 'parallel': _parallel,
+          'packages': _packages.holding(files),
+          'files': {
+            for (final file in files)
+              file: fingerprints[file] ??= _fingerprint(Uri.file(file)),
+          },
+        },
+    };
+  }
 
-  /// Gives the hook's output for [input], and whether the hook ran for it.
+  /// Gives the output of the hook of [package] for [input], and whether the
+  /// hook ran for it.
   Future<(BuildOutput, bool)> run(
+    String package,
     BuildInput input,
     CodeAssetExtension code,
   ) async {
@@ -252,7 +295,7 @@ final class _Hook(
     );
     final runs = jsonEncode({
       'input': input.json,
-      'hook': _sources,
+      'hook': _digest({'': jsonEncode(_compiled[package])}),
       'environment': environment,
     });
     if (record.existsSync() && outputFile.existsSync()) {
@@ -264,7 +307,7 @@ final class _Hook(
           dependencies.entries.every(
             (entry) => _fingerprint(Uri.parse(entry.key)) == entry.value,
           )) {
-        return (_outputOf(outputFile), false);
+        return (_outputOf(package, outputFile), false);
       }
     }
     record.deleteIfExists();
@@ -272,25 +315,25 @@ final class _Hook(
     outputFile.deleteIfExists();
     final result = await Process.run(
       _executable.path,
-      ['--config=${inputFile.path}'],
+      [package, '--config=${inputFile.path}'],
       workingDirectory: input.packageRoot.toFilePath(),
       environment: environment,
       includeParentEnvironment: false,
     );
     if (result.exitCode != 0) {
       throw AssetFailure(
-        'The build hook of $_package failed with exit code '
+        'The build hook of $package failed with exit code '
         '${result.exitCode}:\n${result.stderr}${result.stdout}',
       );
     }
-    final output = _outputOf(outputFile);
+    final output = _outputOf(package, outputFile);
     final errors = [
       ...await ProtocolBase.validateBuildOutput(input, output),
       ...await code.validateBuildOutput(input, output),
     ];
     if (errors.isNotEmpty) {
       throw AssetFailure(
-        'The build hook of $_package wrote an invalid output: '
+        'The build hook of $package wrote an invalid output: '
         '${errors.join('; ')}',
       );
     }
@@ -309,14 +352,15 @@ final class _Hook(
     return (output, true);
   }
 
-  BuildOutput _outputOf(File file) => switch (BuildOutputMaybeFailure(
-    jsonDecode(file.readAsStringSync()) as Map<String, Object?>,
-  )) {
-    final BuildOutput output => output,
-    BuildOutputFailure(:final type) => throw AssetFailure(
-      'The build hook of $_package failed: ${type.name}.',
-    ),
-  };
+  BuildOutput _outputOf(String package, File file) =>
+      switch (BuildOutputMaybeFailure(
+        jsonDecode(file.readAsStringSync()) as Map<String, Object?>,
+      )) {
+        final BuildOutput output => output,
+        BuildOutputFailure(:final type) => throw AssetFailure(
+          'The build hook of $package failed: ${type.name}.',
+        ),
+      };
 }
 
 /// What tells whether the file or directory at [uri] has changed: the

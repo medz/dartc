@@ -129,17 +129,37 @@ Future<void> _workspace(Map<String, String> hooks) async {
 /// The packages whose hooks the last [_run] compiled.
 var _compiled = <String>[];
 
-/// Compiles a hook with the official `dart`, as dartc's command does with
-/// itself, and gives the files it read.
-Future<Iterable<String>> _compile(
+/// Compiles the program of hooks with the official `dart`, as dartc's command
+/// does with itself, and gives the files that each hook reaches.
+Future<Map<String, List<String>>> _compile(
   String source,
   String packages,
   String output,
 ) async {
-  _compiled.add(source.split('/').reversed.elementAt(2));
+  final hooks = [
+    for (final import in RegExp(
+      'import r"(.*)"',
+    ).allMatches(File(source).readAsStringSync()))
+      Uri.parse(import[1]!).toFilePath(),
+  ];
+  _compiled = [for (final hook in hooks) hook.split('/').reversed.elementAt(2)];
+  await _official('exe', source, packages, output);
+  return {
+    for (final hook in hooks)
+      hook: await _official('kernel', hook, packages, '$output.dill'),
+  };
+}
+
+/// Compiles [source] to a [kind] of output and gives the files that it reaches.
+Future<List<String>> _official(
+  String kind,
+  String source,
+  String packages,
+  String output,
+) async {
   final result = await Process.run(Platform.resolvedExecutable, [
     'compile',
-    'exe',
+    kind,
     '--packages=$packages',
     '--depfile=$output.d',
     '-o',
@@ -150,7 +170,9 @@ Future<Iterable<String>> _compile(
     throw ProcessException('dart', [], '${result.stderr}');
   }
   final depfile = File('$output.d').readAsStringSync();
-  return depfile.substring(depfile.indexOf(': ') + 2).trim().split(' ');
+  final files = depfile.substring(depfile.indexOf(': ') + 2).trim().split(' ');
+  // It names the configuration too, which is no file of the program.
+  return [...files.where((file) => file.endsWith('.dart'))];
 }
 
 Future<HookAssets> _run({
@@ -174,6 +196,7 @@ void main() {
   });
   tearDown(() => work.deleteSync(recursive: true));
   _reuse();
+  _configurations();
   _compilers();
   _refusals();
 }
@@ -202,20 +225,28 @@ void _reuse() {
       'build hook of reads: reused its last output',
     ]);
 
-    File('${work.path}/reads/config.txt').writeAsStringSync('2');
-    // A file that the hook imports from outside lib/ and hook/.
+    // A file that the hook imports from outside lib/ and hook/. The other
+    // hook is compiled with it, but still gives the same.
     File('${work.path}/bundles/tool/symbol.dart')
         .writeAsStringSync("const symbol = 'getpid'; // Changed.\n");
-    final third = await _run(
-      given: {'package:reads/getpid': SystemLibrary('libc')},
-    );
-    expect(_compiled, ['bundles']);
+    final third = await _run();
+    expect(_compiled, ['bundles', 'reads']);
     expect(third.report, [
       'build hook of bundles: ran',
+      'build hook of reads: reused its last output',
+    ]);
+
+    File('${work.path}/reads/config.txt').writeAsStringSync('2');
+    final fourth = await _run(
+      given: {'package:reads/getpid': SystemLibrary('libc')},
+    );
+    expect(_compiled, isEmpty);
+    expect(fourth.report, [
+      'build hook of bundles: reused its last output',
       'build hook of reads: ran',
       'package:reads/getpid: --asset replaces the build hook of reads',
     ]);
-    expect(third.supplies['package:reads/getpid'], isA<SystemLibrary>());
+    expect(fourth.supplies['package:reads/getpid'], isA<SystemLibrary>());
     for (final policy in ['auto', '1,4']) {
       await _run(parallel: policy);
       expect(_compiled, ['bundles', 'reads']);
@@ -242,6 +273,31 @@ void _reuse() {
   });
 }
 
+void _configurations() {
+  test('only the packages that a hook reaches compile it again', () async {
+    await _workspace({'bundles': _bundles});
+    await _run();
+    final file = File('${work.path}/.dart_tool/package_config.json');
+    final config = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
+    final packages = (config['packages'] as List).cast<Map<String, Object?>>();
+    void write() => file.writeAsStringSync(jsonEncode(config));
+
+    packages.add({'name': 'other', 'rootUri': '../other/'});
+    write();
+    expect((await _run()).report, [
+      'build hook of bundles: reused its last output',
+    ]);
+    expect(_compiled, isEmpty);
+
+    packages.firstWhere(
+      (package) => package['name'] == 'hooks',
+    )['languageVersion'] = '3.12';
+    write();
+    expect((await _run()).report, ['build hook of bundles: ran']);
+    expect(_compiled, ['bundles']);
+  });
+}
+
 void _compilers() {
   // What builds a hook is up to the compiler.
   test('a compiler that has changed compiles the hook again', () async {
@@ -255,11 +311,12 @@ import 'package:dartc_hooks/dartc_hooks.dart';
 
 Future<void> main(List<String> args) async {
   try {
-    await runBuildHooks(args.single, 'linux_x64', {}, (source, _, output) async {
+    await runBuildHooks(args.single, 'linux_x64', {}, (_, _, output) async {
       print('compiled');
       File(output).writeAsStringSync('#!/bin/sh\nexit 3\n');
       Process.runSync('chmod', ['+x', output]);
-      return [source];
+      final hook = File(args.single).parent.uri.resolve('fails/hook/build.dart');
+      return {hook.toFilePath(): [hook.toFilePath()]};
     });
   } on AssetFailure catch (failure) {
     print(failure.message.split('\n').first);

@@ -18,11 +18,23 @@ final class Packages(
   /// The version of each package.
   final Map<String, String> versions,
 
+  /// What the configuration tells of each package.
+  final Map<String, Object> configured,
+
   /// The package that holds the program.
   final String app,
 ) {
   /// The directory that holds `.dart_tool`.
   Uri get workspace => config.parent.parent.uri;
+
+  /// What the configuration tells of the packages that hold [files]. As long as
+  /// it stays the same, so do the files that their imports name.
+  Map<String, Object> holding(Iterable<String> files) => {
+    for (final MapEntry(key: name, value: root) in roots.entries)
+      if (root.toFilePath() case final directory
+          when files.any((file) => file.startsWith(directory)))
+        name: configured[name]!,
+  };
 
   /// The packages that [package] reaches, itself last, each after those it
   /// depends on.
@@ -59,13 +71,13 @@ Packages? packagesOf(String program) {
 
 Packages? _read(File config, Uri program) {
   final json = jsonDecode(config.readAsStringSync()) as Map<String, Object?>;
-  final roots = <String, Uri>{};
+  final roots = <String, Uri>{}, configured = <String, Object>{};
   for (final package
       in (json['packages'] as List).cast<Map<String, Object?>>()) {
+    final name = package['name'] as String;
     final root = package['rootUri'] as String;
-    roots[package['name'] as String] = config.uri.resolve(
-      root.endsWith('/') ? root : '$root/',
-    );
+    configured[name] = package;
+    roots[name] = config.uri.resolve(root.endsWith('/') ? root : '$root/');
   }
   // The innermost package whose directory holds the program.
   String? app;
@@ -94,6 +106,7 @@ Packages? _read(File config, Uri program) {
       for (final package in packages)
         package['name'] as String: package['version'] as String,
     },
+    configured,
     app,
   );
 }

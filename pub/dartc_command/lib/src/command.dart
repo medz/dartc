@@ -47,7 +47,7 @@ Future<void> _writeExecutable(
           target,
           options.supplies,
           (source, packages, executable) =>
-              _compileHook(source, packages, executable, libraries, compile),
+              _compileHooks(source, packages, executable, libraries, compile),
           parallel: '${compile.parallel}',
         )
       : null;
@@ -83,16 +83,16 @@ void _writeModules(ProgramModules modules, String directory) {
   }
 }
 
-/// Builds a build hook for this machine, where it runs, and gives the files
-/// it read.
-Future<Iterable<String>> _compileHook(
+/// Builds the program of the build hooks for this machine, where it runs, and
+/// gives the files that each hook reaches.
+Future<Map<String, List<String>>> _compileHooks(
   String source,
   String packages,
   String executable,
   StandardLibraries libraries,
   CompileOptions program,
 ) async {
-  final sources = <String>{};
+  final sources = <String, List<String>>{};
   final image = await buildExecutable(
     source,
     libraries,

@@ -75,7 +75,11 @@ const web = bool.fromEnvironment('dart.library.html');
       'list': true,
       'web': false,
     });
-    expect(program.paths, [path, '${_work.path}/native.dart']);
+    final native = '${_work.path}/native.dart';
+    expect(program.paths, [path, native]);
+    expect(program.imported, {
+      native: [native],
+    });
   });
 
   test('a package configuration names what package: imports mean', () async {

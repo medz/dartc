@@ -72,6 +72,19 @@ final class Program._(
   Iterable<String> get paths =>
       libraries.expand((library) => library.units.map((unit) => unit.path));
 
+  /// The files that each library which the entry imports reaches outside the
+  /// SDK, by its own.
+  Map<String, List<String>> get imported {
+    final own = {for (final result in libraries) result.element: result};
+    return {
+      for (final root in _reachedBy(library).where(own.containsKey))
+        root.firstFragment.source.fullName: [
+          for (final reached in _closure([root], own.containsKey))
+            for (final unit in own[reached]!.units) unit.path,
+        ],
+    };
+  }
+
   /// The libraries below [libraries] that `pub/` compiles too, and how to
   /// resolve the files of one. Another `dart:` library has declarations only.
   late final standard = (
@@ -81,23 +94,30 @@ final class Program._(
     ],
   );
 
-  Set<LibraryElement> _standard() {
-    final seen = {for (final result in libraries) result.element};
-    final pending = [...seen];
-    final found = <LibraryElement>{};
-    while (pending.isNotEmpty) {
-      for (final next in _reachedBy(pending.removeLast())) {
-        if (!seen.add(next)) continue;
-        pending.add(next);
-        if (next.firstFragment.source.fullName.startsWith(
-          StandardLibraries.sources,
-        )) {
-          found.add(next);
-        }
-      }
-    }
-    return found;
+  Set<LibraryElement> _standard() => {
+    for (final library in _closure([
+      for (final result in libraries) result.element,
+    ], (_) => true))
+      if (library.firstFragment.source.fullName.startsWith(
+        StandardLibraries.sources,
+      ))
+        library,
+  };
+}
+
+/// [roots] and every library that they reach through those that [follows].
+Set<LibraryElement> _closure(
+  Iterable<LibraryElement> roots,
+  bool Function(LibraryElement) follows,
+) {
+  final seen = {...roots};
+  final pending = [...seen];
+  while (pending.isNotEmpty) {
+    pending.addAll(
+      _reachedBy(pending.removeLast()).where(follows).where(seen.add),
+    );
   }
+  return seen;
 }
 
 Iterable<LibraryElement> _reachedBy(LibraryElement library) => [
