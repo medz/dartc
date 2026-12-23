@@ -7,21 +7,33 @@ sealed class _Scope(
   final List<DartType> types,
   final LibraryElement library,
 ) {
+  late final _own = _substitution(types);
+  late final _shared = _substitution(_ownTypes(parameters, types));
+
+  DartType Function(DartType) _substitution(List<DartType> types) =>
+      substitution(parameters.sublist(0, types.length), types);
+
   /// The run-time type that [type] stands for here. A narrowed type parameter
   /// gives the narrower type.
-  DartType resolve(DartType type) => _resolved(type, types);
+  DartType resolve(DartType type) => _resolved(type, _own);
 
   /// As [resolve] for all types that have the same code as these.
-  DartType resolveShared(DartType type) =>
-      _resolved(type, _ownTypes(parameters, types));
+  DartType resolveShared(DartType type) => _resolved(type, _shared);
 
-  DartType _resolved(DartType type, List<DartType> types) {
-    final own = types.isEmpty
-        ? type
-        : substitute(type, parameters.sublist(0, types.length), types);
-    final result = normalize(own, library.typeSystem);
+  DartType _resolved(DartType type, DartType Function(DartType) own) {
+    // Such a class names no other type and is no other type at run time.
+    if (type
+        case InterfaceType(
+          typeArguments: [],
+          nullabilitySuffix: .none,
+          :final element,
+        )
+        when element is! ExtensionTypeElement) {
+      return type;
+    }
+    final result = normalize(own(type), library.typeSystem);
     if (narrowed(type) case final bound?) {
-      final other = _resolved(bound, types);
+      final other = _resolved(bound, own);
       if (!library.typeSystem.isSubtypeOf(result, other)) return other;
     }
     return result;

@@ -30,13 +30,20 @@ import 'package:analyzer/src/dart/resolver/applicable_extensions.dart'
     show ExtensionsExtensions;
 import 'package:analyzer/src/generated/utilities_dart.dart' show ParameterKind;
 
+/// Gives a type with each of [parameters] replaced by the one of [arguments] at
+/// the same place.
+DartType Function(DartType) substitution(
+  List<TypeParameterElement> parameters,
+  List<DartType> arguments,
+) => Substitution.fromPairs2(parameters, arguments).substituteType;
+
 /// [type] with each of [parameters] replaced by the one of [arguments] at the
 /// same place.
 DartType substitute(
   DartType type,
   List<TypeParameterElement> parameters,
   List<DartType> arguments,
-) => Substitution.fromPairs2(parameters, arguments).substituteType(type);
+) => substitution(parameters, arguments)(type);
 
 /// A type parameter that no source declares.
 TypeParameterElement freshVariable(String name) =>
