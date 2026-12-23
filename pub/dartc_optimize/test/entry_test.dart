@@ -153,25 +153,16 @@ void _describes() {
   );
 }
 
-/// A new object that calls take, one of which can fail. The bodies stand in the
-/// caller unless something else gets the object.
+/// A new object that calls take, one of which can fail, and one of which hands
+/// it on. The bodies stand in the caller unless something else gets the object.
 void _locals() {
   const v = ValueId.new, b = BlockId.new;
   const make = (library: 'test', name: 'make');
   const next = (library: 'test', name: 'next');
+  const pass = (library: 'test', name: 'pass');
   const fail = (library: 'test', name: 'fail');
   const signature = CallSignature(references: {0});
-  final maker = MirFunction(make, [
-    BasicBlock(
-      b(0),
-      [v(0)],
-      [
-        (v(1), NewInstance(1, 1, storage: .heap)),
-        (v(2), WriteField(v(1), 0, v(0))),
-      ],
-      Return(v(1)),
-    ),
-  ], signature: const CallSignature(returnsReference: true));
+  final maker = _maker(make), passing = _passing(pass, next, signature);
   // Both ways that do not fail go on, so it is no guarded body.
   final user = MirFunction(next, [
     BasicBlock(
@@ -210,28 +201,69 @@ void _locals() {
         [
           (v(2), StaticCall(make, [v(0)], signature: maker.signature)),
           (v(3), StaticCall(next, [v(2), v(1)], signature: signature)),
-          (v(4), StaticCall(next, [v(2), v(3)], signature: signature)),
+          (v(4), StaticCall(pass, [v(2), v(3)], signature: signature)),
           if (kept) (v(5), KeepAlive(v(2))),
         ],
         Return(v(4)),
       ),
     ]);
     final bodies = {
-      for (final f in [caller, maker, user, failing]) f.declaration: f,
+      for (final f in [caller, maker, user, passing, failing]) f.declaration: f,
     };
-    final inliner = LeafInliner(bodies, roots: const {_sum, make, next, fail});
+    final inliner = LeafInliner(bodies, roots: {...bodies.keys});
     inliner.update(failing);
     inliner.update(inliner.inline(user, maxValues: 100));
     final local = dissolveObjects(
       inliner.inline(caller, maxValues: 100),
       maxValues: 100,
     );
-    expect({make, next}.intersection(local.callees), kept ? {next} : isEmpty);
+    expect(
+      {make, next, pass}.intersection(local.callees),
+      kept ? {next, pass} : isEmpty,
+    );
     expect(
       local.blocks.expand((b) => b.definitions).map((d) => d.$2),
       kept ? anything : everyElement(isNot(isA<InstanceOp>())),
     );
   }
+}
+
+/// Makes an object with its argument in the only field.
+MirFunction _maker(Declaration id) {
+  const v = ValueId.new, b = BlockId.new;
+  return MirFunction(id, [
+    BasicBlock(
+      b(0),
+      [v(0)],
+      [
+        (v(1), NewInstance(1, 1, storage: .heap)),
+        (v(2), WriteField(v(1), 0, v(0))),
+      ],
+      Return(v(1)),
+    ),
+  ], signature: const CallSignature(returnsReference: true));
+}
+
+/// Hands its object on to [next] and stores into it on one of two ways.
+MirFunction _passing(
+  Declaration id,
+  Declaration next,
+  CallSignature signature,
+) {
+  const v = ValueId.new, b = BlockId.new;
+  return MirFunction(id, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1)],
+      [
+        (v(2), StaticCall(next, [v(0), v(1)], signature: signature)),
+        (v(3), WordEquals(v(2), v(1))),
+      ],
+      Branch(v(3), Edge(b(1)), Edge(b(2))),
+    ),
+    BasicBlock(b(1), [], [(v(4), IntAdd(v(2), v(1)))], Return(v(4))),
+    BasicBlock(b(2), [], [(v(5), WriteField(v(0), 0, v(1)))], Return(v(2))),
+  ], signature: signature);
 }
 
 /// The lesser of two numbers takes less room than a call. A way that computes

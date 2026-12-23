@@ -19,7 +19,7 @@ final class LeafInliner(
   /// functions with the same one stand for each other.
   final Object? Function(Declaration)? _home,
 }) {
-  final _leaves = <Declaration, _Leaf?>{}, _makers = <Declaration, _Leaf?>{};
+  final _leaves = <Declaration, _Leaf?>{}, _opens = <Declaration, _Leaf?>{};
 
   /// The first function of each form, and what others of that form became.
   final _forms = <_Form, Declaration>{};
@@ -182,7 +182,7 @@ final class LeafInliner(
     final id = body.declaration, old = _bodies[id]!, uses = _uses;
     _bodies[id] = body.atRest;
     _leaves.remove(id);
-    _makers.remove(id);
+    _opens.remove(id);
     for (final target in _calls(body)) {
       uses[target] = (uses[target] ?? 0) + 1;
     }
@@ -203,29 +203,6 @@ final class LeafInliner(
     return body == null || body.callees.contains(target) || _readsFrame(body)
         ? null
         : _Leaf(body);
-  });
-
-  /// The body of [target], with that of the only function it usually calls if
-  /// that is one block that makes an object.
-  _Leaf? _making(Declaration target) => _makers.putIfAbsent(target, () {
-    final leaf = _leaf(target);
-    if (leaf == null) return null;
-    final (call, next) = leaf.onward ?? (null, null);
-    final inner = next == null ? null : _leaf(next);
-    if (inner == null || !inner.makes || inner.body.blocks.length > 1) {
-      return leaf;
-    }
-    final body = leaf.body, free = body.valueLimit;
-    final arguments = body.operations[call!]!.inputs;
-    final (definitions, object) = inner.expand(arguments, free);
-    return _Leaf(
-      _substitute(
-        body,
-        {call: definitions},
-        free + inner.body.valueLimit,
-        aliases: {call: object},
-      ),
-    );
   });
 
   static bool _readsFrame(MirFunction body) =>
