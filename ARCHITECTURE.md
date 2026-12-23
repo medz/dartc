@@ -803,6 +803,11 @@ sum is taken in four parts at once and each of two in two parts. The parts come
 together before the original loop, which adds the rest. A sum of doubles depends
 on the order and one of narrower elements needs wider lanes, so these keep their
 loop.
+
+Stores wait for nothing, so a loop that has them and no sum takes sixteen bytes a
+trip. With 32 bytes, `to[i] = from[i] ^ mask` over 1000 elements of a `Uint32List`
+took 197 instead of 318 million cycles on macOS ARM64, but 8 and 16 elements took
+10 to 13% more, and nine of the ten programs that changed grew by 8 or 16 bytes.
 [Overlapping views and failures](test/objects/lanes.dart)
 
 To make such loops, [a loop that writes elements](pub/dartc_optimize/lib/src/rotation.dart)
@@ -1485,6 +1490,13 @@ the call found it, unless a refill replaced the grant meanwhile, so the next
 call reuses the same memory. A body that no Dart code calls takes the lock
 and rewinds itself, and C enters it in one frame. Any other export keeps an
 adapter that does the same around a call to its body.
+
+Short lists stay in the heap too. In the hand-written variants of
+[#410](https://github.com/medz/dartc/issues/410), up to 128 nodes in the frame of
+the call and no lock took 15.5 instead of 39.8 ms for 4,000,000 lists of 3 nodes on
+a Neoverse N2, and 21.3 instead of 42.4 ms on an EPYC 7763. Most of that is the
+lock. Longer lists still need the heap, so each such export would have both ways,
+an estimated 50 to 100 bytes more, and speed may not grow programs.
 
 The first allocation maps the heap, so nothing runs when the image is
 loaded. Unloading the image, or ending the process, unmaps it. An ELF image
