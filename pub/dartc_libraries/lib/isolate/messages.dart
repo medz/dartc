@@ -26,9 +26,7 @@ final class _Parcel(Object? value) {
   /// Leaves it to [_LastWord.sendAll]. Gives where it is.
   int keep(_SendPort port, int next) {
     final length = _copier.length;
-    final isInside = length <= _mostInside;
-    final memory = needMemory(_LastWord._start + (isInside ? length : 0));
-    final copies = isInside ? memory + _LastWord._start : needMemory(length);
+    final memory = needMemory(_LastWord._bytes), copies = needMemory(length);
     store64(memory, next);
     store64(memory + 8, port._mailbox);
     store64(memory + 16, port._id);
@@ -82,9 +80,9 @@ void _send(int mailbox, int message, int length) =>
 
 /// What the isolate says when it ends, in memory that belongs to nobody: the
 /// next of these, a mailbox, a receiver, the word for the root, the length of
-/// the copies and where they are, which few follow at once.
+/// the copies and where they are.
 abstract final class _LastWord() {
-  static const _start = 48;
+  static const _bytes = 48;
 
   static int next(int word) => loadInt64(word);
 
@@ -127,7 +125,7 @@ abstract final class _LastWord() {
   static void _free(int word) {
     final copies = loadInt64(word + 40);
     _Transferable.refuse(copies, loadInt64(word + 32));
-    if (copies != word + _start) freeMemory(copies);
+    freeMemory(copies);
     freeMemory(word);
   }
 

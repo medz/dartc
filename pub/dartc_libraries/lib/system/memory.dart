@@ -9,18 +9,21 @@ const _fixed = 0x10;
 int get _anonymous => isDarwin ? 0x1000 : 0x20;
 
 /// New memory of [bytes] that holds zeros and does not belong to the collector.
-/// It starts at a multiple of [alignment], a power of two.
-int mapMemory(int bytes, {int alignment = 1}) {
-  if (isWindows) return _mapWindows(bytes, alignment);
-  final size = alignment == 1 ? bytes : bytes + alignment;
-  final flags = _private | _anonymous;
-  final start = _map(0, size, _readable | _writable, flags, -1);
-  if (alignment == 1) return start;
-  final address = (start + alignment - 1) & -alignment;
+int mapMemory(int bytes) {
+  if (isWindows) return _mapWindows(bytes);
+  return _map(0, bytes, _readable | _writable, _private | _anonymous, -1);
+}
+
+const chunkBytes = 1 << 16;
+
+/// As [mapMemory] for [chunkBytes] that start at a multiple of them.
+int mapChunk() {
+  // Every address that Windows gives is such a multiple.
+  if (isWindows) return _mapWindows(chunkBytes);
+  final start = mapMemory(2 * chunkBytes);
+  final address = (start + chunkBytes - 1) & -chunkBytes;
   if (address > start) _unmap(start, address - start);
-  if (address < start + alignment) {
-    _unmap(address + bytes, start + alignment - address);
-  }
+  _unmap(address + chunkBytes, start + chunkBytes - address);
   return address;
 }
 
@@ -31,18 +34,18 @@ int needMemory(int bytes) {
   return address;
 }
 
-/// Memory of [bytes], a multiple of eight, that the process keeps.
+/// Memory of [bytes], a multiple of eight, that holds zeros and that the process
+/// keeps.
 int keepMemory(int bytes) {
-  if (_kept & (_keptBytes - 1) == 0 ||
-      (_kept & (_keptBytes - 1)) + bytes > _keptBytes) {
-    _kept = mapMemory(_keptBytes, alignment: _keptBytes);
+  // What is left up to the next multiple, which is nothing at the first call.
+  if (-_kept & (chunkBytes - 1) < bytes) {
+    _kept = mapChunk();
   }
   final address = _kept;
   _kept += bytes;
   return address;
 }
 
-const _keptBytes = 1 << 14;
 var _kept = 0;
 
 /// Gives back all that one call of [mapMemory] gave.
@@ -54,9 +57,7 @@ void _unmap(int address, int bytes) {
   isDarwin ? _munmap(address, bytes) : systemCall(_Call.unmap, address, bytes);
 }
 
-/// Every address that Windows gives is a multiple of 64 KiB.
-int _mapWindows(int bytes, int alignment) {
-  assert(alignment <= 1 << 16);
+int _mapWindows(int bytes) {
   const reservedAndCommitted = 0x3000;
   const readWrite = 4;
   final address = _allocatePages(0, bytes, reservedAndCommitted, readWrite);

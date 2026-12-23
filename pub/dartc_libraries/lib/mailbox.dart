@@ -156,8 +156,7 @@ const _lastMessage = 104;
 const _lastControl = 112;
 const _next = 120;
 const _mailboxBytes = 128;
-const _chunkBytes = 1 << 16;
-const _mapBytes = _chunkBytes >> 6;
+const _mapBytes = chunkBytes >> 6;
 
 /// The spare chunks of a queue take a mebibyte at most.
 const _mostSpares = 1 << 4;
@@ -170,12 +169,12 @@ const _linkBytes = 16;
 const _closed = 0;
 
 /// Gives where the first message goes.
-int _newChunk() => mapMemory(_chunkBytes, alignment: _chunkBytes) + _mapBytes;
+int _newChunk() => mapChunk() + _mapBytes;
 
-void _freeChunk(int first) => unmapMemory(first - _mapBytes, _chunkBytes);
+void _freeChunk(int first) => unmapMemory(first - _mapBytes, chunkBytes);
 
 /// Where the bit of [place] is.
-int _mapWord(int place) => place & -_chunkBytes | place >> 6 & (_mapBytes - 8);
+int _mapWord(int place) => place & -chunkBytes | place >> 6 & (_mapBytes - 8);
 
 /// Lets the reader have what is written at [place].
 void _publish(int place) {
@@ -233,7 +232,7 @@ int reserveMessage(int queue, int bytes) {
       _freeSpares(_takeSpares(queue));
       return 0;
     }
-    if ((place & (_chunkBytes - 1)) + bytes <= _chunkBytes - _linkBytes) {
+    if ((place & (chunkBytes - 1)) + bytes <= chunkBytes - _linkBytes) {
       if (compareExchange(queue, place, place + bytes) == place) return place;
       continue;
     }
@@ -292,7 +291,7 @@ final class _Queue(final int _queue, var int _next) {
 
   /// Goes on in the next chunk and makes the one that ends here a spare one.
   void _leaveChunk() {
-    final chunk = _next & -_chunkBytes, first = chunk + _mapBytes;
+    final chunk = _next & -chunkBytes, first = chunk + _mapBytes;
     _next = loadInt64(_next + 8);
     final others = _takeSpares(_queue);
     final count = others == 0 ? 0 : loadInt64(others - _mapBytes + 8);
@@ -318,7 +317,7 @@ final class _Queue(final int _queue, var int _next) {
       isReady ? take(drop) : sleep(1000);
     }
     _freeSpares(_takeSpares(_queue));
-    final chunk = end & -_chunkBytes;
+    final chunk = end & -chunkBytes;
     Bytes.at(chunk, _mapBytes).fill(0, _mapBytes, 0);
     return chunk + _mapBytes;
   }

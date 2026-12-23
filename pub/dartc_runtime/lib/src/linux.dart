@@ -6,7 +6,6 @@ const _sendSignal = (library: 'linux', name: 'tgkill');
 const _signalAction = (library: 'libc', name: 'rt_sigaction');
 const _tryLock = (library: 'libc', name: 'pthread_mutex_trylock');
 const _exchange = (library: 'linux', name: 'exchange');
-const _exchangeWord = (library: 'linux', name: 'exchangeWord');
 const _futex = (library: 'linux', name: 'futex');
 const _notify = (library: 'linux', name: 'notify');
 
@@ -79,79 +78,139 @@ ValueId _mapPrivate(WordBlock block, ValueId bytes) {
   ]);
 }
 
-const _freed = 'linux.freed', _maxKept = 1 << 25;
+/// The lock, the freed blocks and the balance of each power of two.
+const _sizes = 'linux.sizes', _maxKept = 1 << 25;
+const _blocks = 8, _balance = 16;
 
-/// Every block is a mapping with its extent right before the result, so that
-/// even a request for nothing can be freed. Up to [_maxKept] the extent is a
-/// power of two, and the block freed last serves the next request of its size.
-/// Taking it by an exchange lets any two threads allocate and free at once.
+/// Smaller blocks share a page.
+const _page = 4096;
+
+/// Every block has its extent and its class right before the result, so that
+/// even a request for nothing can be freed. In a freed block the address of the
+/// next one takes the place of the class. Above [_maxKept] a block is a mapping
+/// of its own. Up to it the extent is a power of two, whose freed blocks serve
+/// the next requests.
+///
+/// Blocks that share a page stay with the program. Of the others it keeps at
+/// most one more than are in use, so their mappings are never more than twice
+/// what is in use and one block. The balance is the number in use less the
+/// number kept.
+///
+/// A stack that ends in here leaves no lock behind, since taking a lock needs
+/// at least the stack of all that is called until its release.
 LirFunction _reserveNative() {
-  final f = WordBuilder(nativeAllocate), check = f.block(1);
-  final size = check.parameters.single;
-  final small = f.block(), map = f.block(1), done = f.block(2);
-  final kept = f.block(), valid = f.block(), fail = f.block();
-  final bytes = check.offset(size, _header);
-  check.end = Branch(
-    check.add(SignedLessI64(bytes, check.number(_header))),
+  final f = WordBuilder(nativeAllocate), start = f.block(1);
+  final find = f.block(), kept = f.block(), refill = f.block();
+  final carve = f.block(1), take = f.block(2), leave = f.block(1);
+  final fail = f.block();
+  final bytes = start.offset(start.parameters.single, _header);
+  start.end = Branch(
+    start.add(SignedLessI64(bytes, start.number(_header))),
     fail.edge(),
-    valid.edge(),
+    find.edge(),
   );
-  valid.end = Branch(
-    valid.add(UnsignedLessI64(valid.number(_maxKept), bytes)),
-    map.edge([bytes]),
-    small.edge(),
-  );
-  final page = small.number(4095);
-  final last = small.add(OrI64(small.offset(bytes, -1), page));
-  final power = small.add(
-    SubI64(small.number(64), small.add(CountZerosI64(last))),
-  );
-  final extent = small.add(ShiftLeftI64(small.number(1), power));
-  final block = small.call(_exchangeWord, [
-    _slotOf(small, power),
-    small.number(0),
-  ]);
-  small.end = Branch(block, kept.edge(), map.edge([extent]));
-  kept.end = Return(kept.offset(block, _header));
-  final base = _mapPrivate(map, map.parameters.single);
-  map.end = Branch(
-    map.offset(base, 1),
-    done.edge([base, map.parameters.single]),
-    fail.edge(),
-  );
-  final [address, length] = done.parameters;
-  done.write(address, 0, length);
-  done.end = Return(done.offset(address, _header));
   fail.end = Return(fail.number(0));
+
+  // The class at zero has a larger block only until it is taken below.
+  final large = find.add(UnsignedLessI64(find.number(_maxKept), bytes));
+  final least = find.number(2 * _header - 1);
+  final last = find.add(OrI64(find.offset(bytes, -1), least));
+  final power = find.add(
+    SubI64(find.number(64), find.add(CountZerosI64(last))),
+  );
+  final rounded = find.add(ShiftLeftI64(find.number(1), power));
+  final extent = find.add(SelectI64(large, bytes, rounded));
+  final size = _classOf(
+    find,
+    find.add(SelectI64(large, find.number(0), power)),
+  );
+  find.lock(size);
+  final first = find.read(size, _blocks);
+  find.end = Branch(first, kept.edge(), refill.edge());
+  kept.end = Jump(take.edge([first, kept.number(2)]));
+
+  final page = refill.number(_page);
+  final room = refill.add(
+    SelectI64(refill.add(UnsignedLessI64(extent, page)), page, extent),
+  );
+  final base = _mapPrivate(refill, room);
+  refill.end = Branch(
+    refill.offset(base, 1),
+    carve.edge([base]),
+    leave.edge([refill.number(0)]),
+  );
+  final at = carve.parameters.single;
+  final next = carve.add(AddI64(at, extent));
+  final end = carve.add(AddI64(base, room));
+  final more = carve.add(UnsignedLessI64(next, end));
+  carve
+    ..write(at, 0, extent)
+    ..write(at, 8, carve.add(SelectI64(more, next, carve.number(0))))
+    ..end = Branch(
+      more,
+      carve.edge([next]),
+      take.edge([base, carve.number(1)]),
+    );
+  final [block, change] = take.parameters;
+  take
+    ..write(size, _blocks, take.read(block, 8))
+    ..write(block, 8, size)
+    ..write(size, _balance, take.add(AddI64(take.read(size, _balance), change)))
+    ..end = Jump(leave.edge([take.offset(block, _header)]));
+  leave
+    ..unlock(size)
+    ..end = Return(leave.parameters.single);
   return f.finish();
 }
 
 LirFunction _releaseNative() {
   final f = WordBuilder(nativeFree), start = f.block(1);
-  final live = f.block(), keep = f.block(), done = f.block();
-  final unmap = f.block(1);
+  final live = f.block(), large = f.block(), keep = f.block();
+  final check = f.block(2), unmap = f.block(), kept = f.block();
+  final done = f.block();
   final address = start.parameters.single;
   start.end = Branch(address, live.edge(), done.edge());
   final base = live.offset(address, -_header);
   final extent = live.read(base, 0);
   live.end = Branch(
     live.add(UnsignedLessI64(live.number(_maxKept), extent)),
-    unmap.edge([base]),
+    large.edge(),
     keep.edge(),
   );
-  final power = keep.add(CountZerosI64(extent, trailing: true));
-  final previous = keep.call(_exchangeWord, [_slotOf(keep, power), base]);
-  keep.end = Branch(previous, unmap.edge([previous]), done.edge());
+  large.end = Return(large.call(_unmap, [base, extent]));
+  final size = keep.read(base, 8);
+  keep
+    ..lock(size)
+    ..write(base, 8, keep.read(size, _blocks))
+    ..end = Jump(
+      check.edge([base, keep.offset(keep.read(size, _balance), -2)]),
+    );
+  final [first, balance] = check.parameters;
+  final isSpare = check.add(
+    AndI64(
+      check.add(SignedLessI64(balance, check.number(-1))),
+      check.add(UnsignedLessI64(check.number(_page - 1), extent)),
+    ),
+  );
+  check.end = Branch(isSpare, unmap.edge(), kept.edge());
+  final next = unmap.read(first, 8);
+  unmap
+    ..call(_unmap, [first, extent])
+    ..end = Jump(check.edge([next, unmap.offset(balance, 1)]));
+  kept
+    ..write(size, _blocks, first)
+    ..write(size, _balance, balance)
+    ..unlock(size)
+    ..end = Jump(done.edge());
   // The C release function returns void.
-  unmap.end = Return(unmap.call(_unmap, [unmap.parameters.single, extent]));
   done.end = Return(done.number(0));
   return f.finish();
 }
 
-ValueId _slotOf(WordBlock block, ValueId power) => block.add(
+ValueId _classOf(WordBlock block, ValueId power) => block.add(
   AddI64(
-    block.add(DataAddress(_freed)),
-    block.add(MulI64(power, block.number(8))),
+    block.add(DataAddress(_sizes)),
+    block.add(MulI64(power, block.number(24))),
   ),
 );
 
@@ -168,7 +227,6 @@ const linuxServiceCalls = {
   _notify: 2,
   _tryLock: 1,
   _exchange: 2,
-  _exchangeWord: 2,
   _futex: 4,
   ..._stackCalls,
   _map: 6,
@@ -221,11 +279,11 @@ void _sleepOn(
     expected,
     zero,
   ]);
-  final interrupted = b.add(EqualI64(result, b.number(-4)));
-  final changed = b.add(EqualI64(result, b.number(-11)));
-  final ok = b.add(OrI64(interrupted, changed));
-  final failed = f.block()..cold = true;
-  b.end = Branch(b.add(SelectI64(ok, zero, result)), failed.edge(), retry);
+  final ended = f.block()..cold = true, failed = f.block()..cold = true;
+  final other = f.block()..cold = true;
+  b.end = Branch(result, ended.edge(), retry);
+  ended.end = Branch(ended.offset(result, 4), other.edge(), retry); // EINTR
+  other.end = Branch(other.offset(result, 11), failed.edge(), retry); // EAGAIN
   failed.end = Return(failed.call(abortProcess, []));
 }
 
@@ -243,20 +301,23 @@ void _wakeOne(WordBuilder f, WordBlock b, ValueId address, Edge next) {
 }
 
 /// Zero is unlocked, one is held, and two obliges the next release to wake a
-/// contender. A failed try never overwrites a pending wake. The slow path
-/// acquires as two so the remaining waiters continue to make progress.
+/// contender. The first try can replace two with one, but one that fails is
+/// followed by a second, which takes or marks the lock with two before this
+/// sleeps. So no wake is lost.
 LirFunction _lockWord() {
   final f = WordBuilder(_mutexLock), start = f.block(1);
-  final slow = f.block(), wait = f.block(), done = f.block();
-  final lock = start.parameters.single;
-  start.end = Branch(start.call(_tryLock, [lock]), slow.edge(), done.edge());
-  final two = slow.number(2);
-  slow.end = Branch(
-    slow.call(_exchange, [lock, two]),
-    wait.edge(),
+  final take = f.block(1), held = f.block(), wait = f.block();
+  final done = f.block();
+  final lock = start.parameters.single, two = start.number(2);
+  start.end = Jump(take.edge([start.number(1)]));
+  final state = take.parameters.single;
+  take.end = Branch(
+    take.call(_exchange, [lock, state]),
+    held.edge(),
     done.edge(),
   );
-  _sleepOn(f, wait, lock, two, slow.edge());
+  held.end = Branch(held.offset(state, -2), take.edge([two]), wait.edge());
+  _sleepOn(f, wait, lock, two, take.edge([two]));
   done.end = Return(done.number(0));
   return f.finish();
 }

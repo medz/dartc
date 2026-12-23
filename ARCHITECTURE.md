@@ -1012,9 +1012,12 @@ The driver follows calls from the emitted code, including other services
 called by a service. On Linux it supplies only those
 [kernel calls and machine operations](pub/dartc_linux/lib/src/syscalls.dart).
 For example, a scalar C export needs no allocator. An export with a heap
-maps its pages directly and uses its own lock. Memory of C is one mapping for
-each block, whose extent is a power of two. The block of each extent that was
-freed last serves the next request. The first reading of a clock in a command
+maps its pages directly and uses its own lock. The extent of a block of C
+memory is a power of two, and each extent has a lock and a list of its freed
+blocks, which serve the next requests. Blocks below a page share pages, which
+stay with the program. Of larger ones it keeps at most one more than are in
+use, so its mappings are at most twice what is in use and one block. Above
+32 MiB a block is a mapping that ends when it is freed. The first reading of a clock in a command
 [finds](pub/dartc_runtime/lib/src/linux_clock.dart) the function that the
 kernel maps for it, by the address that comes after the environment on the
 initial stack. Without one, and in a library, a reading is a system call. An

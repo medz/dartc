@@ -4,8 +4,9 @@ part of '../dartc_linux.dart';
 /// then one or two. Threads that ask together store the same answer.
 const linuxVectors = 'linux.vectors';
 
-/// The last freed block of memory of C for each power of two up to 32 MiB.
-const _linuxFreed = 'linux.freed';
+/// The lock, the freed blocks and the balance of the memory of C for each
+/// power of two up to 32 MiB.
+const _linuxSizes = 'linux.sizes';
 
 /// The initial stack of a command, which its entry stores for code that names
 /// it, and the address of the function that reads clocks once it is known.
@@ -15,7 +16,7 @@ const _linuxStack = 'linux.stack', _linuxClock = 'linux.clock';
 Map<String, int> linuxStorage(Iterable<Relocation> code) => {
   for (final (symbol, bytes) in const [
     (linuxVectors, 4),
-    (_linuxFreed, 26 * 8),
+    (_linuxSizes, 26 * 24),
     (_linuxStack, 8),
     (_linuxClock, 8),
   ])
