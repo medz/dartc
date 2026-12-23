@@ -11,11 +11,11 @@ import 'package:test/test.dart';
 import 'support/compile.dart' show runTestProgram;
 import 'support/parallel_outputs.dart';
 
-/// Programs that share independent work with helpers print the same as others.
-/// Other hosts watch the threads too.
 void main() {
   final checkout = Directory.current.uri;
   final libraries = StandardLibraries.read(checkout);
+  // Programs that share independent work with helpers print the same as others.
+  // Other hosts watch the threads too.
   const n = '24000000';
   for (final (program, runs) in [
     (
@@ -65,6 +65,37 @@ void main() {
       }
     });
   }
+
+  // The compiler finds the libraries of Dart from where it lies.
+  test('dartc compiles itself and then others', () async {
+    final work = Directory('.dart_tool').absolute.createTempSync('dartc-');
+    addTearDown(() => work.deleteSync(recursive: true));
+    final compiler = '${work.path}\\bin\\dartc.exe';
+    await _dartc(libraries, [
+      ...['pub/dartc_command/bin/dartc.dart', '--no-hooks', '-o', compiler],
+    ]);
+    for (final (source, kind, files) in [
+      ('assets/bindings', 'exe', ['made.exe']),
+      ('library/steps', 'shared', ['made.dll', 'made.lib']),
+    ]) {
+      final arguments = ['test/$source.dart', '--kind', kind, '-o'];
+      final path = '${work.path}\\$kind';
+      await _dartc(libraries, [...arguments, '$path\\here\\${files.first}']);
+      expect(
+        await runTestProgram(
+          compiler,
+          arguments: [...arguments, '$path\\there\\${files.first}'],
+        ),
+        (exitCode: 0, stdout: '', stderr: ''),
+      );
+      for (final file in files) {
+        expect(
+          File('$path\\there\\$file').readAsBytesSync(),
+          File('$path\\here\\$file').readAsBytesSync(),
+        );
+      }
+    }
+  });
 }
 
 /// Gives the executable of the program at [path].

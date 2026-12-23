@@ -124,12 +124,7 @@ void main() { print(value(-1)); }
             // A launcher outside the bundle must not change its library root.
             final program = '${work.path}/launcher';
             Link(program).createSync('${moved.path}/program');
-            final run = await Process.run(program, const []);
-            expect(
-              (run.exitCode, run.stdout),
-              (0, '142\n42\n42\n5\n7\n'),
-              reason: '${run.stderr}',
-            );
+            await expectRuns(program, output: '142\n42\n42\n5\n7\n');
             final placed = File('${moved.path}/lib/$name');
             // The executable's path with links resolved, as on macOS for /var.
             final real = placed.resolveSymbolicLinksSync();
