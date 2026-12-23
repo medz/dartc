@@ -11,64 +11,28 @@ Uint8List linuxRecursiveMutex(ElfMachine machine) =>
 
 /// Builds a Linux executable.
 ///
-/// [entry] receives the initial stack and optional exit callback after
-/// relocation. Use [linkLinuxCommand] for a returning main function.
-/// With [namesFunctions], profilers find the name of every function.
-ByteImage linkElf(
-  NativeObject code,
-  ElfMachine machine, {
-  required String entry,
-  bool namesFunctions = false,
-}) => _executable(
-  code.forEntry(entry),
-  machine,
-  entry,
-  namesFunctions,
-  raw: true,
-);
-
-/// Both entries pass the kernel's argc and argv to [main]. Only a hosted
-/// command takes a finalizer from the dynamic loader.
+/// The entry passes the kernel's argc and argv to [main]. Only a command with
+/// imports takes a finalizer from the dynamic loader. With [namesFunctions],
+/// profilers find the name of every function.
 ByteImage linkLinuxCommand(
   NativeObject code,
   ElfMachine machine, {
   required String main,
   required bool namesFunctions,
   OverlayOutput? overlays,
-}) => _executable(
-  code,
-  machine,
-  main,
-  namesFunctions,
-  raw: false,
-  overlays: overlays,
-);
-
-ByteImage _executable(
-  NativeObject code,
-  ElfMachine machine,
-  String target,
-  bool namesFunctions, {
-  required bool raw,
-  OverlayOutput? overlays,
 }) {
-  final init = _Entry(code, target, raw);
-  // An interpreter performs relocation before a caller's own entry. The
-  // kernel can enter it directly if the image needs no initialization.
-  final start = init.direct ? target : init.start;
-  final image = init.direct
-      ? code
-      : code
-            .including([
-              Fragment.assembled(start, init.assemble(machine)),
-            ], imports: init.hosted ? const [_libcStart] : const [])
-            .forEntry(start);
+  final init = _Entry(code, main);
+  final image = code
+      .including([
+        Fragment.assembled(init.start, init.assemble(machine)),
+      ], imports: init.hosted ? const [_libcStart] : const [])
+      .forEntry(init.start);
   final result = _ElfImage(
     image,
     machine,
     .glibc,
-    entry: start,
-    initialization: init.direct || init.hosted ? null : init,
+    entry: init.start,
+    initialization: init.hosted ? null : init,
     namesFunctions: namesFunctions,
   );
   overlays?.call(image, image.linkedOverlays(result.addresses));

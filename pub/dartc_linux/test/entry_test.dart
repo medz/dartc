@@ -9,40 +9,9 @@ import 'package:dartc_object/elf.dart';
 import 'package:dartc_x86_64/dartc_x86_64.dart';
 import 'package:test/test.dart';
 
-// Follow one read-only pointer and a slot in the zero-filled data tail.
-// A caller supplying its own entry owns the stack and the exit callback.
-// Its symbols may also match the linker's preferred names for the entry
-// and relocation table. They must still resolve to the caller's data.
-Fragment _rawEntry(ElfMachine machine) {
-  if (machine == .arm64) {
-    final a = Arm64Assembler()
-      ..mov(19, 0)
-      ..address(1, '.linux.relative')
-      ..load(1, 1, 0)
-      ..load(1, 1, 120)
-      ..callRegister(1)
-      ..callRegister(19)
-      ..load(0, Arm64Assembler.stack, 0)
-      ..constant(8, 94)
-      ..supervisorCall()
-      ..breakpoint();
-    return Fragment.assembled('.linuxInit', a.finish().text);
-  }
-  const ax = X64Assembler.rax, bx = X64Assembler.rbx;
-  final a = X64Assembler()
-    ..mov(bx, X64Assembler.rdx)
-    ..load(ax, Memory.relative('.linux.relative'))
-    ..load(ax, Memory(ax, offset: 120))
-    ..callRegister(ax)
-    ..callRegister(bx)
-    ..load(X64Assembler.rdi, Memory(X64Assembler.rsp))
-    ..constant(ax, 231)
-    ..syscall()
-    ..breakpoint();
-  return Fragment.assembled('.linuxInit', a.finish().text);
-}
-
-Uint8List _command(ElfMachine machine, {bool raw = false}) {
+// The symbols match the linker's preferred names for its own. They must still
+// resolve to these.
+Uint8List _command(ElfMachine machine) {
   // Both routines write one byte and leave different results in the
   // native return register. The order and exit code are observable.
   Fragment body(String name, String marker, int status) {
@@ -70,27 +39,23 @@ Uint8List _command(ElfMachine machine, {bool raw = false}) {
 
   final object = NativeObject(
     TextSection.assemble([
-      if (raw) _rawEntry(machine),
       body('.linuxEntry', '.linux.base', 23),
       body('finish', '.linux.sealTo', 42),
     ]),
     finalizer: 'finish',
     objects: {
-      if (raw) ...{
-        '.linux.relative': DataFragment(Uint8List(8), const {
-          0: '.linux.sealFrom',
-        }, writable: false),
-        '.linux.sealFrom': DataFragment(Uint8List(128), const {
-          120: '.linuxEntry',
-        }, writable: true),
-      },
+      '.linux.relative': DataFragment(Uint8List(8), const {
+        0: '.linux.sealFrom',
+      }, writable: false),
+      '.linux.sealFrom': DataFragment(Uint8List(128), const {
+        120: '.linuxEntry',
+      }, writable: true),
     },
     constants: {
       '.linux.base': Uint8List.fromList([65]),
       '.linux.sealTo': Uint8List.fromList([66]),
     },
   );
-  if (raw) return linkElf(object, machine, entry: '.linuxInit').bytes;
   return linkLinuxCommand(
     object,
     machine,
@@ -131,21 +96,12 @@ void main() {
     Abi.linuxX64 => ElfMachine.x64,
     final other => throw UnsupportedError('$other'),
   };
-  for (final (raw, label, status) in [
-    (false, 'command entry finalizes once and preserves main status', 23),
-    (true, 'caller entry receives both pointers, argc and the finalizer', 3),
-  ]) {
-    test(label, () {
-      final dir = Directory.systemTemp.createTempSync('dartc-entry-');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final file = File('${dir.path}/app')
-        ..writeAsBytesSync(_command(machine, raw: raw));
-      expect(Process.runSync('chmod', ['+x', file.path]).exitCode, 0);
-      final result = Process.runSync(file.path, ['one', 'two']);
-      expect(
-        (result.exitCode, result.stdout, result.stderr),
-        (status, 'AB', ''),
-      );
-    });
-  }
+  test('the entry finalizes once and preserves the status of main', () {
+    final dir = Directory.systemTemp.createTempSync('dartc-entry-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/app')..writeAsBytesSync(_command(machine));
+    expect(Process.runSync('chmod', ['+x', file.path]).exitCode, 0);
+    final result = Process.runSync(file.path, ['one', 'two']);
+    expect((result.exitCode, result.stdout, result.stderr), (23, 'AB', ''));
+  });
 }
