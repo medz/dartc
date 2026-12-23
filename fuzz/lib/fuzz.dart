@@ -96,18 +96,20 @@ final class Judge(final Directory work) {
     return ProcessResult(process.pid, code, await output, await errors);
   }
 
-  /// [source] without each line that the disagreement remains without.
+  /// [source] without the lines that the disagreement remains without, at
+  /// first many at a time.
   Future<String> reduce(String source) async {
     var lines = source.split('\n');
-    for (var changed = true; changed;) {
-      changed = false;
-      for (var i = lines.length - 1; i >= 0; i--) {
-        final candidate = [...lines]..removeAt(i);
+    for (var size = lines.length ~/ 2; size > 0;) {
+      var changed = false;
+      for (var i = lines.length - size; i >= 0; i -= size) {
+        final candidate = [...lines]..removeRange(i, i + size);
         if (await judge(candidate.join('\n')) is Disagreed) {
           lines = candidate;
           changed = true;
         }
       }
+      if (size > 1 || !changed) size ~/= 2;
     }
     return lines.join('\n');
   }

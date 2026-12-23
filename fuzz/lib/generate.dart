@@ -1,5 +1,7 @@
 import 'dart:math';
 
+part 'branches.dart';
+
 /// A Dart program that [seed] chooses. It prints what it computes and always
 /// ends: loops have small bounds, functions call only earlier ones, and
 /// `main` catches what they throw. Divisors are odd or constant, shift
@@ -7,7 +9,9 @@ import 'dart:math';
 ///
 /// Each statement and declaration has its own line, which the reducer
 /// removes.
-String generate(int seed) => _Generator(Random(seed)).program();
+String generate(int seed) =>
+    (seed.isEven ? _Generator(Random(seed)) : _Branches(Random(seed)))
+        .program();
 
 enum _Type(final String name, final List<String> literals) {
   integer('int', [
@@ -97,7 +101,7 @@ enum _Rare() {
   loopClosures,
 }
 
-final class _Generator(final Random _random) {
+base class _Generator(final Random _random) {
   final _lines = <String>[];
   final _functions = <({String name, List<_Type> parameters})>[];
   late final _rare = _random.nextBool() ? _Rare.none : _pick(_Rare.values);
@@ -106,7 +110,9 @@ final class _Generator(final Random _random) {
 
   String program() {
     for (var i = 1 + _random.nextInt(4); i > 0; i--) {
-      _function();
+      _function([
+        for (var i = _random.nextInt(4); i >= 0; i--) _pick(_Type.values),
+      ]);
     }
     _lines.add('void main() {');
     for (var i = 2 + _random.nextInt(4); i > 0; i--) {
@@ -122,11 +128,8 @@ final class _Generator(final Random _random) {
     return '$_prelude$tests${_lines.join('\n')}\n';
   }
 
-  void _function() {
+  void _function(List<_Type> parameters) {
     final name = 'f${_functions.length}';
-    final parameters = [
-      for (var i = _random.nextInt(4); i >= 0; i--) _pick(_Type.values),
-    ];
     for (final type in parameters) {
       _declare(type, mutable: true);
     }
@@ -167,9 +170,7 @@ final class _Generator(final Random _random) {
   void _statement(int depth) {
     switch (_random.nextInt(depth > 0 ? 16 : 8)) {
       case 0 || 1:
-        final type = _pick(_Type.values);
-        final value = _expression(type, 2);
-        _line('${type.name} ${_declare(type, mutable: true)} = $value;');
+        _declaration(_pick(_Type.values));
       case 2 || 3:
         _assignment();
       case 4:
@@ -186,16 +187,9 @@ final class _Generator(final Random _random) {
       case 6:
         _line('if (${_expression(.boolean, 1)}) throw ${_leaf(.integer)};');
       case 7:
-        final jump = _loops == 0 ? 'return 6' : _pick(['break', 'continue']);
-        _line('if (${_expression(.boolean, 1)}) $jump;');
+        _jump();
       case 8 || 9:
-        _line('if (${_expression(.boolean, 2)}) {');
-        _block(depth);
-        if (_random.nextBool()) {
-          _line('} else {');
-          _block(depth);
-        }
-        _line('}');
+        _choice(depth);
       case 10 || 11 || 12:
         _loop(depth);
       case 13:
@@ -207,6 +201,26 @@ final class _Generator(final Random _random) {
       case _:
         _assignment();
     }
+  }
+
+  void _declaration(_Type type, {int depth = 2}) {
+    final value = _expression(type, depth);
+    _line('${type.name} ${_declare(type, mutable: true)} = $value;');
+  }
+
+  void _jump() {
+    final jump = _loops == 0 ? 'return 6' : _pick(['break', 'continue']);
+    _line('if (${_expression(.boolean, 1)}) $jump;');
+  }
+
+  void _choice(int depth) {
+    _line('if (${_expression(.boolean, 2)}) {');
+    _block(depth);
+    if (_random.nextBool()) {
+      _line('} else {');
+      _block(depth);
+    }
+    _line('}');
   }
 
   void _assignment() {
@@ -384,8 +398,10 @@ final class _Generator(final Random _random) {
 
   String _leaf(_Type type) => switch (_variable(type)) {
     final name? when _random.nextInt(4) > 0 => name,
-    _ => _pick(type.literals),
+    _ => _pick(_literals(type)),
   };
+
+  List<String> _literals(_Type type) => type.literals;
 
   String? _variable(_Type type, {bool mutable = false}) {
     final names = [
