@@ -1443,7 +1443,11 @@ access, exception or unclassified value keeps the call on its owner.
 
 The [collector](pub/dartc_runtime/lib/src/collector.dart) traces without
 moving live objects. The [allocator](pub/dartc_runtime/lib/src/spans.dart)
-indexes free ranges and splits a selected range at the end of the grant.
+puts small objects into the narrow spans between those that live, in the order
+of their addresses. It finds these in the marks, a word of them at a time, and
+does not touch a span before it is used. Spans of 1 KiB and more are indexed by
+size after each collection. Large objects need them, so small ones get one only
+if the next narrow span is too short or none is left.
 What the program may allocate between two collections pays for what each of
 them reads again: the stack, the older objects that changed and the marks. It
 grows with the root of what a full trace reads, where the cost in time and the

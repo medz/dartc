@@ -1,21 +1,36 @@
 part of '../dartc_runtime.dart';
 
 extension on WordBlock {
+  /// The address whose mark is the one numbered [bit] in the [word] of marks.
+  ValueId granule(ValueId start, ValueId lines, ValueId word, ValueId bit) =>
+      advance(start, advance(bit, distance(word, lines), 8), _granule);
+
+  /// How many zeros follow the lowest one in [word].
+  ValueId zerosBelow(ValueId word) {
+    final lowest = add(AndI64(word, distance(word, number(0))));
+    return distance(add(CountZerosI64(lowest)), number(63));
+  }
+
+  /// Makes the span from [lo] to [hi] the grant.
+  void renew(ValueId heap, ValueId lo, ValueId hi) {
+    grant(heap, lo);
+    charge(heap, lo, hi);
+    add(StoreWord(heap, hi, .word, _limit));
+  }
+
   void charge(ValueId heap, ValueId lo, ValueId hi) {
     final spent = add(LoadWord(heap, .word, _spent));
     add(StoreWord(heap, add(AddI64(spent, distance(lo, hi))), .word, _spent));
   }
 
-  // Row zero contains exact word sizes. Each subsequent row divides
-  // one power-of-two interval into 64 equal bins.
+  // Each row divides one power-of-two interval into 64 equal bins.
   ValueId bucket(ValueId bytes) {
     final zeros = add(CountZerosI64(bytes));
     final high = add(ShiftLeftI64(bytes, zeros));
     final leading = add(UnsignedDivideI64(high, number(1 << 57)));
-    final row = add(SubI64(number(63 - 9), zeros));
-    final wide = advance(leading, row, 64);
-    final words = add(UnsignedDivideI64(bytes, number(8)));
-    return add(SelectI64(add(SignedLessI64(bytes, number(512))), words, wide));
+    // The highest bit of a size is the 64th of the leading seven.
+    final row = add(SubI64(number(63 - _wideBits - 1), zeros));
+    return advance(leading, row, 64);
   }
 
   ValueId rowOf(ValueId bin) => add(UnsignedDivideI64(bin, number(64)));
@@ -39,7 +54,8 @@ void _takeSpan(
   final first = f.block(), pop = f.block();
   final top = entry.add(LoadWord(heap, .word, _top));
   entry.end = Branch(top, bucket.edge(), miss);
-  bucket.end = Jump(seek.edge([bucket.bucket(n)]));
+  final least = bucket.larger(n, bucket.number(_wide));
+  bucket.end = Jump(seek.edge([bucket.bucket(least)]));
   final from = seek.parameters.single;
   final initial = seek.rowOf(from);
   final rows = seek.add(ShiftLeftI64(top, initial));
@@ -79,18 +95,22 @@ void _takeSpan(
   claim.end = Jump(found.edge([run, end]));
 }
 
-/// Below 1024 each bin has one exact size. In a wider bin skip each
-/// group of equal sizes through the third word of its first span.
-void _insert(
-  WordBuilder f,
-  WordBlock save,
-  ValueId heap,
-  ValueId index,
-  WordBlock search,
-  WordBlock sweep,
-) {
-  final [begin, stop, resume] = save.parameters;
-  final length = save.distance(begin, stop);
+/// Puts what lies between two addresses into the index if it is a wide span.
+/// In a bin skip each group of equal sizes through the third word of its
+/// first span.
+LirFunction _insert() {
+  final f = WordBuilder(_keepSpan);
+  final entry = f.block(2), save = f.block(), done = f.block();
+  final [begin, stop] = entry.parameters;
+  final length = entry.distance(begin, stop);
+  done.end = Return(done.number(0));
+  entry.end = Branch(
+    entry.add(SignedLessI64(length, entry.number(_wide))),
+    done.edge(),
+    save.edge(),
+  );
+  final heap = save.add(DataAddress(heapState));
+  final index = save.offset(save.add(LoadWord(heap, .word, _start)), _reserve);
   final bin = save.bucket(length);
   final slot = save.head(index, bin);
   final mark = f.block(), insert = f.block();
@@ -105,12 +125,8 @@ void _insert(
   mark.end = Jump(insert.edge());
   insert.add(StoreWord(begin, stop, .word, 8));
   final group = f.block(2), compare = f.block(), skip = f.block();
-  final place = f.block(1), push = f.block(2);
-  insert.end = Branch(
-    insert.add(SignedLessI64(length, insert.number(1024))),
-    push.edge([slot, old]),
-    group.edge([slot, old]),
-  );
+  final place = f.block(1);
+  insert.end = Jump(group.edge([slot, old]));
   final [link, run] = group.parameters;
   group.end = Branch(run, compare.edge(), place.edge([begin]));
   final size = compare.distance(run, compare.add(LoadWord(run, .word, 8)));
@@ -125,86 +141,300 @@ void _insert(
   );
   skip.end = Jump(group.edge([tail, skip.add(LoadWord(tail, .word))]));
   place.add(StoreWord(begin, place.parameters.single, .word, 16));
-  place.end = Jump(push.edge([link, run]));
-  final [where, next] = push.parameters;
-  push.add(StoreWord(begin, next, .word));
-  push.add(StoreWord(where, begin, .word));
-  push.end = Branch(resume, search.edge(), sweep.edge());
+  place.add(StoreWord(begin, run, .word));
+  place.add(StoreWord(link, begin, .word));
+  place.end = Jump(done.edge());
+  return f.finish();
 }
 
-/// Sweep each run once. The index retains short runs. The unallocated
-/// suffix stays at the frontier so growth can extend it in place.
+/// Indexes the wide spans after a collection. Each covers a whole word of
+/// marks, so a look at the words finds them all. The one at the end of the
+/// arena becomes the grant, where growth can extend it in place.
+LirFunction _gather() {
+  final f = WordBuilder(_gatherSpans);
+  final entry = f.block(), next = f.block(1), read = f.block();
+  final busy = f.block(), free = f.block(), more = f.block(1);
+  final test = f.block(), closed = f.block(), suffix = f.block();
+  final done = f.block(1);
+  final heap = entry.add(DataAddress(heapState));
+  final start = entry.add(LoadWord(heap, .word, _start));
+  final end = entry.add(LoadWord(heap, .word, _end));
+  final lines = entry.offset(start, _work - 8);
+  final stop = entry.add(
+    SubI64(lines, entry.shiftedRight(entry.distance(start, end), 6)),
+  );
+  entry.end = Jump(next.edge([lines]));
+
+  final at = next.parameters.single;
+  next.end = Branch(
+    next.add(SignedLessI64(stop, at)),
+    read.edge(),
+    done.edge([end]),
+  );
+  final word = read.add(LoadWord(at, .word));
+  read.end = Branch(word, busy.edge(), free.edge());
+  final inside = busy.offset(word, -_wideMark);
+  final covered = busy.add(
+    UnsignedLessI64(inside, busy.number(_wideMark ~/ 2)),
+  );
+  final passed = busy.add(SelectI64(covered, inside, busy.number(1)));
+  busy.end = Jump(
+    next.edge([busy.add(SubProductI64(at, passed, busy.number(8)))]),
+  );
+
+  // The span begins after the last mark of the word before.
+  final before = free.add(
+    SelectI64(
+      free.distance(at, lines),
+      free.add(LoadWord(at, .word, 8)),
+      free.number(1),
+    ),
+  );
+  final p = free.granule(
+    start,
+    lines,
+    at,
+    free.add(SubI64(free.number(0), free.zerosBelow(before))),
+  );
+  free.end = Jump(more.edge([free.offset(at, -8)]));
+  final to = more.parameters.single;
+  more.end = Branch(
+    more.add(SignedLessI64(stop, to)),
+    test.edge(),
+    suffix.edge(),
+  );
+  final following = test.add(LoadWord(to, .word));
+  test.end = Branch(following, closed.edge(), more.edge([test.offset(to, -8)]));
+  final q = closed.granule(
+    start,
+    lines,
+    to,
+    closed.add(CountZerosI64(following)),
+  );
+  closed.call(_keepSpan, [p, q]);
+  closed.end = Jump(next.edge([to]));
+
+  // The search for narrow spans finds one that is not wide.
+  final narrow = suffix.add(
+    SignedLessI64(suffix.distance(p, end), suffix.number(_wide)),
+  );
+  suffix.end = Jump(done.edge([suffix.add(SelectI64(narrow, end, p))]));
+  final from = done.parameters.single;
+  done.renew(heap, from, end);
+  done.end = Return(done.number(0));
+  return f.finish();
+}
+
+/// Finds room for an object of [n] bytes, or gives zero.
+///
+/// Small objects go into the narrow spans, one after the other as the marks
+/// tell them, and only then into the wide ones, which large objects need. The
+/// search does not touch a span before the object that it finds it for. What
+/// is left of a narrow span stays unused until the next collection.
 final class _Refill() {
   final f = WordBuilder(_reuse);
-  late final WordBlock sweep, save, found;
-  late final ValueId heap, n, start, end;
+  late final ValueId heap, n, start, end, lines, stop;
 
   LirFunction build() {
     final entry = f.block(1);
-    final search = f.block();
-    sweep = f.block();
-    final tail = f.block(), suffix = f.block();
-    save = f.block(3);
-    found = f.block(2);
+    final narrow = f.block(1), wide = f.block();
     n = entry.parameters.single;
     heap = entry.add(DataAddress(heapState));
     start = entry.add(LoadWord(heap, .word, _start));
     end = entry.add(LoadWord(heap, .word, _end));
-    final index = entry.offset(start, _reserve);
+    lines = entry.offset(start, _work - 8);
+    stop = entry.add(
+      SubI64(lines, entry.shiftedRight(entry.distance(start, end), 6)),
+    );
     final cursor = entry.add(LoadWord(heap, .word, _cursor));
     final limit = entry.add(LoadWord(heap, .word, _limit));
-    final unused = entry.distance(cursor, limit);
+    final at = entry.add(LoadWord(heap, .word, _scan));
     entry.end = Branch(
-      entry.add(SignedLessI64(unused, entry.number(_minimum))),
-      search.edge(),
-      tail.edge(),
+      entry.add(SignedLessI64(n, entry.number(_wide))),
+      narrow.edge([at]),
+      wide.edge(),
     );
-    tail.charge(heap, limit, cursor);
-    tail.end = Branch(
-      tail.add(EqualI64(limit, end)),
-      suffix.edge(),
-      save.edge([cursor, limit, tail.number(1)]),
-    );
-    suffix.add(StoreWord(heap, cursor, .word, _scan));
-    suffix.end = Jump(search.edge());
-    _takeSpan(f, search, heap, index, n, sweep.edge(), found);
-
-    _scanRuns();
-    _insert(f, save, heap, index, search, sweep);
-
-    final [lo, hi] = found.parameters;
-    found.grant(heap, found.add(AddI64(lo, n)));
-    found.charge(heap, lo, hi);
-    found.add(StoreWord(heap, hi, .word, _limit));
-    found.end = Return(lo);
+    _narrow(narrow, wide, cursor, limit);
+    _wideSpan(wide, cursor, limit);
     return f.finish();
   }
 
-  void _scanRuns() {
-    final at = sweep.add(LoadWord(heap, .word, _scan));
-    final find = f.block(), miss = f.block(1);
-    sweep.end = Branch(
-      sweep.add(SignedLessI64(at, end)),
+  void _narrow(
+    WordBlock narrow,
+    WordBlock wide,
+    ValueId cursor,
+    ValueId limit,
+  ) {
+    final find = f.block(), skip = f.block(), tight = f.block();
+    final fits = f.block(), other = f.block(), over = f.block();
+    final at = narrow.parameters.single;
+    narrow.end = Branch(
+      narrow.add(SignedLessI64(at, end)),
       find.edge(),
-      miss.edge([end]),
+      over.edge(),
     );
-    final (read, p, q) = _emptyRun(f, find, start, end, at);
-    read.add(StoreWord(heap, q, .word, _scan));
+    over.add(StoreWord(heap, end, .word, _scan));
+    over.end = Jump(wide.edge());
+    final (read, p, q) = _nextRun(find, at, over.edge());
     final size = read.distance(p, q);
-    final short = f.block(), gap = f.block();
     read.end = Branch(
-      read.add(SignedLessI64(size, n)),
-      short.edge(),
-      found.edge([p, q]),
+      read.add(
+        UnsignedLessI64(
+          read.distance(n, size),
+          read.distance(n, read.number(_wide)),
+        ),
+      ),
+      fits.edge(),
+      other.edge(),
     );
-    short.end = Branch(short.add(EqualI64(q, end)), miss.edge([p]), gap.edge());
-    gap.end = Branch(
-      gap.add(SignedLessI64(size, gap.number(_minimum))),
-      sweep.edge(),
-      save.edge([p, q, gap.number(0)]),
+    // Smaller objects can still use what is too short for this one, which any
+    // wide span has room for.
+    other.end = Branch(
+      other.add(SignedLessI64(size, n)),
+      tight.edge(),
+      skip.edge(),
     );
-    miss.add(StoreWord(heap, miss.parameters.single, .word, _cursor));
-    miss.end = Return(miss.number(0));
+    skip.end = Jump(narrow.edge([q]));
+    tight.add(StoreWord(heap, p, .word, _scan));
+    tight.end = Branch(
+      tight.add(LoadWord(heap, .word, _top)),
+      wide.edge(),
+      skip.edge(),
+    );
+    fits.add(StoreWord(heap, q, .word, _scan));
+    fits.charge(heap, limit, cursor);
+    _grantRest(fits, p, q);
+  }
+
+  /// The first span from [at] on in which an object of [n] bytes, or of a line
+  /// if that is less, has room in the marks. Then come its two ends.
+  (WordBlock, ValueId, ValueId) _nextRun(WordBlock b, ValueId at, Edge none) {
+    final word = f.block(2), read = f.block(), hit = f.block();
+    final next = f.block(), wide = f.block(), free = f.block();
+    final more = f.block(1), later = f.block(), done = f.block(1);
+    final index = b.shiftedRight(b.distance(start, at), 3);
+    // Room for eight granules begins where one, two and four shifts together
+    // leave a mark of it. The object can do with fewer.
+    final beyond = b.offset(
+      b.shiftedRight(b.smaller(n, b.number(_line)), 3),
+      -2,
+    );
+    final second = b.smaller(beyond, b.number(2));
+    final third = b.add(SubI64(beyond, second));
+    b.end = Jump(
+      word.edge([
+        b.add(SubProductI64(lines, b.shiftedRight(index, 6), b.number(8))),
+        b.add(ShiftRightByI64(b.number(-1), index, signed: false)),
+      ]),
+    );
+
+    final [ptr, mask] = word.parameters;
+    word.end = Branch(word.add(SignedLessI64(stop, ptr)), read.edge(), none);
+    final marks = read.add(LoadWord(ptr, .word)), all = read.number(-1);
+    var room = read.add(SubI64(all, marks));
+    var following = read.add(SubI64(all, read.add(LoadWord(ptr, .word, -8))));
+    for (final shift in [read.number(1), second, third]) {
+      final carried = read.add(
+        ShiftRightByI64(
+          following,
+          read.distance(shift, read.number(0)),
+          signed: false,
+        ),
+      );
+      final shifted = read.add(ShiftLeftI64(room, shift));
+      room = read.add(AndI64(room, read.add(OrI64(shifted, carried))));
+      following = read.add(
+        AndI64(following, read.add(ShiftLeftI64(following, shift))),
+      );
+    }
+    final starts = read.add(AndI64(room, mask));
+    read.end = Branch(starts, hit.edge(), next.edge());
+    next.end = Jump(word.edge([next.offset(ptr, -8), all]));
+    final inside = hit.offset(marks, -_wideMark);
+    hit.end = Branch(
+      hit.add(UnsignedLessI64(inside, hit.number(_wideMark ~/ 2))),
+      wide.edge(),
+      free.edge(),
+    );
+    wide.end = Jump(
+      word.edge([wide.add(SubProductI64(ptr, inside, wide.number(8))), all]),
+    );
+
+    final first = free.add(CountZerosI64(starts));
+    final p = free.granule(start, lines, ptr, first);
+    final rest = free.add(ShiftLeftI64(marks, first));
+    final last = free.add(AddI64(first, free.add(CountZerosI64(rest))));
+    free.end = Branch(
+      rest,
+      done.edge([free.granule(start, lines, ptr, last)]),
+      more.edge([free.offset(ptr, -8)]),
+    );
+    final to = more.parameters.single;
+    more.end = Branch(
+      more.add(SignedLessI64(stop, to)),
+      later.edge(),
+      done.edge([end]),
+    );
+    final occupied = later.add(LoadWord(to, .word));
+    later.end = Branch(
+      occupied,
+      done.edge([
+        later.granule(start, lines, to, later.add(CountZerosI64(occupied))),
+      ]),
+      more.edge([later.offset(to, -8)]),
+    );
+    return (done, p, done.parameters.single);
+  }
+
+  void _wideSpan(WordBlock wide, ValueId cursor, ValueId limit) {
+    final miss = f.block(), found = f.block(2);
+    final keep = f.block(), replace = f.block();
+    final tail = f.block(), none = f.block();
+    final index = wide.offset(start, _reserve);
+    _takeSpan(f, wide, heap, index, n, miss.edge(), found);
+
+    // Once no narrow span is left, small objects may break up a wide one. The
+    // rest of it goes back otherwise, unless it is narrow. Then the larger of
+    // it and what is left of the grant serves the next small objects.
+    final [lo, hi] = found.parameters;
+    final after = found.add(AddI64(lo, n)), wideSize = found.number(_wide);
+    final rest = found.distance(after, hi);
+    final more = found.add(SignedLessI64(found.distance(cursor, limit), rest));
+    final over = found.add(
+      SignedLessI64(
+        found.number(-1),
+        found.distance(end, found.add(LoadWord(heap, .word, _scan))),
+      ),
+    );
+    final small = found.add(
+      SelectI64(found.add(SignedLessI64(n, wideSize)), over, found.number(0)),
+    );
+    final isNarrow = found.add(SignedLessI64(rest, wideSize));
+    found.end = Branch(
+      found.add(SelectI64(isNarrow, more, small)),
+      replace.edge(),
+      keep.edge(),
+    );
+    keep.charge(heap, lo, after);
+    keep.call(_keepSpan, [after, hi]);
+    keep.end = Return(lo);
+    replace.charge(heap, limit, cursor);
+    _grantRest(replace, lo, hi);
+
+    // Growth extends the grant, so that has to end where the arena does.
+    miss.end = Branch(miss.add(EqualI64(limit, end)), none.edge(), tail.edge());
+    tail.charge(heap, limit, cursor);
+    tail.call(_keepSpan, [cursor, limit]);
+    tail.renew(heap, end, end);
+    tail.end = Jump(none.edge());
+    none.end = Return(none.number(0));
+  }
+
+  /// Puts the object at [lo] and makes the rest up to [hi] the grant.
+  void _grantRest(WordBlock b, ValueId lo, ValueId hi) {
+    b.renew(heap, lo, hi);
+    b.add(StoreWord(heap, b.add(AddI64(lo, n)), .word, _cursor));
+    b.end = Return(lo);
   }
 }
 

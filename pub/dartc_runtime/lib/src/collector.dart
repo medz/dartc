@@ -216,9 +216,7 @@ final class _Collector(
       finish.add(StoreWord(heap, finish.number(0), .word, _top));
       finish.add(StoreWord(heap, finish.number(0), .word, _spent));
       finish.add(StoreWord(heap, start, .word, _scan));
-      // Let the pending allocation choose a run of the required width.
-      finish.add(StoreWord(heap, stop, .word, _cursor));
-      finish.add(StoreWord(heap, stop, .word, _limit));
+      finish.call(_gatherSpans, []);
     } else {
       final cursor = finish.add(CallDirect(_nextHole, [start]));
       if (everyAllocation) {

@@ -49,6 +49,7 @@ void main() {
     ('scan', 'unaligned byte scans', '0\n4\n8\n9\n14\n0\n190\n'),
     ('table', 'visible marks between rows', '0\n8\n55\n449\n3286\n9471\n'),
     ('shapes', 'dispatched objects and aliases', '616686296\n'),
+    ('spans', 'objects of all sizes between older ones', '400\n'),
     ('storage', 'array elements across large allocations', ''),
     ('wide', 'objects wider than a heap line', '4614300\n'),
   ]) {

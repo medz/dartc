@@ -68,6 +68,8 @@ const _added = 168, _collections = 176;
 
 const _heapStateBytes = _collections + 8;
 const _reuse = (library: 'dartc:runtime', name: 'refill');
+const _gatherSpans = (library: 'dartc:runtime', name: 'gatherSpans');
+const _keepSpan = (library: 'dartc:runtime', name: 'keepSpan');
 
 /// The address space the heap may grow into, reserved once, so objects
 /// never move. Occupancy bits run backwards from the work stack.
@@ -83,8 +85,13 @@ const _minimum = 16, _granule = 8;
 // granule. It tells instead for how many words of marks its object goes on.
 const _wideMark = 1 << 62;
 // The gap below the bitmap holds one mask and 64 heads per row.
-const _rows = 26; // Exact words followed by exponents 9 through 33.
+const _rows = 33 - _wideBits + 1; // One for each exponent of a wide size.
 const _indexBytes = _rows * 65 * 8;
+// A span this wide covers a whole word of marks wherever it begins.
+const _wideBits = 10, _wide = 1 << _wideBits;
+// The shortest span that is worth a search. An object in a shorter one than a
+// line of the cache shares it with others anyway.
+const _line = 64;
 const _work = _reserve + _reserve ~/ (8 * _granule) + _chunk;
 const _workEnd = _work + _reserve ~/ _minimum * 8;
 
@@ -188,7 +195,12 @@ final class HeapPlan(
       if (entries.contains(rememberStore)) _remember(),
       if (entries.contains(growStorage)) _growArray(),
       if (entries.contains(releaseStorage)) _releaseArray(features),
-      if (indexed) _Refill().build() else if (!_rootless) _hole(),
+      if (indexed) ...[
+        _Refill().build(),
+        _gather(),
+        _insert(),
+      ] else if (!_rootless)
+        _hole(),
       _frameLookup(instructionBytes, anchor: anchor, features: modules),
       _Collector(pages, anchor, features).build(),
       if (pages.commit case final commit?) _extend(features, commit, pages),
@@ -552,8 +564,7 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
     );
     if (plan.indexed) {
       grown.grant(heap, base);
-      grown.charge(heap, base, rounded);
-      grown.add(StoreWord(heap, rounded, .word, _scan));
+      grown.charge(heap, end, rounded);
       grown.adds(heap, end);
     }
     if (pages.commit != null) grown.call(_extendHeap, [start, end, rounded]);
