@@ -30,7 +30,9 @@ void setUpFixtures() {
 Sources _sourcesAt(String root) => Sources(
   root,
   libraries,
-  packages: File('.dart_tool/package_config.json').absolute.path,
+  packages: Directory.current.uri
+      .resolve('.dart_tool/package_config.json')
+      .toFilePath(),
 );
 
 /// Builds the program at [path] into a temporary directory.
