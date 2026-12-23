@@ -13,6 +13,7 @@ const unwindEntries = 'dartc.unwindEntries';
 const _exitMark = 0x80000000;
 
 typedef _Exit = ({int saved, int distance, int frame});
+typedef _Function = ({int start, _Exit exit, List<int> sites});
 
 /// Finds the frame of each return address in a program with handlers. A call
 /// without a handler has no entry, and functions that leave their frames in
@@ -20,15 +21,16 @@ typedef _Exit = ({int saved, int distance, int frame});
 ///
 /// The text is divided into parts of a power of two of bytes, one for at least
 /// two functions on average. That power and the length of the text come first,
-/// then for each part the offset of the function that its first byte is in.
-/// The functions follow by start, each with the offset of how it leaves, and
-/// the end of the text is the last start. A way to leave has the bytes from
-/// the frame record down to the stack pointer, the registers by bit and the
+/// then for each part the offset of what precedes the function that its first
+/// byte is in. The functions follow, each with the offset of how it leaves and
+/// that of its end in the text. The first is zero where leaving
+/// takes no more than the frame record. Another way to leave has the bytes
+/// from the record down to the stack pointer, the registers by bit and the
 /// bytes from the record down to the first of them. The calls with a handler
 /// follow, each by its return address and with the handler's, up to the next
 /// word with [_exitMark].
 final class UnwindTable(final String anchor) {
-  final _functions = <({int start, _Exit exit, List<int> sites})>[];
+  final _functions = <_Function>[];
 
   bool get isEmpty => _functions.isEmpty;
 
@@ -40,18 +42,37 @@ final class UnwindTable(final String anchor) {
   })
   get output => (anchor: anchor, enter: _enter, handle: _handle);
 
-  void _enter(int start, _Exit exit) {
-    if (_functions.lastOrNull?.exit == exit) return;
-    _functions.add((start: start, exit: exit, sites: []));
-  }
+  void _enter(int start, _Exit exit) =>
+      _functions.add((start: start, exit: exit, sites: []));
 
   /// The function entered last has the call of [site].
   void _handle(({int returned, int handler}) site) =>
       _functions.last.sites.addAll([site.returned, site.handler]);
 
+  /// The functions with what a throw needs of their exits, those next to each
+  /// other as one if that is the same.
+  List<_Function> _merged() {
+    final merged = <_Function>[];
+    for (final (:start, :exit, :sites) in _functions) {
+      final needed = (
+        saved: exit.saved,
+        distance: exit.saved == 0 ? 0 : exit.distance,
+        // Only a handler asks where its stack ends.
+        frame: sites.isEmpty ? 0 : exit.frame,
+      );
+      if (merged.lastOrNull case final last? when last.exit == needed) {
+        last.sites.addAll(sites);
+      } else {
+        merged.add((start: start, exit: needed, sites: sites));
+      }
+    }
+    return merged;
+  }
+
   /// The text of [length] bytes defines [symbols].
   Uint8List finish(Map<String, int> symbols, int length) {
-    final end = length - symbols[anchor]!, count = _functions.length;
+    final functions = _merged(), count = functions.length;
+    final end = length - symbols[anchor]!;
     var shift = 0;
     while (2 * (end - 1 >> shift) >= count) {
       shift++;
@@ -60,28 +81,30 @@ final class UnwindTable(final String anchor) {
     final words = [shift, end];
     for (var at = 0; words.length < first;) {
       final start = words.length - 2 << shift;
-      while (at + 1 < count && _functions[at + 1].start <= start) {
+      while (at + 1 < count && functions[at + 1].start <= start) {
         at++;
       }
-      words.add(4 * (first + 2 * at));
+      words.add(4 * (first + 2 * at - 2));
     }
     final exits = <int>[], shared = <_Exit, int>{};
     int leave(_Exit exit, List<int> sites) {
-      final at = 4 * (first + 2 * count + 1 + exits.length);
+      final at = 4 * (first + 2 * count + exits.length);
       final (:saved, :distance, :frame) = exit;
       exits.addAll([_exitMark | frame, saved, distance, ...sites]);
       return at;
     }
 
-    for (final (:start, :exit, :sites) in _functions) {
+    for (final (i, (start: _, :exit, :sites)) in functions.indexed) {
       words.addAll([
-        start,
-        sites.isEmpty
+        exit.saved == 0 && sites.isEmpty
+            ? 0
+            : sites.isEmpty
             ? shared.putIfAbsent(exit, () => leave(exit, sites))
             : leave(exit, sites),
+        i + 1 < count ? functions[i + 1].start : end,
       ]);
     }
-    return Uint32List.fromList([...words, end, ...exits, _exitMark]).buffer
+    return Uint32List.fromList([...words, ...exits, _exitMark]).buffer
         .asUint8List();
   }
 }
@@ -103,7 +126,7 @@ LirFunction handlerSearch(
 }) {
   final f = WordBuilder(findHandler), entry = f.block(3);
   final walk = f.block(1), leave = f.block();
-  final search = f.block(1), above = f.block(), next = f.block();
+  final search = f.block(1), above = f.block();
   final restore = f.block(2), caught = f.block();
   final [object, bank, record] = entry.parameters;
   entry.write(entry.add(DataAddress(caughtObject)), 0, object);
@@ -126,18 +149,19 @@ LirFunction handlerSearch(
       _imageOf(f, walk, address, own, reports ? lost : null, features);
   final frame = walk.read(at, 0);
   final (known, entered) = _functionOf(f, inside, pc, starts, shift, table);
-  final offset = known.add(LoadWord(entered, .word32, 4));
-  final exit = known.add(AddI64(table, offset));
-  known.end = Jump(search.edge([exit]));
+  final offset = known.add(LoadWord(entered, .word32));
+  final described = f.block();
+  known.end = Branch(offset, described.edge(), walk.edge([frame]));
+  final exit = described.add(AddI64(table, offset));
+  described.end = Jump(search.edge([exit]));
   // The sites begin after the three words of the exit.
-  final [site] = search.parameters;
-  final returned = search.add(LoadWord(site, .word32, 12));
+  final site = search.offset(search.parameters.single, 8);
+  final returned = search.add(LoadWord(site, .word32, 4));
   search.end = Branch(
     search.add(UnsignedLessI64(returned, pc)),
-    next.edge(),
+    search.edge([site]),
     above.edge(),
   );
-  next.end = Jump(search.edge([next.offset(site, 8)]));
   above.end = Branch(
     above.add(EqualI64(returned, pc)),
     caught.edge(),
@@ -157,7 +181,7 @@ LirFunction handlerSearch(
   final below = caught.add(AndI64(marked, caught.number(_exitMark - 1)));
   caught.write(bank, 8 * registers.words, frame);
   caught.write(bank, 8 * registers.words + 8, caught.add(SubI64(frame, below)));
-  final handler = caught.add(LoadWord(site, .word32, 16));
+  final handler = caught.add(LoadWord(site, .word32, 8));
   caught.end = Return(caught.add(AddI64(text, handler)));
   return f.finish();
 }
@@ -226,18 +250,17 @@ _UnwindImage _unwindImage(WordBlock b, ValueId table, ValueId text) => (
   ValueId shift,
   ValueId table,
 ) {
-  final owner = f.block(1), later = f.block(), known = f.block();
+  final search = f.block(1), known = f.block();
   final part = from.add(ShiftRightByI64(pc, shift, signed: false));
-  final start = from.add(LoadWord(from.advance(starts, part, 4), .word32));
-  from.end = Jump(owner.edge([from.add(AddI64(table, start))]));
-  final own = owner.parameters.single;
-  final after = owner.add(LoadWord(own, .word32, 8));
-  owner.end = Branch(
-    owner.add(UnsignedLessI64(pc, after)),
+  final before = from.add(LoadWord(from.advance(starts, part, 4), .word32));
+  from.end = Jump(search.edge([from.add(AddI64(table, before))]));
+  final own = search.offset(search.parameters.single, 8);
+  final end = search.add(LoadWord(own, .word32, 4));
+  search.end = Branch(
+    search.add(UnsignedLessI64(pc, end)),
     known.edge(),
-    later.edge(),
+    search.edge([own]),
   );
-  later.end = Jump(owner.edge([later.offset(own, 8)]));
   return (known, own);
 }
 
