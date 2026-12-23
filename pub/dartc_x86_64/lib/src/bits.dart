@@ -33,13 +33,16 @@ extension on _Emitter {
       }
       return;
     }
-    final r = _read(right, _tmp);
-    if (d == r) {
-      a.imul(d, _read(left, _other), narrow: narrow);
-    } else {
-      _into(d, left);
-      a.imul(d, r, narrow: narrow);
+    if (alloc.locations[right] == Location.inRegister(d)) {
+      (left, right) = (right, left);
     }
+    if (_slotOf(right) case final at?) {
+      _into(d, left);
+      return a.multiplyAt(d, at);
+    }
+    final r = _read(right, d == _other ? _tmp : _other);
+    _into(d, left);
+    a.imul(d, r, narrow: narrow);
   }
 
   // Keep a shared base for repeated accesses on the hot path. A single
@@ -79,8 +82,7 @@ extension on _Emitter {
   X64Condition _condition(ValueId id) {
     if (alloc.comparisons[id] case final op?) return _compare(op);
     if (_zero != (id, a.offset)) {
-      final r = _read(id, _tmp);
-      a.test(r, r, narrow: _narrow.contains(id));
+      _compareTo(id, 0, narrow: _narrow.contains(id));
     }
     return .notEqual;
   }
@@ -242,8 +244,8 @@ extension on _Emitter {
     if (_immediate(left) != null && _immediate(right) == null) {
       (left, right) = (right, left);
     }
-    final base = _read(left, _tmp);
     if (_immediate(right) case final n?) {
+      final base = _read(left, _tmp);
       if (d == base && (n == 1 || n == -1)) {
         a._reg(0xff, n > 0 ? 0 : 1, d, wide: !narrow);
         return true;
@@ -251,11 +253,17 @@ extension on _Emitter {
       a.lea(d, Memory(base, offset: n), narrow: narrow);
       return false;
     }
-    final index = _read(right, _other);
-    if (base == d || index == d) {
-      a.binary(.add, d, base == d ? index : base, narrow: narrow);
+    final own = Location.inRegister(d);
+    if (alloc.locations[right] == own ||
+        alloc.locations[left] != own && _slotOf(left) != null) {
+      (left, right) = (right, left);
+    }
+    if (alloc.locations[left] == own || _slotOf(right) != null) {
+      _into(d, left);
+      _apply(.add, d, right, narrow: narrow);
       return true;
     }
+    final base = _read(left, _tmp), index = _read(right, _other);
     a.lea(d, Memory(base, index: index), narrow: narrow);
     return false;
   }
@@ -282,7 +290,7 @@ extension on _Emitter {
           ? _tmp
           : d;
       _into(result, left);
-      a.binary(.sub, result, _read(right, _other));
+      _apply(.sub, result, right);
       _copy(d, result);
     }
     return true;
@@ -534,8 +542,8 @@ extension on _Emitter {
       if (op == null || !occupies(op.left) && !occupies(op.right)) {
         a._reg(0x31, d, d, wide: false);
         final test = _condition(condition);
-        final other = _read(alternative, _other);
-        a.moveIf(clear ? test.inverse : test, d, other, narrow: narrow);
+        final holds = clear ? test.inverse : test;
+        _moveIf(holds, d, alternative, narrow: narrow);
         return;
       }
     }
@@ -550,10 +558,10 @@ extension on _Emitter {
     bool narrow = false,
   }) {
     if (alloc.locations[ifTrue] == Location.inRegister(d)) {
-      a.moveIf(holds.inverse, d, _read(ifFalse, _other), narrow: narrow);
+      _moveIf(holds.inverse, d, ifFalse, narrow: narrow);
     } else {
       _into(d, ifFalse);
-      a.moveIf(holds, d, _read(ifTrue, _other), narrow: narrow);
+      _moveIf(holds, d, ifTrue, narrow: narrow);
     }
   }
 

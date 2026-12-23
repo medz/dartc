@@ -64,10 +64,10 @@ extension on _Emitter {
         }
       }
     } else if (alloc.locations[right] == Location.inRegister(d)) {
-      a.binary(kind, d, _read(left, _other), narrow: narrow);
+      _apply(kind, d, left, narrow: narrow);
     } else {
       _into(d, left);
-      a.binary(kind, d, _read(right, _other), narrow: narrow);
+      _apply(kind, d, right, narrow: narrow);
     }
     return true;
   }

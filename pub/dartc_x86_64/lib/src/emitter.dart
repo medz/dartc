@@ -498,38 +498,6 @@ final class _Emitter(
     return op.orEqual ? .aboveOrEqual : .above;
   }
 
-  X64Condition _compareWords(CompareI64 op) {
-    final l = op.left, r = op.right;
-    // An immediate is compared as the right operand, in reversed order.
-    if (_immediate(l) != null && _immediate(r) == null) {
-      return switch (_compareWords(switch (op) {
-        EqualI64() => EqualI64(r, l),
-        SignedLessI64() => SignedLessI64(r, l),
-        UnsignedLessI64() => UnsignedLessI64(r, l),
-      })) {
-        .less => .greater,
-        .below => .above,
-        final equal => equal,
-      };
-    }
-    final flagged = op is EqualI64 && _zero == (l, a.offset);
-    final n = _read(l, _tmp), bits = _immediate(r);
-    final narrow = _isNarrow(l) && _isNarrow(r);
-    if (bits == null) {
-      a.binary(.cmp, n, _read(r, _other), narrow: narrow);
-    } else if (bits != 0) {
-      a.binaryImmediate(.cmp, n, bits, narrow: narrow);
-    } else if (!flagged) {
-      a.test(n, n, narrow: narrow);
-    }
-    return switch (op) {
-      EqualI64() => .equal,
-      // Neither is negative as a whole word.
-      SignedLessI64() => narrow ? .below : .less,
-      UnsignedLessI64() => .below,
-    };
-  }
-
   CodeLabel? _epilogue;
 
   /// The value whose zero test ZF holds. A store after it keeps the flags.

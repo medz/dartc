@@ -19,6 +19,7 @@ part 'src/lanes.dart';
 part 'src/opcodes.dart';
 part 'src/products.dart';
 part 'src/registers.dart';
+part 'src/slots.dart';
 part 'src/vectors.dart';
 part 'src/widths.dart';
 
@@ -244,7 +245,8 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     _keepLiteral(before, d);
   }
 
-  void binaryAt(Alu op, Memory at, int m) => _memory(op.bits << 3 | 1, m, at);
+  void binaryAt(Alu op, Memory at, int m, {bool narrow = false}) =>
+      _memory(op.bits << 3 | 1, m, at, wide: !narrow);
   void binaryImmediate(Alu op, int d, int value, {bool narrow = false}) {
     if (!isImmediate(value)) throw RangeError.value(value);
     final at = offset;
@@ -328,9 +330,9 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     _byte(0);
   }
 
-  void _compareToWord(Memory at, int value) {
-    final short = value < 0x80;
-    _memory(short ? 0x83 : 0x81, 7, at, wide: false, trailing: short ? 1 : 4);
+  void _compareToWord(Memory at, int value, {bool narrow = true}) {
+    final short = value.bitLength < 8;
+    _memory(short ? 0x83 : 0x81, 7, at, wide: !narrow, trailing: short ? 1 : 4);
     short ? _byte(value) : _int32(value);
   }
 
