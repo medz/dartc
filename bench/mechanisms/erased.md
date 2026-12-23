@@ -14,7 +14,7 @@ numbers reads for each element.
 
 ## Native measurements
 
-At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+At [0480b9b5e](https://github.com/medz/dartc/commit/0480b9b5e) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -22,8 +22,8 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `test 20000000` | 282 M | 219 M | 1.29 | 75.8 ms | 100 ms | 0.75 |
-| `cast 20000000` | 9188 M | 1736 M | 5.29 | 2494 ms | 322 ms | 7.74 |
+| `test 20000000` | 288 M | 221 M | 1.30 | 94.6 ms | 147 ms | 0.64 |
+| `cast 20000000` | 8152 M | 1738 M | 4.69 | 2445 ms | 329 ms | 7.43 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -31,12 +31,13 @@ useful times, so none are here. The peak of memory on macOS is 1.6 / 1.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 21,440 / 1,460 | 22,768 / 1,260 | 24,352 / 1,160 |
-| File | 66,057 / 33,984 | 36,752 / 70,904 | 37,768 / 16,288 |
+| Code | 20,876 / 1,460 | 22,224 / 1,260 | 23,888 / 1,160 |
+| File | 66,057 / 33,984 | 35,984 / 70,904 | 37,112 / 16,288 |
 
 The loop of `test` adds eight numbers at a time in the C, as assembly would. The
 list of `cast` can hold integers or doubles, and dartc asks for each element.
-The C asks once before the loop.
+The C asks once before the loop. A `num` is one word that a general register
+holds, so each sum of doubles also waits for two moves between the registers.
 
 ### Assembly
 

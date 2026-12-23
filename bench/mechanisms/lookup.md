@@ -16,7 +16,7 @@ stays the same between two rounds, or it would add up the values once.
 
 ## Native measurements
 
-At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+At [0480b9b5e](https://github.com/medz/dartc/commit/0480b9b5e) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -24,10 +24,10 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `miss 100000000` | 620 M | 255 M | 2.43 | 167 ms | 100 ms | 1.66 |
-| `collide 20000000` | 421 M | 213 M | 1.98 | 116 ms | 55.5 ms | 2.09 |
-| `grow 20000` | 377 M | 133 M | 2.84 | 106 ms | 37.4 ms | 2.84 |
-| `iterate 200000` | 1424 M | 136 M | 10.45 | 402 ms | 50.6 ms | 7.95 |
+| `miss 100000000` | 726 M | 257 M | 2.82 | 206 ms | 101 ms | 2.04 |
+| `collide 20000000` | 443 M | 211 M | 2.10 | 121 ms | 55.0 ms | 2.20 |
+| `grow 20000` | 303 M | 153 M | 1.98 | 83.0 ms | 37.6 ms | 2.21 |
+| `iterate 200000` | 261 M | 136 M | 1.92 | 71.2 ms | 55.6 ms | 1.28 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -35,12 +35,13 @@ useful times, so none are here. The peak of memory on macOS is 2.4 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 22,272 / 4,016 | 23,600 / 4,020 | 24,960 / 3,893 |
-| File | 66,057 / 34,248 | 36,752 / 71,296 | 37,656 / 16,560 |
+| Code | 22,220 / 4,016 | 23,568 / 4,020 | 25,168 / 3,893 |
+| File | 66,057 / 34,248 | 36,752 / 71,296 | 37,688 / 16,560 |
 
 Both compilers of C add up `iterate` with vectors, as its array has no gaps. The
-map of dartc asks at each step whether an entry was removed or the map changed,
-through a cursor that stays a call so that programs do not grow.
+map of dartc asks at each step whether the map changed. `miss` calls a search
+that all lookups share, which reads the fields of the map each time. Where the
+code of that search lies in the file alone moves the time by a sixth.
 
 ### Assembly
 
