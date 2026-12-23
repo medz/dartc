@@ -74,11 +74,14 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
       if (found.add(id)) pending.add(id);
     }
 
+    // The tables have far more names than there are chains of calls through
+    // them, so each waits until the direct calls are followed.
     while (pending.isNotEmpty) {
-      final id = pending.removeLast();
-      callers[id]?.forEach(leaves);
+      while (pending.isNotEmpty) {
+        callers[pending.removeLast()]?.forEach(leaves);
+      }
       invokers.removeWhere((table, callers) {
-        if (!_named[table]!.contains(id)) return false;
+        if (!_named[table]!.any(found.contains)) return false;
         callers.forEach(leaves);
         return true;
       });
