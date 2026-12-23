@@ -215,6 +215,28 @@ void _tags() {
   }
 }
 
+void _groups() {
+  final f = MirFunction(_name, [
+    BasicBlock(
+      b(0),
+      [v(0), v(1), v(2)],
+      [],
+      Branch(v(0), Edge(b(1)), Edge(b(2), [v(0)])),
+    ),
+    BasicBlock(b(1), [], [], Jump(Edge(b(2), [v(1)]))),
+    BasicBlock(b(2), [v(3)], [], Jump(Edge(b(3), [v(2), v(3)]))),
+    BasicBlock(
+      b(3),
+      [v(4), v(5)],
+      [(v(6), IntSubtract(v(4), v(5)))],
+      Return(v(6)),
+    ),
+  ]).optimize();
+  final sum = f.blocks.expand((b) => b.definitions).single.$2 as IntSubtract;
+  expect(sum.left, v(2));
+  expect(sum.right, isNot(v(2)));
+}
+
 void _doubles() {
   int? result(FloatArithmetic operation, int left, int right) {
     final f = MirFunction(_name, [
@@ -239,6 +261,10 @@ void _facts() {
   test('doubles are computed, except a NaN', _doubles);
   test('a literal is not null, and a branch to one place is a jump', _null);
   test('a literal that every way into a join makes is known there', _joined);
+  test(
+    'a parameter is not the value that has the number of its group',
+    _groups,
+  );
   test('the class of a value is read once and decides later tests', _tags);
   test('the class of a new object decides a range of tags', _made);
   test('the distance of two words from a third is known', _distance);

@@ -74,7 +74,7 @@ final class _Numbers(final MirFunction _body) {
         groups[v] ??
         switch (_graph.ops[v]) {
           IntLiteral(:final form) || NullLiteral(:final form) => form,
-          _ => v,
+          _ => (v,),
         };
     Object given(ValueId v) => switch (_graph.ops[v]) {
       BinaryWord(:final form, :final left, :final right) => (
