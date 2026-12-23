@@ -16,7 +16,7 @@ package and its `lib/`. The names in the configuration need no escapes.
 
 ## Native measurements
 
-At [4bef3b88c](https://github.com/medz/dartc/commit/4bef3b88c) on an Apple M3 Max,
+At [8ad2d23e7](https://github.com/medz/dartc/commit/8ad2d23e7) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -24,9 +24,9 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `found 1000000` | 10.4 M | 9.18 M | 1.14 | 623 ms | 80.9 ms | 7.70 |
-| `absent 3000000` | 10.7 M | 9.37 M | 1.14 | 132 ms | 15.4 ms | 8.54 |
-| `none 5000000` | 857 M | 71.1 M | 12.05 | 217 ms | 18.7 ms | 11.60 |
+| `found 1000000` | 567 M | 314 M | 1.81 | 112 ms | 83 ms | 1.35 |
+| `absent 3000000` | 340 M | 84.1 M | 4.04 | 86 ms | 17 ms | 5.06 |
+| `none 5000000` | 242 M | 76.8 M | 3.15 | 61 ms | 20 ms | 3.05 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -34,20 +34,23 @@ useful times, so none are here. The peak of memory on macOS is 2.4 / 1.5 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 146,152 / 3,716 | 142,480 / 9,004 | 147,152 / 9,053 |
-| File | 263,113 / 35,256 | 263,328 / 72,608 | 263,104 / 26,008 |
+| Code | 141,908 / 3,716 | 139,344 / 9,004 | 143,584 / 9,053 |
+| File | 246,697 / 35,256 | 260,512 / 72,608 | 259,728 / 26,008 |
 
-`found` and `absent` run in a child, so their cycles on macOS leave it out. The
-processor time has it, 7.7 and 8.5 times that of the C. dartc
-resolves each URI by the general rules, and the C joins four known parts. In
-`none` the C only finds an empty table, and dartc makes the text of null.
+For the cycles of `found` and `absent` the configuration is already in the
+environment, since those of a child are not counted. dartc puts the rest of the
+path after the text of the library and checks that this is a URI, one character
+after the other. The C joins four known parts without a check. In `absent` the C
+only compares lengths, and dartc takes the name out of the URI, hashes it and
+makes the text of null. In `none` both find an empty table, so that text, its
+comparison and that of the scheme are the 48 cycles of dartc.
 
 ### Assembly
 
 | Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `found 1000000` | | | | 81.9 ms | 38.6 ms | 0.47 |
-| `absent 3000000` | | | | 16.1 ms | 18.1 ms | 1.12 |
+| `found 1000000` | 319 M | 203 M | 0.64 | 81.9 ms | 38.6 ms | 0.47 |
+| `absent 3000000` | 85.7 M | 67.0 M | 0.78 | 16.1 ms | 18.1 ms | 1.12 |
 | `none 5000000` | 76.4 M | 71.4 M | 0.94 | 20.2 ms | 18.7 ms | 0.93 |
 
 | C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
@@ -57,10 +60,7 @@ resolves each URI by the general rules, and the C joins four known parts. In
 
 The assembly replaces the search for the package and the joining of its URI. It
 compares names and copies segments without calls. `absent` only compares the
-lengths of ten names, for which GCC has a copy of the test for each. The cycles
-of `found` and `absent` on macOS leave out the child. With a configuration in
-the environment they need none, and the C and the assembly take 319 M and 203 M
-for `found`, and 85.7 M and 67.0 M for `absent`.
+lengths of ten names, for which GCC has a copy of the test for each.
 
 The C of both tables was measured again when the assembly was written.
 
