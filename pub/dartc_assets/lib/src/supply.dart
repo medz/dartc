@@ -7,7 +7,7 @@ sealed class const CodeSupply() {
 /// A dynamic library file, placed in `lib/` beside the executable.
 final class LibraryFile._(final String path, final String name)
     extends CodeSupply {
-  new(String path) : this._(path, path.substring(path.lastIndexOf('/') + 1));
+  new(String path) : this._(path, Uri.file(path).pathSegments.last);
 
   /// ELF loaders expand tokens in dlopen's entire argument, including
   /// the basename. Only replace the dollar signs they would interpret.
