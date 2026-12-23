@@ -5,7 +5,7 @@
 - `--target macos-x64` and `Target.macosX64` build executables, objects, static and shared libraries for Intel Macs. ([#220](https://github.com/medz/dartc/issues/220))
 - `--target ios-arm64` and `ios-simulator-arm64` build objects and static libraries for an app to link. ([#403](https://github.com/medz/dartc/issues/403))
 - `--target android-arm64` and `android-x64` build shared libraries for an app to load through JNI, and objects and static libraries for the NDK to link. ([#403](https://github.com/medz/dartc/issues/403))
-- `--split` writes the libraries that a program imports deferred to files that it loads when they are needed, for executables for macOS and Linux. ([#288](https://github.com/medz/dartc/issues/288))
+- `--split` writes the libraries that a program imports deferred to files that it loads when they are needed, for executables. ([#288](https://github.com/medz/dartc/issues/288))
 - **Breaking change.** One compiler builds every executable, object, static library and shared library on every target. What it does not support is refused with its position. Remove `--only-ssa`, `--require-ssa`, `--report-backend`, `--no-ssa` and `--experimental-ssa`, and the `ssa` argument to `CompileOptions`. ([#274](https://github.com/medz/dartc/issues/274))
 - **Breaking change.** `package:dartc_compiler` is gone. Embed the compiler through `package:dartc`. ([#274](https://github.com/medz/dartc/issues/274))
 - Releases and `package:dartc` hold dartc itself for Intel Macs and for Windows on ARM64 and x64 too. ([#275](https://github.com/medz/dartc/issues/275))

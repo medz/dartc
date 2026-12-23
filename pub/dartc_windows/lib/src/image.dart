@@ -42,7 +42,13 @@ final class _PeImage(
 
   late final _imports = _Imports(code.externals);
   late final _exports = _Exports(library, code.exports.keys);
-  late final _unwinding = CoffUnwinding(code.text.frames, machine);
+
+  // The system looks for a function of the image in this table alone, so the
+  // functions of overlays are there before their code is.
+  late final _unwinding = CoffUnwinding([
+    ...code.text.frames,
+    for (final overlay in code.overlays) ...overlay.code.text.frames,
+  ], machine);
   late final _backedBytes = code.initializedBytes(inPlace: true);
   int get _base => library == null ? _programBase : _libraryBase;
 
@@ -223,9 +229,14 @@ final class _PeImage(
     );
     yield part('entries', _unwinding.entries);
     final functions = ByteWriter(.little);
-    for (final (:start, :end, :entry) in _unwinding.functions) {
-      functions.u32(_text['text'] + start);
-      if (end != null) functions.u32(_text['text'] + end);
+    final bases = [
+      for (final _ in code.text.frames) _text['text'],
+      for (final Overlay(:space, :at, :code) in code.overlays)
+        for (final _ in code.text.frames) _addresses[space]! + at,
+    ];
+    for (final (i, (:start, :end, :entry)) in _unwinding.functions.indexed) {
+      functions.u32(bases[i] + start);
+      if (end != null) functions.u32(bases[i] + end);
       functions.u32(_constants['entries'] + entry);
     }
     yield part('functions', functions.finish());

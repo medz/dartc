@@ -55,7 +55,9 @@ jobs:
           sdk: '3.14.0'
       - run: dart pub get
       - run: dart run patchwork apply
-      - run: dart test pub/dartc_windows
+      - run: >-
+          dart test --timeout 4x pub/dartc_windows
+          pub/dartc_command/test/split_test.dart
       # The suites that need only what this host has.
       - if: ${{ !cancelled() }}
         run: >-

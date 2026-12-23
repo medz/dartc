@@ -26,12 +26,18 @@ ByteImage linkPe(
   CoffMachine machine, {
   required String entry,
   bool namesFunctions = false,
-}) => _PeImage(
-  code.forEntry(entry),
-  machine,
-  entry: entry,
-  namesFunctions: namesFunctions,
-).build();
+  OverlayOutput? overlays,
+}) {
+  final image = _PeImage(
+    code.forEntry(entry),
+    machine,
+    entry: entry,
+    namesFunctions: namesFunctions,
+  );
+  final file = image.build();
+  overlays?.call(image.code, image.code.linkedOverlays(image._addresses));
+  return file;
+}
 
 /// Builds a DLL that programs load as [name].
 Uint8List linkPeLibrary(

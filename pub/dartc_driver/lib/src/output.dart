@@ -245,6 +245,7 @@ CommandImage linkNativeExecutable(
       _coffMachineFor(target),
       entry: entry,
       namesFunctions: namesFunctions,
+      overlays: output,
     ),
   };
   return ._(image, files);

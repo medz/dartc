@@ -24,8 +24,7 @@ Usage: dartc <source.dart> -o <output> [options]
   --parallel=N,none    use up to N workers without dynamic expansion
   --parallel=N,M       keep N workers on demand and expand up to M
   --split              write what the program imports deferred to files in
-                       <output>.features, which it loads when they are needed;
-                       for macOS and Linux
+                       <output>.features, which it loads when they are needed
   --asset <id>=<supply>
                        supply a code asset: a library file, which is placed
                        in lib/ beside the executable, system:<name> or process
@@ -102,9 +101,8 @@ final class CommandOptions._({
       );
     }
     final splits = given.has('--split');
-    if (splits &&
-        (kind != null || target.system != .macos && target.system != .linux)) {
-      throw UsageError('--split is for executables for macOS and Linux.');
+    if (splits && kind != null) {
+      throw UsageError('--split is for executables.');
     }
     if (installName != null && (kind != .shared || target.system != .macos)) {
       throw UsageError('Only macOS shared libraries have an install name.');

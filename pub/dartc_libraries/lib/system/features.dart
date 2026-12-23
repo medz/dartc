@@ -89,6 +89,7 @@ bool _readAll(int file, Bytes bytes) {
 
 /// Maps the code. macOS runs only what it knows the signature of.
 bool _enter(int file, Bytes header, int place) {
+  if (isWindows) return _enterWindows(file, header, place);
   if (isDarwin) {
     const addSignatures = 61;
     final start = header.getInt32(_signature);
@@ -106,4 +107,16 @@ bool _enter(int file, Bytes header, int place) {
         file,
       ) ==
       place;
+}
+
+/// Reads the code to its place, which is part of the image of the program.
+/// Windows maps no file over that.
+bool _enterWindows(int file, Bytes header, int place) {
+  final length = header.getInt32(_codeBytes);
+  seekFile(file, 0, .start);
+  if (_readAll(file, Bytes.at(place, length)) && _makeCode(place, length)) {
+    return true;
+  }
+  store32(place + _codeBytes, 0);
+  return false;
 }

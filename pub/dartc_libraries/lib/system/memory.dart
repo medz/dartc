@@ -74,6 +74,15 @@ int _tryMap(int address, int bytes, int protection, int flags, int file) =>
     ? _mmap(address, bytes, protection, flags, file, 0)
     : systemCall(_Call.map, address, bytes, protection, flags, file, 0);
 
+/// Lets Windows run what the pages at [address] hold, which then stays.
+bool _makeCode(int address, int bytes) {
+  const executeRead = 0x20;
+  final before = addressOf(Bytes(4));
+  if (_protectPages(address, bytes, executeRead, before) == 0) return false;
+  _flushCode(_thisProcess, address, bytes);
+  return true;
+}
+
 /// What one thread waits for at the first descriptor, until another calls
 /// [wake] with the second.
 (int, int) openWait() => isWindows ? _openWindowsWait() : makePipe();
@@ -160,13 +169,9 @@ final class Trampoline._(final int code, final int _data) {
 
   /// Fills the pages at [target], which nothing can change afterwards.
   static int _writeCode(int target) {
-    const own = -1;
     const bytes = _count * _codeBytes;
-    const executeRead = 0x20;
     Bytes.at(target, bytes).copy(0, Bytes.at(trampolines(), bytes), 0, bytes);
-    final before = addressOf(Bytes(4));
-    if (_protectPages(target, bytes, executeRead, before) == 0) _abort();
-    _flushCode(own, target, bytes);
+    if (!_makeCode(target, bytes)) _abort();
     return target;
   }
 

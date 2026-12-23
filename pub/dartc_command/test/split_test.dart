@@ -17,10 +17,13 @@ final _source = _checkout
     .toFilePath();
 late Directory _work;
 
+String _program(String name) =>
+    '${_work.path}/$name${Platform.isWindows ? '.exe' : ''}';
+
 Future<void> _build(String name, List<String> options) async {
   final output = StringBuffer(), errors = StringBuffer();
   final code = await runCommand(
-    [_source, '-o', '${_work.path}/$name', '--split', ...options],
+    [_source, '-o', _program(name), '--split', ...options],
     _libraries,
     output: output,
     errors: errors,
@@ -30,13 +33,13 @@ Future<void> _build(String name, List<String> options) async {
 
 /// What the program called [name] prints for these [steps].
 Future<List<String>> _run(String name, String steps) async {
-  final run = await Process.run('${_work.path}/$name', steps.split(' '));
+  final run = await Process.run(_program(name), steps.split(' '));
   expect((run.exitCode, run.stderr), (0, ''));
   return const LineSplitter().convert(run.stdout as String);
 }
 
 File _module(String name, [String program = 'serial']) =>
-    File('${_work.path}/$program.features/$name');
+    File('${_program(program)}.features/$name');
 
 void main() {
   setUpAll(() async {

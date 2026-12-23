@@ -136,7 +136,7 @@ final class _Split(
   /// The largest page that a processor of the target can have.
   int get _pageBytes => _target.kernel == .darwin
       ? dataPageBytes(_target)
-      : _target.architecture == .arm64
+      : _target.kernel == .linux && _target.architecture == .arm64
       ? 1 << 16
       : 1 << 12;
 

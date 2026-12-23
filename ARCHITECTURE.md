@@ -929,8 +929,8 @@ passes the initial arguments and the loader's finalizer to
 ### Features loaded while a program runs
 
 What a program imports deferred is part of its one file. With `--split`, an
-executable for macOS or Linux gets a directory `<output>.features` beside it.
-Each deferred import names a feature. Its libraries are those that its import reaches and the start
+executable gets a directory `<output>.features` beside it. Each deferred import
+names a feature. Its libraries are those that its import reaches and the start
 of the program does not.
 
 After optimization, the [driver](pub/dartc_driver/lib/src/features.dart)
@@ -955,7 +955,10 @@ identity of the build that made it. One that is absent, incomplete or from
 another build completes the future with a `DeferredLoadException`, and the
 program goes on. A later call looks again, so the host decides when files
 arrive. Isolates share a module, and one of them loads at a time. macOS maps
-only signed code, so a module for it ends with an ad-hoc signature.
+only signed code, so a module for it ends with an ad-hoc signature. Windows
+maps no file over a part of an image, so the loader reads the code there and
+makes it executable. The table of the executable, in which Windows finds
+callers, has the functions of all modules from the start.
 `manifest.json` tells which modules each feature needs, with their sizes and
 digests. [Loader](pub/dartc_libraries/lib/system/features.dart) ·
 [Tests](pub/dartc_command/test/split_test.dart) ·
