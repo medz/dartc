@@ -281,7 +281,7 @@ final class _Builder(
             cold: block.cold,
           ),
       ]),
-      signature: .lanes(lanes, results ?? _result.lanes),
+      signature: sources._signatureOf(lanes, results ?? _result.lanes),
     );
   }
 

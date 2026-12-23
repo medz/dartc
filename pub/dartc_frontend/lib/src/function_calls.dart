@@ -438,9 +438,11 @@ extension on _Builder {
   }
 
   _Typed _calling(Declaration id, List<_Typed> args, _Kind result) => _resultOf(
-    StaticCall(id, [
-      for (final a in args) ...a.lanes,
-    ], signature: _callSignature([for (final a in args) a.kind], result)),
+    StaticCall(
+      id,
+      [for (final a in args) ...a.lanes],
+      signature: sources._callSignature([for (final a in args) a.kind], result),
+    ),
     result,
   );
 

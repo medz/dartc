@@ -271,8 +271,18 @@ bool _commandSignature(TopLevelFunctionElement element) {
   };
 }
 
-/// The lanes that hold objects follow from the kinds a body was specialized
-/// for. A function value counts even where its context is a frame address,
-/// which the collector passes over.
-CallSignature _callSignature(List<_Kind> parameters, _Kind result) =>
-    .lanes([for (final kind in parameters) ...kind.lanes], result.lanes);
+/// The signatures of the functions of the program. Those that agree share one.
+extension on LibraryMir {
+  /// The lanes that hold objects follow from the kinds a body was specialized
+  /// for. A function value counts even where its context is a frame address,
+  /// which the collector passes over.
+  CallSignature _callSignature(List<_Kind> parameters, _Kind result) =>
+      _signatureOf([
+        for (final kind in parameters) ...kind.lanes,
+      ], result.lanes);
+
+  CallSignature _signatureOf(List<Lane> parameters, List<Lane> results) {
+    final signature = CallSignature.lanes(parameters, results);
+    return _signatures[signature] ??= signature;
+  }
+}

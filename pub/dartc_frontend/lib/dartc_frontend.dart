@@ -229,6 +229,7 @@ final class LibraryMir(
 
   final _generalScalars = <Scalar>{};
   final _deferred = <Declaration, _Deferred>{};
+  final _signatures = <CallSignature, CallSignature>{};
 
   /// The body that has each table.
   final _tables = <FunctionTable, Declaration>{};

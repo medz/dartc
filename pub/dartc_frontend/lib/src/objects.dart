@@ -205,25 +205,13 @@ extension on _Builder {
           for (final c in kind.classes) {
             (owners[lookup(c)] ??= []).add(c);
           }
-          return _callSelected(
-            targets,
-            message.types,
-            (types) => (
-              library: 'dartc:members',
-              name:
-                  '${_messageKey(_with(message, types), args)}'
-                  '${_afterKey(after)}',
-            ),
-            [self, for (final a in args) a.value],
+          return _sendSelected(
+            self,
+            message,
+            args,
+            [for (final own in owners.values) _Instances(own)],
             result,
-            (f, member, words, types) => f._send(
-              words.first.as(_Instances(owners[member]!)),
-              _with(message, types),
-              _passed(args, words),
-              library.typeProvider.voidType,
-              after: after,
-              held: result,
-            ),
+            after,
           );
         }
       }
@@ -234,6 +222,37 @@ extension on _Builder {
       return held == null ? value : _as(value, held);
     });
   }
+
+  /// Sends [message] through a table to one of [owners], of which each has a
+  /// member of its own for it.
+  _Typed _sendSelected(
+    _Typed self,
+    _Message message,
+    List<_Argument> args,
+    List<_Instances> owners,
+    _Kind result,
+    _SuperOf? after,
+  ) => _callSelected(
+    [
+      for (final own in owners)
+        for (final c in own.classes) (c.tag, own),
+    ]..sort((a, b) => a.$1.compareTo(b.$1)),
+    message.types,
+    (types) => (
+      library: 'dartc:members',
+      name: '${_messageKey(_with(message, types), args)}${_afterKey(after)}',
+    ),
+    [self, for (final a in args) a.value],
+    result,
+    (f, own, words, types) => f._send(
+      words.first.as(own),
+      _with(message, types),
+      _passed(args, words),
+      library.typeProvider.voidType,
+      after: after,
+      held: result,
+    ),
+  );
 
   /// [message] with other [types].
   _Message _with(_Message message, List<DartType> types, {bool? isOwn}) => (

@@ -28,7 +28,7 @@ extension on _Builder {
       StaticCall(
         service,
         words,
-        signature: _callSignature(kinds, _Value.managed),
+        signature: sources._callSignature(kinds, _Value.managed),
       ),
     );
   }
@@ -93,7 +93,11 @@ extension on _Builder {
           : .of(_Value.managed, f._define(constant));
     });
     return _define(
-      StaticCall(id, const [], signature: _callSignature([], _Value.managed)),
+      StaticCall(
+        id,
+        const [],
+        signature: sources._callSignature([], _Value.managed),
+      ),
     );
   }
 

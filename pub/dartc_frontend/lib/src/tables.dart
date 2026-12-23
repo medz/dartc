@@ -92,9 +92,13 @@ extension on _Builder {
       SelectedFunction(_define(IntSubtract(tag, _literal(first))), table),
     );
     return _resultOf(
-      Invoke(function, [
-        for (final v in all) ...v.lanes,
-      ], signature: _callSignature([for (final v in all) v.kind], result)),
+      Invoke(
+        function,
+        [for (final v in all) ...v.lanes],
+        signature: sources._callSignature([
+          for (final v in all) v.kind,
+        ], result),
+      ),
       result,
     );
   }
