@@ -19,7 +19,7 @@ text finds the function of each by a binary search in a table of the names.
 
 ## Native measurements
 
-At [c4bab36d1](https://github.com/medz/dartc/commit/c4bab36d1) on an Apple M3 Max,
+At [7d93c96f7](https://github.com/medz/dartc/commit/7d93c96f7) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -27,11 +27,11 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `value 20000000` | 1595 M | 1426 M | 1.12 | 496 ms | 203 ms | 2.44 |
-| `text 4000000` | 1259 M | 616 M | 2.04 | 334 ms | 91 ms | 3.67 |
-| `rethrow 4000000` | 1123 M | 384 M | 2.92 | 358 ms | 71 ms | 5.04 |
-| `trace 4000000` | 573 M | 781 M | 0.73 | 174 ms | 135 ms | 1.29 |
-| `render 400000` | 200 M | 394 M | 0.51 | 56 ms | 84 ms | 0.67 |
+| `value 20000000` | 1493 M | 1425 M | 1.05 | 440 ms | 187 ms | 2.35 |
+| `text 4000000` | 1157 M | 622 M | 1.86 | 271 ms | 83 ms | 3.27 |
+| `rethrow 4000000` | 1005 M | 386 M | 2.60 | 278 ms | 65 ms | 4.28 |
+| `trace 4000000` | 569 M | 790 M | 0.72 | 158 ms | 127 ms | 1.24 |
+| `render 400000` | 185 M | 387 M | 0.48 | 48 ms | 79 ms | 0.61 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -39,12 +39,13 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 20,932 / 2,492 | 22,288 / 3,280 | 23,680 / 2,501 |
-| File | 66,058 / 50,912 | 35,984 / 72,304 | 36,824 / 17,304 |
+| Code | 20,908 / 2,492 | 22,256 / 3,280 | 23,936 / 2,501 |
+| File | 66,057 / 50,912 | 35,472 / 72,304 | 36,632 / 17,304 |
 
 A value that is only caught costs the construction and the search for its handler.
 The C returns a code. A round of `rethrow` throws nine times and each of them
-searches one frame in about 31 cycles, where the C tests one more result.
+looks up one frame, its caller, in about 28 cycles with the clause that catches
+it. The C tests one more result.
 Text is made only where the program asks for it.
 
 ### Assembly

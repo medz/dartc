@@ -17,7 +17,7 @@ memory back after a catch.
 
 ## Native measurements
 
-At [4c5231e3d](https://github.com/medz/dartc/commit/4c5231e3d) on an Apple M3 Max,
+At [7d93c96f7](https://github.com/medz/dartc/commit/7d93c96f7) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -25,7 +25,7 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `5000000 8` | 297 M | 183 M | 1.62 | 91 ms | 42 ms | 2.17 |
+| `5000000 8` | 386 M | 181 M | 2.13 | 109 ms | 38 ms | 2.87 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -33,17 +33,18 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 17,968 / 592 | 19,328 / 1,212 | 20,848 / 1,005 |
-| File | 49,646 / 33,840 | 31,376 / 70,824 | 32,456 / 16,256 |
+| Code | 17,596 / 592 | 18,944 / 1,212 | 20,608 / 1,005 |
+| File | 49,641 / 33,840 | 30,864 / 70,824 | 32,152 / 16,256 |
 
-A program of which every key throws tells what a throw costs on macOS: about 14
-cycles, and five for each frame that the object leaves, where a call that returns
-takes three. The search looks up the return address of each frame. The record of
-a frame gives the address of the next, and the stack that the handler goes on
-with depends on the last of them, so nothing after a throw begins before the
-search ends. The counters of the processor show this wait where every other key
-throws, and no work thrown away for a wrong guess. A call that returns pays
-nothing for a throw. The C tests what every call returned.
+The search starts at the caller of the function that throws and looks up the
+return address of each frame. It finds the word of the range of code that the
+address is in, from the first range of a part of the code on. The counters of the
+processor show no wait for memory: about 60% of what it could begin is lost
+while it fetches the next instructions, and that grows with the ranges that the
+search passes. So the place of `find` in the program matters. The compiler before
+these commits takes 297 M for this program where `find` is in the second range of
+its part and 400 M where it is in the fifth, as in the libraries of today. A call
+that returns pays nothing for a throw. The C tests what every call returned.
 
 ### Assembly
 
