@@ -1,3 +1,6 @@
+/// Emits functions in LIR as AArch64 machine code.
+library;
+
 import 'dart:typed_data';
 
 import 'package:dartc_ir/lir.dart';

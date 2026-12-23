@@ -1,3 +1,6 @@
+/// Rewrites functions in MIR to do the same with less.
+library;
+
 import 'dart:math' show max, min;
 import 'dart:typed_data';
 

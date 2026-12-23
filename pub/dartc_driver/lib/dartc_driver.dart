@@ -1,3 +1,7 @@
+/// Compiles a program or library for a target. [ObjectPlan] selects what its
+/// entries reach, and [writeNativeLibrary] and [CommandImage] give the files.
+library;
+
 import 'dart:collection' show Queue;
 import 'dart:convert' show JsonEncoder, jsonEncode, utf8;
 import 'dart:typed_data';

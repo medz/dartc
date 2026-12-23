@@ -1,3 +1,6 @@
+/// Gives the sections of an image their addresses and applies relocations.
+library;
+
 import 'dart:typed_data';
 
 import 'package:dartc_object/dartc_object.dart';

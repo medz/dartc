@@ -1,3 +1,7 @@
+/// Translates the functions of a resolved program to MIR, each once for the
+/// representations that reach it.
+library;
+
 import 'dart:collection';
 import 'dart:typed_data';
 

@@ -1,3 +1,6 @@
+/// Writes x86-64 instructions, and emits functions in LIR as machine code.
+library;
+
 import 'dart:math';
 import 'dart:typed_data';
 

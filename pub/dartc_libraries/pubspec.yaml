@@ -1,4 +1,5 @@
 name: dartc_libraries
+description: 'The dart: libraries, which are compiled with each program.'
 publish_to: none
 resolution: workspace
 

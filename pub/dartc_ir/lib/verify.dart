@@ -1,3 +1,6 @@
+/// Checks that functions in MIR and LIR are well formed.
+library;
+
 import 'dart:typed_data';
 
 import 'lir.dart';

@@ -1,3 +1,6 @@
+/// The symbol tables of Mach-O objects and images.
+library;
+
 import 'dart:convert';
 import 'dart:typed_data';
 

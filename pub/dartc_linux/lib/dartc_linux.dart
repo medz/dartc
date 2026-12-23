@@ -1,3 +1,6 @@
+/// Links ELF images, and provides what a program asks of the Linux kernel.
+library;
+
 import 'dart:math' show max;
 import 'dart:typed_data';
 

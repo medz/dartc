@@ -1,3 +1,6 @@
+/// Static libraries of Mach-O objects.
+library;
+
 import 'dart:typed_data';
 
 import 'bytes.dart';

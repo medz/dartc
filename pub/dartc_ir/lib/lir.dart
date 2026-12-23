@@ -1,3 +1,6 @@
+/// Operations on machine words, which each backend can select instructions for.
+library;
+
 import 'ssa.dart';
 
 /// Every value is a 64-bit machine word, except that a [LaneOp] makes sixteen

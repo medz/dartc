@@ -1,3 +1,6 @@
+/// Links PE images and writes import libraries.
+library;
+
 import 'dart:convert';
 import 'dart:math' show max;
 import 'dart:typed_data';

@@ -1,3 +1,7 @@
+/// Operations on the values of Dart, before anything decides how a machine holds
+/// them.
+library;
+
 import 'ssa.dart';
 
 export 'ssa.dart'

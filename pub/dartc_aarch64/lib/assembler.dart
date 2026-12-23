@@ -1,3 +1,7 @@
+/// Writes AArch64 instructions one after another, for code without a function in
+/// LIR.
+library;
+
 import 'package:dartc_ir/lir.dart' show AccessWidth;
 import 'package:dartc_ir/ssa.dart'
     show

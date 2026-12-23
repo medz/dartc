@@ -1,3 +1,6 @@
+/// Links and signs Mach-O images.
+library;
+
 import 'dart:typed_data';
 
 export 'src/executable.dart' show linkMacho, linkMachoLibrary, signCode;

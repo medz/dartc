@@ -1,3 +1,7 @@
+/// The functions in LIR that programs share: the heap with its collector,
+/// threads, isolates, throwing and services of the systems.
+library;
+
 import 'dart:convert';
 import 'dart:typed_data';
 

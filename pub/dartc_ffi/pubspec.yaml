@@ -1,4 +1,5 @@
 name: dartc_ffi
+description: Describes what C sees of a program, and writes it as a header.
 publish_to: none
 resolution: workspace
 
@@ -11,4 +12,4 @@ dependencies:
     path: ../dartc
 
 dev_dependencies:
-  test: 1.33.0
+  test: ^1.33.0

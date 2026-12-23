@@ -1,4 +1,5 @@
 name: dartc_bench
+description: Measures programs built by dartc and by the Dart SDK.
 publish_to: none
 resolution: workspace
 

@@ -1,3 +1,6 @@
+/// Translates functions in MIR to LIR.
+library;
+
 import 'dart:convert';
 import 'dart:math' show max, min;
 import 'dart:typed_data';

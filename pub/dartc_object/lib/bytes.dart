@@ -1,3 +1,6 @@
+/// Writes numbers and text into the formats of files.
+library;
+
 import 'dart:convert';
 import 'dart:typed_data';
 

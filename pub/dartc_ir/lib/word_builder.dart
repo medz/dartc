@@ -1,3 +1,6 @@
+/// Builds functions in LIR by hand.
+library;
+
 import 'lir.dart';
 import 'ssa.dart';
 
