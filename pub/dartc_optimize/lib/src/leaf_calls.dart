@@ -73,14 +73,19 @@ final class LeafInliner(
   /// what each call can write and gives.
   MirFunction _named(MirFunction body) {
     MirOp named(MirOp op) => switch (op) {
-      StaticCall(:final target, :final arguments, :final signature) =>
+      StaticCall(
+        :final target,
+        :final arguments,
+        :final signature,
+        :final fails,
+      ) =>
         StaticCall(
           _equals[target] ?? target,
           arguments,
           signature: signature,
           writes: _writes[target],
           classTag: _classes[target],
-          fails: _failing.contains(target),
+          fails: fails || _failing.contains(target),
         ),
       FunctionReference(:final target) => FunctionReference(
         _equals[target] ?? target,

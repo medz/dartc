@@ -66,6 +66,11 @@ extension _BindingPlan on ObjectPlan {
       throws.settle(_mir.failures, readsTraces: _mir.readsTraces),
       roots,
     );
+    for (final MapEntry(key: id, value: body) in candidates.entries) {
+      if (_functions.containsKey(id)) continue;
+      _nameBody(id);
+      _code._signatures?[id] = body.parameters.length;
+    }
     if (scope) candidates = _localBodies(roots.single, candidates);
     final selected = placeInstances(candidates, _mir.layouts);
     if (_mir.variables.isEmpty) return selected;

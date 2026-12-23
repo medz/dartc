@@ -312,6 +312,14 @@ final class _Lowering(
     _definitions = [];
   }
 
+  /// What [call], which never returns, needs of the frame.
+  StopFrame _frameAt(StaticCall call) =>
+      function.declaration.library == tracedThrows
+      ? .left
+      : call.target.library == tracedThrows
+      ? .kept
+      : .any;
+
   void _block(BasicBlock<MirOp> block) {
     if (_absorbed.contains(block.id)) return;
     _sourceBlock = block.id;
@@ -375,7 +383,7 @@ final class _Lowering(
       if (i == failure) {
         _definitions.length =
             1 + _definitions.lastIndexWhere((d) => d.$1 == id);
-        return _end(Stop(id));
+        return _end(Stop(id, frame: _frameAt(op as StaticCall)));
       }
       // Only an instance is known to be young after its own allocation.
       if (collects) {

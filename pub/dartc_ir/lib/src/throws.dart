@@ -10,6 +10,19 @@ const uncaughtObject = (library: 'dartc:runtime', name: 'uncaughtObject');
 /// The services that a call never returns from.
 const endings = {commandError, throwObject, uncaughtObject};
 
+/// The library of the functions that throw for others and record the trace of
+/// that.
+const tracedThrows = 'dartc:traced throws';
+
+/// What a call that never returns needs of the frame of its caller: nothing,
+/// a frame since a stack trace shows the place, or that it is left before, so
+/// that a throw starts at the caller of this function.
+enum StopFrame() {
+  any,
+  kept,
+  left,
+}
+
 /// What a throw does for the stack trace: [recordTrace] takes the object and a
 /// given trace or null, and gives the trace of the throw. [keepTrace] leaves
 /// one for the handler, which takes it with [keptTrace]. The front end

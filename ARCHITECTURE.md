@@ -513,6 +513,8 @@ Shared conditions and sparse choices keep their original tests.
 A call with up to eight targets compares tags and calls the member directly.
 With more, [a table](pub/dartc_frontend/lib/src/tables.dart) by tag gives the
 function to call if it takes less space than the comparisons.
+A test for the kind of a general value knows the tags of all that the program
+converts. Its ranges go over every other tag, so they stay few.
 
 A [checked recurrence](pub/dartc_optimize/lib/src/checked_updates.dart)
 can group equal integer updates until a possible deviation. The proof
@@ -1600,7 +1602,13 @@ clause with a second parameter or `Error.stackTrace`. There each failed check
 makes an error of its own. The trace holds the functions around the throw,
 found from their return addresses in a table of names, and is written in
 [dart:core](pub/dartc_libraries/lib/core/stacktrace.dart). A function that was
-inlined is not in it.
+inlined is not in it. [The table](pub/dartc_driver/lib/src/traces.dart) holds
+each part of a name once and two bytes for the start of a function.
+
+A program has far more checks than handlers. So
+[one function](pub/dartc_optimize/lib/src/throw_ends.dart) for each kind of
+failure makes the object, records the trace and throws, and a failed check only
+calls it. A throw of any other object shares what follows the making of that.
 
 Otherwise `throwObject` looks for each return address in a table of the calls
 with handlers, from the innermost frame outwards. A second table tells which

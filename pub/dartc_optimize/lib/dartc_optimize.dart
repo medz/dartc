@@ -40,6 +40,7 @@ part 'src/reductions.dart';
 part 'src/repeats.dart';
 part 'src/rotation.dart';
 part 'src/scalars.dart';
+part 'src/throw_ends.dart';
 part 'src/throws.dart';
 part 'src/values.dart';
 part 'src/write_backs.dart';

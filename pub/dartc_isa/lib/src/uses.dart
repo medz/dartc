@@ -271,10 +271,12 @@ extension on RegisterAllocation {
     switch (block.end) {
       case final Return end:
         if (_tail(block.definitions, end) case final call?) tailCalls.add(call);
-      case Stop(:final call)
+      case Stop(:final call, frame: final frame && != .kept)
           when _passesInRegisters(block.definitions.last.$2 as CallDirect):
         // The frame has the words that a callee for Windows may write.
-        (registers.homeWords == null ? stops : tailCalls).add(call);
+        (frame == .any && registers.homeWords == null ? stops : tailCalls).add(
+          call,
+        );
       default:
     }
   }

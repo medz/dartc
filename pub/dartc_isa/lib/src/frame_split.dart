@@ -52,7 +52,7 @@ _Parts? _split(LirFunction function, RegisterFile file) {
 
 bool _needsFrame(BasicBlock<WordOp> block) {
   final tail = switch (block.end) {
-    Return(value: final call) || Stop(:final call) => call,
+    Return(value: final call) || Stop(:final call, frame: != .kept) => call,
     _ => null,
   };
   return block.definitions.any(

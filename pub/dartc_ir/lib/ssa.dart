@@ -373,7 +373,8 @@ final class Catch(final ValueId call, final Edge next, final Edge handler)
 }
 
 /// Ends a block at [call], its last definition, which never returns.
-final class Stop(final ValueId call) extends Transfer;
+final class Stop(final ValueId call, {final StopFrame frame = .any})
+    extends Transfer;
 
 /// Rewrites the values and block destinations of a control transfer. What
 /// stays the same is not copied.
@@ -409,9 +410,9 @@ Transfer mapTransfer(
       return source == call && identical(a, next) && identical(b, handler)
           ? end
           : Catch(source, a, b);
-    case Stop(:final call):
+    case Stop(:final call, :final frame):
       final source = value(call);
-      return source == call ? end : Stop(source);
+      return source == call ? end : Stop(source, frame: frame);
   }
 }
 

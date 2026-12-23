@@ -130,32 +130,41 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
   /// body that no such call leads to. A throw that leaves it reports the
   /// value at once, since no code would run in between. The text for the
   /// object of a failed check is known from the function in [failures] that
-  /// makes it, which gives a constant unless the program [readsTraces].
+  /// makes it, which gives a constant unless the program [readsTraces]. Throws
+  /// that are alike share one function, which the result has too.
   Map<Declaration, MirFunction> settle(
     Map<Declaration, ({String text, String symbol})> failures, {
     required bool readsTraces,
-  }) => {
-    for (final MapEntry(key: id, value: body) in _bodies.entries)
-      id: body.withBlocks(
-        _reachable([
-          for (final block in body.blocks)
-            block.changed(
-              definitions: [
-                for (final (value, op)
-                    in _guarded.contains(id)
-                        ? _passOn(block.definitions)
-                        : _report(block.definitions, failures))
-                  (value, readsTraces ? op : _untraced(op, failures)),
-              ],
-              end: switch (block.end) {
-                Catch(:final next) when !_throws(block.definitions.last.$2) =>
-                  Jump(next),
-                final end => end,
-              },
-            ),
-        ]),
-      ),
-  };
+  }) {
+    final ends = _ThrowEnds(failures, readsTraces: readsTraces);
+    MirFunction settled(
+      MirFunction body,
+      Iterable<(ValueId, MirOp)> Function(List<(ValueId, MirOp)>) change,
+    ) => body.withBlocks(
+      _reachable([
+        for (final block in body.blocks)
+          block.changed(
+            definitions: [
+              for (final (value, op) in change(block.definitions))
+                (value, readsTraces ? op : _untraced(op, failures)),
+            ],
+            end: switch (block.end) {
+              Catch(:final next) when !_throws(block.definitions.last.$2) =>
+                Jump(next),
+              final end => end,
+            },
+          ),
+      ]),
+    );
+    return {
+      for (final MapEntry(key: id, value: body) in _bodies.entries)
+        id: _guarded.contains(id)
+            ? settled(ends.share(body), _passOn)
+            : settled(body, (all) => _report(all, failures)),
+      for (final MapEntry(key: id, value: body) in ends.shared.entries)
+        id: settled(body, _passOn),
+    };
+  }
 
   /// [op] where nothing reads a trace.
   MirOp _untraced(
