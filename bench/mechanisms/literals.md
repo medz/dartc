@@ -16,7 +16,7 @@ has room for the entries of the literal and compares the keys one by one.
 
 ## Native measurements
 
-At [ff448e6e7](https://github.com/medz/dartc/commit/ff448e6e7) on an Apple M3 Max,
+At [d3770f786](https://github.com/medz/dartc/commit/d3770f786) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -24,21 +24,23 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `fixed 20000000` | 316 M | 1032 M | 0.31 | 86.5 ms | 135 ms | 0.64 |
-| `spread 20000000` | 1299 M | 1216 M | 1.07 | 369 ms | 150 ms | 2.46 |
-| `keys 20000000` | 2121 M | 1099 M | 1.93 | 529 ms | 148 ms | 3.58 |
+| `fixed 20000000` | 211 M | 1031 M | 0.20 | 58.0 ms | 135 ms | 0.43 |
+| `spread 20000000` | 406 M | 1210 M | 0.34 | 108 ms | 153 ms | 0.70 |
+| `keys 20000000` | 1945 M | 1090 M | 1.78 | 515 ms | 148 ms | 3.49 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
+useful times, so none are here. The peak of memory on macOS is 1.9 / 1.2 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 22,576 / 1,964 | 23,936 / 1,500 | 25,648 / 1,405 |
-| File | 66,057 / 34,144 | 38,288 / 71,024 | 39,336 / 16,400 |
+| Code | 22,416 / 1,964 | 23,760 / 1,500 | 25,488 / 1,405 |
+| File | 66,057 / 34,144 | 38,288 / 71,024 | 39,240 / 16,400 |
 
-A fixed literal is one allocation. A spread asks an iterator of any class for
-its elements, and the C copies an array.
+A fixed literal is one allocation. A literal with a spread begins with room for
+its own elements and for those of a list that it spreads, and takes them by their
+index. A map is three allocations and computes a hash for each key, where the C
+makes one and compares the keys one by one.
 
 ### Assembly
 

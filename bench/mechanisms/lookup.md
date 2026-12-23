@@ -16,7 +16,7 @@ stays the same between two rounds, or it would add up the values once.
 
 ## Native measurements
 
-At [ff448e6e7](https://github.com/medz/dartc/commit/ff448e6e7) on an Apple M3 Max,
+At [d3770f786](https://github.com/medz/dartc/commit/d3770f786) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -24,19 +24,19 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `miss 100000000` | 561 M | 252 M | 2.23 | 161 ms | 101 ms | 1.60 |
-| `collide 20000000` | 382 M | 211 M | 1.81 | 111 ms | 56.4 ms | 1.98 |
-| `grow 20000` | 294 M | 134 M | 2.19 | 82.3 ms | 37.4 ms | 2.20 |
-| `iterate 200000` | 261 M | 136 M | 1.92 | 71.0 ms | 50.6 ms | 1.40 |
+| `miss 100000000` | 559 M | 252 M | 2.22 | 174 ms | 102 ms | 1.71 |
+| `collide 20000000` | 383 M | 212 M | 1.81 | 105 ms | 55.6 ms | 1.90 |
+| `grow 20000` | 281 M | 130 M | 2.16 | 77.1 ms | 37.4 ms | 2.06 |
+| `iterate 200000` | 260 M | 135 M | 1.93 | 70.7 ms | 50.6 ms | 1.40 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 1.6 / 1.6 MB.
+useful times, so none are here. The peak of memory on macOS is 1.3 / 1.3 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 22,480 / 4,016 | 23,840 / 4,020 | 25,552 / 3,893 |
-| File | 66,057 / 34,248 | 37,008 / 71,296 | 37,944 / 16,560 |
+| Code | 22,224 / 4,016 | 23,568 / 4,020 | 25,296 / 3,893 |
+| File | 66,057 / 34,248 | 36,752 / 71,296 | 37,752 / 16,560 |
 
 Both compilers of C add up `iterate` with vectors, as its array has no gaps. The
 map of dartc asks at each step whether the map changed. `miss` calls a search

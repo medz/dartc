@@ -685,7 +685,8 @@ no more room than the call, not counting what [rarely runs](pub/dartc_libraries/
 or when no other call needs the body. Failures are found, and a library names
 the growth of its tables and buffers. A call there stays a call. A new object
 that [only calls take](pub/dartc_optimize/lib/src/local_objects.dart) brings
-their bodies with it, so that its fields become values. If a field holds a call
+their bodies with it, and those of the calls to which they hand it, so that its
+fields become values. If a field holds a call
 that has stopped, the body that goes on comes too. An iterator over a generator
 is then no object, and the generator's variables are those of the loop. A call of a
 function that [only reads](pub/dartc_optimize/lib/src/repeats.dart) is made once

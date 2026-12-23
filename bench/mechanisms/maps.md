@@ -21,7 +21,7 @@ remain in it. The assembly does the same.
 
 ## Native measurements
 
-At [ff448e6e7](https://github.com/medz/dartc/commit/ff448e6e7) on an Apple M3 Max,
+At [d3770f786](https://github.com/medz/dartc/commit/d3770f786) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -29,16 +29,16 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `4084 1500` | 166 M | 135 M | 1.23 | 46.0 ms | 41.4 ms | 1.11 |
+| `4084 1500` | 139 M | 135 M | 1.03 | 37.9 ms | 41.1 ms | 0.92 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 2.7 / 1.7 MB.
+useful times, so none are here. The peak of memory on macOS is 2.4 / 1.4 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 22,896 / 2,124 | 24,256 / 2,508 | 26,320 / 2,760 |
-| File | 66,057 / 34,128 | 37,520 / 70,960 | 38,584 / 16,392 |
+| Code | 22,620 / 2,124 | 23,968 / 2,508 | 26,064 / 2,760 |
+| File | 66,057 / 34,128 | 37,008 / 70,960 | 38,328 / 16,392 |
 
 The lookups of both types of key stay calls of the library, two for each count.
 The C has one hash for both.
