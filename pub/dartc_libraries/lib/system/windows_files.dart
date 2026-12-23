@@ -204,6 +204,20 @@ int _copyRest(int source, int target) {
   }
 }
 
+/// Whether the end of [path] says that Windows can run the file. The C library
+/// takes [the same four](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/stat-functions)
+/// for the permission.
+bool _namesProgram(Bytes path) {
+  // Zero follows the last byte.
+  final at = path.length - 5;
+  if (at < 0) return false;
+  const lowerCase = 0x20202020;
+  return switch (path.getUint32(at) | lowerCase) {
+    0x6578652e || 0x6d6f632e || 0x7461622e || 0x646d632e => true,
+    _ => false,
+  };
+}
+
 /// The status of an open file as a `struct statx` of Linux tells it.
 Bytes? _windowsStatus(int file) {
   const isReadOnly = 1;

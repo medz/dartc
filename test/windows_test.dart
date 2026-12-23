@@ -150,7 +150,8 @@ void main() => print(add(2, 3));
     ));
     File('$moved\\lib\\add.dll').deleteSync();
     final missing = (await runTestProgram(program))!;
-    expect((missing.exitCode, missing.stdout), (isNot(0), ''));
+    expect(missing.exitCode, isNot(0));
+    expect(missing.stdout, isEmpty);
     expect(missing.stderr, contains("Couldn't load asset image, "));
   });
 }

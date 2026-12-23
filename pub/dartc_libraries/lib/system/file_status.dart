@@ -15,6 +15,9 @@ final class FileStatus._(final Bytes _bytes) {
       if (file < 0) return null;
       final status = ofFile(file);
       closeFile(file);
+      if (status != null && status.kind == .file && _namesProgram(path)) {
+        status._bytes.set16(28, status.mode | 0x49);
+      }
       return status;
     }
     final status = FileStatus._(Bytes(_size));
