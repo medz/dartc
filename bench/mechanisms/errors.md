@@ -19,7 +19,7 @@ text finds the function of each by a binary search in a table of the names.
 
 ## Native measurements
 
-At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+At [6dd2ad8ca](https://github.com/medz/dartc/commit/6dd2ad8ca) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -27,11 +27,11 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `value 20000000` | 1722 M | 1449 M | 1.19 | 478 ms | 186 ms | 2.57 |
-| `text 4000000` | 1329 M | 632 M | 2.10 | 311 ms | 86.3 ms | 3.60 |
-| `rethrow 4000000` | 1728 M | 385 M | 4.48 | 485 ms | 66.9 ms | 7.25 |
-| `trace 4000000` | 569 M | 786 M | 0.72 | 159 ms | 129 ms | 1.24 |
-| `render 400000` | 231 M | 399 M | 0.58 | 62.1 ms | 80.8 ms | 0.77 |
+| `value 20000000` | 1611 M | 1441 M | 1.12 | 500 ms | 186 ms | 2.69 |
+| `text 4000000` | 1274 M | 621 M | 2.05 | 311 ms | 82 ms | 3.79 |
+| `rethrow 4000000` | 1171 M | 384 M | 3.05 | 377 ms | 66 ms | 5.71 |
+| `trace 4000000` | 577 M | 794 M | 0.73 | 172 ms | 127 ms | 1.35 |
+| `render 400000` | 206 M | 389 M | 0.53 | 53 ms | 79 ms | 0.67 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -39,8 +39,8 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 20,924 / 2,492 | 22,272 / 3,280 | 23,376 / 2,501 |
-| File | 66,057 / 50,912 | 35,984 / 72,304 | 36,520 / 17,304 |
+| Code | 20,908 / 2,492 | 22,256 / 3,280 | 23,760 / 2,501 |
+| File | 66,056 / 50,912 | 35,984 / 72,304 | 36,904 / 17,304 |
 
 A value that is only caught costs the construction and the search for its handler.
 The C returns a code. `rethrow` searches twice, and the C has one more return.
