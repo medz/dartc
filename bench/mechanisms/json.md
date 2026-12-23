@@ -22,7 +22,7 @@ other numbers go through `strtod` and `snprintf`.
 
 ## Native measurements
 
-At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -30,18 +30,18 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `decode 5000` | 745 M | 212 M | 3.52 | 196 ms | 48.9 ms | 4.00 |
-| `reviver 5000` | 740 M | 218 M | 3.39 | 196 ms | 50.2 ms | 3.91 |
-| `encode 5000` | 666 M | 170 M | 3.93 | 187 ms | 44.7 ms | 4.18 |
+| `decode 5000` | 755 M | 207 M | 3.64 | 201 ms | 49.8 ms | 4.03 |
+| `reviver 5000` | 755 M | 215 M | 3.50 | 201 ms | 50.9 ms | 3.96 |
+| `encode 5000` | 653 M | 165 M | 3.96 | 183 ms | 45.9 ms | 3.99 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 3.2 / 1.6 MB.
+useful times, so none are here. The peak of memory on macOS is 3.2 / 1.7 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 53,052 / 6,984 | 54,384 / 7,360 | 57,920 / 7,589 |
-| File | 98,889 / 34,712 | 95,888 / 71,888 | 97,960 / 21,056 |
+| Code | 51,784 / 6,984 | 53,136 / 7,360 | 57,088 / 7,589 |
+| File | 98,889 / 34,720 | 94,096 / 71,888 | 96,552 / 21,056 |
 
 Every character is read by a call that tells the two widths of text apart, and
 every value is allocated and its type is tested when it is read. The C knows the

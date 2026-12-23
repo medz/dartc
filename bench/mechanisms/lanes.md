@@ -1,0 +1,184 @@
+# Lanes and memory of C
+
+A list of 1,024 [vectors of four numbers](../../std/lib/typed_data/typed_data.dart)
+is halved and gets another one added in each round (`lanes`). 4,096 bytes from
+`malloc`, which a list [names](../../std/lib/ffi/ffi.dart), are copied to a list
+of the program (`external`), and back to memory of C (`returned`). [Copies of
+other sizes](ranges.md) stay within the program.
+
+The vector i adds i modulo 8, 1, 2 and 3. Each lane tends to twice what it gets,
+and from 64 rounds on it is exactly that, since a tie between two numbers goes to
+the even one. This sums to 2(3,584 + 6,144) = 19,456. Byte k is 37k + 11 modulo
+256, and the last one of 4,096 is 230 in each round.
+
+The C has the same vectors as an extension of the compiler, looks at both lengths
+for each of them and at the ranges of a copy, for which it calls `memmove`.
+
+## Native measurements
+
+At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `lanes 200000` | 7871 M | 443 M | 17.79 | 2528 ms | 72.5 ms | 34.86 |
+| `external 10000000` | 1791 M | 1795 M | 1.00 | 594 ms | 473 ms | 1.26 |
+| `returned 10000000` | 1826 M | 1771 M | 1.03 | 610 ms | 496 ms | 1.23 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 26,412 / 908 | 27,760 / 1,172 | 29,488 / 1,083 |
+| File | 66,089 / 34,000 | 43,840 / 71,024 | 45,240 / 16,408 |
+
+dartc has no vectors in registers. A `Float32x4` is an object with four numbers,
+so each step reads and writes 16 numbers one by one and makes four objects.
+4,096 bytes take 46 ns to copy from memory of C and 48 ns to it.
+
+## Program and expected output
+
+```dart program.dart
+// Arguments: lanes 200000
+// Arguments: external 10000000
+// Arguments: returned 10000000
+
+import 'dart:ffi';
+import 'dart:typed_data';
+
+@Native<Pointer<Uint8> Function(Size)>(symbol: 'malloc')
+external Pointer<Uint8> allocate(int bytes);
+
+int lanes(int rounds) {
+  final x = Float32x4List(1024), y = Float32x4List(1024);
+  for (var i = 0; i < x.length; i++) {
+    x[i] = Float32x4((i & 7).toDouble(), 1, 2, 3);
+  }
+  final half = Float32x4.splat(0.5);
+  for (var round = 0; round < rounds; round++) {
+    blend(x, y, half);
+  }
+  var sum = Float32x4.zero();
+  for (var i = 0; i < y.length; i++) {
+    sum += y[i];
+  }
+  return (sum.x + sum.y + sum.z + sum.w).toInt();
+}
+
+void blend(Float32x4List x, Float32x4List y, Float32x4 half) {
+  for (var i = 0; i < y.length; i++) {
+    y[i] = y[i] * half + x[i];
+  }
+}
+
+int copy(Uint8List to, Uint8List from, int rounds) {
+  var total = 0;
+  for (var round = 0; round < rounds; round++) {
+    to.setRange(0, 4096, from);
+    total += to[4095];
+  }
+  return total;
+}
+
+void main(List<String> args) {
+  final rounds = int.parse(args[1]);
+  if (args[0] == 'lanes') {
+    print(lanes(rounds));
+    return;
+  }
+  final own = Uint8List(4096), other = allocate(4096).asTypedList(4096);
+  final isExternal = args[0] == 'external';
+  final from = isExternal ? other : own;
+  for (var i = 0; i < 4096; i++) {
+    from[i] = i * 37 + 11;
+  }
+  print(copy(isExternal ? own : other, from, rounds));
+}
+```
+
+```text stdout.lanes
+19456
+```
+
+```text stdout.external
+2300000000
+```
+
+```text stdout.returned
+2300000000
+```
+
+## Common native caller
+
+```c caller.c
+#include "caller.h"
+typedef struct Bytes { int64_t length; uint8_t *bytes; } Bytes;
+extern int64_t lanes(int64_t);
+extern int64_t copy(const Bytes *, const Bytes *, int64_t);
+int main(int argc, char **argv) {
+  int64_t rounds = input(argv[2]), total;
+  if (argv[1][0] == 'l') {
+    total = lanes(rounds);
+  } else {
+    Bytes to = {4096, malloc(4096)}, from = {4096, malloc(4096)};
+    if (!to.bytes || !from.bytes) exhausted();
+    for (int i = 0; i < 4096; i++) from.bytes[i] = i * 37 + 11;
+    total = copy(&to, &from, rounds);
+  }
+  printf("%lld\n", (long long)total);
+  return 0;
+}
+```
+
+## C
+
+```c kernel.c
+#include "control.h"
+#include <stdlib.h>
+#include <string.h>
+typedef float Lanes __attribute__((vector_size(16)));
+typedef struct Vectors { int64_t length; Lanes *lanes; } Vectors;
+typedef struct Bytes { int64_t length; uint8_t *bytes; } Bytes;
+static Lanes *at(const Vectors *list, int64_t index) {
+  if ((uint64_t)index >= (uint64_t)list->length) outside();
+  return list->lanes + index;
+}
+static __attribute__((noinline)) void blend(const Vectors *x, const Vectors *y,
+                                            Lanes half) {
+  for (int64_t i = 0; i < y->length; i++) *at(y, i) = *at(y, i) * half + *at(x, i);
+}
+static Vectors vectors(int64_t length) {
+  Vectors list = {length, calloc(length, sizeof(Lanes))};
+  if (!list.lanes) exhausted();
+  return list;
+}
+int64_t lanes(int64_t rounds) {
+  Vectors x = vectors(1024), y = vectors(1024);
+  for (int64_t i = 0; i < x.length; i++) *at(&x, i) = (Lanes){i & 7, 1, 2, 3};
+  for (int64_t round = 0; round < rounds; round++)
+    blend(&x, &y, (Lanes){.5, .5, .5, .5});
+  Lanes sum = {0};
+  for (int64_t i = 0; i < y.length; i++) sum += *at(&y, i);
+  return sum[0] + sum[1] + sum[2] + sum[3];
+}
+static void set_range(const Bytes *to, int64_t start, int64_t end,
+                      const Bytes *from) {
+  if (start < 0 || end < start || end > to->length) outside();
+  if (end - start > from->length) outside();
+  memmove(to->bytes + start, from->bytes, end - start);
+}
+int64_t copy(const Bytes *to, const Bytes *from, int64_t rounds) {
+  int64_t total = 0;
+  for (int64_t round = 0; round < rounds; round++) {
+    set_range(to, 0, 4096, from);
+    if (to->length <= 4095) outside();
+    total += to->bytes[4095];
+  }
+  return total;
+}
+```

@@ -16,7 +16,7 @@ test. It looks at the length for each access.
 
 ## Native measurements
 
-At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -24,18 +24,18 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `exact 100000` | 120 M | 38.9 M | 3.10 | 32.7 ms | 29.0 ms | 1.13 |
-| `widened 100000` | 160 M | 158 M | 1.01 | 56.3 ms | 42.4 ms | 1.33 |
-| `varying 100000` | 160 M | 158 M | 1.02 | 56.2 ms | 42.4 ms | 1.32 |
+| `exact 100000` | 112 M | 40.2 M | 2.78 | 30.1 ms | 29.7 ms | 1.01 |
+| `widened 100000` | 145 M | 159 M | 0.91 | 39.2 ms | 43.5 ms | 0.90 |
+| `varying 100000` | 145 M | 159 M | 0.91 | 39.3 ms | 43.1 ms | 0.91 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 1.6 / 1.5 MB.
+useful times, so none are here. The peak of memory on macOS is 1.6 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 24,632 / 1,100 | 25,968 / 1,192 | 27,296 / 1,145 |
-| File | 66,057 / 33,872 | 42,640 / 70,920 | 43,232 / 16,296 |
+| Code | 23,848 / 1,100 | 25,200 / 1,192 | 26,640 / 1,145 |
+| File | 66,057 / 33,888 | 41,616 / 70,920 | 42,256 / 16,296 |
 
 The C moves the references of `exact` with vectors. dartc also asks for each
 stored object whether the collector has to know. The checked loops call the

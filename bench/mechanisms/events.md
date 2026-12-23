@@ -19,7 +19,7 @@ done.
 
 ## Native measurements
 
-At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -27,23 +27,22 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `microtask 5000` | 142 M | 255 M | 0.56 | 36.8 ms | 47.3 ms | 0.78 |
-| `timer 2000` | 750 M | 543 M | 1.38 | 519 ms | 116 ms | 4.47 |
-| `cancel 5000` | 1939 M | 1016 M | 1.91 | 1347 ms | 205 ms | 6.58 |
-| `error 2000` | 341 M | 246 M | 1.38 | 96.0 ms | 34.8 ms | 2.75 |
+| `microtask 5000` | 122 M | 257 M | 0.48 | 45.0 ms | 48.2 ms | 0.93 |
+| `timer 2000` | 742 M | 545 M | 1.36 | 220 ms | 117 ms | 1.88 |
+| `cancel 5000` | 1922 M | 1033 M | 1.86 | 594 ms | 209 ms | 2.85 |
+| `error 2000` | 388 M | 249 M | 1.56 | 107 ms | 35.1 ms | 3.06 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 3.0 / 1.6 MB.
+useful times, so none are here. The peak of memory on macOS is 2.9 / 1.7 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 34,276 / 2,396 | 32,688 / 2,440 | 33,664 / 2,351 |
-| File | 82,537 / 34,608 | 51,616 / 71,816 | 51,944 / 17,032 |
+| Code | 33,908 / 2,548 | 32,880 / 2,604 | 34,016 / 2,539 |
+| File | 82,537 / 34,624 | 51,616 / 71,816 | 52,040 / 17,032 |
 
-On Linux each timer reads the clock by a call of the kernel. The kernel takes half
-of the processor time of `timer` and `cancel`. The C library reads the clock from
-a page that the kernel maps for this.
+Most of `timer` and `cancel` is the comparison of two alarms in the queue, which
+stays a call in dartc. Neither side enters the kernel for a timer that is due.
 
 ### Assembly
 

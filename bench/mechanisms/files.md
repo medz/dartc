@@ -15,7 +15,7 @@ The C makes the same system calls, one each to open, read and close. Both ask
 
 ## Native measurements
 
-At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -23,21 +23,24 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `read 100000` | 3642 M | 3502 M | 1.04 | 149 ms | 122 ms | 1.23 |
-| `link 50000` | 3198 M | 3200 M | 1.00 | 85.4 ms | 82.7 ms | 1.03 |
-| `missing 200000` | 857 M | 692 M | 1.24 | 75.2 ms | 54.5 ms | 1.38 |
+| `read 100000` | 4117 M | 3919 M | 1.05 | 166 ms | 130 ms | 1.28 |
+| `link 50000` | 3231 M | 3234 M | 1.00 | 89.8 ms | 87.7 ms | 1.02 |
+| `missing 200000` | 856 M | 700 M | 1.22 | 77.1 ms | 56.0 ms | 1.38 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 2.2 / 1.5 MB.
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 44,952 / 1,220 | 44,272 / 1,460 | 46,560 / 1,327 |
-| File | 98,921 / 34,864 | 71,584 / 71,728 | 72,360 / 17,096 |
+| Code | 43,964 / 1,220 | 43,712 / 1,460 | 46,256 / 1,327 |
+| File | 98,921 / 34,880 | 70,816 / 71,728 | 71,608 / 17,096 |
 
-The kernel takes most of the time. The rest is the text of the path and the
-object for the failure of `missing`.
+The kernel takes most of the time. For each file dartc also asks whether it is a
+directory, which it refuses to open: four calls of the kernel for three of the C. A
+link takes three calls, where `realpath` of the C library takes six, and a missing
+path one in both. The rest is the text of the path and the object for the failure of
+`missing`.
 
 ### Assembly
 

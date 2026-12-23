@@ -19,6 +19,41 @@ of the entries differ, so after growth each only looks for an empty slot.
 The C has a copy of the function for each type of key, and both lookups
 remain in it. The assembly does the same.
 
+## Native measurements
+
+At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `4084 1500` | 205 M | 135 M | 1.51 | 56.6 ms | 40.9 ms | 1.38 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.8 / 1.7 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 23,032 / 2,124 | 24,384 / 2,508 | 26,576 / 2,760 |
+| File | 66,057 / 34,128 | 37,520 / 70,960 | 39,032 / 16,392 |
+
+The lookups of both types of key stay calls of the library, two for each count, and
+take two thirds of the time. The C has one hash for both.
+
+### Assembly
+
+| Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `4084 1500` | 135 M | 130 M | 0.96 | 40.9 ms | 35.0 ms | 0.86 |
+
+| C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 2,124 / 1,828 | 2,508 / 2,100 | 2,760 / 2,380 |
+| File | 34,128 / 34,128 | 70,960 / 71,056 | 16,392 / 16,304 |
+
 ## Program and expected output
 
 ```dart program.dart

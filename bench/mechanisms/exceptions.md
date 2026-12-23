@@ -15,6 +15,42 @@ the clause ends. The recursion and the test in each call remain in the C,
 which copies the heap for each key. The assembly has no copy and gives the
 memory back after a catch.
 
+## Native measurements
+
+At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `5000000 8` | 349 M | 183 M | 1.91 | 96.1 ms | 37.3 ms | 2.57 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 17,440 / 592 | 18,800 / 1,212 | 19,984 / 1,005 |
+| File | 49,641 / 33,840 | 30,864 / 70,824 | 31,592 / 16,256 |
+
+Two fifths of the time are the search for a handler, which looks up the return
+address of each frame that the object leaves. A call that returns pays nothing for
+it. The C tests what every call returned.
+
+### Assembly
+
+| Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `5000000 8` | 183 M | 141 M | 0.77 | 37.3 ms | 39.0 ms | 1.04 |
+
+| C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 592 / 480 | 1,212 / 808 | 1,005 / 646 |
+| File | 33,840 / 33,824 | 70,824 / 71,000 | 16,256 / 16,192 |
+
 ## Program and expected output
 
 ```dart program.dart

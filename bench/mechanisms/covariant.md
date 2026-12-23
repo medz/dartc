@@ -18,6 +18,41 @@ comparison test a write. The test of each write and the index check of the
 second list remain in the C. The loop changes only elements, so the C and the
 assembly read the length, storage and class numbers of both lists before it.
 
+## Native measurements
+
+At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+with Linux in a virtual machine there. macOS counts the cycles of the processor,
+the median of 11 runs, and its C is that of Apple clang. Linux has the processor
+time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
+there leaves loops alone that clang widens.
+
+| Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `1000 60001` | 130 M | 129 M | 1.00 | 35.2 ms | 36.0 ms | 0.98 |
+
+The bytes are those of dartc and C. dartc brings its runtime and
+libraries, for which the controls call the C library. Emulated x64 gives no
+useful times, so none are here. The peak of memory on macOS is 1.6 / 1.6 MB.
+
+| | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 24,252 / 1,432 | 25,600 / 1,364 | 26,912 / 1,287 |
+| File | 66,057 / 33,872 | 42,384 / 70,856 | 42,800 / 16,264 |
+
+dartc too reads the lengths, storages and class numbers of both lists once and asks
+once before the loop whether the collector has to know of what they get.
+
+### Assembly
+
+| Input | macOS: C | Assembly | Assembly / C | Linux ARM64: C | Assembly | Assembly / C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `1000 60001` | 129 M | 130 M | 1.01 | 36.0 ms | 35.3 ms | 0.98 |
+
+| C / assembly | macOS ARM64 | Linux ARM64 | Linux x64 |
+| --- | ---: | ---: | ---: |
+| Code | 1,432 / 1,416 | 1,364 / 1,348 | 1,287 / 1,263 |
+| File | 33,872 / 33,872 | 70,856 / 70,952 | 16,264 / 16,232 |
+
 ## Program and expected output
 
 ```dart program.dart

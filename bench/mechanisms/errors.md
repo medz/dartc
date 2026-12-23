@@ -19,7 +19,7 @@ text finds the function of each by a binary search in a table of the names.
 
 ## Native measurements
 
-At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -27,11 +27,11 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `value 20000000` | 1564 M | 1415 M | 1.10 | 425 ms | 196 ms | 2.17 |
-| `text 4000000` | 1301 M | 617 M | 2.11 | 310 ms | 84.0 ms | 3.69 |
-| `rethrow 4000000` | 1382 M | 380 M | 3.63 | 396 ms | 63.6 ms | 6.23 |
-| `trace 4000000` | 605 M | 797 M | 0.76 | 161 ms | 125 ms | 1.29 |
-| `render 400000` | 206 M | 396 M | 0.52 | 54.3 ms | 79.8 ms | 0.68 |
+| `value 20000000` | 1722 M | 1449 M | 1.19 | 478 ms | 186 ms | 2.57 |
+| `text 4000000` | 1329 M | 632 M | 2.10 | 311 ms | 86.3 ms | 3.60 |
+| `rethrow 4000000` | 1728 M | 385 M | 4.48 | 485 ms | 66.9 ms | 7.25 |
+| `trace 4000000` | 569 M | 786 M | 0.72 | 159 ms | 129 ms | 1.24 |
+| `render 400000` | 231 M | 399 M | 0.58 | 62.1 ms | 80.8 ms | 0.77 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -39,8 +39,8 @@ useful times, so none are here. The peak of memory on macOS is 2.2 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 20,892 / 2,424 | 22,224 / 3,248 | 23,200 / 2,614 |
-| File | 66,057 / 50,848 | 36,240 / 72,232 | 36,664 / 17,256 |
+| Code | 20,924 / 2,492 | 22,272 / 3,280 | 23,376 / 2,501 |
+| File | 66,057 / 50,912 | 35,984 / 72,304 | 36,520 / 17,304 |
 
 A value that is only caught costs the construction and the search for its handler.
 The C returns a code. `rethrow` searches twice, and the C has one more return.

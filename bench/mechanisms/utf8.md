@@ -18,7 +18,7 @@ buffer that doubles.
 
 ## Native measurements
 
-At [afe8340f9](https://github.com/medz/dartc/commit/afe8340f9) on an Apple M3 Max,
+At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -26,12 +26,12 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `ascii 200000` | 175 M | 199 M | 0.88 | 49.9 ms | 42.6 ms | 1.17 |
-| `plain 200000` | 172 M | 200 M | 0.86 | 49.6 ms | 43.0 ms | 1.15 |
-| `mixed 50000` | 1579 M | 2317 M | 0.68 | 434 ms | 711 ms | 0.61 |
-| `malformed 50000` | 1552 M | 1414 M | 1.10 | 428 ms | 808 ms | 0.53 |
-| `chunked 20000` | 2281 M | 784 M | 2.91 | 594 ms | 237 ms | 2.51 |
-| `encode 50000` | 759 M | 1064 M | 0.71 | 212 ms | 393 ms | 0.54 |
+| `ascii 200000` | 174 M | 192 M | 0.91 | 49.7 ms | 43.6 ms | 1.14 |
+| `plain 200000` | 173 M | 183 M | 0.95 | 49.0 ms | 42.8 ms | 1.15 |
+| `mixed 50000` | 1609 M | 2334 M | 0.69 | 446 ms | 696 ms | 0.64 |
+| `malformed 50000` | 1619 M | 1405 M | 1.15 | 452 ms | 803 ms | 0.56 |
+| `chunked 20000` | 2257 M | 780 M | 2.89 | 597 ms | 234 ms | 2.55 |
+| `encode 50000` | 775 M | 1055 M | 0.74 | 212 ms | 409 ms | 0.52 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
@@ -39,8 +39,8 @@ useful times, so none are here. The peak of memory on macOS is 2.3 / 1.7 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 29,016 / 3,496 | 30,352 / 5,276 | 31,776 / 5,166 |
-| File | 66,057 / 34,344 | 44,944 / 71,712 | 45,624 / 20,904 |
+| Code | 28,300 / 3,496 | 29,648 / 5,276 | 31,312 / 5,166 |
+| File | 66,057 / 34,352 | 44,176 / 71,704 | 44,776 / 20,896 |
 
 Whole texts are at the level of the C or ahead. A chunked conversion makes a text
 for every piece of seven bytes and appends it to a buffer.

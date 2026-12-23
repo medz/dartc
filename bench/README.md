@@ -9,6 +9,10 @@ A program names its arguments on a first line `// Arguments: …`. `lists` and `
 [Native parallelism](parallel.md) records when threads pay and what
 they cost.
 
+[What programs cost beside their work](costs.md) has the time and memory of the
+compiler for each mechanism, what suspended calls keep, and the bytes of errors,
+traces and services.
+
 [Split builds](split.md) compares a program that loads its features from files
 with one that is a single file.
 
@@ -89,6 +93,7 @@ assembly is the whole kernel.
 | [erased](mechanisms/erased.md) | lists behind `Object` |
 | [ranges](mechanisms/ranges.md) | `setRange` from one byte to a mebibyte |
 | [views](mechanisms/views.md) | typed views, words, external bytes and copies |
+| [lanes](mechanisms/lanes.md) | vectors of four numbers, and copies from memory of C and to it |
 | [utf8](mechanisms/utf8.md) | UTF-8 whole, in parts and with wrong bytes |
 | [json](mechanisms/json.md) | JSON decoded, revived and encoded |
 | [resolution](mechanisms/resolution.md) | `Uri.base` and references to a URI |
