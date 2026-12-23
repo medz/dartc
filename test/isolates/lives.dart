@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 void check(bool holds, String claim) {
   if (!holds) throw StateError(claim);
@@ -230,6 +231,68 @@ Future<void> exhaustion() async {
   throw StateError('an exhausted stack: $said');
 }
 
+void burrowsLater(SendPort port) {
+  // It has waited for events, and nobody handles this message.
+  final own = ReceivePort();
+  Timer(const Duration(milliseconds: 1), () {
+    own.sendPort.send(Uint8List(1 << 20));
+    port.send(deep(1));
+  });
+}
+
+/// The files and the memory of an isolate go also when its stack ends.
+Future<void> remains() async {
+  Future<(int, int)> after(int count) async {
+    for (var i = 0; i < count; i++) {
+      final port = ReceivePort();
+      await Isolate.spawn(
+        burrowsLater,
+        port.sendPort,
+        onError: port.sendPort,
+        onExit: port.sendPort,
+      );
+      await until(port, (message) => message == null);
+    }
+    return (open(), ProcessInfo.currentRss);
+  }
+
+  final (files, bytes) = await after(10);
+  final (more, grown) = await after(40);
+  check(more - files < 20, 'files stay open: ${more - files}');
+  check(grown - bytes < 20 << 20, 'memory grew by ${grown - bytes}');
+}
+
+/// Who still has the ports of an isolate that ended reaches no later one.
+Future<void> successors() async {
+  final port = ReceivePort(), heard = StreamIterator<Object?>(port);
+  final old = <(Isolate, SendPort)>[], stale = Capability();
+  for (var i = 0; i < 20; i++) {
+    final isolate = await Isolate.spawn(answers, port.sendPort);
+    await heard.moveNext();
+    final own = heard.current as SendPort;
+    for (final (isolate, own) in old) {
+      own.send('stale');
+      isolate
+        ..ping(port.sendPort, response: 'stale')
+        ..pause(stale)
+        ..addOnExitListener(port.sendPort, response: 'stale')
+        ..kill();
+      check(own != port.sendPort, 'ports differ');
+    }
+    check(old.every((other) => other.$2 != own), 'each has its own port');
+    isolate.addOnExitListener(port.sendPort, response: 'over');
+    own
+      ..send(i)
+      ..send(null);
+    for (final expected in ['$i', 'null', 'over']) {
+      await heard.moveNext();
+      check(heard.current == expected, '${heard.current}, not $expected');
+    }
+    old.add((isolate, own));
+  }
+  await heard.cancel();
+}
+
 /// What an isolate had goes with it, also what it said last.
 Future<void> memory() async {
   const count = 2000;
@@ -267,11 +330,12 @@ Future<void> many() async {
   }
 }
 
+int open() => Platform.isWindows
+    ? 0
+    : Directory('/dev/fd').listSync(followLinks: false).length;
+
 /// What an isolate has open ends with it.
 Future<void> files() async {
-  int open() => Platform.isWindows
-      ? 0
-      : Directory('/dev/fd').listSync(followLinks: false).length;
   final before = open();
   for (var i = 0; i < 50; i++) {
     await Isolate.run(() => i);
@@ -289,6 +353,8 @@ Future<void> main() async {
   await errors();
   await results();
   await exhaustion();
+  await remains();
+  await successors();
   await memory();
   await many();
   await files();

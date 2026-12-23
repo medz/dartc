@@ -18,12 +18,9 @@ final class Isolate {
 
   /// The isolate with the [mailbox] and the right to control it.
   new _(int mailbox, this.debugName)
-    : controlPort = _SendPort(mailbox, _controlId),
-      pauseCapability = _Capability._(mailbox, _pauseNumber),
-      terminateCapability = _Capability._(mailbox, _terminateNumber);
-
-  static const _pauseNumber = -1;
-  static const _terminateNumber = -2;
+    : controlPort = _SendPort(mailbox, controlNumberOf(mailbox)),
+      pauseCapability = _Capability._(mailbox, lifeOf(mailbox)),
+      terminateCapability = _Capability._(mailbox, lifeOf(mailbox) + 1);
 
   static Isolate get current => _Life.current.isolate;
 
@@ -93,13 +90,15 @@ final class Isolate {
         name: debugName,
       ),
     );
-    final mailbox = makeMailbox();
-    start.send(mailbox, _controlId);
+    final mailbox = makeMailbox(_refuse);
+    // Another one can have the mailbox as soon as this has ended.
+    final isolate = Isolate._(mailbox, debugName);
+    start.send(mailbox, controlNumberOf(mailbox));
     if (servesHandles()) joinThread();
     if (!startIsolate(mailbox)) {
       throw IsolateSpawnException('The system gives no thread');
     }
-    return Isolate._(mailbox, debugName);
+    return isolate;
   }
 
   /// A compiled program has no compiler for another one.

@@ -12,8 +12,8 @@ SendPort portOf(int place) => _SendPort(loadInt64(place), loadInt64(place + 8));
 /// `Dart_NewNativePort`. The port gets an isolate of its own, which calls
 /// [handler] for one message after the other.
 int openNativePort(int name, int handler, int _) {
-  final mailbox = makeMailbox();
-  final port = placeForC(mailbox, _nativeReceiver);
+  final mailbox = makeMailbox(_refuse);
+  final port = placeForC(mailbox, firstReceiverOf(mailbox));
   final start = _Start(
     () => _NativePort(port, handler),
     isPaused: false,
@@ -22,20 +22,16 @@ int openNativePort(int name, int handler, int _) {
     onError: null,
     name: name == 0 ? null : textAt(name),
   );
-  _Parcel(start).send(mailbox, _controlId);
+  _Parcel(start).send(mailbox, controlNumberOf(mailbox));
   return startIsolate(mailbox) ? port : 0;
 }
-
-/// The number of the first receiver in an isolate, to which C can send before
-/// it is there.
-const _nativeReceiver = 0;
 
 /// `Dart_CloseNativePort`. Gives 1 if [port] was open.
 int closeNativePort(int port) {
   if (port == 0) return 0;
-  final mailbox = loadInt64(port);
-  if (!forgetPlace(mailbox, _nativeReceiver)) return 0;
-  endReceiver(mailbox, _nativeReceiver);
+  final mailbox = loadInt64(port), number = firstReceiverOf(mailbox);
+  if (!forgetPlace(mailbox, number)) return 0;
+  endReceiver(mailbox, number);
   return 1;
 }
 

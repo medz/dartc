@@ -13,10 +13,10 @@ const _abandon = 32, _stack = 40;
 const bindingTemplate = 'dartc.firstBindings';
 
 /// The words that all isolates share: what the program ends with, one more than
-/// the key of the threads, the first signal of Windows, and the block, the
-/// mailbox and the stack that the next isolate can have, for which macOS has the
-/// words of [_leftThread].
-const sharedWords = 6;
+/// the key of the threads, the first signal of Windows, the block, the mailbox
+/// and the stack that the next isolate can have, for which macOS has the words
+/// of [_leftThread], and the mailboxes that are empty and that are abandoned.
+const sharedWords = 8;
 const _spareBlock = 24, _spareStack = 40;
 
 /// What a thread of macOS says about the stack that it leaves.

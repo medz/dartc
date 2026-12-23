@@ -10,6 +10,8 @@ import 'package:dartc_libraries/system/poller.dart';
 import 'package:dartc_libraries/system/system.dart';
 import 'package:dartc_libraries/table.dart';
 
+part 'mailbox_lives.dart';
+
 /// Handles the messages with its number.
 @pragma('vm:isolate-unsendable')
 abstract class Receiver() {
@@ -34,6 +36,30 @@ int get mailbox => _Mailbox.instance.address;
 /// Where they send what comes before any message that waits.
 int controlsOf(int mailbox) => mailbox + _controls;
 
+/// Tells the isolate that has [mailbox] from all that had it before. The next
+/// number is for this one as well.
+int lifeOf(int mailbox) => loadInt64(mailbox + _life);
+
+/// The number that control messages for that isolate have.
+int controlNumberOf(int mailbox) => ~lifeOf(mailbox);
+
+/// The number of the first receiver there, to which others can send before it
+/// is added.
+int firstReceiverOf(int mailbox) => lifeOf(mailbox) + 2 << 31;
+
+/// A number that nothing else has got or gets in this mailbox.
+int takeNumber() {
+  final place = mailbox + _numbers, number = loadInt64(place);
+  store64(place, number + 1);
+  return number;
+}
+
+/// The [mailbox] for code of C that keeps it. No later isolate gets it then.
+int mailboxForC() {
+  store64(mailbox + _isKept, 1);
+  return mailbox;
+}
+
 /// Handles what comes there.
 void Function(int message)? onControl;
 
@@ -41,12 +67,11 @@ void Function(int message)? onControl;
 void Function(int message)? onUndelivered;
 
 final _receivers = Table<Receiver>();
-var _added = 0;
 const _indexMask = 0x7fffffff;
 
 /// The number for messages to [receiver].
 int addReceiver(Receiver receiver) =>
-    receiver._number = _added++ << 31 | _receivers.add(receiver);
+    receiver._number = takeNumber() << 31 | _receivers.add(receiver);
 
 /// Ends [receiver] at once.
 void removeReceiver(Receiver receiver) {
@@ -108,7 +133,9 @@ bool forgetPlace(int mailbox, int number) {
 // The words of a mailbox: where the next message goes and the first spare chunk,
 // the same for control messages, whether its thread waits for one, what wakes it,
 // and then for its thread alone what it waits with and the first place of each.
-// The last leads to what C has for its receivers.
+// Then come what C has for its receivers and whether C has it itself, the next
+// number and that of its isolate, the last place of each that an exhausted stack
+// leaves, and the next mailbox in a list of those without a thread.
 //
 // A chunk starts at a multiple of its size, with a bit for each word of it. That
 // of the first word of a message is one once the message is written. The bits for
@@ -122,7 +149,13 @@ const _reader = 48;
 const _firstMessage = 56;
 const _firstControl = 64;
 const _places = 72;
-const _mailboxBytes = 80;
+const _isKept = 80;
+const _numbers = 88;
+const _life = 96;
+const _lastMessage = 104;
+const _lastControl = 112;
+const _next = 120;
+const _mailboxBytes = 128;
 const _chunkBytes = 1 << 16;
 const _mapBytes = _chunkBytes >> 6;
 
@@ -135,40 +168,6 @@ const _linkBytes = 16;
 
 /// The place in a mailbox that takes no messages any more.
 const _closed = 0;
-
-/// Holds a closed mailbox whose chunks and wait the next one can have, or 0.
-int get _sparePlace => sharedWord() + 32;
-
-/// A mailbox for a thread that is yet to start.
-int makeMailbox() {
-  final address = keepMemory(_mailboxBytes);
-  final spare = loadInt64(_sparePlace);
-  if (spare != 0 && compareExchange(_sparePlace, spare, 0) == spare) {
-    for (final at in const [_signal, _reader, _firstMessage, _firstControl]) {
-      store64(address + at, loadInt64(spare + at));
-    }
-  } else {
-    final (reader, writer) = openWait();
-    store64(address + _signal, writer);
-    store64(address + _reader, reader);
-    store64(address + _firstMessage, _newChunk());
-    store64(address + _firstControl, _newChunk());
-  }
-  store64(address, loadInt64(address + _firstMessage));
-  store64(address + _waits, 0);
-  store64(address + _controls, loadInt64(address + _firstControl));
-  return address;
-}
-
-/// Leaves what the closed mailbox at [address] has to the next one, unless
-/// another did that already.
-void _leave(int address) {
-  if (compareExchange(_sparePlace, 0, address) == 0) return;
-  _freeChunk(loadInt64(address + _firstMessage));
-  _freeChunk(loadInt64(address + _firstControl));
-  closeFile(loadInt64(address + _reader));
-  closeFile(loadInt64(address + _signal));
-}
 
 /// Gives where the first message goes.
 int _newChunk() => mapMemory(_chunkBytes, alignment: _chunkBytes) + _mapBytes;
@@ -259,13 +258,6 @@ void postMessage(int mailbox, int message, int bytes) {
   }
 }
 
-/// Lets [mailbox] take no more messages when its thread can use no object. What
-/// is in it stays in memory.
-void abandonMailbox(int mailbox) {
-  _closePlace(mailbox);
-  _closePlace(controlsOf(mailbox));
-}
-
 /// Gives the last place.
 int _closePlace(int queue) {
   while (true) {
@@ -314,10 +306,13 @@ final class _Queue(final int _queue, var int _next) {
     _giveSpares(_queue, first);
   }
 
-  /// Ends the queue and gives [drop] what is left in it. Gives where the first
-  /// message goes in the last chunk, which is as good as new.
-  int close(void Function(int message) drop) {
-    final end = _closePlace(_queue);
+  /// Ends the queue as [empty] does.
+  int close(void Function(int message) drop) =>
+      empty(_closePlace(_queue), drop);
+
+  /// Gives [drop] what is left before the [end] of the closed queue. Gives where
+  /// the first message goes in the last chunk, which is as good as new.
+  int empty(int end, void Function(int message) drop) {
     // Who has a place still writes there.
     while (_next != end) {
       isReady ? take(drop) : sleep(1000);
@@ -344,7 +339,12 @@ final class _Mailbox._(final int address) extends Watcher {
   }
 
   static _Mailbox? _known;
-  static _Mailbox get instance => _known ??= _Mailbox._(makeMailbox()).._arm();
+  static var _isClosing = false;
+
+  /// The first isolate gets words that no other had, since it may have nothing
+  /// that refuses the messages for that.
+  static _Mailbox get instance =>
+      _known ??= _Mailbox._(_open(keepMemory(_mailboxBytes))).._arm();
 
   @override
   bool get keepsRunning => false;
@@ -382,12 +382,23 @@ final class _Mailbox._(final int address) extends Watcher {
     return true;
   }
 
+  /// Leaves the pipe empty when no more messages come.
+  void _endWait() {
+    // Who took the word is going to write to the pipe.
+    if (_isArmed && !_disarm()) clearWait(file);
+  }
+
   void _takeControls() {
     while (_controlled.isReady) {
-      _controlled.take(onControl!);
+      _controlled.take(_control);
       runTasks();
     }
   }
+
+  void _control(int message) =>
+      loadInt64(message + 8) == controlNumberOf(address)
+      ? onControl!(message)
+      : onUndelivered!(message);
 
   void _deliver(int message) {
     final number = loadInt64(message + 8);
@@ -413,12 +424,17 @@ final class _Mailbox._(final int address) extends Watcher {
 }
 
 /// Takes over a mailbox of [makeMailbox] on the thread that it is for, and
-/// handles what it has already. Nobody has to wake the thread for that.
-void adoptMailbox(int mailbox) =>
-    (_Mailbox._known = _Mailbox._(mailbox)).handle();
+/// handles what it has already. Nobody has to wake the thread for that. What was
+/// sent to an earlier isolate can come before the message after which [hasStarted]
+/// holds.
+void adoptMailbox(int mailbox, bool Function() hasStarted) {
+  final known = _Mailbox._known = _Mailbox._(mailbox);
+  awaitControls(hasStarted);
+  known.handle();
+}
 
 /// Handles control messages, and nothing else, until [isOver]. Only a control
-/// message can ask for this.
+/// message and the start can ask for this.
 void awaitControls(bool Function() isOver) {
   final mailbox = _Mailbox.instance;
   while (!isOver()) {
@@ -434,6 +450,7 @@ void awaitControls(bool Function() isOver) {
 /// Ends the mailbox of this thread, which waits for nothing any more. What is sent
 /// there from now on is lost.
 void closeMailbox() {
+  _Mailbox._isClosing = true;
   final mailbox = _Mailbox.instance, address = mailbox.address;
   final messages = mailbox._messages.close((message) {
     final number = loadInt64(message + 8);
@@ -444,10 +461,7 @@ void closeMailbox() {
         : onUndelivered?.call(message);
   });
   final controls = mailbox._controlled.close(onUndelivered!);
-  // Who took the word is going to write to the pipe.
-  if (compareExchange(address + _waits, 1, 0) != 1 && mailbox._isArmed) {
-    clearWait(mailbox.file);
-  }
+  mailbox._endWait();
   store64(address + _firstMessage, messages);
   store64(address + _firstControl, controls);
   mailbox.unwatch();

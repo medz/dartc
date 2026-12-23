@@ -141,7 +141,8 @@ void _runIsolate(int mailbox) {
     final start = _open(message) as _Start;
     (_Life._known = _Life._(false, start.name))._begin(start);
   };
-  adoptMailbox(mailbox);
+  onUndelivered = _refuse;
+  adoptMailbox(mailbox, () => _Life._known != null);
   runEventLoop();
   _Life.current.end();
 }

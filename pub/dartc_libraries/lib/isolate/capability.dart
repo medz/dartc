@@ -6,13 +6,11 @@ abstract interface class Capability {
   factory() = _Capability;
 }
 
-/// The [_number]th of the isolate whose mailbox is at [_mailbox], which no
-/// later isolate gets.
+/// Has a number that nothing else gets in the mailbox at [_mailbox], also in a
+/// later isolate.
 final class _Capability._(final int _mailbox, final int _number)
     implements Capability {
-  static var _made = 0;
-
-  factory() => _Capability._(mailbox, _made++);
+  factory() => _Capability._(mailbox, takeNumber());
 
   @override
   bool operator ==(Object other) =>

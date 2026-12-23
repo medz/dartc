@@ -1387,6 +1387,13 @@ compare and exchange has it alone, and any more are unmapped. The variables and
 the state of the heap start again as in new memory. The heap itself needs no
 clearing, since the allocator takes no memory of the first size to be zero.
 
+A mailbox keeps its address, since a port of an ended isolate can lead there for
+as long as the program runs. A [later isolate](pub/dartc_libraries/lib/mailbox_lives.dart)
+gets the same words all the same. The numbers of ports, capabilities and commands
+go on from one isolate to the next, so what is meant for an earlier one is
+refused. Only words that C has are never used again, as only its receiver can
+read what C sends.
+
 What `Isolate` says about packages comes from the [file that the environment
 names](pub/dartc_libraries/lib/isolate/packages.dart), which each isolate reads
 once. Reading it and looking a package up make objects, which belongs to the
@@ -1628,7 +1635,9 @@ is close to the stack pointer. A command whose call graph has a cycle installs
 stack at its entry. The handler reports a fault near the stack pointer and
 exits. For any but the first isolate it goes on at the start of the exhausted
 stack instead, with code that ends the isolate. Its objects can be in any state
-then, so what it has to say at its end lies ready outside the heap. Any other
+then, so what it has to say at its end lies ready outside the heap. It may have
+ended inside the allocator of C, so it closes its queue of events and leaves its
+mailbox to the next isolate that starts, which frees the messages. Any other
 fault keeps its default action. A command without a cycle
 has neither, and a library called from C installs nothing in its host. Helper
 threads only run tasks whose calls fit in a small part of their stack.

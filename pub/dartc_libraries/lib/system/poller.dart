@@ -78,8 +78,13 @@ void letProgramEnd() => _Poller.instance.end();
 
 /// Ends all that this isolate waits for.
 void closePoller() {
-  if (_Poller.instance._opened case final queue?) closeFile(queue);
+  if (_opened >= 0) closeFile(_opened);
 }
+
+/// The queue, which only a wait or a change that it hears of opens. No object
+/// has it, since [closePoller] also runs when none can be used.
+var _opened = -1;
+int get _queue => _opened < 0 ? _opened = openPoller() : _opened;
 
 final class _Poller._() extends EventSource {
   static final instance = () {
@@ -87,10 +92,6 @@ final class _Poller._() extends EventSource {
     eventSource = poller;
     return poller;
   }();
-
-  /// The queue, which only a wait or a change that it hears of opens.
-  int? _opened;
-  int get _queue => _opened ??= openPoller();
 
   final _watchers = <Watcher?>[];
   final _free = <int>[];

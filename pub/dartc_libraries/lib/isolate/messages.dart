@@ -10,9 +10,6 @@ const _lengthStart = 32;
 const _copiesStart = 40;
 const _mostInside = 1 << 14;
 
-/// The receiver of the commands for an isolate.
-const _controlId = -1;
-
 /// A copy of a value that is ready to be sent.
 final class _Parcel(Object? value) {
   final _Copier _copier = _Copier(value);
@@ -57,9 +54,9 @@ void _fill(int address, int copies, int length) =>
     Bytes.at(address, length).copy(0, Bytes.at(copies, length), 0, length);
 
 /// A message to the receiver [id] of [mailbox] with room for [length] bytes, or
-/// 0 if nobody would get it. Many bytes are in [memory], if that is given.
+/// 0 if nobody would get it. Only the number for commands is less than zero. Many bytes are in [memory], if that is given.
 int _reserve(int mailbox, int id, int root, int length, [int memory = 0]) {
-  final queue = id == _controlId ? controlsOf(mailbox) : mailbox;
+  final queue = id < 0 ? controlsOf(mailbox) : mailbox;
   final isInside = length <= _mostInside;
   final message = reserveMessage(queue, _sizeWith(length));
   if (message == 0) return 0;
