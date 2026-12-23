@@ -76,6 +76,8 @@ Future<void> main(List<String> args) async {
       for (final name
           in Platform.isMacOS
               ? ['Network.framework/', 'Security.framework/']
+              : Platform.isWindows
+              ? ['SECUR32.dll', 'CRYPT32.dll']
               : ['libssl', 'libcrypto']) {
         expect(bytes.contains(name), uses, reason: name);
       }

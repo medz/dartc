@@ -120,12 +120,20 @@ Future<(Map<String, Object?>, Uint8List?)> _run(
   if (request['command'] == 'program') {
     return ({'ok': true}, await buildProgram(path, sdk, options));
   }
-  final (:bytes, :header, backend: _, fallback: _) = await buildLibrary(
+  final library = await buildLibrary(
     path,
     LibraryKind.values.byName(request['kind'] as String),
     sdk,
     name: request['name'] as String,
     options: options,
   );
-  return ({'ok': true, 'header': header}, bytes);
+  final names = library.linkedNames;
+  return (
+    {
+      'ok': true,
+      'header': library.header,
+      if (names != null) 'linkedNames': base64Encode(names),
+    },
+    library.bytes,
+  );
 }

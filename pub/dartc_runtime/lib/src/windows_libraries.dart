@@ -5,6 +5,8 @@ final _free = _windows('FreeLibrary');
 final _function = _windows('GetProcAddress');
 final _module = _windows('GetModuleHandleExW');
 final _moduleName = _windows('GetModuleFileNameW');
+final _openFile = _windows('CreateFileW');
+final _finalPath = _windows('GetFinalPathNameByHandleW');
 final _modules = _windows('K32EnumProcessModules');
 
 /// Why the last call of the thread that opened or searched a library failed.
@@ -20,6 +22,8 @@ final _windowsLibraryCalls = {
   _function: 2,
   _module: 3,
   _moduleName: 3,
+  _openFile: 7,
+  _finalPath: 4,
   _modules: 4,
   _place: 1,
   nativeAllocate: 1,
@@ -104,19 +108,45 @@ extension on WordBlock {
   ]);
 }
 
-/// The name behind the directory of the executable, in UTF-16.
+/// The name behind the directory of the executable, in UTF-16. The program may
+/// have been started through links, which do not move its libraries.
 LirFunction _placeName() {
   final f = WordBuilder(_place), start = f.block(1);
   final path = start.call(nativeAllocate, [start.number(4 * _pathUnits)]);
-  final length = start.status(_moduleName, [
-    start.number(0),
-    path,
-    start.number(_pathUnits),
+  final zero = start.number(0), units = start.number(_pathUnits);
+  final given = start.status(_moduleName, [zero, path, units]);
+  const sharesAll = 7, isThere = 3;
+  final file = start.call(_openFile, [
+    ...[path, zero, start.number(sharesAll), zero],
+    ...[start.number(isThere), zero, zero],
   ]);
-  final back = f.block(1), end = f.block();
-  start.end = Jump(
-    back.edge([start.add(AddI64(path, start.scaled(length, 2)))]),
+  final length = start.status(_finalPath, [file, path, units, zero]);
+  start.call(_closeHandle, [file]);
+  final direct = f.block(), back = f.block(1), end = f.block();
+  start.end = Branch(
+    length,
+    direct.edge(),
+    back.edge([start.add(AddI64(path, start.scaled(given, 2)))]),
   );
+  // It starts with `\\?\`. A drive has a colon and a separator after that, and
+  // a share `UNC\`, whose last two units become what starts its name.
+  direct.add(StoreWord(direct.offset(path, 12), direct.number(0x5c), .half));
+  final colon = direct.add(LoadWord(direct.offset(path, 10), .half));
+  final skipped = direct.add(
+    SelectI64(
+      direct.add(EqualI64(colon, direct.number(0x3a))),
+      direct.number(8),
+      direct.number(12),
+    ),
+  );
+  final bytes = direct.add(SubI64(direct.scaled(length, 2), skipped));
+  direct
+    ..call(_moveMemory, [
+      path,
+      direct.add(AddI64(path, skipped)),
+      direct.offset(bytes, 2),
+    ])
+    ..end = Jump(back.edge([direct.add(AddI64(path, bytes))]));
   // The path of a module is absolute, so it has a separator.
   final at = back.parameters.single;
   final unit = back.add(LoadWord(back.offset(at, -2), .half));

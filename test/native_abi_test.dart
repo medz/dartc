@@ -5,22 +5,16 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import 'support/c.dart';
 import 'support/compile.dart';
 
 const _suite = 'test/library/abi';
 
-Future<void> _cc(List<String> args) async {
-  final cc = await Process.run('cc', ['-Wall', '-Werror', '-O2', ...args]);
-  expect(cc.exitCode, 0, reason: '${cc.stderr}');
-}
-
-Future<void> _fixture(String work) => _cc([
-  if (Platform.isMacOS) '-dynamiclib' else ...['-shared', '-fPIC'],
+/// The loader of Windows completes a name without an extension.
+Future<void> _fixture(String work) => compileSharedC(
   '$_suite/fixture.c',
-  '-pthread',
-  '-o',
-  '$work/fixture',
-]);
+  '$work/${Platform.isWindows ? 'fixture.dll' : 'fixture'}',
+);
 
 Future<void> _compile(List<String> args, {required bool strict}) async {
   final result = await command([
@@ -37,14 +31,10 @@ Future<void> _compile(List<String> args, {required bool strict}) async {
 
 Future<void> _call(String work, String library, LibraryKind kind) async {
   final loads = kind == .shared;
-  final caller = '$work/caller';
-  await _cc([
-    '-iquote',
-    work,
-    '$_suite/caller.c',
-    if (loads) ...['-DLOAD', if (Platform.isLinux) '-ldl'] else library,
-    '-o',
-    caller,
+  final caller = '$work/caller.exe';
+  await compileC([
+    ...['-O2', '-iquote', work, '$_suite/caller.c', '-o', caller],
+    if (loads) '-DLOAD' else library,
   ]);
   expect(await runTestProgram(caller, arguments: [if (loads) library]), (
     exitCode: 0,
@@ -63,49 +53,24 @@ void main() {
 
   final source = File('$_suite/exports.dart').absolute;
   for (final kind in LibraryKind.values) {
-    final suffix = switch (kind) {
-      .object => 'o',
-      .static => 'a',
-      .shared => Platform.isMacOS ? 'dylib' : 'so',
-    };
     test('C calls the named SSA bodies from ${kind.name} output', () async {
-      final output = '$work/exports.$suffix';
-      final (:bytes, :header, backend: _, fallback: _) = await buildLibrary(
+      await buildForC(
         source.path,
         kind,
-        await packagedSdk(target),
+        directory: work,
         options: CompileOptions(target: target),
-        name: output,
-        ssaContract: SsaObjectContract(
-          requiredBodies: {
-            for (final name in [
-              'add',
-              'move',
-              'step',
-              'edit',
-              'translate',
-              'replace',
-              'update',
-              'change',
-              'echo',
-              'overflow',
-              'increment',
-              'store',
-              'narrow',
-            ])
-              (library: source.uri.toString(), name: name),
-          },
-        ),
+        bodies: [
+          ...['add', 'move', 'step', 'edit', 'translate', 'replace', 'update'],
+          ...['change', 'echo', 'overflow', 'increment', 'store', 'narrow'],
+        ],
       );
-      File(output).writeAsBytesSync(bytes);
-      File('$work/exports.h').writeAsStringSync(header);
-      await _call(work, output, kind);
+      await _call(work, '$work/exports.${kind.extension}', kind);
     });
     test(
       'the CLI emits the same ${kind.name} ABI without MIR simplification',
       () async {
         for (final strict in [false, true]) {
-          final output = '$work/exports-$strict.$suffix';
+          final output = '$work/exports-$strict.${kind.extension}';
           await _compile([
             source.path,
             '--no-simplify-mir',
@@ -122,7 +87,7 @@ void main() {
     );
   }
   test('a later invocation cannot overwrite a retained native value', () async {
-    final output = '$work/retained';
+    final output = '$work/retained.exe';
     final result = await command([
       '$_suite/retained.dart',
       '--only-ssa',
@@ -143,7 +108,7 @@ void main() {
     () async {
       await _fixture(work);
       for (final strict in [false, true]) {
-        final exe = '$work/missing-$strict';
+        final exe = '$work/missing-$strict.exe';
         await _compile(['$_suite/missing.dart', '-o', exe], strict: strict);
         expect(await runTestProgram(exe, workingDirectory: work), (
           exitCode: 0,
@@ -160,7 +125,7 @@ void main() {
       () async {
         await _fixture(work);
         for (final strict in [false, true]) {
-          final exe = '$work/imports-$strict';
+          final exe = '$work/imports-$strict.exe';
           await _compile([
             '$_suite/imports.dart',
             if (!simple) '--no-simplify-mir',

@@ -108,12 +108,5 @@ Future<void> _writeLibrary(
     installName: options.installName,
   );
   if (options.header case final path?) File(path).writeAsStringSync(header);
-  writeOutput(bytes, options.output, isExecutable: kind == .shared);
-  if (linkedNames != null) {
-    final name = options.output.replaceFirst(
-      RegExp(r'(\.dll)?$', caseSensitive: false),
-      '.lib',
-    );
-    writeOutput(linkedNames, name, isExecutable: false);
-  }
+  writeLibrary(bytes, linkedNames, options.output, kind);
 }

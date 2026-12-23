@@ -3,6 +3,8 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'options.dart';
+
 // Calling these needs no process, so that the compiler can compile itself.
 @Native<Pointer<Uint8> Function(Size)>(symbol: 'malloc')
 external Pointer<Uint8> _allocate(int bytes);
@@ -39,6 +41,23 @@ void writeOutput(Uint8List bytes, String output, {required bool isExecutable}) {
   } finally {
     staged.discard();
   }
+}
+
+/// Writes a library to [output] and beside it [linkedNames], the import library
+/// that linkers read in place of a shared library of Windows.
+void writeLibrary(
+  Uint8List library,
+  Uint8List? linkedNames,
+  String output,
+  LibraryKind kind,
+) {
+  writeOutput(library, output, isExecutable: kind == .shared);
+  if (linkedNames == null) return;
+  final names = output.replaceFirst(
+    RegExp(r'(\.dll)?$', caseSensitive: false),
+    '.lib',
+  );
+  writeOutput(linkedNames, names, isExecutable: false);
 }
 
 /// Write the linked sections in order without collecting the file in memory.

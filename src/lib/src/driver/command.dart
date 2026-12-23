@@ -9,7 +9,7 @@ import 'package:dartc/compiler_api.dart'
         Parallelism,
         hostTarget,
         writeExecutable,
-        writeOutput;
+        writeLibrary;
 import 'package:dartc_compiler/native.dart';
 import 'package:dartc_compiler/source.dart';
 
@@ -20,9 +20,11 @@ Usage: dartc <source.dart> -o <output> [options]
 
   --kind <kind>        exe, which is the default, object, static or shared
   --target <target>    macos-arm64, macos-x64, linux-arm64, linux-x64,
-                       ios-arm64, ios-simulator-arm64, android-arm64 or
-                       android-x64; iOS takes objects and static libraries, and
-                       Android libraries of every kind
+                       windows-arm64, windows-x64, ios-arm64,
+                       ios-simulator-arm64, android-arm64 or android-x64;
+                       iOS takes objects and static libraries, and Android
+                       libraries of every kind. A shared library of Windows
+                       gets an import library beside it
   --install-name <id>  name used to load a macOS shared library
   --header <file.h>    where to write declarations for C
   -D<name>=<value>     what fromEnvironment knows; also --define <name>=<value>
@@ -265,7 +267,7 @@ final class _Command(
       onlySsa: _onlySsa,
     );
     if (header != null) File(header).writeAsStringSync(library.header);
-    writeOutput(library.bytes, _output, isExecutable: kind == .shared);
+    writeLibrary(library.bytes, library.linkedNames, _output, kind);
     if (_reportBackend) _report(output, library.backend, library.fallback);
   }
 

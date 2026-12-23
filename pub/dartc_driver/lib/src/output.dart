@@ -264,10 +264,14 @@ Uint8List writeNativeLibrary(
   }
 }
 
-/// What linkers need to bind a program to the shared library called [name],
-/// if they do not read that itself.
-Uint8List? writeLinkedNames(NativeObject code, Target target, String name) =>
-    target.kernel == .windows
+/// What linkers need to bind a program to the library called [name], if that is
+/// shared and they do not read it itself.
+Uint8List? writeLinkedNames(
+  NativeObject code,
+  Target target,
+  LibraryKind kind,
+  String name,
+) => kind == .shared && target.kernel == .windows
     ? writeImportLibrary(
         _coffMachineFor(target),
         Uri.file(name).pathSegments.last,

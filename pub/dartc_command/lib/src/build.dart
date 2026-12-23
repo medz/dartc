@@ -82,9 +82,7 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
       namesFunctions: options.namesFunctions,
     ),
     header: header,
-    linkedNames: kind == .shared
-        ? writeLinkedNames(code, options.target, name)
-        : null,
+    linkedNames: writeLinkedNames(code, options.target, kind, name),
   );
 });
 

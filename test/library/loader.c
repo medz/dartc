@@ -2,9 +2,10 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
 #ifdef __APPLE__
 #include <mach/mach.h>
+#elif !defined(_WIN32)
+#include <unistd.h>
 #endif
 
 // The bytes of address space this process has reserved. A failed reading
@@ -16,6 +17,10 @@ static uint64_t reserved(void) {
   if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) ==
       KERN_SUCCESS)
     return info.virtual_size;
+#elif defined(_WIN32)
+  MEMORYSTATUSEX memory = {.dwLength = sizeof memory};
+  if (GlobalMemoryStatusEx(&memory))
+    return memory.ullTotalVirtual - memory.ullAvailVirtual;
 #else
   uint64_t pages;
   FILE *statm = fopen("/proc/self/statm", "r");

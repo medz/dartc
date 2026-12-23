@@ -7,9 +7,8 @@ const image = 'counter';
 @Native<Int32 Function(Int32)>(assetId: image, symbol: 'abs')
 external int next(int argument);
 
-// time_t is a signed 64-bit integer on the supported targets.
-@Native<Double Function(Int64, Int64)>(assetId: 'global')
-external double difftime(int end, int start);
+@Native<Double Function(Double, Int)>(assetId: 'global')
+external double ldexp(double x, int exponent);
 
 @Native<Int32 Function()>(assetId: image)
 external int missingCounterSymbol();
@@ -21,7 +20,7 @@ void main(List<String> args) {
   }
   // A known ID must not be loaded on a path that skips the call.
   if (args.length != 1) {
-    print(sqrt(difftime(10, 1)) == 3.0);
+    print(sqrt(ldexp(2.25, 2)) == 3.0);
     return;
   }
   late final clock = Stopwatch();

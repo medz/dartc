@@ -180,19 +180,27 @@ void main() {
         isNot(matches(RegExp(r'\b(pthread_getattr_np|getrlimit|prlimit64)\b'))),
       );
     }
-    Future<int> depth(int kib) async {
-      final run = await Process.run('/bin/sh', [
-        '-c',
-        r'ulimit -S -s "$1" && exec "$2"',
-        'stack',
-        '$kib',
-        program,
-      ]);
+    Future<int> depth([int? kib]) async {
+      final run = (await runTestProgram(
+        kib == null ? program : '/bin/sh',
+        arguments: [
+          if (kib != null) ...[
+            '-c',
+            r'ulimit -S -s "$1" && exec "$2"',
+            ...['stack', '$kib', program],
+          ],
+        ],
+      ))!;
       expect(run.exitCode, 1);
       expect(run.stderr, 'Unhandled exception: stack exhausted\n');
-      return int.parse(run.stdout.toString().trimRight().split('\n').last);
+      return int.parse(run.stdout.trimRight().split('\n').last);
     }
 
+    // Windows reads the limit from the program.
+    if (Platform.isWindows) {
+      expect(await depth(), greaterThan(0));
+      return;
+    }
     final small = await depth(512);
     expect(small, greaterThan(0));
     expect(await depth(1536), greaterThan(small));
@@ -306,8 +314,10 @@ void main() {
       ]);
       expect(built.code, 0, reason: built.errors);
       expect(built.output, startsWith('backend=ssa '));
-      final ran = await Process.run(program, []);
-      expect(ran.stdout, '24000003 [kept 0, kept 1, kept 2]\n5\n');
+      await expectRuns(
+        program,
+        output: '24000003 [kept 0, kept 1, kept 2]\n5\n',
+      );
     },
   );
 

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import 'support/c.dart';
 import 'support/compile.dart';
 
 void main() {
@@ -14,10 +15,12 @@ void main() {
 
   group('code assets', () {
     final macos = target.system == .macos;
-    final original = macos ? r'lib add$LIB.dylib' : r'lib add$LIB.so';
-    final name = macos ? original : 'lib add@LIB.so';
-    final system = target.system == .macos
+    final original = 'lib add\$LIB.${LibraryKind.shared.extension}';
+    final name = Platform.isLinux ? original.replaceFirst(r'$', '@') : original;
+    final system = macos
         ? '/usr/lib/libSystem.B.dylib'
+        : Platform.isWindows
+        ? 'ucrtbase.dll'
         : 'libc.so.6';
 
     Future<String> buildAsset({required bool strict}) async {
@@ -124,16 +127,17 @@ void main() { print(value(-1)); }
             final run = await Process.run(program, const []);
             expect(
               (run.exitCode, run.stdout),
-              (0, '142\n42\n42\n5\ntrue\n'),
+              (0, '142\n42\n42\n5\n7\n'),
               reason: '${run.stderr}',
             );
-            File('${moved.path}/lib/$name').deleteSync();
+            final placed = File('${moved.path}/lib/$name');
             // The executable's path with links resolved, as on macOS for /var.
-            final real = moved.resolveSymbolicLinksSync();
+            final real = placed.resolveSymbolicLinksSync();
+            placed.deleteSync();
             final missing = await Process.run(program, const []);
             final message =
                 "Couldn't load asset package:example/add, "
-                'placed at lib/$name ($real/lib/$name): ';
+                'placed at lib/$name ($real): ';
             expect(missing.exitCode, isNot(0));
             expect(missing.stdout, isEmpty);
             expect(missing.stderr, matches('${RegExp.escape(message)}\\S'));
@@ -165,8 +169,10 @@ void main() { print(value(-1)); }
             ]),
           );
           expect(
-            Directory('${work.path}/out/lib').listSync().map((f) => f.path),
-            ['${work.path}/out/lib/$name'],
+            Directory('${work.path}/out/lib')
+                .listSync()
+                .map((f) => f.uri.pathSegments.last),
+            [name],
           );
           for (final (ids, expected) in [
             for (final id in ['bundle', supplementary])

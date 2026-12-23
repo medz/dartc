@@ -23,6 +23,7 @@ import 'package:dartc_driver/dartc_driver.dart'
         checkOutput,
         linkNativeExecutable,
         readCInterface,
+        writeLinkedNames,
         writeNativeLibrary;
 
 export 'package:dartc_driver/dartc_driver.dart'
@@ -196,10 +197,12 @@ ObjectPlan _plan(
   collectsAlways: options.collectsAlways,
 );
 
-/// A library, its C header and which compiler built its code.
+/// A library, its C header, the import library that linkers need for one of
+/// Windows and which compiler built its code.
 typedef LibraryBuild = ({
   Uint8List bytes,
   String header,
+  Uint8List? linkedNames,
   Backend backend,
   SourceProblem? fallback,
 });
@@ -235,6 +238,7 @@ Future<LibraryBuild> buildLibrary(
       namesFunctions: options.namesFunctions,
     ),
     header: header,
+    linkedNames: writeLinkedNames(code, options.target, kind, name),
     backend: .of(problem),
     fallback: problem,
   );

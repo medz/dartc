@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import 'support/c.dart';
 import 'support/compile.dart';
 import 'support/observer.dart';
 import 'support/parallel_outputs.dart';
@@ -475,51 +476,25 @@ void main() {
     },
   );
 
-  for (final (kind, extension) in [
-    (LibraryKind.object, 'o'),
-    (LibraryKind.static, 'a'),
-    (LibraryKind.shared, target.system == .macos ? 'dylib' : 'so'),
-  ]) {
+  for (final kind in LibraryKind.values) {
     test('only independent scalar calls start a worker in a C export '
         'from ${kind.name} output', () async {
-      final source = File('test/parallel/roots.dart').absolute;
-      final library = '${work.path}/roots.$extension';
-      final (:bytes, :header, backend: _, fallback: _) = await buildLibrary(
-        source.path,
+      final linked = await buildForC(
+        File('test/parallel/roots.dart').absolute.path,
         kind,
-        await packagedSdk(target),
-        name: library,
+        directory: work.path,
         options: parallel,
-        ssaContract: SsaObjectContract(
-          requiredBodies: {
-            for (final name in [
-              'walk',
-              'root',
-              'dependent',
-              'independent',
-              'chain',
-              'alongside',
-            ])
-              (library: source.uri.toString(), name: name),
-          },
-        ),
+        bodies: [
+          ...['walk', 'root', 'dependent', 'independent', 'chain'],
+          'alongside',
+        ],
       );
-      File(library).writeAsBytesSync(bytes);
-      File('${work.path}/roots.h').writeAsStringSync(header);
       final caller = '${work.path}/caller';
-      final cc = await Process.run('cc', [
-        '-Wall',
-        '-Werror',
-        '-iquote',
-        work.path,
-        'test/parallel/roots.c',
-        library,
+      await compileC([
+        ...['-iquote', work.path, 'test/parallel/roots.c', linked],
+        ...['-o', caller],
         if (kind == .shared) '-Wl,-rpath,${work.path}',
-        '-pthread',
-        '-o',
-        caller,
       ]);
-      expect(cc.exitCode, 0, reason: '${cc.stderr}');
       const output = '16 9 5850080104682465642\n';
       await observe(caller, output, joins: 2);
       // Either export runs serially when its worker cannot start.
