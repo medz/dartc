@@ -246,9 +246,9 @@ extension LeafLayout on RegisterAllocation {
         b.end.edges.any((e) => e.block == next?.id);
     bool jumps(BasicBlock<WordOp> b, BasicBlock<WordOp>? next) =>
         b.end.edges.isNotEmpty && !falls(b, next);
+    final loops = _usualLoops(blocks, tree);
     // From the inside, so that an outer test can follow an inner one.
-    for (final MapEntry(key: header, value: loop)
-        in tree.loops.entries.toList().reversed) {
+    for (final MapEntry(key: header, value: loop) in loops.reversed) {
       final test = byId[header]!, way = before[header];
       final returns = loop.where((id) => falls(byId[id]!, test)).length;
       final more = returns == 1 && tree.around(header).length > 1 ? 1 : 0;
@@ -314,8 +314,10 @@ List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
           if (at[e.block] != i + 1) e.block,
   };
   final groups = <BlockId, List<BasicBlock<WordOp>>>{};
-  final placed = <BlockId>{};
-  for (var i = 2; i + 1 < blocks.length; i++) {
+  final placed = <BlockId>{}, away = <BlockId>{};
+  // From the end, so that a loop knows whether the outer one takes its exit
+  // away. The test then falls through to the step just as well.
+  for (var i = blocks.length - 2; i > 1; i--) {
     final step = blocks[i], exit = blocks[i + 1].id;
     final back = switch (step.end) {
       Jump(:final edge) => edge,
@@ -344,7 +346,8 @@ List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
       placed.add(next.id);
     } else {
       if (!(end.yes.block == next.id && end.no.block == exit ||
-          end.no.block == next.id && end.yes.block == exit)) {
+              end.no.block == next.id && end.yes.block == exit) ||
+          away.contains(exit)) {
         continue;
       }
       // A branch selecting the load for this iteration can also serve as
@@ -361,7 +364,9 @@ List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
         placed.add(arm.id);
       } else {
         // Prefer the header position if an inner branch can resume the loop.
-        groups[resumes.contains(step.id) ? test.id : step.id] = [step, test];
+        final resumed = resumes.contains(step.id);
+        groups[resumed ? test.id : step.id] = [step, test];
+        if (resumed) away.add(step.id);
       }
     }
     placed.add(step.id);
@@ -462,4 +467,32 @@ Iterable<(int, int)> innerLoops(List<BasicBlock<WordOp>> blocks) sync* {
     ]..sort();
     if (places.isNotEmpty) yield (places.first, places.last);
   }
+}
+
+/// The loops without the blocks that lead back only through a rare one, which
+/// are ways out for most trips.
+List<MapEntry<BlockId, Set<BlockId>>> _usualLoops(
+  List<BasicBlock<WordOp>> blocks,
+  Dominators<WordOp> tree,
+) {
+  final ways = <BlockId, List<BlockId>>{};
+  for (final b in blocks.where((b) => !b.cold)) {
+    for (final e in b.end.edges) {
+      (ways[e.block] ??= []).add(b.id);
+    }
+  }
+  Set<BlockId> usual(BlockId header, Set<BlockId> loop) {
+    final found = {header}, pending = [header];
+    while (pending.isNotEmpty) {
+      for (final id in ways[pending.removeLast()] ?? const <BlockId>[]) {
+        if (loop.contains(id) && found.add(id)) pending.add(id);
+      }
+    }
+    return found;
+  }
+
+  return [
+    for (final MapEntry(:key, :value) in tree.loops.entries)
+      MapEntry(key, usual(key, value)),
+  ];
 }

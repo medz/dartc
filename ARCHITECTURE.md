@@ -844,7 +844,8 @@ field then comes before the loop, and only where a trip follows.
 
 The [order of blocks](pub/dartc_isa/lib/src/loop_order.dart) puts the test of a
 loop within another one last if all trips jump back from one block, so that a
-trip takes one branch less. Edges into one block that need the same moves share
+trip takes one branch less. What leads back only through a rare block is outside
+of the loop for this. Edges into one block that need the same moves share
 them.
 
 ### Native ISA contract

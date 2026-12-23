@@ -15,6 +15,7 @@ void main() {
   test('a counted native call falls through to its next test', _nativeLoop);
   test('a trip of an inner loop takes one branch', _innerTest);
   test('an outer test follows the inner one', _bothTests);
+  test('a loop ends where only rare work leads back', _rareWayBack);
   test('edges share the moves that they have in common', _sharedMoves);
   test('a move of lanes waits for each word that it overwrites', _laneMoves);
   test('the moves of a walk fall into its next test', _walkToLast);
@@ -244,6 +245,37 @@ void _bothTests() {
       if (block.id.index < 6) block.id.index,
   ];
   expect(ids, [0, 2, 4, 3, 1, 5]);
+}
+
+/// The way out of the inner loop comes back only through a cold block.
+void _rareWayBack() {
+  const v = ValueId.new, b = BlockId.new;
+  final f = LirFunction(Declaration(library: 'test', name: 'rare'), [
+    BasicBlock(b(0), [v(0)], [(v(1), ConstI64(1))], Jump(Edge(b(1), [v(0)]))),
+    BasicBlock(b(1), [v(2)], [], Branch(v(2), Edge(b(2)), Edge(b(6)))),
+    BasicBlock(b(2), [], [
+      (v(3), SubI64(v(2), v(1))),
+    ], Jump(Edge(b(3), [v(0)]))),
+    BasicBlock(b(3), [v(4)], [], Branch(v(4), Edge(b(5)), Edge(b(4)))),
+    BasicBlock(b(4), [], [], Branch(v(3), Edge(b(1), [v(3)]), Edge(b(7)))),
+    BasicBlock(b(5), [], [
+      (v(5), SubI64(v(4), v(1))),
+    ], Jump(Edge(b(3), [v(5)]))),
+    BasicBlock(b(6), [], [], Return(v(0))),
+    BasicBlock(
+      b(7),
+      [],
+      [(v(6), StoreWord(v(4), v(0), .word))],
+      Jump(Edge(b(5))),
+      cold: true,
+    ),
+  ]);
+  final order = RegisterAllocation(f, _bank).layout();
+  final ids = [
+    for (final block in order)
+      if (block.id.index < 6) block.id.index,
+  ];
+  expect(ids, [0, 1, 2, 5, 3, 4]);
 }
 
 /// Two ways into a block give it the same constant and one another.
