@@ -82,6 +82,11 @@ extension on _Builder {
         const {},
       );
     }
+    // What uses the object is built before its constructor is.
+    if (target.returnType case final InterfaceType type
+        when c.enclosingElement is! ExtensionTypeElement) {
+      sources._note(objects.at(type), type.typeArguments);
+    }
     return sources._isPlain(c)
         ? _createObject(target, args)
         : _staticCall(target, args);

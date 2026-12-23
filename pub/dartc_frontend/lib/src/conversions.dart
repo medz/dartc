@@ -325,7 +325,7 @@ extension on _Builder {
     final bound = sources._staticShape(type);
     final within = [
       for (final t in original.types)
-        if (_hasShape(t, bound)) t,
+        if (system.isSubtypeOf(t, bound)) t,
     ];
     final exact = _Instances(
       [
