@@ -218,7 +218,8 @@ final class _Copier(final Object? _root) {
         _copies.set64(at + i, loadInt64(address + i));
       }
     } else {
-      final size = fixed + stride * loadInt64(address + _countStart);
+      // The hash of a text also takes the zeros that end its last word.
+      final size = _aligned(fixed + stride * loadInt64(address + _countStart));
       at = _reserve(size);
       _copies.copy(at, Bytes.at(address, size), 0, size);
     }
