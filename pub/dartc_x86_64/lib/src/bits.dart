@@ -11,6 +11,16 @@ extension on MaskOperation {
 extension on _Emitter {
   void _multiply(int d, ValueId left, ValueId right, {bool narrow = false}) {
     if (_immediate(right) case final n?) {
+      final place = alloc.locations[left];
+      // Only a small factor into another register is shorter as a product.
+      if (_shift(n) case final shift?
+          when n > 127 ||
+              place == null ||
+              !place.isRegister ||
+              place.register == d) {
+        _into(d, left);
+        return a.shiftImmediate(.shl, d, shift, narrow: narrow);
+      }
       final value = _read(left, _tmp);
       if (_shift(n - 1) case final shift? when shift <= 3) {
         a.lea(
