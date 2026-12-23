@@ -64,11 +64,13 @@ void main() {
 
 void _held() {
   // The test is repeated on the path of the first, where both of its paths
-  // have met, or where one meets them that never made it.
-  for (final (inside, other, branches) in [
-    (true, false, 1),
-    (false, false, 1),
-    (false, true, 3),
+  // have met, or where one meets them that never made it. A test against the
+  // number of a value's name is another one.
+  for (final (inside, other, number, branches) in [
+    (true, false, false, 1),
+    (false, false, false, 1),
+    (false, true, false, 3),
+    (false, false, true, 2),
   ]) {
     final f = MirFunction(_name, [
       BasicBlock(
@@ -84,7 +86,8 @@ void _held() {
         (v(3), StaticCall(_call, const [])),
       ], Jump(Edge(b(3)))),
       BasicBlock(b(3), [], [
-        (v(4), IntLess(v(0), v(1))),
+        (v(6), IntLiteral(1)),
+        (v(4), IntLess(v(0), v(number ? 6 : 1))),
       ], Branch(v(4), Edge(b(5)), Edge(b(4)))),
       BasicBlock(b(4), [], [], Return(v(1))),
       BasicBlock(b(5), [], [], Return(v(0))),

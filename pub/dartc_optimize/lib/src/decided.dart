@@ -58,12 +58,13 @@ final class _Decided(final MirFunction _body) {
     return taken;
   }
 
-  /// What is the same for each computation of the word [v].
+  /// What is the same for each computation of the word [v]. The number of a
+  /// literal is no name of a value.
   Object _comparison(ValueId v) => switch (_graph.ops[v]) {
     BinaryWord(:final form, :final left, :final right) => (
       form,
       left,
-      _literalOf(_graph, right) ?? right,
+      _literalOf(_graph, right) ?? (right,),
     ),
     IsNull(:final value) => (IsNull, value),
     _ => v,
