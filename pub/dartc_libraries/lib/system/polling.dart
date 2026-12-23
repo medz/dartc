@@ -18,9 +18,12 @@ const _endOfFile = 0x8000;
 /// A flag of an event that tells why a filter was not changed.
 const _refused = 0x4000;
 
-/// A `struct kevent` has the number of what it is for, the filter, flags, flags
-/// of the filter, data and a token.
-const _filterSize = 32;
+/// A `struct kevent64_s` has the number of what it is for, the filter, flags,
+/// flags of the filter, data, a token and two words more.
+const _filterSize = 48;
+
+/// Only looks for events. Without it a thread sleeps even for no time at all.
+const _immediate = 1;
 
 void _setFilter(
   Bytes changes,
@@ -139,7 +142,7 @@ final class PollerEvents(final int _most) {
     final int count;
     if (isDarwin) {
       final time = Bytes(16);
-      if (nanoseconds >= 0) {
+      if (nanoseconds > 0) {
         time
           ..set64(0, nanoseconds ~/ 1000000000)
           ..set64(8, nanoseconds % 1000000000);
@@ -150,7 +153,8 @@ final class PollerEvents(final int _most) {
         _changesEnd ~/ _filterSize,
         addressOf(_bytes),
         _bytes.length ~/ _filterSize,
-        nanoseconds < 0 ? 0 : addressOf(time),
+        nanoseconds == 0 ? _immediate : 0,
+        nanoseconds > 0 ? addressOf(time) : 0,
       );
       _changesEnd = 0;
     } else {

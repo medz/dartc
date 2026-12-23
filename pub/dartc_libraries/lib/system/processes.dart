@@ -298,7 +298,7 @@ int _openFilter(int id, int filter, [int filterFlags = 0]) {
   if (queue < 0) return queue;
   final change = Bytes(_filterSize);
   _setFilter(change, 0, id, filter, isAdded: true, filterFlags: filterFlags);
-  if (_kevent(queue, addressOf(change), 1, 0, 0, 0) >= 0) return queue;
+  if (_kevent(queue, addressOf(change), 1, 0, 0, 0, 0) >= 0) return queue;
   final error = _checked(-1);
   closeFile(queue);
   return error;
