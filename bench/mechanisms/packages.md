@@ -9,16 +9,17 @@ the C.
 The library is in `lib/` of its package, beside the directory of the
 configuration. Each lookup with the right answer adds one.
 
-The C reads the environment and the file each time, checks the syntax of all of
-it, and joins the URI of the configuration, the root of the package and its
-`lib/`. The names in the configuration need no escapes.
+The configuration of an isolate stays the same. So the C reads the environment
+and the file once and checks the syntax of all of it. Each lookup looks for the
+name among the packages, and joins the URI of the configuration, the root of the
+package and its `lib/`. The names in the configuration need no escapes.
 
 ## Program and expected output
 
 ```dart program.dart
-// Arguments: found 20000
-// Arguments: absent 20000
-// Arguments: none 500000
+// Arguments: found 1000000
+// Arguments: absent 3000000
+// Arguments: none 5000000
 
 import 'dart:convert';
 import 'dart:io';
@@ -74,15 +75,15 @@ void main(List<String> args) {
 ```
 
 ```text stdout.found
-20000
+1000000
 ```
 
 ```text stdout.absent
-20000
+3000000
 ```
 
 ```text stdout.none
-500000
+5000000
 ```
 
 ## Common native caller
@@ -144,7 +145,14 @@ int main(int argc, char **argv) {
 #include <sys/stat.h>
 #include <unistd.h>
 typedef struct Slice { const char *start; int64_t length; } Slice;
-typedef struct Parser { const char *at; Slice name, root, library, found[2]; } Parser;
+typedef struct Package { Slice name, root, library; } Package;
+enum { PACKAGES = 16 };
+typedef struct Parser {
+  const char *at;
+  Slice name, root, library;
+  Package packages[PACKAGES];
+  int64_t count;
+} Parser;
 static char next(Parser *p) {
   while (*p->at == ' ' || *p->at == '\n' || *p->at == '\r' || *p->at == '\t')
     p->at++;
@@ -190,16 +198,12 @@ static void value(Parser *p, int depth) {
       if (accept(p, ']')) break;
       do {
         Slice empty = {0};
-        Slice package = p->name;
         if (depth == 1) p->name = p->root = p->library = empty;
         value(p, depth + 1);
-        if (depth == 1 && p->name.length == package.length &&
-            memcmp(p->name.start, package.start, package.length) == 0 &&
-            !p->found[0].start) {
-          p->found[0] = p->root;
-          p->found[1] = p->library;
+        if (depth == 1 && p->name.start && p->root.start) {
+          if (p->count == PACKAGES) exhausted();
+          p->packages[p->count++] = (Package){p->name, p->root, p->library};
         }
-        p->name = package;
       } while (accept(p, ','));
       expect(p, ']');
       break;
@@ -261,36 +265,46 @@ static char *join(char *start, char *to, Slice part, bool directory) {
   if (directory && to[-1] != '/') *to++ = '/';
   return to;
 }
-static __attribute__((noinline)) char *resolve(const char *name, const char *path) {
-  const char *config = getenv("DARTC_PACKAGE_CONFIG");
-  if (!config) return NULL;
-  char *text = read_all(config);
-  Parser p = {.at = text, .name = {name, strlen(name)}};
-  value(&p, 0);
-  if (next(&p)) outside();
-  char *result = NULL;
-  if (p.found[0].start) {
-    int64_t length = strrchr(config, '/') + 1 - config;
-    result = malloc(7 + length + p.found[0].length + p.found[1].length +
-                    strlen(path) + 3);
-    if (!result) exhausted();
-    memcpy(result, "file://", 7);
-    char *start = result + 7, *to = start + length;
-    memcpy(start, config, length);
-    to = join(start, to, p.found[0], true);
-    to = join(start, to, p.found[1], true);
-    *join(start, to, (Slice){path, strlen(path)}, false) = 0;
+static const Package *find(const Parser *p, const char *name) {
+  int64_t length = strlen(name);
+  for (int64_t i = 0; i < p->count; i++) {
+    Slice other = p->packages[i].name;
+    if (other.length == length && memcmp(other.start, name, length) == 0)
+      return &p->packages[i];
   }
-  free(text);
+  return NULL;
+}
+static __attribute__((noinline)) char *resolve(
+    const Parser *p, const char *config, const char *name, const char *path) {
+  const Package *package = find(p, name);
+  if (!package) return NULL;
+  int64_t length = strrchr(config, '/') + 1 - config;
+  char *result = malloc(7 + length + package->root.length +
+                        package->library.length + strlen(path) + 3);
+  if (!result) exhausted();
+  memcpy(result, "file://", 7);
+  char *start = result + 7, *to = start + length;
+  memcpy(start, config, length);
+  to = join(start, to, package->root, true);
+  to = join(start, to, package->library, true);
+  *join(start, to, (Slice){path, strlen(path)}, false) = 0;
   return result;
 }
 int64_t run(const char *name, const char *path, const char *expected, int64_t n) {
+  const char *config = getenv("DARTC_PACKAGE_CONFIG");
+  char *text = config ? read_all(config) : NULL;
+  Parser p = {.at = text};
+  if (text) {
+    value(&p, 0);
+    if (next(&p)) outside();
+  }
   int64_t total = 0;
   for (int64_t i = 0; i < n; i++) {
-    char *place = resolve(name, path);
+    char *place = resolve(&p, config, name, path);
     total += place && expected ? strcmp(place, expected) == 0 : place == expected;
     free(place);
   }
+  free(text);
   return total;
 }
 ```

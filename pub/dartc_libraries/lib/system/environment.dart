@@ -20,7 +20,7 @@ String textAt(int address) {
 external int _environment;
 
 /// The variables that the program started with.
-Map<String, String> readEnvironment() {
+Map<String, String> _readEnvironment() {
   final variables = <String, String>{};
   void add(String entry) {
     final split = entry.indexOf('=');
@@ -54,7 +54,7 @@ Map<String, String> readEnvironment() {
   return variables;
 }
 
-final environment = readEnvironment();
+final environment = _readEnvironment();
 
 /// The current directory, or null if it is gone or out of reach.
 String? readCurrentDirectory() {

@@ -28,7 +28,7 @@ final class Isolate {
   static Isolate get current => _Life.current.isolate;
 
   static Future<Uri?> get packageConfig async => packageConfigSync;
-  static Uri? get packageConfigSync => _packageConfig();
+  static Uri? get packageConfigSync => _packageConfig;
 
   static Future<Uri?> resolvePackageUri(Uri packageUri) async =>
       resolvePackageUriSync(packageUri);
