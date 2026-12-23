@@ -466,12 +466,16 @@ final class LeafInliner(
   }
 
   /// What [definitions] cost, one for each. A small number to add, to compare
-  /// with or to shift by is part of the instruction that reads it.
-  static int _size(List<(ValueId, MirOp)> definitions) {
+  /// with or to shift by is part of the instruction that reads it, unless it is
+  /// also [passed] on.
+  static int _size(
+    List<(ValueId, MirOp)> definitions, {
+    Iterable<ValueId> passed = const [],
+  }) {
     final small = {
       for (final (id, op) in definitions)
         if (op case IntLiteral(:final value) when value.bitLength <= 12) id,
-    };
+    }..removeAll(passed);
     for (final (_, op) in definitions) {
       small.removeAll(switch (op) {
         IntAdd(:final left) ||

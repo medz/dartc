@@ -226,9 +226,11 @@ final class _Leaf(final MirFunction body) {
     _ => !op.inputs.contains(object),
   };
 
-  // Each definition and each control transfer contributes one unit of MIR.
-  late final cost = body.blocks.fold(
-    0,
-    (sum, b) => sum + b.definitions.length + 1,
-  );
+  /// About how many instructions the body has, one for each control transfer.
+  late final cost =
+      body.blocks.length +
+      LeafInliner._size(
+        [for (final b in body.blocks) ...b.definitions],
+        passed: [for (final b in body.blocks) ...b.end.inputs],
+      );
 }
