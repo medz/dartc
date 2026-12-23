@@ -3,42 +3,30 @@
 dartc is an independent ahead-of-time compiler written in Dart. It compiles Dart
 programs to native executables, object files, static libraries and shared libraries.
 
-The diagram includes planned packages. Today [the driver](pub/dartc_driver/lib/src/codegen.dart)
-calls the ISA backends directly. [Target](pub/dartc/lib/src/api/target.dart)
-belongs to the public compiler API. Introduce a new package only when a
-real caller needs its responsibilities. [Implementation roadmap](https://github.com/medz/dartc/issues/244)
-
 ```text
-dartc CLI / public API
+dartc                                   command and public API
   ▼
-dartc_sources                           load, resolve and check the program
+dartc_command                           read the request, run build hooks (dartc_hooks)
   ▼
-dartc_driver                            select output and target
+dartc_sources                           load, resolve and check the program with its
+  │                                     libraries (dartc_libraries)
   ▼
-dartc_frontend                          visit the resolved AST
-  │  analyzer AST → SSA MIR per function (dartc_ir/mir.dart)
+dartc_driver                            choose what to compile, for which target
+  ├─ dartc_frontend                     resolved AST → MIR, one function at a time
+  ├─ dartc_optimize                     MIR → MIR, over the program and in each function
+  ├─ dartc_lowering                     MIR → LIR, with the calls that it needs
+  ├─ dartc_runtime                      LIR of the collector, the threads and the like
+  ├─ dartc_aarch64 / dartc_x86_64       LIR → machine code, through dartc_isa
   ▼
-dartc_optimize                          optional MIR pass over one library and its parts
-  │  fix declaration summaries before optimizing the reachable bodies
-  │  when this pass is off, functions are ready as soon as they resolve
-  ▼
-per-function compilation                preserve stable declaration order
-  │  dartc_optimize                     per-function SSA MIR → SSA MIR (optional)
-  │  dartc_lowering                     SSA MIR → SSA LIR (dartc_ir/lir.dart)
-  │                                     record any dartc_runtime helper references
-  │  code generation                    emit one function for the selected target
-  │    ├─ native LIR                    several trips of an element loop at once
-  │    │  dartc_aarch64 / dartc_x86_64   select and encode via dartc_isa
-  │    └─ dartc_wasm                    structured WebAssembly body (planned)
-  │  return function and data fragments with symbolic references
-  ▼
-dartc_driver                            assemble results in stable order
-  ├─ dartc_object                       native sections, symbols and relocations
-  │    ├─ encode objects or archive them → object file / static library
-  │    └─ in-memory objects → dartc_linker + platform → executable / shared library
-  ├─ dartc_wasm                         WebAssembly bodies → module (planned)
-  └─ dartc_ffi                          export signatures → C header, when requested
+dartc_object                            sections, symbols and relocations
+  ├─ encode them, archive them          object file / static library
+  └─ dartc_linker with dartc_macos,     executable / shared library
+     dartc_linux or dartc_windows
 ```
+
+`dartc_ir` holds both representations. `dartc_ffi` describes what C sees of a
+program, and writes the header of a library. `dartc_assets` finds the libraries
+of C that a program names.
 
 Start with a Dart program and what its caller can observe. For language semantics,
 use `specification/dartLangSpec.tex` and the feature specifications in `accepted/`
@@ -50,7 +38,7 @@ about its VM or AOT compiler describe that implementation. [Pinned language sour
 
 The root is an unpublished Pub workspace. Its `pubspec.yaml` lists the
 members, and each package declares its own dependencies. In this layout,
-`pub/dartc/` owns the `dartc` command and the public `package:dartc/` imports. [Public package handoff](https://github.com/medz/dartc/issues/277)
+`pub/dartc/` owns the `dartc` command and the public `package:dartc/` imports.
 
 | Directory | Responsibility |
 | --- | --- |
@@ -62,7 +50,7 @@ members, and each package declares its own dependencies. In this layout,
 | `fuzz/` | A workspace package that runs generated programs through dartc and the official `dart`. A difference raises a question that the specification answers. |
 | `patches/` | Patches to Pub dependencies in Patchwork's format, including the analyzer patch. |
 | `bench/` | A workspace package that compares executable size, peak RSS and run time for fixed applications and small programs built by dartc and the Dart SDK. |
-| `test/` | co19 through `pub/`, programs that record decisions and regressions, and tests of the command and C callers. |
+| `test/` | co19, programs that record decisions and regressions, and tests of the command and C callers. |
 
 `std/` tells what the libraries promise, and no build reads code from it. Each
 line keeps its upstream number, so a citation finds the same text in both.
@@ -83,7 +71,7 @@ LIR makes their machine representations, control flow and calls explicit.
 
 | Package | Responsibility |
 | --- | --- |
-| `dartc` | Provides the CLI, public compiler API and interop declarations. The CLI and API submit compilation requests to `dartc_driver`. |
+| `dartc` | Provides the CLI, public compiler API and interop declarations. Both hand their requests to the compiler library, which `dartc_command` answers. |
 | `dartc_command` | Reads command lines and the requests of `package:dartc`, and builds what they ask for. `tool/build.dart` makes the standalone compiler and its shared library of it. |
 | `dartc_driver` | Selects the target and output kind, schedules compilation from the program's entry points and passes the ordered fragments to the selected writer or linker. |
 | `dartc_sources` | Loads a program with the analyzer, its packages and the `dart:` libraries, and reports every static error. The `dart:` libraries come from `dartc_libraries`. Analyzer internals stay in this package. |
@@ -91,7 +79,6 @@ LIR makes their machine representations, control flow and calls explicit.
 | `dartc_ir` | Owns the two SSA models. `mir.dart` defines Dart operations and `lir.dart` low-level ones. Each operation states its inputs, result and [effects](pub/dartc_ir/lib/src/operation.dart), and each MIR family has its own file here and in `dartc_lowering`. |
 | `dartc_optimize` | Rewrites SSA MIR at two scopes. A library pass can use visible callee bodies across functions. Local passes optimize a single function. Both are optional and preserve observable results, effects and exceptions. |
 | `dartc_lowering` | Translates MIR into LIR on every build. It chooses value representations for the target and makes required checks, memory accesses, calls and runtime dependencies explicit. |
-| `dartc_codegen` (planned) | Share per-function code generation when another target needs it. The driver currently sends LIR to `dartc_aarch64` or `dartc_x86_64`. |
 
 The optimizer imports `package:dartc_ir/mir.dart`. Instruction selection imports
 `package:dartc_ir/lir.dart`. Lowering imports both and consults the target.
@@ -103,7 +90,6 @@ own instructions and SSA value types.
 
 | Package | Responsibility |
 | --- | --- |
-| `dartc_target` (planned) | Share layout, enabled features and calling conventions when the existing target and ABI interfaces need a common description. |
 | `dartc_isa` | Defines the interface that native backends implement for instruction selection and encoding. It describes register classes and aliases, operand constraints, and the registers an instruction reads or writes, including implicit operands. |
 | `dartc_assets` | Decides where executables find the code assets they reference: reads `--asset` supplies, checks each library against the target, and places it in `lib/` beside the executable for [native lookup](#code-assets). |
 | `dartc_hooks` | Runs the build hooks of the packages a program reaches, as `package:hooks` defines the protocol: finds them through pub's package config and graph, has dartc compile each hook for this machine, runs them in dependency order with metadata passed on, keeps executables and outputs while their compiler, sources, inputs and dependencies stay the same, and gives their code assets to `dartc_assets` as supplies. |
@@ -117,9 +103,9 @@ own instructions and SSA value types.
 
 A native target pairs an instruction set architecture (ISA) with a platform.
 The driver supplies their implementations to code generation.
-On ARM64, macOS and Linux use `dartc_aarch64`. On x64, both use
-`dartc_x86_64`. [Output selection](pub/dartc_driver/lib/src/output.dart)
-chooses Mach-O for both macOS targets and ELF for both Linux targets. The ISA and
+Every platform uses `dartc_aarch64` on ARM64 and `dartc_x86_64` on x64.
+[Output selection](pub/dartc_driver/lib/src/output.dart) chooses Mach-O for the
+systems of Apple, ELF for Linux and Android and PE for Windows. The ISA and
 platform contracts together determine argument locations, reserved
 registers, stack alignment and final image layout.
 
@@ -127,13 +113,11 @@ registers, stack alignment and final image layout.
 | --- | --- |
 | `dartc_aarch64` | Selects AArch64 instructions, describes register constraints and emits machine code with relocation requests. |
 | `dartc_x86_64` | Selects x86-64 instructions and addressing modes, describes register constraints and emits machine code with relocation requests. |
-| `dartc_macos` | Applies the Darwin ABI, selects Mach-O for objects and writes Mach-O executables and dynamic libraries from the linker's layout. macOS ARM64 pairs it with `dartc_aarch64`, and macOS x64 with `dartc_x86_64`. |
-| `dartc_linux` | Applies the Linux ABI and selects ELF for objects and final images. Linux ARM64 pairs it with `dartc_aarch64`, and Linux x64 with `dartc_x86_64`. |
+| `dartc_macos` | Applies the Darwin ABI, selects Mach-O for objects and writes Mach-O executables and dynamic libraries from the linker's layout. |
+| `dartc_linux` | Applies the Linux ABI and selects ELF for objects and final images. |
 | `dartc_windows` | Applies the Windows ABI, selects COFF for objects and writes PE executables and DLLs from the linker's layout. [PE/COFF format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format) |
-| `dartc_wasm` | Translates LIR to structured WebAssembly code, places values in locals or on the operand stack, and writes a module with its imports and exports. [WebAssembly execution and modules](https://webassembly.github.io/spec/core/intro/overview.html) |
 
-WebAssembly is a planned backend. The current targets are
-macOS ARM64, macOS x64, Linux ARM64, Linux x64, Windows ARM64, Windows x64,
+The targets are macOS ARM64, macOS x64, Linux ARM64, Linux x64, Windows ARM64, Windows x64,
 iOS on ARM64 devices and simulators, and Android on ARM64 and x64. [Supported platforms](README.md#supported-platforms)
 
 iOS takes objects and static libraries, which the build of an app links and
@@ -156,7 +140,7 @@ name the library of each function. [What waits](pub/dartc_libraries/lib/system/w
 reports to one completion port for each isolate. Sockets do so through
 `ProcessSocketNotifications`, which came with Windows 11 and Windows Server
 2022. A shared library gets an import library beside it, which
-[callers in C](test/library_test.dart) link. The compiler in `pub/`
+[callers in C](test/library_test.dart) link. The compiler
 [compiles itself](test/windows_test.dart) there.
 
 On ARM64, X18 leads to the block of the thread. A function that takes variable
@@ -173,8 +157,7 @@ An image for macOS x64 uses pages of
 Start with the complete Dart program or the real caller of a library. Define
 what it must observe from the pinned language rules, public declarations and
 target ABI. Identify the implementation choices these leave open. Design from
-that contract and the capabilities already in `pub/`. A historical proposal in an issue can explain a cost. It does
-not define how SSA must represent a value or implement a service.
+that contract and the capabilities already there.
 
 The CLI and [the Dart API](pub/dartc/lib/compiler.dart) build for this machine
 unless [CompileOptions](pub/dartc/lib/src/api/options.dart) or `--target` names
@@ -190,7 +173,7 @@ new target to the same checks when introducing it.
 | Claim | Evidence on each host |
 | --- | --- |
 | Executable | Build and run it. Check the target, output and exit status. |
-| Object, static archive or shared library | Require the exported Dart bodies in `CodeContract`. Link or load an independent caller with the generated header and call every export. |
+| Object, static archive or shared library | Name the exported functions as required bodies. Link or load an independent caller with the generated header and call every export. |
 
 Cross-generation checks bytes. Emulation checks behavior. A skipped
 fixture or an uncalled symbol cannot establish native execution.
@@ -200,7 +183,7 @@ and [library](test/library_test.dart) tests exercise the two contracts.
 Match equivalent optimized C in speed and size on each host. Beating it is
 not a goal.
 
-Deliver [native parallelism](https://github.com/medz/dartc/issues/392) with
+Deliver [native parallelism](#native-parallelism) with
 each capability. Demonstrate actual overlap on eligible work, a required
 serial case and the cost including startup and join.
 
@@ -281,7 +264,7 @@ a signed comparison with zero when they preserve Dart's result over the possible
 input range. Required conversions, checks or helper calls are explicit in LIR.
 An AArch64 backend can then select a branch or a conditional select. Exercise
 both branches, zero and the target's integer bounds through an ordinary Dart
-caller with MIR optimization enabled and disabled. [First native compilation slice](https://github.com/medz/dartc/issues/247)
+caller with MIR optimization enabled and disabled.
 
 [Short circuit evaluation](https://github.com/dart-lang/language/blob/6a254a68b6ef355ad4559b69dd8ed6893d9f3f3b/specification/dartLangSpec.tex#L16351-L16399)
 sends only one exit of the left operand to the right operand. A condition
@@ -299,7 +282,7 @@ the literal bytes, at most 20 bytes per integer and a single length word.
 Formatting from the end lets each temporary length word be overwritten
 by the preceding segment.
 
-The SSA driver follows the resolved call edges from the Dart entry or C
+The driver follows the resolved call edges from the Dart entry or C
 exports before any optional optimization. Functions pass unboxed words in
 the C calling convention. AArch64 uses AAPCS64. x64 uses System V AMD64,
 with six integer and eight floating-point argument registers. A record is
@@ -369,7 +352,7 @@ The front end recognizes the resolved `dart:math.sqrt` declaration and makes
 the conversion of a known integer argument explicit in MIR. Scalar signatures
 travel with function bodies and calls, so the allocator can pass a double in
 an FP register and preserve a live double across another call. The AArch64
-`root` object contains just `fsqrt d0, d0` and `ret`. [Native measurements](https://github.com/medz/dartc/pull/327)
+`root` object contains just `fsqrt d0, d0` and `ret`.
 
 The other [elementary functions](std/lib/math/math.dart#L136)
 and floating [remainders](std/lib/core/num.dart#L126) are
@@ -435,7 +418,6 @@ kind what code that knows it does. What a class has no code for goes to its
 [type as a value](pub/dartc_frontend/lib/src/runtime_types.dart) is a
 constant, one for each normal form, or is made from the words that stand for its
 type variables.
-[Native dispatch and C callers](https://github.com/medz/dartc/pull/331)
 
 A [function](pub/dartc_frontend/lib/src/function_values.dart) as a value is
 an object. Its tag names the code and its fields hold what the code captures.
@@ -454,12 +436,11 @@ them to the function that serves general words.
 A member read through a wider type argument gives a function type that promises
 only what every type argument allows. So each target checks what it takes, at
 the call. [Decision](https://github.com/medz/dartc/issues/425)
-[Capture lifetimes, dispatch and native measurements](https://github.com/medz/dartc/pull/333)
 
 ### General Dart values
 
-The caller in [#360](https://github.com/medz/dartc/issues/360) passes an
-integer, a String, null or an instance to the same assertion. A successful
+A caller can pass an integer, a String, null or an instance to the same
+assertion. A successful
 check may need only a comparison. A failure can call the receiver's Dart
 code, build a message and throw. Both paths must work before optimization.
 
@@ -481,7 +462,7 @@ mismatch can reach [noSuchMethod](pub/dartc_frontend/lib/src/invocations.dart).
 The `Invocation` is an object with the list of the evaluated arguments, and
 its selector and argument names are constants. A failed type check on a matched entry raises a type error.
 
-| Word in a closed SSA program | Interpretation |
+| Word | Interpretation |
 | --- | --- |
 | 0 | null |
 | 2 or 6 | false or true |
@@ -499,8 +480,7 @@ is its logical inverse. If this is its only use and the result must be a
 word, both targets can emit the inverse condition directly. A shared bit
 still has to preserve its original meaning.
 
-The [#360](https://github.com/medz/dartc/issues/360) layout comparison on
-macOS ARM64 used 4,194,304 conversions through mutable cells. The table
+A comparison of layouts on macOS ARM64 used 4,194,304 conversions through mutable cells. The table
 gives median milliseconds across eleven runs before scanning the cells.
 
 | Inputs | Specialized | Tagged | Discriminant and payload | Boxed |
@@ -562,17 +542,6 @@ of constants and integer conversions consumed only by a write can use
 a limited part of the frame. Adjacent literals combine before
 encoding so a surrogate pair can span two parts. The operands and any
 user conversions retain their evaluation order.
-
-- [#251](https://github.com/medz/dartc/issues/251) can use a traced slot
-  and the store barrier for heterogeneous elements.
-- [#254](https://github.com/medz/dartc/issues/254) can recover the code-unit
-  length from the byte count and width, including unpaired surrogates.
-- [#255](https://github.com/medz/dartc/issues/255) can reuse String objects
-  and the conversion and join operations for interpolation and buffering.
-- [#257](https://github.com/medz/dartc/issues/257) can use ordinary fields,
-  dispatch and propagation for error values.
-
-Each issue owns its remaining public operations.
 
 ### Lists
 
@@ -697,7 +666,7 @@ can still run independently. Its result takes its place in the call
 order at an aligned acquire read of the free lock after C conversion.
 A busy lock sends it through the same wait queue as an exclusive call.
 Other calls retain exclusive access throughout their observable work.
-[Host contract](https://github.com/medz/dartc/issues/223) · [Darwin mutex initializers](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h)
+[Darwin mutex initializers](https://github.com/apple-oss-distributions/libpthread/blob/main/include/pthread/pthread.h)
 
 ### Whole-library MIR optimization
 
@@ -725,7 +694,6 @@ then emits the same object as returning `x`. When a record crosses a surviving
 call, each field comes back in its own registers, or in the caller's frame
 when those run out. Positional fields precede named fields, which are in name
 order. Field expressions still run in source order.
-[C caller, generated code and compiler cost](https://github.com/medz/dartc/pull/330)
 
 ### Loops
 
@@ -739,12 +707,6 @@ serves everything it dominates, and a read in a loop's header moves before
 the loop. A check that repeats the loop's own test against that length
 disappears.
 
-Loop variables that start equal and take equal steps
-[are one variable](pub/dartc_optimize/lib/src/pressure.dart), such as the
-length of a list built by one append per trip and the counter. A sum used in
-one other block is computed there, so no register holds it across the calls
-in between.
-
 Lowering [counts](pub/dartc_lowering/lib/src/count_down.dart) a counter
 that only steps by one below an invariant bound down to zero. On AArch64
 and x64 the decrement's own flags decide the branch. A
@@ -756,7 +718,7 @@ register.
 
 [Each pure word](pub/dartc_optimize/lib/src/values.dart) is computed once on
 the paths that repeat it, and parameters of a block that are always equal are
-one. Literals and the branches already taken decide what follows from them at
+one, such as the length of a list built by one append per trip and the counter. Literals and the branches already taken decide what follows from them at
 compile time. A comparison of an earlier block is made again where its result
 is needed, because a branch keeps only flags.
 
@@ -843,13 +805,13 @@ The [assembler interface](pub/dartc_isa/lib/dartc_isa.dart) takes physical
 registers and byte positions. Each ISA encodes its own operands, resolves local
 labels and returns a `TextSection` with final symbol and relocation offsets.
 [AArch64](pub/dartc_aarch64/lib/assembler.dart) shares instruction encodings
-with the SSA emitter. [x86-64](pub/dartc_x86_64/lib/dartc_x86_64.dart) widens
+with the emitter. [x86-64](pub/dartc_x86_64/lib/dartc_x86_64.dart) widens
 short jumps that cannot reach their target. When this changes the layout it
 also returns the offset map for stack maps, handlers and source positions.
 
 `dartc_aarch64` and `dartc_x86_64` implement `dartc_isa`. Each owns its opcodes,
 addressing modes and encodings, and selects instructions allowed by the requested
-CPU features. Both SSA emitters use the [linear scan](pub/dartc_isa/lib/allocation.dart)
+CPU features. Both emitters use the [linear scan](pub/dartc_isa/lib/allocation.dart)
 and [parallel moves](pub/dartc_isa/lib/moves.dart) in `dartc_isa`. Each supplies
 the allocatable and preserved registers and the argument and result locations.
 The x64 emitter reserves RDX and RAX for a hardware divide and spills values
@@ -942,7 +904,7 @@ For `--kind object`, the encoded bytes are the deliverable. For `--kind static`,
 For an executable or shared library, `dartc_linker` consumes the same in-memory
 objects directly. An AArch64 call to a locally bound function can be resolved
 once both addresses are known. For a dynamic import, the platform writer emits
-the information its loader needs to bind the call. [First linked executable](https://github.com/medz/dartc/issues/279)
+the information its loader needs to bind the call.
 
 For an executable the driver starts from the resolved `main`. When it owns
 every reachable body, it can compile a synchronous `void` entry, ordinary
@@ -1022,12 +984,6 @@ the prefix up to the maximum page boundary keeps the entire interval
 mapped even on a kernel using smaller pages. With no pointers or no
 constants the corresponding work is absent.
 
-With a caller-defined entry, `linkElf` leaves the initial stack intact
-and branches to that entry after initialization. It passes a finalizer
-or zero in [x0](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/include/asm/elf.h#L142-L147)
-or [rdx](https://raw.githubusercontent.com/wiki/hjl-tools/x86-psabi/x86-64-psABI-1.0.pdf#page=34).
-The caller controls process exit.
-
 The command entry reads `argc` and the start of `argv` on the initial stack and
 calls the program with the platform C calling convention. When the object
 specifies an ELF finalizer, the entry runs it once on normal return and
@@ -1099,8 +1055,7 @@ Heap use, other tasks or an unknown callee preclude this transformation.
 
 `dartc_linker` resolves local
 calls. The platform writes the ELF image or writes and signs the Mach-O image.
-The unused C exports, allocator and collector are absent. [Public library declaration](std/lib/core/print.dart) ·
-[Native runs and image sizes](https://github.com/medz/dartc/pull/292)
+The unused C exports, allocator and collector are absent. [Public library declaration](std/lib/core/print.dart)
 
 ### Native calls
 
@@ -1215,7 +1170,7 @@ the flags, the name passed to the loader and a diagnostic. The process
 and bundle choices each need one flag byte only in tables that offer
 that kind of supply. Only a failed open reads the diagnostic.
 
-Bundled names in SSA commands start with `@executable_path/./` on macOS or
+Bundled names start with `@executable_path/./` on macOS or
 [`$ORIGIN/`](https://gabi.xinuos.com/elf/08-dynamic.html#substitution-sequences)
 on Linux. Passing an already expanded absolute path to
 [`dlopen`](https://man7.org/linux/man-pages/man8/ld.so.8.html)
@@ -1223,7 +1178,7 @@ would let the loader interpret an executable directory named `$LIB`
 as another substitution. The loader expands the directory once. For
 Linux, [placement](pub/dartc_assets/lib/src/supply.dart) also changes
 the dollar sign of any such token in a bundled filename to `@`, retaining
-the byte length. Both backends and the report use the same name. A
+the byte length. The program and the report use the same name. A
 collision between different source names fails before writing. So does a
 library whose SONAME is the unexpanded name of another placed one, which
 glibc would accept in its place.
@@ -1234,8 +1189,7 @@ successful open can do that.
 dyld also looks for libraries by install name and in the directories of
 `DYLD_LIBRARY_PATH`, with the suffixes of `DYLD_IMAGE_SUFFIX`. No install
 name has the spelling above. A command with bundled libraries starts in a
-[check](pub/dartc_driver/lib/src/search_path.dart) that runs before both
-backends. It compares the device and inode of each file those variables
+[check](pub/dartc_driver/lib/src/search_path.dart) that runs first. It compares the device and inode of each file those variables
 select with the placed one and refuses to start if they differ. Without
 the variables it costs two `getenv` calls.
 
@@ -1517,8 +1471,6 @@ or decrement the depth of nested entries. Its last release clears the ID
 before unlocking. An independent call that waits for the same thread's
 outer return would deadlock, so these libraries also check the owner on
 entry to otherwise independent exports that require serialization.
-Native handles that keep
-objects alive across calls belong to [#271](https://github.com/medz/dartc/issues/271).
 
 An export that allocates keeps nothing it made once it returns to C,
 unless it stores an argument. On return it puts the young cursor back where
@@ -1527,8 +1479,8 @@ call reuses the same memory. A body that no Dart code calls takes the lock
 and rewinds itself, and C enters it in one frame. Any other export keeps an
 adapter that does the same around a call to its body.
 
-Short lists stay in the heap too. In the hand-written variants of
-[#410](https://github.com/medz/dartc/issues/410), up to 128 nodes in the frame of
+Short lists stay in the heap too. In variants written
+by hand, up to 128 nodes in the frame of
 the call and no lock took 15.5 instead of 39.8 ms for 4,000,000 lists of 3 nodes on
 a Neoverse N2, and 21.3 instead of 42.4 ms on an EPYC 7763. Most of that is the
 lock. Longer lists still need the heap, so each such export would have both ways,
@@ -1635,7 +1587,7 @@ non-overflowing additions can establish the positive bound at a call.
 Other callers retain both sums and remain eligible for parallel execution.
 
 [Byte transfers](pub/dartc_runtime/lib/src/transfers.dart) use the same
-scheduler. The SDK checks bounds and representations before lending
+scheduler. The library checks bounds and representations before lending
 isolate-owned bytes. Only disjoint ranges can split. Overlap retains
 [`List.setRange` semantics](std/lib/core/list.dart#L811-L817) through a single
 ordered transfer. On Linux the [copy](pub/dartc_linux/lib/src/memory.dart)
