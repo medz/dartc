@@ -42,11 +42,8 @@ final class _JsonParser(
         _at++;
         if (_next() != unit + 2) {
           _parts.add(_open);
-          _open = 2 * _parts.length;
-          if (unit == 0x7b) {
-            _open++;
-            _parts.add(_name());
-          }
+          _open = 2 * _parts.length + (unit >> 5 & 1);
+          if (unit == 0x7b) _addName();
           continue;
         }
         _at++;
@@ -88,16 +85,15 @@ final class _JsonParser(
   /// follows.
   bool _add(Object? value) {
     final parts = _parts, revive = _reviver, isMap = _open & 1 != 0;
-    if (revive == null) {
-      parts.add(value);
-    } else {
+    if (revive != null) {
       final count = parts.length;
-      parts.add(revive(isMap ? parts[count - 1] : count - (_open >> 1), value));
+      value = revive(isMap ? parts[count - 1] : count - (_open >> 1), value);
     }
+    parts.add(value);
     final unit = _next();
     if (unit == 0x2c) {
       _at++;
-      if (isMap) parts.add(_name());
+      if (isMap) _addName();
       return true;
     }
     if (unit != (isMap ? 0x7d : 0x5d)) _fail();
@@ -124,13 +120,12 @@ final class _JsonParser(
     return result;
   }
 
-  /// A name and the colon after it.
-  String _name() {
+  /// Adds a name, which a colon follows.
+  void _addName() {
     if (_next() != 0x22) _fail();
-    final name = _string();
+    _parts.add(_string());
     if (_next() != 0x3a) _fail();
     _at++;
-    return name;
   }
 
   /// The value that begins with [unit] and is neither a list nor a map.
@@ -143,45 +138,63 @@ final class _JsonParser(
     _ => _fail(),
   };
 
-  /// Reads [word], which has only units of ASCII.
+  /// Reads [word], which has at most eight units of ASCII.
   Object? _word(String word, Object? value) {
-    final start = _at;
-    var i = 0;
-    for (final text = _text, end = _end; i < word.length; i++) {
-      if (start + i == end) break;
-      final unit = isNarrow(text)
-          ? narrowUnitAt(text, start + i)
-          : wideUnitAt(text, start + i);
-      if (unit != narrowUnitAt(word, i)) break;
+    final text = _text, start = _at, count = word.length;
+    if (isNarrow(text) && start + 8 <= _end) {
+      final others = textWordAt(text, start) ^ textWordAt(word, 0);
+      if (others << 64 - 8 * count == 0) {
+        _at = start + count;
+        return value;
+      }
     }
-    _at = start + i;
-    if (i < word.length) _fail();
+    rare();
+    for (var i = 0; i < count; i++) {
+      if (!_accepts(narrowUnitAt(word, i))) _fail();
+    }
     return value;
   }
 
+  /// Most texts have no escape. Their words go into a new one as they are, but
+  /// for what follows in the last.
   String _string() {
-    final start = ++_at;
-    _at = _plainEnd(_text, start, _end);
-    if (_at < _end && _unitAt(_text, _at) == 0x22) {
-      return _text.substring(start, _at++);
-    }
-    final result = StringBuffer(_text.substring(start, _at));
-    while (_at < _end) {
-      switch (_unitAt(_text, _at)) {
-        case 0x22:
-          _at++;
-          return result.toString();
-        case 0x5c:
-          _at++;
-          result.writeCharCode(_escaped());
-        default:
-          _fail();
+    final text = _text, start = ++_at;
+    if (isNarrow(text)) {
+      for (var at = start; at + 8 <= _end; at += 8) {
+        final word = textWordAt(text, at), marks = _specialMarks(word);
+        if (marks == 0) continue;
+        final bits = trailingZeros(marks) & 56;
+        if (word >>> bits & 0xff != 0x22) break;
+        final count = at - start + (bits >> 3);
+        _at = start + count + 1;
+        final units = NarrowText(count);
+        for (var i = 0; i + 8 <= count; i += 8) {
+          units.setWord(i, textWordAt(text, start + i));
+        }
+        if (bits != 0) units.setWord(at - start, word & ~(-1 << bits));
+        return units.finish();
       }
-      final from = _at;
-      _at = _plainEnd(_text, from, _end);
-      result.write(_text.substring(from, _at));
     }
-    _fail();
+    rare();
+    return _escapedString(start);
+  }
+
+  String _escapedString(int start) {
+    StringBuffer? before;
+    while (true) {
+      _at = _plainEnd(_text, start, _end);
+      final part = _text.substring(start, _at);
+      final unit = _at < _end ? _unitAt(_text, _at) : -1;
+      if (unit != 0x22 && unit != 0x5c) _fail();
+      _at++;
+      if (unit == 0x22) {
+        return before == null ? part : (before..write(part)).toString();
+      }
+      before = (before ?? StringBuffer())
+        ..write(part)
+        ..writeCharCode(_escaped());
+      start = _at;
+    }
   }
 
   /// The unit that the characters after a backslash stand for.
@@ -216,8 +229,8 @@ final class _JsonParser(
 
   num _number(bool isNegative) {
     final start = _at, first = isNegative ? start + 1 : start;
-    // The digits as an int, which is right up to 18 of them, how many there
-    // are after zeros, and where those after the point begin.
+    // The digits as an int, which wraps beyond 64 bits, how many there are after
+    // zeros, and where those after the point begin.
     var digits = 0, count = 0, point = -1, at = first, unit = -1;
     final text = _text, end = _end;
     for (; ; at++) {
@@ -249,16 +262,21 @@ final class _JsonParser(
       isInt = false;
       power += _exponent();
     }
-    if (count <= 18) {
-      final value = isNegative ? -digits : digits;
-      if (isInt) return digits == 0 && isNegative ? -0.0 : value;
+    final value = isNegative ? -digits : digits;
+    if (isInt) {
+      if (count == 0) return isNegative ? -0.0 : 0;
+      // Fewer than 20 digits are below 2^64, so that an int has their sign. The
+      // twentieth is not counted if the digits wrap to zero with it.
+      if (count < 20 && (isNegative ? value < 0 : value > 0)) return value;
+    } else if (count <= 18 &&
+        digits <= 1 << 53 &&
+        digits > 0 &&
+        power.abs() <= 22) {
       // Both numbers are exact, so that the result is rounded once.
-      if (digits <= 1 << 53 && digits > 0 && power.abs() <= 22) {
-        return power < 0 ? value / _powers[-power] : value * _powers[power];
-      }
+      return power < 0 ? value / _powers[-power] : value * _powers[power];
     }
-    final number = text.substring(start, _at);
-    return (isInt ? int.tryParse(number) : null) ?? double.parse(number);
+    rare();
+    return double.parse(text.substring(start, _at));
   }
 
   bool _accepts(int unit) {

@@ -42,12 +42,10 @@ class StringBuffer implements StringSink {
   // Several writes in a row need [_length] only after the last one.
 
   int _putInt(int value, int at) {
-    if (_wide != null || !isIndex(value, _eightDigits) || at + 8 > _capacity) {
+    if (_wide != null || !isIndex(value, eightDigits) || at + 8 > _capacity) {
       return _putText(_intText(value), at);
     }
-    // The first digit is the lowest byte, and a zero has one too.
-    final digits = _digitsOf(value),
-        zeros = trailingZeros(digits | 1 << 56) & 56;
+    final digits = digitsOf(value), zeros = zeroBits(digits);
     _narrow.setWord(at, (digits | 0x3030303030303030) >>> zeros);
     return at + 8 - (zeros >> 3);
   }

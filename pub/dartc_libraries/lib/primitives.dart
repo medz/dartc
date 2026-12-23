@@ -162,7 +162,8 @@ final class NarrowText {
   external void operator []=(int index, int unit);
   external void fill(int start, int end, int unit);
 
-  /// Writes eight units, the first of them from the low byte of [word].
+  /// Writes eight units, the first of them from the low byte of [word]. Those
+  /// after the end are zero, and [index] is a multiple of eight if there are any.
   external void setWord(int index, int word);
 
   /// Moves [count] units. The ranges may overlap.

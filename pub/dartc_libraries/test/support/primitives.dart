@@ -180,8 +180,16 @@ final class NarrowText._(final Uint8List _units) {
 
   void fill(int start, int end, int unit) => _units.fillRange(start, end, unit);
 
-  void setWord(int index, int word) =>
-      ByteData.sublistView(_units).setInt64(index, word, Endian.host);
+  void setWord(int index, int word) {
+    final units = Uint8List.sublistView(Int64List(1)..[0] = word);
+    for (final (i, unit) in units.indexed) {
+      if (index + i < _units.length) {
+        _units[index + i] = unit;
+      } else {
+        assert(index & 7 == 0 && unit == 0);
+      }
+    }
+  }
 
   void copy(int at, NarrowText from, int start, int count) =>
       _units.setRange(at, at + count, from._units, start);

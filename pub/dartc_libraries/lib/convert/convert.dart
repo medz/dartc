@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:dartc_libraries/bytes.dart';
+import 'package:dartc_libraries/decimal.dart';
 import 'package:dartc_libraries/iterables/iterables.dart' show HashedMap;
 import 'package:dartc_libraries/primitives.dart';
 import 'package:dartc_libraries/utf8.dart';

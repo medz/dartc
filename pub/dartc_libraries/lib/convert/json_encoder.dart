@@ -54,7 +54,7 @@ final class JsonUtf8Encoder([
   }
 
   void _write(Object? object, void Function(List<int> piece) add) =>
-      _JsonUtf8Writer(_indent, _toEncodable, _pieceSize, add)
+      _JsonUtf8Writer(_indent, _toEncodable, Uint8List(_pieceSize), add)
         ..write(object)
         ..flush();
 
