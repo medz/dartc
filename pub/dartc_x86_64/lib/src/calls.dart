@@ -1,32 +1,38 @@
 part of '../dartc_x86_64.dart';
 
-/// Throws the value in the first argument register. [search] receives it with
-/// the preserved registers and this frame's record. It returns the address of
-/// the handler and leaves what the handler's frame holds in their place.
+/// Throws the value in the first argument register where the program saves the
+/// registers of the bank that are in [saved]. [search] receives the value with
+/// their place, the address after the call and the frame record there. It
+/// returns the address of the handler with its frame record and its stack, and
+/// leaves what its frame holds in the registers' place.
 Fragment x64Throw(
   String symbol, {
   required String search,
+  required int saved,
   X64Abi abi = .systemV,
 }) {
   final a = X64Assembler(abi: abi);
-  final home = 8 * (abi._homeWords ?? 0), pointers = home + 8 * abi.bank.words;
-  final bytes = (pointers + 16 + 15) & -16;
+  final home = 8 * (abi._homeWords ?? 0);
+  final bytes = (home + 8 * abi.bank.words + 15) & -16;
+  final [_, bank, returned, caller, ...] = abi.words;
+  final [handler, frame, stack, ...] = abi.registers.wordResults;
+  a.mov(caller, _fp);
   final steps = [a._pushed(_fp)];
   a.mov(_fp, _sp);
   steps.add(a._reserved(bytes));
-  a._bank(_sp, home, load: false);
+  a._bank(_sp, home, load: false, saved: saved);
   if (home == 0) {
-    a.mov(abi.words[1], _sp);
+    a.mov(bank, _sp);
   } else {
-    a.lea(abi.words[1], Memory(_sp, offset: home));
+    a.lea(bank, Memory(_sp, offset: home));
   }
   a
-    ..mov(abi.words[2], _fp)
+    ..load(returned, const Memory(_fp, offset: 8))
     ..call(search)
-    .._bank(_sp, home, load: true)
-    ..load(_fp, Memory(_sp, offset: pointers))
-    ..load(_sp, Memory(_sp, offset: pointers + 8))
-    ..jumpRegister(_ax);
+    .._bank(_sp, home, load: true, saved: saved)
+    ..mov(_fp, frame)
+    ..mov(_sp, stack)
+    ..jumpRegister(handler);
   final text = a.finish().text;
   return Fragment.assembled(symbol, text, frames: abi._framesOf(text, steps));
 }
@@ -107,18 +113,21 @@ extension on X64Assembler {
   );
 
   /// Moves what a function has to keep to or from the bank at [offset] from
-  /// [base].
-  void _bank(int base, int offset, {required bool load}) {
+  /// [base]: the words in [saved], or all.
+  void _bank(int base, int offset, {required bool load, int saved = -1}) {
     Memory word(int i) => Memory(base, offset: offset + 8 * i);
     final vectors = abi._preservedDoubles;
     for (final (i, r) in vectors.indexed) {
+      if (saved >> 2 * i & 1 == 0) continue;
       // Loading the low half clears the high one.
       final x = r - _xmm, low = word(2 * i + 1);
       load ? this.load(x, low, float: true) : store(x, low, float: true);
       _memory(load ? 0x660f16 : 0x660f17, x, word(2 * i), wide: false);
     }
     for (final (i, r) in abi.preserved.indexed) {
-      final at = word(2 * vectors.length + i);
+      final index = 2 * vectors.length + i;
+      if (saved >> index & 1 == 0) continue;
+      final at = word(index);
       load ? this.load(r, at) : store(r, at);
     }
   }

@@ -113,9 +113,10 @@ final class UnwindTable(final String anchor) {
 /// each, at the address `step` bytes after the one before.
 typedef PreservedBank = ({int words, int step});
 
-/// The body of [findHandler]. Its bank receives the preserved words and
-/// then the frame and stack pointers of the handler, whose address it
-/// returns. If no frame of this image has one, [uncaughtObject] ends the
+/// The body of [findHandler]. It receives the value, the bank with the
+/// preserved words, the address after the call that threw and the frame record
+/// there, and returns the address of the handler with its frame record and its
+/// stack. If no frame of this image has one, [uncaughtObject] ends the
 /// program before any frame is left. An image that never [reports] catches
 /// everything it throws.
 LirFunction handlerSearch(
@@ -124,34 +125,35 @@ LirFunction handlerSearch(
   required bool reports,
   FeatureSpace? features,
 }) {
-  final f = WordBuilder(findHandler), entry = f.block(3);
-  final walk = f.block(1), leave = f.block();
+  final f = WordBuilder(findHandler), entry = f.block(4);
+  final walk = f.block(2), leave = f.block();
   final search = f.block(1), above = f.block();
   final restore = f.block(2), caught = f.block();
-  final [object, bank, record] = entry.parameters;
+  final [object, bank, returning, record] = entry.parameters;
   entry.write(entry.add(DataAddress(caughtObject)), 0, object);
   final own = _unwindImage(
     entry,
     entry.add(DataAddress(unwindEntries)),
     entry.add(DataAddress(anchor)),
   );
-  entry.end = Jump(walk.edge([record]));
+  entry.end = Jump(walk.edge([returning, record]));
 
-  final at = walk.parameters.single;
-  final address = walk.read(at, 8);
+  final [address, frame] = walk.parameters;
+  Edge outward(WordBlock from) =>
+      walk.edge([from.read(frame, 8), from.read(frame, 0)]);
   WordBlock lost() {
     final block = f.block();
-    block.end = Return(block.add(CallDirect(uncaughtObject, [object])));
+    block.end = Stop(block.add(CallDirect(uncaughtObject, [object])));
     return block;
   }
 
   final (:inside, :pc, image: (:table, :text, :shift, :length, :starts)) =
       _imageOf(f, walk, address, own, reports ? lost : null, features);
-  final frame = walk.read(at, 0);
   final (known, entered) = _functionOf(f, inside, pc, starts, shift, table);
   final offset = known.add(LoadWord(entered, .word32));
-  final described = f.block();
-  known.end = Branch(offset, described.edge(), walk.edge([frame]));
+  final described = f.block(), left = f.block();
+  known.end = Branch(offset, described.edge(), left.edge());
+  left.end = Jump(outward(left));
   final exit = described.add(AddI64(table, offset));
   described.end = Jump(search.edge([exit]));
   // The sites begin after the three words of the exit.
@@ -175,15 +177,18 @@ LirFunction handlerSearch(
       leave.add(SubI64(frame, first)),
     ]),
   );
-  _restore(f, restore, bank, registers.step, walk.edge([frame]));
+  _restore(f, restore, bank, registers.step, left.edge());
 
   final marked = caught.add(LoadWord(exit, .word32));
   final below = caught.add(AndI64(marked, caught.number(_exitMark - 1)));
-  caught.write(bank, 8 * registers.words, frame);
-  caught.write(bank, 8 * registers.words + 8, caught.add(SubI64(frame, below)));
   final handler = caught.add(LoadWord(site, .word32, 8));
-  caught.end = Return(caught.add(AddI64(text, handler)));
-  return f.finish();
+  caught.end = Return(caught.add(AddI64(text, handler)), [
+    frame,
+    caught.add(SubI64(frame, below)),
+  ]);
+  return f.finish(
+    signature: const CallSignature(resultLanes: [.word, .word, .word]),
+  );
 }
 
 /// An unwind `table` and what its offsets count from.

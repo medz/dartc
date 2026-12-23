@@ -145,7 +145,7 @@ _ProgramImage _assembleProgram(
       ),
     );
   }
-  if (unwinding != null) fragments.add(_throwEntry(target));
+  if (unwinding != null) fragments.add(_throwEntry(target, all));
   if (used.contains(x64.fusedProbeSymbol)) fragments.add(x64.fusedProbe());
   final wrapper = _startup(target, entry, fragments);
   late final frames = FrameTable(
@@ -224,12 +224,19 @@ PreservedBank _preservedBank(Target target) => switch (target.architecture) {
   .x64 => x64AbiOf(target).bank,
 };
 
-Fragment _throwEntry(Target target) {
+/// Only a register that some frame saves can differ where a handler is.
+Fragment _throwEntry(Target target, Iterable<Fragment> code) {
+  final saved = code.fold(0, (bits, f) => bits | (f.exit?.saved ?? 0));
   final symbol = _serviceSymbol(throwObject);
   final search = _serviceSymbol(findHandler);
   return switch (target.architecture) {
-    .arm64 => arm64Throw(symbol, search: search),
-    .x64 => x64.x64Throw(symbol, search: search, abi: x64AbiOf(target)),
+    .arm64 => arm64Throw(symbol, search: search, saved: saved),
+    .x64 => x64.x64Throw(
+      symbol,
+      search: search,
+      saved: saved,
+      abi: x64AbiOf(target),
+    ),
   };
 }
 

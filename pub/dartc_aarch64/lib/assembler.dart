@@ -199,24 +199,31 @@ final class Arm64Assembler() extends Assembler {
 /// The words that [arm64Throw] saves, in ascending order in every frame.
 const arm64Bank = (words: 17, step: 8);
 
-/// Throws the value in x0. [search] receives it with the preserved registers
-/// and this frame's record. It returns the address of the handler and leaves
-/// what the handler's frame holds in the registers' place.
-Fragment arm64Throw(String symbol, {required String search}) {
+/// Throws the value in x0 where the program saves the registers of the bank
+/// that are in [saved]. [search] receives the value with their place, the
+/// address after the call and the frame record there. It returns the address of
+/// the handler with its frame record and its stack, and leaves what its frame
+/// holds in the registers' place.
+Fragment arm64Throw(
+  String symbol, {
+  required String search,
+  required int saved,
+}) {
   final a = Arm64Assembler();
   a
+    ..mov(2, a64.link)
+    ..mov(3, a64.frame)
     ..pushFrame()
     .._emit(a64.addImmediate(a64.frame, a64.sp, 0))
-    .._emit(a64.subImmediate(a64.sp, a64.sp, 160));
-  a._bank(a64.sp, 0, load: false);
+    .._emit(a64.subImmediate(a64.sp, a64.sp, 144));
+  a._bank(a64.sp, 0, load: false, saved: saved);
   a
     .._emit(a64.addImmediate(1, a64.sp, 0))
-    ..mov(2, a64.frame)
     ..call(search);
-  a._bank(a64.sp, 0, load: true);
+  a._bank(a64.sp, 0, load: true, saved: saved);
   a
-    .._emit(a64.pair(a64.frame, 1, a64.sp, 17, load: true))
-    .._emit(a64.addImmediate(a64.sp, 1, 0))
+    ..mov(a64.frame, 1)
+    .._emit(a64.addImmediate(a64.sp, 2, 0))
     ..jumpRegister(0);
   final text = a.finish().text;
   return Fragment.assembled(
@@ -224,9 +231,9 @@ Fragment arm64Throw(String symbol, {required String search}) {
     text,
     frames: [
       CodeFrame(0, text.bytes.length, const [
-        SaveStep(4, a64.frame, second: a64.link, moved: 16),
-        RecordStep(8, 0),
-        AllocateStep(12, 160),
+        SaveStep(12, a64.frame, second: a64.link, moved: 16),
+        RecordStep(16, 0),
+        AllocateStep(20, 144),
       ]),
     ],
   );
@@ -268,15 +275,19 @@ extension on Arm64Assembler {
     load(_link, suspended == null ? _link : 28, suspended ?? 0);
   }
 
-  /// Moves the preserved registers to or from the words after [first] at
-  /// [base].
-  void _bank(int base, int first, {required bool load}) {
-    void pair(int t, int u, int at) =>
-        _emit(a64.pair(t, u, base, first + at, load: load));
+  /// Moves the preserved registers in [saved], all by default, to or from the
+  /// words after [first] at [base].
+  void _bank(int base, int first, {required bool load, int saved = -1}) {
+    void pair(int t, int u, int at) {
+      if (saved >> at & 3 == 0) return;
+      _emit(a64.pair(t, u, base, first + at, load: load));
+    }
+
     for (var i = 0; i < 8; i += 2) {
       pair(19 + i, 20 + i, i);
       pair(a64.d0 + 8 + i, a64.d0 + 9 + i, 9 + i);
     }
+    if (saved >> 8 & 1 == 0) return;
     _emit((load ? a64.loadWord : a64.store)(27, base, first + 8));
   }
 }
