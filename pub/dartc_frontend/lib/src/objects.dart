@@ -359,7 +359,6 @@ extension on _Builder {
       throw const _OutsideSlice();
     }
     final classes = kind.classes;
-    if (classes.isEmpty) _unreachable();
     return _selectByTag(
       [for (final c in classes) (c.tag, lookup(c))],
       () => _define(ClassTag(receiver.word)),
@@ -440,6 +439,7 @@ extension on _Builder {
     ValueId Function() readTag,
     _Typed Function(T answer, int from, int to) arm,
   ) {
+    if (cases.isEmpty) _unreachable();
     final starts = [
       for (final (i, (_, answer)) in cases.indexed)
         if (i == 0 || cases[i - 1].$2 != answer) i,
