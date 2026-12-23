@@ -22,7 +22,7 @@ other numbers go through `strtod` and `snprintf`.
 
 ## Native measurements
 
-At [31c99ba68](https://github.com/medz/dartc/commit/31c99ba68) on an Apple M3 Max,
+At [b4cc44a19](https://github.com/medz/dartc/commit/b4cc44a19) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -30,22 +30,25 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `decode 5000` | 755 M | 207 M | 3.64 | 201 ms | 49.8 ms | 4.03 |
-| `reviver 5000` | 755 M | 215 M | 3.50 | 201 ms | 50.9 ms | 3.96 |
-| `encode 5000` | 653 M | 165 M | 3.96 | 183 ms | 45.9 ms | 3.99 |
+| `decode 5000` | 490 M | 207 M | 2.37 | 128 ms | 50.6 ms | 2.52 |
+| `reviver 5000` | 492 M | 216 M | 2.28 | 134 ms | 50.0 ms | 2.69 |
+| `encode 5000` | 658 M | 167 M | 3.94 | 190 ms | 45.2 ms | 4.20 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 3.2 / 1.7 MB.
+useful times, so none are here. The peak of memory on macOS is 3.0 / 1.7 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 51,784 / 6,984 | 53,136 / 7,360 | 57,088 / 7,589 |
-| File | 98,889 / 34,720 | 94,096 / 71,888 | 96,552 / 21,056 |
+| Code | 51,844 / 6,984 | 53,200 / 7,360 | 57,424 / 7,589 |
+| File | 98,889 / 34,704 | 94,352 / 71,888 | 96,824 / 21,056 |
 
-Every character is read by a call that tells the two widths of text apart, and
-every value is allocated and its type is tested when it is read. The C knows the
-width and keeps a tagged record.
+A map takes four allocations and is a table that hashes its keys, where the C
+has one record and compares them. Clearing new storage and copying short texts
+are calls of the C library. The parser asks for the width of the text at each
+unit. When encoding, every character is read by a call that tells the two widths
+apart, and the type of every value is tested. The C knows the width and keeps a
+tagged record.
 
 ### Assembly
 
