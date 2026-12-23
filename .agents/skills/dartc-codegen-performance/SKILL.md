@@ -4,8 +4,7 @@ description: Use by default before implementing or reviewing dartc features that
 ---
 
 Start from the observable Dart program, the pinned language and public API,
-and the ABI. Design independently in `pub/`. Files named in `src/` identify
-callers and code to delete. A VM layout or an algorithm ported to a new
+and the ABI. Design independently in `pub/`. A VM layout or an algorithm ported to a new
 representation cannot justify a design. See [native acceptance](../../../ARCHITECTURE.md#native-acceptance).
 
 Measure speed and prove equivalence. A faster function counts only when the
@@ -16,18 +15,14 @@ or report its measurements as dartc results.
 ## 1. Baseline
 
 Before editing, build the issue's complete program, `bench/programs` and the
-applications in `bench/run.dart` at the parent commit. Read that compiler's
-`--help` for its strict SSA flag. Run with `--report-backend` twice, first
-with default selection and then with that flag. Repeat with the candidate's
-own strict flag (currently `--only-ssa`). For native libraries
-require the named SSA bodies and run their callers. Record the actual
-backend for each result. A fallback is a migration baseline only. Measure
-both of the following on macOS ARM64, Linux ARM64 and Linux x64.
+applications in `bench/run.dart` at the parent commit, and again with the
+candidate. For native libraries require the named functions and run their
+callers. Measure both of the following on macOS ARM64, Linux ARM64 and Linux x64.
 
 - the whole file size and the text size;
 - the run time and peak RSS on the target CPU.
 
-Check the target independently of the backend. Run the CLI once without
+Check the target. Run the CLI once without
 `--target` and verify the reported host. For an API comparison, pass
 `CompileOptions(target: hostTarget!)` on a supported host. Inspect the
 image format and machine before execution. A Linux run needs ELF for
@@ -36,10 +31,8 @@ and report what was produced. See [target selection](../../../README.md#supporte
 
 Record what `tool/build.dart` reports: how long dartc takes to build itself, and how many bytes it writes. If a program is refused, record the diagnostic instead.
 
-Use `dart run bench/compare.dart --with=/path/to/dartc <parent> <candidate> -- --only-ssa`
-for step 7 when both compilers accept that option. Across a flag rename,
-check each strict build separately and compare the default builds with
-their backend reports. The tool builds each commit in its own worktree.
+Use `dart run bench/compare.dart --with=/path/to/dartc <parent> <candidate>`
+for step 7. The tool builds each commit in its own worktree.
 It runs `bench/programs`. Run the applications separately. It reports build
 time on a fresh build. To measure again, remove the comparison's cached
 `build/dartc-…` executable in that worktree. Programs with identical bytes
