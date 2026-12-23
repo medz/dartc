@@ -97,8 +97,7 @@ final class DataSection._(
       out.add(Uint8List(16));
     }
     out.add(Uint8List(-out.length % 4));
-    final words = <SymbolDifference?>[], origin = out.length;
-    var free = 0;
+    final origin = out.length, places = _Places();
     // What has the fewest gaps left to fit in goes first. A sort may put equals
     // in any order, so names tell those of one length apart.
     for (final MapEntry(key: base, value: targets)
@@ -106,27 +105,13 @@ final class DataSection._(
           final byLength = b.value.length.compareTo(a.value.length);
           return byLength != 0 ? byLength : a.key.compareTo(b.key);
         })) {
-      while (free < words.length && words[free] != null) {
-        free++;
-      }
-      final required = alignments[base] ?? 1;
-      boundary = max(boundary, required);
-      var at = max(0, free - targets.keys.first);
-      while ((origin + at * 4) % required != 0 ||
-          targets.keys.any((i) => words.elementAtOrNull(at + i) != null)) {
-        at++;
-      }
-      offsets[base] = origin + at * 4;
+      final start = origin + places.take(targets.keys) * 4;
+      offsets[base] = start;
       targets.forEach((i, target) {
-        while (words.length <= at + i) {
-          words.add(null);
-        }
-        final offset = origin + (at + i) * 4;
-        words[at + i] = (offset: offset, base: base, target: target);
+        differences.add((offset: start + i * 4, base: base, target: target));
       });
     }
-    differences.addAll(words.nonNulls);
-    out.add(Uint8List(words.length * 4));
+    out.add(Uint8List(places.end * 4));
     return DataSection._(
       out.toBytes(),
       offsets,
@@ -174,4 +159,48 @@ final class DataSection._(
       next: next,
     );
   }
+}
+
+/// The places in a row that something takes, a bit for each.
+final class _Places() {
+  var _taken = Uint32List(2);
+
+  /// No place before this one is free, and none is taken from [end] on.
+  var _free = 0, end = 0;
+
+  /// Takes the first places that lie as far from each other as [offsets],
+  /// which grow, and tells where those begin.
+  int take(Iterable<int> offsets) {
+    while (_from(_free) & 1 != 0) {
+      _free++;
+    }
+    var start = max(0, _free - offsets.first), taken = _all;
+    for (; taken == _all; start += 32) {
+      taken = 0;
+      for (final i in offsets) {
+        taken |= _from(start + i);
+        if (taken == _all) break;
+      }
+    }
+    // The first of the places at which all are free.
+    start += (~taken & taken + 1).bitLength - 33;
+    end = max(end, start + offsets.last + 1);
+    if (end >> 5 >= _taken.length) {
+      _taken = Uint32List((end >> 5) * 2)..setAll(0, _taken);
+    }
+    for (final i in offsets) {
+      _taken[start + i >> 5] |= 1 << (start + i & 31);
+    }
+    return start;
+  }
+
+  static const _all = 0xffffffff;
+
+  /// Which of the 32 places from [start] on are taken.
+  int _from(int start) {
+    final i = start >> 5;
+    return (_word(i) | _word(i + 1) << 32) >>> (start & 31) & _all;
+  }
+
+  int _word(int i) => i < _taken.length ? _taken[i] : 0;
 }
