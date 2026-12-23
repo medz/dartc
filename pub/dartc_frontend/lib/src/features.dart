@@ -8,7 +8,7 @@ final class Features(LibraryElement main) {
   /// follows where that is the name of another one already.
   final names = <String>[];
 
-  final _numbers = <LibraryElement, int>{};
+  final _numbers = <Uri, int>{};
   final _parts = <String, Set<int>>{};
 
   this {
@@ -17,8 +17,8 @@ final class Features(LibraryElement main) {
       for (final import in _imports(found.removeFirst())) {
         final library = import.importedLibrary;
         if (import.prefix case PrefixFragment(isDeferred: true, :final name?)
-            when library != null && !_numbers.containsKey(library)) {
-          final number = _numbers[library] = names.length;
+            when library != null && !_numbers.containsKey(library.uri)) {
+          final number = _numbers[library.uri] = names.length;
           names.add(_unused(name));
           for (final part in _imported(library).difference(start)) {
             found.add(part);
@@ -36,7 +36,7 @@ final class Features(LibraryElement main) {
 
   /// The feature that the deferred [prefix] stands for.
   int of(PrefixElement prefix) =>
-      _numbers[prefix.imports.first.importedLibrary]!;
+      _numbers[prefix.imports.first.importedLibrary!.uri]!;
 
   /// Files with names that differ only in case can be the same one.
   String _unused(String name) {

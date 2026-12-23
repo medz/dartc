@@ -139,30 +139,42 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
     final ends = _ThrowEnds(failures, readsTraces: readsTraces);
     MirFunction settled(
       MirFunction body,
-      Iterable<(ValueId, MirOp)> Function(List<(ValueId, MirOp)>) change,
+      MirOp Function(ValueId, MirOp) Function(List<(ValueId, MirOp)>) change,
     ) => body.withBlocks(
       _reachable([
         for (final block in body.blocks)
-          block.changed(
-            definitions: [
-              for (final (value, op) in change(block.definitions))
-                (value, readsTraces ? op : _untraced(op, failures)),
-            ],
-            end: switch (block.end) {
-              Catch(:final next) when !_throws(block.definitions.last.$2) =>
-                Jump(next),
-              final end => end,
-            },
+          _settled(
+            block,
+            change(block.definitions),
+            readsTraces ? null : failures,
           ),
       ]),
     );
     return {
       for (final MapEntry(key: id, value: body) in _bodies.entries)
         id: _guarded.contains(id)
-            ? settled(ends.share(body), _passOn)
+            ? settled(ends.share(body), (_) => _passOn)
             : settled(body, (all) => _report(all, failures)),
       for (final MapEntry(key: id, value: body) in ends.shared.entries)
-        id: settled(body, _passOn),
+        id: settled(body, (_) => _passOn),
+    };
+  }
+
+  /// [block] with what [change] gives for each operation. The [failures] are
+  /// null if the program reads traces.
+  BasicBlock<MirOp> _settled(
+    BasicBlock<MirOp> block,
+    MirOp Function(ValueId, MirOp) change,
+    Map<Declaration, ({String text, String symbol})>? failures,
+  ) {
+    final next = block.replacing((id, op) {
+      final changed = change(id, op);
+      return failures == null ? changed : _untraced(changed, failures);
+    });
+    return switch (block.end) {
+      Catch(next: final edge) when !_throws(block.definitions.last.$2) =>
+        next.changed(end: Jump(edge)),
+      _ => next,
     };
   }
 
@@ -178,12 +190,9 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
     _ => op,
   };
 
-  Iterable<(ValueId, MirOp)> _passOn(List<(ValueId, MirOp)> definitions) => [
-    for (final (id, op) in definitions)
-      (id, op is Uncaught ? IntLiteral(0) : op),
-  ];
+  MirOp _passOn(ValueId _, MirOp op) => op is Uncaught ? IntLiteral(0) : op;
 
-  Iterable<(ValueId, MirOp)> _report(
+  MirOp Function(ValueId, MirOp) _report(
     List<(ValueId, MirOp)> definitions,
     Map<Declaration, ({String text, String symbol})> failures,
   ) {
@@ -197,27 +206,19 @@ final class Throws(final Map<Declaration, MirFunction> _bodies) {
         if (op case StaticCall(:final target) when thrown.contains(id))
           id: ?failures[target]?.text,
     };
-    return [
-      for (final (id, op) in definitions)
-        (
-          id,
-          switch (op) {
-            Uncaught() => IntLiteral(1),
-            StaticCall() when texts.containsKey(id) => StringLiteral(
-              'Unhandled exception:\n${texts[id]}\n',
-            ),
-            StaticCall(target: throwObject, :final arguments) => StaticCall(
-              texts.containsKey(arguments.single)
-                  ? commandError
-                  : uncaughtObject,
-              arguments,
-              signature: texts.containsKey(arguments.single)
-                  ? const CallSignature()
-                  : op.signature,
-            ),
-            _ => op,
-          },
-        ),
-    ];
+    return (id, op) => switch (op) {
+      Uncaught() => IntLiteral(1),
+      StaticCall() when texts.containsKey(id) => StringLiteral(
+        'Unhandled exception:\n${texts[id]}\n',
+      ),
+      StaticCall(target: throwObject, :final arguments) => StaticCall(
+        texts.containsKey(arguments.single) ? commandError : uncaughtObject,
+        arguments,
+        signature: texts.containsKey(arguments.single)
+            ? const CallSignature()
+            : op.signature,
+      ),
+      _ => op,
+    };
   }
 }

@@ -20,7 +20,7 @@ extension on ObjectPlan {
   _callbacks(Map<Declaration, MirFunction> bodies) {
     final turns = <Declaration, ForeignPrototype>{};
     final threads = <Declaration, CEntry>{};
-    for (final MapEntry(:key, :value) in _mir.entries.entries) {
+    for (final MapEntry(:key, :value) in _front.entries.entries) {
       if (!bodies.containsKey(key)) continue;
       value.forThreads
           ? threads[key] = _unordered(value.prototype)
@@ -31,8 +31,8 @@ extension on ObjectPlan {
 
   /// Has each callback that takes a turn end as an export does.
   void _settleCallbacks() {
-    if (_mir.eventLoop == null) return;
-    for (final MapEntry(key: id, :value) in _mir.entries.entries) {
+    if (_front.eventLoop == null) return;
+    for (final MapEntry(key: id, :value) in _front.entries.entries) {
       final body = _functions[id];
       if (value.forThreads || body == null) continue;
       final inner = (library: id.library, name: '${id.name}.body');
@@ -51,7 +51,7 @@ extension on ObjectPlan {
   /// schedules runs before C continues, but not when code of the library calls
   /// it. That code can also wait for C, and its work comes after it.
   Declaration _settling(Declaration body, Declaration id) {
-    final loop = _mir.eventLoop;
+    final loop = _front.eventLoop;
     if (loop == null) return body;
     final signature = _functions[body]!.signature;
     final count = _functions[body]!.parameters.length;

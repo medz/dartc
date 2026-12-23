@@ -66,6 +66,16 @@ final class _Codegen(
         : null;
   }
 
+  /// Takes over what emission needs of the [front] end besides the bodies.
+  void _take(_Front front) {
+    general = front.generalTags;
+    constants = .of(front.constants);
+    labels = front.labels;
+    edges = front.layouts;
+    servesHandles = front.servesHandles;
+    initial = front.initial;
+  }
+
   void _verifyMir(
     MirFunction body,
     SsaPhase phase, {

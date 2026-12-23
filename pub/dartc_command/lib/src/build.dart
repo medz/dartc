@@ -5,7 +5,6 @@ import 'package:dartc_driver/dartc_driver.dart'
     show
         AssetDemands,
         CommandImage,
-        EmitCommand,
         ObjectPlan,
         Refusal,
         checkOutput,
@@ -31,8 +30,8 @@ Future<CommandImage> buildExecutable(
   Program? program,
   bool splits = false,
 }) async {
-  // Its frame ends before the code is emitted, and the analysis with it.
-  Future<EmitCommand> select() async {
+  // Its frame ends before the functions are selected, and the analysis with it.
+  Future<ObjectPlan> read() async {
     checkOutput(options.target, null);
     final source =
         program ??
@@ -43,17 +42,22 @@ Future<CommandImage> buildExecutable(
           declared: options.environment,
         );
     sources?.addAll(source.paths);
-    final plan = _plan(source, options, isExecutable: true, splits: splits);
-    final emit = await plan.command(
+    final entry = source.library.entryPoint;
+    if (entry == null) throw Refusal('no entry point');
+    final plan = _plan(options, splits: splits);
+    await plan.readCommand(source.units, entry, standard: source.standard);
+    if (program == null) await source.close();
+    return plan;
+  }
+
+  final emit = await _reported(path, () async {
+    final plan = await read();
+    return plan.command(
       identifier: Uri.file(path).pathSegments.last,
       namesFunctions: options.namesFunctions,
       assets: assets,
     );
-    if (program == null) await source.close();
-    return emit;
-  }
-
-  final emit = await _reported(path, select);
+  });
   return emit();
 }
 
@@ -79,7 +83,10 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
     declared: options.environment,
   );
   final (:entries, :header) = readCInterface(program, options.target);
-  final code = await _plan(program, options).library(entries);
+  final plan = _plan(options);
+  await plan.readLibrary(program.units, entries, standard: program.standard);
+  await program.close();
+  final code = await plan.library();
   return (
     bytes: writeNativeLibrary(
       code,
@@ -94,21 +101,13 @@ Future<({Uint8List bytes, String header, Uint8List? linkedNames})> buildLibrary(
   );
 });
 
-ObjectPlan _plan(
-  Program program,
-  CompileOptions options, {
-  bool isExecutable = false,
-  bool splits = false,
-}) => ObjectPlan(
-  program.units,
+ObjectPlan _plan(CompileOptions options, {bool splits = false}) => ObjectPlan(
   target: options.target,
   simplifies: options.simplifies,
   parallel: (
     resident: options.parallel.resident,
     maximum: options.parallel.maximum,
   ),
-  standard: program.standard,
-  entry: isExecutable ? program.library.entryPoint : null,
   checksAssertions: options.checksAssertions,
   collectsAlways: options.collectsAlways,
   splits: splits,

@@ -71,6 +71,7 @@ part 'src/parallel.dart';
 part 'src/program.dart';
 part 'src/unwinding.dart';
 part 'src/foreign.dart';
+part 'src/front.dart';
 part 'src/returns.dart';
 part 'src/codegen.dart';
 part 'src/traces.dart';
@@ -79,66 +80,52 @@ part 'src/traces.dart';
 /// itself writes has no limit.
 const _maxInlined = 2048;
 
-({String path, int line, int column}) _position(AstNode node) {
-  final unit = node.root as CompilationUnit;
-  final at = unit.lineInfo.getLocation(node.offset);
-  return (
-    path: unit.declaredFragment!.source.fullName,
-    line: at.lineNumber,
-    column: at.columnNumber,
-  );
-}
-
 /// Code and the native imports it introduces.
 typedef _CompiledCode = ({List<Fragment> fragments, Set<String> imports});
 
 /// Selects what a command or the C entries of a library reach in a single set
-/// of resolved libraries.
+/// of resolved libraries. [readCommand] or [readLibrary] comes first. This
+/// keeps nothing of the libraries they get, so their analysis can end before
+/// [command] or [library] goes on.
 ///
 /// If [collectsAlways], the collector runs before every allocation.
-final class ObjectPlan(
-  Iterable<CompilationUnit> units, {
-  required Target target,
+final class ObjectPlan({
+  required final Target target,
   bool simplifies = true,
   ({int resident, int? maximum}) parallel = (resident: 0, maximum: 0),
-  TopLevelFunctionElement? entry,
-  required StandardSources standard,
-  bool checksAssertions = false,
+  final bool checksAssertions = false,
   final bool collectsAlways = false,
 
   /// Whether a command loads what it imports deferred from files.
-  bool splits = false,
+  final bool splits = false,
 }) {
   final _functions = <Declaration, MirFunction>{};
+  final _Codegen _code = _Codegen(target, parallel, simplifies: simplifies);
+  late final _Front _front;
 
-  /// Why each body that the front end built is still refused.
-  final _excluded = <Declaration, String>{};
-  late final _Codegen _code;
-  late final LibraryMir _mir;
-  late final _ForeignTypes _foreign;
+  LibraryMir _frontEnd(
+    Iterable<CompilationUnit> units,
+    StandardSources standard,
+    ForeignTypes foreign, [
+    TopLevelFunctionElement? entry,
+  ]) => LibraryMir(
+    units,
+    machine: (
+      isDarwin: target.kernel == .darwin,
+      isMobile: target.system.isMobile,
+      isWindows: target.kernel == .windows,
+      isArm64: target.architecture == .arm64,
+    ),
+    standard: standard,
+    foreign: foreign,
+    entry: entry,
+    signatures: _code._signatures,
+    scalarFunctions: _code._scalars,
+    checksAssertions: checksAssertions,
+    splits: splits,
+  );
 
-  this {
-    _code = _Codegen(target, parallel, simplifies: simplifies);
-    _foreign = _ForeignTypes(target, _code._assets);
-    _mir = LibraryMir(
-      units,
-      machine: (
-        isDarwin: target.kernel == .darwin,
-        isMobile: target.system.isMobile,
-        isWindows: target.kernel == .windows,
-        isArm64: target.architecture == .arm64,
-      ),
-      standard: standard,
-      foreign: _foreign,
-      entry: entry,
-      signatures: _code._signatures,
-      scalarFunctions: _code._scalars,
-      checksAssertions: checksAssertions,
-      splits: splits,
-    );
-  }
-
-  Future<void> _accept(Stream<MirFunction> functions) async {
+  Future<void> _accept(LibraryMir mir, Stream<MirFunction> functions) async {
     await for (final candidate in functions) {
       _code._verifyMir(candidate, .frontend, structured: true);
       final body = _pruneIntegerBranches(candidate);
@@ -149,6 +136,33 @@ final class ObjectPlan(
       _functions[id] = body;
       _nameBody(id);
     }
+    _front = _Front(mir, {
+      for (final body in _functions.values)
+        for (final id in body.callees)
+          if (_isMissing(id, _functions)) id,
+    });
+  }
+
+  /// Whether neither [bodies] nor the runtime has the function [id].
+  bool _isMissing(Declaration id, Map<Declaration, MirFunction> bodies) =>
+      !bodies.containsKey(id) &&
+      id != throwObject &&
+      id != uncaughtObject &&
+      !libraryServices.containsKey(id) &&
+      id.library != windowsLibrary &&
+      !_code._assets.owns(id);
+
+  /// What [bodies] reach from [roots]. Throws [Refusal] at the first
+  /// declaration that has no body.
+  Set<Declaration> _complete(
+    Map<Declaration, MirFunction> bodies,
+    Iterable<Declaration> roots,
+  ) {
+    final reached = _references(bodies, roots);
+    for (final id in reached) {
+      if (_isMissing(id, bodies)) throw _front.refusals[id]!;
+    }
+    return reached;
   }
 
   /// Gives the code of [id] a name that does not tell where its source is.
@@ -162,7 +176,7 @@ final class ObjectPlan(
     Map<Declaration, MirFunction> selected, {
     required bool hasIsolates,
   }) => {
-    for (final MapEntry(:key, :value) in _mir.entries.entries)
+    for (final MapEntry(:key, :value) in _front.entries.entries)
       if (selected.containsKey(key))
         key: _unordered(
           value.prototype,
@@ -174,174 +188,91 @@ final class ObjectPlan(
         ),
   };
 
+  /// Reads what the command that starts at [entry] reaches in [units] and
+  /// [standard].
+  Future<void> readCommand(
+    Iterable<CompilationUnit> units,
+    TopLevelFunctionElement entry, {
+    required StandardSources standard,
+  }) async {
+    final foreign = _ForeignTypes(target, _code._assets);
+    final mir = _frontEnd(units, standard, foreign, entry);
+    await _accept(mir, mir.command());
+    if (!_functions.containsKey(mir.start!)) throw mir.unbuilt(mir.start!);
+  }
+
   /// Selects the reachable command or throws [Refusal] at its first unsupported declaration.
-  Future<EmitCommand> command({
+  EmitCommand command({
     required String identifier,
     required bool namesFunctions,
     AssetDemands? assets,
-  }) async {
-    final root = _mir.start;
-    if (root == null) throw Refusal('no entry point');
-    await _accept(_mir.command());
-    if (!_functions.containsKey(root)) {
-      throw _unbuilt(root);
-    }
+  }) {
+    final root = _front.start!;
     final selected = _select([
       root,
     ], scope: _code.simplifies && !collectsAlways);
-    final reached = _references(selected, [root]);
-    final missing = reached
-        .where(
-          (id) =>
-              !selected.containsKey(id) &&
-              id != throwObject &&
-              !libraryServices.containsKey(id) &&
-              id.library != windowsLibrary &&
-              !_code._assets.owns(id),
-        )
-        .firstOrNull;
-    if (missing != null) {
-      throw _unbuilt(missing);
-    }
-    _keepData();
+    final reached = _complete(selected, [root]);
+    _code._take(_front);
     return _code._command(
       root,
       selected,
-      hasIsolates: _mir.startsIsolates,
+      hasIsolates: _front.startsIsolates,
       // A listener only posts a message, which runs outside the foreign call.
-      callsBack: _mir.servesHandles || reached.contains(checkCallbackThread),
-      entered: _callbackEntries(selected, hasIsolates: _mir.startsIsolates),
+      callsBack: _front.servesHandles || reached.contains(checkCallbackThread),
+      entered: _callbackEntries(selected, hasIsolates: _front.startsIsolates),
       demands: assets,
       identifier: identifier,
       namesFunctions: namesFunctions,
       collectsAlways: collectsAlways,
-      features: _mir.features,
+      features: _front.features,
     );
   }
 
-  /// Leaves the emitter all that it needs besides the selected bodies.
-  void _keepData() {
-    _functions.clear();
-    _code.general = _mir.generalTags;
-    _code.constants = .of(_mir.constants);
-    _code.labels = _mir.labels;
-    _code.edges = _mir.layouts;
-    _code.servesHandles = _mir.servesHandles;
-    _code.initial = {
-      for (final MapEntry(:key, :value) in _mir.variables.entries)
-        key: ?value.initial,
-    };
-  }
-
-  /// Where and why [declaration] has no body: where building it stopped, or
-  /// else its first use.
-  Refusal _unbuilt(Declaration declaration, [ExecutableElement? element]) {
-    if (_excluded[declaration] case final reason?) {
-      return _at(declaration, reason);
-    }
-    if (_mir.refusals[declaration] case final node?) {
-      return Refusal(
-        '${unsupportedReason(node)}: ${_excerpt(node)}',
-        _position(node),
-      );
-    }
-    final target = element ?? _mir.declarations[declaration];
-    final reason = target == null
-        ? 'an operation on values of any type'
-        : unsupportedUse(target);
-    return switch (_mir.uses[declaration]) {
-      final use? => Refusal('$reason: ${_excerpt(use)}', _position(use)),
-      null => _at(declaration, reason, element),
-    };
-  }
-
-  String _excerpt(AstNode node) {
-    final text = node.toSource().split('\n').first;
-    return '`${text.length > 60 ? '${text.substring(0, 60)}…' : text}`';
-  }
-
-  /// Refuses [declaration] for [reason] at its name, or at that of the entry
-  /// point if no source declares it.
-  Refusal _at(
-    Declaration declaration,
-    String reason, [
-    ExecutableElement? element,
-  ]) {
-    final fragment = (element ?? _mir.declarations[declaration] ?? _mir.entry)!
-        .firstFragment;
-    final unit = fragment.libraryFragment;
-    final at = unit.lineInfo.getLocation(
-      fragment.nameOffset ?? fragment.offset,
-    );
-    return Refusal(reason, (
-      path: unit.source.fullName,
-      line: at.lineNumber,
-      column: at.columnNumber,
-    ));
-  }
-
-  /// The name and the C signature of each function that C enters.
-  (Map<Declaration, String>, Map<Declaration, ForeignPrototype>) _entered(
-    List<CExport<Object?>> entries,
-  ) {
-    final exports = <Declaration, String>{};
-    final abis = <Declaration, ForeignPrototype>{};
+  /// Reads what the C [entries] of a library reach in [units] and [standard].
+  Future<void> readLibrary(
+    Iterable<CompilationUnit> units,
+    List<CExport<Object?>> entries, {
+    required StandardSources standard,
+  }) async {
+    final foreign = _ForeignTypes(target, _code._assets);
+    final mir = _frontEnd(units, standard, foreign);
+    await _accept(mir, mir.library({for (final e in entries) e.element}));
+    if (entries.isEmpty) throw Refusal('a library without C entries');
     for (final export in entries) {
       final body = declarationOf(export.element);
       if (!_functions.containsKey(body)) {
-        throw _unbuilt(body, export.element);
+        throw mir.unbuilt(body, export.element);
       }
       final id = _settling(body, (
         library: body.library,
         name: '${body.name}.entry',
       ));
-      final abi = _foreign.classify(export.signature);
+      final abi = foreign.classify(export.signature);
       if (abi == null || _functions[id]!.signature.returnsLanes) {
-        throw _at(id, 'exporting this signature', export.element);
+        throw Refusal('exporting this signature', _declared(export.element));
       }
-      exports[id] = export.name;
-      abis[id] = abi;
+      _exports[id] = (name: export.name, abi: abi);
     }
-    return (exports, abis);
+    _settleCallbacks();
   }
 
-  void _checkLibrary(
-    Map<Declaration, MirFunction> bodies,
-    Map<Declaration, String> exports,
-  ) {
-    final missing = _references(bodies, exports.keys)
-        .where(
-          (id) =>
-              !bodies.containsKey(id) &&
-              id != throwObject &&
-              id != uncaughtObject &&
-              !_code._assets.owns(id) &&
-              !libraryServices.containsKey(id) &&
-              id.library != windowsLibrary,
-        )
-        .firstOrNull;
-    if (missing != null) {
-      throw _unbuilt(missing);
-    }
-  }
+  /// The name and the C signature of each function of a library that C enters.
+  final _exports = <Declaration, ({String name, ForeignPrototype abi})>{};
 
-  /// Builds a native object from all that its C [entries] reach, or throws
-  /// [Refusal] at the first declaration it does not support.
+  /// Builds a native object from all that the entries of a library reach, or
+  /// throws [Refusal] at the first declaration it does not support.
   ///
   /// C passes native values and borrows no Dart objects across an
   /// export call. The collector stops at the C caller or resumes at the
   /// suspended Dart caller when C has entered the same library again.
   /// The library owns one heap, and its export lock orders every entry.
-  Future<NativeObject> library(List<CExport<Object?>> entries) async {
-    await _accept(_mir.library({for (final e in entries) e.element}));
-    if (entries.isEmpty) throw Refusal('a library without C entries');
-    final (exports, abis) = _entered(entries);
-    final roots = exports.keys;
-    _settleCallbacks();
+  Future<NativeObject> library() async {
+    final roots = _exports.keys;
+    final abis = _exports.map((id, export) => MapEntry(id, export.abi));
     final bodies = _select(roots);
     final (:turns, :threads) = _callbacks(bodies);
-    _checkLibrary(bodies, exports);
-    _keepData();
+    _complete(bodies, roots);
+    _code._take(_front);
     final layout = _code._bindingLayout(bodies.values);
     final (:total, :pure) = _integerReturns(bodies.values);
     final allReturn = roots.followedBy(turns.keys).every(total.contains);
@@ -375,7 +306,13 @@ final class ObjectPlan(
     );
     return _code._libraryObject(
       code,
-      _CEntries(_code.target, exports, _code.symbols, abis, plan),
+      _CEntries(
+        _code.target,
+        _exports.map((id, export) => MapEntry(id, export.name)),
+        _code.symbols,
+        abis,
+        plan,
+      ),
       bindings: layout,
       layouts: heap,
       collectsAlways: collectsAlways,

@@ -20,22 +20,19 @@ extension _BindingPlan on ObjectPlan {
   ) {
     final locals = LeafInliner(bodies).inlineMembers(
       maxValues: _maxInlined,
-      initialized: {
-        for (final e in _mir.variables.entries)
-          if (e.value.initial != null) e.key,
-      },
+      initialized: _front.initial.keys.toSet(),
     );
     locals.updateAll((id, body) {
       final local = dissolveObjects(body, maxValues: _maxInlined);
-      final f = _mir.generalTags == null
+      final f = _front.generalTags == null
           ? local
-          : projectGeneralWords(local, locals, (s) => _mir.constants[s]?.tag);
+          : projectGeneralWords(local, locals, (s) => _front.constants[s]?.tag);
       if (!identical(f, bodies[id])) {
         _code._verifyMir(f, .libraryOptimization, structured: true);
       }
       return f.atRest;
     });
-    if (_mir.generalTags != null) {
+    if (_front.generalTags != null) {
       locals.updateAll((_, body) {
         var available = _frameStorage;
         final output = projectStringOutputs(
@@ -62,28 +59,27 @@ extension _BindingPlan on ObjectPlan {
     bool scope = false,
   }) {
     final throws = Throws(_reachable(_functions, roots));
+    _functions.clear();
     var candidates = _reachable(
-      throws.settle(_mir.failures, readsTraces: _mir.readsTraces),
+      throws.settle(_front.failures, readsTraces: _front.readsTraces),
       roots,
     );
     for (final MapEntry(key: id, value: body) in candidates.entries) {
-      if (_functions.containsKey(id)) continue;
       _nameBody(id);
       _code._signatures?[id] = body.parameters.length;
     }
     if (scope) candidates = _localBodies(roots.single, candidates);
-    final selected = placeInstances(candidates, _mir.layouts);
-    if (_mir.variables.isEmpty) return selected;
-    final lazy = {
-      for (final MapEntry(:key, :value) in _mir.variables.entries)
-        if (value.initial == null) key: value.single,
-    };
+    final selected = placeInstances(candidates, _front.layouts);
+    final lazy = _front.lazy.map(
+      (id, variable) => MapEntry(id, variable.single),
+    );
+    if (lazy.isEmpty) return selected;
     final bodies = _bindReads(selected, roots, lazy);
     // The caller refuses a getter that has no body.
     final built = lazy.keys.where(bodies.containsKey).toSet();
     final recursive = _recursive(bodies);
     for (final id in built.difference(recursive)) {
-      final init = _mir.variables[id]!;
+      final init = _front.lazy[id]!;
       if (init.isFinal) bodies[id] = _bindOnce(bodies[id]!, init);
     }
     for (final body in bodies.values) {
@@ -96,24 +92,24 @@ extension _BindingPlan on ObjectPlan {
 
   /// An initializer that cannot read its own variable binds it only once.
   /// Otherwise the getter tests for that after the initializer.
-  MirFunction _bindOnce(MirFunction body, LibraryVariable init) =>
-      _pruneIntegerBranches(
-        body.withBlocks([
-          body.blocks.first,
-          for (final b in body.blocks.skip(1))
-            b.changed(
-              definitions: [
-                for (final (id, op) in b.definitions)
-                  (
-                    id,
-                    op is ReadBinding && op.word == init.given
-                        ? IntLiteral(0)
-                        : op,
-                  ),
-              ],
-            ),
-        ]),
-      );
+  MirFunction _bindOnce(
+    MirFunction body,
+    ({BindingWord given, BindingWord? single, bool isFinal}) init,
+  ) => _pruneIntegerBranches(
+    body.withBlocks([
+      body.blocks.first,
+      for (final b in body.blocks.skip(1))
+        b.changed(
+          definitions: [
+            for (final (id, op) in b.definitions)
+              (
+                id,
+                op is ReadBinding && op.word == init.given ? IntLiteral(0) : op,
+              ),
+          ],
+        ),
+    ]),
+  );
 }
 
 Set<Declaration> _references(
