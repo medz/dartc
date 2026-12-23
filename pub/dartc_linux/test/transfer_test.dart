@@ -15,7 +15,7 @@ typedef _Fills = _Buffer Function(_Buffer, int, int);
 /// Around every size at which a transfer changes how it moves bytes.
 const _lengths = [
   ...[0, 1, 2, 3, 4, 7, 8, 15, 16, 17],
-  ...[32, 33, 80, 81, 160, 272, 273, 600],
+  ...[32, 33, 64, 65, 96, 97, 129, 272, 273, 600],
 ];
 
 void main() {
