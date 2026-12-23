@@ -174,10 +174,12 @@ extension LeafLayout on RegisterAllocation {
 List<BasicBlock<WordOp>> _loopOrder(List<BasicBlock<WordOp>> blocks) {
   if (blocks.length < 4) return blocks;
   final at = {for (final (i, b) in blocks.indexed) b.id: i};
+  // What a branch reaches from anywhere but the block before it.
   final resumes = {
-    for (final b in blocks)
+    for (final (i, b) in blocks.indexed)
       if (b.end is Branch)
-        for (final e in b.end.edges) e.block,
+        for (final e in b.end.edges)
+          if (at[e.block] != i + 1) e.block,
   };
   final groups = <BlockId, List<BasicBlock<WordOp>>>{};
   final placed = <BlockId>{};
