@@ -102,24 +102,52 @@ final class _Leaf(final MirFunction body) {
       if (b.cold) b.id,
   };
 
-  /// Whether what a call usually runs takes no more room than the call. Most
-  /// literals are part of what reads them.
-  late final brief =
-      body.blocks.length > 1 &&
-      body.blocks
-              .where((b) => !b.cold)
-              .fold(
-                0,
-                (sum, b) =>
-                    sum +
-                    b.definitions
-                        .where(
-                          (d) => d.$2 is! IntLiteral && d.$2 is! NullLiteral,
-                        )
-                        .length +
-                    (b.end is Branch ? 1 : 0),
-              ) <=
-          2 + body.parameters.length;
+  /// Whether what a call usually runs takes no more room than the call.
+  late final brief = body.blocks.length > 1 && _room <= _callRoom;
+
+  /// Whether it calls nothing and takes no more room than the only [call] of
+  /// [caller] and the frame for that. The frame keeps the link, and what lasts
+  /// beyond the call with a move and an access at both ends for every two. A
+  /// call that ends the caller needs no frame.
+  bool replacesFrame(MirFunction caller, ValueId call) {
+    if (loops || _usual.isNotEmpty) return false;
+    final first = caller.blocks.first, known = {...first.parameters};
+    final before = first.definitions.takeWhile((d) => d.$1 != call);
+    if (before.length == first.definitions.length ||
+        first.end is Return && first.end.inputs.contains(call)) {
+      return false;
+    }
+    known.addAll(before.map((d) => d.$1));
+    final kept = {
+      for (final (_, op) in first.definitions.skip(before.length + 1))
+        ...op.inputs,
+      ...first.end.inputs,
+      for (final b in caller.blocks.skip(1)) ...[
+        ...b.definitions.expand((d) => d.$2.inputs),
+        ...b.end.inputs,
+      ],
+    }.intersection(known);
+    return _room <= _callRoom + 3 + 2 * kept.length;
+  }
+
+  /// The only call that usually runs beside those of [others].
+  (ValueId, MirOp)? callBeside(Map<ValueId, MirFunction> others) =>
+      _usual.where((d) => !others.containsKey(d.$1)).singleOrNull;
+
+  late final _callRoom = 2 + body.parameters.length;
+
+  /// What usually runs. Most literals are part of what reads them.
+  late final _room = body.blocks
+      .where((b) => !b.cold)
+      .fold(
+        0,
+        (sum, b) =>
+            sum +
+            b.definitions
+                .where((d) => d.$2 is! IntLiteral && d.$2 is! NullLiteral)
+                .length +
+            (b.end is Branch ? 1 : 0),
+      );
 
   /// Whether every call gives a new object that nothing else names.
   late final makes = switch ([

@@ -323,7 +323,8 @@ final class LeafInliner(
       );
 
   /// Puts guarded bodies into the loops that call them, and into any place
-  /// where they take no more room than the call but for what rarely runs. None
+  /// where they take no more room than the call but for what rarely runs, or
+  /// than the call and the frame that only it needs. None
   /// calls anything that a loop repeats, so one pass finds all.
   MirFunction _inlineRepeated(MirFunction function, int maxValues) {
     final calls = <ValueId, MirFunction>{};
@@ -341,6 +342,15 @@ final class LeafInliner(
         }
         calls[id] = callee.body;
         values += callee.body.valueLimit;
+      }
+    }
+    if (_Leaf(function).callBeside(calls)
+        case (final id, StaticCall(:final target))
+        when !function.blocks.any((b) => b.catches(id))) {
+      if (_leaf(target) case final callee?
+          when callee.replacesFrame(function, id) &&
+              values + callee.body.valueLimit <= maxValues) {
+        calls[id] = callee.body;
       }
     }
     return calls.isEmpty ? function : _moveBodies(function, calls);

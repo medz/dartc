@@ -21,6 +21,10 @@ void main() {
       () => _reads(brief: brief),
     );
   }
+  test(
+    'a body stands in for the only call that needs a frame',
+    () => _reads(brief: false, alone: true),
+  );
 }
 
 void _entries() {
@@ -308,7 +312,7 @@ void _chooses() {
 
 /// Reads a field after a check. Two callers, one of them in a loop. The other
 /// also takes what is as small as the call.
-void _reads({required bool brief}) {
+void _reads({required bool brief, bool alone = false}) {
   const v = ValueId.new, b = BlockId.new;
   const read = (library: 'test', name: 'read');
   const signature = CallSignature(references: {0});
@@ -337,8 +341,11 @@ void _reads({required bool brief}) {
       [v(0), v(1)],
       [
         (v(2), StaticCall(read, [v(0), v(1)], signature: signature)),
+        // Another call needs the frame of the first one anyway.
+        if (!alone)
+          (v(5), StaticCall(read, [v(0), v(2)], signature: signature)),
       ],
-      Jump(Edge(b(1), [v(2)])),
+      Jump(Edge(b(1), [v(alone ? 2 : 5)])),
     ),
     BasicBlock(
       b(1),
@@ -356,7 +363,7 @@ void _reads({required bool brief}) {
   ).inline(caller, maxValues: 100).optimize();
   Iterable<Declaration> calls(BasicBlock<MirOp> block) =>
       block.definitions.expand((d) => d.$2.callees);
-  expect(calls(inlined.blocks.first), brief ? isEmpty : [read]);
+  expect(calls(inlined.blocks.first), brief || alone ? isEmpty : [read, read]);
   expect(inlined.blocks.skip(1).where((b) => !b.cold).expand(calls), isEmpty);
   // No path goes on after the throw.
   expect(
