@@ -358,7 +358,8 @@ LirFunction _array(
   PageServices pages,
 ) {
   final fits = f.block(), exhausted = f.block();
-  final limit = (_reserve - heapFormat.payload) ~/ stride;
+  // The first page has the header. A row of ones is one instruction.
+  final limit = (_reserve - 4096) ~/ stride;
   entry.end = Branch(
     entry.add(SignedLessI64(entry.number(limit), length)),
     exhausted.edge(),
@@ -439,7 +440,15 @@ final class _Allocator(final PageServices pages, final HeapPlan plan) {
         CallDirect(_collectGarbage, [], collects: true, capture: capture);
     if (everyAllocation) entry.add(collect());
     heap = entry.add(DataAddress(heapState));
-    entry.end = Jump(attempt.edge([entry.number(everyAllocation ? 1 : 0)]));
+    var first = entry;
+    if (!everyAllocation) {
+      // The usual way is in front of the loop, so it needs no frame.
+      final usual = f.block();
+      first = f.block();
+      final (cursor, _, _) = _claim(entry, usual, first, heap, bytes);
+      _tag(usual, cursor, tag);
+    }
+    first.end = Jump(attempt.edge([first.number(everyAllocation ? 1 : 0)]));
     final (cursor, after, limit) = _claim(attempt, fits, none, heap, bytes);
     if (everyAllocation) fits.add(StoreWord(heap, after, .word, _limit));
     _tag(fits, cursor, tag);

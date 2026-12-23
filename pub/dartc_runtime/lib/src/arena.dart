@@ -94,6 +94,5 @@ ValueId _mapPages(WordBlock block, PageServices pages, ValueId bytes) =>
 
 /// The language leaves running out of memory to the implementation.
 void _abort(WordBlock block, PageServices pages) {
-  block.add(CallDirect(pages.abort, []));
-  block.end = Return(block.number(0));
+  block.end = Stop(block.add(CallDirect(pages.abort, [])));
 }
