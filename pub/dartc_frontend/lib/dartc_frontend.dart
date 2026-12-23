@@ -259,6 +259,7 @@ final class LibraryMir(
       }
       _finishConstants();
       _describeForms();
+      _coverTypes();
       // Those have objects of their own.
       if (_completeAll(reached)) continue;
       for (final id in reached) {
@@ -389,7 +390,7 @@ final class LibraryMir(
   Declaration? _namesBase;
 
   /// The object for each type that a program has as a value, by its key.
-  final _runtimeTypes = <String, ({_Word word, int hash})>{};
+  final _runtimeTypes = <String, ({_Word word, int hash, DartType type})>{};
 
   /// The forms of these types, in the order of their first use.
   final _forms = <({String symbol, _Sort sort, String key, DartType type})>[];

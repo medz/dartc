@@ -32,6 +32,9 @@ extension on LibraryMir {
   _Class get _sortClass =>
       _objects.classes[_knownType.element.library.getEnum('_TypeSort')]!;
 
+  /// The fields of a type that tell of classes whose instances have it.
+  List<int> get _coverage => const [4, 5];
+
   /// Every type at run time.
   InterfaceType get _anyType => _objects
       .ownClass('_RuntimeType')
@@ -50,7 +53,7 @@ extension on LibraryMir {
     List<TypeParameterElement> bound = const [],
   }) => _knownObject(type, library, function, bound).word;
 
-  ({_Word word, int hash}) _knownObject(
+  ({_Word word, int hash, DartType type}) _knownObject(
     DartType type,
     LibraryElement library, [
     ExecutableElement? function,
@@ -77,9 +80,36 @@ extension on LibraryMir {
       _constantList(_anyType, [for (final a in arguments) a.word]),
       _bits(shaped.isNullable ? 1 : 0),
       _bits(hash),
+      for (final _ in _coverage) _bits(0),
       _address(_string(typeText(normal, function)).symbol),
     ]);
-    return _runtimeTypes[key] = (word: _address(symbol), hash: hash);
+    return _runtimeTypes[key] = (
+      word: _address(symbol),
+      hash: hash,
+      type: normal,
+    );
+  }
+
+  /// Tells each closed type the longest range of classes whose instances all
+  /// have it.
+  void _coverTypes() {
+    if (!_testsTypes) return;
+    final created = _objects.created;
+    for (final (:word, hash: _, :type) in _runtimeTypes.values) {
+      if (_isOpen(type)) continue;
+      final others = <int>{}, within = <int>{};
+      for (final c in created) {
+        (_system.isSubtypeOf(_boundOf(c), type) ? within : others).add(c.tag);
+      }
+      if (within.isEmpty) continue;
+      final (first, last) = _ranges(
+        within,
+        (tag) => !others.contains(tag),
+      ).reduce((a, b) => b.$2 - b.$1 > a.$2 - a.$1 ? b : a);
+      final fields = _constants.data[word.reference]!.fields;
+      fields[_coverage.first] = _bits(first);
+      fields[_coverage.last] = _bits(last - first + 1);
+    }
   }
 
   /// [type], which is in its normal form, as a form and the rest.

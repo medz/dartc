@@ -79,7 +79,36 @@ extension on _Builder {
     if (_coreType(kind) case final core? when !_canHave(core, type)) {
       return _literal(0);
     }
-    return _isSubtypeWord(_runtimeType(value, isShown: false).word, type);
+    return kind is _Instances && !kind.nullable
+        ? _isObjectOf(value, kind, type)
+        : _isSubtypeWord(_runtimeType(value, isShown: false).word, type);
+  }
+
+  /// Whether the object [value] has [type]. Its class mostly is one that the
+  /// type covers, and only another one needs its own type.
+  ValueId _isObjectOf(_Typed value, _Instances kind, DartType type) {
+    sources._testsTypes = true;
+    final wanted = _typeOfWord(_typeWord(type));
+    final [first, count] = [
+      for (final slot in sources._coverage)
+        _define(ReadField(wanted.word, slot)),
+    ];
+    final at = _define(IntSubtract(_define(ClassTag(value.word)), first));
+    return _choose(
+      _define(IntBelow(at, count)),
+      () => _flag(true),
+      () => _defer(
+        (library: 'dartc:types', name: '${kind.key} is of a type'),
+        [value, wanted],
+        _Value.boolean,
+        (f, words) => f._boolean(
+          f._typeCall('_isSubtype', [
+            f._runtimeType(words.first, isShown: false),
+            words.last,
+          ]),
+        ),
+      ),
+    ).word;
   }
 
   /// [type] with Object? for each argument that every instance of its class

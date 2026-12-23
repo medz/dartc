@@ -69,12 +69,19 @@ sealed class _RuntimeType implements Type {
   final bool _isNullable;
   final int hashCode;
 
+  /// The number of the first class and how many follow it whose instances the
+  /// compiler knows to have the type. Others can have it as well.
+  final int _first;
+  final int _classes;
+
   const _RuntimeType(
     this._form,
     this._arguments,
     this._isNullable,
-    this.hashCode,
-  );
+    this.hashCode, [
+    this._first = 0,
+    this._classes = 0,
+  ]);
 
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -90,6 +97,8 @@ final class _KnownType extends _RuntimeType {
     super._arguments,
     super._isNullable,
     super.hashCode,
+    super._first,
+    super._classes,
     this._text,
   );
 
