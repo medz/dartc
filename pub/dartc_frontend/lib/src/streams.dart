@@ -14,9 +14,10 @@ extension on _Builder {
       final stream = objects.own('_GeneratedStream', element);
       final kind = _fieldNamed(stream, '_body').kind as _Suspended;
       final call = _activate(.body, id, values, kind);
-      _exit(_as(_createOwn(stream, [call]), _result));
+      _exit(_as(_createOwn('_GeneratedStream', element, [call]), _result));
       return _finish(id);
     }
+    _last = types.last.lanes.length;
     final generator = objects.own('_Generator', element);
     _generator = _parameters(
       types,
@@ -91,8 +92,7 @@ extension on _Builder {
       _expression(source),
       source: own,
     );
-    final cls = objects.own('_StreamIterator', [element]);
-    final events = _createOwn(cls, [stream]);
+    final events = _createOwn('_StreamIterator', [element], [stream]);
     return _withFinally(
       _modified(node),
       () => _loop(

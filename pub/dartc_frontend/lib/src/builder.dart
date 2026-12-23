@@ -35,11 +35,24 @@ final class _Builder(
   /// The function whose source is being read. It changes while a superclass
   /// initializes its part of an object.
   var _Routine routine,
-  final LibraryMir sources, {
-
+  final LibraryMir sources,
+  final _Unit _unit,
+) {
   /// The instance that whatever this body asks for comes from.
-  var Declaration? origin,
-}) {
+  Declaration? get origin => switch (_unit) {
+    _Instance(:final id) => id,
+    _ => null,
+  };
+
+  /// The words for the types that the callers pass, by their places.
+  final _hidden = <int, ValueId>{};
+
+  /// How many of the parameters come after these words.
+  var _last = 0;
+
+  /// How to name the type arguments of the object that is looked at.
+  final _viewed = <TypeParameterElement, ValueId Function()>{};
+
   /// What types and private names mean in the source being read.
   late _Scope scope = routine;
   ExecutableElement get element => routine.element;
@@ -201,7 +214,7 @@ final class _Builder(
             ? _Value.integer
             : sources._lending.contains(origin)
             ? _Value.address
-            : sources._resultOf(routine));
+            : sources._resultOf(routine.canonical));
     _current = _block(types.fold(0, (n, t) => n + t.lanes.length));
     final values = _typed(types, _current.parameters);
     return values;
@@ -209,8 +222,10 @@ final class _Builder(
 
   void _receive(_Typed value) {
     _this = value;
-    if (value.kind case _Instances(:final bounds)
-        when bounds.any((t) => objects.finalizable(t.element))) {
+    if (value.kind case final _Instances kind
+        when sources
+            ._boundsOf(kind)
+            .any((t) => objects.finalizable(t.element))) {
       (_retained ??= []).add(null);
     }
   }
@@ -243,21 +258,32 @@ final class _Builder(
     ];
   }
 
-  MirFunction _finish(Declaration declaration, {CallSignature? signature}) =>
-      MirFunction(
-        declaration,
-        coolDominated([
-          for (final block in _blocks)
-            BasicBlock(
-              block.id,
-              block.parameters,
-              block.definitions,
-              block.end,
-              cold: block.cold,
-            ),
-        ]),
-        signature: signature ?? _callSignature(_types, _result),
-      );
+  MirFunction _finish(Declaration declaration, {List<Lane>? results}) {
+    final parameters = _blocks.first.parameters;
+    final hidden = [
+      for (final place in _unit.demand.places)
+        _hidden[place] ?? ValueId(_nextValue++),
+    ];
+    final lanes = [for (final type in _types) ...type.lanes]
+      ..insertAll(parameters.length - _last, hidden.map((_) => .pointer));
+    parameters.insertAll(parameters.length - _last, hidden);
+    sources.signatures?[declaration] = parameters.length;
+    if (hidden.isNotEmpty) sources.scalarFunctions?.remove(declaration);
+    return MirFunction(
+      declaration,
+      coolDominated([
+        for (final block in _blocks)
+          BasicBlock(
+            block.id,
+            block.parameters,
+            block.definitions,
+            block.end,
+            cold: block.cold,
+          ),
+      ]),
+      signature: .lanes(lanes, results ?? _result.lanes),
+    );
+  }
 
   /// A cast may observe the object that an expression gives, even through a
   /// void result.

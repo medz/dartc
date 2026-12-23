@@ -282,7 +282,7 @@ void main(List<String> args) => stderr
   }
 
   test(
-    'the default build handles unsupported code and creates its directory',
+    'the default build ends at ever larger types and creates its directory',
     () async {
       final program = '${work.path}/missing/program';
       final built = await command([
@@ -305,7 +305,7 @@ void main() {
         program,
       ]);
       expect(built.code, 0, reason: built.errors);
-      expect(built.output, startsWith('backend=legacy '));
+      expect(built.output, startsWith('backend=ssa '));
       final ran = await Process.run(program, []);
       expect(ran.stdout, '24000003 [kept 0, kept 1, kept 2]\n5\n');
     },
@@ -335,10 +335,11 @@ void main() {
   for (final (name, text, told) in [
     ('an error', "void main() { int x = 'a'; }", 'main.dart:1:23: '),
     (
-      'a function that needs ever larger types',
-      'void main() { helper<int>(1); }\n'
-          'void helper<T>(int n) { if (n > 0) helper<List<T>>(n - 1); }',
-      'main.dart:2:36: Not supported yet: ',
+      'a handle among the variable arguments of C',
+      "import 'dart:ffi'; void main() => f(1); "
+          '@Native<Void Function(VarArgs<(Handle,)>)>() '
+          'external void f(Object o);',
+      'main.dart:1:35: Not supported yet: ',
     ),
   ]) {
     test('$name is reported at its position, and nothing written', () async {

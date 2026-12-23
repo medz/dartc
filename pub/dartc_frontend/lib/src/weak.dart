@@ -21,8 +21,8 @@ enum _Observer(final String name, final int size) {
 
 extension on _Builder {
   /// A new object that holds [values] until the collector clears them.
-  _Typed _observe(_Class cls, List<_Typed> values) {
-    final object = _allocate(cls);
+  _Typed _observe(InterfaceType type, List<_Typed> values) {
+    final cls = objects.at(type), object = _allocate(cls, type.typeArguments);
     for (final (i, value) in values.indexed) {
       _putReference(object, i, _toGeneral(value).word);
     }

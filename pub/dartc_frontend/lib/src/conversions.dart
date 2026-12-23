@@ -22,8 +22,13 @@ extension on _Builder {
   /// holds. Null converts to a type without null only on a path that the
   /// static types exclude, where any word will do.
   _Typed _as(_Typed value, _Kind to) {
+    if (value.kind == to) return value;
+    final result = _converted(value, to);
+    return _Typed(result.kind, result.lanes, value.type, value.made);
+  }
+
+  _Typed _converted(_Typed value, _Kind to) {
     final from = value.kind;
-    if (from == to) return value;
     if (to is _Late) return _given(to, value);
     if (from is _Instances && to is _Instances) return value.as(to);
     if (from == _Value.string && to == _Value.optionalString ||
@@ -31,7 +36,7 @@ extension on _Builder {
       return value.as(to);
     }
     if (to == _Value.address) {
-      final type = (from as _Instances).bounds.first;
+      final type = sources._boundsOf(from as _Instances).first;
       return .of(to, _toC(value, type, []));
     }
     if (from is _Memory && to is _Memory && from.type == to.type) {
@@ -62,7 +67,7 @@ extension on _Builder {
 
   _Typed _asNumber(_Typed value, _Kind to) {
     final from = _numbers(value.kind);
-    if (from == null || _numbers(to) == null) throw const _OutsideSlice();
+    if (from == null || _numbers(to) == null) return _excluded(value, to);
     if (to is! _Numbers) return .of(to, value.lanes.last);
     return _Typed(to, switch (value.kind) {
       _Numbers() => value.lanes,
@@ -70,6 +75,16 @@ extension on _Builder {
       _Value.floating => [_literal(_Numbers.floatingLane), value.word],
       _ => [_literal(_Numbers.nullLane), _literal(0)],
     });
+  }
+
+  /// [value] as [to], which has nothing in common with it but null. What a
+  /// class or function has for all its type arguments can lead here, but not
+  /// with those that the static types tell.
+  _Typed _excluded(_Typed value, _Kind to) {
+    if (_sharesValues(value.kind, to)) throw const _OutsideSlice();
+    return _admitsNull(value.kind) && _admitsNull(to)
+        ? _as(_null, to)
+        : _unreachable();
   }
 
   /// [value] as one general word. Every class whose instances become general
@@ -262,6 +277,11 @@ extension on _Builder {
   /// it has nothing in common with that type.
   _Typed _refined(_Typed value, DartType type) {
     type = scope.resolve(type);
+    final result = _narrowedTo(value, type);
+    return result.type == null ? result.typed(type) : result;
+  }
+
+  _Typed _narrowedTo(_Typed value, DartType type) {
     final kind = value.kind, to = _declared(type);
     if (!_sharesValues(kind, to)) {
       return library.typeSystem.isNullable(type) ? _null : _unreachable();
@@ -275,7 +295,7 @@ extension on _Builder {
       _Value.optionalBoolean => to == _Value.boolean,
       _Value.optionalString => to == _Value.string,
       _Memory(nullable: true) => to is _Memory && !to.nullable,
-      _Record(nullable: true) => to is _Record && !to.nullable,
+      _Record() => to is _Record && to != kind,
       _ => false,
     };
     if (narrows) return _as(value, to);
@@ -284,7 +304,9 @@ extension on _Builder {
     }
     // Each kind of argument has a body of its own, and this one cannot get
     // here.
-    if (_coreType(kind) != null && !_assignable(type, kind)) _unreachable();
+    if (_coreType(kind) != null && !_isOpen(type) && !_assignable(type, kind)) {
+      _unreachable();
+    }
     return value;
   }
 
@@ -292,17 +314,23 @@ extension on _Builder {
   _Instances _promoted(_Instances original, DartType type) {
     final system = library.typeSystem;
     final nullable = original.nullable && !system.isNonNullable(type);
-    if (type is! InterfaceType || objects.declared(type) == null) {
+    while (type is TypeParameterType) {
+      type = type.bound;
+    }
+    if (type is! InterfaceType ||
+        type.isDartAsyncFutureOr ||
+        objects.declared(type) == null) {
       return nullable ? original : original.nonNull;
     }
+    final bound = sources._staticShape(type);
     final within = [
       for (final t in original.types)
-        if (_isSubtype(t, type)) t,
+        if (_hasShape(t, bound)) t,
     ];
     final exact = _Instances(
       [
         for (final c in original.classes)
-          if (_isSubtype(c.type, type)) c,
+          if (_hasShape(c.shape, bound)) c,
       ],
       types: within,
       nullable: nullable,
@@ -317,20 +345,22 @@ extension on _Builder {
   /// An extension type is its representation at run time.
   _Typed _checked(DartType type, _Typed value, {DartType? source}) {
     type = scope.resolve(type);
-    final kind = value.kind;
-    // A function can take less than the static type says.
-    if (kind is! _Functions &&
-            source != null &&
-            library.typeSystem.isSubtypeOf(source, type) ||
-        _assignable(type, kind)) {
+    final kind = value.kind, own = value.type ?? source;
+    if (own != null &&
+            library.typeSystem.isSubtypeOf(scope.resolve(own), type) ||
+        _proves(value, type)) {
       return value;
     }
     final test = _hasType(value, type);
     if (_answerOf(test) == false) _fail(.typeError);
     _require(test, .typeError);
     final to = _declared(type);
-    if (kind is _Functions && to is _Functions) return _as(value, to);
-    return _sharesValues(kind, to) ? _refined(value, type) : _null;
+    if (kind is _Functions && to is _Functions) {
+      return _as(value, to).typed(type);
+    }
+    return _sharesValues(kind, to)
+        ? _narrowedTo(value, type).typed(type)
+        : _null;
   }
 
   /// What [test], which was just made, always gives, or null if that depends.
@@ -349,7 +379,10 @@ extension on _Builder {
       _Instances() => 0,
       _Value.string || _Value.optionalString => 1,
       _Value.boolean || _Value.optionalBoolean => 2,
-      _ => _numbers(kind) == null ? 4 : 3,
+      _Functions() => 3,
+      _Record() => 4,
+      _Value.nullValue => 5,
+      _ => _numbers(kind) == null ? 6 : 7,
     };
     return family(from) == family(to);
   }
@@ -375,6 +408,28 @@ extension on _Builder {
   _Typed _evaluated(Expression expression, DartType type) =>
       _incoming(expression, type).checked;
 
+  /// Whether what is known of [value] says that it has the type [type].
+  bool _proves(_Typed value, DartType type) {
+    if (_assignable(type, value.kind)) return true;
+    final own = value.type, system = library.typeSystem;
+    if (own == null) return false;
+    final canBeNull = value.kind == _Value.nullValue || _admitsNull(value.kind);
+    return system.isSubtypeOf(
+      canBeNull ? own : system.promoteToNonNull(own),
+      type,
+    );
+  }
+
+  bool _admitsNull(_Kind kind) => switch (kind) {
+    _Instances(:final nullable) ||
+    _Functions(:final nullable) ||
+    _Record(:final nullable) ||
+    _Memory(:final nullable) => nullable,
+    _Numbers(:final none) => none,
+    _Value.managed || _Value.optionalString || _Value.optionalBoolean => true,
+    _ => false,
+  };
+
   /// Whether every value of [actual] has the type [type].
   bool _assignable(DartType type, _Kind actual) {
     type = scope.resolve(type);
@@ -386,13 +441,15 @@ extension on _Builder {
         (nullable || !none) &&
             _isPrimitive(type.element) &&
             type.element!.name == own.name,
-      _Storage(type: final own) || _Suspended(type: final own) => fits(own),
+      _Storage() || _Suspended() => _declared(type) == actual,
       final _Record record => _recordFits(record, type),
       _Functions(:final targets, type: final own, nullable: final none) =>
         (nullable || !none) &&
-            (own == null ? targets.every((t) => fits(t.type)) : fits(own)),
-      _Instances(:final bounds, nullable: final none) =>
-        (nullable || !none) && bounds.every(fits),
+            (own == null
+                ? targets.every((t) => fits(_typeOfTarget(t)))
+                : fits(own)),
+      final _Instances kind =>
+        (nullable || !kind.nullable) && sources._boundsOf(kind).every(fits),
       _Numbers(:final none, :final integer, :final floating) =>
         (nullable || !none) &&
             (!integer || fits(library.typeProvider.intType)) &&

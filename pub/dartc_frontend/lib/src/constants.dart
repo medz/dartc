@@ -30,10 +30,17 @@ final class _Constants() {
   /// The functions that make the other objects when they are first asked for.
   final made = <DartObject, Declaration>{};
 
-  String add(int tag, List<_Word> fields, {String? text}) {
-    final key = text ?? fields.map((v) => v.reference ?? v.bits).join(',');
+  /// The symbol of the data that comes later for [key], which no field is.
+  String reserve(String key) =>
+      _keys.putIfAbsent((-1, key), () => 'dartc.constant.${_keys.length}');
+
+  /// The constant with these [fields]. Its [types] tell it from others where
+  /// no field does.
+  String add(int tag, List<_Word> fields, {String? text, String types = ''}) {
+    final own = text ?? fields.map((v) => v.reference ?? v.bits).join(',');
+    final key = '$types$own';
     return _keys.putIfAbsent((tag, key), () {
-      final symbol = 'dartc.constant.${data.length}';
+      final symbol = 'dartc.constant.${_keys.length}';
       data[symbol] = (tag: tag, text: text, fields: fields);
       return symbol;
     });
@@ -112,7 +119,9 @@ extension on LibraryMir {
     if (_constantFunction(value) case final function?) {
       final target = _closures.target(function);
       _closures.opened.add(target);
-      return _address(_constants.add(target.tag, const []));
+      return _address(
+        _constantInstance(target, target.tag, function.types, const []),
+      );
     }
     return _constantObject(_constantClass(value), value, general: general);
   }
@@ -131,7 +140,7 @@ extension on LibraryMir {
   _Class _constantClass(DartObject value) {
     final type = _constantType(value);
     if (type is! InterfaceType || !_isData(value)) throw const _OutsideSlice();
-    if (value.toTypeValue() case final type?) return _typeClassOf(type);
+    if (value.toTypeValue() != null) return _knownType;
     if (value.toSymbolValue() != null) return _symbolClass;
     return value.toListValue() == null
         ? _objects.at(type)
@@ -190,17 +199,19 @@ extension on LibraryMir {
   }
 
   _Word _instanceData(_Class c, DartObject value) {
+    final types = (_constantType(value) as InterfaceType).typeArguments;
     _objects.created.add(c);
     if (value.toListValue() case final elements?) {
       return _listData(
         c,
+        types,
         elements.length,
         (kind) => _heldWords(kind, elements),
       );
     }
     final given = _constantParts(value);
     return _address(
-      _constants.add(c.tag, [
+      _constantInstance(c, c.tag, types, [
         if (c.element is EnumElement) _bits(_enumIndex(value)),
         for (final MapEntry(key: field, value: place) in c.fields.entries)
           ..._constantField(given[field]!, place.kind),
@@ -210,10 +221,11 @@ extension on LibraryMir {
 
   _Word _listData(
     _Class c,
+    List<DartType> types,
     int length,
     List<_Word> Function(_Storage kind) words,
   ) => _address(
-    _constants.add(c.tag, [
+    _constantInstance(c, c.tag, types, [
       for (final MapEntry(key: field, value: place) in c.fields.entries)
         if (place.kind case final _Storage kind
             when field.field.name == '_slots')
@@ -227,7 +239,7 @@ extension on LibraryMir {
   _Word _constantList(DartType element, List<_Word> objects) {
     final c = _objects.own('_UnmodifiableList', [element]);
     _objects.created.add(c);
-    return _listData(c, objects.length, (_) => objects);
+    return _listData(c, [element], objects.length, (_) => objects);
   }
 
   _Class get _symbolClass => _objects.own('_Symbol', const []);
@@ -339,7 +351,12 @@ extension on _Builder {
         _madeSlots(_slotsOf(element), values.toList());
     if (value.toListValue() case final elements?) {
       final storage = slots(type.typeArguments.single, elements);
-      return _newList(cls, storage, _literal(elements.length));
+      return _newList(
+        cls,
+        type.typeArguments,
+        storage,
+        _number(elements.length),
+      );
     }
     final map = value.toMapValue();
     final keys = map?.keys ?? value.toSetValue();
@@ -348,7 +365,7 @@ extension on _Builder {
         for (final MapEntry(:key, :value)
             in sources._constantParts(value).entries)
           key: _constant(value),
-      });
+      }, type.typeArguments);
     }
     final create = cls.element.getNamedConstructor('_')!;
     final object = _instantiate(_Routine(create, type.typeArguments), [

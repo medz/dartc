@@ -10,8 +10,16 @@ extension on _Builder {
         !closures.plan(declaring).writes.containsKey(v)) {
       return initial;
     }
-    return _declared(v.type) ?? (throw const _OutsideSlice());
+    return _keptKind(v);
   }
+
+  /// What holds every value of [v]. All closures of a function share theirs,
+  /// whatever its type arguments are.
+  _Kind _keptKind(VariableElement v) =>
+      (closures.boxed.contains(v)
+          ? sources._declared(scope.resolveShared(v.type))
+          : _declared(v.type)) ??
+      (throw const _OutsideSlice());
 
   void _declare(VariableDeclarationList variables) {
     for (final variable in variables.variables) {
@@ -28,8 +36,7 @@ extension on _Builder {
   /// Without an initializer a variable is null, or the program assigns it
   /// before each read.
   void _declareEmpty(VariableElement v) {
-    final kind = _declared(v.type);
-    if (kind == null) throw const _OutsideSlice();
+    final kind = _keptKind(v);
     if (v.isLate) return _initialize(v, _zero(_Late(kind)));
     _initialize(v, library.typeSystem.isNullable(v.type) ? _null : _zero(kind));
   }
@@ -37,7 +44,11 @@ extension on _Builder {
   /// Binds [v] to its first [value], in the words it keeps. A shared variable
   /// is a new one each time.
   void _initialize(VariableElement v, _Typed value) {
-    final stored = _as(value, _storage(v, value.kind));
+    var stored = _as(value, _storage(v, value.kind));
+    // What is known of this value does not hold for the next one.
+    if (closures.plan(declaring).writes.containsKey(v)) {
+      stored = _Typed(stored.kind, stored.lanes);
+    }
     _bind(v, closures.boxed.contains(v) ? _boxed(stored) : stored);
   }
 
@@ -109,6 +120,6 @@ extension on _Builder {
       return _writeBox(old, _as(value, held));
     }
     if (_retained?.contains(v) ?? false) _define(KeepAlive(old.word));
-    _locals[v] = _as(value, old.kind);
+    _locals[v] = _Typed(old.kind, _as(value, old.kind).lanes);
   }
 }

@@ -35,7 +35,7 @@ extension on _Builder {
       ]);
 
   _Typed _asRecord(_Typed value, _Record from, _Record to) {
-    if (from.shape != to.shape) throw const _OutsideSlice();
+    if (from.shape != to.shape) return _excluded(value, to);
     return _Typed(to, [
       if (to._flagged) from._flagged ? value.lanes.first : _literal(1),
       for (final (i, kind) in to.fields.indexed)

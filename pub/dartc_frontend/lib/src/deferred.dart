@@ -5,10 +5,13 @@ part of '../dartc_frontend.dart';
 /// [emit] gives the result, or null if it returned on each path.
 final class _Deferred(
   final _Routine scope,
+  _Demand demand,
   final List<_Kind> kinds,
   final _Kind result,
   final _Typed? Function(_Builder builder, List<_Typed> arguments) emit,
-) {
+) extends _Unit {
+  this : super(demand);
+
   /// What the code follows from, once it is built.
   List<_Answer>? answers;
   MirFunction? body;
@@ -94,16 +97,15 @@ extension on LibraryMir {
   bool _isRead(LibraryElement library) =>
       _ask(() => [_declarations.complete(library)]).single;
 
-  /// Builds the deferred functions among [called] whose code is missing or
-  /// out of date, and adds what they call. Tells whether there were any.
-  bool _completeAll(Set<Declaration> called) {
+  /// Builds the deferred functions among [reached] whose code is missing or
+  /// out of date. Tells whether there were any.
+  bool _completeAll(Set<Declaration> reached) {
     var isDone = true;
-    for (final id in called.toList()) {
+    for (final id in reached) {
       final call = _deferred[id];
       if (call == null || call.isCurrent) continue;
       isDone = false;
-      final body = call.body = _complete(id, call);
-      if (body != null) called.addAll(body.callees);
+      call.body = _complete(id, call);
     }
     return !isDone;
   }
@@ -112,7 +114,8 @@ extension on LibraryMir {
   /// covariance, like any other call.
   MirFunction? _complete(Declaration id, _Deferred call) {
     _asked = call.answers = [];
-    final f = _Builder(call.scope, this);
+    _building = call;
+    final f = _Builder(call.scope, this, call);
     final arguments = f._begin(call.kinds, call.result);
     try {
       if (call.emit(f, arguments) case final result?) {
@@ -125,8 +128,8 @@ extension on LibraryMir {
       return null;
     } finally {
       _asked = null;
+      _building = null;
     }
-    signatures?[id] = f._blocks.first.parameters.length;
     return f._finish(id);
   }
 }

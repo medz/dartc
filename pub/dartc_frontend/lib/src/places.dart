@@ -38,7 +38,9 @@ extension on _Builder {
         _modified(node),
       );
     }
-    final right = rhs == null ? _number(1) : _expression(rhs);
+    final right = rhs == null
+        ? _number(1)
+        : _operand(rhs, rhs.correspondingParameter);
     final method = switch (node) {
       AssignmentExpression(:final element) ||
       PrefixExpression(:final element) ||
@@ -133,7 +135,8 @@ extension on _Builder {
       CompoundAssignmentExpression(:final readElement) => readElement,
     };
     final writes = assignment?.writeElement as MethodElement?;
-    final key = _expression(node.index), after = _after(target);
+    final key = _operand(node.index, node.index.correspondingParameter),
+        after = _after(target);
     _Typed call(MethodElement? method, String name, List<_Typed> values) {
       if (method != null && _isExtension(method)) {
         final args = [for (final v in values) (name: null, value: v)];

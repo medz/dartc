@@ -2,14 +2,10 @@ part of '../dartc_frontend.dart';
 
 /// The slots of `primitives.dart` for values of one type. A slot has a word
 /// for each lane of [held].
-final class _Storage(
-  final InterfaceType type,
-  final _Kind item,
-  final _Kind held,
-) implements _Kind {
-  static _Storage? of(InterfaceType type, _Kind? item) => switch (item) {
+final class _Storage(final _Kind item, final _Kind held) implements _Kind {
+  static _Storage? of(_Kind? item) => switch (item) {
     final item? => switch (_heldAs(item)) {
-      final held? => _Storage(type, item, held),
+      final held? => _Storage(item, held),
       null => null,
     },
     null => null,
@@ -56,7 +52,7 @@ final class _Storage(
   List<Lane> get lanes => const [.pointer];
 
   @override
-  late final String key = 'Storage<${_typeKey(type.typeArguments.single)}>';
+  late final String key = 'Storage<${item.key}>';
 
   @override
   bool operator ==(Object other) => other is _Storage && other.key == key;
@@ -172,7 +168,7 @@ extension on _Builder {
       lane == 0 ? word : _define(IntAdd(word, _literal(lane)));
 
   _Place _slotPlace(_Storage kind, ValueId storage, ValueId index) => _Place(
-    kind.type.typeArguments.single,
+    library.typeProvider.dynamicType,
     () => _readSlot(kind, storage, index),
     (value) => _writeSlot(kind, storage, index, value),
   );

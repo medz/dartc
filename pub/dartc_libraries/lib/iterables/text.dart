@@ -56,28 +56,32 @@ List<String> _partsOf(Iterator<Object?> rest) {
   Object? last;
   Object? beforeLast;
   while (rest.moveNext()) {
-    if (++count > _most) return _shorten(parts, width, const ['...']);
+    if (++count > _most) {
+      _shorten(parts, width + 5);
+      return parts..add('...');
+    }
     beforeLast = last;
     last = rest.current;
   }
-  return switch (count - parts.length) {
-    0 => parts,
-    1 => parts..add('$last'),
-    2 => parts..addAll(['$beforeLast', '$last']),
-    _ => _shorten(parts, width, ['...', '$beforeLast', '$last']),
-  };
+  final more = count - parts.length;
+  if (more == 0) return parts;
+  if (more == 1) return parts..add('$last');
+  final end = '$last', beforeEnd = '$beforeLast';
+  if (more > 2) {
+    _shorten(parts, width + beforeEnd.length + end.length + 9);
+    parts.add('...');
+  }
+  return parts
+    ..add(beforeEnd)
+    ..add(end);
 }
 
-/// Drops parts from the end until [ending] fits, but keeps the first three.
-List<String> _shorten(List<String> parts, int width, List<String> ending) {
-  var total = width;
-  for (final part in ending) {
-    total += part.length + 2;
+/// Drops parts from the end until all of the [width] fits, but keeps the first
+/// three.
+void _shorten(List<String> parts, int width) {
+  while (width > _widest && parts.length > 3) {
+    width -= parts.removeLast().length + 2;
   }
-  while (total > _widest && parts.length > 3) {
-    total -= parts.removeLast().length + 2;
-  }
-  return parts..addAll(ending);
 }
 
 String mapText(Map<Object?, Object?> map) => collectionText(map, '{...}', () {

@@ -12,6 +12,8 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/constant/value.dart' show DartObject;
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
+import 'package:analyzer/dart/element/type_provider.dart';
+import 'package:analyzer/dart/element/type_system.dart';
 import 'package:dartc_ir/mir.dart';
 import 'package:dartc_ir/ssa.dart' hide FunctionBody;
 import 'package:dartc_sources/types.dart';
@@ -40,6 +42,8 @@ part 'src/late.dart';
 part 'src/extensions.dart';
 part 'src/bindings.dart';
 part 'src/routines.dart';
+part 'src/shapes.dart';
+part 'src/reified.dart';
 part 'src/classes.dart';
 part 'src/objects.dart';
 part 'src/constructors.dart';
@@ -58,6 +62,7 @@ part 'src/deferred_imports.dart';
 part 'src/dispatch.dart';
 part 'src/families.dart';
 part 'src/runtime_types.dart';
+part 'src/type_objects.dart';
 part 'src/constants.dart';
 part 'src/catches.dart';
 part 'src/traces.dart';
@@ -121,7 +126,8 @@ final class LibraryMir(
   final Set<Declaration>? scalarFunctions,
   final bool checksAssertions = false,
 }) {
-  final _pending = Queue<_Instance>();
+  /// The functions asked for whose code is missing or out of date.
+  final _waiting = <_Instance>[];
 
   /// The functions that are asked for.
   final _instances = <Declaration, _Instance>{};
@@ -161,21 +167,22 @@ final class LibraryMir(
   Stream<MirFunction> command() {
     final main = _Routine(entry!, const []);
     if (_commandSignature(entry!)) {
-      _request(main, _entryKinds(entry!)!);
-      return _buildPending();
+      return _reachable({_request(main, _entryKinds(entry!)!)});
     }
     final takesAny = entry!.formalParameters.any((p) => p.isPositional);
     _deferred[start!] = _Deferred(
       main,
+      _Demand(const []),
       [if (takesAny) _Value.arguments],
       _Value.nullValue,
       (f, given) => f._callMain(given),
     );
-    return _buildPending(const {}, {start!});
+    return _reachable({start!});
   }
 
   /// What the C entries of a library, [exports], reach.
   Stream<MirFunction> library(Set<ExecutableElement> exports) {
+    final roots = <Declaration>{};
     for (final e in exports) {
       final kinds = _entryKinds(e);
       if (kinds == null) {
@@ -183,10 +190,10 @@ final class LibraryMir(
       } else {
         final routine = _Routine(e, const []);
         if (_isForeignObject(e.returnType)) _lending.add(routine.declaration);
-        _request(routine, kinds);
+        roots.add(_request(routine, kinds));
       }
     }
-    return _buildPending(exports);
+    return _reachable(roots, exports);
   }
 
   /// The instances that can be general words.
@@ -203,6 +210,9 @@ final class LibraryMir(
   final _generalScalars = <Scalar>{};
   final _deferred = <Declaration, _Deferred>{};
 
+  /// What the functions of each table take.
+  final _shared = <Declaration, _Demand>{};
+
   /// The shapes of the records that can be general words, each with its tag.
   final _records = <String, ({_Record kind, int tag})>{};
 
@@ -212,46 +222,79 @@ final class LibraryMir(
   /// The answers of [_isCalled].
   final _called = <FormalParameterElement, bool>{};
 
+  /// The function being built.
+  _Unit? _building;
+
+  /// The constant objects whose shape does not tell their type.
+  final _constantInstances =
+      <({String symbol, int size, _Reified owner, List<DartType> types})>[];
+
   /// What the deferred function being built has asked so far.
   List<_Answer>? _asked;
 
   /// What runs the work that a library schedules, if it does so at all.
   Declaration? eventLoop;
 
-  /// Deferred functions cover all classes once the queue is empty. Building
-  /// one can request bodies that create more, which only happens finitely
-  /// often, so building them again ends.
-  Stream<MirFunction> _buildPending([
+  /// The functions that [roots] reach. Deferred ones cover all classes once
+  /// the others are built. Building one can request bodies that create more,
+  /// which only happens finitely often, so building them again ends. Code that
+  /// followed from less can have asked for functions that nothing calls now.
+  Stream<MirFunction> _reachable(
+    Set<Declaration> roots, [
     Set<ExecutableElement> exports = const {},
-    Set<Declaration> roots = const {},
   ]) async* {
-    final called = {...roots};
     while (true) {
-      while (_pending.isNotEmpty) {
-        final instance = _pending.removeFirst()..waits = false;
-        final routine = instance.routine;
-        for (final library in routine.sources) {
-          await _declarations.read(library);
-        }
-        final exported = exports.contains(routine.element);
-        refusals.remove(instance.id);
-        final body = instance.body = _build(instance, exported);
-        called.addAll(body?.callees ?? const {});
-      }
-      if (_completeAll(called)) continue;
+      final reached = await _reach(roots, exports);
+      if (_completeAll(reached)) continue;
       if (exports.isNotEmpty && eventLoop == null && _schedules) {
         eventLoop = _request(_objects.ownFunction(_eventLoop, const []), []);
+        roots.add(eventLoop!);
         continue;
       }
-      for (final instance in _instances.values) {
-        if (instance.body case final body?) yield body;
-      }
-      for (final id in called) {
-        if (_deferred[id]?.body case final body?) yield body;
+      _finishConstants();
+      _describeForms();
+      // Those have objects of their own.
+      if (_completeAll(reached)) continue;
+      for (final id in reached) {
+        if (_bodyAt(id) case final body?) yield body;
       }
       return;
     }
   }
+
+  /// What [roots] reach, for which this builds all but the deferred functions.
+  Future<Set<Declaration>> _reach(
+    Set<Declaration> roots,
+    Set<ExecutableElement> exports,
+  ) async {
+    final reached = <Declaration>{}, next = Queue.of(roots);
+    while (next.isNotEmpty) {
+      final id = next.removeFirst(), instance = _instances[id];
+      final isNew = reached.add(id);
+      if (instance != null && instance.waits) {
+        instance.waits = false;
+        for (final library in instance.routine.sources) {
+          await _declarations.read(library);
+        }
+        refusals.remove(id);
+        final isExported = exports.contains(instance.routine.element);
+        instance.body = _build(instance, isExported);
+        // A call can widen what was built before.
+        next.addAll([
+          for (final i in _waiting)
+            if (reached.contains(i.id)) i.id,
+        ]);
+        _waiting.clear();
+      } else if (!isNew) {
+        continue;
+      }
+      next.addAll(_bodyAt(id)?.callees ?? const []);
+    }
+    return reached;
+  }
+
+  MirFunction? _bodyAt(Declaration id) =>
+      _instances[id]?.body ?? _deferred[id]?.body;
 
   /// Where the building of each function that was left out stopped.
   final refusals = <Declaration, AstNode>{};
@@ -340,15 +383,26 @@ final class LibraryMir(
   Declaration? _namesBase;
 
   /// The object for each type that a program has as a value, by its key.
-  final _runtimeTypes = <String, _Word>{};
+  final _runtimeTypes = <String, ({_Word word, int hash})>{};
+
+  /// The forms of these types, in the order of their first use.
+  final _forms = <({String symbol, _Sort sort, String key, DartType type})>[];
+  final _formHashes = <String, int>{};
+
+  /// Type parameters by their numbers.
+  final _numbered = <TypeParameterElement>[];
+
+  /// Whether some code compares types that only a run tells.
+  bool _testsTypes = false;
 
   /// The library and static variables that bodies use, by getter.
   final variables = <Declaration, LibraryVariable>{};
 
   MirFunction? _build(_Instance instance, bool exported) {
-    final _Instance(:id, :routine, kinds: types) = instance;
-    final element = routine.element;
-    final builder = _Builder(routine, this, origin: id);
+    final _Instance(:id, :view, kinds: types) = instance;
+    final routine = view, element = routine.element;
+    final builder = _Builder(routine, this, instance);
+    _building = instance;
     MirFunction function;
     try {
       if (element
@@ -385,6 +439,8 @@ final class LibraryMir(
     } on _OutsideSlice {
       if (builder.at case final at?) refusals[id] = at;
       return null;
+    } finally {
+      _building = null;
     }
     if (builder._prints) _printing.add(instance);
     return function;

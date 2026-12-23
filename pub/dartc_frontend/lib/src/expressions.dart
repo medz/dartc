@@ -9,7 +9,11 @@ extension on _Builder {
     }
     if (_firstGuard(node) case final source?) return _shorted(node, source);
     final value = _translate(node);
-    return _neverCompletes(node) ? _unreachable() : value;
+    if (_neverCompletes(node)) _unreachable();
+    return switch (node.staticType) {
+      final type? when value.type == null => value.typed(scope.resolve(type)),
+      _ => value,
+    };
   });
 
   _Typed _translate(Expression node) => switch (node) {

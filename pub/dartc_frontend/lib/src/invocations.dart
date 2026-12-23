@@ -29,7 +29,7 @@ extension on _Builder {
     List<_Argument> args,
   ) {
     final provider = library.typeProvider;
-    final (:access, :name, library: from, :types) = message;
+    final (:access, :name, library: from, :types, isOwn: _) = message;
     final names = [
       for (final a in args)
         if (a.name case final name?) sources._symbolObject(name),
@@ -47,9 +47,13 @@ extension on _Builder {
         access == .call ? _Access.method.index : access.index,
       ),
       fields['memberName']!: _symbol(symbol, from),
-      fields['typeArguments']!: _objectList(provider.typeType, [
-        for (final t in types) sources._typeObject(t, library),
-      ]),
+      fields['typeArguments']!: types.any(_isOpen)
+          ? _filledList('_UnmodifiableList', provider.typeType, [
+              for (final t in types) _typeOfWord(_typeWord(t)),
+            ])
+          : _objectList(provider.typeType, [
+              for (final t in types) sources._typeObject(t, library),
+            ]),
       fields['_arguments']!: _filledList(
         '_UnmodifiableList',
         provider.dynamicType,
@@ -100,6 +104,7 @@ extension on _Builder {
           for (final p in e.typeParameters)
             target.resolve(p.instantiate(nullabilitySuffix: .none)),
         ],
+        isOwn: false,
       ),
       [
         for (final (i, p) in e.formalParameters.indexed)

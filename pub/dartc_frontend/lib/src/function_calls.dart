@@ -74,6 +74,8 @@ extension on _Builder {
     List<_Argument> args, {
     bool dynamicCall = false,
     bool isOpen = false,
+    bool isOwn = false,
+    bool? checks,
   }) {
     final slots = _argumentSlots(target.element, args.map((a) => a.name));
     if (slots == null) {
@@ -87,34 +89,60 @@ extension on _Builder {
     ];
     return [
       for (final (i, p) in parameters.indexed)
-        _argumentFor(p, target.typeOf(p), actual[i], isOpen),
+        _argumentFor(
+          p,
+          target.typeOf(p),
+          actual[i],
+          isOpen: isOpen,
+          checks: checks ?? dynamicCall,
+          isOwn: isOwn,
+        ),
     ];
   }
 
   /// [value] as [p] of the type [type] takes it. It loses the function that it
-  /// is if the callee gains nothing from that, or if [isOpen] says that the
-  /// call can reach many functions.
+  /// is if the callee gains nothing from that. If [isOpen] says that the call
+  /// can reach many functions, it becomes what [type] tells, or each of them
+  /// would need code for each kind of value. A static type can only promise too little
+  /// for a covariant parameter, or if the call [checks] all of them. Only a
+  /// declaration makes one covariant if the receiver [isOwn].
   _Typed _argumentFor(
     FormalParameterElement p,
     DartType type,
-    _Typed value,
-    bool isOpen,
-  ) {
-    final taken = _parameter(type, value);
+    _Typed value, {
+    required bool isOpen,
+    required bool checks,
+    required bool isOwn,
+  }) {
+    final taken = checks || _isCovariant(p, byClass: !isOwn)
+        ? _parameter(type, value)
+        : _passedAs(type, value);
     return switch ((taken.kind, _declared(type))) {
       (_Functions(isOpen: false, :final nullable), final _Functions formal)
           when isOpen || !sources._isCalled(p) =>
         _as(taken, formal._or(nullable: nullable)),
+      (_, _Value.managed) when isOpen => _as(taken, _Value.managed),
       _ => taken,
     };
   }
 
-  /// [value] as a parameter of [type] takes it.
-  _Typed _parameter(DartType type, _Typed value) {
+  bool _isCovariant(FormalParameterElement p, {required bool byClass}) =>
+      switch (p.enclosingElement) {
+        final ExecutableElement e
+            when e is MethodElement || e is SetterElement =>
+          p.isCovariant ||
+              byClass && isCovariant(e, e.formalParameters.indexOf(p)),
+        _ => false,
+      };
+
+  /// [value], which can have another type, as a parameter of [type] takes it.
+  _Typed _parameter(DartType type, _Typed value) =>
+      _passedAs(type, _checked(type, value));
+
+  _Typed _passedAs(DartType type, _Typed value) {
     final formal = _declared(type);
     if (formal == null) throw const _OutsideSlice();
-    final checked = _checked(type, value);
-    return sources._specializes(formal) ? checked : _as(checked, formal);
+    return sources._specializes(formal) ? value : _as(value, formal);
   }
 
   /// The constant a missing optional parameter takes. That of a redirecting
@@ -148,46 +176,91 @@ extension on _Builder {
     final kind = function.kind;
     if (kind is! _Functions || kind.nullable) throw const _OutsideSlice();
     types = [for (final t in types) scope.resolve(t)];
-    if (kind.isOpen) {
-      final given = _declared(result);
-      if (given == null) throw const _OutsideSlice();
-      final key = _messageKey(_message(.method, 'call', types), args);
-      final Declaration id = (
-        library: 'dartc:functions',
-        name: '${kind.key}.$key${dynamicCall ? ' dynamic' : ''} ${given.key}',
+    final checks = dynamicCall || !_takes(function.type, args);
+    if (!kind.isOpen) {
+      final value = _callTargets(
+        kind.targets,
+        function.word,
+        args,
+        types,
+        dynamicCall: dynamicCall,
+        checks: checks,
+        isOpen: false,
       );
-      final values = [function, for (final a in args) a.value];
-      return _defer(id, values, given, (f, words) {
-        _Typed among(_Builder f, List<_Target> targets, List<_Typed> words) =>
-            f._callTargets(
-              targets,
-              words.first.word,
-              _passed(args, words),
-              types,
-              dynamicCall: dynamicCall,
-              isOpen: true,
-            );
-        final targets = f._targetsOf(kind);
-        final byTag = [for (final t in targets) (t.tag, t)];
-        return _needsTable(byTag)
-            ? f._callSelected(
-                byTag,
-                id,
-                words,
-                given,
-                (f, target, words) => among(f, [target], words),
-              )
-            : among(f, targets, words);
-      });
+      return dynamicCall ? value : _refined(value, result);
     }
-    return _callTargets(
-      kind.targets,
-      function.word,
-      args,
+    final given = _declared(result);
+    if (given == null) throw const _OutsideSlice();
+    final how = dynamicCall ? ' dynamic' : (checks ? ' checked' : '');
+    Declaration name(List<DartType> types) => (
+      library: 'dartc:functions',
+      name:
+          '${kind.key}.${_messageKey(_message(.method, 'call', types), args)}'
+          '$how ${given.key}',
+    );
+    _Typed among(
+      _Builder f,
+      List<_Target> targets,
+      List<_Typed> words,
+      List<DartType> types,
+    ) => f._callTargets(
+      targets,
+      words.first.word,
+      _passed(args, words),
       types,
       dynamicCall: dynamicCall,
-      isOpen: false,
+      checks: checks,
+      isOpen: true,
     );
+    // One function then serves all calls with a function of this type.
+    if (kind.type case final FunctionType type when !dynamicCall) {
+      final parameters = _parametersFor(args, type.formalParameters);
+      args = [
+        for (final (i, (:name, :value)) in args.indexed)
+          (name: name, value: _asKnown(parameters[i].type, value)),
+      ];
+    }
+    final values = [function, for (final a in args) a.value];
+    return _deferFor(types, name, values, given, (f, words, types) {
+      final targets = f._targetsOf(kind);
+      final byTag = [for (final t in targets) (t.tag, t)];
+      return _needsTable(byTag)
+          ? f._callSelected(
+              byTag,
+              types,
+              name,
+              words,
+              given,
+              (f, target, words, types) => among(f, [target], words, types),
+            )
+          : among(f, targets, words, types);
+    });
+  }
+
+  /// Whether a function of the static type [type] takes [args]. The receiver
+  /// that a function comes from can have narrower type arguments than its own
+  /// static type says.
+  bool _takes(DartType? type, List<_Argument> args) {
+    if (type is! FunctionType) return true;
+    final parameters = _parametersFor(args, type.formalParameters);
+    return args.indexed.every((a) {
+      final own = parameters[a.$1].type;
+      return own is TypeParameterType || _proves(a.$2.value, own);
+    });
+  }
+
+  /// Which of [formals] takes each of [args].
+  List<FormalParameterElement> _parametersFor(
+    List<_Argument> args,
+    List<FormalParameterElement> formals,
+  ) {
+    final positional = formals.where((p) => p.isPositional).iterator;
+    return [
+      for (final a in args)
+        a.name == null
+            ? (positional..moveNext()).current
+            : formals.firstWhere((p) => p.name == a.name),
+    ];
   }
 
   /// What a [function] itself has for [message].
@@ -219,26 +292,32 @@ extension on _Builder {
     List<_Argument> args,
     List<DartType> types, {
     required bool dynamicCall,
+    required bool checks,
     required bool isOpen,
   }) {
     if (targets.isEmpty) _unreachable();
     return _selectByTag(
       [for (final t in targets) (t.tag, t)],
       () => _define(ClassTag(function)),
-      (t, _, _) {
+      (t, _, _) => _viewing(t, function, () {
+        final own = _routineOf(t);
         final code = dynamicCall
-            ? _dynamicTarget(t.routine, types)
-            : _bounding(t.routine.instantiate(types));
+            ? _dynamicTarget(own, types)
+            : _bounding(own.instantiate(types));
         return _enterFunction(
           code,
           _boundIn(function, t),
           args,
           dynamicCall: dynamicCall,
+          checks: checks,
           isOpen: isOpen,
         );
-      },
+      }),
     );
   }
+
+  /// The function of [t] with the types that its objects hold.
+  _Routine _routineOf(_Target t) => t.routine.of(sources._argumentsOf(t));
 
   /// The first argument that [function], an object of [target], gives.
   _Typed? _boundIn(ValueId function, _Target target) => switch (target.bound) {
@@ -271,13 +350,12 @@ extension on _Builder {
       routine.types.length - parameters.length,
     );
     for (final (i, argument) in arguments.indexed) {
-      if (parameters[i].bound case final bound?
-          when !library.typeSystem.isSubtypeOf(
-            argument,
-            routine.resolve(bound),
-          )) {
-        _fail(.typeError);
-      }
+      final declared = parameters[i].bound;
+      if (declared == null) continue;
+      final bound = routine.resolve(declared);
+      if (library.typeSystem.isSubtypeOf(argument, bound)) continue;
+      if (!_isOpen(argument) && !_isOpen(bound)) _fail(.typeError);
+      _require(_isSubtypeWord(_typeWord(argument), bound), .typeError);
     }
     return routine;
   }
@@ -288,6 +366,7 @@ extension on _Builder {
     _Typed? self,
     List<_Argument> args, {
     required bool dynamicCall,
+    required bool checks,
     required bool isOpen,
   }) {
     if (_isForeign(target.element) && target.element.isExternal) {
@@ -298,6 +377,7 @@ extension on _Builder {
       target,
       args,
       dynamicCall: dynamicCall,
+      checks: checks,
       isOpen: isOpen,
     );
     return target.element is ConstructorElement
@@ -363,9 +443,16 @@ extension on _Builder {
   /// Calls [target] with one value for each of its parameters.
   _Typed _staticCall(_Routine target, List<_Typed> args) {
     _connect(target.element);
-    final result = sources._resultOf(target);
+    final result = sources._resultOf(target.canonical);
     final id = request(target, [for (final a in args) a.kind]);
-    return _calling(id, args, result);
+    final words = _hiddenFor(sources._instances[id]!, target.types);
+    final value = _calling(id, [
+      ...args,
+      ...words,
+    ], result).created(sources._creationIn(target));
+    return target.isBody || target.canonical == target && target.types.isEmpty
+        ? value
+        : _refined(value, target.returnType);
   }
 
   _Typed _calling(Declaration id, List<_Typed> args, _Kind result) => _resultOf(

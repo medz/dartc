@@ -272,10 +272,7 @@ extension on _Builder {
       shared,
       shared == v
           ? value
-          : _as(
-              value,
-              sources._declared(v.type) ?? (throw const _OutsideSlice()),
-            ),
+          : _as(value, _declared(v.type) ?? (throw const _OutsideSlice())),
     );
   }
 

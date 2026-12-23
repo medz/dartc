@@ -58,13 +58,24 @@ extension on _Builder {
     return _joined(_interpolated(node as StringInterpolation));
   }
 
-  _Typed _joined(List<Object> parts) => _concatenate([
-    for (final part in parts)
-      if (part is _Typed)
-        _stringOf(part).word
-      else if (part != '')
-        _text(part as String).word,
-  ]);
+  _Typed _joined(List<Object> parts) {
+    final words = <ValueId>[], text = StringBuffer();
+    void end() {
+      if (text.isNotEmpty) words.add(_text('$text').word);
+      text.clear();
+    }
+
+    for (final part in parts) {
+      if (part is! _Typed) {
+        text.write(part);
+        continue;
+      }
+      end();
+      words.add(_stringOf(part).word);
+    }
+    end();
+    return _concatenate(words);
+  }
 
   /// The literal text and the values of an interpolation. Each value becomes
   /// a String before the next one is evaluated, except an int, whose digits
@@ -98,6 +109,7 @@ extension on _Builder {
           name: name,
           library: library.typeProvider.objectElement.library,
           types: const [],
+          isOwn: false,
         ),
         args,
         library.typeProvider.voidType,

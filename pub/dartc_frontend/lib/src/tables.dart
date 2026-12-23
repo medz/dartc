@@ -20,15 +20,26 @@ bool _needsTable(List<(int, Object)> targets) {
 /// Calls of one of many functions through a table by tag.
 extension on _Builder {
   /// Calls the one of [targets] for the tag of the first of [given]. A function
-  /// for each, whose name begins with [name], takes these values and gives a
-  /// [result]. [call] makes the call there.
+  /// for each, whose name begins with the one [named], takes these values and
+  /// gives a [result]. [call] makes the call there. They depend on [types], and
+  /// all take the same words for them.
   _Typed _callSelected<T extends Object>(
     List<(int, T)> targets,
-    Declaration name,
+    List<DartType> types,
+    Declaration Function(List<DartType> types) named,
     List<_Typed> given,
     _Kind result,
-    _Typed Function(_Builder f, T target, List<_Typed> given) call,
+    _Typed Function(
+      _Builder f,
+      T target,
+      List<_Typed> given,
+      List<DartType> types,
+    )
+    call,
   ) {
+    final (given: own, :variables, :numbers) = _numbered(types);
+    final name = named(own);
+    final demand = sources._shared[name] ??= _Demand(numbers);
     final kinds = [for (final v in given) v.kind];
     final functions = <T, Declaration>{};
     final byTag = <int, Declaration>{};
@@ -38,14 +49,19 @@ extension on _Builder {
         name: '${name.name} ${result.key} of $tag',
       );
     }
+    var words = const <_Typed>[];
     for (final MapEntry(key: target, value: id) in functions.entries) {
-      _deferred(
+      final function = _deferred(
         id,
         kinds,
         result,
-        (f, words) => f._as(call(f, target, words), result),
+        (f, words) => f._as(call(f, target, words, own), result),
+        demand,
       );
+      demand.users.add(function);
+      words = _hiddenFor(function, variables);
     }
+    final all = [...given, ...words];
     final first = targets.first.$1, last = targets.last.$1;
     final tag = _define(ClassTag(given.first.word));
     // Nothing here has a tag without a target.
@@ -56,8 +72,8 @@ extension on _Builder {
     );
     return _resultOf(
       Invoke(function, [
-        for (final v in given) ...v.lanes,
-      ], signature: _callSignature(kinds, result)),
+        for (final v in all) ...v.lanes,
+      ], signature: _callSignature([for (final v in all) v.kind], result)),
       result,
     );
   }

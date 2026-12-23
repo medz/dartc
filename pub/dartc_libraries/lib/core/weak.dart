@@ -59,20 +59,19 @@ final class Expando<T extends Object> {
   }
 
   void _rebuild() {
-    final live = <Ephemeron<Object, T>>[];
+    var live = 0;
     for (var i = 0; i < _entries.length; i++) {
-      final entry = _entries[i];
-      if (entry?.value != null) live.add(entry!);
+      if (_entries[i]?.value != null) live++;
     }
     var length = 8;
-    while (length < 4 * live.length) {
+    while (length < 4 * live) {
       length *= 2;
     }
     final entries = Storage<Ephemeron<Object, T>?>(length);
     _taken = 0;
-    for (final entry in live) {
-      final object = entry.key;
-      if (object == null) continue;
+    for (var i = 0; i < _entries.length; i++) {
+      final entry = _entries[i], object = entry?.key;
+      if (object == null || entry!.value == null) continue;
       entries[_slotOf(entries, object)] = entry;
       _taken++;
     }

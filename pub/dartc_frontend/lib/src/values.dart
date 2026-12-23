@@ -139,14 +139,28 @@ List<DartType> _fieldTypes(RecordType type) => [
   for (final f in type.namedFields) f.type,
 ];
 
-/// The value of an expression: what holds it, and its words.
-final class _Typed(final _Kind kind, final List<ValueId> lanes) {
+/// The value of an expression: what holds it, and its words. It has the
+/// static type [type], if any is known, which can say more than its kind. An
+/// object that was just made has exactly the type arguments that [made] says.
+final class _Typed(
+  final _Kind kind,
+  final List<ValueId> lanes, [
+  final DartType? type,
+  final InterfaceType? made,
+]) {
   new of(_Kind kind, ValueId word) : this(kind, [word]);
 
   ValueId get word => lanes.single;
 
   /// The same words under other facts.
-  _Typed as(_Kind kind) => _Typed(kind, lanes);
+  _Typed as(_Kind kind) => _Typed(kind, lanes, type, made);
+
+  _Typed typed(DartType type) => _Typed(kind, lanes, type, made);
+
+  /// The same words where they are the object [made], if that is known.
+  _Typed created(InterfaceType? made) => made == null || kind is! _Instances
+      ? this
+      : _Typed(kind, lanes, made, made);
 }
 
 /// An evaluated argument of a call.
