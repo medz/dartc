@@ -234,4 +234,4 @@ What the compilers themselves take, the medians of three builds, while other wor
 | Archive for macOS ARM64 | 4,547,396 | 5,037,864 |
 | Compiler that it built of itself | 18,074,614 | 16,762,710 |
 
-A large program is where dartc has lost: `dart_style` has 43% more bytes than from 0.7.0, and it and the compiler take 2.3 times as long to build. The whole program is now compiled by the one compiler, which makes code for more kinds of values.
+A large program is where dartc has lost: `dart_style` has 43% more bytes than from 0.7.0, and it and the compiler take 2.3 times as long to build. What takes the bytes and the time is not yet told apart.
