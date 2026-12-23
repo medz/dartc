@@ -55,12 +55,9 @@ final class CustomKeys<K>(
       key is K && (_isValidKey == null || _isValidKey(key));
 }
 
-/// The cells of every table without entries: two that are free.
-final _noCells = Bytes(8);
-
 /// Where a key was found: the number of its cell and the index of its entry.
 /// For a key that is not in the table, the free cell where it belongs and its
-/// hash, made negative.
+/// hash, made negative. A table that never had a key tells of neither.
 typedef _Place = ({int cell, int index});
 
 const _nowhere = (cell: -1, index: -1);
@@ -74,21 +71,21 @@ abstract interface class Rehashed() {
 /// Keys in the order in which they were added, and a table of cells that finds
 /// them. A subclass keeps what belongs to a key at the same index.
 ///
-/// The table has `2^b` cells of 32 bits and at most half as many entries. A
-/// cell is zero if it is free. Otherwise its low `b` bits are the index of an
-/// entry plus one, and the others those bits of the hash, so that most keys
-/// that differ are not compared. The high `b` bits of the hash choose the
-/// first cell, and the next cells follow.
+/// The table has `2^b` cells of 32 bits and at most half as many entries, or no
+/// cells if no key was ever added. A cell is zero if it is free. Otherwise its
+/// low `b` bits are the index of an entry plus one, and the others those bits of
+/// the hash, so that most keys that differ are not compared. The high `b` bits
+/// of the hash choose the first cell, and the next cells follow.
 ///
 /// The index of a removed key stays unused until the table is rebuilt.
 abstract base class HashTable<K>(final Keying keying) implements Rehashed {
-  Bytes _cells = _noCells;
+  Bytes? _cells;
 
   /// `2^b - 1`, the number of the last cell.
-  int _mask = 1;
+  int _mask = 0;
 
   /// `64 - b`. A shift by `_shift & 63` needs no test of its count.
-  int _shift = 63;
+  int _shift = 0;
 
   Storage<K> _keys = Storage<K>.empty();
 
@@ -127,32 +124,36 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   static int _marks(int mask) => 0xffffffff ^ mask;
 
   _Place _find(K key) {
-    final hash = _spread(keying.hash(key));
     // Comparing keys can run code that changes the table.
-    final cells = _cells, mask = _mask;
-    var at = hash >>> (_shift & 63);
-    var cell = cells.getUint32(at << 2);
-    if (cell != 0) {
-      final keys = _keys, changes = _changes, mark = hash & _marks(mask);
-      do {
-        final index = (cell ^ mark) - 1;
-        if (isIndex(index, mask) && keying.isSame(keys[index], key)) {
-          checkChanges(changes);
-          return (cell: at, index: index);
-        }
-        at = at + 1 & mask;
-        cell = cells.getUint32(at << 2);
-      } while (cell != 0);
-      checkChanges(changes);
+    final cells = _cells;
+    if (cells != null) {
+      final hash = _spread(keying.hash(key)), mask = _mask;
+      var at = hash >>> (_shift & 63);
+      var cell = cells.getUint32(at << 2);
+      if (cell != 0) {
+        final keys = _keys, changes = _changes, mark = hash & _marks(mask);
+        do {
+          final index = (cell ^ mark) - 1;
+          if (isIndex(index, mask) && keying.isSame(keys[index], key)) {
+            checkChanges(changes);
+            return (cell: at, index: index);
+          }
+          at = at + 1 & mask;
+          cell = cells.getUint32(at << 2);
+        } while (cell != 0);
+        checkChanges(changes);
+      }
+      return (cell: at, index: hash | 1 << 63);
     }
-    return (cell: at, index: hash | 1 << 63);
+    return _nowhere;
   }
 
   /// As [_find] for a key that is not a [K] but may equal one, as 1.0 does.
   _Place _findOther(Object? key) {
-    if (keying is! EqualKeys) return _nowhere;
+    final cells = _cells;
+    if (cells == null || keying is! EqualKeys) return _nowhere;
     final hash = _spread(key.hashCode);
-    final cells = _cells, keys = _keys, changes = _changes;
+    final keys = _keys, changes = _changes;
     final mask = _mask, mark = hash & _marks(mask);
     for (var at = hash >>> (_shift & 63); ; at = at + 1 & mask) {
       final cell = cells.getUint32(at << 2);
@@ -177,50 +178,66 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// Adds [key], for which there is only the place [free], and returns its
   /// index.
   int _addNew(K key, _Place free) {
-    var place = free;
-    if (_used == _keys.length) {
+    final index = _used;
+    if (index == _keys.length) {
       rare();
-      // Growing by half the entries or more keeps an insertion constant.
-      _rebuild(4 * _gone < _used ? 2 * _used : _used);
-      place = _find(key);
+      return _addByGrowing(key);
     }
-    final index = _used++;
     _keys[index] = key;
+    _cells?.set32(free.cell << 2, free.index & _marks(_mask) | index + 1);
+    _used = index + 1;
     _changes++;
-    _cells.set32(place.cell << 2, place.index & _marks(_mask) | _used);
+    return index;
+  }
+
+  int _addByGrowing(K key) {
+    final index = count;
+    // Growing by half the entries or more keeps an insertion constant.
+    final keys = _packKeys(4 * _gone < _used ? 2 * _used : _used);
+    keys[index] = key;
+    _rebuild(keys, index + 1);
     return index;
   }
 
   /// Makes room for [count] more keys.
   void reserve(int count) {
-    if (_used + count > _keys.length) _rebuild(this.count + count);
+    if (_used + count > _keys.length) {
+      _rebuild(_packKeys(this.count + count), this.count);
+    }
   }
 
-  /// Closes the gaps of removed keys and makes room for [least] or more.
-  void _rebuild(int least) {
-    final capacity = least <= 4 ? 4 : 1 << ((least - 1).bitLength & 63);
-    packEntries(capacity);
-    _keys = pack(_keys, capacity);
+  /// The keys without gaps and with room for [least] or more.
+  Storage<K> _packKeys(int least) =>
+      pack(_keys, least <= 4 ? 4 : 1 << ((least - 1).bitLength & 63));
+
+  /// Replaces the keys by the first [used] of [keys], which are those of this
+  /// table and may be a new one behind them.
+  void _rebuild(Storage<K> keys, int used) {
+    packEntries(keys.length);
+    _keys = keys;
     _removed = null;
     _used = count;
     _gone = 0;
     _changes++;
-    _makeCells(capacity);
+    // This can fail, and the new key has nothing that belongs to it yet.
+    _makeCells(used);
+    _used = used;
   }
 
   @override
   void enterAgain() {
-    if (_shift < 63) _rebuild(count);
+    if (_cells != null) _rebuild(_packKeys(count), count);
   }
 
-  /// Makes the cells for [capacity] entries, a power of two, and puts each
-  /// entry in the first that is free.
-  void _makeCells(int capacity) {
+  /// Makes the cells for as many keys as there is room for and puts each of the
+  /// first [used], all live, in one that is free.
+  void _makeCells(int used) {
+    final bits = (capacity - 1).bitLength + 1 & 63;
     // To hash a key can run code that changes the table.
-    final cells = _cells = Bytes(8 * capacity);
-    final shift = _shift = 64 - capacity.bitLength;
-    final mask = _mask = 2 * capacity - 1, marks = _marks(mask);
-    final keys = _keys, used = _used, changes = _changes;
+    final cells = _cells = Bytes(4 << bits);
+    final shift = _shift = 64 - bits, mask = _mask = (1 << bits) - 1;
+    final marks = _marks(mask);
+    final keys = _keys, changes = _changes;
     for (var i = 0; i < used; i++) {
       final hash = _spread(keying.hash(keys[i]));
       var at = hash >>> (shift & 63);
@@ -235,10 +252,12 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// The values of [from] at live indices, in a storage of [capacity] values.
   Storage<T> pack<T>(Storage<T> from, int capacity) {
     final to = Storage<T>(capacity);
-    if (_removed == null) return to..copy(0, from, 0, _used);
+    if (_used == 0) return to;
+    final removed = _removed;
+    if (removed == null) return to..copy(0, from, 0, _used);
     var next = 0;
     for (var i = 0; i < _used; i++) {
-      if (isLive(i)) to[next++] = from[i];
+      if (!_isRemoved(removed, i)) to[next++] = from[i];
     }
     return to;
   }
@@ -248,7 +267,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     final (:cell, :index) = _findAny(key);
     if (index < 0) return -1;
     // No entry has the number zero, and the cell is not free.
-    _cells.set32(cell << 2, -_mask - 1);
+    _cells?.set32(cell << 2, -_mask - 1);
     _mark(index);
     return index;
   }
@@ -275,15 +294,13 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     for (var i = 0; i < _used; i++) {
       if (_isRemoved(doomed, i)) _mark(i);
     }
-    if (_gone > before) _rebuild(count);
+    if (_gone > before) _rebuild(_packKeys(count), count);
   }
 
   void clear() {
     if (_used == 0) return;
     packEntries(0);
-    _cells = _noCells;
-    _mask = 1;
-    _shift = 63;
+    _cells = null;
     _keys = Storage<K>.empty();
     _removed = null;
     _used = 0;
@@ -307,9 +324,7 @@ base mixin LazyTable<K> on HashTable<K> {
   }
 
   void _prepare() {
-    if (_shift == 63 && _used > 0) {
-      _makeCells(1 << ((_used - 1 | 1).bitLength & 63));
-    }
+    if (_cells == null && _used > 0) _makeCells(_used);
   }
 
   @override

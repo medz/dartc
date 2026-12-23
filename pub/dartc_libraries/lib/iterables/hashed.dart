@@ -68,9 +68,9 @@ base class HashedMap<K, V>(super.keying)
 
   @override
   void forEach(void Function(K key, V value) action) {
-    final changes = this.changes;
+    final changes = this.changes, removed = _removed;
     for (var i = 0; i < used; i++) {
-      if (!isLive(i)) continue;
+      if (removed != null && _isRemoved(removed, i)) continue;
       action(keySlots[i], _values[i]);
       checkChanges(changes);
     }
