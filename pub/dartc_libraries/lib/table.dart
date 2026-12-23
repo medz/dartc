@@ -1,24 +1,43 @@
 /// Objects under numbers that stay the same as long as they are there.
 library;
 
-final class Table<E extends Object>() {
-  final _elements = <E?>[];
-  final _free = <int>[];
+import 'package:dartc_libraries/primitives.dart';
+
+/// Whoever reads or removes an element has its number from [add].
+final class Table<E>() {
+  Storage<E?> _elements = Storage<E?>.empty();
+
+  /// The first [_freeCount] are numbers that were given back. There is room for
+  /// those of all elements.
+  Storage<int> _free = Storage<int>.empty();
+  var _length = 0;
+  var _freeCount = 0;
 
   E? operator [](int index) => _elements[index];
 
+  void operator []=(int index, E element) => _elements[index] = element;
+
   int add(E element) {
-    if (_free.isEmpty) {
-      _elements.add(element);
-      return _elements.length - 1;
+    final int index;
+    if (_freeCount > 0) {
+      index = _free[--_freeCount];
+    } else {
+      index = _length;
+      if (index == _elements.length) _grow();
+      _length = index + 1;
     }
-    final index = _free.removeLast();
     _elements[index] = element;
     return index;
   }
 
+  void _grow() {
+    final length = 2 * _length + 2;
+    _elements = _elements.grow(length, _length, true);
+    _free = _free.grow(length, 0, true);
+  }
+
   void remove(int index) {
     _elements[index] = null;
-    _free.add(index);
+    _free[_freeCount++] = index;
   }
 }

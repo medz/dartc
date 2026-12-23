@@ -153,9 +153,7 @@ extension on _Builder {
 
   _Typed _createStorage(_Storage kind, String? name, List<_Typed> args) {
     if (name == 'empty') {
-      // A header without a tag, since nothing asks for it, and no elements.
-      final symbol = sources._constants.add(0, [_bits(0), _bits(0)]);
-      return .of(kind, _define(ConstantReference(symbol)));
+      return .of(kind, _define(ConstantReference(sources._emptyStorage)));
     }
     final length = _as(args.single, _Value.integer).word;
     return .of(kind, _newStorage(kind, length));

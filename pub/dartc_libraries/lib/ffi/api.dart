@@ -31,7 +31,7 @@ int _getError(int handle) {
   final text = toCString(_failureOf(handle)?.text ?? '');
   final copy = allocateMemory(text.length);
   Bytes.at(copy, text.length).copy(0, text, 0, text.length);
-  _texts.add(copy);
+  _mark(copy);
   return copy;
 }
 
@@ -68,10 +68,10 @@ int _propagate(int handle) {
 int _fromPersistent(int handle) => _newLocal(_read(handle));
 
 int _newPersistent(int handle) =>
-    _handle(_persistents.add(_Held(_read(handle))), _persistent);
+    _handle(_persistents.add(_read(handle)), _persistent);
 
 int _setPersistent(int persistent, int handle) {
-  _persistents[_place(persistent)]!.object = _read(handle);
+  _persistents[_place(persistent)] = _read(handle);
   return 0;
 }
 
@@ -224,7 +224,7 @@ int _portWithOriginOf(int handle, int place) {
 int _ownsPort(int port) => port != 0 && loadInt64(port) == mailbox ? 1 : 0;
 
 int _enterScope() {
-  _openScope();
+  _mark(0);
   return 0;
 }
 

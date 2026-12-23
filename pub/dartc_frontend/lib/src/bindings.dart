@@ -60,11 +60,22 @@ extension on LibraryMir {
     );
   }
 
+  /// A header without a tag, since nothing asks for it, and no elements.
+  String get _emptyStorage => _constants.add(0, [_bits(0), _bits(0)]);
+
   List<_Word>? _initial(VariableDeclaration node, _Kind kind) {
     final init = node.initializer;
     if (init == null) {
       if (node.declaredFragment!.element.isLate) return null;
       return [for (final _ in kind.lanes) _bits(0)];
+    }
+    if ((kind, init) case (
+      _Storage(),
+      InstanceCreationExpression(
+        constructorName: ConstructorName(name: SimpleIdentifier(name: 'empty')),
+      ),
+    )) {
+      return [(bits: 0, reference: _emptyStorage)];
     }
     final constant = init.computeConstantValue()?.value;
     if (constant == null) return null;
