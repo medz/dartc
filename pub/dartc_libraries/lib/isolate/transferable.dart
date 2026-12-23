@@ -9,9 +9,12 @@ abstract final class TransferableTypedData {
 }
 
 /// The [_length] bytes at [_address], in memory of C that belongs to one object
-/// at a time. A message takes them from the object that it copies.
+/// at a time. A message takes them from the object that it copies. The buffer of
+/// [materialize] keeps this alive, and with it the bytes.
 final class _Transferable._(final int _address, final int _length)
     implements TransferableTypedData {
+  var _isMaterialized = false;
+
   /// Frees the bytes once this dies. No bytes are here when it is not due.
   Release? _release;
 
@@ -44,18 +47,16 @@ final class _Transferable._(final int _address, final int _length)
   }
 
   void check() {
-    if (_release == null) {
+    if (_isMaterialized || _release == null) {
       throw ArgumentError('The bytes were transferred or materialized before.');
     }
   }
 
   @override
   ByteBuffer materialize() {
-    give();
-    final bytes = Bytes(_length)
-      ..copy(0, Bytes.at(_address, _length), 0, _length);
-    freeMemory(_address);
-    return bufferOf(bytes);
+    check();
+    _isMaterialized = true;
+    return bufferOf(Bytes.at(_address, _length, this));
   }
 
   /// Frees what the [length] bytes of copies at [address] took.

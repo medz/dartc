@@ -208,8 +208,12 @@ Future<void> transfers() async {
   }
 
   isSpent(bytes);
-  check('${moved.materialize().asUint8List()}' == '[1, 2, 3, 0]', 'bytes');
+  final buffer = moved.materialize();
   isSpent(moved);
+  // The bytes are those of the buffer now, which can be sent like any other.
+  final view = buffer.asUint8List()..[3] = 4;
+  check('${await sent(view)}' == '[1, 2, 3, 4]', 'bytes');
+  refuses(moved);
 
   // The bytes die with the object that has them, and with a message that
   // nobody receives.
@@ -218,8 +222,10 @@ Future<void> transfers() async {
   for (var i = 0; i < 64; i++) {
     TransferableTypedData.fromList([megabytes]);
     closed.sendPort.send(TransferableTypedData.fromList([megabytes]));
-    await sent(TransferableTypedData.fromList([megabytes]));
+    final given = await sent(TransferableTypedData.fromList([megabytes]));
+    given.materialize();
   }
+  check('$view' == '[1, 2, 3, 4]', 'the bytes of a buffer died before it');
   check(ProcessInfo.maxRss < 1 << 30, 'transferred bytes that nobody has');
 }
 
