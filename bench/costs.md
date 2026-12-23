@@ -148,15 +148,16 @@ disk, and dartc compiles the parts of its own that the program reaches.
 | [json](mechanisms/json.md) | 1.05 s, 121 MB | 0.13 s, 55 MB |
 
 A build with a hook also compiles and runs the program of the hook. The hook of
-[c_add](../test/assets) compiles one file of C. The times are the medians of five
-runs on macOS ARM64 while other builds ran.
+[c_add](../test/hooks) compiles one file of C. The times are the medians of five
+runs on macOS ARM64 and of three on Linux ARM64, where GCC stands in for clang,
+while other builds ran.
 
-| Build | Time |
-| --- | ---: |
-| nothing kept | 8.41 s, 502 MB |
-| the compiled hook kept and run again, as a file of the C has changed | 0.36 s |
-| the outputs of the hook reused | 0.22 s |
-| `--no-hooks`, with the library given by `--asset` | 0.18 s |
+| Build | macOS ARM64 | Linux ARM64 |
+| --- | ---: | ---: |
+| nothing kept | 8.41 s, 502 MB | 8.79 s |
+| the compiled hook run again, as a file of the C has changed | 0.36 s | 0.24 s |
+| the outputs of the hook reused | 0.22 s | 0.22 s |
+| `--no-hooks`, with the library given by `--asset` | 0.18 s | |
 
 Compiling the hook with `package:hooks` and `package:native_toolchain_c` takes
 8.1 s of the first, and `cc` 0.04 s. `dart compile exe` takes 1.7 s for the same
