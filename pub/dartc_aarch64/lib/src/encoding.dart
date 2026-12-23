@@ -51,6 +51,8 @@ int roundDouble(Rounding direction, int d, int n) =>
     } |
     (n - d0) << 5 |
     (d - d0);
+int negateDouble(int d, int n) => 0x1e614000 | (n - d0) << 5 | (d - d0);
+int absoluteDouble(int d, int n) => 0x1e60c000 | (n - d0) << 5 | (d - d0);
 int doubleToSigned(int d, int n) => 0x9e780000 | (n - d0) << 5 | d;
 int compareDoubles(int n, int m) => 0x1e602000 | (m - d0) << 16 | (n - d0) << 5;
 int signedToDouble(int d, int n) => 0x9e620000 | n << 5 | (d - d0);
@@ -211,6 +213,14 @@ int shiftRightSigned(int d, int n, int shift) =>
 
 int select(int d, int n, int m, Condition condition) =>
     0x9a800000 | m << 16 | condition.bits << 12 | n << 5 | d;
+
+/// Chooses between the doubles in [n] and [m].
+int selectDouble(int d, int n, int m, Condition condition) =>
+    0x1e600c00 |
+    (m - d0) << 16 |
+    condition.bits << 12 |
+    (n - d0) << 5 |
+    (d - d0);
 
 /// CSNEG chooses n or its word-width negation.
 int negateIf(int d, int n, Condition condition) =>

@@ -65,8 +65,12 @@ extension on FunctionEmitter {
       }
       if (j == defs.length) return 0;
     }
-    if (_scaledSum(defs, i, j)) return j - i + 1;
     final (out, next) = defs[j];
+    if (_allocation.doubles.contains(out) &&
+        (next is SelectI64 || next is AddI64 || next is AndI64)) {
+      return 0;
+    }
+    if (_scaledSum(defs, i, j)) return j - i + 1;
     if (_allocation.uses(id) == 1 && _allocation.uses(out) != 0) {
       if (_tested(id, first, defs[j])) return j - i + 1;
       if (first is SubI64 &&

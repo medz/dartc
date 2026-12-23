@@ -325,6 +325,8 @@ final class FunctionEmitter(
           ProductF64() ||
           BinaryF64():
         _floating(id, operation);
+      case AddI64() || AndI64() when _allocation.doubles.contains(id):
+        _floating(id, operation);
       case AddI64(:final left, :final right):
         final d = _target(id);
         if (_immediate(right) case final immediate?) {
@@ -344,8 +346,13 @@ final class FunctionEmitter(
       case SelectI64(:final condition, :final ifTrue, :final ifFalse):
         final holds = _condition(condition);
         final d = _target(id);
-        final a = _wordRegister(ifTrue, _left), b = _wordRegister(ifFalse);
-        _words.add(select(d, a, b, holds));
+        if (d < d0) {
+          final a = _wordRegister(ifTrue, _left), b = _wordRegister(ifFalse);
+          _words.add(select(d, a, b, holds));
+        } else {
+          final a = _read(ifTrue, _doubleScratch), b = _read(ifFalse, d0 + 30);
+          _words.add(selectDouble(d, a, b, holds));
+        }
         _write(id, d);
       case StoreWord(:final address, :final value, :final width, :final offset):
         final (base, place) = _memory(address, offset, width);

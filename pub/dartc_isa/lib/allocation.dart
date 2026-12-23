@@ -31,6 +31,7 @@ base class RegisterAllocation(
   int? isolate,
   bool Function(int, AccessWidth)? direct,
   bool immediateCopies = false,
+  bool floatingWords = false,
   bool frameRoots = false,
 }) {
   late final registers = switch (function.signature.changes) {
@@ -159,7 +160,7 @@ base class RegisterAllocation(
 
   this {
     _references();
-    _count(immediateCopies);
+    _count(immediateCopies, floatingWords);
     bufferBytes = outgoingBytes;
     displacements = direct == null || isolated.isEmpty
         ? const {}

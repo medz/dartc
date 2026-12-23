@@ -45,7 +45,9 @@ extension on RegisterAllocation {
     }
   }
 
-  void _count(bool immediateCopies) {
+  /// Where [floatingWords], a choice, a negation or a magnitude that only
+  /// floating-point arithmetic reads stays in the registers of that.
+  void _count(bool immediateCopies, bool floatingWords) {
     void use(ValueId value) => _uses[value] = uses(value) + 1;
     final tests = <ValueId, int>{};
     late final floating = <ValueId, int>{};
@@ -77,7 +79,13 @@ extension on RegisterAllocation {
         if (operation is StackArguments && operation.outgoing > outgoingBytes) {
           outgoingBytes = operation.outgoing;
         }
-        if (operation is SelectI64) test(operation.condition);
+        if (operation case ConstI64(:final bits)) constants[id] = bits;
+        if (operation case SelectI64(:final condition)) test(condition);
+        if (floatingWords) {
+          if (_floatingInputs(operation) case final values?) {
+            passes[id] = values;
+          }
+        }
         final fp = _readsDoubles(operation);
         final passed = _doublesOf(operation);
         for (final (i, v) in operation.inputs.indexed) {
@@ -114,8 +122,20 @@ extension on RegisterAllocation {
     }
     _lendWords();
     _passFloating(floating, passes);
-    _fold(tests, floatingOnly, immediateCopies);
+    _fold(tests, floatingOnly, immediateCopies, floatingWords);
   }
+
+  /// The doubles that [op] chooses from or gives another sign.
+  List<ValueId>? _floatingInputs(WordOp op) => switch (op) {
+    SelectI64(:final ifTrue, :final ifFalse) => [ifTrue, ifFalse],
+    AddI64(:final left, :final right) when constants[right] == 1 << 63 => [
+      left,
+    ],
+    AndI64(:final left, :final right) when constants[right] == ~(1 << 63) => [
+      left,
+    ],
+    _ => null,
+  };
 
   /// Settles what calls need of this frame. A callee can read storage that it
   /// borrows until it returns.
@@ -167,6 +187,7 @@ extension on RegisterAllocation {
     Map<ValueId, int> tests,
     bool Function(ValueId) floatingOnly,
     bool immediateCopies,
+    bool floatingWords,
   ) {
     // A sign test needs only the original word. Keep that word live in
     // place of a boolean when every observer can test its sign directly.
@@ -184,11 +205,11 @@ extension on RegisterAllocation {
         if (block.end case Branch(:final condition)) condition,
       };
       for (final (id, operation) in block.definitions) {
-        if (operation case ConstI64(:final bits)) constants[id] = bits;
-        if (operation case CopyI64() || LoadWord(width: .word)
-            when floatingOnly(id)) {
-          doubles.add(id);
-        }
+        final moves = switch (operation) {
+          CopyI64() || LoadWord(width: .word) => true,
+          _ => floatingWords && _floatingInputs(operation) != null,
+        };
+        if (moves && floatingOnly(id)) doubles.add(id);
         if (operation is CopyI64) {
           // Some targets can store a literal directly or synthesize a
           // single-bit mask with the index alone.

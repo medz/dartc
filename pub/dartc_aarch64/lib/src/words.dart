@@ -11,6 +11,10 @@ extension on FunctionEmitter {
         _words.add(
           convertFloat(d, _read(value, _doubleScratch), narrow: narrow),
         );
+      case AddI64(:final left):
+        _words.add(negateDouble(d, _read(left, _doubleScratch)));
+      case AndI64(:final left):
+        _words.add(absoluteDouble(d, _read(left, _doubleScratch)));
       case SqrtF64(:final value):
         _words.add(sqrtDouble(d, _read(value, _doubleScratch)));
       case RoundF64(:final direction, :final value):

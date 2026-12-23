@@ -61,6 +61,7 @@ final class Allocation(
         usesProducts(function) ? _products : ordinaryRegisters,
         isolate: 28,
         direct: fitsOffset,
+        floatingWords: true,
       ) {
     // The linker adds a word-aligned symbol's low bits without carry.
     pageBases = directBases(
