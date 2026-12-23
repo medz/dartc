@@ -230,10 +230,27 @@ final class _Emitter(
       a.load(r >= _xmm ? r - _xmm : r, _slot(at), float: r >= _xmm);
 
   void _constant(int d, int bits) {
-    final word = d < _xmm ? d : _tmp;
-    a.constant(word, bits);
-    _copy(d, word);
+    if (d < _xmm) {
+      a.constant(d, bits);
+    } else if (bits == 0) {
+      a.sse(.pxor, d - _xmm, d - _xmm);
+    } else {
+      a.load(d - _xmm, _double(bits), float: true);
+    }
   }
+
+  /// Where the program has the double with [bits].
+  Memory _double(int bits) {
+    String digits(int half) => half.toRadixString(16).padLeft(8, '0');
+    final high = digits(bits >>> 32), low = digits(bits & 0xffffffff);
+    return .relative('$_doubles$high$low');
+  }
+
+  /// The place of a constant that arithmetic can read itself.
+  Memory? _doubleAt(ValueId value) => switch (alloc.constants[value]) {
+    null || 0 => null,
+    final bits => _double(bits),
+  };
 
   void _moveAll(List<Move> plan) {
     for (final move in sequenceMoves(plan)) {
@@ -483,9 +500,11 @@ final class _Emitter(
   };
 
   X64Condition _compareDoubles(LessF64 op) {
-    final n = _read(op.left, _floatTemp), m = _read(op.right, _floatRight);
+    final at = _doubleAt(op.left);
+    final n = at == null ? _read(op.left, _floatTemp) : null;
+    final m = _read(op.right, _floatRight) - _xmm;
     // An unordered comparison sets the carry.
-    a.sse(.ucomisd, m - _xmm, n - _xmm);
+    n == null ? a.sseAt(.ucomisd, m, at!) : a.sse(.ucomisd, m, n - _xmm);
     return op.orEqual ? .aboveOrEqual : .above;
   }
 

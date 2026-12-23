@@ -33,6 +33,21 @@ Uint8List x64Stubs(int count, int address, int slots) {
   return code.buffer.asUint8List();
 }
 
+const _doubles = 'dartc.double.';
+
+/// The bytes behind [symbol] if code refers to a double by it.
+Uint8List? doubleConstant(String symbol) {
+  if (!symbol.startsWith(_doubles)) return null;
+  final words = [
+    for (final at in [8, 0])
+      int.parse(
+        symbol.substring(_doubles.length + at).substring(0, 8),
+        radix: 16,
+      ),
+  ];
+  return Uint8List.sublistView(Uint32List.fromList(words));
+}
+
 /// A base plus a scaled index and signed byte displacement, or a symbol
 /// relative to the end of the instruction.
 final class const Memory._(
@@ -461,6 +476,8 @@ final class X64Assembler({final X64Abi abi = .systemV}) extends Assembler {
     _reg(op.opcode, d, m, wide: false);
     if (op.predicate case final predicate?) _byte(predicate);
   }
+
+  void sseAt(Sse op, int d, Memory m) => _memory(op.opcode, d, m, wide: false);
 
   void intToFloat(int d, int m) => _reg(0xf20f2a, d, m);
   void floatToInt(int d, int m) => _reg(0xf20f2c, d, m);

@@ -7,6 +7,7 @@ import 'package:test/test.dart';
 
 void _floatingTests() {
   test('a dying left operand stays in the SSE2 destination', _difference);
+  test('arithmetic reads a constant where the program has it', _constantFactor);
 
   test('a branch on a mask tests the word in place', _maskedBranch);
 
@@ -569,4 +570,21 @@ void _difference() {
   // SUBSD XMM2,XMM1 and DIVSD XMM0,XMM2. XMM0 stays live through SUBSD.
   final code = compileFunction(body, id.name, (d) => d.name).code;
   expect(code, [0xf2, 0xf, 0x5c, 0xd1, 0xf2, 0xf, 0x5e, 0xc2, 0xc3]);
+}
+
+void _constantFactor() {
+  const id = (library: 'test', name: 'scaled');
+  final f = WordBuilder(id);
+  final b = f.block(1);
+  final factor = b.add(ConstI64(0x3ff0000080000001));
+  b.end = Return(b.add(BinaryF64(.multiply, factor, b.parameters.single)));
+  final body = f.finish(
+    signature: const CallSignature(doubles: {0}, returnsDouble: true),
+  );
+  // MULSD XMM0,[RIP+factor].
+  final code = compileFunction(body, id.name, (d) => d.name);
+  expect(code.code, [0xf2, 0xf, 0x59, 5, 0, 0, 0, 0, 0xc3]);
+  expect(doubleConstant(code.relocations.single.symbol), [
+    ...[1, 0, 0, 0x80, 0, 0, 0xf0, 0x3f],
+  ]);
 }

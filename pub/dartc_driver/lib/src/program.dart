@@ -295,6 +295,7 @@ Fragment _compileService(
           in literals.entries)
         if (called.contains(name))
           name: cString ? utf8.encode('$text\x00') : textConstant(text),
+      for (final name in called) name: ?x64.doubleConstant(name),
       ...services,
       if (called.contains(_serviceSymbol(watchStack))) ...stackMessage,
       ...plain,

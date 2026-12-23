@@ -36,7 +36,18 @@ extension on _Emitter {
   }
 
   void _floating(int d, BinaryF64 op) {
-    final BinaryF64(:operation, :left, :right) = op;
+    var BinaryF64(:operation, :left, :right) = op;
+    final (code, swaps) = switch (operation) {
+      .add => (Sse.addsd, true),
+      .subtract => (Sse.subsd, false),
+      .multiply => (Sse.mulsd, true),
+      .divide => (Sse.divsd, false),
+    };
+    if (swaps && _doubleAt(left) != null) (left, right) = (right, left);
+    if (_doubleAt(right) case final at?) {
+      _into(d, left);
+      return a.sseAt(code, d - _xmm, at);
+    }
     // SSE2 overwrites the first operand. Preserve a dying right
     // operand when its register was assigned to this result.
     var r = _read(right, _floatRight);
@@ -45,12 +56,6 @@ extension on _Emitter {
       r = _floatRight;
     }
     _into(d, left);
-    final code = switch (operation) {
-      .add => Sse.addsd,
-      .subtract => Sse.subsd,
-      .multiply => Sse.mulsd,
-      .divide => Sse.divsd,
-    };
     a.sse(code, d - _xmm, r - _xmm);
   }
 
