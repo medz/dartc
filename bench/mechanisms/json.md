@@ -22,7 +22,7 @@ other numbers go through `strtod` and `snprintf`.
 
 ## Native measurements
 
-At [b4cc44a19](https://github.com/medz/dartc/commit/b4cc44a19) on an Apple M3 Max,
+At [ceef52541](https://github.com/medz/dartc/commit/ceef52541) on an Apple M3 Max,
 with Linux in a virtual machine there. macOS counts the cycles of the processor,
 the median of 11 runs, and its C is that of Apple clang. Linux has the processor
 time, the median of 7 runs, and its C is that of GCC 12 with `-O3`, since `-O2`
@@ -30,25 +30,26 @@ there leaves loops alone that clang widens.
 
 | Input | macOS: dartc | C | dartc / C | Linux ARM64: dartc | C | dartc / C |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `decode 5000` | 490 M | 207 M | 2.37 | 128 ms | 50.6 ms | 2.52 |
-| `reviver 5000` | 492 M | 216 M | 2.28 | 134 ms | 50.0 ms | 2.69 |
-| `encode 5000` | 658 M | 167 M | 3.94 | 190 ms | 45.2 ms | 4.20 |
+| `decode 5000` | 480 M | 208 M | 2.30 | 124 ms | 48.5 ms | 2.55 |
+| `reviver 5000` | 488 M | 214 M | 2.29 | 126 ms | 49.9 ms | 2.52 |
+| `encode 5000` | 244 M | 166 M | 1.47 | 66.8 ms | 44.5 ms | 1.50 |
 
 The bytes are those of dartc and C. dartc brings its runtime and
 libraries, for which the controls call the C library. Emulated x64 gives no
-useful times, so none are here. The peak of memory on macOS is 3.0 / 1.7 MB.
+useful times, so none are here. The peak of memory on macOS is 3.1 / 1.6 MB.
 
 | | macOS ARM64 | Linux ARM64 | Linux x64 |
 | --- | ---: | ---: | ---: |
-| Code | 51,844 / 6,984 | 53,200 / 7,360 | 57,424 / 7,589 |
-| File | 98,889 / 34,704 | 94,352 / 71,888 | 96,824 / 21,056 |
+| Code | 50,440 / 6,984 | 51,792 / 7,360 | 55,248 / 7,589 |
+| File | 98,889 / 34,704 | 93,328 / 71,888 | 95,112 / 21,056 |
 
 A map takes four allocations and is a table that hashes its keys, where the C
 has one record and compares them. Clearing new storage and copying short texts
 are calls of the C library. The parser asks for the width of the text at each
-unit. When encoding, every character is read by a call that tells the two widths
-apart, and the type of every value is tested. The C knows the width and keeps a
-tagged record.
+unit. When encoding, a call writes each unit between the values and asks whether
+the buffer is wide, a call reads each entry of a map from its table, and the
+class of a value is compared with those of texts, numbers, lists and maps in
+turn. The C knows the width, writes in place and jumps by the tag of a value.
 
 ### Assembly
 
