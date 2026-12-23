@@ -1173,6 +1173,22 @@ index bbe4f0be9bb4b034a7a6e74a0122ea1173c3c20d..1603868f67eaf021e48b359d9a89daaf
  
    bool get isConstraintSetEmpty => _constraints.isEmpty;
  
+diff --git a/lib/src/dart/element/type_system.dart b/lib/src/dart/element/type_system.dart
+index bfc393033b1b36e8b045180f7db08820c3acdb76..a14849a111c0d71b9c57c10d5607c027a076d328 100644
+--- a/lib/src/dart/element/type_system.dart
++++ b/lib/src/dart/element/type_system.dart
+@@ -736,6 +736,11 @@ class TypeSystemImpl implements TypeSystem {
+       return const <TypeImpl>[];
+     }
+ 
++    // Inside the declaration of [fnType] the context can name its type
++    // parameters, which stand for known types there.
++    fnType = getFreshTypeParameters(fnType.typeParameters)
++        .applyToFunctionType(fnType);
++
+     inferenceLogWriter?.enterGenericInference(fnType.typeParameters, fnType);
+     // Create a TypeSystem that will allow certain type parameters to be
+     // inferred. It will optimistically assume these type parameters can be
 diff --git a/lib/src/dart/resolver/assignment_expression_resolver.dart b/lib/src/dart/resolver/assignment_expression_resolver.dart
 index 8d974a938308518b12c7c0ccc2f9f95da2f5a326..f1c98e76d76b58b63d26fd81eeb6a7e8f9222f3f 100644
 --- a/lib/src/dart/resolver/assignment_expression_resolver.dart

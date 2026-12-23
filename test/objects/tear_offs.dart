@@ -7,6 +7,12 @@ class C<T> {
   C([this.x]);
   C.n(T this.x);
   factory C.r(T x) = D<T>;
+
+  /// The context names what the class declares, not what `C.n` is generic in.
+  C<T> again(T x) {
+    C<T> Function(T) make = C.n;
+    return make(x);
+  }
 }
 
 class D<T> extends C<T> {
@@ -24,6 +30,11 @@ typedef MC<T> = C<T>;
 int f(int a, [int b = 5, String? s]) => a + b + (s?.length ?? 0);
 String g(int a, {required int k, String z = 'zz'}) => '$a $k $z';
 T id<T>(T x) => x;
+List<T> twice<T>(T x, bool again) {
+  List<T> Function(T, bool) self = twice;
+  return again ? [...self(x, false), x] : [x];
+}
+
 void main() {
   final c = C.new;
   print(c<int>(3).x);
@@ -120,4 +131,6 @@ void main() {
     identical(lists, ListList.filled),
     identical(numbers, List<int>.empty),
   ]);
+  print(C<Object>(1).again('s') is C<String>);
+  print(twice(1, true) is List<int>);
 }
