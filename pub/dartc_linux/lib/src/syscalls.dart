@@ -45,10 +45,18 @@ const _syscalls = {
   'linux.prlimit64': _Call(261, 302, fourth: true),
   'sysinfo': _Call(179, 99),
   'sched_getaffinity': _Call(123, 204),
-  'clock_gettime': _Call(113, 228),
+  'clock_gettime': _readClock,
+  'linux.clock_gettime': _readClock,
 };
+const _readClock = _Call(113, 228);
 const _exitGroup = _Call(94, 231);
 const _protect = _Call(226, 10);
+
+/// The function in the library of the kernel that `clock_gettime` of C calls.
+String linuxClockName(ElfMachine machine) => switch (machine) {
+  .arm64 => '__kernel_clock_gettime',
+  .x64 => '__vdso_clock_gettime',
+};
 
 /// Any call of the kernel: its number and then six arguments, of which x86-64
 /// passes the last on the stack.

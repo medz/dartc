@@ -990,7 +990,11 @@ called by a service. On Linux it supplies only those
 For example, a scalar C export needs no allocator. An export with a heap
 maps its pages directly and uses its own lock. Memory of C is one mapping for
 each block, whose extent is a power of two. The block of each extent that was
-freed last serves the next request. An open program gives the
+freed last serves the next request. The first reading of a clock in a command
+[finds](pub/dartc_runtime/lib/src/linux_clock.dart) the function that the
+kernel maps for it, by the address that comes after the environment on the
+initial stack. Without one, and in a library, a reading is a system call. An
+open program gives the
 compiler's private calls distinct names, so a surrounding caller can still
 use its own allocator, thread library and errno.
 
@@ -1618,8 +1622,9 @@ isolate-owned bytes. Only disjoint ranges can split. Overlap retains
 [`List.setRange` semantics](std/lib/core/list.dart#L811-L817) through a single
 ordered transfer. On Linux the [copy](pub/dartc_linux/lib/src/memory.dart)
 runs backwards when the destination starts strictly inside the source.
-It reads both ends first and writes them last, and reads each aligned
-group between them completely before writing it. `rep movsb` is not used:
+It reads both ends first and writes them last, which is all of a copy of at
+most 96 bytes, and reads each aligned group between them completely before
+writing it. `rep movsb` is not used:
 some x64 processors copy several times slower with it between addresses
 that differ in alignment.
 External buffers stay on the calling thread. The

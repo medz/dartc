@@ -32,9 +32,11 @@ final class _Entry(
     return name;
   }
 
+  bool get keepsStack => code.data.offsets.containsKey(linuxStack);
+
   TextSection assemble(ElfMachine machine) => switch ((hosted, machine)) {
-    (true, .arm64) => _armStart(target),
-    (true, .x64) => _x64Start(target),
+    (true, .arm64) => _armStart(target, keepsStack: keepsStack),
+    (true, .x64) => _x64Start(target, keepsStack: keepsStack),
     (false, .arm64) => _armEntry(),
     (false, .x64) => _x64Entry(),
   };
@@ -46,6 +48,7 @@ final class _Entry(
     final finalizer = code.finalizer;
     const sp = Arm64Assembler.stack;
     final a = Arm64Assembler();
+    if (keepsStack) _keepArmStack(a);
     if (count != 0) {
       final next = a.label();
       a
@@ -110,6 +113,7 @@ final class _Entry(
     const sp = X64Assembler.rsp, fp = X64Assembler.rbp;
     const di = X64Assembler.rdi, si = X64Assembler.rsi;
     final a = X64Assembler();
+    if (keepsStack) a.store(sp, const Memory.relative(linuxStack));
     if (count != 0) {
       final next = a.label();
       a

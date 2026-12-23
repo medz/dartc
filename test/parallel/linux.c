@@ -138,6 +138,26 @@ static void store(uint64_t address, uint64_t value) {
   if (ptrace(PTRACE_POKEDATA, owner, address, value)) fail("sample");
 }
 
+// The library of the kernel reads clocks without a call that a tracer sees.
+// Hide its address, the pair of type AT_SYSINFO_EHDR after the arguments and
+// the environment on the initial stack.
+static void hide(void) {
+#ifdef __aarch64__
+  struct user_pt_regs r;
+#define STACK r.sp
+#else
+  struct user_regs_struct r;
+#define STACK r.rsp
+#endif
+  struct iovec view = {&r, sizeof r};
+  if (ptrace(PTRACE_GETREGSET, owner, NT_PRSTATUS, &view)) fail("get registers");
+  uint64_t at = STACK;
+#define WORD ptrace(PTRACE_PEEKDATA, owner, at, 0)
+  for (at += 8 * (WORD + 2); WORD; at += 8) {}
+  for (at += 8; WORD != AT_NULL; at += 16)
+    if (WORD == AT_SYSINFO_EHDR) store(at, AT_IGNORE);
+}
+
 // Supply only the online list. The loader and any C fixture retain their
 // own file contents. Split the sample after three bytes to exercise ranges
 // that cross reads, even when the host list fits in one read.
@@ -267,6 +287,7 @@ int main(int argc, char **argv) {
       return WEXITSTATUS(state);
     }
     int sig = WSTOPSIG(state), event = state >> 16;
+    if (event == PTRACE_EVENT_EXEC && getenv("TEST_CPUS")) hide();
     if (event == PTRACE_EVENT_CLONE) created();
     if (event == PTRACE_EVENT_EXIT && tid != owner) exiting(tid);
     if (sig == (SIGTRAP | 0x80)) stop();

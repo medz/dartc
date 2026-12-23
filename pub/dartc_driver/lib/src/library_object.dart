@@ -301,7 +301,7 @@ extension on _Codegen {
       }.toList(),
       alignment: heap == null ? 4 : 8,
     );
-    return _closedObject(object, target);
+    return _closedObject(object, target, isCommand: false);
   }
 
   /// Adds what the code of a library calls in the runtime and in others. Gives

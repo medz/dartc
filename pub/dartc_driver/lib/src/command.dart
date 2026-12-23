@@ -172,7 +172,8 @@ extension on _Codegen {
   String main,
   _Arguments arguments,
 ) {
-  if (target.kernel != .windows) return (_closedObject(object, target), main);
+  if (target.kernel != .windows)
+    return (_closedObject(object, target, isCommand: true), main);
   final readsArguments = arguments == .vector;
   const called = (library: 'dartc', name: 'command');
   final body = startWindows(called, readsArguments: readsArguments);
@@ -184,7 +185,7 @@ extension on _Codegen {
     return _serviceSymbol(id);
   });
   final started = object.including([code], imports: imports);
-  return (_closedObject(started, target), entry);
+  return (_closedObject(started, target, isCommand: true), entry);
 }
 
 /// Whether [body] moves a range that a worker could share. A bounded copy

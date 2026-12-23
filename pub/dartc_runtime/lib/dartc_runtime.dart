@@ -21,6 +21,7 @@ part 'src/isolates.dart';
 part 'src/layout.dart';
 part 'src/lifetime.dart';
 part 'src/linux.dart';
+part 'src/linux_clock.dart';
 part 'src/linux_workers.dart';
 part 'src/overflow.dart';
 part 'src/pool.dart';

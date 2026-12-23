@@ -156,6 +156,9 @@ Fragment? serviceLeafFor(Target target, String name, String label) =>
       null => null,
     };
 
+/// The function of the Linux kernel that reads clocks.
+String clockNameFor(Target target) => linuxClockName(elfMachineFor(target)!);
+
 Fragment? transferFor(Target target) => switch (elfMachineFor(target)) {
   final machine? => linuxByteTransfer(machine, 'linux.move'),
   null => null,

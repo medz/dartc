@@ -77,9 +77,16 @@ ByteImage _executable(
 
 const _libcStart = '__libc_start_main';
 
-TextSection _armStart(String main) {
+void _keepArmStack(Arm64Assembler a) => a
+  ..address(1, linuxStack)
+  ..addSigned(2, Arm64Assembler.stack, 0)
+  ..store(2, 1, 0);
+
+TextSection _armStart(String main, {required bool keepsStack}) {
   const sp = Arm64Assembler.stack;
-  final a = Arm64Assembler()
+  final a = Arm64Assembler();
+  if (keepsStack) _keepArmStack(a);
+  a
     ..constant(Arm64Assembler.frame, 0)
     ..constant(30, 0)
     ..mov(5, 0)
@@ -94,10 +101,12 @@ TextSection _armStart(String main) {
   return a.finish().text;
 }
 
-TextSection _x64Start(String main) {
+TextSection _x64Start(String main, {required bool keepsStack}) {
   const sp = X64Assembler.rsp, fp = X64Assembler.rbp;
   const cx = X64Assembler.rcx, dx = X64Assembler.rdx, r8 = X64Assembler.r8;
-  final a = X64Assembler()
+  final a = X64Assembler();
+  if (keepsStack) a.store(sp, const Memory.relative(linuxStack));
+  a
     ..binary(.xor, fp, fp)
     ..mov(X64Assembler.r9, dx)
     ..pop(X64Assembler.rsi)

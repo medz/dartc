@@ -7,10 +7,19 @@ const linuxVectors = 'linux.vectors';
 /// The last freed block of memory of C for each power of two up to 32 MiB.
 const linuxFreed = 'linux.freed';
 
+/// The initial stack of a command, which its entry stores for code that names
+/// it, and the address of the function that reads clocks once it is known.
+const linuxStack = 'linux.stack', linuxClock = 'linux.clock';
+
 /// The zeroed storage that [code] needs besides what its image defines.
 Map<String, int> linuxStorage(Iterable<Relocation> code) => {
-  if (code.any((r) => r.symbol == linuxVectors)) linuxVectors: 4,
-  if (code.any((r) => r.symbol == linuxFreed)) linuxFreed: 26 * 8,
+  for (final (symbol, bytes) in const [
+    (linuxVectors, 4),
+    (linuxFreed, 26 * 8),
+    (linuxStack, 8),
+    (linuxClock, 8),
+  ])
+    if (code.any((r) => r.symbol == symbol)) symbol: bytes,
 };
 
 /// Workers and the serial overlap path call the same private routine. An
@@ -176,21 +185,13 @@ TextSection _x64Bytes(bool fill, bool overlap) {
   const di = X64Assembler.rdi, si = X64Assembler.rsi, r8 = X64Assembler.r8;
   const end = X64Assembler.r9;
   final a = X64Assembler();
-  final small = a.label(), more = a.label(), descend = a.label();
+  final small = a.label(), more = a.label(), detect = a.label();
   final both = a.label(), long = a.label(), rest = a.label();
-  final detect = a.label();
+  final descend = a.label();
   void finish() => a
     ..storeVector(0, const Memory(ax))
     ..storeVector(fill ? 0 : 1, const Memory(end, offset: -16))
     ..ret();
-  void next(int base, int offset, {required bool load, int? index}) {
-    for (final (i, at) in [offset, offset + 16].indexed) {
-      final place = Memory(base, index: index, offset: at);
-      load
-          ? a.loadVector(8 + i, place)
-          : a.storeVector(fill ? 0 : 8 + i, place);
-    }
-  }
 
   a.mov(ax, di);
   if (fill) {
@@ -204,13 +205,11 @@ TextSection _x64Bytes(bool fill, bool overlap) {
     ..jumpIf(.below, small)
     ..lea(end, const Memory(di, index: dx));
   if (fill) {
-    a
-      ..bitsToFloat(0, r8)
-      ..sse(.punpcklqdq, 0, 0);
+    a.bitsToFloat(0, r8);
+    a.sse(.punpcklqdq, 0, 0);
   } else {
-    a
-      ..loadVector(0, const Memory(si))
-      ..loadVector(1, const Memory(si, index: dx, offset: -16));
+    a.loadVector(0, const Memory(si));
+    a.loadVector(1, const Memory(si, index: dx, offset: -16));
   }
   a
     ..binaryImmediate(.cmp, dx, 32)
@@ -230,7 +229,7 @@ TextSection _x64Bytes(bool fill, bool overlap) {
     ..storeVector(fill ? 0 : 7, const Memory(end, offset: -32));
   finish();
   a.bind(long);
-  if (!fill) next(si, -64, load: true, index: dx);
+  if (!fill) _x64Next(a, const Memory(si, index: dx, offset: -64));
   a
     ..binaryImmediate(.cmp, dx, 96)
     ..jumpIf(.belowOrEqual, rest);
@@ -243,13 +242,13 @@ TextSection _x64Bytes(bool fill, bool overlap) {
   }
   final wide = _x64Groups(a, detect, fill: fill, down: false);
   a.bind(rest);
-  next(end, -64, load: false);
+  _x64Next(a, const Memory(end, offset: -64), value: fill ? 0 : 8);
   a.jump(both);
   if (overlap) {
     a.bind(descend);
-    next(si, 32, load: true);
+    _x64Next(a, const Memory(si, offset: 32));
     final wide = _x64Groups(a, detect, fill: fill, down: true);
-    next(ax, 32, load: false);
+    _x64Next(a, const Memory(ax, offset: 32), value: 8);
     a.jump(both);
     wide();
   }
@@ -259,6 +258,23 @@ TextSection _x64Bytes(bool fill, bool overlap) {
   a.bind(detect);
   _x64Detect(a);
   return a.finish().text;
+}
+
+/// Reads the 32 bytes at [place], or writes those of [value] on. One value
+/// fills both halves.
+void _x64Next(X64Assembler a, Memory place, {int? value}) {
+  for (final i in [0, 1]) {
+    final half = Memory(
+      place.base,
+      index: place.index,
+      offset: place.offset + 16 * i,
+    );
+    if (value == null) {
+      a.loadVector(8 + i, half);
+    } else {
+      a.storeVector(value == 0 ? 0 : value + i, half);
+    }
+  }
 }
 
 /// Moves more than 96 bytes but for the 32 where it starts and the last 64 or

@@ -26,12 +26,20 @@ const linuxWorkerServices = {
 
 /// Private implementations for callers inside a closed Linux image. The
 /// containing C process owns any pthread objects it uses independently.
+/// [clock] names the function of the kernel's library that reads clocks, for
+/// a program that keeps its initial stack to find it.
 Map<Declaration, LirFunction Function()> linuxServices({
+  required String Function(Declaration) symbol,
+  required String? clock,
   required bool foreign,
   required bool workers,
   required bool resources,
 }) => {
   ...linuxWorkerServices,
+  if (clock != null) ...{
+    _clock: _readLinuxClock,
+    _findClock: () => _searchLinuxClock(symbol, clock),
+  },
   systemRecursiveLock: () => _enterRecursive(tryOnly: false),
   systemRecursiveTry: () => _enterRecursive(tryOnly: true),
   systemRecursiveUnlock: _leaveRecursive,
@@ -168,6 +176,7 @@ const linuxServiceCalls = {
   protectPages: 3,
   _signalMask: 4,
   _clone: 3,
+  _findClock: 0,
 };
 
 /// Keep the caller's SIGABRT handler, including one that exits the process.
