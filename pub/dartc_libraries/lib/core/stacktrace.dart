@@ -28,14 +28,14 @@ StackTrace? _keptTrace() => _onItsWay;
 /// around them ends it. Most traces are never read, so it only keeps where the
 /// calls return to.
 final class _CallTrace implements StackTrace {
-  final List<int> _addresses;
+  final Bytes _addresses;
 
   _CallTrace(int record) : _addresses = _around(record);
 
-  static List<int> _around(int record) {
-    final addresses = List.filled(_countAround(record), 0);
-    for (var i = 0; i < addresses.length; i++) {
-      addresses[i] = loadInt64(record + 8);
+  static Bytes _around(int record) {
+    final addresses = Bytes.unset(8 * _countAround(record));
+    for (var at = 0; at < addresses.length; at += 8) {
+      addresses.set64(at, loadInt64(record + 8));
       record = loadInt64(record);
     }
     return addresses;
@@ -91,8 +91,8 @@ final class _CallTrace implements StackTrace {
   String toString() {
     final text = StringBuffer();
     var count = 0;
-    for (final address in _addresses) {
-      final name = _nameBefore(address);
+    for (var at = 0; at < _addresses.length; at += 8) {
+      final name = _nameBefore(_addresses.getInt64(at));
       if (name == 0) break;
       if (name != 1) text.writeln('#${count++} ${_read(name)}');
     }
