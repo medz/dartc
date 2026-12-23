@@ -154,19 +154,21 @@ extension on _Builder {
     });
   }
 
-  /// A record has the types of its fields.
-  _Typed _recordType(_Typed value, _Record kind, {required bool isShown}) {
+  /// What the types of all records with the shape of [kind] have in common.
+  _Typed _recordForm(_Record kind) {
     final provider = library.typeProvider;
     final shape = recordType(
       List.filled(kind.positional, provider.objectType),
       {for (final name in kind.names) name: provider.objectType},
     );
-    final (:form, arguments: _, bound: _, isNullable: _) = sources._shapedType(
-      shape,
-      const [],
-    );
+    final form = sources._shapedType(shape, const []).form;
+    return _object(form, objects.own('_TypeForm', const []));
+  }
+
+  /// A record has the types of its fields.
+  _Typed _recordType(_Typed value, _Record kind, {required bool isShown}) {
     return _callOwn('_madeType', const [], [
-      _object(form, objects.own('_TypeForm', const [])),
+      _recordForm(kind),
       _filledList('_UnmodifiableList', sources._anyType, [
         for (final (i, _) in kind.fields.indexed)
           _runtimeType(_fieldOf(value, i), isShown: isShown),

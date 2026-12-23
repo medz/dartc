@@ -375,6 +375,10 @@ final class LibraryMir(
   late final _references = _tag();
   late final _words = _tag();
 
+  late final _library = units.first.declaredFragment!.element;
+  late final _system = _library.typeSystem;
+  late final _provider = _library.typeProvider;
+
   late final _objects = _Objects(this);
   late final _closures = _Closures(this);
   late final _declarations = _Declarations(units, standard);

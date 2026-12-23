@@ -32,16 +32,19 @@ final class _Answer(
   }
 }
 
-/// The elements of [_all], which grows, that fit a type, in the order of
-/// their tags.
+/// The elements of [_growing] that fit a type, in the order of their tags.
 final class _Within<T>(
-  final Set<T> _all,
+  final Set<T> _growing,
   final bool Function(T) Function(DartType) _fits,
   final int Function(T) _tagOf,
 ) {
+  final _all = <T>[];
   final _found = <DartType, ({int count, List<T> fitting})>{};
 
   List<T> of(DartType type) {
+    if (_all.length < _growing.length) {
+      _all.addAll(_growing.skip(_all.length));
+    }
     final last = _found[type] ?? (count: 0, fitting: const []);
     if (last.count == _all.length) return last.fitting;
     final more = _all.skip(last.count).where(_fits(type)).toList();

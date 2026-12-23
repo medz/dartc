@@ -206,10 +206,6 @@ bool _isCovered(InterfaceType own, List<DartType> seen, InterfaceType wide) {
 }
 
 extension on LibraryMir {
-  TypeSystem get _system => units.first.declaredFragment!.element.typeSystem;
-  TypeProvider get _provider =>
-      units.first.declaredFragment!.element.typeProvider;
-
   /// The least closed type that every instance of [type] has.
   DartType _closureOf(DartType type) =>
       _isOpen(type) ? closureOf(type, variablesOf(type), _system) : type;

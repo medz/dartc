@@ -69,7 +69,7 @@ sealed class _RuntimeType implements Type {
   final bool _isNullable;
   final int hashCode;
 
-  /// The number of the first class and how many follow it whose instances the
+  /// The first tag, and how many there are from it on, whose values the
   /// compiler knows to have the type. Others can have it as well.
   final int _first;
   final int _classes;
@@ -110,6 +110,10 @@ final class _MadeType extends _RuntimeType {
 
   String toString() => _describe(this);
 }
+
+bool _hasForm(_RuntimeType type, _TypeForm form) => identical(type._form, form);
+
+_RuntimeType _argumentAt(_RuntimeType type, int i) => type._arguments[i];
 
 bool _isSameType(_RuntimeType a, _RuntimeType b) {
   if (identical(a, b)) return true;
