@@ -224,6 +224,36 @@ void _checkJsonText() {
   );
 }
 
+/// Maps that follow each other in a list may have their names in common, but
+/// none sees what another gains or loses.
+void _checkJsonMaps() {
+  List<Map<String, Object?>> decode() => (json.decode(
+    '[${List.filled(3, '{"a":1,"b":2,"c":3}').join(',')}]',
+  ) as List).cast();
+  void check(void Function(Map<String, Object?> map) change, String changed) {
+    for (var i = 0; i < 3; i++) {
+      final maps = decode();
+      change(maps[i]);
+      for (var j = 0; j < 3; j++) {
+        final text = i == j ? changed : '{"a":1,"b":2,"c":3}';
+        expect(json.encode(maps[j]), text);
+        expect(maps[j]['b'], (json.decode(text) as Map)['b']);
+      }
+    }
+  }
+
+  check((map) => map['d'] = 4, '{"a":1,"b":2,"c":3,"d":4}');
+  check((map) => map['b'] = 4, '{"a":1,"b":4,"c":3}');
+  check((map) => map.remove('b'), '{"a":1,"c":3}');
+  check((map) => map.removeWhere((name, _) => name != 'b'), '{"b":2}');
+  check((map) => map.clear(), '{}');
+  expect(json.decode('[{"a":1,"b":2},{"a":3,"a":4},{"b":5}]'), [
+    {'a': 1, 'b': 2},
+    {'a': 4},
+    {'b': 5},
+  ]);
+}
+
 void _checkJsonErrors() {
   for (final wrong in [
     ...['', ' ', '[', ']', '[1', '[1,', '[1,]', '[,1]', '{', '{"a"', '{"a":'],
@@ -403,6 +433,7 @@ void main() {
   test('a byte order mark is left out only at the start', _checkMark);
   test('base64', _checkBase64);
   test('JSON text', _checkJsonText);
+  test('JSON maps', _checkJsonMaps);
   test('JSON that is refused', _checkJsonErrors);
   test('JSON numbers', _checkJsonNumbers);
   test('the order of the JSON callbacks', _checkJsonCallbacks);

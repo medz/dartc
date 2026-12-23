@@ -34,6 +34,10 @@ final class _JsonParser(
   /// plus one for a map, or -1 if none is open.
   int _open = -1;
 
+  /// The map before the innermost open list or map in the same list. Maps in
+  /// one list often have the same names in the same order.
+  HashedMap<String, dynamic>? _model;
+
   Object? parse() {
     while (true) {
       final unit = _next();
@@ -42,7 +46,7 @@ final class _JsonParser(
         _at++;
         if (_next() != unit + 2) {
           _parts.add(_open);
-          _open = 2 * _parts.length + (unit >> 5 & 1);
+          _enter(2 * _parts.length + (unit >> 5 & 1));
           if (unit == 0x7b) _addName();
           continue;
         }
@@ -51,15 +55,16 @@ final class _JsonParser(
       } else {
         value = _simple(unit);
       }
-      while (_open >= 0 && !_add(value)) {
+      while (true) {
+        if (_open < 0) {
+          if (_next() >= 0) _fail();
+          return switch (_reviver) {
+            final revive? => revive(null, value),
+            null => value,
+          };
+        }
+        if (_add(value)) break;
         value = _close();
-      }
-      if (_open < 0) {
-        if (_next() >= 0) _fail();
-        return switch (_reviver) {
-          final revive? => revive(null, value),
-          null => value,
-        };
       }
     }
   }
@@ -67,12 +72,15 @@ final class _JsonParser(
   /// The next unit that is no space, or -1 at the end.
   int _next() {
     final text = _text, end = _end;
-    for (var at = _at; at < end; at++) {
-      final unit = isNarrow(text)
-          ? narrowUnitAt(text, at)
-          : wideUnitAt(text, at);
-      if (unit > 0x20 ||
-          unit != 0x20 && unit != 0x0a && unit != 0x0d && unit != 0x09) {
+    var at = _at;
+    // Most units have no space before them.
+    if (at < end && isNarrow(text)) {
+      final unit = narrowUnitAt(text, at);
+      if (unit > 0x20) return unit;
+    }
+    for (; at < end; at++) {
+      final unit = _unitAt(text, at);
+      if (unit != 0x20 && unit != 0x0a && unit != 0x0d && unit != 0x09) {
         _at = at;
         return unit;
       }
@@ -108,29 +116,44 @@ final class _JsonParser(
     if (_open & 1 == 0) {
       result = parts.sublist(start);
     } else {
-      final map = <String, dynamic>{}, count = parts.length;
-      if (map is HashedMap<String, dynamic>) map.reserve(count - start >> 1);
-      for (var i = start; i < count; i += 2) {
-        map[parts[i] as String] = parts[i + 1];
-      }
-      result = map;
+      result = _map(parts, start);
     }
-    _open = parts[start - 1] as int;
+    _enter(parts[start - 1] as int);
     parts.length = start - 1;
     return result;
+  }
+
+  Map<String, dynamic> _map(List<dynamic> parts, int start) {
+    final map = <String, dynamic>{}, count = parts.length, model = _model;
+    if (map is HashedMap<String, dynamic>) {
+      if (model != null && map.fillLike(model, parts, start)) return map;
+      map.reserve(count - start >> 1);
+    }
+    for (var i = start; i < count; i += 2) {
+      map[parts[i] as String] = parts[i + 1];
+    }
+    return map;
+  }
+
+  /// Makes [open] the state of the innermost open list or map.
+  void _enter(int open) {
+    _open = open;
+    final at = (open >> 1) - 2, before = at < 0 ? null : _parts[at];
+    _model = before is HashedMap<String, dynamic> ? before : null;
   }
 
   /// Adds a name, which a colon follows.
   void _addName() {
     if (_next() != 0x22) _fail();
-    _parts.add(_string());
+    final parts = _parts;
+    parts.add(_string(_model?.keyAt(parts.length - (_open >> 1) >> 1)));
     if (_next() != 0x3a) _fail();
     _at++;
   }
 
   /// The value that begins with [unit] and is neither a list nor a map.
   Object? _simple(int unit) => switch (unit) {
-    0x22 => _string(),
+    0x22 => _string(null),
     0x2d || >= 0x30 && <= 0x39 => _number(unit == 0x2d),
     0x74 => _word('true', true),
     0x66 => _word('false', false),
@@ -156,8 +179,8 @@ final class _JsonParser(
   }
 
   /// Most texts have no escape. Their words go into a new one as they are, but
-  /// for what follows in the last.
-  String _string() {
+  /// for what follows in the last. A text that equals [guess] is that object.
+  String _string(String? guess) {
     final text = _text, start = ++_at;
     if (isNarrow(text)) {
       for (var at = start; at + 8 <= _end; at += 8) {
@@ -167,11 +190,22 @@ final class _JsonParser(
         if (word >>> bits & 0xff != 0x22) break;
         final count = at - start + (bits >> 3);
         _at = start + count + 1;
+        final last = word & ~(-1 << bits);
+        if (guess != null && isNarrow(guess) && guess.length == count) {
+          var i = 0;
+          while (i + 8 <= count &&
+              textWordAt(guess, i) == textWordAt(text, start + i)) {
+            i += 8;
+          }
+          if (i == at - start && (bits == 0 || textWordAt(guess, i) == last)) {
+            return guess;
+          }
+        }
         final units = NarrowText(count);
         for (var i = 0; i + 8 <= count; i += 8) {
           units.setWord(i, textWordAt(text, start + i));
         }
-        if (bits != 0) units.setWord(at - start, word & ~(-1 << bits));
+        if (bits != 0) units.setWord(at - start, last);
         return units.finish();
       }
     }

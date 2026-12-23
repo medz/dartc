@@ -96,6 +96,10 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   /// How many of the indices in use are of removed keys.
   int _gone = 0;
 
+  /// Whether another table may have the same [_keys] and [_cells]. They have no
+  /// room for another key, and one is removed only after [enterAgain].
+  bool _isShared = false;
+
   /// Tells an iterator that the keys changed.
   int _changes = 0;
 
@@ -108,6 +112,26 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   int get capacity => _keys.length;
 
   Storage<K> get keySlots => _keys;
+
+  /// The key at [index], or null if there is none or any key was removed.
+  K? keyAt(int index) =>
+      isIndex(index, _used) && _removed == null ? _keys[index] : null;
+
+  /// Whether other tables that compare by [EqualKeys] can have these keys.
+  bool get lendsKeys => _removed == null && keying is EqualKeys;
+
+  /// Gives this empty table the keys of [other], which [lendsKeys].
+  void shareKeys(HashTable<K> other) {
+    if (other._used < other.capacity) {
+      other._keys = other.pack(other._keys, other._used);
+    }
+    _keys = other._keys;
+    _cells = other._cells;
+    _mask = other._mask;
+    _shift = other._shift;
+    _used = other._used;
+    _isShared = other._isShared = true;
+  }
 
   /// Replaces what belongs to the keys by [pack] of it.
   void packEntries(int capacity);
@@ -216,6 +240,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     packEntries(keys.length);
     _keys = keys;
     _removed = null;
+    _isShared = false;
     _used = count;
     _gone = 0;
     _changes++;
@@ -266,6 +291,11 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
   int removeKey(Object? key) {
     final (:cell, :index) = _findAny(key);
     if (index < 0) return -1;
+    if (_isShared) {
+      rare();
+      enterAgain();
+      return removeKey(key);
+    }
     // No entry has the number zero, and the cell is not free.
     _cells?.set32(cell << 2, -_mask - 1);
     _mark(index);
@@ -292,7 +322,9 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     }
     checkChanges(changes);
     for (var i = 0; i < _used; i++) {
-      if (_isRemoved(doomed, i)) _mark(i);
+      if (!_isRemoved(doomed, i)) continue;
+      if (_isShared) enterAgain();
+      _mark(i);
     }
     if (_gone > before) _rebuild(_packKeys(count), count);
   }
@@ -303,6 +335,7 @@ abstract base class HashTable<K>(final Keying keying) implements Rehashed {
     _cells = null;
     _keys = Storage<K>.empty();
     _removed = null;
+    _isShared = false;
     _used = 0;
     _gone = 0;
     _changes++;
