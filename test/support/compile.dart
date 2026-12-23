@@ -221,8 +221,17 @@ Future<String> buildTrace(String directory) async {
 
 typedef CommandResult = ({int code, String output, String errors});
 
-/// Runs the `dartc` command with [arguments].
+/// Runs the `dartc` command with [arguments]: the packaged one that `DARTC`
+/// names, or else that of this checkout.
 Future<CommandResult> command(List<String> arguments) async {
+  if (Platform.environment['DARTC'] case final packaged?) {
+    final run = await Process.run(packaged, arguments);
+    return (
+      code: run.exitCode,
+      output: run.stdout as String,
+      errors: run.stderr as String,
+    );
+  }
   final output = StringBuffer(), errors = StringBuffer();
   final code = await runCommand(
     arguments,

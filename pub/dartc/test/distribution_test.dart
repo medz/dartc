@@ -77,6 +77,45 @@ void main() {
     // Six builds take longer than the usual time on a slow machine.
     timeout: const Timeout(Duration(minutes: 5)),
   );
+
+  test(
+    'the API makes the library for an app that the CLI makes',
+    _compareLibraries,
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+}
+
+Future<void> _compareLibraries() async {
+  final directory = Directory.systemTemp.createTempSync('dartc-package-');
+  addTearDown(() => directory.deleteSync(recursive: true));
+  final source = (await _source(directory))
+    ..writeAsStringSync("""
+import 'dart:ffi';
+import 'package:dartc/interop.dart';
+@Export<Int32 Function()>()
+int answer() => 42;
+""");
+  for (final (target, kind) in [
+    (Target.iosArm64, LibraryKind.static),
+    (Target.iosSimulatorArm64, LibraryKind.static),
+    (Target.androidArm64, LibraryKind.shared),
+    (Target.androidX64, LibraryKind.shared),
+  ]) {
+    final file = File.fromUri(directory.uri.resolve('library'));
+    final cli = await Process.run(Platform.resolvedExecutable, [
+      ...['run', 'dartc', source.path, '--kind', kind.name],
+      ...['--target', target.label, '-o', file.path],
+    ]);
+    expect(cli.exitCode, 0, reason: '${cli.stderr}');
+    final library = await compileLibrary(
+      source.path,
+      kind,
+      name: file.path,
+      options: CompileOptions(target: target),
+    );
+    expect(library.bytes, file.readAsBytesSync());
+  }
 }
 
 /// The format and the machine of what is made for each target.

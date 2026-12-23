@@ -117,3 +117,47 @@ jobs:
           sdk: '3.14.0'
       - run: dart pub get
       - run: cd pub/dartc && dart test
+      # C, Swift and Java call what the archived compiler makes for this system
+      # and for the mobile ones.
+      - run: dart run patchwork apply
+      - if: matrix.runner == 'macos-latest'
+        run: |
+          xcrun simctl bootstatus "$(xcrun simctl list devices available | grep -m1 -oE 'iPhone.*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')" -b
+          echo 'DARTC_IOS_SIMULATOR=xcrun simctl spawn booted' >> "$GITHUB_ENV"
+      - if: matrix.target == 'linux_x64'
+        run: |
+          sudo chmod a+rw /dev/kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image='system-images;android-35;google_apis;x86_64'
+          yes | "$tools/sdkmanager" emulator platform-tools "$image" > /dev/null
+          echo no | "$tools/avdmanager" create avd -n app -k "$image"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd app -no-window \
+            -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect \
+            > "$RUNNER_TEMP/emulator.txt" 2>&1 &
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 600 adb wait-for-device shell \
+            'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done'
+          adb shell 'getprop ro.build.fingerprint; getprop ro.product.cpu.abi'
+          echo 'DARTC_ANDROID=emulator-5554' >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Call each kind of output of the archived compiler
+        env:
+          DARTC: ${{ runner.temp }}/release/dartc${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: |
+          dart test --timeout 4x test/library_test.dart \
+            --name 'a command|the end of an export'
+          test "$RUNNER_OS" = Windows || dart test --timeout 4x test/mobile_test.dart
+      # Every host makes the same bytes, whoever compiles. A runner for macOS
+      # may have too little memory.
+      - name: Rebuild the compiler with the archived one
+        if: runner.os != 'macOS'
+        run: |
+          mv pub/dartc/native/${{ matrix.target }} "$RUNNER_TEMP/first"
+          extension=${{ runner.os == 'Windows' && '.exe' || '' }}
+          dart tool/build.dart --checkout=. --release=${{ matrix.target }} \
+            --with="$RUNNER_TEMP/release/dartc$extension"
+          cmp "build/standalone/${{ matrix.target }}/dartc$extension" \
+            "$RUNNER_TEMP/release/dartc$extension"
+          for library in "$RUNNER_TEMP"/first/*dartc.*; do
+            cmp "$library" "pub/dartc/native/${{ matrix.target }}/$(basename "$library")"
+          done
