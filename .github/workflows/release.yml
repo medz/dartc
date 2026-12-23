@@ -133,13 +133,17 @@ jobs:
           image='system-images;android-35;google_apis;x86_64'
           # The image of the runner has the licenses that its owner accepted.
           "$tools/sdkmanager" emulator platform-tools "$image" < /dev/null
+          # The manager and the emulator look for devices in different places.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd -n app -k "$image"
           nohup "$ANDROID_HOME/emulator/emulator" -avd app -no-window \
             -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect \
             > "$RUNNER_TEMP/emulator.txt" 2>&1 &
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          timeout 600 adb wait-for-device shell \
-            'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done'
+          timeout 300 adb wait-for-device shell \
+            'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done' ||
+            { cat "$RUNNER_TEMP/emulator.txt"; exit 1; }
           adb shell 'getprop ro.build.fingerprint; getprop ro.product.cpu.abi'
           echo 'DARTC_ANDROID=emulator-5554' >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
