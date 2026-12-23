@@ -55,26 +55,30 @@ static void loaded(void *base, HANDLE file) {
   images = i;
 }
 
-// Nothing is mapped here, so a call of it stops at the debugger.
-static const ULONG_PTR trap = 0x1000;
-
-static FARPROC create(void) {
-  return GetProcAddress(GetModuleHandleA("kernel32"), "CreateThread");
-}
+// What the program calls here instead of the system. Nothing is mapped at
+// these addresses, so each call stops at the debugger.
+enum { CREATE = 0x1000, CLOCK = 0x2000 };
 
 // System libraries are at the same address in every process.
+static ULONG_PTR original(ULONG_PTR trap) {
+  return (ULONG_PTR)GetProcAddress(
+      GetModuleHandleA("kernel32"),
+      trap == CREATE ? "CreateThread" : "QueryPerformanceCounter");
+}
+
 static void intercept(void) {
-  const ULONG_PTR target = (ULONG_PTR)create();
   for (struct image *i = images; i; i = i->next) {
     IMAGE_NT_HEADERS64 h = headers(i->base);
     IMAGE_DATA_DIRECTORY slots =
         h.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT];
-    for (DWORD at = 0; at < slots.Size; at += sizeof target) {
+    for (DWORD at = 0; at < slots.Size; at += sizeof(ULONG_PTR)) {
       void *slot = (void *)(i->base + slots.VirtualAddress + at);
-      ULONG_PTR value;
+      ULONG_PTR value, trap;
       DWORD before;
       read_child((ULONG_PTR)slot, &value, sizeof value);
-      if (value != target) continue;
+      if (value == original(CREATE)) trap = CREATE;
+      else if (value == original(CLOCK)) trap = CLOCK;
+      else continue;
       if (!VirtualProtectEx(process, slot, 8, PAGE_READWRITE, &before) ||
           !WriteProcessMemory(process, slot, &trap, sizeof trap, NULL) ||
           !VirtualProtectEx(process, slot, 8, before, &before))
@@ -105,38 +109,66 @@ static ULONG64 now(void) {
   return result.QuadPart;
 }
 
-// Let the creation go on, or return null to its caller if this is the one that
-// has to fail. Only helpers have small stacks. No thread joins an isolate.
-static void creating(HANDLE thread) {
-  static int attempts;
-  CONTEXT c = {.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER};
-  if (!GetThreadContext(thread, &c)) fail("get registers");
 #ifdef _M_ARM64
-  const ULONG_PTR stack = c.X1, entry = c.X2;
+#define ARGUMENT(c, n) (c).X[n]
 #else
-  const ULONG_PTR stack = c.Rdx, entry = c.R8;
+#define ARGUMENT(c, n) (n == 0 ? (c).Rcx : n == 1 ? (c).Rdx : (c).R8)
 #endif
+
+static void give(CONTEXT *c, ULONG_PTR result) {
+#ifdef _M_ARM64
+  c->X0 = result;
+  c->Pc = c->Lr;
+#else
+  c->Rax = result;
+  read_child(c->Rsp, &c->Rip, sizeof c->Rip);
+  c->Rsp += 8;
+#endif
+}
+
+// Whether this creation has to fail. Only helpers have small stacks. No thread
+// joins an isolate.
+static int refuses(ULONG_PTR stack, ULONG_PTR entry) {
+  static int attempts;
   const char *failure = getenv("FAIL_CREATE");
-  const int refused = failure && ++attempts == atoi(failure);
-  if (refused) {
+  if (failure && ++attempts == atoi(failure)) {
     fprintf(stderr, "create failed\n");
-  } else if (stack == 256 * 1024) {
+    return 1;
+  }
+  if (stack == 256 * 1024) {
     struct worker *w = malloc(sizeof *w);
     *w = (struct worker){0, NULL, entry, cycles(owner), now(), workers};
     workers = w;
   }
-#ifdef _M_ARM64
-  if (refused) c.X0 = 0;
-  c.Pc = refused ? c.Lr : (ULONG_PTR)create();
-#else
-  if (refused) {
-    c.Rax = 0;
-    read_child(c.Rsp, &c.Rip, sizeof c.Rip);
-    c.Rsp += 8;
+  return 0;
+}
+
+// The pool does not grow where starts are slow, as they are here. This time
+// goes on as if they took none.
+static void tell_time(ULONG_PTR address) {
+  static unsigned ticks;
+  LARGE_INTEGER time;
+  QueryPerformanceFrequency(&time);
+  time.QuadPart *= 1 + ticks++ / 32;
+  if (!WriteProcessMemory(process, (void *)address, &time, sizeof time, NULL))
+    fail("time");
+}
+
+static void called(HANDLE thread, ULONG_PTR trap) {
+  CONTEXT c = {.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER};
+  if (!GetThreadContext(thread, &c)) fail("get registers");
+  if (trap == CLOCK) {
+    tell_time(ARGUMENT(c, 0));
+    give(&c, 1);
+  } else if (refuses(ARGUMENT(c, 1), ARGUMENT(c, 2))) {
+    give(&c, 0);
   } else {
-    c.Rip = (ULONG_PTR)create();
-  }
+#ifdef _M_ARM64
+    c.Pc = original(CREATE);
+#else
+    c.Rip = original(CREATE);
 #endif
+  }
   if (!SetThreadContext(thread, &c)) fail("set registers");
 }
 
@@ -214,13 +246,14 @@ int main(void) {
       break;
     case EXCEPTION_DEBUG_EVENT: {
       const EXCEPTION_RECORD *e = &event.u.Exception.ExceptionRecord;
+      const ULONG_PTR at = (ULONG_PTR)e->ExceptionAddress;
       if (!prepared && e->ExceptionCode == EXCEPTION_BREAKPOINT) {
         // The loader stops here once it has bound the imports.
         prepared = 1;
         intercept();
-      } else if ((ULONG_PTR)e->ExceptionAddress == trap) {
+      } else if (at == CREATE || at == CLOCK) {
         HANDLE thread = opened(event.dwThreadId);
-        creating(thread);
+        called(thread, at);
         CloseHandle(thread);
       } else {
         answer = DBG_EXCEPTION_NOT_HANDLED;
