@@ -45,8 +45,8 @@ TextSection _bytes(
 
 TextSection _armBytes(bool fill, bool overlap) {
   final a = Arm64Assembler();
-  final small = a.label(), more = a.label(), descend = a.label();
-  final both = a.label(), long = a.label(), rest = a.label();
+  final small = CodeLabel(), more = CodeLabel(), descend = CodeLabel();
+  final both = CodeLabel(), long = CodeLabel(), rest = CodeLabel();
   void finish() => a
     ..vector(0, 0, 0, load: false)
     ..vector(fill ? 0 : 1, 5, -16, load: false)
@@ -114,7 +114,7 @@ TextSection _armBytes(bool fill, bool overlap) {
 /// less. x3 is the aligned position in the destination and x1 the one in the
 /// source, x4 bytes away. x0 and x5 are the ends of the destination.
 void _armGroups(Arm64Assembler a, {required bool fill, required bool down}) {
-  final group = a.label();
+  final group = CodeLabel();
   final more = down ? Condition.hi : Condition.lo;
   final edge = down ? 0 : 5, sign = down ? -1 : 1;
   void move() {
@@ -146,7 +146,7 @@ void _armGroups(Arm64Assembler a, {required bool fill, required bool down}) {
 }
 
 void _armSmall(Arm64Assembler a, bool fill) {
-  final done = a.label();
+  final done = CodeLabel();
   void transfer(AccessWidth width, List<int> offsets) {
     if (!fill) {
       a.loadWidth(width, 3, 1, 0);
@@ -162,7 +162,7 @@ void _armSmall(Arm64Assembler a, bool fill) {
   }
 
   for (final width in [AccessWidth.word, AccessWidth.word32]) {
-    final less = a.label();
+    final less = CodeLabel();
     a
       ..cmpImmediate(2, width.bytes)
       ..jumpIf(.lo, less)
@@ -185,9 +185,9 @@ TextSection _x64Bytes(bool fill, bool overlap) {
   const di = X64Assembler.rdi, si = X64Assembler.rsi, r8 = X64Assembler.r8;
   const end = X64Assembler.r9;
   final a = X64Assembler();
-  final small = a.label(), more = a.label(), detect = a.label();
-  final both = a.label(), long = a.label(), rest = a.label();
-  final descend = a.label();
+  final small = CodeLabel(), more = CodeLabel(), detect = CodeLabel();
+  final both = CodeLabel(), long = CodeLabel(), rest = CodeLabel();
+  final descend = CodeLabel();
   void finish() => a
     ..storeVector(0, const Memory(ax))
     ..storeVector(fill ? 0 : 1, const Memory(end, offset: -16))
@@ -288,8 +288,8 @@ void Function() _x64Groups(
   required bool down,
 }) {
   const di = X64Assembler.rdi, si = X64Assembler.rsi, limit = X64Assembler.rcx;
-  final group = a.label(), rest = a.label();
-  final again = a.label(), long = a.label();
+  final group = CodeLabel(), rest = CodeLabel();
+  final again = CodeLabel(), long = CodeLabel();
   final more = down ? X64Condition.above : X64Condition.below;
   final edge = down ? X64Assembler.rax : X64Assembler.r9;
   final sign = down ? -1 : 1;
@@ -337,7 +337,7 @@ void _x64Wide(
 }) {
   const di = X64Assembler.rdi, si = X64Assembler.rsi, limit = X64Assembler.rcx;
   const state = X64Assembler.r8;
-  final known = a.label(), even = a.label(), group = a.label();
+  final known = CodeLabel(), even = CodeLabel(), group = CodeLabel();
   final sign = down ? -1 : 1;
   a
     ..loadWidth(.word32, state, const Memory.relative(linuxVectors))
@@ -377,7 +377,7 @@ void _x64Wide(
 void _x64Detect(X64Assembler a) {
   const kept = [X64Assembler.rax, X64Assembler.rbx, X64Assembler.rcx];
   const state = X64Assembler.r8;
-  final no = a.label();
+  final no = CodeLabel();
   kept.forEach(a.push);
   a
     ..constant(state, 1)
@@ -393,7 +393,7 @@ void _x64Small(X64Assembler a, bool fill) {
   const cx = X64Assembler.rcx, dx = X64Assembler.rdx;
   const di = X64Assembler.rdi, si = X64Assembler.rsi;
   const values = [X64Assembler.r8, X64Assembler.r9, X64Assembler.r10];
-  final done = a.label();
+  final done = CodeLabel();
   void transfer(AccessWidth width, List<Memory Function(int)> places) {
     if (!fill) {
       for (final (i, at) in places.indexed) {
@@ -408,7 +408,7 @@ void _x64Small(X64Assembler a, bool fill) {
 
   Memory last(int base, int width) => Memory(base, index: dx, offset: -width);
   for (final width in [AccessWidth.word, AccessWidth.word32]) {
-    final less = a.label();
+    final less = CodeLabel();
     a
       ..binaryImmediate(.cmp, dx, width.bytes)
       ..jumpIf(.below, less);

@@ -95,7 +95,7 @@ TextSection _clone(ElfMachine machine) {
   const flags = 0x350f00;
   if (machine == .arm64) {
     final a = Arm64Assembler();
-    final parent = a.label();
+    final parent = CodeLabel();
     a
       ..mov(5, 0)
       ..constant(0, flags)
@@ -117,7 +117,7 @@ TextSection _clone(ElfMachine machine) {
   }
   const ax = X64Assembler.rax, di = X64Assembler.rdi, bp = X64Assembler.rbp;
   final a = X64Assembler();
-  final parent = a.label();
+  final parent = CodeLabel();
   a
     ..mov(X64Assembler.r9, di)
     ..constant(di, flags)
@@ -171,7 +171,7 @@ TextSection _atomic(
 }) {
   if (machine == .arm64) {
     final a = Arm64Assembler();
-    final again = a.label(), busy = a.label();
+    final again = CodeLabel(), busy = CodeLabel();
     if (tryLock) a.constant(1, 1);
     a
       ..bind(again)
@@ -221,7 +221,7 @@ final class const _Call(
         ..supervisorCall();
       if (map) {
         // The shared page allocator expects MAP_FAILED for every errno.
-        final done = a.label();
+        final done = CodeLabel();
         a
           ..cmpImmediate(0, -4095)
           ..jumpIf(.lo, done)
@@ -242,7 +242,7 @@ final class const _Call(
       ..constant(ax, x64)
       ..syscall();
     if (map) {
-      final done = a.label();
+      final done = CodeLabel();
       a
         ..binaryImmediate(.cmp, ax, -4095)
         ..jumpIf(.below, done)

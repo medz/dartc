@@ -24,9 +24,6 @@ abstract base class Assembler() {
   int get offset;
   final safepoints = <Safepoint>[];
 
-  /// A branch target for clients assembling code through a target package.
-  CodeLabel label() => CodeLabel();
-
   void bind(CodeLabel label) => label._offset = offset;
 
   void jump(CodeLabel label);

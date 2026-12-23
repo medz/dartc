@@ -44,7 +44,7 @@ final class _Entry(final NativeObject code, final String target) {
     final a = Arm64Assembler();
     if (keepsStack) _keepArmStack(a);
     if (count != 0) {
-      final next = a.label();
+      final next = CodeLabel();
       a
         ..address(0, base)
         ..address(1, relative)
@@ -58,7 +58,7 @@ final class _Entry(final NativeObject code, final String target) {
         ..jumpIfZero(2, next, isZero: false);
     }
     if (seal) {
-      final ready = a.label();
+      final ready = CodeLabel();
       a
         ..address(0, sealFrom)
         ..address(1, sealTo)
@@ -97,7 +97,7 @@ final class _Entry(final NativeObject code, final String target) {
     final a = X64Assembler();
     if (keepsStack) a.store(sp, const Memory.relative(_linuxStack));
     if (count != 0) {
-      final next = a.label();
+      final next = CodeLabel();
       a
         ..lea(dx, Memory.relative(base))
         ..lea(si, Memory.relative(relative))
@@ -112,7 +112,7 @@ final class _Entry(final NativeObject code, final String target) {
         ..jumpIf(.notEqual, next);
     }
     if (seal) {
-      final ready = a.label();
+      final ready = CodeLabel();
       a
         ..lea(di, Memory.relative(sealFrom))
         ..lea(si, Memory.relative(sealTo))
