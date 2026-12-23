@@ -12,7 +12,6 @@ abstract final class _Call() {
   static int get processId => isArm64 ? 172 : 39;
   static int get exitAll => isArm64 ? 94 : 231;
   static int get kill => isArm64 ? 129 : 62;
-  static int get clone => isArm64 ? 220 : 56;
   static int get setAction => isArm64 ? 134 : 13;
   static int get setMask => isArm64 ? 135 : 14;
   static int get makeSession => isArm64 ? 157 : 112;

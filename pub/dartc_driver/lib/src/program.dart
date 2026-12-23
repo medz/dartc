@@ -153,6 +153,7 @@ Set<String> _calledIn(_CompiledCode code) {
     nativeAllocate.name,
     nativeFree.name,
     _serviceSymbol(enterKernel),
+    _serviceSymbol(startSteps),
   ]) {
     if (called.contains(symbol)) code.imports.add(symbol);
   }

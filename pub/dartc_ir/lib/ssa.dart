@@ -534,6 +534,9 @@ const wallTime = (library: 'dartc:runtime', name: 'wallTime');
 
 /// Enters the kernel of Linux with a number and six arguments.
 const enterKernel = (library: 'linux', name: 'enter');
+
+/// Starts a process of Linux that makes the system calls at an address.
+const startSteps = (library: 'linux', name: 'startSteps');
 const ticksPerSecond = 1000000000;
 
 const commandError = (library: 'dartc:runtime', name: 'commandError');

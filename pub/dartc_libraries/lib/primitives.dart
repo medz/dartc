@@ -462,6 +462,13 @@ external int systemCall(
   int f = 0,
 ]);
 
+/// Starts a process on Linux that shares the memory of this one and makes the
+/// system calls in [steps]: after a word with a descriptor each has its number
+/// and four arguments. The last runs another program. If a step fails, the
+/// descriptor gets the word of its error and the process ends. Gives the number
+/// of the process, or an error, as soon as it has its own memory or is over.
+external int startSteps(int steps);
+
 /// The record of the function that calls this: the address of its caller's
 /// record, then the address where it returns to that caller.
 external int frameRecord();

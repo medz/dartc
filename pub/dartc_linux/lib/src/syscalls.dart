@@ -10,6 +10,7 @@ Fragment? linuxLeaf(ElfMachine machine, String name, String label) {
     'linux.clone' => _clone(machine),
     'linux.endThread' => _endThread(machine),
     'linux.enter' => _enter(machine),
+    'linux.startSteps' => _startSteps(machine),
     'memcpy' => _bytes(machine, fill: false),
     'memmove' => _bytes(machine, fill: false, overlap: true),
     'memset' => _bytes(machine, fill: true),
@@ -133,6 +134,86 @@ TextSection _clone(ElfMachine machine) {
     ..callRegister(X64Assembler.r9)
     ..binary(.xor, di, di)
     ..constant(ax, 60)
+    ..syscall()
+    ..breakpoint()
+    ..bind(parent)
+    ..ret();
+  return a.finish().text;
+}
+
+/// Starts a process that shares the memory and the stack of this one, so it uses
+/// neither but for the steps. The parent waits until the last step ran another
+/// program or one failed.
+TextSection _startSteps(ElfMachine machine) {
+  // linux/sched.h: VM, VFORK and SIGCHLD.
+  const flags = 0x4111;
+  const stepSize = 40;
+  final parent = CodeLabel(), next = CodeLabel();
+  if (machine == .arm64) {
+    // The kernel keeps all registers but the first.
+    const steps = 9, step = 10;
+    final a = Arm64Assembler()
+      ..mov(steps, 0)
+      ..addSigned(step, 0, 8)
+      ..constant(0, flags)
+      ..constant(1, 0) // the same stack
+      ..constant(8, 220)
+      ..supervisorCall()
+      ..jumpIfZero(0, parent, isZero: false)
+      ..bind(next)
+      ..loadPair(8, 0, step, 0)
+      ..loadPair(1, 2, step, 16)
+      ..load(3, step, 32)
+      ..addSigned(step, step, stepSize)
+      ..supervisorCall()
+      ..cmpImmediate(0, 0)
+      ..jumpIf(.ge, next)
+      ..load(3, steps, 0)
+      ..store(0, steps, 0)
+      ..mov(0, 3)
+      ..mov(1, steps)
+      ..constant(2, 8)
+      ..constant(8, 64) // write
+      ..supervisorCall()
+      ..constant(0, 127)
+      ..constant(8, 94) // exit_group
+      ..supervisorCall()
+      ..breakpoint()
+      ..bind(parent)
+      ..ret();
+    return a.finish().text;
+  }
+  const ax = X64Assembler.rax, di = X64Assembler.rdi, si = X64Assembler.rsi;
+  const dx = X64Assembler.rdx, r10 = X64Assembler.r10;
+  // The kernel keeps these two.
+  const steps = X64Assembler.r8, step = X64Assembler.r9;
+  final a = X64Assembler()
+    ..mov(steps, di)
+    ..constant(di, flags)
+    ..constant(si, 0) // the same stack
+    ..constant(ax, 56)
+    ..mov(step, steps)
+    ..syscall()
+    ..test(ax, ax)
+    ..jumpIf(.notEqual, parent)
+    ..bind(next)
+    ..load(ax, const Memory(step, offset: 8))
+    ..load(di, const Memory(step, offset: 16))
+    ..load(si, const Memory(step, offset: 24))
+    ..load(dx, const Memory(step, offset: 32))
+    ..load(r10, const Memory(step, offset: 40))
+    ..binaryImmediate(.add, step, stepSize)
+    ..syscall()
+    ..test(ax, ax)
+    ..jumpIf(.greaterOrEqual, next)
+    ..load(di, const Memory(steps))
+    ..store(ax, const Memory(steps))
+    ..mov(si, steps)
+    ..constant(dx, 8)
+    ..constant(ax, 1) // write
+    ..syscall()
+    ..constant(di, 127)
+    ..constant(ax, 231) // exit_group
     ..syscall()
     ..breakpoint()
     ..bind(parent)

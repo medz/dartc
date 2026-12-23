@@ -463,6 +463,9 @@ extension on _Builder {
         service(enterKernel, [
           for (var i = 0; i < 7; i++) i < args.length ? word(i) : _literal(0),
         ]),
+      'startSteps'
+          when !sources.machine.isDarwin && !sources.machine.isWindows =>
+        service(startSteps, [word()]),
       'openLibrary' => service(openLibrary, [
         word(),
         _literal(sources.foreign!.localBinding),
