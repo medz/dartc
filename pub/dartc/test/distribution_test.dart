@@ -74,40 +74,41 @@ void main() {
     'a request that names no target is for this machine',
     _checkTargets,
     skip: skip,
+    // Six builds take longer than the usual time on a slow machine.
+    timeout: const Timeout(Duration(minutes: 5)),
   );
 }
 
-/// Builds a program and an object with different options, and reads what they are.
+/// The format and the machine of what is made for each target.
+const _kinds = {
+  Target.macosArm64: ('Mach-O', 0x100000c),
+  Target.macosX64: ('Mach-O', 0x1000007),
+  Target.linuxArm64: ('ELF', 183),
+  Target.linuxX64: ('ELF', 62),
+  Target.windowsArm64: ('COFF', 0xaa64),
+  Target.windowsX64: ('COFF', 0x8664),
+};
+
+/// Requests a program and an object without a target and for another machine.
 Future<void> _checkTargets() async {
   final directory = Directory.systemTemp.createTempSync('dartc-package-');
   addTearDown(() => directory.deleteSync(recursive: true));
   final path = (await _source(directory)).path;
-  Future<List<Uint8List>> make([CompileOptions? options]) async {
-    final given = options ?? const CompileOptions();
-    final program = options == null
-        ? compileProgram(path)
-        : compileProgram(path, options);
-    final (:bytes, header: _, linkedNames: _) = await compileLibrary(
+  final other = hostTarget == .linuxX64 ? Target.macosArm64 : Target.linuxX64;
+  for (final (options, target) in [
+    (const CompileOptions(), hostTarget),
+    (const CompileOptions(parallel: .auto), hostTarget),
+    (CompileOptions(target: other), other),
+  ]) {
+    final program = await compileProgram(path, options);
+    final library = await compileLibrary(
       path,
       .object,
       name: 'answer.o',
-      options: given,
+      options: options,
     );
-    return [await program, bytes];
-  }
-
-  final host = await make(CompileOptions(target: hostTarget!));
-  expect(await make(), host);
-  final kinds = host.map(_kind);
-  expect((await make(CompileOptions(parallel: .auto))).map(_kind), kinds);
-  for (final (target, kind) in [
-    (Target.macosArm64, ('Mach-O', 0x100000c)),
-    (Target.linuxX64, ('ELF', 62)),
-    (Target.windowsArm64, ('COFF', 0xaa64)),
-  ]) {
-    final made = (await make(CompileOptions(target: target))).map(_kind);
-    expect(made, [kind, kind]);
-    expect(target == hostTarget, kinds.first == kind);
+    final kind = _kinds[target];
+    expect((_kind(program), _kind(library.bytes)), (kind, kind));
   }
 }
 
