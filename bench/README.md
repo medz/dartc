@@ -101,6 +101,7 @@ assembly is the whole kernel.
 | [files](mechanisms/files.md) | files read, links followed and paths missing |
 | [processes](mechanisms/processes.md) | children and their two streams |
 | [sockets](mechanisms/sockets.md) | connections, messages and a stream on loopback |
+| [tls](mechanisms/tls.md) | connections, messages and a stream under TLS |
 | [watching](mechanisms/watching.md) | events of a watched directory |
 | [compression](mechanisms/compression.md) | gzip of small and of sustained input |
 | [tracing](mechanisms/tracing.md) | `Timeline.timeSync` without a tool |
