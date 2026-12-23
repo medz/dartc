@@ -205,6 +205,8 @@ An executable is ready to run. Libraries let you bring compiled Dart functions i
 
 Use `.so` for shared-library filenames on Linux. Add `--header math.h` to generate C/C++ declarations for the exported functions.
 
+On Windows, `.obj`, `.lib` and `.dll` are the usual names, and a DLL comes with the import library that callers link. A program that links an object or a static library also names the system libraries that its Dart code uses: `ws2_32`, `iphlpapi` and `dnsapi` for the network, `secur32`, `crypt32` and `ncrypt` for secure connections, `bcrypt` for these and random numbers, and `ntdll` for the version of the system.
+
 Functions exported by name are top-level, synchronous and not generic, and have required positional parameters. They take and give what `dart:ffi` functions do: integers, `Float`, `Double`, `Bool`, pointers, structs and unions.
 
 ## Supported platforms
